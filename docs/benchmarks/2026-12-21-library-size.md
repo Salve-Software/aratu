@@ -23,15 +23,19 @@ On 2026-12-22, with the same tools, `xz -9e` for what a store sends:
 | One text engine, no cosmic-text (ADR-0059) | 2,692,024 | -6.1% | 1,006,044 |
 | `aratu-shell` and `aratu-android` built for size | 2,646,392 | -1.7% | 996,796 |
 
-The library also runs from the APK since then (`android:extractNativeLibs="false"`). The manifest did
-not say so, and the system copied it out when installing: `examples/mail` took 5.8 MB of the phone's
-storage and takes the 2.7 MB of its APK.
+On 2026-12-24 it has 3,104,992 bytes, and 1,196,216 with `xz`. Since then came the drawing by the
+processor and the surfaces of Android (ADR-0077, ADR-0078), among others. Its functions are in
+another order (ADR-0079), which left the size as it was.
+
+The library also runs from the APK since 2026-12-22 (`android:extractNativeLibs="false"`). The
+manifest did not say so, and the system copied it out when installing: `examples/mail` took 5.8 MB
+of the phone's storage and takes the 2.7 MB of its APK.
 
 ## Against other toolkits
 
 The app of xplat-benchmarks in each, as the suite builds it, on 2026-12-22. The parts of an APK are
-compressed or not as its maker chose, so the last column has all of them unpacked and then compressed
-alike:
+compressed or not as its maker chose, so the last column has all of them unpacked and then
+compressed alike:
 
 | | APK, bytes | Unpacked, then `xz` |
 | --- | ---: | ---: |
@@ -78,6 +82,6 @@ cosmic-text left, two crates for size gave what the whole list of dependencies g
 ## What the rest is
 
 2.5 MB of code. Before these steps: `harfrust` 336 KB, `zeno` 278, `core` 271, `aratu-ui` 220,
-`skrifa` 206, `read-fonts` 133, `std` 125, `aratu-shell` 112, `zune-jpeg` 95, `cosmic-text` 81, `jni`
-76, `aratu-text` 60, `taffy` 56. Another 370 KB are tables, 73 of them the Unicode data of
+`skrifa` 206, `read-fonts` 133, `std` 125, `aratu-shell` 112, `zune-jpeg` 95, `cosmic-text` 81,
+`jni` 76, `aratu-text` 60, `taffy` 56. Another 370 KB are tables, 73 of them the Unicode data of
 `harfrust`, and 200 KB are what unwinds the stack for a crash report.

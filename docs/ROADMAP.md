@@ -155,6 +155,10 @@ The goals beyond the phases:
 
 ## Phase 6 — Startup from a ready-made frame
 
+- [x] Android: the first frame drawn while the system makes the window (ADR-0033)
+- [x] Android: the functions that run side by side in the library, for less of it to be read and to
+  stay in memory (ADR-0079)
+- [ ] The same on Apple systems, and a profile for the compiler
 - [ ] Snapshot of the scene and the atlas, memory-mapped at startup
 - [ ] Shaders and static text prepared at build time
 - [ ] Benchmark: cold start against UIKit and Compose
@@ -168,7 +172,7 @@ The goals beyond the phases:
   only for what is too much to draw in each frame (ADR-0078). A phone whose driver fails stays on
   them, since Android 12
 - [ ] Culling and draw call assembly on the GPU
-- [ ] Tiles of a new screen drawn by several processors at once
+- [x] Tiles of a new screen drawn by several processors at once (ADR-0077)
 - [ ] Native views over surfaces, without Vulkan to cut their holes
 
 ## Phase 8 — Platform

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23
-**Version:** 2.1
+**Version:** 2.2
 
 ---
 
@@ -38,7 +38,12 @@ What makes it quick is that a row of a box has one color but at its ends:
   inside of a box.
 - What the box above hides is skipped, by the same plan as on a GPU (ADR-0056).
 
-It has one thread, and no code by hand for one kind of processor.
+**What is large is drawn by several threads** (version 2.2). The parts of a frame are cut in bands
+of 128 rows, which up to four threads take one by one. There is one more for each 300,000 pixels, so
+a small change starts none. They live for that frame only, and each has its own masks of shadows and
+corners. Letters and images are only read, and shared.
+
+It has no code by hand for one kind of processor.
 
 ## Alternatives Considered
 
@@ -56,17 +61,18 @@ It has one thread, and no code by hand for one kind of processor.
 
 ## Consequences
 
-A whole screen of 1080 by 2424 at a scale of 2.625, on one core of an M4, medians in ms:
+A whole screen of 1080 by 2424 at a scale of 2.625, medians in ms, with one thread and with four, on
+the fast cores of an M4 and on its slow ones (`taskpolicy -b`), which are nearer to a cheap phone's:
 
-| Screen of xplat-benchmarks, size M | Time |
-| --- | ---: |
-| nested-chain | 0.29 |
-| text-flow | 0.50 |
-| grid-dashboard | 0.69 |
-| flex-wrap-tiles | 0.84 |
-| tree-fanout | 1.07 |
-| A plain page | 1.60 |
-| styled-cards | 1.61 |
+| Screen of xplat-benchmarks, size M | One | Four | One, slow | Four, slow |
+| --- | ---: | ---: | ---: | ---: |
+| nested-chain | 0.26 | 0.17 | 1.9 | 1.1 |
+| text-flow | 0.51 | 0.15 | 3.9 | 0.6 |
+| grid-dashboard | 0.70 | 0.28 | 7.2 | 2.0 |
+| flex-wrap-tiles | 0.83 | 0.28 | 6.7 | 1.9 |
+| tree-fanout | 1.04 | 0.44 | 7.2 | 2.2 |
+| A plain page | 1.86 | 0.41 | 11.7 | 2.8 |
+| styled-cards | 1.89 | 0.40 | 13.9 | 2.8 |
 
 - Against Metal at most 1.24% of the channels of a screen are off by one level, and none by two to
   five. 9 to 11 of 10.5 million are off by more, at the edges of the cards that are turned.
@@ -74,8 +80,9 @@ A whole screen of 1080 by 2424 at a scale of 2.625, on one core of an M4, median
   255 at most. The test keeps 3,000 of them.
 - **What a box can look like is written twice**, in WGSL and in Rust. A conformance case for each
   new look is what keeps them alike.
-- A cheap phone was not measured. Its cores are several times slower than the M4's, so a whole
-  screen per frame is not for scrolling there.
+- A cheap phone was not measured. A whole screen takes the slow cores up to a third of a frame at
+  120 Hz with four threads, which is for a screen that opens and not for one that scrolls.
+- To start a thread takes 0.02 to 0.1 ms, which is what 300,000 pixels have to be worth.
 - An app has it in its library only if it uses it. On Android every app does (ADR-0078).
 - Images and letters are read from the scene's memory, which it shares (ADR-0031).
 

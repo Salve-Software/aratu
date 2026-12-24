@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -26,8 +26,9 @@ scene that stay where they are go together. One that moves, scrolls or fades lea
 own, with the layers that move along with it. Each group is a surface with a position, a crop and an
 opacity, so a frame in which a group only moves draws nothing.
 
-A tile is as wide as the window and a quarter as tall. It is nothing, one color, which takes no
-memory, or a buffer around what is painted in it.
+A tile is as wide as the window and a quarter as tall. It is nothing, one color in a part of it,
+which takes no memory, or a buffer around what is painted in it. The color behind the whole scene is
+a surface of its own, so that a group looks the same wherever it goes.
 
 **What changed is drawn again, and no more.** The copy of the scene tells what each slot had and has
 (ADR-0077), so a tile draws the part of it that looks different. The system reads a buffer for one or
@@ -37,6 +38,12 @@ frame, and each one knows what it lacks.
 **A layer gets its own surface when that saves drawing.** One that covers a sixteenth of the window
 gets it at its first step, a smaller one at its second. One whose content is drawn again anyway does
 not: the layout moves a text field that way, with its text, box and clip.
+
+**A page is drawn once as it opens** (version 1.1). A layer on a track is known to move before it
+does, so its group is there from the first frame. Its content is drawn for the pixels it comes to
+rest at, and is the same when the group goes back into another. Groups that part or join take over
+the tiles that save the most drawing, and what an opaque layer covers is not drawn again. All that
+is new in a frame goes to several threads together (ADR-0077).
 
 **At rest there is less.** Between frames the tile about to come in sight is drawn. After a second
 without a frame the layers that stopped go back together, and every buffer that is not on the screen
@@ -54,7 +61,10 @@ within 20 seconds keeps it for twice as long, up to a minute.
 
 **The window has a blank buffer.** Without one it gets no touches and no screen reader sees it. A
 smaller one scales the surfaces over it. So it is as large as the window, in the format with the
-fewest bytes, and nothing is written in it.
+fewest bytes, and nothing is written in it. It comes after the first frame, which does not need it.
+
+**The first frame is drawn before there is a window** (version 1.1, ADR-0033). Drawing needs buffers
+only. The surfaces are made when the window comes, which is all that is left to do by then.
 
 `Backend::Vulkan` draws everything with Vulkan, and `Backend::Layers` nothing. Before Android 12 a
 surface cannot be placed inside of another, and Vulkan draws everything too.
@@ -91,6 +101,8 @@ surfaces of an hour before, with 3 repetitions:
 - **The keyboard:** in the compositor's own trace, 196 of 196 passes had it and the content at the
   same pixel, 8.3 ms apart. So did 503 of 503 with 120 taps at random, some mid-way. With Vulkan a
   slide had about 12 passes there, and now it has 33.
+- **A page that opens or closes** draws 3.0 million pixels in one frame, a window and a sixth. Before
+  version 1.1 it drew 13.5 to 15.8 million in six frames or more.
 - **There are two ways to draw on Android.** 2,000 random scenes and 500 random uses of an app look
   the same through surfaces as drawn whole, to 2 levels of 255, and the conformance tests hold both
   ways to the same pixels.
@@ -98,8 +110,8 @@ surfaces of an hour before, with 3 repetitions:
   it.
 - **An app that needed Vulkan once keeps some of its memory:** 7 MB on the emulator, in the driver.
 - **The compositor has more surfaces to put together.** A phone with too few planes for them uses the
-  GPU for it. No phone was at hand to measure that, nor how a slow processor does with the first
-  frame of a screen, which is a whole window to draw: 0.3 to 1.8 ms on the M4.
+  GPU for it. No phone was at hand to measure that. A whole window takes the slow cores of an M4 0.6
+  to 2.8 ms to draw (ADR-0077), which is the nearest we have to a cheap phone.
 - The blank buffer takes 5.2 MB of graphics memory on a window of 1080 by 2424, and a tile 2.8. A
   swapchain takes 31.
 
@@ -107,6 +119,7 @@ surfaces of an hour before, with 3 repetitions:
 
 - [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
   [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
+  [ADR-0033](adr-0033-an-android-shell-of-our-own.md),
   [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),
   [ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md),
   [ADR-0077](adr-0077-a-scene-drawn-by-the-processor.md)

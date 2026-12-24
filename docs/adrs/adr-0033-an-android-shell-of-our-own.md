@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -43,7 +43,13 @@ winit used underneath.
 - **The GPU opens with the process** (version 1.4). `AratuApplication`, which the manifest names and
   the system makes before any activity, loads the library and starts the thread that draws, and the
   first activity takes it. Nothing is started in a process that is not for something to show. An
-  app with an application of its own calls the same from there, or goes without.
+  app with an application of its own calls the same from there, or goes without. Since version 1.5
+  the library is loaded on a thread, and the main one goes on to the activity.
+- **The first frame is drawn before there is a window** (version 1.5). The app is mounted when the
+  activity resumes, after it got its saved state back, for the size and the edges that
+  `getCurrentWindowMetrics` gives. The thread that draws has made the memory for a window of tiles
+  by then, and draws the frame (ADR-0078). When the window comes, the frame only has to be shown. If
+  it is another than the one expected, the app is laid out again. Native views wait for the window.
 
 Since version 1.1 the loop's thread no longer draws: it hands the scene to another (ADR-0037). Since
 version 1.2 that thread also gets the GPU ready, with a Vulkan backend of our own (ADR-0039).
@@ -61,10 +67,10 @@ winit stays on the desktop and is no longer built for Android.
 - **Touches delivered by Java.** They would carry their history and let a view tree see them first,
   which TalkBack needs, at the cost of a call through JNI per event. The input queue stays until
   there is a reason to pay it.
-- **Mounting while the window is made** (version 1.3), with the size and edges `WindowMetrics` has
-  before there is a surface. Mounting left the way to the first frame, and making the swapchain,
-  30 to 50 ms on the emulator, took its place: 30 cold starts of each in turns gave 226 ms with it
-  and 218 without. A phone, whose swapchain comes sooner and whose mount takes longer, is untried.
+- **Mounting while the window is made, when Vulkan drew** (version 1.3). Mounting left the way to the
+  first frame, and making the swapchain, 30 to 50 ms on the emulator, took its place: 30 cold starts
+  of each in turns gave 226 ms with it and 218 without. Surfaces have no swapchain, and version 1.5
+  does it.
 - **The GPU opened as the class of the activity loads** (version 1.4), with no line in the manifest.
   The system makes the application 25 to 60 ms before that.
 
@@ -99,6 +105,19 @@ in 184 where it took 220, medians of 16 starts of each build in turns on the sam
 -W`. In the second run the same inbox in Views took 218. The surface is made without asking which
 formats it takes, for every window of Android takes the one it is drawn in (`swapchain.cpp`, from
 Android 11 to `main`); the two calls took 20 ms of the 67 that getting the window ready did.
+
+With the first frame drawn before the window (version 1.5), two builds beside each other, in turns:
+
+| Start of the inbox, `am start -W`, ms | Before | After | Difference |
+| --- | ---: | ---: | ---: |
+| Buffers made while the activity starts, 155 of each | 105 to 130 | 97 to 123 | -3.0 ± 1.8 |
+| The app mounted and drawn before the window, 30 of each | 131 | 114 | -15.8 ± 3.6 |
+| Four buffers and the library on a thread, 70 of each | 85 | 80 | -4 ± 2.4 |
+
+From the binding of the process to the first frame on its way to the screen, medians of 7 and 8
+traced starts: 84 ms before, 67 after, and 111 for the same inbox in Views. The size and the edges
+that were expected were those that came in portrait, in both landscapes, and with three buttons for
+the navigation. In a part of the screen they were not tried.
 
 ## References
 

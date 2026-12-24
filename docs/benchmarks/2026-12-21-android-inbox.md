@@ -94,8 +94,9 @@ there uses. A phone's is shared with the compositor and the apps that draw with 
 The processor draws the screen in tiles and SurfaceFlinger moves them; Vulkan is not loaded
 (ADR-0078). Commit `2f8a501`, `--reps 7 --seconds 5`. Two things are measured in another way since
 then: the frames are those of the whole screen, for a surface with a buffer of its own shows none
-while it moves, and loops of the lowest priority keep the four processors of the emulator busy. A Mac
-moves an emulator with little to do to its slow cores, where the app that works less took longer.
+while it moves, and loops of the lowest priority keep the four processors of the emulator busy. A
+Mac moves an emulator with little to do to its slow cores, where the app that works less took
+longer.
 
 | Measure | aratu | views |
 | --- | ---: | ---: |
@@ -107,16 +108,16 @@ moves an emulator with little to do to its slow cores, where the app that works 
 | Memory, PSS, MB | 16.1 (16.0 to 16.3) | 16.4 (16.4 to 16.5) |
 | APK, MB | 3.01 | 0.02 |
 
-With Vulkan, an hour before and beside Views again, three runs of each: 38 ms of process CPU a second
-and 17.9 MB, against 67 and 15.5. The memory of either app changes by 1 MB from one start of the
-emulator to the next, and by as much again right after it is installed, when all of its APK is still
-in memory, so only what ran in turns can be compared.
+With Vulkan, an hour before and beside Views again, three runs of each: 38 ms of process CPU a
+second and 17.9 MB, against 67 and 15.5. The memory of either app changes by 1 MB from one start of
+the emulator to the next, and by as much again right after it is installed, when all of its APK is
+still in memory, so only what ran in turns can be compared.
 
 A start 20 times in turns: 123 ms (113 to 128) against 130 (122 to 140) for Views. Without the loops
 it was 105 against 92.
 
-Where the memory differs, in KB of PSS by file, right after installing, in a build that can be looked
-into:
+Where the memory differs, in KB of PSS by file, right after installing, in a build that can be
+looked into:
 
 | | aratu | views |
 | --- | ---: | ---: |
@@ -127,6 +128,30 @@ into:
 
 4,608 KB of either heap are the pipe of the emulator to the Mac, which any process that draws has. A
 phone has none.
+
+## Again, drawn before there is a window (2026-12-24)
+
+Three changes since: the first frame is drawn while the system makes the window (ADR-0033), the
+functions that run are side by side in the library (ADR-0079), and what the allocator keeps goes
+back at rest. Commit `212165c`, `--reps 7 --seconds 5`, after a boot. Both apps are now installed
+with `--no-incremental`. Without it `adb` leaves an APK in a file system of its own, whose pages are
+mapped one by one, and the library showed 1.1 MB less than it takes from a store.
+
+| Measure | aratu | views |
+| --- | ---: | ---: |
+| Start, ms | 87 (72 to 95) | 98 (87 to 121) |
+| Frames shown, a second | 44.2 (44.1 to 44.8) | 24.0 (23.8 to 24.0) |
+| Process CPU, ms a frame | 0.2 (0.1 to 0.2) | 1.4 (1.2 to 1.4) |
+| Process CPU, ms a second | 8 (6 to 10) | 34 (28 to 34) |
+| SurfaceFlinger CPU, ms a second | 30 (30 to 34) | 20 (18 to 20) |
+| Memory, PSS, MB | 17.0 (16.8 to 17.2) | 17.7 (17.6 to 17.8) |
+| APK, MB | 3.03 | 0.02 |
+
+A start 90 times in turns, before the window was drawn ahead, took 123 ms against 136 for Views, and
+that change took another 16 ± 4 off it.
+
+A message that opens draws 3.0 million pixels in one frame, and one that closes 3.1. The evening
+before they drew 13.5 and 15.8 million in six frames and more, the longest of 15 and 26 ms.
 
 ## Reading the first run
 
