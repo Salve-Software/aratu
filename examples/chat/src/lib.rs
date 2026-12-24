@@ -8,9 +8,9 @@ mod tests;
 use std::time::Duration;
 
 use aratu::{
-    Align, Config, Element, Error, Icon, Insets, KeyboardDismiss, Rgba, Role, Signal, Spring,
-    Transition, batch, column, effect, icon, light_dark, measured_list, memo, row, safe_area,
-    signal, text, text_area,
+    Align, Config, Element, Error, Icon, Insets, KeyboardDismiss, Rgba, Role, Shadow, Signal,
+    Spring, Transition, batch, column, effect, icon, light_dark, measured_list, memo, row,
+    safe_area, show, signal, text, text_area,
 };
 use support::{Arguments, script};
 
@@ -20,12 +20,14 @@ const USAGE: &str = "\
   --count N        messages in the conversation (default 2000)";
 
 const SEND: Icon = Icon::new(include_str!("../icons/send.svg"));
+const DOWN: Icon = Icon::new(include_str!("../icons/down.svg"));
 
 const ACCENT: Rgba = Rgba::hex(0x0d9488);
 const DARK_BACKGROUND: Rgba = Rgba::hex(0x0b1120);
 const SPRING: Spring = Spring::new(3.2, 1.0);
 const USUAL_HEIGHT: f32 = 62.0;
-const LOAD_OLDER_AT: f64 = 600.0;
+const LOAD_OLDER_WITHIN: f32 = 600.0;
+const NEAR_THE_END: f32 = 120.0;
 const TYPING_KEY: u64 = u64::MAX;
 const SCRIPT_INTERVAL: Duration = Duration::from_millis(2_500);
 
@@ -65,8 +67,9 @@ pub fn run(mut arguments: Arguments) -> Result<(), Error> {
 
 fn screen(conversation: Conversation) -> Element {
     let position = signal(f64::INFINITY);
+    let is_near_start = signal(false);
     effect(move || {
-        if position.get() < LOAD_OLDER_AT {
+        if is_near_start.get() {
             conversation.load_older();
         }
     });
@@ -77,7 +80,7 @@ fn screen(conversation: Conversation) -> Element {
             ..safe_area()
         })
         .child(header(conversation))
-        .child(messages(conversation, position))
+        .child(messages(conversation, position, is_near_start))
         .child(composer(conversation, position))
 }
 
@@ -102,7 +105,11 @@ fn header(conversation: Conversation) -> Element {
         .child(text(status).font_size(13.0).color(muted_color))
 }
 
-fn messages(conversation: Conversation, position: Signal<f64>) -> Element {
+fn messages(
+    conversation: Conversation,
+    position: Signal<f64>,
+    is_near_start: Signal<bool>,
+) -> Element {
     let Conversation {
         messages,
         is_answering,
@@ -112,12 +119,39 @@ fn messages(conversation: Conversation, position: Signal<f64>) -> Element {
     let key = move |index: usize| {
         messages.with(|messages| messages.get(index).map_or(TYPING_KEY, |message| message.id))
     };
-    measured_list(count, USUAL_HEIGHT, move |index| line(conversation, index))
+    let is_near_end = signal(true);
+    let lines = measured_list(count, USUAL_HEIGHT, move |index| line(conversation, index))
         .keys(key)
         .stick_to_end()
         .keyboard_dismiss(KeyboardDismiss::Interactive)
         .position(position)
+        .near_start(LOAD_OLDER_WITHIN, is_near_start)
+        .near_end(NEAR_THE_END, is_near_end)
+        .fill();
+    let down = show(move || !is_near_end.get(), move || down_button(position));
+    column()
         .flex(1.0)
+        .child(lines)
+        .child(down.absolute().right(14.0).bottom(12.0))
+}
+
+fn down_button(position: Signal<f64>) -> Element {
+    row()
+        .size(40.0, 40.0)
+        .center()
+        .radius(20.0)
+        .background(light_dark(Rgba::WHITE, Rgba::hex(0x263449)))
+        .shadow(Shadow {
+            color: Rgba::new(0, 0, 0, 50),
+            blur: 12.0,
+            offset: [0.0, 3.0],
+            ..Shadow::default()
+        })
+        .transition(Transition::fade().offset([0.0, 12.0]).spring(SPRING))
+        .accessibility_role(Role::Button)
+        .accessibility_label("Last message")
+        .on_tap(move || position.set(f64::INFINITY))
+        .child(icon(DOWN).font_size(20.0).color(muted_color))
 }
 
 fn line(conversation: Conversation, index: Signal<usize>) -> Element {

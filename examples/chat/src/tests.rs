@@ -79,3 +79,17 @@ fn a_message_is_deleted_by_holding_it() {
     app.settle();
     assert_eq!(app.read(), ["Marina", "online", "Message", "Send"]);
 }
+
+#[test]
+fn a_button_goes_back_to_the_last_message() {
+    let (mut app, conversation) = open(500);
+    assert!(app.find("Last message").is_none());
+    app.drag([200.0, 200.0], [200.0, 600.0], 0.4);
+    app.settle();
+    app.tap("Last message");
+    app.settle();
+    assert!(app.find("Last message").is_none());
+    let composer = app.find("Message").expect("the field").frame[1];
+    let bottom = bottom_of(&app, &words(conversation, 0));
+    assert!(bottom < composer && bottom > composer - 40.0);
+}
