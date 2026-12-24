@@ -133,12 +133,27 @@ impl Styles {
         if node < self.common.len() {
             return self.set(node, style);
         }
-        if node > self.common.len() {
-            let plain = Common::of(&Style::DEFAULT, NONE);
-            self.common.resize(node, plain);
-        }
+        self.reach(node);
         let rare = self.keep_rare(NONE, style);
         self.common.push(Common::of(style, rare));
+    }
+
+    pub(crate) fn reach(&mut self, len: usize) {
+        if len > self.common.len() {
+            let plain = Common::of(&Style::DEFAULT, NONE);
+            self.common.resize(len, plain);
+        }
+    }
+
+    pub(crate) fn copy(&mut self, node: usize, common: Common, rare: Option<Rare>) {
+        let before = self.common[node].rare;
+        let rare = if let Some(rare) = rare {
+            self.keep(before, rare)
+        } else {
+            self.vacate(before);
+            NONE
+        };
+        self.common[node] = Common { rare, ..common };
     }
 
     pub(crate) fn set(&mut self, node: usize, style: &Style) {

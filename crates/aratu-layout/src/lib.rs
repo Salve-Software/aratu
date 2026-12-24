@@ -1,5 +1,6 @@
 //! Flexbox layout in whole pixels, over nodes stored in columns, indexed by the caller's slots.
 
+mod cutting;
 mod flow;
 mod grid;
 mod style;
@@ -8,6 +9,7 @@ mod styles;
 mod tests;
 mod tree;
 
+pub use cutting::Cutting;
 pub use flow::{AvailableWidth, Measure};
 pub use style::{Align, Axis, Justify, Length, Lengths, Side, Style};
 pub use tree::Tree;

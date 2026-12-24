@@ -55,7 +55,7 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    const NEW: Self = Self {
+    pub(crate) const NEW: Self = Self {
         parent: NONE,
         first: NONE,
         last: NONE,
@@ -75,8 +75,8 @@ impl Node {
 /// A tree of nodes in columns, indexed by the caller's slots.
 #[derive(Default)]
 pub struct Tree {
-    nodes: Vec<Node>,
-    styles: Styles,
+    pub(crate) nodes: Vec<Node>,
+    pub(crate) styles: Styles,
     items: Vec<Item>,
     lines: Vec<Line>,
     changed: Vec<u32>,
@@ -102,6 +102,14 @@ impl Tree {
             self.nodes.push(new);
         }
         self.styles.insert(node, &style);
+    }
+
+    // Makes room for so many slots, if there is less.
+    pub(crate) fn reach(&mut self, len: usize) {
+        if len > self.nodes.len() {
+            self.nodes.resize(len, Node::NEW);
+            self.styles.reach(len);
+        }
     }
 
     /// Drops every slot from `len` on, and frees their memory.
