@@ -131,6 +131,7 @@ final class Controller: NSObject {
         if options.edit, let view = scroll.documentView as? NSTextView {
             let next = String(written[work.count % written.count])
             view.insertText(next, replacementRange: NSRange(location: work.count, length: 0))
+            view.scroll(.zero)
             return
         }
         let clip = scroll.contentView
