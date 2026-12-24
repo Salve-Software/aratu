@@ -61,7 +61,8 @@ pub(crate) fn surface_of(image: &aratu_scene::Image) -> Option<CFRetained<IOSurf
     }
     let stride = surface.bytes_per_row();
     let base: NonNull<u8> = surface.base_address().cast();
-    let rows = image.pixels().chunks_exact(image.width() as usize * 4);
+    let pixels = image.pixels();
+    let rows = pixels.chunks_exact(image.width() as usize * 4);
     for (row, texels) in rows.enumerate() {
         // SAFETY: the locked surface has a row of `stride` bytes for each one of the image, which is
         // as wide.

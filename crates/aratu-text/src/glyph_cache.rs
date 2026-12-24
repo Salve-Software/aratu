@@ -214,7 +214,7 @@ impl GlyphCache {
         };
         let cached = cached?;
         if let GlyphPixels::Color { image, .. } = cached.pixels {
-            self.color_bytes += images.get(image).map_or(0, |image| image.pixels().len());
+            self.color_bytes += images.get(image).map_or(0, Image::byte_len);
         }
         self.known.insert(on_pixel, Some(cached));
         Some(cached)
@@ -254,7 +254,7 @@ impl GlyphCache {
                 ..
             }) if !shown.contains(&image.slot()) => {
                 if let Some(gone) = scene.images.remove(*image) {
-                    self.color_bytes -= gone.pixels().len();
+                    self.color_bytes -= gone.byte_len();
                 }
                 false
             }

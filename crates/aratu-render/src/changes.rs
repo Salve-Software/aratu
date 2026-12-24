@@ -236,7 +236,7 @@ impl ChangeTracker {
             }
             if self.images[at].is_none() {
                 self.images[at] = Some(generation);
-                stats.add(image.pixels().len() as u64);
+                stats.add(image.byte_len() as u64);
                 changes.images.push((slot, image.clone()));
             }
         }

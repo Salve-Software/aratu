@@ -90,8 +90,9 @@ impl Pen<'_> {
         let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
         for (rect, style) in pictures.filter(|(rect, _)| paints_in(rect, &sight)) {
             if let Some(image) = self.images.image(style.image) {
-                let image = Texels::Picture(image);
-                textures::paint_picture(&mut self.canvas, &clip, mapping, *rect, style, image);
+                let (rgba, size) = (&image.pixels(), [image.width(), image.height()]);
+                let texels = Texels::Picture { rgba, size };
+                textures::paint_picture(&mut self.canvas, &clip, mapping, *rect, style, texels);
             }
         }
         let glyphs = layer.glyphs.rects().iter().zip(layer.glyphs.styles());

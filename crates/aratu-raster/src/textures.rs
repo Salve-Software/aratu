@@ -1,7 +1,7 @@
 //! Glyphs and pictures, which sample a texture.
 
 use aratu_render::AtlasMirror;
-use aratu_scene::{Corners, GlyphStyle, Image, ImageStyle, Rect};
+use aratu_scene::{Corners, GlyphStyle, ImageStyle, Rect};
 
 use crate::blend::{self, Color, pack, premultiplied, put};
 use crate::canvas::{Area, Canvas};
@@ -10,23 +10,23 @@ use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK};
 #[derive(Clone, Copy)]
 pub(crate) enum Texels<'a> {
     Letters(&'a AtlasMirror),
-    Picture(&'a Image),
+    Picture { rgba: &'a [u8], size: [u32; 2] },
 }
 
 impl<'a> Texels<'a> {
     fn size(&self) -> [u32; 2] {
         match self {
             Self::Letters(atlas) => atlas.size().into(),
-            Self::Picture(image) => [image.width(), image.height()],
+            Self::Picture { size, .. } => *size,
         }
     }
 
     fn row(&self, [x, y]: [u32; 2], width: u32) -> &'a [u8] {
         match self {
             Self::Letters(atlas) => atlas.texels().row([x, y], width),
-            Self::Picture(image) => {
-                let first = (y * image.width() + x) as usize * 4;
-                &image.pixels()[first..first + width as usize * 4]
+            Self::Picture { rgba, size } => {
+                let first = (y * size[0] + x) as usize * 4;
+                &rgba[first..first + width as usize * 4]
             }
         }
     }

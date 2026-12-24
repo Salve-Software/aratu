@@ -5,7 +5,7 @@ use std::sync::Arc;
 use aratu_image::{Decoder, Request, Size, Source};
 use aratu_net::{RequestHandle, Response};
 use aratu_reactive::untrack;
-use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
+use aratu_scene::{Corners, Image, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
@@ -270,7 +270,7 @@ impl Host {
         let ready = entries.filter(|other| other.origin == key.origin);
         let ready = ready.filter_map(|other| {
             let image = scene.images.get(self.image_ready(other)?)?;
-            Some((image.pixels().len(), other))
+            Some((image.byte_len(), other))
         });
         let largest = ready.max_by_key(|(bytes, _)| *bytes);
         largest.map(|(_, other)| other.clone())
@@ -295,8 +295,7 @@ impl Host {
             {
                 pictures.spare.remove(at);
                 if let LoadState::Ready(id) = entry.state {
-                    pictures.spare_bytes -=
-                        scene.images.get(id).map_or(0, |image| image.pixels().len());
+                    pictures.spare_bytes -= scene.images.get(id).map_or(0, Image::byte_len);
                 }
             }
             entry.users += 1;
@@ -390,7 +389,7 @@ impl Host {
             return;
         }
         if let LoadState::Ready(id) = entry.state {
-            pictures.spare_bytes += scene.images.get(id).map_or(0, |image| image.pixels().len());
+            pictures.spare_bytes += scene.images.get(id).map_or(0, Image::byte_len);
         }
         pictures.spare.push_back(key.clone());
         self.trim_spares(scene);
@@ -414,7 +413,7 @@ impl Host {
                 && let LoadState::Ready(id) = entry.state
                 && let Some(image) = scene.images.remove(id)
             {
-                pictures.spare_bytes -= image.pixels().len();
+                pictures.spare_bytes -= image.byte_len();
             }
         }
     }
@@ -437,7 +436,7 @@ impl Host {
             entry.asked = None;
             entry.state = match decoded.image {
                 Ok(image) => {
-                    let bytes = image.pixels().len();
+                    let bytes = image.byte_len();
                     let id = scene.images.insert(image);
                     if entry.users == 0 {
                         self.pictures.spare_bytes += bytes;
@@ -475,7 +474,7 @@ impl Host {
 fn key_of(source: &ImageSource, size: Size) -> ImageKey {
     let memory = |bytes: &[u8]| Origin::Memory(bytes.as_ptr() as usize, bytes.len());
     let origin = match source {
-        ImageSource::Pixels(image) => memory(image.pixels()),
+        ImageSource::Pixels(image) => Origin::Memory(image.address(), image.byte_len()),
         ImageSource::Static(bytes) => memory(bytes),
         ImageSource::Bytes(bytes) => memory(bytes),
         ImageSource::File(path) => Origin::File(path.clone()),

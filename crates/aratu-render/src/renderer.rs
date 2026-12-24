@@ -197,6 +197,13 @@ impl<T> Textures<T> {
         memory: &mut GpuMemory<G>,
         image: &Image,
     ) -> Result<HeldTexture<T>, G::Error> {
+        if let Some(texture) = memory.gpu.texture_over(image) {
+            return Ok(HeldTexture {
+                texture,
+                bytes: 0,
+                used: 0,
+            });
+        }
         let (width, height) = (image.width(), image.height());
         let mut held = memory.texture([width, height], TexelFormat::Color)?;
         let whole = AtlasRegion {
@@ -205,7 +212,7 @@ impl<T> Textures<T> {
             width,
             height,
         };
-        memory.fill(&mut held, whole, image.pixels())?;
+        memory.fill(&mut held, whole, &image.pixels())?;
         Ok(held)
     }
 

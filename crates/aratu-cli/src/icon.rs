@@ -29,7 +29,8 @@ impl Icon {
             [image.width(), image.height()] == [side; 2],
             "an icon is an SVG or a PNG of at least {LARGEST_SIDE} by {LARGEST_SIDE} pixels"
         );
-        let (texels, _) = image.pixels().as_chunks();
+        let pixels = image.pixels();
+        let (texels, _) = pixels.as_chunks();
         Ok(Pixels {
             side,
             texels: texels.to_vec(),

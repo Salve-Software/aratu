@@ -1,13 +1,46 @@
 //! The decoded images of a scene.
 
+use std::any::Any;
+use std::borrow::Cow;
+use std::fmt;
 use std::sync::Arc;
 
+/// The pixels of an image in memory that the system's compositor or the GPU reads in place.
+pub trait SharedPixels: Any + Send + Sync {
+    /// Copies them as `Image::new` takes them.
+    fn copy(&self) -> Vec<u8>;
+}
+
+#[derive(Clone)]
+enum Pixels {
+    Own(Arc<[u8]>),
+    Shared(Arc<dyn SharedPixels>),
+}
+
+impl PartialEq for Pixels {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Own(one), Self::Own(other)) => one == other,
+            (Self::Shared(one), Self::Shared(other)) => Arc::ptr_eq(one, other),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Pixels {}
+
 /// RGBA pixels with premultiplied alpha, in rows without padding.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Image {
     width: u32,
     height: u32,
-    pixels: Arc<[u8]>,
+    pixels: Pixels,
+}
+
+impl fmt::Debug for Image {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Image({} x {})", self.width, self.height)
+    }
 }
 
 impl Image {
@@ -20,8 +53,17 @@ impl Image {
         (width > 0 && height > 0 && pixels.len() == expected).then_some(Self {
             width,
             height,
-            pixels,
+            pixels: Pixels::Own(pixels),
         })
+    }
+
+    /// Makes an image of pixels that are elsewhere, for this size.
+    pub fn shared(width: u32, height: u32, pixels: Arc<dyn SharedPixels>) -> Self {
+        Self {
+            width,
+            height,
+            pixels: Pixels::Shared(pixels),
+        }
     }
 
     pub fn width(&self) -> u32 {
@@ -32,8 +74,33 @@ impl Image {
         self.height
     }
 
-    pub fn pixels(&self) -> &[u8] {
-        &self.pixels
+    /// Returns the pixels, copied if they are shared with the system.
+    pub fn pixels(&self) -> Cow<'_, [u8]> {
+        match &self.pixels {
+            Pixels::Own(pixels) => Cow::Borrowed(pixels),
+            Pixels::Shared(pixels) => Cow::Owned(pixels.copy()),
+        }
+    }
+
+    /// Returns where the pixels are, which images that have the same ones tell alike.
+    pub fn address(&self) -> usize {
+        match &self.pixels {
+            Pixels::Own(pixels) => pixels.as_ptr() as usize,
+            Pixels::Shared(pixels) => Arc::as_ptr(pixels).cast::<()>() as usize,
+        }
+    }
+
+    /// Returns the length of the pixels in bytes.
+    pub fn byte_len(&self) -> usize {
+        self.width as usize * self.height as usize * 4
+    }
+
+    /// Returns the pixels that are shared with the system, for the backend that put them there.
+    pub fn shared_pixels(&self) -> Option<&dyn Any> {
+        match &self.pixels {
+            Pixels::Own(_) => None,
+            Pixels::Shared(pixels) => Some(pixels.as_ref()),
+        }
     }
 }
 
@@ -63,7 +130,7 @@ pub struct Images {
 
 impl Images {
     pub fn insert(&mut self, image: Image) -> ImageId {
-        self.bytes += image.pixels.len();
+        self.bytes += image.byte_len();
         let slot = if let Some(slot) = self.free.pop() {
             self.slots[slot as usize] = Some(image);
             slot
@@ -82,7 +149,7 @@ impl Images {
         self.get(id)?;
         let slot = id.slot as usize;
         let image = self.slots[slot].take()?;
-        self.bytes -= image.pixels.len();
+        self.bytes -= image.byte_len();
         self.generations[slot] = self.generations[slot].wrapping_add(1);
         self.free.push(id.slot);
         self.removals += 1;
@@ -133,6 +200,29 @@ mod tests {
         assert!(Image::new(2, 2, vec![0; 16]).is_some());
         assert!(Image::new(2, 2, vec![0; 15]).is_none());
         assert!(Image::new(0, 2, vec![0; 0]).is_none());
+    }
+
+    #[test]
+    fn an_image_shared_with_the_system_is_as_one_that_is_not() {
+        struct Elsewhere;
+
+        impl SharedPixels for Elsewhere {
+            fn copy(&self) -> Vec<u8> {
+                vec![7; 24]
+            }
+        }
+
+        let own = Image::new(3, 2, vec![7; 24]).expect("valid size");
+        let shared = Image::shared(3, 2, Arc::new(Elsewhere));
+        assert_eq!(shared.pixels(), own.pixels());
+        assert_eq!(shared.byte_len(), own.byte_len());
+        assert_eq!(shared, shared.clone());
+        assert!(
+            shared
+                .shared_pixels()
+                .is_some_and(<dyn Any>::is::<Elsewhere>)
+        );
+        assert!(own.shared_pixels().is_none());
     }
 
     #[test]

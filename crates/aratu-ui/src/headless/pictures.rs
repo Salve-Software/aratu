@@ -82,7 +82,8 @@ fn difference(expected: &Image, shown: &Image) -> Option<String> {
             "it has {width} × {height} pixels, and the screen {now_wide} × {now_tall}"
         ));
     }
-    let [expected, shown] = [expected, shown].map(|image| image.pixels().chunks_exact(4));
+    let pixels = [expected.pixels(), shown.pixels()];
+    let [expected, shown] = pixels.each_ref().map(|pixels| pixels.chunks_exact(4));
     let is_other = |one: &[u8], other: &[u8]| {
         let mut channels = one.iter().zip(other);
         channels.any(|(one, other)| one.abs_diff(*other) > SLACK)

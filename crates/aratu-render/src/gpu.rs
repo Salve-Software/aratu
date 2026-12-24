@@ -1,6 +1,6 @@
 //! The interface a GPU API implements for the renderer.
 
-use aratu_scene::{AtlasRegion, Placement, Rgba, Transform};
+use aratu_scene::{AtlasRegion, Image, Placement, Rgba, Transform};
 use bytemuck::{Pod, Zeroable};
 
 use crate::{BoxShader, Viewport};
@@ -157,6 +157,11 @@ pub trait Gpu {
         size: [u32; 2],
         texels: TexelFormat,
     ) -> Result<Self::Texture, Self::Error>;
+
+    /// Returns a texture over the pixels of an image, if they are where this GPU reads them.
+    fn texture_over(&self, _: &Image) -> Option<Self::Texture> {
+        None
+    }
 
     /// Uploads texels to a region that no frame in flight samples.
     fn upload_texels(

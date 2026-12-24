@@ -542,7 +542,8 @@ mod tests {
             (-4..=4).contains(&left) && (20..=36).contains(&top),
             "{left}, {top}"
         );
-        let texels = image.pixels().chunks_exact(4);
+        let pixels = image.pixels();
+        let texels = pixels.chunks_exact(4);
         assert!(
             texels.clone().any(|texel| texel[3] == 255),
             "opaque in the middle"

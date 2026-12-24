@@ -51,7 +51,8 @@ mod tests {
             assert_eq!((image.width(), image.height()), (width, height), "{size:?}");
         }
         let image = decode(HALVES, Size::Within(100, 100)).expect("a drawing");
-        let texel = |x: usize, y: usize| &image.pixels()[(y * 100 + x) * 4..][..4];
+        let pixels = image.pixels();
+        let texel = |x: usize, y: usize| &pixels[(y * 100 + x) * 4..][..4];
         assert_eq!(texel(49, 25), [255, 0, 0, 255]);
         assert_eq!(texel(50, 25), [0, 0, 128, 128]);
     }
