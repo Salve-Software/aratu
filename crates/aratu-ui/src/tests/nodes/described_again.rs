@@ -1,0 +1,220 @@
+//! An element that is described again keeps its place and what goes on in it.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use aratu_scene::{Layer, QuadKind};
+
+use super::super::{BLUE, GREEN, RED, quad_at};
+use super::{card, screen};
+use crate::host::native_views;
+use crate::{
+    Headless, NativeView, Node, Shadow, column, memo, native, on_cleanup, row, scroll, signal,
+    text, text_input,
+};
+
+fn fill(app: &Headless, y: f32) -> crate::Rgba {
+    quad_at(app.scene(), 50.0, y).1.fill
+}
+
+fn top(node: Node) -> f32 {
+    node.frame().expect("it is there").y
+}
+
+#[test]
+fn it_keeps_its_children_and_how_far_it_scrolled() {
+    let (mut app, all) = screen();
+    let rows = Node::new(scroll().height(100.0).background(GREEN));
+    let lines: Vec<_> = (0..20).map(|_| card(20.0)).collect();
+    for line in &lines {
+        rows.append(*line);
+    }
+    all.append(rows);
+    all.append(card(10.0));
+    app.settle();
+    app.drag([50.0, 90.0], [50.0, 40.0], 0.5);
+    app.settle();
+    let scrolled = top(lines[0]);
+    assert!(scrolled < -30.0);
+    rows.describe(scroll().height(200.0).padding(5.0).background(BLUE));
+    assert_eq!(top(lines[0]), scrolled + 5.0);
+    app.settle();
+    assert_eq!(top(lines[0]), scrolled + 5.0);
+    let edge = quad_at(app.scene(), 2.0, 150.0);
+    assert_eq!((edge.0.h, edge.1.fill), (200.0, BLUE));
+    rows.describe(column());
+    app.settle();
+    assert_eq!([lines[0], lines[1]].map(top), [0.0, 20.0]);
+    rows.describe(scroll().height(100.0));
+    app.settle();
+    assert_eq!(top(lines[0]), 0.0);
+    assert!(app.scene().hit_test(50.0, 115.0).is_none());
+}
+
+#[test]
+fn a_field_keeps_its_focus_and_what_is_written_in_it() {
+    let (mut app, all) = screen();
+    let (value, sent) = (
+        signal("one".to_string()),
+        Rc::new(RefCell::new(String::new())),
+    );
+    let field = Node::new(text_input(value).size(200.0, 30.0));
+    all.append(field);
+    app.settle();
+    app.tap_at(150.0, 15.0);
+    app.type_text(" two");
+    let told = Rc::clone(&sent);
+    let submit = move |words: &str| *told.borrow_mut() = words.to_string();
+    field.describe(text_input(value).font_size(30.0).on_submit(submit));
+    let height = field.frame().expect("it is there").h;
+    app.settle();
+    assert!(height > 30.0 && field.frame().expect("it is there").h == height);
+    app.type_text(" three");
+    app.press_key(aratu_shell::Key::Enter, aratu_shell::Modifiers::default());
+    assert_eq!(value.get(), "one two three");
+    assert_eq!(*sent.borrow(), "one two three");
+}
+
+#[test]
+fn what_it_did_and_read_before_ends() {
+    let (mut app, all) = screen();
+    let (count, ended, taps) = (signal(1), Rc::new(Cell::new(0)), Rc::new(Cell::new([0, 0])));
+    let tap = |which: usize| {
+        let taps = Rc::clone(&taps);
+        move || {
+            let mut all = taps.get();
+            all[which] += 1;
+            taps.set(all);
+        }
+    };
+    let gone = Rc::clone(&ended);
+    let card = Node::build(move || {
+        let twice = memo(move || count.get() * 2);
+        on_cleanup(move || gone.set(gone.get() + 1));
+        column()
+            .height(move || 20.0 * count.get() as f32)
+            .child(text(move || format!("{} crabs", twice.get())))
+    });
+    card.describe(column().on_tap(tap(0)));
+    all.append(card);
+    app.settle();
+    app.tap_at(50.0, 10.0);
+    let height = move || 30.0 * count.get() as f32;
+    card.describe(column().on_tap(tap(1)).height(height).background(RED));
+    app.settle();
+    app.tap_at(50.0, 10.0);
+    assert_eq!(taps.get(), [1, 1]);
+    count.set(3);
+    app.settle();
+    assert_eq!(card.frame().expect("it is there").h, 90.0);
+    assert_eq!(app.read(), ["6 crabs"], "what is in it still reads");
+    card.describe(column().height(10.0));
+    app.settle();
+    count.set(4);
+    app.settle();
+    assert_eq!(card.frame().expect("it is there").h, 10.0);
+    assert_eq!((app.read(), ended.get()), (vec!["8 crabs".to_string()], 0));
+    card.remove();
+    app.settle();
+    assert_eq!(ended.get(), 1);
+}
+
+#[test]
+fn its_shadow_and_its_color_follow_the_signals_of_the_new_one() {
+    let (mut app, all) = screen();
+    let (is_on, one) = (signal(false), card(30.0));
+    all.append(one);
+    app.settle();
+    let color = move || if is_on.get() { GREEN } else { BLUE };
+    let shadow = move || Shadow {
+        blur: 5.0,
+        color: color(),
+        ..Shadow::default()
+    };
+    let shades = |app: &Headless| {
+        let layers = app.scene().order().iter();
+        let styles = layers.flat_map(|layer| app.scene()[*layer].quads.styles());
+        let shades = styles.filter(|style| matches!(style.kind(), QuadKind::Shadow { .. }));
+        shades.map(|style| style.fill).collect::<Vec<_>>()
+    };
+    one.describe(row().height(30.0).background(color).shadow(shadow));
+    app.settle();
+    assert_eq!((fill(&app, 10.0), shades(&app)), (BLUE, vec![BLUE]));
+    is_on.set(true);
+    app.settle();
+    assert_eq!((fill(&app, 10.0), shades(&app)), (GREEN, vec![GREEN]));
+    one.describe(row().height(30.0).background(RED));
+    is_on.set(false);
+    app.settle();
+    let left = shades(&app)
+        .into_iter()
+        .filter(|shade| shade.0[3] > 0)
+        .count();
+    assert_eq!((fill(&app, 10.0), left), (RED, 0));
+}
+
+#[test]
+fn a_hosted_view_stays_the_one_it_was() {
+    let (mut app, all) = screen();
+    let hosted = Node::new(native(NativeView::default()).size(40.0, 40.0));
+    all.append(hosted);
+    app.settle();
+    assert_eq!(native_views::take_native_view_changes().len(), 1);
+    hosted.describe(native(NativeView::default()).size(60.0, 40.0).radius(5.0));
+    app.settle();
+    assert!(native_views::take_native_view_changes().is_empty());
+    let layers = app.scene().order().iter().map(|layer| &app.scene()[*layer]);
+    let views: Vec<_> = layers.filter_map(Layer::native_view).collect();
+    assert_eq!(
+        (views[0].rect.w, views[0].style.corner_radius()),
+        (60.0, 5.0)
+    );
+    hosted.describe(row().size(60.0, 40.0));
+    app.settle();
+    assert_eq!(native_views::take_native_view_changes().len(), 1);
+}
+
+#[test]
+fn a_text_changes_its_words_and_its_style_at_once() {
+    let (mut app, all) = screen();
+    let words = Node::new(text("the crab").font_size(10.0));
+    words.describe(text("the crab").font_size(12.0));
+    all.append(words);
+    app.settle();
+    let size = |node: Node| {
+        let frame = node.frame().expect("it is there");
+        [frame.w, frame.h]
+    };
+    let [_, small] = size(words);
+    words.describe(text("the crabs").font_size(24.0));
+    let [_, large] = size(words);
+    assert!(large > 1.8 * small);
+    app.settle();
+    assert_eq!(
+        (app.read(), size(words)[1]),
+        (vec!["the crabs".into()], large)
+    );
+}
+
+#[test]
+#[should_panic(expected = "keeps its children")]
+fn it_is_described_without_children() {
+    let (mut app, all) = screen();
+    all.append(card(9.0));
+    app.settle();
+    let outer = card(9.0);
+    outer.describe(column().child(text("inside")));
+}
+
+#[test]
+#[should_panic(expected = "a text stays a text")]
+fn a_text_does_not_become_a_box() {
+    Node::new(text("words")).describe(column());
+}
+
+#[test]
+#[should_panic(expected = "hold it with `Node::new`")]
+fn what_was_described_in_another_is_not_described_apart() {
+    let (_app, all) = screen();
+    all.describe(column());
+}

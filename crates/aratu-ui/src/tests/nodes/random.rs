@@ -96,9 +96,8 @@ fn compare(what: &str, here: &Marks, anew: &Marks) -> Result<(), String> {
 fn with_a_stance_for_each_pane(plan: &Plan, live: &Live) -> Plan {
     let mut plan = plan.clone();
     plan.for_each(&mut |it| {
-        if testing::has_pane(live.nodes[&it.id]) {
-            it.stance.get_or_insert(Stance::AT_REST);
-        }
+        let has_pane = testing::has_pane(live.nodes[&it.id]);
+        it.stance = has_pane.then(|| it.stance.unwrap_or(Stance::AT_REST));
     });
     plan
 }

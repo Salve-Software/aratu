@@ -1,13 +1,92 @@
 //! The box of an element that is changed by hand, also when the element had none.
 
-use aratu_scene::{LayerId, QuadStyle, Scene};
+use aratu_scene::{LayerId, QuadKind, QuadStyle, Rgba, Scene};
 
 use crate::element::content::Content;
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
 impl Host {
-    pub(super) fn paint(&mut self, target: NodeRef, change: impl FnOnce(QuadStyle) -> QuadStyle) {
+    pub(super) fn fill(&mut self, target: NodeRef, color: Rgba) {
+        let Some(node) = self.live(target) else {
+            return;
+        };
+        let style = self.boxes.styles[node];
+        if style.kind() == QuadKind::Box {
+            return self.paint(target, |mut style| {
+                style.fill = color;
+                style
+            });
+        }
+        let nothing = QuadStyle::fill(Rgba::TRANSPARENT);
+        let line = self
+            .outer_line(node)
+            .map(|line| std::mem::replace(line, nothing));
+        let line = line.unwrap_or(nothing);
+        let plain = QuadStyle::fill(color).border(line.border_width(), line.border_color);
+        let plain = plain.radius(style.corner_radius()).corners(style.rounded());
+        self.paint(target, |_| plain);
+    }
+
+    pub(super) fn border(&mut self, target: NodeRef, width: f32, color: Rgba) {
+        let Some(node) = self.live(target) else {
+            return;
+        };
+        let style = self.boxes.styles[node];
+        if style.kind() == QuadKind::Box {
+            return self.paint(target, |style| style.border(width, color));
+        }
+        let next = QuadStyle::fill(Rgba::TRANSPARENT).border(width, color);
+        let next = next.radius(style.corner_radius()).corners(style.rounded());
+        if let Some(line) = self.outer_line(node) {
+            *line = next;
+        } else if self.drafts.is_waiting(node) {
+            self.drafts.set_outer_line(node, next);
+        } else {
+            self.edits.lined.push((target, next));
+        }
+    }
+
+    pub(super) fn round(&mut self, target: NodeRef, radius: f32) {
+        self.paint(target, |style| style.radius(radius));
+        let node = self.live(target);
+        if let Some(line) = node.and_then(|node| self.outer_line(node)) {
+            *line = line.radius(radius);
+        }
+    }
+
+    // The border of a gradient, which has none of its own.
+    fn outer_line(&mut self, node: usize) -> Option<&mut QuadStyle> {
+        if self.drafts.is_waiting(node) {
+            return self.drafts.outer_line(node);
+        }
+        let mut lined = self.edits.lined.iter_mut();
+        if let Some((_, line)) = lined.find(|(lined, _)| lined.node == node) {
+            return Some(line);
+        }
+        if let Some(renewal) = self.edits.renewals.get_mut(&node) {
+            return renewal.outer_line();
+        }
+        self.boxes.border_to_change(node)
+    }
+
+    pub(super) fn give_line(&mut self, scene: &mut Scene, node: usize, line: QuadStyle) {
+        let layer = self.layer_of_quads(node);
+        let Some(layer) = layer.filter(|_| line.border_width() > 0.0) else {
+            return;
+        };
+        self.boxes.changed_decorations.push(node);
+        self.nodes.noted[node] = true;
+        if let Some(shown) = self.boxes.border_to_change(node) {
+            *shown = line;
+            return;
+        }
+        let quad = self.insert_quad(scene, layer, node, line);
+        self.boxes.add_border(layer, node, (quad, line));
+        self.raise_inside(scene, node, layer);
+    }
+
+    fn paint(&mut self, target: NodeRef, change: impl FnOnce(QuadStyle) -> QuadStyle) {
         let Some(node) = self.live(target) else {
             return;
         };
@@ -17,6 +96,9 @@ impl Host {
         let is_seen = style.fill.0[3] > 0 || style.border_width() > 0.0;
         if self.drafts.is_waiting(node) {
             return self.drafts.give_box(node, is_seen);
+        }
+        if let Some(renewal) = self.edits.renewals.get_mut(&node) {
+            renewal.give_box(is_seen);
         }
         if style == before {
             return;
@@ -41,6 +123,16 @@ impl Host {
         around.find_map(|around| self.layer_of_quads(around))
     }
 
+    pub(super) fn layer_under_content(&mut self, scene: &mut Scene, node: usize) -> LayerId {
+        let pane = self.painted_in(node);
+        let layer = match self.layer_around(node, pane) {
+            Some(layer) => layer,
+            None => self.lowest_layer(scene, pane),
+        };
+        self.panes.painted[layer.index()] += 1;
+        layer
+    }
+
     pub(super) fn give_box(&mut self, scene: &mut Scene, node: usize) {
         if self.boxes.quads[node].is_some() {
             return;
@@ -51,12 +143,7 @@ impl Host {
             self.move_box(scene, node, layer);
             layer
         } else {
-            let pane = self.painted_in(node);
-            let layer = match self.layer_around(node, pane) {
-                Some(layer) => layer,
-                None => self.lowest_layer(scene, pane),
-            };
-            self.panes.painted[layer.index()] += 1;
+            let layer = self.layer_under_content(scene, node);
             self.add_box_in(scene, layer, node);
             layer
         };
@@ -66,7 +153,7 @@ impl Host {
         self.pending.layout = true;
     }
 
-    fn raise_inside(&mut self, scene: &mut Scene, root: usize, layer: LayerId) {
+    pub(super) fn raise_inside(&mut self, scene: &mut Scene, root: usize, layer: LayerId) {
         let mut pending: Vec<usize> = self.nodes.tree.children(root).collect();
         while let Some(node) = pending.pop() {
             if self.panes.moved[node].is_some() {

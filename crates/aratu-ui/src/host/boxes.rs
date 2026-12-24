@@ -153,6 +153,24 @@ pub(super) struct Boxes {
     pub(super) changed_decorations: Vec<usize>,
 }
 
+impl Boxes {
+    pub(super) fn border_to_change(&mut self, node: usize) -> Option<&mut QuadStyle> {
+        let (_, line) = self.decorations.get_mut(&node)?.border.as_mut()?;
+        self.changed_decorations.push(node);
+        Some(line)
+    }
+
+    pub(super) fn add_border(&mut self, layer: LayerId, node: usize, line: (QuadId, QuadStyle)) {
+        let trim = self.decorations.entry(node).or_insert(Decoration {
+            layer,
+            shadow: None,
+            border: None,
+            edges: Vec::new(),
+        });
+        trim.border = Some(line);
+    }
+}
+
 impl Host {
     pub(super) fn add_box(&mut self, scene: &mut Scene, pane: usize, node: usize) {
         let layer = self.layer_for(scene, pane);
@@ -178,6 +196,18 @@ impl Host {
         } else {
             self.layer_for(scene, pane)
         };
+        self.add_decorated_box_in(scene, (layer, node), has_box, spec, border, bindings);
+    }
+
+    pub(super) fn add_decorated_box_in(
+        &mut self,
+        scene: &mut Scene,
+        (layer, node): (LayerId, usize),
+        has_box: bool,
+        spec: DecorationSpec,
+        border: Option<QuadStyle>,
+        bindings: &mut Vec<Binding>,
+    ) {
         let shadow = spec.shadow.map(|shadow| {
             let (shadow, read) = shadow.split(Shadow::default());
             bindings.extend(read.map(|read| Binding::Shadow(node, read)));

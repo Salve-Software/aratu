@@ -14,6 +14,7 @@ use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::bindings::Binding;
+use super::edits::describing::Words;
 use super::handles::Handles;
 use super::labels::Label;
 use crate::clock;
@@ -104,6 +105,43 @@ impl Host {
             self.set_field_value(node, text);
             self.follow_spans(words);
         }
+    }
+
+    pub(super) fn show_text_of_field(&mut self, node: usize, inside: usize) {
+        let shown = self.fields.by_node.get(&node).map(Field::shown_text);
+        let has_label = self.labels.of_node[inside].is_some();
+        let words = (!has_label)
+            .then(|| self.nodes.tree.first_child(inside))
+            .flatten();
+        if let Some(shown) = shown {
+            self.set_text(words.unwrap_or(inside), shown);
+        }
+    }
+
+    // The text in it is new, and what was being written goes on.
+    pub(super) fn renew_field(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        spec: FieldSpec,
+        words: Words,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let Some(before) = self.fields.by_node.remove(&node) else {
+            return;
+        };
+        let before = before.without_marks(scene, &mut self.boxes.by_quad);
+        self.remove(scene, words.old);
+        let pane = self.pane_inside(node);
+        bindings.append(&mut self.mount_draft(scene, pane, words.new, None));
+        self.touch(words.new);
+        self.add_field(node, spec, bindings);
+        if let Some(field) = self.fields.by_node.get_mut(&node) {
+            field.go_on_from(before);
+        }
+        self.show_field(node);
+        self.fields.stale = true;
+        self.fields.revealing |= self.fields.focused == Some(node);
     }
 
     pub(super) fn follow_spans(&mut self, words: usize) {

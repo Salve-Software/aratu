@@ -171,6 +171,26 @@ impl Host {
         spans
     }
 
+    // Shows in a label what was just shaped for its element in another.
+    pub(super) fn rewrite_label(&mut self, node: usize, label: usize) {
+        let Some(new) = self.labels.of_node[node].replace(label) else {
+            return;
+        };
+        if let Ok([Some(shown), Some(next)]) = self.labels.all.get_disjoint_mut([label, new]) {
+            let (one, other) = (&shown.paragraph, &next.paragraph);
+            let has_words = one.text() == other.text() && one.icon() == other.icon();
+            let is_plain = !(one.has_spans() || other.has_spans());
+            if !(is_plain && has_words && one.style() == other.style()) {
+                std::mem::swap(&mut shown.paragraph, &mut next.paragraph);
+                (shown.written, shown.shown_for) = (next.written, None);
+                self.nodes.tree.mark_dirty(node);
+                self.touch(node);
+                self.pending.layout = true;
+            }
+        }
+        self.drop_label(new);
+    }
+
     pub(super) fn add_label(&mut self, scene: &mut Scene, pane: usize, node: usize) {
         let Some(index) = self.labels.of_node[node] else {
             return;
@@ -232,9 +252,12 @@ impl Host {
     }
 
     pub(super) fn free_label(&mut self, node: usize) {
-        let Some(index) = self.labels.of_node[node].take() else {
-            return;
-        };
+        if let Some(index) = self.labels.of_node[node].take() {
+            self.drop_label(index);
+        }
+    }
+
+    fn drop_label(&mut self, index: usize) {
         self.labels.spots[index] = Spot::default();
         if let Some(label) = &mut self.labels.all[index] {
             label.glyphs.clear();

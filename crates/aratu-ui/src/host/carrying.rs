@@ -82,7 +82,7 @@ impl Host {
     }
 
     // What is in a pane with no corner of its own is written from another one now.
-    fn touch_inside(&mut self, root: usize) {
+    pub(super) fn touch_inside(&mut self, root: usize) {
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
             self.touch(node);

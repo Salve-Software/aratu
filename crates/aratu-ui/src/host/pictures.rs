@@ -144,6 +144,23 @@ impl Host {
         self.track_item(pane, CulledItem::Image(node));
     }
 
+    pub(super) fn change_picture(
+        &mut self,
+        node: usize,
+        spec: ImageSpec,
+        bindings: &mut Vec<Binding>,
+    ) {
+        match spec.source {
+            Prop::Fixed(source) => self.set_image(node, source),
+            Prop::Reactive(read) => bindings.push(Binding::Image(node, read)),
+        }
+        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
+        if let Some(shown) = shown {
+            shown.fit = spec.fit;
+            self.pictures.changed.push(node);
+        }
+    }
+
     pub(super) fn move_picture(
         &mut self,
         scene: &mut Scene,

@@ -20,6 +20,7 @@ pub(super) enum Step {
     Round(u32, f32),
     Pad(u32, f32),
     LayOut(u32, Look),
+    Describe(u32, Kind, Look, Option<Stance>),
     Ask,
     Draw,
 }
@@ -59,6 +60,10 @@ impl Random {
             border: (self.pick(&[0.0, 0.0, 1.0, 4.0]), self.color()),
             radius: self.pick(&[0.0, 0.0, 6.0]),
             is_raised: self.below(6) == 0,
+            is_shaded: self.below(8) == 0,
+            is_cut: self.below(6) == 0,
+            is_tapped: self.below(8) == 0,
+            is_loud: self.below(4) == 0,
         }
     }
 
@@ -108,7 +113,7 @@ impl Random {
     fn step(&mut self, all: &Plan, next: &mut u32) -> Step {
         let every = all.all();
         let it = every[self.below(every.len())];
-        let (id, new, what) = (it.id, self.look(), self.below(16));
+        let (id, new, what) = (it.id, self.look(), self.below(20));
         match what {
             0 | 1 => {
                 let child = self.plan(next, 2);
@@ -129,6 +134,11 @@ impl Random {
             11 => Step::Line(id, new.border),
             12 => Step::Round(id, new.radius),
             13 => Step::Pad(id, new.padding),
+            14..=17 if id > 0 => {
+                let kind = self.pick(it.kind.may_become());
+                let stance = (self.below(3) == 0).then(|| self.stance());
+                Step::Describe(id, kind, new, stance)
+            }
             _ => {
                 let place = new.place.filter(|_| id > 0);
                 Step::LayOut(id, Look { place, ..new })
@@ -197,6 +207,7 @@ impl Plan {
             | Step::Line(id, _)
             | Step::Round(id, _)
             | Step::Pad(id, _)
+            | Step::Describe(id, ..)
             | Step::LayOut(id, _) => {
                 let it = self.with_id(*id);
                 it.map(|it| it.change(step)).is_some()
@@ -212,11 +223,14 @@ impl Plan {
                 self.stance = is_new.then_some(*new);
             }
             Step::Write(_, [words, ink]) => (look.words, look.ink) = (*words, *ink),
-            Step::Fill(_, color) => look.background = *color,
+            Step::Fill(_, color) => (look.background, look.is_shaded) = (*color, false),
             Step::Line(_, border) => look.border = *border,
             Step::Round(_, radius) => look.radius = *radius,
             Step::Pad(_, padding) => look.padding = *padding,
             Step::LayOut(_, new) => *look = look.laid_out_as(new),
+            Step::Describe(_, kind, new, stance) => {
+                (self.kind, self.look, self.stance) = (*kind, new.clone(), *stance);
+            }
             _ => {}
         }
     }
@@ -300,6 +314,10 @@ impl Live {
             Step::LayOut(id, _) => {
                 let it = plan.with_id(*id).expect("one that is there");
                 self.nodes[id].set_layout(|_| it.look.lay_out(it.bare()));
+            }
+            Step::Describe(id, ..) => {
+                let it = plan.with_id(*id).expect("one that is there");
+                self.nodes[id].describe(it.alone());
             }
             Step::Ask | Step::Draw => {}
         }

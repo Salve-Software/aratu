@@ -35,6 +35,15 @@ pub(crate) struct Children {
 }
 
 impl Children {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ends.is_none()
+    }
+
+    pub(crate) fn take_ends(&mut self) -> Option<[usize; 2]> {
+        let ends = self.ends.take()?;
+        Some(ends.map(|end| end as usize))
+    }
+
     pub(crate) fn push(&mut self, child: &mut Element, field: Option<Box<FieldSpec>>) {
         let ends = self.ends;
         self.ends = Some(with(|host| {
@@ -248,6 +257,40 @@ impl Drafts {
         (state, rare)
     }
 
+    pub(super) fn outer_line(&mut self, node: usize) -> Option<&mut QuadStyle> {
+        let is_plain = self.states[node].is_plain;
+        let rare = self.rare.get_mut(&node).filter(|_| !is_plain)?;
+        rare.outer_border.as_mut()
+    }
+
+    pub(super) fn set_outer_line(&mut self, node: usize, line: QuadStyle) {
+        let rare = self.rare_mut(node);
+        rare.outer_border = Some(line);
+        rare.decoration.get_or_insert_default();
+    }
+
+    pub(super) fn has_field(&self, node: usize) -> bool {
+        self.rare(node).is_some_and(|rare| rare.field.is_some())
+    }
+
+    pub(super) fn take_bindings_of(&mut self, node: usize) -> Vec<Binding> {
+        let own = self.bindings.extract_if(.., |(bound, _)| *bound == node);
+        own.map(|(_, binding)| binding).collect()
+    }
+
+    pub(super) fn describe_again(
+        &mut self,
+        node: usize,
+        state: DraftState,
+        rare: Option<Box<RareParts>>,
+    ) {
+        self.states[node] = DraftState {
+            is_by_hand: true,
+            ..state
+        };
+        self.rare.extend(rare.map(|rare| (node, rare)));
+    }
+
     pub(super) fn forget_what_was_dropped(&mut self) {
         let states = &self.states;
         self.bindings.retain(|(node, _)| states[*node].is_waiting);
@@ -285,6 +328,23 @@ impl Host {
         element: &mut Element,
         field: Option<Box<FieldSpec>>,
     ) {
+        let is_text = element.text.is_some();
+        self.nodes.tree.insert(node, element.layout, is_text);
+        if !is_text && let Some(ends) = element.children.take_ends() {
+            self.nodes.tree.adopt(node, ends);
+        }
+        let (state, rare) = self.read_own(node, element, field);
+        self.drafts.states[node] = state;
+        self.drafts.rare.extend(rare.map(|rare| (node, rare)));
+    }
+
+    // What an element says of itself, apart from its layout and its children.
+    pub(super) fn read_own(
+        &mut self,
+        node: usize,
+        element: &mut Element,
+        field: Option<Box<FieldSpec>>,
+    ) -> (DraftState, Option<Box<RareParts>>) {
         let is_hit = field.is_some() || element.needs_hit_area();
         let floats = element.floats && !element.is_over_app;
         let floating = floats.then(|| element.content());
@@ -303,18 +363,11 @@ impl Host {
         for update in element.layout_updates.drain(..) {
             drafts.bind(node, Some(Binding::Layout(node, update)));
         }
-        let tree = &mut self.nodes.tree;
-        tree.insert(node, element.layout, element.text.is_some());
         let text = element.text.take();
-        if text.is_none()
-            && let Some(ends) = element.children.ends.take()
-        {
-            tree.adopt(node, ends.map(|end| end as usize));
-        }
         let spans = text.and_then(|text| self.shape_label(node, text));
         let is_plain = is_plain && spans.is_none();
-        if !is_plain {
-            let rare = RareParts {
+        let rare = (!is_plain).then(|| {
+            Box::new(RareParts {
                 is_over_app: element.is_over_app,
                 floating,
                 only_fades,
@@ -329,15 +382,15 @@ impl Host {
                 each: element.each.take(),
                 field,
                 spans,
-            };
-            self.drafts.rare.insert(node, Box::new(rare));
-        }
-        self.drafts.states[node] = DraftState {
+            })
+        });
+        let state = DraftState {
             is_waiting: true,
             has_box: look.has_box,
             is_plain,
             is_by_hand: false,
         };
+        (state, rare)
     }
 
     fn is_free_draft(&self, node: NodeRef) -> bool {
@@ -363,7 +416,7 @@ impl Host {
             pending.extend(self.nodes.tree.children(node));
             self.drop_draft(node);
             self.nodes.noted[node] = false;
-            self.edits.forget(node);
+            self.forget_edits(node);
             self.free(node);
         }
         self.drafts.forget_what_was_dropped();
@@ -379,6 +432,7 @@ impl Host {
         self.drafts = std::mem::take(&mut old.drafts);
         self.edits.scopes = std::mem::take(&mut old.edits.scopes);
         (self.edits.scopes).retain(|node, _| self.drafts.is_waiting(*node));
+        self.edits.has_nodes = old.edits.has_nodes;
         self.boxes.styles = std::mem::take(&mut old.boxes.styles);
         self.labels.all = std::mem::take(&mut old.labels.all);
         self.labels.spots = std::mem::take(&mut old.labels.spots);

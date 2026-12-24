@@ -75,6 +75,40 @@ impl Pose {
     }
 }
 
+impl Binding {
+    pub(super) fn node(&self) -> Option<usize> {
+        match self {
+            Self::Layout(node, _)
+            | Self::Fill(node, _)
+            | Self::Ink(node, _)
+            | Self::Text(node, _)
+            | Self::Icon(node, _)
+            | Self::Spans(node, _)
+            | Self::Image(node, _)
+            | Self::Field(node, _)
+            | Self::FieldInk(node, _)
+            | Self::Border(node, _)
+            | Self::Edge(node, ..)
+            | Self::Gradient(node, _)
+            | Self::Shadow(node, _)
+            | Self::Focus(node, _)
+            | Self::SharedKey(node, _) => Some(*node),
+            _ => None,
+        }
+    }
+
+    pub(super) fn pane(&self) -> Option<usize> {
+        match self {
+            Self::Rows(pane, ..)
+            | Self::Position(pane, _)
+            | Self::Shown(pane, _)
+            | Self::Each(pane, _)
+            | Self::Motions(pane, _) => Some(*pane),
+            _ => None,
+        }
+    }
+}
+
 impl Motion {
     pub(super) fn read(&self) -> Pose {
         match self {
@@ -91,8 +125,18 @@ impl Motion {
     }
 }
 
+// What an element held by hand reads for itself ends when it is described again.
 pub(super) fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
+        match with(|host| host.own_scope_for(&binding)) {
+            Some(own) => own.run(|| bind_one(binding)),
+            None => bind_one(binding),
+        }
+    }
+}
+
+fn bind_one(binding: Binding) {
+    let _: Effect = {
         match binding {
             Binding::Layout(node, restyle) => effect(move || {
                 let mut style = with(|host| *host.nodes.tree.style(node));
@@ -183,8 +227,8 @@ pub(super) fn bind(bindings: Vec<Binding>) {
                 let key = read();
                 with(|host| host.set_shared_key(node, key));
             }),
-        };
-    }
+        }
+    };
 }
 
 fn paint(f: impl FnMut() + 'static) -> Effect {

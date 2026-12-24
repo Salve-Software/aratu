@@ -34,6 +34,7 @@ impl Stance {
             Pose::Opacity(opacity) => self.opacity = opacity,
             Pose::Scale(by) => self.turn.get_or_insert(BoxTransform::AT_REST).scale = by,
             Pose::Rotation(by) => self.turn.get_or_insert(BoxTransform::AT_REST).radians = by,
+            Pose::Slide(by) => self.turn.get_or_insert(BoxTransform::AT_REST).slide = by,
             _ => {}
         }
     }
@@ -51,7 +52,8 @@ impl Host {
             if !matches!(pose, Pose::Opacity(_)) {
                 self.moves_in_float(node);
             }
-            if matches!(pose, Pose::Scale(_) | Pose::Rotation(_)) {
+            let turns = matches!(pose, Pose::Scale(_) | Pose::Rotation(_) | Pose::Slide(_));
+            if turns && !pose.is_at_rest() {
                 let turn = &mut self.panes[own].transform_values;
                 turn.get_or_insert(BoxTransform::AT_REST);
             }

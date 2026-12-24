@@ -1,9 +1,10 @@
 use std::ops::Range;
 
 use aratu_reactive::Signal;
-use aratu_scene::{LayerId, Rgba};
+use aratu_scene::{LayerId, QuadId, Rgba, Scene};
 use aratu_shell::{EditState, Keyboard};
 use aratu_text::Position;
+use rustc_hash::FxHashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::caret::TextMarks;
@@ -72,6 +73,27 @@ impl Field {
             caret: TextMarks::new(tint),
             mark: TextMarks::new(spec.color),
         }
+    }
+
+    pub(crate) fn without_marks(
+        mut self,
+        scene: &mut Scene,
+        nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
+    ) -> Self {
+        for marks in [&mut self.selection, &mut self.mark, &mut self.caret] {
+            marks.take().remove(scene, nodes, self.layer);
+        }
+        self
+    }
+
+    // A field that shows a text of its own has a new one when it is described with another.
+    pub(crate) fn go_on_from(&mut self, before: Self) {
+        if self.value.is_none() && self.editing.text != before.editing.text {
+            return;
+        }
+        self.editing = before.editing;
+        (self.upstream, self.goal) = (before.upstream, before.goal);
+        (self.composing, self.marked) = (before.composing, before.marked);
     }
 
     pub(crate) fn recolor(&mut self, ink: Rgba) {

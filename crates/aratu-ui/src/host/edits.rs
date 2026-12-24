@@ -1,8 +1,11 @@
 //! Elements that are put, changed and taken out by hand, through a `Node`. The tree changes at once,
 //! and the scene with the next flush.
 
+pub(super) mod describing;
 mod looks;
+mod placing;
 pub(super) mod poses;
+mod scopes;
 
 use aratu_layout::Style;
 use aratu_reactive::{Scope, scope, unowned};
@@ -14,6 +17,7 @@ use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
 use super::{Host, with};
 use crate::element::Element;
+use describing::Renewal;
 use poses::Stance;
 
 #[derive(Default)]
@@ -22,30 +26,45 @@ pub(super) struct Edits {
     arriving: Vec<NodeRef>,
     leaving: Vec<NodeRef>,
     unboxed: Vec<NodeRef>,
+    lined: Vec<(NodeRef, QuadStyle)>,
     posed: Vec<NodeRef>,
     stances: FxHashMap<usize, Stance>,
     floated: Vec<NodeRef>,
     carried: Vec<NodeRef>,
     stacked: Vec<NodeRef>,
+    renewed: Vec<NodeRef>,
+    renewals: FxHashMap<usize, Renewal>,
+    pub(super) has_nodes: bool,
     pub(super) scopes: FxHashMap<usize, Scope>,
+    own_scopes: FxHashMap<usize, Scope>,
     ended: Vec<Scope>,
 }
 
 impl Edits {
     pub(super) fn are_pending(&self) -> bool {
-        let changed = [&self.unboxed, &self.posed, &self.floated];
+        let changed = [&self.renewed, &self.unboxed, &self.posed, &self.floated];
         let placed = [&self.arriving, &self.leaving, &self.carried, &self.stacked];
         let mut nodes = changed.iter().chain(&placed);
-        nodes.any(|nodes| !nodes.is_empty()) || !self.ended.is_empty()
-    }
-
-    pub(super) fn forget(&mut self, node: usize) {
-        self.ended.extend(self.scopes.remove(&node));
-        self.stances.remove(&node);
+        let is_lined = !self.lined.is_empty();
+        is_lined || nodes.any(|nodes| !nodes.is_empty()) || !self.ended.is_empty()
     }
 }
 
 impl Host {
+    pub(super) fn forget_edits(&mut self, node: usize) {
+        let scopes = [&mut self.edits.scopes, &mut self.edits.own_scopes];
+        let ended = scopes.into_iter().filter_map(|scopes| scopes.remove(&node));
+        self.edits.ended.extend(ended);
+        self.edits.stances.remove(&node);
+        self.edits.renewals.remove(&node);
+    }
+
+    // The text that a field shows until the new one that it was described with does.
+    pub(super) fn words_to_leave(&self, node: usize) -> Option<usize> {
+        let words = self.edits.renewals.get(&node)?.words()?;
+        Some(words.old)
+    }
+
     fn live(&self, target: NodeRef) -> Option<usize> {
         self.is_alive(target).then_some(target.node)
     }
@@ -153,53 +172,6 @@ impl Host {
         }
     }
 
-    fn remove_leaving(&mut self, scene: &mut Scene) {
-        for node in std::mem::take(&mut self.edits.leaving) {
-            if let Some(node) = self.live(node) {
-                self.remove(scene, node);
-            }
-        }
-    }
-
-    pub(super) fn is_attached(&self, node: usize) -> bool {
-        let last = self.ancestors(Some(node)).last();
-        last == Some(ROOT) || last == self.overlays.root_node()
-    }
-
-    fn expect_to_leave(&self, target: NodeRef) -> bool {
-        let outermost = self.ancestors(Some(target.node)).last();
-        let is_never_shown = outermost.is_some_and(|node| self.drafts.is_waiting(node));
-        assert!(
-            !is_never_shown || self.drafts.is_waiting(target.node),
-            "an element on the screen went into one that is not: put what it went into there too"
-        );
-        false
-    }
-
-    // What came or moved, each after those that it is in, so that it goes where they are for good.
-    fn place_put(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
-        let mut placed = std::mem::take(&mut self.edits.arriving);
-        if !self.edits.carried.is_empty() {
-            placed.append(&mut self.edits.carried);
-            placed.retain(|it| self.is_attached(it.node) || self.expect_to_leave(*it));
-            placed.sort_by_cached_key(|it| self.ancestors(Some(it.node)).count());
-        }
-        for target in placed {
-            let node = self.live(target);
-            let place = node.and_then(|node| Some((node, self.nodes.tree.parent(node)?)));
-            let Some((node, parent)) = place else {
-                continue;
-            };
-            if self.drafts.is_waiting(node) {
-                self.show_arrived(scene, node, parent, work);
-                continue;
-            }
-            self.make_room_in_float(scene, parent);
-            self.moves_in_float(parent);
-            self.carry(scene, node, self.pane_inside(parent));
-        }
-    }
-
     // What moved out of an element that leaves is painted there until it is carried.
     pub(super) fn apply_edits(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
         if self.edits.carried.is_empty() {
@@ -207,9 +179,17 @@ impl Host {
         }
         self.place_put(scene, work);
         self.remove_leaving(scene);
+        for node in std::mem::take(&mut self.edits.renewed) {
+            self.renew(scene, node, work);
+        }
         for node in std::mem::take(&mut self.edits.unboxed) {
             if let Some(node) = self.live(node) {
                 self.give_box(scene, node);
+            }
+        }
+        for (node, line) in std::mem::take(&mut self.edits.lined) {
+            if let Some(node) = self.live(node) {
+                self.give_line(scene, node, line);
             }
         }
         for node in std::mem::take(&mut self.edits.posed) {
@@ -233,95 +213,12 @@ impl Host {
         work.extend(self.edits.ended.drain(..).map(DeferredWork::Dispose));
     }
 
-    fn parent_to_stack(&mut self, node: usize) -> Option<usize> {
-        let parent = self.nodes.tree.parent(node)?;
-        if let Some(overlay) = self.overlay_around(self.pane_inside(parent)) {
-            self.floats.note_change_in(overlay);
+    pub(super) fn own_scope_for(&mut self, binding: &Binding) -> Option<Scope> {
+        if !self.edits.has_nodes {
+            return None;
         }
-        let is_apart = self.panes.moved[node].is_some() && !self.floats.holds(node);
-        let is_last = self.nodes.tree.next_sibling(node).is_none();
-        (is_apart && !is_last).then_some(parent)
-    }
-
-    fn show_arrived(
-        &mut self,
-        scene: &mut Scene,
-        node: usize,
-        parent: usize,
-        work: &mut Vec<DeferredWork>,
-    ) {
-        if self.drafts.is_waiting(parent) {
-            return;
-        }
-        if !self.floats.is_empty() {
-            let inside = self.draft_content(node);
-            if inside.has_layers {
-                self.make_room_in_float(scene, parent);
-            }
-            if inside.moves {
-                self.moves_in_float(parent);
-            }
-            self.paint_in_float(parent, inside.paints);
-        }
-        let pane = self.pane_inside(parent);
-        let bindings = self.mount_draft(scene, pane, node, None);
-        self.touch(node);
-        self.touch(parent);
-        self.edits.stacked.push(self.node_ref(node));
-        let mut by_scope: Vec<(usize, Scope, Vec<Binding>)> = Vec::new();
-        for binding in bindings {
-            let holder = self.holder_of(self.node_of(&binding)).unwrap_or(node);
-            match by_scope.last_mut().filter(|(last, ..)| *last == holder) {
-                Some((.., bindings)) => bindings.push(binding),
-                None => by_scope.push((holder, self.scope_of(holder), vec![binding])),
-            }
-        }
-        let bind = |(_, scope, bindings)| DeferredWork::Bind(scope, bindings);
-        work.extend(by_scope.into_iter().map(bind));
-    }
-
-    fn holder_of(&self, node: usize) -> Option<usize> {
-        let mut around = self.ancestors(Some(node));
-        around.find(|node| self.drafts.is_by_hand(*node))
-    }
-
-    fn node_of(&self, binding: &Binding) -> usize {
-        match binding {
-            Binding::Layout(node, _)
-            | Binding::Fill(node, _)
-            | Binding::Ink(node, _)
-            | Binding::Text(node, _)
-            | Binding::Icon(node, _)
-            | Binding::Spans(node, _)
-            | Binding::Image(node, _)
-            | Binding::Field(node, _)
-            | Binding::FieldInk(node, _)
-            | Binding::Border(node, _)
-            | Binding::Edge(node, ..)
-            | Binding::Gradient(node, _)
-            | Binding::Shadow(node, _)
-            | Binding::Focus(node, _)
-            | Binding::SharedKey(node, _) => *node,
-            Binding::Rows(pane, ..)
-            | Binding::Position(pane, _)
-            | Binding::Shown(pane, _)
-            | Binding::Each(pane, _)
-            | Binding::Motions(pane, _) => self.content_node(*pane),
-        }
-    }
-
-    fn scope_of(&mut self, holder: usize) -> Scope {
-        let app = self.edits.app;
-        *self.edits.scopes.entry(holder).or_insert_with(|| {
-            let make = || scope(|| ()).0;
-            app.map_or_else(|| unowned(make), |app| app.run(make))
-        })
-    }
-
-    // What `show`, `each` and the lists inside of an element make goes away with it.
-    pub(super) fn owner_by_hand(&mut self, node: usize) -> Option<Scope> {
-        let holder = self.holder_of(node)?;
-        Some(self.scope_of(holder))
+        let node = self.node_of(binding);
+        self.drafts.is_by_hand(node).then(|| self.own_scope(node))
     }
 
     fn set_node_layout(&mut self, target: NodeRef, mut style: Style) {
@@ -350,8 +247,17 @@ pub(crate) fn add(mut element: Element) -> NodeRef {
     with(|host| {
         let node = host.add_draft(&mut element, field);
         host.drafts.hold_by_hand(node);
+        host.edits.has_nodes = true;
         host.node_ref(node)
     })
+}
+
+pub(crate) fn describe(node: NodeRef, mut element: Element) {
+    let field = element.extract_field();
+    let ended = with(|host| host.describe(node, &mut element, field));
+    if let Some(ended) = ended {
+        ended.dispose();
+    }
 }
 
 pub(crate) fn build(describe: impl FnOnce() -> Element) -> NodeRef {
@@ -372,8 +278,16 @@ pub(crate) fn take_out(node: NodeRef) {
     with(|host| host.take_out(node));
 }
 
-pub(crate) fn paint(node: NodeRef, change: impl FnOnce(QuadStyle) -> QuadStyle) {
-    with(|host| host.paint(node, change));
+pub(crate) fn fill(node: NodeRef, color: Rgba) {
+    with(|host| host.fill(node, color));
+}
+
+pub(crate) fn border(node: NodeRef, width: f32, color: Rgba) {
+    with(|host| host.border(node, width, color));
+}
+
+pub(crate) fn round(node: NodeRef, radius: f32) {
+    with(|host| host.round(node, radius));
 }
 
 pub(crate) fn write(node: NodeRef, content: String) {

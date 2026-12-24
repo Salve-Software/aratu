@@ -1,6 +1,6 @@
 //! Elements that are changed by hand, for a layer that has a tree of its own.
 
-use aratu_scene::{QuadKind, QuadStyle, Rect, Rgba};
+use aratu_scene::{Rect, Rgba};
 
 use crate::Element;
 use crate::element::blank;
@@ -39,6 +39,12 @@ impl Node {
         edits::take_out(self.0);
     }
 
+    /// Describes the element again. It keeps its place, its children, its focus and how far it
+    /// scrolled, and all the rest becomes what `element` says. A list keeps its rows.
+    pub fn describe(self, element: impl Into<Element>) {
+        edits::describe(self.0, element.into());
+    }
+
     pub fn is_alive(self) -> bool {
         edits::is_alive(self.0)
     }
@@ -51,24 +57,18 @@ impl Node {
         edits::ink(self.0, color);
     }
 
-    /// Sets the background, also of an element that had none. A transparent one is as good as none.
+    /// Sets the background, also of an element that had none, or a gradient. A transparent one is as
+    /// good as none.
     pub fn set_background(self, color: Rgba) {
-        edits::paint(self.0, |mut style| {
-            if style.kind() != QuadKind::Box {
-                let plain = QuadStyle::fill(color).radius(style.corner_radius());
-                return plain.corners(style.rounded());
-            }
-            style.fill = color;
-            style
-        });
+        edits::fill(self.0, color);
     }
 
     pub fn set_border(self, width: f32, color: Rgba) {
-        edits::paint(self.0, |style| style.border(width, color));
+        edits::border(self.0, width, color);
     }
 
     pub fn set_radius(self, radius: f32) {
-        edits::paint(self.0, |style| style.radius(radius));
+        edits::round(self.0, radius);
     }
 
     /// Changes the layout: `change` gets an element with the current one, and may return it with

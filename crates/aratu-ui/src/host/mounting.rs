@@ -216,7 +216,12 @@ impl Host {
         }
     }
 
-    fn set_scroll(&mut self, pane: usize, spec: &ScrollSpec, bindings: &mut Vec<Binding>) {
+    pub(super) fn set_scroll(
+        &mut self,
+        pane: usize,
+        spec: &ScrollSpec,
+        bindings: &mut Vec<Binding>,
+    ) {
         let inside = &mut self.panes[pane];
         inside.axis = spec.axis;
         inside.only_clips = spec.only_clips;
@@ -304,7 +309,7 @@ impl Host {
         own
     }
 
-    fn add_handlers(&mut self, node: usize, handlers: Handlers) {
+    pub(super) fn add_handlers(&mut self, node: usize, handlers: Handlers) {
         if let Some(tap) = handlers.tap {
             self.handlers.taps.insert(node, tap);
         }
@@ -379,7 +384,8 @@ impl Host {
                 self.drop_draft(node);
                 drops_drafts = true;
             }
-            self.edits.forget(node);
+            pending.extend(self.words_to_leave(node));
+            self.forget_edits(node);
             self.free(node);
         }
         if drops_drafts {
@@ -416,12 +422,7 @@ impl Host {
         old
     }
 
-    fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
-        self.floats.remove(node);
-        self.remove_decoration(scene, node);
-        self.remove_field(scene, node);
-        self.remove_native_view(scene, node);
-        self.accessibility.specs.remove(&node);
+    pub(super) fn remove_handlers(&mut self, node: usize) {
         self.handlers.taps.remove(&node);
         self.handlers.presses.remove(&node);
         self.handlers.presses_outside.remove(&node);
@@ -436,9 +437,18 @@ impl Host {
         self.handlers.pinches.remove(&node);
         self.handlers.touches.remove(&node);
         self.handlers.drag_containers.remove(&node);
+        self.nodes.measured.remove(&node);
+    }
+
+    fn remove_rare(&mut self, scene: &mut Scene, node: usize) {
+        self.floats.remove(node);
+        self.remove_decoration(scene, node);
+        self.remove_field(scene, node);
+        self.remove_native_view(scene, node);
+        self.accessibility.specs.remove(&node);
+        self.remove_handlers(node);
         self.exits.layout_animations.remove(&node);
         self.exits.transitions.remove(&node);
-        self.nodes.measured.remove(&node);
     }
 }
 

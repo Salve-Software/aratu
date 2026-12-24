@@ -38,6 +38,11 @@ impl Indicator {
         }
     }
 
+    fn recolor(&self, scene: &mut Scene, color: Rgba) {
+        let style = QuadStyle::fill(color).radius(THUMB_WIDTH / 2.0);
+        scene[self.layer].quads.set_style(self.quad, style);
+    }
+
     pub(super) fn follow(&self, pane: &Pane, now: Instant) {
         let scrolled = Some(pane.scrolled + pane.overscroll());
         if pane.extent > 0.0 && self.scrolled.get() != scrolled {
@@ -94,6 +99,18 @@ impl Host {
         let layer = self.insert_layer_over(scene, pane);
         self.panes.of_layer.insert(layer, pane);
         self.panes[pane].indicator = Some(Indicator::new(scene, layer, color));
+    }
+
+    pub(super) fn renew_indicator(&mut self, scene: &mut Scene, pane: usize, color: Option<Rgba>) {
+        match (&self.panes[pane].indicator, color) {
+            (Some(thumb), Some(color)) => thumb.recolor(scene, color),
+            (None, Some(color)) => self.add_indicator(scene, pane, color),
+            (_, None) => {
+                if let Some(thumb) = self.panes[pane].indicator.take() {
+                    self.remove_layer(scene, thumb.layer);
+                }
+            }
+        }
     }
 
     fn indicators(&self) -> impl Iterator<Item = &Indicator> {

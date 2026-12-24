@@ -37,6 +37,26 @@ impl Host {
             .insert(node, AnimatedLayout { shift, place: None });
     }
 
+    // One that is going on goes on, with the new spring.
+    pub(super) fn keep_layout_animation(
+        &self,
+        node: usize,
+        next: LayoutAnimation,
+    ) -> LayoutAnimation {
+        let before = self.exits.layout_animations.get(&node);
+        before.map_or(next, |before| LayoutAnimation {
+            spring: next.spring,
+            ..before.shift
+        })
+    }
+
+    pub(super) fn follow_layout_animation(&mut self, node: usize, shift: LayoutAnimation) {
+        match self.exits.layout_animations.get_mut(&node) {
+            Some(before) => before.shift = shift,
+            None => self.add_layout_animation(node, shift),
+        }
+    }
+
     pub(super) fn layout_shifts(&self, of: NodeRef) -> Option<[Signal<f32>; 4]> {
         let animated = self.exits.layout_animations.get(&of.node);
         let LayoutAnimation {

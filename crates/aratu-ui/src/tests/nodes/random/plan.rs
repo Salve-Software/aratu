@@ -7,8 +7,8 @@ use aratu_layout::Align;
 use aratu_scene::{Image, Rect};
 
 use crate::{
-    Element, ImageSource, Insets, NativeView, Rgba, Shadow, column, image, list, native, row,
-    scroll, show, signal, text, text_input,
+    Corners, Element, Gradient, ImageSource, Insets, NativeView, Rgba, Shadow, column, image, list,
+    native, row, scroll, show, signal, text, text_input,
 };
 
 pub(super) const COLORS: [Rgba; 5] = [
@@ -51,6 +51,10 @@ pub(super) struct Look {
     pub(super) border: (f32, usize),
     pub(super) radius: f32,
     pub(super) is_raised: bool,
+    pub(super) is_shaded: bool,
+    pub(super) is_cut: bool,
+    pub(super) is_tapped: bool,
+    pub(super) is_loud: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -78,7 +82,15 @@ impl fmt::Debug for Look {
         write!(to, " {:?} at {:?}", self.align, self.place)?;
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
         write!(to, " round {}", self.radius)?;
-        to.write_str(if self.is_raised { " raised" } else { "" })
+        let marks = [
+            (self.is_raised, " raised"),
+            (self.is_shaded, " shaded"),
+            (self.is_cut, " cut"),
+            (self.is_tapped, " tapped"),
+            (self.is_loud, " loud"),
+        ];
+        let mut marks = marks.iter().filter(|(is_on, _)| *is_on);
+        marks.try_for_each(|(_, mark)| to.write_str(mark))
     }
 }
 
@@ -103,6 +115,19 @@ impl fmt::Debug for Plan {
 }
 
 impl Kind {
+    pub(super) fn may_become(self) -> &'static [Self] {
+        match self {
+            Self::Row | Self::Column | Self::Scroll | Self::Picture => {
+                &[Self::Row, Self::Column, Self::Scroll, Self::Picture]
+            }
+            Self::Hosted => &[Self::Hosted, Self::Row, Self::Scroll],
+            Self::Text => &[Self::Text],
+            Self::List => &[Self::List],
+            Self::Field => &[Self::Field],
+            Self::Region => &[Self::Region],
+        }
+    }
+
     pub(super) fn takes_children(self) -> bool {
         matches!(
             self,
@@ -172,10 +197,20 @@ impl Plan {
             border: (width, color),
             radius,
             is_raised,
+            is_shaded,
+            is_cut,
+            is_tapped,
+            is_loud,
             ..
         } = self.look;
         let mut element = self.look.lay_out(self.bare());
-        if let Some(color) = background {
+        if is_shaded {
+            element = element.gradient(Gradient {
+                from: COLORS[0],
+                to: COLORS[2],
+                radians: 0.0,
+            });
+        } else if let Some(color) = background {
             element = element.background(COLORS[color]);
         }
         if width > 0.0 {
@@ -193,6 +228,15 @@ impl Plan {
                 ..Shadow::default()
             };
             element = element.shadow(shadow).border_edges(edges, COLORS[2]);
+        }
+        if is_cut {
+            element = element.corners(Corners::TOP);
+        }
+        if is_tapped {
+            element = element.on_tap(|| {});
+        }
+        if is_loud {
+            element = element.font_size(21.0).max_lines(1);
         }
         let element = element.radius(radius);
         match self.stance {
@@ -246,7 +290,8 @@ impl Plan {
     }
 
     fn has_box(&self) -> bool {
-        self.look.background.is_some() || self.look.border.0 > 0.0 || self.look.is_raised
+        let has_look = self.look.background.is_some() || self.look.border.0 > 0.0;
+        has_look || self.look.is_raised || self.look.is_shaded || self.look.is_tapped
     }
 
     // Where it paints, and where what floats in it does. `None` if the order of what is painted

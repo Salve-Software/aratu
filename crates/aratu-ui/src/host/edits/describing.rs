@@ -1,0 +1,390 @@
+//! An element that is described again. It keeps its place, its children, its focus and how far it
+//! scrolled, and all the rest becomes what the new description says: what takes no layer at once,
+//! and what does with the next flush.
+
+use aratu_reactive::Scope;
+use aratu_scene::{QuadStyle, Scene};
+
+use crate::element::Element;
+use crate::element::access::AccessSpec;
+use crate::element::content::Paints;
+use crate::element::fields::FieldSpec;
+use crate::element::lists::ScrollSpec;
+use crate::element::media::Media;
+use crate::element::motion::MotionSpec;
+use crate::element::props::Prop;
+use crate::host::Host;
+use crate::host::bindings::{Binding, Motion, Pose};
+use crate::host::drafts::RareParts;
+use crate::host::dynamic::DeferredWork;
+use crate::host::nodes::NodeRef;
+use crate::host::panes::BoxTransform;
+
+pub(super) struct Renewal {
+    has_box: bool,
+    rare: RareParts,
+    bindings: Vec<Binding>,
+    moving: Vec<Motion>,
+    words: Option<Words>,
+}
+
+// The texts inside of a field, of which one was described and the other is on the screen.
+#[derive(Clone, Copy)]
+pub(crate) struct Words {
+    pub(crate) new: usize,
+    pub(crate) old: usize,
+}
+
+impl Renewal {
+    pub(super) fn give_box(&mut self, is_seen: bool) {
+        self.has_box |= is_seen;
+    }
+
+    pub(super) fn words(&self) -> Option<Words> {
+        self.words
+    }
+
+    pub(super) fn outer_line(&mut self) -> Option<&mut QuadStyle> {
+        self.rare.outer_border.as_mut()
+    }
+}
+
+impl Host {
+    pub(super) fn describe(
+        &mut self,
+        target: NodeRef,
+        element: &mut Element,
+        field: Option<Box<FieldSpec>>,
+    ) -> Option<Scope> {
+        let node = self.live(target)?;
+        self.expect_the_same_kind(node, element, field.is_some());
+        let words = element.children.take_ends().map(|[first, _]| first);
+        if self.drafts.is_waiting(node) {
+            self.describe_draft(node, element, field, words);
+            return None;
+        }
+        self.edits.lined.retain(|(lined, _)| *lined != target);
+        let words = words.map(|new| self.swap_words(node, new));
+        self.set_node_layout(target, element.layout);
+        let (label, is_noted) = (self.labels.of_node[node].take(), self.nodes.noted[node]);
+        let (state, rare) = self.read_own(node, element, field);
+        self.nodes.noted[node] |= is_noted;
+        if let Some(label) = label {
+            self.rewrite_label(node, label);
+        }
+        let mut rare = rare.map_or_else(RareParts::default, |rare| *rare);
+        let mut bindings = self.drafts.take_bindings_of(node);
+        self.remove_handlers(node);
+        if let Some(handlers) = rare.handlers.take() {
+            self.add_handlers(node, *handlers);
+        }
+        self.renew_access(node, rare.access.take());
+        if let Some(spans) = rare.spans.take() {
+            self.show_spans(node, *spans, &mut bindings);
+        }
+        let motion = rare
+            .motion
+            .take()
+            .map_or_else(MotionSpec::default, |motion| *motion);
+        let moving = self.renew_motion(target, node, motion);
+        let renewal = Renewal {
+            has_box: state.has_box,
+            rare,
+            bindings,
+            moving,
+            words,
+        };
+        if self.edits.renewals.insert(node, renewal).is_none() {
+            self.edits.renewed.push(target);
+        }
+        self.edits.own_scopes.remove(&node)
+    }
+
+    fn swap_words(&mut self, node: usize, new: usize) -> Words {
+        let shown = self.nodes.tree.first_child(node).unwrap_or(new);
+        self.nodes.tree.detach(shown);
+        let before = self.edits.renewals.get(&node).and_then(Renewal::words);
+        if before.is_some() {
+            self.free_linked_drafts(shown);
+        }
+        self.nodes.tree.append(node, new);
+        self.show_text_of_field(node, new);
+        self.touch(node);
+        let old = before.map_or(shown, |before| before.old);
+        Words { new, old }
+    }
+
+    fn expect_the_same_kind(&self, node: usize, element: &Element, is_field: bool) {
+        assert!(
+            self.drafts.is_by_hand(node),
+            "an element described in another is described again with it: hold it with `Node::new`"
+        );
+        let is_waiting = self.drafts.is_waiting(node);
+        let was_field = is_waiting && self.drafts.has_field(node);
+        let was_field = was_field || self.fields.by_node.contains_key(&node);
+        let was_text = self.labels.of_node[node].is_some();
+        assert!(
+            (was_text, was_field) == (element.text.is_some(), is_field),
+            "a text stays a text, and a field a field"
+        );
+        assert!(
+            is_field || element.children.is_empty(),
+            "an element that is described again keeps its children: put others in it"
+        );
+        let has_rows = element
+            .scroll
+            .as_ref()
+            .is_some_and(|scroll| scroll.rows.is_some());
+        let shows_its_own = has_rows || element.show.is_some() || element.each.is_some();
+        assert!(
+            is_field || is_waiting || self.has_children_of_its_own(node) == shows_its_own,
+            "a list stays a list, and so do `show` and `each`"
+        );
+    }
+
+    fn describe_draft(
+        &mut self,
+        node: usize,
+        element: &mut Element,
+        field: Option<Box<FieldSpec>>,
+        words: Option<usize>,
+    ) {
+        let was_picture = self.drafts.is_picture(node);
+        drop(self.drafts.take(node));
+        drop(self.drafts.take_bindings_of(node));
+        self.free_label(node);
+        self.nodes.tree.restyle(node, element.layout);
+        if let Some(words) = words {
+            if let Some(before) = self.nodes.tree.first_child(node) {
+                self.nodes.tree.detach(before);
+                self.free_linked_drafts(before);
+            }
+            self.nodes.tree.append(node, words);
+        }
+        let (state, rare) = self.read_own(node, element, field);
+        self.drafts.describe_again(node, state, rare);
+        if was_picture != self.drafts.is_picture(node) {
+            self.float_children_or_not(node);
+        }
+    }
+
+    fn float_children_or_not(&mut self, node: usize) {
+        let children = self.nodes.tree.children(node);
+        let children: Vec<_> = children.map(|child| self.node_ref(child)).collect();
+        self.edits.floated.extend(children);
+    }
+
+    fn renew_access(&mut self, node: usize, access: Option<Box<AccessSpec>>) {
+        match access {
+            Some(access) => self.accessibility.specs.insert(node, *access),
+            None => self.accessibility.specs.remove(&node),
+        };
+    }
+
+    fn renew_motion(&mut self, target: NodeRef, node: usize, mut spec: MotionSpec) -> Vec<Motion> {
+        if let Some(own) = self.panes.moved[node]
+            && let Some(before) = self.motions.by_pane.get_mut(own)
+        {
+            *before = None;
+        }
+        let shift = spec.layout_animation.take();
+        spec.layout_animation = shift.map(|shift| self.keep_layout_animation(node, shift));
+        if let Some(shift) = spec.take_layout_animation() {
+            self.follow_layout_animation(node, shift);
+        } else {
+            self.exits.layout_animations.remove(&node);
+        }
+        let mut moving = Vec::new();
+        let nowhere = [0.0, 0.0];
+        let mut renew = |pose: Result<Pose, Motion>| match pose {
+            Ok(pose) => self.pose_by_hand(target, pose),
+            Err(motion) => moving.push(motion),
+        };
+        renew(match spec.offset.unwrap_or(Prop::Fixed(nowhere)) {
+            Prop::Fixed(by) => Ok(Pose::Offset(by)),
+            Prop::Reactive(by) => Err(Motion::Offset(by)),
+        });
+        renew(match spec.opacity.unwrap_or(Prop::Fixed(1.0)) {
+            Prop::Fixed(opacity) => Ok(Pose::Opacity(opacity)),
+            Prop::Reactive(opacity) => Err(Motion::Opacity(opacity)),
+        });
+        renew(match spec.scale.unwrap_or(Prop::Fixed(1.0)) {
+            Prop::Fixed(by) => Ok(Pose::Scale(by)),
+            Prop::Reactive(by) => Err(Motion::Scale(by)),
+        });
+        renew(match spec.rotation.unwrap_or(Prop::Fixed(0.0)) {
+            Prop::Fixed(radians) => Ok(Pose::Rotation(radians)),
+            Prop::Reactive(radians) => Err(Motion::Rotation(radians)),
+        });
+        renew(match spec.slide.unwrap_or(Prop::Fixed(nowhere)) {
+            Prop::Fixed(by) => Ok(Pose::Slide(by)),
+            Prop::Reactive(by) => Err(Motion::Slide(by)),
+        });
+        if let Some(by) = spec.stretch {
+            moving.push(Motion::Stretch(Box::new(move || {
+                by.map(aratu_reactive::Signal::get)
+            })));
+        }
+        moving
+    }
+
+    pub(super) fn renew(
+        &mut self,
+        scene: &mut Scene,
+        target: NodeRef,
+        work: &mut Vec<DeferredWork>,
+    ) {
+        let renewal = self.edits.renewals.remove(&target.node);
+        let Some((node, renewal)) = self.live(target).zip(renewal) else {
+            return;
+        };
+        let Renewal {
+            has_box,
+            mut rare,
+            mut bindings,
+            moving,
+            words,
+        } = renewal;
+        self.renew_media(scene, node, rare.media.take(), &mut bindings);
+        self.renew_scroll(scene, node, rare.scroll.take(), &mut bindings);
+        self.renew_box(scene, (node, has_box), &mut rare, &mut bindings);
+        if let Some((spec, words)) = rare.field.take().zip(words) {
+            self.renew_field(scene, node, *spec, words, &mut bindings);
+        }
+        if !moving.is_empty() {
+            self.make_room_in_float(scene, node);
+            let own = self.give_pane(scene, node);
+            self.moves_in_float(node);
+            let turn = &mut self.panes[own].transform_values;
+            turn.get_or_insert(BoxTransform::AT_REST);
+            bindings.push(Binding::Motions(own, moving.into()));
+        }
+        if !bindings.is_empty() {
+            work.push(DeferredWork::Bind(self.own_scope(node), bindings));
+        }
+    }
+
+    fn renew_media(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        media: Option<Box<Media>>,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let had_picture = self.pictures.of_node[node].is_some();
+        let had_view = self.native_views.number(node).is_some();
+        let media = media.map(|media| *media);
+        let (has_picture, has_view) = match &media {
+            Some(Media::Image(_)) => (true, false),
+            Some(Media::NativeView(_)) => (false, true),
+            None => (false, false),
+        };
+        if had_picture && !has_picture {
+            self.remove_picture(scene, node);
+        }
+        if had_view && !has_view {
+            self.remove_native_view(scene, node);
+        }
+        match media {
+            Some(Media::Image(spec)) if had_picture => self.change_picture(node, spec, bindings),
+            Some(Media::Image(spec)) => {
+                self.paint_in_float(node, Paints::Mixed);
+                let pane = self.painted_in(node);
+                self.add_picture(scene, (pane, node), spec, bindings);
+            }
+            Some(Media::NativeView(view)) if !had_view => {
+                self.make_room_in_float(scene, node);
+                let pane = self.painted_in(node);
+                self.add_native_view(scene, pane, node, view);
+            }
+            _ => {}
+        }
+        if had_picture != has_picture {
+            self.float_children_or_not(node);
+        }
+        self.touch(node);
+        self.pending.layout = true;
+    }
+
+    fn renew_scroll(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        spec: Option<Box<ScrollSpec>>,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let own = self.panes.of_node[node];
+        if own.is_some_and(|pane| self.panes[pane].node.is_none()) {
+            return;
+        }
+        let children: Vec<usize> = self.nodes.tree.children(node).collect();
+        let pane = match (own, spec.is_some()) {
+            (None, false) => return,
+            (Some(pane), true) => pane,
+            (None, true) => {
+                self.make_room_in_float(scene, node);
+                let pane = self.open_pane(scene, Some(node), self.painted_in(node));
+                self.panes.of_node[node] = Some(pane);
+                self.first_layer(scene, pane);
+                for child in children {
+                    self.carry(scene, child, pane);
+                }
+                pane
+            }
+            (Some(pane), false) => {
+                self.panes.of_node[node] = None;
+                let around = self.painted_in(node);
+                for child in children {
+                    self.carry(scene, child, around);
+                }
+                self.touch_inside(node);
+                return self.close_pane(scene, pane);
+            }
+        };
+        let Some(spec) = spec else {
+            return;
+        };
+        if self.panes[pane].axis != spec.axis {
+            self.panes[pane].scrolled = 0.0;
+        }
+        self.set_scroll(pane, &spec, bindings);
+        self.renew_indicator(scene, pane, spec.indicator);
+        self.panes[pane].needs_extent = true;
+        self.touch_inside(node);
+        self.pending.layout = true;
+    }
+
+    fn renew_box(
+        &mut self,
+        scene: &mut Scene,
+        (node, has_box): (usize, bool),
+        rare: &mut RareParts,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let (trim, border) = (rare.decoration.take(), rare.outer_border.take());
+        let is_plain = trim.is_none() && !self.boxes.decorations.contains_key(&node);
+        if is_plain && has_box == self.boxes.quads[node].is_some() {
+            return self.boxes.changed_styles.extend(has_box.then_some(node));
+        }
+        let before = self.layer_of_quads(node);
+        self.remove_decoration(scene, node);
+        self.remove_box(scene, node);
+        if !has_box && trim.is_none() {
+            return before
+                .into_iter()
+                .for_each(|layer| self.leave_layer(scene, layer));
+        }
+        self.paint_in_float(node, Paints::Boxes);
+        let layer = before.unwrap_or_else(|| self.layer_under_content(scene, node));
+        match trim {
+            Some(spec) => {
+                self.add_decorated_box_in(scene, (layer, node), has_box, *spec, border, bindings);
+            }
+            None => self.add_box_in(scene, layer, node),
+        }
+        self.raise_inside(scene, node, layer);
+        self.fields_changed();
+        self.touch(node);
+        self.pending.layout = true;
+    }
+}

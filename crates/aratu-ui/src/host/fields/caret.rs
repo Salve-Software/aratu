@@ -72,7 +72,7 @@ impl TextMarks {
         }
     }
 
-    fn take(&mut self) -> Self {
+    pub(crate) fn take(&mut self) -> Self {
         Self {
             quads: std::mem::take(&mut self.quads),
             ..*self
