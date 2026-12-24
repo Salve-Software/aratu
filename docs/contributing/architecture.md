@@ -45,8 +45,8 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
 
 ## Where code goes
 
-- A property that is drawn → a column in `aratu-scene`, its shader in `aratu-render`, and the same in
-  `aratu-raster`
+- A property that is drawn → a column in `aratu-scene`, its shader in `aratu-render`, and the same
+  in `aratu-raster`
 - A call to wgpu → `aratu-wgpu`; to Vulkan → `aratu-vulkan`; to winit → `aratu-shell`
 - A call to Metal, Core Animation, Core Text, UIKit or AppKit → `aratu-metal`
 - A call to Java or the NDK, and all Java → `aratu-android`
@@ -90,7 +90,8 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
   screen may change from surfaces to Vulkan and back between two frames (ADR-0078).
 - Animations of position, scale and opacity, and flings, are computed ahead and sent as tracks, so
   the app thread can sleep (ADR-0034, ADR-0036). Whatever changes a pane first stops its track.
-- A frame starts at the vsync, and only if something asked for it. An idle screen does no work.
+- A frame starts only if something asked for it: at the vsync, at once after a rest (ADR-0043), or
+  right before its deadline to follow a finger closely (ADR-0084). An idle screen does no work.
 
 **UI**
 

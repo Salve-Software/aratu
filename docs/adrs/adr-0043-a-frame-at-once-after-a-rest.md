@@ -1,8 +1,8 @@
 # ADR-0043: A frame at once after a rest
 
 **Status:** Accepted
-**Date:** 2026-12-21
-**Version:** 1.1
+**Date:** 2026-12-21, amended 2026-12-24
+**Version:** 1.2
 
 ---
 
@@ -24,7 +24,9 @@ A frame asked for while the link is at rest begins in the event that asks for it
 The transaction it makes goes out at the end of the same turn of the run loop, as a view's would.
 
 At most one begins every half refresh: a second event in that time is put off by a timer until then,
-as more frames than the display shows would be wasted. The link gives the length of a refresh.
+as more frames than the display shows would be wasted. The link gives the length of a refresh, and
+until it has ticked the screen does (version 1.2). Every display was taken for one of 60 Hz, and at
+120 a timer put off each second touch.
 
 The link is for frames that follow one another. When a frame says more come, it is started, and a
 timer brings the next until it ticks. When it ticks, frames wait for it: it comes right after the
@@ -37,6 +39,9 @@ application's state on iOS. The link does not tick then either.
 as the loop is through with what it heard, and the ones that follow with the display's vsync. The
 compositor collects at a fixed point of each refresh, so a frame begun with a vsync has to wait for
 the one after it, and one begun as the touch arrives is often in time for the next.
+
+Touches come as the panel samples them since version 1.2, and what draws the way of a finger begins
+its frames right before they are collected (ADR-0084).
 
 ## Alternatives Considered
 
@@ -88,6 +93,7 @@ it.
 ## References
 
 - [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
-  [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md)
-- `crates/aratu-metal/src/clock.rs`, `crates/aratu-shell/src/ios.rs`,
-  `crates/aratu-shell/src/desktop.rs`, `crates/aratu-shell/src/android.rs`
+  [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md),
+  [ADR-0084](adr-0084-touches-as-they-come.md)
+- `crates/aratu-metal/src/clock.rs`, `crates/aratu-shell/src/apple.rs`,
+  `crates/aratu-shell/src/frame_pacer.rs`, `crates/aratu-shell/src/android/frames.rs`

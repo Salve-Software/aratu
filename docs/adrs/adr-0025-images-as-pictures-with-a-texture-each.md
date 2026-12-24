@@ -57,6 +57,8 @@ keeps either pixels of its own or some that a backend shares with the system (`S
 whoever else asks for them gets a copy. Without a window nothing but the processor reads them, and
 they stay where they were. So they do in the simulator, where a layer shows a `CGImage` (ADR-0035).
 
+An image can change in part since then, for drawings that do (ADR-0085).
+
 ## Alternatives Considered
 
 - **Dropping the pixels once they were uploaded**, on every platform. When the scene goes from Core

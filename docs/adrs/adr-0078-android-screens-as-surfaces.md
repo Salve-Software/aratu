@@ -69,10 +69,10 @@ surfaces, when four frames in a row took 4 ms or more to draw, when there is a n
 hole is cut by a shader, and when the system reads the pixels of the window, as its loupe does. The
 time to get buffers does not count, and a frame that draws in a new one, which has to be all of it,
 counts for a quarter (version 1.3): an app that opens had Vulkan started for an animation that takes
-0.2 ms a frame once each buffer was drawn. Its first
-frame is drawn in the window, under the surfaces, and only then do they go. After two seconds of
-calm the surfaces cover the window again and Vulkan goes away with its memory. A screen that needs
-it again within 20 seconds keeps it for twice as long, up to a minute.
+0.2 ms a frame once each buffer was drawn. Its first frame is drawn in the window, under the
+surfaces, and only then do they go. After two seconds of calm the surfaces cover the window again
+and Vulkan goes away with its memory. A screen that needs it again within 20 seconds keeps it for
+twice as long, up to a minute.
 
 **The window has a blank buffer.** Without one it gets no touches and no screen reader sees it. A
 smaller one scales the surfaces over it. So it is as large as the window, in the format with the

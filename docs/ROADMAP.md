@@ -119,6 +119,8 @@ The goals beyond the phases:
 - [x] Images read by the system: HEIC, WebP, the camera's orientation and wide color (ADR-0046)
 - [x] Icons from SVG, set as letters are, and SVG as images in their own colors (ADR-0062)
 - [x] Masks, clips, dashes and groups that fade in SVG (ADR-0062)
+- [x] Elements that the app draws, as charts and signatures, painted only where they change
+  (ADR-0085)
 - [ ] Filters in SVG: the shadows that Figma exports
 - [ ] Images past 4,096 pixels a side, in tiles
 
@@ -130,8 +132,8 @@ The goals beyond the phases:
 - [x] Virtualized lists with supplied row heights and sections (ADR-0020)
 - [x] Measure unknown heights and preserve the viewport anchor as estimates change (ADR-0022)
 - [x] Lists that start at their end and follow it, as a conversation does (ADR-0082)
-- [x] Signals that tell that an end of a list is near, for a button that goes there or for what to load
-  next, without a frame of the app along a fling (ADR-0083)
+- [x] Signals that tell that an end of a list is near, for a button that goes there or for what to
+  load next, without a frame of the app along a fling (ADR-0083)
 - [x] Pull to refresh, as each phone shows it (ADR-0012)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
@@ -192,6 +194,11 @@ The goals beyond the phases:
 - [x] Each finger by itself, two that pinch, a trackpad's pinch, and an element that enlarges as a
   photo (ADR-0045)
 - [x] Text drawn again at the size an element grows to (ADR-0045)
+- [x] Touches as they come, all the points of a finger that draws, and its frames as late as they
+  can begin (ADR-0084)
+- [ ] The same on Android 11 and 12, which tell the deadline of a frame in another way
+- [ ] A list that is dragged placed by the render thread, with what the finger did since
+- [ ] The way of a finger one refresh ahead, for apps that ask for it
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
 - [x] The system's light or dark appearance, on every platform (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)
