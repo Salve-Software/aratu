@@ -34,7 +34,7 @@ The goals beyond the phases:
 - [ ] Android: on a cheap device; a Compose arm
 - [x] Every suite again, after the refactoring of 2026-12-22
   (`docs/benchmarks/2026-12-23-phones-xplat.md`, `docs/benchmarks/2026-12-24-macos-suites.md`)
-- [ ] No case behind AppKit on macOS: 180 tiles that all turn, and 1 to 3 MB in lists and feeds
+- [ ] No case behind AppKit on macOS: 180 tiles that all turn, and 1 to 2 MB in lists and feeds
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
 - [x] The suites xplat-benchmarks, on both phones and macOS, and nitro-ui-desktop-bench, with

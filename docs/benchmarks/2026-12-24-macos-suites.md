@@ -62,10 +62,31 @@ All ran at 119 to 120 frames a second, but AppKit with 2,000 paragraphs in a fie
 
 - **Memory, by 1 to 3 MB**, in lists, feeds and small screens.
 - **180 tiles that all turn:** 635 µs of the main thread against 454, and 0.53 s of processor
-  against 0.42. Each turned tile is two layers of Core Animation, where AppKit has one.
+  against 0.42. Each turned tile was three layers of Core Animation, where AppKit has one.
 - **Memory, once a scene is drawn with Metal:** 107 to 138 MB, of which the driver of the GPU holds
   56 ([memory of the Metal path](2026-12-22-metal-memory.md)). With 100,000 boxes AppKit takes
   more.
+
+## Three suites again, with fewer layers
+
+At `f868242`, at 8:10 the same morning: a box alone in its layer takes one layer of Core Animation,
+the few boxes, pictures and texts of a layer have no groups (ADR-0009, version 2.1), and the pages
+of text are as large as they need to be (ADR-0035, version 1.3). The same conditions, without the
+dialog.
+
+| | Main thread, median, µs | 99th percentile, µs | Processor, s | Peak memory, MB |
+| --- | ---: | ---: | ---: | ---: |
+| 180 tiles, all turning | **513 / 367** | **656 / 627** | **0.44 / 0.36** | **19 / 17** |
+| 1,800 tiles, all turning | 1,654 / 2,234 | 2,000 / 2,826 | 1.22 / 1.42 | **106 / 20** |
+| List, 1,000 rows, scrolled | 114 / 1,722 | 564 / 2,987 | 0.24 / 1.19 | **19 / 18** |
+| List, 100,000 rows, flung | 269 / 2,311 | 998 / 3,558 | 0.30 / 1.51 | 19 / 19 |
+| Feed, 1,000 posts, scrolled | 142 / 2,124 | 753 / 3,607 | 0.27 / 1.35 | **22 / 20** |
+| Feed, 1,000 posts, flung | 329 / 2,492 | 1,080 / 3,764 | 0.34 / 1.61 | **24 / 21** |
+
+The processor ran faster than three hours before, on both sides, so the two tables cannot be
+compared row by row. In turns, 300 frames three times each, in windows so transparent that nobody
+sees them: 180 tiles took 520 µs before, 435 after, and 306 in AppKit. What is left is what Aratu
+does itself, a quarter of the frame, and the memory that both sides take with an active window.
 
 The main thread takes longer per frame here than in the pages of each suite, on both sides: with
 nothing else running, the processor stays slow. A text of 20 paragraphs written while a build had
