@@ -182,7 +182,7 @@ struct Pose {
     placement: Placement,
     rect: Rect,
     style: QuadStyle,
-    depth: usize,
+    level: usize,
 }
 
 impl Pose {
@@ -231,7 +231,7 @@ impl Mount {
         system::set_frame(&self.clipper, to_point([clip.x, clip.y]), size(clip));
         clipper.setMasksToBounds(placement.clip.is_some());
         clipper.setOpacity(placement.opacity);
-        clipper.setZPosition(pose.depth as f64 + 0.5);
+        clipper.setZPosition(pose.level as f64);
 
         let node = pose.node();
         system::set_frame(&self.holder, to_point(node.position), size(rect));
@@ -324,7 +324,7 @@ impl SceneView {
         &self,
         view: &NativeViewFrame,
         layer: &Layer,
-        depth: usize,
+        level: usize,
         tracked: bool,
         scale: f32,
     ) {
@@ -338,7 +338,7 @@ impl SceneView {
             placement: place,
             rect,
             style,
-            depth,
+            level,
         });
         let is_cut = place.clip.is_some_and(|clip| clip.w.min(clip.h) <= 0.0);
         mount.set_hidden(layer.track().is_none() && (is_cut || place.opacity <= 0.0));

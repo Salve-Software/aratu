@@ -22,7 +22,8 @@ pub(super) struct Holder {
     clip: Rect,
     container: Retained<CALayer>,
     corner: [f32; 2],
-    is_hung: bool,
+    place_in_stack: Option<usize>,
+    level: usize,
     opacity: f32,
     stretch: [f32; 2],
     is_stretching: bool,
@@ -42,7 +43,8 @@ impl Holder {
             clip: Rect::default(),
             container,
             corner: [0.0, 0.0],
-            is_hung: false,
+            place_in_stack: None,
+            level: 0,
             opacity: 1.0,
             stretch: [0.0, 0.0],
             is_stretching: false,
@@ -78,12 +80,8 @@ impl Holder {
             clipper.addSublayer(container);
         } else {
             container.setOpacity(self.opacity);
-            container.setZPosition(inner.zPosition());
             inner.setOpacity(1.0);
-            inner.setZPosition(0.0);
-            if self.is_hung {
-                root.addSublayer(container);
-            }
+            self.take_place(root, &inner, container);
         }
         inner.setAffineTransform(to_affine_transform(NodePlacement::ORIGIN.transform));
         inner.setPosition(to_point(self.corner));
@@ -93,19 +91,22 @@ impl Holder {
         self.container.clone()
     }
 
-    pub(super) fn hang(&mut self, root: &CALayer, depth: usize) {
-        if !std::mem::replace(&mut self.is_hung, true) {
-            self.set_depth(depth);
-            root.addSublayer(self.outermost());
-        }
+    pub(super) fn place_in_stack(&self) -> Option<usize> {
+        self.place_in_stack
+    }
+
+    pub(super) fn set_place_in_stack(&mut self, place: Option<usize>) {
+        self.place_in_stack = place;
     }
 
     pub(super) fn leave(&self) {
         self.outermost().removeFromSuperlayer();
     }
 
-    pub(super) fn set_depth(&self, depth: usize) {
-        self.outermost().setZPosition(depth as f64);
+    pub(super) fn set_level(&mut self, level: usize) {
+        if std::mem::replace(&mut self.level, level) != level {
+            self.outermost().setZPosition(level as f64);
+        }
     }
 
     pub(super) fn sync(
@@ -160,8 +161,19 @@ impl Holder {
         (along.is_some() || was_stretching).then_some(along)
     }
 
-    fn outermost(&self) -> &CALayer {
+    pub(super) fn outermost(&self) -> &CALayer {
         self.clipper.as_deref().unwrap_or(&self.container)
+    }
+
+    fn take_place(&self, root: &CALayer, old: &CALayer, new: &CALayer) {
+        if self.level > 0 {
+            new.setZPosition(self.level as f64);
+            old.setZPosition(0.0);
+        }
+        if self.place_in_stack.is_some() {
+            // SAFETY: the old one is in this layer, and the new one in none.
+            unsafe { root.replaceSublayer_with(old, new) };
+        }
     }
 
     fn sync_clip(&mut self, layer: &Layer, root: &CALayer) -> f32 {
@@ -193,11 +205,7 @@ impl Holder {
     fn insert_clipper(&self, root: &CALayer) -> Retained<CALayer> {
         let clipper = new_node();
         let container = &self.container;
-        if self.is_hung {
-            clipper.setZPosition(container.zPosition());
-            container.setZPosition(0.0);
-            root.addSublayer(&clipper);
-        }
+        self.take_place(root, container, &clipper);
         clipper.setOpacity(container.opacity());
         container.setOpacity(1.0);
         clipper.addSublayer(container);

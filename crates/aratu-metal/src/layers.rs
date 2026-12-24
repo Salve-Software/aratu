@@ -16,6 +16,7 @@ use std::rc::Rc;
 
 use aratu_render::SyncStats;
 use aratu_scene::{Atlas, Images, Layer, Rgba, Scene, TexelRegion};
+use objc2::Message;
 use objc2::rc::Retained;
 use objc2_core_foundation::CGRect;
 use objc2_quartz_core::{CALayer, CATransaction};
@@ -50,6 +51,7 @@ pub struct LayerTree {
     atlas_generation: u32,
     reveal: bool,
     is_ahead: bool,
+    has_levels: bool,
 }
 
 impl Default for LayerTree {
@@ -86,6 +88,7 @@ impl LayerTree {
             atlas_generation: 0,
             reveal: false,
             is_ahead: true,
+            has_levels: false,
         }
     }
 
@@ -155,14 +158,7 @@ impl LayerTree {
             new_text.add(more);
         }
         self.show_text(layers, atlas, scale, new_text, &mut stats);
-        if reordered {
-            for (depth, &index) in self.order.iter().enumerate() {
-                self.layers[index].set_depth(depth);
-            }
-        }
-        for shown in &mut self.layers {
-            shown.hang(&self.root);
-        }
+        self.stack(reordered);
         self.place_native_views(layers, scale);
         CATransaction::commit();
         stats
@@ -240,16 +236,64 @@ impl LayerTree {
         }
     }
 
-    fn place_native_views(&self, layers: &[Layer], scale: f32) {
-        let Some(view) = self.view.as_ref().filter(|view| !view.is_empty()) else {
-            return;
+    // A layer with a `zPosition` takes 2.4 times as much to commit when it moves, so the order of
+    // the scene is that of the sublayers.
+    fn stack(&mut self, reordered: bool) {
+        let is_new = |layer: &SceneLayer| {
+            let shown = layer.shown.as_ref().filter(|_| !layer.is_blank());
+            shown.is_some_and(|shown| shown.holder.place_in_stack().is_none())
         };
-        for (depth, &index) in self.order.iter().enumerate() {
-            if let Some(frame) = layers[index].native_view() {
-                let track_changed = self.layers[index].track_changed;
-                view.place(&frame, &layers[index], depth, track_changed, scale);
+        if !reordered && !self.layers.iter().any(is_new) {
+            return;
+        }
+        for blank in self.layers.iter_mut().filter(|layer| layer.is_blank()) {
+            if let Some(holder) = blank.holder_mut() {
+                holder.set_place_in_stack(None);
             }
         }
+        let mut below: Option<Retained<CALayer>> = None;
+        let mut highest = None;
+        for (place, &index) in self.order.iter().enumerate() {
+            let layer = Some(&mut self.layers[index]).filter(|layer| !layer.is_blank());
+            let Some(holder) = layer.and_then(SceneLayer::holder_mut) else {
+                continue;
+            };
+            let before = holder.place_in_stack();
+            if before.is_some() && before > highest {
+                highest = before;
+            } else if let Some(below) = &below {
+                (self.root).insertSublayer_above(holder.outermost(), Some(below));
+            } else {
+                self.root.insertSublayer_atIndex(holder.outermost(), 0);
+            }
+            holder.set_place_in_stack(Some(place));
+            below = Some(holder.outermost().retain());
+        }
+    }
+
+    fn place_native_views(&mut self, layers: &[Layer], scale: f32) {
+        let view = self.view.as_ref().filter(|view| !view.is_empty());
+        if view.is_none() && !self.has_levels {
+            return;
+        }
+        let mut level = 0;
+        for &index in &self.order {
+            let shown = &mut self.layers[index];
+            if let Some(holder) = shown.holder_mut() {
+                holder.set_level(level);
+            }
+            if let Some((view, frame)) = view.zip(layers[index].native_view()) {
+                view.place(
+                    &frame,
+                    &layers[index],
+                    level + 1,
+                    shown.track_changed,
+                    scale,
+                );
+                level += 2;
+            }
+        }
+        self.has_levels = level > 0;
     }
 }
 
@@ -454,6 +498,61 @@ mod tests {
             [48, 49, 50, 51, 52, 53],
             "the others were let go"
         );
+    }
+
+    fn stacked(tree: &LayerTree) -> Vec<usize> {
+        // SAFETY: nothing changes the layers while they are read.
+        let all = unsafe { tree.root().sublayers() }.expect("the layers");
+        let index_of = |node: Retained<CALayer>| {
+            tree.layers.iter().position(|layer| {
+                let holder = layer.shown.as_ref().map(|shown| &shown.holder);
+                holder.is_some_and(|holder| *holder.outermost() == *node)
+            })
+        };
+        all.iter().filter_map(index_of).collect()
+    }
+
+    #[test]
+    fn layers_are_in_the_order_of_the_scene_whatever_happens_to_it() {
+        let (mut scene, mut layers, mut tree) = cards(6);
+        let mut seed = 7_usize;
+        let mut below = |many: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345) % 2_147_483_648;
+            (seed >> 8) % many
+        };
+        for step in 0..400 {
+            let at = below(layers.len());
+            match below(5) {
+                0 if layers.len() < 12 => {
+                    let new = scene.insert_layer(Some(layers[at]));
+                    let style = QuadStyle::fill(Rgba::BLACK);
+                    let rect = Rect::new(10.0, 10.0, 50.0, 50.0);
+                    scene[new].quads.insert(rect, style);
+                    layers.push(new);
+                }
+                1 if layers.len() > 3 => scene.remove_layer(layers.swap_remove(at)),
+                2 => {
+                    let mut among = scene.order().to_vec();
+                    among.swap(below(layers.len()), below(layers.len()));
+                    scene.arrange(&among);
+                }
+                3 => {
+                    let clip = Rect::new(0.0, 0.0, 90.0, 150.0);
+                    scene[layers[at]].set_clip((below(2) == 0).then_some(clip));
+                }
+                _ => scene[layers[at]].set_offset([0.0, -50.0 * below(4) as f32]),
+            }
+            if below(3) > 0 {
+                continue;
+            }
+            tree.sync(&mut scene, 1.0);
+            let shown = shown(&tree);
+            let order = scene.order().iter().map(|layer| layer.index());
+            let expected: Vec<usize> = order.filter(|layer| shown.contains(layer)).collect();
+            let mut stacked = stacked(&tree);
+            stacked.retain(|layer| expected.contains(layer));
+            assert_eq!(stacked, expected, "step {step}");
+        }
     }
 
     #[test]

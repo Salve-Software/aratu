@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 2.1
+**Version:** 2.2
 
 ---
 
@@ -302,6 +302,28 @@ which was not worth a special case.
 
 AppKit takes 306 µs for the tiles. The rest of the difference is in the effects and the placing of
 panes, before Core Animation sees anything (`docs/benchmarks/2026-12-24-macos-suites.md`).
+
+### Layers have an order and no depth (version 2.2)
+
+Each layer of the scene had its place in the order as its `zPosition`, so that one could go between
+two others without a change in the list of the sublayers. Core Animation sends a layer that only
+moved in a short form, but not when it has a depth other than 0.
+
+The list of the sublayers has the order of the scene now. A layer that is new, or that is no longer
+where the scene has it, is inserted above the one below it, and the others are left alone. Only what
+is over a native view has a depth, because AppKit and UIKit put the layers of their views in that
+list too.
+
+180 elements that an app moves in every frame, `position` only (MacBook M4, `--release`, medians of
+3 runs on the efficiency cores):
+
+| | With depths | In order |
+| --- | ---: | ---: |
+| Commit, thousands of instructions | 782 | 328 |
+| Commit, thousands of cycles | 525 | 231 |
+| Main thread in a frame | 332 µs | 227 µs |
+
+What turns or changes its size takes the long form in any case.
 
 ---
 

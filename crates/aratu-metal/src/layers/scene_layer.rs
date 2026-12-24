@@ -4,6 +4,7 @@ use aratu_render::SyncStats;
 use aratu_scene::{Images, Layer, Placement, Rect};
 use objc2_quartz_core::CALayer;
 
+use super::holder::Holder;
 use super::images::ImageSurfaces;
 use super::layer_nodes::{AHEAD, KEPT, NEAR, Resources};
 use super::shown::Shown;
@@ -16,7 +17,6 @@ pub(super) struct SceneLayer {
     content: Rect,
     placed: Option<Placement>,
     is_blank: bool,
-    depth: usize,
     pub(super) track_changed: bool,
 }
 
@@ -142,18 +142,12 @@ impl SceneLayer {
         (is_done, new_text)
     }
 
-    pub(super) fn set_depth(&mut self, depth: usize) {
-        if std::mem::replace(&mut self.depth, depth) != depth
-            && let Some(shown) = &self.shown
-        {
-            shown.holder.set_depth(depth);
-        }
+    pub(super) fn is_blank(&self) -> bool {
+        self.is_blank
     }
 
-    pub(super) fn hang(&mut self, root: &CALayer) {
-        if let Some(shown) = &mut self.shown {
-            shown.holder.hang(root, self.depth);
-        }
+    pub(super) fn holder_mut(&mut self) -> Option<&mut Holder> {
+        self.shown.as_mut().map(|shown| &mut shown.holder)
     }
 
     pub(super) fn drop_if_blank(&mut self, pages: &mut Pages) {
