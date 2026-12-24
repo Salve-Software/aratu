@@ -1,4 +1,4 @@
-use aratu_scene::Scene;
+use aratu_scene::{Layer, Scene};
 
 use crate::host::{baking, flush};
 use crate::{
@@ -309,4 +309,33 @@ fn the_way_to_a_place_is_told_to_the_scene_at_once() {
     assert!(animation::needs_frames(), "they turn back where they are");
     pass(&mut scene, 5.0);
     assert_eq!(drawn(&scene, OTHER)[0], [0.0, 0.0]);
+}
+
+#[test]
+fn cards_that_change_places_are_not_written_again_at_any_density() {
+    for scale in [1.0, 2.0, 2.625, 2.8125, 3.0, 3.5] {
+        let order = signal((0..23).collect::<Vec<u32>>());
+        let card = |number: u32| {
+            let label = text(number.to_string()).font_size(22.0);
+            let mark = row().absolute().right(5.0).bottom(3.0).size(9.0, 4.5);
+            let card = tile(MOVED).size(66.0, 66.0).center().child(label);
+            card.child(mark.background(OTHER))
+        };
+        let cards = row().wrap().gap(11.0);
+        let cards = cards.each(move || order.get(), |number| *number, card);
+        let page = column().fill().padding(7.0).child(cards);
+        let mut scene = Scene::new();
+        mount(&mut scene, page, 411.43, 700.0, scale);
+        flush::flush(&mut scene, 411.43, 700.0, scale);
+        for layer in scene.layers_mut() {
+            layer.forget_changes();
+        }
+
+        order.update(|order| order.rotate_left(7));
+        flush::flush(&mut scene, 411.43, 700.0, scale);
+        assert!(animation::needs_frames(), "they are on their way");
+        let is_written = |layer: &Layer| layer.quads.is_dirty() || layer.glyphs.is_dirty();
+        let written = scene.layers().iter().filter(|layer| is_written(layer));
+        assert_eq!(written.count(), 0, "at {scale} pixels a point");
+    }
 }

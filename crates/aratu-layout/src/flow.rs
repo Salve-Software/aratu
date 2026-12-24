@@ -6,6 +6,7 @@ pub(crate) mod lines;
 mod placing;
 mod sizes;
 
+use crate::grid::{Grid, PixelStyle};
 use crate::style::{Axis, MAX, MIN, SIZE, Style};
 use crate::tree::{MeasureCache, Node};
 use lines::{Item, Line};
@@ -31,6 +32,7 @@ pub trait Measure {
 pub(crate) struct Flow<'a, C> {
     pub nodes: &'a mut [Node],
     pub styles: &'a [Style],
+    pub grid: Grid,
     pub items: &'a mut Vec<Item>,
     pub lines: &'a mut Vec<Line>,
     pub contents: &'a mut C,
@@ -44,13 +46,19 @@ fn clamp_size(size: f32, least: f32, most: f32) -> f32 {
     }
 }
 
-impl<C: Measure> Flow<'_, C> {
+impl<'a, C: Measure> Flow<'a, C> {
+    fn style(&self, node: usize) -> PixelStyle<'a> {
+        let styles: &'a [Style] = self.styles;
+        PixelStyle::new(&styles[node], self.grid)
+    }
+
     pub(crate) fn layout_root(&mut self, root: usize, window: [f32; 2]) {
-        let style = &self.styles[root];
+        let style = self.style(root);
         if style.hidden {
             return self.collapse(root);
         } else if style.absolute {
-            return self.place_absolute(root, style, &Style::default(), window);
+            let around = Style::default();
+            return self.place_absolute(root, style, PixelStyle::new(&around, self.grid), window);
         }
         let pads = style.padding_size();
         let least = style.apply_ratio(style.resolve_pair(MIN, window));

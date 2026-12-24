@@ -52,6 +52,16 @@ impl Heights {
         }
     }
 
+    // Returns where a row starts after `base`, and its height, in whole pixels. A row ends where the
+    // next one starts, so rows of 48.3 pixels are not all as tall.
+    pub(crate) fn place(&self, index: usize, gap: f32, base: f64, scale: f32) -> (f32, f32) {
+        let scale = f64::from(scale);
+        let edge = |at: f64| (at * scale).round() / scale;
+        let top = self.offset(index, gap) - base;
+        let bottom = top + f64::from(self.height(index));
+        (edge(top) as f32, (edge(bottom) - edge(top)) as f32)
+    }
+
     pub(crate) fn extent(&self, gap: f32) -> f64 {
         (self.offset(self.count(), gap) - f64::from(gap)).max(0.0)
     }
@@ -115,6 +125,22 @@ mod tests {
         assert_eq!(rows.extent(3.0), 76.0);
         assert_eq!(rows.visible(13.0, 56.0, 3.0), (1, 2));
         assert_eq!(Heights::variable(vec![]).extent(4.0), 0.0);
+    }
+
+    #[test]
+    fn rows_that_are_not_whole_pixels_leave_none_between_them() {
+        let rows = Heights::Uniform {
+            count: 200,
+            height: 18.4,
+        };
+        let mut end = 0.0;
+        for index in 0..200 {
+            let (top, height) = rows.place(index, 0.0, 0.0, 2.625);
+            assert!((top - end).abs() < 0.001, "row {index}");
+            let pixels = height * 2.625;
+            assert!((pixels - 48.0).abs() < 0.01 || (pixels - 49.0).abs() < 0.01);
+            end = top + height;
+        }
     }
 
     #[test]

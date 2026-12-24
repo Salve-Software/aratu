@@ -115,9 +115,10 @@ impl Host {
             return Vec::new();
         };
         let spacer = rows.spacer;
-        let lift = (rows.heights.offset(shows, rows.gap) - self.panes[pane].base) as f32;
+        let (base, scale) = (self.panes[pane].base, self.view.2);
+        let (lift, height) = rows.heights.place(shows, rows.gap, base, scale);
         let is_measured = matches!(rows.heights, Heights::Measured(_));
-        let height = (!is_measured).then(|| rows.heights.height(shows));
+        let height = (!is_measured).then_some(height);
         self.restyle_draft(node, |style| {
             make_absolute(style);
             match (height, style.length(Side::Height)) {
@@ -189,6 +190,15 @@ impl Host {
         let spacer = rows.spacer;
         let height = rows.heights.extent(rows.gap) as f32;
         self.set_layout_height(spacer, height);
+    }
+
+    pub(super) fn place_rows_again(&mut self) {
+        for pane in &mut self.panes.all {
+            if let Some(rows) = &mut pane.rows {
+                rows.window = (0, 0);
+                rows.pinned_for = None;
+            }
+        }
     }
 
     pub(super) fn trim_rows(
@@ -292,10 +302,10 @@ impl Host {
                     }),
                 }
             }
+            let (heights, gap, scale) = (&rows.heights, rows.gap, self.view.2);
             for row in &mut rows.mounted {
-                let lift = (rows.heights.offset(row.shown_index, rows.gap) - pane.base) as f32;
+                let (lift, height) = heights.place(row.shown_index, gap, pane.base, scale);
                 let resize = row.height.and_then(|before| {
-                    let height = rows.heights.height(row.shown_index);
                     row.height = Some(height);
                     (height != before).then_some(height)
                 });

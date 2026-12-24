@@ -287,7 +287,11 @@ fn edges_land_on_device_pixels() {
     );
 
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
-    assert_eq!(quad_at(&scene, 5.0, 5.0).0, Rect::new(0.0, 0.0, 10.0, 10.0));
+    assert_eq!(
+        quad_at(&scene, 5.0, 5.0).0,
+        Rect::new(1.0, 1.0, 10.0, 10.0),
+        "no length is rounded to nothing"
+    );
 }
 
 #[test]

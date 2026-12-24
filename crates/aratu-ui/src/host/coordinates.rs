@@ -15,7 +15,7 @@ impl Host {
         };
         let end = self.nodes.tree.children(node).map(end).fold(0.0, f32::max);
         let [_, _, width, height] = self.nodes.tree.rect(node);
-        let [_, _, right, bottom] = self.nodes.tree.style(node).padding;
+        let [_, _, right, bottom] = self.nodes.tree.padding(node);
         let (padding, size) = (axis.component(right, bottom), axis.component(width, height));
         f64::from((end + padding - size).max(0.0))
     }

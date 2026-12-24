@@ -1,6 +1,7 @@
 use aratu_layout::{Align, AvailableWidth, Axis, Justify, Length, Measure, Side, Style, Tree};
 
 const WINDOW: [f32; 2] = [300.0, 400.0];
+const SCALE: f32 = 2.0;
 const LETTER: f32 = 10.0;
 const LINE: f32 = 20.0;
 
@@ -73,7 +74,7 @@ impl Screen {
 
     fn lay_out(&mut self) -> usize {
         self.letters.asked = 0;
-        self.tree.compute(0, WINDOW, &mut self.letters);
+        self.tree.compute(0, WINDOW, SCALE, &mut self.letters);
         self.letters.asked
     }
 

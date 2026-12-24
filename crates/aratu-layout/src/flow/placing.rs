@@ -1,8 +1,7 @@
 use super::lines::{EPSILON, Line, justify_offsets, total_gap};
 use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
-use crate::style::{
-    Align, Axis, INSET_END, INSET_START, Justify, MAX, MIN, SIZE, Style, or_if_nan,
-};
+use crate::grid::PixelStyle;
+use crate::style::{Align, Axis, INSET_END, INSET_START, Justify, MAX, MIN, SIZE, or_if_nan};
 use crate::tree::{MeasureCache, NONE};
 
 struct InsetArea {
@@ -21,7 +20,13 @@ enum Overflow {
 }
 
 impl InsetArea {
-    fn new(axis: usize, insets: [f32; 2], whole: f32, asks: &Style, style: &Style) -> Self {
+    fn new(
+        axis: usize,
+        insets: [f32; 2],
+        whole: f32,
+        asks: PixelStyle<'_>,
+        style: PixelStyle<'_>,
+    ) -> Self {
         let [before, after] = insets;
         let is_free = before.is_nan() && after.is_nan();
         let is_held = !before.is_nan() && !after.is_nan();
@@ -45,7 +50,8 @@ impl InsetArea {
             Align::Start
         };
         let mut ends = if is_free {
-            [style.padding[axis], whole - style.padding[axis + 2]]
+            let pads = style.pads();
+            [pads[axis], whole - pads[axis + 2]]
         } else {
             [or_if_nan(before, 0.0), whole - or_if_nan(after, 0.0)]
         };
@@ -107,7 +113,7 @@ impl<C: Measure> Flow<'_, C> {
         if it.first == NONE {
             return;
         }
-        let style = &self.styles[node];
+        let style = self.style(node);
         let pads = style.padding_size();
         let inside = [(size[0] - pads[0]).max(0.0), (size[1] - pads[1]).max(0.0)];
         let (from, lines) = (self.items.len(), self.lines.len());
@@ -123,7 +129,13 @@ impl<C: Measure> Flow<'_, C> {
         self.nodes[node].unplaced = false;
     }
 
-    fn place_children(&mut self, from: usize, lines: usize, style: &Style, inside: [f32; 2]) {
+    fn place_children(
+        &mut self,
+        from: usize,
+        lines: usize,
+        style: PixelStyle<'_>,
+        inside: [f32; 2],
+    ) {
         let main = style.direction as usize;
         let cross = 1 - main;
         let to = self.items.len();
@@ -134,8 +146,9 @@ impl<C: Measure> Flow<'_, C> {
             (start, taken) = (line.end, taken + line.cross);
         }
         let count = self.lines.len() - lines;
-        let free = inside[cross] - taken - style.gap * (count - 1) as f32;
-        let mut across = style.padding[cross];
+        let gap = style.gap_size();
+        let free = inside[cross] - taken - gap * (count - 1) as f32;
+        let mut across = style.pads()[cross];
         start = from;
         for at in lines..lines + count {
             let line = self.lines[at];
@@ -144,8 +157,9 @@ impl<C: Measure> Flow<'_, C> {
             } else {
                 inside[cross]
             };
-            self.place_line(start, line, style, inside, across, room);
-            across += room + style.gap;
+            let [top, bottom] = [across, across + room].map(f32::round);
+            self.place_line(start, line, style, inside, [top, bottom - top]);
+            across += room + gap;
             start = line.end;
         }
     }
@@ -154,14 +168,13 @@ impl<C: Measure> Flow<'_, C> {
         &mut self,
         from: usize,
         line: Line,
-        style: &Style,
+        style: PixelStyle<'_>,
         inside: [f32; 2],
-        across: f32,
-        room: f32,
+        [across, room]: [f32; 2],
     ) {
         let main = style.direction as usize;
-        let count = line.end - from;
-        let (mut free, mut floating) = (inside[main] - total_gap(line.end - from, style.gap), 0);
+        let (count, gap) = (line.end - from, style.gap_size());
+        let (mut free, mut floating) = (inside[main] - total_gap(count, gap), 0);
         for item in &self.items[from..line.end] {
             free -= item.main;
             floating += usize::from(item.floats);
@@ -178,16 +191,17 @@ impl<C: Measure> Flow<'_, C> {
         } else {
             0.0
         };
-        let mut along = style.padding[main] + lead;
+        let mut along = style.pads()[main] + lead;
         for at in from..line.end {
             let item = self.items[at];
             let child = item.node as usize;
-            let asks = &self.styles[child];
+            let asks = self.style(child);
             let mut size = [item.main; 2];
             size[1 - main] = match item.stretched {
                 true => clamp_size(room, item.cross_least, item.cross_most),
                 false if item.by_ratio && main == VERTICAL => {
-                    clamp_size(item.main * asks.ratio, item.cross_least, item.cross_most)
+                    let wide = asks.width_by_ratio(item.main);
+                    clamp_size(wide, item.cross_least, item.cross_most)
                 }
                 false => item.cross,
             };
@@ -200,9 +214,9 @@ impl<C: Measure> Flow<'_, C> {
                 Align::Baseline => or_if_nan(line.rise - item.rise, 0.0),
             };
             let margin = if item.floats { margin } else { 0.0 };
-            let mut place = [along + margin; 2];
-            place[1 - main] = across + aside;
-            along += margin + item.main + margin + between + style.gap;
+            let mut place = [(along + margin).round(); 2];
+            place[1 - main] = (across + aside).round();
+            along += margin + item.main + margin + between + gap;
             if asks.has_insets() {
                 let by = asks.relative_offset(inside);
                 place = [place[0] + by[0], place[1] + by[1]];
@@ -211,12 +225,12 @@ impl<C: Measure> Flow<'_, C> {
         }
     }
 
-    fn place_absolute_children(&mut self, node: usize, style: &Style, size: [f32; 2]) {
+    fn place_absolute_children(&mut self, node: usize, style: PixelStyle<'_>, size: [f32; 2]) {
         let mut next = self.nodes[node].first;
         while next != NONE {
             let child = next as usize;
             next = self.nodes[child].next;
-            let asks = &self.styles[child];
+            let asks = self.style(child);
             if asks.hidden {
                 self.collapse(child);
             } else if asks.absolute {
@@ -228,8 +242,8 @@ impl<C: Measure> Flow<'_, C> {
     pub(super) fn place_absolute(
         &mut self,
         child: usize,
-        asks: &Style,
-        style: &Style,
+        asks: PixelStyle<'_>,
+        style: PixelStyle<'_>,
         whole: [f32; 2],
     ) {
         let pads = asks.padding_size();
@@ -260,7 +274,7 @@ impl<C: Measure> Flow<'_, C> {
         if size[1].is_nan() {
             size[1] = clamp_size(self.content_height(child, size[0]), least[1], most[1]);
         }
-        let at = [spots[0].place(size[0]), spots[1].place(size[1])];
+        let at = [0, 1].map(|axis| spots[axis].place(size[axis]).round());
         self.place_node(child, at, size, definite);
     }
 

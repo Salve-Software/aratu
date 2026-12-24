@@ -51,7 +51,7 @@ impl Host {
         }
         let [_, above, ..] = self.nodes.tree.rect(rows.spacer);
         let [.., height] = self.nodes.tree.rect(node);
-        let insets = f64::from(above) + f64::from(self.nodes.tree.style(node).padding[3]);
+        let insets = f64::from(above) + f64::from(self.nodes.tree.padding(node)[3]);
         Some((insets + rows.heights.extent(rows.gap) - f64::from(height)).max(0.0))
     }
 }

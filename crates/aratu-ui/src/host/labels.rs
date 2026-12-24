@@ -44,7 +44,7 @@ impl Measure for TextMeasurer<'_> {
                 AvailableWidth::MaxContent => None,
                 AvailableWidth::Definite(width) => Some(width),
             };
-            text.size_at(paragraph, limit).0.ceil()
+            text.size_at(paragraph, limit).0
         })
     }
 
@@ -297,9 +297,10 @@ impl Host {
             labels: &mut self.labels.all,
             text: self.labels.system.as_mut(),
         };
-        self.nodes.tree.compute(0, [width, height], &mut texts);
+        let (tree, scale) = (&mut self.nodes.tree, self.view.2);
+        tree.compute(0, [width, height], scale, &mut texts);
         if let Some(root) = self.overlays.root_node() {
-            self.nodes.tree.compute(root, [width, height], &mut texts);
+            tree.compute(root, [width, height], scale, &mut texts);
         }
     }
 

@@ -4,6 +4,7 @@ mod plans;
 mod taffy;
 
 use self::taffy::{are_near, differ};
+use crate::grid::Grid;
 use crate::{AvailableWidth, Measure, Tree};
 use plans::{FEATURES, Grower, NOT_IN_TAFFY, Plan, count, format_plan, nodes, shrink};
 
@@ -99,18 +100,18 @@ impl LiveTree {
         }
     }
 
-    fn places(&mut self, plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
-        self.tree.compute(plan.node, window, &mut self.words);
+    fn places(&mut self, plan: &Plan, window: [f32; 2], grid: Grid) -> Vec<[f32; 4]> {
+        (self.tree).compute_on(grid, plan.node, window, &mut self.words);
         let mut all = Vec::new();
         nodes(plan, &mut all);
         all.into_iter().map(|node| self.tree.rect(node)).collect()
     }
 }
 
-fn places(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
+fn places(plan: &Plan, window: [f32; 2], grid: Grid) -> Vec<[f32; 4]> {
     let (mut live, mut plan) = (LiveTree::default(), plan.clone());
     live.plant(&mut plan);
-    live.places(&plan, window)
+    live.places(&plan, window, grid)
 }
 
 fn seeds(count: u32) -> std::ops::Range<u32> {
@@ -136,9 +137,11 @@ fn a_tree_that_changed_is_laid_out_as_a_new_one() {
         let mut grower = Grower::new(seed, [&FEATURES[..], &NOT_IN_TAFFY].concat());
         let (mut plan, mut live) = (grower.grow(3), LiveTree::default());
         live.plant(&mut plan);
-        let mut window = [300.0, 400.0];
+        let (mut window, mut scale) = ([300.0, 400.0], 1.0);
         for step in 0..12 {
-            let (changed, fresh) = (live.places(&plan, window), places(&plan, window));
+            let grid = Grid::new(scale);
+            let changed = live.places(&plan, window, grid);
+            let fresh = places(&plan, window, grid);
             let is_same = are_near(&changed, &fresh);
             assert!(
                 is_same,
@@ -150,6 +153,9 @@ fn a_tree_that_changed_is_laid_out_as_a_new_one() {
             }
             if grower.random.one_in(6) {
                 window = [0; 2].map(|_| grower.random.between(100, 500));
+            }
+            if grower.random.one_in(6) {
+                scale = grower.random.pick(&[1.0, 2.0, 2.625, 3.5]);
             }
         }
     }
@@ -168,7 +174,7 @@ fn a_deep_tree_measures_each_text_a_few_times() {
         }
         let mut live = LiveTree::default();
         live.plant(&mut plan);
-        live.places(&plan, [300.0, 400.0]);
+        live.places(&plan, [300.0, 400.0], Grid::default());
         let (asked, boxes) = (live.words.asked, count(&plan));
         assert!(asked <= 4 * boxes, "seed {seed}: {asked} for {boxes} boxes");
     }

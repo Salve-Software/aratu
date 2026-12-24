@@ -1,10 +1,13 @@
 //! Flex lines: the items of each one, and how they grow and shrink.
 
+use std::ops::Range;
+
 use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
-use crate::style::{Align, Axis, BASIS, Justify, MAX, MIN, SIZE, Style, or_if_nan};
+use crate::grid::PixelStyle;
+use crate::style::{Align, Axis, BASIS, Justify, MAX, MIN, SIZE, or_if_nan};
 use crate::tree::NONE;
 
-// The error that sums of `f32` accumulate; sizes closer than this are equal.
+// Whole pixels add up exactly; the shares of a line do not.
 pub(super) const EPSILON: f32 = 1.0 / 1024.0;
 
 #[derive(Clone, Copy)]
@@ -54,14 +57,14 @@ impl<C: Measure> Flow<'_, C> {
         inside: [f32; 2],
         definite: bool,
     ) -> bool {
-        let style = &self.styles[node];
+        let style = self.style(node);
         let whole = [inside[0], if definite { inside[1] } else { f32::NAN }];
         let mut has_others = false;
         let mut next = self.nodes[node].first;
         while next != NONE {
             let child = next as usize;
             next = self.nodes[child].next;
-            let asks = &self.styles[child];
+            let asks = self.style(child);
             if asks.in_flow() {
                 let item = match style.direction {
                     Axis::Horizontal => self.row_item(child, style, inside, whole),
@@ -75,13 +78,19 @@ impl<C: Measure> Flow<'_, C> {
         has_others
     }
 
-    fn row_item(&mut self, child: usize, style: &Style, inside: [f32; 2], whole: [f32; 2]) -> Item {
-        let asks = &self.styles[child];
+    fn row_item(
+        &mut self,
+        child: usize,
+        style: PixelStyle<'_>,
+        inside: [f32; 2],
+        whole: [f32; 2],
+    ) -> Item {
+        let asks = self.style(child);
         let pads = asks.padding_size();
         let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
         let limits = [asks.resolve_pair(MIN, whole), asks.resolve_pair(MAX, whole)];
         let [least, most] = limits.map(|limit| asks.apply_ratio(limit));
-        let stretched = asks.stretches(style, VERTICAL);
+        let stretched = asks.stretches(&style, VERTICAL);
         let mut tall = clamp_size(down, least[1], most[1]).max(pads[1]);
         if stretched && !style.wraps {
             tall = clamp_size(whole[1], least[1], most[1]).max(pads[1]);
@@ -92,7 +101,7 @@ impl<C: Measure> Flow<'_, C> {
         let basis = asks.resolve(BASIS, whole[0]);
         let mut base = or_if_nan(basis, across);
         if base.is_nan() && asks.ratio > 0.0 {
-            base = tall * asks.ratio;
+            base = asks.width_by_ratio(tall);
         }
         if base.is_nan() {
             base = self.content_width(child, AvailableWidth::MaxContent, tall);
@@ -142,16 +151,16 @@ impl<C: Measure> Flow<'_, C> {
     fn column_item(
         &mut self,
         child: usize,
-        style: &Style,
+        style: PixelStyle<'_>,
         inside: [f32; 2],
         whole: [f32; 2],
     ) -> Item {
-        let asks = &self.styles[child];
+        let asks = self.style(child);
         let pads = asks.padding_size();
         let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, whole));
         let limits = [asks.resolve_pair(MIN, whole), asks.resolve_pair(MAX, whole)];
         let [least, most] = limits.map(|limit| asks.apply_ratio(limit));
-        let stretched = asks.stretches(style, HORIZONTAL);
+        let stretched = asks.stretches(&style, HORIZONTAL);
         let wide = match (stretched && !style.wraps, across.is_nan()) {
             (true, _) => clamp_size(inside[0], limits[0][0], limits[1][0]),
             (_, false) => clamp_size(across, least[0], most[0]),
@@ -165,7 +174,7 @@ impl<C: Measure> Flow<'_, C> {
         let basis = asks.resolve(BASIS, whole[1]);
         let mut base = or_if_nan(basis, down);
         if base.is_nan() && asks.ratio > 0.0 {
-            base = wide / asks.ratio;
+            base = asks.height_by_ratio(wide);
         }
         let is_definite = !base.is_nan();
         if base.is_nan() {
@@ -220,17 +229,23 @@ impl<C: Measure> Flow<'_, C> {
         }
     }
 
-    pub(super) fn break_lines(&mut self, from: usize, style: &Style, width: f32) -> f32 {
+    pub(super) fn break_lines(&mut self, from: usize, style: PixelStyle<'_>, width: f32) -> f32 {
         let to = self.items.len();
         let (mut start, mut height, mut count) = (from, 0.0, 0);
         while start < to {
             let line = self.next_line(start, to, style, width);
             (start, height, count) = (line.end, height + line.cross, count + 1);
         }
-        height + style.gap * (count.max(1) - 1) as f32
+        height + style.gap_size() * (count.max(1) - 1) as f32
     }
 
-    pub(super) fn next_line(&mut self, from: usize, to: usize, style: &Style, room: f32) -> Line {
+    pub(super) fn next_line(
+        &mut self,
+        from: usize,
+        to: usize,
+        style: PixelStyle<'_>,
+        room: f32,
+    ) -> Line {
         let end = self.last_that_fits(from, to, style, room);
         self.flex_items(from, end, style, room);
         let is_row = style.direction == Axis::Horizontal;
@@ -238,9 +253,8 @@ impl<C: Measure> Flow<'_, C> {
         for at in from..end {
             let item = self.items[at];
             if is_row && item.cross.is_nan() {
-                let ratio = self.styles[item.node as usize].ratio;
                 let height = if item.by_ratio {
-                    item.main / ratio
+                    self.style(item.node as usize).height_by_ratio(item.main)
                 } else {
                     self.content_height(item.node as usize, item.main)
                 };
@@ -270,18 +284,33 @@ impl<C: Measure> Flow<'_, C> {
         Line { end, cross, rise }
     }
 
-    fn last_that_fits(&self, from: usize, to: usize, style: &Style, room: f32) -> usize {
+    fn last_that_fits(&self, from: usize, to: usize, style: PixelStyle<'_>, room: f32) -> usize {
         if !style.wraps || room.is_nan() {
             return to;
         }
-        let mut taken = self.items[from].main;
-        for (at, item) in self.items[from + 1..to].iter().enumerate() {
-            taken += style.gap + item.main;
-            if taken > room + EPSILON {
-                return from + 1 + at;
+        let (gap, mut taken) = (style.gap_size(), self.items[from].main);
+        for at in from + 1..to {
+            taken += gap + self.items[at].main;
+            if taken > room + EPSILON && taken > room + self.slack_of(from..at + 1, style, room) {
+                return at;
             }
         }
         to
+    }
+
+    // An app that works out how large items have to be for so many to fit in a line does not know of
+    // the pixels that they and what is around them are rounded to.
+    fn slack_of(&self, items: Range<usize>, style: PixelStyle<'_>, room: f32) -> f32 {
+        let size = SIZE + style.direction as usize;
+        let gaps = style.gap_rounded_by() * (items.len() - 1) as f32;
+        let own = self.items[items].iter();
+        let own = own.map(|item| self.style(item.node as usize).rounded_by(size, room));
+        let rounded_by = own.fold(gaps, |sum, by| sum + by);
+        if rounded_by > EPSILON {
+            rounded_by + 1.0
+        } else {
+            0.0
+        }
     }
 
     fn shares_baseline(&self, from: usize, to: usize) -> bool {
@@ -289,8 +318,8 @@ impl<C: Measure> Flow<'_, C> {
         items.filter(|item| item.is_by_baseline()).nth(1).is_some()
     }
 
-    fn flex_items(&mut self, from: usize, to: usize, style: &Style, room: f32) {
-        let gaps = total_gap(to - from, style.gap);
+    fn flex_items(&mut self, from: usize, to: usize, style: PixelStyle<'_>, room: f32) {
+        let gaps = total_gap(to - from, style.gap_size());
         let (mut taken, mut grow, mut shrink) = (gaps, 0.0, 0.0);
         for item in &self.items[from..to] {
             (taken, grow, shrink) = (taken + item.main, grow + item.grow, shrink + item.shrink);
@@ -315,8 +344,17 @@ impl<C: Measure> Flow<'_, C> {
             self.items[at].frozen = is_frozen;
             first -= if is_frozen { item.main } else { item.base };
         }
+        self.share_room(from..to, grows, room - gaps, first);
+        self.round_shares(from..to);
+    }
+
+    fn share_room(&mut self, items: Range<usize>, grows: bool, room: f32, first: f32) {
+        let Range {
+            start: from,
+            end: to,
+        } = items;
         loop {
-            let (mut free, mut factors, mut weights) = (room - gaps, 0.0, 0.0);
+            let (mut free, mut factors, mut weights) = (room, 0.0, 0.0);
             for item in &self.items[from..to] {
                 if item.frozen {
                     free -= item.main;
@@ -354,9 +392,20 @@ impl<C: Measure> Flow<'_, C> {
         }
     }
 
-    fn min_main_size(&mut self, at: usize, style: &Style, grows: bool) -> f32 {
+    // The items of a line end where they would, to the nearest pixel, so none is left over.
+    fn round_shares(&mut self, items: Range<usize>) {
+        let (mut end, mut start) = (0.0, 0.0);
+        for item in &mut self.items[items] {
+            end += item.main;
+            let next = end.round();
+            item.main = next - start;
+            start = next;
+        }
+    }
+
+    fn min_main_size(&mut self, at: usize, style: PixelStyle<'_>, grows: bool) -> f32 {
         let item = self.items[at];
-        let (child, asks) = (item.node as usize, &self.styles[item.node as usize]);
+        let (child, asks) = (item.node as usize, self.style(item.node as usize));
         if grows {
             return item.pads;
         }

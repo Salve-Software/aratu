@@ -39,7 +39,7 @@ impl<C: Measure> Flow<'_, C> {
         if let Some(width) = self.cached_width(node, room, height) {
             return width;
         }
-        let style = &self.styles[node];
+        let style = self.style(node);
         let pads = style.padding_size();
         let it = &self.nodes[node];
         let inside = match room {
@@ -49,7 +49,7 @@ impl<C: Measure> Flow<'_, C> {
         let under = (height - pads[1]).max(0.0);
         let under = if height.is_nan() { height } else { under };
         let width = match (it.measured, style.direction, inside) {
-            (true, ..) => self.contents.width(node, inside),
+            (true, ..) => self.text_width(node, inside),
             _ if it.first == NONE => 0.0,
             (_, Axis::Vertical, _) => self.widest_child(node, inside, under),
             (_, _, AvailableWidth::MinContent) if style.scrolls == Some(Axis::Horizontal) => 0.0,
@@ -68,24 +68,33 @@ impl<C: Measure> Flow<'_, C> {
         width
     }
 
+    fn text_width(&mut self, node: usize, room: AvailableWidth) -> f32 {
+        let room = match room {
+            AvailableWidth::Definite(width) => AvailableWidth::Definite(self.grid.points(width)),
+            room => room,
+        };
+        let width = self.contents.width(node, room);
+        self.grid.pixels_that_fit_width(width)
+    }
+
     fn row_content_width(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
-        let style = &self.styles[node];
+        let style = self.style(node);
         let (mut sum, mut widest, mut count) = (0.0, 0.0_f32, 0);
         let mut next = self.nodes[node].first;
         while next != NONE {
             let child = next as usize;
             next = self.nodes[child].next;
-            let asks = &self.styles[child];
+            let asks = self.style(child);
             if !asks.in_flow() {
                 continue;
             }
             let [across, down] = asks.apply_ratio(asks.resolve_pair(SIZE, [f32::NAN, height]));
             let least = asks.apply_ratio(asks.resolve_pair(MIN, [f32::NAN, height]));
             let most = asks.apply_ratio(asks.resolve_pair(MAX, [f32::NAN, height]));
-            let is_stretched = asks.stretches(style, VERTICAL) && !style.wraps;
+            let is_stretched = asks.stretches(&style, VERTICAL) && !style.wraps;
             let down = clamp_size(if is_stretched { height } else { down }, least[1], most[1]);
             let across = if across.is_nan() && asks.ratio > 0.0 {
-                down * asks.ratio
+                asks.width_by_ratio(down)
             } else {
                 across
             };
@@ -121,7 +130,7 @@ impl<C: Measure> Flow<'_, C> {
         if style.wraps && room == AvailableWidth::MinContent {
             widest
         } else {
-            sum + style.gap * (count.max(1) - 1) as f32
+            sum + style.gap_size() * (count.max(1) - 1) as f32
         }
     }
 
@@ -131,7 +140,7 @@ impl<C: Measure> Flow<'_, C> {
         while next != NONE {
             let child = next as usize;
             next = self.nodes[child].next;
-            let asks = &self.styles[child];
+            let asks = self.style(child);
             if !asks.in_flow() {
                 continue;
             }
@@ -159,12 +168,13 @@ impl<C: Measure> Flow<'_, C> {
         if let Some([_, height]) = heights.iter().find(|[asked, _]| *asked == width) {
             return *height;
         }
-        let style = &self.styles[node];
+        let style = self.style(node);
         let pads = style.padding_size();
         let inside = (width - pads[0]).max(0.0);
         let it = &self.nodes[node];
         let height = if it.measured {
-            self.contents.height(node, inside)
+            let height = self.contents.height(node, self.grid.points(inside));
+            self.grid.pixels_that_fit_height(height)
         } else if it.first == NONE {
             0.0
         } else {
@@ -174,7 +184,7 @@ impl<C: Measure> Flow<'_, C> {
                 Axis::Horizontal => self.break_lines(from, style, inside),
                 Axis::Vertical => {
                     let mains = self.items[from..].iter().map(|item| item.main);
-                    mains.sum::<f32>() + total_gap(self.items.len() - from, style.gap)
+                    mains.sum::<f32>() + total_gap(self.items.len() - from, style.gap_size())
                 }
             };
             self.items.truncate(from);

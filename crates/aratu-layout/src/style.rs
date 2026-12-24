@@ -77,7 +77,7 @@ pub enum Justify {
 /// The lengths of a style, by `Side`; NaN when set by the content.
 #[derive(Clone, Copy, Debug)]
 pub struct Lengths {
-    values: [f32; 11],
+    pub(crate) values: [f32; 11],
     fractions: u32,
 }
 
@@ -187,41 +187,8 @@ impl Style {
         *fractions = *fractions & !(1 << at) | u32::from(is_fraction) << at;
     }
 
-    fn is_fraction(&self, at: usize) -> bool {
+    pub(crate) fn is_fraction(&self, at: usize) -> bool {
         self.lengths.fractions & (1 << at) != 0
-    }
-
-    pub(crate) fn resolve(&self, at: usize, whole: f32) -> f32 {
-        let value = self.lengths.values[at];
-        if self.is_fraction(at) {
-            value * whole
-        } else {
-            value
-        }
-    }
-
-    pub(crate) fn resolve_pair(&self, at: usize, whole: [f32; 2]) -> [f32; 2] {
-        match (self.lengths.fractions >> at) & 3 {
-            0 => [self.lengths.values[at], self.lengths.values[at + 1]],
-            _ => [self.resolve(at, whole[0]), self.resolve(at + 1, whole[1])],
-        }
-    }
-
-    /// Returns the horizontal and the vertical padding.
-    pub fn padding_size(&self) -> [f32; 2] {
-        let [left, top, right, bottom] = self.padding;
-        [left + right, top + bottom]
-    }
-
-    pub(crate) fn apply_ratio(&self, [width, height]: [f32; 2]) -> [f32; 2] {
-        if self.ratio <= 0.0 || width.is_nan() == height.is_nan() {
-            return [width, height];
-        }
-        if width.is_nan() {
-            [height * self.ratio, height]
-        } else {
-            [width, width / self.ratio]
-        }
     }
 
     pub(crate) fn in_flow(&self) -> bool {
@@ -235,14 +202,6 @@ impl Style {
     pub(crate) fn has_insets(&self) -> bool {
         let insets = &self.lengths.values[INSET_START..BASIS];
         insets.iter().any(|inset| !inset.is_nan())
-    }
-
-    pub(crate) fn relative_offset(&self, whole: [f32; 2]) -> [f32; 2] {
-        let (before, after) = (
-            self.resolve_pair(INSET_START, whole),
-            self.resolve_pair(INSET_END, whole),
-        );
-        [0, 1].map(|axis| or_if_nan(before[axis], or_if_nan(-after[axis], 0.0)))
     }
 
     pub(crate) fn stretches(&self, parent: &Self, axis: usize) -> bool {
@@ -281,15 +240,6 @@ mod tests {
         style.set(Side::Basis, Length::Auto);
         assert_eq!(style.length(Side::Basis), Length::Auto);
         assert_eq!(style.length(Side::Left), Length::Fraction(1.0));
-    }
-
-    #[test]
-    fn a_part_of_what_is_not_known_is_not_known() {
-        let mut style = Style::default();
-        style.set(Side::Width, Length::Fraction(0.5));
-        assert_eq!(style.resolve(SIZE, 30.0), 15.0);
-        assert!(style.resolve(SIZE, f32::NAN).is_nan());
-        assert!(style.resolve(SIZE + 1, 30.0).is_nan());
     }
 
     #[test]

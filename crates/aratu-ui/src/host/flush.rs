@@ -39,6 +39,9 @@ impl Host {
             self.exits.still = self.view != (width, height, scale);
             self.fields.revealing |= self.exits.still;
             self.view = (width, height, scale);
+            if rescaled {
+                self.place_rows_again();
+            }
             self.pending.lifted = false;
             in_span(c"layout", || {
                 loop {
@@ -154,13 +157,8 @@ impl Host {
                 self.floats.note_change(node);
             }
             if let Some(label) = self.labels.of_node[node] {
-                let [left, top, right, bottom] = self.nodes.tree.style(node).padding;
-                let content = Rect::new(
-                    frame.x + left,
-                    frame.y + top,
-                    (frame.w - left - right).max(0.0),
-                    (frame.h - top - bottom).max(0.0),
-                );
+                let [left, top, w, h] = self.nodes.tree.content_rect(node);
+                let content = Rect::new(frame.x + left, frame.y + top, w, h);
                 self.place_label(label, content, scale);
                 self.place_item(scene, CulledItem::Text(label), scale);
             }

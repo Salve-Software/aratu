@@ -9,7 +9,10 @@ use taffy::style::Overflow;
 
 use super::plans::Plan;
 use super::{LINE, longest_word, places, wrap_words};
+use crate::grid::{Grid, PixelStyle};
 use crate::{Align, Axis, Justify, Length, Side, Style};
+
+const PIXELS_TOO_SMALL_TO_MATTER: f32 = 1024.0;
 
 #[derive(Clone, Copy)]
 struct ParentContext<'a> {
@@ -175,6 +178,10 @@ fn taffy_rects(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
         .collect()
 }
 
+fn padding_size(style: &Style) -> [f32; 2] {
+    PixelStyle::new(style, Grid::default()).padding_size()
+}
+
 fn bends(plan: &Plan) -> bool {
     plan.style.shrink > 0.0 || plan.children.iter().any(bends)
 }
@@ -205,9 +212,9 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
         Length::Points(_) => true,
         Length::Fraction(_) => above.known,
     };
-    let is_padded_wrap = style.wraps && !known && style.padding_size()[0] > 0.0;
+    let is_padded_wrap = style.wraps && !known && padding_size(style)[0] > 0.0;
     let is_padded_scroll =
-        above.bends && style.scrolls.is_some() && style.padding_size() != [0.0; 2];
+        above.bends && style.scrolls.is_some() && padding_size(style) != [0.0; 2];
     let is_vague_scroll = is_padded_scroll || style.scrolls == Some(Axis::Horizontal) && !known;
     let below = ParentContext {
         style,
@@ -225,7 +232,7 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
 
 fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) -> bool {
     let style = &plan.style;
-    let [across, down] = style.padding_size();
+    let [across, down] = padding_size(style);
     let [_, _, width, height] = places.next().expect("a place for each");
     let is_cut = width < across + longest_word(&plan.words) - 0.01 || height < down - 0.01;
     let mut is_odd = is_cut && !style.hidden;
@@ -264,6 +271,7 @@ pub(super) fn differ(plan: &Plan, window: [f32; 2]) -> bool {
     if !is_reliable_in_taffy(&plan, above) {
         return false;
     }
-    let (ours, theirs) = (places(&plan, window), taffy_rects(&plan, window));
+    let ours = places(&plan, window, Grid::new(PIXELS_TOO_SMALL_TO_MATTER));
+    let theirs = taffy_rects(&plan, window);
     !are_near(&ours, &theirs) && !breaks_own_rules(&plan, &mut theirs.into_iter())
 }

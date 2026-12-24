@@ -2,6 +2,7 @@ use std::collections::BinaryHeap;
 
 use crate::flow::lines::{Item, Line};
 use crate::flow::{AvailableWidth, Flow, Measure};
+use crate::grid::{Grid, PixelStyle};
 use crate::style::Style;
 
 pub(crate) const NONE: u32 = u32::MAX;
@@ -80,6 +81,7 @@ pub struct Tree {
     changed: Vec<u32>,
     climbing: BinaryHeap<(u32, u32)>,
     settled: Vec<u32>,
+    grid: Grid,
 }
 
 impl Tree {
@@ -115,9 +117,26 @@ impl Tree {
         &self.styles[node]
     }
 
-    /// Returns the position in the parent and the size, from the last layout.
+    /// Returns the position in the parent and the size, from the last layout: whole pixels, in points.
     pub fn rect(&self, node: usize) -> [f32; 4] {
-        self.nodes[node].place
+        (self.nodes[node].place).map(|pixels| self.grid.points(pixels))
+    }
+
+    /// Returns the padding as the layout rounds it: left, top, right and bottom.
+    pub fn padding(&self, node: usize) -> [f32; 4] {
+        (self.pads(node)).map(|pixels| self.grid.points(pixels))
+    }
+
+    /// Returns where the content of a node is in it, padding excluded, and its size.
+    pub fn content_rect(&self, node: usize) -> [f32; 4] {
+        let [_, _, width, height] = self.nodes[node].place;
+        let [left, top, right, bottom] = self.pads(node);
+        let (width, height) = (width - left - right, height - top - bottom);
+        [left, top, width.max(0.0), height.max(0.0)].map(|pixels| self.grid.points(pixels))
+    }
+
+    fn pads(&self, node: usize) -> [f32; 4] {
+        PixelStyle::new(&self.styles[node], self.grid).pads()
     }
 
     pub fn parent(&self, node: usize) -> Option<usize> {
@@ -248,8 +267,36 @@ impl Tree {
         depth
     }
 
-    /// Lays out what changed since the last call, in a window of this size.
-    pub fn compute(&mut self, root: usize, window: [f32; 2], contents: &mut impl Measure) {
+    /// Lays out what changed since the last call, in a window of this size and with so many pixels to
+    /// a point.
+    pub fn compute(
+        &mut self,
+        root: usize,
+        window: [f32; 2],
+        scale: f32,
+        contents: &mut impl Measure,
+    ) {
+        self.compute_on(Grid::new(scale), root, window, contents);
+    }
+
+    fn start_again(&mut self, grid: Grid) {
+        self.grid = grid;
+        for node in &mut self.nodes {
+            (node.place, node.answers) = ([0.0; 4], MeasureCache::NONE);
+            (node.fresh, node.unplaced, node.looks) = (true, true, false);
+        }
+    }
+
+    pub(crate) fn compute_on(
+        &mut self,
+        grid: Grid,
+        root: usize,
+        window: [f32; 2],
+        contents: &mut impl Measure,
+    ) {
+        if self.grid != grid {
+            self.start_again(grid);
+        }
         let mut changed = std::mem::take(&mut self.changed);
         let mut climbing = std::mem::take(&mut self.climbing);
         let mut settled = std::mem::take(&mut self.settled);
@@ -262,6 +309,7 @@ impl Tree {
         let mut flow = Flow {
             nodes: &mut self.nodes,
             styles: &self.styles,
+            grid,
             items: &mut self.items,
             lines: &mut self.lines,
             contents,
@@ -283,7 +331,7 @@ impl Tree {
                 climbing.push((depth - 1, parent));
             }
         }
-        flow.layout_root(root, window);
+        flow.layout_root(root, window.map(|side| grid.pixels(side)));
         while let Some(node) = settled.pop() {
             flow.relayout(node as usize);
         }

@@ -59,7 +59,7 @@ impl Host {
         wanted: &mut Vec<DeferredWork>,
     ) {
         let owner = self.panes[pane].owner;
-        let base = self.panes[pane].base;
+        let (base, scale) = (self.panes[pane].base, self.view.2);
         let Some(rows) = &mut self.panes[pane].rows else {
             return;
         };
@@ -111,7 +111,7 @@ impl Host {
             .iter()
             .map(|pin| {
                 let top = rows.heights.offset(pin.shows, rows.gap);
-                let height = rows.heights.height(pin.shows);
+                let (lift, height) = rows.heights.place(pin.shows, gap, base, scale);
                 let next = heads.partition_point(|head| *head <= pin.shows);
                 let bottom = heads
                     .get(next)
@@ -122,7 +122,7 @@ impl Host {
                     top,
                     room,
                 };
-                (pin.node, pin.pane, stick, (top - base) as f32, height)
+                (pin.node, pin.pane, stick, lift, height)
             })
             .collect();
         for pin in gone {
@@ -160,7 +160,9 @@ impl Host {
             self.free_linked_drafts(node);
             return Vec::new();
         };
-        let (spacer, height) = (rows.spacer, rows.heights.height(shows));
+        let (base, scale) = (self.panes[pane].base, self.view.2);
+        let (_, height) = rows.heights.place(shows, rows.gap, base, scale);
+        let spacer = rows.spacer;
         let height = Length::Points(height);
         self.restyle_draft(node, |style| {
             make_absolute(style);

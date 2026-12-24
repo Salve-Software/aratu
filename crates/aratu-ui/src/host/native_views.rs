@@ -70,10 +70,9 @@ impl Host {
         let Some(view) = self.native_views.by_node.get(&node) else {
             return;
         };
-        let [left, top, right, bottom] = self.nodes.tree.style(node).padding;
         let frame = self.nodes.frames[node];
-        let (w, h) = (frame.w - left - right, frame.h - top - bottom);
-        let content = Rect::new(frame.x + left, frame.y + top, w.max(0.0), h.max(0.0));
+        let [left, top, w, h] = self.nodes.tree.content_rect(node);
+        let content = Rect::new(frame.x + left, frame.y + top, w, h);
         let content = snap_from(self.panes.corner_of(view.layer), content, scale);
         scene[view.layer].quads.set_rect(view.quad, content);
     }

@@ -1,6 +1,7 @@
-//! Flexbox layout over nodes stored in columns, indexed by the caller's slots.
+//! Flexbox layout in whole pixels, over nodes stored in columns, indexed by the caller's slots.
 
 mod flow;
+mod grid;
 mod style;
 #[cfg(test)]
 mod tests;
