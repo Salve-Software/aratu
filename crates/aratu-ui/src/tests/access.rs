@@ -6,7 +6,8 @@ use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role};
 
 use crate::host::{access, flush, testing, text_input};
 use crate::{
-    column, horizontal_scroll, image, list, mount, row, scroll, signal, text, text_area, text_input,
+    Headless, column, horizontal_scroll, image, list, mount, row, scroll, signal, text, text_area,
+    text_input,
 };
 
 fn read(scene: &mut Scene) -> Vec<(Role, String, String)> {
@@ -616,6 +617,44 @@ fn a_switch_a_tab_and_a_slider_say_what_they_are_now() {
     access::perform(send.id, AccessAction::Activate);
     assert!(!sending.get(), "what is off does nothing");
     assert!(!find("Wi-Fi").state.disabled);
+}
+
+#[test]
+fn what_is_in_a_row_offers_its_actions_by_name() {
+    let (is_read, archived, opened) = (signal(false), signal(0), signal(0));
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let name = move || format!("Mark as {}", if is_read.get() { "unread" } else { "read" });
+        let more = text("More").accessibility_action("Report", || ());
+        let sender = text("Ana").on_tap(move || opened.update(|count| *count += 1));
+        let mail = row()
+            .child(sender)
+            .child(text("See you there"))
+            .child(more)
+            .accessibility_action("Archive", move || archived.update(|count| *count += 1))
+            .accessibility_action(name, move || is_read.update(|is_read| *is_read = !*is_read));
+        column().fill().child(mail).child(text("Below"))
+    });
+    let actions = |app: &Headless, label: &str| app.find(label).expect("a text").actions;
+    for label in ["Ana", "See you there"] {
+        assert_eq!(actions(&app, label), ["Archive", "Mark as read"]);
+    }
+    assert_eq!(actions(&app, "More"), ["Report"], "of its own");
+    assert!(actions(&app, "Below").is_empty());
+    app.act("See you there", "Mark as read");
+    assert!(is_read.get());
+    app.act("Ana", "Mark as unread");
+    app.act("Ana", "Archive");
+    assert_eq!((is_read.get(), archived.get(), opened.get()), (false, 1, 0));
+}
+
+#[test]
+fn an_element_that_is_disabled_offers_no_actions() {
+    let app = Headless::new(300.0, 400.0, 1.0, || {
+        let button = row().size(80.0, 40.0).accessibility_label("Save");
+        let button = button.on_tap(|| ()).accessibility_disabled(true);
+        column().child(button.accessibility_action("Save a copy", || ()))
+    });
+    assert!(app.find("Save").expect("the button").actions.is_empty());
 }
 
 #[test]

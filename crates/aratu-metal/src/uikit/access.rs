@@ -5,10 +5,12 @@ use objc2::Message;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
+use std::ptr::NonNull;
 use std::sync::OnceLock;
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, NSObject};
+use block2::RcBlock;
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, extern_class, msg_send};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
@@ -208,8 +210,28 @@ impl AccessElement {
             let _: () = msg_send![self, setAccessibilityLabel: &*NSString::from_str(&item.label)];
             let _: () = msg_send![self, setAccessibilityValue: &*NSString::from_str(value)];
             let _: () = msg_send![self, setAccessibilityTraits: traits_of(item)];
+            let _: () = msg_send![self, setAccessibilityCustomActions: &*actions_of(item)];
         }
     }
+}
+
+fn actions_of(item: &AccessItem) -> Retained<NSArray<AnyObject>> {
+    let actions = item.actions.iter().enumerate();
+    let actions = actions.filter_map(|(index, name)| {
+        let id = item.id;
+        let handler = RcBlock::new(move |_: NonNull<AnyObject>| {
+            with_host(|host| host.access_performed(id, index));
+            Bool::YES
+        });
+        let action = AnyClass::get(c"UIAccessibilityCustomAction")?;
+        // SAFETY: the initializer takes a name and a block that gets the action and returns whether
+        // it was done.
+        unsafe {
+            let action: Allocated<AnyObject> = msg_send![action, alloc];
+            msg_send![action, initWithName: &*NSString::from_str(name), actionHandler: &*handler]
+        }
+    });
+    NSArray::from_retained_slice(&actions.collect::<Vec<Retained<AnyObject>>>())
 }
 
 struct Builder<'a> {

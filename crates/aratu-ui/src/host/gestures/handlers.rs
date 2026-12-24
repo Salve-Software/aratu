@@ -19,6 +19,11 @@ pub(crate) type StepHandler = Box<dyn FnMut(bool)>;
 
 pub(crate) type PressHandler = Box<dyn FnMut(bool)>;
 
+pub(crate) struct NamedAction {
+    pub(crate) name: Box<dyn Fn() -> String>,
+    pub(crate) run: TapHandler,
+}
+
 #[derive(Default)]
 pub(crate) struct GestureEvents {
     pub(crate) released: [Option<NodeRef>; 2],
@@ -52,6 +57,7 @@ pub(crate) struct GestureHandlers {
     pub(crate) long_presses: FxHashMap<usize, TapHandler>,
     pub(crate) double_taps: FxHashMap<usize, PositionedTapHandler>,
     pub(crate) steps: FxHashMap<usize, StepHandler>,
+    pub(crate) named_actions: FxHashMap<usize, Vec<NamedAction>>,
     pub(crate) pans: FxHashMap<usize, PanSpec>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
     pub(crate) touches: FxHashMap<usize, TouchHandler>,

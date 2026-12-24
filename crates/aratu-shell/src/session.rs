@@ -484,6 +484,7 @@ mod tests {
             scroll,
             scroller: inside,
             state: AccessState::default(),
+            actions: Vec::new(),
             index: None,
         }
     }

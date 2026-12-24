@@ -483,12 +483,17 @@ impl<A: App> Host for State<A> {
             enabled: !access.state.disabled,
             selected: access.state.selected,
             checked: access.state.checked,
+            actions: access.actions,
         })
         .collect()
     }
 
     fn access_adjusted(&mut self, id: u64, up: bool) {
         self.perform_access_action(id, AccessAction::Adjust(up));
+    }
+
+    fn access_performed(&mut self, id: u64, action: usize) {
+        self.perform_access_action(id, AccessAction::Perform(action));
     }
 
     fn go_back(&mut self) -> bool {

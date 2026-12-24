@@ -17,6 +17,7 @@ fn to_access_action(action: NativeAction) -> AccessAction {
         NativeAction::SetText(text) => AccessAction::SetText(text),
         NativeAction::Increment => AccessAction::Adjust(true),
         NativeAction::Decrement => AccessAction::Adjust(false),
+        NativeAction::Named(index) => AccessAction::Perform(index),
     }
 }
 

@@ -5,7 +5,7 @@ use aratu_reactive::Signal;
 use super::Element;
 use crate::element_ref::ElementRef;
 use crate::host::gestures::handlers::{
-    PositionedTapHandler, PressHandler, StepHandler, TapHandler,
+    NamedAction, PositionedTapHandler, PressHandler, StepHandler, TapHandler,
 };
 use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
 use crate::host::gestures::targets::TapPosition;
@@ -22,6 +22,7 @@ pub(crate) struct Handlers {
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) touch: Option<TouchHandler>,
     pub(crate) step: Option<StepHandler>,
+    pub(crate) named_actions: Vec<NamedAction>,
     pub(crate) reference: Option<ElementRef>,
     pub(crate) measured: Vec<Signal<[f32; 2]>>,
     pub(crate) contains_drags: bool,

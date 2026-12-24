@@ -94,7 +94,7 @@ pub struct ScrollRange {
 }
 
 /// An accessibility element, with its frame in points from the top left of the view. `inside` is
-/// the index of the scroll element around it.
+/// the index of the scroll element around it, and `actions` the names of what else it does.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessItem {
     pub id: u64,
@@ -107,6 +107,7 @@ pub struct AccessItem {
     pub enabled: bool,
     pub selected: bool,
     pub checked: Option<bool>,
+    pub actions: Vec<String>,
 }
 
 /// Receives the events of the view, always on the main thread.
@@ -219,6 +220,10 @@ pub trait Host {
     /// An assistive technology incremented or decremented an element.
     fn access_adjusted(&mut self, id: u64, up: bool) {
         let _ = (id, up);
+    }
+    /// An assistive technology chose one of the actions of an element by its name.
+    fn access_performed(&mut self, id: u64, action: usize) {
+        let _ = (id, action);
     }
     /// The app was activated, deactivated or hidden.
     fn state_changed(&mut self, standing: AppState) {

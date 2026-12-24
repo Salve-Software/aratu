@@ -28,6 +28,10 @@ final class AccessView extends View {
     private static final int SET_TEXT = 4;
     private static final int INCREMENT = 5;
     private static final int DECREMENT = 6;
+    private static final int FIRST_NAMED = 7;
+
+    // Above the actions of the system, and below the identifiers of resources.
+    static final int FIRST_NAMED_ACTION = 0x0f00_0000;
 
     private static final int DEFAULT_FOCUS_COLOR = 0xbf39b500;
     private static final int DEFAULT_FOCUS_WIDTH_DP = 4;
@@ -270,8 +274,17 @@ final class AccessView extends View {
             case AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY:
                 return traverse(item, arguments, false);
             default:
-                return item.role == AccessItem.TEXT_FIELD && edit(item, action, arguments);
+                return performNamed(item, action - FIRST_NAMED_ACTION)
+                        || item.role == AccessItem.TEXT_FIELD && edit(item, action, arguments);
         }
+    }
+
+    private boolean performNamed(AccessItem item, int index) {
+        boolean isThere = index >= 0 && index < item.actions.length;
+        if (isThere) {
+            Native.accessibilityAction(item.id, FIRST_NAMED + index, "");
+        }
+        return isThere;
     }
 
     private void moveAccessibilityFocus(AccessItem item) {

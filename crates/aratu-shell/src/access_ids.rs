@@ -48,6 +48,7 @@ mod tests {
             scroll: None,
             scroller: None,
             state: AccessState::default(),
+            actions: Vec::new(),
             index: None,
         }
     }

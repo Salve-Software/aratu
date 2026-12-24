@@ -3,14 +3,18 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
+use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
-use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
-use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
+use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol};
+use objc2::{
+    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
+};
 use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityCheckBoxRole,
-    NSAccessibilityElement, NSAccessibilityGroupRole, NSAccessibilityImageRole,
-    NSAccessibilityLayoutChangedNotification, NSAccessibilityPostNotification, NSAccessibilityRole,
-    NSAccessibilitySliderRole, NSAccessibilityStaticTextRole, NSAccessibilityTextFieldRole, NSView,
+    NSAccessibilityCustomAction, NSAccessibilityElement, NSAccessibilityGroupRole,
+    NSAccessibilityImageRole, NSAccessibilityLayoutChangedNotification,
+    NSAccessibilityPostNotification, NSAccessibilityRole, NSAccessibilitySliderRole,
+    NSAccessibilityStaticTextRole, NSAccessibilityTextFieldRole, NSView,
 };
 use objc2_foundation::{NSArray, NSNumber, NSPoint, NSRect, NSSize, NSString, ns_string};
 
@@ -150,7 +154,25 @@ impl Element {
         unsafe { self.setAccessibilityValue(Some(&value)) };
         self.setAccessibilityEnabled(item.enabled);
         self.setAccessibilitySelected(item.selected);
+        self.setAccessibilityCustomActions(Some(&actions_of(item)));
     }
+}
+
+fn actions_of(item: &AccessItem) -> Retained<NSArray<NSAccessibilityCustomAction>> {
+    let actions = item.actions.iter().enumerate();
+    let actions = actions.map(|(index, name)| {
+        let id = item.id;
+        let handler = RcBlock::new(move || {
+            with_host(|host| host.access_performed(id, index));
+            Bool::YES
+        });
+        NSAccessibilityCustomAction::initWithName_handler(
+            NSAccessibilityCustomAction::alloc(),
+            &NSString::from_str(name),
+            Some(&handler),
+        )
+    });
+    NSArray::from_retained_slice(&actions.collect::<Vec<_>>())
 }
 
 pub(super) fn elements(view: &AratuView) -> Retained<NSArray<AnyObject>> {

@@ -147,9 +147,9 @@ impl Bridge {
     pub fn update_accessibility(&self, items: &[AccessItem], is_new_screen: bool) {
         self.call(|env, activity| {
             let numbers = int_array(env, items.iter().flat_map(AccessItem::numbers))?;
-            let texts = JObjectArray::<JString>::new(env, 2 * items.len(), JString::null())?;
-            let words = items.iter().flat_map(|item| [&item.label, &item.value]);
-            for (index, text) in words.enumerate() {
+            let count = AccessItem::TEXTS * items.len();
+            let texts = JObjectArray::<JString>::new(env, count, JString::null())?;
+            for (index, text) in items.iter().flat_map(AccessItem::texts).enumerate() {
                 let text = env.new_string(text)?;
                 texts.set_element(env, index, &text)?;
                 env.delete_local_ref(text);

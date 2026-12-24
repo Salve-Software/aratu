@@ -5,7 +5,7 @@ import android.graphics.Rect;
 /** An accessibility element, unpacked from what native code sends. */
 final class AccessItem {
     static final int NUMBERS = 14;
-    static final int TEXTS = 2;
+    static final int TEXTS = 3;
     static final int NONE = -1;
 
     static final int HEADER = 1;
@@ -39,6 +39,7 @@ final class AccessItem {
     final int rowIndex;
     final String label;
     final String value;
+    final String[] actions;
     private final int flags;
 
     AccessItem(int index, int[] numbers, String[] texts) {
@@ -56,6 +57,8 @@ final class AccessItem {
         rowIndex = numbers[at + 13];
         label = truncate(texts[index * TEXTS]);
         value = truncate(texts[index * TEXTS + 1]);
+        String names = texts[index * TEXTS + 2];
+        actions = names.isEmpty() ? new String[0] : names.split("\n");
     }
 
     private static String truncate(String text) {

@@ -39,6 +39,7 @@ workspace = true
 features = [
     "NSAccessibility",
     "NSAccessibilityConstants",
+    "NSAccessibilityCustomAction",
     "NSAccessibilityElement",
     "NSAccessibilityProtocols",
     "NSAppearance",
@@ -56,6 +57,7 @@ features = [
     "NSView",
     "NSWindow",
     "NSWindowRestoration",
+    "block2",
     "objc2-core-foundation",
 ]
 

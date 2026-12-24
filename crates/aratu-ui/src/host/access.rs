@@ -7,13 +7,13 @@ use rustc_hash::FxHashMap;
 use super::fields::field::Field;
 use super::flush::intersection;
 use super::focus_ring::FocusRing;
-use super::gestures::handlers::tap;
+use super::gestures::handlers::{NamedAction, call, tap};
 use super::links::{LinkRef, tap_link};
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::rows::Rows;
 use super::text_input::apply_outcome;
-use super::{Host, gestures, with};
+use super::{Host, with};
 use crate::element::access::AccessSpec;
 use crate::rich::OBJECT;
 
@@ -206,6 +206,7 @@ impl Host {
             scroll: None,
             scroller: context.scroller,
             state: AccessState::default(),
+            actions: Vec::new(),
             index: context.index,
         }
     }
@@ -245,6 +246,7 @@ impl Host {
                 multiline: field.is_multiline(),
             }),
             state: self.access_state(node),
+            actions: self.action_names(node),
             ..self.element(node, role, visible, context)
         })
     }
@@ -336,6 +338,22 @@ impl Host {
             selected: read(|spec| spec.selected.as_deref()).unwrap_or(false),
             adjustable: self.handlers.steps.contains_key(&node),
         }
+    }
+
+    fn holder_of_actions(&self, node: usize) -> Option<usize> {
+        if self.handlers.named_actions.is_empty() || self.is_disabled(node) {
+            return None;
+        }
+        let outward = |node: &usize| self.nodes.tree.parent(*node);
+        let mut around = std::iter::successors(Some(node), outward);
+        around.find(|node| self.handlers.named_actions.contains_key(node))
+    }
+
+    fn action_names(&self, node: usize) -> Vec<String> {
+        let holder = self.holder_of_actions(node);
+        let actions = holder.and_then(|holder| self.handlers.named_actions.get(&holder));
+        let actions = actions.into_iter().flatten();
+        actions.map(|action| untrack(&action.name)).collect()
     }
 
     pub(super) fn is_disabled(&self, node: usize) -> bool {
@@ -434,7 +452,22 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Adjust(up) => {
             if with(|host| host.is_alive(target) && !host.is_disabled(target.node)) {
-                gestures::handlers::call(target, |host| &mut host.handlers.steps, |step| step(up));
+                call(target, |host| &mut host.handlers.steps, |step| step(up));
+            }
+        }
+        AccessAction::Perform(index) => {
+            let holder = with(|host| {
+                let is_there = host.is_alive(target) && !host.is_removed(target.node);
+                let holder = host.holder_of_actions(target.node).filter(|_| is_there);
+                holder.map(|holder| host.node_ref(holder))
+            });
+            if let Some(holder) = holder {
+                let run = |actions: &mut Vec<NamedAction>| {
+                    if let Some(action) = actions.get_mut(index) {
+                        (action.run)();
+                    }
+                };
+                call(holder, |host| &mut host.handlers.named_actions, run);
             }
         }
         AccessAction::SetFocusRing { color, width } => {

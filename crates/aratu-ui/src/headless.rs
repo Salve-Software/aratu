@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
-use aratu_shell::{Access, Appearance, Key, Modifiers, Pointer, Role};
+use aratu_shell::{Access, AccessAction, Appearance, Key, Modifiers, Pointer, Role};
 
 use crate::host::pictures::is_any_decoding;
 use crate::host::{access, environment, flush, gestures, mounting, scrolling, text_input};
@@ -147,6 +147,19 @@ impl Headless {
         self.flush();
         self.advance(0.05);
         gestures::finger_up(&self.scene, TOUCH, [x, y], self.clock);
+        self.flush();
+    }
+
+    /// Does what the element with this label offers by a name to assistive technologies.
+    pub fn act(&mut self, label: &str, action: &str) {
+        let found = self.find(label).unwrap_or_else(|| {
+            panic!("no {label:?} among {:?}", self.read());
+        });
+        let index = found.actions.iter().position(|name| name == action);
+        let Some(index) = index else {
+            panic!("no {action:?} among {:?}", found.actions);
+        };
+        access::perform(found.id, AccessAction::Perform(index));
         self.flush();
     }
 

@@ -35,6 +35,7 @@ fn to_item(access: &Access, id: i32, scale: f32) -> AccessItem {
         row_index: access.index.map(|index| index as i32),
         label: access.label.clone(),
         value: access.value.clone(),
+        actions: access.actions.clone(),
     }
 }
 

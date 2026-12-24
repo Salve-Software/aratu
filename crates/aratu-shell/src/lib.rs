@@ -288,6 +288,7 @@ pub enum Role {
 }
 
 /// An accessibility element. `row` identifies the item it shows and `inside` its scroll element.
+/// `actions` are the names of what else it does, for `AccessAction::Perform`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
@@ -300,6 +301,7 @@ pub struct Access {
     pub scroll: Option<AccessScroll>,
     pub scroller: Option<usize>,
     pub state: AccessState,
+    pub actions: Vec<String>,
     pub index: Option<u32>,
 }
 
@@ -366,6 +368,7 @@ pub enum AccessAction {
     ScrollTo(f64),
     Reveal,
     Adjust(bool),
+    Perform(usize),
     SetText(String),
     SetFocusRing { color: Rgba, width: f32 },
 }

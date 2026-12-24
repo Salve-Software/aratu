@@ -36,6 +36,7 @@ pub enum AccessAction {
     SetText(String),
     Increment,
     Decrement,
+    Named(usize),
 }
 
 /// An event of the activity.

@@ -302,6 +302,10 @@ impl Host {
         if let Some(step) = handlers.step {
             self.handlers.steps.insert(node, step);
         }
+        if !handlers.named_actions.is_empty() {
+            let named_actions = &mut self.handlers.named_actions;
+            named_actions.insert(node, handlers.named_actions);
+        }
         if let Some(pan) = handlers.pan {
             self.handlers.pans.insert(node, pan);
         }
@@ -389,6 +393,7 @@ impl Host {
         self.handlers.long_presses.remove(&node);
         self.handlers.double_taps.remove(&node);
         self.handlers.steps.remove(&node);
+        self.handlers.named_actions.remove(&node);
         self.handlers.pans.remove(&node);
         self.handlers.pinches.remove(&node);
         self.handlers.touches.remove(&node);

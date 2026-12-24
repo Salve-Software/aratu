@@ -4,6 +4,7 @@ use aratu_shell::Role;
 
 use super::Element;
 use super::props::IntoProp;
+use crate::host::gestures::handlers::NamedAction;
 
 #[derive(Default)]
 pub(crate) struct AccessSpec {
@@ -58,6 +59,22 @@ impl Element {
     /// element.
     pub fn on_accessibility_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
         self.handlers.get_or_insert_default().step = Some(Box::new(step));
+        self
+    }
+
+    /// Adds an action that assistive technologies offer by its name, such as one that takes a swipe.
+    /// What is inside of the element offers it, unless it has actions of its own.
+    pub fn accessibility_action<Kind>(
+        mut self,
+        name: impl IntoProp<String, Kind>,
+        action: impl FnMut() + 'static,
+    ) -> Self {
+        let action = NamedAction {
+            name: name.into_reader(),
+            run: Box::new(action),
+        };
+        let handlers = self.handlers.get_or_insert_default();
+        handlers.named_actions.push(action);
         self
     }
 

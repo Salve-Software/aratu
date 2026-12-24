@@ -135,6 +135,10 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
             node.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD);
             node.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD);
         }
+        for (int index = 0; index < item.actions.length; index++) {
+            node.addAction(new AccessibilityAction(
+                    AccessView.FIRST_NAMED_ACTION + index, item.actions[index]));
+        }
         if (item.rowIndex != AccessItem.NONE) {
             node.setCollectionItemInfo(CollectionItemInfo.obtain(item.rowIndex, 1, 0, 1, false));
         }

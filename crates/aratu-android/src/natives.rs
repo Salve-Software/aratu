@@ -18,6 +18,9 @@ use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
 use crate::input::MotionAction;
 use crate::native_views::{ReturnedTouch, TouchPhase};
 
+// The numbers of `AccessView`, from which on an action is one of the element's own.
+const FIRST_NAMED_ACTION: jint = 7;
+
 const NATIVES: [NativeMethod; 21] = [
     native_method! {
         static fn insets_changed(insets: jint[], bottom_bar: jint),
@@ -273,7 +276,10 @@ fn accessibility_action<'local>(
         4 => AccessAction::SetText(text.try_to_string(env)?),
         5 => AccessAction::Increment,
         6 => AccessAction::Decrement,
-        _ => return Ok(()),
+        named => match usize::try_from(named - FIRST_NAMED_ACTION) {
+            Ok(index) => AccessAction::Named(index),
+            Err(_) => return Ok(()),
+        },
     };
     events::push(Event::AccessibilityAction { id, action });
     Ok(())

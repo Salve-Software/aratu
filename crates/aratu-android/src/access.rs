@@ -30,6 +30,7 @@ pub struct AccessItem {
     pub row_index: Option<i32>,
     pub label: String,
     pub value: String,
+    pub actions: Vec<String>,
 }
 
 impl AccessItem {
@@ -42,6 +43,15 @@ impl AccessItem {
     pub const DISABLED: i32 = 1 << 6;
     pub const SELECTED: i32 = 1 << 7;
     pub const ADJUSTABLE: i32 = 1 << 8;
+
+    pub(crate) const TEXTS: usize = 3;
+
+    // The names of the actions go together, one a line.
+    pub(crate) fn texts(&self) -> [String; Self::TEXTS] {
+        let names = self.actions.iter().map(|name| name.replace('\n', " "));
+        let names = names.collect::<Vec<_>>().join("\n");
+        [self.label.clone(), self.value.clone(), names]
+    }
 
     pub(crate) fn numbers(&self) -> [jint; 14] {
         let [left, top, right, bottom] = self.frame;
