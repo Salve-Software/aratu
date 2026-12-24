@@ -38,11 +38,14 @@ pub struct SurfaceTree<C: Compositor> {
     frame: u64,
 }
 
-/// What a frame took: the pixels it drew, and the groups there are.
+/// What a frame took: the pixels it drew and for how long, without waiting for buffers, the groups
+/// there are, and the buffers that were drawn in for the first time, which has to be all of them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FrameWork {
     pub pixels: u64,
+    pub drawing: Duration,
     pub groups: usize,
+    pub first_uses: usize,
 }
 
 /// Returns the size of the largest tiles, and of most, in a window of a size in pixels.
@@ -172,12 +175,16 @@ impl<C: Compositor> SurfaceTree<C> {
         }
         self.arrange(Area::new([0, 0], [viewport.width, viewport.height]));
         self.frame += 1;
+        let mut first_uses = 0;
         for at in 0..self.groups.len() {
-            self.update_tiles(at, cell_size(viewport))?;
+            first_uses += self.update_tiles(at, cell_size(viewport))?;
         }
+        let (pixels, drawing) = self.draw_tiles()?;
         Ok(FrameWork {
-            pixels: self.draw_tiles()?,
+            pixels,
+            drawing,
             groups: self.groups.len(),
+            first_uses,
         })
     }
 
@@ -206,7 +213,8 @@ impl<C: Compositor> SurfaceTree<C> {
         }
     }
 
-    fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<(), C::Error> {
+    // Returns how many buffers are used for the first time.
+    fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<usize, C::Error> {
         let group = &mut self.groups[at];
         let sight = group.sight.clone();
         for cell in cells_in(&sight, tile) {
@@ -221,6 +229,7 @@ impl<C: Compositor> SurfaceTree<C> {
             spare: &mut self.spare,
             layers: &group.members,
             frame: self.frame,
+            first_uses: 0,
         };
         let mut next = 0;
         while let Some(tile) = group.tiles.get_mut(next) {
@@ -235,11 +244,11 @@ impl<C: Compositor> SurfaceTree<C> {
             }
             next += 1;
         }
-        Ok(())
+        Ok(context.first_uses)
     }
 
     // All that is new in a frame goes to the threads together.
-    fn draw_tiles(&mut self) -> Result<u64, C::Error> {
+    fn draw_tiles(&mut self) -> Result<(u64, Duration), C::Error> {
         let mut parts = Vec::new();
         for group in &mut self.groups {
             for tile in &mut group.tiles {
@@ -256,11 +265,12 @@ impl<C: Compositor> SurfaceTree<C> {
             }
         }
         let pixels = parts.iter().map(|(_, part)| pixels_in(&part.area)).sum();
+        let began = Instant::now();
         if pixels > 0 {
             let parts = parts.iter_mut().map(|(pixels, part)| (pixels, &*part));
             self.raster.draw_parts(parts);
         }
-        Ok(pixels)
+        Ok((pixels, began.elapsed()))
     }
 
     /// Draws one tile that is about to come in sight. Returns `false` when none was left.
@@ -284,6 +294,7 @@ impl<C: Compositor> SurfaceTree<C> {
                     spare: &mut self.spare,
                     layers: &group.members,
                     frame: self.frame,
+                    first_uses: 0,
                 })?;
                 self.draw_tiles()?;
                 return Ok(true);

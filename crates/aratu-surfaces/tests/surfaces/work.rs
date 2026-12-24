@@ -102,6 +102,26 @@ fn tiles_drawn_before_they_come_in_sight_leave_the_frame_nothing_to_draw() {
 }
 
 #[test]
+fn a_tile_that_changes_in_every_frame_uses_new_buffers_only_at_first() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, rows) = window.add_list(9);
+    let mut change = |step: u8| {
+        let color = Rgba::rgb(200, step, 0);
+        let quads = &mut window.scene[list].quads;
+        quads.set_style(rows[0], QuadStyle::fill(color));
+        window.frame().0
+    };
+    let frames: Vec<_> = (0..12).map(&mut change).collect();
+    let first_uses: Vec<_> = frames.iter().map(|work| work.first_uses).collect();
+    let (at_first, later) = first_uses.split_at(4);
+    assert!(at_first.iter().sum::<usize>() >= 3, "{at_first:?}");
+    assert_eq!(later, [0; 8]);
+    let few = frames[4..].iter().all(|work| work.pixels < TILE_PIXELS / 2);
+    assert!(few, "and then only the row is drawn");
+}
+
+#[test]
 fn a_row_that_changes_is_drawn_alone() {
     let mut window = Window::new();
     window.add_page();

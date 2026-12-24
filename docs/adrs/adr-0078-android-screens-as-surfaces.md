@@ -1,8 +1,8 @@
 # ADR-0078: Android screens as surfaces that the system moves
 
 **Status:** Accepted
-**Date:** 2026-12-23
-**Version:** 1.2
+**Date:** 2026-12-23, amended 2026-12-24
+**Version:** 1.3
 
 ---
 
@@ -65,8 +65,11 @@ pause of 100 ms (version 1.2).
 applied right before the keyboard is moved. There is no queue of images between them anymore.
 
 **Vulkan is there for what is too much to draw.** It starts on a thread of its own, beside the
-surfaces, when four frames in a row took 4 ms or more, when there is a native view, whose hole is
-cut by a shader, and when the system reads the pixels of the window, as its loupe does. Its first
+surfaces, when four frames in a row took 4 ms or more to draw, when there is a native view, whose
+hole is cut by a shader, and when the system reads the pixels of the window, as its loupe does. The
+time to get buffers does not count, and a frame that draws in a new one, which has to be all of it,
+counts for a quarter (version 1.3): an app that opens had Vulkan started for an animation that takes
+0.2 ms a frame once each buffer was drawn. Its first
 frame is drawn in the window, under the surfaces, and only then do they go. After two seconds of
 calm the surfaces cover the window again and Vulkan goes away with its memory. A screen that needs
 it again within 20 seconds keeps it for twice as long, up to a minute.

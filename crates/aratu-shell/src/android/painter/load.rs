@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 // Half of a frame at 120 Hz: the thread of the app needs a part of it too.
 const HEAVY_FRAME: Duration = Duration::from_millis(4);
 const HEAVY_WEIGHT: u32 = 4;
+const HEAVY_WEIGHT_IN_NEW_BUFFERS: u32 = 1;
 const HEAVY_FRAMES_TOO_MANY: u32 = 4;
 const IN_A_ROW: Duration = Duration::from_millis(100);
 const SHORTEST_REST: Duration = Duration::from_secs(2);
@@ -30,7 +31,7 @@ impl Default for Load {
 }
 
 impl Load {
-    pub(super) fn add(&mut self, began: Instant, took: Duration) {
+    pub(super) fn add(&mut self, began: Instant, took: Duration, is_in_new_buffers: bool) {
         let before = self.last_frame.replace(began);
         if before.is_none_or(|before| began.duration_since(before) > IN_A_ROW) {
             self.weight = 0;
@@ -39,7 +40,11 @@ impl Load {
             self.weight = self.weight.saturating_sub(1);
             return;
         }
-        self.weight += HEAVY_WEIGHT;
+        self.weight += if is_in_new_buffers {
+            HEAVY_WEIGHT_IN_NEW_BUFFERS
+        } else {
+            HEAVY_WEIGHT
+        };
         if self.is_too_much() && self.came_back_at.take().is_some_and(is_soon) {
             self.rest_needed = (self.rest_needed * 2).min(LONGEST_REST);
         }
@@ -77,7 +82,7 @@ mod tests {
             let began = load
                 .last_frame
                 .map_or_else(Instant::now, |before| before + apart);
-            load.add(began, *took);
+            load.add(began, *took, false);
         }
     }
 
@@ -90,6 +95,21 @@ mod tests {
         }
         draw(&mut load, &[HEAVY; 2], REFRESH);
         assert!(load.is_too_much());
+    }
+
+    #[test]
+    fn frames_in_new_buffers_are_too_much_only_if_they_go_on() {
+        let mut load = Load::default();
+        let start = Instant::now();
+        let mut add = |frame: u32, took, is_in_new_buffers| {
+            load.add(start + REFRESH * frame, took, is_in_new_buffers);
+            load.is_too_much()
+        };
+        assert!(!(0..6).any(|frame| add(frame, HEAVY, true)));
+        assert!(!(6..9).any(|frame| add(frame, LIGHT, false)));
+        assert!(!(9..12).any(|frame| add(frame, HEAVY, true)));
+        assert!(!add(12, HEAVY, false), "the first that needed no new one");
+        assert!((13..30).any(|frame| add(frame, HEAVY, true)));
     }
 
     #[test]

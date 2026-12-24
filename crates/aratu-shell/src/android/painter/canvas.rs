@@ -267,7 +267,7 @@ impl Canvas {
             return Ok(with);
         };
         self.has_unused_memory |= work.pixels >= PIXELS_THAT_LEAVE_UNUSED_MEMORY;
-        self.load.add(began, began.elapsed());
+        self.load.add(began, work.drawing, work.first_uses > 0);
         if matches!(with, KeyboardSync::None) {
             self.start_vulkan_if_needed()?;
         }

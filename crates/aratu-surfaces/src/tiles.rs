@@ -72,6 +72,7 @@ pub(crate) struct TileContext<'a, C: Compositor> {
     pub(crate) spare: &'a mut SpareBuffers<C::Buffer>,
     pub(crate) layers: &'a [(u32, Placement)],
     pub(crate) frame: u64,
+    pub(crate) first_uses: usize,
 }
 
 pub(crate) struct Undrawn<'a, B> {
@@ -217,6 +218,7 @@ impl<C: Compositor> Tile<C> {
             let oldest = self.backs.remove(0);
             context.spare.put(oldest.area.size(), oldest.buffer);
         }
+        context.first_uses += 1;
         let spare = (context.spare).take(area.size(), |buffer| compositor.is_free(buffer));
         Ok(Sheet {
             buffer: spare.map_or_else(|| compositor.create_buffer(area.size()), Ok)?,
