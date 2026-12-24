@@ -52,6 +52,16 @@ impl Default for Stroke {
     }
 }
 
+impl Stroke {
+    pub(crate) fn reach(&self) -> f32 {
+        let corner = match self.join {
+            Join::Miter => self.miter.max(1.0),
+            Join::Round | Join::Bevel => 1.0,
+        };
+        self.width / 2.0 * corner.max(std::f32::consts::SQRT_2)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Segment {
     from: Point,

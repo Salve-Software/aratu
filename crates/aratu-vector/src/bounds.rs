@@ -1,0 +1,30 @@
+//! Boxes around points, given by their lowest and their highest corner.
+
+use crate::Point;
+
+pub(crate) type Bounds = [Point; 2];
+
+pub(crate) fn around(points: impl IntoIterator<Item = Point>) -> Option<Bounds> {
+    let mut points = points.into_iter();
+    let first = points.next()?;
+    Some(points.fold([first; 2], |bounds, point| union(bounds, [point; 2])))
+}
+
+pub(crate) fn union([low, high]: Bounds, [other_low, other_high]: Bounds) -> Bounds {
+    [
+        [low[0].min(other_low[0]), low[1].min(other_low[1])],
+        [high[0].max(other_high[0]), high[1].max(other_high[1])],
+    ]
+}
+
+pub(crate) fn intersection(one: Bounds, other: Bounds) -> Option<Bounds> {
+    let low = [0, 1].map(|side| one[0][side].max(other[0][side]));
+    let high = [0, 1].map(|side| one[1][side].min(other[1][side]));
+    (low[0] < high[0] && low[1] < high[1]).then_some([low, high])
+}
+
+pub(crate) fn pixel_box([low, high]: Bounds) -> (Point, Point) {
+    let start = low.map(f32::floor);
+    let size = [high[0].ceil() - start[0], high[1].ceil() - start[1]];
+    (start, size)
+}

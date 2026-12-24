@@ -30,16 +30,14 @@ const EVERYTHING: &str = r##"<?xml version="1.0"?>
 #[test]
 fn a_damaged_drawing_is_painted_or_refused() {
     let whole = Drawing::parse(EVERYTHING).expect("a drawing");
-    assert_eq!((whole.shapes.len(), whole.gradients.len()), (8, 2));
+    assert_eq!((whole.items.len(), whole.gradients.len()), (8, 2));
     read_damaged_text(EVERYTHING, |copy| {
         let Some(drawing) = Drawing::parse(copy) else {
             return;
         };
-        let map = drawing.fit_in([32.0, 24.0]);
-        assert_eq!(drawing.paint(map, [32, 24]).len(), 32 * 24 * 4);
+        assert_eq!(drawing.paint([32, 24]).len(), 32 * 24 * 4);
         let mut rasterizer = Rasterizer::default();
-        drawing.outline(map, &mut rasterizer);
-        if let Some(mask) = rasterizer.mask(256) {
+        if let Some(mask) = drawing.cover([0.0; 2], [32.0, 24.0], 256, &mut rasterizer) {
             assert_eq!(mask.texels.len(), (mask.width * mask.height) as usize);
         }
     });

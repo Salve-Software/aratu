@@ -55,7 +55,7 @@ pub(crate) struct Fonts {
     instances: Vec<FontInstance>,
     fallbacks: Vec<FallbackFont>,
     families: Vec<(&'static FontFamily, Range<usize>)>,
-    icons: Icons,
+    pub icons: Icons,
     icon_font: Option<u16>,
     missing_letters: FxHashSet<Box<str>>,
     buffer: Buffer,

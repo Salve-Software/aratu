@@ -4,7 +4,11 @@ use super::defined::Definitions;
 use super::tags::Tag;
 use super::values::{parse_dashes, parse_fraction, parse_transform};
 use crate::numbers::leading_number;
-use crate::{Affine, Cap, Join, Paint, PathCommand, Shape, Stroke};
+use crate::{Affine, Cap, Item, Join, Paint, PathCommand, Shape, Stroke};
+
+pub(super) struct Effects {
+    pub opacity: f32,
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct PaintStyle {
@@ -12,7 +16,6 @@ pub(super) struct PaintStyle {
     line: Option<Paint>,
     stroke: Stroke,
     even_odd: bool,
-    opacity: f32,
     fill_opacity: f32,
     line_opacity: f32,
     pub(super) hidden: bool,
@@ -26,7 +29,6 @@ impl Default for PaintStyle {
             line: None,
             stroke: Stroke::default(),
             even_odd: false,
-            opacity: 1.0,
             fill_opacity: 1.0,
             line_opacity: 1.0,
             hidden: false,
@@ -36,12 +38,16 @@ impl Default for PaintStyle {
 }
 
 impl PaintStyle {
-    pub(super) fn inherit<'a>(&self, tag: &Tag<'a>, defined: &Definitions<'a>) -> Self {
-        let mut look = self.clone();
+    pub(super) fn inherit<'a>(&self, tag: &Tag<'a>, defined: &Definitions<'a>) -> (Self, Effects) {
+        let mut style = self.clone();
+        let mut effects = Effects { opacity: 1.0 };
         for (name, value) in tag.attributes().chain(defined.styles(tag)) {
-            look.set(name, value, defined);
+            match name {
+                "opacity" => effects.opacity = parse_fraction(value).unwrap_or(1.0),
+                _ => style.set(name, value, defined),
+            }
         }
-        look
+        (style, effects)
     }
 
     fn set(&mut self, name: &str, value: &str, defined: &Definitions) {
@@ -74,7 +80,6 @@ impl PaintStyle {
                 self.stroke.dash_offset = leading_number(value).unwrap_or_default();
             }
             "fill-rule" => self.even_odd = value == "evenodd",
-            "opacity" => self.opacity *= share(),
             "fill-opacity" => self.fill_opacity = share(),
             "stroke-opacity" => self.line_opacity = share(),
             "display" => self.hidden |= value == "none",
@@ -84,28 +89,34 @@ impl PaintStyle {
         }
     }
 
-    pub(super) fn dash_count(&self, steps: &[PathCommand]) -> usize {
-        self.line.map_or(0, |_| self.stroke.dash_count(steps))
-    }
-
-    pub(super) fn scale_dashes(&mut self, steps: &[PathCommand], path_length: f32) {
-        if !self.stroke.dashes.is_empty() {
-            self.stroke.scale_dashes(steps, path_length);
+    pub(super) fn stroke_of(
+        &self,
+        steps: &[PathCommand],
+        path_length: Option<f32>,
+    ) -> Option<Stroke> {
+        let mut stroke = self.line.map(|_| self.stroke.clone())?;
+        if let Some(path_length) = path_length.filter(|_| !stroke.dashes.is_empty()) {
+            stroke.scale_dashes(steps, path_length);
         }
+        Some(stroke)
     }
 
-    pub(super) fn push_shapes(&self, steps: Vec<PathCommand>, shapes: &mut Vec<Shape>) {
+    pub(super) fn push_shapes(
+        &self,
+        steps: Vec<PathCommand>,
+        stroke: Option<Stroke>,
+        out: &mut Vec<Item>,
+    ) {
         let mut add = |steps, paint, opacity: f32, stroke: Option<Stroke>| {
-            let opacity = opacity * self.opacity;
             if opacity > 0.0 {
-                shapes.push(Shape {
+                out.push(Item::Shape(Shape {
                     steps,
                     map: self.map,
                     even_odd: self.even_odd && stroke.is_none(),
                     stroke,
                     paint,
                     opacity,
-                });
+                }));
             }
         };
         match (self.fill, self.line) {
@@ -114,7 +125,7 @@ impl PaintStyle {
                 if let Some(fill) = fill {
                     add(steps.clone(), fill, self.fill_opacity, None);
                 }
-                add(steps, line, self.line_opacity, Some(self.stroke.clone()));
+                add(steps, line, self.line_opacity, stroke);
             }
             (None, None) => {}
         }

@@ -1,6 +1,7 @@
 //! SVG icons, handled as the glyphs of a made-up font.
 
-use aratu_vector::{Affine, Drawing, Rasterizer};
+use aratu_scene::Atlas;
+use aratu_vector::{Drawing, Mask, Rasterizer};
 use rustc_hash::FxHashMap;
 
 /// An SVG icon, drawn at the size and in the color of the text around it.
@@ -40,9 +41,13 @@ impl Icons {
         })
     }
 
-    pub(crate) fn draw(&self, number: u16, size: f32, across: f32, rasterizer: &mut Rasterizer) {
+    pub(crate) fn cover<'a>(
+        &self,
+        number: u16,
+        size: f32,
+        rasterizer: &'a mut Rasterizer,
+    ) -> Option<Mask<'a>> {
         let drawing = &self.drawings[usize::from(number)];
-        let there = Affine::translate([across, -size]);
-        drawing.outline(there.after(&drawing.fit_in([size; 2])), rasterizer);
+        drawing.cover([0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)
     }
 }

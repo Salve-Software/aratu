@@ -1,5 +1,6 @@
 //! Rasterizes outlines by accumulating the signed area each edge covers.
 
+use crate::bounds::{Bounds, around, pixel_box, union};
 use crate::path::PathCommand;
 use crate::{Affine, Point};
 
@@ -20,7 +21,7 @@ pub struct Mask<'a> {
 #[derive(Clone, Copy, Debug)]
 struct OutlineRange {
     end: usize,
-    bounds: [Point; 2],
+    bounds: Bounds,
     even_odd: bool,
     opacity: f32,
 }
@@ -57,7 +58,7 @@ impl Rasterizer {
     pub fn end(&mut self, even_odd: bool, opacity: f32) {
         self.push(PathCommand::Close);
         let first = self.outlines.last().map_or(0, |outline| outline.end);
-        let Some(bounds) = edge_bounds(&self.edges[first..]) else {
+        let Some(bounds) = around(self.edges[first..].iter().flatten().copied()) else {
             return;
         };
         self.outlines.push(OutlineRange {
@@ -98,15 +99,10 @@ impl Rasterizer {
     /// Returns the bounding box of the outline; `None` when it is empty.
     pub fn bounds(&self) -> Option<[Point; 2]> {
         if self.outlines.is_empty() {
-            return edge_bounds(&self.edges);
+            return around(self.edges.iter().flatten().copied());
         }
         let outlines = self.outlines.iter().map(|outline| outline.bounds);
-        outlines.reduce(|[low, high], [other_low, other_high]| {
-            [
-                [0, 1].map(|side| low[side].min(other_low[side])),
-                [0, 1].map(|side| high[side].max(other_high[side])),
-            ]
-        })
+        outlines.reduce(union)
     }
 
     /// Returns the coverage; `None` when it is empty or a side is longer than `longest`.
@@ -152,6 +148,23 @@ impl Rasterizer {
             height: height as u32,
             texels: &self.texels,
         })
+    }
+
+    pub(crate) fn hold_mask(
+        &mut self,
+        [left, top]: [i32; 2],
+        width: usize,
+        texels: impl Iterator<Item = u8>,
+    ) -> Mask<'_> {
+        self.texels.clear();
+        self.texels.extend(texels);
+        Mask {
+            left,
+            top,
+            width: width as u32,
+            height: (self.texels.len() / width) as u32,
+            texels: &self.texels,
+        }
     }
 
     fn line(&mut self, to: Point) {
@@ -272,23 +285,6 @@ fn deviation(from: Point, control: Point, to: Point) -> Point {
 fn segment_count(away: f32, tolerance: f32, least: f32) -> f32 {
     let enough = (away / tolerance).sqrt().ceil().max(least);
     enough.clamp(1.0, MAX_SEGMENTS)
-}
-
-fn edge_bounds(edges: &[[Point; 2]]) -> Option<[Point; 2]> {
-    let first = edges.first()?[0];
-    let ends = edges.iter().flatten();
-    Some(ends.fold([first; 2], |[low, high], [x, y]| {
-        [
-            [low[0].min(*x), low[1].min(*y)],
-            [high[0].max(*x), high[1].max(*y)],
-        ]
-    }))
-}
-
-fn pixel_box([low, high]: [Point; 2]) -> (Point, Point) {
-    let start = low.map(f32::floor);
-    let size = [high[0].ceil() - start[0], high[1].ceil() - start[1]];
-    (start, size)
 }
 
 fn accumulate_edges(

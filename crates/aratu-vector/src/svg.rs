@@ -13,7 +13,7 @@ use tags::{Kind, Tag, Tags};
 
 use crate::drawing::fit_transform;
 use crate::numbers::{Reader, leading_number};
-use crate::{Affine, Drawing, Point};
+use crate::{Affine, Drawing, Group, Item, Point};
 
 const MAX_DEPTH: u32 = 48;
 const MAX_TAGS: u32 = 20_000;
@@ -21,45 +21,70 @@ const MAX_TAGS: u32 = 20_000;
 const MAX_STEPS: usize = 1 << 20;
 
 struct SvgReader<'a> {
-    drawing: Drawing,
     defined: Definitions<'a>,
+    size: Point,
     tags_left: u32,
     steps_left: usize,
 }
 
 impl<'a> SvgReader<'a> {
-    fn read_element(&mut self, tag: Tag<'a>, rest: &mut Tags<'a>, around: &PaintStyle, deep: u32) {
+    fn read_element(
+        &mut self,
+        tag: Tag<'a>,
+        rest: &mut Tags<'a>,
+        around: &PaintStyle,
+        deep: u32,
+        out: &mut Vec<Item>,
+    ) {
         if self.tags_left == 0 || self.steps_left == 0 {
             return;
         }
         self.tags_left -= 1;
-        let mut look = around.inherit(&tag, &self.defined);
+        let (style, effects) = around.inherit(&tag, &self.defined);
+        let first = out.len();
         if tag.name == "use" {
-            self.read_use(&tag, &look, deep);
+            self.read_use(&tag, &style, deep, out);
         }
-        let mut steps = Vec::new();
-        read_shape(&tag, &mut steps);
-        if let Some(length) = tag.get("pathLength").and_then(leading_number) {
-            look.scale_dashes(&steps, length);
+        self.read_shape(&tag, &style, out);
+        if tag.kind == Kind::Open {
+            self.read_children(rest, &style, deep, out);
         }
-        let count = steps.len() + look.dash_count(&steps);
-        self.steps_left = self.steps_left.saturating_sub(count);
-        if !steps.is_empty() && !look.hidden {
-            look.push_shapes(steps, &mut self.drawing.shapes);
+        if effects.opacity < 1.0 {
+            let items = out.split_off(first);
+            push_faded(items, effects.opacity, out);
         }
-        if tag.kind != Kind::Open {
-            return;
-        }
+    }
+
+    fn read_children(
+        &mut self,
+        rest: &mut Tags<'a>,
+        style: &PaintStyle,
+        deep: u32,
+        out: &mut Vec<Item>,
+    ) {
         while let Some(inside) = rest.next() {
             match inside.kind {
                 Kind::Close => return,
                 _ if deep == MAX_DEPTH || is_definition(inside.name) => inside.skip_children(rest),
-                _ => self.read_element(inside, rest, &look, deep + 1),
+                _ => self.read_element(inside, rest, style, deep + 1, out),
             }
         }
     }
 
-    fn read_use(&mut self, tag: &Tag<'a>, around: &PaintStyle, deep: u32) {
+    fn read_shape(&mut self, tag: &Tag<'a>, style: &PaintStyle, out: &mut Vec<Item>) {
+        let mut steps = Vec::new();
+        read_shape(tag, &mut steps);
+        if steps.is_empty() || style.hidden {
+            return;
+        }
+        let path_length = tag.get("pathLength").and_then(leading_number);
+        let stroke = style.stroke_of(&steps, path_length);
+        let dashes = stroke.as_ref().map_or(0, |line| line.dash_count(&steps));
+        self.steps_left = self.steps_left.saturating_sub(steps.len() + dashes);
+        style.push_shapes(steps, stroke, out);
+    }
+
+    fn read_use(&mut self, tag: &Tag<'a>, around: &PaintStyle, deep: u32, out: &mut Vec<Item>) {
         let name = tag.get("href").and_then(|name| name.strip_prefix('#'));
         let named = name.and_then(|name| self.defined.tag(name));
         let Some((named, mut rest)) = named.filter(|_| deep < MAX_DEPTH) else {
@@ -67,17 +92,32 @@ impl<'a> SvgReader<'a> {
         };
         let side = |name| tag.get(name).and_then(leading_number);
         let place = ["x", "y"].map(|name| side(name).unwrap_or(0.0));
-        let mut look = around.clone();
-        look.map = look.map.after(&Affine::translate(place));
+        let mut style = around.clone();
+        style.map = style.map.after(&Affine::translate(place));
         if let Some((origin, size)) = named.get("viewBox").and_then(|_| view_box(&named)) {
-            let [across, down] = self.drawing.size;
+            let [across, down] = self.size;
             let room = [
                 side("width").unwrap_or(across),
                 side("height").unwrap_or(down),
             ];
-            look.map = look.map.after(&fit_transform(origin, size, room));
+            style.map = style.map.after(&fit_transform(origin, size, room));
         }
-        self.read_element(named, &mut rest, &look, deep + 1);
+        self.read_element(named, &mut rest, &style, deep + 1, out);
+    }
+}
+
+fn push_faded(mut items: Vec<Item>, opacity: f32, out: &mut Vec<Item>) {
+    if opacity <= 0.0 || items.is_empty() {
+        return;
+    }
+    if let [only] = &mut items[..] {
+        match only {
+            Item::Shape(shape) => shape.opacity *= opacity,
+            Item::Group(group) => group.opacity *= opacity,
+        }
+        out.append(&mut items);
+    } else {
+        out.push(Item::Group(Group { items, opacity }));
     }
 }
 
@@ -103,19 +143,21 @@ impl Drawing {
         let root = tags.find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
         let (origin, size) = view_box(&root)?;
         let defined = Definitions::read(svg);
-        let mut reading = SvgReader {
-            drawing: Self {
-                origin,
-                size,
-                shapes: Vec::new(),
-                gradients: defined.gradients(size),
-            },
+        let gradients = defined.gradients(size);
+        let mut items = Vec::new();
+        let mut reader = SvgReader {
             defined,
+            size,
             tags_left: MAX_TAGS,
             steps_left: MAX_STEPS,
         };
-        reading.read_element(root, &mut tags, &PaintStyle::default(), 0);
-        Some(reading.drawing)
+        reader.read_element(root, &mut tags, &PaintStyle::default(), 0, &mut items);
+        Some(Self {
+            origin,
+            size,
+            items,
+            gradients,
+        })
     }
 }
 
@@ -149,15 +191,25 @@ mod tests {
             <path d="M20 6 9 17l-5-5"/>
         </svg>"#;
 
-    fn read(inside: &str) -> Vec<Shape> {
+    fn read(inside: &str) -> Vec<Item> {
         let svg = format!("<svg viewBox='0 0 10 10'>{inside}</svg>");
-        Drawing::parse(&svg).expect("a drawing").shapes
+        Drawing::parse(&svg).expect("a drawing").items
+    }
+
+    fn read_shapes(inside: &str) -> Vec<Shape> {
+        let items = read(inside).into_iter();
+        items
+            .map(|item| match item {
+                Item::Shape(shape) => shape,
+                Item::Group(group) => panic!("not only shapes: {group:?}"),
+            })
+            .collect()
     }
 
     fn mask(drawing: &Drawing, side: f32) -> (Point, Vec<u8>) {
         let mut rasterizer = Rasterizer::default();
-        drawing.outline(drawing.fit_in([side; 2]), &mut rasterizer);
-        let mask = rasterizer.mask(1024).expect("something");
+        let mask = drawing.cover([0.0; 2], [side; 2], 1024, &mut rasterizer);
+        let mask = mask.expect("something");
         (
             [mask.width as f32, mask.height as f32],
             mask.texels.to_vec(),
@@ -168,7 +220,7 @@ mod tests {
     fn an_icon_of_lines_is_read_with_what_its_root_says() {
         let check = Drawing::parse(CHECK).expect("a drawing");
         assert_eq!((check.origin, check.size), ([0.0; 2], [24.0; 2]));
-        let [shape] = &check.shapes[..] else {
+        let [Item::Shape(shape)] = &check.items[..] else {
             panic!("one shape: {check:?}")
         };
         assert_eq!(shape.paint, Paint::Ink);
@@ -199,7 +251,7 @@ mod tests {
         ] {
             let drawing = Drawing {
                 size: [10.0; 2],
-                shapes: read(shape),
+                items: read(shape),
                 ..Drawing::default()
             };
             let (_, texels) = mask(&drawing, 80.0);
@@ -214,9 +266,9 @@ mod tests {
 
     #[test]
     fn a_group_says_how_what_is_in_it_looks() {
-        let shapes = read(
+        let shapes = read_shapes(
             "<g fill='#f00' transform='translate(2 1)'>
-               <g opacity='.5' style='fill-rule: evenodd; stroke:rgb(0, 128 255)'>
+               <g style='fill-rule: evenodd; stroke:rgb(0, 128 255)'>
                  <path d='M0 0h1v1z' transform='scale(2)' fill-opacity='50%'/>
                </g>
                <path d='M0 0h1v1z'/>
@@ -230,8 +282,8 @@ mod tests {
         assert_eq!(
             looks,
             [
-                (Paint::Color([255, 0, 0]), 0.25, false),
-                (Paint::Color([0, 128, 255]), 0.5, true),
+                (Paint::Color([255, 0, 0]), 0.5, false),
+                (Paint::Color([0, 128, 255]), 1.0, true),
                 (Paint::Color([255, 0, 0]), 1.0, false),
                 (Paint::Ink, 1.0, false),
             ]
@@ -243,8 +295,26 @@ mod tests {
     }
 
     #[test]
+    fn a_group_is_kept_only_if_shapes_over_each_other_fade() {
+        let faded = read("<g opacity='.5'><path d='M0 0h1v1z' style='opacity:50%'/></g>");
+        let [Item::Shape(shape)] = &faded[..] else {
+            panic!("one shape: {faded:?}")
+        };
+        assert_eq!(shape.opacity, 0.25);
+
+        let two = "<path d='M0 0h1v1z'/><path d='M0 0h2v2z'/>";
+        assert_eq!(read(&format!("<g opacity='1'>{two}</g>")), read(two));
+        assert_eq!(read(&format!("<g opacity='0'>{two}</g>")), []);
+        let both = read(&format!("<g opacity='.5'><g opacity='.5'>{two}</g></g>"));
+        let [Item::Group(group)] = &both[..] else {
+            panic!("one group: {both:?}")
+        };
+        assert_eq!((group.items.len(), group.opacity), (2, 0.25));
+    }
+
+    #[test]
     fn a_class_says_how_a_shape_looks_and_its_style_more() {
-        let shapes = read(
+        let shapes = read_shapes(
             "<style type='text/css'>.a, g.b{fill:#00f;} .c{stroke:lime;stroke-width:3px}</style>
              <path class='a c' fill='red' d='M0 0h1v1z'/>
              <path class='a' style='fill:none' d='M0 0h1v1z'/>
@@ -259,7 +329,7 @@ mod tests {
 
     #[test]
     fn what_is_only_defined_or_hidden_is_not_drawn() {
-        let shapes = read(
+        let shapes = read_shapes(
             "<defs><g><path d='M0 0h9v9z'/></g><circle r='3'/></defs>
              <clipPath id='a'><rect width='3' height='3'/></clipPath>
              <style>.a > .b { fill: red }</style>
@@ -272,10 +342,10 @@ mod tests {
 
     #[test]
     fn a_shape_is_drawn_wherever_it_is_named() {
-        let shapes = read(
+        let shapes = read_shapes(
             "<defs><g id='two' fill='red'><path d='M0 0h1v1z'/><path id='one' d='M0 0h2v2z'/></g>
              <symbol id='sign' viewBox='0 0 2 2'><path d='M0 0h2v2z'/></symbol></defs>
-             <use href='#two' x='3' y='1' opacity='.5'/>
+             <use href='#two' x='3' y='1' fill-opacity='.5'/>
              <use xlink:href='#one' transform='scale(2)' fill='blue'></use>
              <use href='#sign' x='4' width='6' height='6'/>
              <use href='#none'/><use/>",
@@ -300,7 +370,7 @@ mod tests {
     fn a_small_file_does_not_make_a_drawing_without_end() {
         let steps = "h1".repeat(2_000);
         let uses = "<use href='#a'/>".repeat(5_000);
-        let shapes = read(&format!("<path id='a' d='M0 0{steps}'/>{uses}"));
+        let shapes = read_shapes(&format!("<path id='a' d='M0 0{steps}'/>{uses}"));
         let steps: usize = shapes.iter().map(|shape| shape.steps.len()).sum();
         assert!((MAX_STEPS..MAX_STEPS + 4_000).contains(&steps), "{steps}");
     }
@@ -332,7 +402,7 @@ mod tests {
             assert_eq!(size(none), None, "{none:?}");
         }
         let wide = Drawing::parse(view).expect("a drawing");
-        let map = wide.fit_in([40.0, 40.0]);
+        let map = fit_transform(wide.origin, wide.size, [40.0, 40.0]);
         assert_eq!(map.apply([-2.0, -4.0]), [0.0, 10.0]);
         assert_eq!(map.apply([18.0, 6.0]), [40.0, 30.0]);
     }
@@ -347,7 +417,7 @@ mod tests {
             "<svg viewBox='0 0 9 9'><path d='M\u{e9}0'/><\u{e9}>",
         ] {
             let read = Drawing::parse(svg).expect("its box");
-            assert!(read.shapes.is_empty(), "{svg}: {read:?}");
+            assert!(read.items.is_empty(), "{svg}: {read:?}");
         }
     }
 }

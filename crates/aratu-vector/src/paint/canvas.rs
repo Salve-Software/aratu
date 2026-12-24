@@ -1,0 +1,107 @@
+//! A rectangle of premultiplied RGBA pixels.
+
+use crate::bounds::{Bounds, pixel_box};
+use crate::raster::Mask;
+use crate::{Affine, Color, Shader};
+
+pub(super) enum Brush<'a> {
+    Solid([u8; 3]),
+    Shader(&'a Shader, Affine),
+}
+
+pub(super) struct Canvas {
+    pub corner: [i32; 2],
+    pub width: usize,
+    pub texels: Vec<[u8; 4]>,
+}
+
+impl Canvas {
+    pub(super) fn new(area: Bounds) -> Self {
+        let (corner, _) = pixel_box(area);
+        let [width, height] = Self::size(area);
+        Self {
+            corner: corner.map(|side| side as i32),
+            width,
+            texels: vec![[0; 4]; width * height],
+        }
+    }
+
+    pub(super) fn size(area: Bounds) -> [usize; 2] {
+        let (_, size) = pixel_box(area);
+        size.map(|side| side as usize)
+    }
+
+    pub(super) fn into_bytes(self) -> Vec<u8> {
+        self.texels.into_flattened()
+    }
+
+    pub(super) fn alpha(&self) -> impl Iterator<Item = u8> {
+        self.texels.iter().map(|[.., alpha]| *alpha)
+    }
+
+    pub(super) fn fill(&mut self, mask: &Mask, brush: &Brush) {
+        let covers = mask.texels.chunks_exact(mask.width as usize);
+        let below = self.rows([mask.left, mask.top], mask.width as usize);
+        for ((row, covers), below) in (mask.top..).zip(covers).zip(below) {
+            match brush {
+                Brush::Solid(color) => blend_solid(below, *color, covers),
+                Brush::Shader(shader, back) => {
+                    for ((column, cover), below) in (mask.left..).zip(covers).zip(below) {
+                        if *cover > 0 {
+                            let at = back.apply([column as f32 + 0.5, row as f32 + 0.5]);
+                            blend(below, shader.color_at(at), *cover);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn blend(&mut self, layer: &Self, opacity: f32) {
+        let opacity = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let above = layer.texels.chunks_exact(layer.width);
+        for (above, below) in above.zip(self.rows(layer.corner, layer.width)) {
+            for (above, below) in above.iter().zip(below) {
+                let above = above.map(|channel| share(channel, opacity));
+                let keep = 255 - above[3];
+                for (above, below) in above.into_iter().zip(below) {
+                    *below = above + share(*below, keep);
+                }
+            }
+        }
+    }
+
+    fn rows(
+        &mut self,
+        corner: [i32; 2],
+        width: usize,
+    ) -> impl Iterator<Item = &mut [[u8; 4]]> + use<'_> {
+        let [left, top] = [0, 1].map(|side| (corner[side] - self.corner[side]) as usize);
+        let rows = self.texels.chunks_exact_mut(self.width).skip(top);
+        rows.map(move |row| &mut row[left..][..width])
+    }
+}
+
+fn share(value: u8, of: u8) -> u8 {
+    let sum = u16::from(value) * u16::from(of) + 128;
+    ((sum + (sum >> 8)) >> 8) as u8
+}
+
+fn blend_solid(row: &mut [[u8; 4]], [red, green, blue]: [u8; 3], covers: &[u8]) {
+    let color = [red, green, blue, 255].map(u16::from);
+    for (below, cover) in row.iter_mut().zip(covers) {
+        let cover = u16::from(*cover);
+        for (below, color) in below.iter_mut().zip(color) {
+            let sum = color * cover + u16::from(*below) * (255 - cover) + 128;
+            *below = ((sum + (sum >> 8)) >> 8) as u8;
+        }
+    }
+}
+
+fn blend(below: &mut [u8; 4], color: Color, cover: u8) {
+    let cover = f32::from(cover) / 255.0;
+    let keep = 1.0 - color[3] * cover;
+    for (below, color) in below.iter_mut().zip(color) {
+        *below = (color * cover * 255.0 + f32::from(*below) * keep + 0.5) as u8;
+    }
+}

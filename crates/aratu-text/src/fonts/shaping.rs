@@ -146,10 +146,6 @@ impl Fonts {
         map: Affine,
         pen: &mut Rasterizer,
     ) {
-        if self.is_icon_font(cut) {
-            let [across, _] = map.apply([0.0; 2]);
-            return self.icons.draw(glyph, size, across, pen);
-        }
         let cut = self.instance(cut);
         let width = if cut.fake_bold {
             size * FAKE_BOLD_WIDTH

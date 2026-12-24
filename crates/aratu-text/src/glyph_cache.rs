@@ -132,14 +132,8 @@ impl GlyphCache {
             self.known.insert(key, Some(cached));
             return Ok(Some(cached));
         }
-        if fonts.is_icon_font(key.font) && key.subpixel != 0 {
-            let on_pixel = GlyphKey { subpixel: 0, ..key };
-            let cached = match self.find(&on_pixel) {
-                Some(known) => *known,
-                None => self.rasterize(fonts, on_pixel, scene)?,
-            };
-            self.known.insert(key, cached);
-            return Ok(cached);
+        if fonts.is_icon_font(key.font) {
+            return self.icon(fonts, key, &mut scene.atlas);
         }
         let lean = if fonts.instance(key.font).fake_italic {
             SLANT
@@ -150,6 +144,24 @@ impl GlyphCache {
         let map = Affine([1.0, 0.0, lean, -1.0, across, 0.0]);
         fonts.draw_glyph(key.font, key.glyph, key.size(), map, &mut self.rasterizer);
         let cached = store_mask(self.rasterizer.mask(Atlas::LARGEST), &mut scene.atlas)?;
+        self.known.insert(key, cached);
+        Ok(cached)
+    }
+
+    fn icon(
+        &mut self,
+        fonts: &Fonts,
+        key: GlyphKey,
+        atlas: &mut Atlas,
+    ) -> Result<Option<CachedGlyph>, AtlasFull> {
+        let on_pixel = GlyphKey { subpixel: 0, ..key };
+        let cached = if let Some(known) = self.find(&on_pixel) {
+            *known
+        } else {
+            let mask = (fonts.icons).cover(key.glyph, key.size(), &mut self.rasterizer);
+            store_mask(mask, atlas)?
+        };
+        self.known.insert(on_pixel, cached);
         self.known.insert(key, cached);
         Ok(cached)
     }

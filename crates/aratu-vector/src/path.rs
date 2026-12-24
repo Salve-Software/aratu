@@ -15,6 +15,17 @@ pub enum PathCommand {
     Close,
 }
 
+impl PathCommand {
+    pub(crate) fn points(&self) -> &[Point] {
+        match self {
+            Self::Move(to) | Self::Line(to) => std::slice::from_ref(to),
+            Self::Quad(points) => points,
+            Self::Cubic(points) => points,
+            Self::Close => &[],
+        }
+    }
+}
+
 #[derive(Default)]
 struct PathCursor {
     at: Point,

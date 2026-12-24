@@ -1,15 +1,29 @@
-//! A drawing: shapes, their paints and their outlines.
+//! A drawing: shapes in groups, with their paints.
 
+use crate::bounds::{Bounds, around, union};
 use crate::raster::TOLERANCE;
 use crate::{Affine, PathCommand, Point, Rasterizer, Shader, Stroke, stroke_path};
 
-/// The shapes of an SVG, inside its view box.
+/// What an SVG draws inside its view box, from back to front.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Drawing {
     pub origin: Point,
     pub size: Point,
-    pub shapes: Vec<Shape>,
+    pub items: Vec<Item>,
     pub gradients: Vec<Gradient>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    Shape(Shape),
+    Group(Group),
+}
+
+/// Items that are painted over each other first, and then fade as one picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Group {
+    pub items: Vec<Item>,
+    pub opacity: f32,
 }
 
 /// A gradient; when `of_box` is set, its units are fractions of the shape's box.
@@ -39,9 +53,22 @@ pub enum Paint {
     Gradient(u16),
 }
 
+impl Item {
+    pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
+        match self {
+            Self::Shape(shape) => shape.bounds(map),
+            Self::Group(group) => bounds_of(&group.items, map),
+        }
+    }
+}
+
+pub(crate) fn bounds_of(items: &[Item], map: &Affine) -> Option<Bounds> {
+    let bounds = items.iter().filter_map(|item| item.bounds(map));
+    bounds.reduce(union)
+}
+
 impl Shape {
-    /// Adds the outline of the shape to a rasterizer.
-    pub fn outline(&self, map: &Affine, rasterizer: &mut Rasterizer) {
+    pub(crate) fn outline(&self, map: &Affine, rasterizer: &mut Rasterizer) {
         let map = map.after(&self.map);
         rasterizer.set_transform(map);
         match &self.stroke {
@@ -55,20 +82,18 @@ impl Shape {
         }
         rasterizer.end(self.even_odd, self.opacity);
     }
-}
 
-impl Drawing {
-    /// Adds the outline of every shape, for a drawing of a single color.
-    pub fn outline(&self, map: Affine, rasterizer: &mut Rasterizer) {
-        rasterizer.begin(map);
-        for shape in &self.shapes {
-            shape.outline(&map, rasterizer);
-        }
-    }
-
-    /// Returns the map that centers the drawing in `room`, as large as it fits.
-    pub fn fit_in(&self, room: Point) -> Affine {
-        fit_transform(self.origin, self.size, room)
+    fn bounds(&self, map: &Affine) -> Option<Bounds> {
+        let map = map.after(&self.map);
+        let points = self.steps.iter().flat_map(PathCommand::points);
+        let [low, high] = around(points.map(|point| map.apply(*point)))?;
+        let reach = self.stroke.as_ref().map_or(0.0, Stroke::reach);
+        let [a, b, c, d, ..] = map.0;
+        let more = [reach * a.hypot(c), reach * b.hypot(d)];
+        Some([
+            [low[0] - more[0], low[1] - more[1]],
+            [high[0] + more[0], high[1] + more[1]],
+        ])
     }
 }
 
