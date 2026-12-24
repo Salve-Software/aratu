@@ -68,6 +68,19 @@ impl Tasks {
         });
     }
 
+    pub(crate) fn put(self, from: usize, to: usize) {
+        self.all.update(|all| {
+            let task = all.remove(from);
+            let first_done = all.partition_point(|task| !task.is_done);
+            let to = if task.is_done {
+                to.max(first_done)
+            } else {
+                to.min(first_done)
+            };
+            all.insert(to, task);
+        });
+    }
+
     pub(crate) fn remove(self, id: u32) {
         self.all.update(|all| all.retain(|task| task.id != id));
     }

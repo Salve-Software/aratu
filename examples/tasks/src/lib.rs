@@ -1,4 +1,5 @@
-//! A to-do list: tap a task to complete it, and swipe it to the left to delete it.
+//! A to-do list: tap a task to complete it, swipe it to the left to delete it, and hold it to put
+//! it in another place.
 
 mod model;
 #[cfg(test)]
@@ -155,6 +156,7 @@ fn screen(tasks: Tasks) -> Element {
         move |index| task_row(tasks, index),
     )
     .keys(move |index| tasks.id_at(index))
+    .reorderable(move |from, to| tasks.put(from, to))
     .grow(1.0)
     .shrink(1.0)
     .padding_edges(|| Insets::bottom(safe_area().bottom));
