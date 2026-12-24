@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Corners, Element, Insets, Justify, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring,
-    column, effect, on_back, overlay, provide_safe_area, row, signal, spring, spring_from, untrack,
-    window_safe_area, window_size,
+    column, effect, on_back, overlay, provide_safe_area, row, signal, spring, spring_from,
+    stop_animation, untrack, window_safe_area, window_size,
 };
 
 use crate::theme;
@@ -14,6 +14,7 @@ const MAX_WIDTH: f32 = 560.0;
 const TOP_MARGIN: f32 = 12.0;
 const MOTION: Spring = Spring::new(3.2, 1.0);
 const PROJECTION_SECONDS: f32 = 0.2;
+const RESISTANCE: f32 = 0.08;
 pub(crate) const SCRIM: Rgba = Rgba::rgb(0, 0, 0);
 pub(crate) const SCRIM_OPACITY: f32 = 0.45;
 
@@ -99,9 +100,7 @@ fn open_sheet(sheet: &Sheet, hidden: Signal<f32>) -> Element {
             Insets::horizontal(20.0) + Insets::bottom(covered + 20.0)
         })
         .slide(move || [0.0, hidden.get()])
-        .on_pan(PanAxis::Vertical, move |pan| {
-            drag(hidden, is_open, is_dismissible, pan);
-        })
+        .on_pan(PanAxis::Vertical, drag(hidden, is_open, is_dismissible))
         .child(grip)
         .child((sheet.content)());
     let place = row()
@@ -119,23 +118,33 @@ fn open_sheet(sheet: &Sheet, hidden: Signal<f32>) -> Element {
         .child(place)
 }
 
-fn drag(hidden: Signal<f32>, is_open: Signal<bool>, is_dismissible: bool, pan: Pan) {
-    let height = pan.size[1].max(1.0);
-    let (moved, speed) = (pan.by[1] / height, pan.speed[1] / height);
-    let resisted = if moved < 0.0 || !is_dismissible {
-        moved * 0.08
-    } else {
-        moved
-    };
-    if pan.phase == PanPhase::Moved {
-        return hidden.set(resisted);
-    }
-    let closes = is_dismissible
-        && pan.phase == PanPhase::Released
-        && resisted + speed * PROJECTION_SECONDS > 0.5;
-    spring_from(hidden, if closes { 1.0 } else { 0.0 }, speed, MOTION);
-    if closes {
-        is_open.set(false);
+fn drag(hidden: Signal<f32>, is_open: Signal<bool>, is_dismissible: bool) -> impl FnMut(Pan) {
+    let mut start = None;
+    move |pan| {
+        let from = *start.get_or_insert_with(|| {
+            stop_animation(hidden);
+            hidden.get_untracked()
+        });
+        let height = pan.size[1].max(1.0);
+        let (by, speed) = (pan.by[1] / height, pan.speed[1] / height);
+        let held = if !is_dismissible {
+            from + by * RESISTANCE
+        } else if from + by < 0.0 {
+            (from + by) * RESISTANCE
+        } else {
+            from + by
+        };
+        if pan.phase == PanPhase::Moved {
+            return hidden.set(held);
+        }
+        start = None;
+        let closes = is_dismissible
+            && pan.phase == PanPhase::Released
+            && held + speed * PROJECTION_SECONDS > 0.5;
+        spring_from(hidden, if closes { 1.0 } else { 0.0 }, speed, MOTION);
+        if closes {
+            is_open.set(false);
+        }
     }
 }
 
@@ -195,5 +204,19 @@ mod tests {
         app.settle();
         assert!(is_open.get());
         assert_eq!(app.read(), ["Options"]);
+    }
+
+    #[test]
+    fn a_sheet_that_is_grabbed_on_its_way_goes_with_the_finger() {
+        let is_open = signal(false);
+        let mut app = app(is_open);
+        is_open.set(true);
+        app.advance(0.12);
+        let top = |app: &Headless| app.find("Options").expect("the content").frame[1];
+        let before = top(&app);
+        assert!(before > 600.0, "it is on its way: {before}");
+        app.drag([200.0, 780.0], [200.0, 768.0], 0.02);
+        let held = top(&app);
+        assert!((held - before).abs() < 30.0, "from {before} to {held}");
     }
 }
