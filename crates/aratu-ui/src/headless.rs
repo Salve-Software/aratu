@@ -15,6 +15,7 @@ use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
+const HOLD_SECONDS: f64 = 0.6;
 const TOUCH: Pointer = Pointer::Touch(0);
 const MAX_SETTLE_SECONDS: f64 = 20.0;
 
@@ -30,6 +31,7 @@ pub struct Headless {
     epoch: Instant,
     background: Rgba,
     raster: Raster,
+    finger: [f32; 2],
 }
 
 impl Headless {
@@ -54,6 +56,7 @@ impl Headless {
             epoch,
             background: Rgba::WHITE,
             raster: Raster::default(),
+            finger: [0.0; 2],
         };
         app.flush();
         app
@@ -165,25 +168,50 @@ impl Headless {
 
     /// Long presses the element with this label.
     pub fn hold(&mut self, label: &str) {
-        let [x, y] = self.center_of(label);
-        gestures::finger_down(&mut self.scene, TOUCH, [x, y], self.clock);
-        self.advance(0.6);
-        gestures::finger_up(&self.scene, TOUCH, [x, y], self.clock);
-        self.flush();
+        let place = self.center_of(label);
+        self.press(place);
+        self.advance(HOLD_SECONDS);
+        self.lift();
     }
 
     /// Drags a finger from one point to another in `seconds`, and lifts it.
     pub fn drag(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
+        self.press(from);
+        self.move_finger(to, seconds);
+        self.lift();
+    }
+
+    /// Like `drag`, with the finger held where it goes down for as long as a long press takes.
+    pub fn drag_held(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
+        self.press(from);
+        self.advance(HOLD_SECONDS);
+        self.move_finger(to, seconds);
+        self.lift();
+    }
+
+    /// Puts a finger down, which stays there until `lift`.
+    pub fn press(&mut self, at: [f32; 2]) {
+        self.finger = at;
+        gestures::finger_down(&mut self.scene, TOUCH, at, self.clock);
+        self.flush();
+    }
+
+    /// Moves the finger that is down to another point, in `seconds`.
+    pub fn move_finger(&mut self, to: [f32; 2], seconds: f32) {
         let steps = (f64::from(seconds) / FRAME_SECONDS).ceil().max(2.0) as u32;
-        gestures::finger_down(&mut self.scene, TOUCH, from, self.clock);
+        let from = self.finger;
         for step in 1..=steps {
             self.advance(FRAME_SECONDS);
             let part = step as f32 / steps as f32;
-            let [x, y] = [0, 1].map(|at| from[at] + (to[at] - from[at]) * part);
-            gestures::finger_move(TOUCH, [x, y], self.clock);
+            self.finger = [0, 1].map(|at| from[at] + (to[at] - from[at]) * part);
+            gestures::finger_move(TOUCH, self.finger, self.clock);
             self.flush();
         }
-        gestures::finger_up(&self.scene, TOUCH, to, self.clock);
+    }
+
+    /// Lifts the finger that is down.
+    pub fn lift(&mut self) {
+        gestures::finger_up(&self.scene, TOUCH, self.finger, self.clock);
         self.flush();
     }
 
