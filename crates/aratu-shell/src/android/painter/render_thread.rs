@@ -30,7 +30,7 @@ pub(super) struct RenderThread {
 pub(super) static PREWARMED: Mutex<Option<RenderThread>> = Mutex::new(None);
 
 impl RenderThread {
-    pub(super) fn new() -> Result<Self, Error> {
+    pub(super) fn new(display: Option<[u32; 2]>) -> Result<Self, Error> {
         let shared = Arc::<Shared>::default();
         let (ready, looper) = channel();
         let drawing = Arc::clone(&shared);
@@ -38,7 +38,7 @@ impl RenderThread {
             let looper = ThreadLooper::prepare();
             let _ = ready.send(looper.as_foreign().clone());
             let mut canvas = Canvas::new(Arc::clone(&drawing));
-            canvas.prepare_before_the_window();
+            canvas.prepare_before_the_window(display);
             let Some(clock) = Choreographer::new() else {
                 return;
             };

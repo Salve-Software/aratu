@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use aratu_android::Window;
+use aratu_android::{SharedBuffer, Window};
 use aratu_render::SceneChanges;
 use aratu_scene::Rgba;
-use aratu_surfaces::SurfaceTree;
+use aratu_surfaces::{SurfaceTree, tile_size};
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
 
 use super::compositor::WindowCompositor;
@@ -19,6 +19,7 @@ use crate::trace::{self, in_span};
 use crate::{Backend, Error};
 
 const ACQUIRE_ATTEMPTS: usize = 3;
+const BUFFERS_AHEAD: usize = 3;
 const REST_AFTER: Duration = Duration::from_secs(1);
 const START_POLL: Duration = Duration::from_millis(2);
 
@@ -37,6 +38,7 @@ pub(super) struct Canvas {
     shared: Arc<Shared>,
     window: Option<(Window, (u32, u32))>,
     message: SceneChanges,
+    buffers_ahead: Vec<SharedBuffer>,
     tree: Option<SurfaceTree<WindowCompositor>>,
     vulkan: Vulkan,
     native_views: Vec<(u32, bool)>,
@@ -60,6 +62,7 @@ impl Canvas {
             shared,
             window: None,
             message: SceneChanges::default(),
+            buffers_ahead: Vec::new(),
             tree: None,
             vulkan: Vulkan::Off,
             native_views: Vec::new(),
@@ -71,9 +74,13 @@ impl Canvas {
         }
     }
 
-    pub(super) fn prepare_before_the_window(&mut self) {
+    pub(super) fn prepare_before_the_window(&mut self, display: Option<[u32; 2]>) {
         if !WindowCompositor::is_supported() {
             self.vulkan = start_vulkan().map_or(Vulkan::Broken, Vulkan::Drawing);
+        } else if let Some(display) = display {
+            let make = || SharedBuffer::allocate(tile_size(display)).ok();
+            let buffers = std::iter::repeat_with(make).take(BUFFERS_AHEAD);
+            in_span(c"prepare", || self.buffers_ahead.extend(buffers.flatten()));
         }
     }
 
@@ -87,7 +94,11 @@ impl Canvas {
             return self.attach_vulkan();
         };
         lock(&self.shared.screen).surfaces = Some(compositor.transaction());
-        self.tree = Some(SurfaceTree::new(compositor));
+        let mut tree = SurfaceTree::new(compositor);
+        for buffer in std::mem::take(&mut self.buffers_ahead) {
+            tree.stock(buffer.size(), buffer);
+        }
+        self.tree = Some(tree);
         in_span(c"blank", || window.show_blank());
         Ok(())
     }

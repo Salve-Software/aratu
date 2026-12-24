@@ -35,8 +35,8 @@ pub(super) struct Painter {
 }
 
 impl Painter {
-    pub(super) fn prewarm() {
-        *lock(&PREWARMED) = RenderThread::new().ok();
+    pub(super) fn prewarm(display: [u32; 2]) {
+        *lock(&PREWARMED) = RenderThread::new(Some(display)).ok();
     }
 
     pub(super) fn start(backend: Backend) -> Result<Self, Error> {
@@ -45,7 +45,7 @@ impl Painter {
             shared,
             looper,
             thread,
-        } = ready.map_or_else(RenderThread::new, Ok)?;
+        } = ready.map_or_else(|| RenderThread::new(None), Ok)?;
         lock(&shared.state).backend = backend;
         Ok(Self {
             shared,

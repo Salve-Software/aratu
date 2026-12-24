@@ -36,7 +36,8 @@ pub use permissions::{PermissionState, open_settings, permission_state, request_
 pub use surfaces::{SurfaceControl, SurfaceTransaction, after_commit};
 pub use window::Window;
 
-/// Runs a function on the main thread as soon as the process starts, before the activity.
+/// Runs a function on the main thread as soon as the process starts, before the activity, with the
+/// size of the display in pixels.
 #[macro_export]
 macro_rules! on_launch {
     ($function:path) => {
@@ -44,8 +45,10 @@ macro_rules! on_launch {
         extern "system" fn Java_dev_aratu_AratuApplication_launched(
             _: *mut core::ffi::c_void,
             _: *mut core::ffi::c_void,
+            width: i32,
+            height: i32,
         ) {
-            $function();
+            $function([width, height].map(i32::unsigned_abs));
         }
     };
 }

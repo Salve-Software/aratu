@@ -8,7 +8,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
+import android.graphics.Rect;
 import android.os.Bundle;
+import android.view.WindowManager;
 
 /**
  * Loads the native library ahead of the activity, so that the GPU is ready for the first frame.
@@ -30,7 +32,7 @@ public final class AratuApplication extends Application {
         }
         String library = nativeLibrary(context);
         if (library != null) {
-            launch(library);
+            launch(library, context.getSystemService(WindowManager.class));
         }
     }
 
@@ -45,12 +47,13 @@ public final class AratuApplication extends Application {
         }
     }
 
-    private static void launch(String library) {
+    private static void launch(String library, WindowManager windows) {
         try {
             System.loadLibrary(library);
-            launched();
+            Rect display = windows.getMaximumWindowMetrics().getBounds();
+            launched(display.width(), display.height());
         } catch (UnsatisfiedLinkError reportedByActivity) {}
     }
 
-    private static native void launched();
+    private static native void launched(int displayWidth, int displayHeight);
 }

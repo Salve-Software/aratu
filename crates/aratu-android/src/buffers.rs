@@ -105,6 +105,10 @@ impl SharedBuffer {
         })))
     }
 
+    pub fn size(&self) -> [u32; 2] {
+        self.0.size
+    }
+
     /// Returns whether no surface shows it anymore. The compositor may still read its last frame,
     /// which `lock` waits for.
     pub fn is_free(&self) -> bool {
