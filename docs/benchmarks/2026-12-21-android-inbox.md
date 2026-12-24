@@ -89,7 +89,46 @@ Where the memory differs, in KB of PSS after 6 s of throws (`dumpsys meminfo`):
 Of the libraries of the system, 2,108 KB are the emulator's Vulkan driver, which no other process
 there uses. A phone's is shared with the compositor and the apps that draw with it.
 
-## Reading them
+## Again, as surfaces that the system moves (2026-12-23, evening)
+
+The processor draws the screen in tiles and SurfaceFlinger moves them; Vulkan is not loaded
+(ADR-0078). Commit `2f8a501`, `--reps 7 --seconds 5`. Two things are measured in another way since
+then: the frames are those of the whole screen, for a surface with a buffer of its own shows none
+while it moves, and loops of the lowest priority keep the four processors of the emulator busy. A Mac
+moves an emulator with little to do to its slow cores, where the app that works less took longer.
+
+| Measure | aratu | views |
+| --- | ---: | ---: |
+| Start, ms | 108 (95 to 144) | 113 (102 to 230) |
+| Frames shown, a second | 43.7 (43.0 to 44.4) | 23.6 (23.4 to 24.0) |
+| Process CPU, ms a frame | 0.3 (0.3 to 0.5) | 2.9 (2.7 to 3.6) |
+| Process CPU, ms a second | 14 (12 to 22) | 69 (63 to 85) |
+| SurfaceFlinger CPU, ms a second | 46 (40 to 73) | 32 (22 to 36) |
+| Memory, PSS, MB | 16.1 (16.0 to 16.3) | 16.4 (16.4 to 16.5) |
+| APK, MB | 3.01 | 0.02 |
+
+With Vulkan, an hour before and beside Views again, three runs of each: 38 ms of process CPU a second
+and 17.9 MB, against 67 and 15.5. The memory of either app changes by 1 MB from one start of the
+emulator to the next, and by as much again right after it is installed, when all of its APK is still
+in memory, so only what ran in turns can be compared.
+
+A start 20 times in turns: 123 ms (113 to 128) against 130 (122 to 140) for Views. Without the loops
+it was 105 against 92.
+
+Where the memory differs, in KB of PSS by file, right after installing, in a build that can be looked
+into:
+
+| | aratu | views |
+| --- | ---: | ---: |
+| Our library | 2,809 | |
+| Heap of native code | 9,124 | 9,676 |
+| `libhwui.so`, which draws views | 226 | 631 |
+| Fonts | 631 | 361 |
+
+4,608 KB of either heap are the pipe of the emulator to the Mac, which any process that draws has. A
+phone has none.
+
+## Reading the first run
 
 **CPU.** A frame of Aratu's takes a seventh of the CPU. A thread that needs nothing from the app
 draws it (ADR-0037), and the app wakes only to mount rows (ADR-0036). Most of what is left is the

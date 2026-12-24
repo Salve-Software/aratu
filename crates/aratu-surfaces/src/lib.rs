@@ -1,5 +1,5 @@
 //! A scene as surfaces of the system's compositor, which moves them without anything being drawn
-//! again. The processor draws what is in them.
+//! again. The processor draws what is in them (ADR-0078).
 
 mod arrangement;
 mod changes;

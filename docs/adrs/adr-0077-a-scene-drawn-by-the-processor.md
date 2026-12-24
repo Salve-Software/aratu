@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23
-**Version:** 2.0
+**Version:** 2.1
 
 ---
 
@@ -14,9 +14,8 @@ things have no answer that way:
 - **A test cannot see a screen.** `Headless` reads what an app says, and a machine that runs tests
   often has no GPU.
 - **A phone whose Vulkan driver fails shows nothing.**
-- **The driver is most of a small Android app.** `examples/mail` takes 17.2 MB of PSS on the
-  emulator and the same app in Views 15.8. With Vulkan never loaded it is 12.5: 4.6 MB less of
-  native heap, and 2.8 MB less of system libraries.
+- **A calm Android screen loads a driver.** `examples/mail` takes 17.2 MB of PSS on the emulator and
+  the same app in Views 15.8. 2.1 MB of it are the Vulkan driver, which no other process there uses.
 
 ## Decision
 
@@ -77,12 +76,13 @@ A whole screen of 1080 by 2424 at a scale of 2.625, on one core of an M4, median
   new look is what keeps them alike.
 - A cheap phone was not measured. Its cores are several times slower than the M4's, so a whole
   screen per frame is not for scrolling there.
-- An app has it in its library only if it uses it.
+- An app has it in its library only if it uses it. On Android every app does (ADR-0078).
 - Images and letters are read from the scene's memory, which it shares (ADR-0031).
 
 ## References
 
 - [ADR-0008](adr-0008-one-backend-contract-with-conformance-tests.md),
   [ADR-0056](adr-0056-boxes-drawn-by-what-shows-of-them.md),
-  [ADR-0060](adr-0060-one-renderer-for-every-gpu.md)
+  [ADR-0060](adr-0060-one-renderer-for-every-gpu.md),
+  [ADR-0078](adr-0078-android-screens-as-surfaces.md)
 - `crates/aratu-raster`, `docs/benchmarks/2026-12-21-android-inbox.md`

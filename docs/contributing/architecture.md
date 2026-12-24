@@ -77,13 +77,17 @@ scenarios, and `examples/support` their command line. `bench/` has the native ap
 - Colors blend in gamma space, as in UIKit, Android and browsers (ADR-0003).
 - Buffers of a frame belong to the GPU until it finishes; what the next frame changes is copied to
   them before its pass (ADR-0057). Memory from Vulkan is uninitialized: write or clear it first.
+- What only moves, scrolls or fades is not drawn again where the system can move it: Core Animation
+  (ADR-0009) and, on Android, surfaces that the processor drew (ADR-0078). A GPU is for screens with
+  too much to draw in each frame.
 - `BoxPlan` picks the cheapest shader for a box and skips what other boxes hide. It never changes
   how the frame looks (ADR-0056).
 
 **Threads**
 
 - On Android the app thread sends the changes of the scene as a message; a render thread draws and
-  plays the animations. It starts with the process and outlives the window (ADR-0037, ADR-0057).
+  plays the animations. It starts with the process and outlives the window (ADR-0037, ADR-0057). Its
+  screen may change from surfaces to Vulkan and back between two frames (ADR-0078).
 - Animations of position, scale and opacity, and flings, are computed ahead and sent as tracks, so
   the app thread can sleep (ADR-0034, ADR-0036). Whatever changes a pane first stops its track.
 - A frame starts at the vsync, and only if something asked for it. An idle screen does no work.

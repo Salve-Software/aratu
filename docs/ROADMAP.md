@@ -164,10 +164,12 @@ The goals beyond the phases:
 - [x] Boxes drawn by the simplest shader that draws them, without what others hide (ADR-0056)
 - [x] One renderer and one module of shaders for Metal, Vulkan and wgpu (ADR-0060)
 - [x] A scene drawn by the processor, held to the same pixel tests (ADR-0077)
+- [x] Android screens drawn by the processor into surfaces that the compositor moves, with Vulkan
+  only for what is too much to draw in each frame (ADR-0078). A phone whose driver fails stays on
+  them, since Android 12
 - [ ] Culling and draw call assembly on the GPU
-- [ ] Small, calm screens on Android with no Vulkan: drawn by the processor into surfaces that the
-  compositor moves, as on Apple systems. Most of a small app's memory is the driver's
-- [ ] Alternative path for bad Vulkan drivers
+- [ ] Tiles of a new screen drawn by several processors at once
+- [ ] Native views over surfaces, without Vulkan to cut their holes
 
 ## Phase 8 — Platform
 
