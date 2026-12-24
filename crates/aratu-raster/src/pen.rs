@@ -9,6 +9,7 @@ use crate::boxes::{self, Look};
 use crate::canvas::{Area, Bitmap, Canvas, Surface};
 use crate::mapping::Mapping;
 use crate::part::{paints_in, sight_through};
+use crate::pictures::Picture;
 use crate::raster::painted_by_box;
 use crate::shadows::ShadowMasks;
 use crate::textures::{self, Texels};
@@ -90,9 +91,10 @@ impl Pen<'_> {
         let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
         for (rect, style) in pictures.filter(|(rect, _)| paints_in(rect, &sight)) {
             if let Some(image) = self.images.image(style.image) {
-                let (rgba, size) = (&image.pixels(), [image.width(), image.height()]);
-                let texels = Texels::Picture { rgba, size };
-                textures::paint_picture(&mut self.canvas, &clip, mapping, *rect, style, texels);
+                let texels = (&*image.pixels(), [image.width(), image.height()]);
+                if let Some(picture) = Picture::new(*rect, style, mapping, texels) {
+                    picture.paint(&mut self.canvas, &clip, mapping);
+                }
             }
         }
         let glyphs = layer.glyphs.rects().iter().zip(layer.glyphs.styles());

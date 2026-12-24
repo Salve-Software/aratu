@@ -1,9 +1,9 @@
-//! Glyphs and pictures, which sample a texture.
+//! Textures and how they are sampled, and glyphs, which are cut from one.
 
 use aratu_render::AtlasMirror;
-use aratu_scene::{Corners, GlyphStyle, ImageStyle, Rect};
+use aratu_scene::{GlyphStyle, Rect};
 
-use crate::blend::{self, Color, pack, premultiplied, put};
+use crate::blend::{self, pack, premultiplied, put};
 use crate::canvas::{Area, Canvas};
 use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK};
 
@@ -31,7 +31,7 @@ impl<'a> Texels<'a> {
         }
     }
 
-    fn sample<const N: usize>(&self, [u, v]: [f32; 2]) -> [f32; N] {
+    pub(crate) fn sample<const N: usize>(&self, [u, v]: [f32; 2]) -> [f32; N] {
         let [wide, tall] = self.size().map(|side| side as i32 - 1);
         let (left, top) = ((u - 0.5).floor(), (v - 0.5).floor());
         let (across, down) = (u - 0.5 - left, v - 0.5 - top);
@@ -81,54 +81,6 @@ pub(crate) fn paint_glyph(
     }
 }
 
-pub(crate) fn paint_picture(
-    canvas: &mut Canvas<'_>,
-    clip: &Area,
-    mapping: Mapping,
-    rect: Rect,
-    style: &ImageStyle,
-    image: Texels<'_>,
-) {
-    let rect = mapping.stretched(rect);
-    if rect.w <= 0.0 || rect.h <= 0.0 {
-        return;
-    }
-    let drawn = [rect.w, rect.h];
-    let [x, y, width, height] = style.source_in(drawn, mapping.stretch, image.size());
-    let half_size = [rect.w, rect.h].map(|side| side / 2.0 / mapping.points_per_pixel);
-    let radius = style.corner_radius() / mapping.points_per_pixel;
-    let radius = radius.min(half_size[0].min(half_size[1]));
-    let within_source = |at: f32, low: f32, side: f32| {
-        let (first, last) = (low + 0.5, low + side - 0.5);
-        at.clamp(first, last.max(first))
-    };
-    each_pixel_in(clip, mapping, rect, |[px, py], [across, down]| {
-        let color: Color = image.sample([
-            within_source(x + across * width, x, width),
-            within_source(y + down * height, y, height),
-        ]);
-        let [beside, below] = [across, down].map(|part| part * 2.0 - 1.0);
-        let coverage = if radius > 0.0 && is_near_round_corner(style.rounded(), [beside, below]) {
-            let past = [beside * half_size[0], below * half_size[1]];
-            let past = [0, 1].map(|axis| (past[axis].abs() - half_size[axis] + radius).max(0.0));
-            (radius + 0.5 - past[0].hypot(past[1])).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let color = color.map(|channel| channel * mapping.opacity);
-        put(&mut canvas.row(py, &(px..px + 1))[0], color, coverage);
-    });
-}
-
-fn is_near_round_corner(rounded: Corners, [x, y]: [f32; 2]) -> bool {
-    rounded.contains(match (x < 0.0, y < 0.0) {
-        (true, true) => Corners::TOP_LEFT,
-        (false, true) => Corners::TOP_RIGHT,
-        (true, false) => Corners::BOTTOM_LEFT,
-        (false, false) => Corners::BOTTOM_RIGHT,
-    })
-}
-
 fn first_pixel_if_unscaled(mapping: Mapping, rect: Rect, texels: [u32; 2]) -> Option<[i32; 2]> {
     let from = mapping.to_pixels([rect.x, rect.y]);
     let to = mapping.to_pixels([rect.x + rect.w, rect.y + rect.h]);
@@ -141,7 +93,7 @@ fn first_pixel_if_unscaled(mapping: Mapping, rect: Rect, texels: [u32; 2]) -> Op
     fits.then(|| from.map(|side| side.round() as i32))
 }
 
-fn each_pixel_in(
+pub(crate) fn each_pixel_in(
     clip: &Area,
     mapping: Mapping,
     rect: Rect,

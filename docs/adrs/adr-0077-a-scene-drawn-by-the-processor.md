@@ -1,8 +1,8 @@
 # ADR-0077: A scene drawn by the processor
 
 **Status:** Accepted
-**Date:** 2026-12-23
-**Version:** 2.2
+**Date:** 2026-12-23, amended 2026-12-24
+**Version:** 2.3
 
 ---
 
@@ -36,6 +36,10 @@ What makes it quick is that a row of a box has one color but at its ends:
 - A shadow is a mask of its corner, kept for the last 16 kinds of corner.
 - Glyphs at whole pixels copy their coverage. Turned layers compute each pixel that is not well
   inside of a box.
+- A picture that nothing turns goes a row at a time (version 2.3). One as large as it is shown is
+  blended as it is. Of any other, a row of texels is stretched once and kept for the next row of
+  pixels, which mixes the same two or the next ones, with 256 steps between two texels. Only the
+  ends of a row are looked at for round corners.
 - What the box above hides is skipped, by the same plan as on a GPU (ADR-0056).
 
 **What is large is drawn by several threads** (version 2.2). The parts of a frame are cut in bands
@@ -77,7 +81,16 @@ the fast cores of an M4 and on its slow ones (`taskpolicy -b`), which are nearer
 - Against Metal at most 1.24% of the channels of a screen are off by one level, and none by two to
   five. 9 to 11 of 10.5 million are off by more, at the edges of the cards that are turned.
 - A million random boxes were drawn by the quick way and pixel by pixel, and differ by 3 levels of
-  255 at most. The test keeps 3,000 of them.
+  255 at most. The test keeps 3,000 of them. So were 200,000 pictures, which differ by 2 at most.
+- **Pictures** were sampled pixel by pixel before version 2.3, in ns a pixel on a fast core of an
+  M4:
+
+  | | Pixel by pixel | By rows |
+  | --- | ---: | ---: |
+  | As large as it is shown | 7.2 to 7.6 | 0.6 |
+  | A little smaller | 7.6 | 2.0 |
+  | The same, with round corners | 10.1 | 2.2 |
+  | At half its size | 7.0 | 2.9 |
 - **What a box can look like is written twice**, in WGSL and in Rust. A conformance case for each
   new look is what keeps them alike.
 - A cheap phone was not measured. A whole screen takes the slow cores up to a third of a frame at

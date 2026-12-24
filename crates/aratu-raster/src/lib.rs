@@ -7,6 +7,7 @@ mod canvas;
 mod mapping;
 mod part;
 mod pen;
+mod pictures;
 mod raster;
 mod shadows;
 mod textures;
