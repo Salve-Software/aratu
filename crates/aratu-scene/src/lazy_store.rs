@@ -30,6 +30,13 @@ impl<S: Copy + Default + PartialEq + 'static> LazyStore<S> {
         self.0.get_or_insert_default().insert(rect, style)
     }
 
+    /// Adds an item that is painted over another.
+    pub fn insert_over(&mut self, under: SlotId<S>, rect: Rect, style: S) -> SlotId<S> {
+        self.0
+            .get_or_insert_default()
+            .insert_over(under, rect, style)
+    }
+
     pub fn remove(&mut self, id: SlotId<S>) -> Option<(Rect, S)> {
         self.as_mut()?.remove(id)
     }

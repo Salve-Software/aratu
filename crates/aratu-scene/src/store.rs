@@ -1,7 +1,6 @@
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 use std::marker::PhantomData;
 
+use crate::free_slots::FreeSlots;
 use crate::{DirtyPages, GlyphStyle, ImageStyle, PAGE_SLOTS, QuadStyle, Rect, SlotRun};
 
 /// The id of an item, which stops resolving once the item is removed.
@@ -50,7 +49,7 @@ pub struct Store<S> {
     pub(crate) rects: Vec<Rect>,
     pub(crate) styles: Vec<S>,
     generations: Vec<u32>,
-    free: BinaryHeap<Reverse<u32>>,
+    free: FreeSlots,
     live: usize,
     dirty_rects: DirtyPages,
     pub(crate) dirty_styles: DirtyPages,
@@ -67,7 +66,7 @@ impl<S> Store<S> {
             rects: Vec::new(),
             styles: Vec::new(),
             generations: Vec::new(),
-            free: BinaryHeap::new(),
+            free: FreeSlots::new(),
             live: 0,
             dirty_rects: DirtyPages::new(),
             dirty_styles: DirtyPages::new(),
@@ -84,21 +83,36 @@ impl<S> Default for Store<S> {
 
 impl<S: Copy + Default + PartialEq> Store<S> {
     pub fn insert(&mut self, rect: Rect, style: S) -> SlotId<S> {
-        let slot = if let Some(Reverse(slot)) = self.free.pop() {
-            self.rects[slot as usize] = rect;
-            self.styles[slot as usize] = style;
+        self.insert_from(0, rect, style)
+    }
+
+    /// Adds an item that is painted over another.
+    pub fn insert_over(&mut self, under: SlotId<S>, rect: Rect, style: S) -> SlotId<S> {
+        let first = self.slot(under).map_or(0, |under| under + 1);
+        self.insert_from(first, rect, style)
+    }
+
+    fn insert_from(&mut self, first: usize, rect: Rect, style: S) -> SlotId<S> {
+        let slot = if let Some(slot) = self.free.take_from(first) {
+            self.rects[slot] = rect;
+            self.styles[slot] = style;
             slot
         } else {
             self.rects.push(rect);
             self.styles.push(style);
             self.generations.push(0);
-            self.rects.len() as u32 - 1
+            self.rects.len() - 1
         };
-        self.dirty_rects.mark(slot as usize);
-        self.dirty_styles.mark(slot as usize);
+        self.dirty_rects.mark(slot);
+        self.dirty_styles.mark(slot);
         self.changes = self.changes.saturating_add(1);
         self.live += 1;
-        self.id(slot as usize)
+        self.id(slot)
+    }
+
+    /// Returns whether items were removed whose slots nothing took yet.
+    pub fn has_free_slots(&self) -> bool {
+        !self.free.is_empty()
     }
 
     pub fn remove(&mut self, id: SlotId<S>) -> Option<(Rect, S)> {
@@ -107,7 +121,7 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         self.rects[slot] = Rect::default();
         self.styles[slot] = S::default();
         self.generations[slot] = self.generations[slot].wrapping_add(1);
-        self.free.push(Reverse(slot as u32));
+        self.free.add(slot);
         self.dirty_rects.mark(slot);
         self.changes = self.changes.saturating_add(1);
         self.live -= 1;
@@ -192,7 +206,7 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         self.rects.capacity() * size_of::<Rect>()
             + self.styles.capacity() * size_of::<S>()
             + self.generations.capacity() * size_of::<u32>()
-            + self.free.capacity() * size_of::<u32>()
+            + self.free.bytes()
             + self.dirty_rects.bytes()
             + self.dirty_styles.bytes()
     }
@@ -317,6 +331,26 @@ pub(crate) mod tests {
         assert!(!store.set_position(a, 9.0, 9.0));
         assert_eq!(store.rect(c), Some(Rect::new(2.0, 0.0, 1.0, 1.0)));
         assert_eq!(store.rect(b), Some(Rect::new(1.0, 0.0, 1.0, 1.0)));
+    }
+
+    #[test]
+    fn an_item_over_another_takes_no_slot_under_it() {
+        let mut store = Store::default();
+        let place = |x: f32| Rect::new(x, 0.0, 1.0, 1.0);
+        let all: Vec<_> = (0..5)
+            .map(|at| store.insert(place(at as f32), RED))
+            .collect();
+        for at in [0, 3] {
+            store.remove(all[at]);
+        }
+        let over = store.insert_over(all[2], place(7.0), RED);
+        assert_eq!(store.rects()[3], place(7.0));
+        let last = store.insert_over(over, place(8.0), RED);
+        assert_eq!(store.rects()[5], place(8.0), "there was none over it");
+        assert!(store.has_free_slots() && store.contains(last));
+        store.insert(place(9.0), RED);
+        assert_eq!(store.rects()[0], place(9.0), "the lowest");
+        assert!(!store.has_free_slots());
     }
 
     #[test]

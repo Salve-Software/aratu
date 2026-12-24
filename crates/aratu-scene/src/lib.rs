@@ -3,6 +3,7 @@
 mod atlas;
 mod color;
 mod dirty;
+mod free_slots;
 mod glyph;
 mod hit_area;
 mod images;
