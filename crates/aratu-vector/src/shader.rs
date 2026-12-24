@@ -1,6 +1,6 @@
 //! Gradients: linear, radial and conic.
 
-use crate::Point;
+use crate::{Affine, Point};
 
 /// Red, green, blue and alpha from 0 to 1, premultiplied.
 pub type Color = [f32; 4];
@@ -22,12 +22,16 @@ pub struct ColorStops {
 }
 
 impl ColorStops {
-    pub fn color_at(&self, at: f32) -> Color {
-        let at = match self.spread {
+    pub(crate) fn spread(&self, at: f32) -> f32 {
+        match self.spread {
             Spread::Repeat => at.rem_euclid(1.0),
             Spread::Reflect => 1.0 - (at.rem_euclid(2.0) - 1.0).abs(),
             Spread::Pad => at.clamp(0.0, 1.0),
-        };
+        }
+    }
+
+    pub fn color_at(&self, at: f32) -> Color {
+        let at = self.spread(at);
         let after = self.stops.partition_point(|(place, _)| *place <= at);
         let last = self.stops.last().map_or([0.0; 4], |(_, color)| *color);
         let Some((high, to)) = self.stops.get(after) else {
@@ -76,28 +80,55 @@ impl Shader {
         })
     }
 
-    pub fn color_at(&self, [x, y]: Point) -> Color {
+    pub fn color_at(&self, at: Point) -> Color {
+        match (self, self.line()) {
+            (Self::Solid(color), _) => *color,
+            (_, None) => [0.0; 4],
+            (_, Some(line)) => (self.position_at(at)).map_or([0.0; 4], |at| line.color_at(at)),
+        }
+    }
+
+    pub(crate) fn line(&self) -> Option<&ColorStops> {
         match self {
-            Self::Solid(color) => *color,
-            Self::Linear { from, slope, line } => {
-                line.color_at((x - from[0]) * slope[0] + (y - from[1]) * slope[1])
+            Self::Solid(_) => None,
+            Self::Linear { line, .. } | Self::Radial { line, .. } | Self::Sweep { line, .. } => {
+                Some(line)
             }
-            Self::Radial { circles, line } => {
-                radial_position(circles, [x, y]).map_or([0.0; 4], |at| line.color_at(at))
+        }
+    }
+
+    pub(crate) fn position_at(&self, [x, y]: Point) -> Option<f32> {
+        match self {
+            Self::Solid(_) => None,
+            Self::Linear { from, slope, .. } => {
+                Some((x - from[0]) * slope[0] + (y - from[1]) * slope[1])
             }
+            Self::Radial { circles, .. } => radial_position(circles, [x, y]),
             Self::Sweep {
                 center,
                 start,
                 turn,
-                line,
+                ..
             } => {
                 let angle = (center[1] - y).atan2(x - center[0]).to_degrees();
                 let angle = angle.rem_euclid(360.0);
-                match *turn {
-                    0.0 => line.color_at(if angle < *start { 0.0 } else { 1.0 }),
-                    turn => line.color_at((angle - start) / turn),
-                }
+                Some(match *turn {
+                    0.0 => f32::from(angle >= *start),
+                    turn => (angle - start) / turn,
+                })
             }
+        }
+    }
+
+    // How far the position goes for each unit across and down, if it is the same everywhere.
+    pub(crate) fn slope_through(&self, map: &Affine) -> Option<[f32; 2]> {
+        let [a, b, c, d, ..] = map.0;
+        match self {
+            Self::Solid(_) => Some([0.0; 2]),
+            Self::Linear { slope, .. } => {
+                Some([a * slope[0] + b * slope[1], c * slope[0] + d * slope[1]])
+            }
+            Self::Radial { .. } | Self::Sweep { .. } => None,
         }
     }
 }

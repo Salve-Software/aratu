@@ -1,8 +1,13 @@
 //! A rectangle of premultiplied RGBA pixels.
 
+use std::ops::Range;
+
+use super::colors::ColorRows;
 use crate::bounds::{Bounds, pixel_box};
 use crate::raster::Mask;
-use crate::{Affine, Color, Shader};
+use crate::{Affine, Shader};
+
+const BLOCK: usize = 16;
 
 pub(super) enum Brush<'a> {
     Solid([u8; 3]),
@@ -54,17 +59,15 @@ impl Canvas {
 
     pub(super) fn fill(&mut self, mask: &Mask, brush: &Brush) {
         let covers = mask.texels.chunks_exact(mask.width as usize);
-        let below = self.rows([mask.left, mask.top], mask.width as usize);
-        for ((row, covers), below) in (mask.top..).zip(covers).zip(below) {
-            match brush {
-                Brush::Solid(color) => blend_solid(below, *color, covers),
-                Brush::Shader(shader, back) => {
-                    for ((column, cover), below) in (mask.left..).zip(covers).zip(below) {
-                        if *cover > 0 {
-                            let at = back.apply([column as f32 + 0.5, row as f32 + 0.5]);
-                            blend(below, shader.color_at(at), *cover);
-                        }
-                    }
+        let rows = covers.zip(self.rows([mask.left, mask.top], mask.width as usize));
+        match brush {
+            Brush::Solid(color) => {
+                rows.for_each(|(covers, below)| blend_solid(below, *color, covers));
+            }
+            Brush::Shader(shader, back) => {
+                let mut colors = ColorRows::new(shader, *back, mask);
+                for (row, (covers, below)) in (mask.top..).zip(rows) {
+                    blend_row(below, colors.at(row), covers);
                 }
             }
         }
@@ -122,21 +125,38 @@ fn share(value: u8, of: u8) -> u8 {
     ((sum + (sum >> 8)) >> 8) as u8
 }
 
+// A thin line covers little of the box around it.
+fn covered_blocks(covers: &[u8]) -> impl Iterator<Item = Range<usize>> {
+    let blocks = covers.chunks(BLOCK).enumerate();
+    let covered = blocks.filter(|(_, block)| match <&[u8; BLOCK]>::try_from(*block) {
+        Ok(whole) => *whole != [0; BLOCK],
+        Err(_) => true,
+    });
+    covered.map(|(at, block)| at * BLOCK..at * BLOCK + block.len())
+}
+
 fn blend_solid(row: &mut [[u8; 4]], [red, green, blue]: [u8; 3], covers: &[u8]) {
     let color = [red, green, blue, 255].map(u16::from);
-    for (below, cover) in row.iter_mut().zip(covers) {
-        let cover = u16::from(*cover);
-        for (below, color) in below.iter_mut().zip(color) {
-            let sum = color * cover + u16::from(*below) * (255 - cover) + 128;
-            *below = ((sum + (sum >> 8)) >> 8) as u8;
+    for block in covered_blocks(covers) {
+        for (below, cover) in row[block.clone()].iter_mut().zip(&covers[block]) {
+            let cover = u16::from(*cover);
+            for (below, color) in below.iter_mut().zip(color) {
+                let sum = color * cover + u16::from(*below) * (255 - cover) + 128;
+                *below = ((sum + (sum >> 8)) >> 8) as u8;
+            }
         }
     }
 }
 
-fn blend(below: &mut [u8; 4], color: Color, cover: u8) {
-    let cover = f32::from(cover) / 255.0;
-    let keep = 1.0 - color[3] * cover;
-    for (below, color) in below.iter_mut().zip(color) {
-        *below = (color * cover * 255.0 + f32::from(*below) * keep + 0.5) as u8;
+fn blend_row(row: &mut [[u8; 4]], colors: &[[u8; 4]], covers: &[u8]) {
+    for block in covered_blocks(covers) {
+        let above = colors[block.clone()].iter().zip(&covers[block.clone()]);
+        for (below, (color, cover)) in row[block].iter_mut().zip(above) {
+            let above = color.map(|channel| share(channel, *cover));
+            let keep = 255 - above[3];
+            for (below, above) in below.iter_mut().zip(above) {
+                *below = above + share(*below, keep);
+            }
+        }
     }
 }

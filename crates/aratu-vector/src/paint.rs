@@ -1,6 +1,7 @@
 //! Paints a drawing in its colors, or as an icon of a single one.
 
 mod canvas;
+mod colors;
 
 use canvas::{Brush, Canvas};
 
