@@ -75,3 +75,59 @@ fn a_single_line_cut_ends_with_one_more_glyph_than_it_keeps() {
     );
     assert!(paragraph.extent().0 <= unwrapped / 2.0);
 }
+
+#[test]
+fn a_cut_text_looks_the_same_in_the_width_it_takes() {
+    let mut system = TextSystem::new();
+    let text = "sideways again and again, until the tide is back\nand it goes out";
+    for max_lines in 1..=3 {
+        let style = TextStyle {
+            max_lines: Some(max_lines),
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph(text, style);
+        let mut rows_in = |width: f32| {
+            system.set_width(&mut paragraph, Some(width));
+            let rows: Vec<usize> = paragraph.lines.row_lengths().collect();
+            (paragraph.extent().0, rows)
+        };
+        for room in (60..400).map(|half| half as f32 / 2.0) {
+            let (taken, rows) = rows_in(room);
+            assert_eq!(rows_in(taken), (taken, rows), "{taken} of {room} points");
+        }
+    }
+}
+
+#[test]
+fn the_last_line_holds_all_the_letters_that_fit_before_the_ellipsis() {
+    let mut system = TextSystem::new();
+    let style = TextStyle {
+        max_lines: Some(1),
+        ..STYLE
+    };
+    let text = "a sidewaysagainandagain";
+    let mut paragraph = system.paragraph(text, style);
+    let (whole, _) = paragraph.extent();
+
+    system.set_width(&mut paragraph, Some(whole - 1.0));
+
+    let kept = paragraph.lines.row_lengths().next().expect("a row");
+    assert!(kept > text.len() - 5, "{kept} letters of {}", text.len());
+}
+
+#[test]
+fn rows_that_are_cut_away_are_never_made() {
+    let mut system = TextSystem::new();
+    let text = "crab ".repeat(4_000);
+    for max_lines in 1..=3 {
+        let style = TextStyle {
+            max_lines: Some(max_lines),
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph(&text, style);
+        let before = paragraph.heap_size();
+        system.set_width(&mut paragraph, Some(100.0));
+        let grown = paragraph.heap_size() - before;
+        assert!(grown < 200, "{grown} bytes for {max_lines} rows");
+    }
+}
