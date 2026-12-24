@@ -128,6 +128,8 @@ The goals beyond the phases:
 - [x] Reactive row counts with scroll clamping and row cleanup (ADR-0019)
 - [x] Virtualized lists with supplied row heights and sections (ADR-0020)
 - [x] Measure unknown heights and preserve the viewport anchor as estimates change (ADR-0022)
+- [x] Lists that start at their end and follow it, as a conversation does (ADR-0082)
+- [ ] A signal that tells that the end of a list is in sight, for a button that goes there
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
 - [x] Scroll elements that rest on pages, as a gallery does (ADR-0012)
@@ -197,7 +199,7 @@ The goals beyond the phases:
 - [x] Keyboard and input method on iOS and Android (ADR-0026, ADR-0030)
 - [x] Autocorrection and compositions on iOS (ADR-0026)
 - [x] The screen and the keyboard in the same frames, on both phones (ADR-0044)
-- [ ] A keyboard that is dragged away with the content, and that the back gesture moves
+- [x] A keyboard that is dragged away with the content, and that the back gesture moves (ADR-0044)
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] Multi-line text input, and scrolling that follows the caret (ADR-0026)
 - [x] Selecting text by touch: handles, a loupe, and the platform's menu to copy and paste

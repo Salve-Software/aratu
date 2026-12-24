@@ -27,6 +27,7 @@ OTHERS = [
     ("article", "--auto --edit"),
     ("tasks", "--auto"),
     ("photo", "--auto"),
+    ("chat", "--auto"),
     ("gallery", "--auto"),
     ("cards", "--auto"),
     ("components", ""),

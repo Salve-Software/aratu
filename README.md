@@ -26,9 +26,11 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
 - **Text.** Shaping, bidirectional text, font fallback, emoji, rich text and custom fonts. The
   system font has the same metrics as in UIKit.
 - **Text input.** The keyboard of the platform, with autocorrection, composition, secure entry, and
-  its handles, magnifier and menu. The content moves in the same frames as the keyboard.
+  its handles, magnifier and menu. The content moves in the same frames as the keyboard, also when
+  a finger drags it away.
 - **Lists.** Virtualized, with fixed, variable or measured heights, sections, sticky headers and
-  keyed rows that animate when they are inserted, moved or removed.
+  keyed rows that animate when they are inserted, moved or removed. A conversation starts at its
+  end, and follows it.
 - **Gestures.** Tap, press, long press, pan and pinch, combined with scrolling, and zoomable views.
 - **Animation.** Springs and easing for any property, layout animations, and enter and exit
   transitions. Animations of position, scale and opacity run without the app thread.
@@ -105,6 +107,7 @@ cargo run --release -p views       # native views in a list
 cargo run --release -p article     # 100 KB of text; -- --edit to edit it
 cargo run --release -p cards       # a grid that animates when it is shuffled
 cargo run --release -p list        # 10,000 rows; -- --help for the other kinds of list
+cargo run --release -p chat        # a conversation, over a keyboard that is dragged away
 cargo run --release -p gallery     # pictures that fly from a grid to a screen and back
 cargo run --release -p photo       # a picture to zoom; -- --file photo.jpg for yours
 cargo run --release -p search      # filters 100,000 names as you type
