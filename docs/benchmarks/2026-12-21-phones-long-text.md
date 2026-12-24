@@ -1,6 +1,6 @@
 # A long text against UIKit and Views, on the simulator and the emulator
 
-**Date:** 2026-12-21.
+**Date:** 2026-12-21; Android again on 2026-12-24, at the end.
 
 `examples/article`, 200 paragraphs and some 100 KB of text, against the same one in the platform's
 own views, with the same words, sizes and colors:
@@ -110,3 +110,45 @@ on iOS, 103 against 64 ms a second, and why was not found out.
 **Memory.** Behind on Android by 8 to 12 MB, as in the inbox, whose report says where they are.
 
 What this does not show: a finger, a phone's display at 120 Hz, and pages with images.
+
+## Android again, on surfaces: 2026-12-24
+
+The page is made of surfaces that the system's compositor moves now, drawn by the processor
+(ADR-0077, ADR-0078). `python3 bench/android/run.py --suite article --reps 5 --seconds 5` at
+`4a94bf7`, on the same Mac and emulator, whose display is at 120 Hz now, with nobody at the Mac.
+
+### `whole`
+
+| Measure | aratu | `TextView` |
+| --- | ---: | ---: |
+| Start, ms | 76 (63 to 113) | 169 (167 to 187) |
+| Frames shown, a second | 43.3 (42.4 to 44.2) | 23.0 (23.0 to 23.2) |
+| Process CPU, ms a frame | 0.1 (0.1 to 0.1) | 1.3 (1.1 to 1.5) |
+| Process CPU, ms a second | 6 (6 to 6) | 30 (26 to 36) |
+| SurfaceFlinger CPU, ms a second | 32 (30 to 32) | 20 (16 to 24) |
+| Memory, PSS, MB | 17.5 (17.3 to 17.7) | 23.3 (23.2 to 23.3) |
+
+### `labels`
+
+| Measure | aratu | `TextView`s |
+| --- | ---: | ---: |
+| Start, ms | 80 (76 to 92) | 125 (108 to 135) |
+| Frames shown, a second | 43.0 (42.8 to 43.2) | 23.8 (23.6 to 24.0) |
+| Process CPU, ms a frame | 0.1 (0.1 to 0.2) | 1.2 (1.0 to 1.3) |
+| Process CPU, ms a second | 6 (6 to 8) | 28 (24 to 32) |
+| SurfaceFlinger CPU, ms a second | 30 (28 to 32) | 18 (18 to 20) |
+| Memory, PSS, MB | 18.2 (18.1 to 18.6) | 20.3 (20.2 to 20.3) |
+
+### `written`
+
+| Measure | aratu | `EditText` |
+| --- | ---: | ---: |
+| Start, ms | 89 (88 to 99) | 105 (92 to 112) |
+| Frames shown, a second | 121.3 (120.7 to 121.5) | 60.8 (60.8 to 60.9) |
+| Process CPU, ms a frame | 1.1 (1.1 to 1.1) | 2.2 (2.1 to 2.2) |
+| Process CPU, ms a second | 131 (127 to 133) | 133 (129 to 137) |
+| SurfaceFlinger CPU, ms a second | 62 (61 to 63) | 36 (34 to 44) |
+| Memory, PSS, MB | 19.7 (19.5 to 19.7) | 20.5 (19.3 to 20.8) |
+
+**Reading.** The memory that was behind by 8 to 12 MB is ahead by 1 to 6. The compositor works more
+a second, for it is given twice the frames, and as much for each: 0.7 and 0.9 ms.

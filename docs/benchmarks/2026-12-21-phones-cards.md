@@ -1,6 +1,6 @@
 # Cards that change places, on phones
 
-**Date:** 2026-12-21
+**Date:** 2026-12-21; Android again on 2026-12-24, at the end
 **Machine:** MacBook M4, macOS 26.6.2. iPhone 18 Pro simulator with iOS 27.0, and a Pixel 10
 emulator with Android 17, neither of which is a phone: only the ratios between arms mean something.
 
@@ -68,3 +68,27 @@ each.
 
 Aratu's process was at 9.9 ms a second on the Mac before the courses of a change were baked together
 and the app woke once for them (ADR-0042), and at 7.8 after.
+
+## Android again, on surfaces: 2026-12-24
+
+Since the inbox went from Vulkan to surfaces that the system's compositor moves (ADR-0078), the
+cards went back to Vulkan by themselves: each shuffle drew all of them again, and those that come
+and go in every frame. Now a card is drawn once, wherever it goes and in whatever size (ADR-0080,
+and ADR-0078, version 1.2). `python3 bench/android/run.py --suite cards --reps 5 --seconds 5` at
+`4a94bf7`, on the same Mac and emulator, whose display is at 120 Hz now, with nobody at the Mac;
+before is `8d32dc4`, with the same conditions, 3 hours earlier.
+
+| Measure | before | aratu | Views |
+| --- | ---: | ---: | ---: |
+| Start, ms | 79 | 77 (60 to 92) | 100 (82 to 139) |
+| Frames shown, a second | 99.4 | 89.9 (89.7 to 90.4) | 33.3 (33.1 to 34.3) |
+| Process CPU, ms a frame | 0.6 | 0.2 (0.2 to 0.2) | 1.2 (1.1 to 1.3) |
+| Process CPU, ms a second | 59 | 20 (18 to 22) | 42 (36 to 44) |
+| SurfaceFlinger CPU, ms a second | 65 | 125 (123 to 127) | 28 (22 to 30) |
+| Memory, PSS, MB | 31.3 | 17.5 (17.4 to 17.7) | 17.3 (17.2 to 17.4) |
+| APK, MB | 3.03 | 2.97 | 0.02 |
+
+**Reading.** The app does half the work of Views for 2.7 times the frames: of 521 frames in 6 s, 7
+draw something. The compositor has sixty surfaces to put together where it had one, 1.4 ms a frame
+against 0.8 for Views, and more frames of them. The memory is the same within what a boot of the
+emulator changes, 0.2 MB behind here.
