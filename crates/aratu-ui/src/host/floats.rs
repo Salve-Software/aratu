@@ -134,7 +134,7 @@ impl Host {
             overlay,
             place: shared.map_or(Place::Pane(pane), Place::Layer),
             paints: content.paints,
-            moves: content.moves,
+            moves: content.moves && shared.is_none(),
             rank: usize::MAX,
             listed_at: 0,
         };

@@ -144,6 +144,17 @@ fn an_element_shifted_over_the_one_before_it_covers_its_text() {
 }
 
 #[test]
+fn what_moves_in_an_absolute_element_covers_the_ones_before_it() {
+    let away = row().absolute().left(0.0).top(100.0).size(50.0, 50.0);
+    let faded = away.opacity(0.9).child(over(RED).offset([0.0, -100.0]));
+    let pile = row()
+        .size(100.0, 50.0)
+        .child(over(BLUE).child(letters(INK)));
+    let scene = mounted(pile.child(note()).child(faded));
+    assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(RED));
+}
+
+#[test]
 fn an_absolute_box_that_comes_later_still_covers_the_ones_before_it() {
     let shown = signal(false);
     let card = row().size(100.0, 50.0);

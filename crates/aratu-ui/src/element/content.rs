@@ -92,7 +92,9 @@ impl Element {
         let is_picture = matches!(self.media.as_deref(), Some(Media::Image(_)));
         let content = child.content();
         child.floats |= is_picture && matches!(content.paints, Paints::Boxes | Paints::Mixed);
-        if !child.floats {
+        if child.floats {
+            self.inside.moves |= content.moves;
+        } else {
             self.inside.add(content);
         }
         self.has_restless_child |= !child.stays_in_place();

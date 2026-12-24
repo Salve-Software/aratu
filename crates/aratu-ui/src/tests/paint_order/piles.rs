@@ -5,6 +5,7 @@ use crate::host::flush;
 use crate::{Element, Fit, Rgba, Signal, column, image, mount, row, show, signal, text};
 
 const SIDE: f32 = 120.0;
+const SHIFT: [f32; 2] = [30.0, -25.0];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
@@ -84,7 +85,7 @@ fn placed(piece: &Piece, pile: Signal<Vec<Piece>>) -> Element {
         _ => row().background(color(id)),
     };
     let body = match piece.kind {
-        Kind::Moving => body.offset([0.0, 0.0]),
+        Kind::Moving => body.offset(SHIFT),
         Kind::Faded => body.opacity(0.5),
         _ => body,
     };
@@ -114,7 +115,12 @@ fn element(piece: &Piece, pile: Signal<Vec<Piece>>) -> Element {
 fn pieces_under<'a>(pieces: &'a [Piece], [x, y]: [f32; 2], under: &mut Vec<&'a Piece>) {
     for piece in pieces.iter().filter(|piece| piece.is_mounted()) {
         let [left, top, width, height] = piece.at;
-        let [x, y] = [x - left, y - top];
+        let [across, down] = if piece.kind == Kind::Moving {
+            SHIFT
+        } else {
+            [0.0, 0.0]
+        };
+        let [x, y] = [x - left - across, y - top - down];
         if (0.0..width).contains(&x) && (0.0..height).contains(&y) {
             under.push(piece);
         }
@@ -189,7 +195,7 @@ fn change(pieces: &mut Vec<Piece>, random: &mut Random, last_id: &mut u8) -> &'s
 
 #[test]
 fn piles_are_painted_in_the_order_of_the_tree_whatever_changes() {
-    for seed in 0..60 {
+    for seed in 0..300 {
         let mut random = Random(seed);
         let mut last_id = 0;
         let mut pieces: Vec<Piece> = (0..4).map(|_| random.piece(&mut last_id, 2)).collect();

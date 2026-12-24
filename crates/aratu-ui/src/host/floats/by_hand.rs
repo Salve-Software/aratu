@@ -20,19 +20,23 @@ impl Host {
     }
 
     pub(crate) fn draft_content(&self, root: usize) -> Content {
-        let (mut all, mut pending) = (Content::default(), vec![root]);
-        while let Some(node) = pending.pop() {
+        let (mut all, mut pending) = (Content::default(), vec![(root, false)]);
+        while let Some((node, is_in_float)) = pending.pop() {
             let floats = if self.drafts.is_by_hand(node) {
                 self.floats_by_hand(node)
             } else {
                 self.drafts.floats(node)
             };
-            if node != root && floats {
-                continue;
-            }
             let is_text = self.labels.of_node[node].is_some();
-            all.add(self.drafts.content(node, is_text));
-            pending.extend(self.nodes.tree.children(node));
+            let content = self.drafts.content(node, is_text);
+            let is_apart = is_in_float || node != root && floats;
+            if is_apart {
+                all.moves |= content.moves;
+            } else {
+                all.add(content);
+            }
+            let children = self.nodes.tree.children(node);
+            pending.extend(children.map(|child| (child, is_apart)));
         }
         all
     }
@@ -67,13 +71,16 @@ impl Host {
         if self.floats.is_empty() {
             return;
         }
-        let float = self.ancestors(Some(node)).find(|at| self.floats.holds(*at));
-        let float = float.and_then(|float| Some((float, self.floats.by_node.get_mut(&float)?)));
-        if let Some((node, float)) = float
-            && matches!(float.place, Place::Pane(_))
-            && !std::mem::replace(&mut float.moves, true)
-        {
-            self.floats.note_change(node);
+        let mut next = Some(node);
+        while let Some(node) = next {
+            next = self.nodes.tree.parent(node);
+            if self.nodes.noted[node]
+                && let Some(float) = self.floats.by_node.get_mut(&node)
+                && matches!(float.place, Place::Pane(_))
+                && !std::mem::replace(&mut float.moves, true)
+            {
+                self.floats.note_change(node);
+            }
         }
     }
 
