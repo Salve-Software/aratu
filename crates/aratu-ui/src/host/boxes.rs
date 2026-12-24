@@ -322,8 +322,7 @@ impl Host {
 
     // What is painted in an element goes over the topmost quad of it and of those around it.
     pub(super) fn quad_under(&self, node: usize, layer: LayerId) -> Option<QuadId> {
-        let outward = |node: &usize| self.nodes.tree.parent(*node);
-        let mut around = std::iter::successors(Some(node), outward);
+        let mut around = self.ancestors(Some(node));
         around.find_map(|node| self.top_quad(node, layer))
     }
 

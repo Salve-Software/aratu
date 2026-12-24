@@ -299,9 +299,8 @@ impl Host {
     }
 
     pub(super) fn pane_of(&self, node: usize) -> usize {
-        let outward = |node: &usize| self.nodes.tree.parent(*node);
-        let around = std::iter::successors(outward(&node), outward)
-            .find_map(|node| self.panes.of_node[node].or(self.panes.moved[node]));
+        let mut around = self.ancestors(self.nodes.tree.parent(node));
+        let around = around.find_map(|node| self.panes.of_node[node].or(self.panes.moved[node]));
         self.panes.moved[node].or(around).unwrap_or(0)
     }
 
@@ -344,8 +343,7 @@ impl Host {
         if self.handlers.named_actions.is_empty() || self.is_disabled(node) {
             return None;
         }
-        let outward = |node: &usize| self.nodes.tree.parent(*node);
-        let mut around = std::iter::successors(Some(node), outward);
+        let mut around = self.ancestors(Some(node));
         around.find(|node| self.handlers.named_actions.contains_key(node))
     }
 

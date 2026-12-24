@@ -4,7 +4,7 @@ use aratu_scene::Scene;
 
 use crate::host::Host;
 use crate::host::dynamic::DeferredWork;
-use crate::host::nodes::{NodeRef, ROOT};
+use crate::host::nodes::NodeRef;
 
 impl Host {
     pub(super) fn remove_leaving(&mut self, scene: &mut Scene) {
@@ -13,11 +13,6 @@ impl Host {
                 self.remove(scene, node);
             }
         }
-    }
-
-    pub(super) fn is_attached(&self, node: usize) -> bool {
-        let last = self.ancestors(Some(node)).last();
-        last == Some(ROOT) || last == self.overlays.root_node()
     }
 
     fn expect_to_leave(&self, target: NodeRef) -> bool {

@@ -116,10 +116,8 @@ impl Host {
     }
 
     fn shows_another_row(&self, node: usize) -> bool {
-        let outward = |node: &usize| self.nodes.tree.parent(*node);
-        !self.lists.renewed.is_empty()
-            && std::iter::successors(Some(node), outward)
-                .any(|node| self.lists.renewed.contains(&node))
+        let mut around = self.ancestors(Some(node));
+        !self.lists.renewed.is_empty() && around.any(|node| self.lists.renewed.contains(&node))
     }
 
     pub(super) fn is_in_sight(&self, node: usize, frame: Rect) -> bool {

@@ -70,6 +70,19 @@ pub(super) struct Nodes {
 }
 
 impl Host {
+    pub(super) fn ancestors(&self, node: Option<usize>) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(node, |node| self.nodes.tree.parent(*node))
+    }
+
+    pub(super) fn is_within(&self, node: usize, outer: usize) -> bool {
+        self.ancestors(Some(node)).any(|around| around == outer)
+    }
+
+    pub(super) fn is_attached(&self, node: usize) -> bool {
+        let last = self.ancestors(Some(node)).last();
+        last == Some(ROOT) || last == self.overlays.root_node()
+    }
+
     pub(super) fn changed_sizes(&self) -> Vec<(Signal<[f32; 2]>, [f32; 2])> {
         let sizes = self.nodes.measured.iter().flat_map(|(node, told)| {
             let Rect { w, h, .. } = self.nodes.frames[*node];

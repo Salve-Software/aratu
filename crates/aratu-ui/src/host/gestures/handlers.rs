@@ -196,10 +196,6 @@ pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
 }
 
 impl Host {
-    pub(crate) fn ancestors(&self, node: Option<usize>) -> impl Iterator<Item = usize> + '_ {
-        std::iter::successors(node, |node| self.nodes.tree.parent(*node))
-    }
-
     pub(crate) fn handler_node<H>(
         &self,
         mut node: usize,

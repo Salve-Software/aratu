@@ -88,9 +88,8 @@ impl Host {
             return;
         };
         let takes = |node: &usize| {
-            let mut under = self.ancestors(other.hit);
             self.handlers.pinches.contains_key(node)
-                && under.any(|under| under == *node)
+                && other.hit.is_some_and(|hit| self.is_within(hit, *node))
                 && self.is_dragging_inside(other, *node)
         };
         let Some(target) = self.ancestors(last.hit).find(takes) else {
@@ -117,7 +116,7 @@ impl Host {
                 under.find(|node| self.panes.of_node[*node] == Some(pane))
             }
         };
-        self.ancestors(moved).any(|node| node == target)
+        moved.is_some_and(|moved| self.is_within(moved, target))
     }
 
     pub(super) fn pinch_moved(&mut self, finger: &mut Finger, now: f64) -> Option<GestureEvents> {

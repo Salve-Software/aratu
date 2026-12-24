@@ -120,7 +120,7 @@ impl Host {
         );
         let has_children = self.nodes.tree.first_child(node).is_some();
         assert!(
-            parent != node && !(has_children && self.ancestors(Some(parent)).any(|at| at == node)),
+            parent != node && !(has_children && self.is_within(parent, node)),
             "an element does not go inside itself"
         );
     }
@@ -167,8 +167,7 @@ impl Host {
         for at in 0..self.edits.carried.len() {
             let target = self.edits.carried[at];
             let shown = self.live(target);
-            let is_inside = |node: &usize| self.ancestors(Some(*node)).any(|at| at == draft);
-            if let Some(node) = shown.filter(is_inside) {
+            if let Some(node) = shown.filter(|node| self.is_within(*node, draft)) {
                 self.nodes.tree.detach(node);
                 self.edits.leaving.push(target);
             }
