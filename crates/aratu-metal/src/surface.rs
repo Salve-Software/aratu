@@ -9,8 +9,8 @@ use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
 use objc2_io_surface::{
-    IOSurfaceLockOptions, IOSurfaceRef, kIOSurfaceBytesPerElement, kIOSurfaceColorSpace,
-    kIOSurfaceHeight, kIOSurfacePixelFormat, kIOSurfaceWidth,
+    IOSurfaceRef, kIOSurfaceBytesPerElement, kIOSurfaceColorSpace, kIOSurfaceHeight,
+    kIOSurfacePixelFormat, kIOSurfaceWidth,
 };
 use objc2_metal::{
     MTLCommandBuffer, MTLCommandQueue, MTLDevice, MTLPixelFormat, MTLTexture, MTLTextureDescriptor,
@@ -22,6 +22,7 @@ use raw_window_handle::RawWindowHandle;
 use crate::gpu::{Commands, Error, Gpu, is_done};
 use crate::host::host_layer;
 use crate::quads::{Pipelines, QuadRenderer};
+use crate::shared_image::read_rgba;
 
 const BGRA: i32 = i32::from_be_bytes(*b"BGRA");
 // One on screen, one queued and one to draw in.
@@ -55,8 +56,6 @@ pub(crate) fn bgra_surface(width: u32, height: u32) -> Option<CFRetained<IOSurfa
 pub struct SurfaceTarget {
     surface: CFRetained<IOSurfaceRef>,
     texture: Retained<ProtocolObject<dyn MTLTexture>>,
-    width: u32,
-    height: u32,
 }
 
 impl SurfaceTarget {
@@ -79,12 +78,7 @@ impl SurfaceTarget {
             .device
             .newTextureWithDescriptor_iosurface_plane(&descriptor, &surface, 0)
             .ok_or(Error::Allocation("a surface texture"))?;
-        Ok(Self {
-            surface,
-            texture,
-            width,
-            height,
-        })
+        Ok(Self { surface, texture })
     }
 
     /// Draws the synced scene and returns its RGBA pixels, top to bottom, and the number of draw
@@ -97,31 +91,8 @@ impl SurfaceTarget {
             let draw_calls = quads.encode(&commands, &self.texture, clear);
             commands.commit();
             commands.waitUntilCompleted();
-            (self.read_pixels(), draw_calls)
+            (read_rgba(&self.surface), draw_calls)
         })
-    }
-
-    fn read_pixels(&self) -> Vec<u8> {
-        let (width, height) = (self.width as usize, self.height as usize);
-        let options = IOSurfaceLockOptions::ReadOnly;
-        // SAFETY: a null seed is allowed.
-        if unsafe { self.surface.lock(options, std::ptr::null_mut()) } != 0 {
-            return Vec::new();
-        }
-        let stride = self.surface.bytes_per_row();
-        let base: NonNull<u8> = self.surface.base_address().cast();
-        let mut pixels = Vec::with_capacity(width * height * 4);
-        for row in 0..height {
-            // SAFETY: the locked surface has `height` rows of `stride` bytes, `width` texels each.
-            let line =
-                unsafe { std::slice::from_raw_parts(base.as_ptr().add(row * stride), width * 4) };
-            for texel in line.chunks_exact(4) {
-                pixels.extend_from_slice(&[texel[2], texel[1], texel[0], texel[3]]);
-            }
-        }
-        // SAFETY: the surface was locked above with these same options.
-        unsafe { self.surface.unlock(options, std::ptr::null_mut()) };
-        pixels
     }
 }
 

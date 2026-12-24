@@ -1,16 +1,13 @@
 //! Images whose pixels are in a surface, which Core Animation and Metal read in place.
 
-use std::ptr::NonNull;
 use std::sync::Arc;
 
 use aratu_scene::{Image, SharedPixels};
 use objc2_core_foundation::CFRetained;
-use objc2_io_surface::{IOSurfaceLockOptions, IOSurfaceRef};
+use objc2_io_surface::IOSurfaceRef;
 
+use crate::locked::Locked;
 use crate::surface::bgra_surface;
-
-const READ: IOSurfaceLockOptions = IOSurfaceLockOptions::ReadOnly;
-const WRITE: IOSurfaceLockOptions = IOSurfaceLockOptions::empty();
 
 struct SurfacePixels(CFRetained<IOSurfaceRef>);
 
@@ -21,35 +18,28 @@ unsafe impl Sync for SurfacePixels {}
 
 impl SharedPixels for SurfacePixels {
     fn copy(&self) -> Vec<u8> {
-        let (width, height) = (self.0.width(), self.0.height());
-        let mut rgba = Vec::with_capacity(width * height * 4);
-        with_rows(&self.0, READ, |row| {
-            let (texels, _) = row[..width * 4].as_chunks::<4>();
-            rgba.extend(texels.iter().flat_map(|[b, g, r, a]| [*r, *g, *b, *a]));
-        });
-        rgba
+        read_rgba(&self.0)
     }
 }
 
-// Calls `visit` with each row of the locked surface; returns whether it could be locked.
-fn with_rows(
-    surface: &IOSurfaceRef,
-    options: IOSurfaceLockOptions,
-    mut visit: impl FnMut(&mut [u8]),
-) -> bool {
-    // SAFETY: a null seed is allowed.
-    if unsafe { surface.lock(options, std::ptr::null_mut()) } != 0 {
-        return false;
+fn write_bgra(to: &mut [u8], rgba: &[u8]) {
+    let ((to, _), (from, _)) = (to.as_chunks_mut::<4>(), rgba.as_chunks::<4>());
+    for (to, [r, g, b, a]) in to.iter_mut().zip(from) {
+        *to = [*b, *g, *r, *a];
     }
-    let stride = surface.bytes_per_row();
-    let base: NonNull<u8> = surface.base_address().cast();
-    for row in 0..surface.height() {
-        // SAFETY: the locked surface has as many rows of `stride` bytes, and one is used at a time.
-        visit(unsafe { std::slice::from_raw_parts_mut(base.as_ptr().add(row * stride), stride) });
+}
+
+pub(crate) fn read_rgba(surface: &IOSurfaceRef) -> Vec<u8> {
+    let Some(texels) = Locked::to_read(surface) else {
+        return Vec::new();
+    };
+    let whole = texels.whole();
+    let mut rgba = Vec::with_capacity(whole.width as usize * whole.height as usize * 4);
+    for row in texels.rows(whole) {
+        let (row, _) = row.as_chunks::<4>();
+        rgba.extend(row.iter().flat_map(|[b, g, r, a]| [*r, *g, *b, *a]));
     }
-    // SAFETY: the surface was locked above with these same options.
-    unsafe { surface.unlock(options, std::ptr::null_mut()) };
-    true
+    rgba
 }
 
 pub(crate) fn surface_with(
@@ -58,15 +48,13 @@ pub(crate) fn surface_with(
     pixels: &[u8],
 ) -> Option<CFRetained<IOSurfaceRef>> {
     let surface = bgra_surface(width, height)?;
-    let mut rows = pixels.chunks_exact(width as usize * 4);
-    let is_written = with_rows(&surface, WRITE, |line| {
-        let Some(row) = rows.next() else { return };
-        let ((to, _), (from, _)) = (line.as_chunks_mut::<4>(), row.as_chunks::<4>());
-        for (to, [r, g, b, a]) in to.iter_mut().zip(from) {
-            *to = [*b, *g, *r, *a];
-        }
-    });
-    is_written.then_some(surface)
+    let mut texels = Locked::to_write(&surface)?;
+    let rows = pixels.chunks_exact(width as usize * 4);
+    for (to, from) in texels.rows_mut(texels.whole()).zip(rows) {
+        write_bgra(to, from);
+    }
+    drop(texels);
+    Some(surface)
 }
 
 pub(crate) fn surface_of(image: &Image) -> Option<&CFRetained<IOSurfaceRef>> {

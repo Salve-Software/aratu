@@ -30,7 +30,8 @@ impl TexelRegion {
         }
     }
 
-    pub(crate) fn is_within(self, [width, height]: [u32; 2]) -> bool {
+    /// Whether the region is all in a texture of this size.
+    pub fn is_within(self, [width, height]: [u32; 2]) -> bool {
         let is_inside = |start: u32, length: u32, side: u32| {
             start.checked_add(length).is_some_and(|end| end <= side)
         };
