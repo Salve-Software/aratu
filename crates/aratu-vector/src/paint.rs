@@ -143,6 +143,10 @@ impl<'a> Painter<'a> {
     }
 
     fn paint_shape(&mut self, shape: &Shape, area: Bounds, canvas: &mut Canvas) {
+        let is_there = |bounds| intersection(bounds, area).is_some();
+        if !shape.bounds(&self.map).is_some_and(is_there) {
+            return;
+        }
         let Some(brush) = self.brush(shape) else {
             return;
         };

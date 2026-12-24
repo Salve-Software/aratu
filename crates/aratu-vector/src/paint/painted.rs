@@ -1,15 +1,18 @@
 //! A drawing in pixels: only the part that it covers, and later only what changes in it.
 
 use super::canvas::Canvas;
-use crate::bounds::{Bounds, intersection, union, whole_pixels};
-use crate::drawing::bounds_of;
+use crate::bounds::{Bounds, contains, intersection, union, whole_pixels};
+use crate::drawing::{bounds_of, changed_bounds};
 use crate::{Affine, Drawing, Rasterizer};
+
+const GROWTH: f32 = 64.0;
 
 /// The part of a drawing's view that it covers, painted at a scale.
 #[derive(Clone, Debug)]
 pub struct Painted {
     canvas: Canvas,
     scale: f32,
+    changed: Option<Bounds>,
 }
 
 impl Painted {
@@ -19,10 +22,15 @@ impl Painted {
         let area = drawing.covered(&map)?;
         let mut canvas = Canvas::new(area);
         drawing.paint_in(area, &map, &mut canvas, rasterizer);
-        Some(Self { canvas, scale })
+        Some(Self {
+            canvas,
+            scale,
+            changed: Some(area),
+        })
     }
 
-    /// Paints what is not the same in another drawing. `before` is the one that was painted.
+    /// Paints what is not the same in another drawing. `before` is the one that was painted. The
+    /// part stays as large as it was, or grows by more than it has to, for the next time.
     pub fn update(
         self,
         before: &Drawing,
@@ -36,14 +44,25 @@ impl Painted {
             return Self::new(now, self.scale, rasterizer);
         }
         let map = now.map_at(self.scale);
-        let area = now.covered(&map)?;
+        let (area, covered) = (self.canvas.bounds(), now.covered(&map)?);
+        let is_enough = contains(area, covered, 0.0);
+        let area = if is_enough {
+            area
+        } else {
+            intersection(grown(union(area, covered)), now.pixels_of_view(&map))?
+        };
         let mut canvas = self.canvas.moved_to(area);
         let changed = changed_area(before, now, &map).map(whole_pixels);
-        if let Some(changed) = changed.and_then(|changed| intersection(changed, area)) {
+        let changed = changed.and_then(|changed| intersection(changed, area));
+        if let Some(changed) = changed {
             canvas.clear_in(changed);
             now.paint_in(changed, &map, &mut canvas, rasterizer);
         }
-        Some(Self { canvas, ..self })
+        Some(Self {
+            canvas,
+            changed: if is_enough { changed } else { Some(area) },
+            ..self
+        })
     }
 
     pub fn scale(&self) -> f32 {
@@ -60,6 +79,13 @@ impl Painted {
         [self.canvas.width, height].map(|side| side as u32)
     }
 
+    /// Returns the part that was painted last, in pixels from its corner, and its size.
+    pub fn changed(&self) -> Option<[[u32; 2]; 2]> {
+        let [low, high] = self.changed?;
+        let corner = [0, 1].map(|side| low[side] as u32 - self.corner()[side]);
+        Some([corner, [0, 1].map(|side| (high[side] - low[side]) as u32)])
+    }
+
     /// Returns premultiplied RGBA rows.
     pub fn bytes(&self) -> &[u8] {
         self.canvas.texels.as_flattened()
@@ -72,17 +98,28 @@ impl Drawing {
         Affine::scale(scale).after(&to_corner)
     }
 
-    fn covered(&self, map: &Affine) -> Option<Bounds> {
-        let view = self.view(map).map(|corner| corner.map(f32::round));
-        intersection(whole_pixels(bounds_of(&self.items, map)?), view)
+    fn pixels_of_view(&self, map: &Affine) -> Bounds {
+        self.view(map).map(|corner| corner.map(f32::round))
     }
+
+    fn covered(&self, map: &Affine) -> Option<Bounds> {
+        let bounds = whole_pixels(bounds_of(&self.items, map)?);
+        intersection(bounds, self.pixels_of_view(map))
+    }
+}
+
+fn grown([low, high]: Bounds) -> Bounds {
+    [
+        low.map(|side| (side / GROWTH).floor() * GROWTH),
+        high.map(|side| (side / GROWTH).ceil() * GROWTH),
+    ]
 }
 
 fn changed_area(before: &Drawing, now: &Drawing, map: &Affine) -> Option<Bounds> {
     let count = before.items.len().max(now.items.len());
-    let changed = (0..count).filter(|at| before.items.get(*at) != now.items.get(*at));
-    let items = changed.flat_map(|at| [before.items.get(at), now.items.get(at)]);
-    let bounds = items.flatten().filter_map(|item| item.bounds(map));
+    let pairs = (0..count).map(|at| (before.items.get(at), now.items.get(at)));
+    let changed = pairs.filter(|(before, now)| before != now);
+    let bounds = changed.filter_map(|(before, now)| changed_bounds(before, now, map));
     bounds.reduce(union)
 }
 
@@ -118,11 +155,22 @@ mod tests {
                 map: Affine::default(),
                 stroke: (self.below(2) == 0).then_some(line),
                 even_odd: false,
-                paint: match self.below(3) {
-                    0 => Paint::Gradient(0),
+                paint: match self.below(6) {
+                    gradient @ (0 | 1) => Paint::Gradient(gradient as u16),
                     _ => Paint::Color([0, 1, 2].map(|_| self.below(256) as u8)),
                 },
                 opacity: [1.0, 0.4][self.below(2) as usize],
+            }
+        }
+
+        fn restyle(&mut self, shape: &mut Shape) {
+            let other = self.shape();
+            match self.below(5) {
+                0 => shape.opacity = 1.4 - shape.opacity,
+                1 => shape.stroke = other.stroke,
+                2 => shape.stroke = other.stroke.map(|line| line.dashed([3.0, 5.0])),
+                3 => shape.map = Affine::translate([1.0, 0.0]),
+                _ => shape.paint = other.paint,
             }
         }
 
@@ -142,8 +190,30 @@ mod tests {
             })
         }
 
+        fn step(&mut self) -> PathCommand {
+            match self.below(5) {
+                0 => PathCommand::Move(self.point()),
+                1 => PathCommand::Close,
+                2 => PathCommand::Quad([self.point(), self.point()]),
+                _ => PathCommand::Line(self.point()),
+            }
+        }
+
         fn change(&mut self, items: &mut Vec<Item>) {
             let item = self.item();
+            match (self.below(8), items.last_mut()) {
+                (0, Some(Item::Shape(line))) => {
+                    line.steps.pop();
+                    line.steps.push(self.step());
+                    return;
+                }
+                (1 | 2, Some(Item::Shape(line))) => {
+                    line.steps.push(self.step());
+                    return;
+                }
+                (3 | 4, Some(Item::Shape(shape))) => return self.restyle(shape),
+                _ => {}
+            }
             match self.below(4) {
                 0 if !items.is_empty() => {
                     items.remove(self.below(items.len() as u32) as usize);
@@ -163,17 +233,82 @@ mod tests {
             stops,
             spread: Spread::Pad,
         };
-        let shader = Shader::linear([0.0; 2], [50.0, 40.0], line);
+        let over_view = Shader::linear([0.0; 2], [50.0, 40.0], line.clone());
+        let over_shape = Shader::linear([0.0; 2], [1.0, 1.0], line);
+        let gradients = [(over_view, false), (over_shape, true)];
+        let gradients = gradients.map(|(shader, of_box)| Gradient {
+            shader: shader.expect("two points"),
+            map: Affine::default(),
+            of_box,
+        });
         Drawing {
             origin: [0.0; 2],
             size: [60.0, 40.0],
             items: Vec::new(),
-            gradients: vec![Gradient {
-                shader: shader.expect("two points"),
-                map: Affine::default(),
-                of_box: false,
-            }],
+            gradients: gradients.into(),
         }
+    }
+
+    const VIEW: [usize; 2] = [120, 80];
+
+    fn whole(painted: Option<&Painted>) -> Vec<[u8; 4]> {
+        let mut texels = vec![[0; 4]; VIEW[0] * VIEW[1]];
+        let Some(painted) = painted else {
+            return texels;
+        };
+        let [left, top] = painted.corner().map(|side| side as usize);
+        let rows = texels.chunks_exact_mut(VIEW[0]).skip(top);
+        let width = painted.canvas.width;
+        for (row, painted) in rows.zip(painted.canvas.texels.chunks_exact(width)) {
+            row[left..left + width].copy_from_slice(painted);
+        }
+        texels
+    }
+
+    fn signature(points: usize) -> Drawing {
+        let point = |at: usize| {
+            let along = at as f32 / 20.0;
+            [4.0 + along * 3.0, 20.0 + 12.0 * along.sin()]
+        };
+        let lines = (1..points).map(|at| PathCommand::Line(point(at)));
+        let line = Shape {
+            steps: [PathCommand::Move(point(0))]
+                .into_iter()
+                .chain(lines)
+                .collect(),
+            map: Affine::default(),
+            stroke: Some(Stroke::new(2.0).rounded()),
+            even_odd: false,
+            paint: Paint::Ink,
+            opacity: 1.0,
+        };
+        Drawing {
+            items: vec![Item::Shape(line)],
+            ..drawing()
+        }
+    }
+
+    #[test]
+    fn a_line_that_grows_is_painted_only_around_its_end() {
+        let mut rasterizer = Rasterizer::default();
+        let mut before = signature(100);
+        let mut painted = Painted::new(&before, 2.0, &mut rasterizer).expect("a line");
+        for points in 101..200 {
+            let now = signature(points);
+            let place = (painted.corner(), painted.size());
+            painted = painted
+                .update(&before, &now, &mut rasterizer)
+                .expect("a line");
+            let [_, [width, height]] = painted.changed().expect("its end");
+            if place == (painted.corner(), painted.size()) {
+                assert!(width * height < 200, "{width} by {height} pixels");
+            } else {
+                assert_eq!([width, height], painted.size(), "all of it is new");
+            }
+            before = now;
+        }
+        let anew = Painted::new(&before, 2.0, &mut rasterizer);
+        assert_eq!(whole(Some(&painted)), whole(anew.as_ref()));
     }
 
     #[test]
@@ -191,14 +326,8 @@ mod tests {
                     None => Painted::new(&now, 2.0, &mut rasterizer),
                 };
                 let anew = Painted::new(&now, 2.0, &mut rasterizer);
-                let place = |painted: &Painted| (painted.corner(), painted.size());
-                let (updated, anew) = (painted.as_ref(), anew.as_ref());
-                assert_eq!(updated.map(place), anew.map(place));
-                let (updated, anew) = (updated.map(Painted::bytes), anew.map(Painted::bytes));
-                let pairs = updated
-                    .into_iter()
-                    .flatten()
-                    .zip(anew.into_iter().flatten());
+                let (updated, anew) = (whole(painted.as_ref()), whole(anew.as_ref()));
+                let pairs = updated.as_flattened().iter().zip(anew.as_flattened());
                 let most = pairs.map(|(one, other)| one.abs_diff(*other)).max();
                 assert!(most <= Some(1), "seed {seed}, step {step}: off by {most:?}");
                 before = now;
