@@ -2,6 +2,7 @@
 
 pub(crate) mod drags;
 pub(crate) mod handlers;
+pub(crate) mod inner_drags;
 pub(crate) mod pans;
 pub(crate) mod targets;
 mod touched;
@@ -18,6 +19,7 @@ use super::scrolling::WheelRun;
 use super::{Host, with};
 use drags::{Drag, DragOutcome, DragTarget};
 use handlers::{GestureEvents, call, dispatch, press_outside, set_pressed, tap_at, tappable_at};
+use inner_drags::SharedDrag;
 use pans::{Pan, PanPhase, PanTarget};
 use targets::{PressStreak, PressTargets, TapPosition};
 use touches::TouchPhase;
@@ -81,12 +83,16 @@ struct TapOutcome {
     lifted: LiftOutcome,
     aim: PressTargets,
     panned: Option<(PanTarget, Pan)>,
+    shared: Option<SharedDrag>,
     twice: Option<(NodeRef, TapPosition)>,
 }
 
 impl TapOutcome {
     fn finish(self, scene: &Scene, at: [f32; 2]) {
-        dispatch(GestureEvents::of_finger(self.aim.press, self.panned));
+        dispatch(GestureEvents {
+            shared: self.shared,
+            ..GestureEvents::of_finger(self.aim.press, self.panned)
+        });
         if let Some(target) = self.aim.tap
             && tappable_at(scene, at[0], at[1]) == Some(target)
         {
@@ -224,15 +230,18 @@ pub(crate) fn pointer_cancel(now: f64) -> bool {
             }));
             continue;
         }
-        let (returning, panned) = with(|host| {
+        let ended = with(|host| {
             if finger.selects {
                 host.stop_selecting();
                 host.release_handle();
             }
-            host.drag_cancel(finger.drag)
+            host.drag_cancel(finger.drag, now)
         });
-        springs |= returning;
-        dispatch(GestureEvents::of_finger(finger.aim.press, panned));
+        springs |= ended.is_scrolling;
+        dispatch(GestureEvents {
+            shared: ended.shared,
+            ..GestureEvents::of_finger(finger.aim.press, ended.panned)
+        });
     }
     dispatch(GestureEvents::of_pinch(pinched));
     springs
@@ -302,18 +311,24 @@ impl Host {
             return GestureEvents::default();
         }
         self.cancel_pinch(finger);
-        let panned = match moved {
-            DragOutcome::Panned(target, pan) => Some((target, pan)),
-            _ => None,
-        };
-        GestureEvents::of_finger(std::mem::take(&mut finger.aim).press, panned)
+        let released = std::mem::take(&mut finger.aim).press;
+        match moved {
+            DragOutcome::Panned(target, pan) => {
+                GestureEvents::of_finger(released, Some((target, pan)))
+            }
+            DragOutcome::Shared(drag) => GestureEvents {
+                shared: Some(drag),
+                ..GestureEvents::of_finger(released, None)
+            },
+            _ => GestureEvents::of_finger(released, None),
+        }
     }
 
     fn lift(&mut self, scene: &Scene, finger: Finger, at: [f32; 2], now: f64) -> TapOutcome {
         if finger.selects {
             self.stop_selecting();
         }
-        let (coasting, panned) = self.drag_end(finger.drag, now);
+        let ended = self.drag_end(finger.drag, now);
         let mut aim = finger.aim;
         let stays = !aim.is_past_slop(at);
         if finger.selects && !stays {
@@ -329,10 +344,11 @@ impl Host {
         let twice = aim.double_tap.filter(|_| again);
         TapOutcome {
             lifted: LiftOutcome {
-                is_scrolling: coasting,
+                is_scrolling: ended.is_scrolling,
                 focuses_field: field && self.editing_field().is_some(),
             },
-            panned,
+            panned: ended.panned,
+            shared: ended.shared,
             twice: twice.and_then(|target| Some((target, self.tap_position(target, at)?))),
             aim,
         }
@@ -356,7 +372,8 @@ impl Host {
             _ => None,
         });
         if panned.is_none() {
-            self.drag_cancel(drag);
+            let ended = self.drag_cancel(drag, now);
+            events.shared = events.shared.take().or(ended.shared);
         }
         let second = usize::from(events.panned[0].is_some());
         events.panned[second] = panned;

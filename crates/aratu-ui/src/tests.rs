@@ -18,6 +18,7 @@ mod glide;
 mod handle;
 mod icon;
 mod image;
+mod inner_drags;
 mod key;
 mod keyboard;
 mod layout;

@@ -67,6 +67,7 @@ pub use host::environment::{
     app_state, appearance, light_dark, provide_safe_area, safe_area, system_bars, text_scale,
     window_safe_area, window_size,
 };
+pub use host::gestures::inner_drags::InnerDrag;
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};
 pub use host::gestures::targets::TapPosition;
 pub use host::gestures::touches::{Touch, TouchPhase};

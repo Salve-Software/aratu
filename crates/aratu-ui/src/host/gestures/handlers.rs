@@ -3,6 +3,7 @@
 use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::inner_drags::{InnerDragHandler, SharedDrag, share};
 use super::pans::{Pan, PanHandler, PanSpec, PanTarget};
 use super::targets::TapPosition;
 use super::touches::{Touch, TouchHandler};
@@ -28,6 +29,7 @@ pub(crate) struct NamedAction {
 pub(crate) struct GestureEvents {
     pub(crate) released: [Option<NodeRef>; 2],
     pub(crate) panned: [Option<(PanTarget, Pan)>; 2],
+    pub(crate) shared: Option<SharedDrag>,
     pub(crate) pinched: Option<(NodeRef, Pinch)>,
     pub(crate) touched: Option<(NodeRef, Touch)>,
 }
@@ -61,6 +63,7 @@ pub(crate) struct GestureHandlers {
     pub(crate) named_actions: FxHashMap<usize, Vec<NamedAction>>,
     pub(crate) pans: FxHashMap<usize, PanSpec>,
     pub(crate) held_pans: FxHashMap<usize, PanHandler>,
+    pub(crate) inner_drags: FxHashMap<usize, InnerDragHandler>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
     pub(crate) touches: FxHashMap<usize, TouchHandler>,
     pub(crate) drag_containers: FxHashSet<usize>,
@@ -175,6 +178,9 @@ pub(crate) fn dispatch(events: GestureEvents) {
                 |spec| (spec.handler)(pan),
             );
         }
+    }
+    if let Some(drag) = &events.shared {
+        share(drag);
     }
     if let Some((target, pinch)) = events.pinched {
         call(

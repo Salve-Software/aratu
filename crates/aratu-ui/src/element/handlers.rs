@@ -7,6 +7,7 @@ use crate::element_ref::ElementRef;
 use crate::host::gestures::handlers::{
     NamedAction, PositionedTapHandler, PressHandler, StepHandler, TapHandler,
 };
+use crate::host::gestures::inner_drags::{InnerDrag, InnerDragHandler};
 use crate::host::gestures::pans::{Pan, PanAxis, PanHandler, PanSpec};
 use crate::host::gestures::targets::TapPosition;
 use crate::host::gestures::touches::{Touch, TouchHandler};
@@ -21,6 +22,7 @@ pub(crate) struct Handlers {
     pub(crate) double_tap: Option<PositionedTapHandler>,
     pub(crate) pan: Option<PanSpec>,
     pub(crate) held_pan: Option<PanHandler>,
+    pub(crate) inner_drag: Option<InnerDragHandler>,
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) touch: Option<TouchHandler>,
     pub(crate) step: Option<StepHandler>,
@@ -118,6 +120,13 @@ impl Element {
     /// that it was, and nothing scrolls. A mouse does not have to wait.
     pub fn on_held_pan(mut self, handler: impl FnMut(Pan) + 'static) -> Self {
         self.handlers.get_or_insert_default().held_pan = Some(Box::new(handler));
+        self
+    }
+
+    /// Called while a finger drags a vertical scroll element inside, before its content moves and with
+    /// what is left of the drag at an end of it. Returns the part it takes, which moves no content.
+    pub fn on_inner_drag(mut self, handler: impl FnMut(InnerDrag) -> f32 + 'static) -> Self {
+        self.handlers.get_or_insert_default().inner_drag = Some(Box::new(handler));
         self
     }
 

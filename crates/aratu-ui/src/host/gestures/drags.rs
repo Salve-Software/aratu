@@ -1,9 +1,12 @@
 //! Drags: a pointer that moved past the slop scrolls a pane or pans an element.
 
+use std::rc::Rc;
+
 use aratu_layout::Axis;
 use aratu_shell::Pointer;
 
 use super::Finger;
+use super::inner_drags::{SharedDrag, SharedStep};
 use super::pans::{Pan, PanPhase, PanTarget};
 use crate::element::lists::KeyboardDismiss;
 use crate::host::Host;
@@ -28,14 +31,23 @@ pub(crate) struct Drag {
     pub(crate) origin: [f32; 2],
     pub(crate) last: [f32; 2],
     pub(crate) target: Option<DragTarget>,
+    takers: Option<Rc<[NodeRef]>>,
     pub(crate) trail: Vec<(f64, [f32; 2])>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum DragOutcome {
     Nothing,
     Dragged,
     Panned(PanTarget, Pan),
+    Shared(SharedDrag),
+}
+
+#[derive(Default)]
+pub(crate) struct DragEnd {
+    pub(crate) is_scrolling: bool,
+    pub(crate) panned: Option<(PanTarget, Pan)>,
+    pub(crate) shared: Option<SharedDrag>,
 }
 
 pub(crate) fn is_past_slop(from: [f32; 2], to: [f32; 2]) -> bool {
@@ -98,6 +110,7 @@ impl Host {
             origin: at,
             last: at,
             target: None,
+            takers: None,
             trail: vec![(now, at)],
         });
         (drag, pane.is_some_and(|pane| self.stop_scrolling(pane)))
@@ -135,7 +148,7 @@ impl Host {
             let scrolled = self.scroll_along(node, axis).filter(|_| pane.is_some());
             let can_move = |pane: &usize| {
                 let is_pulled = way > 0.0 && self.panes[*pane].pull.is_some();
-                is_pulled || self.can_scroll(*pane, way)
+                is_pulled || self.can_scroll(*pane, way) || self.takers_around(*pane).is_some()
             };
             if let Some(scrolled) = scrolled.filter(can_move) {
                 return Some(DragTarget::Pane(scrolled));
@@ -196,10 +209,11 @@ impl Host {
                 };
             };
             (drag.target, drag.origin, drag.last) = (Some(follower), to, to);
-            if let DragTarget::Pane(pane) = follower
-                && self.keyboard_dismiss(pane) == KeyboardDismiss::OnDrag
-            {
-                self.leave_field();
+            if let DragTarget::Pane(pane) = follower {
+                drag.takers = self.takers_around(pane);
+                if self.keyboard_dismiss(pane) == KeyboardDismiss::OnDrag {
+                    self.leave_field();
+                }
             }
         }
         let before = std::mem::replace(&mut drag.last, to);
@@ -209,9 +223,16 @@ impl Host {
             Some(DragTarget::Pane(pane)) => {
                 let (from, to) = (self.to_pane(pane, before), self.to_pane(pane, to));
                 let axis = self.panes[pane].axis;
-                let by = self.pull_by(pane, axis.component(from[0] - to[0], from[1] - to[1]));
-                self.drag_by(pane, by);
-                DragOutcome::Dragged
+                let by = axis.component(from[0] - to[0], from[1] - to[1]);
+                let shared = self.shared(pane, &drag, SharedStep::Moved(by));
+                shared.map_or_else(
+                    || {
+                        let by = self.pull_by(pane, by);
+                        self.drag_by(pane, by);
+                        DragOutcome::Dragged
+                    },
+                    DragOutcome::Shared,
+                )
             }
             Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
                 let moved = self.pan(PanPhase::Moved, target.element, &drag, now);
@@ -221,6 +242,14 @@ impl Host {
         };
         finger.drag = Some(drag);
         moved
+    }
+
+    fn shared(&self, pane: usize, drag: &Drag, step: SharedStep) -> Option<SharedDrag> {
+        Some(SharedDrag {
+            takers: Rc::clone(drag.takers.as_ref()?),
+            scroller: self.node_ref(self.panes[pane].node?),
+            step,
+        })
     }
 
     // What a finger drags once it was held, a mouse drags at once.
@@ -254,6 +283,7 @@ impl Host {
             origin: finger.at,
             last: finger.at,
             target: Some(DragTarget::Pan(target)),
+            takers: None,
             trail: vec![(now, finger.at)],
         };
         let began = self.pan(PanPhase::Moved, element, &drag, now);
@@ -261,10 +291,13 @@ impl Host {
         Some((target, began))
     }
 
-    fn release_scroll(&mut self, pane: usize, drag: &Drag, now: f64) -> bool {
+    fn speed_of(&self, pane: usize, drag: &Drag, now: f64) -> f32 {
         let [across, down] = self.velocity_in(pane, &drag.trail, now);
         let speed = -self.panes[pane].axis.component(across, down);
-        let speed = if speed.is_finite() { speed } else { 0.0 };
+        if speed.is_finite() { speed } else { 0.0 }
+    }
+
+    pub(super) fn release_at(&mut self, pane: usize, speed: f32, now: f64) -> bool {
         let returns = self.release_edge(pane, speed);
         self.end_pull(pane);
         let page = f64::from(self.viewport_axis(pane));
@@ -284,38 +317,49 @@ impl Host {
         goes_on
     }
 
-    pub(crate) fn drag_end(
-        &mut self,
-        drag: Option<Drag>,
-        now: f64,
-    ) -> (bool, Option<(PanTarget, Pan)>) {
+    pub(crate) fn drag_end(&mut self, drag: Option<Drag>, now: f64) -> DragEnd {
         let Some(drag) = drag else {
-            return (false, None);
+            return DragEnd::default();
         };
         match drag.target {
-            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
-                let released = self.pan(PanPhase::Released, target.element, &drag, now);
-                (false, Some((target, released)))
+            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => DragEnd {
+                panned: Some((
+                    target,
+                    self.pan(PanPhase::Released, target.element, &drag, now),
+                )),
+                ..DragEnd::default()
+            },
+            Some(DragTarget::Pane(pane)) => {
+                let speed = self.speed_of(pane, &drag, now);
+                self.end_scroll(pane, &drag, speed, now)
             }
-            Some(DragTarget::Pane(pane)) => (self.release_scroll(pane, &drag, now), None),
-            _ => (false, None),
+            _ => DragEnd::default(),
         }
     }
 
-    pub(crate) fn drag_cancel(&mut self, drag: Option<Drag>) -> (bool, Option<(PanTarget, Pan)>) {
+    pub(crate) fn drag_cancel(&mut self, drag: Option<Drag>, now: f64) -> DragEnd {
         let Some(drag) = drag else {
-            return (false, None);
+            return DragEnd::default();
         };
         match drag.target {
-            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
-                let cancelled = self.pan(PanPhase::Cancelled, target.element, &drag, 0.0);
-                (false, Some((target, cancelled)))
-            }
-            Some(DragTarget::Pane(pane)) => {
-                self.end_pull(pane);
-                (self.release_edge(pane, 0.0), None)
-            }
-            _ => (false, None),
+            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => DragEnd {
+                panned: Some((
+                    target,
+                    self.pan(PanPhase::Cancelled, target.element, &drag, 0.0),
+                )),
+                ..DragEnd::default()
+            },
+            Some(DragTarget::Pane(pane)) => self.end_scroll(pane, &drag, 0.0, now),
+            _ => DragEnd::default(),
+        }
+    }
+
+    fn end_scroll(&mut self, pane: usize, drag: &Drag, speed: f32, now: f64) -> DragEnd {
+        let shared = self.shared(pane, drag, SharedStep::Released { speed, now });
+        DragEnd {
+            is_scrolling: shared.is_some() || self.release_at(pane, speed, now),
+            panned: None,
+            shared,
         }
     }
 }

@@ -125,7 +125,8 @@ pub(crate) fn drag_move(x: f32, y: f32, at: f64) -> bool {
 pub(crate) fn drag_end(at: f64) -> bool {
     with(|host| {
         let finger = host.pointers.fingers.pop();
-        host.drag_end(finger.and_then(|finger| finger.drag), at).0
+        host.drag_end(finger.and_then(|finger| finger.drag), at)
+            .is_scrolling
     })
 }
 
