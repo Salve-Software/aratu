@@ -152,9 +152,10 @@ impl Runtime {
         Some(self.context)
     }
 
+    // What has not run when an effect panics runs with the next change.
     fn end_flush(&mut self) {
-        self.pending.clear();
-        self.flushed = 0;
+        let flushed = std::mem::take(&mut self.flushed);
+        self.pending.drain(..flushed);
         self.flushing = false;
     }
 }

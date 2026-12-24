@@ -620,6 +620,33 @@ fn an_effect_disposed_while_it_runs_depends_on_nothing_more() {
 }
 
 #[test]
+fn a_panic_in_an_effect_leaves_the_others_working() {
+    let (runs, count) = counter();
+    let number = signal(0);
+    effect(move || assert_ne!(number.get(), 1, "one is too many"));
+    effect(move || {
+        number.get();
+        count();
+    });
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let broken = std::panic::catch_unwind(|| number.set(1));
+    std::panic::set_hook(hook);
+    assert!(broken.is_err());
+    assert!(owner().is_none(), "nothing is running");
+
+    let other = signal(0);
+    effect(move || {
+        other.get();
+    });
+    let before = runtime::links().0;
+    other.get();
+    assert_eq!(runtime::links().0, before, "read by nobody");
+    number.set(2);
+    assert_eq!(runs.get(), 2);
+}
+
+#[test]
 fn what_an_ended_effect_reads_as_it_is_dropped_is_not_read_by_the_next() {
     struct ReadsOnDrop(Signal<i32>);
     impl Drop for ReadsOnDrop {
