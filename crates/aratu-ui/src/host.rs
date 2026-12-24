@@ -47,6 +47,7 @@ mod panes;
 pub(crate) mod pictures;
 pub(crate) mod pinches;
 mod pinned;
+mod pull;
 #[cfg(test)]
 mod retention;
 mod reveal;

@@ -128,7 +128,11 @@ impl Host {
                 return Some(DragTarget::Pan(self.node_ref(node)));
             }
             let scrolled = self.scroll_along(node, axis).filter(|_| pane.is_some());
-            if let Some(scrolled) = scrolled.filter(|scrolled| self.can_scroll(*scrolled, way)) {
+            let can_move = |pane: &usize| {
+                let is_pulled = way > 0.0 && self.panes[*pane].pull.is_some();
+                is_pulled || self.can_scroll(*pane, way)
+            };
+            if let Some(scrolled) = scrolled.filter(can_move) {
                 return Some(DragTarget::Pane(scrolled));
             }
             at_its_end = at_its_end.or(scrolled);
@@ -198,7 +202,8 @@ impl Host {
             Some(DragTarget::Pane(pane)) => {
                 let (from, to) = (self.to_pane(pane, before), self.to_pane(pane, to));
                 let axis = self.panes[pane].axis;
-                self.drag_by(pane, axis.component(from[0] - to[0], from[1] - to[1]));
+                let by = self.pull_by(pane, axis.component(from[0] - to[0], from[1] - to[1]));
+                self.drag_by(pane, by);
                 DragOutcome::Dragged
             }
             Some(DragTarget::Pan(target)) if self.is_alive(target) => {
@@ -215,6 +220,7 @@ impl Host {
         let speed = -self.panes[pane].axis.component(across, down);
         let speed = if speed.is_finite() { speed } else { 0.0 };
         let returns = self.release_edge(pane, speed);
+        self.end_pull(pane);
         let page = f64::from(self.viewport_axis(pane));
         let current = &mut self.panes[pane];
         let goes_on = match current.paged && page > 0.0 {
@@ -259,7 +265,10 @@ impl Host {
                 let cancelled = self.pan(PanPhase::Cancelled, target, &drag, 0.0);
                 (false, Some((target, cancelled)))
             }
-            Some(DragTarget::Pane(pane)) => (self.release_edge(pane, 0.0), None),
+            Some(DragTarget::Pane(pane)) => {
+                self.end_pull(pane);
+                (self.release_edge(pane, 0.0), None)
+            }
             _ => (false, None),
         }
     }

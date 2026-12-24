@@ -96,7 +96,7 @@ impl Elastic {
     }
 }
 
-fn compress(distance: f64, viewport: f64) -> f64 {
+pub(super) fn compress(distance: f64, viewport: f64) -> f64 {
     let resisted = distance * RESISTANCE;
     resisted / (1.0 + resisted.abs() / viewport)
 }

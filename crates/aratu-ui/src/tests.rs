@@ -29,6 +29,7 @@ mod page;
 mod paint_order;
 mod panes;
 mod press;
+mod pull;
 mod random;
 mod reload;
 mod rich;

@@ -16,6 +16,7 @@ use super::flights::Flight;
 use super::indicator::Indicator;
 use super::momentum::Momentum;
 use super::pinned::StickyRange;
+use super::pull::Pull;
 use super::rows::Rows;
 use super::{Host, culling};
 use crate::element::lists::KeyboardDismiss;
@@ -31,6 +32,7 @@ pub(super) struct Pane {
     pub(super) only_clips: bool,
     pub(super) indicator: Option<Indicator>,
     pub(super) elastic: Option<Elastic>,
+    pub(super) pull: Option<Pull>,
     pub(super) lag: Option<EndLag>,
     pub(super) end: Option<Box<EndAnchor>>,
     pub(super) scrolled: f64,
@@ -145,6 +147,7 @@ impl Pane {
             only_clips: false,
             indicator: None,
             elastic: None,
+            pull: None,
             lag: None,
             end: None,
             scrolled: 0.0,

@@ -11,6 +11,7 @@ use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
 use super::nodes::ROOT;
 use super::panes::{BoxTransform, Seal};
+use super::pull::Pull;
 use super::{Host, with};
 use crate::element::Element;
 use crate::element::handlers::Handlers;
@@ -200,6 +201,7 @@ impl Host {
         inside.only_clips = spec.only_clips;
         inside.culls &= spec.rows.is_none();
         inside.elastic = spec.elastic.then(Elastic::default);
+        inside.pull = spec.pull.map(Pull::new);
         inside.paged = spec.paged;
         inside.end = spec.sticks_to_end.then(Box::default);
         inside.keyboard_dismiss = spec.keyboard_dismiss;

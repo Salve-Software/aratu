@@ -34,6 +34,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) indicator: Option<Rgba>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) watches: Vec<EdgeWatch>,
+    pub(crate) pull: Option<Signal<f32>>,
     pub(crate) rows: Option<RowSpec>,
 }
 
@@ -57,6 +58,7 @@ impl ScrollSpec {
             indicator: None,
             position: None,
             watches: Vec::new(),
+            pull: None,
             rows: None,
         }
     }
@@ -275,6 +277,15 @@ impl Element {
     /// points.
     pub fn near_end(self, within: f32, is_near: Signal<bool>) -> Self {
         self.watch(Edge::End, within, is_near)
+    }
+
+    /// Tells a signal how far a finger holds the content past its start, in points: less and less for
+    /// each one that the finger goes, and 0 once it lets go.
+    pub fn pull(mut self, distance: Signal<f32>) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.pull = Some(distance);
+        }
+        self
     }
 
     fn watch(mut self, edge: Edge, within: f32, is_near: Signal<bool>) -> Self {

@@ -1,0 +1,60 @@
+//! How far a finger holds the content of a scroll element past its start.
+
+use aratu_reactive::Signal;
+
+use super::Host;
+use super::elastic::compress;
+
+pub(super) struct Pull {
+    told: Signal<f32>,
+    by: f64,
+}
+
+impl Pull {
+    pub(super) fn new(told: Signal<f32>) -> Self {
+        Self { told, by: 0.0 }
+    }
+}
+
+impl Host {
+    // Content with no elastic effect stays where it is while the finger goes on.
+    pub(super) fn pull_by(&mut self, index: usize, by: f32) -> f32 {
+        let pane = &mut self.panes[index];
+        let Some(pull) = pane.pull.as_mut().filter(|_| pane.elastic.is_none()) else {
+            return by;
+        };
+        let to = pane.scrolled - pull.by + f64::from(by);
+        pull.by = (-to).max(0.0);
+        (to.max(0.0) - pane.scrolled) as f32
+    }
+
+    pub(super) fn end_pull(&mut self, index: usize) {
+        if let Some(pull) = &mut self.panes[index].pull {
+            pull.by = 0.0;
+        }
+    }
+
+    pub(super) fn changed_pulls(&self) -> Vec<(Signal<f32>, f32)> {
+        let scrollers = self.panes.scrollers.iter();
+        let pulls = scrollers.filter_map(|index| {
+            let told = self.panes[*index].pull.as_ref()?.told;
+            let distance = self.pulled_distance(*index);
+            let is_new = told.is_alive() && told.get_untracked() != distance;
+            is_new.then_some((told, distance))
+        });
+        pulls.collect()
+    }
+
+    fn pulled_distance(&self, index: usize) -> f32 {
+        if !self.is_dragged(index) {
+            return 0.0;
+        }
+        let pane = &self.panes[index];
+        let distance = match (&pane.elastic, &pane.pull) {
+            (Some(elastic), _) => (-elastic.offset()).max(0.0),
+            (None, Some(pull)) => compress(pull.by, f64::from(self.viewport_axis(index))),
+            (None, None) => 0.0,
+        };
+        distance as f32
+    }
+}
