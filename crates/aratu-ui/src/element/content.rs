@@ -75,7 +75,12 @@ impl Element {
         !moves && !is_dynamic && !self.has_restless_child
     }
 
+    #[track_caller]
     pub(super) fn push(&mut self, mut child: Self) {
+        assert!(
+            self.text.is_none(),
+            "a text has no children: put both in a row or a column"
+        );
         let is_picture = matches!(self.media.as_deref(), Some(Media::Image(_)));
         let content = child.content();
         child.floats |= is_picture && matches!(content.paints, Paints::Boxes | Paints::Mixed);

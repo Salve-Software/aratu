@@ -70,9 +70,9 @@ fn an_element_made_before_the_app_is_mounted_in_it() {
 }
 
 #[test]
+#[should_panic(expected = "a text has no children")]
 fn a_text_has_no_children() {
-    let app = Headless::new(400.0, 400.0, 1.0, || {
+    Headless::new(400.0, 400.0, 1.0, || {
         column().child(text("alone").child(text("lost")))
     });
-    assert_eq!(app.read(), ["alone"]);
 }
