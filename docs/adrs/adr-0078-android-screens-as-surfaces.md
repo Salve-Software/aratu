@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23, amended 2026-12-24
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -31,9 +31,15 @@ which takes no memory, or a buffer around what is painted in it. The color behin
 a surface of its own, so that a group looks the same wherever it goes.
 
 **What changed is drawn again, and no more.** The copy of the scene tells what each slot had and has
-(ADR-0077), so a tile draws the part of it that looks different. The system reads a buffer for one
-or two frames after another took its place, so up to four take turns in a tile that changes in every
-frame, and each one knows what it lacks.
+(ADR-0077), so a tile draws the part of it that looks different. A box that has another size looks
+different near the edges that moved, as far as its corners, its border or its blur go (version 1.4).
+The system reads a buffer for one or two frames after another took its place, so up to four take
+turns in a tile that changes in every frame, and each one knows what it lacks.
+
+**What grows gets room to grow** (version 1.4). A buffer has sides of whole steps of 64 pixels, and
+a new one costs a call to another process. Once what a tile shows outgrows its buffer, the next one
+is up to twice as large, on the sides that grow. Those that are left over are kept until the app
+rests, up to the pixels of three whole tiles.
 
 **A layer gets its own surface when that saves drawing.** One that covers a sixteenth of the window
 gets it at its first step, a smaller one at its second. One whose content is drawn again anyway does
@@ -129,6 +135,8 @@ surfaces of an hour before, with 3 repetitions:
   time a second, 125 in the compositor and 17.5 MB, from 59, 65 and 31.3 when the screen went to
   Vulkan for them. Of 521 frames, 7 draw something. Views take 42, 28 and 17.3 for a third of the
   frames.
+- **A sheet that a finger drags up**, from 1,050 to 2,100 pixels in 0.7 s: 20 new buffers instead of
+  55, and 2 frames of more than 4 ms instead of 8 (medians of 4 drags of each, interleaved).
 - **There are two ways to draw on Android.** 2,000 random scenes and 1,200 random uses of an app
   look the same through surfaces as drawn whole, to 3 levels of 255, and the conformance tests hold
   both ways to the same pixels. What the compositor scales is compared once it has its own size
