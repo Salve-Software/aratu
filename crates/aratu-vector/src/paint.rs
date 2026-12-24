@@ -206,6 +206,20 @@ mod tests {
         assert_eq!(at(&texels, 0, 7), [0; 4]);
     }
 
+    #[test]
+    fn an_open_path_with_a_gradient_over_its_box_covers_no_more_than_in_a_color() {
+        let gradient = "<linearGradient id='g'><stop stop-color='#ff0000'/>
+            <stop offset='1' stop-color='#ff0000'/></linearGradient>";
+        for path in [
+            "<path d='M0.5 0.5L3 2L1 3.5' fill='none' stroke-linecap='round' stroke='red'/>",
+            "<path d='M0 0L4 1L1 4' fill='red'/>",
+        ] {
+            let in_color = painted(path);
+            let with_gradient = path.replace("red", "url(#g)");
+            assert_eq!(painted(&format!("{gradient}{with_gradient}")), in_color);
+        }
+    }
+
     const OVER: &str = "<rect width='3' height='4' fill='#ff0000'/>
         <rect x='1' width='3' height='4' fill='#0000ff'/>";
 

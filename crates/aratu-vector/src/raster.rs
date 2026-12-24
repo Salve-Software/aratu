@@ -45,6 +45,7 @@ impl Rasterizer {
     /// Starts a new outline; `map` goes from its points to pixels.
     pub fn begin(&mut self, map: Affine) -> &mut Self {
         (self.map, self.area) = (map, None);
+        (self.start, self.at) = ([0.0; 2], [0.0; 2]);
         self.edges.clear();
         self.outlines.clear();
         self
