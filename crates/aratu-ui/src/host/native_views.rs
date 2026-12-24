@@ -64,6 +64,28 @@ impl Host {
         self.panes[pane].seal = Seal::Closed;
     }
 
+    pub(super) fn move_native_view(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        pane: usize,
+    ) -> Option<LayerId> {
+        let (from, quad, number) = {
+            let view = self.native_views.by_node.get(&node)?;
+            (view.layer, view.quad, view.number)
+        };
+        let (_, style) = scene[from].quads.remove(quad)?;
+        scene[from].set_native_view(None);
+        self.boxes.by_quad.remove(&(from, quad));
+        let layer = self.layer_for(scene, pane);
+        let quad = self.insert_quad(scene, layer, node, style);
+        scene[layer].set_native_view(Some((number, quad)));
+        self.panes[pane].seal = Seal::Closed;
+        let view = self.native_views.by_node.get_mut(&node)?;
+        (view.layer, view.quad) = (layer, quad);
+        Some(from)
+    }
+
     pub(super) fn place_native_view(&self, scene: &mut Scene, node: usize, scale: f32) {
         let Some(view) = self.native_views.by_node.get(&node) else {
             return;

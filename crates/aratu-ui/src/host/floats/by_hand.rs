@@ -1,0 +1,133 @@
+//! Elements changed by hand that float from some moment on, or no more, and what is put in those
+//! that do.
+
+use aratu_scene::Scene;
+
+use super::{Float, Place};
+use crate::element::content::{Content, Paints};
+use crate::host::Host;
+use crate::host::panes::Seal;
+
+impl Host {
+    fn is_picture(&self, node: usize) -> bool {
+        self.pictures.of_node[node].is_some() || self.drafts.is_picture(node)
+    }
+
+    // What is in a picture floats too, since a layer paints its boxes under its pictures.
+    pub(crate) fn floats_by_hand(&self, node: usize) -> bool {
+        let parent = self.nodes.tree.parent(node);
+        self.nodes.tree.style(node).absolute || parent.is_some_and(|parent| self.is_picture(parent))
+    }
+
+    pub(crate) fn draft_content(&self, root: usize) -> Content {
+        let (mut all, mut pending) = (Content::default(), vec![root]);
+        while let Some(node) = pending.pop() {
+            let floats = if self.drafts.is_by_hand(node) {
+                self.floats_by_hand(node)
+            } else {
+                self.drafts.floats(node)
+            };
+            if node != root && floats {
+                continue;
+            }
+            let is_text = self.labels.of_node[node].is_some();
+            all.add(self.drafts.content(node, is_text));
+            pending.extend(self.nodes.tree.children(node));
+        }
+        all
+    }
+
+    fn float_that_shares(&self, node: usize) -> Option<usize> {
+        if self.floats.is_empty() {
+            return None;
+        }
+        let is_apart = |node: &usize| {
+            self.floats.holds(*node)
+                || self.panes.moved[*node].is_some()
+                || self.panes.of_node[*node].is_some()
+        };
+        let float = self.ancestors(Some(node)).find(is_apart);
+        float.filter(|float| self.floats.shares_a_layer(*float))
+    }
+
+    pub(crate) fn paint_in_float(&mut self, node: usize, paints: Paints) {
+        if let Some(float) = self.float_that_shares(node) {
+            self.floats.paint_too(float, paints);
+        }
+    }
+
+    // An element that shares a layer with others has one of its own once there are layers in it.
+    pub(crate) fn make_room_in_float(&mut self, scene: &mut Scene, node: usize) {
+        if let Some(float) = self.float_that_shares(node) {
+            self.give_pane(scene, float);
+        }
+    }
+
+    pub(crate) fn moves_in_float(&mut self, node: usize) {
+        if self.floats.is_empty() {
+            return;
+        }
+        let float = self.ancestors(Some(node)).find(|at| self.floats.holds(*at));
+        let float = float.and_then(|float| Some((float, self.floats.by_node.get_mut(&float)?)));
+        if let Some((node, float)) = float
+            && matches!(float.place, Place::Pane(_))
+            && !std::mem::replace(&mut float.moves, true)
+        {
+            self.floats.note_change(node);
+        }
+    }
+
+    pub(crate) fn float_or_not(&mut self, scene: &mut Scene, node: usize) {
+        let (floats, parent) = (self.floats_by_hand(node), self.nodes.tree.parent(node));
+        let Some(parent) = parent.filter(|_| self.floats.holds(node) != floats) else {
+            return;
+        };
+        if !floats {
+            self.floats.note_change(node);
+            self.floats.remove(node);
+            self.make_room_in_float(scene, parent);
+            self.moves_in_float(parent);
+            let around = self.pane_inside(parent);
+            return self.carry(scene, node, around);
+        }
+        let around = self.pane_inside(parent);
+        let own = self.give_pane(scene, node);
+        let overlay = self.overlay_pane(scene, around);
+        self.adopt_pane(scene, own, overlay);
+        self.panes[overlay].seal = Seal::Open;
+        let float = Float {
+            overlay,
+            place: Place::Pane(own),
+            paints: Paints::Mixed,
+            moves: true,
+            rank: usize::MAX,
+            listed_at: 0,
+        };
+        self.floats.insert(node, float);
+        self.floats.note_change(node);
+        self.nodes.noted[node] = true;
+    }
+
+    pub(crate) fn carry_float(&mut self, scene: &mut Scene, node: usize, to: usize) {
+        let Some(mut float) = self.floats.by_node.get(&node).copied() else {
+            return;
+        };
+        self.floats.note_change(node);
+        self.floats.remove(node);
+        let overlay = self.overlay_pane(scene, to);
+        if let Place::Pane(own) = float.place {
+            self.touch(node);
+            self.adopt_pane(scene, own, overlay);
+        } else {
+            self.panes[overlay].seal = Seal::Open;
+            let first = self.first_layer(scene, overlay);
+            let shared = self.panes[overlay].layers.last().unwrap_or(first);
+            self.carry_inside(scene, node, overlay);
+            float.place = Place::Layer(shared);
+        }
+        self.panes[overlay].seal = Seal::Open;
+        float.overlay = overlay;
+        self.floats.insert(node, float);
+        self.floats.note_change(node);
+    }
+}

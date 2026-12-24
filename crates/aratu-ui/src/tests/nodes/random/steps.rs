@@ -1,0 +1,322 @@
+//! Changes to a tree, drawn at random, which are made to its plan and to the nodes on the screen.
+
+use std::collections::HashMap;
+
+use aratu_layout::Align;
+use aratu_scene::Rect;
+
+use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS};
+use crate::{Node, Rgba};
+
+#[derive(Clone, Debug)]
+pub(super) enum Step {
+    Put { child: Plan, into: u32, at: usize },
+    Move { child: u32, into: u32, at: usize },
+    TakeOut(u32),
+    Pose(u32, Stance),
+    Write(u32, [usize; 2]),
+    Fill(u32, Option<usize>),
+    Line(u32, (f32, usize)),
+    Round(u32, f32),
+    Pad(u32, f32),
+    LayOut(u32, Look),
+    Ask,
+    Draw,
+}
+
+pub(super) struct Random(pub(super) u32);
+
+impl Random {
+    pub(super) fn below(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.0 >> 16) as usize % limit
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len())]
+    }
+
+    fn color(&mut self) -> usize {
+        self.below(COLORS.len())
+    }
+
+    pub(super) fn look(&mut self) -> Look {
+        let place = [self.pick(&[0.0, 7.5, 40.0]), self.pick(&[0.0, 11.0, 30.5])];
+        Look {
+            size: [
+                &[None, None, Some(50.0), Some(140.5)],
+                &[None, None, Some(20.0), Some(77.0)],
+            ]
+            .map(|sizes| self.pick(sizes)),
+            grow: self.pick(&[0.0, 0.0, 1.0]),
+            padding: self.pick(&[0.0, 3.0, 8.5]),
+            gap: self.pick(&[0.0, 0.0, 5.0]),
+            align: self.pick(&[Align::Stretch, Align::Start, Align::Center]),
+            place: (self.below(5) == 0).then_some(place),
+            words: self.below(WORDS.len()),
+            ink: self.color(),
+            background: (self.below(2) == 0).then(|| self.color()),
+            border: (self.pick(&[0.0, 0.0, 1.0, 4.0]), self.color()),
+            radius: self.pick(&[0.0, 0.0, 6.0]),
+            is_raised: self.below(6) == 0,
+        }
+    }
+
+    fn stance(&mut self) -> Stance {
+        Stance {
+            offset: self.pick(&[[0.0, 0.0], [12.0, -3.0], [0.0, 25.0]]),
+            opacity: self.pick(&[1.0, 1.0, 0.5, 0.0]),
+            scale: self.pick(&[1.0, 1.0, 0.5, 2.0]),
+            radians: self.pick(&[0.0, 0.0, 0.25]),
+        }
+    }
+
+    fn plan(&mut self, next: &mut u32, depth: usize) -> Plan {
+        *next += 1;
+        let id = *next;
+        let simple = [Kind::Text, Kind::Row, Kind::Column, Kind::Scroll];
+        let rare = [
+            Kind::Picture,
+            Kind::List,
+            Kind::Field,
+            Kind::Hosted,
+            Kind::Region,
+        ];
+        let is_rare = self.below(4) == 0;
+        let kind = self.pick(if is_rare { &rare } else { &simple });
+        let count = if !kind.takes_children() || depth == 0 {
+            0
+        } else {
+            self.below(4)
+        };
+        Plan {
+            id,
+            kind,
+            look: self.look(),
+            stance: (self.below(8) == 0).then(|| self.stance()),
+            children: (0..count).map(|_| self.plan(next, depth - 1)).collect(),
+        }
+    }
+
+    fn place(&mut self, all: &Plan) -> (u32, usize) {
+        let holders = all.all().into_iter().filter(|it| it.kind.takes_children());
+        let holders: Vec<&Plan> = holders.collect();
+        let into = holders[self.below(holders.len())];
+        (into.id, self.below(into.children.len() + 1))
+    }
+
+    fn step(&mut self, all: &Plan, next: &mut u32) -> Step {
+        let every = all.all();
+        let it = every[self.below(every.len())];
+        let (id, new, what) = (it.id, self.look(), self.below(16));
+        match what {
+            0 | 1 => {
+                let child = self.plan(next, 2);
+                let (into, at) = self.place(all);
+                Step::Put { child, into, at }
+            }
+            2 if id > 0 => Step::TakeOut(id),
+            3 | 4 if id > 0 => {
+                let mut rest = all.clone();
+                rest.take(id);
+                let (into, at) = self.place(&rest);
+                let child = id;
+                Step::Move { child, into, at }
+            }
+            5 | 6 if id > 0 => Step::Pose(id, self.stance()),
+            7 | 8 if it.kind == Kind::Text => Step::Write(id, [new.words, new.ink]),
+            9 | 10 => Step::Fill(id, new.background),
+            11 => Step::Line(id, new.border),
+            12 => Step::Round(id, new.radius),
+            13 => Step::Pad(id, new.padding),
+            _ => {
+                let place = new.place.filter(|_| id > 0);
+                Step::LayOut(id, Look { place, ..new })
+            }
+        }
+    }
+
+    pub(super) fn story(&mut self, mut plan: Plan, rounds: usize) -> Vec<Step> {
+        let (mut steps, mut next) = (Vec::new(), 0);
+        for _ in 0..rounds {
+            for _ in 0..=self.below(5) {
+                let step = self.step(&plan, &mut next);
+                plan.follow(&step);
+                steps.push(step);
+            }
+            steps.extend((self.below(3) == 0).then_some(Step::Ask));
+            steps.push(Step::Draw);
+        }
+        steps
+    }
+}
+
+impl Look {
+    fn laid_out_as(&self, other: &Self) -> Self {
+        Self {
+            size: other.size,
+            grow: other.grow,
+            padding: other.padding,
+            gap: other.gap,
+            align: other.align,
+            place: other.place,
+            ..self.clone()
+        }
+    }
+}
+
+impl Plan {
+    fn insert(&mut self, child: Self, into: u32, at: usize) -> bool {
+        let holder = self.with_id(into).map(|holder| &mut holder.children);
+        let has_place = holder.is_some();
+        if let Some(children) = holder {
+            children.insert(at.min(children.len()), child);
+        }
+        has_place
+    }
+
+    // Whether there was something to change: a story may be told without some of its steps.
+    fn follow(&mut self, step: &Step) -> bool {
+        match step {
+            Step::Put { child, into, at } => self.insert(child.clone(), *into, *at),
+            Step::Move { child, into, at } => {
+                let Some(taken) = self.with_id(*child).cloned() else {
+                    return false;
+                };
+                if taken.ids().contains(into) || self.with_id(*into).is_none() {
+                    return false;
+                }
+                self.take(*child);
+                self.insert(taken, *into, *at)
+            }
+            Step::TakeOut(id) => self.take(*id).is_some(),
+            Step::Ask | Step::Draw => true,
+            Step::Pose(id, _)
+            | Step::Write(id, _)
+            | Step::Fill(id, _)
+            | Step::Line(id, _)
+            | Step::Round(id, _)
+            | Step::Pad(id, _)
+            | Step::LayOut(id, _) => {
+                let it = self.with_id(*id);
+                it.map(|it| it.change(step)).is_some()
+            }
+        }
+    }
+
+    fn change(&mut self, step: &Step) {
+        let look = &mut self.look;
+        match step {
+            Step::Pose(_, new) => {
+                let is_new = self.stance.is_some() || *new != Stance::AT_REST;
+                self.stance = is_new.then_some(*new);
+            }
+            Step::Write(_, [words, ink]) => (look.words, look.ink) = (*words, *ink),
+            Step::Fill(_, color) => look.background = *color,
+            Step::Line(_, border) => look.border = *border,
+            Step::Round(_, radius) => look.radius = *radius,
+            Step::Pad(_, padding) => look.padding = *padding,
+            Step::LayOut(_, new) => *look = look.laid_out_as(new),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Live {
+    pub(super) nodes: HashMap<u32, Node>,
+    pub(super) awaits_content: bool,
+}
+
+impl Live {
+    fn plant(&mut self, plan: &Plan) -> Node {
+        let node = Node::build(|| plan.alone());
+        self.nodes.insert(plan.id, node);
+        self.awaits_content |= plan.kind == Kind::Region;
+        let children = plan.children.iter();
+        let children: Vec<_> = children.map(|child| self.plant(child)).collect();
+        if plan.id.is_multiple_of(2) {
+            for child in children {
+                node.append(child);
+            }
+            return node;
+        }
+        let mut last = None;
+        for child in children.into_iter().rev() {
+            match last.replace(child) {
+                Some(next) => node.insert_before(child, next),
+                None => node.append(child),
+            }
+        }
+        node
+    }
+
+    fn put(&self, into: u32, child: Node, before: Option<u32>) {
+        let into = self.nodes[&into];
+        match before {
+            Some(next) => into.insert_before(child, self.nodes[&next]),
+            None => into.append(child),
+        }
+    }
+
+    pub(super) fn frames(&self) -> HashMap<u32, Option<Rect>> {
+        let nodes = self.nodes.iter();
+        nodes.map(|(id, node)| (*id, node.frame())).collect()
+    }
+
+    pub(super) fn follow(&mut self, step: &Step, plan: &mut Plan) {
+        let before = plan.clone();
+        if !plan.follow(step) {
+            return;
+        }
+        match step {
+            Step::Put { child, into, .. } => {
+                let planted = self.plant(child);
+                self.put(*into, planted, plan.after(child.id));
+            }
+            Step::Move { child, into, .. } => {
+                self.put(*into, self.nodes[child], plan.after(*child));
+            }
+            Step::TakeOut(id) => {
+                self.nodes[id].remove();
+                self.nodes.retain(|id, _| plan.ids().contains(id));
+            }
+            Step::Pose(id, new) => {
+                let was = before.all().into_iter().find(|it| it.id == *id);
+                let was = was.and_then(|it| it.stance).unwrap_or(Stance::AT_REST);
+                pose(self.nodes[id], was, *new);
+            }
+            Step::Write(id, [words, ink]) => {
+                self.nodes[id].set_text(WORDS[*words]);
+                self.nodes[id].set_color(COLORS[*ink]);
+            }
+            Step::Fill(id, color) => {
+                let color = color.map(|color| COLORS[color]);
+                self.nodes[id].set_background(color.unwrap_or(Rgba::TRANSPARENT));
+            }
+            Step::Line(id, (width, color)) => self.nodes[id].set_border(*width, COLORS[*color]),
+            Step::Round(id, radius) => self.nodes[id].set_radius(*radius),
+            Step::Pad(id, by) => self.nodes[id].set_layout(|layout| layout.padding(*by)),
+            Step::LayOut(id, _) => {
+                let it = plan.with_id(*id).expect("one that is there");
+                self.nodes[id].set_layout(|_| it.look.lay_out(it.bare()));
+            }
+            Step::Ask | Step::Draw => {}
+        }
+    }
+}
+
+fn pose(node: Node, was: Stance, new: Stance) {
+    if new.offset != was.offset {
+        node.set_offset(new.offset);
+    }
+    if new.opacity != was.opacity {
+        node.set_opacity(new.opacity);
+    }
+    if new.scale != was.scale {
+        node.set_scale(new.scale);
+    }
+    if new.radians != was.radians {
+        node.set_rotation(new.radians);
+    }
+}

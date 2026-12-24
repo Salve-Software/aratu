@@ -1,6 +1,7 @@
 //! The elements that may cover others, as absolute ones do. They share a layer until one of them
 //! covers another: then each level of the pile has a layer.
 
+mod by_hand;
 mod levels;
 
 use aratu_scene::{LayerId, Rect, Scene};
@@ -14,9 +15,11 @@ use levels::{Floating, levels, overlapping};
 #[derive(Clone, Copy)]
 enum Place {
     Layer(LayerId),
+    Scattered,
     Pane(usize),
 }
 
+#[derive(Clone, Copy)]
 struct Float {
     overlay: usize,
     place: Place,
@@ -67,6 +70,44 @@ impl Floats {
     pub(super) fn note_change_in(&mut self, overlay: usize) {
         if self.changed.last() != Some(&overlay) {
             self.changed.push(overlay);
+        }
+    }
+}
+
+impl Floats {
+    pub(super) fn is_empty(&self) -> bool {
+        self.by_node.is_empty()
+    }
+
+    pub(super) fn holds(&self, node: usize) -> bool {
+        self.overlay_of(node).is_some()
+    }
+
+    pub(super) fn overlay_of(&self, node: usize) -> Option<usize> {
+        if self.is_empty() {
+            return None;
+        }
+        self.by_node.get(&node).map(|float| float.overlay)
+    }
+
+    pub(super) fn shares_a_layer(&self, node: usize) -> bool {
+        let float = self.by_node.get(&node);
+        float.is_some_and(|float| !matches!(float.place, Place::Pane(_)))
+    }
+
+    // What is painted in it later may go to a layer of another float, until all are piled again.
+    pub(super) fn paint_too(&mut self, node: usize, paints: Paints) {
+        if let Some(float) = self.by_node.get_mut(&node) {
+            float.paints = float.paints.with(paints);
+            float.place = Place::Scattered;
+            self.note_change(node);
+        }
+    }
+
+    pub(super) fn give_pane(&mut self, node: usize, pane: usize) {
+        if let Some(float) = self.by_node.get_mut(&node) {
+            (float.place, float.moves) = (Place::Pane(pane), true);
+            self.note_change(node);
         }
     }
 }
@@ -244,14 +285,15 @@ impl Host {
                 .collect();
             let mut shared = None;
             for (node, place) in &at_level {
-                if let Place::Layer(from) = place {
-                    let to = *shared.get_or_insert_with(|| {
-                        own_layers += 1;
-                        self.overlay_layer(scene, overlay, own_layers - 1)
-                    });
-                    if *from != to {
-                        self.move_float(scene, *node, to, &mut left);
-                    }
+                if matches!(place, Place::Pane(_)) {
+                    continue;
+                }
+                let to = *shared.get_or_insert_with(|| {
+                    own_layers += 1;
+                    self.overlay_layer(scene, overlay, own_layers - 1)
+                });
+                if !matches!(place, Place::Layer(from) if *from == to) {
+                    self.move_float(scene, *node, to, &mut left);
                 }
             }
             arranged.extend(shared.map(|layer| vec![layer]));
@@ -296,7 +338,7 @@ impl Host {
 impl Float {
     fn floating(&self) -> Floating {
         match self.place {
-            Place::Layer(_) => Floating::InLayer(self.paints),
+            Place::Layer(_) | Place::Scattered => Floating::InLayer(self.paints),
             Place::Pane(_) => Floating::InPane { moves: self.moves },
         }
     }

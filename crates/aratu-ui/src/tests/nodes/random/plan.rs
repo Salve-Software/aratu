@@ -1,0 +1,294 @@
+//! What a tree is meant to be, which describes it at once.
+
+use std::collections::HashMap;
+use std::fmt;
+
+use aratu_layout::Align;
+use aratu_scene::{Image, Rect};
+
+use crate::{
+    Element, ImageSource, Insets, NativeView, Rgba, Shadow, column, image, list, native, row,
+    scroll, show, signal, text, text_input,
+};
+
+pub(super) const COLORS: [Rgba; 5] = [
+    Rgba::rgb(255, 0, 0),
+    Rgba::rgb(0, 160, 0),
+    Rgba::rgb(0, 0, 255),
+    Rgba::rgb(40, 40, 40),
+    Rgba::new(250, 200, 0, 120),
+];
+pub(super) const WORDS: [&str; 5] = ["the crab", "goes", "sideways again and again", "", "á"];
+
+thread_local! {
+    static PICTURE: Image = Image::new(4, 4, vec![200; 64]).expect("a valid size");
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Kind {
+    Row,
+    Column,
+    Scroll,
+    Picture,
+    Text,
+    List,
+    Field,
+    Hosted,
+    Region,
+}
+
+#[derive(Clone)]
+pub(super) struct Look {
+    pub(super) size: [Option<f32>; 2],
+    pub(super) grow: f32,
+    pub(super) padding: f32,
+    pub(super) gap: f32,
+    pub(super) align: Align,
+    pub(super) place: Option<[f32; 2]>,
+    pub(super) words: usize,
+    pub(super) ink: usize,
+    pub(super) background: Option<usize>,
+    pub(super) border: (f32, usize),
+    pub(super) radius: f32,
+    pub(super) is_raised: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Stance {
+    pub(super) offset: [f32; 2],
+    pub(super) opacity: f32,
+    pub(super) scale: f32,
+    pub(super) radians: f32,
+}
+
+#[derive(Clone)]
+pub(super) struct Plan {
+    pub(super) id: u32,
+    pub(super) kind: Kind,
+    pub(super) look: Look,
+    pub(super) stance: Option<Stance>,
+    pub(super) children: Vec<Self>,
+}
+
+impl fmt::Debug for Look {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [width, height] = self.size;
+        write!(to, "{width:?} x {height:?} grow {}", self.grow)?;
+        write!(to, " pad {} gap {}", self.padding, self.gap)?;
+        write!(to, " {:?} at {:?}", self.align, self.place)?;
+        write!(to, " fill {:?} line {:?}", self.background, self.border)?;
+        write!(to, " round {}", self.radius)?;
+        to.write_str(if self.is_raised { " raised" } else { "" })
+    }
+}
+
+impl fmt::Debug for Stance {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(to, "moved {:?} faded {}", self.offset, self.opacity)?;
+        write!(to, " scaled {} turned {}", self.scale, self.radians)
+    }
+}
+
+impl fmt::Debug for Plan {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(to, "{} {:?} {:?}", self.id, self.kind, self.look)?;
+        if let Some(stance) = self.stance {
+            write!(to, " {stance:?}")?;
+        }
+        self.children.iter().try_for_each(|child| {
+            let inside = format!("{child:?}").replace('\n', "\n  ");
+            write!(to, "\n  {inside}")
+        })
+    }
+}
+
+impl Kind {
+    pub(super) fn takes_children(self) -> bool {
+        matches!(
+            self,
+            Self::Row | Self::Column | Self::Scroll | Self::Picture
+        )
+    }
+}
+
+impl Look {
+    pub(super) fn lay_out(&self, mut element: Element) -> Element {
+        if let Some(width) = self.size[0] {
+            element = element.width(width);
+        }
+        if let Some(height) = self.size[1] {
+            element = element.height(height);
+        }
+        if let Some([left, top]) = self.place {
+            element = element.absolute().left(left).top(top);
+        }
+        let element = element.grow(self.grow).padding(self.padding);
+        element.gap(self.gap).align(self.align)
+    }
+}
+
+impl Stance {
+    pub(super) const AT_REST: Self = Self {
+        offset: [0.0, 0.0],
+        opacity: 1.0,
+        scale: 1.0,
+        radians: 0.0,
+    };
+
+    fn hold(self, element: Element) -> Element {
+        let element = element.offset(self.offset).opacity(self.opacity);
+        if (self.scale, self.radians) == (1.0, 0.0) {
+            return element;
+        }
+        element.scale(self.scale).rotation(self.radians)
+    }
+}
+
+impl Plan {
+    pub(super) fn bare(&self) -> Element {
+        match self.kind {
+            Kind::Row => row(),
+            Kind::Column => column(),
+            Kind::Scroll => scroll().height(60.0),
+            Kind::Picture => {
+                let picture = PICTURE.with(Image::clone);
+                image(ImageSource::Pixels(picture)).size(60.0, 50.0)
+            }
+            Kind::Text => text(WORDS[self.look.words]).color(COLORS[self.look.ink]),
+            Kind::List => list(9, 14.0, |row| {
+                let words = move || format!("row {}", row.get());
+                text(words).font_size(9.0).background(COLORS[1])
+            })
+            .size(50.0, 40.0),
+            Kind::Field => text_input(signal("a field".into())).width(80.0),
+            Kind::Hosted => native(NativeView::default()).size(12.0, 10.0),
+            Kind::Region => show(|| true, || row().size(9.0, 11.0).background(COLORS[2])),
+        }
+    }
+
+    pub(super) fn alone(&self) -> Element {
+        let Look {
+            background,
+            border: (width, color),
+            radius,
+            is_raised,
+            ..
+        } = self.look;
+        let mut element = self.look.lay_out(self.bare());
+        if let Some(color) = background {
+            element = element.background(COLORS[color]);
+        }
+        if width > 0.0 {
+            element = element.border(width, COLORS[color]);
+        }
+        if is_raised {
+            let edges = Insets {
+                bottom: 1.0,
+                ..Insets::default()
+            };
+            let shadow = Shadow {
+                offset: [0.0, 2.0],
+                blur: 4.0,
+                color: COLORS[3],
+                ..Shadow::default()
+            };
+            element = element.shadow(shadow).border_edges(edges, COLORS[2]);
+        }
+        let element = element.radius(radius);
+        match self.stance {
+            Some(stance) => stance.hold(element),
+            None => element,
+        }
+    }
+
+    pub(super) fn element(&self) -> Element {
+        self.children
+            .iter()
+            .fold(self.alone(), |all, child| all.child(child.element()))
+    }
+
+    pub(super) fn all(&self) -> Vec<&Self> {
+        let inside = self.children.iter().flat_map(Self::all);
+        std::iter::once(self).chain(inside).collect()
+    }
+
+    pub(super) fn with_id(&mut self, id: u32) -> Option<&mut Self> {
+        if self.id == id {
+            return Some(self);
+        }
+        self.children.iter_mut().find_map(|child| child.with_id(id))
+    }
+
+    pub(super) fn after(&self, id: u32) -> Option<u32> {
+        let place = |it: &&Self| it.children.iter().position(|child| child.id == id);
+        let holder = self.all().into_iter().find(|it| place(it).is_some())?;
+        let next = holder.children.get(place(&holder)? + 1);
+        next.map(|next| next.id)
+    }
+
+    pub(super) fn take(&mut self, id: u32) -> Option<Self> {
+        let at = self.children.iter().position(|child| child.id == id);
+        if let Some(at) = at {
+            return Some(self.children.remove(at));
+        }
+        self.children.iter_mut().find_map(|child| child.take(id))
+    }
+
+    pub(super) fn ids(&self) -> Vec<u32> {
+        self.all().into_iter().map(|it| it.id).collect()
+    }
+
+    pub(super) fn for_each(&mut self, act: &mut impl FnMut(&mut Self)) {
+        act(self);
+        self.children
+            .iter_mut()
+            .for_each(|child| child.for_each(act));
+    }
+
+    fn has_box(&self) -> bool {
+        self.look.background.is_some() || self.look.border.0 > 0.0 || self.look.is_raised
+    }
+
+    // Where it paints, and where what floats in it does. `None` if the order of what is painted
+    // may depend on that in which it came.
+    pub(super) fn extent(&self, frames: &HashMap<u32, Rect>) -> Option<(Rect, Vec<Rect>)> {
+        let around = |rect: Rect| {
+            let is_field = self.kind == Kind::Field;
+            let spread = if self.look.is_raised || is_field {
+                20.0
+            } else {
+                0.0
+            };
+            let [x, y] = [rect.x, rect.y].map(|side| side - spread);
+            Rect::new(x, y, rect.w + 2.0 * spread, rect.h + 2.0 * spread)
+        };
+        if self.stance.is_some_and(|stance| stance.radians != 0.0) {
+            return None;
+        }
+        let mut whole = around(frames[&self.id]);
+        let (mut beside, mut floating): (Vec<Rect>, _) = (Vec::new(), Vec::new());
+        for child in &self.children {
+            let (rect, over) = child.extent(frames)?;
+            floating.extend(over);
+            if child.look.place.is_some() || (self.kind == Kind::Picture && child.has_box()) {
+                floating.push(rect);
+                continue;
+            }
+            if self.kind == Kind::Picture {
+                return None;
+            }
+            if beside
+                .iter()
+                .any(|other| other.intersection(rect).is_some())
+            {
+                return None;
+            }
+            beside.push(rect);
+            whole = whole.union(rect);
+        }
+        if self.stance.is_some() || self.kind == Kind::Scroll {
+            whole = floating.drain(..).fold(whole, Rect::union);
+        }
+        Some((whole, floating))
+    }
+}

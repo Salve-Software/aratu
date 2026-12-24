@@ -1,17 +1,17 @@
 mod random;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
 use aratu_scene::{Image, ImageStyle, Rect, Scene};
 
-use super::{BLUE, GREEN, RED, quad_at};
+use super::{BLUE, GREEN, RED, marks, quad_at};
 use crate::host::memory::nodes_in_use;
 use crate::host::{flush, testing};
 use crate::{
     Element, Headless, ImageSource, NativeView, Node, column, effect, element_ref, image, list,
-    memo, native, on_cleanup, row, scroll, show, signal, text,
+    memo, native, on_cleanup, row, scroll, show, signal, text, text_input,
 };
 
 const VIEW: (f32, f32) = (400.0, 800.0);
@@ -117,6 +117,145 @@ fn a_background_that_comes_late_is_under_what_is_inside() {
 }
 
 #[test]
+fn an_element_on_the_screen_goes_into_a_new_one_whichever_is_put_first() {
+    for is_there in [true, false] {
+        let (mut app, all) = screen();
+        let (one, other) = (card(30.0), card(40.0));
+        all.append(one);
+        all.append(other);
+        app.settle();
+        let around = Node::new(column().padding(10.0).background(GREEN));
+        if is_there {
+            all.insert_before(around, one);
+        }
+        around.append(one);
+        if !is_there {
+            all.insert_before(around, other);
+        }
+        assert_eq!(one.frame(), Some(Rect::new(10.0, 10.0, 380.0, 30.0)));
+        app.settle();
+        let fills = [5.0, 15.0, 45.0, 60.0].map(|y| quad_at(app.scene(), 50.0, y).1.fill);
+        assert_eq!(fills, [GREEN, RED, GREEN, RED]);
+    }
+}
+
+#[test]
+fn what_went_into_an_element_that_never_came_leaves_with_it() {
+    let (mut app, all) = screen();
+    app.settle();
+    let before = nodes_in_use();
+    let (one, unused) = (card(30.0), card(30.0));
+    all.append(one);
+    app.settle();
+    unused.append(one);
+    unused.remove();
+    app.settle();
+    assert!(!one.is_alive() && app.scene().hit_test(10.0, 10.0).is_none());
+    assert_eq!(nodes_in_use(), before);
+}
+
+#[test]
+#[should_panic(expected = "put what it went into there too")]
+fn an_element_on_the_screen_does_not_go_into_one_that_never_comes() {
+    let (mut app, all) = screen();
+    let (one, unused) = (card(30.0), card(30.0));
+    all.append(one);
+    app.settle();
+    unused.append(one);
+    app.settle();
+}
+
+#[test]
+fn an_element_that_fades_and_moves_late_keeps_what_goes_on_in_it() {
+    let (mut app, all) = screen();
+    let value = signal(String::new());
+    let field = Node::build(move || text_input(value).size(100.0, 30.0));
+    let rows = Node::new(scroll().height(60.0));
+    let lines: Vec<_> = (0..10).map(|_| card(20.0)).collect();
+    for line in &lines {
+        rows.append(*line);
+    }
+    let outer = Node::new(column().padding(10.0));
+    outer.append(field);
+    outer.append(rows);
+    all.append(outer);
+    app.settle();
+    app.drag([50.0, 90.0], [50.0, 50.0], 0.5);
+    app.settle();
+    let top = |line: Node| line.frame().expect("it is there").y;
+    let scrolled = top(lines[0]);
+    assert!(scrolled < 40.0);
+    app.tap_at(50.0, 25.0);
+    app.type_text("ab");
+    outer.set_opacity(0.5);
+    outer.set_offset([0.0, 7.0]);
+    assert_eq!(top(lines[0]), scrolled + 7.0);
+    app.settle();
+    app.type_text("c");
+    assert_eq!(value.get(), "abc");
+    assert_eq!(top(lines[0]), scrolled + 7.0);
+}
+
+#[test]
+fn a_selection_goes_along_with_its_text() {
+    let (mut app, all) = screen();
+    let words = Node::new(text("the crab goes").selectable());
+    let outer = Node::new(column().padding(20.0));
+    outer.append(words);
+    all.append(outer);
+    app.settle();
+    app.hold("the crab goes");
+    let seen = |app: &Headless| {
+        let marks = marks(app.scene(), true).0.into_iter();
+        let mut marks: Vec<_> = marks.map(|mark| mark[..6].to_vec()).collect();
+        marks.sort_unstable();
+        (app.selected(), marks)
+    };
+    let before = seen(&app);
+    assert!(before.0.as_ref().is_some_and(|words| !words.is_empty()));
+    outer.set_opacity(0.5);
+    app.settle();
+    assert_eq!(seen(&app), before);
+}
+
+#[test]
+fn an_element_becomes_absolute_and_goes_back_into_the_flow() {
+    let (mut app, all) = screen();
+    let (one, other) = (card(30.0), Node::new(row().height(40.0).background(BLUE)));
+    all.append(one);
+    all.append(other);
+    app.settle();
+    let fills = |app: &Headless| [5.0, 35.0].map(|y| quad_at(app.scene(), 50.0, y).1.fill);
+    assert_eq!(fills(&app), [RED, BLUE]);
+    one.set_layout(|it| it.absolute().width(100.0).top(25.0));
+    app.settle();
+    assert_eq!(fills(&app), [BLUE, RED]);
+    one.set_layout(|_| column().height(30.0));
+    app.settle();
+    assert_eq!(fills(&app), [RED, BLUE]);
+}
+
+#[test]
+fn a_place_is_told_with_the_scale_and_the_offset_around_it() {
+    let (mut app, all) = screen();
+    let (outer, inner) = (Node::new(column().size(100.0, 100.0)), card(20.0));
+    outer.append(inner);
+    all.append(outer);
+    app.settle();
+    outer.set_scale(0.5);
+    outer.set_offset([10.0, 0.0]);
+    let place = Rect::new(35.0, 25.0, 50.0, 10.0);
+    assert_eq!(inner.frame(), Some(place));
+    app.settle();
+    assert_eq!(inner.frame(), Some(place));
+    let fills = [20.0, 30.0].map(|y| {
+        let hit = app.scene().hit_test(40.0, y)?;
+        Some(app.scene()[hit.layer].quads.style(hit.quad)?.fill)
+    });
+    assert_eq!(fills, [None, Some(RED)]);
+}
+
+#[test]
 fn a_picture_and_a_hosted_view_are_rounded_late() {
     let (mut app, all) = screen();
     let pixels = Image::new(4, 4, vec![200; 64]).expect("a valid size");
@@ -209,6 +348,30 @@ fn what_a_node_reads_ends_with_it() {
     count.set(4);
     app.settle();
     assert_eq!(app.read(), ["in its place"]);
+}
+
+#[test]
+fn what_leaves_before_it_was_shown_reads_nothing() {
+    let (mut app, all) = screen();
+    let (count, ended) = (signal(1), Rc::new(Cell::new(0)));
+    let crabs = || {
+        let ended = Rc::clone(&ended);
+        Node::build(move || {
+            on_cleanup(move || ended.set(ended.get() + 1));
+            text(move || format!("{} crabs", count.get()))
+        })
+    };
+    let outer = card(30.0);
+    all.append(outer);
+    app.settle();
+    outer.append(crabs());
+    outer.remove();
+    crabs().remove();
+    all.append(Node::new(text("after")));
+    app.settle();
+    count.set(2);
+    app.settle();
+    assert_eq!((app.read(), ended.get()), (vec!["after".into()], 2));
 }
 
 #[test]

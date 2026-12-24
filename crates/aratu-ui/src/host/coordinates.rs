@@ -158,10 +158,13 @@ impl Host {
             && std::mem::take(&mut self.panes[index].needs_extent)
             && !self.panes[index].only_clips
         {
-            self.panes[index].extent = self
-                .measured_extent(index, node)
-                .unwrap_or_else(|| self.extent(node, self.panes[index].axis));
+            self.panes[index].extent = self.extent_now(index, node);
         }
+    }
+
+    pub(super) fn extent_now(&self, pane: usize, node: usize) -> f64 {
+        let measured = self.measured_extent(pane, node);
+        measured.unwrap_or_else(|| self.extent(node, self.panes[pane].axis))
     }
 
     pub(super) fn to_window_rect(&self, pane: usize, rect: Rect) -> Rect {
@@ -207,7 +210,7 @@ impl Host {
     }
 }
 
-fn to_edge(value: f64, scale: f32, at_rest: bool) -> f32 {
+pub(super) fn to_edge(value: f64, scale: f32, at_rest: bool) -> f32 {
     if at_rest {
         ((value * f64::from(scale)).round() / f64::from(scale)) as f32
     } else {

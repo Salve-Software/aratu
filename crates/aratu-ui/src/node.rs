@@ -75,10 +75,30 @@ impl Node {
     /// other properties, or another element whose layout takes its place.
     pub fn set_layout(self, change: impl FnOnce(Element) -> Element) {
         if let Some(layout) = edits::layout(self.0) {
-            let mut before = blank();
-            before.layout = layout;
+            let before = Element { layout, ..blank() };
             edits::set_layout(self.0, change(before).layout);
         }
+    }
+
+    /// Moves the element by points, without affecting layout. One that first moves, fades or turns
+    /// once it is there is painted over the elements after it from then on.
+    pub fn set_offset(self, by: [f32; 2]) {
+        edits::offset(self.0, by);
+    }
+
+    /// Sets the opacity of the element and of what is in it, from 0 to 1.
+    pub fn set_opacity(self, opacity: f32) {
+        edits::opacity(self.0, opacity);
+    }
+
+    /// Scales the element and what is in it about its center.
+    pub fn set_scale(self, by: f32) {
+        edits::scale(self.0, by);
+    }
+
+    /// Rotates the element and what is in it clockwise about its center.
+    pub fn set_rotation(self, radians: f32) {
+        edits::rotation(self.0, radians);
     }
 
     /// Returns where the element is in the window, in points. What changed is laid out first, so it

@@ -65,6 +65,16 @@ pub(super) enum Pose {
     Progress(f32),
 }
 
+impl Pose {
+    pub(super) fn is_at_rest(self) -> bool {
+        match self {
+            Self::Offset(by) | Self::Slide(by) | Self::Stretch(by) => by == [0.0, 0.0],
+            Self::Opacity(part) | Self::Scale(part) | Self::Progress(part) => part == 1.0,
+            Self::Rotation(by) | Self::Closed(by) | Self::Lag(by) => by == 0.0,
+        }
+    }
+}
+
 impl Motion {
     pub(super) fn read(&self) -> Pose {
         match self {

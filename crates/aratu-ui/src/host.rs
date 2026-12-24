@@ -5,6 +5,7 @@ pub(crate) mod baking;
 mod bindings;
 mod box_stretch;
 mod boxes;
+mod carrying;
 pub(crate) mod compact;
 pub(crate) mod coordinates;
 mod culling;

@@ -266,6 +266,17 @@ impl Host {
             .or(shadow.map(|(quad, _)| quad))
     }
 
+    pub(super) fn layer_of_quads(&self, node: usize) -> Option<LayerId> {
+        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
+        let own = self.boxes.quads[node].map(|(layer, _)| layer);
+        own.or_else(|| Some(trim.flatten()?.layer))
+    }
+
+    pub(super) fn has_shadow(&self, node: usize) -> bool {
+        let trim = self.boxes.decorations.get(&node);
+        trim.is_some_and(|trim| trim.shadow.is_some())
+    }
+
     pub(super) fn lowest_quad(&self, node: usize, layer: LayerId) -> Option<QuadId> {
         let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
         let trim = trim.flatten().filter(|trim| trim.layer == layer);

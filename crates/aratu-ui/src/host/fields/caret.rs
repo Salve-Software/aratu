@@ -72,6 +72,13 @@ impl TextMarks {
         }
     }
 
+    fn take(&mut self) -> Self {
+        Self {
+            quads: std::mem::take(&mut self.quads),
+            ..*self
+        }
+    }
+
     pub(crate) fn remove(
         self,
         scene: &mut Scene,
@@ -155,6 +162,19 @@ impl Host {
             });
         }
         (selection, mark)
+    }
+
+    pub(crate) fn move_marks(&mut self, scene: &mut Scene, words: usize, layer: LayerId) {
+        for field in self.fields.by_node.values_mut() {
+            if field.words != words {
+                continue;
+            }
+            let from = std::mem::replace(&mut field.layer, layer);
+            for marks in [&mut field.selection, &mut field.mark, &mut field.caret] {
+                marks.take().remove(scene, &mut self.boxes.by_quad, from);
+            }
+            self.fields.stale = true;
+        }
     }
 
     pub(crate) fn place_fields(&mut self, scene: &mut Scene, scale: f32) {

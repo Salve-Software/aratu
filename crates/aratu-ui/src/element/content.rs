@@ -15,7 +15,7 @@ pub(crate) enum Paints {
 }
 
 impl Paints {
-    fn with(self, other: Self) -> Self {
+    pub(crate) fn with(self, other: Self) -> Self {
         match (self, other) {
             (Self::Nothing, paints) | (paints, Self::Nothing) => paints,
             (one, other) if one == other => one,
@@ -32,7 +32,19 @@ pub(crate) struct Content {
 }
 
 impl Content {
-    fn add(&mut self, other: Self) {
+    pub(crate) fn of([has_box, has_picture, is_text]: [bool; 3]) -> Self {
+        Self {
+            paints: match (has_box, has_picture, is_text) {
+                (false, false, false) => Paints::Nothing,
+                (true, false, false) => Paints::Boxes,
+                (false, false, true) => Paints::Letters,
+                _ => Paints::Mixed,
+            },
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn add(&mut self, other: Self) {
         self.paints = self.paints.with(other.paints);
         self.has_layers |= other.has_layers;
         self.moves |= other.moves;
@@ -48,18 +60,13 @@ impl Element {
         let is_dynamic = self.show.is_some() || self.each.is_some();
         let motion = self.motion.as_deref();
         let mut content = Content {
-            paints: match (has_box, media.is_some(), self.text.is_some()) {
-                (false, false, false) => Paints::Nothing,
-                (true, false, false) => Paints::Boxes,
-                (false, false, true) => Paints::Letters,
-                _ => Paints::Mixed,
-            },
             has_layers: is_dynamic
                 || shows_view
                 || self.scroll.is_some()
                 || self.field.is_some()
                 || motion.is_some(),
             moves: is_dynamic || motion.is_some_and(MotionSpec::moves),
+            ..Content::of([has_box, media.is_some(), self.text.is_some()])
         };
         content.add(self.inside);
         content

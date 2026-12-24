@@ -88,29 +88,36 @@ fn settle(scene: &mut Scene) {
 }
 
 fn shown(scene: &Scene) -> Vec<[i64; 11]> {
-    let mut marks = marks(scene);
-    marks.extend(topmost(&marks));
+    let (mut marks, parts) = marks(scene, false);
+    marks.extend(topmost(&marks, &parts));
     marks.sort_unstable();
     marks
 }
 
-fn marks(scene: &Scene) -> Vec<[i64; 11]> {
-    let mut marks = Vec::new();
+// Without what scrolls and is turned: its clip is the box around it, and what is out of sight of the
+// element but not of that box may be drawn or not. A picture of a canvas may be larger than its ink.
+fn marks(scene: &Scene, has_pictures: bool) -> (Vec<[i64; 11]>, Vec<[i64; 4]>) {
+    let (mut marks, mut parts) = (Vec::new(), Vec::new());
     for id in scene.order() {
         let layer = &scene[*id];
         let place = layer.placement();
+        let is_cut_loosely = place.clip.is_some() && place.transform.matrix[1] != 0.0;
         let mut mark = |rect: Rect, kind: i64, style: [f32; 4]| {
             if rect.w <= 0.0 || rect.h <= 0.0 || place.opacity <= 0.0 {
                 return;
             }
             let [x, y] = place.offset;
-            let there = place.transform.bounds(rect.at(rect.x + x, rect.y + y));
+            let own = rect.at(rect.x + x, rect.y + y);
+            let there = place.transform.bounds(own);
             let clip = place.clip.unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
-            let across = there.x < clip.x + clip.w && clip.x < there.x + there.w;
-            let down = there.y < clip.y + clip.h && clip.y < there.y + there.h;
-            if !(across && down && clip.w > 0.0 && clip.h > 0.0) {
+            let in_sight = place.transform.bounds_before(clip);
+            let is_seen = in_sight.is_some_and(|sight| sight.intersection(own).is_some());
+            let Some(part) = clip
+                .intersection(there)
+                .filter(|_| is_seen && !is_cut_loosely)
+            else {
                 return;
-            }
+            };
             let round = |value: f32| (f64::from(value) * 32.0).round() as i64;
             let [a, b, c, d] = style.map(round);
             let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
@@ -119,6 +126,7 @@ fn marks(scene: &Scene) -> Vec<[i64; 11]> {
                 sum.wrapping_mul(1_000_003).wrapping_add(*side)
             });
             marks.push([kind, x, y, w, h, a, b, c, d, round(place.opacity), cut]);
+            parts.push([part.x, part.y, part.w, part.h].map(round));
         };
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
             let color = u32::from_le_bytes(style.fill.0) as f32;
@@ -131,6 +139,10 @@ fn marks(scene: &Scene) -> Vec<[i64; 11]> {
             };
             mark(*rect, 0, [color, other, round, extent]);
         }
+        let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
+        for (rect, style) in pictures.filter(|_| has_pictures) {
+            mark(*rect, 3, [style.corner_radius(), 0.0, 0.0, 0.0]);
+        }
         for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
             let color = u32::from_le_bytes(style.color.0) as f32;
             let ink = ink(&scene.atlas, style.atlas) as f32;
@@ -140,17 +152,18 @@ fn marks(scene: &Scene) -> Vec<[i64; 11]> {
             mark(view.rect, 2, [view.style.corner_radius(), 0.0, 0.0, 0.0]);
         }
     }
-    marks
+    (marks, parts)
 }
 
-fn topmost(marks: &[[i64; 11]]) -> Vec<[i64; 11]> {
+fn topmost(marks: &[[i64; 11]], parts: &[[i64; 4]]) -> Vec<[i64; 11]> {
     let at = |[x, y]: [i64; 2]| {
-        let is_on_top = |mark: &&[i64; 11]| {
-            let [kind, left, top, w, h, fill, ..] = **mark;
+        let is_on_top = |(mark, part): &(&[i64; 11], &[i64; 4])| {
+            let ([kind, .., fill, _, _, _, _, _], [left, top, w, h]) = (**mark, **part);
             let holds = (left..left + w).contains(&x) && (top..top + h).contains(&y);
             holds && (kind != 0 || fill != 0)
         };
-        let [kind, _, _, _, _, fill, look, corners, ..] = *marks.iter().rfind(is_on_top)?;
+        let (mark, _) = marks.iter().zip(parts).rfind(is_on_top)?;
+        let [kind, _, _, _, _, fill, look, corners, ..] = *mark;
         let is_letter = kind == 1;
         let look = if is_letter { 0 } else { look };
         Some([100 + kind, x, y, fill, look, corners, 0, 0, 0, 0, 0])

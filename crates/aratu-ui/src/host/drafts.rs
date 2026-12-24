@@ -7,9 +7,11 @@ use aratu_layout::Style;
 use aratu_scene::QuadStyle;
 use rustc_hash::FxHashMap;
 
-use super::bindings::Binding;
+use super::bindings::{Binding, Pose};
 use super::boxes::BoxLook;
+use super::edits::poses::Stance;
 use super::nodes::NodeRef;
+use super::panes::BoxTransform;
 use super::{HOST, Host, with};
 use crate::element::Element;
 use crate::element::access::AccessSpec;
@@ -85,6 +87,7 @@ pub(super) struct DraftState {
     is_by_hand: bool,
 }
 
+#[derive(Default)]
 pub(super) struct RareParts {
     pub(super) is_over_app: bool,
     pub(super) floating: Option<Content>,
@@ -144,16 +147,91 @@ impl Drafts {
         self.states[node].has_box |= is_seen;
     }
 
-    pub(super) fn has_children_of_its_own(&self, node: usize) -> bool {
+    fn rare(&self, node: usize) -> Option<&RareParts> {
         let is_plain = self.states[node].is_plain;
-        let rare = self.rare.get(&node).filter(|_| !is_plain);
-        rare.is_some_and(|rare| {
+        let rare = (!is_plain).then(|| self.rare.get(&node)).flatten();
+        rare.map(|rare| &**rare)
+    }
+
+    fn rare_mut(&mut self, node: usize) -> &mut RareParts {
+        self.states[node].is_plain = false;
+        self.rare.entry(node).or_default()
+    }
+
+    pub(super) fn floats(&self, node: usize) -> bool {
+        self.rare(node).is_some_and(|rare| rare.floating.is_some())
+    }
+
+    pub(super) fn is_picture(&self, node: usize) -> bool {
+        let media = self.rare(node).and_then(|rare| rare.media.as_deref());
+        matches!(media, Some(Media::Image(_)))
+    }
+
+    pub(super) fn pose(&mut self, node: usize, pose: Pose) {
+        let has_motion = self.rare(node).is_some_and(|rare| rare.motion.is_some());
+        if !has_motion && pose.is_at_rest() {
+            return;
+        }
+        let motion = self.rare_mut(node).motion.get_or_insert_default();
+        match pose {
+            Pose::Offset(by) => motion.offset = Some(Prop::Fixed(by)),
+            Pose::Opacity(opacity) => motion.opacity = Some(Prop::Fixed(opacity)),
+            Pose::Scale(by) => motion.scale = Some(Prop::Fixed(by)),
+            Pose::Rotation(by) => motion.rotation = Some(Prop::Fixed(by)),
+            _ => {}
+        }
+    }
+
+    pub(super) fn stance(&self, node: usize) -> Stance {
+        let mut stance = Stance::default();
+        let Some(motion) = self.rare(node).and_then(|rare| rare.motion.as_deref()) else {
+            return stance;
+        };
+        let fixed = |by: &Option<Prop<f32>>| by.as_ref().and_then(Prop::fixed);
+        let shift = |by: &Option<Prop<[f32; 2]>>| by.as_ref().and_then(Prop::fixed);
+        stance.offset = shift(&motion.offset).unwrap_or_default();
+        stance.turn = Some(BoxTransform {
+            scale: fixed(&motion.scale).unwrap_or(1.0),
+            radians: fixed(&motion.rotation).unwrap_or_default(),
+            slide: shift(&motion.slide).unwrap_or_default(),
+        });
+        stance
+    }
+
+    pub(super) fn content(&self, node: usize, is_text: bool) -> Content {
+        let has_box = self.states[node].has_box;
+        let Some(rare) = self.rare(node) else {
+            return Content::of([has_box, false, is_text]);
+        };
+        let media = rare.media.as_deref();
+        let shows_view = matches!(media, Some(Media::NativeView(_)));
+        let motion = rare.motion.as_deref();
+        let is_dynamic = rare.show.is_some() || rare.each.is_some();
+        let is_apart = shows_view || rare.scroll.is_some() || rare.field.is_some();
+        Content {
+            has_layers: is_dynamic || is_apart || motion.is_some(),
+            moves: is_dynamic || motion.is_some_and(MotionSpec::moves),
+            ..Content::of([
+                has_box || rare.decoration.is_some(),
+                media.is_some(),
+                is_text,
+            ])
+        }
+    }
+
+    pub(super) fn has_children_of_its_own(&self, node: usize) -> bool {
+        self.rare(node).is_some_and(|rare| {
             let is_list = rare
                 .scroll
                 .as_ref()
                 .is_some_and(|scroll| scroll.rows.is_some());
             is_list || rare.show.is_some() || rare.each.is_some() || rare.field.is_some()
         })
+    }
+
+    pub(super) fn hides_when_empty(&self, node: usize) -> bool {
+        let is_region = |rare: &RareParts| rare.show.is_some() || rare.each.is_some();
+        self.rare(node).is_some_and(is_region)
     }
 
     pub(super) fn bind(&mut self, node: usize, binding: Option<Binding>) {
@@ -168,6 +246,11 @@ impl Drafts {
         };
         let rare = (!state.is_plain).then(|| self.rare.remove(&node)).flatten();
         (state, rare)
+    }
+
+    pub(super) fn forget_what_was_dropped(&mut self) {
+        let states = &self.states;
+        self.bindings.retain(|(node, _)| states[*node].is_waiting);
     }
 
     pub(super) fn take_mounted_bindings(&mut self) -> Vec<Binding> {
@@ -278,15 +361,17 @@ impl Host {
         }
         while let Some(node) = pending.pop() {
             pending.extend(self.nodes.tree.children(node));
-            drop(self.drafts.take(node));
-            self.free_label(node);
+            self.drop_draft(node);
             self.nodes.noted[node] = false;
+            self.edits.forget(node);
             self.free(node);
         }
-        let states = &self.drafts.states;
-        self.drafts
-            .bindings
-            .retain(|(node, _)| states[*node].is_waiting);
+        self.drafts.forget_what_was_dropped();
+    }
+
+    pub(super) fn drop_draft(&mut self, node: usize) {
+        drop(self.drafts.take(node));
+        self.free_label(node);
     }
 
     pub(super) fn take_drafts_from(&mut self, old: &mut Self) {

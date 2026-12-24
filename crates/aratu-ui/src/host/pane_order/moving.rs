@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 use super::Host;
 
 impl Host {
-    fn is_part_of(&self, inner: usize, pane: usize) -> bool {
+    pub(crate) fn is_part_of(&self, inner: usize, pane: usize) -> bool {
         self.pane_among(inner, |outer| outer == pane).is_some()
     }
 
@@ -48,6 +48,46 @@ impl Host {
             }
         }
         lowest
+    }
+
+    pub(crate) fn raise_in(&mut self, scene: &mut Scene, pane: usize, around: usize) {
+        let mut inside = self.layers_by_pane(scene, around);
+        let moved = [(pane, inside.remove(&pane).unwrap_or_default())];
+        let moved = FxHashMap::from_iter(moved);
+        let lowest = self.gather_waiting(scene, &moved).remove(&pane);
+        let layers = &moved[&pane];
+        let is_other = |layer: &&LayerId| !layers.contains(layer) && !self.is_thumb(**layer);
+        let mut others = scene.order().iter().rev().filter(is_other);
+        let top = others.find(|layer| {
+            let owner = self.panes.of_layer.get(**layer);
+            owner.is_some_and(|owner| self.is_inside(owner, around))
+        });
+        let top = *top.expect("the pane around has a layer");
+        self.leave_others(scene, pane, layers);
+        if let Some(last) = layers.last() {
+            let spot = self.spot_after_those_in(around, Some(top));
+            let over = self.panes.waiting.take_after(spot);
+            scene.raise(layers, top);
+            self.wait_on(over, Some(*last));
+        }
+        for inner in lowest.into_iter().flatten() {
+            let spot = self.spot_after_those_in(around, Some(top));
+            self.wait_at(inner, spot);
+        }
+    }
+
+    fn leave_others(&mut self, scene: &Scene, pane: usize, layers: &[LayerId]) {
+        let mut under = None;
+        for layer in scene.order() {
+            if !layers.contains(layer) {
+                under = Some(*layer);
+            } else if let Some(waiting) = self.panes.waiting.0.remove(&Some(*layer)) {
+                let is_inside = |inner: &usize| self.is_part_of(*inner, pane);
+                let (inside, others) = waiting.into_iter().partition(is_inside);
+                self.wait_on(inside, Some(*layer));
+                self.wait_on(others, under);
+            }
+        }
     }
 
     pub(crate) fn arrange_layers(

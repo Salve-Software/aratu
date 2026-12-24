@@ -45,7 +45,7 @@ impl WaitingPanes {
 }
 
 impl Host {
-    fn is_inside(&self, mut other: usize, pane: usize) -> bool {
+    pub(super) fn is_inside(&self, mut other: usize, pane: usize) -> bool {
         let overlay = self.panes[pane].overlay;
         while other != pane {
             if other == 0 || Some(other) == overlay || self.overlays.is_pane(other) {
@@ -106,6 +106,12 @@ impl Host {
         self.panes.waiting.0.entry(on).or_default().extend(panes);
     }
 
+    fn is_thumb(&self, layer: LayerId) -> bool {
+        let pane = self.panes.of_layer.get(layer);
+        let thumb = pane.and_then(|pane| self.panes[pane].indicator.as_ref());
+        thumb.is_some_and(|thumb| thumb.layer == layer)
+    }
+
     pub(super) fn stop_waiting(&mut self, pane: usize) {
         if let Some(on) = self.panes[pane].waits_on.take() {
             self.panes.waiting.remove(pane, on);
@@ -135,6 +141,26 @@ impl Host {
         let after = at.map_or(0, |at| at + 1);
         let layer = self.insert_layer_at(scene, Spot { on, after });
         self.add_layer(layer, pane);
+        layer
+    }
+
+    pub(super) fn lowest_layer(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
+        let first = self.first_layer(scene, pane);
+        let is_inside = |layer: &LayerId| {
+            let owner = self.panes.of_layer.get(*layer);
+            owner.is_some_and(|owner| self.is_inside(owner, pane))
+        };
+        let lowest = scene.order().iter().position(is_inside).unwrap_or(0);
+        let on = lowest.checked_sub(1).map(|under| scene.order()[under]);
+        let waiting = self.panes.waiting.at(on);
+        let inside = (waiting.iter()).position(|other| self.is_inside(*other, pane));
+        if scene.order()[lowest] == first && inside.is_none() {
+            return first;
+        }
+        let after = inside.unwrap_or(waiting.len());
+        let layer = self.insert_layer_at(scene, Spot { on, after });
+        self.add_layer(layer, pane);
+        self.panes[pane].layers.put_last_first();
         layer
     }
 

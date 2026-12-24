@@ -63,7 +63,7 @@ impl Host {
         node: usize,
         bindings: &mut Vec<Binding>,
     ) {
-        let (DraftState { has_box, .. }, rare) = self.drafts.take(node);
+        let (DraftState { has_box, .. }, rare) = self.take_draft(node);
         if let Some(rare) = rare {
             return self.show_rare(scene, (pane, node), has_box, *rare, bindings);
         }
@@ -72,6 +72,19 @@ impl Host {
         }
         self.add_label(scene, pane, node);
         self.show_children(scene, pane, node, bindings);
+    }
+
+    fn take_draft(&mut self, node: usize) -> (DraftState, Option<Box<RareParts>>) {
+        if !self.drafts.is_by_hand(node) {
+            return self.drafts.take(node);
+        }
+        let floats = self.floats_by_hand(node);
+        let floating = floats.then(|| self.draft_content(node));
+        let (state, mut rare) = self.drafts.take(node);
+        if floats || rare.is_some() {
+            rare.get_or_insert_default().floating = floating;
+        }
+        (state, rare)
     }
 
     fn show_children(
@@ -84,7 +97,9 @@ impl Host {
         let mut next = self.nodes.tree.first_child(node);
         while let Some(child) = next {
             next = self.nodes.tree.next_sibling(child);
-            self.show_draft(scene, pane, child, bindings);
+            if self.drafts.is_waiting(child) {
+                self.show_draft(scene, pane, child, bindings);
+            }
         }
     }
 
@@ -243,11 +258,7 @@ impl Host {
         self.panes[own].carried = Some(node);
         self.panes[own].presence = presence;
         if turned {
-            self.panes[own].transform_values = Some(BoxTransform {
-                scale: 1.0,
-                radians: 0.0,
-                slide: [0.0, 0.0],
-            });
+            self.panes[own].transform_values = Some(BoxTransform::AT_REST);
         }
         let mut motions = Vec::new();
         match spec.offset {
@@ -345,7 +356,7 @@ impl Host {
     pub(super) fn remove(&mut self, scene: &mut Scene, root: usize) {
         self.leave_shared_elements(root);
         self.nodes.tree.detach(root);
-        let mut pending = vec![root];
+        let (mut pending, mut drops_drafts) = (vec![root], false);
         while let Some(node) = pending.pop() {
             pending.extend(self.nodes.tree.children(node));
             if let Some(pane) = self.panes.of_node[node].take() {
@@ -365,11 +376,14 @@ impl Host {
             }
             self.remove_label(scene, node);
             if self.drafts.is_waiting(node) {
-                drop(self.drafts.take(node));
-                self.free_label(node);
+                self.drop_draft(node);
+                drops_drafts = true;
             }
             self.edits.forget(node);
             self.free(node);
+        }
+        if drops_drafts {
+            self.drafts.forget_what_was_dropped();
         }
         self.pending.layout = true;
     }

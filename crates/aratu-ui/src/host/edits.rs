@@ -1,23 +1,31 @@
 //! Elements that are put, changed and taken out by hand, through a `Node`. The tree changes at once,
 //! and the scene with the next flush.
 
+mod looks;
+pub(super) mod poses;
+
 use aratu_layout::Style;
 use aratu_reactive::{Scope, scope, unowned};
-use aratu_scene::{LayerId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
 use rustc_hash::FxHashMap;
 
-use super::bindings::Binding;
+use super::bindings::{Binding, Pose};
 use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
 use super::{Host, with};
 use crate::element::Element;
+use poses::Stance;
 
 #[derive(Default)]
 pub(super) struct Edits {
     pub(super) app: Option<Scope>,
     arriving: Vec<NodeRef>,
-    leaving: Vec<usize>,
+    leaving: Vec<NodeRef>,
     unboxed: Vec<NodeRef>,
+    posed: Vec<NodeRef>,
+    stances: FxHashMap<usize, Stance>,
+    floated: Vec<NodeRef>,
+    carried: Vec<NodeRef>,
     stacked: Vec<NodeRef>,
     pub(super) scopes: FxHashMap<usize, Scope>,
     ended: Vec<Scope>,
@@ -25,14 +33,15 @@ pub(super) struct Edits {
 
 impl Edits {
     pub(super) fn are_pending(&self) -> bool {
-        let nodes = [&self.arriving, &self.unboxed, &self.stacked];
-        nodes.iter().any(|nodes| !nodes.is_empty())
-            || !self.leaving.is_empty()
-            || !self.ended.is_empty()
+        let changed = [&self.unboxed, &self.posed, &self.floated];
+        let placed = [&self.arriving, &self.leaving, &self.carried, &self.stacked];
+        let mut nodes = changed.iter().chain(&placed);
+        nodes.any(|nodes| !nodes.is_empty()) || !self.ended.is_empty()
     }
 
     pub(super) fn forget(&mut self, node: usize) {
         self.ended.extend(self.scopes.remove(&node));
+        self.stances.remove(&node);
     }
 }
 
@@ -53,13 +62,18 @@ impl Host {
             Some(next) => self.nodes.tree.insert_before(next, node),
             None => self.nodes.tree.append(parent, node),
         }
-        if self.drafts.is_waiting(parent) {
-            return;
-        }
         if self.drafts.is_waiting(node) {
+            if self.drafts.is_waiting(parent) {
+                return;
+            }
             self.edits.arriving.push(child);
-        } else if self.panes.moved[node].is_some() {
-            self.edits.stacked.push(self.node_ref(parent));
+        } else {
+            if was_in != Some(parent) {
+                self.edits.carried.push(child);
+                let floats = self.floats_by_hand(node);
+                (self.edits.floated).extend((self.floats.holds(node) != floats).then_some(child));
+            }
+            self.edits.stacked.push(child);
         }
         self.touch(node);
         self.touch(parent);
@@ -82,11 +96,6 @@ impl Host {
             next.is_none_or(|next| next != node && self.nodes.tree.parent(next) == Some(parent)),
             "an element goes before another of the same parent"
         );
-        let is_shown = !self.drafts.is_waiting(node);
-        assert!(
-            !(is_shown && self.drafts.is_waiting(parent)),
-            "an element on the screen goes into another that is there"
-        );
         let has_children = self.nodes.tree.first_child(node).is_some();
         assert!(
             parent != node && !(has_children && self.ancestors(Some(parent)).any(|at| at == node)),
@@ -98,9 +107,17 @@ impl Host {
         if self.drafts.is_waiting(node) {
             return self.drafts.has_children_of_its_own(node);
         }
+        let has_rows = |pane: usize| self.panes[pane].rows.is_some();
+        self.panes.of_node[node].is_some_and(has_rows) || self.hides_when_empty(node)
+    }
+
+    fn hides_when_empty(&self, node: usize) -> bool {
+        if self.drafts.is_waiting(node) {
+            return self.drafts.hides_when_empty(node);
+        }
         self.panes.of_node[node].is_some_and(|pane| {
             let pane = &self.panes[pane];
-            pane.rows.is_some() || pane.region.is_some() || pane.keyed.is_some()
+            pane.region.is_some() || pane.keyed.is_some()
         })
     }
 
@@ -112,9 +129,10 @@ impl Host {
         let parent = self.nodes.tree.parent(node);
         self.nodes.tree.detach(node);
         if self.drafts.is_waiting(node) {
+            self.take_out_shown_in(node);
             self.free_linked_drafts(node);
         } else {
-            self.edits.leaving.push(node);
+            self.edits.leaving.push(target);
         }
         if let Some(parent) = parent.filter(|parent| !self.drafts.is_waiting(*parent)) {
             self.touch(parent);
@@ -122,45 +140,134 @@ impl Host {
         }
     }
 
-    pub(super) fn apply_edits(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
+    // What is on the screen may be in what is not there yet.
+    fn take_out_shown_in(&mut self, draft: usize) {
+        for at in 0..self.edits.carried.len() {
+            let target = self.edits.carried[at];
+            let shown = self.live(target);
+            let is_inside = |node: &usize| self.ancestors(Some(*node)).any(|at| at == draft);
+            if let Some(node) = shown.filter(is_inside) {
+                self.nodes.tree.detach(node);
+                self.edits.leaving.push(target);
+            }
+        }
+    }
+
+    fn remove_leaving(&mut self, scene: &mut Scene) {
         for node in std::mem::take(&mut self.edits.leaving) {
-            self.remove(scene, node);
+            if let Some(node) = self.live(node) {
+                self.remove(scene, node);
+            }
         }
-        for node in std::mem::take(&mut self.edits.arriving) {
-            self.show_arrived(scene, node, work);
+    }
+
+    pub(super) fn is_attached(&self, node: usize) -> bool {
+        let last = self.ancestors(Some(node)).last();
+        last == Some(ROOT) || last == self.overlays.root_node()
+    }
+
+    fn expect_to_leave(&self, target: NodeRef) -> bool {
+        let outermost = self.ancestors(Some(target.node)).last();
+        let is_never_shown = outermost.is_some_and(|node| self.drafts.is_waiting(node));
+        assert!(
+            !is_never_shown || self.drafts.is_waiting(target.node),
+            "an element on the screen went into one that is not: put what it went into there too"
+        );
+        false
+    }
+
+    // What came or moved, each after those that it is in, so that it goes where they are for good.
+    fn place_put(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
+        let mut placed = std::mem::take(&mut self.edits.arriving);
+        if !self.edits.carried.is_empty() {
+            placed.append(&mut self.edits.carried);
+            placed.retain(|it| self.is_attached(it.node) || self.expect_to_leave(*it));
+            placed.sort_by_cached_key(|it| self.ancestors(Some(it.node)).count());
         }
+        for target in placed {
+            let node = self.live(target);
+            let place = node.and_then(|node| Some((node, self.nodes.tree.parent(node)?)));
+            let Some((node, parent)) = place else {
+                continue;
+            };
+            if self.drafts.is_waiting(node) {
+                self.show_arrived(scene, node, parent, work);
+                continue;
+            }
+            self.make_room_in_float(scene, parent);
+            self.moves_in_float(parent);
+            self.carry(scene, node, self.pane_inside(parent));
+        }
+    }
+
+    // What moved out of an element that leaves is painted there until it is carried.
+    pub(super) fn apply_edits(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
+        if self.edits.carried.is_empty() {
+            self.remove_leaving(scene);
+        }
+        self.place_put(scene, work);
+        self.remove_leaving(scene);
         for node in std::mem::take(&mut self.edits.unboxed) {
             if let Some(node) = self.live(node) {
                 self.give_box(scene, node);
             }
         }
-        for parent in std::mem::take(&mut self.edits.stacked) {
-            if let Some(parent) = self.live(parent) {
-                let pane = self.pane_inside(parent);
-                self.stack_children(scene, pane, parent);
+        for node in std::mem::take(&mut self.edits.posed) {
+            self.pose_late(scene, node);
+        }
+        for node in std::mem::take(&mut self.edits.floated) {
+            if let Some(node) = self.live(node) {
+                self.float_or_not(scene, node);
             }
+        }
+        let mut parents = Vec::new();
+        for node in std::mem::take(&mut self.edits.stacked) {
+            let node = self.live(node);
+            parents.extend(node.and_then(|node| self.parent_to_stack(node)));
+        }
+        parents.sort_unstable();
+        parents.dedup();
+        for parent in parents {
+            self.stack_children(scene, self.pane_inside(parent), parent);
         }
         work.extend(self.edits.ended.drain(..).map(DeferredWork::Dispose));
     }
 
-    fn pane_inside(&self, node: usize) -> usize {
-        self.panes.of_node[node].unwrap_or_else(|| self.pane_of(node))
+    fn parent_to_stack(&mut self, node: usize) -> Option<usize> {
+        let parent = self.nodes.tree.parent(node)?;
+        if let Some(overlay) = self.overlay_around(self.pane_inside(parent)) {
+            self.floats.note_change_in(overlay);
+        }
+        let is_apart = self.panes.moved[node].is_some() && !self.floats.holds(node);
+        let is_last = self.nodes.tree.next_sibling(node).is_none();
+        (is_apart && !is_last).then_some(parent)
     }
 
-    fn show_arrived(&mut self, scene: &mut Scene, node: NodeRef, work: &mut Vec<DeferredWork>) {
-        let node = self.live(node).filter(|node| self.drafts.is_waiting(*node));
-        let place = node.and_then(|node| Some((node, self.nodes.tree.parent(node)?)));
-        let Some((node, parent)) = place.filter(|(_, parent)| !self.drafts.is_waiting(*parent))
-        else {
+    fn show_arrived(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        parent: usize,
+        work: &mut Vec<DeferredWork>,
+    ) {
+        if self.drafts.is_waiting(parent) {
             return;
-        };
+        }
+        if !self.floats.is_empty() {
+            let inside = self.draft_content(node);
+            if inside.has_layers {
+                self.make_room_in_float(scene, parent);
+            }
+            if inside.moves {
+                self.moves_in_float(parent);
+            }
+            self.paint_in_float(parent, inside.paints);
+        }
         let pane = self.pane_inside(parent);
         let bindings = self.mount_draft(scene, pane, node, None);
         self.touch(node);
         self.touch(parent);
-        if self.panes.moved[node].is_some() && self.nodes.tree.next_sibling(node).is_some() {
-            self.edits.stacked.push(self.node_ref(parent));
-        }
+        self.edits.stacked.push(self.node_ref(node));
         let mut by_scope: Vec<(usize, Scope, Vec<Binding>)> = Vec::new();
         for binding in bindings {
             let holder = self.holder_of(self.node_of(&binding)).unwrap_or(node);
@@ -217,96 +324,24 @@ impl Host {
         Some(self.scope_of(holder))
     }
 
-    fn paint(&mut self, target: NodeRef, change: impl FnOnce(QuadStyle) -> QuadStyle) {
+    fn set_node_layout(&mut self, target: NodeRef, mut style: Style) {
         let Some(node) = self.live(target) else {
             return;
         };
-        let before = self.boxes.styles[node];
-        let style = change(before);
-        self.boxes.styles[node] = style;
-        let is_seen = style.fill.0[3] > 0 || style.border_width() > 0.0;
+        if self.hides_when_empty(node) {
+            style.hidden = self.nodes.tree.style(node).hidden;
+        }
         if self.drafts.is_waiting(node) {
-            return self.drafts.give_box(node, is_seen);
+            return self.nodes.tree.restyle(node, style);
         }
-        if style == before {
-            return;
+        if self.nodes.tree.style(node).absolute != style.absolute {
+            self.edits.floated.push(target);
         }
-        if self.boxes.quads[node].is_some() {
-            self.boxes.changed_styles.push(node);
-        } else if is_seen {
-            self.edits.unboxed.push(target);
-        }
-        if self.pictures.of_node[node].is_some() {
-            self.pictures.changed.push(node);
-        }
-        if self.nodes.noted[node] {
-            self.boxes.changed_decorations.push(node);
-        }
+        self.set_layout_style(node, style);
     }
 
-    fn layer_around(&self, node: usize, pane: usize) -> Option<LayerId> {
-        let outer = self.nodes.tree.parent(node);
-        let around = self.ancestors(outer.filter(|_| self.panes.moved[node].is_none()));
-        let mut around = around.take_while(|around| self.pane_of(*around) == pane);
-        around.find_map(|around| Some(self.boxes.quads[around]?.0))
-    }
-
-    fn give_box(&mut self, scene: &mut Scene, node: usize) {
-        if self.boxes.quads[node].is_some() {
-            return;
-        }
-        let pane = self.pane_of(node);
-        let layer = match self.layer_around(node, pane) {
-            Some(layer) => layer,
-            None => self.first_layer(scene, pane),
-        };
-        self.panes.painted[layer.index()] += 1;
-        self.add_box_in(scene, layer, node);
-        self.raise_inside(scene, node, layer);
-        self.fields_changed();
-        self.touch(node);
-        self.pending.layout = true;
-    }
-
-    fn raise_inside(&mut self, scene: &mut Scene, root: usize, layer: LayerId) {
-        let mut pending: Vec<usize> = self.nodes.tree.children(root).collect();
-        while let Some(node) = pending.pop() {
-            if self.panes.moved[node].is_some() {
-                continue;
-            }
-            let around = self.quad_around(node, layer);
-            let lowest = self.lowest_quad(node, layer);
-            if lowest.zip(around).is_some_and(|(own, around)| own < around) {
-                self.move_box(scene, node, layer);
-            }
-            if self.panes.of_node[node].is_none() {
-                pending.extend(self.nodes.tree.children(node));
-            }
-        }
-    }
-
-    fn set_node_layout(&mut self, target: NodeRef, style: Style) {
-        match self.live(target) {
-            Some(node) if self.drafts.is_waiting(node) => self.nodes.tree.restyle(node, style),
-            Some(node) => self.set_layout_style(node, style),
-            None => {}
-        }
-    }
-
-    fn frame_at_once(&mut self, target: NodeRef) -> Option<Rect> {
-        let node = self.live(target).filter(|_| self.view.2 > 0.0)?;
-        if self.pending.layout {
-            self.settle_layout();
-            self.pending.layout = true;
-        }
-        let [_, _, w, h] = self.nodes.tree.rect(node);
-        let (mut x, mut y, mut last) = (0.0, 0.0, node);
-        for at in self.ancestors(Some(node)) {
-            let [left, top, ..] = self.nodes.tree.rect(at);
-            (x, y, last) = (x + left, y + top + self.nodes.lifts[at], at);
-        }
-        let is_there = last == ROOT || Some(last) == self.overlays.root_node();
-        is_there.then(|| self.to_window_rect(self.pane_of(node), Rect::new(x, y, w, h)))
+    fn node_layout(&self, target: NodeRef) -> Option<Style> {
+        self.live(target).map(|node| *self.nodes.tree.style(node))
     }
 }
 
@@ -358,11 +393,27 @@ pub(crate) fn ink(node: NodeRef, color: Rgba) {
 }
 
 pub(crate) fn layout(node: NodeRef) -> Option<Style> {
-    with(|host| Some(*host.nodes.tree.style(host.live(node)?)))
+    with(|host| host.node_layout(node))
 }
 
-pub(crate) fn set_layout(node: NodeRef, style: Style) {
-    with(|host| host.set_node_layout(node, style));
+pub(crate) fn set_layout(node: NodeRef, layout: Style) {
+    with(|host| host.set_node_layout(node, layout));
+}
+
+pub(crate) fn offset(node: NodeRef, by: [f32; 2]) {
+    with(|host| host.pose_by_hand(node, Pose::Offset(by)));
+}
+
+pub(crate) fn opacity(node: NodeRef, opacity: f32) {
+    with(|host| host.pose_by_hand(node, Pose::Opacity(opacity)));
+}
+
+pub(crate) fn scale(node: NodeRef, by: f32) {
+    with(|host| host.pose_by_hand(node, Pose::Scale(by)));
+}
+
+pub(crate) fn rotation(node: NodeRef, radians: f32) {
+    with(|host| host.pose_by_hand(node, Pose::Rotation(radians)));
 }
 
 pub(crate) fn frame_at_once(node: NodeRef) -> Option<Rect> {

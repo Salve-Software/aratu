@@ -16,6 +16,15 @@ impl<T> Prop<T> {
     }
 }
 
+impl<T: Copy> Prop<T> {
+    pub(crate) fn fixed(&self) -> Option<T> {
+        match self {
+            Self::Fixed(value) => Some(*value),
+            Self::Reactive(_) => None,
+        }
+    }
+}
+
 pub struct Fixed;
 
 pub struct Reactive;

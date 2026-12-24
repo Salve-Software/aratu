@@ -6,7 +6,7 @@ use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
 use super::scrolling::advance_inertia_by;
 use super::{Host, access, culling, with};
-use crate::clock;
+use crate::{Node, clock};
 
 pub(crate) fn press(scene: &mut Scene, x: f32, y: f32) -> bool {
     pointer_down(scene, x, y, true, 0.0);
@@ -66,19 +66,58 @@ pub(crate) fn coast(dt: f32) -> bool {
     advance_inertia_by(dt)
 }
 
-// The first element whose box is painted under one that it is in.
-pub(crate) fn sunken_box(scene: &Scene) -> Option<usize> {
+pub(crate) fn has_pane(node: Node) -> bool {
+    with(|host| host.panes.moved[node.0.node].is_some())
+}
+
+// Where an element paints: a text may be larger than the element.
+pub(crate) fn painted_frame(node: Node) -> Rect {
+    with(|host| {
+        let node = node.0.node;
+        let label = host.labels.of_node[node];
+        let words = label.map(|label| host.labels.spots[label].bounds);
+        let own = host.nodes.frames[node];
+        let whole = words.map_or(own, |words| own.union(words));
+        host.to_window_rect(host.pane_of(node), whole)
+    })
+}
+
+// The first element whose box is painted under one that it is in and overlaps, and that one.
+pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
     with(|host| {
         let place = |(layer, quad)| {
             let mut order = scene.order().iter();
             (order.position(|other| *other == layer), quad)
         };
         let boxes = host.boxes.quads.iter().enumerate();
+        let has_area = |node: &usize| host.nodes.frames[*node].w * host.nodes.frames[*node].h > 0.0;
+        let boxes = boxes.filter(|(node, _)| has_area(node));
         let mut boxes = boxes.filter_map(|(node, own)| Some((node, place((*own)?))));
+        let frame = |node: usize| {
+            let pane = &host.panes[host.pane_of(node)];
+            let ([x, y], own) = (pane.origin, host.nodes.frames[node]);
+            (own.at(own.x + x, own.y + y), pane.transform, pane.clip)
+        };
+        let overlaps = |one: usize, other: usize| {
+            let ((one, by, clip), (other, by_other, inner)) = (frame(one), frame(other));
+            let is_turned = by.matrix[1] != 0.0 || by_other.matrix[1] != 0.0;
+            if is_turned && inner.is_some() {
+                return None;
+            }
+            let both = if by == by_other {
+                by.bounds(one.intersection(other)?)
+            } else {
+                let both = by.bounds(one).intersection(by_other.bounds(other))?;
+                Some(both).filter(|_| !is_turned)?
+            };
+            let clips = clip.into_iter().chain(inner);
+            clips.into_iter().try_fold(both, Rect::intersection)
+        };
         boxes.find_map(|(node, own)| {
-            let around = host.ancestors(host.nodes.tree.parent(node));
-            let mut around = around.filter_map(|node| host.boxes.quads[node]);
-            around.any(|around| place(around) > own).then_some(node)
+            let mut around = host.ancestors(host.nodes.tree.parent(node));
+            let is_over = |around: &usize| host.boxes.quads[*around].map(place) > Some(own);
+            let around = around.find(|at| is_over(at) && overlaps(*at, node).is_some())?;
+            Some([node, around].map(|node| Node(host.node_ref(node))))
         })
     })
 }
@@ -153,4 +192,57 @@ pub(crate) fn copied() -> Option<String> {
         ..Modifiers::default()
     };
     with(|host| host.apply_key(Key::Character('c'), copy).copy)
+}
+
+fn about_pane(host: &Host, pane: usize, name: &impl Fn(usize) -> String) -> String {
+    let it = &host.panes[pane];
+    let is_overlay = host.panes[it.parent].overlay == Some(pane);
+    let own = match (it.node, it.carried) {
+        (Some(node), _) => format!("inside {}", name(node)),
+        (_, Some(node)) => format!("of {}", name(node)),
+        _ if is_overlay => "overlay".into(),
+        _ => String::new(),
+    };
+    let (parent, at, opacity) = (it.parent, it.origin, it.total_opacity);
+    format!("pane {pane} in {parent} {own} at {at:?} faded {opacity}")
+}
+
+pub(crate) fn layers_of(scene: &Scene, name: impl Fn(Node) -> String) -> String {
+    with(|host| {
+        let name = |node: usize| name(Node(host.node_ref(node)));
+        let layers = scene.order().iter().map(|layer| {
+            let pane = host.panes.of_layer.get(*layer);
+            let pane = pane
+                .map(|pane| about_pane(host, pane, &name))
+                .unwrap_or_default();
+            let boxes = host.boxes.quads.iter().enumerate();
+            let boxes = boxes.filter(|(_, own)| own.is_some_and(|(at, _)| at == *layer));
+            let boxes: Vec<_> = boxes.map(|(node, _)| name(node)).collect();
+            format!("layer {} {pane} boxes {}", layer.index(), boxes.join(" "))
+        });
+        let texts = host.labels.of_node.iter().enumerate();
+        let texts = texts.filter_map(|(node, label)| {
+            let (spot, label) = (
+                &host.labels.spots[(*label)?],
+                host.labels.all[(*label)?].as_ref()?,
+            );
+            let area = spot.place.map(|place| host.panes[place.pane].drawn_area);
+            let (all, bounds) = (label.paragraph.rows(), spot.bounds);
+            let rows = &label.rows;
+            Some(format!(
+                "text {} {bounds:?} rows {rows:?} of {all} in {area:?}",
+                name(node)
+            ))
+        });
+        let waiting = host.panes.all.iter().enumerate();
+        let waiting = waiting.filter_map(|(pane, it)| {
+            let about = about_pane(host, pane, &name);
+            Some(format!("{about} waits on {:?}", it.waits_on?))
+        });
+        layers
+            .chain(texts)
+            .chain(waiting)
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
 }

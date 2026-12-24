@@ -159,6 +159,13 @@ impl Host {
         Some(from)
     }
 
+    pub(super) fn set_pane_of_picture(&mut self, node: usize, pane: usize) {
+        let shown = self.pictures.of_node[node].map(|index| &mut self.pictures.shown[index]);
+        if let Some(shown) = shown.and_then(Option::as_mut) {
+            shown.pane = pane;
+        }
+    }
+
     pub(super) fn pane_of_image(&self, node: usize) -> Option<usize> {
         let shown = self.pictures.shown[self.pictures.of_node[node]?].as_ref()?;
         Some(shown.pane)

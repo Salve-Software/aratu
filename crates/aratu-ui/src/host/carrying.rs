@@ -1,0 +1,168 @@
+//! What an element paints, carried from one pane to another: to one of its own once it moves or
+//! fades, or to that of the element that it is put in. From then on it is painted over what comes
+//! after it in the flow.
+
+use aratu_scene::{LayerId, Scene};
+
+use super::Host;
+use super::culling::CulledItem;
+use super::panes::Seal;
+
+impl Host {
+    pub(super) fn painted_in(&self, node: usize) -> usize {
+        let mut at = node;
+        loop {
+            if let Some(own) = self.panes.moved[at].or(self.floats.overlay_of(at)) {
+                return own;
+            }
+            let root = self.overlays.root().filter(|root| root.node == at);
+            let Some(around) = self.nodes.tree.parent(at) else {
+                return root.map_or(0, |root| root.pane);
+            };
+            if let Some(inside) = self.panes.of_node[around] {
+                return inside;
+            }
+            at = around;
+        }
+    }
+
+    pub(super) fn pane_inside(&self, node: usize) -> usize {
+        let inside = self.panes.of_node[node];
+        inside.unwrap_or_else(|| self.painted_in(node))
+    }
+
+    pub(super) fn give_pane(&mut self, scene: &mut Scene, node: usize) -> usize {
+        if let Some(own) = self.panes.moved[node] {
+            return own;
+        }
+        let around = self.painted_in(node);
+        let own = self.open_pane(scene, None, around);
+        self.panes.moved[node] = Some(own);
+        self.panes[own].carried = Some(node);
+        self.floats.give_pane(node, own);
+        self.carry_inside(scene, node, own);
+        own
+    }
+
+    pub(super) fn carry(&mut self, scene: &mut Scene, node: usize, to: usize) {
+        if self.floats.overlay_of(node).is_some() {
+            self.carry_float(scene, node, to);
+        } else if let Some(own) = self.panes.moved[node] {
+            self.touch(node);
+            self.adopt_pane(scene, own, to);
+        } else {
+            self.carry_inside(scene, node, to);
+        }
+    }
+
+    pub(super) fn carry_inside(&mut self, scene: &mut Scene, root: usize, to: usize) {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            if self.drafts.is_waiting(node) {
+                continue;
+            }
+            let is_apart = node != root
+                && (self.panes.moved[node].is_some() || self.floats.overlay_of(node).is_some());
+            if is_apart {
+                self.carry(scene, node, to);
+                continue;
+            }
+            self.touch(node);
+            self.carry_own(scene, node, to);
+            if let Some(inside) = self.panes.of_node[node] {
+                self.adopt_pane(scene, inside, to);
+                self.touch_inside(node);
+                continue;
+            }
+            let first = pending.len();
+            pending.extend(self.nodes.tree.children(node));
+            pending[first..].reverse();
+        }
+        self.pending.layout = true;
+    }
+
+    // What is in a pane with no corner of its own is written from another one now.
+    fn touch_inside(&mut self, root: usize) {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            self.touch(node);
+            if !self.panes.has_corner(node) {
+                pending.extend(self.nodes.tree.children(node));
+            }
+        }
+    }
+
+    fn carry_own(&mut self, scene: &mut Scene, node: usize, to: usize) {
+        let mut left: [Option<LayerId>; 4] = [None; 4];
+        if self.layer_of_quads(node).is_some() {
+            let seal = if self.has_shadow(node) {
+                Seal::UnlessItSpreads
+            } else {
+                Seal::Closed
+            };
+            let layer = self.layer_under(scene, to, seal);
+            left[0] = self.move_box(scene, node, layer);
+        }
+        if self.pictures.of_node[node].is_some() {
+            let layer = self.layer_for(scene, to);
+            left[1] = self.move_picture(scene, node, layer);
+            self.set_pane_of_picture(node, to);
+            self.track_item(to, CulledItem::Image(node));
+        }
+        if self.native_views.number(node).is_some() {
+            left[2] = self.move_native_view(scene, node, to);
+        }
+        if let Some(label) = self.labels.of_node[node] {
+            let layer = self.layer_for(scene, to);
+            left[3] = self.move_label(scene, node, layer);
+            if let Some(place) = &mut self.labels.spots[label].place {
+                place.pane = to;
+            }
+            self.track_item(to, CulledItem::Text(label));
+            self.move_marks(scene, node, layer);
+        }
+        for layer in left.into_iter().flatten() {
+            self.leave_layer(scene, layer);
+        }
+    }
+
+    pub(super) fn adopt_pane(&mut self, scene: &mut Scene, pane: usize, to: usize) {
+        self.first_layer(scene, to);
+        self.panes[pane].parent = to;
+        self.raise_in(scene, pane, to);
+        self.panes[to].seal = Seal::Closed;
+        self.list_after(pane, to);
+        self.stop_culling_outside(pane);
+        self.pending.scroll = true;
+    }
+
+    // The panes are placed in this order, each after the one that it is in.
+    fn list_after(&mut self, pane: usize, to: usize) {
+        let order = &self.panes.order;
+        let place = |wanted: usize| order.iter().position(|listed| *listed == wanted);
+        if place(to) < place(pane) {
+            return;
+        }
+        let all = std::mem::take(&mut self.panes.order);
+        let is_inside = |inner: &usize| self.is_part_of(*inner, pane);
+        let (inside, mut order): (Vec<_>, Vec<_>) = all.into_iter().partition(is_inside);
+        order.extend(inside);
+        self.panes.order = order;
+    }
+
+    fn stop_culling_outside(&mut self, pane: usize) {
+        let around = self.panes[pane].parent;
+        if self.panes[pane].node.is_some() || self.panes[around].culls || !self.panes[pane].culls {
+            return;
+        }
+        self.panes[pane].culls = false;
+        let items = std::mem::take(&mut self.panes[pane].culled_items);
+        let items = items.into_iter().map(CulledItem::from);
+        self.pending.unculled.extend(items);
+        let inside = |inner: &usize| self.panes[*inner].parent == pane && *inner != pane;
+        let inner: Vec<usize> = self.panes.order.iter().copied().filter(inside).collect();
+        for inner in inner {
+            self.stop_culling_outside(inner);
+        }
+    }
+}

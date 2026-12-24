@@ -93,6 +93,14 @@ pub(super) struct BoxTransform {
     pub(super) slide: [f32; 2],
 }
 
+impl BoxTransform {
+    pub(super) const AT_REST: Self = Self {
+        scale: 1.0,
+        radians: 0.0,
+        slide: [0.0, 0.0],
+    };
+}
+
 #[derive(Default)]
 pub(super) struct PaneLayers {
     pub(super) first: Option<LayerId>,
@@ -108,6 +116,12 @@ impl PaneLayers {
         match self.first {
             None => self.first = Some(layer),
             Some(_) => self.rest.push(layer),
+        }
+    }
+
+    pub(super) fn put_last_first(&mut self) {
+        if let Some(last) = self.rest.pop() {
+            self.rest.splice(0..0, self.first.replace(last));
         }
     }
 
