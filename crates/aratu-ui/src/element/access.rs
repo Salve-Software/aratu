@@ -18,7 +18,7 @@ pub(crate) struct AccessSpec {
 }
 
 impl Element {
-    /// Sets the name read by assistive technologies, instead of the text inside the element.
+    /// Sets the name read by assistive technologies, instead of what is inside the element.
     pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
         self.access.get_or_insert_default().label = Some(label.into());
         self

@@ -362,7 +362,10 @@ impl Host {
         } else if field.is_some() || self.labels.of_node[node].is_some() {
             Some(Role::Text)
         } else {
-            None
+            let spec = self.accessibility.specs.get(&node);
+            let is_named = spec.is_some_and(|spec| spec.label.is_some());
+            let is_picture = self.pictures.of_node[node].is_some();
+            is_named.then_some(if is_picture { Role::Image } else { Role::Text })
         }
     }
 

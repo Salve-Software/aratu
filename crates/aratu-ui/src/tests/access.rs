@@ -139,6 +139,25 @@ fn a_given_name_and_role_take_the_place_of_the_natural_ones() {
 }
 
 #[test]
+fn a_name_is_enough_for_an_element_to_be_read() {
+    let mut scene = Scene::new();
+    let pixels = Image::new(1, 1, vec![255; 4]).expect("one texel");
+    let photo = image(pixels).size(40.0, 40.0).accessibility_label("A crab");
+    let bar = row().size(90.0, 4.0).accessibility_label("Progress");
+    let bar = bar.accessibility_value(|| "40%".to_owned());
+    let stars = row().child(text("*")).child(text("*"));
+    let stars = stars.accessibility_label("Two stars");
+    let root = column().fill().child(photo).child(bar).child(stars);
+    mount(&mut scene, root, 300.0, 400.0, 1.0);
+    let wanted = [
+        named(Role::Image, "A crab"),
+        (Role::Text, "Progress".into(), "40%".into()),
+        named(Role::Text, "Two stars"),
+    ];
+    assert_eq!(read(&mut scene), wanted);
+}
+
+#[test]
 fn an_image_with_no_name_and_a_hidden_subtree_are_left_out() {
     let mut scene = Scene::new();
     let pixels = Image::new(1, 1, vec![255; 4]).expect("one texel");
