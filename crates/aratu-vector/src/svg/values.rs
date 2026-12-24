@@ -1,4 +1,4 @@
-//! The values of attributes: fractions, colors and transforms.
+//! The values of attributes: lengths, fractions, references and transforms.
 
 use crate::Affine;
 use crate::numbers::{Reader, leading_number};
@@ -59,65 +59,9 @@ pub(super) fn parse_transform(value: &str) -> Affine {
     map
 }
 
-const NAMED_COLORS: [(&str, [u8; 3]); 18] = [
-    ("black", [0, 0, 0]),
-    ("white", [255, 255, 255]),
-    ("red", [255, 0, 0]),
-    ("green", [0, 128, 0]),
-    ("blue", [0, 0, 255]),
-    ("yellow", [255, 255, 0]),
-    ("orange", [255, 165, 0]),
-    ("gray", [128, 128, 128]),
-    ("grey", [128, 128, 128]),
-    ("silver", [192, 192, 192]),
-    ("maroon", [128, 0, 0]),
-    ("purple", [128, 0, 128]),
-    ("fuchsia", [255, 0, 255]),
-    ("lime", [0, 255, 0]),
-    ("olive", [128, 128, 0]),
-    ("navy", [0, 0, 128]),
-    ("teal", [0, 128, 128]),
-    ("aqua", [0, 255, 255]),
-];
-
-pub(super) fn parse_color(value: &str) -> Option<[u8; 3]> {
-    if let Some(digits) = value.strip_prefix('#') {
-        let number = u32::from_str_radix(digits, 16).ok()?;
-        return Some(match digits.len() {
-            3 => [8, 4, 0].map(|shift| (number >> shift & 0xf) as u8 * 17),
-            6 => [16, 8, 0].map(|shift| (number >> shift) as u8),
-            8 => [24, 16, 8].map(|shift| (number >> shift) as u8),
-            _ => return None,
-        });
-    }
-    if let Some(parts) = value.strip_prefix("rgb(") {
-        let parts: [f32; 3] = Reader::new(parts).numbers()?;
-        return Some(parts.map(|part| part as u8));
-    }
-    let mut named = NAMED_COLORS.iter();
-    let named = named.find(|(name, _)| value.eq_ignore_ascii_case(name));
-    named.map(|(_, color)| *color)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_color_is_written_in_many_ways() {
-        for (written, color) in [
-            ("#1af", [0x11, 0xaa, 0xff]),
-            ("#102030", [16, 32, 48]),
-            ("#10203080", [16, 32, 48]),
-            ("rgb(1, 2,3)", [1, 2, 3]),
-            ("Teal", [0, 128, 128]),
-        ] {
-            assert_eq!(parse_color(written), Some(color), "{written}");
-        }
-        for none in ["", "#12", "#zzz", "rgb(1,2)", "no color"] {
-            assert_eq!(parse_color(none), None, "{none:?}");
-        }
-    }
 
     #[test]
     fn one_wrong_length_makes_a_line_solid() {

@@ -15,8 +15,8 @@ pub(super) struct Effects<'a> {
 
 #[derive(Clone, Debug)]
 pub(super) struct PaintStyle {
-    fill: Option<Paint>,
-    line: Option<Paint>,
+    fill: Option<(Paint, f32)>,
+    line: Option<(Paint, f32)>,
     stroke: Stroke,
     even_odd: bool,
     fill_opacity: f32,
@@ -30,7 +30,7 @@ pub(super) struct PaintStyle {
 impl Default for PaintStyle {
     fn default() -> Self {
         Self {
-            fill: Some(Paint::Color([0; 3])),
+            fill: Some((Paint::Color([0; 3]), 1.0)),
             line: None,
             stroke: Stroke::default(),
             even_odd: false,
@@ -137,7 +137,8 @@ impl PaintStyle {
         stroke: Option<Stroke>,
         out: &mut Vec<Item>,
     ) {
-        let mut add = |steps, paint, opacity: f32, stroke: Option<Stroke>| {
+        let mut add = |steps, (paint, alpha), opacity: f32, stroke: Option<Stroke>| {
+            let opacity = opacity * alpha;
             if opacity > 0.0 {
                 out.push(Item::Shape(Shape {
                     steps,

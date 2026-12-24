@@ -1,5 +1,6 @@
 //! Parses the subset of SVG used by icons and illustrations: shapes, strokes, groups and gradients.
 
+mod colors;
 mod defined;
 mod shapes;
 mod stencils;

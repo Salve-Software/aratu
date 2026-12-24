@@ -4,8 +4,9 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use super::MAX_DEPTH;
+use super::colors::{CssColor, parse_color};
 use super::tags::{Kind, Tag, Tags};
-use super::values::{parse_color, parse_fraction, parse_reference, parse_transform};
+use super::values::{parse_fraction, parse_reference, parse_transform};
 use crate::numbers::leading_number;
 use crate::{Affine, Color, ColorStops, Gradient, Paint, Point, Shader, Spread};
 
@@ -121,16 +122,19 @@ impl<'a> Definitions<'a> {
         tag.classes().flat_map(of_class).chain(own)
     }
 
-    pub(super) fn parse_paint(&self, value: &str, paint: &mut Option<Paint>) {
+    pub(super) fn parse_paint(&self, value: &str, paint: &mut Option<(Paint, f32)>) {
         *paint = match value {
             "none" | "transparent" => None,
-            "currentColor" | "currentcolor" => Some(Paint::Ink),
+            "currentColor" | "currentcolor" => Some((Paint::Ink, 1.0)),
             _ if value.starts_with("url(") => {
                 let name = parse_reference(value);
                 let known = name.and_then(|name| self.gradients_by_id.get(name));
-                known.map(|index| Paint::Gradient(*index as u16))
+                known.map(|index| (Paint::Gradient(*index as u16), 1.0))
             }
-            _ => parse_color(value).map(Paint::Color).or(*paint),
+            _ => match parse_color(value) {
+                Some(color) => Some((Paint::Color(color.channels), color.alpha)),
+                None => *paint,
+            },
         };
     }
 
@@ -198,7 +202,11 @@ impl<'a> Definitions<'a> {
     }
 
     fn parse_stop(&self, stop: &Tag<'a>) -> (f32, Color) {
-        let (mut at, mut color, mut alpha) = (0.0, [0; 3], 1.0);
+        let (mut at, mut alpha) = (0.0, 1.0);
+        let mut color = CssColor {
+            channels: [0; 3],
+            alpha: 1.0,
+        };
         for (name, value) in stop.attributes().chain(self.styles(stop)) {
             match name {
                 "offset" => at = parse_fraction(value).unwrap_or(at),
@@ -207,7 +215,9 @@ impl<'a> Definitions<'a> {
                 _ => {}
             }
         }
-        let [red, green, blue] = color.map(|channel| f32::from(channel) / 255.0 * alpha);
+        let alpha = alpha * color.alpha;
+        let channels = color.channels.map(f32::from);
+        let [red, green, blue] = channels.map(|channel| channel / 255.0 * alpha);
         (at, [red, green, blue, alpha])
     }
 }
