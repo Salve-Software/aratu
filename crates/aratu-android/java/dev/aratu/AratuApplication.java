@@ -23,8 +23,12 @@ public final class AratuApplication extends Application {
         prewarm(base);
     }
 
-    /** Loads the native library, unless the process starts in the background. */
+    /** Loads the native library on another thread, unless the process starts in the background. */
     public static void prewarm(Context context) {
+        new Thread(() -> loadUnlessInBackground(context), "aratu-prewarm").start();
+    }
+
+    private static void loadUnlessInBackground(Context context) {
         RunningAppProcessInfo process = new RunningAppProcessInfo();
         ActivityManager.getMyMemoryState(process);
         if (process.importance > RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
