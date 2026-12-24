@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -36,6 +36,11 @@ texels.
 **A packed atlas is a new texture.** `Atlas::generation` changes when regions move. The GPU
 backends then make another texture instead of writing over the one a frame in flight may be
 reading.
+
+**A reader shares the texels** (version 1.2). They are in bands of 64 rows, each made as the first
+letter goes in it. The message to the drawing thread (ADR-0057) and the scene that the processor
+draws from (ADR-0077) hold the same bands. A letter written in a band that someone else holds costs a
+copy of it, 64 KB, once a frame at most. Growing copies nothing.
 
 **Shelves take the region that wastes the least**: the lowest shelf tall enough and at most half as
 tall again as the glyph, or a new one.
@@ -87,8 +92,8 @@ The `tiles` and `feed` ranges overlap; peak memory did not change in either.
 | --- | ---: |
 | Rows for the same Latin text, best fit against arrival order | 26% fewer |
 | Rows for 3,000 CJK glyphs | 0 to 1% fewer |
-| Doubling a small atlas | 58 to 96 µs |
-| Packing 300 rasters used by 1,000, 10,000 and 100,000 glyphs | 0.10, 0.39 and 3.1 ms |
+| Doubling a small atlas, before version 1.2 | 58 to 96 µs |
+| Packing 300 rasters used by 1,000, 10,000 and 100,000 glyphs | 0.18, 0.33 and 1.3 ms |
 | 60 lines in four styles at 3x, rasters with four and with two offsets | 877 and 513 |
 
 Packing happens inside a frame. The table was measured with the sheet of tinted glyphs.
@@ -102,6 +107,6 @@ beside the texture, as before.
   [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
   [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
   [ADR-0035](adr-0035-text-on-pages-the-compositor-reads.md)
-- `crates/aratu-scene/src/atlas.rs`, `crates/aratu-scene/src/shelves.rs`,
-  `crates/aratu-text/src/lib.rs`
+- `crates/aratu-scene/src/atlas.rs`, `crates/aratu-scene/src/texels.rs`,
+  `crates/aratu-scene/src/shelves.rs`, `crates/aratu-text/src/lib.rs`
 - `time_making_room_in_the_atlas` and `time_a_screen_of_latin_text` print the timings and counts

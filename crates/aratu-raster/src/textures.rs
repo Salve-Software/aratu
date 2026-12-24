@@ -8,42 +8,37 @@ use crate::canvas::{Area, Canvas};
 use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK};
 
 #[derive(Clone, Copy)]
-pub(crate) struct Texels<'a> {
-    size: [usize; 2],
-    bytes_each: usize,
-    bytes: &'a [u8],
+pub(crate) enum Texels<'a> {
+    Letters(&'a AtlasMirror),
+    Picture(&'a Image),
 }
 
 impl<'a> Texels<'a> {
-    pub(crate) fn of_letters(atlas: &'a AtlasMirror) -> Self {
-        let (width, height) = atlas.size();
-        Self {
-            size: [width, height].map(|side| side as usize),
-            bytes_each: 1,
-            bytes: atlas.texels(),
+    fn size(&self) -> [u32; 2] {
+        match self {
+            Self::Letters(atlas) => atlas.size().into(),
+            Self::Picture(image) => [image.width(), image.height()],
         }
     }
 
-    pub(crate) fn of(image: &'a Image) -> Self {
-        Self {
-            size: [image.width(), image.height()].map(|side| side as usize),
-            bytes_each: 4,
-            bytes: image.pixels(),
+    fn row(&self, [x, y]: [u32; 2], width: u32) -> &'a [u8] {
+        match self {
+            Self::Letters(atlas) => atlas.texels().row([x, y], width),
+            Self::Picture(image) => {
+                let first = (y * image.width() + x) as usize * 4;
+                &image.pixels()[first..first + width as usize * 4]
+            }
         }
-    }
-
-    fn row(&self, [x, y]: [usize; 2], width: usize) -> &[u8] {
-        &self.bytes[(y * self.size[0] + x) * self.bytes_each..][..width * self.bytes_each]
     }
 
     fn sample<const N: usize>(&self, [u, v]: [f32; 2]) -> [f32; N] {
-        let [wide, tall] = self.size.map(|side| side as i32 - 1);
+        let [wide, tall] = self.size().map(|side| side as i32 - 1);
         let (left, top) = ((u - 0.5).floor(), (v - 0.5).floor());
         let (across, down) = (u - 0.5 - left, v - 0.5 - top);
         let texel = |right: i32, below: i32| {
             let x = (left as i32 + right).clamp(0, wide);
             let y = (top as i32 + below).clamp(0, tall);
-            self.row([x as usize, y as usize], 1)
+            self.row([x as u32, y as u32], 1)
         };
         let corners = [texel(0, 0), texel(1, 0), texel(0, 1), texel(1, 1)];
         std::array::from_fn(|channel| {
@@ -66,7 +61,7 @@ pub(crate) fn paint_glyph(
         return;
     }
     let color = premultiplied(style.color, mapping.opacity);
-    let [x, y, width, height] = style.atlas.map(usize::from);
+    let [x, y, width, height] = style.atlas.map(u32::from);
     let Some([left, top]) = first_pixel_if_unscaled(mapping, rect, [width, height]) else {
         let [x, y, width, height] = style.atlas.map(f32::from);
         return each_pixel_in(clip, mapping, rect, |[px, py], [across, down]| {
@@ -80,8 +75,8 @@ pub(crate) fn paint_glyph(
     };
     let Area { across, down } = glyph.within(clip);
     for row in down {
-        let [from, below] = [across.start - left, row - top].map(|side| side as usize);
-        let levels = atlas.row([x + from, y + below], across.len());
+        let [from, below] = [across.start - left, row - top].map(|side| side as u32);
+        let levels = atlas.row([x + from, y + below], across.len() as u32);
         blend::fill_masked(canvas.row(row, &across), levels.iter(), pack(color));
     }
 }
@@ -133,7 +128,7 @@ fn is_near_round_corner(rounded: Corners, [x, y]: [f32; 2]) -> bool {
     })
 }
 
-fn first_pixel_if_unscaled(mapping: Mapping, rect: Rect, texels: [usize; 2]) -> Option<[i32; 2]> {
+fn first_pixel_if_unscaled(mapping: Mapping, rect: Rect, texels: [u32; 2]) -> Option<[i32; 2]> {
     let from = mapping.to_pixels([rect.x, rect.y]);
     let to = mapping.to_pixels([rect.x + rect.w, rect.y + rect.h]);
     let is_near = |side: f32, whole: f32| (side - whole).abs() < WHOLE_PIXEL_SLACK;

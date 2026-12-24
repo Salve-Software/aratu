@@ -295,11 +295,9 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
                 shown.push(Thing::Picture(rect, style, image.pixels().to_vec()));
             }
         }
-        let across = scene.atlas.size().0 as usize;
         for (_, (rect, style)) in seen(&layer.glyphs) {
-            let [x, y, w, h] = style.atlas.map(usize::from);
-            let rows = (y..y + h).flat_map(|row| &scene.atlas.pixels()[row * across + x..][..w]);
-            shown.push(Thing::Glyph(rect, style, rows.copied().collect()));
+            let rows = scene.atlas.texels().rows(style.atlas.into());
+            shown.push(Thing::Glyph(rect, style, rows.flatten().copied().collect()));
         }
         if shown.len() > first {
             let Placement {

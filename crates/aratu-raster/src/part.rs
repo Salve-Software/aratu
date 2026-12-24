@@ -230,7 +230,7 @@ impl Raster {
             canvas,
             corner: part.corner,
             scale: self.scale(),
-            atlas: Texels::of_letters(self.scene.atlas()),
+            atlas: Texels::Letters(self.scene.atlas()),
             images: &self.scene,
             masks: &mut masks,
         };

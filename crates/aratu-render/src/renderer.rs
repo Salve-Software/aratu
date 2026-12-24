@@ -183,10 +183,14 @@ impl<T> Textures<T> {
                 memory.retire(old.used, Retired::Texture(old.texture));
             }
         }
-        match &mut self.atlas {
-            Some(atlas) => memory.fill(atlas, part.region, part.texels),
-            None => Ok(()),
+        let Some(atlas) = &mut self.atlas else {
+            return Ok(());
+        };
+        let mut packed = Vec::with_capacity((part.region.width * part.region.height) as usize);
+        for row in part.texels.rows(part.region) {
+            packed.extend_from_slice(row);
         }
+        memory.fill(atlas, part.region, &packed)
     }
 
     fn upload_image<G: Gpu<Texture = T>>(

@@ -147,10 +147,8 @@ fn topmost(marks: &[[i64; 11]]) -> Vec<[i64; 11]> {
     points.filter_map(at).collect()
 }
 
-fn ink(atlas: &Atlas, [x, y, width, height]: [u16; 4]) -> u16 {
-    let across = atlas.size().0 as usize;
-    let row = |row: u16| &atlas.pixels()[usize::from(row) * across + usize::from(x)..];
-    let texels = (y..y + height).flat_map(|at| &row(at)[..usize::from(width)]);
+fn ink(atlas: &Atlas, region: [u16; 4]) -> u16 {
+    let texels = atlas.texels().rows(region.into()).flatten();
     texels.fold(0, |sum: u16, texel| {
         sum.rotate_left(3).wrapping_add(u16::from(*texel))
     })

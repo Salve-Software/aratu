@@ -1,12 +1,12 @@
 //! A copy of a scene, for a thread that only gets its messages.
 
 use aratu_scene::{
-    GlyphStyle, Image, ImageStyle, NativeViewFrame, Placement, QuadStyle, Rect, Track,
+    AtlasTexels, GlyphStyle, Image, ImageStyle, NativeViewFrame, Placement, QuadStyle, Rect, Track,
 };
 use bytemuck::Pod;
 
 use crate::Viewport;
-use crate::changes::{AtlasChange, SceneChanges, StoreChange};
+use crate::changes::{SceneChanges, StoreChange};
 
 /// A scene as its messages left it.
 #[derive(Default)]
@@ -35,11 +35,11 @@ pub struct Columns<S> {
     room: u32,
 }
 
-/// The coverage of the letters, in rows without padding.
+/// The coverage of the letters, which it shares with the scene.
 #[derive(Default)]
 pub struct AtlasMirror {
     size: (u32, u32),
-    texels: Vec<u8>,
+    texels: AtlasTexels,
 }
 
 /// What a slot has, with its style.
@@ -106,22 +106,8 @@ impl AtlasMirror {
         self.size
     }
 
-    pub fn texels(&self) -> &[u8] {
+    pub fn texels(&self) -> &AtlasTexels {
         &self.texels
-    }
-
-    fn apply(&mut self, part: &AtlasChange<'_>) {
-        let across = part.size.0 as usize;
-        if part.fresh {
-            self.size = part.size;
-            self.texels.clear();
-            self.texels.resize(across * part.size.1 as usize, 0);
-        }
-        let [x, y, width] =
-            [part.region.x, part.region.y, part.region.width].map(|side| side as usize);
-        for (y, row) in (y..).zip(part.texels.chunks_exact(width.max(1))) {
-            self.texels[y * across + x..][..width].copy_from_slice(row);
-        }
     }
 }
 
@@ -191,7 +177,10 @@ impl SceneMirror {
         }
         self.apply_images(message, changed);
         if let Some(part) = message.atlas() {
-            self.atlas.apply(&part);
+            self.atlas = AtlasMirror {
+                size: part.size,
+                texels: part.texels.clone(),
+            };
         }
     }
 

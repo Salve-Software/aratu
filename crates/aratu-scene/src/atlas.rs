@@ -1,3 +1,4 @@
+use crate::AtlasTexels;
 use crate::shelves::{GUTTER, Shelves};
 
 const INITIAL_SIZE: [u32; 2] = [1024, 256];
@@ -11,6 +12,18 @@ pub struct AtlasRegion {
     pub y: u32,
     pub width: u32,
     pub height: u32,
+}
+
+impl From<[u16; 4]> for AtlasRegion {
+    fn from(region: [u16; 4]) -> Self {
+        let [x, y, width, height] = region.map(u32::from);
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
 }
 
 pub(crate) fn region_key([x, y, width, height]: [u16; 4]) -> u64 {
@@ -47,7 +60,7 @@ pub enum AtlasChange {
 #[derive(Default)]
 pub struct Atlas {
     shelves: Shelves,
-    pixels: Vec<u8>,
+    texels: AtlasTexels,
     dirty: Option<AtlasRegion>,
     generation: u32,
 }
@@ -59,7 +72,7 @@ impl Atlas {
     pub fn new(width: u32, height: u32) -> Self {
         Self {
             shelves: Shelves::new(width, height),
-            pixels: vec![0; (width * height) as usize],
+            texels: AtlasTexels::new(width),
             ..Self::default()
         }
     }
@@ -74,11 +87,11 @@ impl Atlas {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.pixels.is_empty()
+        self.size() == (0, 0)
     }
 
-    pub fn pixels(&self) -> &[u8] {
-        &self.pixels
+    pub fn texels(&self) -> &AtlasTexels {
+        &self.texels
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -92,7 +105,13 @@ impl Atlas {
 
     /// Copies `coverage`, row by row, into a reserved region.
     pub fn write(&mut self, at: [u16; 4], coverage: &[u8]) {
-        let [x, y, width, height] = at.map(u32::from);
+        let region = AtlasRegion::from(at);
+        let AtlasRegion {
+            x,
+            y,
+            width,
+            height,
+        } = region;
         assert_eq!(
             coverage.len(),
             (width * height) as usize,
@@ -103,18 +122,10 @@ impl Atlas {
             x + width <= across && y + height <= down,
             "region outside the atlas"
         );
-        for row in 0..height {
-            let from = (row * width) as usize;
-            let to = ((y + row) * across + x) as usize;
-            self.pixels[to..to + width as usize]
-                .copy_from_slice(&coverage[from..from + width as usize]);
+        for (y, row) in (y..y + height).zip(coverage.chunks_exact(width.max(1) as usize)) {
+            self.texels.row_mut([x, y], width).copy_from_slice(row);
         }
-        self.mark(AtlasRegion {
-            x,
-            y,
-            width,
-            height,
-        });
+        self.mark(region);
     }
 
     /// Returns how many rows, from the top, have a reserved region.
@@ -159,7 +170,7 @@ impl Atlas {
         let small = u64::from(width) * u64::from(height) < PACK_THRESHOLD;
         let grows = small && wide <= width && taller <= Self::LARGEST;
         if grows {
-            self.grow(taller);
+            self.shelves.grow(taller);
         }
         grows
     }
@@ -184,7 +195,7 @@ impl Atlas {
         loop {
             let [width, height] = sides;
             if width == across && height > down && below <= height {
-                self.grow(height);
+                self.shelves.grow(height);
                 return Some(AtlasChange::Grown);
             }
             if let Some(moves) = self.pack(sides, need, used) {
@@ -192,15 +203,6 @@ impl Atlas {
             }
             sides = doubled(sides)?;
         }
-    }
-
-    fn grow(&mut self, height: u32) {
-        let (width, _) = self.size();
-        let used = (width * self.used_height()) as usize;
-        let mut pixels = vec![0; (width * height) as usize];
-        pixels[..used].copy_from_slice(&self.pixels[..used]);
-        self.pixels = pixels;
-        self.shelves.grow(height);
     }
 
     fn pack(&mut self, sides: [u32; 2], need: [u32; 2], used: &[u64]) -> Option<RegionMoves> {
@@ -214,20 +216,16 @@ impl Atlas {
         if !shelves.fits(need) {
             return None;
         }
-        let (across, _) = self.size();
-        let mut pixels = vec![0; (width * height) as usize];
+        let mut texels = AtlasTexels::new(width);
         for (from, to) in &moves {
-            let [x, y, wide, tall] = numbered(*from).map(usize::from);
-            let [to_x, to_y, ..] = to.map(usize::from);
-            for row in 0..tall {
-                let from = (y + row) * across as usize + x;
-                let to = (to_y + row) * width as usize + to_x;
-                pixels[to..to + wide].copy_from_slice(&self.pixels[from..from + wide]);
+            let [x, y, wide, _] = to.map(u32::from);
+            for (y, row) in (y..).zip(self.texels.rows(numbered(*from).into())) {
+                texels.row_mut([x, y], wide).copy_from_slice(row);
             }
         }
         moves.reverse();
         self.shelves = shelves;
-        self.pixels = pixels;
+        self.texels = texels;
         self.generation = self.generation.wrapping_add(1);
         self.dirty = None;
         self.invalidate();
@@ -305,13 +303,8 @@ mod tests {
     }
 
     fn holds(atlas: &Atlas, at: [u16; 4], value: u8) -> bool {
-        let [x, y, width, height] = at.map(usize::from);
-        let across = atlas.size().0 as usize;
-        (y..y + height).all(|row| {
-            atlas.pixels()[row * across + x..][..width]
-                .iter()
-                .all(|texel| *texel == value)
-        })
+        let mut texels = atlas.texels().rows(at.into()).flatten();
+        texels.all(|texel| *texel == value)
     }
 
     #[test]
@@ -477,8 +470,8 @@ mod tests {
         let second = atlas.allocate(3, 1).unwrap();
         atlas.write(second, &[9, 9, 9]);
 
-        assert_eq!(&atlas.pixels()[0..6], &[1, 2, 0, 9, 9, 9]);
-        assert_eq!(&atlas.pixels()[8..10], &[3, 4]);
+        assert_eq!(atlas.texels().row([0, 0], 6), [1, 2, 0, 9, 9, 9]);
+        assert_eq!(atlas.texels().row([0, 1], 2), [3, 4]);
         let dirty = AtlasRegion {
             x: 0,
             y: 0,

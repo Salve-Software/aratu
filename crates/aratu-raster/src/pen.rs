@@ -90,7 +90,7 @@ impl Pen<'_> {
         let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
         for (rect, style) in pictures.filter(|(rect, _)| paints_in(rect, &sight)) {
             if let Some(image) = self.images.image(style.image) {
-                let image = Texels::of(image);
+                let image = Texels::Picture(image);
                 textures::paint_picture(&mut self.canvas, &clip, mapping, *rect, style, image);
             }
         }

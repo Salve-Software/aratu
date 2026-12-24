@@ -78,7 +78,7 @@ A whole screen of 1080 by 2424 at a scale of 2.625, on one core of an M4, median
 - A cheap phone was not measured. Its cores are several times slower than the M4's, so a whole
   screen per frame is not for scrolling there.
 - An app has it in its library only if it uses it.
-- Images are read from the scene's memory. The atlas is a copy, for the scene is on another thread.
+- Images and letters are read from the scene's memory, which it shares (ADR-0031).
 
 ## References
 

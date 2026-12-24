@@ -114,9 +114,7 @@ impl Mirror {
             }
             assert_eq!(self.atlas.0, part.size);
             let region = part.region;
-            let rows = part.texels.chunks_exact(region.width as usize);
-            assert_eq!(rows.len(), region.height as usize);
-            for (y, row) in (region.y..).zip(rows) {
+            for (y, row) in (region.y..).zip(part.texels.rows(region)) {
                 let first = (y * width + region.x) as usize;
                 self.atlas.1[first..first + row.len()].copy_from_slice(row);
             }
@@ -158,11 +156,13 @@ impl Mirror {
                 assert_eq!(sent.and_then(Option::as_ref), image, "{what}");
             }
         }
-        let used = (scene.atlas.size().0 * scene.atlas.used_height()) as usize;
+        let (across, used) = (scene.atlas.size().0, scene.atlas.used_height());
         if used > 0 {
             assert_eq!(self.atlas.0, scene.atlas.size(), "{what}");
-            let texels = &self.atlas.1[..used];
-            assert!(texels == &scene.atlas.pixels()[..used], "{what}: glyphs");
+            for (y, sent) in (0..used).zip(self.atlas.1.chunks_exact(across as usize)) {
+                let row = scene.atlas.texels().row([0, y], across);
+                assert!(sent == row, "{what}: glyphs");
+            }
         }
     }
 }

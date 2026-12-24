@@ -28,9 +28,8 @@ fn an_icon_is_a_glyph_as_large_as_its_text() {
         panic!("one glyph");
     };
     assert_eq!(rect, Rect::new(0.0, 0.0, 20.0, 20.0));
-    let [x, y, width, _] = style.atlas.map(usize::from);
-    let across = scene.atlas.size().0 as usize;
-    let texel = |right: usize, down: usize| scene.atlas.pixels()[(y + down) * across + x + right];
+    let [x, y, width, _] = style.atlas.map(u32::from);
+    let texel = |right: u32, down: u32| scene.atlas.texels().row([x + right, y + down], 1)[0];
     assert_eq!(width, 40);
     assert_eq!([texel(19, 0), texel(20, 0)], [255, 0], "the half");
     assert_eq!(

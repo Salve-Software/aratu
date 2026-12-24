@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -24,9 +24,9 @@ little had changed.
 
 **The app's thread copies what is new into a message, and calls no driver.** `Told::tell`, in
 `aratu-render`, takes the pages that changed of either column, the places of layers, their tracks,
-the images that show for the first time, by reference, and the texels of new glyphs. It leaves the
-scene clean and knows what the other side has: how much room each store was given, which images and
-which atlas.
+the images that show for the first time and the texels of the letters, both by reference since
+version 1.2 (ADR-0031). It leaves the scene clean and knows what the other side has: how much room
+each store was given, which images and which atlas.
 
 **The drawing thread owns everything on the GPU.** As a frame begins, once there is an image to draw
 in, it swaps the message for an empty one, which is all that the lock covers, and applies it. The

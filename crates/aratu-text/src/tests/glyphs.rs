@@ -1,5 +1,5 @@
 use aratu_fonts::Platform;
-use aratu_scene::{LayerId, Rect, Scene};
+use aratu_scene::{GlyphStyle, LayerId, Rect, Scene};
 
 use super::{STYLE, emitted, glyphs, inks, inks_at, mask, sized, with_every_font, with_pictures};
 use crate::{Ink, TextSystem, Weight};
@@ -16,15 +16,12 @@ pub(super) fn shown(scene: &mut Scene, inks: &[(Rect, Ink)]) -> LayerId {
 }
 
 fn texels(scene: &Scene, layer: LayerId) -> Vec<Vec<u8>> {
-    let across = scene.atlas.size().0 as usize;
     let styles = scene[layer].glyphs.styles().iter();
-    styles
-        .map(|style| {
-            let [x, y, width, height] = style.atlas.map(usize::from);
-            let rows = (y..y + height).map(|row| &scene.atlas.pixels()[row * across + x..]);
-            rows.flat_map(|row| &row[..width]).copied().collect()
-        })
-        .collect()
+    let texels = |style: &GlyphStyle| {
+        let rows = scene.atlas.texels().rows(style.atlas.into());
+        rows.flatten().copied().collect()
+    };
+    styles.map(texels).collect()
 }
 
 #[test]

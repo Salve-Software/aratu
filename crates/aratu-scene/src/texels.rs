@@ -1,0 +1,107 @@
+//! The coverage of the letters, in bands of rows that a copy shares.
+
+use std::iter::repeat_n;
+use std::sync::Arc;
+
+use crate::{Atlas, AtlasRegion};
+
+const BAND_ROWS: u32 = 64;
+
+static NO_COVERAGE: [u8; Atlas::LARGEST as usize] = [0; Atlas::LARGEST as usize];
+
+/// The texels of an atlas, one byte each. A copy shares them, also with another thread, until the
+/// atlas writes in the same band of rows.
+#[derive(Clone, Default)]
+pub struct AtlasTexels {
+    width: u32,
+    bands: Vec<Arc<[u8]>>,
+}
+
+impl AtlasTexels {
+    pub(crate) fn new(width: u32) -> Self {
+        Self {
+            width,
+            bands: Vec::new(),
+        }
+    }
+
+    /// Returns how many rows there are. Those past them have no coverage.
+    pub fn height(&self) -> u32 {
+        self.bands.len() as u32 * BAND_ROWS
+    }
+
+    /// Returns `width` texels of a row.
+    pub fn row(&self, [x, y]: [u32; 2], width: u32) -> &[u8] {
+        let band = self.bands.get((y / BAND_ROWS) as usize);
+        band.map_or(&NO_COVERAGE[..width as usize], |band| {
+            &band[(y % BAND_ROWS * self.width + x) as usize..][..width as usize]
+        })
+    }
+
+    /// Iterates over the rows of a region.
+    pub fn rows(&self, region: AtlasRegion) -> impl Iterator<Item = &[u8]> {
+        let AtlasRegion {
+            x,
+            y,
+            width,
+            height,
+        } = region;
+        (y..y + height).map(move |y| self.row([x, y], width))
+    }
+
+    pub(crate) fn row_mut(&mut self, [x, y]: [u32; 2], width: u32) -> &mut [u8] {
+        let band = (y / BAND_ROWS) as usize;
+        let texels = (self.width * BAND_ROWS) as usize;
+        while self.bands.len() <= band {
+            self.bands.push(repeat_n(0, texels).collect());
+        }
+        let band = Arc::make_mut(&mut self.bands[band]);
+        &mut band[(y % BAND_ROWS * self.width + x) as usize..][..width as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_shares_every_band_but_the_one_written_after_it() {
+        let mut texels = AtlasTexels::new(8);
+        texels.row_mut([0, 0], 8).fill(1);
+        texels.row_mut([0, BAND_ROWS], 8).fill(2);
+        let copy = texels.clone();
+
+        texels.row_mut([2, BAND_ROWS], 3).fill(9);
+
+        assert_eq!(texels.row([0, BAND_ROWS], 8), [2, 2, 9, 9, 9, 2, 2, 2]);
+        assert_eq!(copy.row([0, BAND_ROWS], 8), [2; 8], "as it was copied");
+        let is_shared = |band: usize| Arc::ptr_eq(&texels.bands[band], &copy.bands[band]);
+        assert_eq!([0, 1].map(is_shared), [true, false]);
+    }
+
+    #[test]
+    fn a_band_is_written_in_place_once_no_copy_is_left() {
+        let mut texels = AtlasTexels::new(8);
+        texels.row_mut([0, 0], 8).fill(1);
+        let copy = texels.clone();
+        drop(copy);
+        let before = texels.row([0, 0], 8).as_ptr();
+        texels.row_mut([0, 1], 8).fill(2);
+        assert_eq!(texels.row([0, 0], 8).as_ptr(), before);
+    }
+
+    #[test]
+    fn rows_that_were_never_written_have_no_coverage_and_no_memory() {
+        let mut texels = AtlasTexels::new(8);
+        texels.row_mut([0, BAND_ROWS + 1], 8).fill(5);
+        assert_eq!(texels.height(), 2 * BAND_ROWS);
+        let region = AtlasRegion {
+            x: 1,
+            y: 2 * BAND_ROWS - 1,
+            width: 7,
+            height: 3,
+        };
+        assert!(texels.rows(region).all(|row| row == [0; 7]));
+        assert_eq!(texels.rows(region).count(), 3);
+    }
+}

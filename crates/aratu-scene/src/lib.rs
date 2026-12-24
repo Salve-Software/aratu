@@ -12,6 +12,7 @@ mod quad;
 mod rect;
 mod shelves;
 mod store;
+mod texels;
 mod track;
 mod transform;
 
@@ -30,6 +31,7 @@ pub use quad::{Corners, QuadKind, QuadStyle};
 pub use rect::Rect;
 pub use shelves::Shelves;
 pub use store::{GlyphId, PictureId, QuadId, SlotId, Store};
+pub use texels::AtlasTexels;
 pub use track::{Placement, Track};
 pub use transform::Transform;
 
@@ -336,8 +338,8 @@ mod tests {
         for (at, id) in ids.iter().enumerate().skip(7) {
             let [x, y, w, h] = scene[layer].glyphs.style(*id).unwrap().atlas;
             assert_eq!([w, h], [100, 20 + at as u16]);
-            let first = usize::from(y) * 1024 + usize::from(x);
-            assert_eq!(scene.atlas.pixels()[first], at as u8 + 1);
+            let first = scene.atlas.texels().row([x, y].map(u32::from), 1);
+            assert_eq!(first, [at as u8 + 1]);
         }
         assert!(scene[layer].glyphs.is_dirty());
     }

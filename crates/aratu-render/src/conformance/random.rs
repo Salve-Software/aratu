@@ -152,7 +152,8 @@ fn rebuild(scene: &Scene) -> Scene {
     let (width, height) = scene.atlas.size();
     copy.atlas = Atlas::new(width, height);
     let all = copy.atlas.allocate(width, height).expect("as large");
-    copy.atlas.write(all, scene.atlas.pixels());
+    let texels = scene.atlas.texels().rows(all.into()).flatten();
+    copy.atlas.write(all, &texels.copied().collect::<Vec<_>>());
     quadrant_image(&mut copy, 255);
     for id in scene.order() {
         let (from, to) = (&scene[*id], copy.push_layer());

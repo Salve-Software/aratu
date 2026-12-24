@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{
-    Atlas, AtlasRegion, GlyphStyle, Image, ImageStyle, Images, Layer, NativeViewFrame, PictureRun,
-    Placement, QuadStyle, Rect, Scene, SlotRun, Store, Track,
+    Atlas, AtlasRegion, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, NativeViewFrame,
+    PictureRun, Placement, QuadStyle, Rect, Scene, SlotRun, Store, Track,
 };
 use bytemuck::Pod;
 
@@ -47,7 +47,6 @@ pub struct SceneChanges {
     gone: Vec<u32>,
     images: Vec<(u32, Image)>,
     atlas: Option<AtlasPart>,
-    texels: Vec<u8>,
 }
 
 struct LayerPart {
@@ -75,6 +74,7 @@ struct AtlasPart {
     size: (u32, u32),
     fresh: bool,
     region: AtlasRegion,
+    texels: AtlasTexels,
 }
 
 /// The new placement of a layer and the changes of its stores.
@@ -110,7 +110,7 @@ pub struct AtlasChange<'a> {
     pub size: (u32, u32),
     pub fresh: bool,
     pub region: AtlasRegion,
-    pub texels: &'a [u8],
+    pub texels: &'a AtlasTexels,
 }
 
 impl ChangeTracker {
@@ -193,7 +193,6 @@ impl ChangeTracker {
         changes.runs.clear();
         changes.cells.clear();
         changes.shown.clear();
-        changes.texels.clear();
     }
 
     fn collect_removed_images(&mut self, images: &Images, changes: &mut SceneChanges) -> bool {
@@ -258,20 +257,13 @@ impl ChangeTracker {
         let Some(region) = atlas.take_dirty() else {
             return;
         };
-        let (across, width) = (size.0 as usize, region.width as usize);
-        let rows = atlas.pixels().chunks_exact(across);
-        let rows = (rows.skip(region.y as usize)).take(region.height as usize);
-        changes.texels.reserve(width * region.height as usize);
-        for row in rows {
-            let first = region.x as usize;
-            changes.texels.extend_from_slice(&row[first..first + width]);
-        }
-        stats.add(changes.texels.len() as u64);
+        stats.add(u64::from(region.width) * u64::from(region.height));
         self.atlas = Some((size, generation));
         changes.atlas = Some(AtlasPart {
             size,
             fresh,
             region,
+            texels: atlas.texels().clone(),
         });
     }
 }
@@ -407,7 +399,7 @@ impl SceneChanges {
             size: part.size,
             fresh: part.fresh,
             region: part.region,
-            texels: &self.texels,
+            texels: &part.texels,
         })
     }
 
@@ -424,7 +416,6 @@ impl SceneChanges {
             gone: cleared(old.gone),
             images: cleared(old.images),
             atlas: None,
-            texels: cleared(old.texels),
         };
     }
 }

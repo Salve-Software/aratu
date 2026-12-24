@@ -36,21 +36,19 @@ impl SceneMirror {
         }
         let images = (0..).zip(&self.images);
         (message.images).extend(images.filter_map(|(slot, image)| Some((slot, image.clone()?))));
-        let size = self.atlas.size();
-        if size != (0, 0) {
-            let region = AtlasRegion {
-                x: 0,
-                y: 0,
-                width: size.0,
-                height: size.1,
-            };
-            message.texels.extend_from_slice(self.atlas.texels());
-            message.atlas = Some(AtlasPart {
-                size,
-                fresh: true,
-                region,
-            });
-        }
+        let (size, texels) = (self.atlas.size(), self.atlas.texels());
+        let region = AtlasRegion {
+            x: 0,
+            y: 0,
+            width: size.0,
+            height: size.1.min(texels.height()),
+        };
+        message.atlas = (region.height > 0).then(|| AtlasPart {
+            size,
+            fresh: true,
+            region,
+            texels: texels.clone(),
+        });
         message
     }
 }

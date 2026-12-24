@@ -17,22 +17,15 @@ pub(super) fn compose(
     run: RunContent,
     opacities: &mut Vec<u8>,
 ) {
-    let across = atlas.size().0 as usize;
     let [left, top, wide, tall] = region.map(usize::from);
     let Rgba([.., alpha]) = run.color;
     opacities.clear();
     opacities.resize(wide * tall, 0);
     for letter in run.glyphs {
-        let [from_x, from_y, width, height] = letter.region.map(usize::from);
         let [x, y] = letter.at.map(usize::from);
-        let (width, height) = (width.min(wide - x), height.min(tall - y));
-        for row in 0..height {
-            let coverage = &atlas.pixels()[(from_y + row) * across + from_x..][..width];
-            blend_over(
-                &mut opacities[(y + row) * wide + x..][..width],
-                coverage,
-                alpha,
-            );
+        let rows = opacities.chunks_exact_mut(wide).skip(y);
+        for (row, coverage) in rows.zip(atlas.texels().rows(letter.region.into())) {
+            blend_over(&mut row[x..], coverage, alpha);
         }
     }
     for beyond in [top - 1, top + tall] {
