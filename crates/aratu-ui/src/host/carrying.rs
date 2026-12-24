@@ -72,6 +72,9 @@ impl Host {
             if let Some(inside) = self.panes.of_node[node] {
                 self.adopt_pane(scene, inside, to);
                 self.touch_inside(node);
+                if self.panes[inside].node.is_none() {
+                    self.carry_floats_of_region(scene, node, to);
+                }
                 continue;
             }
             let first = pending.len();
@@ -79,6 +82,20 @@ impl Host {
             pending[first..].reverse();
         }
         self.pending.layout = true;
+    }
+
+    fn carry_floats_of_region(&mut self, scene: &mut Scene, region: usize, to: usize) {
+        if self.floats.is_empty() {
+            return;
+        }
+        let mut pending: Vec<usize> = self.nodes.tree.children(region).collect();
+        while let Some(node) = pending.pop() {
+            if self.floats.holds(node) {
+                self.carry(scene, node, to);
+            } else if !self.panes.has_corner(node) {
+                pending.extend(self.nodes.tree.children(node));
+            }
+        }
     }
 
     // What is in a pane with no corner of its own is written from another one now.

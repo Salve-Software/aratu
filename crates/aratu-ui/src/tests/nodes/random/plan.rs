@@ -197,7 +197,14 @@ impl Plan {
             .size(50.0, 40.0),
             Kind::Field => text_input(signal("a field".into())).width(80.0),
             Kind::Hosted => native(NativeView::default()).size(12.0, 10.0),
-            Kind::Region => show(|| true, || row().size(9.0, 11.0).background(COLORS[2])),
+            Kind::Region => show(
+                || true,
+                || {
+                    let badge = row().absolute().left(2.0).top(2.0).size(5.0, 5.0);
+                    let mark = row().size(9.0, 11.0).background(COLORS[2]);
+                    mark.child(badge.background(COLORS[0]))
+                },
+            ),
         }
     }
 

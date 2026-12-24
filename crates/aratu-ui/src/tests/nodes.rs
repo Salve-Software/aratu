@@ -245,6 +245,26 @@ fn what_an_element_shows_goes_along_when_it_moves_late() {
 }
 
 #[test]
+fn what_floats_in_what_an_element_shows_goes_along() {
+    let (mut app, all) = screen();
+    let pages = [scroll(), scroll()].map(|page| Node::new(page.height(100.0)));
+    for page in pages {
+        all.append(page);
+    }
+    let badge = || row().absolute().size(20.0, 20.0).background(BLUE);
+    let content = show(|| true, move || row().child(badge()));
+    let card = Node::new(row().height(40.0).background(RED).child(content));
+    pages[0].append(card);
+    app.settle();
+    pages[1].append(card);
+    app.settle();
+    assert_eq!(quad_at(app.scene(), 10.0, 110.0).1.fill, BLUE);
+    pages[0].remove();
+    app.settle();
+    assert_eq!(quad_at(app.scene(), 10.0, 10.0).1.fill, BLUE);
+}
+
+#[test]
 fn a_selection_goes_along_with_its_text() {
     let (mut app, all) = screen();
     let words = Node::new(text("the crab goes").selectable());
