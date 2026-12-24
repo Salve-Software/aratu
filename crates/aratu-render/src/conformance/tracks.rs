@@ -68,6 +68,51 @@ pub fn a_clip_goes_along_the_track_of_its_layer<S: TestBackend>() {
     assert_eq!(shot.at(24, 8), WHITE, "still cut");
 }
 
+pub fn a_box_that_moves_or_comes_goes_along_the_track<S: TestBackend>() {
+    let growing = |x: f32| Placement {
+        stretch: [x, 0.0],
+        ..at(x)
+    };
+    let way = slow_track(6, growing(0.0), growing(100.0));
+    let (Some(mut stage), Some(track)) = (S::open(160, 16, 1.0), way) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let square = Rect::new(0.0, 0.0, 20.0, 16.0);
+    let first = scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
+    scene.play_track(layer, track);
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(WHITE);
+    assert_eq!(
+        [7, 13, 37, 43].map(|x| shot.at(x, 8)),
+        [WHITE, BLUE, BLUE, WHITE]
+    );
+
+    scene[layer].quads.set_position(first, 40.0, 0.0);
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(WHITE);
+    let there = [47, 53, 77, 83].map(|x| shot.at(x, 8));
+    assert_eq!(there, [WHITE, BLUE, BLUE, WHITE], "40 further");
+
+    let second = Rect::new(90.0, 0.0, 10.0, 16.0);
+    (scene[layer].quads).insert(second, QuadStyle::fill(GREEN));
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(WHITE);
+    let there = [47, 53, 77, 83, 103, 117, 123].map(|x| shot.at(x, 8));
+    assert_eq!(there, [WHITE, BLUE, BLUE, WHITE, GREEN, GREEN, WHITE]);
+
+    scene[layer].place(Placement::default());
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(WHITE);
+    let there = [37, 43, 57, 63, 93, 97, 103].map(|x| shot.at(x, 8));
+    assert_eq!(
+        there,
+        [WHITE, BLUE, BLUE, WHITE, GREEN, GREEN, WHITE],
+        "off the track"
+    );
+}
+
 pub fn a_track_that_ended_leaves_its_layer_at_the_last_place<S: TestBackend>() {
     let (Some(mut stage), Some(track)) = (S::open(80, 16, 1.0), slow_track(61, at(0.0), at(40.0)))
     else {
