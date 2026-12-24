@@ -231,6 +231,14 @@ public final class AratuActivity extends NativeActivity {
         runOnUiThread(() -> editor.showKeyboard());
     }
 
+    void holdKeyboard() {
+        runOnUiThread(() -> insets.holdKeyboard());
+    }
+
+    void releaseKeyboard(boolean visible) {
+        runOnUiThread(() -> insets.releaseKeyboard(visible));
+    }
+
     void moveKeyboard(int inset, float progress, boolean finished) {
         asyncHandler.post(() -> insets.moveKeyboard(inset, progress, finished));
     }

@@ -13,8 +13,8 @@ pub struct EditorState {
     pub composing: Option<[i32; 2]>,
 }
 
-/// A keyboard animation, in pixels. The app drives it when it has no `start`, and has to wait for
-/// the system when it has no `to`.
+/// A keyboard animation, in pixels. The app drives it when it has no `start`, and the keyboard is
+/// held where it is when it has no `to`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyboardMotion {
     pub from: i32,

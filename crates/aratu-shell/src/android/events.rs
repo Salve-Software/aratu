@@ -38,10 +38,12 @@ impl<A: App> Runner<A> {
                 self.insets = Some(insets);
                 self.bottom_bar = Some(bottom_bar);
                 self.keyboard = None;
+                self.keyboard_drag = None;
+                self.thrown_at = None;
                 Some(Input::Resize)
             }
             Event::KeyboardMoving(motion) => {
-                self.start_keyboard_animation(motion);
+                self.keyboard_moving(motion);
                 None
             }
             Event::TextEdited(state) => {

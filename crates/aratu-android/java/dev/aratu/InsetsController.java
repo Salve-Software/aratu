@@ -30,8 +30,7 @@ final class InsetsController {
     private static final int TRACKED_TYPES = BAR_TYPES | WindowInsets.Type.ime();
     private static final long KEYBOARD_MILLIS = 285;
     private static final Interpolator KEYBOARD_CURVE = new PathInterpolator(0.2f, 0, 0, 1);
-    private static final long PAUSE_MILLIS = 3000;
-    private static final int PAUSED = -1;
+    private static final int HELD = -1;
     private static final long DRIVEN_BY_APP = 0;
     private static final int CURVE_POINTS = 129;
 
@@ -73,11 +72,17 @@ final class InsetsController {
 
     void connect() {
         connected = true;
-        reportInsets();
+        reportInsetsAtRest();
     }
 
     boolean isKeyboardVisible() {
-        return keyboardVisible;
+        return control == null ? keyboardVisible : control.targetVisible;
+    }
+
+    private void updateBackGesture() {
+        if (backGesture != null) {
+            backGesture.setEnabled(isKeyboardVisible());
+        }
     }
 
     void setKeyboardVisible(boolean visible) {
@@ -88,8 +93,22 @@ final class InsetsController {
                 || all.isVisible(WindowInsets.Type.ime()) == visible) {
             requestKeyboard(visible);
         } else {
-            control = new KeyboardControl(visible);
+            control = new KeyboardControl(!visible, visible);
             control.acquire();
+        }
+    }
+
+    void holdKeyboard() {
+        if (control == null && keyboardVisible && window.getInsetsController() != null) {
+            control = new KeyboardControl(true, true);
+            control.isHeld = true;
+            control.acquire();
+        }
+    }
+
+    void releaseKeyboard(boolean visible) {
+        if (control != null && control.isHeld) {
+            control.retarget(visible);
         }
     }
 
@@ -104,14 +123,11 @@ final class InsetsController {
     private void update(WindowInsets all) {
         insets = all.getInsets(TRACKED_TYPES);
         keyboardVisible = all.isVisible(WindowInsets.Type.ime());
-        if (backGesture != null) {
-            backGesture.setEnabled(keyboardVisible);
-        }
-        reportInsets();
+        updateBackGesture();
+        reportInsetsAtRest();
     }
 
-    // During an animation the insets are already the final ones.
-    private void reportInsets() {
+    private void reportInsetsAtRest() {
         if (connected && insets != null && control == null && animations.isEmpty()) {
             send(insets);
         }
@@ -218,7 +234,7 @@ final class InsetsController {
                 keyboard = null;
             }
             if (animations.remove(animation)) {
-                asyncHandler.post(InsetsController.this::reportInsets);
+                asyncHandler.post(InsetsController.this::reportInsetsAtRest);
             }
         }
     }
@@ -226,13 +242,14 @@ final class InsetsController {
     private final class KeyboardControl implements WindowInsetsAnimationControlListener {
         private final boolean startsVisible;
         private boolean targetVisible;
+        private boolean isHeld;
         private boolean isMoving;
         private int inset;
         private WindowInsetsAnimationController controller;
 
-        KeyboardControl(boolean visible) {
-            startsVisible = !visible;
-            targetVisible = visible;
+        KeyboardControl(boolean startsVisible, boolean targetVisible) {
+            this.startsVisible = startsVisible;
+            this.targetVisible = targetVisible;
         }
 
         void acquire() {
@@ -245,11 +262,30 @@ final class InsetsController {
         public void onReady(WindowInsetsAnimationController controller, int types) {
             this.controller = controller;
             inset = isMoving ? inset : insetWhen(startsVisible);
-            if (isMoving || (connected && inset != insetWhen(targetVisible))) {
+            if (isHeld) {
+                stayInPlace();
+                reportHeld();
+            } else {
+                goToTarget();
+            }
+        }
+
+        private void goToTarget() {
+            if (connected && (isMoving || inset != insetWhen(targetVisible))) {
                 animate();
             } else {
                 finish();
             }
+        }
+
+        // The system hides a keyboard that is under control and was not placed yet.
+        private void stayInPlace() {
+            controller.setInsetsAndAlpha(Insets.of(0, 0, 0, inset), 1, 0);
+        }
+
+        private void reportHeld() {
+            isMoving = true;
+            reportKeyboardMotion(inset, HELD, DRIVEN_BY_APP, 0, KEYBOARD_CURVE);
         }
 
         private int insetWhen(boolean visible) {
@@ -271,8 +307,10 @@ final class InsetsController {
         }
 
         void retarget(boolean visible) {
-            if (targetVisible != visible) {
+            if (isHeld || targetVisible != visible) {
+                isHeld = false;
                 targetVisible = visible;
+                updateBackGesture();
                 if (controller != null) {
                     animate();
                 }
@@ -281,8 +319,8 @@ final class InsetsController {
 
         // The system drops a hidden keyboard after half a second, even one that is coming back.
         void onControllableTypesChanged() {
-            if (controller != null && targetVisible && !keyboardVisible) {
-                reportKeyboardMotion(inset, PAUSED, DRIVEN_BY_APP, PAUSE_MILLIS, KEYBOARD_CURVE);
+            if (controller != null && !isHeld && targetVisible && !keyboardVisible) {
+                reportHeld();
                 acquire();
             }
         }
@@ -315,7 +353,7 @@ final class InsetsController {
             boolean isCurrent = control == this && ended == controller;
             if (isCurrent) {
                 control = null;
-                asyncHandler.post(InsetsController.this::reportInsets);
+                asyncHandler.post(InsetsController.this::reportInsetsAtRest);
             }
             return isCurrent;
         }

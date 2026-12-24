@@ -79,7 +79,7 @@ impl<A: App> Runner<A> {
             MotionAction::Move => {
                 for index in 0..event.pointer_count() {
                     let (x, y, pointer) = at(index);
-                    self.dispatch_at(Input::Move { x, y, pointer }, time);
+                    self.dispatch_touch(Input::Move { x, y, pointer }, time);
                 }
                 return InputStatus::Handled;
             }
@@ -100,7 +100,7 @@ impl<A: App> Runner<A> {
             }
             _ => return InputStatus::Unhandled,
         };
-        self.dispatch_at(input, time);
+        self.dispatch_touch(input, time);
         InputStatus::Handled
     }
 

@@ -22,6 +22,8 @@ mod editor_mirror;
 mod haptic;
 #[cfg(any(target_os = "android", test))]
 mod keyboard_animation;
+#[cfg(any(target_os = "android", test))]
+mod keyboard_drag;
 mod locale;
 mod native;
 mod session;

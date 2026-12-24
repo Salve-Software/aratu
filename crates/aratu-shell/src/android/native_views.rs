@@ -139,6 +139,6 @@ impl<A: App> Runner<A> {
             TouchPhase::Up => Input::Up { x, y, pointer },
             TouchPhase::Cancel => Input::Cancel,
         };
-        self.dispatch_at(input, touch.time);
+        self.dispatch_touch(input, touch.time);
     }
 }

@@ -21,6 +21,9 @@ impl KeyboardAnimation {
         } else {
             gone.as_millis() as f32 / 1000.0
         };
+        if self.duration.is_zero() {
+            return 1.0;
+        }
         (gone / self.duration.as_secs_f32()).clamp(0.0, 1.0)
     }
 

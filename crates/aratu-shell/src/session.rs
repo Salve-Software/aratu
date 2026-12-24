@@ -7,8 +7,8 @@ use crate::native::NativeViewChange;
 use crate::stats::{FrameSample, Report};
 use crate::trace::{self, in_span};
 use crate::{
-    Access, AccessAction, App, Appearance, Config, Cx, Input, Requests, TextInput, Tick, View,
-    Waker,
+    Access, AccessAction, App, Appearance, Config, Cx, Input, Pointer, Requests, TextInput, Tick,
+    View, Waker,
 };
 
 const ACCESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -236,6 +236,14 @@ impl<A: App> Session<A> {
     )]
     pub(crate) fn can_drag_around(&mut self, view: u32, travel: [f32; 2]) -> bool {
         self.app.can_drag_around(view, travel)
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "ios", target_os = "android")),
+        expect(dead_code, reason = "a desktop has no soft keyboard")
+    )]
+    pub(crate) fn keyboard_reach(&mut self, pointer: Pointer, to: [f32; 2]) -> Option<f32> {
+        self.app.keyboard_reach(pointer, to)
     }
 
     #[cfg_attr(

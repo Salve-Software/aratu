@@ -96,6 +96,17 @@ impl Bridge {
         self.send(jni_str!("showKeyboard"), jni_sig!("()V"), &[]);
     }
 
+    /// Asks for the keyboard, to move it with a finger. A `KeyboardMoving` tells when it is held.
+    pub fn hold_keyboard(&self) {
+        self.send(jni_str!("holdKeyboard"), jni_sig!("()V"), &[]);
+    }
+
+    /// Lets a held keyboard go on to be whole, or to leave.
+    pub fn release_keyboard(&self, visible: bool) {
+        let visible = [JValue::Bool(visible)];
+        self.send(jni_str!("releaseKeyboard"), jni_sig!("(Z)V"), &visible);
+    }
+
     /// Moves a keyboard that the app drives, and presents the frame that goes with it.
     pub fn move_keyboard(&self, inset: i32, progress: f32, finished: bool) {
         self.send(

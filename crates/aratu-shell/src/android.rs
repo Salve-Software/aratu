@@ -4,6 +4,7 @@ mod access;
 mod events;
 mod input;
 mod keyboard;
+mod keyboard_drag;
 mod native_views;
 mod painter;
 mod requests;
@@ -18,12 +19,14 @@ use aratu_scene::Rgba;
 
 use crate::access_ids::AccessIds;
 use crate::editor_mirror::EditorMirror;
-use crate::keyboard_animation::{KeyboardAnimation, RefreshPeriod};
+use crate::keyboard_animation::RefreshPeriod;
+use crate::keyboard_drag::KeyboardDrag;
 use crate::native::NativeViewChange;
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::surroundings::SurroundingsOfViews;
 use crate::{App, AppState, Appearance, Config, Error, Input, Insets, View, Waker};
+use keyboard::MovingKeyboard;
 use native_views::to_native_placements;
 use painter::Painter;
 
@@ -78,6 +81,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         draw_now: false,
         frame_started: None,
         keyboard: None,
+        keyboard_drag: None,
+        thrown_at: None,
         drawn_for: Instant::now(),
         refresh_period: RefreshPeriod::default(),
         mirror: EditorMirror::default(),
@@ -145,7 +150,9 @@ struct Runner<A> {
     last_view: Option<View>,
     draw_now: bool,
     frame_started: Option<Instant>,
-    keyboard: Option<KeyboardAnimation>,
+    keyboard: Option<MovingKeyboard>,
+    keyboard_drag: Option<KeyboardDrag>,
+    thrown_at: Option<f32>,
     drawn_for: Instant,
     refresh_period: RefreshPeriod,
     mirror: EditorMirror,
@@ -235,8 +242,8 @@ impl<A: App> Runner<A> {
         let [width, height] = size.map(|side| side as f32 / scale);
         let mut covered = self.insets_in(size.map(|side| side as i32));
         let bottom_bar = self.bottom_bar.unwrap_or(covered[3]);
-        if let Some(slide) = &self.keyboard {
-            covered[3] = slide.inset_at(self.drawn_for);
+        if let Some(moving) = &self.keyboard {
+            covered[3] = moving.inset_at(self.drawn_for);
         }
         let [left, top, right, bottom] = covered.map(|pixels| pixels.max(0) as f32 / scale);
         View {
@@ -342,11 +349,7 @@ impl<A: App> Runner<A> {
     }
 
     fn close(&mut self) {
-        if let Some(slide) = self.keyboard.take_if(|slide| slide.is_driven)
-            && let Some(bridge) = &self.bridge
-        {
-            bridge.move_keyboard(slide.to, 1.0, true);
-        }
+        self.finish_keyboard();
         if self.window.take().is_some() {
             self.painter.detach_window();
         }
