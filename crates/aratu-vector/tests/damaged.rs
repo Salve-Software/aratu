@@ -5,7 +5,8 @@ use aratu_vector::{Drawing, Rasterizer};
 
 const EVERYTHING: &str = r##"<?xml version="1.0"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-  <style>.line { stroke: #f00; stroke-width: 2 } .sun { fill: url(#light) }</style>
+  <style>/* a */ @media print { .sun { fill: red } } .line { stroke: #f00; stroke-width: 2 }
+    circle.sun, #none { fill: url(#light) }</style>
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1" spreadMethod="reflect">
       <stop offset="0" stop-color="#14948a" stop-opacity=".5"/><stop offset="100%" stop-color="blue"/>
@@ -33,6 +34,7 @@ const EVERYTHING: &str = r##"<?xml version="1.0"?>
   </g>
   <g clip-path="url(#round)" opacity=".7"><use href="#leaf" fill="navy"/>
     <path d="M3 3h9l4 9z" clip-path="url(#half)" mask="url(#soft)"/></g>
+  <svg x="5%" width="60%" height="9" viewBox="0 0 4 4"><circle r="50%" fill="hsla(9 9% 9%/.5)"/></svg>
   <circle cx="17" cy="7" r="5" stroke="red" mask="url(#hole)"/>
   <use href="#leaf" x="4" y="4" width="6" height="6" fill="green"/>
 </svg>"##;
@@ -40,7 +42,7 @@ const EVERYTHING: &str = r##"<?xml version="1.0"?>
 #[test]
 fn a_damaged_drawing_is_painted_or_refused() {
     let whole = Drawing::parse(EVERYTHING).expect("a drawing");
-    assert_eq!((whole.items.len(), whole.gradients.len()), (10, 2));
+    assert_eq!((whole.items.len(), whole.gradients.len()), (11, 2));
     read_damaged_text(EVERYTHING, |copy| {
         let Some(drawing) = Drawing::parse(copy) else {
             return;

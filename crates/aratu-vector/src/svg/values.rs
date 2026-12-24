@@ -1,7 +1,7 @@
 //! The values of attributes: lengths, fractions, references and transforms.
 
-use crate::Affine;
 use crate::numbers::{Reader, leading_number};
+use crate::{Affine, Point};
 
 pub(super) fn parse_length(value: &str, whole: f32) -> Option<f32> {
     let length = leading_number(value)?;
@@ -10,6 +10,10 @@ pub(super) fn parse_length(value: &str, whole: f32) -> Option<f32> {
     } else {
         length
     })
+}
+
+pub(super) fn diagonal([across, down]: Point) -> f32 {
+    across.hypot(down) / std::f32::consts::SQRT_2
 }
 
 pub(super) fn parse_fraction(value: &str) -> Option<f32> {

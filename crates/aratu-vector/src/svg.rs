@@ -11,13 +11,14 @@ mod values;
 
 use defined::Definitions;
 use shapes::read_shape;
-use style::PaintStyle;
+use style::{Effects, PaintStyle};
 use tags::{Kind, Tag, Tags};
+use values::parse_length;
 
 use crate::bounds::Bounds;
-use crate::drawing::fit_transform;
 use crate::numbers::{Reader, leading_number};
-use crate::{Affine, Drawing, Group, Item, Point};
+use crate::path::push_rect;
+use crate::{Affine, Drawing, Group, Item, Paint, Point, Shape, StencilKind};
 
 const MAX_DEPTH: u32 = 48;
 const MAX_TAGS: u32 = 20_000;
@@ -44,7 +45,17 @@ impl<'a> SvgReader<'a> {
             return;
         }
         self.tags_left -= 1;
-        let (style, effects) = around.inherit(&tag, &self.defined);
+        let (mut style, mut effects) = around.inherit(&tag, &self.defined);
+        if tag.name == "svg" && deep > 0 {
+            let [across, down] = around.viewport;
+            let side = |name, whole, unless: f32| {
+                let given = tag.get(name).and_then(|value| parse_length(value, whole));
+                given.unwrap_or(unless * whole)
+            };
+            let corner = [side("x", across, 0.0), side("y", down, 0.0)];
+            let size = [side("width", across, 1.0), side("height", down, 1.0)];
+            effects.window = Some(style.enter(&tag, corner, size));
+        }
         let first = out.len();
         if tag.name == "use" {
             self.read_use(&tag, &style, deep, out);
@@ -53,21 +64,38 @@ impl<'a> SvgReader<'a> {
         if tag.kind == Kind::Open {
             self.read_children(rest, &style, deep, out);
         }
-        if effects.opacity < 1.0 || effects.clip.is_some() || effects.mask.is_some() {
-            let mut group = Group {
-                items: out.split_off(first),
-                area: None,
-                stencils: Vec::new(),
-                opacity: effects.opacity,
-            };
-            if let Some(name) = effects.clip {
-                self.clip(&mut group, name, &style, deep);
-            }
-            if let Some(name) = effects.mask {
-                self.mask(&mut group, name, &style, deep);
-            }
-            push_group(group, out);
+        self.finish_group(effects, &style, first, deep, out);
+    }
+
+    fn finish_group(
+        &mut self,
+        effects: Effects,
+        style: &PaintStyle,
+        first: usize,
+        deep: u32,
+        out: &mut Vec<Item>,
+    ) {
+        if effects.is_none() {
+            return;
         }
+        let mut group = Group {
+            items: out.split_off(first),
+            area: None,
+            stencils: Vec::new(),
+            opacity: effects.opacity,
+        };
+        if let Some(window) = effects.window.filter(|_| !effects.overflows) {
+            self.cut(&mut group, vec![Item::Shape(window)], StencilKind::Alpha);
+        }
+        let mut outside = style.clone();
+        outside.map = effects.map;
+        if let Some(name) = effects.clip {
+            self.clip(&mut group, name, &outside, deep);
+        }
+        if let Some(name) = effects.mask {
+            self.mask(&mut group, name, &outside, deep);
+        }
+        push_group(group, out);
     }
 
     fn view_size(&self) -> Point {
@@ -93,7 +121,7 @@ impl<'a> SvgReader<'a> {
 
     fn read_shape(&mut self, tag: &Tag<'a>, style: &PaintStyle, out: &mut Vec<Item>) {
         let mut steps = Vec::new();
-        read_shape(tag, &mut steps);
+        read_shape(tag, style.viewport, &mut steps);
         if steps.is_empty() || style.hidden {
             return;
         }
@@ -110,19 +138,25 @@ impl<'a> SvgReader<'a> {
         let Some(mut named) = named.filter(|_| deep < MAX_DEPTH) else {
             return;
         };
-        let side = |name| tag.get(name).and_then(leading_number);
-        let place = ["x", "y"].map(|name| side(name).unwrap_or(0.0));
+        let [across, down] = around.viewport;
+        let side = |name, whole| tag.get(name).and_then(|value| parse_length(value, whole));
         let mut style = around.clone();
-        style.map = style.map.after(&Affine::translate(place));
-        if let Some((origin, size)) = named.tag.get("viewBox").and_then(|_| view_box(&named.tag)) {
-            let [across, down] = self.view_size();
-            let room = [
-                side("width").unwrap_or(across),
-                side("height").unwrap_or(down),
-            ];
-            style.map = style.map.after(&fit_transform(origin, size, room));
+        let corner = [side("x", across), side("y", down)].map(Option::unwrap_or_default);
+        style.map = style.map.after(&Affine::translate(corner));
+        if named.tag.name != "symbol" {
+            return self.read_element(named.tag, &mut named.rest, &style, deep + 1, out);
         }
-        self.read_element(named.tag, &mut named.rest, &style, deep + 1, out);
+        let size = [
+            side("width", across).unwrap_or(across),
+            side("height", down).unwrap_or(down),
+        ];
+        let (mut inside, mut effects) = style.inherit(&named.tag, &self.defined);
+        effects.window = Some(inside.enter(&named.tag, [0.0; 2], size));
+        let first = out.len();
+        if named.tag.kind == Kind::Open {
+            self.read_children(&mut named.rest, &inside, deep + 1, out);
+        }
+        self.finish_group(effects, &inside, first, deep + 1, out);
     }
 }
 
@@ -166,7 +200,7 @@ impl Drawing {
     pub fn parse(svg: &str) -> Option<Self> {
         let mut tags = Tags(svg);
         let root = tags.find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
-        let (origin, size) = view_box(&root)?;
+        let (origin, size) = view_box(&root).or_else(|| given_size(&root))?;
         let defined = Definitions::read(svg);
         let gradients = defined.gradients(size);
         let mut items = Vec::new();
@@ -176,7 +210,8 @@ impl Drawing {
             tags_left: MAX_TAGS,
             steps_left: MAX_STEPS,
         };
-        reader.read_element(root, &mut tags, &PaintStyle::default(), 0, &mut items);
+        let around = PaintStyle::new(Affine::default(), size);
+        reader.read_element(root, &mut tags, &around, 0, &mut items);
         Some(Self {
             origin,
             size,
@@ -186,27 +221,42 @@ impl Drawing {
     }
 }
 
-fn view_box(svg: &Tag) -> Option<(Point, Point)> {
-    let given = |name| {
-        svg.get(name)
-            .filter(|value| !value.ends_with('%'))
-            .and_then(leading_number)
+fn view_box(tag: &Tag) -> Option<(Point, Point)> {
+    let [x, y, width, height] = Reader::new(tag.get("viewBox")?).numbers()?;
+    is_size([width, height]).then_some(([x, y], [width, height]))
+}
+
+fn given_size(svg: &Tag) -> Option<(Point, Point)> {
+    let side = |name| {
+        let given = svg.get(name).filter(|value| !value.ends_with('%'));
+        given.and_then(leading_number)
     };
-    let (origin, size) = match svg
-        .get("viewBox")
-        .and_then(|value| Reader::new(value).numbers())
-    {
-        Some([x, y, width, height]) => ([x, y], [width, height]),
-        None => ([0.0; 2], [given("width")?, given("height")?]),
-    };
-    let is_side = |side: &f32| side.is_finite() && *side > 0.0;
-    size.iter().all(is_side).then_some((origin, size))
+    let size = [side("width")?, side("height")?];
+    is_size(size).then_some(([0.0; 2], size))
+}
+
+fn is_size(size: Point) -> bool {
+    size.iter().all(|side| side.is_finite() && *side > 0.0)
+}
+
+fn solid_box(corner: Point, size: Point, map: Affine) -> Shape {
+    let mut steps = Vec::new();
+    push_rect(corner, size, [0.0; 2], &mut steps);
+    Shape {
+        steps,
+        map,
+        stroke: None,
+        even_odd: false,
+        paint: Paint::Ink,
+        opacity: 1.0,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Cap, Join, Paint, Rasterizer, Shape};
+    use crate::drawing::fit_transform;
+    use crate::{Cap, Join, Rasterizer};
 
     const CHECK: &str = r#"<?xml version="1.0"?>
         <!-- a > in a comment, and a <path d="M0 0"/> -->
@@ -389,6 +439,56 @@ mod tests {
                 (black, 1.0, [7.0, 3.0]),
             ]
         );
+    }
+
+    #[test]
+    fn a_drawing_in_a_drawing_has_a_view_of_its_own() {
+        let inner = "x='2' y='1' width='50%' height='4' viewBox='0 0 2 2'";
+        for (tags, shown) in [
+            (format!("<svg {inner}><path d='M0 0h9v9z'/></svg>"), true),
+            (
+                format!("<svg {inner} overflow='visible'><path d='M0 0h9v9z'/></svg>"),
+                false,
+            ),
+            (format!("<svg {inner}><path d='M0 0h1v1z'/></svg>"), false),
+            (
+                "<symbol id='a' viewBox='0 0 2 2'><path d='M0 0h9v9z'/></symbol>
+                 <use href='#a' x='2' y='1' width='5' height='40%'/>"
+                    .to_owned(),
+                true,
+            ),
+        ] {
+            let items = read(&tags);
+            let (shapes, area) = match &items[..] {
+                [Item::Group(group)] => (&group.items[..], group.area),
+                shapes => (shapes, None),
+            };
+            let [Item::Shape(shape)] = shapes else {
+                panic!("{tags}: {items:?}")
+            };
+            assert_eq!(shape.map.apply([1.0, 1.0]), [4.5, 3.0], "{tags}");
+            assert_eq!(area, shown.then_some([[2.0, 1.0], [7.0, 5.0]]), "{tags}");
+        }
+    }
+
+    #[test]
+    fn a_length_may_be_a_part_of_the_view() {
+        let svg = "<svg viewBox='0 0 30 40'><rect x='10%' width='100%' height='50%'/>
+            <line x2='50%' y2='50%' stroke='red'/><circle cx='50%' cy='50%' r='10%'/>
+            <svg width='50%' height='50%'><rect width='100%' height='100%'/></svg></svg>";
+        let items = Drawing::parse(svg).expect("a drawing").items;
+        let bounds = items.iter().map(|item| {
+            let bounds = item.bounds(&Affine::default()).expect("a shape");
+            bounds.map(|corner| corner.map(f32::round))
+        });
+        let wanted = [
+            [[3.0, 0.0], [33.0, 20.0]],
+            [[0.0, 0.0], [15.0, 20.0]],
+            [[-2.0, -2.0], [17.0, 22.0]],
+            [[11.0, 16.0], [19.0, 24.0]],
+            [[0.0, 0.0], [15.0, 20.0]],
+        ];
+        assert_eq!(bounds.collect::<Vec<_>>(), wanted);
     }
 
     #[test]

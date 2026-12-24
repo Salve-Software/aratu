@@ -3,14 +3,25 @@
 use super::defined::Definitions;
 use super::tags::Tag;
 use super::values::{parse_dashes, parse_fraction, parse_reference, parse_transform};
+use super::{solid_box, view_box};
+use crate::drawing::fit_transform;
 use crate::numbers::leading_number;
-use crate::{Affine, Cap, Item, Join, Paint, PathCommand, Shape, Stroke};
+use crate::{Affine, Cap, Item, Join, Paint, PathCommand, Point, Shape, Stroke};
 
 pub(super) struct Effects<'a> {
     pub opacity: f32,
     pub clip: Option<&'a str>,
     pub mask: Option<&'a str>,
     pub is_alpha_mask: bool,
+    pub overflows: bool,
+    pub window: Option<Shape>,
+    pub map: Affine,
+}
+
+impl Effects<'_> {
+    pub(super) fn is_none(&self) -> bool {
+        self.opacity >= 1.0 && self.clip.is_none() && self.mask.is_none() && self.window.is_none()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -25,10 +36,11 @@ pub(super) struct PaintStyle {
     is_clip_even_odd: bool,
     pub(super) hidden: bool,
     pub(super) map: Affine,
+    pub(super) viewport: Point,
 }
 
-impl Default for PaintStyle {
-    fn default() -> Self {
+impl PaintStyle {
+    pub(super) fn new(map: Affine, viewport: Point) -> Self {
         Self {
             fill: Some((Paint::Color([0; 3]), 1.0)),
             line: None,
@@ -39,18 +51,27 @@ impl Default for PaintStyle {
             is_clip: false,
             is_clip_even_odd: false,
             hidden: false,
-            map: Affine::default(),
+            map,
+            viewport,
         }
     }
-}
 
-impl PaintStyle {
-    pub(super) fn of_clip(map: Affine) -> Self {
+    pub(super) fn of_clip(map: Affine, viewport: Point) -> Self {
         Self {
             is_clip: true,
-            map,
-            ..Self::default()
+            ..Self::new(map, viewport)
         }
+    }
+
+    pub(super) fn enter(&mut self, tag: &Tag, corner: Point, size: Point) -> Shape {
+        let window = solid_box(corner, size, self.map);
+        self.map = self.map.after(&Affine::translate(corner));
+        self.viewport = size;
+        if let Some((origin, view_size)) = view_box(tag) {
+            self.map = self.map.after(&fit_transform(origin, view_size, size));
+            self.viewport = view_size;
+        }
+        window
     }
 
     pub(super) fn inherit<'a>(
@@ -64,6 +85,9 @@ impl PaintStyle {
             clip: None,
             mask: None,
             is_alpha_mask: false,
+            overflows: false,
+            window: None,
+            map: self.map,
         };
         for (name, value) in defined.attributes(tag) {
             match name {
@@ -72,9 +96,11 @@ impl PaintStyle {
                 "clip-path" => effects.clip = parse_reference(value),
                 "mask" => effects.mask = parse_reference(value),
                 "mask-type" => effects.is_alpha_mask = value == "alpha",
+                "overflow" => effects.overflows = value == "visible",
                 _ => style.set(name, value, defined),
             }
         }
+        effects.map = style.map;
         (style, effects)
     }
 

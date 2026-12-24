@@ -7,8 +7,7 @@ use super::MAX_DEPTH;
 use super::colors::{CssColor, parse_color};
 use super::rules::Rules;
 use super::tags::{Kind, Tag, Tags};
-use super::values::{parse_fraction, parse_reference, parse_transform};
-use crate::numbers::leading_number;
+use super::values::{diagonal, parse_fraction, parse_length, parse_reference, parse_transform};
 use crate::{Affine, Color, ColorStops, Gradient, Paint, Point, Shader, Spread};
 
 pub(super) struct Definitions<'a> {
@@ -145,15 +144,11 @@ impl<'a> Definitions<'a> {
         let of_box = attribute("gradientUnits") != Some("userSpaceOnUse");
         let place = |name, of: f32, unless: f32| {
             let whole = if of_box { 1.0 } else { of };
-            let value = attribute(name).unwrap_or_default();
-            if value.ends_with('%') {
-                parse_fraction(value).unwrap_or(unless) * whole
-            } else {
-                leading_number(value).unwrap_or(unless * whole)
-            }
+            let given = attribute(name).and_then(|value| parse_length(value, whole));
+            given.unwrap_or(unless * whole)
         };
         let [across, down] = size;
-        let diagonal = across.hypot(down) / std::f32::consts::SQRT_2;
+        let diagonal = diagonal(size);
         let stops = self.referenced(named).find(|named| !named.stops.is_empty());
         let mut line = ColorStops {
             stops: Vec::new(),

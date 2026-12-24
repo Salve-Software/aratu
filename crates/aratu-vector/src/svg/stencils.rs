@@ -4,9 +4,9 @@ use super::defined::Named;
 use super::style::PaintStyle;
 use super::tags::Tag;
 use super::values::parse_length;
-use super::{MAX_DEPTH, SvgReader};
+use super::{MAX_DEPTH, SvgReader, solid_box};
 use crate::bounds::{Bounds, around, contains, intersection, union};
-use crate::path::{flatten_path, push_rect};
+use crate::path::flatten_path;
 use crate::{Affine, Group, Item, Paint, Point, Shape, Stencil, StencilKind};
 
 const PARTS_OF_A_CURVE: f32 = 16.0;
@@ -22,7 +22,7 @@ impl<'a> SvgReader<'a> {
             return group.items.clear();
         };
         let mut items = Vec::new();
-        let inside = PaintStyle::of_clip(map);
+        let inside = PaintStyle::of_clip(map, style.viewport);
         self.read_element(clip.tag, &mut clip.rest, &inside, deep + 1, &mut items);
         self.cut(group, items, StencilKind::Alpha);
     }
@@ -32,13 +32,13 @@ impl<'a> SvgReader<'a> {
             return;
         };
         let is_of_box = mask.tag.get("maskContentUnits") == Some(OF_BOX);
-        let region = self.mask_region(&mask.tag, &style.map, group);
+        let region = mask_region(&mask.tag, style, group);
         let (Some(map), Some(region)) = (units(is_of_box, &style.map, group), region) else {
             return group.items.clear();
         };
         self.cut(group, vec![Item::Shape(region)], StencilKind::Alpha);
 
-        let inside = self.style_where_defined(&mask, map);
+        let inside = self.style_where_defined(&mask, map, style.viewport);
         let (_, effects) = inside.inherit(&mask.tag, &self.defined);
         let kind = if effects.is_alpha_mask {
             StencilKind::Alpha
@@ -55,8 +55,8 @@ impl<'a> SvgReader<'a> {
         (named.tag.name == tag && deep < MAX_DEPTH).then_some(named)
     }
 
-    fn style_where_defined(&self, named: &Named<'a>, map: Affine) -> PaintStyle {
-        let mut style = PaintStyle::default();
+    fn style_where_defined(&self, named: &Named<'a>, map: Affine, viewport: Point) -> PaintStyle {
+        let mut style = PaintStyle::new(map, viewport);
         for tag in self.defined.tags_around(named) {
             (style, _) = style.inherit(&tag, &self.defined);
         }
@@ -65,32 +65,7 @@ impl<'a> SvgReader<'a> {
         style
     }
 
-    fn mask_region(&self, mask: &Tag, map: &Affine, group: &Group) -> Option<Shape> {
-        let is_of_box = mask.get("maskUnits") != Some("userSpaceOnUse");
-        let [width, height] = if is_of_box {
-            [1.0; 2]
-        } else {
-            self.view_size()
-        };
-        let side = |name, whole: f32, unless: f32| {
-            let given = mask.get(name).and_then(|value| parse_length(value, whole));
-            given.unwrap_or(unless * whole)
-        };
-        let corner = [side("x", width, -0.1), side("y", height, -0.1)];
-        let size = [side("width", width, 1.2), side("height", height, 1.2)];
-        let mut steps = Vec::new();
-        push_rect(corner, size, [0.0; 2], &mut steps);
-        Some(Shape {
-            steps,
-            map: units(is_of_box, map, group)?,
-            stroke: None,
-            even_odd: false,
-            paint: Paint::Ink,
-            opacity: 1.0,
-        })
-    }
-
-    fn cut(&self, group: &mut Group, items: Vec<Item>, kind: StencilKind) {
+    pub(super) fn cut(&self, group: &mut Group, items: Vec<Item>, kind: StencilKind) {
         let shown = group.bounds(&Affine::default());
         let shown = shown.and_then(|bounds| intersection(bounds, self.view));
         let Some(shown) = shown.filter(|_| !items.is_empty()) else {
@@ -118,6 +93,19 @@ impl<'a> SvgReader<'a> {
             None => group.items.clear(),
         }
     }
+}
+
+fn mask_region(mask: &Tag, style: &PaintStyle, group: &Group) -> Option<Shape> {
+    let is_of_box = mask.get("maskUnits") != Some("userSpaceOnUse");
+    let [width, height] = if is_of_box { [1.0; 2] } else { style.viewport };
+    let side = |name, whole: f32, unless: f32| {
+        let given = mask.get(name).and_then(|value| parse_length(value, whole));
+        given.unwrap_or(unless * whole)
+    };
+    let corner = [side("x", width, -0.1), side("y", height, -0.1)];
+    let size = [side("width", width, 1.2), side("height", height, 1.2)];
+    let map = units(is_of_box, &style.map, group)?;
+    Some(solid_box(corner, size, map))
 }
 
 fn units(are_of_box: bool, map: &Affine, group: &Group) -> Option<Affine> {
