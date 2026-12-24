@@ -103,11 +103,8 @@ impl Host {
         node: usize,
         (image, part): (ImageId, Rect),
         sketch: &Sketch,
-        scale: f32,
     ) -> Option<(ImageId, Rect)> {
-        self.forget_last_sketch(scene, |last| {
-            last.node != node || last.painted.scale() != scale
-        });
+        self.forget_last_sketch(scene, |last| last.node != node);
         let last = self.pictures.last_sketch.take()?;
         let (before, now) = (&last.sketch.drawing, &sketch.drawing);
         let rasterizer = &mut self.pictures.rasterizer;

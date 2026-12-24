@@ -253,8 +253,8 @@ impl Host {
         else {
             return false;
         };
-        let (image, scale) = ((*image, *part), f32::from_bits(*scale));
-        let Some((image, part)) = self.repaint_sketch(scene, node, image, &sketch, scale) else {
+        let image = (*image, *part);
+        let Some((image, part)) = self.repaint_sketch(scene, node, image, &sketch) else {
             return false;
         };
         let pictures = &mut self.pictures;

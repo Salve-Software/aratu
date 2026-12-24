@@ -6,7 +6,9 @@ use crate::canvas::{Canvas, Path, Stroke, canvas};
 use aratu_scene::Scene;
 
 use crate::host::{flush, sketches};
-use crate::{Corners, Element, Gradient, Headless, Rect, Rgba, column, mount, row, scroll, signal};
+use crate::{
+    Corners, Element, Gradient, Headless, Rect, Rgba, Signal, column, mount, row, scroll, signal,
+};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -145,6 +147,32 @@ fn a_part_that_moves_leaves_the_rest_as_if_it_were_drawn_anew() {
             .zip(anew.pixels().into_owned());
         let most = pairs.map(|(one, other)| one.abs_diff(other)).max();
         assert!(most <= Some(1), "at {at}: off by {most:?}");
+    }
+}
+
+#[test]
+fn canvases_that_change_in_turns_do_not_mix_their_pictures() {
+    let bar = |place: Signal<f32>| {
+        let bar = canvas(move |canvas| {
+            let bar = Rect::new(place.get(), 0.0, 6.0, 20.0);
+            canvas.fill(&Path::rect(bar), RED);
+        });
+        bar.size(60.0, 20.0)
+    };
+    let both = move |places: [Signal<f32>; 2]| {
+        let [above, below] = places.map(bar);
+        show(move || column().child(above).child(below))
+    };
+    let places = [signal(0.0), signal(0.0)];
+    let mut app = both(places);
+    let mut turns = Vec::new();
+    for step in 1..9 {
+        places[step % 2].set(step as f32 * 6.0);
+        app.advance(0.01);
+        turns.push((places.map(Signal::get), app.picture()));
+    }
+    for (places, picture) in turns {
+        assert_eq!(picture, both(places.map(signal)).picture(), "{places:?}");
     }
 }
 
