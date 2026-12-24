@@ -84,7 +84,7 @@ static UITouch *touchDown(UIWindow *window, CGPoint point) {
     return touch;
 }
 
-static void tap(UIWindow *window, CGPoint point) {
+__attribute__((unused)) static void tap(UIWindow *window, CGPoint point) {
     enum { SHORT_TOUCH = 70000 };
     __block UITouch *touch;
     dispatch_sync(dispatch_get_main_queue(), ^{

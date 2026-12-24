@@ -129,6 +129,15 @@ pub trait Host {
         false
     }
     fn touch(&mut self, touch: Touch);
+    /// Returns whether the app wants each point that a finger goes through.
+    fn follows_closely(&self, finger: u32) -> bool {
+        let _ = finger;
+        false
+    }
+    /// The points that a finger followed closely went through, each with its time.
+    fn traced(&mut self, finger: u32, points: &[([f32; 2], Instant)]) {
+        let _ = (finger, points);
+    }
     /// Returns the native view at a point, and the point in its coordinates.
     fn native_view_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {
         let _ = at;

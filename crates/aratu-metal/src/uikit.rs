@@ -8,6 +8,7 @@ mod keyboard;
 mod keyboard_drag;
 mod loupe;
 mod menu;
+mod pen;
 mod scenes;
 mod scroller;
 mod view;
@@ -26,6 +27,7 @@ pub use editor::{edit, stop_editing};
 pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
+pub use pen::set_shows_sooner;
 pub use scenes::run;
 
 /// How UIKit edits a field: its `UIKeyboardType`, autocorrection, secure entry and lines.

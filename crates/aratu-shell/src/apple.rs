@@ -64,6 +64,8 @@ struct State<A> {
     wake_at: Option<Instant>,
     announce_at: Option<Instant>,
     idle_at: Option<Instant>,
+    #[cfg(target_os = "ios")]
+    drawing: ios::DrawingFingers,
 }
 
 fn schedule_timer(scheduled: &mut Option<Instant>, at: Instant) {
@@ -97,6 +99,8 @@ impl<A: App> State<A> {
             wake_at: None,
             announce_at: None,
             idle_at: None,
+            #[cfg(target_os = "ios")]
+            drawing: ios::DrawingFingers::default(),
         }
     }
 
@@ -378,6 +382,18 @@ impl<A: App> Host for State<A> {
             TouchPhase::Cancelled => Input::Cancel,
         };
         self.deliver_at(input, touch.time);
+        #[cfg(target_os = "ios")]
+        self.update_followed(pointer, touch.phase);
+    }
+
+    #[cfg(target_os = "ios")]
+    fn follows_closely(&self, finger: u32) -> bool {
+        self.drawing.has(Pointer::Touch(finger))
+    }
+
+    #[cfg(target_os = "ios")]
+    fn traced(&mut self, finger: u32, points: &[([f32; 2], Instant)]) {
+        self.trace(Pointer::Touch(finger), points);
     }
 
     fn native_view_at(&mut self, at: [f32; 2]) -> Option<(MountedView, [f32; 2])> {

@@ -111,8 +111,8 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(any(target_os = "android", test)),
-        expect(dead_code, reason = "only Android gives more than one point at once")
+        not(any(target_os = "android", target_os = "ios", test)),
+        expect(dead_code, reason = "a mouse gives all of its points as moves")
     )]
     pub(crate) fn trace(&mut self, view: View, pointer: Pointer, points: &[TracePoint]) -> bool {
         let _part = trace::span(c"input");
@@ -129,8 +129,8 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(any(target_os = "android", test)),
-        expect(dead_code, reason = "only Android gives more than one point at once")
+        not(any(target_os = "android", target_os = "ios", test)),
+        expect(dead_code, reason = "a mouse gives all of its points as moves")
     )]
     pub(crate) fn take_followed(&mut self) -> Option<Pointer> {
         self.requests.followed.take()

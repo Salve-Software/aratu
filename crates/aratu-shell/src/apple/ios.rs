@@ -1,10 +1,58 @@
-use aratu_metal::host::{FieldText, after_host};
+//! What only iOS has: fingers that draw, and fields edited by UIKit.
+
+use std::time::Instant;
+
+use aratu_metal::host::{FieldText, TouchPhase, after_host};
 use aratu_metal::uikit::{self, FieldTraits};
 
 use super::State;
 use crate::editor_mirror::{EditorMirror, EditorOverlay};
 use crate::stats::Report;
-use crate::{App, Config, Error, Keyboard, TextInput};
+use crate::{App, Config, Error, Keyboard, Pointer, TextInput, TracePoint};
+
+#[derive(Default)]
+pub(super) struct DrawingFingers {
+    pointers: Vec<Pointer>,
+    path: Vec<TracePoint>,
+}
+
+impl DrawingFingers {
+    pub(super) fn has(&self, pointer: Pointer) -> bool {
+        self.pointers.contains(&pointer)
+    }
+}
+
+impl<A: App> State<A> {
+    pub(super) fn update_followed(&mut self, pointer: Pointer, phase: TouchPhase) {
+        let pointers = &mut self.drawing.pointers;
+        let was_drawing = !pointers.is_empty();
+        pointers.extend(self.session.take_followed());
+        match phase {
+            TouchPhase::Began | TouchPhase::Moved => {}
+            TouchPhase::Ended => pointers.retain(|other| *other != pointer),
+            TouchPhase::Cancelled => pointers.clear(),
+        }
+        let is_drawing = !pointers.is_empty();
+        if is_drawing != was_drawing {
+            after_host(move || uikit::set_shows_sooner(is_drawing));
+        }
+    }
+
+    pub(super) fn trace(&mut self, pointer: Pointer, points: &[([f32; 2], Instant)]) {
+        let points = points.iter();
+        let points = points.map(|(at, time)| TracePoint {
+            at: *at,
+            time: *time,
+        });
+        self.drawing.path.clear();
+        self.drawing.path.extend(points);
+        let view = self.view;
+        if (self.session).trace(view, pointer, &self.drawing.path) {
+            self.request_frame();
+        }
+        self.apply_requests();
+    }
+}
 
 fn keyboard_type(keyboard: Keyboard) -> isize {
     match keyboard {

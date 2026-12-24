@@ -10,7 +10,7 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
-use super::{Responder, View, editor, menu};
+use super::{Responder, View, editor, menu, pen};
 use crate::clock::instant;
 use crate::host::{Geometry, Touch, TouchPhase, ask_host, notify_host, with_host};
 
@@ -124,26 +124,26 @@ define_class!(
         }
 
         #[unsafe(method(touchesBegan:withEvent:))]
-        fn touches_began(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
-            self.touch(TouchPhase::Began, touches);
+        fn touches_began(&self, touches: &AnyObject, event: Option<&AnyObject>) {
+            self.touch(TouchPhase::Began, touches, event);
         }
 
         #[unsafe(method(touchesMoved:withEvent:))]
-        fn touches_moved(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
-            self.touch(TouchPhase::Moved, touches);
+        fn touches_moved(&self, touches: &AnyObject, event: Option<&AnyObject>) {
+            self.touch(TouchPhase::Moved, touches, event);
             self.follow_dragged_keyboard();
         }
 
         #[unsafe(method(touchesEnded:withEvent:))]
-        fn touches_ended(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+        fn touches_ended(&self, touches: &AnyObject, event: Option<&AnyObject>) {
             self.ivars().drags_keyboard.set(false);
-            self.touch(TouchPhase::Ended, touches);
+            self.touch(TouchPhase::Ended, touches, event);
         }
 
         #[unsafe(method(touchesCancelled:withEvent:))]
-        fn touches_cancelled(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+        fn touches_cancelled(&self, touches: &AnyObject, event: Option<&AnyObject>) {
             self.ivars().drags_keyboard.set(false);
-            self.touch(TouchPhase::Cancelled, touches);
+            self.touch(TouchPhase::Cancelled, touches, event);
         }
 
         #[unsafe(method_id(hitTest:withEvent:))]
@@ -241,6 +241,7 @@ pub(super) struct ViewState {
     pub(super) follow_until: Cell<f64>,
     pub(super) has_dragger: Cell<bool>,
     pub(super) drags_keyboard: Cell<bool>,
+    pub(super) update_link: RefCell<Option<Retained<AnyObject>>>,
     fingers: RefCell<Vec<usize>>,
 }
 
@@ -250,10 +251,17 @@ impl AratuView {
         unsafe { msg_send![self, safeAreaInsets] }
     }
 
-    fn touch(&self, phase: TouchPhase, touches: &AnyObject) {
+    fn touch(&self, phase: TouchPhase, touches: &AnyObject, event: Option<&AnyObject>) {
         // SAFETY: `touches` is an `NSSet` of `UITouch`.
         let touches: Retained<NSArray<AnyObject>> = unsafe { msg_send![touches, allObjects] };
         for touch in &touches {
+            let finger = self.finger_number(std::ptr::from_ref(&*touch).addr(), phase);
+            let draws = || ask_host(|host| host.follows_closely(finger)) == Some(true);
+            if let Some(event) = event.filter(|_| phase == TouchPhase::Moved && draws()) {
+                let points = pen::points_of(&touch, event, self);
+                with_host(|host| host.traced(finger, &points));
+                continue;
+            }
             // SAFETY: `UITouch` has both, and `locationInView:` takes a view.
             let (point, time): (CGPoint, f64) = unsafe {
                 (
@@ -263,7 +271,7 @@ impl AratuView {
             };
             let touch = Touch {
                 phase,
-                finger: Some(self.finger_number(std::ptr::from_ref(&*touch).addr(), phase)),
+                finger: Some(finger),
                 at: [point.x, point.y].map(|at| at as f32),
                 time: instant(time),
             };
