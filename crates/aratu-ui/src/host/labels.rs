@@ -63,6 +63,7 @@ impl Measure for TextMeasurer<'_> {
 
 pub(super) struct Label {
     written: [f32; 3],
+    pub(super) width: f32,
     pub(super) paragraph: Paragraph,
     pub(super) glyphs: Vec<Instance<GlyphStyle>>,
     pub(super) pictures: Vec<Instance<ImageStyle>>,
@@ -151,6 +152,7 @@ impl Host {
         let label = self.labels.all[index].get_or_insert_with(|| Label {
             paragraph: Paragraph::new(style),
             written,
+            width: 0.0,
             glyphs: Vec::new(),
             pictures: Vec::new(),
             rows: 0..0,
@@ -309,6 +311,7 @@ impl Host {
             && frame.h > 0.0
         {
             text.set_width(&mut label.paragraph, Some(frame.w));
+            label.width = frame.w;
         }
         self.labels.spots[index].bounds = label.bounds_in(frame);
     }

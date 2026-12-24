@@ -362,6 +362,9 @@ impl Host {
         let Some(LabelPlace { layer, .. }) = place else {
             return;
         };
+        if label.width > 0.0 {
+            text.set_width(&mut label.paragraph, Some(label.width));
+        }
         let rows = label.visible_rows(bounds, area);
         spot.is_drawn = !rows.is_empty();
         let change = label.paragraph.take_change();

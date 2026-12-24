@@ -3,8 +3,9 @@ mod timings;
 
 use aratu_scene::{Rect, Scene};
 
+use super::shown;
 use crate::host::{environment, flush, mounting};
-use crate::{Rgba, TextAlign, column, row, signal, text};
+use crate::{Headless, Rgba, TextAlign, column, row, scroll, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
     let mut changed = Vec::new();
@@ -550,4 +551,28 @@ fn an_emoji_in_a_label_is_a_picture_beside_its_glyphs() {
     content.set(String::from("plain"));
     flush::flush(&mut scene, 300.0, 100.0, 2.0);
     assert_eq!(scene[layer].pictures.len(), 0);
+}
+
+#[test]
+fn a_text_measured_again_out_of_sight_wraps_at_its_own_width() {
+    let looks = |is_wide: bool, changes: bool| {
+        let (is_wide, at) = (signal(is_wide), signal(0.0_f64));
+        let mut app = Headless::new(200.0, 100.0, 1.0, move || {
+            let words = text("sideways again and again").absolute().left(40.0);
+            let width = move || if is_wide.get() { 30.0 } else { 20.0 };
+            let beside = row().height(20.0).width(width);
+            let card = column().width(50.0).child(words).child(beside);
+            let page = column().child(row().height(400.0)).child(card);
+            let page = page.child(row().height(400.0));
+            scroll().fill().position(at).child(page)
+        });
+        if changes {
+            is_wide.set(true);
+            app.settle();
+        }
+        at.set(390.0);
+        app.settle();
+        shown(app.scene())
+    };
+    assert_eq!(looks(false, true), looks(true, false));
 }
