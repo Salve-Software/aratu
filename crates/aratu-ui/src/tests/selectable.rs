@@ -1,4 +1,4 @@
-use aratu_scene::{Rect, Rgba, Scene};
+use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
 
 use crate::host::handles::HandleStyle;
@@ -102,6 +102,36 @@ fn a_finger_that_stays_selects_a_word_and_brings_no_keyboard() {
         assert!(!text_input::take_keyboard_request());
         assert_eq!(text_input::caret().1, None, "nothing blinks");
     }
+}
+
+#[test]
+fn a_selection_shows_on_a_card_that_stays_after_another_left() {
+    let cards = signal(vec![1, 2]);
+    let card = |_: &i32| {
+        let inside = column().padding(4.0).background(Rgba::rgb(230, 230, 230));
+        column()
+            .background(Rgba::WHITE)
+            .child(inside.child(words()))
+    };
+    let all = column().each(
+        move || cards.get(),
+        |card| *card as u32,
+        move |id| card(&id),
+    );
+    let mut scene = open(page(all), HandleStyle::Drops);
+    cards.set(vec![2]);
+    flush(&mut scene);
+
+    let at = point(6);
+    stay(&mut scene, at);
+    let layers = scene.order().iter().map(|layer| &scene[*layer]);
+    let text = layers.filter(|layer| !layer.glyphs.is_empty());
+    let mut quads = text.flat_map(|layer| layer.quads.rects().iter().zip(layer.quads.styles()));
+    let is_there =
+        |(rect, style): &(&Rect, &QuadStyle)| rect.contains(at[0], at[1]) && style.fill.0[3] > 0;
+    let top = quads.rfind(is_there);
+    let Rgba([red, green, blue, _]) = top.expect("a card").1.fill;
+    assert_eq!(Rgba::rgb(red, green, blue), TINT);
 }
 
 #[test]

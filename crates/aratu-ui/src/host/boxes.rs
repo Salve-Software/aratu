@@ -1,6 +1,6 @@
 //! The quads of an element: its box, its shadow and its edges.
 
-use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{LayerId, LazyStore, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
 use rustc_hash::FxHashMap;
 
@@ -24,6 +24,12 @@ impl Decoration {
         let border = self.border.iter_mut().map(|(quad, _)| quad);
         let edges = self.edges.iter_mut().flat_map(|edge| &mut edge.sides);
         border.chain(edges.flatten())
+    }
+
+    fn last_border(&self) -> Option<QuadId> {
+        let edges = self.edges.iter().flat_map(|edge| edge.sides);
+        let edge = edges.flatten().last();
+        edge.or(self.border.map(|(quad, _)| quad))
     }
 }
 
@@ -83,17 +89,15 @@ fn shadow_rect(shadow: Shadow, rect: Rect) -> Rect {
     }
 }
 
-pub(super) fn add_shadow(
-    scene: &mut Scene,
-    layer: LayerId,
-    node: usize,
-    shadow: Prop<Shadow>,
-    bindings: &mut Vec<Binding>,
-) -> (QuadId, Shadow) {
-    let (shadow, read) = shadow.split(Shadow::default());
-    bindings.extend(read.map(|read| Binding::Shadow(node, read)));
-    let quads = &mut scene[layer].quads;
-    (quads.insert(Rect::default(), QuadStyle::default()), shadow)
+pub(super) fn paint_over(
+    quads: &mut LazyStore<QuadStyle>,
+    under: Option<QuadId>,
+    (rect, style): (Rect, QuadStyle),
+) -> QuadId {
+    match under {
+        Some(under) => quads.insert_over(under, rect, style),
+        None => quads.insert(rect, style),
+    }
 }
 
 pub(super) struct BoxLook {
@@ -174,20 +178,27 @@ impl Host {
         } else {
             self.layer_for(scene, pane)
         };
-        let shadow = spec.shadow;
-        let shadow = shadow.map(|shadow| add_shadow(scene, layer, node, shadow, bindings));
+        let shadow = spec.shadow.map(|shadow| {
+            let (shadow, read) = shadow.split(Shadow::default());
+            bindings.extend(read.map(|read| Binding::Shadow(node, read)));
+            let quad = self.paint_quad(scene, layer, node, (Rect::default(), QuadStyle::default()));
+            (quad, shadow)
+        });
+        let trim = Decoration {
+            layer,
+            shadow,
+            border: None,
+            edges: Vec::new(),
+        };
+        self.boxes.decorations.insert(node, trim);
         if has_box {
             self.add_box_in(scene, layer, node);
         }
         let border = border.map(|line| (self.insert_quad(scene, layer, node, line), line));
         let edges = self.add_edges(scene, layer, node, spec.edges, bindings);
-        let decoration = Decoration {
-            layer,
-            shadow,
-            border,
-            edges,
-        };
-        self.boxes.decorations.insert(node, decoration);
+        if let Some(trim) = self.boxes.decorations.get_mut(&node) {
+            (trim.border, trim.edges) = (border, edges);
+        }
     }
 
     pub(super) fn remove_box(&mut self, scene: &mut Scene, node: usize) -> Option<LayerId> {
@@ -206,33 +217,77 @@ impl Host {
         node: usize,
         layer: LayerId,
     ) -> Option<LayerId> {
-        let mut take = |from: LayerId, quad: QuadId| {
-            let (rect, style) = scene[from].quads.remove(quad).unwrap_or_default();
-            let taken = scene[layer].quads.insert(rect, style);
-            if let Some(node) = self.boxes.by_quad.remove(&(from, quad)) {
-                self.boxes.by_quad.insert((layer, taken), node);
-            }
-            taken
+        let own = self.boxes.quads[node].take();
+        let trim = self.boxes.decorations.remove(&node);
+        let before = trim.as_ref().map(|trim| trim.layer);
+        let before = before.or(own.map(|(from, _)| from))?;
+        let mut take = |quad: QuadId| {
+            let looks = scene[before].quads.remove(quad).unwrap_or_default();
+            (looks, self.boxes.by_quad.remove(&(before, quad)))
         };
-        let mut before = None;
-        let mut trim = self.boxes.decorations.get_mut(&node);
-        if let Some(trim) = trim.as_deref_mut()
-            && let Some((shadow, _)) = &mut trim.shadow
-        {
-            *shadow = take(trim.layer, *shadow);
-        }
-        if let Some((from, quad)) = &mut self.boxes.quads[node] {
-            before = Some(*from);
-            (*from, *quad) = (layer, take(*from, *quad));
-        }
-        if let Some(trim) = trim {
-            let from = std::mem::replace(&mut trim.layer, layer);
-            before = Some(from);
-            for quad in trim.borders_mut() {
-                *quad = take(from, *quad);
+        let own = own.map(|(_, quad)| take(quad));
+        let trim = trim.map(|mut trim| {
+            let shadow = trim.shadow.map(|(quad, _)| take(quad));
+            let borders: Vec<_> = trim.borders_mut().map(|quad| take(*quad)).collect();
+            (trim, shadow, borders)
+        });
+        let mut under = self.quad_around(node, layer);
+        let mut paint = |(looks, hit): ((Rect, QuadStyle), Option<usize>)| {
+            let quad = paint_over(&mut scene[layer].quads, under, looks);
+            if let Some(node) = hit {
+                self.boxes.by_quad.insert((layer, quad), node);
             }
+            under = Some(quad);
+            quad
+        };
+        let shadow = trim.as_ref().and_then(|(_, shadow, _)| *shadow);
+        let shadow = shadow.map(&mut paint);
+        self.boxes.quads[node] = own.map(|own| (layer, paint(own)));
+        if let Some((mut trim, _, borders)) = trim {
+            trim.layer = layer;
+            if let (Some((old, _)), Some(quad)) = (&mut trim.shadow, shadow) {
+                *old = quad;
+            }
+            for (old, looks) in trim.borders_mut().zip(borders) {
+                *old = paint(looks);
+            }
+            self.boxes.decorations.insert(node, trim);
         }
-        before
+        Some(before)
+    }
+
+    fn top_quad(&self, node: usize, layer: LayerId) -> Option<QuadId> {
+        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
+        let trim = trim.flatten().filter(|trim| trim.layer == layer);
+        let own = self.boxes.quads[node].filter(|(own, _)| *own == layer);
+        let line = trim.and_then(Decoration::last_border);
+        let shadow = trim.and_then(|trim| trim.shadow);
+        line.or(own.map(|(_, quad)| quad))
+            .or(shadow.map(|(quad, _)| quad))
+    }
+
+    pub(super) fn quad_around(&self, node: usize, layer: LayerId) -> Option<QuadId> {
+        let around = self.nodes.tree.parent(node);
+        around.and_then(|around| self.quad_under(around, layer))
+    }
+
+    // What is painted in an element goes over the topmost quad of it and of those around it.
+    pub(super) fn quad_under(&self, node: usize, layer: LayerId) -> Option<QuadId> {
+        let outward = |node: &usize| self.nodes.tree.parent(*node);
+        let mut around = std::iter::successors(Some(node), outward);
+        around.find_map(|node| self.top_quad(node, layer))
+    }
+
+    fn paint_quad(
+        &self,
+        scene: &mut Scene,
+        layer: LayerId,
+        node: usize,
+        looks: (Rect, QuadStyle),
+    ) -> QuadId {
+        let quads = &mut scene[layer].quads;
+        let under = (quads.has_free_slots()).then(|| self.quad_under(node, layer));
+        paint_over(quads, under.flatten(), looks)
     }
 
     pub(super) fn insert_quad(
@@ -242,7 +297,7 @@ impl Host {
         node: usize,
         style: QuadStyle,
     ) -> QuadId {
-        let quad = scene[layer].quads.insert(Rect::default(), style);
+        let quad = self.paint_quad(scene, layer, node, (Rect::default(), style));
         self.boxes.by_quad.insert((layer, quad), node);
         quad
     }

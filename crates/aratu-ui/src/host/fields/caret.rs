@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 
 use crate::clock;
 use crate::host::Host;
+use crate::host::boxes::paint_over;
 use crate::host::flush::{intersection, snap_from};
 
 const BLINK: Duration = Duration::from_millis(530);
@@ -19,6 +20,13 @@ pub(crate) struct TextMarks {
     quads: Vec<QuadId>,
     style: QuadStyle,
     is_restyled: bool,
+}
+
+#[derive(Clone, Copy)]
+struct TextSpot {
+    layer: LayerId,
+    words: usize,
+    under: Option<QuadId>,
 }
 
 impl TextMarks {
@@ -39,7 +47,11 @@ impl TextMarks {
         &mut self,
         scene: &mut Scene,
         nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
-        (layer, words): (LayerId, usize),
+        TextSpot {
+            layer,
+            words,
+            under,
+        }: TextSpot,
         rects: &[Rect],
     ) {
         let quads = &mut scene[layer].quads;
@@ -49,7 +61,7 @@ impl TextMarks {
             }
         }
         while self.quads.len() < rects.len() {
-            let quad = quads.insert(Rect::default(), self.style);
+            let quad = paint_over(quads, under, (Rect::default(), self.style));
             nodes.insert((layer, quad), words);
             self.quads.push(quad);
         }
@@ -155,18 +167,21 @@ impl Host {
         let caret = self.editing_field().filter(|_| shows);
         let caret = caret.and_then(|_| self.caret_rect());
         let mut caret = caret.map(|(_, caret)| caret);
-        if let Some(field) = self
-            .fields
-            .focused
-            .and_then(|node| self.fields.by_node.get(&node))
-        {
+        let focused = self.fields.focused;
+        let focused = focused.and_then(|node| self.fields.by_node.get(&node));
+        let under = focused.and_then(|field| self.quad_under(field.words, field.layer));
+        if let Some(field) = focused {
             let corner = self.panes.corner_of(field.layer);
             for rect in selection.iter_mut().chain(&mut mark).chain(&mut caret) {
                 *rect = snap_from(corner, *rect, scale);
             }
         }
         for (node, field) in &mut self.fields.by_node {
-            let text = (field.layer, field.words);
+            let text = TextSpot {
+                layer: field.layer,
+                words: field.words,
+                under,
+            };
             let [selection, mark, caret] = if self.fields.focused == Some(*node) {
                 [&selection[..], &mark[..], caret.as_slice()]
             } else {
