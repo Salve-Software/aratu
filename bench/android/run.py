@@ -9,6 +9,7 @@ Aratu's app is built with its options; the native one gets them from the intent.
 """
 
 import argparse
+import contextlib
 import os
 import pathlib
 import re
@@ -74,10 +75,29 @@ def timestats(*args):
     return adb("shell", "dumpsys", "SurfaceFlinger", "--timestats", *args)
 
 
-def frames_shown(package):
-    layers = timestats("-dump", "-maxlayers", "32").split("\n\n")
-    counts = (re.search(r"totalFrames = (\d+)", layer) for layer in layers if package in layer)
-    return max((int(count.group(1)) for count in counts if count), default=0)
+def frames_shown():
+    """The frames of the screen, on which only the app moves. An app may be made of many layers."""
+    return int(re.search(r"totalFrames = (\d+)", timestats("-dump", "-maxlayers", "1")).group(1))
+
+
+@contextlib.contextmanager
+def processors_at_full_speed():
+    """Keeps the processors of an emulator busy with loops of the lowest priority.
+
+    A computer moves an emulator with little to do to its slow cores, and there the app that works
+    less takes longer. A phone is left alone, for the loops would heat it.
+    """
+    if adb("shell", "getprop", "ro.boot.qemu").strip() != "1":
+        yield
+        return
+    name = "keep-processors-busy"
+    for processor in range(int(adb("shell", "nproc"))):
+        loop = f"taskset {1 << processor:x} nice -n 19 sh -c 'while :; do :; done' {name}"
+        adb("shell", f"nohup {loop} > /dev/null 2>&1 &")
+    try:
+        yield
+    finally:
+        adb("shell", "pkill", "-f", name)
 
 
 def sample(arm, seconds):
@@ -93,7 +113,7 @@ def sample(arm, seconds):
     before, began = (cpu_ms(pid), cpu_ms(flinger)), time.monotonic()
     time.sleep(seconds)
     after, passed = (cpu_ms(pid), cpu_ms(flinger)), time.monotonic() - began
-    shown = frames_shown(package)
+    shown = frames_shown()
     timestats("-disable")
     row["cpu"], row["flinger"] = ((b - a) / passed for a, b in zip(before, after))
     row["frames"], row["frame_cpu"] = shown / passed, (after[0] - before[0]) / max(shown, 1)
@@ -130,12 +150,13 @@ def main():
             "aratu": (package, f"{package}/dev.aratu.AratuActivity", []),
             "views": (VIEWS, f"{VIEWS}/{activity}", extras),
         }
-        for arm in arms.values():
-            sample(arm, 1)
         samples = {name: [] for name in arms}
-        for rep in range(args.reps):
-            for name in list(arms) if rep % 2 == 0 else list(reversed(arms)):
-                samples[name].append({**sample(arms[name], args.seconds), "apk": sizes[name]})
+        with processors_at_full_speed():
+            for arm in arms.values():
+                sample(arm, 1)
+            for rep in range(args.reps):
+                for name in list(arms) if rep % 2 == 0 else list(reversed(arms)):
+                    samples[name].append({**sample(arms[name], args.seconds), "apk": sizes[name]})
         print(f"\n### `{scenario}`, {args.seconds:.0f} s, {args.reps} interleaved repetitions\n")
         print("| Measure | " + " | ".join(samples) + " |")
         print("| --- |" + " ---: |" * len(samples))
