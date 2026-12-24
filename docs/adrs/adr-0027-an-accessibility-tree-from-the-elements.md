@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.7
+**Version:** 1.8
 
 ---
 
@@ -78,8 +78,15 @@ that had its focus on the screen that left, or still has it, goes to the first e
 window state change.
 
 **Lists** (version 1.4). What is read of a list says how many rows it has, and each element in a row
-which row it is; TalkBack gets them as a collection and its items. VoiceOver is told nothing of them
-yet: its elements are not in a container of their own for each list.
+which row it is; TalkBack gets them as a collection and its items.
+
+**Scroll elements on iOS** (version 1.8). Each is an empty `UIScrollView` with its elements inside,
+as Flutter does it: it says how far it is scrolled and how far it can be, and that a list is one. It
+takes no touch and shows no indicator, and when the system scrolls it the list goes along. There is
+none until something asks for the elements. VoiceOver moves to the next element by itself, so what
+is a page beyond the edges is told there too, and scrolled to when the cursor comes; until then
+nothing followed the last whole row in sight. On Android a reader asks for a page instead, and what
+is out of sight is left out.
 
 **macOS** (version 1.6). A view of Aratu's covers winit's, takes no click, and has an
 `NSAccessibilityElement` for each element read, scroll elements aside: a button, a heading, static
@@ -126,8 +133,8 @@ the inbox and had the line drawn there. Nobody has listened to either on a phone
 
 Since version 1.2 the readers also find `mail`'s flag read as a switch that is off, then on once
 activated, and its answer's send off until something is written. Not there: what a new screen is
-called when it opens beyond its first element, a list's count on iOS, steps by line and by page, and
-a reading order other than that of the tree. Since version 1.3 the Android reader finds its focus at
+called when it opens beyond its first element, steps by line and by page, and a reading order other
+than that of the tree. Since version 1.3 the Android reader finds its focus at
 the start of the message it opens. A field has no text field trait on iOS, so it is announced by its
 name and what it holds alone. There is no macOS bridge yet.
 
@@ -142,7 +149,7 @@ window that was going, read that empty one; `test.sh` now stops `mail` before it
 
 - [ADR-0026](adr-0026-text-input.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
   [ADR-0036](adr-0036-coasting-told-ahead.md)
-- `crates/aratu-ui/src/host/access.rs`, `crates/aratu-ui/src/host/mark.rs`,
-  `crates/aratu-metal/src/uikit.rs`, `crates/aratu-metal/src/appkit.rs`,
+- `crates/aratu-ui/src/host/access.rs`, `crates/aratu-ui/src/host/focus_ring.rs`,
+  `crates/aratu-metal/src/uikit/{access,scroller}.rs`, `crates/aratu-metal/src/appkit/access.rs`,
   `crates/aratu-android/java/dev/aratu/AratuActivity.java`
 - `crates/aratu-android/tests/apps`, `crates/aratu-metal/tests/accessibility`

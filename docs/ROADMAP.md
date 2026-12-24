@@ -213,7 +213,8 @@ The goals beyond the phases:
 - [x] Accessibility: elements that are checked, off, picked or adjusted (ADR-0027)
 - [x] Accessibility: a reader goes to the start of a screen that comes in (ADR-0027)
 - [x] Accessibility: how many a list has, and where a row is in it, on Android (ADR-0027)
-- [ ] The same on iOS, in a container for each list
+- [x] The same on iOS, in a scroll view for each list, which a tool that tests the app can scroll
+  (ADR-0027)
 - [x] Accessibility on macOS (ADR-0027)
 - [x] Native views inside a screen, on iOS, Android and macOS, and a web view
 - [x] Drags that start on a native view and scroll what is around it (ADR-0066)
