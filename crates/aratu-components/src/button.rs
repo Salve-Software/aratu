@@ -10,7 +10,7 @@ use aratu_ui::{
 use crate::progress::spinner;
 use crate::theme;
 
-const PRESSED_SHADE: f32 = 0.16;
+pub(crate) const PRESSED_SHADE: f32 = 0.16;
 const RELEASE_SECONDS: f32 = 0.25;
 
 /// What a button is for, which gives it its colors.

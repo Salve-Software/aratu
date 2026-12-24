@@ -16,6 +16,7 @@ mod segmented;
 mod sheet;
 mod slider;
 mod spinner;
+mod swipe;
 mod switch;
 mod tab_view;
 mod text;
@@ -157,6 +158,12 @@ const LISTS: &[Sample] = &[
         "Loads a list again when it is pulled down and let go.",
         include_str!("samples/refresh.rs"),
         refresh::sample,
+    ),
+    sample(
+        "Swipe actions",
+        "What a row can do, beside it. A long swipe does the first of a side.",
+        include_str!("samples/swipe.rs"),
+        swipe::sample,
     ),
 ];
 
