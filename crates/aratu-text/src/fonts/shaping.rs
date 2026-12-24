@@ -3,7 +3,9 @@
 use std::ops::Range;
 
 use aratu_vector::{Affine, Rasterizer, Stroke, TOLERANCE, stroke_path};
-use harfrust::{Direction, Feature, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont};
+use harfrust::{
+    Direction, Feature, FontFuncs, Script, ShapeOptions, ShapePlan, ShapePlanKey, ShaperFont,
+};
 use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions};
 use read_fonts::types::GlyphId;
 
@@ -101,7 +103,13 @@ impl Fonts {
         buffer.set_post_context(&word[run.bytes.end..]);
         buffer.set_direction(direction);
         buffer.set_script(run.script);
-        let FontInstance { font, plans, .. } = &mut self.instances[usize::from(run.font)];
+        let instance = &mut self.instances[usize::from(run.font)];
+        let FontInstance {
+            font,
+            plans,
+            advances,
+            ..
+        } = instance;
         let key = ShapePlanKey::new(font, run.script, direction).features(features);
         let plan = plans.iter().position(|plan| key.matches(plan));
         let plan = plan.unwrap_or_else(|| {
@@ -112,7 +120,9 @@ impl Fonts {
         let options = ShapeOptions::new()
             .plan(Some(&plans[plan]))
             .features(features);
-        if harfrust::shape(&ShaperFont::new(font), buffer, options).is_err() {
+        let advances = advances.as_ref().map(|all| all as &dyn FontFuncs);
+        let shaped = ShaperFont::new(font).with_font_funcs(advances);
+        if harfrust::shape(&shaped, buffer, options).is_err() {
             return true;
         }
         let em = f32::from(font.units_per_em());

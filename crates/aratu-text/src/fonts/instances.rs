@@ -12,6 +12,7 @@ use read_fonts::model::glyph::bitmap::BitmapSource;
 use read_fonts::model::name::Encoded;
 use read_fonts::types::{NameId, Tag};
 
+use super::advances::Advances;
 use super::fallback::{fonts_of, style_distance};
 use super::shaping::{MAX_OPTICAL_SIZE, MIN_BOLD, MIN_WEIGHT_GAP};
 use super::tracking::{ASSUMED_SIZE, read_tracking, tracking_at, without_trak};
@@ -185,6 +186,7 @@ impl Fonts {
             let edges = line.map_or([0.0; 2], |line| {
                 [line.ascender, line.descender].map(|edge| (edge.to_f64() / em) as f32)
             });
+            let is_varied = !font.normalized_coords().is_empty();
             self.instances.push(FontInstance {
                 source: FontSource { axes, ..source },
                 colors: face.colors,
@@ -195,6 +197,7 @@ impl Fonts {
                 descent: -edges[1],
                 face: at as u16,
                 plans: Vec::new(),
+                advances: is_varied.then(Advances::new),
                 font,
             });
             self.instances.len() - 1

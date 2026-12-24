@@ -1,5 +1,6 @@
 //! The open fonts and their instances.
 
+mod advances;
 pub(crate) mod fallback;
 mod instances;
 pub(crate) mod outline;
@@ -15,6 +16,7 @@ use read_fonts::model::Font;
 use rustc_hash::FxHashSet;
 
 use crate::icons::{Icon, Icons};
+use advances::Advances;
 use fallback::FallbackFont;
 use instances::Face;
 
@@ -45,6 +47,7 @@ pub(crate) struct FontInstance {
     pub descent: f32,
     face: u16,
     plans: Vec<ShapePlan>,
+    advances: Option<Advances>,
 }
 
 pub(crate) struct Fonts {
