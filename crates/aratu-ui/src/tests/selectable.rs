@@ -266,3 +266,26 @@ fn it_adds_no_layer_to_the_scene() {
     let scrolls = text_area(signal(TEXT.to_owned())).read_only().max_lines(2);
     assert_eq!(layers(page(false).child(scrolls)), layers(page(false)) + 1);
 }
+
+fn click(scene: &mut Scene, [x, y]: [f32; 2], now: f64) {
+    testing::pointer_down(scene, x, y, false, now);
+    testing::pointer_up(scene, x, y, now + 0.1);
+    flush(scene);
+}
+
+#[test]
+fn a_mouse_that_selects_does_not_tap_what_the_text_is_in() {
+    let tapped = signal(0);
+    let card = column()
+        .child(words())
+        .on_tap(move || tapped.set(tapped.get() + 1));
+    let mut scene = open(page(card), HandleStyle::Drops);
+    let [x, y] = point(4);
+    testing::pointer_down(&mut scene, x, y, false, 0.0);
+    let [x, y] = point(15);
+    testing::pointer_move(x, y, 0.1);
+    testing::pointer_up(&scene, x, y, 0.2);
+    assert_eq!(tapped.get(), 0);
+    click(&mut scene, point(6), 2.0);
+    assert_eq!(tapped.get(), 1);
+}

@@ -266,8 +266,11 @@ impl Host {
             self.stop_selecting();
         }
         let (coasting, panned) = self.drag_end(finger.drag, now);
-        let aim = finger.aim;
+        let mut aim = finger.aim;
         let stays = !aim.is_past_slop(at);
+        if finger.selects && !stays {
+            aim.tap = None;
+        }
         let before = self.current_selection();
         let field = aim.touch && stays && self.press_field_at(scene, at, true, now);
         if field {
