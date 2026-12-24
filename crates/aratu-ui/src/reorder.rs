@@ -227,12 +227,18 @@ impl Reorder {
         self.is_held.set(false);
         let to = top_of_row(self.list, lifted.index.get_untracked());
         let to = to.unwrap_or(self.top.get_untracked());
-        let landed = self.lifted;
-        spring(self.rise, 0.0, LAND);
-        spring_then(self.top, to, Some(speed), LAND, move || {
-            finish_moving(lifted.row);
-            landed.set(None);
-        });
+        let shown = self.lifted;
+        let on_their_way = Rc::new(Cell::new(2));
+        for (signal, to, speed) in [(self.top, to, Some(speed)), (self.rise, 0.0, None)] {
+            let on_their_way = Rc::clone(&on_their_way);
+            spring_then(signal, to, speed, LAND, move || {
+                on_their_way.set(on_their_way.get() - 1);
+                if on_their_way.get() == 0 {
+                    finish_moving(lifted.row);
+                    shown.set(None);
+                }
+            });
+        }
     }
 
     fn scroll_speed(&self, lifted: Lifted) -> f32 {

@@ -1,4 +1,4 @@
-use aratu_scene::{Rect, Rgba, Scene};
+use aratu_scene::{QuadKind, Rect, Rgba, Scene};
 use aratu_shell::Pointer;
 
 use super::in_window;
@@ -227,6 +227,29 @@ fn a_row_lands_without_a_jump() {
     for _ in 0..60 {
         shelf.app.advance(1.0 / 120.0);
         assert_eq!(shelf.top_of(1), 50.0 + 2.0 * ROW);
+    }
+}
+
+#[test]
+fn its_shadow_fades_when_it_is_let_go_where_it_lands() {
+    let mut shelf = Shelf::new(7, None);
+    let shadow = |app: &Headless| {
+        let scene = app.scene();
+        let layers = scene.order().iter().map(|layer| &scene[*layer]);
+        let styles = layers.flat_map(|layer| layer.quads.styles());
+        let shadows = styles.filter(|style| matches!(style.kind(), QuadKind::Shadow { .. }));
+        shadows.map(|style| style.fill.0[3]).max().unwrap_or(0)
+    };
+    shelf.app.press(middle_of(1));
+    shelf.app.advance(1.5);
+    let mut last = shadow(&shelf.app);
+    assert!(last > 60);
+    shelf.app.lift();
+    while last > 0 {
+        shelf.app.advance(1.0 / 120.0);
+        let now = shadow(&shelf.app);
+        assert!(last - now < 10, "from {last} to {now} in a frame");
+        last = now;
     }
 }
 
