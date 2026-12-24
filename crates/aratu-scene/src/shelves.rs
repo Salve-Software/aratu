@@ -149,7 +149,8 @@ impl Shelves {
         }
     }
 
-    pub(crate) fn grow(&mut self, height: u32) {
+    /// Sets how many rows there are, which leaves the shelves as they are.
+    pub fn set_height(&mut self, height: u32) {
         self.height = height;
     }
 

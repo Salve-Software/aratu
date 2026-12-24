@@ -65,6 +65,22 @@ impl Pictures {
         self.all[picture as usize].place
     }
 
+    #[cfg(not(stills))]
+    pub(super) fn content(&self, picture: u32) -> RunContent<'_> {
+        let RunImage {
+            color,
+            letters,
+            place,
+            ..
+        } = &self.all[picture as usize];
+        let [_, _, width, height] = place.region.map(u32::from);
+        RunContent {
+            color: *color,
+            glyphs: letters,
+            size: [width, height],
+        }
+    }
+
     pub(super) fn acquire(&mut self, run: RunContent) -> Option<u32> {
         let id = *self.index.get(&hash_of(run.color, run.glyphs))?;
         let picture = &mut self.all[id as usize];

@@ -1,20 +1,22 @@
 //! Pages that are surfaces, which the compositor reads without a copy.
 
+use std::cmp::Reverse;
 use std::ptr::NonNull;
 
 use aratu_scene::{Atlas, Shelves};
-use objc2::runtime::AnyObject;
+use objc2::Message;
+use objc2::rc::Retained;
 use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
 use objc2_io_surface::{IOSurfaceLockOptions, IOSurfaceRef};
 use objc2_quartz_core::CALayer;
 
 use super::compose::{Texel, Texels, compose};
 use super::pictures::Pictures;
-use super::{MARGIN, NewText, RunContent, RunPlace, padded_texels};
+use super::{LEAST_PAGE, MARGIN, NewText, RunContent, RunPlace, padded_texels};
 use crate::fence::Fence;
 use crate::surface::bgra_surface;
 
-const ROW_STEP: u32 = 64;
+const ROW_STEP: u32 = 16;
 const MAX_ROWS: u32 = 8192;
 const SPARE_TEXELS: u64 = 128 * 1024;
 const RECLAIM_DIVISOR: u64 = 16;
@@ -23,7 +25,7 @@ const MAX_FENCE_SYNCS: u32 = 8;
 const LOCK_OPTIONS: IOSurfaceLockOptions = IOSurfaceLockOptions::empty();
 
 struct Page {
-    surface: CFRetained<IOSurfaceRef>,
+    surface: Option<CFRetained<IOSurfaceRef>>,
     size: (u32, u32),
     shelves: Shelves,
     used_texels: u64,
@@ -35,16 +37,42 @@ fn region_texels([_, _, width, height]: [u16; 4]) -> u64 {
     padded_texels([width, height].map(u32::from))
 }
 
+// A page whose runs have their places but no texels: it gets the size that they turn out to need.
+struct Draft {
+    page: usize,
+    across: u32,
+    shelves: Shelves,
+    runs: Vec<u32>,
+    used_texels: u64,
+}
+
+impl Draft {
+    fn allocate(&mut self, [width, height]: [u32; 2]) -> Option<RunPlace> {
+        let region = place_in(&mut self.shelves, [width, height])?;
+        self.used_texels += region_texels(region);
+        Some(RunPlace {
+            page: self.page,
+            region,
+        })
+    }
+}
+
+fn place_in(shelves: &mut Shelves, [width, height]: [u32; 2]) -> Option<[u16; 4]> {
+    let [x, y, width, height] = shelves.allocate(width, height)?;
+    Some([x + MARGIN as u16, y + MARGIN as u16, width, height])
+}
+
 impl Page {
-    fn new(across: u32, rows: u32) -> Option<Self> {
-        Some(Self {
-            surface: bgra_surface(across, rows)?,
+    fn new(across: u32, rows: u32) -> Self {
+        let rows = (rows + 2 * MARGIN).next_multiple_of(ROW_STEP);
+        Self {
+            surface: bgra_surface(across, rows),
             size: (across, rows),
             shelves: Shelves::new(across - 2 * MARGIN, rows - 2 * MARGIN),
             used_texels: 0,
             locked: false,
             closing: false,
-        })
+        }
     }
 
     fn padded_texels(&self) -> u64 {
@@ -53,9 +81,9 @@ impl Page {
     }
 
     fn lock(&mut self) -> bool {
-        if !self.locked {
+        if let Some(surface) = self.surface.as_ref().filter(|_| !self.locked) {
             // SAFETY: a null seed is allowed.
-            self.locked = unsafe { self.surface.lock(LOCK_OPTIONS, std::ptr::null_mut()) } == 0;
+            self.locked = unsafe { surface.lock(LOCK_OPTIONS, std::ptr::null_mut()) } == 0;
         }
         self.locked
     }
@@ -64,8 +92,7 @@ impl Page {
         if self.closing || !self.lock() {
             return None;
         }
-        let [x, y, width, height] = self.shelves.allocate(width, height)?;
-        let region = [x + MARGIN as u16, y + MARGIN as u16, width, height];
+        let region = place_in(&mut self.shelves, [width, height])?;
         self.used_texels += region_texels(region);
         Some(region)
     }
@@ -85,9 +112,11 @@ impl Page {
     }
 
     fn unlock(&mut self) {
-        if std::mem::take(&mut self.locked) {
+        if std::mem::take(&mut self.locked)
+            && let Some(surface) = &self.surface
+        {
             // SAFETY: the surface was locked with these same options.
-            unsafe { self.surface.unlock(LOCK_OPTIONS, std::ptr::null_mut()) };
+            unsafe { surface.unlock(LOCK_OPTIONS, std::ptr::null_mut()) };
         }
     }
 }
@@ -96,8 +125,9 @@ impl Texels for Page {
     fn row(&mut self, [x, y]: [usize; 2], width: usize) -> &mut [Texel] {
         let (across, down) = self.size;
         assert!(self.locked && x + width <= across as usize && y < down as usize);
-        let stride = self.surface.bytes_per_row();
-        let base: NonNull<u8> = self.surface.base_address().cast();
+        let surface = self.surface.as_ref().expect("what is locked");
+        let stride = surface.bytes_per_row();
+        let base: NonNull<u8> = surface.base_address().cast();
         // SAFETY: the row is inside the locked surface, checked above, and `self` is borrowed
         // mutably.
         unsafe {
@@ -109,6 +139,8 @@ impl Texels for Page {
 
 pub(crate) struct Pages {
     pages: Vec<Option<Page>>,
+    draft: Option<Draft>,
+    waiting: Vec<(Retained<CALayer>, u32)>,
     pictures: Pictures,
     released: Vec<RunPlace>,
     behind_fence: Vec<RunPlace>,
@@ -122,6 +154,8 @@ impl Pages {
     pub(crate) fn new(root: &CALayer) -> Self {
         Self {
             pages: Vec::new(),
+            draft: None,
+            waiting: Vec::new(),
             pictures: Pictures::default(),
             released: Vec::new(),
             behind_fence: Vec::new(),
@@ -163,10 +197,92 @@ impl Pages {
         if let Some(known) = self.pictures.acquire(run) {
             return Some(known);
         }
-        let place = self.allocate(run.size, near, new)?;
-        let page = self.pages[place.page].as_mut()?;
-        compose(page, place.region, atlas, run, &mut self.opacities);
-        Some(self.pictures.insert(run, place))
+        if let Some(place) = self.allocate(run.size, near) {
+            let page = self.pages[place.page].as_mut()?;
+            compose(page, place.region, atlas, run, &mut self.opacities);
+            return Some(self.pictures.insert(run, place));
+        }
+        let place = self.draft_place(atlas, run.size, new)?;
+        let picture = self.pictures.insert(run, place);
+        self.draft.as_mut()?.runs.push(picture);
+        Some(picture)
+    }
+
+    fn draft_place(&mut self, atlas: &Atlas, size: [u32; 2], mut new: NewText) -> Option<RunPlace> {
+        let place = self.draft.as_mut().and_then(|draft| draft.allocate(size));
+        if place.is_some() {
+            return place;
+        }
+        self.finish_draft(atlas);
+        new.widest = new.widest.max(size[0]);
+        let across = new.page_width();
+        let draft = Draft {
+            page: self.vacant_page(),
+            across,
+            shelves: Shelves::new(across - 2 * MARGIN, MAX_ROWS.max(size[1])),
+            runs: Vec::new(),
+            used_texels: 0,
+        };
+        self.draft.insert(draft).allocate(size)
+    }
+
+    fn finish_draft(&mut self, atlas: &Atlas) {
+        let Some(draft) = self.draft.take() else {
+            return;
+        };
+        let shelves = self.arrange(&draft).unwrap_or(draft.shelves);
+        let used = shelves.used_height();
+        let held: u64 = self
+            .pages
+            .iter()
+            .flatten()
+            .map(|page| page.used_texels)
+            .sum();
+        let least = (held / 8).div_ceil(u64::from(draft.across)) as u32;
+        let spare = if held == 0 { used / 2 } else { used / 4 };
+        let rows = (used + spare).max(least).max(LEAST_PAGE[1]);
+        let mut page = Page::new(draft.across, rows);
+        let (_, room) = page.shelves.size();
+        page.shelves = shelves;
+        page.shelves.set_height(room);
+        page.used_texels = draft.used_texels;
+        if page.lock() {
+            for picture in draft.runs {
+                let region = self.pictures.place(picture).region;
+                let run = self.pictures.content(picture);
+                compose(&mut page, region, atlas, run, &mut self.opacities);
+            }
+        }
+        self.pages[draft.page] = Some(page);
+        for (node, picture) in std::mem::take(&mut self.waiting) {
+            self.show(&node, picture, true);
+        }
+    }
+
+    // The tallest first, which takes fewer rows than the order that they came in.
+    fn arrange(&mut self, draft: &Draft) -> Option<Shelves> {
+        let place_of = |picture: &u32| (self.pictures.place(*picture), *picture);
+        let mut runs: Vec<_> = draft.runs.iter().map(place_of).collect();
+        runs.sort_unstable_by_key(|(RunPlace { region, .. }, _)| Reverse([region[3], region[2]]));
+        let mut shelves = Shelves::new(draft.across - 2 * MARGIN, draft.shelves.used_height());
+        for (place, _) in &mut runs {
+            let [_, _, width, height] = place.region.map(u32::from);
+            place.region = place_in(&mut shelves, [width, height])?;
+        }
+        for (place, picture) in runs {
+            self.pictures.move_to(picture, place);
+        }
+        Some(shelves)
+    }
+
+    fn vacant_page(&mut self) -> usize {
+        let drafted = self.draft.as_ref().map(|draft| draft.page);
+        let is_vacant = |at: &usize| self.pages[*at].is_none() && Some(*at) != drafted;
+        let vacant = (0..self.pages.len()).find(is_vacant);
+        vacant.unwrap_or_else(|| {
+            self.pages.push(None);
+            self.pages.len() - 1
+        })
     }
 
     pub(crate) fn release(&mut self, picture: u32) {
@@ -180,13 +296,13 @@ impl Pages {
     pub(crate) fn show(&mut self, node: &CALayer, picture: u32, replace: bool) {
         let place = self.pictures.place(picture);
         let Some(page) = &self.pages[place.page] else {
+            self.waiting.push((node.retain(), picture));
             return;
         };
         if replace {
-            let contents: &CFType = &page.surface;
-            let contents: &AnyObject = contents.as_ref();
+            let contents: Option<&CFType> = page.surface.as_deref().map(AsRef::as_ref);
             // SAFETY: an `IOSurface` is one of the object types a layer accepts as its contents.
-            unsafe { node.setContents(Some(contents)) };
+            unsafe { node.setContents(contents.map(AsRef::as_ref)) };
         }
         let [x, y, width, height] = place.region.map(f64::from);
         let (across, down) = (f64::from(page.size.0), f64::from(page.size.1));
@@ -202,7 +318,8 @@ impl Pages {
         });
     }
 
-    pub(crate) fn end_sync(&mut self) -> Option<usize> {
+    pub(crate) fn end_sync(&mut self, atlas: &Atlas) -> Option<usize> {
+        self.finish_draft(atlas);
         self.pictures
             .remove_released(|place| self.released.push(place));
         let closed = self.page_to_close();
@@ -224,42 +341,24 @@ impl Pages {
         closed
     }
 
-    fn allocate(&mut self, size: [u32; 2], near: Option<usize>, new: NewText) -> Option<RunPlace> {
-        for page in near.into_iter().chain(0..self.pages.len()) {
-            if let Some(open) = &mut self.pages[page]
-                && let Some(region) = open.allocate(size)
-            {
-                return Some(RunPlace { page, region });
-            }
-        }
-        let page = self.open_page(size, new)?;
-        let region = self.pages[page].as_mut()?.allocate(size)?;
-        Some(RunPlace { page, region })
+    fn allocate(&mut self, size: [u32; 2], near: Option<usize>) -> Option<RunPlace> {
+        near.into_iter()
+            .chain(0..self.pages.len())
+            .find_map(|page| {
+                let region = self.pages[page].as_mut()?.allocate(size)?;
+                Some(RunPlace { page, region })
+            })
     }
 
-    fn open_page(&mut self, size: [u32; 2], mut new: NewText) -> Option<usize> {
-        new.widest = new.widest.max(size[0]);
-        let held: u64 = self
-            .pages
-            .iter()
-            .flatten()
-            .map(|page| page.used_texels)
-            .sum();
-        let wanted = match held {
-            0 => new.texels * 7 / 4,
-            _ => new.texels.max(held / 8) * 5 / 4,
-        };
-        let across = new.page_width();
-        let rows = wanted.div_ceil(u64::from(across)) as u32;
-        let rows = rows.min(MAX_ROWS).max(size[1]) + 2 * MARGIN;
-        let page = Page::new(across, rows.next_multiple_of(ROW_STEP))?;
-        let vacant = self.pages.iter().position(Option::is_none);
-        let at = vacant.unwrap_or(self.pages.len());
-        if at == self.pages.len() {
-            self.pages.push(None);
+    fn allocate_moved(&mut self, size: [u32; 2], moving: NewText) -> Option<RunPlace> {
+        if let Some(place) = self.allocate(size, None) {
+            return Some(place);
         }
-        self.pages[at] = Some(page);
-        Some(at)
+        let across = moving.page_width();
+        let rows = (moving.texels * 5 / 4).div_ceil(u64::from(across)) as u32;
+        let page = self.vacant_page();
+        self.pages[page] = Some(Page::new(across, rows.min(MAX_ROWS).max(size[1])));
+        self.allocate(size, Some(page))
     }
 
     fn page_to_close(&self) -> Option<usize> {
@@ -292,7 +391,7 @@ impl Pages {
             moving.add_run(size_of(place));
         }
         for (picture, place) in leaving {
-            let Some(next) = self.allocate(size_of(&place), None, moving) else {
+            let Some(next) = self.allocate_moved(size_of(&place), moving) else {
                 if let Some(page) = &mut self.pages[closing] {
                     page.closing = false;
                 }
@@ -407,7 +506,7 @@ mod tests {
         let square = letter(&mut atlas, SIDE);
         let mut pages = pages();
         let mut shown = fill(&mut pages, &atlas, square, 0..64);
-        pages.end_sync();
+        pages.end_sync(&atlas);
         let first = pages.open_texels();
 
         for round in 1..400 {
@@ -417,12 +516,60 @@ mod tests {
             }
             let next = round * 100;
             shown.extend(fill(&mut pages, &atlas, square, next..next + 16));
-            pages.end_sync();
+            pages.end_sync(&atlas);
         }
 
-        assert_eq!(first, 1_273 * 128, "three quarters more than what is shown");
+        assert_eq!(first, 994 * 96, "two shelves of them and half as much more");
         let open = pages.open_texels();
-        assert!(open <= first * 4, "{open} texels after 6,400 runs");
+        assert!(open <= first * 5, "{open} texels after 6,400 runs");
+    }
+
+    #[test]
+    fn a_page_has_room_for_what_is_shown_and_not_for_each_time_it_is() {
+        let mut atlas = Atlas::new(1024, 1024);
+        let mut pages = pages();
+        let size = [400, 30];
+        let [name, date] = [(); 2].map(|()| {
+            let region = atlas.allocate(size[0], size[1]).expect("room in the atlas");
+            RunGlyph { region, at: [0, 0] }
+        });
+        let mut new = NewText::default();
+        (0..200).for_each(|_| new.add_run(size));
+        for letters in [[name], [date]].iter().cycle().take(200) {
+            pages.acquire(&atlas, run(RED, letters, size), None, new);
+            new.remove_run(size);
+        }
+        pages.end_sync(&atlas);
+        assert_eq!(
+            pages.open_texels(),
+            1_205 * 64,
+            "two texts, a hundred times"
+        );
+    }
+
+    #[test]
+    fn runs_go_on_a_new_page_from_the_tallest_to_the_lowest() {
+        let mut atlas = Atlas::new(1024, 1024);
+        let mut pages = pages();
+        let mut new = NewText::default();
+        let sizes: Vec<_> = (0..24).map(|at| [600, 20 + at % 2 * 12]).collect();
+        for size in &sizes {
+            new.add_run(*size);
+        }
+        let shown = sizes.iter().map(|[width, height]| {
+            let region = atlas.allocate(*width, *height).expect("room in the atlas");
+            let letters = [RunGlyph { region, at: [0, 0] }];
+            let picture = pages.acquire(&atlas, run(RED, &letters, [*width, *height]), None, new);
+            picture.expect("a place")
+        });
+        let shown: Vec<_> = shown.collect();
+        pages.end_sync(&atlas);
+        let row_of = |at: usize| pages.pictures.place(shown[at]).region[1];
+        let tall = (1..24).step_by(2).map(row_of).max();
+        let low = (0..24).step_by(2).map(row_of).min();
+        assert!(tall < low, "{tall:?} and {low:?}");
+        let (_, rows) = pages.pages[0].as_ref().expect("a page").size;
+        assert_eq!(rows, 496, "six shelves of 32 and six of 20, and half more");
     }
 
     #[test]
@@ -431,7 +578,7 @@ mod tests {
         let square = letter(&mut atlas, SIDE);
         let mut pages = pages();
         let screen = fill(&mut pages, &atlas, square, 0..32);
-        assert_eq!(pages.end_sync(), None);
+        assert_eq!(pages.end_sync(&atlas), None);
         let next = fill(&mut pages, &atlas, square, 100..400);
         let page = pages.page_of(next[299]);
         assert_ne!(page, pages.page_of(screen[0]));
@@ -439,12 +586,16 @@ mod tests {
         for picture in &next[..299] {
             pages.release(*picture);
         }
-        assert_eq!(pages.end_sync(), None, "the compositor may still show them");
+        assert_eq!(
+            pages.end_sync(&atlas),
+            None,
+            "the compositor may still show them"
+        );
         for _ in 0..=MAX_FENCE_SYNCS {
             pages.begin_sync();
         }
 
-        assert_eq!(pages.end_sync(), Some(page));
+        assert_eq!(pages.end_sync(&atlas), Some(page));
         assert_eq!(pages.page_of(next[299]), pages.page_of(screen[0]));
         let place = pages.pictures.place(next[299]);
         let [x, y, ..] = place.region.map(usize::from);
@@ -468,7 +619,8 @@ mod tests {
             NewText::default(),
         );
         assert!(found.is_some());
-        assert_eq!(pages.open_texels(), 1503 * 1536);
+        pages.end_sync(&atlas);
+        assert_eq!(pages.open_texels(), 1503 * 2256);
     }
 
     #[test]
@@ -478,6 +630,7 @@ mod tests {
         let line = RunGlyph { region, at: [0, 0] };
         let mut pages = pages();
         fill(&mut pages, &atlas, line, 0..30);
+        pages.end_sync(&atlas);
         let (across, _) = pages.pages[0].as_ref().expect("a page").size;
         assert_eq!(across, 783);
     }
@@ -509,7 +662,7 @@ mod tests {
                 pages.release(picture.expect("a surface"));
             }
             let spent = started.elapsed();
-            pages.end_sync();
+            pages.end_sync(&atlas);
             for _ in 0..=MAX_FENCE_SYNCS {
                 pages.begin_sync();
             }

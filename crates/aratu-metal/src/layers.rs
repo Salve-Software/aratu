@@ -228,7 +228,7 @@ impl LayerTree {
                 runs.show(&layer.glyphs, atlas, pages, scale, &mut new_text, stats);
             }
         }
-        if let Some(closed) = pages.end_sync() {
+        if let Some(closed) = pages.end_sync(atlas) {
             let shown = (self.layers.iter_mut()).filter_map(|layer| layer.shown.as_mut());
             for runs in shown.filter_map(Shown::runs) {
                 runs.move_off_page(closed, pages);

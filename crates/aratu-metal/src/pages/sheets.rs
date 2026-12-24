@@ -113,7 +113,7 @@ impl Pages {
         self.waiting.push((node.retain(), picture));
     }
 
-    pub(crate) fn end_sync(&mut self) -> Option<usize> {
+    pub(crate) fn end_sync(&mut self, _: &Atlas) -> Option<usize> {
         self.finish_draft();
         for (node, picture) in self.waiting.drain(..) {
             let place = self.pictures.place(picture);
@@ -237,7 +237,7 @@ mod tests {
             picture
         });
         let shown = shown.collect();
-        pages.end_sync();
+        pages.end_sync(atlas);
         shown
     }
 
@@ -248,7 +248,7 @@ mod tests {
         let some = letters(&mut atlas, [20, 30, 25]);
         let first = show(&mut pages, &atlas, &some);
         let screen = pages.open_texels();
-        assert_eq!(screen, (41 * 31 + 2) * (1 + 30 + 1 + 20 + 1));
+        assert_eq!(screen, (17 * 31 + 2) * (1 + 30 + 1 + 20 + 1));
 
         let alone = letters(&mut atlas, [40]);
         let last = show(&mut pages, &atlas, &alone);
@@ -257,7 +257,7 @@ mod tests {
         assert_eq!(pages.open_texels(), screen + 42 * 42);
 
         pages.release(last[0]);
-        pages.end_sync();
+        pages.end_sync(&atlas);
         assert_eq!(pages.open_texels(), screen, "an image goes with its runs");
     }
 

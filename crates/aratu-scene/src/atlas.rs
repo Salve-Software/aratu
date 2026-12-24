@@ -170,7 +170,7 @@ impl Atlas {
         let small = u64::from(width) * u64::from(height) < PACK_THRESHOLD;
         let grows = small && wide <= width && taller <= Self::LARGEST;
         if grows {
-            self.shelves.grow(taller);
+            self.shelves.set_height(taller);
         }
         grows
     }
@@ -195,7 +195,7 @@ impl Atlas {
         loop {
             let [width, height] = sides;
             if width == across && height > down && below <= height {
-                self.shelves.grow(height);
+                self.shelves.set_height(height);
                 return Some(AtlasChange::Grown);
             }
             if let Some(moves) = self.pack(sides, need, used) {

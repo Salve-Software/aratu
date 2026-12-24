@@ -11,6 +11,7 @@ use aratu_scene::Rgba;
 
 // As wide as a line on a phone's display.
 const MAX_PAGE_WIDTH: u32 = 1280;
+const LEAST_PAGE: [u32; 2] = [512, 62];
 // Keeps filtering from mixing a run with its neighbors.
 const MARGIN: u32 = 1;
 const GUTTER: u32 = 1;
@@ -67,7 +68,10 @@ impl NewText {
 
     fn page_width(&self) -> u32 {
         let column = self.widest + GUTTER;
-        let columns = (MAX_PAGE_WIDTH - 2 * MARGIN) / column;
-        column * columns.max(1) + 2 * MARGIN
+        let [across, down] = LEAST_PAGE;
+        let filled = self.texels.div_ceil(u64::from(column * down)) as u32;
+        let columns = filled.max(across.div_ceil(column));
+        let most = (MAX_PAGE_WIDTH - 2 * MARGIN) / column;
+        column * columns.min(most).max(1) + 2 * MARGIN
     }
 }
