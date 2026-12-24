@@ -14,6 +14,7 @@ pub(super) const ORIGIN: CGPoint = CGPoint { x: 0.0, y: 0.0 };
 // As a power of two: groups of 16, or all of them in one.
 const GROUPED: u32 = 4;
 const TOGETHER: u32 = usize::BITS - 1;
+const MAX_LOOSE: usize = 1 << GROUPED;
 
 pub(super) fn new_node() -> Retained<CALayer> {
     let node = CALayer::new();
@@ -143,11 +144,33 @@ impl<S> Node<S> {
     }
 }
 
+// The nodes of the first group have no layer around them while they are few.
 struct Group<S> {
-    layer: Retained<CALayer>,
+    layer: Option<Retained<CALayer>>,
     nodes: Vec<Node<S>>,
     hung_nodes: usize,
-    is_hung: bool,
+}
+
+impl<S> Group<S> {
+    fn new(height: Option<f64>) -> Self {
+        let layer = height.map(|height| {
+            let layer = new_node();
+            layer.setZPosition(height);
+            layer
+        });
+        Self {
+            layer,
+            nodes: Vec::new(),
+            hung_nodes: 0,
+        }
+    }
+
+    fn leave(self) {
+        match self.layer {
+            Some(layer) => layer.removeFromSuperlayer(),
+            None => (self.nodes.iter()).for_each(|node| node.layer.removeFromSuperlayer()),
+        }
+    }
 }
 
 pub(crate) struct Nodes<S> {
@@ -282,30 +305,25 @@ impl<S> Nodes<S> {
     }
 
     pub(super) fn make_group(&mut self, at: usize) {
-        let layer = new_node();
-        let height = self.lowest + at as f64;
-        if height != 0.0 {
-            layer.setZPosition(height);
-        }
-        self.groups[at] = Some(Group {
-            layer,
-            nodes: Vec::new(),
-            hung_nodes: 0,
-            is_hung: false,
-        });
+        let height = (at > 0).then_some(self.lowest + at as f64);
+        self.groups[at] = Some(Group::new(height));
         self.unmade_groups -= 1;
         self.fill_group(at);
     }
 
     pub(super) fn adopt(&mut self, first: Node<S>) {
         self.slots = 1;
-        self.groups.push(Some(Group {
-            layer: new_node(),
-            nodes: vec![first],
-            hung_nodes: 0,
-            is_hung: false,
-        }));
+        let nodes = vec![first];
+        let group = Group {
+            nodes,
+            ..Group::new(None)
+        };
+        self.groups.push(Some(group));
         self.loose.push(0);
+    }
+
+    pub(crate) fn set_height(&self, slot: usize, height: f64) {
+        self.node(slot).setZPosition(self.lowest + height);
     }
 
     fn fill_group(&mut self, at: usize) {
@@ -313,14 +331,21 @@ impl<S> Nodes<S> {
         if let Some(group) = &mut self.groups[at]
             && group.nodes.len() < count
         {
-            group.nodes.resize_with(count, Node::hidden);
+            let height = if at == 0 { self.lowest } else { 0.0 };
+            group.nodes.resize_with(count, || {
+                let node = Node::hidden();
+                if height != 0.0 {
+                    node.layer.setZPosition(height);
+                }
+                node
+            });
             self.loose.push(at);
         }
     }
 
     pub(super) fn drop_group(&mut self, at: usize) {
         if let Some(group) = self.groups[at].take() {
-            group.layer.removeFromSuperlayer();
+            group.leave();
             self.unmade_groups += 1;
         }
     }
@@ -332,13 +357,20 @@ impl<S> Nodes<S> {
             let Some(group) = &mut self.groups[at] else {
                 continue;
             };
+            if group.layer.is_none() && group.nodes.len() > MAX_LOOSE {
+                *group = Group {
+                    nodes: std::mem::take(&mut group.nodes),
+                    ..Group::new(Some(self.lowest))
+                };
+            }
+            let around = group.layer.as_ref().unwrap_or(&self.container);
             for node in &group.nodes[group.hung_nodes..] {
-                group.layer.addSublayer(&node.layer);
+                around.addSublayer(&node.layer);
+            }
+            if let Some(layer) = group.layer.as_ref().filter(|_| group.hung_nodes == 0) {
+                self.container.addSublayer(layer);
             }
             group.hung_nodes = group.nodes.len();
-            if !std::mem::replace(&mut group.is_hung, true) {
-                self.container.addSublayer(&group.layer);
-            }
         }
     }
 

@@ -192,7 +192,7 @@ impl Runs {
             let page = pages.page_of(picture);
             let node = self.pick_node(run.node, page, pages);
             if run.node != Some(node) {
-                self.nodes.node(node).setZPosition(run.first as f64);
+                self.nodes.set_height(node, run.first as f64);
             }
             self.runs[at].node = Some(node);
             self.runs[at].stale = false;

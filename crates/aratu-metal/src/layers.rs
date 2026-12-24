@@ -479,12 +479,41 @@ mod tests {
         let before = all_under(tree.root());
         let layer = scene.push_layer();
         let style = QuadStyle::fill(Rgba::BLACK);
-        for (x, nodes) in [(0.0, 1), (20.0, 4)] {
+        for (x, nodes) in [(0.0, 1), (20.0, 3)] {
             let quads = &mut scene[layer].quads;
             quads.insert(Rect::new(x, 0.0, 10.0, 10.0), style);
             tree.sync(&mut scene, 1.0);
             assert_eq!(all_under(tree.root()) - before, nodes);
         }
+    }
+
+    #[test]
+    fn only_what_there_is_much_of_is_in_groups() {
+        let (mut scene, layer, mut tree) = long_page(16);
+        let image = Image::new(1, 1, vec![255; 4]).expect("one texel");
+        let id = scene.images.insert(image);
+        let picture = ImageStyle::new(id.slot(), [0, 0, 1, 1]);
+        let small = Rect::new(0.0, 0.0, 8.0, 8.0);
+        scene[layer].pictures.insert(small, picture);
+        scene.atlas = Atlas::new(1024, 256);
+        scene.atlas.allocate(1000, 24);
+        let write_lines = |scene: &mut Scene, lines: std::ops::Range<u8>| {
+            for line in lines {
+                write(scene, layer, "crab", [0.0, 10.0 * f32::from(line)]);
+            }
+        };
+        write_lines(&mut scene, 0..16);
+        let empty = all_under(LayerTree::new().root());
+        tree.sync(&mut scene, 1.0);
+        let nodes = 16 + 1 + 16;
+        assert_eq!(all_under(tree.root()), empty + 1 + nodes, "a container");
+
+        let style = QuadStyle::fill(Rgba::WHITE);
+        scene[layer].quads.insert(small, style);
+        write_lines(&mut scene, 16..17);
+        tree.sync(&mut scene, 1.0);
+        let all = all_under(tree.root());
+        assert_eq!(all, empty + 3 + nodes + 2, "and two groups");
     }
 
     #[test]
