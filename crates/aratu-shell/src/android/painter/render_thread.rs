@@ -158,13 +158,15 @@ impl PaintLoop {
             let coming = match &orders.window {
                 WindowState::Attaching(window, rate) => Some((window.clone(), *rate)),
                 WindowState::Detaching => None,
-                WindowState::Detached | WindowState::Attached => break,
+                WindowState::Detached | WindowState::Awaited | WindowState::Attached => break,
             };
             let size = orders.size;
             drop(orders);
             self.is_playing = false;
             self.rest_work_in = None;
-            self.canvas.detach();
+            if self.canvas.has_window() {
+                self.canvas.detach();
+            }
             self.frame_rate = FrameRate::default();
             let attached = coming.map(|(window, highest_rate)| {
                 self.canvas.attach(window.clone(), size)?;
@@ -211,7 +213,11 @@ impl PaintLoop {
             orders.requested
         };
         let drawn = in_span(c"render", || self.canvas.draw());
-        let shown = drawn.and_then(|with| in_span(c"show", || self.present(with)));
+        let shown = if self.canvas.has_window() {
+            drawn.and_then(|with| in_span(c"show", || self.present(with)))
+        } else {
+            drawn.map(|_| ())
+        };
         self.is_playing = self.canvas.is_playing();
         self.rest_work_in = Some(Duration::ZERO);
         self.drew_this_refresh = true;
@@ -221,6 +227,7 @@ impl PaintLoop {
             orders.failure = shown.err().or(orders.failure.take());
         }
         self.shared.done.notify_all();
+        self.canvas.show_blank_buffer();
         if self.is_playing {
             self.clock.request();
         }

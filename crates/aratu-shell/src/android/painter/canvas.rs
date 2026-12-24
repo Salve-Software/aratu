@@ -19,7 +19,7 @@ use crate::trace::{self, in_span};
 use crate::{Backend, Error};
 
 const ACQUIRE_ATTEMPTS: usize = 3;
-const BUFFERS_AHEAD: usize = 3;
+const BUFFERS_AHEAD: usize = 4;
 const REST_AFTER: Duration = Duration::from_secs(1);
 const START_POLL: Duration = Duration::from_millis(2);
 
@@ -43,6 +43,7 @@ pub(super) struct Canvas {
     vulkan: Vulkan,
     native_views: Vec<(u32, bool)>,
     is_window_read: bool,
+    lacks_blank_buffer: bool,
     load: Load,
     clear: Rgba,
     drawn_at: Instant,
@@ -56,6 +57,11 @@ fn start_vulkan() -> Started {
     })
 }
 
+pub(super) fn draws_surfaces(backend: Backend) -> bool {
+    let is_asked = matches!(backend, Backend::Auto | Backend::Adaptive | Backend::Layers);
+    is_asked && WindowCompositor::is_supported()
+}
+
 impl Canvas {
     pub(super) fn new(shared: Arc<Shared>) -> Self {
         Self {
@@ -67,6 +73,7 @@ impl Canvas {
             vulkan: Vulkan::Off,
             native_views: Vec::new(),
             is_window_read: false,
+            lacks_blank_buffer: false,
             load: Load::default(),
             clear: Rgba::TRANSPARENT,
             drawn_at: Instant::now(),
@@ -86,21 +93,42 @@ impl Canvas {
 
     pub(super) fn attach(&mut self, window: Window, size: (u32, u32)) -> Result<(), Error> {
         self.window = Some((window.clone(), size));
-        let backend = lock(&self.shared.state).backend;
-        if !matches!(backend, Backend::Auto | Backend::Adaptive | Backend::Layers) {
-            return self.attach_vulkan();
-        }
-        let Ok(compositor) = WindowCompositor::new(&window) else {
+        self.make_tree();
+        let Some(tree) = &mut self.tree else {
             return self.attach_vulkan();
         };
+        let compositor = tree.compositor_mut();
         lock(&self.shared.screen).surfaces = Some(compositor.transaction());
-        let mut tree = SurfaceTree::new(compositor);
-        for buffer in std::mem::take(&mut self.buffers_ahead) {
-            tree.stock(buffer.size(), buffer);
+        if compositor.set_window(&window).is_err() {
+            return self.hand_over_to(start_vulkan()?);
         }
-        self.tree = Some(tree);
-        in_span(c"blank", || window.show_blank());
+        self.lacks_blank_buffer = true;
         Ok(())
+    }
+
+    fn make_tree(&mut self) {
+        if self.tree.is_some() || !draws_surfaces(lock(&self.shared.state).backend) {
+            return;
+        }
+        let mut tree = WindowCompositor::new().map(SurfaceTree::new);
+        for buffer in std::mem::take(&mut self.buffers_ahead) {
+            if let Some(tree) = &mut tree {
+                tree.stock(buffer.size(), buffer);
+            }
+        }
+        self.tree = tree;
+    }
+
+    pub(super) fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
+    // The surfaces do not need it, and the first frame does not wait for it.
+    pub(super) fn show_blank_buffer(&mut self) {
+        let is_due = std::mem::take(&mut self.lacks_blank_buffer) && !self.draws_in_window();
+        if let Some((window, _)) = self.window.as_ref().filter(|_| is_due) {
+            in_span(c"blank", || window.show_blank());
+        }
     }
 
     fn attach_vulkan(&mut self) -> Result<(), Error> {
@@ -188,6 +216,7 @@ impl Canvas {
 
     pub(super) fn is_playing(&self) -> bool {
         match (&self.vulkan, &self.tree) {
+            _ if self.window.is_none() => false,
             (Vulkan::Drawing(quads), _) => quads.is_playing(),
             (_, Some(tree)) => tree.scene().is_playing(),
             _ => false,
@@ -214,12 +243,21 @@ impl Canvas {
         if self.draws_in_window() {
             return self.draw_with_vulkan();
         }
+        self.make_tree();
         let with = self.take_message();
         let Some(tree) = &mut self.tree else {
             return Ok(with);
         };
         let began = Instant::now();
-        if tree.render(&mut self.message, self.clear, began).is_err() {
+        let drawn = tree.draw(&mut self.message, self.clear, began);
+        if self.window.is_none() {
+            if drawn.is_err() {
+                self.tree = None;
+                self.request_full_scene();
+            }
+            return Ok(with);
+        }
+        if drawn.and_then(|_| tree.show()).is_err() {
             self.hand_over_to(start_vulkan()?)?;
             return Ok(with);
         }
@@ -316,7 +354,7 @@ impl Canvas {
 
     // Does a part of what can wait, and returns after how long there is more to do.
     pub(super) fn work_at_rest(&mut self) -> Result<Option<Duration>, Error> {
-        if self.tree.is_none() {
+        if self.tree.is_none() || self.window.is_none() {
             return Ok(None);
         }
         if self.draws_in_window() {

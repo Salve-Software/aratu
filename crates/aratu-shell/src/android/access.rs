@@ -97,7 +97,7 @@ impl<A: App> Runner<A> {
             None => return,
         };
         let Some(window) = &self.window else { return };
-        let view = self.view(window);
+        let view = self.view(window.size());
         if self.session.perform_access_action(view, id, action) {
             self.request_frame();
         }

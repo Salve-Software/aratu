@@ -7,7 +7,6 @@ use aratu_android::{
 use aratu_scene::{HitArea, Rgba};
 
 use super::Runner;
-use crate::native::NativeViewChange;
 use crate::surroundings::{Surroundings, inner_pixels, outer_pixels};
 use crate::view_placement::ViewPlacement;
 use crate::{App, Input, Pointer};
@@ -71,10 +70,10 @@ fn to_touch_pointer(pointer: input::Pointer<'_>) -> TouchPointer {
 }
 
 impl<A: App> Runner<A> {
-    pub(super) fn update_native_views(&mut self, views: Vec<NativeViewChange>) {
+    pub(super) fn update_native_views(&mut self) {
         let appearance = self.appearance();
         let Some(bridge) = &self.bridge else { return };
-        for (number, view) in views {
+        for (number, view) in self.views_to_change.drain(..) {
             if let Some(view) = view {
                 let color_under = to_argb(self.session.color_under(number, appearance));
                 bridge.add_native_view(number, self.painter.add_view(number), view, color_under);

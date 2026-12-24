@@ -263,6 +263,10 @@ public final class AratuActivity extends NativeActivity {
         return links.takeFirst();
     }
 
+    int[] expectedWindow() {
+        return InsetsController.expectedWindow(getWindowManager().getCurrentWindowMetrics());
+    }
+
     float fontScale() {
         return getResources().getConfiguration().fontScale;
     }

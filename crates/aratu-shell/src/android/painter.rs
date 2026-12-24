@@ -114,6 +114,16 @@ impl Painter {
         lock(&self.shared.state).view_events.push((number, fate));
     }
 
+    // Takes frames for a window of this size that is about to come. Returns whether it can.
+    pub(super) fn await_window(&self, [width, height]: [u32; 2]) -> bool {
+        let mut orders = lock(&self.shared.state);
+        let can_draw = canvas::draws_surfaces(orders.backend);
+        if can_draw {
+            (orders.size, orders.window) = ((width, height), WindowState::Awaited);
+        }
+        can_draw
+    }
+
     pub(super) fn attach_window(&self, window: Window, highest_rate: f32) {
         let mut orders = lock(&self.shared.state);
         orders.size = window.size().into();
@@ -218,7 +228,7 @@ impl WindowRenderer for Painter {
             matches!(orders.window, WindowState::Attaching(..))
         });
         match lock(&self.shared.state).window {
-            WindowState::Attached => FrameStart::Ready,
+            WindowState::Attached | WindowState::Awaited => FrameStart::Ready,
             _ => FrameStart::Skip,
         }
     }

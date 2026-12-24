@@ -38,6 +38,7 @@ pub(super) struct FrameContent {
 pub(super) enum WindowState {
     #[default]
     Detached,
+    Awaited,
     Attaching(Window, f32),
     Attached,
     Detaching,

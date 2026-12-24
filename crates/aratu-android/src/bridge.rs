@@ -271,6 +271,23 @@ impl Bridge {
         rate
     }
 
+    /// Returns the size that the window will have, and its insets from the left, the top, the right
+    /// and the bottom. All of them are in pixels.
+    pub fn expected_window(&self) -> Option<([u32; 2], [i32; 4])> {
+        let mut expected = None;
+        self.call(|env, activity| {
+            let method = jni_str!("expectedWindow");
+            let value = env.call_method(activity, method, jni_sig!("()[I"), &[])?;
+            let array = env.cast_local::<JIntArray>(value.l()?)?;
+            let mut numbers = [0; 6];
+            array.get_region(env, 0, &mut numbers)?;
+            let [width, height, insets @ ..] = numbers;
+            expected = Some(([width, height].map(i32::unsigned_abs), insets));
+            Ok(())
+        });
+        expected
+    }
+
     /// Returns the link that opened the app. The next ones are events.
     pub fn take_first_link(&self) -> Option<String> {
         let mut link = None;

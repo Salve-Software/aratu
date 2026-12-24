@@ -19,6 +19,7 @@ use aratu_scene::Rgba;
 use crate::access_ids::AccessIds;
 use crate::editor_mirror::EditorMirror;
 use crate::keyboard_animation::{KeyboardAnimation, RefreshPeriod};
+use crate::native::NativeViewChange;
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::surroundings::SurroundingsOfViews;
@@ -90,6 +91,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         access_ids: AccessIds::default(),
         surroundings: SurroundingsOfViews::default(),
         touched_view: None,
+        views_to_change: Vec::new(),
         failure: None,
         text_scale: 1.0,
     };
@@ -157,6 +159,7 @@ struct Runner<A> {
     access_ids: AccessIds,
     surroundings: SurroundingsOfViews,
     touched_view: Option<u32>,
+    views_to_change: Vec<NativeViewChange>,
     failure: Option<Error>,
     text_scale: f32,
 }
@@ -227,8 +230,7 @@ impl<A: App> Runner<A> {
         }
     }
 
-    fn view(&self, window: &Window) -> View {
-        let size = window.size();
+    fn view(&self, size: [u32; 2]) -> View {
         let scale = self.scale();
         let [width, height] = size.map(|side| side as f32 / scale);
         let mut covered = self.insets_in(size.map(|side| side as i32));
@@ -283,6 +285,9 @@ impl<A: App> Runner<A> {
                     self.session.restore_state(&saved);
                 }
                 self.dispatch(Input::AppState(AppState::Active));
+                if !self.started {
+                    self.start_before_the_window();
+                }
             }
             MainEvent::SaveState { saver, .. } if self.started => {
                 aratu_android::save_state(saver, &self.session.save_state());
@@ -291,6 +296,31 @@ impl<A: App> Runner<A> {
             MainEvent::LowMemory => self.dispatch(Input::LowMemory),
             MainEvent::Destroy => self.running = false,
             _ => {}
+        }
+    }
+
+    // The system takes a while to make the window. The first frame is drawn meanwhile.
+    fn start_before_the_window(&mut self) {
+        let expected = self
+            .bridge
+            .as_ref()
+            .and_then(|bridge| bridge.expected_window());
+        let Some((size, insets)) = expected else {
+            return;
+        };
+        if size.contains(&0) || !self.painter.await_window(size) {
+            return;
+        }
+        self.insets.get_or_insert(insets);
+        let view = self.view(size);
+        self.start(view);
+        self.draw_in(view);
+    }
+
+    fn start(&mut self, view: View) {
+        self.last_view = Some(view);
+        if !std::mem::replace(&mut self.started, true) {
+            self.session.start(view);
         }
     }
 
@@ -305,12 +335,10 @@ impl<A: App> Runner<A> {
         let bridge = self.bridge.as_ref();
         let highest_rate = bridge.map_or(0.0, |bridge| bridge.highest_refresh_rate());
         self.painter.attach_window(window.clone(), highest_rate);
-        let view = self.view(&window);
-        (self.window, self.last_view) = (Some(window), Some(view));
-        if !std::mem::replace(&mut self.started, true) {
-            self.session.start(view);
-        }
-        self.draw();
+        let view = self.view(window.size());
+        self.window = Some(window);
+        self.start(view);
+        self.draw_in(view);
     }
 
     fn close(&mut self) {
@@ -353,7 +381,8 @@ impl<A: App> Runner<A> {
     }
 
     fn dispatch_at(&mut self, input: Input, time: Instant) {
-        let view = self.window.as_ref().map(|window| self.view(window));
+        let size = self.window.as_ref().map(Window::size);
+        let view = size.map(|size| self.view(size));
         let Some(view) = view.or(self.last_view) else {
             return;
         };
@@ -365,14 +394,20 @@ impl<A: App> Runner<A> {
     }
 
     fn draw(&mut self) {
-        let Some(window) = &self.window else { return };
+        if let Some(window) = &self.window {
+            self.draw_in(self.view(window.size()));
+        }
+    }
+
+    fn draw_in(&mut self, view: View) {
         self.frame_started = Some(Instant::now());
-        let view = self.view(window);
-        let mut views = Vec::new();
+        let views = &mut self.views_to_change;
         let mut on_change = |change| views.push(change);
         let step = self.session.frame(&mut self.painter, view, &mut on_change);
-        self.update_native_views(views);
-        self.update_surroundings(matches!(step, FrameOutcome::Drawn { more: false }));
+        if self.window.is_some() {
+            self.update_native_views();
+            self.update_surroundings(matches!(step, FrameOutcome::Drawn { more: false }));
+        }
         if let Some(error) = self.painter.failure() {
             self.failure = Some(error);
             self.running = false;

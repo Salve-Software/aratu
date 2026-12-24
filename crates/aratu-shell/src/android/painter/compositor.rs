@@ -12,7 +12,7 @@ use super::state::lock;
 pub(super) type SharedTransaction = Arc<Mutex<SurfaceTransaction>>;
 
 pub(super) struct WindowCompositor {
-    window: SurfaceControl,
+    window: Option<SurfaceControl>,
     transaction: SharedTransaction,
 }
 
@@ -53,15 +53,21 @@ impl WindowCompositor {
         SurfaceTransaction::new().is_some()
     }
 
-    pub(super) fn new(window: &Window) -> io::Result<Self> {
-        let mut transaction = SurfaceTransaction::new().ok_or(io::ErrorKind::Unsupported)?;
-        let window = SurfaceControl::over_window(window, c"aratu")?;
-        transaction.set_order(&window, 1);
-        transaction.set_visible(&window, true);
-        Ok(Self {
-            window,
-            transaction: Arc::new(Mutex::new(transaction)),
+    // Before `set_window` it only has buffers.
+    pub(super) fn new() -> Option<Self> {
+        Some(Self {
+            window: None,
+            transaction: Arc::new(Mutex::new(SurfaceTransaction::new()?)),
         })
+    }
+
+    pub(super) fn set_window(&mut self, window: &Window) -> io::Result<()> {
+        let surface = SurfaceControl::over_window(window, c"aratu")?;
+        let mut transaction = lock(&self.transaction);
+        transaction.set_order(&surface, 1);
+        transaction.set_visible(&surface, true);
+        self.window = Some(surface);
+        Ok(())
     }
 
     pub(super) fn transaction(&self) -> SharedTransaction {
@@ -82,7 +88,8 @@ impl Compositor for WindowCompositor {
     type Pixels<'a> = Pixels<'a>;
 
     fn create_group(&mut self) -> io::Result<Group> {
-        let surface = SurfaceControl::inside(&self.window, c"group")?;
+        let window = self.window.as_ref().ok_or(io::ErrorKind::NotConnected)?;
+        let surface = SurfaceControl::inside(window, c"group")?;
         lock(&self.transaction).set_visible(&surface, true);
         Ok(Group { surface })
     }

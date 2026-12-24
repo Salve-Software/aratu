@@ -2,6 +2,7 @@ package dev.aratu;
 
 import android.app.Activity;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.view.Display;
@@ -11,6 +12,7 @@ import android.view.WindowInsetsAnimation;
 import android.view.WindowInsetsAnimationControlListener;
 import android.view.WindowInsetsAnimationController;
 import android.view.WindowInsetsController;
+import android.view.WindowMetrics;
 import android.view.animation.AnimationUtils;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
@@ -23,9 +25,9 @@ import java.util.List;
  * native code gets the whole motion as it starts, and draws each frame ahead of the keyboard.
  */
 final class InsetsController {
-    private static final int TRACKED_TYPES = WindowInsets.Type.systemBars()
-            | WindowInsets.Type.displayCutout()
-            | WindowInsets.Type.ime();
+    private static final int BAR_TYPES = WindowInsets.Type.systemBars()
+            | WindowInsets.Type.displayCutout();
+    private static final int TRACKED_TYPES = BAR_TYPES | WindowInsets.Type.ime();
     private static final long KEYBOARD_MILLIS = 285;
     private static final Interpolator KEYBOARD_CURVE = new PathInterpolator(0.2f, 0, 0, 1);
     private static final long PAUSE_MILLIS = 3000;
@@ -37,7 +39,7 @@ final class InsetsController {
     private final Window window;
     private final Handler asyncHandler;
     private final List<WindowInsetsAnimation> animations = new ArrayList<>();
-    private Insets insets = Insets.NONE;
+    private Insets insets;
     private KeyboardControl control;
     private BackGesture backGesture;
     private boolean keyboardVisible;
@@ -60,6 +62,13 @@ final class InsetsController {
                 control.onControllableTypesChanged();
             }
         });
+    }
+
+    static int[] expectedWindow(WindowMetrics window) {
+        Rect bounds = window.getBounds();
+        Insets bars = window.getWindowInsets().getInsets(BAR_TYPES);
+        return new int[] {bounds.width(), bounds.height(),
+                bars.left, bars.top, bars.right, bars.bottom};
     }
 
     void connect() {
@@ -103,7 +112,7 @@ final class InsetsController {
 
     // During an animation the insets are already the final ones.
     private void reportInsets() {
-        if (connected && control == null && animations.isEmpty()) {
+        if (connected && insets != null && control == null && animations.isEmpty()) {
             send(insets);
         }
     }
@@ -115,8 +124,7 @@ final class InsetsController {
 
     private int bottomBarInset() {
         WindowInsets all = window.getDecorView().getRootWindowInsets();
-        int bars = TRACKED_TYPES & ~WindowInsets.Type.ime();
-        return all == null ? 0 : all.getInsets(bars).bottom;
+        return all == null ? 0 : all.getInsets(BAR_TYPES).bottom;
     }
 
     private long refreshPeriodNanos() {
