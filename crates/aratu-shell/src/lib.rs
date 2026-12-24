@@ -459,7 +459,7 @@ impl AccessScroll {
     }
 }
 
-/// Returns the innermost scroll element around an element that can scroll in a direction.
+/// Returns the innermost scroll element that can scroll in a direction, from an element outward.
 pub fn scroller_around(
     read: &[Access],
     at: usize,
@@ -467,7 +467,7 @@ pub fn scroller_around(
     on: bool,
 ) -> Option<&Access> {
     let outward = |around: &&Access| around.scroller.map(|at| &read[at]);
-    std::iter::successors(outward(&read.get(at)?), outward).find(|around| {
+    std::iter::successors(read.get(at), outward).find(|around| {
         let goes = |scroll: AccessScroll| {
             across.is_none_or(|across| across == scroll.horizontal) && scroll.can_scroll(on)
         };
@@ -481,6 +481,7 @@ pub enum AccessAction {
     Activate,
     ScrollBackward,
     ScrollForward,
+    ScrollTo(f64),
     Reveal,
     Adjust(bool),
     SetText(String),

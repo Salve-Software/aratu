@@ -261,6 +261,50 @@ fn what_scrolls_is_told_with_the_ways_it_can_go_and_turned_by_a_page() {
 }
 
 #[test]
+fn what_scrolls_in_next_is_read_ahead_where_the_reader_needs_it() {
+    let rows = |count: usize| {
+        let row = |at: usize| {
+            row()
+                .height(50.0)
+                .shrink(0.0)
+                .child(text(format!("Row {at}")))
+        };
+        let rows = (0..count).map(row).collect::<Vec<_>>();
+        scroll().size(300.0, 200.0).shrink(0.0).children(rows)
+    };
+    let mut scene = Scene::new();
+    let page = column().fill().child(rows(20)).child(text("After"));
+    mount(&mut scene, page, 300.0, 400.0, 1.0);
+    let read = || -> Vec<(String, f32)> {
+        let read = access::elements().into_iter();
+        let read = read.filter(|element| element.scroll.is_none());
+        read.map(|element| (element.label, element.frame[1]))
+            .collect()
+    };
+    assert_eq!(read().len(), 5, "four rows in sight, and what comes after");
+    testing::set_reads_ahead(true);
+    let ahead = read();
+    assert_eq!(ahead.len(), 9);
+    assert_eq!(ahead[4], ("Row 4".into(), 200.0), "right below the edge");
+    assert_eq!(ahead[8].0, "After", "in the order of the page");
+}
+
+#[test]
+fn an_assistive_technology_scrolls_to_a_place() {
+    let position = signal(0.0);
+    let mut scene = Scene::new();
+    let tall = row().height(1_000.0).shrink(0.0);
+    let page = scroll().fill().position(position).child(tall);
+    mount(&mut scene, page, 300.0, 400.0, 1.0);
+    let page = access::elements()[0].id;
+    for (to, reached) in [(120.0, 120.0), (9_999.0, 600.0), (-5.0, 0.0)] {
+        access::perform(page, AccessAction::ScrollTo(to));
+        flush::flush(&mut scene, 300.0, 400.0, 1.0);
+        assert_eq!(position.get(), reached);
+    }
+}
+
+#[test]
 fn a_field_is_told_with_what_it_takes_to_write_in_it() {
     let mut scene = Scene::new();
     let (name, secret) = (signal(String::new()), signal(String::from("abc")));

@@ -597,6 +597,7 @@ mod tests {
         assert_eq!(turned(2, None, false), Some(1), "the shelf is at its start");
         assert_eq!(turned(2, Some(false), true), Some(1));
         assert_eq!(turned(2, Some(true), false), None);
+        assert_eq!(turned(1, None, true), Some(2), "the shelf itself");
         assert_eq!(turned(3, None, true), None);
         assert_eq!(turned(9, None, true), None);
     }

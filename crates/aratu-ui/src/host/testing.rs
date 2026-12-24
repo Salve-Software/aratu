@@ -5,7 +5,7 @@ use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
 use super::scrolling::advance_inertia_by;
-use super::{Host, culling, with};
+use super::{Host, access, culling, with};
 use crate::clock;
 
 pub(crate) fn press(scene: &mut Scene, x: f32, y: f32) -> bool {
@@ -24,6 +24,10 @@ pub(crate) fn caret_at(byte: usize) -> Rect {
 
 pub(crate) fn set_handle_style(manner: HandleStyle) {
     with(|host| host.fields.handles.style = manner);
+}
+
+pub(crate) fn set_reads_ahead(on: bool) {
+    access::READS_AHEAD.set(on);
 }
 
 pub(crate) fn set_culling(on: bool) {

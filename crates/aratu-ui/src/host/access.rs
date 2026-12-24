@@ -21,6 +21,7 @@ use crate::rich::OBJECT;
 pub(super) struct AccessContext {
     offset: [f32; 2],
     clip: Option<Rect>,
+    near: Option<Rect>,
     transform: Transform,
     row: u64,
     index: Option<u32>,
@@ -38,6 +39,7 @@ impl AccessContext {
     pub(super) const SCREEN: Self = Self {
         offset: [0.0, 0.0],
         clip: None,
+        near: None,
         transform: Transform::IDENTITY,
         row: 0,
         index: None,
@@ -58,6 +60,24 @@ impl AccessContext {
         let visible = self.clip.map_or(bounds, |clip| intersection(bounds, clip));
         (visible.w > 0.0 && visible.h > 0.0).then_some(visible)
     }
+
+    fn part_to_read(&self, frame: Rect) -> Option<Rect> {
+        let is_near = |bounds: &Rect| {
+            let near = self.near.map(|near| intersection(near, *bounds));
+            near.is_some_and(|near| near.w > 0.0 && near.h > 0.0)
+        };
+        let seen = self.visible_part(frame);
+        seen.or_else(|| Some(self.bounds(frame)).filter(is_near))
+    }
+}
+
+fn with_a_page_around(view: Rect, axis: Axis) -> Rect {
+    let [across, down] = match axis {
+        Axis::Horizontal => [view.w, 0.0],
+        Axis::Vertical => [0.0, view.h],
+    };
+    let (width, height) = (view.w + 2.0 * across, view.h + 2.0 * down);
+    Rect::new(view.x - across, view.y - down, width, height)
 }
 
 fn scroll_state(pane: &Pane) -> AccessScroll {
@@ -69,6 +89,19 @@ fn scroll_state(pane: &Pane) -> AccessScroll {
         can_be_pulled: pane.pull.is_some(),
         rows: rows.map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static READS_AHEAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+// VoiceOver goes on to what is below the edge of a list by itself, and TalkBack asks for a page.
+fn reads_ahead() -> bool {
+    #[cfg(test)]
+    return READS_AHEAD.get();
+    #[cfg(not(test))]
+    cfg!(target_os = "ios")
 }
 
 #[derive(Default)]
@@ -107,7 +140,7 @@ impl Host {
             }
             context = self.context_in(pane, context);
         }
-        let Some(visible) = context.visible_part(self.nodes.frames[node]) else {
+        let Some(visible) = context.part_to_read(self.nodes.frames[node]) else {
             return;
         };
         if let Some(role) = self.role_of(node)
@@ -243,15 +276,17 @@ impl Host {
         let frame = self.nodes.frames[target.node];
         let pane = &self.panes[index];
         let page = f64::from(pane.axis.component(frame.w, frame.h) * PAGE_FRACTION);
-        let to = if on {
-            pane.scrolled + page
-        } else {
-            pane.scrolled - page
-        };
-        let to = to.clamp(0.0, pane.extent);
-        self.panes[index].momentum.stop();
-        self.panes[index].scrolled = to;
-        self.pending.scroll = true;
+        let by = if on { page } else { -page };
+        self.scroll_element_to(target, pane.scrolled + by);
+    }
+
+    fn scroll_element_to(&mut self, target: NodeRef, place: f64) {
+        if let Some(index) = self.scroller_of(target) {
+            let pane = &mut self.panes[index];
+            pane.momentum.stop();
+            pane.scrolled = place.clamp(0.0, pane.extent);
+            self.pending.scroll = true;
+        }
     }
 
     pub(super) fn reveal(&mut self, target: NodeRef) {
@@ -270,9 +305,17 @@ impl Host {
 
     pub(super) fn context_in(&self, pane: usize, around: AccessContext) -> AccessContext {
         let pane = &self.panes[pane];
+        let scrolls = reads_ahead() && !pane.only_clips;
+        let near = match pane.node {
+            None => around.near,
+            Some(_) => {
+                (pane.clip.filter(|_| scrolls)).map(|clip| with_a_page_around(clip, pane.axis))
+            }
+        };
         AccessContext {
             offset: pane.origin,
             clip: pane.clip,
+            near,
             transform: pane.transform,
             ..around
         }
@@ -384,6 +427,7 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
             None => with(|host| host.scroll_page(target, false)),
         },
         AccessAction::ScrollForward => with(|host| host.scroll_page(target, true)),
+        AccessAction::ScrollTo(place) => with(|host| host.scroll_element_to(target, place)),
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Adjust(up) => {
             if with(|host| host.is_alive(target) && !host.is_disabled(target.node)) {
