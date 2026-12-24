@@ -9,14 +9,23 @@ use crate::host::nodes::NodeRef;
 pub enum PanAxis {
     Horizontal,
     Vertical,
+    Left,
+    Right,
+    Up,
+    Down,
     Any,
 }
 
 impl PanAxis {
-    fn allows(self, axis: Axis) -> bool {
+    fn allows(self, [across, down]: [f32; 2]) -> bool {
+        let is_level = Axis::dominant(across, down) == Axis::Horizontal;
         match self {
-            Self::Horizontal => axis == Axis::Horizontal,
-            Self::Vertical => axis == Axis::Vertical,
+            Self::Horizontal => is_level,
+            Self::Vertical => !is_level,
+            Self::Left => is_level && across < 0.0,
+            Self::Right => is_level && across > 0.0,
+            Self::Up => !is_level && down < 0.0,
+            Self::Down => !is_level && down > 0.0,
             Self::Any => true,
         }
     }
@@ -50,8 +59,8 @@ pub(crate) struct PanSpec {
 }
 
 impl PanSpec {
-    pub(crate) fn accepts(&self, axis: Axis, travel: [f32; 2]) -> bool {
-        self.axis.allows(axis) && (self.when)(travel)
+    pub(crate) fn accepts(&self, travel: [f32; 2]) -> bool {
+        self.axis.allows(travel) && (self.when)(travel)
     }
 }
 

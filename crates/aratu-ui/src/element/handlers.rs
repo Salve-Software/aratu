@@ -92,7 +92,8 @@ impl Element {
         self
     }
 
-    /// Called while a pointer drags the element along `axis`. The drag cancels taps and scrolling.
+    /// Called while a pointer drags the element, if the drag started along `axis`. It cancels taps and
+    /// scrolling. Drags that start in another direction are for what is around.
     pub fn on_pan(self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
         self.on_pan_if(axis, |_| true, handler)
     }

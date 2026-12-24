@@ -106,6 +106,30 @@ fn a_mouse_pans_and_a_click_still_taps() {
 }
 
 #[test]
+fn a_pan_that_starts_one_way_leaves_the_others_to_what_is_around() {
+    let ways = [
+        (PanAxis::Left, [-20.0, 4.0]),
+        (PanAxis::Right, [20.0, 4.0]),
+        (PanAxis::Up, [4.0, -20.0]),
+        (PanAxis::Down, [4.0, 20.0]),
+    ];
+    for (allowed, _) in ways {
+        for (axis, [across, down]) in ways {
+            let ((inner, card), (outer, on_outer)) = (card(allowed), recorder());
+            let page = column().fill().on_pan(PanAxis::Any, on_outer).child(card);
+            let mut scene = screen(page);
+            testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
+            testing::pointer_move(50.0 + across, 30.0 + down, 0.02);
+            testing::pointer_move(50.0, 30.0, 0.04);
+            let seen = [inner.borrow().len(), outer.borrow().len()];
+            let expected = if axis == allowed { [2, 0] } else { [0, 2] };
+            assert_eq!(seen, expected, "{axis:?} where {allowed:?} is taken");
+            testing::pointer_up(&scene, 50.0, 30.0, 0.05);
+        }
+    }
+}
+
+#[test]
 fn a_sideways_pan_and_a_scroll_share_a_finger_by_direction() {
     let (seen, card) = card(PanAxis::Horizontal);
     let mut scene = screen(tall(card));

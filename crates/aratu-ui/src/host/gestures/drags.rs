@@ -120,7 +120,7 @@ impl Host {
         let mut at_its_end = None;
         for node in self.ancestors(hit) {
             let pan = self.handlers.pans.get(&node);
-            if pan.is_some_and(|pan| pan.accepts(axis, travel)) {
+            if pan.is_some_and(|pan| pan.accepts(travel)) {
                 return Some(DragTarget::Pan(self.node_ref(node)));
             }
             let scrolled = self.scroll_along(node, axis).filter(|_| pane.is_some());
