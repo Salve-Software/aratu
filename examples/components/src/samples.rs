@@ -17,6 +17,7 @@ mod segmented;
 mod sheet;
 mod slider;
 mod spinner;
+mod stops;
 mod swipe;
 mod switch;
 mod tab_view;
@@ -180,6 +181,12 @@ const OVER_THE_APP: &[Sample] = &[
         "A task apart from the screen, which stays behind it.",
         include_str!("samples/sheet.rs"),
         sheet::sample,
+    ),
+    sample(
+        "Sheet with stops",
+        "One with a list, half open at first. The same drag opens it whole and scrolls the list.",
+        include_str!("samples/stops.rs"),
+        stops::sample,
     ),
     sample(
         "Dialog",
