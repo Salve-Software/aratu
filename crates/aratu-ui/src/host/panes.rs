@@ -203,6 +203,7 @@ pub(super) struct Panes {
     pub(super) all: Vec<Pane>,
     pub(super) free: Vec<usize>,
     pub(super) order: Vec<usize>,
+    pub(super) scrollers: Vec<usize>,
     pub(super) measured: Vec<usize>,
     pub(super) of_node: Vec<Option<usize>>,
     pub(super) moved: Vec<Option<usize>>,
@@ -434,6 +435,9 @@ impl Host {
             self.panes[parent].seal = Seal::Closed;
         }
         self.panes.order.push(index);
+        if node.is_some() {
+            self.panes.scrollers.push(index);
+        }
         let layer = scene.insert_layer(below);
         self.add_layer(layer, index);
         index
@@ -496,6 +500,7 @@ impl Host {
             scene.remove_layer(layer);
         }
         self.panes.order.retain(|listed| *listed != pane);
+        self.panes.scrollers.retain(|listed| *listed != pane);
         self.motions.glides.retain(|glide| glide.pane != pane);
         self.panes.measured.retain(|listed| *listed != pane);
         self.panes[pane] = Pane::new(None, 0);

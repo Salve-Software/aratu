@@ -230,8 +230,8 @@ impl Host {
     }
 
     fn recycle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
-        for at in 0..self.panes.order.len() {
-            let index = self.panes.order[at];
+        for at in 0..self.panes.scrollers.len() {
+            let index = self.panes.scrollers[at];
             let Some(node) = self.panes[index].node else {
                 continue;
             };

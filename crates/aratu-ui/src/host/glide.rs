@@ -65,8 +65,8 @@ impl Glide {
 impl Host {
     pub(super) fn advance_inertia(&mut self, dt: f32, now: Option<f64>) -> bool {
         let mut scrolling = false;
-        for at in 0..self.panes.order.len() {
-            let index = self.panes.order[at];
+        for at in 0..self.panes.scrollers.len() {
+            let index = self.panes.scrollers[at];
             let released = self.panes[index].released_at.take();
             let since_release = released.zip(now).map(|(then, now)| (now - then) as f32);
             let dt = since_release
@@ -118,11 +118,12 @@ impl Host {
     }
 
     pub(super) fn needs_inertia_frames(&self) -> bool {
-        self.panes.order.iter().any(|pane| self.has_inertia(*pane))
+        let mut scrollers = self.panes.scrollers.iter();
+        scrollers.any(|pane| self.has_inertia(*pane))
     }
 
     pub(super) fn panes_with_inertia(&self) -> Option<Vec<usize>> {
-        let panes = self.panes.order.iter().copied();
+        let panes = self.panes.scrollers.iter().copied();
         let scrolling: Vec<usize> = panes.filter(|pane| self.has_inertia(*pane)).collect();
         let is_measured = |pane: &usize| {
             let rows = self.panes[*pane].rows.as_ref();

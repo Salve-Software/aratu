@@ -83,7 +83,8 @@ impl Host {
 
     fn changed_positions(&mut self) -> Vec<(Signal<f64>, f64)> {
         let glides = &self.motions.glides;
-        let moved = |(index, pane): (usize, &mut Pane)| {
+        let moved = |index: usize| {
+            let pane = &mut self.panes.all[index];
             let position = pane
                 .position
                 .filter(|_| pane.published_offset != pane.scrolled)?;
@@ -93,8 +94,8 @@ impl Host {
             pane.published_offset = pane.scrolled;
             Some((position, pane.scrolled))
         };
-        let panes = self.panes.all.iter_mut().enumerate();
-        panes.filter_map(moved).collect()
+        let scrollers = self.panes.scrollers.iter().copied();
+        scrollers.filter_map(moved).collect()
     }
 
     pub(super) fn release_edge(&mut self, index: usize, speed: f32) -> bool {

@@ -97,7 +97,7 @@ impl Host {
     }
 
     fn indicators(&self) -> impl Iterator<Item = &Indicator> {
-        let panes = self.panes.order.iter();
+        let panes = self.panes.scrollers.iter();
         panes.filter_map(|pane| self.panes[*pane].indicator.as_ref())
     }
 
