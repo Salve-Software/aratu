@@ -1,6 +1,7 @@
 #!/bin/sh
-# Runs the tests that need an app, on a device or an emulator: the conformance tests of the HTTP
-# sender, and those that drive an example: `mail` as a screen reader does, and `views` with fingers.
+# Runs the tests that need Android, on a device or an emulator: those of what the shell has only
+# there, the conformance tests of the HTTP sender, and those that drive an example: `mail` as a
+# screen reader does, and `views` with fingers.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -13,6 +14,9 @@ out="$root/target/$target/app-tests"
 mkdir -p "$out"
 
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/$target"30-clang
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER="sh $root/scripts/run_on_android.sh"
+cargo test --manifest-path "$root/Cargo.toml" --target "$target" -p aratu-android -p aratu-shell --lib
+
 cargo build --release -p aratu-android --example in_app --target "$target" \
     --manifest-path "$root/Cargo.toml"
 in_app="$(sh "$root/scripts/apk.sh" "$out/InApp.apk" "$here/examples/in_app/AndroidManifest.xml" \

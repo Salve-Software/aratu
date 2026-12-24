@@ -6,7 +6,6 @@
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-adb="$sdk/platform-tools/adb"
 
 on_this_machine() {
     vulkan="$sdk/emulator/lib64/vulkan"
@@ -29,25 +28,12 @@ on_this_machine() {
 on_a_device() {
     ndk="$(ls -d "$sdk"/ndk/*/toolchains/llvm/prebuilt/*/bin | sort -V | tail -1)"
     export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ndk/aarch64-linux-android30-clang"
-    export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER="sh $here/test.sh run"
+    export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUNNER="sh $here/../../scripts/run_on_android.sh"
     cargo test --release --target aarch64-linux-android -p aratu-vulkan -- --test-threads=1
-}
-
-run() {
-    binary="$1"
-    shift
-    folder=/data/local/tmp/aratu
-    "$adb" shell mkdir -p "$folder"
-    "$adb" push "$binary" "$folder/test" >/dev/null
-    code=0
-    "$adb" shell "cd $folder && ./test $*" || code=$?
-    "$adb" shell rm -r "$folder"
-    exit "$code"
 }
 
 case "${1:-}" in
 "") on_this_machine ;;
 device) on_a_device ;;
-run) shift && run "$@" ;;
 *) sed -n '2,5s/^# *//p' "$0" && exit 2 ;;
 esac
