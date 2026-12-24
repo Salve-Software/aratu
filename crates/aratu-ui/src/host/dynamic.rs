@@ -131,7 +131,7 @@ impl Host {
         self.hide(wrapper, true);
         self.touch(wrapper);
         for layer in self.panes[pane].layers.take_extra() {
-            self.panes.of_layer.remove(&layer);
+            self.panes.of_layer.remove(layer);
             scene.remove_layer(layer);
         }
         self.panes[pane].seal = Seal::Open;

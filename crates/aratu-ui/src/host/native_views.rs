@@ -95,7 +95,7 @@ impl Host {
     }
 
     fn pane_at_rest(&self, scene: &Scene, view: &MountedView) -> Option<usize> {
-        let pane = *self.panes.of_layer.get(&view.layer)?;
+        let pane = self.panes.of_layer.get(view.layer)?;
         let parent = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut ancestors = std::iter::successors(Some(pane), parent);
         let track = scene[view.layer].track();
@@ -136,7 +136,7 @@ impl Host {
     pub(super) fn can_drag_around(&self, number: u32, travel: [f32; 2]) -> bool {
         let view = self.native_view_node(number);
         view.is_some_and(|(node, view)| {
-            let pane = self.panes.of_layer.get(&view.layer).copied();
+            let pane = self.panes.of_layer.get(view.layer);
             self.target_of_travel(Some(node), pane, travel).is_some()
         })
     }

@@ -95,7 +95,7 @@ impl Host {
 
     pub(crate) fn field_viewport(&self, node: usize) -> Option<Rect> {
         let field = self.fields.by_node.get(&node)?;
-        let pane = *self.panes.of_layer.get(&field.layer)?;
+        let pane = self.panes.of_layer.get(field.layer)?;
         let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
         let clip = self.panes[pane].clip.unwrap_or(window);
         Some(match field.inside {
@@ -121,8 +121,8 @@ impl Host {
 
     pub(crate) fn caret_area(&self) -> Option<[f32; 4]> {
         let (layer, caret) = self.caret_rect()?;
-        let caret = match self.panes.of_layer.get(&layer) {
-            Some(pane) => self.to_window_rect(*pane, caret),
+        let caret = match self.panes.of_layer.get(layer) {
+            Some(pane) => self.to_window_rect(pane, caret),
             None => caret,
         };
         Some([caret.x, caret.y, caret.w, caret.h])

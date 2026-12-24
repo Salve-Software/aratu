@@ -17,7 +17,8 @@ pub(crate) fn caret_at(byte: usize) -> Rect {
     with(|host| {
         let node = *host.fields.by_node.keys().next().expect("a field");
         let (layer, line) = host.caret_line(node, byte.into()).expect("its text");
-        host.to_window_rect(host.panes.of_layer[&layer], line)
+        let pane = host.panes.of_layer.get(layer).expect("its pane");
+        host.to_window_rect(pane, line)
     })
 }
 

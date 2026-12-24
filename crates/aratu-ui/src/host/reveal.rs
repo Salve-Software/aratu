@@ -10,7 +10,7 @@ const REVEAL_MARGIN: [f32; 2] = [0.0, 8.0];
 impl Host {
     pub(super) fn reveal_caret(&mut self) {
         if let Some((layer, caret)) = self.caret_rect() {
-            let pane = self.panes.of_layer.get(&layer).copied().unwrap_or(0);
+            let pane = self.panes.of_layer.get(layer).unwrap_or(0);
             self.reveal_rect(pane, caret);
         }
     }

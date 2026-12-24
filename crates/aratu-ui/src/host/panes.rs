@@ -166,6 +166,29 @@ impl Pane {
 }
 
 #[derive(Default)]
+pub(super) struct PaneOfLayer(Vec<Option<usize>>);
+
+impl PaneOfLayer {
+    pub(super) fn get(&self, layer: LayerId) -> Option<usize> {
+        *self.0.get(layer.index())?
+    }
+
+    pub(super) fn insert(&mut self, layer: LayerId, pane: usize) {
+        let at = layer.index();
+        if at >= self.0.len() {
+            self.0.resize(at + 1, None);
+        }
+        self.0[at] = Some(pane);
+    }
+
+    pub(super) fn remove(&mut self, layer: LayerId) {
+        if let Some(pane) = self.0.get_mut(layer.index()) {
+            *pane = None;
+        }
+    }
+}
+
+#[derive(Default)]
 pub(super) struct Panes {
     pub(super) all: Vec<Pane>,
     pub(super) free: Vec<usize>,
@@ -173,7 +196,7 @@ pub(super) struct Panes {
     pub(super) measured: Vec<usize>,
     pub(super) of_node: Vec<Option<usize>>,
     pub(super) moved: Vec<Option<usize>>,
-    pub(super) of_layer: FxHashMap<LayerId, usize>,
+    pub(super) of_layer: PaneOfLayer,
     pub(super) painted: Vec<u32>,
     pub(super) mounting: Option<Scope>,
 }
@@ -232,10 +255,10 @@ impl Host {
         if *painted > 0 {
             return;
         }
-        let Some(pane) = self.panes.of_layer.get(&layer) else {
+        let Some(pane) = self.panes.of_layer.get(layer) else {
             return;
         };
-        let Pane { layers, seal, .. } = &mut self.panes.all[*pane];
+        let Pane { layers, seal, .. } = &mut self.panes.all[pane];
         let Some(at) = layers.rest.iter().position(|one| *one == layer) else {
             return;
         };
@@ -243,7 +266,7 @@ impl Host {
             *seal = Seal::Closed;
         }
         layers.rest.remove(at);
-        self.panes.of_layer.remove(&layer);
+        self.panes.of_layer.remove(layer);
         scene.remove_layer(layer);
     }
 
@@ -257,7 +280,7 @@ impl Host {
             {
                 return false;
             }
-            let mut owner = self.panes.of_layer.get(layer).copied();
+            let mut owner = self.panes.of_layer.get(*layer);
             while let Some(index) = owner {
                 if index == pane {
                     return true;
@@ -319,7 +342,7 @@ impl Host {
     ) -> FxHashMap<usize, Vec<LayerId>> {
         let mut inside: FxHashMap<usize, Vec<LayerId>> = FxHashMap::default();
         for layer in scene.order() {
-            let owner = self.panes.of_layer.get(layer).copied();
+            let owner = self.panes.of_layer.get(*layer);
             let parent = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
             let mut panes = std::iter::successors(owner, parent);
             if let Some(pane) = panes.find(|pane| *pane != 0 && self.panes[*pane].parent == outer) {
@@ -426,14 +449,14 @@ impl Host {
             self.close_pane(scene, overlay);
         }
         if let Some(thumb) = self.panes[pane].indicator.take() {
-            self.panes.of_layer.remove(&thumb.layer);
+            self.panes.of_layer.remove(thumb.layer);
             scene.remove_layer(thumb.layer);
         }
         let layers = std::mem::take(&mut self.panes[pane].layers);
         let stretch = self.panes[pane].stretch.take();
         let stretched = stretch.map(|stretch| stretch.layer);
         for layer in layers.iter().chain(stretched) {
-            self.panes.of_layer.remove(&layer);
+            self.panes.of_layer.remove(layer);
             scene.remove_layer(layer);
         }
         self.panes.order.retain(|listed| *listed != pane);

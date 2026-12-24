@@ -209,7 +209,7 @@ impl Host {
 
     fn caret_row_rect(&self, node: usize, at: Position) -> Option<(Rect, Rect)> {
         let (layer, line) = self.caret_line(node, at)?;
-        let pane = *self.panes.of_layer.get(&layer)?;
+        let pane = self.panes.of_layer.get(layer)?;
         Some((self.to_window_rect(pane, line), self.field_viewport(node)?))
     }
 

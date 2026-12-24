@@ -18,8 +18,8 @@ impl Host {
         let Some((field, label)) = self.field_and_label(node) else {
             return Position::default();
         };
-        let pane = self.panes.of_layer.get(&field.layer);
-        let point = pane.and_then(|pane| self.to_content(*pane, [x, y]));
+        let pane = self.panes.of_layer.get(field.layer);
+        let point = pane.and_then(|pane| self.to_content(pane, [x, y]));
         let [x, y] = point.unwrap_or([x, y]);
         let [left, top] = label.origin;
         let paragraph = &label.paragraph;
