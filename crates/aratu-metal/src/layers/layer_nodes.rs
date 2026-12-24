@@ -93,7 +93,7 @@ impl LayerNodes {
     }
 
     pub(super) fn reload_images(&self, images: &Images, surfaces: &mut ImageSurfaces) {
-        self.pictures.reload(images, surfaces);
+        self.pictures.reload(self.stretch, images, surfaces);
     }
 
     #[cfg(test)]
@@ -160,7 +160,7 @@ impl LayerNodes {
         self.sync_quads(layer, resized, resources, stats);
         self.sync_pictures(layer, resized, resources, stats);
         if track_changed {
-            self.animate_stretch(layer, resources.scale);
+            self.animate_stretch(layer, resources);
         }
         self.quads.attach_new();
         self.pictures.attach_new();
@@ -298,20 +298,22 @@ impl LayerNodes {
         stats: &mut SyncStats,
     ) {
         let (pictures, stretch) = (&mut self.pictures, self.stretch);
-        pictures.resize(layer.pictures.slots());
-        if resized {
-            pictures.place(0, layer.pictures.rects(), stretch, stats);
-        }
-        (layer.pictures).flush_rects(|first, rects| pictures.place(first, rects, stretch, stats));
         let Resources {
             images, surfaces, ..
         } = resources;
+        pictures.resize(layer.pictures.slots());
+        if resized {
+            pictures.place(0, layer.pictures.rects(), stretch, surfaces, stats);
+        }
+        layer.pictures.flush_rects(|first, rects| {
+            pictures.place(first, rects, stretch, surfaces, stats);
+        });
         layer.pictures.flush_styles(|first, styles| {
-            pictures.set_styles(first, styles, images, surfaces, stats);
+            pictures.set_styles(first, styles, stretch, (images, surfaces), stats);
         });
     }
 
-    fn animate_stretch(&mut self, layer: &Layer, scale: f32) {
+    fn animate_stretch(&mut self, layer: &Layer, resources: &Resources<'_>) {
         let track = layer.track().filter(|track| {
             let stretches = |pair: &[Placement]| pair[0].stretch != pair[1].stretch;
             Instant::now() < track.end() && track.places().windows(2).any(stretches)
@@ -320,13 +322,17 @@ impl LayerNodes {
         if track.is_none() && !was_stretching {
             return;
         }
-        let along = track.map(|track| (track, Timing::of(track, scale)));
-        (self.quads).animate_stretch(layer.quads.rects(), along, boxes::animate_size);
+        let along = track.map(|track| (track, Timing::of(track, resources.scale)));
+        let resize = |node: &CALayer, style: &QuadStyle, _, sizes: &[Rect], timing| {
+            boxes::animate_size(node, style, sizes, timing);
+        };
+        (self.quads).animate_stretch(layer.quads.rects(), along, resize);
         (self.pictures).animate_stretch(
             layer.pictures.rects(),
             along,
-            |node, style, sizes, timing| {
+            |node, style, laid_out, sizes, timing| {
                 boxes::animate_radius(node, style.corner_radius(), sizes, timing);
+                (resources.surfaces).animate_cut(node, style, laid_out, sizes, timing);
             },
         );
     }

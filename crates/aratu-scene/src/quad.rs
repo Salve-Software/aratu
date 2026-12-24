@@ -81,9 +81,20 @@ impl Rounding {
 
     pub(crate) const fn corners(self, corners: Corners) -> Self {
         Self {
-            square: (Corners::ALL.0 & !corners.0) as u16,
+            square: self.square & !(Corners::ALL.0 as u16) | (Corners::ALL.0 & !corners.0) as u16,
             ..self
         }
+    }
+
+    pub(crate) const fn with_flag(self, flag: u16) -> Self {
+        Self {
+            square: self.square | flag,
+            ..self
+        }
+    }
+
+    pub(crate) const fn has_flag(self, flag: u16) -> bool {
+        self.square & flag != 0
     }
 
     pub(crate) fn corner_radius(self) -> f32 {

@@ -161,6 +161,8 @@ macro_rules! conformance_tests {
             an_image_is_uploaded_once_and_a_move_is_one_rect
             a_picture_of_a_removed_image_draws_nothing
             a_removed_picture_gets_no_size_from_the_stretch_of_its_layer
+            a_picture_is_cut_anew_where_its_layer_changes_its_shape
+            a_picture_is_cut_along_the_track_of_its_layer
             a_layer_fades_and_clips_its_pictures
             a_removed_layer_takes_its_pictures_along
         );

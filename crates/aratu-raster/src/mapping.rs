@@ -14,7 +14,7 @@ pub(crate) struct Mapping {
     pixels_right: [f32; 2],
     pixels_down: [f32; 2],
     origin: [f64; 2],
-    stretch: [f32; 2],
+    pub(crate) stretch: [f32; 2],
     pub(crate) points_per_pixel: f32,
     pub(crate) opacity: f32,
 }

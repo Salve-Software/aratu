@@ -486,8 +486,12 @@ fn fitted(
             (frame, [x as u16, y as u16, w as u16, h as u16])
         }
     };
-    let style = ImageStyle::new(image.slot(), source);
-    (rect, style.radius(radius).corners(corners))
+    let style = ImageStyle::new(image.slot(), source).radius(radius);
+    let style = style.corners(corners);
+    match fit {
+        Fit::Fill => (rect, style),
+        Fit::Contain | Fit::Cover => (rect, style.keeps_proportions()),
+    }
 }
 
 pub(crate) fn set_waker(waker: Waker) {

@@ -93,7 +93,8 @@ pub(crate) fn paint_picture(
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    let [x, y, width, height] = style.source.map(f32::from);
+    let drawn = [rect.w, rect.h];
+    let [x, y, width, height] = style.source_in(drawn, mapping.stretch, image.size());
     let half_size = [rect.w, rect.h].map(|side| side / 2.0 / mapping.points_per_pixel);
     let radius = style.corner_radius() / mapping.points_per_pixel;
     let radius = radius.min(half_size[0].min(half_size[1]));

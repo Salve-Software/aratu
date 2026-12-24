@@ -1,6 +1,9 @@
-use aratu_scene::{Atlas, Corners, Image, ImageId, ImageStyle, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{
+    Atlas, Corners, Image, ImageId, ImageStyle, Placement, QuadStyle, Rect, Rgba, Scene,
+};
 
 use super::glyphs::solid_glyph;
+use super::tracks::slow_track;
 use super::{
     BLUE, GREEN, RECT_BYTES, RED, STYLE_BYTES, TestBackend, WHITE, expect_bytes, expect_draw_calls,
     expect_upload,
@@ -281,4 +284,61 @@ pub fn a_removed_layer_takes_its_pictures_along<S: TestBackend>() {
     scene.remove_layer(layer);
     stage.sync(&mut scene);
     assert_eq!(stage.screenshot(WHITE).at(12, 12), WHITE);
+}
+
+pub fn a_picture_is_cut_anew_where_its_layer_changes_its_shape<S: TestBackend>() {
+    let Some(mut stage) = S::open(64, 40, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quadrant_image(&mut scene, 255);
+    let square = Rect::new(0.0, 0.0, 16.0, 16.0);
+    for (y, style) in [
+        (0.0, whole(image).keeps_proportions()),
+        (20.0, whole(image)),
+    ] {
+        let layer = scene.push_layer();
+        scene[layer].pictures.insert(square, style);
+        scene[layer].set_offset([0.0, y]);
+        scene[layer].set_stretch([32.0, 0.0]);
+    }
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(Rgba::BLACK);
+
+    let across = |y: u32| [shot.at(6, y), shot.at(41, y)];
+    assert_eq!([across(0), across(15)], [[RED, GREEN], [BLUE, WHITE]]);
+    assert_eq!([across(26), across(30)], [[RED, GREEN], [BLUE, WHITE]]);
+    let is_blended = |y: u32| ![RED, BLUE].contains(&shot.at(6, y));
+    assert!(is_blended(8), "a texel is as tall as it is wide");
+    assert!(!is_blended(26), "without it, the image is distorted");
+}
+
+pub fn a_picture_is_cut_along_the_track_of_its_layer<S: TestBackend>() {
+    let stretched = |by: f32| Placement {
+        stretch: [by, 0.0],
+        ..Placement::default()
+    };
+    let way = slow_track(6, stretched(48.0), stretched(0.0));
+    let (Some(mut stage), Some(track)) = (S::open(64, 24, 1.0), way) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let image = quadrant_image(&mut scene, 255);
+    let layer = scene.push_layer();
+    let square = Rect::new(0.0, 0.0, 16.0, 16.0);
+    let style = whole(image).keeps_proportions();
+    scene[layer].pictures.insert(square, style);
+    scene.play_track(layer, track);
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(Rgba::BLACK);
+    assert_eq!(shot.at(4, 0), RED);
+    assert_eq!(shot.at(54, 15), WHITE, "nearly as wide as it began");
+    let is_blended = ![RED, BLUE].contains(&shot.at(4, 9));
+    assert!(is_blended, "a texel is as tall as it is wide");
+
+    scene[layer].place(Placement::default());
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(Rgba::BLACK);
+    assert_eq!([shot.at(4, 5), shot.at(4, 10)], [RED, BLUE], "whole again");
+    assert_eq!(shot.at(20, 5), Rgba::BLACK);
 }

@@ -131,6 +131,7 @@ impl Nodes<ImageStyle> {
         first: usize,
         rects: &[Rect],
         stretch: [f32; 2],
+        surfaces: &ImageSurfaces,
         stats: &mut SyncStats,
     ) {
         let lift = self.lift;
@@ -140,8 +141,11 @@ impl Nodes<ImageStyle> {
             };
             let before = node.rect;
             node.set_rect(stretched(*rect, stretch), lift, stats);
-            if let Some(style) = node.content {
+            if let Some(style) = node.content
+                && [before.w, before.h] != [node.rect.w, node.rect.h]
+            {
                 boxes::update_radius(&node.layer, style.corner_radius(), before, node.rect);
+                surfaces.cut(&node.layer, &style, node.rect, stretch);
             }
         }
     }
@@ -150,8 +154,8 @@ impl Nodes<ImageStyle> {
         &mut self,
         first: usize,
         styles: &[ImageStyle],
-        images: &Images,
-        surfaces: &mut ImageSurfaces,
+        stretch: [f32; 2],
+        (images, surfaces): (&Images, &mut ImageSurfaces),
         stats: &mut SyncStats,
     ) {
         for (slot, style) in (first..).zip(styles) {
@@ -162,6 +166,7 @@ impl Nodes<ImageStyle> {
                 continue;
             }
             surfaces.show(&node.layer, style, images);
+            surfaces.cut(&node.layer, style, node.rect, stretch);
             let [before, now] = [node.content.unwrap_or_default(), *style].map(|style| Rounding {
                 radius: style.corner_radius(),
                 corners: style.rounded(),
@@ -174,10 +179,11 @@ impl Nodes<ImageStyle> {
         }
     }
 
-    pub(super) fn reload(&self, images: &Images, surfaces: &mut ImageSurfaces) {
+    pub(super) fn reload(&self, stretch: [f32; 2], images: &Images, surfaces: &mut ImageSurfaces) {
         for (_, node) in self.iter() {
             if let Some(style) = &node.content {
                 surfaces.show(&node.layer, style, images);
+                surfaces.cut(&node.layer, style, node.rect, stretch);
             }
         }
     }

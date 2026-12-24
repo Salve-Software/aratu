@@ -4,7 +4,7 @@ use aratu_scene::{Placement, QuadStyle, Rect, Rgba, Scene, Track};
 
 use super::{BLUE, COMPOSITOR_SLACK, GREEN, RED, TestBackend, WHITE, expect_near};
 
-fn slow_track(gone: u64, from: Placement, to: Placement) -> Option<Track> {
+pub(super) fn slow_track(gone: u64, from: Placement, to: Placement) -> Option<Track> {
     let start = Instant::now().checked_sub(Duration::from_secs(60 * gone))?;
     Some(Track::new(start, Duration::from_hours(1), vec![from, to]))
 }

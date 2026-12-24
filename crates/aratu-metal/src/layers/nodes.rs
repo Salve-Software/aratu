@@ -308,7 +308,7 @@ impl<S> Nodes<S> {
         &self,
         rects: &[Rect],
         along: Option<(&Track, Timing)>,
-        animate_content: impl Fn(&CALayer, &S, &[Rect], Timing),
+        animate_content: impl Fn(&CALayer, &S, Rect, &[Rect], Timing),
     ) {
         for (slot, node) in self.iter() {
             let rect = rects.get(slot).copied().unwrap_or_default();
@@ -324,7 +324,7 @@ impl<S> Nodes<S> {
             let bounds: Vec<CGRect> = sizes.iter().map(|size| bounds_of(*size)).collect();
             node.layer.setHidden(false);
             tracks::play_bounds(&node.layer, &bounds, timing);
-            animate_content(&node.layer, content, &sizes, timing);
+            animate_content(&node.layer, content, rect, &sizes, timing);
         }
     }
 }

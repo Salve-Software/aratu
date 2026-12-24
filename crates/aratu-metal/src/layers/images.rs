@@ -1,11 +1,13 @@
 //! The images of a scene, as what the compositor reads.
 
-use aratu_scene::{Image, ImageStyle, Images};
+use aratu_scene::{Image, ImageStyle, Images, Rect};
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_core_foundation::{CFType, CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
+
+use crate::tracks::{self, Timing};
 
 #[derive(Default)]
 pub(super) struct ImageSurfaces(Vec<Option<ImageSurface>>);
@@ -13,16 +15,49 @@ pub(super) struct ImageSurfaces(Vec<Option<ImageSurface>>);
 struct ImageSurface {
     generation: u32,
     contents: Retained<AnyObject>,
-    size: (u32, u32),
+    size: [u32; 2],
 }
 
 impl ImageSurfaces {
     pub(super) fn show(&mut self, node: &CALayer, style: &ImageStyle, images: &Images) {
-        match self.surface(style.image, images) {
-            Some(surface) => surface.show(node, style),
-            // SAFETY: clearing the contents is always allowed.
-            None => unsafe { node.setContents(None) },
+        let surface = self.surface(style.image, images);
+        let contents = surface.map(|surface| &*surface.contents);
+        // SAFETY: the contents are a surface or an image, which a layer accepts, or nothing.
+        unsafe { node.setContents(contents) };
+    }
+
+    pub(super) fn cut(&self, node: &CALayer, style: &ImageStyle, drawn: Rect, stretch: [f32; 2]) {
+        if let Some(part) = self.part_in(style, drawn, stretch) {
+            node.setContentsRect(part);
         }
+    }
+
+    pub(super) fn animate_cut(
+        &self,
+        node: &CALayer,
+        style: &ImageStyle,
+        laid_out: Rect,
+        sizes: &[Rect],
+        timing: Timing,
+    ) {
+        let stretch = |size: &Rect| [size.w - laid_out.w, size.h - laid_out.h];
+        let part = |size: &Rect| self.part_in(style, *size, stretch(size));
+        if let Some(parts) = sizes.iter().map(part).collect::<Option<Vec<_>>>() {
+            tracks::play_contents_rects(node, &parts, timing);
+        }
+    }
+
+    fn part_in(&self, style: &ImageStyle, drawn: Rect, stretch: [f32; 2]) -> Option<CGRect> {
+        let size = self.0.get(style.image as usize)?.as_ref()?.size;
+        let source = style.source_in([drawn.w, drawn.h], stretch, size);
+        let [x, y, width, height] = source.map(f64::from);
+        let [across, down] = size.map(f64::from);
+        let (x, width) = inset(x, width, across);
+        let (y, height) = inset(y, height, down);
+        Some(CGRect {
+            origin: CGPoint { x, y },
+            size: CGSize { width, height },
+        })
     }
 
     fn surface(&mut self, image: u32, images: &Images) -> Option<&ImageSurface> {
@@ -65,20 +100,8 @@ impl ImageSurface {
         Some(Self {
             generation,
             contents: contents_of(image)?,
-            size: (image.width(), image.height()),
+            size: [image.width(), image.height()],
         })
-    }
-
-    fn show(&self, node: &CALayer, style: &ImageStyle) {
-        // SAFETY: the contents are a surface or an image, which a layer accepts.
-        unsafe { node.setContents(Some(&self.contents)) };
-        let [x, y, width, height] = style.source.map(f64::from);
-        let (x, width) = inset(x, width, f64::from(self.size.0));
-        let (y, height) = inset(y, height, f64::from(self.size.1));
-        node.setContentsRect(CGRect {
-            origin: CGPoint { x, y },
-            size: CGSize { width, height },
-        });
     }
 }
 

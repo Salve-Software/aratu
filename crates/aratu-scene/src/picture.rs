@@ -3,6 +3,8 @@ use bytemuck::{Pod, Zeroable};
 use crate::quad::Rounding;
 use crate::{Corners, Rect, Store};
 
+const KEEPS_PROPORTIONS: u16 = 1 << 8;
+
 /// The image a picture shows, the part of it in texels, and its rounded corners.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
@@ -34,6 +36,35 @@ impl ImageStyle {
             rounding: self.rounding.corners(corners),
             ..self
         }
+    }
+
+    /// Cuts the image anew, instead of distorting it, where the layer stretches the picture.
+    pub const fn keeps_proportions(self) -> Self {
+        Self {
+            rounding: self.rounding.with_flag(KEEPS_PROPORTIONS),
+            ..self
+        }
+    }
+
+    /// Returns the part of an image of `size` texels to show in a box that is `drawn` wide and tall
+    /// once the layer has stretched it.
+    pub fn source_in(&self, drawn: [f32; 2], stretch: [f32; 2], size: [u32; 2]) -> [f32; 4] {
+        let source = self.source.map(f32::from);
+        if stretch == [0.0, 0.0] || !self.rounding.has_flag(KEEPS_PROPORTIONS) {
+            return source;
+        }
+        let [x, y, width, height] = source;
+        let [across, down] = size.map(|side| side as f32);
+        let scale = (drawn[0] / across).max(drawn[1] / down);
+        let [wide, tall] = drawn.map(|side| side / scale);
+        let left = x + (width - wide) / 2.0;
+        let top = y + (height - tall) / 2.0;
+        [
+            left.min(across - wide).max(0.0),
+            top.min(down - tall).max(0.0),
+            wide,
+            tall,
+        ]
     }
 
     pub fn corner_radius(&self) -> f32 {

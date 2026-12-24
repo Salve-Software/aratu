@@ -20,6 +20,7 @@ const TRANSFORM: &str = "transform";
 const OPACITY: &str = "opacity";
 const RADIUS: &str = "cornerRadius";
 const SHADOW: &str = "shadowPath";
+const CONTENTS_RECT: &str = "contentsRect";
 const RATE: CAFrameRateRange = CAFrameRateRange {
     minimum: 60.0,
     maximum: 120.0,
@@ -29,6 +30,7 @@ const RATE: CAFrameRateRange = CAFrameRateRange {
 const TOLERANCE: f64 = 0.25;
 const MAX_DISTANCE: f64 = 2048.0;
 const OPACITY_TOLERANCE: f64 = 0.002;
+const CONTENTS_TOLERANCE: f64 = 0.0005;
 const LINEAR: [f64; 2] = [1.0 / 3.0, 2.0 / 3.0];
 
 #[derive(Clone, Copy)]
@@ -180,6 +182,20 @@ pub(crate) fn play_bounds(node: &CALayer, bounds: &[CGRect], timing: Timing) {
     play(node, BOUNDS, bounds, numbers, tolerance, to_value, timing);
 }
 
+pub(crate) fn play_contents_rects(node: &CALayer, rects: &[CGRect], timing: Timing) {
+    let numbers = |CGRect { origin, size }| [origin.x, origin.y, size.width, size.height];
+    let tolerance = [CONTENTS_TOLERANCE; 4];
+    play(
+        node,
+        CONTENTS_RECT,
+        rects,
+        numbers,
+        tolerance,
+        to_value,
+        timing,
+    );
+}
+
 pub(crate) fn play_transforms(node: &CALayer, transforms: &[CATransform3D], timing: Timing) {
     let numbers = |by: CATransform3D| [by.m11, by.m12, by.m21, by.m22, by.m41, by.m42];
     let (turn, shift) = (timing.tolerance() / MAX_DISTANCE, timing.tolerance());
@@ -232,7 +248,16 @@ pub(crate) fn play_shadows(
 }
 
 pub(crate) fn stop(node: &CALayer) {
-    for property in [POSITION, BOUNDS, TRANSFORM, OPACITY, RADIUS, SHADOW] {
+    let properties = [
+        POSITION,
+        BOUNDS,
+        TRANSFORM,
+        OPACITY,
+        RADIUS,
+        SHADOW,
+        CONTENTS_RECT,
+    ];
+    for property in properties {
         node.removeAnimationForKey(&NSString::from_str(property));
     }
 }
