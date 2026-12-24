@@ -1,8 +1,8 @@
 # ADR-0034: Animations baked into the scene
 
 **Status:** Accepted
-**Date:** 2026-12-21
-**Version:** 1.2
+**Date:** 2026-12-21, amended 2026-12-24
+**Version:** 1.3
 
 ---
 
@@ -36,11 +36,16 @@ placement is already the last. Pointers find a layer where its track has it at t
 - The GPU backends place the layer at each frame they draw. They ask for frames until the track
   ends, and no app code runs in them.
 
-**Only motion is baked.** After a frame in which nothing else asks for the next one, the host looks
-at what reads each animated signal (`Signal::readers`). If all of it is the `offset`, `opacity`,
-`scale`, `rotation` or `slide` of mounted elements, the animations are baked together. If a text, a
-color, a layout property, a memo or an effect of the app reads one of them, everything stays on
-frames, as before. So do animations over five seconds or of more than 64 panes.
+**Only motion is baked.** After each frame the host looks at what reads each animated signal
+(`Signal::readers`). Those read by the `offset`, `opacity`, `scale`, `rotation` or `slide` of
+mounted elements, and by nothing else, are baked together. If a text, a layout property, a memo or
+an effect of the app reads one, or if one moves and paints, everything stays on frames, as before.
+So do animations over five seconds or of more than 64 panes.
+
+**What only paints goes on beside the tracks** (version 1.3). A row that was tapped lights up and
+fades for a while, and until then the page that it opened was moved in frames too. The effects of
+colors, borders, gradients and shadows have a mark that says what they are. An animation that
+nothing else reads takes its frames, and does not hold back the others.
 
 **Anything that changes takes it back.** A change of layout, a finger that goes down or a wheel that
 turns, or a signal aimed elsewhere thaws the animation: signals and panes go to where they show at
@@ -85,6 +90,15 @@ Opening and closing messages in `examples/mail` every 0.7 s, for 8.4 s (MacBook 
 
 `examples/components` with its spinner below the fold (Pixel 10 emulator, Android 17): 49 frames a
 second at rest before version 1.2, and none after it.
+
+A tapped row of `examples/components` that opens a page, on the Android 17 emulator at 120 Hz
+(medians of 9, interleaved):
+
+| | Until version 1.2 | Beside the color |
+| --- | ---: | ---: |
+| Processor time, all threads | 48 ms | 36 ms |
+| New buffers (ADR-0078) | 19 | 7 |
+| Frames that took over 4 ms to draw | 5 | 1 |
 
 Fitting a spring of 97 placements takes 4 µs. In the frame that starts a transition of seven layers,
 0.1 to 0.5 ms go to its tracks, with the caches cold.
