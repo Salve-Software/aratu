@@ -28,6 +28,7 @@ mod measured;
 mod memory;
 mod native;
 mod net;
+mod nodes;
 mod overlay;
 mod page;
 mod paint_order;
@@ -87,6 +88,13 @@ fn settle(scene: &mut Scene) {
 }
 
 fn shown(scene: &Scene) -> Vec<[i64; 11]> {
+    let mut marks = marks(scene);
+    marks.extend(topmost(&marks));
+    marks.sort_unstable();
+    marks
+}
+
+fn marks(scene: &Scene) -> Vec<[i64; 11]> {
     let mut marks = Vec::new();
     for id in scene.order() {
         let layer = &scene[*id];
@@ -132,8 +140,6 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
             mark(view.rect, 2, [view.style.corner_radius(), 0.0, 0.0, 0.0]);
         }
     }
-    marks.extend(topmost(&marks));
-    marks.sort_unstable();
     marks
 }
 

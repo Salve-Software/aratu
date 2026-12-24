@@ -66,6 +66,23 @@ pub(crate) fn coast(dt: f32) -> bool {
     advance_inertia_by(dt)
 }
 
+// The first element whose box is painted under one that it is in.
+pub(crate) fn sunken_box(scene: &Scene) -> Option<usize> {
+    with(|host| {
+        let place = |(layer, quad)| {
+            let mut order = scene.order().iter();
+            (order.position(|other| *other == layer), quad)
+        };
+        let boxes = host.boxes.quads.iter().enumerate();
+        let mut boxes = boxes.filter_map(|(node, own)| Some((node, place((*own)?))));
+        boxes.find_map(|(node, own)| {
+            let around = host.ancestors(host.nodes.tree.parent(node));
+            let mut around = around.filter_map(|node| host.boxes.quads[node]);
+            around.any(|around| place(around) > own).then_some(node)
+        })
+    })
+}
+
 pub(crate) fn view() -> (f32, f32, f32) {
     with(|host| host.view)
 }

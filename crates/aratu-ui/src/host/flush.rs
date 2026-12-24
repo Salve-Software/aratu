@@ -47,14 +47,7 @@ impl Host {
             }
             self.pending.lifted = false;
             in_span(c"layout", || {
-                loop {
-                    self.pending.layout = false;
-                    self.lay_out(width, height);
-                    self.measure_rows();
-                    if !self.pending.layout {
-                        break;
-                    }
-                }
+                self.settle_layout();
             });
             placed = in_span(c"place", || self.place(scene, scale, rescaled));
             self.exits.still = false;
@@ -108,6 +101,18 @@ impl Host {
         self.place_fields(scene, scale);
         self.place_focus_ring(scene, scale);
         placed
+    }
+
+    pub(super) fn settle_layout(&mut self) {
+        let (width, height, _) = self.view;
+        loop {
+            self.pending.layout = false;
+            self.lay_out(width, height);
+            self.measure_rows();
+            if !self.pending.layout {
+                return;
+            }
+        }
     }
 
     fn moves_panes(&self, width: f32, height: f32, scale: f32) -> bool {
@@ -236,9 +241,12 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     }
     let mut placed = 0;
     loop {
-        while with(|host| host.pending.regions) {
+        while with(|host| host.pending.regions || host.edits.are_pending()) {
             run_deferred(scene, |host, scene, wanted| {
-                host.update_regions(scene, wanted);
+                host.apply_edits(scene, wanted);
+                if host.pending.regions {
+                    host.update_regions(scene, wanted);
+                }
             });
         }
         placed += with(|host| host.flush(scene, width, height, scale));

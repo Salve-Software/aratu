@@ -12,6 +12,7 @@ pub(crate) mod detail;
 pub(crate) mod drafts;
 mod dynamic;
 pub(crate) mod edge_watch;
+pub(crate) mod edits;
 mod elastic;
 mod end_anchor;
 mod end_lag;
@@ -67,6 +68,7 @@ use access::AccessibilityState;
 use baking::Motions;
 use boxes::Boxes;
 use drafts::Drafts;
+use edits::Edits;
 use exits::Exits;
 use fields::Fields;
 use floats::Floats;
@@ -86,6 +88,7 @@ use shared_elements::SharedElements;
 pub(crate) struct Host {
     nodes: Nodes,
     drafts: Drafts,
+    edits: Edits,
     boxes: Boxes,
     labels: Labels,
     pictures: Pictures,

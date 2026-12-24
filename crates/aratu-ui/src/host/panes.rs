@@ -394,7 +394,9 @@ impl Host {
     pub(super) fn content_node(&self, pane: usize) -> usize {
         let pane = &self.panes[pane];
         let region = pane.region.as_ref().map(|region| region.wrapper);
-        pane.node.or(pane.carried).or(region).unwrap_or(0)
+        let keyed = pane.keyed.as_ref().map(|keyed| keyed.container);
+        let own = pane.node.or(pane.carried).or(region).or(keyed);
+        own.unwrap_or(0)
     }
 
     pub(super) fn open_root_pane(&mut self, scene: &mut Scene) {

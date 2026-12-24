@@ -9,6 +9,7 @@ use rustc_hash::FxHashMap;
 
 use super::bindings::Binding;
 use super::boxes::BoxLook;
+use super::nodes::NodeRef;
 use super::{HOST, Host, with};
 use crate::element::Element;
 use crate::element::access::AccessSpec;
@@ -43,6 +44,18 @@ impl Children {
             [first, node as u32]
         }));
     }
+
+    #[track_caller]
+    pub(crate) fn push_node(&mut self, node: NodeRef) {
+        let is_free = with(|host| host.is_free_draft(node));
+        assert!(is_free, "a node is in one place, and was not shown before");
+        let node = node.node;
+        let ends = self.ends.map_or([node as u32; 2], |[first, last]| {
+            with(|host| host.nodes.tree.link(last as usize, node));
+            [first, node as u32]
+        });
+        self.ends = Some(ends);
+    }
 }
 
 impl Drop for Children {
@@ -69,6 +82,7 @@ pub(super) struct DraftState {
     is_waiting: bool,
     pub(super) has_box: bool,
     is_plain: bool,
+    is_by_hand: bool,
 }
 
 pub(super) struct RareParts {
@@ -115,12 +129,44 @@ impl Drafts {
         !self.states.iter().any(|state| state.is_waiting)
     }
 
+    pub(super) fn is_waiting(&self, node: usize) -> bool {
+        self.states[node].is_waiting
+    }
+
+    pub(super) fn is_by_hand(&self, node: usize) -> bool {
+        self.states[node].is_by_hand
+    }
+
+    pub(super) fn hold_by_hand(&mut self, node: usize) {
+        self.states[node].is_by_hand = true;
+    }
+
+    pub(super) fn give_box(&mut self, node: usize, is_seen: bool) {
+        self.states[node].has_box |= is_seen;
+    }
+
+    pub(super) fn has_children_of_its_own(&self, node: usize) -> bool {
+        let is_plain = self.states[node].is_plain;
+        let rare = self.rare.get(&node).filter(|_| !is_plain);
+        rare.is_some_and(|rare| {
+            let is_list = rare
+                .scroll
+                .as_ref()
+                .is_some_and(|scroll| scroll.rows.is_some());
+            is_list || rare.show.is_some() || rare.each.is_some() || rare.field.is_some()
+        })
+    }
+
     pub(super) fn bind(&mut self, node: usize, binding: Option<Binding>) {
         self.bindings.extend(binding.map(|binding| (node, binding)));
     }
 
     pub(super) fn take(&mut self, node: usize) -> (DraftState, Option<Box<RareParts>>) {
-        let state = std::mem::take(&mut self.states[node]);
+        let state = self.states[node];
+        self.states[node] = DraftState {
+            is_by_hand: state.is_by_hand,
+            ..DraftState::default()
+        };
         let rare = (!state.is_plain).then(|| self.rare.remove(&node)).flatten();
         (state, rare)
     }
@@ -209,7 +255,14 @@ impl Host {
             is_waiting: true,
             has_box: look.has_box,
             is_plain,
+            is_by_hand: false,
         };
+    }
+
+    fn is_free_draft(&self, node: NodeRef) -> bool {
+        self.is_alive(node)
+            && self.drafts.is_waiting(node.node)
+            && self.nodes.tree.parent(node.node).is_none()
     }
 
     pub(super) fn restyle_draft(&mut self, node: usize, change: impl FnOnce(&mut Style)) {
@@ -241,6 +294,8 @@ impl Host {
     pub(super) fn take_drafts_from(&mut self, old: &mut Self) {
         self.nodes = std::mem::take(&mut old.nodes);
         self.drafts = std::mem::take(&mut old.drafts);
+        self.edits.scopes = std::mem::take(&mut old.edits.scopes);
+        (self.edits.scopes).retain(|node, _| self.drafts.is_waiting(*node));
         self.boxes.styles = std::mem::take(&mut old.boxes.styles);
         self.labels.all = std::mem::take(&mut old.labels.all);
         self.labels.spots = std::mem::take(&mut old.labels.spots);

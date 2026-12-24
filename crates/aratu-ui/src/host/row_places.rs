@@ -53,12 +53,12 @@ impl Host {
 }
 
 fn of_list<T>(list: ElementRef, read: impl FnOnce(&RowPlaces<'_>) -> T) -> Option<T> {
-    let list = list.node()?;
+    let list = list.target()?;
     with(|host| host.row_places(list).map(|places| read(&places)))
 }
 
 pub(crate) fn row_of(list: ElementRef, index: Signal<usize>) -> Option<NodeRef> {
-    let list = list.node()?;
+    let list = list.target()?;
     with(|host| {
         let mounted = &host.row_places(list)?.rows.mounted;
         let row = mounted.iter().find(|row| row.index_signal == index)?;
@@ -87,7 +87,7 @@ pub(crate) fn index_for_row(list: ElementRef, from: usize, top_in_window: f32) -
 }
 
 pub(crate) fn scroll_rows(list: ElementRef, by: f32) -> bool {
-    let Some(list) = list.node() else {
+    let Some(list) = list.target() else {
         return false;
     };
     with(|host| {

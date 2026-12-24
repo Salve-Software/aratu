@@ -13,7 +13,7 @@ use crate::element::source::Source;
 
 pub(super) const ROOT: usize = 0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct NodeRef {
     pub(super) node: usize,
     generation: u32,
@@ -78,6 +78,7 @@ impl Host {
         self.nodes.lifts[node] = 0.0;
         self.nodes.touched[node] = false;
         self.nodes.reach[node] = Reach::Itself;
+        self.drafts.states[node] = DraftState::default();
         if node != ROOT {
             self.nodes.free.push(node);
         }

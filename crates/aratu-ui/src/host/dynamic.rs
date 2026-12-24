@@ -29,6 +29,7 @@ pub(super) enum DeferredWork {
         animates: bool,
     },
     Dispose(Scope),
+    Bind(Scope, Vec<Binding>),
     Insert {
         pane: usize,
         id: u32,
@@ -40,7 +41,7 @@ pub(super) enum DeferredWork {
 }
 
 pub(super) struct KeyedChildren {
-    container: usize,
+    pub(super) container: usize,
     pub(super) static_children: Vec<usize>,
     mounted: FxHashMap<u32, (usize, Scope)>,
     new_order: Option<Vec<u32>>,
@@ -189,7 +190,7 @@ impl Host {
         self.pending.layout = true;
     }
 
-    fn stack_children(&mut self, scene: &mut Scene, pane: usize, container: usize) {
+    pub(super) fn stack_children(&mut self, scene: &mut Scene, pane: usize, container: usize) {
         let children = self.nodes.tree.children(container);
         let panes: Vec<usize> = children
             .filter_map(|child| self.panes.moved[child])
@@ -364,6 +365,7 @@ pub(super) fn run_deferred(
                 }
             }
             DeferredWork::Dispose(content) => content.dispose(),
+            DeferredWork::Bind(scope, bindings) => scope.run(|| bind(bindings)),
             DeferredWork::Insert {
                 pane,
                 id,

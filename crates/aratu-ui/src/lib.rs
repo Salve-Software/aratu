@@ -16,6 +16,7 @@ mod listen;
 mod locale;
 mod native;
 pub mod net;
+mod node;
 mod reorder;
 mod rich;
 mod root;
@@ -81,6 +82,7 @@ pub use listen::{Reply, ReplySender, Sender, listen, reply};
 pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::native;
 pub use net::fetch;
+pub use node::Node;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
 pub use root::{code_version, reload};

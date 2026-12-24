@@ -1,0 +1,108 @@
+//! Elements that are changed by hand, for a layer that has a tree of its own.
+
+use aratu_scene::{QuadKind, QuadStyle, Rect, Rgba};
+
+use crate::Element;
+use crate::element::blank;
+use crate::host::edits;
+use crate::host::nodes::NodeRef;
+
+/// An element that is put, changed and taken out by hand, and not by what it reads. It is a number,
+/// which does nothing once the element is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Node(pub(crate) NodeRef);
+
+impl Node {
+    /// Makes an element, which waits until it is put in another. Its children may be described in it
+    /// or put later.
+    pub fn new(element: impl Into<Element>) -> Self {
+        Self(edits::add(element.into()))
+    }
+
+    /// Makes an element whose description creates signals or effects. They end with it.
+    pub fn build(describe: impl FnOnce() -> Element) -> Self {
+        Self(edits::build(describe))
+    }
+
+    /// Puts an element as the last one in this. If it is elsewhere, it moves.
+    pub fn append(self, child: Self) {
+        edits::put(self.0, child.0, None);
+    }
+
+    /// Puts an element in this, right before another that is in it.
+    pub fn insert_before(self, child: Self, next: Self) {
+        edits::put(self.0, child.0, Some(next.0));
+    }
+
+    /// Takes the element out for good, with all that is in it.
+    pub fn remove(self) {
+        edits::take_out(self.0);
+    }
+
+    pub fn is_alive(self) -> bool {
+        edits::is_alive(self.0)
+    }
+
+    pub fn set_text(self, text: impl Into<String>) {
+        edits::write(self.0, text.into());
+    }
+
+    pub fn set_color(self, color: Rgba) {
+        edits::ink(self.0, color);
+    }
+
+    /// Sets the background, also of an element that had none. A transparent one is as good as none.
+    pub fn set_background(self, color: Rgba) {
+        edits::paint(self.0, |mut style| {
+            if style.kind() != QuadKind::Box {
+                let plain = QuadStyle::fill(color).radius(style.corner_radius());
+                return plain.corners(style.rounded());
+            }
+            style.fill = color;
+            style
+        });
+    }
+
+    pub fn set_border(self, width: f32, color: Rgba) {
+        edits::paint(self.0, |style| style.border(width, color));
+    }
+
+    pub fn set_radius(self, radius: f32) {
+        edits::paint(self.0, |style| style.radius(radius));
+    }
+
+    /// Changes the layout: `change` gets an element with the current one, and may return it with
+    /// other properties, or another element whose layout takes its place.
+    pub fn set_layout(self, change: impl FnOnce(Element) -> Element) {
+        if let Some(layout) = edits::layout(self.0) {
+            let mut before = blank();
+            before.layout = layout;
+            edits::set_layout(self.0, change(before).layout);
+        }
+    }
+
+    /// Returns where the element is in the window, in points. What changed is laid out first, so it
+    /// is right before anything is drawn.
+    pub fn frame(self) -> Option<Rect> {
+        edits::frame_at_once(self.0)
+    }
+
+    /// Returns a number that `from_id` turns back into the node, to pass it through another language.
+    pub fn id(self) -> u64 {
+        self.0.id()
+    }
+
+    /// Returns the node with a number that `id` gave.
+    pub fn from_id(id: u64) -> Self {
+        Self(NodeRef::from_id(id))
+    }
+}
+
+impl Element {
+    /// Adds a node as a child, which stays in the hands of who made it.
+    #[track_caller]
+    pub fn node(mut self, node: Node) -> Self {
+        self.push_node(node.0);
+        self
+    }
+}

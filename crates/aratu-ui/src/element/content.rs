@@ -3,6 +3,7 @@
 use super::Element;
 use super::media::Media;
 use super::motion::MotionSpec;
+use crate::host::nodes::NodeRef;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Paints {
@@ -90,5 +91,20 @@ impl Element {
         self.has_restless_child |= !child.stays_in_place();
         let field = child.extract_field();
         self.children.push(&mut child, field);
+    }
+
+    #[track_caller]
+    pub(crate) fn push_node(&mut self, node: NodeRef) {
+        assert!(
+            self.text.is_none(),
+            "a text has no children: put both in a row or a column"
+        );
+        self.inside.add(Content {
+            paints: Paints::Mixed,
+            has_layers: true,
+            moves: true,
+        });
+        self.has_restless_child = true;
+        self.children.push_node(node);
     }
 }

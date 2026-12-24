@@ -159,7 +159,7 @@ impl Host {
         self.add_box_in(scene, layer, node);
     }
 
-    fn add_box_in(&mut self, scene: &mut Scene, layer: LayerId, node: usize) {
+    pub(super) fn add_box_in(&mut self, scene: &mut Scene, layer: LayerId, node: usize) {
         let quad = self.insert_quad(scene, layer, node, self.boxes.styles[node]);
         self.boxes.quads[node] = Some((layer, quad));
     }
@@ -264,6 +264,14 @@ impl Host {
         let shadow = trim.and_then(|trim| trim.shadow);
         line.or(own.map(|(_, quad)| quad))
             .or(shadow.map(|(quad, _)| quad))
+    }
+
+    pub(super) fn lowest_quad(&self, node: usize, layer: LayerId) -> Option<QuadId> {
+        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
+        let trim = trim.flatten().filter(|trim| trim.layer == layer);
+        let shadow = trim.and_then(|trim| trim.shadow).map(|(quad, _)| quad);
+        let own = self.boxes.quads[node].filter(|(own, _)| *own == layer);
+        shadow.or(own.map(|(_, quad)| quad))
     }
 
     pub(super) fn quad_around(&self, node: usize, layer: LayerId) -> Option<QuadId> {

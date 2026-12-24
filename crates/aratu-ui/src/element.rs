@@ -84,6 +84,11 @@ fn flex(direction: Axis) -> Element {
 }
 
 #[track_caller]
+pub(crate) fn blank() -> Element {
+    flex(Axis::Vertical)
+}
+
+#[track_caller]
 pub fn row() -> Element {
     flex(Axis::Horizontal)
 }

@@ -3,9 +3,9 @@
 use aratu_reactive::{Signal, signal};
 use aratu_scene::Rect;
 
-use crate::Element;
 use crate::host::coordinates::window_frame;
 use crate::host::nodes::NodeRef;
+use crate::{Element, Node};
 
 /// A handle to an element, to ask where it is.
 #[derive(Clone, Copy)]
@@ -22,7 +22,13 @@ impl ElementRef {
         window_frame(self.0.get_untracked()?)
     }
 
-    pub(crate) fn node(self) -> Option<NodeRef> {
+    /// Returns the element as a node, to put others in it by hand, while it is mounted.
+    pub fn node(self) -> Option<Node> {
+        let node = self.0.get_untracked().map(Node);
+        node.filter(|node| node.is_alive())
+    }
+
+    pub(crate) fn target(self) -> Option<NodeRef> {
         self.0.get_untracked()
     }
 

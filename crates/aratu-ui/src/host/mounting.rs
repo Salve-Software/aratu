@@ -167,6 +167,9 @@ impl Host {
         if scroll.is_some() || region.is_some() || keyed.is_some() {
             inside = self.open_pane(scene, scroll.is_some().then_some(node), pane);
             self.panes.of_node[node] = Some(inside);
+            if let Some(owner) = self.owner_by_hand(node) {
+                self.panes[inside].owner = Some(owner);
+            }
         }
         if scroll.as_ref().is_some_and(|scroll| !scroll.only_clips) {
             self.first_layer(scene, inside);
@@ -361,6 +364,11 @@ impl Host {
                 self.leave_layer(scene, layer);
             }
             self.remove_label(scene, node);
+            if self.drafts.is_waiting(node) {
+                drop(self.drafts.take(node));
+                self.free_label(node);
+            }
+            self.edits.forget(node);
             self.free(node);
         }
         self.pending.layout = true;
@@ -433,6 +441,7 @@ pub(crate) fn mount_root(scene: &mut Scene, mut root: Element) {
         host.open_root_pane(scene);
         host.pending.layout = true;
         host.panes.mounting = owner();
+        host.edits.app = owner();
         let bindings = host.mount_draft(scene, 0, ROOT, None);
         host.panes.mounting = None;
         bindings
