@@ -213,7 +213,8 @@ impl<C: Compositor> SurfaceTree<C> {
         }
     }
 
-    // Returns how many buffers are used for the first time.
+    // Returns how many buffers are used for the first time. What changed out of sight waits for
+    // `prepare`, which has the time between two frames.
     fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<usize, C::Error> {
         let group = &mut self.groups[at];
         let sight = group.sight.clone();
@@ -234,7 +235,9 @@ impl<C: Compositor> SurfaceTree<C> {
         let mut next = 0;
         while let Some(tile) = group.tiles.get_mut(next) {
             if tile.is_in(&sight) && tile.is_in(&content) {
-                tile.update_face(&mut context)?;
+                if !tile.damage.within(&sight).is_empty() {
+                    tile.update_face(&mut context)?;
+                }
             } else if tile.is_in(&kept) {
                 tile.hide(context.compositor)?;
             } else {

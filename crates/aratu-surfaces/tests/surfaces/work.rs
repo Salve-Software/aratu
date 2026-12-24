@@ -4,7 +4,7 @@ use aratu_scene::{Image, ImageStyle, QuadStyle, Rect, Rgba, TexelRegion};
 use aratu_surfaces::{Compositor, tile_size};
 
 use crate::screen::Counts;
-use crate::window::{HEIGHT, TILE_PIXELS, WIDTH, Window};
+use crate::window::{HEIGHT, TILE_PIXELS, WIDTH, Window, row};
 
 const ROW_WIDTH: u64 = 300;
 const TILE_ROWS: u64 = 128;
@@ -119,6 +119,31 @@ fn a_tile_that_changes_in_every_frame_uses_new_buffers_only_at_first() {
     assert_eq!(later, [0; 8]);
     let few = frames[4..].iter().all(|work| work.pixels < TILE_PIXELS / 2);
     assert!(few, "and then only the row is drawn");
+}
+
+#[test]
+fn what_changes_out_of_sight_in_a_tile_is_drawn_between_frames() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, rows) = window.add_list(100);
+    window.frame();
+    for offset in [-20.0, -40.0] {
+        window.scene[list].set_offset([0.0, offset]);
+        window.frame();
+        while let Ok(true) = window.tree.prepare() {}
+    }
+
+    let (top, tile_end) = (row(11).y, 5.0 * 128.0);
+    assert!(top - 40.0 > HEIGHT as f32 && top < tile_end, "not in sight");
+    let quads = &mut window.scene[list].quads;
+    quads.set_style(rows[11], QuadStyle::fill(Rgba::WHITE));
+    let (work, told) = window.frame();
+    assert_eq!((work.pixels, told.buffers), (0, 0));
+
+    assert!(matches!(window.tree.prepare(), Ok(true)));
+    window.scene[list].set_offset([0.0, -100.0]);
+    let (work, told) = window.frame();
+    assert_eq!((work.pixels, told.shown), (0, 1), "it was there already");
 }
 
 #[test]

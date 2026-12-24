@@ -55,7 +55,8 @@ that comes or a button that is pressed, is drawn once, in the larger of the two,
 with its edges on whole pixels all the way. Back in its own size, or at rest in another, it is drawn
 in that. What an app scales frame by frame, with two fingers, is drawn in each frame.
 
-**At rest there is less.** Between frames the tile about to come in sight is drawn. After a second
+**At rest there is less.** Between frames the tile about to come in sight is drawn, and what changed
+out of sight in one that shows (version 1.3). After a second
 without a frame the layers that stopped go back together, and every buffer that is not on the screen
 is freed, except one where the last change was. A clock that ticks each second needs it. After a
 frame that drew much, the memory that the allocator keeps goes back to the system once there is a
