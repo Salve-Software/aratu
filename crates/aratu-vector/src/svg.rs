@@ -51,7 +51,7 @@ impl<'a> SvgReader<'a> {
         if tag.kind == Kind::Open {
             self.read_children(rest, &style, deep, out);
         }
-        if effects.opacity < 1.0 || effects.clip.is_some() {
+        if effects.opacity < 1.0 || effects.clip.is_some() || effects.mask.is_some() {
             let mut group = Group {
                 items: out.split_off(first),
                 area: None,
@@ -61,8 +61,16 @@ impl<'a> SvgReader<'a> {
             if let Some(name) = effects.clip {
                 self.clip(&mut group, name, &style, deep);
             }
+            if let Some(name) = effects.mask {
+                self.mask(&mut group, name, &style, deep);
+            }
             push_group(group, out);
         }
+    }
+
+    fn view_size(&self) -> Point {
+        let [low, high] = self.view;
+        [high[0] - low[0], high[1] - low[1]]
     }
 
     fn read_children(
@@ -96,24 +104,23 @@ impl<'a> SvgReader<'a> {
 
     fn read_use(&mut self, tag: &Tag<'a>, around: &PaintStyle, deep: u32, out: &mut Vec<Item>) {
         let name = tag.get("href").and_then(|name| name.strip_prefix('#'));
-        let named = name.and_then(|name| self.defined.tag(name));
-        let Some((named, mut rest)) = named.filter(|_| deep < MAX_DEPTH) else {
+        let named = name.and_then(|name| self.defined.named(name));
+        let Some(mut named) = named.filter(|_| deep < MAX_DEPTH) else {
             return;
         };
         let side = |name| tag.get(name).and_then(leading_number);
         let place = ["x", "y"].map(|name| side(name).unwrap_or(0.0));
         let mut style = around.clone();
         style.map = style.map.after(&Affine::translate(place));
-        if let Some((origin, size)) = named.get("viewBox").and_then(|_| view_box(&named)) {
-            let [low, high] = self.view;
-            let [across, down] = [high[0] - low[0], high[1] - low[1]];
+        if let Some((origin, size)) = named.tag.get("viewBox").and_then(|_| view_box(&named.tag)) {
+            let [across, down] = self.view_size();
             let room = [
                 side("width").unwrap_or(across),
                 side("height").unwrap_or(down),
             ];
             style.map = style.map.after(&fit_transform(origin, size, room));
         }
-        self.read_element(named, &mut rest, &style, deep + 1, out);
+        self.read_element(named.tag, &mut named.rest, &style, deep + 1, out);
     }
 }
 

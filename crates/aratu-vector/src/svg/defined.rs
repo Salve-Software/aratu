@@ -3,6 +3,7 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
+use super::MAX_DEPTH;
 use super::tags::{Kind, Tag, Tags};
 use super::values::{parse_color, parse_fraction, parse_reference, parse_transform};
 use crate::numbers::leading_number;
@@ -10,10 +11,23 @@ use crate::{Affine, Color, ColorStops, Gradient, Paint, Point, Shader, Spread};
 
 pub(super) struct Definitions<'a> {
     svg: &'a str,
-    tags: OnceCell<HashMap<&'a str, (Tag<'a>, Tags<'a>)>>,
+    names: OnceCell<Names<'a>>,
     gradients: Vec<NamedTag<'a>>,
     gradients_by_id: HashMap<&'a str, usize>,
     rules: HashMap<&'a str, Vec<&'a str>>,
+}
+
+#[derive(Default)]
+struct Names<'a> {
+    by_id: HashMap<&'a str, Named<'a>>,
+    parents: Vec<(Tag<'a>, Option<usize>)>,
+}
+
+#[derive(Clone)]
+pub(super) struct Named<'a> {
+    pub tag: Tag<'a>,
+    pub rest: Tags<'a>,
+    parent: Option<usize>,
 }
 
 struct NamedTag<'a> {
@@ -25,7 +39,7 @@ impl<'a> Definitions<'a> {
     pub(super) fn read(svg: &'a str) -> Self {
         let mut defined = Self {
             svg,
-            tags: OnceCell::new(),
+            names: OnceCell::new(),
             gradients: Vec::new(),
             gradients_by_id: HashMap::new(),
             rules: HashMap::new(),
@@ -62,18 +76,40 @@ impl<'a> Definitions<'a> {
         });
     }
 
-    pub(super) fn tag(&self, id: &str) -> Option<(Tag<'a>, Tags<'a>)> {
-        let tags = self.tags.get_or_init(|| {
-            let mut by_id = HashMap::new();
+    pub(super) fn named(&self, id: &str) -> Option<Named<'a>> {
+        self.names().by_id.get(id).cloned()
+    }
+
+    pub(super) fn tags_around(&self, named: &Named<'a>) -> Vec<Tag<'a>> {
+        let parents = &self.names().parents;
+        let first = named.parent.map(|parent| &parents[parent]);
+        let up = std::iter::successors(first, |(_, parent)| Some(&parents[(*parent)?]));
+        let mut around: Vec<_> = up.take(MAX_DEPTH as usize).map(|(tag, _)| *tag).collect();
+        around.reverse();
+        around
+    }
+
+    fn names(&self) -> &Names<'a> {
+        self.names.get_or_init(|| {
+            let mut names = Names::default();
             let mut tags = Tags(self.svg);
+            let mut parent = None;
             while let Some(tag) = tags.next() {
-                if let Some(id) = tag.get("id").filter(|_| tag.kind != Kind::Close) {
-                    by_id.entry(id).or_insert_with(|| (tag, tags.clone()));
+                if tag.kind == Kind::Close {
+                    parent = parent.and_then(|parent: usize| names.parents[parent].1);
+                    continue;
+                }
+                if let Some(id) = tag.get("id") {
+                    let rest = tags.clone();
+                    names.by_id.entry(id).or_insert(Named { tag, rest, parent });
+                }
+                if tag.kind == Kind::Open {
+                    names.parents.push((tag, parent));
+                    parent = Some(names.parents.len() - 1);
                 }
             }
-            by_id
-        });
-        tags.get(id).cloned()
+            names
+        })
     }
 
     pub(super) fn styles(&self, tag: &Tag<'a>) -> impl Iterator<Item = (&'a str, &'a str)> {
@@ -184,6 +220,19 @@ fn declarations(style: &str) -> impl Iterator<Item = (&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tag_knows_the_ones_around_it() {
+        let svg = "<svg><a/><g><mask id='one'></mask></g><b></b><c><d><i id='two'/></d></c></svg>";
+        let defined = Definitions::read(svg);
+        let around = |id| {
+            let named = defined.named(id).expect("a tag");
+            let around = defined.tags_around(&named).into_iter();
+            around.map(|tag| tag.name).collect::<Vec<_>>()
+        };
+        assert_eq!(around("one"), ["svg", "g"]);
+        assert_eq!(around("two"), ["svg", "c", "d"]);
+    }
 
     #[test]
     fn a_gradient_that_names_itself_has_an_end() {

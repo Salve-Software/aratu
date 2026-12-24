@@ -3,13 +3,17 @@
 use crate::Affine;
 use crate::numbers::{Reader, leading_number};
 
-pub(super) fn parse_fraction(value: &str) -> Option<f32> {
-    let share = leading_number(value)?;
+pub(super) fn parse_length(value: &str, whole: f32) -> Option<f32> {
+    let length = leading_number(value)?;
     Some(if value.ends_with('%') {
-        share / 100.0
+        length / 100.0 * whole
     } else {
-        share
+        length
     })
+}
+
+pub(super) fn parse_fraction(value: &str) -> Option<f32> {
+    parse_length(value, 1.0)
 }
 
 pub(super) fn parse_reference(value: &str) -> Option<&str> {

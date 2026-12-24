@@ -45,6 +45,13 @@ impl Canvas {
         self.texels.iter().map(|[.., alpha]| *alpha)
     }
 
+    pub(super) fn luminance(&self) -> impl Iterator<Item = u8> {
+        self.texels.iter().map(|texel| {
+            let [red, green, blue, _] = texel.map(u16::from);
+            ((54 * red + 183 * green + 19 * blue + 128) >> 8) as u8
+        })
+    }
+
     pub(super) fn fill(&mut self, mask: &Mask, brush: &Brush) {
         let covers = mask.texels.chunks_exact(mask.width as usize);
         let below = self.rows([mask.left, mask.top], mask.width as usize);

@@ -29,10 +29,17 @@ pub struct Group {
     pub opacity: f32,
 }
 
-/// Items that tell where a group shows: where they cover.
+/// Items that tell where a group shows: where they cover, or where they are light.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stencil {
     pub items: Vec<Item>,
+    pub kind: StencilKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StencilKind {
+    Alpha,
+    Luminance,
 }
 
 /// A gradient; when `of_box` is set, its units are fractions of the shape's box.

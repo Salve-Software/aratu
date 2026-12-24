@@ -9,6 +9,8 @@ use crate::{Affine, Cap, Item, Join, Paint, PathCommand, Shape, Stroke};
 pub(super) struct Effects<'a> {
     pub opacity: f32,
     pub clip: Option<&'a str>,
+    pub mask: Option<&'a str>,
+    pub is_alpha_mask: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -60,12 +62,16 @@ impl PaintStyle {
         let mut effects = Effects {
             opacity: 1.0,
             clip: None,
+            mask: None,
+            is_alpha_mask: false,
         };
         for (name, value) in tag.attributes().chain(defined.styles(tag)) {
             match name {
                 "opacity" if self.is_clip => {}
                 "opacity" => effects.opacity = parse_fraction(value).unwrap_or(1.0),
                 "clip-path" => effects.clip = parse_reference(value),
+                "mask" => effects.mask = parse_reference(value),
+                "mask-type" => effects.is_alpha_mask = value == "alpha",
                 _ => style.set(name, value, defined),
             }
         }

@@ -7,7 +7,9 @@ use canvas::{Brush, Canvas};
 use crate::bounds::{Bounds, EVERYWHERE, intersection, whole_pixels};
 use crate::drawing::{bounds_of, fit_transform, outline_items};
 use crate::raster::Mask;
-use crate::{Affine, Drawing, Gradient, Group, Item, Paint, Point, Rasterizer, Shape};
+use crate::{
+    Affine, Drawing, Gradient, Group, Item, Paint, Point, Rasterizer, Shape, Stencil, StencilKind,
+};
 
 // Groups in groups hold a canvas each. A drawing gets this many times its size for them.
 const LAYERS: usize = 4;
@@ -100,7 +102,7 @@ impl<'a> Painter<'a> {
         let mut layer = Canvas::new(area);
         self.paint(&group.items, area, &mut layer);
         for stencil in &group.stencils {
-            match self.cover(&stencil.items, whole_pixels(area)) {
+            match self.cover(stencil, whole_pixels(area)) {
                 Some(mask) => layer.keep(&mask),
                 None => layer.clear(),
             }
@@ -109,15 +111,21 @@ impl<'a> Painter<'a> {
         self.texels_left = before;
     }
 
-    fn cover(&mut self, items: &[Item], area: Bounds) -> Option<Mask<'_>> {
+    fn cover(&mut self, stencil: &Stencil, area: Bounds) -> Option<Mask<'_>> {
+        let is_alpha = stencil.kind == StencilKind::Alpha;
         self.rasterizer.begin(self.map);
-        if outline_items(items, &self.map, area, self.rasterizer) {
+        if is_alpha && outline_items(&stencil.items, &self.map, area, self.rasterizer) {
             return self.rasterizer.mask(u32::MAX);
         }
         let mut canvas = Canvas::new(area);
-        self.paint(items, area, &mut canvas);
-        let mask = (self.rasterizer).hold_mask(canvas.corner, canvas.width, canvas.alpha());
-        Some(mask)
+        self.paint(&stencil.items, area, &mut canvas);
+        let (corner, width) = (canvas.corner, canvas.width);
+        Some(match stencil.kind {
+            StencilKind::Alpha => self.rasterizer.hold_mask(corner, width, canvas.alpha()),
+            StencilKind::Luminance => {
+                (self.rasterizer).hold_mask(corner, width, canvas.luminance())
+            }
+        })
     }
 
     fn paint_shape(&mut self, shape: &Shape, area: Bounds, canvas: &mut Canvas) {
@@ -292,6 +300,50 @@ mod tests {
             let row: Vec<_> = (0..8).filter(|x| at(&texels, *x, 4)[3] > 0).collect();
             assert!(row.contains(&shown) && row.len() == 2, "{curve}: {row:?}");
         }
+    }
+
+    const LIGHTS: &str = "<rect width='1' height='4' fill='#fff'/>
+        <rect x='1' width='1' height='4' fill='#808080'/>
+        <rect x='2' width='1' height='4' fill='#ff0000'/>
+        <rect x='3' width='1' height='4' fill='#000'/>";
+
+    #[test]
+    fn a_mask_shows_a_group_where_it_is_light_or_where_it_covers() {
+        let row = |kind: &str| {
+            let texels = painted(&format!(
+                "<mask id='a' mask-type='{kind}'>{LIGHTS}</mask><g mask='url(#a)'>{ALL}</g>"
+            ));
+            [0, 2, 4, 6].map(|x| at(&texels, x, 4)[3])
+        };
+        assert_eq!(row("luminance"), [255, 128, 54, 0]);
+        assert_eq!(row("alpha"), [255; 4]);
+    }
+
+    #[test]
+    fn a_mask_may_fade_and_be_in_the_units_of_a_box() {
+        let texels = painted(&format!(
+            "<linearGradient id='fade'><stop stop-color='#fff'/>
+             <stop offset='1' stop-color='#fff' stop-opacity='0'/></linearGradient>
+             <mask id='a' maskContentUnits='objectBoundingBox'>
+             <rect width='1' height='.5' fill='url(#fade)'/></mask>
+             <g mask='url(#a)'>{ALL}</g>"
+        ));
+        let row = [0, 4, 7].map(|x| at(&texels, x, 2)[3]);
+        assert_eq!(row, [239, 112, 16]);
+        assert_eq!(at(&texels, 0, 5), [0; 4]);
+    }
+
+    #[test]
+    fn a_mask_makes_a_hole_in_an_icon() {
+        let svg = format!(
+            "<svg viewBox='0 0 4 4'><mask id='a'><rect width='4' height='4' fill='#fff'/>
+             <rect x='1' y='1' width='2' height='2'/></mask><g mask='url(#a)'>{ALL}</g></svg>"
+        );
+        let drawing = Drawing::parse(&svg).expect("a drawing");
+        let mut rasterizer = Rasterizer::default();
+        let mask = drawing.cover([0.0; 2], [4.0; 2], 64, &mut rasterizer);
+        let mask = mask.expect("an icon");
+        assert_eq!(mask.texels[..8], [255, 255, 255, 255, 255, 0, 0, 255]);
     }
 
     #[test]
