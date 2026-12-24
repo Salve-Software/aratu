@@ -3,8 +3,10 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use crate::canvas::{Canvas, Path, Stroke, canvas};
-use crate::host::sketches;
-use crate::{Corners, Element, Gradient, Headless, Rect, Rgba, column, row, scroll, signal};
+use aratu_scene::Scene;
+
+use crate::host::{flush, sketches};
+use crate::{Corners, Element, Gradient, Headless, Rect, Rgba, column, mount, row, scroll, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -129,6 +131,28 @@ fn a_part_that_moves_leaves_the_rest_as_if_it_were_drawn_anew() {
         let most = pairs.map(|(one, other)| one.abs_diff(other)).max();
         assert!(most <= Some(1), "at {at}: off by {most:?}");
     }
+}
+
+#[test]
+fn another_drawing_in_the_same_place_is_a_change_of_the_scene() {
+    let color = signal(RED);
+    let square = canvas(move |canvas| {
+        let [width, height] = canvas.size();
+        canvas.fill(&Path::rect(Rect::new(0.0, 0.0, width, height)), color.get());
+    });
+    let mut scene = Scene::new();
+    mount(&mut scene, square.size(20.0, 20.0), 60.0, 40.0, 1.0);
+    let layers = scene.order().to_vec();
+    let is_dirty = |scene: &Scene| layers.iter().any(|layer| scene[*layer].pictures.is_dirty());
+    assert!(is_dirty(&scene));
+    for layer in &layers {
+        scene[*layer].pictures.forget_changes();
+    }
+    flush::flush(&mut scene, 60.0, 40.0, 1.0);
+    assert!(!is_dirty(&scene), "nothing changed");
+    color.set(BLUE);
+    flush::flush(&mut scene, 60.0, 40.0, 1.0);
+    assert!(is_dirty(&scene));
 }
 
 #[test]

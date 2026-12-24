@@ -58,6 +58,7 @@ pub(super) struct ShownImage {
     key: Option<ImageKey>,
     last: Option<ImageKey>,
     picture: Option<PictureId>,
+    image: Option<ImageId>,
     image_size: Option<[f32; 2]>,
 }
 
@@ -131,6 +132,7 @@ impl Host {
             key: None,
             last: None,
             picture: None,
+            image: None,
             image_size: None,
         };
         let pictures = &mut self.pictures;
@@ -255,11 +257,15 @@ impl Host {
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let size = size.map(|size| size.map(|side| side as f32));
         shown.image_size = size.or(shown.image_size);
+        let is_other = std::mem::replace(&mut shown.image, ready) != ready;
         let pictures = &mut scene[shown.layer].pictures;
         match (placed, shown.picture) {
             (Some((rect, style)), Some(picture)) if pictures.contains(picture) => {
                 pictures.set_rect(picture, rect);
                 pictures.set_style(picture, style);
+                if is_other {
+                    pictures.touch(picture);
+                }
             }
             (Some((rect, style)), _) => shown.picture = Some(pictures.insert(rect, style)),
             (None, Some(picture)) => {

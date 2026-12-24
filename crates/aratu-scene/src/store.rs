@@ -147,6 +147,14 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         true
     }
 
+    /// Marks a slot as changed when what its style refers to is.
+    pub fn touch(&mut self, id: SlotId<S>) {
+        if let Some(slot) = self.slot(id) {
+            self.dirty_styles.mark(slot);
+            self.changes = self.changes.saturating_add(1);
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.live
     }
