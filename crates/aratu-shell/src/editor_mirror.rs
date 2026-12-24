@@ -46,7 +46,7 @@ impl EditorMirror {
     }
 
     #[cfg_attr(
-        target_os = "android",
+        all(target_os = "android", not(test)),
         expect(
             dead_code,
             reason = "Android's input methods edit a field of their own"
@@ -109,7 +109,7 @@ impl EditState {
     }
 
     #[cfg_attr(
-        any(target_os = "android", target_os = "ios"),
+        all(any(target_os = "android", target_os = "ios"), not(test)),
         expect(
             dead_code,
             reason = "only AppKit is told what its input methods compose"
