@@ -7,7 +7,8 @@ use super::baking::{is_baked, unbake};
 use super::culling::CulledItem;
 use super::dynamic::run_deferred;
 use super::end_lag::laggards;
-use super::keyed_rows::{animate_in, refresh_keys};
+use super::exits::{animate_in, animate_out};
+use super::keyed_rows::refresh_keys;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
@@ -236,16 +237,19 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         }
     }
     refresh_keys();
-    let (mut shifted, coming) = with(|host| {
+    let (mut shifted, coming, leaving) = with(|host| {
         host.animate_rows();
-        let shifted = std::mem::take(&mut host.exits.moved);
-        (shifted, std::mem::take(&mut host.exits.entering))
+        let exits = &mut host.exits;
+        let shifted = std::mem::take(&mut exits.moved);
+        let coming = std::mem::take(&mut exits.entering);
+        (shifted, coming, std::mem::take(&mut exits.leaving))
     });
     shifted.extend(laggards());
-    let animates = !(shifted.is_empty() && coming.is_empty());
+    let animates = !(shifted.is_empty() && coming.is_empty() && leaving.is_empty());
     if animates {
         spring_to_rest(&shifted);
         animate_in(coming);
+        animate_out(leaving);
     }
     if animates || with(|host| host.pending.lifted) {
         placed += with(|host| host.flush(scene, width, height, scale));

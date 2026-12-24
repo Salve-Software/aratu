@@ -13,6 +13,7 @@ pub struct Transition {
     scale: f32,
     offset: [f32; 2],
     slide: [f32; 2],
+    height: f32,
     spring: Spring,
 }
 
@@ -24,6 +25,7 @@ impl Transition {
             scale: 1.0,
             offset: [0.0, 0.0],
             slide: [0.0, 0.0],
+            height: 1.0,
             spring: Spring::new(3.0, 1.0),
         }
     }
@@ -54,6 +56,13 @@ impl Transition {
         self
     }
 
+    /// Opens the content from a part of its height, from 0 to 1, and closes it to that. The ones below
+    /// keep to its edge if they `animate_layout` with the same spring.
+    pub fn height_fraction(mut self, part: f32) -> Self {
+        self.height = part;
+        self
+    }
+
     /// Sets the spring of the animation.
     pub fn spring(mut self, model: Spring) -> Self {
         self.spring = model;
@@ -64,6 +73,7 @@ impl Transition {
 #[derive(Clone, Copy)]
 pub(crate) struct TransitionState {
     pub(crate) away: Signal<f32>,
+    pub(crate) closes: bool,
     pub(crate) spring: Spring,
 }
 
@@ -106,6 +116,7 @@ impl Element {
             scale,
             offset,
             slide,
+            height,
             spring: model,
         } = transition;
         let away = signal(0.0_f32);
@@ -135,8 +146,13 @@ impl Element {
                 moved(read(own.as_ref(), [0.0, 0.0]), slide, away.get())
             })));
         }
+        let closes = height != 1.0;
+        if closes {
+            motion.closed = Some(Box::new(move || (1.0 - height) * away.get()));
+        }
         motion.transition = Some(TransitionState {
             away,
+            closes,
             spring: model,
         });
         self

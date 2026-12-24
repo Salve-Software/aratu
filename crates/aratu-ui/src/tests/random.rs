@@ -231,7 +231,7 @@ fn talk(page: Signal<Page>, position: Signal<f64>, near: [Signal<bool>; 2]) -> E
         row()
             .background(move || COLORS[shown() as usize % 4])
             .animate_layout(Spring::default())
-            .transition(Transition::fade().offset([0.0, 9.0]))
+            .transition(Transition::still().height_fraction(0.0))
             .child(text(move || format!("said {}", shown())).font_size(9.0))
     };
     variable_list(heights, row)

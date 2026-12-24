@@ -30,6 +30,7 @@ pub(super) struct MotionValues {
     rotation: Option<f32>,
     slide: Option<[f32; 2]>,
     stretch: Option<[f32; 2]>,
+    closed: Option<f32>,
     lag: Option<f32>,
     progress: Option<f32>,
 }
@@ -43,6 +44,7 @@ impl ReactiveMotion {
             rotation: self.rotation.as_ref().map(|radians| radians()),
             slide: self.slide.as_ref().map(|by| by()),
             stretch: self.stretch.as_ref().map(|by| by()),
+            closed: self.closed.as_ref().map(|part| part()),
             lag: self.lag.map(Signal::get),
             progress: self.progress.as_ref().map(|progress| progress()),
         }
@@ -88,6 +90,9 @@ impl Host {
         }
         if let Some(by) = values.stretch {
             self.set_stretch(pane, by);
+        }
+        if let Some(part) = values.closed {
+            self.set_closed(pane, part);
         }
         if let Some(by) = values.lag {
             self.set_lag(pane, by);

@@ -272,6 +272,7 @@ impl Host {
         if let Some(by) = spec.stretch {
             motion.stretch = Some(Box::new(move || by.map(Signal::get)));
         }
+        motion.closed = spec.closed;
         if let Some(shared) = spec.shared {
             let (away, follows) = (shared.away, shared.follows);
             motion.progress = Some(Box::new(move || {

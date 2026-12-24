@@ -10,7 +10,6 @@ use super::bindings::{Binding, bind};
 use super::panes::Seal;
 use super::pinned::pinned_copy;
 use super::{Host, with};
-use crate::animation::{spring, spring_then};
 use crate::element::Element;
 use crate::element::lists::KeyedList;
 use crate::transition::TransitionState;
@@ -31,7 +30,6 @@ pub(super) enum DeferredWork {
         animates: bool,
     },
     Dispose(Scope),
-    Exit(TransitionState, usize),
     Insert {
         pane: usize,
         id: u32,
@@ -367,17 +365,6 @@ pub(super) fn run_deferred(
                 }
             }
             DeferredWork::Dispose(content) => content.dispose(),
-            DeferredWork::Exit(
-                TransitionState {
-                    away,
-                    spring: spring_model,
-                },
-                node,
-            ) => {
-                spring_then(away, 1.0, None, spring_model, move || {
-                    with(|host| host.finish_exit(node));
-                });
-            }
             DeferredWork::Insert {
                 pane,
                 id,
@@ -406,15 +393,9 @@ pub(super) fn run_deferred(
 }
 
 fn mount_entering(transition: Option<TransitionState>, mount: impl FnOnce()) {
-    if let Some(TransitionState { away, .. }) = transition {
-        away.set(1.0);
+    if let Some(transition) = transition {
+        transition.away.set(1.0);
     }
     mount();
-    if let Some(TransitionState {
-        away,
-        spring: spring_model,
-    }) = transition
-    {
-        spring(away, 0.0, spring_model);
-    }
+    with(|host| host.exits.entering.extend(transition));
 }

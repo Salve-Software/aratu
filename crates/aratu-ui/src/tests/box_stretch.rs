@@ -415,3 +415,81 @@ fn a_page_that_does_not_reach_its_end_stays_when_a_box_in_it_closes() {
     assert_eq!(position.get(), 200.0);
     assert_eq!(boxes(&scene, BELOW)[2].0.y, 0.0);
 }
+
+fn folding_rows(items: Signal<Vec<u32>>) -> Element {
+    let fold = Transition::still().height_fraction(0.0).spring(model());
+    let build = move |id: u32| {
+        let color = if id == 2 { BOX } else { BELOW };
+        let mark = row().size(300.0, 10.0).background(INSIDE);
+        let marks = (id == 2).then_some(mark);
+        let row = column().height(60.0).shrink(0.0).background(color);
+        let row = row.child(crate::row().grow(1.0)).children(marks);
+        row.animate_layout(model()).transition(fold)
+    };
+    column().fill().each(move || items.get(), |id| *id, build)
+}
+
+fn assert_folds(scene: &mut Scene, grows: bool) {
+    let mut last = one(scene, BOX).h;
+    assert_eq!(last, if grows { 0.0 } else { 60.0 }, "as it was before");
+    for _ in 0..12 {
+        pass(scene, 0.02);
+        let drawn = one(scene, BOX);
+        assert_eq!([drawn.y, drawn.w], [60.0, 300.0]);
+        assert_eq!(drawn.h > last, grows, "{} after {last}", drawn.h);
+        let next = boxes(scene, BELOW).last().expect("the row below").0;
+        let edge = drawn.y + drawn.h;
+        assert!((next.y - edge).abs() < 0.01, "{} and {edge}", next.y);
+        let clip = cut(scene, INSIDE).expect("cut on the way");
+        assert!((clip.y + clip.h - edge).abs() < 0.01, "{clip:?}");
+        assert_eq!(one(scene, INSIDE).y, 110.0, "laid out once");
+        last = drawn.h;
+    }
+    pass(scene, 5.0);
+}
+
+#[test]
+fn a_row_that_leaves_closes_in_step_with_the_ones_that_move_up() {
+    let items = signal(vec![1, 2, 3]);
+    let mut scene = open(folding_rows(items));
+    items.set(vec![1, 3]);
+    flush(&mut scene);
+    assert_folds(&mut scene, false);
+    assert_eq!(boxes(&scene, BOX), []);
+    assert_eq!(boxes(&scene, BELOW)[1].0.y, 60.0);
+    assert!(!animation::needs_frames());
+}
+
+#[test]
+fn a_row_that_comes_opens_in_step_with_the_ones_that_make_room() {
+    let items = signal(vec![1, 3]);
+    let mut scene = open(folding_rows(items));
+    items.set(vec![1, 2, 3]);
+    flush(&mut scene);
+    assert_folds(&mut scene, true);
+    assert_eq!(one(&scene, BOX), Rect::new(0.0, 60.0, 300.0, 60.0));
+    assert_eq!(boxes(&scene, BELOW)[1].0.y, 120.0);
+    assert!(!animation::needs_frames());
+}
+
+#[test]
+fn a_row_that_closes_is_told_to_the_scene_at_once() {
+    let items = signal(vec![1, 2, 3]);
+    let mut scene = open(folding_rows(items));
+    items.set(vec![1, 3]);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    let after = std::time::Duration::from_millis(100);
+    let heights = scene.layers().iter().filter_map(|layer| {
+        let track = layer.track()?;
+        let place = track.at(track.start() + after);
+        let drawn = layer.quads.styles().iter().any(|style| style.fill == BOX);
+        drawn.then_some(60.0 + place.stretch[1])
+    });
+    let heights: Vec<f32> = heights.collect();
+    assert_eq!(heights.len(), 1);
+    assert!(heights[0] > 1.0 && heights[0] < 59.0, "{heights:?}");
+    baking::unbake();
+    pass(&mut scene, 5.0);
+    assert_eq!(boxes(&scene, BOX), []);
+}

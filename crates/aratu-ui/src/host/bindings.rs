@@ -45,6 +45,7 @@ pub(super) struct ReactiveMotion {
     pub(super) rotation: Option<Box<dyn Fn() -> f32>>,
     pub(super) slide: Option<Box<dyn Fn() -> [f32; 2]>>,
     pub(super) stretch: Option<Box<dyn Fn() -> [f32; 2]>>,
+    pub(super) closed: Option<Box<dyn Fn() -> f32>>,
     pub(super) lag: Option<Signal<f32>>,
     pub(super) progress: Option<Box<dyn Fn() -> f32>>,
 }
@@ -57,6 +58,7 @@ impl ReactiveMotion {
             && self.rotation.is_none()
             && self.slide.is_none()
             && self.stretch.is_none()
+            && self.closed.is_none()
             && self.lag.is_none()
             && self.progress.is_none()
     }

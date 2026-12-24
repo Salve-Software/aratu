@@ -4,11 +4,12 @@ use aratu_reactive::Scope;
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
 
-use super::Host;
 use super::dynamic::DeferredWork;
 use super::end_lag::SpringingContent;
 use super::layout_animation::{AnimatedLayout, SpringStart};
 use super::nodes::NodeRef;
+use super::{Host, with};
+use crate::animation::{spring, spring_then};
 use crate::transition::TransitionState;
 
 pub(super) struct ExitingContent {
@@ -24,6 +25,7 @@ pub(super) struct Exits {
     pub(super) transitions: FxHashMap<usize, TransitionState>,
     pub(super) departing: Vec<ExitingContent>,
     pub(super) entering: Vec<TransitionState>,
+    pub(super) leaving: Vec<(TransitionState, usize)>,
     pub(super) layout_animations: FxHashMap<usize, AnimatedLayout>,
     pub(super) moved: Vec<SpringStart>,
     pub(super) sprung: Vec<SpringingContent>,
@@ -57,7 +59,10 @@ impl Host {
             over: false,
         });
         self.disable_input(scene, node);
-        wanted.push(DeferredWork::Exit(passage, node));
+        if passage.closes {
+            self.separate_box(scene, node);
+        }
+        self.exits.leaving.push((passage, node));
     }
 
     pub(super) fn shift_exiting(&mut self, node: usize, by: f64) {
@@ -135,5 +140,19 @@ impl Host {
 
     pub(super) fn exiting_nodes(&self) -> impl Iterator<Item = usize> + '_ {
         self.exits.departing.iter().map(|departing| departing.node)
+    }
+}
+
+pub(super) fn animate_in(entering: Vec<TransitionState>) {
+    for transition in entering {
+        transition.away.set(1.0);
+        spring(transition.away, 0.0, transition.spring);
+    }
+}
+
+pub(super) fn animate_out(leaving: Vec<(TransitionState, usize)>) {
+    for (transition, node) in leaving {
+        let done = move || with(|host| host.finish_exit(node));
+        spring_then(transition.away, 1.0, None, transition.spring, done);
     }
 }

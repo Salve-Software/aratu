@@ -19,6 +19,7 @@ pub(crate) struct MotionSpec {
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
     pub(crate) stretch: Option<[Signal<f32>; 2]>,
+    pub(crate) closed: Option<Box<dyn Fn() -> f32>>,
     pub(crate) layout_animation: Option<LayoutAnimation>,
     pub(crate) transition: Option<TransitionState>,
     pub(crate) screen: Option<Rc<dyn Fn() -> f32>>,

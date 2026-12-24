@@ -52,6 +52,19 @@ impl Host {
         }
     }
 
+    pub(super) fn set_closed(&mut self, pane: usize, part: f32) {
+        self.pending.scroll |= self.panes[pane].closed != part;
+        self.panes[pane].closed = part;
+    }
+
+    pub(super) fn separate_what_closes(&mut self, scene: &mut Scene, pane: usize) {
+        let pane = &self.panes[pane];
+        let node = pane.carried.filter(|_| pane.closed != 0.0);
+        if let Some(node) = node.filter(|_| pane.stretch.is_none()) {
+            self.separate_box(scene, node);
+        }
+    }
+
     pub(super) fn separate_box(&mut self, scene: &mut Scene, node: usize) {
         let Some(own) = self.panes.moved[node] else {
             return;
@@ -92,11 +105,13 @@ impl Host {
         scale: f32,
         at_rest: bool,
     ) {
-        let Some(stretch) = &mut self.panes[index].stretch else {
+        let pane = &mut self.panes[index];
+        let Some(stretch) = &mut pane.stretch else {
             return;
         };
         let node = stretch.node;
-        let [wider, taller] = [stretch.by[0] + flown[0], stretch.by[1] + flown[1]];
+        let gone = self.nodes.frames[node].h * pane.closed;
+        let [wider, taller] = [stretch.by[0] + flown[0], stretch.by[1] + flown[1] - gone];
         stretch.drawn = [wider, taller].map(|by| {
             if at_rest {
                 (by * scale).round() / scale

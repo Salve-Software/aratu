@@ -9,7 +9,6 @@ use super::rows::Row;
 use super::{Host, with};
 use crate::element::lists::Keys;
 use crate::heights::Heights;
-use crate::transition::TransitionState;
 
 const KEY_SEARCH_WINDOW: usize = 512;
 
@@ -407,12 +406,5 @@ impl Host {
             let current = shift.start_from(offset);
             self.exits.moved.push(current);
         }
-    }
-}
-
-pub(super) fn animate_in(entering: Vec<TransitionState>) {
-    for TransitionState { away, spring } in entering {
-        away.set(1.0);
-        crate::animation::spring(away, 0.0, spring);
     }
 }

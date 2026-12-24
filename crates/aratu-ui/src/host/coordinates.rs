@@ -29,6 +29,7 @@ impl Host {
             if index == 0 {
                 continue;
             }
+            self.separate_what_closes(scene, index);
             let viewport = self.resolve_pane(index, scale, true);
             self.note_scale(index);
             let pane = &self.panes[index];
