@@ -5,6 +5,7 @@ use std::ops::Range;
 use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::style::{Align, Axis, Justify, or_if_nan};
+use crate::styles::Margins;
 use crate::tree::NONE;
 
 // Whole pixels add up exactly; the shares of a line do not.
@@ -15,7 +16,7 @@ pub(crate) struct Item {
     pub(super) node: u32,
     pub(super) align: Align,
     pub(super) stretched: bool,
-    pub(super) floats: bool,
+    pub(super) margins: Margins,
     pub(super) definite: bool,
     pub(super) by_ratio: bool,
     frozen: bool,
@@ -24,6 +25,8 @@ pub(crate) struct Item {
     pads: f32,
     base: f32,
     pub(super) main: f32,
+    pub(super) main_margins: f32,
+    pub(super) cross_margins: f32,
     least: f32,
     most: f32,
     excess: f32,
@@ -42,7 +45,36 @@ pub(crate) struct Line {
 
 impl Item {
     fn is_by_baseline(&self) -> bool {
-        self.align == Align::Baseline && !self.floats
+        self.align == Align::Baseline && self.margins.count_auto(VERTICAL) == 0
+    }
+
+    pub(super) fn outer_main(&self) -> f32 {
+        self.main + self.main_margins
+    }
+
+    fn outer_cross(&self) -> f32 {
+        self.cross + self.cross_margins
+    }
+
+    // The room before it in its line, at its side and after it.
+    pub(super) fn with_margins(
+        &self,
+        margins: [f32; 4],
+        main: usize,
+        [share, left]: [f32; 2],
+        aside: f32,
+    ) -> [f32; 3] {
+        let cross = 1 - main;
+        let aside = match self.margins.are_auto(cross) {
+            [true, true] => left.max(0.0) / 2.0,
+            [true, false] => left.max(0.0),
+            [false, true] => 0.0,
+            [false, false] => aside,
+        };
+        let shares = self.margins.are_auto(main);
+        let [before, after] = shares.map(|is_auto| if is_auto { share } else { 0.0 });
+        let [before, after] = [before + margins[main], after + margins[main + 2]];
+        [before, aside + margins[cross], after]
     }
 }
 
@@ -86,14 +118,15 @@ impl<C: Measure> Flow<'_, C> {
         whole: [f32; 2],
     ) -> Item {
         let asks = self.style(child);
-        let pads = asks.padding_size();
+        let (pads, margins) = (asks.padding_size(), asks.margin_size(inside[0]));
+        let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
         let (least, most) = (asks.apply_ratio(limits[0]), asks.apply_ratio(limits[1]));
         let stretched = asks.stretches(&style, VERTICAL);
         let mut tall = clamp_size(down, least[1], most[1]).max(pads[1]);
         if stretched && !style.wraps {
-            tall = clamp_size(whole[1], least[1], most[1]).max(pads[1]);
+            tall = clamp_size(whole[1] - margins[1], least[1], most[1]).max(pads[1]);
             tall = if whole[1].is_nan() { f32::NAN } else { tall };
         } else if down.is_nan() {
             tall = f32::NAN;
@@ -120,7 +153,7 @@ impl<C: Measure> Flow<'_, C> {
             node: child as u32,
             align: asks.align_self.unwrap_or(style.align),
             stretched,
-            floats: asks.margin_auto,
+            margins: asks.margins,
             definite: stretched || !down.is_nan(),
             by_ratio: is_by_ratio,
             frozen: false,
@@ -129,6 +162,8 @@ impl<C: Measure> Flow<'_, C> {
             pads: pads[0],
             base,
             main,
+            main_margins: margins[0],
+            cross_margins: margins[1],
             least: floor.max(if floor.is_nan() { f32::NAN } else { pads[0] }),
             most: limits[1][0],
             excess: 0.0,
@@ -156,7 +191,8 @@ impl<C: Measure> Flow<'_, C> {
         whole: [f32; 2],
     ) -> Item {
         let asks = self.style(child);
-        let pads = asks.padding_size();
+        let (pads, margins) = (asks.padding_size(), asks.margin_size(inside[0]));
+        let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
         let (least, most) = (asks.apply_ratio(limits[0]), asks.apply_ratio(limits[1]));
@@ -210,7 +246,7 @@ impl<C: Measure> Flow<'_, C> {
             node: child as u32,
             align: asks.align_self.unwrap_or(style.align),
             stretched,
-            floats: asks.margin_auto,
+            margins: asks.margins,
             definite: is_definite || !whole[1].is_nan(),
             by_ratio: asks.ratio() > 0.0 && !stretched && !asks.is_sized(HORIZONTAL),
             frozen: false,
@@ -219,6 +255,8 @@ impl<C: Measure> Flow<'_, C> {
             pads: pads[1],
             base,
             main,
+            main_margins: margins[1],
+            cross_margins: margins[0],
             least: floor.max(if floor.is_nan() { f32::NAN } else { pads[1] }),
             most: limits[1][1],
             excess: 0.0,
@@ -260,16 +298,19 @@ impl<C: Measure> Flow<'_, C> {
                 };
                 self.items[at].cross = clamp_size(height, item.cross_least, item.cross_most);
             }
-            cross = cross.max(self.items[at].cross);
+            cross = cross.max(self.items[at].outer_cross());
         }
         if is_row && self.shares_baseline(from, end) {
             rise = 0.0;
             for at in from..end {
                 let item = self.items[at];
                 if item.is_by_baseline() {
+                    let node = item.node as usize;
+                    let above = self.style(node).margins(room)[VERTICAL];
                     let size = [item.main, item.cross];
-                    self.items[at].rise = self.baseline_of(item.node as usize, size, item.definite);
-                    rise = rise.max(self.items[at].rise);
+                    let item_rise = above + self.baseline_of(node, size, item.definite);
+                    self.items[at].rise = item_rise;
+                    rise = rise.max(item_rise);
                 }
             }
             for item in &self.items[from..end] {
@@ -278,7 +319,7 @@ impl<C: Measure> Flow<'_, C> {
                 } else {
                     0.0
                 };
-                cross = cross.max(above + item.cross);
+                cross = cross.max(above + item.outer_cross());
             }
         }
         Line { end, cross, rise }
@@ -288,9 +329,9 @@ impl<C: Measure> Flow<'_, C> {
         if !style.wraps || room.is_nan() {
             return to;
         }
-        let (gap, mut taken) = (style.gap_size(), self.items[from].main);
+        let (gap, mut taken) = (style.gap_size(), self.items[from].outer_main());
         for at in from + 1..to {
-            taken += gap + self.items[at].main;
+            taken += gap + self.items[at].outer_main();
             if taken > room + EPSILON && taken > room + self.slack_of(from..at + 1, style, room) {
                 return at;
             }
@@ -322,17 +363,19 @@ impl<C: Measure> Flow<'_, C> {
     }
 
     fn flex_items(&mut self, from: usize, to: usize, style: PixelStyle<'_>, room: f32) {
-        let gaps = total_gap(to - from, style.gap_size());
-        let (mut taken, mut grow, mut shrink) = (gaps, 0.0, 0.0);
+        let mut apart = total_gap(to - from, style.gap_size());
+        let (mut taken, mut grow, mut shrink) = (0.0, 0.0, 0.0);
         for item in &self.items[from..to] {
+            apart += item.main_margins;
             (taken, grow, shrink) = (taken + item.main, grow + item.grow, shrink + item.shrink);
         }
+        let room = room - apart;
         let grows = room > taken;
         let is_stiff = if grows { grow == 0.0 } else { shrink == 0.0 };
         if is_stiff || room.is_nan() || (room - taken).abs() <= EPSILON {
             return;
         }
-        let mut first = room - gaps;
+        let mut first = room;
         for at in from..to {
             let item = self.items[at];
             let (factor, is_held) = if grows {
@@ -347,7 +390,7 @@ impl<C: Measure> Flow<'_, C> {
             self.items[at].frozen = is_frozen;
             first -= if is_frozen { item.main } else { item.base };
         }
-        self.share_room(from..to, grows, room - gaps, first);
+        self.share_room(from..to, grows, room, first);
         self.round_shares(from..to);
     }
 

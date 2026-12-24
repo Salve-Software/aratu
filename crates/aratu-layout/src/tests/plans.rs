@@ -5,7 +5,7 @@ use std::fmt::Write;
 use super::LiveTree;
 use crate::{Align, Axis, Justify, Length, Side, Style};
 
-const SIDES: [Side; 11] = [
+const SIDES: [Side; 15] = [
     Side::Width,
     Side::Height,
     Side::MinWidth,
@@ -17,6 +17,10 @@ const SIDES: [Side; 11] = [
     Side::Right,
     Side::Bottom,
     Side::Basis,
+    Side::MarginLeft,
+    Side::MarginTop,
+    Side::MarginRight,
+    Side::MarginBottom,
 ];
 
 #[derive(Clone, Debug, Default)]
@@ -48,9 +52,9 @@ impl Random {
     }
 }
 
-pub(super) const FEATURES: [&str; 12] = [
+pub(super) const FEATURES: [&str; 13] = [
     "align", "justify", "parts", "limits", "flex", "wrap", "apart", "hidden", "moved", "floats",
-    "scroll", "baseline",
+    "scroll", "baseline", "margins",
 ];
 
 pub(super) const NOT_IN_TAFFY: [&str; 2] = ["ratio", "piles"];
@@ -136,7 +140,23 @@ impl Grower {
             style.ratio = self.random.pick(&[0.5, 1.0, 1.75]);
         }
         style.hidden = self.has("hidden", 12);
-        style.margin_auto = self.has("floats", 8);
+        if self.has("floats", 8) {
+            for side in Side::MARGINS {
+                style.set(side, Length::Auto);
+            }
+        }
+        if self.has("margins", 4) {
+            for side in Side::MARGINS {
+                let margin = match self.random.below(8) {
+                    0..3 => continue,
+                    3 => Length::Auto,
+                    4 => self.length(1, 30),
+                    5 => Length::Points(-self.random.between(1, 12)),
+                    _ => Length::Points(self.random.between(1, 16)),
+                };
+                style.set(side, margin);
+            }
+        }
         if self.has("scroll", 8) {
             style.scrolls = Some(style.direction);
         }
@@ -239,10 +259,10 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
     let mut resets: Vec<Style> = vec![plain];
     for side in SIDES {
         let mut style = plan.style;
-        style.set(side, Length::Auto);
+        style.set(side, plain.length(side));
         resets.push(style);
     }
-    let simpler: [fn(&mut Style); 13] = [
+    let simpler: [fn(&mut Style); 12] = [
         |style| style.padding = [0.0; 4],
         |style| style.gap = 0.0,
         |style| style.grow = 0.0,
@@ -255,7 +275,6 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
         |style| style.wraps = false,
         |style| style.absolute = false,
         |style| style.hidden = false,
-        |style| style.margin_auto = false,
     ];
     for simplify in simpler {
         let mut style = plan.style;
@@ -284,7 +303,7 @@ pub(super) fn shrink(mut plan: Plan, fails: impl Fn(&Plan) -> bool) -> Plan {
 pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     let style = &plan.style;
     let lengths = SIDES.map(|side| match style.length(side) {
-        Length::Auto => String::new(),
+        length if length == Style::default().length(side) => String::new(),
         length => format!(" {side:?}={length:?}"),
     });
     let mut out = format!("{}{:?}", "  ".repeat(depth), style.direction);
@@ -292,7 +311,7 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     let _ = writeln!(
         out,
         " padding={:?} gap={} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
-         absolute={} hidden={} floats={} {:?}",
+         absolute={} hidden={} {:?}",
         style.padding,
         style.gap,
         style.grow,
@@ -305,7 +324,6 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
         style.wraps,
         style.absolute,
         style.hidden,
-        style.margin_auto,
         plan.words
     );
     for child in &plan.children {

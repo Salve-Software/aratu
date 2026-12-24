@@ -34,7 +34,8 @@ pub enum Length {
     Fraction(f32),
 }
 
-/// The lengths of a style. In each pair, the horizontal one comes first.
+/// The lengths of a style. In each pair, the horizontal one comes first. A margin that is `Auto`
+/// takes what is left of the room, and a fraction is of the width of the parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Side {
@@ -49,6 +50,19 @@ pub enum Side {
     Right,
     Bottom,
     Basis,
+    MarginLeft,
+    MarginTop,
+    MarginRight,
+    MarginBottom,
+}
+
+impl Side {
+    pub const MARGINS: [Self; 4] = [
+        Self::MarginLeft,
+        Self::MarginTop,
+        Self::MarginRight,
+        Self::MarginBottom,
+    ];
 }
 
 /// How children align on the cross axis.
@@ -76,7 +90,7 @@ pub enum Justify {
     Evenly,
 }
 
-/// The lengths of a style, by `Side`; NaN when set by the content.
+/// The lengths of a style, by `Side`; NaN when automatic.
 #[derive(Clone, Copy, Debug)]
 pub struct Lengths {
     pub(crate) values: [f32; Style::LENGTHS],
@@ -85,16 +99,24 @@ pub struct Lengths {
 }
 
 impl Lengths {
-    pub(crate) const AUTO: Self = Self {
-        values: [f32::NAN; Style::LENGTHS],
-        fractions: 0,
-        given: 0,
+    pub(crate) const UNSET: Self = {
+        let mut values = [0.0; Style::LENGTHS];
+        let mut side = 0;
+        while side < Side::MarginLeft as usize {
+            values[side] = f32::NAN;
+            side += 1;
+        }
+        Self {
+            values,
+            fractions: 0,
+            given: 0,
+        }
     };
 }
 
 impl Default for Lengths {
     fn default() -> Self {
-        Self::AUTO
+        Self::UNSET
     }
 }
 
@@ -127,7 +149,6 @@ pub struct Style {
     pub wraps: bool,
     pub absolute: bool,
     pub hidden: bool,
-    pub margin_auto: bool,
 }
 
 impl Default for Style {
@@ -137,10 +158,10 @@ impl Default for Style {
 }
 
 impl Style {
-    pub(crate) const LENGTHS: usize = Side::Basis as usize + 1;
+    pub(crate) const LENGTHS: usize = Side::MarginBottom as usize + 1;
 
     pub(crate) const DEFAULT: Self = Self {
-        lengths: Lengths::AUTO,
+        lengths: Lengths::UNSET,
         padding: [0.0; 4],
         gap: 0.0,
         grow: 0.0,
@@ -154,7 +175,6 @@ impl Style {
         wraps: false,
         absolute: false,
         hidden: false,
-        margin_auto: false,
     };
 
     pub fn new(direction: Axis) -> Self {
@@ -188,7 +208,9 @@ impl Style {
         } = &mut self.lengths;
         values[at] = value;
         *fractions = *fractions & !(1 << at) | u16::from(is_fraction) << at;
-        *given = *given & !(1 << at) | u16::from(!value.is_nan()) << at;
+        let unset = Lengths::UNSET.values[at];
+        let is_given = value != unset && !(value.is_nan() && unset.is_nan());
+        *given = *given & !(1 << at) | u16::from(is_given) << at;
     }
 
     // Whether it says more of its lengths than its size.
@@ -228,5 +250,8 @@ mod tests {
         style.set(Side::Basis, Length::Auto);
         assert_eq!(style.length(Side::Basis), Length::Auto);
         assert_eq!(style.length(Side::Left), Length::Fraction(1.0));
+        assert_eq!(style.length(Side::MarginLeft), Length::Points(0.0));
+        style.set(Side::MarginLeft, Length::Auto);
+        assert_eq!(style.length(Side::MarginLeft), Length::Auto);
     }
 }

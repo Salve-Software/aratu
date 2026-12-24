@@ -6,6 +6,7 @@ use crate::tree::{MeasureCache, NONE};
 
 struct InsetArea {
     ends: [f32; 2],
+    margins: [f32; 2],
     room: f32,
     side: Align,
     stretches: bool,
@@ -23,6 +24,7 @@ impl InsetArea {
     fn new(
         axis: usize,
         insets: [f32; 2],
+        margins: [f32; 2],
         whole: f32,
         asks: PixelStyle<'_>,
         style: PixelStyle<'_>,
@@ -30,7 +32,10 @@ impl InsetArea {
         let [before, after] = insets;
         let is_free = before.is_nan() && after.is_nan();
         let is_held = !before.is_nan() && !after.is_nan();
-        let floats = is_held && asks.margin_auto;
+        let floats = asks
+            .margins
+            .are_auto(axis)
+            .map(|is_auto| is_held && is_auto);
         let own = asks.align_self;
         let side = if is_free && axis == style.direction as usize {
             match style.justify {
@@ -40,11 +45,13 @@ impl InsetArea {
             }
         } else if is_free {
             own.unwrap_or(style.align)
-        } else if floats {
+        } else if floats == [true, true] {
             Align::Center
-        } else if is_held && axis == VERTICAL {
+        } else if floats == [false, true] {
+            Align::Start
+        } else if floats == [false, false] && is_held && axis == VERTICAL {
             own.unwrap_or_default()
-        } else if before.is_nan() {
+        } else if before.is_nan() || floats == [true, false] {
             Align::End
         } else {
             Align::Start
@@ -67,12 +74,13 @@ impl InsetArea {
         };
         Self {
             ends,
-            room: room.max(0.0),
+            margins,
+            room: (room - margins[0] - margins[1]).max(0.0),
             side,
             stretches: is_held && (axis == HORIZONTAL || own.unwrap_or_default() == Align::Stretch),
             past: match (floats, axis) {
-                (true, HORIZONTAL) => Overflow::End,
-                (false, VERTICAL) if is_held && own.is_some() => {
+                ([true, true], HORIZONTAL) => Overflow::End,
+                ([false, false], VERTICAL) if is_held && own.is_some() => {
                     Overflow::Within(match style.scrolls {
                         Some(Axis::Vertical) => f32::INFINITY,
                         _ => whole,
@@ -85,19 +93,22 @@ impl InsetArea {
 
     fn place(&self, size: f32) -> f32 {
         let [start, end] = self.ends;
+        let [above, below] = self.margins;
+        let size = above + size + below;
         let free = end - start - size;
         let at = match self.side {
             Align::Center => start + free / 2.0,
             Align::End => start + free,
             _ => start,
         };
-        match self.past {
+        let at = match self.past {
             Overflow::End => at.max(start),
             Overflow::Within(whole) if free < 0.0 => {
                 at.min(whole.max(end) - size).max(start.min(0.0))
             }
             _ => at,
-        }
+        };
+        at + above
     }
 }
 
@@ -174,22 +185,16 @@ impl<C: Measure> Flow<'_, C> {
     ) {
         let main = style.direction as usize;
         let (count, gap) = (line.end - from, style.gap_size());
-        let (mut free, mut floating) = (inside[main] - total_gap(count, gap), 0);
+        let (mut free, mut autos) = (inside[main] - total_gap(count, gap), 0);
         for item in &self.items[from..line.end] {
-            free -= item.main;
-            floating += usize::from(item.floats);
+            free -= item.outer_main();
+            autos += item.margins.count_auto(main);
         }
         free = if free.abs() <= EPSILON { 0.0 } else { free };
-        let is_floating = free > 0.0 && floating > 0;
-        let (lead, between) = if is_floating {
-            (0.0, 0.0)
+        let ((lead, between), share) = if free > 0.0 && autos > 0 {
+            ((0.0, 0.0), free / autos as f32)
         } else {
-            justify_offsets(style.justify, free, count)
-        };
-        let margin = if is_floating {
-            free / (2 * floating) as f32
-        } else {
-            0.0
+            (justify_offsets(style.justify, free, count), 0.0)
         };
         let mut along = style.pads()[main] + lead;
         for at in from..line.end {
@@ -198,25 +203,29 @@ impl<C: Measure> Flow<'_, C> {
             let asks = self.style(child);
             let mut size = [item.main; 2];
             size[1 - main] = match item.stretched {
-                true => clamp_size(room, item.cross_least, item.cross_most),
+                true => clamp_size(room - item.cross_margins, item.cross_least, item.cross_most),
                 false if item.by_ratio && main == VERTICAL => {
                     let wide = asks.width_by_ratio(item.main);
                     clamp_size(wide, item.cross_least, item.cross_most)
                 }
                 false => item.cross,
             };
-            let left = room - size[1 - main];
+            let left = room - size[1 - main] - item.cross_margins;
             let aside = match item.align {
-                _ if item.floats => left / 2.0,
                 Align::Stretch | Align::Start => 0.0,
                 Align::Center => left / 2.0,
                 Align::End => left,
                 Align::Baseline => or_if_nan(line.rise - item.rise, 0.0),
             };
-            let margin = if item.floats { margin } else { 0.0 };
-            let mut place = [(along + margin).round(); 2];
+            let [before, aside, after] = if item.margins.are_given() {
+                item.with_margins(asks.margins(inside[0]), main, [share, left], aside)
+            } else {
+                [0.0, aside, 0.0]
+            };
+            along += before;
+            let mut place = [along.round(); 2];
             place[1 - main] = (across + aside).round();
-            along += margin + item.main + margin + between + gap;
+            along += item.main + after + between + gap;
             let by = asks.relative_offset(inside);
             place = [place[0] + by[0], place[1] + by[1]];
             self.place_node(child, place, size, item.definite);
@@ -249,8 +258,11 @@ impl<C: Measure> Flow<'_, C> {
         let least = asks.apply_ratio(asks.least(whole));
         let least = [least[0].max(pads[0]), least[1].max(pads[1])];
         let most = asks.apply_ratio(asks.most(whole));
+        let margins = asks.margins(whole[0]);
         let spots = [HORIZONTAL, VERTICAL].map(|axis| {
-            InsetArea::new(axis, [before[axis], after[axis]], whole[axis], asks, style)
+            let insets = [before[axis], after[axis]];
+            let margins = [margins[axis], margins[axis + 2]];
+            InsetArea::new(axis, insets, margins, whole[axis], asks, style)
         });
         let mut size = asks.apply_ratio(asks.size(whole));
         for axis in [HORIZONTAL, VERTICAL] {

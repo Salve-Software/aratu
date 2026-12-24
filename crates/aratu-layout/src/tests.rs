@@ -3,7 +3,7 @@
 mod plans;
 mod taffy;
 
-use self::taffy::{are_near, differ};
+use self::taffy::{are_near, both_places, differ};
 use crate::grid::Grid;
 use crate::{AvailableWidth, Measure, Tree};
 use plans::{FEATURES, Grower, NOT_IN_TAFFY, Plan, count, format_plan, nodes, shrink};
@@ -115,8 +115,13 @@ fn places(plan: &Plan, window: [f32; 2], grid: Grid) -> Vec<[f32; 4]> {
 }
 
 fn seeds(count: u32) -> std::ops::Range<u32> {
-    let asked = std::env::var("SEEDS").ok();
-    0..asked.map_or(count, |asked| asked.parse().expect("a count"))
+    let asked = |name| {
+        std::env::var(name)
+            .ok()
+            .map(|asked| asked.parse().expect("a number"))
+    };
+    let first = asked("FIRST_SEED").unwrap_or(0);
+    first..first + asked("SEEDS").unwrap_or(count)
 }
 
 #[test]
@@ -126,7 +131,9 @@ fn taffy_lays_random_trees_out_the_same() {
         let plan = Grower::new(seed, FEATURES.to_vec()).grow(3);
         if differ(&plan, window) {
             let less = shrink(plan, |plan| differ(plan, window));
-            panic!("seed {seed}\n{}", format_plan(&less, 0));
+            let [ours, theirs] = both_places(&less, window);
+            let plan = format_plan(&less, 0);
+            panic!("seed {seed}\n{plan}ours {ours:?}\ntheirs {theirs:?}");
         }
     }
 }

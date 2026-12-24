@@ -2,9 +2,8 @@
 //! say any of it.
 
 use crate::grid::{Grid, PixelStyle};
-use crate::style::{Align, Axis, Justify, Lengths, Style};
-
-pub(crate) const NONE: u32 = 0;
+use crate::style::{Align, Axis, Justify, Lengths, Side, Style};
+use crate::tree::NONE;
 
 const SIZES: usize = 2;
 
@@ -25,7 +24,41 @@ pub(crate) struct Common {
     pub(crate) wraps: bool,
     pub(crate) absolute: bool,
     pub(crate) hidden: bool,
-    pub(crate) margin_auto: bool,
+    pub(crate) margins: Margins,
+}
+
+// Which margins are automatic, a bit for each side from the left, and whether there is any at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Margins(u8);
+
+impl Margins {
+    const SOME: u8 = 1 << 4;
+
+    const fn of(style: &Style) -> Self {
+        let first = Side::MarginLeft as usize;
+        let mut marks = 0;
+        let mut side = 0;
+        while side < 4 {
+            let is_auto = style.lengths.values[first + side].is_nan();
+            marks |= (is_auto as u8) << side;
+            side += 1;
+        }
+        let has_any = style.lengths.given >> first != 0;
+        Self(marks | if has_any { Self::SOME } else { 0 })
+    }
+
+    pub(crate) fn are_given(self) -> bool {
+        self.0 != 0
+    }
+
+    // Before and after the box, along an axis.
+    pub(crate) fn are_auto(self, axis: usize) -> [bool; 2] {
+        [self.0 & 1 << axis != 0, self.0 & 4 << axis != 0]
+    }
+
+    pub(crate) fn count_auto(self, axis: usize) -> u32 {
+        (self.0 & 5 << axis).count_ones()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -57,12 +90,8 @@ impl Common {
             wraps: style.wraps,
             absolute: style.absolute,
             hidden: style.hidden,
-            margin_auto: style.margin_auto,
+            margins: Margins::of(style),
         }
-    }
-
-    pub(crate) fn is_plain(&self) -> bool {
-        self.rare == NONE
     }
 
     pub(crate) fn in_flow(&self) -> bool {
@@ -75,7 +104,8 @@ impl Common {
 
     pub(crate) fn stretches(&self, parent: &Self, axis: usize) -> bool {
         let align = self.align_self.unwrap_or(parent.align);
-        align == Align::Stretch && !self.margin_auto && !self.is_sized(axis)
+        let is_held = self.margins.count_auto(axis) == 0;
+        align == Align::Stretch && is_held && !self.is_sized(axis)
     }
 }
 
@@ -91,23 +121,12 @@ impl Rare {
     }
 }
 
-// The first of the rare parts is that of all who say nothing of it.
+#[derive(Default)]
 pub(crate) struct Styles {
     common: Vec<Common>,
     rare: Vec<Rare>,
     vacant: Vec<u32>,
     pub(crate) grid: Grid,
-}
-
-impl Default for Styles {
-    fn default() -> Self {
-        Self {
-            common: Vec::new(),
-            rare: vec![Rare::of(&Style::DEFAULT)],
-            vacant: Vec::new(),
-            grid: Grid::default(),
-        }
-    }
 }
 
 impl Styles {
@@ -171,24 +190,27 @@ impl Styles {
         PixelStyle::new(&self.common[node], self)
     }
 
-    pub(crate) fn rare_of(&self, common: &Common) -> &Rare {
-        &self.rare[common.rare as usize]
+    pub(crate) fn rare_of(&self, common: &Common) -> Option<&Rare> {
+        if common.rare == NONE {
+            return None;
+        }
+        self.rare.get(common.rare as usize)
     }
 
     pub(crate) fn get(&self, node: usize) -> Style {
         let common = &self.common[node];
         let rare = self.rare_of(common);
-        let mut lengths = Lengths {
-            fractions: u16::from(common.size_fractions) | rare.fractions << SIZES,
-            given: rare.given,
-            ..Lengths::AUTO
-        };
-        let (size, others) = lengths.values.split_at_mut(SIZES);
-        size.copy_from_slice(&common.size);
-        others.copy_from_slice(&rare.lengths);
+        let mut lengths = Lengths::UNSET;
+        lengths.values[..SIZES].copy_from_slice(&common.size);
+        lengths.fractions = common.size_fractions.into();
+        if let Some(rare) = rare {
+            lengths.values[SIZES..].copy_from_slice(&rare.lengths);
+            lengths.fractions |= rare.fractions << SIZES;
+            lengths.given = rare.given;
+        }
         Style {
             lengths,
-            ratio: rare.ratio,
+            ratio: rare.map_or(0.0, |rare| rare.ratio),
             padding: common.padding,
             gap: common.gap,
             grow: common.grow,
@@ -201,7 +223,6 @@ impl Styles {
             wraps: common.wraps,
             absolute: common.absolute,
             hidden: common.hidden,
-            margin_auto: common.margin_auto,
         }
     }
 
@@ -231,7 +252,7 @@ mod tests {
         (style.grow, style.align_self) = (2.0, Some(Align::End));
         styles.set(0, &style);
         assert_eq!(styles.get(0), style);
-        assert_eq!(styles.rare.len(), 1);
+        assert!(styles.rare.is_empty());
         style.set(Side::MaxWidth, Length::Points(7.0));
         style.set(Side::Basis, Length::Fraction(0.25));
         style.ratio = 1.5;
@@ -254,13 +275,13 @@ mod tests {
         style.set(Side::Left, Length::Points(1.0));
         for _ in 0..3 {
             (0..20).for_each(|node| styles.set(node, &style));
-            assert_eq!(styles.rare.len(), 21);
+            assert_eq!(styles.rare.len(), 20);
             (5..15).for_each(|node| styles.set(node, &Style::default()));
             (15..20).for_each(|node| styles.clear(node));
             assert_eq!(styles.vacant.len(), 15);
         }
         styles.truncate(15);
-        assert_eq!((styles.rare.len(), styles.vacant.len()), (6, 0));
+        assert_eq!((styles.rare.len(), styles.vacant.len()), (5, 0));
         assert_eq!(styles.get(4), style);
     }
 }

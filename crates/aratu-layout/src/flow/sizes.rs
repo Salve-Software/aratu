@@ -1,4 +1,4 @@
-use super::lines::total_gap;
+use super::lines::{Item, total_gap};
 use super::{AvailableWidth, Flow, Measure, VERTICAL, clamp_size};
 use crate::style::{Axis, or_if_nan};
 use crate::tree::{NONE, Node};
@@ -93,8 +93,14 @@ impl<C: Measure> Flow<'_, C> {
             let [across, down] = asks.apply_ratio(asks.size([f32::NAN, height]));
             let least = asks.apply_ratio(asks.least([f32::NAN, height]));
             let most = asks.apply_ratio(asks.most([f32::NAN, height]));
+            let margins = asks.margin_size(f32::NAN);
             let is_stretched = asks.stretches(&style, VERTICAL) && !style.wraps;
-            let down = clamp_size(if is_stretched { height } else { down }, least[1], most[1]);
+            let down = if is_stretched {
+                height - margins[1]
+            } else {
+                down
+            };
+            let down = clamp_size(down, least[1], most[1]);
             let across = if across.is_nan() && asks.ratio() > 0.0 {
                 asks.width_by_ratio(down)
             } else {
@@ -127,6 +133,7 @@ impl<C: Measure> Flow<'_, C> {
                 };
             }
             let width = clamp_size(width, least[0], most[0]).max(asks.padding_size()[0]);
+            let width = width + margins[0];
             (sum, widest, count) = (sum + width, widest.max(width), count + 1);
         }
         if style.wraps && room == AvailableWidth::MinContent {
@@ -146,13 +153,15 @@ impl<C: Measure> Flow<'_, C> {
             if !asks.in_flow() {
                 continue;
             }
+            let margins = asks.margin_size(f32::NAN)[0];
             let [mut width, down] = asks.apply_ratio(asks.size([f32::NAN, height]));
             let least = asks.apply_ratio(asks.least([f32::NAN, height]));
             let most = asks.apply_ratio(asks.most([f32::NAN, height]));
             if width.is_nan() {
                 let room = match room {
                     AvailableWidth::Definite(width) => {
-                        AvailableWidth::Definite(clamp_size(width, least[0], most[0]))
+                        let room = (width - margins).max(0.0);
+                        AvailableWidth::Definite(clamp_size(room, least[0], most[0]))
                     }
                     room => room,
                 };
@@ -160,7 +169,8 @@ impl<C: Measure> Flow<'_, C> {
                 self.nodes[node].looks |= self.nodes[child].looks;
             }
             self.nodes[node].looks |= asks.ratio() > 0.0;
-            widest = widest.max(clamp_size(width, least[0], most[0]).max(asks.padding_size()[0]));
+            let width = clamp_size(width, least[0], most[0]).max(asks.padding_size()[0]);
+            widest = widest.max(width + margins);
         }
         widest
     }
@@ -185,7 +195,7 @@ impl<C: Measure> Flow<'_, C> {
             let height = match style.direction {
                 Axis::Horizontal => self.break_lines(from, style, inside),
                 Axis::Vertical => {
-                    let mains = self.items[from..].iter().map(|item| item.main);
+                    let mains = self.items[from..].iter().map(Item::outer_main);
                     mains.sum::<f32>() + total_gap(self.items.len() - from, style.gap_size())
                 }
             };

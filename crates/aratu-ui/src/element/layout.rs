@@ -172,7 +172,9 @@ impl Element {
     }
 
     pub fn margin_auto(mut self) -> Self {
-        self.layout.margin_auto = true;
+        for side in Side::MARGINS {
+            self.layout.set(side, Length::Auto);
+        }
         self
     }
 

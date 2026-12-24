@@ -59,14 +59,15 @@ impl<'a, C: Measure> Flow<'a, C> {
             let around = PixelStyle::new(&Common::PLAIN, self.styles);
             return self.place_absolute(root, style, around, window);
         }
-        let pads = style.padding_size();
+        let (pads, margins) = (style.padding_size(), style.margins(window[0]));
         let least = style.apply_ratio(style.least(window));
         let most = style.apply_ratio(style.most(window));
         let [width, height] = style.apply_ratio(style.size(window));
         let height = clamp_size(height, least[1], most[1]);
         let mut width = clamp_size(width, least[0], most[0]);
         if width.is_nan() {
-            let room = AvailableWidth::Definite(clamp_size(window[0], least[0], most[0]));
+            let room = (window[0] - margins[0] - margins[2]).max(0.0);
+            let room = AvailableWidth::Definite(clamp_size(room, least[0], most[0]));
             width = clamp_size(self.content_width(root, room, height), least[0], most[0]);
         }
         let width = width.max(pads[0]);
@@ -76,12 +77,9 @@ impl<'a, C: Measure> Flow<'a, C> {
         } else {
             clamp_size(self.content_height(root, width), least[1], most[1])
         };
-        self.place_node(
-            root,
-            style.relative_offset(window),
-            [width, height.max(pads[1])],
-            definite,
-        );
+        let [across, down] = style.relative_offset(window);
+        let at = [margins[0] + across, margins[1] + down];
+        self.place_node(root, at, [width, height.max(pads[1])], definite);
     }
 
     pub(crate) fn relayout(&mut self, node: usize) {

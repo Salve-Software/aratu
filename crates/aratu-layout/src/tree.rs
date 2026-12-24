@@ -125,6 +125,17 @@ impl Tree {
         (self.nodes[node].place).map(|pixels| self.styles.grid.points(pixels))
     }
 
+    /// Returns the right and the bottom of a node in its parent, with its margins there.
+    pub fn end(&self, node: usize) -> [f32; 2] {
+        let [x, y, width, height] = self.nodes[node].place;
+        let within = slot(self.nodes[node].parent).map_or(0.0, |parent| {
+            let [left, _, right, _] = self.pads(parent);
+            self.nodes[parent].place[2] - left - right
+        });
+        let [_, _, right, bottom] = self.styles.of(node).margins(within);
+        [x + width + right, y + height + bottom].map(|pixels| self.styles.grid.points(pixels))
+    }
+
     /// Returns the padding as the layout rounds it: left, top, right and bottom.
     pub fn padding(&self, node: usize) -> [f32; 4] {
         (self.pads(node)).map(|pixels| self.styles.grid.points(pixels))

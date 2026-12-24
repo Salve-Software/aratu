@@ -76,7 +76,7 @@ impl<'a> PixelStyle<'a> {
         self.styles.grid
     }
 
-    fn rare(self) -> &'a Rare {
+    fn rare(self) -> Option<&'a Rare> {
         self.styles.rare_of(self.common)
     }
 
@@ -100,14 +100,12 @@ impl<'a> PixelStyle<'a> {
     }
 
     fn rare_pair(self, side: Side, whole: [f32; 2]) -> [f32; 2] {
-        if self.common.is_plain() {
+        let Some(rare) = self.rare() else {
             return [f32::NAN, f32::NAN];
-        }
-        let Rare {
-            lengths, fractions, ..
-        } = self.rare();
+        };
         let at = side as usize - Side::MinWidth as usize;
-        self.pair([lengths[at], lengths[at + 1]], fractions >> at, whole)
+        let pair = [rare.lengths[at], rare.lengths[at + 1]];
+        self.pair(pair, rare.fractions >> at, whole)
     }
 
     pub(crate) fn least(self, whole: [f32; 2]) -> [f32; 2] {
@@ -127,13 +125,38 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn basis(self, whole: f32) -> f32 {
-        let rare = self.rare();
+        let Some(rare) = self.rare() else {
+            return f32::NAN;
+        };
         let at = Side::Basis as usize - Side::MinWidth as usize;
         self.resolve(rare.lengths[at], rare.fractions & 1 << at != 0, whole)
     }
 
+    // Left, top, right and bottom; an automatic one is nothing until the room is shared.
+    pub(crate) fn margins(self, width: f32) -> [f32; 4] {
+        match self.rare() {
+            Some(rare) if self.common.margins.are_given() => self.resolve_margins(rare, width),
+            _ => [0.0; 4],
+        }
+    }
+
+    #[inline(never)]
+    fn resolve_margins(self, rare: &Rare, width: f32) -> [f32; 4] {
+        let first = Side::MarginLeft as usize - Side::MinWidth as usize;
+        [0, 1, 2, 3].map(|side| {
+            let is_fraction = rare.fractions & 1 << (first + side) != 0;
+            let margin = self.resolve(rare.lengths[first + side], is_fraction, width);
+            or_if_nan(margin, 0.0)
+        })
+    }
+
+    pub(crate) fn margin_size(self, width: f32) -> [f32; 2] {
+        let [left, top, right, bottom] = self.margins(width);
+        [left + right, top + bottom]
+    }
+
     pub(crate) fn ratio(self) -> f32 {
-        self.rare().ratio
+        self.rare().map_or(0.0, |rare| rare.ratio)
     }
 
     pub(crate) fn pads(self) -> [f32; 4] {
@@ -158,7 +181,7 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn apply_ratio(self, [width, height]: [f32; 2]) -> [f32; 2] {
-        if self.common.is_plain() || self.ratio() <= 0.0 || width.is_nan() == height.is_nan() {
+        if self.ratio() <= 0.0 || width.is_nan() == height.is_nan() {
             return [width, height];
         }
         if width.is_nan() {
@@ -184,14 +207,14 @@ impl<'a> PixelStyle<'a> {
 
     pub(crate) fn main_size_rounded_by(self, axis: usize, whole: f32) -> f32 {
         let basis = Side::Basis as usize - Side::MinWidth as usize;
-        let rare = self.rare();
-        if rare.lengths[basis].is_nan() {
-            let is_fraction = self.common.size_fractions & 1 << axis != 0;
-            self.is_rounded_by(self.common.size[axis], is_fraction, whole)
+        let rare = (self.rare()).filter(|rare| !rare.lengths[basis].is_nan());
+        let (length, is_fraction) = if let Some(rare) = rare {
+            (rare.lengths[basis], rare.fractions & 1 << basis != 0)
         } else {
-            let is_fraction = rare.fractions & 1 << basis != 0;
-            self.is_rounded_by(rare.lengths[basis], is_fraction, whole)
-        }
+            let is_fraction = self.common.size_fractions & 1 << axis != 0;
+            (self.common.size[axis], is_fraction)
+        };
+        self.is_rounded_by(length, is_fraction, whole)
     }
 
     pub(crate) fn gap_rounded_by(self) -> f32 {
