@@ -231,7 +231,7 @@ impl Host {
         if self.drafts.is_waiting(node) {
             return self.nodes.tree.restyle(node, style);
         }
-        if self.nodes.tree.is_absolute(node) != style.absolute {
+        if self.nodes.tree.may_cover(node) != style.may_cover() {
             self.edits.floated.push(target);
         }
         self.set_layout_style(node, style);

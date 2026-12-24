@@ -129,7 +129,7 @@ impl Host {
         self.restyle_draft(node, |style| {
             make_absolute(style);
             match (height, style.length(Side::Height)) {
-                (Some(height), _) => style.set(Side::Height, Length::Points(height)),
+                (Some(height), _) => give_height(style, height),
                 (None, Length::Fraction(_)) => style.set(Side::Height, Length::Auto),
                 (None, _) => {}
             }
@@ -347,6 +347,16 @@ pub(super) fn make_absolute(layout: &mut Style) {
         layout.set(side, Length::Points(0.0));
     }
     layout.set(Side::Bottom, Length::Auto);
+}
+
+// What its margins leave of it, so that a row keeps to its place.
+pub(super) fn give_height(layout: &mut Style, height: f32) {
+    let margins = [Side::MarginTop, Side::MarginBottom].map(|side| match layout.length(side) {
+        Length::Points(points) => points,
+        _ => 0.0,
+    });
+    let height = height - margins[0] - margins[1];
+    layout.set(Side::Height, Length::Points(height));
 }
 
 pub(super) fn recycle(scene: &mut Scene) -> bool {

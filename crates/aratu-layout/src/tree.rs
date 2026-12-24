@@ -116,8 +116,8 @@ impl Tree {
         self.styles.get(node)
     }
 
-    pub fn is_absolute(&self, node: usize) -> bool {
-        self.styles.common(node).absolute
+    pub fn may_cover(&self, node: usize) -> bool {
+        self.styles.common(node).may_cover
     }
 
     /// Returns the position in the parent and the size, from the last layout: whole pixels, in points.

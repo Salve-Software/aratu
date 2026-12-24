@@ -213,6 +213,15 @@ impl Style {
         *given = *given & !(1 << at) | u16::from(is_given) << at;
     }
 
+    /// Whether it may be over its neighbors: absolute, moved by an inset, or pulled by a margin that
+    /// is less than zero.
+    pub fn may_cover(&self) -> bool {
+        let insets = 0b1111 << Side::Left as usize;
+        let margins = &self.lengths.values[Side::MarginLeft as usize..];
+        let is_moved = self.lengths.given & insets != 0;
+        self.absolute || is_moved || margins.iter().any(|margin| *margin < 0.0)
+    }
+
     // Whether it says more of its lengths than its size.
     pub(crate) fn has_rare_lengths(&self) -> bool {
         let sizes = 1 << Side::Width as usize | 1 << Side::Height as usize;

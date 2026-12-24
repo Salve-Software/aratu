@@ -38,7 +38,7 @@ use aratu_scene::Scene;
 use crate::host::{environment, flush, mounting};
 use crate::screen::ScreenApp;
 
-pub use aratu_layout::{Align, Justify};
+pub use aratu_layout::{Align, Justify, Length, Side};
 pub use aratu_reactive::{
     Memo, Signal, batch, context, effect, memo, on_cleanup, provide, signal, unowned, untrack,
 };

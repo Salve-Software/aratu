@@ -1,13 +1,13 @@
 //! Sticky headers.
 
-use aratu_layout::{Axis, Length, Side};
+use aratu_layout::Axis;
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
 use super::Host;
 use super::bindings::Binding;
 use super::dynamic::DeferredWork;
-use super::rows::make_absolute;
+use super::rows::{give_height, make_absolute};
 use crate::element::{Element, column};
 
 pub(super) struct PinnedHeader {
@@ -163,13 +163,12 @@ impl Host {
         let (base, scale) = (self.panes[pane].base, self.view.2);
         let (_, height) = rows.heights.place(shows, rows.gap, base, scale);
         let spacer = rows.spacer;
-        let height = Length::Points(height);
         self.restyle_draft(node, |style| {
             make_absolute(style);
-            style.set(Side::Height, height);
+            give_height(style, height);
         });
         if let Some(head) = self.nodes.tree.first_child(node) {
-            self.restyle_draft(head, |style| style.set(Side::Height, height));
+            self.restyle_draft(head, |style| give_height(style, height));
         }
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, node, Some(spacer));

@@ -31,30 +31,42 @@ impl Element {
 
     fn shift<Kind>(mut self, side: Side, pixels: impl IntoProp<f32, Kind>) -> Self {
         self.floats = true;
-        self.length(side, Length::Points, pixels)
+        self.in_unit(side, Length::Points, pixels)
     }
 
-    fn length<Kind>(
+    fn in_unit<Kind>(
         mut self,
         side: Side,
-        length: fn(f32) -> Length,
+        unit: fn(f32) -> Length,
         value: impl IntoProp<f32, Kind>,
     ) -> Self {
         match value.into_prop().0 {
-            Prop::Fixed(value) => self.layout.set(side, length(value)),
+            Prop::Fixed(value) => self.layout.set(side, unit(value)),
             Prop::Reactive(value) => {
-                self.update_layout(move |style| style.set(side, length(value())));
+                self.update_layout(move |style| style.set(side, unit(value())));
             }
         }
         self
     }
 
+    /// Sets any of the lengths, in points, as a fraction of the parent's or automatic.
+    pub fn length<Kind>(mut self, side: Side, length: impl IntoProp<Length, Kind>) -> Self {
+        self.floats |= matches!(side, Side::Left | Side::Top | Side::Right | Side::Bottom);
+        match length.into_prop().0 {
+            Prop::Fixed(length) => self.layout.set(side, length),
+            Prop::Reactive(length) => {
+                self.update_layout(move |style| style.set(side, length()));
+            }
+        }
+        self.float_if_pulled()
+    }
+
     pub fn width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Width, Length::Points, pixels)
+        self.in_unit(Side::Width, Length::Points, pixels)
     }
 
     pub fn height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Height, Length::Points, pixels)
+        self.in_unit(Side::Height, Length::Points, pixels)
     }
 
     pub fn size(self, width: f32, height: f32) -> Self {
@@ -63,28 +75,28 @@ impl Element {
 
     /// Sets the width as a fraction of the parent's, from 0 to 1.
     pub fn width_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Width, Length::Fraction, part)
+        self.in_unit(Side::Width, Length::Fraction, part)
     }
 
     /// Sets the height as a fraction of the parent's, from 0 to 1.
     pub fn height_fraction<Kind>(self, part: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::Height, Length::Fraction, part)
+        self.in_unit(Side::Height, Length::Fraction, part)
     }
 
     pub fn min_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::MinWidth, Length::Points, pixels)
+        self.in_unit(Side::MinWidth, Length::Points, pixels)
     }
 
     pub fn max_width<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::MaxWidth, Length::Points, pixels)
+        self.in_unit(Side::MaxWidth, Length::Points, pixels)
     }
 
     pub fn min_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::MinHeight, Length::Points, pixels)
+        self.in_unit(Side::MinHeight, Length::Points, pixels)
     }
 
     pub fn max_height<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.length(Side::MaxHeight, Length::Points, pixels)
+        self.in_unit(Side::MaxHeight, Length::Points, pixels)
     }
 
     /// Takes the whole size of the parent.
@@ -171,6 +183,33 @@ impl Element {
         self.top(pixels).right(pixels).bottom(pixels).left(pixels)
     }
 
+    /// Keeps the four sides apart from what is around the element. Less than zero pulls it over
+    /// its neighbors.
+    pub fn margin<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        let element = self.layout_prop(pixels, |style, pixels| set_margins(style, [pixels; 4]));
+        element.float_if_pulled()
+    }
+
+    /// Sets a margin for each side.
+    pub fn margin_edges<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
+        let element = self.layout_prop(insets, |style, insets| {
+            let Insets {
+                top,
+                right,
+                bottom,
+                left,
+            } = insets;
+            set_margins(style, [left, top, right, bottom]);
+        });
+        element.float_if_pulled()
+    }
+
+    fn float_if_pulled(mut self) -> Self {
+        self.floats |= self.layout.may_cover();
+        self
+    }
+
+    /// Lets the margins take the room that is left, the same on opposite sides.
     pub fn margin_auto(mut self) -> Self {
         for side in Side::MARGINS {
             self.layout.set(side, Length::Auto);
@@ -203,5 +242,11 @@ impl Element {
     /// Centers the children on both axes.
     pub fn center(self) -> Self {
         self.align(Align::Center).justify(Justify::Center)
+    }
+}
+
+fn set_margins(style: &mut Style, margins: [f32; 4]) {
+    for (side, points) in Side::MARGINS.into_iter().zip(margins) {
+        style.set(side, Length::Points(points));
     }
 }

@@ -25,6 +25,7 @@ pub(crate) struct Common {
     pub(crate) absolute: bool,
     pub(crate) hidden: bool,
     pub(crate) margins: Margins,
+    pub(crate) may_cover: bool,
 }
 
 // Which margins are automatic, a bit for each side from the left, and whether there is any at all.
@@ -34,17 +35,14 @@ pub(crate) struct Margins(u8);
 impl Margins {
     const SOME: u8 = 1 << 4;
 
-    const fn of(style: &Style) -> Self {
+    fn of(style: &Style) -> Self {
         let first = Side::MarginLeft as usize;
-        let mut marks = 0;
-        let mut side = 0;
-        while side < 4 {
-            let is_auto = style.lengths.values[first + side].is_nan();
-            marks |= (is_auto as u8) << side;
-            side += 1;
+        if style.lengths.given >> first == 0 {
+            return Self::default();
         }
-        let has_any = style.lengths.given >> first != 0;
-        Self(marks | if has_any { Self::SOME } else { 0 })
+        let margins = style.lengths.values[first..].iter().enumerate();
+        let marks = margins.map(|(side, margin)| u8::from(margin.is_nan()) << side);
+        Self(marks.fold(Self::SOME, |all, mark| all | mark))
     }
 
     pub(crate) fn are_given(self) -> bool {
@@ -70,9 +68,7 @@ pub(crate) struct Rare {
 }
 
 impl Common {
-    pub(crate) const PLAIN: Self = Self::of(&Style::DEFAULT, NONE);
-
-    pub(crate) const fn of(style: &Style, rare: u32) -> Self {
+    pub(crate) fn of(style: &Style, rare: u32) -> Self {
         let [width, height, ..] = style.lengths.values;
         Self {
             size: [width, height],
@@ -91,6 +87,7 @@ impl Common {
             absolute: style.absolute,
             hidden: style.hidden,
             margins: Margins::of(style),
+            may_cover: style.may_cover(),
         }
     }
 
@@ -131,7 +128,7 @@ pub(crate) struct Styles {
 
 impl Styles {
     pub(crate) fn make_room(&mut self, len: usize) {
-        self.common.resize(len, Common::PLAIN);
+        self.common.resize(len, Common::of(&Style::DEFAULT, NONE));
     }
 
     pub(crate) fn set(&mut self, node: usize, style: &Style) {

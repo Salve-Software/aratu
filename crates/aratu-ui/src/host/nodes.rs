@@ -2,13 +2,14 @@
 
 use std::time::Instant;
 
-use aratu_layout::{Length, Side, Style, Tree};
+use aratu_layout::{Style, Tree};
 use aratu_reactive::Signal;
 use aratu_scene::{QuadStyle, Rect};
 use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::drafts::DraftState;
+use super::rows::give_height;
 use crate::element::source::Source;
 
 pub(super) const ROOT: usize = 0;
@@ -154,7 +155,7 @@ impl Host {
 
     pub(super) fn set_layout_height(&mut self, node: usize, height: f32) {
         let mut style = self.nodes.tree.style(node);
-        style.set(Side::Height, Length::Points(height));
+        give_height(&mut style, height);
         self.set_layout_style(node, style);
     }
 

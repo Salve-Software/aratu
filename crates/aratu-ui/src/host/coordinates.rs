@@ -12,8 +12,8 @@ use crate::element::lists::KeyboardDismiss;
 impl Host {
     fn extent(&self, node: usize, axis: Axis) -> f64 {
         let end = |child| {
-            let [x, y, width, height] = self.nodes.tree.rect(child);
-            axis.component(x + width, y + height)
+            let [across, down] = self.nodes.tree.end(child);
+            axis.component(across, down)
         };
         let end = self.nodes.tree.children(node).map(end).fold(0.0, f32::max);
         let [_, _, width, height] = self.nodes.tree.rect(node);

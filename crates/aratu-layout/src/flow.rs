@@ -7,9 +7,9 @@ mod placing;
 mod sizes;
 
 use crate::grid::PixelStyle;
-use crate::style::Axis;
+use crate::style::{Axis, Style};
 use crate::styles::{Common, Styles};
-use crate::tree::{MeasureCache, Node};
+use crate::tree::{MeasureCache, NONE, Node};
 use lines::{Item, Line};
 
 const HORIZONTAL: usize = Axis::Horizontal as usize;
@@ -56,7 +56,8 @@ impl<'a, C: Measure> Flow<'a, C> {
         if style.hidden {
             return self.collapse(root);
         } else if style.absolute {
-            let around = PixelStyle::new(&Common::PLAIN, self.styles);
+            let around = Common::of(&Style::DEFAULT, NONE);
+            let around = PixelStyle::new(&around, self.styles);
             return self.place_absolute(root, style, around, window);
         }
         let (pads, margins) = (style.padding_size(), style.margins(window[0]));

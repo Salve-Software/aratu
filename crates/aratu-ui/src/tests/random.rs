@@ -275,6 +275,7 @@ fn screen(page: Signal<Page>, live: Live) -> Element {
     } = live;
     let rows = move |index: Signal<usize>| {
         row()
+            .margin_edges(move || Insets::vertical(page.get().gap / 2.0))
             .background(move || COLORS[index.get() % 4])
             .child(text(move || format!("row {}", index.get())).font_size(12.0))
     };
@@ -308,7 +309,11 @@ fn screen(page: Signal<Page>, live: Live) -> Element {
                 .position(scrolled[0])
                 .near_start(0.0, near[2])
                 .near_end(200.0, near[3])
-                .child(text(move || say(page.get().story)).font_size(15.0))
+                .child(
+                    text(move || say(page.get().story))
+                        .margin(move || page.get().padding / 2.0)
+                        .font_size(15.0),
+                )
                 .child(pad(page, ink))
                 .each(
                     move || page.get().items,
