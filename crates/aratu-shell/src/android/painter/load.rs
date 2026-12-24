@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 const HEAVY_FRAME: Duration = Duration::from_millis(4);
 const HEAVY_WEIGHT: u32 = 4;
 const HEAVY_FRAMES_TOO_MANY: u32 = 4;
+const IN_A_ROW: Duration = Duration::from_millis(100);
 const SHORTEST_REST: Duration = Duration::from_secs(2);
 const LONGEST_REST: Duration = Duration::from_mins(1);
 const SOON: Duration = Duration::from_secs(20);
 
 pub(super) struct Load {
     weight: u32,
+    last_frame: Option<Instant>,
     rest_needed: Duration,
     came_back_at: Option<Instant>,
 }
@@ -20,6 +22,7 @@ impl Default for Load {
     fn default() -> Self {
         Self {
             weight: 0,
+            last_frame: None,
             rest_needed: SHORTEST_REST,
             came_back_at: None,
         }
@@ -27,7 +30,11 @@ impl Default for Load {
 }
 
 impl Load {
-    pub(super) fn add(&mut self, took: Duration) {
+    pub(super) fn add(&mut self, began: Instant, took: Duration) {
+        let before = self.last_frame.replace(began);
+        if before.is_none_or(|before| began.duration_since(before) > IN_A_ROW) {
+            self.weight = 0;
+        }
         if took < HEAVY_FRAME {
             self.weight = self.weight.saturating_sub(1);
             return;
@@ -63,17 +70,35 @@ mod tests {
 
     const HEAVY: Duration = Duration::from_millis(9);
     const LIGHT: Duration = Duration::from_micros(200);
+    const REFRESH: Duration = Duration::from_millis(16);
+
+    fn draw(load: &mut Load, frames: &[Duration], apart: Duration) {
+        for took in frames {
+            let began = load
+                .last_frame
+                .map_or_else(Instant::now, |before| before + apart);
+            load.add(began, *took);
+        }
+    }
 
     #[test]
     fn a_screen_that_comes_in_is_not_too_much_and_one_that_goes_on_is() {
         let mut load = Load::default();
         for took in [HEAVY, HEAVY, LIGHT, LIGHT, LIGHT, HEAVY] {
-            load.add(took);
+            draw(&mut load, &[took], REFRESH);
             assert!(!load.is_too_much());
         }
-        load.add(HEAVY);
-        load.add(HEAVY);
+        draw(&mut load, &[HEAVY; 2], REFRESH);
         assert!(load.is_too_much());
+    }
+
+    #[test]
+    fn screens_that_come_one_by_one_are_never_too_much() {
+        let mut load = Load::default();
+        for _ in 0..20 {
+            draw(&mut load, &[HEAVY], Duration::from_millis(400));
+            assert!(!load.is_too_much());
+        }
     }
 
     #[test]
@@ -81,7 +106,7 @@ mod tests {
         let mut load = Load::default();
         let mut rests = Vec::new();
         for _ in 0..8 {
-            (0..HEAVY_FRAMES_TOO_MANY).for_each(|_| load.add(HEAVY));
+            draw(&mut load, &[HEAVY; HEAVY_FRAMES_TOO_MANY as usize], REFRESH);
             rests.push(load.rest_needed().as_secs());
             load.came_back();
         }

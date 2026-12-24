@@ -212,7 +212,7 @@ impl Canvas {
             self.hand_over_to(start_vulkan()?)?;
             return Ok(with);
         }
-        self.load.add(began.elapsed());
+        self.load.add(began, began.elapsed());
         if matches!(with, KeyboardSync::None) {
             self.start_vulkan_if_needed()?;
         }
