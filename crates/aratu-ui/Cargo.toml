@@ -20,6 +20,7 @@ aratu-render.workspace = true
 aratu-scene.workspace = true
 aratu-shell.workspace = true
 aratu-text.workspace = true
+aratu-vector.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true

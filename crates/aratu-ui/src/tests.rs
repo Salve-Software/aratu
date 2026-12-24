@@ -3,6 +3,7 @@ mod app_overlay;
 mod baking;
 mod box_stretch;
 mod boxes;
+mod canvas;
 mod drafts;
 mod dynamic;
 mod edge_watch;

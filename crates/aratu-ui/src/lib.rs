@@ -3,6 +3,7 @@
 mod animation;
 mod back;
 mod background;
+pub mod canvas;
 mod clock;
 mod editing;
 mod element;
@@ -49,6 +50,7 @@ pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 pub use animation::{animate, repeat, spring, spring_from, stop_animation};
 pub use back::on_back;
 pub use background::{Background, WorkGuard, background, work_guard};
+pub use canvas::canvas;
 pub use element::decoration::{Gradient, Shadow};
 pub use element::fields::{text_area, text_input};
 pub use element::lists::{

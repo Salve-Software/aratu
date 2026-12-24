@@ -12,6 +12,7 @@ use rustc_hash::FxHashMap;
 use super::bindings::Binding;
 use super::culling::CulledItem;
 use super::flush::snap_from;
+use super::sketches::{corners_in, part_of, scale_in};
 use super::{Host, with};
 use crate::element::media::{Fit, ImageSource, ImageSpec};
 use crate::element::props::Prop;
@@ -24,6 +25,7 @@ enum Origin {
     Memory(usize, usize),
     File(PathBuf),
     Url(Arc<str>),
+    Canvas(u64, u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -40,6 +42,7 @@ enum LoadState {
 
 struct CachedImage {
     state: LoadState,
+    part: Option<Rect>,
     asked: Option<RequestHandle>,
     users: usize,
     waiting: Vec<usize>,
@@ -73,14 +76,17 @@ pub(super) struct Pictures {
 }
 
 impl Pictures {
-    fn decoder(&mut self) -> &Decoder {
-        let waker = self.waker.clone();
-        let has_window = waker.is_some();
-        let place = if has_window {
+    pub(super) fn place(&self) -> fn(Image) -> Image {
+        let has_window = self.waker.is_some();
+        if has_window {
             aratu_shell::share_image
         } else {
             std::convert::identity
-        };
+        }
+    }
+
+    fn decoder(&mut self) -> &Decoder {
+        let (waker, place) = (self.waker.clone(), self.place());
         self.decoder.get_or_insert_with(|| {
             let threads = std::thread::available_parallelism()
                 .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
@@ -178,19 +184,8 @@ impl Host {
         };
         let frame = self.nodes.frames[node];
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
-        let wanted = (near && frame.w > 0.0 && frame.h > 0.0).then(|| {
-            let pixels = |length: f32| {
-                ((length * scale * detail).ceil() as u32)
-                    .next_multiple_of(SIZE_STEP)
-                    .max(1)
-            };
-            let (across, down) = (pixels(frame.w), pixels(frame.h));
-            let size = match shown.fit {
-                Fit::Contain => Size::Within(across, down),
-                Fit::Cover | Fit::Fill => Size::Covering(across, down),
-            };
-            key_of(&shown.source, size)
-        });
+        let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
+        let wanted = is_wanted.then(|| key_of(&shown.source, shown.fit, frame, scale * detail));
         if shown.key != wanted {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
@@ -233,13 +228,22 @@ impl Host {
             self.release(scene, &last, node);
         }
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let part = shown
+            .key
+            .as_ref()
+            .and_then(|key| self.pictures.entries.get(key)?.part);
+        let (radius, corners) = shown.round;
+        let round = part.map_or(shown.round, |part| {
+            (radius, corners_in(frame, part, corners))
+        });
+        let frame = part.map_or(frame, |part| part_of(frame, part));
         let ready = made.or_else(|| self.image_ready(shown.last.as_ref()?));
         let corner = self.panes.corner_of(shown.layer);
         let image = ready.and_then(|id| Some((id, scene.images.get(id)?)));
         let size = image.map(|(_, image)| [image.width(), image.height()]);
         let placed = image.zip(size).and_then(|((id, _), size)| {
             (frame.w > 0.0 && frame.h > 0.0).then(|| {
-                let (rect, style) = fitted(frame, size, shown.fit, shown.round, id);
+                let (rect, style) = fitted(frame, size, shown.fit, round, id);
                 (snap_from(corner, rect, scale), style)
             })
         });
@@ -316,9 +320,19 @@ impl Host {
             .expect("a shown image")
             .source
             .clone();
-        let mut asked = None;
+        let (mut asked, mut part) = (None, None);
         let state = match source {
             ImageSource::Pixels(image) => LoadState::Ready(scene.images.insert(image)),
+            ImageSource::Drawing(sketch) => {
+                let painted = match key.origin {
+                    Origin::Canvas(_, scale) => {
+                        self.paint_sketch(scene, &sketch, f32::from_bits(scale))
+                    }
+                    _ => None,
+                };
+                part = painted.map(|(_, part)| part);
+                painted.map_or(LoadState::Failed, |(id, _)| LoadState::Ready(id))
+            }
             ImageSource::Static(bytes) => self.request_image(key, Source::Static(bytes)),
             ImageSource::Bytes(bytes) => self.request_image(key, Source::Bytes(bytes)),
             ImageSource::File(path) => self.request_image(key, Source::File(path)),
@@ -336,6 +350,7 @@ impl Host {
             key.clone(),
             CachedImage {
                 state,
+                part,
                 asked,
                 users: 1,
                 waiting,
@@ -395,6 +410,11 @@ impl Host {
             return;
         }
         if let LoadState::Ready(id) = entry.state {
+            if matches!(key.origin, Origin::Canvas(..)) {
+                pictures.entries.remove(key);
+                scene.images.remove(id);
+                return;
+            }
             pictures.spare_bytes += scene.images.get(id).map_or(0, Image::byte_len);
         }
         pictures.spare.push_back(key.clone());
@@ -477,7 +497,17 @@ impl Host {
     }
 }
 
-fn key_of(source: &ImageSource, size: Size) -> ImageKey {
+fn key_of(source: &ImageSource, fit: Fit, frame: Rect, scale: f32) -> ImageKey {
+    let pixels = |length: f32| {
+        let least = (length * scale).ceil() as u32;
+        least.next_multiple_of(SIZE_STEP).max(1)
+    };
+    let (across, down) = (pixels(frame.w), pixels(frame.h));
+    let size = match (source, fit) {
+        (ImageSource::Pixels(_) | ImageSource::Drawing(_), _) => Size::Whole,
+        (_, Fit::Contain) => Size::Within(across, down),
+        (_, Fit::Cover | Fit::Fill) => Size::Covering(across, down),
+    };
     let memory = |bytes: &[u8]| Origin::Memory(bytes.as_ptr() as usize, bytes.len());
     let origin = match source {
         ImageSource::Pixels(image) => Origin::Memory(image.address(), image.byte_len()),
@@ -485,10 +515,7 @@ fn key_of(source: &ImageSource, size: Size) -> ImageKey {
         ImageSource::Bytes(bytes) => memory(bytes),
         ImageSource::File(path) => Origin::File(path.clone()),
         ImageSource::Url(url) => Origin::Url(Arc::clone(url)),
-    };
-    let size = match source {
-        ImageSource::Pixels(_) => Size::Whole,
-        _ => size,
+        ImageSource::Drawing(sketch) => Origin::Canvas(sketch.id, scale_in(frame, scale).to_bits()),
     };
     ImageKey { origin, size }
 }

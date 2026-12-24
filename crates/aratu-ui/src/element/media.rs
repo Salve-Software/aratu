@@ -9,6 +9,7 @@ use aratu_shell::NativeView;
 
 use super::props::{Fixed, IntoProp, Prop, PropBox};
 use super::{Element, flex};
+use crate::canvas::Sketch;
 
 /// The source of an image. Elements with an equal source share the decoded image.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +19,8 @@ pub enum ImageSource {
     Bytes(Arc<[u8]>),
     File(PathBuf),
     Url(Arc<str>),
+    /// What was drawn on a `canvas`.
+    Drawing(Sketch),
 }
 
 impl ImageSource {

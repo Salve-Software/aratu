@@ -1,0 +1,226 @@
+use std::cell::Cell;
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::rc::Rc;
+
+use crate::canvas::{Canvas, Path, Stroke, canvas};
+use crate::{Corners, Element, Gradient, Headless, Rect, Rgba, column, row, scroll, signal};
+
+const RED: Rgba = Rgba::rgb(255, 0, 0);
+const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+const NOTHING: [u8; 4] = [255; 4];
+
+fn show(element: impl FnOnce() -> Element) -> Headless {
+    let mut app = Headless::new(60.0, 40.0, 2.0, || {
+        column().fill().child(element().size(60.0, 40.0))
+    });
+    app.set_background(Rgba::WHITE);
+    app
+}
+
+fn draw(draw: impl Fn(&mut Canvas) + 'static) -> Headless {
+    show(|| canvas(draw))
+}
+
+fn at(app: &mut Headless, [x, y]: [f32; 2]) -> [u8; 4] {
+    let picture = app.picture();
+    let [column, row] = [x, y].map(|side| (side * 2.0) as usize);
+    let texel = (row * picture.width() as usize + column) * 4;
+    let pixels = picture.pixels();
+    pixels[texel..][..4].try_into().expect("four channels")
+}
+
+#[test]
+fn shapes_are_where_the_app_put_them_one_over_the_other() {
+    let mut app = draw(|canvas| {
+        assert_eq!(canvas.size(), [60.0, 40.0]);
+        canvas.fill(&Path::circle([20.0, 20.0], 10.0), RED);
+        canvas.fill(&Path::rect(Rect::new(25.0, 5.0, 20.0, 30.0)), BLUE);
+        let line = Path::line([[0.0, 37.0], [60.0, 37.0]]);
+        canvas.stroke(&line, Stroke::new(2.0), RED);
+    });
+    let places = [[20.0, 20.0], [28.0, 20.0], [11.0, 11.0], [50.0, 37.0]];
+    let colors = places.map(|place| at(&mut app, place));
+    assert_eq!(colors, [RED.0, BLUE.0, NOTHING, RED.0]);
+}
+
+#[test]
+fn it_is_drawn_again_when_its_size_or_what_it_read_changes() {
+    let (height, width) = (signal(10.0), signal(60.0));
+    let draws = Rc::new(Cell::new(0));
+    let seen = Rc::clone(&draws);
+    let bar = move |canvas: &mut Canvas| {
+        seen.set(seen.get() + 1);
+        let [across, _] = canvas.size();
+        let bar = Rect::new(across - 10.0, 0.0, 10.0, height.get());
+        canvas.fill(&Path::rect(bar), RED);
+    };
+    let mut app = Headless::new(60.0, 40.0, 2.0, move || {
+        let bar = canvas(bar).width(move || width.get()).height(40.0);
+        row().fill().child(bar)
+    });
+    app.set_background(Rgba::WHITE);
+    assert_eq!((at(&mut app, [55.0, 5.0]), draws.get()), (RED.0, 1));
+    assert_eq!(at(&mut app, [55.0, 15.0]), NOTHING);
+    height.set(20.0);
+    app.settle();
+    assert_eq!((at(&mut app, [55.0, 15.0]), draws.get()), (RED.0, 2));
+    width.set(30.0);
+    app.settle();
+    assert_eq!((at(&mut app, [25.0, 5.0]), draws.get()), (RED.0, 3));
+    assert_eq!(at(&mut app, [55.0, 5.0]), NOTHING);
+    app.advance(0.5);
+    assert_eq!(draws.get(), 3, "nothing changed");
+}
+
+#[test]
+fn only_what_is_drawn_takes_memory_and_only_while_it_is_near_sight() {
+    let (size, position) = (signal(10.0), signal(0.0));
+    let mut app = Headless::new(60.0, 40.0, 2.0, move || {
+        let dot = canvas(move |canvas| {
+            let side = size.get();
+            canvas.fill(&Path::rect(Rect::new(3.0, 4.0, side, side)), RED);
+        });
+        let empty = canvas(|_| {});
+        let page = scroll().fill().position(position);
+        let below = row().height(4_000.0).shrink(0.0);
+        let page = page.child(dot.height(40.0).shrink(0.0));
+        page.child(empty.height(40.0).shrink(0.0)).child(below)
+    });
+    let bytes = |app: &Headless| app.scene().images.bytes();
+    assert_eq!(bytes(&app), 20 * 20 * 4);
+    for side in 11..=30 {
+        size.set(side as f32);
+        app.advance(0.02);
+    }
+    assert_eq!(bytes(&app), 60 * 60 * 4, "of the last one only");
+    position.set(3_000.0);
+    app.settle();
+    assert_eq!(bytes(&app), 0);
+    position.set(0.0);
+    app.settle();
+    assert_eq!(bytes(&app), 60 * 60 * 4);
+}
+
+#[test]
+fn a_gradient_goes_over_a_path_as_over_an_element() {
+    for radians in [0.0, FRAC_PI_2, PI, 2.2, -0.7] {
+        let gradient = Gradient {
+            from: RED,
+            to: Rgba::new(0, 0, 255, 100),
+            radians,
+        };
+        let mut element = show(|| row().gradient(gradient));
+        let mut drawn = draw(move |canvas| {
+            let [width, height] = canvas.size();
+            let whole = Path::rect(Rect::new(0.0, 0.0, width, height));
+            canvas.fill(&whole, gradient);
+        });
+        for place in [[1.0, 1.0], [30.0, 20.0], [58.0, 3.0], [10.0, 35.0]] {
+            let (one, other) = (at(&mut element, place), at(&mut drawn, place));
+            let off = one
+                .iter()
+                .zip(other)
+                .map(|(one, other)| one.abs_diff(other));
+            let most = off.max().expect("four channels");
+            assert!(most <= 3, "{radians} at {place:?}: {one:?}, {other:?}");
+        }
+    }
+}
+
+#[test]
+fn a_clip_cuts_and_a_fade_is_of_the_whole() {
+    let mut app = draw(|canvas| {
+        let whole = Path::rect(Rect::new(0.0, 0.0, 60.0, 40.0));
+        canvas.clip(&Path::circle([15.0, 20.0], 10.0), |canvas| {
+            canvas.fill(&whole, BLUE);
+        });
+        canvas.fade(0.5, |canvas| {
+            canvas.fill(&Path::rect(Rect::new(30.0, 0.0, 20.0, 40.0)), RED);
+            canvas.fill(&Path::rect(Rect::new(40.0, 0.0, 20.0, 40.0)), BLUE);
+        });
+    });
+    assert_eq!(at(&mut app, [15.0, 20.0]), BLUE.0);
+    assert_eq!(at(&mut app, [2.0, 2.0]), NOTHING);
+    let faded = at(&mut app, [45.0, 20.0]);
+    let off = faded.iter().zip([128, 128, 255, 255]);
+    let most = off.map(|(is, wanted)| is.abs_diff(wanted)).max();
+    assert!(most <= Some(1), "no red through the blue: {faded:?}");
+}
+
+#[test]
+fn rounded_corners_cut_the_element_and_not_what_is_drawn_in_it() {
+    let mut app = show(|| {
+        let drawn = canvas(|canvas| {
+            canvas.fill(&Path::rect(Rect::new(0.0, 20.0, 60.0, 20.0)), RED);
+        });
+        drawn.radius(12.0).corners(Corners::ALL)
+    });
+    assert_eq!(
+        at(&mut app, [0.5, 21.0]),
+        RED.0,
+        "half way down is no corner"
+    );
+    assert_eq!(at(&mut app, [0.5, 39.0]), NOTHING);
+}
+
+#[test]
+fn a_curve_stays_between_the_points_it_goes_through() {
+    let points = [
+        [0.0, 10.0],
+        [10.0, 10.0],
+        [20.0, 90.0],
+        [25.0, 95.0],
+        [60.0, 5.0],
+    ];
+    let curve = Path::curve(points);
+    let Rect { x, y, w, h } = curve.bounds();
+    assert!(
+        (y - 5.0).abs() < 0.01 && (y + h - 95.0).abs() < 0.01,
+        "{y} and {h} more"
+    );
+    assert_eq!((x, w), (0.0, 60.0));
+    let still = Path::curve([[1.0, 2.0]; 3]);
+    assert_eq!(still.bounds(), Rect::new(1.0, 2.0, 0.0, 0.0));
+    assert_eq!(Path::curve([]), Path::new());
+}
+
+#[test]
+fn arcs_are_as_long_as_they_should_and_close_into_circles() {
+    let around = |path: &Path| {
+        let Rect { x, y, w, h } = path.bounds();
+        [x, y, w, h].map(f32::round)
+    };
+    let quarter = Path::arc([50.0, 50.0], 40.0, 0.0, FRAC_PI_2);
+    assert_eq!(
+        around(&quarter),
+        [50.0, 50.0, 40.0, 40.0],
+        "right to bottom"
+    );
+    let back = Path::arc([50.0, 50.0], 40.0, 0.0, -PI);
+    assert_eq!(around(&back), [10.0, 10.0, 80.0, 40.0], "over the top");
+    let circle = Path::circle([50.0, 50.0], 40.0);
+    assert_eq!(around(&circle), [10.0, 10.0, 80.0, 80.0]);
+    let button = Path::rounded_rect(Rect::new(5.0, 5.0, 30.0, 10.0), 99.0);
+    assert_eq!(around(&button), [5.0, 5.0, 30.0, 10.0]);
+}
+
+#[test]
+fn numbers_that_are_none_draw_nothing_and_large_ones_do_no_harm() {
+    let mut app = draw(|canvas| {
+        let zero = canvas.size()[0] - 60.0;
+        let values = [1.0, zero / zero, 1.0 / zero, -1.0 / zero, 1e30, f32::MIN];
+        let points = || values.iter().map(|value| [*value, value / 3.0]);
+        for path in [Path::line(points()), Path::curve(points())] {
+            canvas.fill(&path, RED);
+            canvas.stroke(&path, Stroke::new(1.0).rounded().dashed([1.0, 2.0]), BLUE);
+        }
+        for value in values {
+            canvas.fill(&Path::arc([value, 1.0], value, value, value), RED);
+            canvas.stroke(&Path::circle([5.0; 2], 2.0), Stroke::new(value), RED);
+            canvas.fade(value, |canvas| {
+                canvas.fill(&Path::rect(Rect::default()), RED);
+            });
+        }
+    });
+    app.picture();
+}
