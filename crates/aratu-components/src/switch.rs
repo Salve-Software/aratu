@@ -8,6 +8,7 @@ use aratu_ui::{
     signal, spring, untrack,
 };
 
+use crate::grab::grab;
 use crate::theme;
 
 const WIDTH: f32 = 52.0;
@@ -73,7 +74,7 @@ impl From<Switch> for Element {
         let set_by_pan = Rc::clone(&set);
         let mut start = None;
         let drag = move |pan: Pan| {
-            let from = *start.get_or_insert_with(|| position.get_untracked());
+            let from = grab(&mut start, position);
             let moved = (from + pan.by[0] / TRAVEL).clamp(0.0, 1.0);
             if pan.phase != PanPhase::Moved {
                 start = None;

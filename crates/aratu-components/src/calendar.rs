@@ -12,6 +12,7 @@ use aratu_ui::{
 
 use crate::button::{icon_button, show_press};
 use crate::date::{Date, days_in_month, month_at};
+use crate::grab::grab;
 use crate::theme;
 use crate::wheel::wheel;
 
@@ -98,10 +99,7 @@ impl Pages {
     fn drag(self) -> impl FnMut(Pan) {
         let mut start = None;
         move |pan| {
-            let from = *start.get_or_insert_with(|| {
-                stop_animation(self.position);
-                self.position.get_untracked()
-            });
+            let from = grab(&mut start, self.position);
             let width = pan.size[0].max(1.0);
             let position = from - pan.by[0] / width;
             self.position.set(position);

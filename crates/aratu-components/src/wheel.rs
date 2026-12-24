@@ -4,9 +4,10 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Justify, Pan, PanAxis, PanPhase, Signal, Spring, column, effect, haptic, memo,
-    row, signal, spring, spring_from, stop_animation, text, untrack,
+    row, signal, spring, spring_from, text, untrack,
 };
 
+use crate::grab::grab;
 use crate::theme;
 
 const ITEM_HEIGHT: f32 = 38.0;
@@ -87,10 +88,7 @@ impl Turning {
     fn drag(self) -> impl FnMut(Pan) {
         let mut start = None;
         move |pan| {
-            let from = *start.get_or_insert_with(|| {
-                stop_animation(self.position);
-                self.position.get_untracked()
-            });
+            let from = grab(&mut start, self.position);
             self.turn_to(from - pan.by[1] / ITEM_HEIGHT);
             if pan.phase != PanPhase::Moved {
                 start = None;

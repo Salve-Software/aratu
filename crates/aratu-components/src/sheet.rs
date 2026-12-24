@@ -4,10 +4,11 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Corners, Element, Insets, Justify, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring,
-    column, effect, on_back, overlay, provide_safe_area, row, signal, spring, spring_from,
-    stop_animation, untrack, window_safe_area, window_size,
+    column, effect, on_back, overlay, provide_safe_area, row, signal, spring, spring_from, untrack,
+    window_safe_area, window_size,
 };
 
+use crate::grab::grab;
 use crate::theme;
 
 const MAX_WIDTH: f32 = 560.0;
@@ -121,10 +122,7 @@ fn open_sheet(sheet: &Sheet, hidden: Signal<f32>) -> Element {
 fn drag(hidden: Signal<f32>, is_open: Signal<bool>, is_dismissible: bool) -> impl FnMut(Pan) {
     let mut start = None;
     move |pan| {
-        let from = *start.get_or_insert_with(|| {
-            stop_animation(hidden);
-            hidden.get_untracked()
-        });
+        let from = grab(&mut start, hidden);
         let height = pan.size[1].max(1.0);
         let (by, speed) = (pan.by[1] / height, pan.speed[1] / height);
         let held = if !is_dismissible {
