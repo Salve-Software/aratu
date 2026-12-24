@@ -1,3 +1,5 @@
+mod pad;
+
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
@@ -5,6 +7,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::Scene;
 use aratu_shell::{Key, Modifiers};
 
+use self::pad::{Ink, Painted, pad};
 use super::shown;
 use crate::host::{baking, flush, mounting, testing, text_input};
 use crate::{
@@ -49,17 +52,19 @@ struct Page {
     sections: Option<(usize, usize)>,
     story: usize,
     note: String,
+    ink: Ink,
     scrolled: [f64; 5],
 }
 
-// The marks on the screen, where each list is, and whether their ends are near.
-type Seen = (Vec<[i64; 11]>, [f64; 5], [bool; 4]);
+// The marks on the screen, where each list is, whether their ends are near, and what was drawn.
+type Seen = (Vec<[i64; 11]>, [f64; 5], [bool; 4], Painted);
 
 #[derive(Clone, Copy)]
 struct Live {
     near: [Signal<bool>; 4],
     scrolled: [Signal<f64>; 5],
     note: Signal<String>,
+    ink: Signal<Ink>,
 }
 
 impl Live {
@@ -67,6 +72,7 @@ impl Live {
         Self {
             scrolled: page.scrolled.map(signal),
             note: signal(page.note.clone()),
+            ink: signal(page.ink.clone()),
             near: std::array::from_fn(|_| signal(false)),
         }
     }
@@ -260,6 +266,7 @@ fn screen(page: Signal<Page>, live: Live) -> Element {
     let Live {
         scrolled,
         note,
+        ink,
         near,
     } = live;
     let rows = move |index: Signal<usize>| {
@@ -297,6 +304,7 @@ fn screen(page: Signal<Page>, live: Live) -> Element {
                 .near_start(0.0, near[2])
                 .near_end(200.0, near[3])
                 .child(text(move || say(page.get().story)).font_size(15.0))
+                .child(pad(page, ink))
                 .each(
                     move || page.get().items,
                     |item| item.id,
@@ -347,7 +355,8 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
         testing::sharpen_now(&mut scene);
         let at = live.scrolled.map(Signal::get);
         let near = live.near.map(Signal::get);
-        if shows.send((shown(&scene), at, near)).is_err() {
+        let painted = pad::painted(&scene, scale);
+        if shows.send((shown(&scene), at, near, painted)).is_err() {
             break;
         }
     }
@@ -358,7 +367,20 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(30) {
+    match random.below(31) {
+        30 => {
+            let count = page.ink.len();
+            match random.below(3) {
+                0 => page.ink.clear(),
+                1 => page.ink.truncate(count.saturating_sub(3)),
+                _ => page
+                    .ink
+                    .iter_mut()
+                    .take(count / 2)
+                    .for_each(|at| at[1] += 2.0),
+            }
+            "ink"
+        }
         24.. => {
             let entries = &mut page.entries;
             let place = |random: &mut Random, len: usize| random.below(len as u32 + 1) as usize;
@@ -559,7 +581,7 @@ fn flush(scene: &mut Scene) {
     flush::flush(scene, width, height, scale);
 }
 
-fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>) -> [usize; 3] {
+fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>) -> [usize; 4] {
     let mut random = Random(seed);
     let mut ids = 5;
     let mut now = Page {
@@ -575,6 +597,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         sections: None,
         story: 0,
         note: String::new(),
+        ink: vec![[4.0, 4.0], [60.0, 20.0]],
         scrolled: [0.0; 5],
     };
     mounting::reset();
@@ -591,8 +614,12 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         if random.below(4) == 0 {
             story.push(write(&mut scene, live.note, &mut random));
         }
+        if random.below(2) == 0 {
+            story.push(pad::draw_with_finger(&mut scene, &mut random));
+        }
         for more in (0..=random.below(3)).rev() {
             now.note = live.note.get();
+            now.ink = live.ink.get();
             let before = scrolled.map(Signal::get);
             now.scrolled = before;
             for _ in 0..random.below(4) {
@@ -601,6 +628,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             batch(|| {
                 page.set(now.clone());
                 live.note.set(now.note.clone());
+                live.ink.set(now.ink.clone());
                 for at in [0, 1, 3, 4] {
                     if now.scrolled[at] != before[at] {
                         scrolled[at].set(now.scrolled[at]);
@@ -621,7 +649,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         now.scrolled = scrolled.map(Signal::get);
 
         pages.send(now.clone()).expect("the other thread is there");
-        let (anew, at, near) = shows.recv().expect("it mounted the page");
+        let (anew, at, near, painted) = shows.recv().expect("it mounted the page");
         let here = shown(&scene);
         let last = &story[story.len().saturating_sub(6)..];
         assert_eq!(
@@ -629,6 +657,10 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             (now.scrolled, live.near.map(Signal::get)),
             "seed {seed}, round {round}, after {last:?}"
         );
+        if let Some(difference) = pad::first_difference(&pad::painted(&scene, now.size.2), &painted)
+        {
+            panic!("seed {seed}, round {round}, after {last:?}: {difference}");
+        }
         if here != anew {
             let extra: Vec<_> = here
                 .iter()
@@ -648,7 +680,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             );
         }
     }
-    ["glide", "write", "on the way"]
+    ["glide", "write", "on the way", "draw"]
         .map(|wanted| story.iter().filter(|act| **act == wanted).count())
 }
 
@@ -657,12 +689,13 @@ fn run(seeds: std::ops::Range<u32>, rounds: u32) {
     let other = std::thread::spawn(move || anew(&to_mount, &mounted));
     let count = seeds.len();
     let seen = seeds.map(|seed| compare(seed, rounds, &pages, &shows));
-    let seen = seen.fold([0; 3], |sum, one| {
+    let seen = seen.fold([0; 4], |sum, one| {
         std::array::from_fn(|at| sum[at] + one[at])
     });
-    let [glides, writes, moves] = seen;
+    let [glides, writes, moves, draws] = seen;
     assert!(glides > count * 5, "{glides} glides");
     assert!(writes > count * 2, "written {writes} times");
+    assert!(draws > count, "drawn {draws} times");
     assert!(moves > count * 5, "changed {moves} times on the way");
     drop(pages);
     other.join().expect("nothing failed there");
