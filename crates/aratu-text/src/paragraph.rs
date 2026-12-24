@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use aratu_scene::{Rect, Rgba};
+use aratu_scene::Rgba;
 
 use crate::icons::Icon;
 use crate::lines::Lines;
@@ -132,27 +132,6 @@ impl Paragraph {
     /// Sets the color of the glyphs emitted from now on.
     pub fn set_color(&mut self, color: Rgba) {
         self.style.color = color;
-    }
-
-    /// Returns the x, the top and the height of the caret.
-    pub fn caret(&self, at: Position) -> [f32; 3] {
-        let height = self.style.line_height;
-        let (row, x) = self.lines.caret(&self.text, at, self.alignment());
-        [x, row as f32 * height, height]
-    }
-
-    /// Returns the caret position nearest to a point.
-    pub fn position_at(&self, x: f32, y: f32) -> Position {
-        let row = (y / self.style.line_height).max(0.0) as usize;
-        self.lines.position_at(&self.text, row, x, self.alignment())
-    }
-
-    /// Calls `each` with the rectangles that cover a range of the text, row by row.
-    pub fn highlight(&self, range: Range<usize>, mut each: impl FnMut(Rect)) {
-        let height = self.style.line_height;
-        (self.lines).highlight(&self.text, range, self.alignment(), |row, from, to| {
-            each(Rect::new(from, row as f32 * height, to - from, height));
-        });
     }
 
     /// Returns the width of the widest word, the least that breaks no word.

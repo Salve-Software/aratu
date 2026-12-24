@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use aratu_reactive::Signal;
 use aratu_shell::{EditState, Key, Modifiers, TextInput};
-use aratu_text::{Paragraph, Position};
+use aratu_text::{Paragraph, Position, TextSystem};
 
 use super::field::Field;
 use crate::editing::Unit;
@@ -110,15 +110,16 @@ fn edits_text(key: Key, modifiers: Modifiers) -> bool {
 
 fn caret_target(
     way: CaretMove,
+    text: &TextSystem,
     paragraph: &Paragraph,
     from: Position,
     goal: Option<f32>,
 ) -> CaretTarget {
-    let [x, top, height] = paragraph.caret(from);
+    let [x, top, height] = text.caret(paragraph, from);
     let middle = top + height / 2.0;
     let y = match way {
-        CaretMove::RowStart => return (paragraph.position_at(f32::MIN, middle), None),
-        CaretMove::RowEnd => return (paragraph.position_at(f32::MAX, middle), None),
+        CaretMove::RowStart => return (text.position_at(paragraph, f32::MIN, middle), None),
+        CaretMove::RowEnd => return (text.position_at(paragraph, f32::MAX, middle), None),
         CaretMove::Up => middle - height,
         CaretMove::Down => middle + height,
     };
@@ -127,7 +128,7 @@ fn caret_target(
     let to = match () {
         () if y < 0.0 => 0.into(),
         () if y >= bottom => paragraph.text().len().into(),
-        () => paragraph.position_at(goal, y),
+        () => text.position_at(paragraph, goal, y),
     };
     (to, Some(goal))
 }
@@ -135,7 +136,8 @@ fn caret_target(
 impl Host {
     fn caret_target(&self, node: usize, way: CaretMove) -> Option<CaretTarget> {
         let (field, label) = self.field_and_label(node)?;
-        let (to, goal) = caret_target(way, &label.paragraph, field.shown_cursor(), field.goal);
+        let (text, from) = (self.labels.system.as_ref()?, field.shown_cursor());
+        let (to, goal) = caret_target(way, text, &label.paragraph, from, field.goal);
         let byte = field.to_typed(to.byte);
         Some((Position { byte, ..to }, goal))
     }

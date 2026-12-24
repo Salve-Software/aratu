@@ -77,7 +77,7 @@ fn a_row_does_not_break_where_a_part_ends_inside_a_word() {
     let whole = paragraph.extent().0;
     system.set_width(&mut paragraph, Some(whole - 4.0));
     assert_eq!(paragraph.rows(), 2);
-    let [x, y, _] = paragraph.caret(2.into());
+    let [x, y, _] = system.caret(&paragraph, 2.into());
     assert_eq!((x, y), (0.0, 20.0), "all of the word is in the second row");
 }
 
@@ -168,7 +168,7 @@ fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
             .filter(move |(at, (_, color))| (*at, *color) == (row, BLUE))
     };
 
-    let start = paragraph.caret(4.into())[0];
+    let start = system.caret(&paragraph, 4.into())[0];
     let from = of_row(0)
         .map(|(_, (rect, _))| rect.x)
         .fold(f32::MAX, f32::min);
@@ -193,7 +193,7 @@ fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
 
     let through = bars.iter().filter(|(_, (_, color))| *color == Rgba::BLACK);
     let (_, (strike, _)) = through.clone().next().expect("the other line");
-    let [x, y, _] = paragraph.caret((paragraph.text().len() - 4).into());
+    let [x, y, _] = system.caret(&paragraph, (paragraph.text().len() - 4).into());
     assert!((strike.x - x).abs() <= 0.5, "{strike:?} from {x}");
     assert!((y + 7.0..y + 14.0).contains(&strike.y), "{strike:?} in {y}");
 }
@@ -218,7 +218,7 @@ fn an_icon_takes_the_room_of_an_em_among_letters() {
     let (rect, color) = look(&glyphs[1]);
     assert_eq!((rect.w, rect.h, color), (16.0, 16.0, RED));
     assert!((rect.x - before).abs() <= 0.5);
-    let after = paragraph.caret(5.into())[0];
+    let after = system.caret(&paragraph, 5.into())[0];
     assert!(
         (after - before - 16.0).abs() < 0.01,
         "{after} after {before}"

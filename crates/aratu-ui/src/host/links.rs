@@ -87,9 +87,10 @@ impl Host {
         let node = link.text.node;
         let range = &self.handlers.links.get(&node)?.get(link.number)?.range;
         let label = self.labels.all[self.labels.of_node[node]?].as_ref()?;
+        let text = self.labels.system.as_ref()?;
         let [left, top] = label.origin;
         let mut boxes = Vec::new();
-        label.paragraph.highlight(range.clone(), |rect| {
+        text.highlight(&label.paragraph, range.clone(), |rect| {
             boxes.push(rect.at(left + rect.x, top + rect.y));
         });
         Some(boxes)

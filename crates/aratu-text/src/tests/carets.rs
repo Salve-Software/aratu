@@ -10,7 +10,7 @@ fn a_caret_stands_between_the_glyphs_around_its_byte() {
     let paragraph = system.paragraph("crab", STYLE);
     let (width, _) = paragraph.extent();
     let (cr, _) = system.measure("cr", STYLE, None);
-    let caret = |byte: usize| paragraph.caret(byte.into());
+    let caret = |byte: usize| system.caret(&paragraph, byte.into());
 
     let middle = caret(2);
 
@@ -26,16 +26,16 @@ fn a_caret_stands_between_the_glyphs_around_its_byte() {
 fn an_empty_paragraph_has_a_caret_at_its_start() {
     let mut system = TextSystem::new();
     let paragraph = system.paragraph("", STYLE);
-    assert_eq!(paragraph.caret(0.into()), [0.0, 0.0, 20.0]);
-    assert_eq!(paragraph.position_at(50.0, 50.0), 0.into());
+    assert_eq!(system.caret(&paragraph, 0.into()), [0.0, 0.0, 20.0]);
+    assert_eq!(system.position_at(&paragraph, 50.0, 50.0), 0.into());
 }
 
 #[test]
 fn a_point_maps_to_the_nearest_byte_and_back() {
     let mut system = TextSystem::new();
     let paragraph = system.paragraph("crab", STYLE);
-    let [x, _, _] = paragraph.caret(2.into());
-    let at = |x: f32| paragraph.position_at(x, 10.0).byte;
+    let [x, _, _] = system.caret(&paragraph, 2.into());
+    let at = |x: f32| system.position_at(&paragraph, x, 10.0).byte;
 
     assert_eq!((at(x + 0.5), at(x - 0.5)), (2, 2));
     assert_eq!((at(-5.0), at(500.0)), (0, 4));
@@ -48,15 +48,19 @@ fn carets_follow_the_rows_a_text_wraps_into() {
     let mut paragraph = system.paragraph(text, STYLE);
     let (wide, _) = system.measure("one two", STYLE, None);
     system.set_width(&mut paragraph, Some(wide + 1.0));
-    let caret = |byte: usize| paragraph.caret(byte.into());
+    let caret = |byte: usize| system.caret(&paragraph, byte.into());
 
     assert_eq!(caret(7)[1], 0.0, "after the last letter of the first row");
     assert!((caret(7)[0] - wide).abs() < 0.5);
     assert_eq!(caret(8), [0.0, 20.0, 20.0], "past the blank it broke at");
-    let end = paragraph.position_at(f32::MAX, 5.0);
+    let end = system.position_at(&paragraph, f32::MAX, 5.0);
     assert_eq!(end, 7.into(), "the blank is after the end of the row");
-    assert_eq!(paragraph.position_at(-1.0, 25.0), 8.into());
-    assert_eq!(paragraph.position_at(0.0, 900.0).byte, 8, "the last row");
+    assert_eq!(system.position_at(&paragraph, -1.0, 25.0), 8.into());
+    assert_eq!(
+        system.position_at(&paragraph, 0.0, 900.0).byte,
+        8,
+        "the last row"
+    );
 }
 
 #[test]
@@ -67,14 +71,14 @@ fn a_word_broken_in_two_has_a_caret_on_either_row_at_the_break() {
     let (half, _) = system.measure("wwww", STYLE, None);
     system.set_width(&mut paragraph, Some(half + 1.0));
 
-    let end = paragraph.position_at(f32::MAX, 5.0);
+    let end = system.position_at(&paragraph, f32::MAX, 5.0);
     assert_eq!((end.byte, end.upstream), (4, true));
-    let [x, top, _] = paragraph.caret(end);
+    let [x, top, _] = system.caret(&paragraph, end);
     assert!(
         (x - half).abs() < 0.01 && top == 0.0,
         "{x} on the first row"
     );
-    assert_eq!(paragraph.caret(4.into()), [0.0, 20.0, 20.0]);
+    assert_eq!(system.caret(&paragraph, 4.into()), [0.0, 20.0, 20.0]);
 }
 
 #[test]
@@ -86,10 +90,10 @@ fn lines_of_the_text_have_carets_even_when_empty() {
         let starts: Vec<usize> = std::iter::once(0).chain(after).collect();
         assert_eq!(starts.len(), 4, "{text:?}");
         for (row, start) in starts.into_iter().enumerate() {
-            let [_, top, height] = paragraph.caret(start.into());
+            let [_, top, height] = system.caret(&paragraph, start.into());
             assert_eq!((top, height), (20.0 * row as f32, 20.0), "{text:?}, {row}");
-            let found = paragraph.position_at(0.0, top + 10.0);
-            let [_, back, _] = paragraph.caret(found);
+            let found = system.position_at(&paragraph, 0.0, top + 10.0);
+            let [_, back, _] = system.caret(&paragraph, found);
             assert_eq!(back, top, "{text:?}: {found:?} is on the row");
         }
     }
@@ -100,11 +104,11 @@ fn a_highlight_covers_the_bytes_between_two_carets() {
     let mut system = TextSystem::new();
     let text = "hello crab";
     let paragraph = system.paragraph(text, STYLE);
-    let [from, to] = [6, 10].map(|byte: usize| paragraph.caret(byte.into())[0]);
+    let [from, to] = [6, 10].map(|byte: usize| system.caret(&paragraph, byte.into())[0]);
     let mut rects = Vec::new();
 
-    paragraph.highlight(6..10, |rect| rects.push(rect));
-    paragraph.highlight(3..3, |_| panic!("nothing is in it"));
+    system.highlight(&paragraph, 6..10, |rect| rects.push(rect));
+    system.highlight(&paragraph, 3..3, |_| panic!("nothing is in it"));
 
     assert_eq!(rects, [Rect::new(from, 0.0, to - from, 20.0)]);
 }
@@ -118,10 +122,10 @@ fn a_highlight_goes_to_the_edge_on_rows_it_goes_past() {
     system.set_width(&mut paragraph, Some(wide + 1.0));
     let mut rects = Vec::new();
 
-    paragraph.highlight(4..17, |rect| rects.push(rect));
+    system.highlight(&paragraph, 4..17, |rect| rects.push(rect));
 
-    let [from, _, _] = paragraph.caret(4.into());
-    let [to, _, _] = paragraph.caret(17.into());
+    let [from, _, _] = system.caret(&paragraph, 4.into());
+    let [to, _, _] = system.caret(&paragraph, 17.into());
     let edge = wide + 1.0;
     let rows = [
         Rect::new(from, 0.0, edge - from, 20.0),
@@ -140,14 +144,14 @@ fn a_letter_of_several_bytes_has_no_caret_inside() {
     let bounds: Vec<usize> = text.grapheme_indices(true).map(|(at, _)| at).collect();
     let carets: Vec<f32> = bounds
         .iter()
-        .map(|at| paragraph.caret((*at).into())[0])
+        .map(|at| system.caret(&paragraph, (*at).into())[0])
         .collect();
     assert!(
         carets.windows(2).all(|pair| pair[0] < pair[1]),
         "{carets:?}"
     );
     for x in 0..80 {
-        let found = paragraph.position_at(x as f32, 5.0).byte;
+        let found = system.position_at(&paragraph, x as f32, 5.0).byte;
         assert!(bounds.contains(&found) || found == text.len(), "{found}");
     }
 }
@@ -181,14 +185,14 @@ fn every_caret_is_found_again_where_it_stands() {
         let bounds = text.grapheme_indices(true).map(|(at, _)| at);
         let mut last = [-1.0_f32; 2];
         for byte in bounds.chain([text.len()]) {
-            let [x, top, height] = paragraph.caret(byte.into());
+            let [x, top, height] = system.caret(&paragraph, byte.into());
             assert!(
                 [top, x] >= last,
                 "round {round}: {text:?} goes back at {byte}"
             );
             last = [top, x];
-            let found = paragraph.position_at(x, top + height / 2.0);
-            let again = paragraph.caret(found);
+            let found = system.position_at(&paragraph, x, top + height / 2.0);
+            let again = system.caret(&paragraph, found);
             assert!(
                 again[1] == top && (again[0] - x).abs() < 0.01,
                 "round {round}: {text:?}, {byte} is found at {found:?}"

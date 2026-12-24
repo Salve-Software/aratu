@@ -114,7 +114,8 @@ impl Host {
     fn visible_caret_line(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
         let (field, label) = self.field_and_label(node)?;
         let [left, down] = label.origin;
-        let [x, top, height] = label.paragraph.caret(at);
+        let text = self.labels.system.as_ref()?;
+        let [x, top, height] = text.caret(&label.paragraph, at);
         Some((field.layer, Rect::new(left + x, down + top, 0.0, height)))
     }
 
@@ -130,12 +131,13 @@ impl Host {
     fn highlights(&self) -> (Vec<Rect>, Vec<Rect>) {
         let (mut selection, mut mark) = (Vec::new(), Vec::new());
         let focused = self.fields.focused;
-        if let Some((field, label)) = focused.and_then(|node| self.field_and_label(node)) {
+        let focused = focused.and_then(|node| self.field_and_label(node));
+        if let (Some((field, label)), Some(text)) = (focused, &self.labels.system) {
             let [left, top] = label.origin;
-            (label.paragraph).highlight(field.shown_selection(), |rect| {
+            text.highlight(&label.paragraph, field.shown_selection(), |rect| {
                 push_or_extend(&mut selection, rect.at(left + rect.x, top + rect.y));
             });
-            (label.paragraph).highlight(field.shown_composition(), |rect| {
+            text.highlight(&label.paragraph, field.shown_composition(), |rect| {
                 let down = top + rect.y + rect.h * UNDERLINE_LEVEL;
                 mark.push(Rect::new(left + rect.x, down, rect.w, UNDERLINE_HEIGHT));
             });

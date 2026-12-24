@@ -1,5 +1,7 @@
+use std::ops::Range;
+
 use aratu_fonts::{FontFamily, Platform};
-use aratu_scene::Image;
+use aratu_scene::{Image, Rect};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::fonts::{FontRequest, Fonts};
@@ -7,7 +9,7 @@ use crate::glyph_cache::GlyphCache;
 use crate::icons::Icon;
 use crate::lines;
 use crate::lines::Row;
-use crate::paragraph::{Change, Paragraph};
+use crate::paragraph::{Change, Paragraph, Position};
 use crate::spans::{Span, Spans};
 use crate::style::{FontStyle, TextStyle};
 use crate::words::{Glyph, Shaper, StyleRun, WordCache};
@@ -282,6 +284,32 @@ impl TextSystem {
             (style.size * font.ascent, style.size * font.descent)
         });
         lines::placement::baseline(style.line_height, extremes)
+    }
+
+    /// Returns the x, the top and the height of the caret.
+    pub fn caret(&self, paragraph: &Paragraph, at: Position) -> [f32; 3] {
+        let height = paragraph.style.line_height;
+        let (row, x) = (paragraph.lines).caret(&paragraph.text, at, paragraph.alignment());
+        [x, row as f32 * height, height]
+    }
+
+    /// Returns the caret position nearest to a point.
+    pub fn position_at(&self, paragraph: &Paragraph, x: f32, y: f32) -> Position {
+        let row = (y / paragraph.style.line_height).max(0.0) as usize;
+        (paragraph.lines).position_at(&paragraph.text, row, x, paragraph.alignment())
+    }
+
+    /// Calls `each` with the rectangles that cover a range of the text, row by row.
+    pub fn highlight(
+        &self,
+        paragraph: &Paragraph,
+        range: Range<usize>,
+        mut each: impl FnMut(Rect),
+    ) {
+        let (across, height) = (paragraph.alignment(), paragraph.style.line_height);
+        (paragraph.lines).highlight(&paragraph.text, range, across, |row, from, to| {
+            each(Rect::new(from, row as f32 * height, to - from, height));
+        });
     }
 
     /// Returns the width and height of a text wrapped at `max_width`.

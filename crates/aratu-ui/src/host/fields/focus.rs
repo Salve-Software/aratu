@@ -15,14 +15,15 @@ impl Host {
     }
 
     pub(crate) fn position_under(&self, node: usize, [x, y]: [f32; 2]) -> Position {
-        let Some((field, label)) = self.field_and_label(node) else {
+        let shown = self.field_and_label(node).zip(self.labels.system.as_ref());
+        let Some(((field, label), text)) = shown else {
             return Position::default();
         };
         let pane = self.panes.of_layer.get(field.layer);
         let point = pane.and_then(|pane| self.to_content(pane, [x, y]));
         let [x, y] = point.unwrap_or([x, y]);
         let [left, top] = label.origin;
-        let shown = label.paragraph.position_at(x - left, y - top);
+        let shown = text.position_at(&label.paragraph, x - left, y - top);
         Position {
             byte: field.to_typed(shown.byte),
             ..shown
