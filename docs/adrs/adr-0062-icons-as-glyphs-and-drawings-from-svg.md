@@ -1,51 +1,72 @@
 # ADR-0062: Icons as glyphs, and drawings from SVG
 
 **Status:** Accepted
-**Date:** 2026-12-22
-**Version:** 1.0
+**Date:** 2026-12-22, amended 2026-12-24
+**Version:** 1.1
 
 ---
 
 ## Context
 
-An app had two ways to show an icon. A picture in one color and one size takes a texture, a draw call
-of its own, and a file for each density. A font of icons takes a tool that makes one, and has no
-strokes, which is how most sets of icons are drawn.
+An app had two ways to show an icon. A picture in one color and one size takes a texture, a draw
+call of its own, and a file for each density. A font of icons takes a tool that makes one, and has
+no strokes, which is how most sets of icons are drawn.
 
-What draws the outlines of glyphs was already here (ADR-0058), and the atlas of masks takes the color
-of each glyph when it is drawn. An icon asks for nothing else.
+What draws the outlines of glyphs was already here (ADR-0058), and the atlas of masks takes the
+color of each glyph when it is drawn. An icon asks for nothing else.
 
 ## Decision
 
 **Shapes have a crate**, `aratu-vector`, with no dependencies. The rasterizer and the gradients of
-color glyphs moved there from the text engine. A shape goes in a `Step` at a time, whoever tells it:
-a font, Core Text or an SVG. An outline may go over the ones before it, each with its own rule for
-what is inside, and only what shows in an area is drawn.
+color glyphs moved there from the text engine. A shape goes in a `PathCommand` at a time, whoever
+tells it: a font, Core Text or an SVG. An outline may go over the ones before it, each with its own
+rule for what is inside, and only what shows in an area is drawn.
 
-**A line along a path is many small shapes**, all the same way around: one for each part, one for each
-corner, one for each end. Where two are over one another they join, by the rule that makes a letter of
-overlapping contours one letter. The edges they share cancel out. A curve is cut finer the wider its
-line is, so that its outer side is as smooth.
+**A line along a path is a few shapes**, all the same way around: one for each stretch without a
+corner, one for each corner, one for each end. Where two are over one another they join, by the rule
+that makes a letter of overlapping contours one letter. A curve is cut finer the wider its line is,
+so that its outer side is as smooth, and each cut is square to the curve and not to the flat part
+before it. A part that bends tighter than half the width of the line, where the inner side would go
+backwards and cut a hole, is a rectangle with round joins. Dashes are cut from the flat parts, so
+they bend and turn corners as the line does.
+
+**A drawing is a tree of shapes and groups.** A group exists only for what its shapes cannot do
+alone:
+
+- **An area**, an upright box in which they show. Edges are cut at it as they are rasterized, which
+  is exact and takes no memory. A clip or a mask of one box becomes an area, and disappears if it
+  holds all that the group draws: Figma writes one of those around every frame, and the icons of
+  Google one around every icon.
+- **Stencils**: any other clip, by what it covers, and any other mask, by how light it is or by its
+  alpha.
+- **An opacity**, when there is more than one shape. One shape takes it as its own.
+
+A group with stencils or an opacity is painted on a canvas as large as what it shows, which is then
+cut and laid over the rest. An icon that has one takes its coverage from the alpha of that canvas.
+Groups in groups may take four times the memory of the picture; past that they are painted without
+their effect.
 
 **An icon is a glyph.** `Icon::new(include_str!("back.svg"))` is a constant. The text engine keeps a
 font of the icons it was asked for, each as wide and as tall as the text is large. `icon(BACK)` is a
 text element that shows one:
 
 - It is drawn once for each size, into the atlas, and shown in the draw call of the text around it.
-- `color` and `font_size` are those of a text. The icon and its color may be closures, and a change of
-  either changes one glyph of the scene.
+- `color` and `font_size` are those of a text. The icon and its color may be closures, and a change
+  of either changes one glyph of the scene.
 - It grows with the text size the user asks for, and is drawn again when an element is enlarged.
 - All that is painted in the SVG is in the one color. Opacity stays.
 
-**An SVG is also an image.** `image(...)` takes one as it takes a PNG, and paints it in its own colors
-on a worker thread, as large as its box in pixels. It is made anew for a larger box, where a PNG
-would be stretched.
+**An SVG is also an image.** `image(...)` takes one as it takes a PNG, and paints it in its own
+colors on a worker thread, as large as its box in pixels. It is made anew for a larger box, where a
+PNG would be stretched.
 
 **The part of SVG that is read** is what sets of icons, logos and the tools that export them use:
-paths, circles, ellipses, rectangles, lines and polygons; groups, transforms and `use`; fills and
-strokes with caps, joins and miters; both fill rules; opacity; linear and radial gradients that may
-take from one another; `style`, and classes in a `<style>`. What is broken is read as far as it goes.
-Groups are read 48 deep and 20,000 tags are drawn at most, whatever names itself.
+paths, circles, ellipses, rectangles, lines and polygons; groups, transforms, `use`, and drawings
+and symbols with a view box of their own; fills and strokes with caps, joins, miters and dashes;
+both fill rules; opacity, clips and masks; linear and radial gradients that may take from one
+another; lengths in percentages; the colors of CSS; `style`, and the rules of a `<style>` for a tag,
+a class or an `id`. What is broken is read as far as it goes. Groups are read 48 deep, and 20,000
+tags and a million steps of a path or dashes are drawn at most, whatever names itself.
 
 ## Alternatives Considered
 
@@ -54,28 +75,51 @@ Groups are read 48 deep and 20,000 tags are drawn at most, whatever names itself
 - **A macro that reads the SVG as the app is built.** It takes 6 µs to read an icon, once.
 - **An icon as a path the GPU fills or a distance field.** The first takes a pipeline and draw calls
   that text does not need. The second rounds corners, or takes three channels and a tool.
-- **The outline of a stroke as one contour on each side.** It has fewer edges. The inner side crosses
-  itself at sharp corners and tight curves, where it goes around the other way and cuts holes.
+- **The outline of a stroke as one contour on each side.** The inner side crosses itself at sharp
+  corners and tight curves, where it goes around the other way and cuts holes. It is what a stretch
+  without either has.
+- **Every clip as a stencil.** Of the 53 clips and masks in the drawings below, 35 hide nothing, 4
+  are boxes and only 14 need a stencil.
+- **A canvas of coverage alone for icons with groups.** It takes a quarter of the memory for what is
+  done once for each icon and size, and a second painter.
 - **The systems' own icons, as SF Symbols.** Their license keeps them on Apple's systems.
 
 ## Consequences
 
-628 icons were drawn at 48 pixels here and by macOS 26.6.2 (`NSImage`): the ones of Chrome's
-developer tools and of pdf.js, and those Apple's maps show. Half differ by less than 0.13% of the ink
-and nine in ten by less than 0.5%. 659 drawings in their colors at 96 pixels: 0.02% and 0.23%. In what
-differs more, macOS leaves out opacity where no fill is written, or misplaces a `use`; or the SVG has
-a mask or a filter, which are not read here.
+659 drawings, the ones of Chrome's developer tools and of pdf.js, those Apple's maps show and logos
+of packages, were painted at 96 pixels here, by Chrome 159 and by macOS 26.6.2 (`NSImage`). How much
+they differ, as a part of the ink:
 
-Reading an icon takes 6 µs and drawing it 10 µs, at 48 pixels on a MacBook M4. A drawing in colors
-takes 38 µs, both together, at 96.
+|                       | Median | 90 in 100 | 95 in 100 | More than 1% |
+| --------------------- | ------ | --------- | --------- | ------------ |
+| From Chrome, in 1.0   | 0.26%  | 0.63%     | 1.35%     | 41 drawings  |
+| From Chrome, in 1.1   | 0.26%  | 0.60%     | 0.88%     | 26           |
+| From macOS, in 1.0    | 0.02%  | 0.23%     | 3.73%     | 50           |
+| From macOS, in 1.1    | 0.02%  | 0.15%     | 0.69%     | 29           |
+
+What still differs has text, an animation, a filter or a blend mode, which are not read here; or
+macOS draws it unlike Chrome, as masks of alpha. 63 small drawings, one for each thing that is read,
+differ from Chrome by less than 1%, but for dashes on curves, whose length Chrome measures with less
+care, and dots with square ends, which it does not turn with the line.
+
+As icons, 628 of them differ from macOS by 0.13% at the median and 0.47% in nine of ten.
+
+Reading an icon takes 4.2 µs and drawing it 4.8 µs, at 48 pixels on a MacBook M4; one of lines, 7
+and 15 µs. A drawing in colors takes 6 and 17 µs at 96.
 
 Glyphs come out as before, texel by texel, in the same 2.5 µs each.
 
-The library of `examples/mail`, which now has four icons, went from 2,649,896 to 2,707,352 bytes, and
-from 1,000,156 to 1,023,896 compressed.
+The library of `examples/mail`, which now has four icons, went from 2,649,896 to 2,707,352 bytes,
+and from 1,000,156 to 1,023,896 compressed.
 
-Masks, clips that are not the whole box, filters, patterns, dashes and text in an SVG are left out. A
-mask that cuts something leaves it whole.
+Lines cost less than before, for a stretch without corners is one outline and an icon of many lines
+is swept once for each of them only where it is: 15 µs and not 63, in the drawings that have lines.
+
+The library of `examples/mail` for Android went from 3,151,776 to 3,206,816 bytes with groups,
+dashes and the colors and rules of CSS, and from 1,684,537 to 1,715,679 compressed.
+
+Filters, blend modes, patterns, markers, pictures and text in an SVG are left out, and so are
+animations. A shadow made with a filter does not show.
 
 An icon as large as a screen is a mask in the atlas as large as that. Such a drawing is an image.
 
