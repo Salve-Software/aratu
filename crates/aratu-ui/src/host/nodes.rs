@@ -47,14 +47,14 @@ pub(super) struct Nodes {
     pub(super) free: Vec<usize>,
     pub(super) freed_count: usize,
     pub(super) sparse_since: Option<Instant>,
-    pub(super) measured: FxHashMap<usize, Signal<[f32; 2]>>,
+    pub(super) measured: FxHashMap<usize, Vec<Signal<[f32; 2]>>>,
 }
 
 impl Host {
     pub(super) fn changed_sizes(&self) -> Vec<(Signal<[f32; 2]>, [f32; 2])> {
-        let sizes = self.nodes.measured.iter().map(|(node, told)| {
+        let sizes = self.nodes.measured.iter().flat_map(|(node, told)| {
             let Rect { w, h, .. } = self.nodes.frames[*node];
-            (*told, [w, h])
+            told.iter().map(move |told| (*told, [w, h]))
         });
         let is_new = |(told, size): &(Signal<[f32; 2]>, [f32; 2])| {
             told.is_alive() && told.get_untracked() != *size

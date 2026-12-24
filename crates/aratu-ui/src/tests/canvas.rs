@@ -105,6 +105,21 @@ fn only_what_is_drawn_takes_memory_and_only_while_it_is_near_sight() {
 }
 
 #[test]
+fn the_app_can_measure_a_canvas_which_still_knows_its_own_size() {
+    let size = signal([0.0; 2]);
+    let mut app = show(move || {
+        let square = canvas(|canvas| {
+            let [width, height] = canvas.size();
+            let whole = Rect::new(0.0, 0.0, width, height);
+            canvas.fill(&Path::rect(whole), RED);
+        });
+        square.measure(size)
+    });
+    assert_eq!(size.get(), [60.0, 40.0]);
+    assert_eq!(at(&mut app, [55.0, 35.0]), RED.0);
+}
+
+#[test]
 fn a_part_that_moves_leaves_the_rest_as_if_it_were_drawn_anew() {
     let chart = |canvas: &mut Canvas, at: f32| {
         let points = (0..=12).map(|step| [step as f32 * 5.0, 20.0 + 15.0 * (step as f32).sin()]);

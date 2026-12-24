@@ -23,7 +23,7 @@ pub(crate) struct Handlers {
     pub(crate) touch: Option<TouchHandler>,
     pub(crate) step: Option<StepHandler>,
     pub(crate) reference: Option<ElementRef>,
-    pub(crate) measured: Option<Signal<[f32; 2]>>,
+    pub(crate) measured: Vec<Signal<[f32; 2]>>,
     pub(crate) contains_drags: bool,
 }
 
@@ -42,7 +42,7 @@ impl Handlers {
 impl Element {
     /// Tells a signal the size that the layout gives the element, in points.
     pub fn measure(mut self, size: Signal<[f32; 2]>) -> Self {
-        self.handlers.get_or_insert_default().measured = Some(size);
+        self.handlers.get_or_insert_default().measured.push(size);
         self
     }
 

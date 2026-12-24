@@ -317,8 +317,8 @@ impl Host {
         if let Some(reference) = handlers.reference {
             reference.set(self.node_ref(node));
         }
-        if let Some(size) = handlers.measured {
-            self.nodes.measured.insert(node, size);
+        if !handlers.measured.is_empty() {
+            self.nodes.measured.insert(node, handlers.measured);
         }
     }
 
