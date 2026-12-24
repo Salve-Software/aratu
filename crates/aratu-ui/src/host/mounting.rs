@@ -5,7 +5,7 @@ use std::rc::Rc;
 use aratu_reactive::{Signal, owner};
 use aratu_scene::Scene;
 
-use super::bindings::{Binding, ReactiveMotion, bind};
+use super::bindings::{Binding, Motion, bind};
 use super::drafts::{DraftState, RareParts};
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
@@ -246,46 +246,46 @@ impl Host {
                 slide: [0.0, 0.0],
             });
         }
-        let mut motion = ReactiveMotion::default();
+        let mut motions = Vec::new();
         match spec.offset {
             Some(Prop::Fixed(by)) => self.panes[own].offset = by,
-            Some(Prop::Reactive(by)) => motion.offset = Some(by),
+            Some(Prop::Reactive(by)) => motions.push(Motion::Offset(by)),
             None => {}
         }
         match spec.opacity {
             Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
-            Some(Prop::Reactive(opacity)) => motion.opacity = Some(opacity),
+            Some(Prop::Reactive(opacity)) => motions.push(Motion::Opacity(opacity)),
             None => {}
         }
         match spec.scale {
             Some(Prop::Fixed(by)) => self.set_scale(own, by),
-            Some(Prop::Reactive(by)) => motion.scale = Some(by),
+            Some(Prop::Reactive(by)) => motions.push(Motion::Scale(by)),
             None => {}
         }
         match spec.rotation {
             Some(Prop::Fixed(radians)) => self.set_rotation(own, radians),
-            Some(Prop::Reactive(radians)) => motion.rotation = Some(radians),
+            Some(Prop::Reactive(radians)) => motions.push(Motion::Rotation(radians)),
             None => {}
         }
         match spec.slide {
             Some(Prop::Fixed(by)) => self.set_slide(own, by),
-            Some(Prop::Reactive(by)) => motion.slide = Some(by),
+            Some(Prop::Reactive(by)) => motions.push(Motion::Slide(by)),
             None => {}
         }
         if let Some(by) = spec.stretch {
-            motion.stretch = Some(Box::new(move || by.map(Signal::get)));
+            motions.push(Motion::Stretch(Box::new(move || by.map(Signal::get))));
         }
-        motion.closed = spec.closed;
+        motions.extend(spec.closed.map(Motion::Closed));
         if let Some(shared) = spec.shared {
             let (away, follows) = (shared.away, shared.follows);
-            motion.progress = Some(Box::new(move || {
+            motions.push(Motion::Progress(Box::new(move || {
                 let there = |all: &Rc<[Presence]>| all.iter().map(Presence::read).product::<f32>();
                 (1.0 - away.get()) * follows.with(there)
-            }));
+            })));
             self.add_shared_element(node, shared, bindings);
         }
-        if !motion.is_empty() {
-            bindings.push(Binding::Motion(own, Rc::new(motion)));
+        if !motions.is_empty() {
+            bindings.push(Binding::Motions(own, motions.into()));
         }
         own
     }

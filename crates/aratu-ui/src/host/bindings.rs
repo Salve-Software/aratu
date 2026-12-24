@@ -33,34 +33,48 @@ pub(super) enum Binding {
     Position(usize, Signal<f64>),
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
-    Motion(usize, Rc<ReactiveMotion>),
+    Motions(usize, Rc<[Motion]>),
     SharedKey(usize, Box<dyn Fn() -> u64>),
 }
 
-#[derive(Default)]
-pub(super) struct ReactiveMotion {
-    pub(super) offset: Option<Box<dyn Fn() -> [f32; 2]>>,
-    pub(super) opacity: Option<Box<dyn Fn() -> f32>>,
-    pub(super) scale: Option<Box<dyn Fn() -> f32>>,
-    pub(super) rotation: Option<Box<dyn Fn() -> f32>>,
-    pub(super) slide: Option<Box<dyn Fn() -> [f32; 2]>>,
-    pub(super) stretch: Option<Box<dyn Fn() -> [f32; 2]>>,
-    pub(super) closed: Option<Box<dyn Fn() -> f32>>,
-    pub(super) lag: Option<Signal<f32>>,
-    pub(super) progress: Option<Box<dyn Fn() -> f32>>,
+pub(super) enum Motion {
+    Offset(Box<dyn Fn() -> [f32; 2]>),
+    Opacity(Box<dyn Fn() -> f32>),
+    Scale(Box<dyn Fn() -> f32>),
+    Rotation(Box<dyn Fn() -> f32>),
+    Slide(Box<dyn Fn() -> [f32; 2]>),
+    Stretch(Box<dyn Fn() -> [f32; 2]>),
+    Closed(Box<dyn Fn() -> f32>),
+    Lag(Signal<f32>),
+    Progress(Box<dyn Fn() -> f32>),
 }
 
-impl ReactiveMotion {
-    pub(super) fn is_empty(&self) -> bool {
-        self.offset.is_none()
-            && self.opacity.is_none()
-            && self.scale.is_none()
-            && self.rotation.is_none()
-            && self.slide.is_none()
-            && self.stretch.is_none()
-            && self.closed.is_none()
-            && self.lag.is_none()
-            && self.progress.is_none()
+#[derive(Clone, Copy)]
+pub(super) enum Pose {
+    Offset([f32; 2]),
+    Opacity(f32),
+    Scale(f32),
+    Rotation(f32),
+    Slide([f32; 2]),
+    Stretch([f32; 2]),
+    Closed(f32),
+    Lag(f32),
+    Progress(f32),
+}
+
+impl Motion {
+    pub(super) fn read(&self) -> Pose {
+        match self {
+            Self::Offset(by) => Pose::Offset(by()),
+            Self::Opacity(opacity) => Pose::Opacity(opacity()),
+            Self::Scale(by) => Pose::Scale(by()),
+            Self::Rotation(radians) => Pose::Rotation(radians()),
+            Self::Slide(by) => Pose::Slide(by()),
+            Self::Stretch(by) => Pose::Stretch(by()),
+            Self::Closed(part) => Pose::Closed(part()),
+            Self::Lag(by) => Pose::Lag(by.get()),
+            Self::Progress(progress) => Pose::Progress(progress()),
+        }
     }
 }
 
@@ -151,7 +165,7 @@ pub(super) fn bind(bindings: Vec<Binding>) {
                 let list = list();
                 with(|host| host.set_list(pane, list));
             }),
-            Binding::Motion(pane, motion) => bind_motion(pane, motion),
+            Binding::Motions(pane, motions) => bind_motions(pane, motions),
             Binding::SharedKey(node, read) => effect(move || {
                 let key = read();
                 with(|host| host.set_shared_key(node, key));
@@ -160,12 +174,14 @@ pub(super) fn bind(bindings: Vec<Binding>) {
     }
 }
 
-fn bind_motion(pane: usize, motion: Rc<ReactiveMotion>) -> Effect {
-    let moving = Rc::clone(&motion);
+fn bind_motions(pane: usize, motions: Rc<[Motion]>) -> Effect {
+    let moving = Rc::clone(&motions);
     let effect = effect(move || {
-        let pose = moving.read();
-        with(|host| host.apply_motion(pane, &pose));
+        for motion in &*moving {
+            let pose = motion.read();
+            with(|host| host.pose(pane, pose));
+        }
     });
-    with(|host| host.set_motion(pane, effect, motion));
+    with(|host| host.set_motions(pane, effect, motions));
     effect
 }

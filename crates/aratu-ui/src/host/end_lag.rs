@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use aratu_reactive::{Signal, signal, unowned};
 
-use super::bindings::{Binding, ReactiveMotion, bind};
+use super::bindings::{Binding, Motion, bind};
 use super::elastic::Elastic;
 use super::layout_animation::SpringStart;
 use super::panes::Pane;
@@ -90,11 +90,7 @@ fn lag_of(pane: usize) -> Signal<f32> {
     }
     let make = || {
         let lag = signal(0.0);
-        let motion = ReactiveMotion {
-            lag: Some(lag),
-            ..ReactiveMotion::default()
-        };
-        bind(vec![Binding::Motion(pane, Rc::new(motion))]);
+        bind(vec![Binding::Motions(pane, Rc::new([Motion::Lag(lag)]))]);
         lag
     };
     let signal = match owner {

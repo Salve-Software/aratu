@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Rect, Scene, Track};
 
-use super::bindings::ReactiveMotion;
+use super::bindings::{Motion, Pose};
 use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
@@ -22,36 +22,7 @@ const UNSEEN_LOOP_SPAN: Duration = Duration::from_hours(1);
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
 
-#[derive(Clone, Copy, Default)]
-pub(super) struct MotionValues {
-    offset: Option<[f32; 2]>,
-    opacity: Option<f32>,
-    scale: Option<f32>,
-    rotation: Option<f32>,
-    slide: Option<[f32; 2]>,
-    stretch: Option<[f32; 2]>,
-    closed: Option<f32>,
-    lag: Option<f32>,
-    progress: Option<f32>,
-}
-
-impl ReactiveMotion {
-    pub(super) fn read(&self) -> MotionValues {
-        MotionValues {
-            offset: self.offset.as_ref().map(|by| by()),
-            opacity: self.opacity.as_ref().map(|opacity| opacity()),
-            scale: self.scale.as_ref().map(|by| by()),
-            rotation: self.rotation.as_ref().map(|radians| radians()),
-            slide: self.slide.as_ref().map(|by| by()),
-            stretch: self.stretch.as_ref().map(|by| by()),
-            closed: self.closed.as_ref().map(|part| part()),
-            lag: self.lag.map(Signal::get),
-            progress: self.progress.as_ref().map(|progress| progress()),
-        }
-    }
-}
-
-type MovingPane = (usize, Rc<ReactiveMotion>);
+type MovingPane = (usize, Rc<[Motion]>);
 
 struct PanePath {
     pane: usize,
@@ -63,8 +34,8 @@ struct PanePath {
 
 #[derive(Default)]
 pub(super) struct Motions {
-    pub(super) by_pane: Vec<Option<(Effect, Rc<ReactiveMotion>)>>,
-    pub(super) baked: Vec<(usize, Rc<ReactiveMotion>)>,
+    pub(super) by_pane: Vec<Option<(Effect, Rc<[Motion]>)>>,
+    pub(super) baked: Vec<MovingPane>,
     pub(super) glides: Vec<Glide>,
     pub(super) may_retry: bool,
     pub(super) skip_frames: u8,
@@ -72,48 +43,32 @@ pub(super) struct Motions {
 }
 
 impl Host {
-    pub(super) fn apply_motion(&mut self, pane: usize, values: &MotionValues) {
-        if let Some(by) = values.offset {
-            self.set_offset(pane, by);
-        }
-        if let Some(opacity) = values.opacity {
-            self.set_opacity(pane, opacity);
-        }
-        if let Some(by) = values.scale {
-            self.set_scale(pane, by);
-        }
-        if let Some(radians) = values.rotation {
-            self.set_rotation(pane, radians);
-        }
-        if let Some(by) = values.slide {
-            self.set_slide(pane, by);
-        }
-        if let Some(by) = values.stretch {
-            self.set_stretch(pane, by);
-        }
-        if let Some(part) = values.closed {
-            self.set_closed(pane, part);
-        }
-        if let Some(by) = values.lag {
-            self.set_lag(pane, by);
-        }
-        if let Some(progress) = values.progress {
-            self.set_progress(pane, progress);
+    pub(super) fn pose(&mut self, pane: usize, pose: Pose) {
+        match pose {
+            Pose::Offset(by) => self.set_offset(pane, by),
+            Pose::Opacity(opacity) => self.set_opacity(pane, opacity),
+            Pose::Scale(by) => self.set_scale(pane, by),
+            Pose::Rotation(radians) => self.set_rotation(pane, radians),
+            Pose::Slide(by) => self.set_slide(pane, by),
+            Pose::Stretch(by) => self.set_stretch(pane, by),
+            Pose::Closed(part) => self.set_closed(pane, part),
+            Pose::Lag(by) => self.set_lag(pane, by),
+            Pose::Progress(progress) => self.set_progress(pane, progress),
         }
     }
 
-    pub(super) fn set_motion(&mut self, pane: usize, effect: Effect, motion: Rc<ReactiveMotion>) {
+    pub(super) fn set_motions(&mut self, pane: usize, effect: Effect, motions: Rc<[Motion]>) {
         if self.motions.by_pane.len() <= pane {
             self.motions.by_pane.resize_with(pane + 1, || None);
         }
-        self.motions.by_pane[pane] = Some((effect, motion));
+        self.motions.by_pane[pane] = Some((effect, motions));
     }
 
     fn moving_pane(&self, reader: Effect) -> Option<MovingPane> {
         let mut motions = self.motions.by_pane.iter().enumerate();
         motions.find_map(|(pane, kept)| {
-            let (effect, motion) = kept.as_ref()?;
-            (*effect == reader).then(|| (pane, Rc::clone(motion)))
+            let (effect, motions) = kept.as_ref()?;
+            (*effect == reader).then(|| (pane, Rc::clone(motions)))
         })
     }
 
@@ -143,15 +98,14 @@ impl Host {
 
     fn record_step(
         &mut self,
-        moving: &[MovingPane],
-        values: &[MotionValues],
+        poses: &[(usize, Pose)],
         paths: &mut [PanePath],
         now: Instant,
         at_rest: bool,
     ) {
         let scale = self.view.2;
-        for ((pane, _), values) in moving.iter().zip(values) {
-            self.apply_motion(*pane, values);
+        for (pane, pose) in poses {
+            self.pose(*pane, *pose);
         }
         for path in paths {
             let viewport = self.resolve_pane(path.pane, scale, at_rest);
@@ -267,6 +221,15 @@ fn moving_panes(
     Some(moving)
 }
 
+fn read_poses(moving: &[MovingPane], poses: &mut Vec<(usize, Pose)>) {
+    poses.clear();
+    untrack(|| {
+        for (pane, motions) in moving {
+            poses.extend(motions.iter().map(|motion| (*pane, motion.read())));
+        }
+    });
+}
+
 pub(crate) fn bake(scene: &mut Scene) -> bool {
     let trajectories = animation::trajectories();
     let Some(scrolling) = with(|host| host.can_bake().then(|| host.panes_with_inertia()).flatten())
@@ -321,6 +284,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     for path in &mut paths {
         path.placements.reserve_exact(last as usize + 1);
     }
+    let mut poses = Vec::new();
     for step in 0..=last {
         for ((signal, trajectory, elapsed), durations) in trajectories.iter().zip(&mut durations) {
             let sample = trajectory.sample_shared(elapsed + after(step), &mut responses);
@@ -332,10 +296,9 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         for (position, scrolled) in with(|host| host.place_glides(&glides, step)) {
             position.set_untracked(scrolled);
         }
-        let read = |(_, motion): &MovingPane| untrack(|| motion.read());
-        let values: Vec<MotionValues> = moving.iter().map(read).collect();
+        read_poses(&moving, &mut poses);
         let now = start + BAKE_STEP * step;
-        with(|host| host.record_step(&moving, &values, &mut paths, now, step == last));
+        with(|host| host.record_step(&poses, &mut paths, now, step == last));
     }
     let only_loops = trajectories
         .iter()
@@ -395,14 +358,18 @@ pub(crate) fn unbake_at(now: Instant) {
     for (position, scrolled) in with(|host| host.unbake_glides(now)) {
         position.set_untracked(scrolled);
     }
-    for (pane, motion) in with(|host| std::mem::take(&mut host.motions.baked)) {
-        let values = untrack(|| motion.read());
-        with(|host| {
+    let mut poses = Vec::new();
+    read_poses(
+        &with(|host| std::mem::take(&mut host.motions.baked)),
+        &mut poses,
+    );
+    with(|host| {
+        for (pane, pose) in poses {
             if host.motions.by_pane.get(pane).is_some_and(Option::is_some) {
-                host.apply_motion(pane, &values);
+                host.pose(pane, pose);
                 host.pending.scroll = true;
             }
-        });
-    }
+        }
+    });
     with(Host::place_shared_elements_now);
 }
