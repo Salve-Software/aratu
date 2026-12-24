@@ -21,6 +21,8 @@ use crate::{Backend, Error};
 const ACQUIRE_ATTEMPTS: usize = 3;
 const BUFFERS_AHEAD: usize = 4;
 const REST_AFTER: Duration = Duration::from_secs(1);
+const PAUSE: Duration = Duration::from_millis(100);
+const PIXELS_THAT_LEAVE_UNUSED_MEMORY: u64 = 300_000;
 const START_POLL: Duration = Duration::from_millis(2);
 
 type Started = Result<Box<QuadRenderer>, aratu_vulkan::Error>;
@@ -48,6 +50,7 @@ pub(super) struct Canvas {
     clear: Rgba,
     drawn_at: Instant,
     has_rested: bool,
+    has_unused_memory: bool,
 }
 
 fn start_vulkan() -> Started {
@@ -78,6 +81,7 @@ impl Canvas {
             clear: Rgba::TRANSPARENT,
             drawn_at: Instant::now(),
             has_rested: false,
+            has_unused_memory: false,
         }
     }
 
@@ -257,10 +261,12 @@ impl Canvas {
             }
             return Ok(with);
         }
-        if drawn.and_then(|_| tree.show()).is_err() {
+        let shown = drawn.and_then(|work| tree.show().map(|()| work));
+        let Ok(work) = shown else {
             self.hand_over_to(start_vulkan()?)?;
             return Ok(with);
-        }
+        };
+        self.has_unused_memory |= work.pixels >= PIXELS_THAT_LEAVE_UNUSED_MEMORY;
         self.load.add(began, began.elapsed());
         if matches!(with, KeyboardSync::None) {
             self.start_vulkan_if_needed()?;
@@ -311,6 +317,7 @@ impl Canvas {
         tree.clear();
         lock(&self.shared.screen).swapchain = Some(swapchain);
         self.vulkan = Vulkan::Drawing(quads);
+        self.has_unused_memory = true;
         Ok(())
     }
 
@@ -372,7 +379,7 @@ impl Canvas {
         }
         let left = REST_AFTER.saturating_sub(self.drawn_at.elapsed());
         if !left.is_zero() {
-            return Ok(Some(left));
+            return Ok(Some(self.release_memory_in_a_pause().unwrap_or(left)));
         }
         if !std::mem::replace(&mut self.has_rested, true) {
             tree.rest()?;
@@ -382,9 +389,23 @@ impl Canvas {
         Ok(None)
     }
 
+    fn release_memory_in_a_pause(&mut self) -> Option<Duration> {
+        if !self.has_unused_memory {
+            return None;
+        }
+        let left = PAUSE.saturating_sub(self.drawn_at.elapsed());
+        if left.is_zero() {
+            self.has_unused_memory = false;
+            release_unused_memory();
+            return None;
+        }
+        Some(left)
+    }
+
     fn come_back_when_calm(&mut self) -> Result<Option<Duration>, Error> {
-        if !self.native_views.is_empty() || self.is_window_read {
-            return Ok(None);
+        let pause = self.release_memory_in_a_pause();
+        if pause.is_some() || !self.native_views.is_empty() || self.is_window_read {
+            return Ok(pause);
         }
         let left = (self.load.rest_needed()).saturating_sub(self.drawn_at.elapsed());
         if left.is_zero() {
