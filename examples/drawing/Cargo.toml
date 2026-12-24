@@ -1,0 +1,19 @@
+[package]
+name = "drawing"
+description = "A chart to read with a finger, rings that fill and a place to sign, drawn by the app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu]
+name = "Aratu Drawing"
+identifier = "dev.aratu.drawing"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
+
+[dependencies]
+aratu.workspace = true
+support = { path = "../support" }
+
+[lints]
+workspace = true

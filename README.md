@@ -110,6 +110,7 @@ cargo run --release -p list        # 10,000 rows; -- --help for the other kinds 
 cargo run --release -p chat        # a conversation, over a keyboard that is dragged away
 cargo run --release -p gallery     # pictures that fly from a grid to a screen and back
 cargo run --release -p photo       # a picture to zoom; -- --file photo.jpg for yours
+cargo run --release -p drawing     # a chart to read with a finger, rings and a place to sign
 cargo run --release -p search      # filters 100,000 names as you type
 cargo run --release -p tasks       # a to-do list with swipe to delete
 cargo run --release -p shopping    # the app of the guide
