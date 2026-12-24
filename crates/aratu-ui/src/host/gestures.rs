@@ -18,7 +18,7 @@ use super::scrolling::WheelRun;
 use super::{Host, with};
 use drags::{Drag, DragOutcome, DragTarget};
 use handlers::{GestureEvents, call, dispatch, press_outside, set_pressed, tap_at, tappable_at};
-use pans::{Pan, PanPhase};
+use pans::{Pan, PanPhase, PanTarget};
 use targets::{PressStreak, PressTargets, TapPosition};
 use touches::TouchPhase;
 
@@ -80,7 +80,7 @@ pub(super) struct Pointers {
 struct TapOutcome {
     lifted: LiftOutcome,
     aim: PressTargets,
-    panned: Option<(NodeRef, Pan)>,
+    panned: Option<(PanTarget, Pan)>,
     twice: Option<(NodeRef, TapPosition)>,
 }
 
@@ -263,14 +263,16 @@ pub(crate) fn fire_long_presses(now: f64) -> bool {
             (finger.drag, finger.selects) = (None, true);
             host.long_press_text(field.node, aim.start);
         }
-        host.pointers.fingers.insert(index, finger);
         let element = aim.long_press.filter(|_| is_due(&aim.long_press));
-        Some((element.map(|(target, _)| target), aim.press))
+        let element = element.map(|(target, _)| target);
+        let dragged = element.and_then(|element| host.drag_after_hold(&mut finger, element, now));
+        host.pointers.fingers.insert(index, finger);
+        Some((element, aim.press, dragged))
     });
-    let Some((target, pressed)) = held else {
+    let Some((target, pressed, dragged)) = held else {
         return false;
     };
-    set_pressed(pressed, false);
+    dispatch(GestureEvents::of_finger(pressed, dragged));
     if let Some(target) = target {
         call(
             target,
@@ -346,8 +348,8 @@ impl Host {
         events.released[second] = std::mem::take(&mut finger.aim).press;
         let drag = finger.drag.take();
         let panned = drag.as_ref().and_then(|drag| match drag.target {
-            Some(DragTarget::Pan(target)) if self.is_alive(target) => {
-                let mut pan = self.pan(PanPhase::Released, target, drag, now);
+            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
+                let mut pan = self.pan(PanPhase::Released, target.element, drag, now);
                 pan.speed = [0.0, 0.0];
                 Some((target, pan))
             }

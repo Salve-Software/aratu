@@ -7,7 +7,7 @@ use crate::element_ref::ElementRef;
 use crate::host::gestures::handlers::{
     NamedAction, PositionedTapHandler, PressHandler, StepHandler, TapHandler,
 };
-use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
+use crate::host::gestures::pans::{Pan, PanAxis, PanHandler, PanSpec};
 use crate::host::gestures::targets::TapPosition;
 use crate::host::gestures::touches::{Touch, TouchHandler};
 use crate::host::pinches::{Pinch, PinchHandler};
@@ -20,6 +20,7 @@ pub(crate) struct Handlers {
     pub(crate) long_press: Option<TapHandler>,
     pub(crate) double_tap: Option<PositionedTapHandler>,
     pub(crate) pan: Option<PanSpec>,
+    pub(crate) held_pan: Option<PanHandler>,
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) touch: Option<TouchHandler>,
     pub(crate) step: Option<StepHandler>,
@@ -37,6 +38,7 @@ impl Handlers {
             || self.long_press.is_some()
             || self.double_tap.is_some()
             || self.pan.is_some()
+            || self.held_pan.is_some()
             || self.pinch.is_some()
             || self.touch.is_some()
     }
@@ -109,6 +111,13 @@ impl Element {
             when: Box::new(when),
             handler: Box::new(handler),
         });
+        self
+    }
+
+    /// Called while a finger that was held on the element for half a second drags it, from the moment
+    /// that it was, and nothing scrolls. A mouse does not have to wait.
+    pub fn on_held_pan(mut self, handler: impl FnMut(Pan) + 'static) -> Self {
+        self.handlers.get_or_insert_default().held_pan = Some(Box::new(handler));
         self
     }
 

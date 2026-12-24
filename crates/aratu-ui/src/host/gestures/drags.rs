@@ -1,11 +1,13 @@
 //! Drags: a pointer that moved past the slop scrolls a pane or pans an element.
 
 use aratu_layout::Axis;
+use aratu_shell::Pointer;
 
 use super::Finger;
-use super::pans::{Pan, PanPhase};
+use super::pans::{Pan, PanPhase, PanTarget};
 use crate::element::lists::KeyboardDismiss;
 use crate::host::Host;
+use crate::host::gestures::handlers::GestureHandlers;
 use crate::host::nodes::NodeRef;
 
 pub(crate) const SLOP: f32 = 10.0;
@@ -16,7 +18,7 @@ const MIN_PAGE_FLING_SPEED: f32 = 300.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DragTarget {
     Pane(usize),
-    Pan(NodeRef),
+    Pan(PanTarget),
 }
 
 pub(crate) struct Drag {
@@ -33,7 +35,7 @@ pub(crate) struct Drag {
 pub(crate) enum DragOutcome {
     Nothing,
     Dragged,
-    Panned(NodeRef, Pan),
+    Panned(PanTarget, Pan),
 }
 
 pub(crate) fn is_past_slop(from: [f32; 2], to: [f32; 2]) -> bool {
@@ -83,8 +85,12 @@ impl Host {
         now: f64,
     ) -> (Option<Drag>, bool) {
         let pane = touch.then(|| self.pane_around(hit)).flatten();
-        let pans = &self.handlers.pans;
-        let pans = self.ancestors(hit).any(|node| pans.contains_key(&node));
+        let GestureHandlers {
+            pans, held_pans, ..
+        } = &self.handlers;
+        let is_dragged =
+            |node: usize| pans.contains_key(&node) || (!touch && held_pans.contains_key(&node));
+        let pans = self.ancestors(hit).any(is_dragged);
         let drag = (pane.is_some() || pans).then(|| Drag {
             hit,
             pane,
@@ -121,7 +127,10 @@ impl Host {
         for node in self.ancestors(hit) {
             let pan = self.handlers.pans.get(&node);
             if pan.is_some_and(|pan| pan.accepts(travel)) {
-                return Some(DragTarget::Pan(self.node_ref(node)));
+                return Some(DragTarget::Pan(PanTarget {
+                    element: self.node_ref(node),
+                    was_held: false,
+                }));
             }
             let scrolled = self.scroll_along(node, axis).filter(|_| pane.is_some());
             let can_move = |pane: &usize| {
@@ -178,7 +187,9 @@ impl Host {
                 finger.drag = Some(drag);
                 return DragOutcome::Nothing;
             }
-            let Some(follower) = self.free_drag_target(&drag, to) else {
+            let follower = self.free_drag_target(&drag, to);
+            let follower = follower.or_else(|| self.held_target(finger));
+            let Some(follower) = follower else {
                 return match drag.pane {
                     Some(_) => DragOutcome::Dragged,
                     None => DragOutcome::Nothing,
@@ -202,13 +213,52 @@ impl Host {
                 self.drag_by(pane, by);
                 DragOutcome::Dragged
             }
-            Some(DragTarget::Pan(target)) if self.is_alive(target) => {
-                DragOutcome::Panned(target, self.pan(PanPhase::Moved, target, &drag, now))
+            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
+                let moved = self.pan(PanPhase::Moved, target.element, &drag, now);
+                DragOutcome::Panned(target, moved)
             }
             _ => return DragOutcome::Dragged,
         };
         finger.drag = Some(drag);
         moved
+    }
+
+    // What a finger drags once it was held, a mouse drags at once.
+    fn held_target(&self, finger: &Finger) -> Option<DragTarget> {
+        let hit = finger.hit.filter(|_| finger.pointer == Pointer::Mouse);
+        let element = self.handler_node(hit?, &self.handlers.held_pans)?;
+        let target = PanTarget {
+            element,
+            was_held: true,
+        };
+        Some(DragTarget::Pan(target))
+    }
+
+    pub(crate) fn drag_after_hold(
+        &mut self,
+        finger: &mut Finger,
+        element: NodeRef,
+        now: f64,
+    ) -> Option<(PanTarget, Pan)> {
+        if !self.handlers.held_pans.contains_key(&element.node) {
+            return None;
+        }
+        let target = PanTarget {
+            element,
+            was_held: true,
+        };
+        let drag = Drag {
+            hit: finger.hit,
+            pane: None,
+            down: finger.at,
+            origin: finger.at,
+            last: finger.at,
+            target: Some(DragTarget::Pan(target)),
+            trail: vec![(now, finger.at)],
+        };
+        let began = self.pan(PanPhase::Moved, element, &drag, now);
+        finger.drag = Some(drag);
+        Some((target, began))
     }
 
     fn release_scroll(&mut self, pane: usize, drag: &Drag, now: f64) -> bool {
@@ -238,13 +288,13 @@ impl Host {
         &mut self,
         drag: Option<Drag>,
         now: f64,
-    ) -> (bool, Option<(NodeRef, Pan)>) {
+    ) -> (bool, Option<(PanTarget, Pan)>) {
         let Some(drag) = drag else {
             return (false, None);
         };
         match drag.target {
-            Some(DragTarget::Pan(target)) if self.is_alive(target) => {
-                let released = self.pan(PanPhase::Released, target, &drag, now);
+            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
+                let released = self.pan(PanPhase::Released, target.element, &drag, now);
                 (false, Some((target, released)))
             }
             Some(DragTarget::Pane(pane)) => (self.release_scroll(pane, &drag, now), None),
@@ -252,13 +302,13 @@ impl Host {
         }
     }
 
-    pub(crate) fn drag_cancel(&mut self, drag: Option<Drag>) -> (bool, Option<(NodeRef, Pan)>) {
+    pub(crate) fn drag_cancel(&mut self, drag: Option<Drag>) -> (bool, Option<(PanTarget, Pan)>) {
         let Some(drag) = drag else {
             return (false, None);
         };
         match drag.target {
-            Some(DragTarget::Pan(target)) if self.is_alive(target) => {
-                let cancelled = self.pan(PanPhase::Cancelled, target, &drag, 0.0);
+            Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
+                let cancelled = self.pan(PanPhase::Cancelled, target.element, &drag, 0.0);
                 (false, Some((target, cancelled)))
             }
             Some(DragTarget::Pane(pane)) => {

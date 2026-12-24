@@ -313,3 +313,61 @@ fn a_panned_element_that_leaves_lets_go_of_the_finger() {
 
     assert_eq!(moves(&seen), [(PanPhase::Moved, [0.0, 0.0])]);
 }
+
+fn held_card() -> (Seen<Pan>, Element) {
+    let (seen, on_pan) = recorder();
+    let card = row().size(200.0, 60.0).background(RED);
+    (seen, card.on_held_pan(on_pan))
+}
+
+#[test]
+fn a_finger_that_was_held_drags_and_scrolls_nothing() {
+    let (seen, card) = held_card();
+    let taps = signal(0);
+    let card = card.on_tap(move || taps.update(|taps| *taps += 1));
+    let mut scene = screen(tall(card));
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
+    testing::pointer_move(53.0, 30.0, 0.1);
+    assert!(!gestures::fire_long_presses(0.4));
+    assert!(gestures::fire_long_presses(0.51));
+    testing::pointer_move(53.0, 34.0, 0.6);
+    testing::pointer_move(60.0, 90.0, 0.7);
+    testing::pointer_up(&scene, 60.0, 90.0, 0.8);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
+    let expected = [
+        (PanPhase::Moved, [0.0, 0.0]),
+        (PanPhase::Moved, [0.0, 4.0]),
+        (PanPhase::Moved, [7.0, 60.0]),
+        (PanPhase::Released, [7.0, 60.0]),
+    ];
+    assert_eq!(moves(&seen), expected);
+    assert_eq!(scene.layers()[1].offset(), [0.0, 0.0]);
+    assert_eq!(taps.get(), 0);
+}
+
+#[test]
+fn a_finger_that_moves_before_scrolls() {
+    let (seen, card) = held_card();
+    let mut scene = screen(tall(card));
+    testing::pointer_down(&mut scene, 50.0, 50.0, true, 0.0);
+    testing::pointer_move(50.0, 30.0, 0.1);
+    testing::pointer_move(50.0, 10.0, 0.2);
+    assert!(!gestures::fire_long_presses(1.0));
+    testing::pointer_up(&scene, 50.0, 10.0, 1.1);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert!(seen.borrow().is_empty());
+    assert_eq!(scene.layers()[1].offset(), [0.0, -20.0]);
+}
+
+#[test]
+fn a_mouse_drags_at_once_what_a_finger_has_to_hold() {
+    let (seen, card) = held_card();
+    let mut scene = screen(tall(card));
+    testing::pointer_down(&mut scene, 50.0, 30.0, false, 0.0);
+    testing::pointer_move(50.0, 42.0, 0.1);
+    testing::pointer_move(50.0, 52.0, 0.2);
+    testing::pointer_up(&scene, 50.0, 52.0, 0.3);
+    let phases: Vec<_> = moves(&seen).into_iter().map(|(phase, _)| phase).collect();
+    let expected = [PanPhase::Moved, PanPhase::Moved, PanPhase::Released];
+    assert_eq!(phases, expected);
+}

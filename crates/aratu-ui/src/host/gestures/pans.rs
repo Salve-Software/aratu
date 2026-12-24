@@ -50,6 +50,12 @@ pub struct Pan {
     pub size: [f32; 2],
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PanTarget {
+    pub(crate) element: NodeRef,
+    pub(crate) was_held: bool,
+}
+
 pub(crate) type PanHandler = Box<dyn FnMut(Pan)>;
 
 pub(crate) struct PanSpec {

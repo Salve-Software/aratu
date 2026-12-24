@@ -111,7 +111,7 @@ impl Host {
     fn is_dragging_inside(&self, finger: &Finger, target: usize) -> bool {
         let moved = match finger.drag_target() {
             None => return true,
-            Some(DragTarget::Pan(moved)) => Some(moved.node),
+            Some(DragTarget::Pan(moved)) => Some(moved.element.node),
             Some(DragTarget::Pane(pane)) => {
                 let mut under = self.ancestors(finger.hit);
                 under.find(|node| self.panes.of_node[*node] == Some(pane))

@@ -3,7 +3,7 @@
 use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::pans::{Pan, PanSpec};
+use super::pans::{Pan, PanHandler, PanSpec, PanTarget};
 use super::targets::TapPosition;
 use super::touches::{Touch, TouchHandler};
 use crate::host::links::Link;
@@ -27,13 +27,13 @@ pub(crate) struct NamedAction {
 #[derive(Default)]
 pub(crate) struct GestureEvents {
     pub(crate) released: [Option<NodeRef>; 2],
-    pub(crate) panned: [Option<(NodeRef, Pan)>; 2],
+    pub(crate) panned: [Option<(PanTarget, Pan)>; 2],
     pub(crate) pinched: Option<(NodeRef, Pinch)>,
     pub(crate) touched: Option<(NodeRef, Touch)>,
 }
 
 impl GestureEvents {
-    pub(crate) fn of_finger(released: Option<NodeRef>, panned: Option<(NodeRef, Pan)>) -> Self {
+    pub(crate) fn of_finger(released: Option<NodeRef>, panned: Option<(PanTarget, Pan)>) -> Self {
         Self {
             released: [released, None],
             panned: [panned, None],
@@ -60,6 +60,7 @@ pub(crate) struct GestureHandlers {
     pub(crate) steps: FxHashMap<usize, StepHandler>,
     pub(crate) named_actions: FxHashMap<usize, Vec<NamedAction>>,
     pub(crate) pans: FxHashMap<usize, PanSpec>,
+    pub(crate) held_pans: FxHashMap<usize, PanHandler>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
     pub(crate) touches: FxHashMap<usize, TouchHandler>,
     pub(crate) drag_containers: FxHashSet<usize>,
@@ -72,6 +73,7 @@ impl GestureHandlers {
             || self.long_presses.contains_key(&node)
             || self.double_taps.contains_key(&node)
             || self.pans.contains_key(&node)
+            || self.held_pans.contains_key(&node)
             || self.pinches.contains_key(&node)
     }
 }
@@ -159,12 +161,20 @@ pub(crate) fn dispatch(events: GestureEvents) {
     for released in events.released {
         set_pressed(released, false);
     }
-    for (target, pan) in events.panned.into_iter().flatten() {
-        call(
-            target,
-            |host| &mut host.handlers.pans,
-            |spec| (spec.handler)(pan),
-        );
+    for (PanTarget { element, was_held }, pan) in events.panned.into_iter().flatten() {
+        if was_held {
+            call(
+                element,
+                |host| &mut host.handlers.held_pans,
+                |handler| handler(pan),
+            );
+        } else {
+            call(
+                element,
+                |host| &mut host.handlers.pans,
+                |spec| (spec.handler)(pan),
+            );
+        }
     }
     if let Some((target, pinch)) = events.pinched {
         call(

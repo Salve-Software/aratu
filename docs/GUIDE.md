@@ -285,7 +285,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | pick from the ready-made controls                   | feature `components`                                 | `components`   |
 | animate                                             | `spring`, `animate`, `Transition`, `animate_layout`  | `cards`        |
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
-| handle drags and pinches                            | `on_pan`, `on_pinch`                                 | `photo`        |
+| handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
 | draw a chart, a ring or a shape of your own         | `canvas`, `measure`                                  | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |
 | show a long list, or one with sections              | `list`, `measured_list`, `section_list`              | `list`, `mail` |

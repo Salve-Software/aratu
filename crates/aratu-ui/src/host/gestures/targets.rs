@@ -4,6 +4,7 @@ use aratu_scene::Scene;
 
 use super::Host;
 use crate::host::gestures::drags::is_past_slop;
+use crate::host::gestures::handlers::GestureHandlers;
 use crate::host::links::LinkRef;
 use crate::host::nodes::NodeRef;
 
@@ -82,7 +83,16 @@ impl Host {
         touch: bool,
         now: f64,
     ) -> PressTargets {
-        let held = self.handler_node(hit, &self.handlers.long_presses);
+        let is_held = |node: &usize| {
+            let GestureHandlers {
+                long_presses,
+                held_pans,
+                ..
+            } = &self.handlers;
+            long_presses.contains_key(node) || held_pans.contains_key(node)
+        };
+        let held = self.ancestors(Some(hit)).find(is_held);
+        let held = held.map(|node| self.node_ref(node));
         let text = self.field_at(scene, at[0], at[1]);
         let link = self.link_at(hit, at);
         let free = |target: &NodeRef| link.is_none() && !self.is_pressed_elsewhere(*target);
