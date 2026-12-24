@@ -229,17 +229,30 @@ fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
 }
 
 #[test]
-fn what_is_absolute_in_a_turned_element_shows_wherever_that_is() {
-    let glyphs = |size: f32| {
-        let mark = text("mark").absolute().left(60.0);
-        let turned = row().size(size, size).rotation(0.1).child(mark);
-        let page = scroll().fill().child(turned.offset([-80.0, 40.0]));
+fn what_is_in_a_turned_element_shows_wherever_that_is() {
+    let glyphs = |height: f32, is_absolute: bool| {
+        let mark = if is_absolute {
+            column().absolute().top(60.0).child(text("mark"))
+        } else {
+            let above = row().height(60.0).shrink(0.0);
+            column().child(above).child(text("mark")).shrink(0.0)
+        };
+        let turned = column().size(40.0, height).rotation(0.1).child(mark);
+        let page = scroll().fill().child(turned.offset([0.0, -40.0]));
+        let page = page.child(row().height(400.0));
+        let at = signal(0.0_f64);
         let mut scene = Scene::new();
-        mount(&mut scene, page, 200.0, 200.0, 1.0);
+        mount(&mut scene, page.position(at), 200.0, 40.0, 1.0);
+        at.set(30.0);
+        flush::flush(&mut scene, 200.0, 40.0, 1.0);
         let layers = scene.order().iter();
         layers
             .map(|layer| scene[*layer].glyphs.len())
             .sum::<usize>()
     };
-    assert_eq!([0.0, 8.0].map(glyphs), [4, 4]);
+    let every = [(0.0, true), (8.0, true), (0.0, false), (8.0, false)];
+    assert_eq!(
+        every.map(|(height, is_absolute)| glyphs(height, is_absolute)),
+        [4; 4]
+    );
 }

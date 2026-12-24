@@ -190,6 +190,7 @@ impl Host {
             if let Some(pane) = self.panes.moved[node]
                 && self.panes[pane].transform_values.is_some()
             {
+                self.panes[pane].spread = None;
                 self.pending.scroll = true;
             }
         }

@@ -234,9 +234,8 @@ impl Host {
                 let wide = stretched(outer, Axis::Horizontal, across, across);
                 stretched(wide, Axis::Vertical, down, down)
             };
-            let is_turned = pane.transform_values.is_some() && !is_empty(wanted);
-            let wanted = match pane.carried.filter(|_| is_turned) {
-                Some(turned) if self.is_any_of_it_near(turned, wanted) => EVERYWHERE,
+            let wanted = match pane.spread.filter(|_| !is_empty(wanted)) {
+                Some(spread) if overlap(thrice(spread), wanted) => EVERYWHERE,
                 Some(_) => Rect::default(),
                 None => wanted,
             };
@@ -263,19 +262,19 @@ impl Host {
         Some(stretched(visible, pane.axis, margin, margin))
     }
 
-    // Only what is absolute in it may be far from it.
-    fn is_any_of_it_near(&self, turned: usize, area: Rect) -> bool {
-        let own = self.panes.moved[turned];
-        let has_floats = own.is_some_and(|own| self.panes[own].overlay.is_some());
-        has_floats || overlap(thrice(self.nodes.frames[turned]), area)
-    }
-
     pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
-            if self.panes[index].culls
-                && let Some(area) = self.cull_rect(index)
-            {
+            let pane = &self.panes[index];
+            if !pane.culls {
+                continue;
+            }
+            let is_turned = pane.transform_values.is_some() && pane.spread.is_none();
+            if let Some(turned) = pane.carried.filter(|_| is_turned) {
+                let extent = self.extent_of_all_in(turned, &mut Vec::new());
+                self.panes[index].spread = extent.or(Some(Rect::default()));
+            }
+            if let Some(area) = self.cull_rect(index) {
                 self.panes[index].drawn_area = Some(area);
                 if !self.panes[index].culled_items.is_empty() {
                     self.recull(scene, index, scale);

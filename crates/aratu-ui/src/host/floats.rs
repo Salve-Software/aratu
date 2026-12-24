@@ -139,7 +139,7 @@ impl Host {
         for node in nodes {
             if self.floats.by_node[node].moves {
                 some_move = true;
-            } else if let Some(area) = self.float_extent(*node, &mut pending) {
+            } else if let Some(area) = self.extent_of_all_in(*node, &mut pending) {
                 areas.push((area, *node));
             }
         }
@@ -158,17 +158,19 @@ impl Host {
         self.arrange_floats(scene, overlay, &nodes, &levels);
     }
 
-    fn float_extent(&self, float: usize, pending: &mut Vec<usize>) -> Option<Rect> {
-        let has_pane = self.panes.moved[float].is_some();
+    pub(super) fn extent_of_all_in(&self, root: usize, pending: &mut Vec<usize>) -> Option<Rect> {
+        let has_pane = self.panes.moved[root].is_some();
         let mut extent: Option<Rect> = None;
-        pending.push(float);
+        pending.push(root);
         while let Some(node) = pending.pop() {
-            if !has_pane && node != float && self.is_float(node) {
+            if !has_pane && node != root && self.is_float(node) {
                 continue;
             }
-            let frame = self.nodes.frames[node];
-            if frame.w > 0.0 && frame.h > 0.0 {
-                extent = Some(extent.map_or(frame, |extent| extent.union(frame)));
+            let words = self.labels.of_node[node].map(|label| self.labels.spots[label].bounds);
+            for frame in words.into_iter().chain([self.nodes.frames[node]]) {
+                if frame.w > 0.0 && frame.h > 0.0 {
+                    extent = Some(extent.map_or(frame, |extent| extent.union(frame)));
+                }
             }
             let scrolls = |pane: usize| self.panes[pane].node.is_some();
             if !self.panes.of_node[node].is_some_and(scrolls) {
