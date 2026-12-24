@@ -1,6 +1,6 @@
 //! A drawing: shapes in groups, with their paints.
 
-use crate::bounds::{Bounds, around, union};
+use crate::bounds::{Bounds, EVERYWHERE, around, intersection, union};
 use crate::raster::TOLERANCE;
 use crate::{Affine, PathCommand, Point, Rasterizer, Shader, Stroke, stroke_path};
 
@@ -19,11 +19,20 @@ pub enum Item {
     Group(Group),
 }
 
-/// Items that are painted over each other first, and then fade as one picture.
+/// Items that are painted over each other first, and then cut and faded as one picture.
+/// They show in `area`, in the units of the drawing, and through every stencil.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub items: Vec<Item>,
+    pub area: Option<[Point; 2]>,
+    pub stencils: Vec<Stencil>,
     pub opacity: f32,
+}
+
+/// Items that tell where a group shows: where they cover.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stencil {
+    pub items: Vec<Item>,
 }
 
 /// A gradient; when `of_box` is set, its units are fractions of the shape's box.
@@ -57,7 +66,7 @@ impl Item {
     pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
         match self {
             Self::Shape(shape) => shape.bounds(map),
-            Self::Group(group) => bounds_of(&group.items, map),
+            Self::Group(group) => group.bounds(map),
         }
     }
 }
@@ -67,7 +76,76 @@ pub(crate) fn bounds_of(items: &[Item], map: &Affine) -> Option<Bounds> {
     bounds.reduce(union)
 }
 
+pub(crate) fn outline_items(
+    items: &[Item],
+    map: &Affine,
+    area: Bounds,
+    rasterizer: &mut Rasterizer,
+) -> bool {
+    items.iter().all(|item| match item {
+        Item::Shape(shape) => {
+            rasterizer.set_area(area);
+            shape.outline(map, rasterizer);
+            true
+        }
+        Item::Group(group) if group.is_layer() => false,
+        Item::Group(group) => {
+            let area = group.area_in(map, area);
+            area.is_none_or(|area| outline_items(&group.items, map, area, rasterizer))
+        }
+    })
+}
+
+impl Group {
+    pub(crate) fn is_layer(&self) -> bool {
+        self.opacity < 1.0 || !self.stencils.is_empty()
+    }
+
+    pub(crate) fn area_in(&self, map: &Affine, around: Bounds) -> Option<Bounds> {
+        match self.area {
+            Some(area) => intersection(area.map(|corner| map.apply(corner)), around),
+            None => Some(around),
+        }
+    }
+
+    pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
+        let area = self.area_in(map, EVERYWHERE)?;
+        let stencils = self.stencils.iter().map(|stencil| &stencil.items);
+        let mut parts = stencils.chain([&self.items]);
+        parts.try_fold(area, |area, items| {
+            intersection(area, bounds_of(items, map)?)
+        })
+    }
+}
+
 impl Shape {
+    pub(crate) fn as_box(&self) -> Option<Bounds> {
+        use PathCommand::{Close, Line, Move};
+        let [Move(a), Line(b), Line(c), Line(d), rest @ ..] = &self.steps[..] else {
+            return None;
+        };
+        let is_closed = match rest {
+            [] | [Close] => true,
+            [Line(end)] | [Line(end), Close] => end == a,
+            _ => false,
+        };
+        let is_solid = self.stroke.is_none() && self.opacity >= 1.0;
+        if !is_closed || !is_solid || matches!(self.paint, Paint::Gradient(_)) {
+            return None;
+        }
+        let [a, b, c, d] = [a, b, c, d].map(|corner| self.map.apply(*corner));
+        let bounds = around([a, b, c, d])?;
+        let size = [0, 1].map(|side| bounds[1][side] - bounds[0][side]);
+        let slack = 1e-4 * (size[0] + size[1]);
+        let level =
+            |one: Point, other: Point, side: usize| (one[side] - other[side]).abs() <= slack;
+        let is_box = |first: usize| {
+            let second = 1 - first;
+            level(a, b, first) && level(b, c, second) && level(c, d, first) && level(d, a, second)
+        };
+        (is_box(0) || is_box(1)).then_some(bounds)
+    }
+
     pub(crate) fn outline(&self, map: &Affine, rasterizer: &mut Rasterizer) {
         let map = map.after(&self.map);
         rasterizer.set_transform(map);

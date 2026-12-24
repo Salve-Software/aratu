@@ -3,7 +3,7 @@
 use std::mem;
 
 use super::{Segment, Stroke, Stroker, direction};
-use crate::raster::{flatten_cubic, flatten_quad};
+use crate::path::flatten_path;
 use crate::{PathCommand, Point};
 
 const MAX_DASHES: usize = 1 << 16;
@@ -116,44 +116,9 @@ impl Stroke {
 
 fn path_length(steps: &[PathCommand]) -> f32 {
     let mut length = 0.0;
-    let mut start = [0.0; 2];
-    let mut at = start;
-    for step in steps {
-        let from = at;
-        let mut line = |to: Point| {
-            length += (to[0] - at[0]).hypot(to[1] - at[1]);
-            at = to;
-        };
-        match *step {
-            PathCommand::Move(to) => {
-                start = to;
-                at = to;
-            }
-            PathCommand::Line(to) => line(to),
-            PathCommand::Quad([control, to]) => {
-                flatten_quad(
-                    from,
-                    control,
-                    to,
-                    f32::INFINITY,
-                    PARTS_OF_A_CURVE,
-                    |at, _| line(at),
-                );
-            }
-            PathCommand::Cubic([one, other, to]) => {
-                let controls = [one, other];
-                flatten_cubic(
-                    from,
-                    controls,
-                    to,
-                    f32::INFINITY,
-                    PARTS_OF_A_CURVE,
-                    |at, _| line(at),
-                );
-            }
-            PathCommand::Close => line(start),
-        }
-    }
+    flatten_path(steps, PARTS_OF_A_CURVE, |from, to| {
+        length += (to[0] - from[0]).hypot(to[1] - from[1]);
+    });
     length
 }
 

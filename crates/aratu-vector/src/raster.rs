@@ -1,6 +1,6 @@
 //! Rasterizes outlines by accumulating the signed area each edge covers.
 
-use crate::bounds::{Bounds, around, pixel_box, union};
+use crate::bounds::{Bounds, EVERYWHERE, around, pixel_box, union};
 use crate::path::PathCommand;
 use crate::{Affine, Point};
 
@@ -30,7 +30,7 @@ struct OutlineRange {
 #[derive(Default)]
 pub struct Rasterizer {
     map: Affine,
-    area: Option<[Point; 2]>,
+    area: Option<Bounds>,
     start: Point,
     at: Point,
     edges: Vec<[Point; 2]>,
@@ -72,6 +72,10 @@ impl Rasterizer {
     /// Changes the map applied to the next points.
     pub fn set_transform(&mut self, map: Affine) {
         self.map = map;
+    }
+
+    pub(crate) fn set_area(&mut self, area: Bounds) {
+        self.area = (area != EVERYWHERE).then_some(area);
     }
 
     pub fn push(&mut self, step: PathCommand) {

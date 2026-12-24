@@ -31,6 +31,12 @@ impl Canvas {
         size.map(|side| side as usize)
     }
 
+    pub(super) fn bounds(&self) -> Bounds {
+        let height = self.texels.len() / self.width;
+        let low = self.corner.map(|side| side as f32);
+        [low, [low[0] + self.width as f32, low[1] + height as f32]]
+    }
+
     pub(super) fn into_bytes(self) -> Vec<u8> {
         self.texels.into_flattened()
     }
@@ -67,6 +73,28 @@ impl Canvas {
                 for (above, below) in above.into_iter().zip(below) {
                     *below = above + share(*below, keep);
                 }
+            }
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.texels.fill([0; 4]);
+    }
+
+    pub(super) fn keep(&mut self, mask: &Mask) {
+        let left = (mask.left - self.corner[0]) as usize;
+        let top = (mask.top - self.corner[1]) as usize;
+        let right = left + mask.width as usize;
+        for (row, texels) in self.texels.chunks_exact_mut(self.width).enumerate() {
+            let mut rows = mask.texels.chunks_exact(mask.width as usize);
+            let Some(covers) = row.checked_sub(top).and_then(|row| rows.nth(row)) else {
+                texels.fill([0; 4]);
+                continue;
+            };
+            texels[..left].fill([0; 4]);
+            texels[right..].fill([0; 4]);
+            for (texel, cover) in texels[left..].iter_mut().zip(covers) {
+                *texel = texel.map(|channel| share(channel, *cover));
             }
         }
     }

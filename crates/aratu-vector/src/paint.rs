@@ -4,8 +4,8 @@ mod canvas;
 
 use canvas::{Brush, Canvas};
 
-use crate::bounds::{Bounds, intersection};
-use crate::drawing::{bounds_of, fit_transform};
+use crate::bounds::{Bounds, EVERYWHERE, intersection, whole_pixels};
+use crate::drawing::{bounds_of, fit_transform, outline_items};
 use crate::raster::Mask;
 use crate::{Affine, Drawing, Gradient, Group, Item, Paint, Point, Rasterizer, Shape};
 
@@ -24,7 +24,8 @@ impl Drawing {
     pub fn paint(&self, size: [u32; 2]) -> Vec<u8> {
         let room = size.map(|side| side as f32);
         let map = fit_transform(self.origin, self.size, room);
-        let canvas = self.paint_area(&map, [[0.0; 2], room], &mut Rasterizer::default());
+        let mut canvas = Canvas::new([[0.0; 2], room]);
+        self.paint_view(&map, &mut canvas, &mut Rasterizer::default());
         canvas.into_bytes()
     }
 
@@ -39,42 +40,34 @@ impl Drawing {
     ) -> Option<Mask<'a>> {
         let map = Affine::translate(corner).after(&fit_transform(self.origin, self.size, size));
         rasterizer.begin(map);
-        for item in &self.items {
-            let Item::Shape(shape) = item else {
-                return self.cover_layers(&map, longest, rasterizer);
-            };
-            shape.outline(&map, rasterizer);
+        if outline_items(&self.items, &map, EVERYWHERE, rasterizer) {
+            return rasterizer.mask(longest);
         }
-        rasterizer.mask(longest)
-    }
-
-    fn cover_layers<'a>(
-        &self,
-        map: &Affine,
-        longest: u32,
-        rasterizer: &'a mut Rasterizer,
-    ) -> Option<Mask<'a>> {
-        let end = [0, 1].map(|side| self.origin[side] + self.size[side]);
-        let view = [self.origin, end].map(|corner| map.apply(corner));
-        let area = intersection(bounds_of(&self.items, map)?, view)?;
+        let area = intersection(bounds_of(&self.items, &map)?, self.view(&map))?;
         let [width, height] = Canvas::size(area);
         if width.max(height) > longest as usize {
             return None;
         }
-        let canvas = self.paint_area(map, area, rasterizer);
+        let mut canvas = Canvas::new(area);
+        self.paint_view(&map, &mut canvas, rasterizer);
         Some(rasterizer.hold_mask(canvas.corner, width, canvas.alpha()))
     }
 
-    fn paint_area(&self, map: &Affine, area: Bounds, rasterizer: &mut Rasterizer) -> Canvas {
-        let mut canvas = Canvas::new(area);
+    fn paint_view(&self, map: &Affine, canvas: &mut Canvas, rasterizer: &mut Rasterizer) {
         let mut painter = Painter {
             gradients: &self.gradients,
             map: *map,
             rasterizer,
             texels_left: canvas.texels.len() * LAYERS,
         };
-        painter.paint(&self.items, area, &mut canvas);
-        canvas
+        if let Some(area) = intersection(self.view(map), canvas.bounds()) {
+            painter.paint(&self.items, area, canvas);
+        }
+    }
+
+    fn view(&self, map: &Affine) -> Bounds {
+        let end = [0, 1].map(|side| self.origin[side] + self.size[side]);
+        [self.origin, end].map(|corner| map.apply(corner))
     }
 }
 
@@ -89,8 +82,14 @@ impl<'a> Painter<'a> {
     }
 
     fn paint_group(&mut self, group: &Group, area: Bounds, canvas: &mut Canvas) {
-        let bounds = bounds_of(&group.items, &self.map);
-        let Some(area) = bounds.and_then(|bounds| intersection(bounds, area)) else {
+        let Some(area) = group.area_in(&self.map, area) else {
+            return;
+        };
+        if !group.is_layer() {
+            return self.paint(&group.items, area, canvas);
+        }
+        let bounds = group.bounds(&self.map).map(whole_pixels);
+        let Some(area) = bounds.and_then(|bounds| intersection(area, bounds)) else {
             return;
         };
         let [width, height] = Canvas::size(area);
@@ -100,8 +99,25 @@ impl<'a> Painter<'a> {
         let before = std::mem::replace(&mut self.texels_left, left);
         let mut layer = Canvas::new(area);
         self.paint(&group.items, area, &mut layer);
+        for stencil in &group.stencils {
+            match self.cover(&stencil.items, whole_pixels(area)) {
+                Some(mask) => layer.keep(&mask),
+                None => layer.clear(),
+            }
+        }
         canvas.blend(&layer, group.opacity);
         self.texels_left = before;
+    }
+
+    fn cover(&mut self, items: &[Item], area: Bounds) -> Option<Mask<'_>> {
+        self.rasterizer.begin(self.map);
+        if outline_items(items, &self.map, area, self.rasterizer) {
+            return self.rasterizer.mask(u32::MAX);
+        }
+        let mut canvas = Canvas::new(area);
+        self.paint(items, area, &mut canvas);
+        let mask = (self.rasterizer).hold_mask(canvas.corner, canvas.width, canvas.alpha());
+        Some(mask)
     }
 
     fn paint_shape(&mut self, shape: &Shape, area: Bounds, canvas: &mut Canvas) {
@@ -213,18 +229,119 @@ mod tests {
         assert_eq!(mask, None, "longer than the longest side");
     }
 
+    const ALL: &str = "<rect width='4' height='4' fill='#ff0000'/>
+        <rect width='4' height='4' fill='#0000ff'/>";
+
+    #[test]
+    fn a_box_cuts_a_group_at_any_part_of_a_pixel() {
+        let texels = painted(&format!(
+            "<clipPath id='a'><rect x='1.25' y='1' width='1.5' height='2'/></clipPath>
+             <g clip-path='url(#a)'>{ALL}</g>"
+        ));
+        let row = [0, 1, 2, 3, 4, 5, 6].map(|x| at(&texels, x, 3)[3]);
+        assert_eq!(
+            row,
+            [0, 0, 192, 255, 255, 192, 0],
+            "two shapes at half a pixel"
+        );
+        assert_eq!(at(&texels, 3, 1), [0; 4]);
+        assert_eq!(at(&texels, 3, 2), [0, 0, 255, 255]);
+        let once = painted(&format!(
+            "<clipPath id='a'><rect x='1.25' y='1' width='1.5' height='2'/></clipPath>
+             <g clip-path='url(#a)' opacity='.5'>{ALL}</g>"
+        ));
+        assert_eq!(at(&once, 3, 3), [0, 0, 128, 128]);
+    }
+
+    #[test]
+    fn a_group_shows_where_all_its_stencils_cover() {
+        let texels = painted(&format!(
+            "<clipPath id='a'><path d='M0 0h4v4z'/></clipPath>
+             <clipPath id='b' clip-path='url(#a)'><path d='M0 0h4L0 4z'/></clipPath>
+             <g clip-path='url(#b)'>{ALL}</g>"
+        ));
+        let inside = [at(&texels, 4, 0), at(&texels, 3, 1)];
+        assert_eq!(inside, [[0, 0, 255, 255]; 2]);
+        let outside = [at(&texels, 0, 4), at(&texels, 7, 4), at(&texels, 4, 6)];
+        assert_eq!(outside, [[0; 4]; 3]);
+    }
+
+    #[test]
+    fn an_edge_in_a_pixel_cuts_it_once() {
+        let half = "<clipPath id='a'><path d='M1.25 0H4V4H1.25V2z'/></clipPath>";
+        let texels = painted(&format!("{half}<g clip-path='url(#a)'>{ALL}</g>"));
+        let row = [1, 2, 3].map(|x| at(&texels, x, 3)[3]);
+        assert_eq!(row, [0, 128, 255], "by a stencil");
+        let texels = painted(
+            "<clipPath id='a'><rect x='1.25' width='3' height='4'/></clipPath>
+             <clipPath id='b'><path d='M0 0H4V4H0V2z'/></clipPath>
+             <g clip-path='url(#a)'><g clip-path='url(#b)'>
+             <rect width='4' height='4'/></g></g>",
+        );
+        let row = [1, 2, 3].map(|x| at(&texels, x, 3)[3]);
+        assert_eq!(row, [0, 128, 255], "by a box around a stencil");
+    }
+
+    #[test]
+    fn a_stencil_hides_what_is_beside_it() {
+        for (curve, shown) in [("M1 0Q3 2 1 4z", 3), ("M3 0Q1 2 3 4z", 4)] {
+            let texels = painted(&format!(
+                "<clipPath id='a'><path d='{curve}'/></clipPath>
+                 <g clip-path='url(#a)'>{ALL}</g>"
+            ));
+            let row: Vec<_> = (0..8).filter(|x| at(&texels, *x, 4)[3] > 0).collect();
+            assert!(row.contains(&shown) && row.len() == 2, "{curve}: {row:?}");
+        }
+    }
+
+    #[test]
+    fn what_is_cut_from_an_icon_is_not_covered() {
+        let icon = |clip: &str| {
+            let svg = format!(
+                "<svg viewBox='0 0 4 4'><clipPath id='a'>{clip}</clipPath>
+                 <g clip-path='url(#a)'>{ALL}</g></svg>"
+            );
+            let drawing = Drawing::parse(&svg).expect("a drawing");
+            let mut rasterizer = Rasterizer::default();
+            let mask = drawing.cover([0.0; 2], [8.0; 2], 64, &mut rasterizer);
+            let mask = mask.expect("an icon");
+            let size = [mask.width, mask.height];
+            ([mask.left, mask.top], size, mask.texels.to_vec())
+        };
+        let (corner, size, texels) = icon("<rect x='1' y='1' width='2' height='1'/>");
+        assert_eq!((corner, size), ([2, 2], [4, 2]));
+        assert_eq!(texels, [255; 8]);
+        let (corner, size, texels) = icon("<path d='M1 1h1v1H1zM3 1h1v2H3z'/>");
+        assert_eq!((corner, size), ([2, 2], [6, 4]));
+        assert_eq!(texels[..6], [255, 255, 0, 0, 255, 255]);
+        assert_eq!(texels[18..], [0, 0, 0, 0, 255, 255]);
+    }
+
     #[test]
     fn groups_past_the_memory_for_layers_do_not_fade() {
         let deep = "<g opacity='.5'><rect width='4' height='4' fill='#ff0000'/>".repeat(40);
         let texels = painted(&(deep + "<rect width='4' height='4' fill='#00ff00'/>"));
         let [_, green, ..] = at(&texels, 4, 4);
         assert_eq!(green, 16, "half of a half, four times, and no more");
+        let beside = "<g opacity='.5'><rect width='4' height='4' fill='#ff0000'/>
+            <rect width='4' height='4' fill='#00ff00'/></g>";
+        let texels = painted(&beside.repeat(7));
+        assert_eq!(at(&texels, 4, 4), [0, 254, 0, 254], "one after another");
     }
 
     #[test]
     fn what_is_past_the_box_is_cut() {
         let texels = painted("<circle cx='4' cy='4' r='90' fill='lime'/>");
         assert!(texels.iter().all(|texel| *texel == [0, 255, 0, 255]));
+    }
+
+    #[test]
+    fn nothing_shows_beside_the_view_box() {
+        let wide = "<svg viewBox='0 0 4 2'><rect y='-9' width='4' height='20'/></svg>";
+        let texels = Drawing::parse(wide).expect("a drawing").paint([8, 8]);
+        let rows = texels.chunks_exact(8 * 4);
+        let rows: Vec<_> = rows.map(|row| row[3]).collect();
+        assert_eq!(rows, [0, 0, 255, 255, 255, 255, 0, 0]);
     }
 
     #[test]

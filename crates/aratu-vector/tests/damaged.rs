@@ -13,6 +13,9 @@ const EVERYTHING: &str = r##"<?xml version="1.0"?>
     <radialGradient id="light" cx="12" cy="12" r="8" fx="10" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="white"/><stop offset="1" stop-color="rgb(255, 128, 0)"/>
     </radialGradient>
+    <clipPath id="round" clip-path="url(#left)"><circle cx="12" cy="12" r="9"/></clipPath>
+    <clipPath id="left"><rect x="2" width="10" height="24" transform="rotate(3)"/></clipPath>
+    <clipPath id="half" clipPathUnits="objectBoundingBox"><path d="M0 0h.5v1H0z"/></clipPath>
     <symbol id="leaf" viewBox="0 0 8 8"><path d="M0 0c4 0 8 4 8 8-4 0-8-4-8-8z"/></symbol>
   </defs>
   <rect width="24" height="24" rx="3" fill="url(#sky)"/>
@@ -24,13 +27,15 @@ const EVERYTHING: &str = r##"<?xml version="1.0"?>
     <ellipse cx="5" cy="5" rx="4" ry="2" stroke-opacity="50%"/>
     <line x1="1" y1="1" x2="9" y2="1" stroke-dasharray="2,1 .5" stroke-dashoffset="-3"/>
   </g>
+  <g clip-path="url(#round)" opacity=".7"><use href="#leaf" fill="navy"/>
+    <path d="M3 3h9l4 9z" clip-path="url(#half)"/></g>
   <use href="#leaf" x="4" y="4" width="6" height="6" fill="green"/>
 </svg>"##;
 
 #[test]
 fn a_damaged_drawing_is_painted_or_refused() {
     let whole = Drawing::parse(EVERYTHING).expect("a drawing");
-    assert_eq!((whole.items.len(), whole.gradients.len()), (8, 2));
+    assert_eq!((whole.items.len(), whole.gradients.len()), (9, 2));
     read_damaged_text(EVERYTHING, |copy| {
         let Some(drawing) = Drawing::parse(copy) else {
             return;

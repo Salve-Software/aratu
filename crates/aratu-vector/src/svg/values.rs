@@ -12,6 +12,11 @@ pub(super) fn parse_fraction(value: &str) -> Option<f32> {
     })
 }
 
+pub(super) fn parse_reference(value: &str) -> Option<&str> {
+    let (name, _) = value.strip_prefix("url(")?.split_once(')')?;
+    name.trim_matches(['"', '\'', ' ']).strip_prefix('#')
+}
+
 pub(super) fn parse_dashes(value: &str) -> Vec<f32> {
     let lengths = value.split([',', ' ', '\n', '\t', '\r']);
     let lengths = lengths.filter(|length| !length.is_empty());

@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use super::tags::{Kind, Tag, Tags};
-use super::values::{parse_color, parse_fraction, parse_transform};
+use super::values::{parse_color, parse_fraction, parse_reference, parse_transform};
 use crate::numbers::leading_number;
 use crate::{Affine, Color, ColorStops, Gradient, Paint, Point, Shader, Spread};
 
@@ -89,17 +89,12 @@ impl<'a> Definitions<'a> {
         *paint = match value {
             "none" | "transparent" => None,
             "currentColor" | "currentcolor" => Some(Paint::Ink),
-            _ => match value
-                .strip_prefix("url(")
-                .and_then(|name| name.split(')').next())
-            {
-                Some(name) => {
-                    let name = name.trim_matches(['"', '\'', ' ', '#']);
-                    let known = self.gradients_by_id.get(name);
-                    known.map(|index| Paint::Gradient(*index as u16))
-                }
-                None => parse_color(value).map(Paint::Color).or(*paint),
-            },
+            _ if value.starts_with("url(") => {
+                let name = parse_reference(value);
+                let known = name.and_then(|name| self.gradients_by_id.get(name));
+                known.map(|index| Paint::Gradient(*index as u16))
+            }
+            _ => parse_color(value).map(Paint::Color).or(*paint),
         };
     }
 

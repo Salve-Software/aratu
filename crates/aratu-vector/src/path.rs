@@ -4,6 +4,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::Point;
 use crate::numbers::Reader;
+use crate::raster::{flatten_cubic, flatten_quad};
 
 /// A command of a path, starting where the previous one ended.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,6 +64,35 @@ pub fn parse_path(data: &str, out: &mut Vec<PathCommand>) {
                 other => other,
             })
         });
+    }
+}
+
+pub(crate) fn flatten_path(steps: &[PathCommand], parts: f32, mut line: impl FnMut(Point, Point)) {
+    let mut start = [0.0; 2];
+    let mut at = start;
+    for step in steps {
+        let from = at;
+        let mut line_to = |to: Point| {
+            line(at, to);
+            at = to;
+        };
+        match *step {
+            PathCommand::Move(to) => {
+                start = to;
+                at = to;
+            }
+            PathCommand::Line(to) => line_to(to),
+            PathCommand::Quad([control, to]) => {
+                flatten_quad(from, control, to, f32::INFINITY, parts, |at, _| line_to(at));
+            }
+            PathCommand::Cubic([one, other, to]) => {
+                let controls = [one, other];
+                flatten_cubic(from, controls, to, f32::INFINITY, parts, |at, _| {
+                    line_to(at);
+                });
+            }
+            PathCommand::Close => line_to(start),
+        }
     }
 }
 

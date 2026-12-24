@@ -4,6 +4,8 @@ use crate::Point;
 
 pub(crate) type Bounds = [Point; 2];
 
+pub(crate) const EVERYWHERE: Bounds = [[f32::NEG_INFINITY; 2], [f32::INFINITY; 2]];
+
 pub(crate) fn around(points: impl IntoIterator<Item = Point>) -> Option<Bounds> {
     let mut points = points.into_iter();
     let first = points.next()?;
@@ -21,6 +23,16 @@ pub(crate) fn intersection(one: Bounds, other: Bounds) -> Option<Bounds> {
     let low = [0, 1].map(|side| one[0][side].max(other[0][side]));
     let high = [0, 1].map(|side| one[1][side].min(other[1][side]));
     (low[0] < high[0] && low[1] < high[1]).then_some([low, high])
+}
+
+pub(crate) fn contains([low, high]: Bounds, inner: Bounds, slack: f32) -> bool {
+    let is_past =
+        |side: usize| low[side] > inner[0][side] + slack || high[side] < inner[1][side] - slack;
+    !is_past(0) && !is_past(1)
+}
+
+pub(crate) fn whole_pixels([low, high]: Bounds) -> Bounds {
+    [low.map(f32::floor), high.map(f32::ceil)]
 }
 
 pub(crate) fn pixel_box([low, high]: Bounds) -> (Point, Point) {

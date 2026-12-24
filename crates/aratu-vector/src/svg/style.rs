@@ -2,12 +2,13 @@
 
 use super::defined::Definitions;
 use super::tags::Tag;
-use super::values::{parse_dashes, parse_fraction, parse_transform};
+use super::values::{parse_dashes, parse_fraction, parse_reference, parse_transform};
 use crate::numbers::leading_number;
 use crate::{Affine, Cap, Item, Join, Paint, PathCommand, Shape, Stroke};
 
-pub(super) struct Effects {
+pub(super) struct Effects<'a> {
     pub opacity: f32,
+    pub clip: Option<&'a str>,
 }
 
 #[derive(Clone, Debug)]
@@ -18,6 +19,8 @@ pub(super) struct PaintStyle {
     even_odd: bool,
     fill_opacity: f32,
     line_opacity: f32,
+    is_clip: bool,
+    is_clip_even_odd: bool,
     pub(super) hidden: bool,
     pub(super) map: Affine,
 }
@@ -31,6 +34,8 @@ impl Default for PaintStyle {
             even_odd: false,
             fill_opacity: 1.0,
             line_opacity: 1.0,
+            is_clip: false,
+            is_clip_even_odd: false,
             hidden: false,
             map: Affine::default(),
         }
@@ -38,12 +43,29 @@ impl Default for PaintStyle {
 }
 
 impl PaintStyle {
-    pub(super) fn inherit<'a>(&self, tag: &Tag<'a>, defined: &Definitions<'a>) -> (Self, Effects) {
+    pub(super) fn of_clip(map: Affine) -> Self {
+        Self {
+            is_clip: true,
+            map,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn inherit<'a>(
+        &self,
+        tag: &Tag<'a>,
+        defined: &Definitions<'a>,
+    ) -> (Self, Effects<'a>) {
         let mut style = self.clone();
-        let mut effects = Effects { opacity: 1.0 };
+        let mut effects = Effects {
+            opacity: 1.0,
+            clip: None,
+        };
         for (name, value) in tag.attributes().chain(defined.styles(tag)) {
             match name {
+                "opacity" if self.is_clip => {}
                 "opacity" => effects.opacity = parse_fraction(value).unwrap_or(1.0),
+                "clip-path" => effects.clip = parse_reference(value),
                 _ => style.set(name, value, defined),
             }
         }
@@ -80,6 +102,7 @@ impl PaintStyle {
                 self.stroke.dash_offset = leading_number(value).unwrap_or_default();
             }
             "fill-rule" => self.even_odd = value == "evenodd",
+            "clip-rule" => self.is_clip_even_odd = value == "evenodd",
             "fill-opacity" => self.fill_opacity = share(),
             "stroke-opacity" => self.line_opacity = share(),
             "display" => self.hidden |= value == "none",
@@ -94,7 +117,8 @@ impl PaintStyle {
         steps: &[PathCommand],
         path_length: Option<f32>,
     ) -> Option<Stroke> {
-        let mut stroke = self.line.map(|_| self.stroke.clone())?;
+        let line = self.line.filter(|_| !self.is_clip);
+        let mut stroke = line.map(|_| self.stroke.clone())?;
         if let Some(path_length) = path_length.filter(|_| !stroke.dashes.is_empty()) {
             stroke.scale_dashes(steps, path_length);
         }
@@ -119,6 +143,17 @@ impl PaintStyle {
                 }));
             }
         };
+        if self.is_clip {
+            out.push(Item::Shape(Shape {
+                steps,
+                map: self.map,
+                even_odd: self.is_clip_even_odd,
+                stroke: None,
+                paint: Paint::Ink,
+                opacity: 1.0,
+            }));
+            return;
+        }
         match (self.fill, self.line) {
             (Some(fill), None) => add(steps, fill, self.fill_opacity, None),
             (fill, Some(line)) => {

@@ -2,6 +2,7 @@
 
 mod defined;
 mod shapes;
+mod stencils;
 mod style;
 mod tags;
 mod values;
@@ -11,6 +12,7 @@ use shapes::read_shape;
 use style::PaintStyle;
 use tags::{Kind, Tag, Tags};
 
+use crate::bounds::Bounds;
 use crate::drawing::fit_transform;
 use crate::numbers::{Reader, leading_number};
 use crate::{Affine, Drawing, Group, Item, Point};
@@ -22,7 +24,7 @@ const MAX_STEPS: usize = 1 << 20;
 
 struct SvgReader<'a> {
     defined: Definitions<'a>,
-    size: Point,
+    view: Bounds,
     tags_left: u32,
     steps_left: usize,
 }
@@ -49,9 +51,17 @@ impl<'a> SvgReader<'a> {
         if tag.kind == Kind::Open {
             self.read_children(rest, &style, deep, out);
         }
-        if effects.opacity < 1.0 {
-            let items = out.split_off(first);
-            push_faded(items, effects.opacity, out);
+        if effects.opacity < 1.0 || effects.clip.is_some() {
+            let mut group = Group {
+                items: out.split_off(first),
+                area: None,
+                stencils: Vec::new(),
+                opacity: effects.opacity,
+            };
+            if let Some(name) = effects.clip {
+                self.clip(&mut group, name, &style, deep);
+            }
+            push_group(group, out);
         }
     }
 
@@ -95,7 +105,8 @@ impl<'a> SvgReader<'a> {
         let mut style = around.clone();
         style.map = style.map.after(&Affine::translate(place));
         if let Some((origin, size)) = named.get("viewBox").and_then(|_| view_box(&named)) {
-            let [across, down] = self.size;
+            let [low, high] = self.view;
+            let [across, down] = [high[0] - low[0], high[1] - low[1]];
             let room = [
                 side("width").unwrap_or(across),
                 side("height").unwrap_or(down),
@@ -106,19 +117,24 @@ impl<'a> SvgReader<'a> {
     }
 }
 
-fn push_faded(mut items: Vec<Item>, opacity: f32, out: &mut Vec<Item>) {
-    if opacity <= 0.0 || items.is_empty() {
+fn push_group(mut group: Group, out: &mut Vec<Item>) {
+    if group.opacity <= 0.0 || group.items.is_empty() {
         return;
     }
-    if let [only] = &mut items[..] {
-        match only {
-            Item::Shape(shape) => shape.opacity *= opacity,
-            Item::Group(group) => group.opacity *= opacity,
+    if group.area.is_none() && group.stencils.is_empty() {
+        if let [only] = &mut group.items[..] {
+            match only {
+                Item::Shape(shape) => shape.opacity *= group.opacity,
+                Item::Group(inner) => inner.opacity *= group.opacity,
+            }
+            group.opacity = 1.0;
         }
-        out.append(&mut items);
-    } else {
-        out.push(Item::Group(Group { items, opacity }));
+        if group.opacity >= 1.0 {
+            out.append(&mut group.items);
+            return;
+        }
     }
+    out.push(Item::Group(group));
 }
 
 fn is_definition(tag: &str) -> bool {
@@ -147,7 +163,7 @@ impl Drawing {
         let mut items = Vec::new();
         let mut reader = SvgReader {
             defined,
-            size,
+            view: [origin, [origin[0] + size[0], origin[1] + size[1]]],
             tags_left: MAX_TAGS,
             steps_left: MAX_STEPS,
         };

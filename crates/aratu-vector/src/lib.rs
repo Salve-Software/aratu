@@ -12,7 +12,7 @@ mod stroke;
 mod svg;
 
 pub use affine::Affine;
-pub use drawing::{Drawing, Gradient, Group, Item, Paint, Shape};
+pub use drawing::{Drawing, Gradient, Group, Item, Paint, Shape, Stencil};
 pub use path::{PathCommand, parse_path};
 pub use raster::{Mask, Rasterizer, TOLERANCE};
 pub use shader::{Color, ColorStops, Shader, Spread};
