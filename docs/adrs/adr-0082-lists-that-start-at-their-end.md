@@ -77,7 +77,7 @@ screen, in every list.
 Without keys a list cannot tell a row put in above from one put in below, and takes it for the
 latter.
 
-There is no way yet to know that the end is in sight, for a button that goes there.
+A signal says that the end is in sight, for a button that goes there (ADR-0083).
 
 ## References
 

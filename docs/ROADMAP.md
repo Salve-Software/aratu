@@ -129,7 +129,8 @@ The goals beyond the phases:
 - [x] Virtualized lists with supplied row heights and sections (ADR-0020)
 - [x] Measure unknown heights and preserve the viewport anchor as estimates change (ADR-0022)
 - [x] Lists that start at their end and follow it, as a conversation does (ADR-0082)
-- [ ] A signal that tells that the end of a list is in sight, for a button that goes there
+- [x] Signals that tell that an end of a list is near, for a button that goes there or for what to load
+  next, without a frame of the app along a fling (ADR-0083)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
 - [x] Scroll elements that rest on pages, as a gallery does (ADR-0012)

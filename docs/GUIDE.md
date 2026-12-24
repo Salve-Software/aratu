@@ -288,6 +288,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | handle drags and pinches                            | `on_pan`, `on_pinch`                                 | `photo`        |
 | show a long list, or one with sections              | `list`, `measured_list`, `section_list`              | `list`, `mail` |
 | show a conversation, over the keyboard              | `stick_to_end`, `keyboard_dismiss`                   | `chat`         |
+| load more near the end of a list                    | `near_end`, `near_start`                             | `chat`         |
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
