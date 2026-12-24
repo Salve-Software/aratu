@@ -55,6 +55,16 @@ enum Face<B> {
     Sheet(Sheet<B>),
 }
 
+impl<B> Face<B> {
+    fn area(&self) -> Option<&Area> {
+        match self {
+            Self::Nothing => None,
+            Self::Color(area, _) => Some(area),
+            Self::Sheet(sheet) => Some(&sheet.shown),
+        }
+    }
+}
+
 pub(crate) struct Tile<C: Compositor> {
     pub(crate) cell: Area,
     pub(crate) damage: Area,
@@ -229,7 +239,17 @@ impl<C: Compositor> Tile<C> {
         })
     }
 
-    pub(crate) fn show(&mut self, compositor: &mut C, group: &C::Group) -> Result<(), C::Error> {
+    // Android shows all of a tile that has nothing in the crop of its group, also what was not drawn.
+    pub(crate) fn show_through(
+        &mut self,
+        crop: &Area,
+        compositor: &mut C,
+        group: &C::Group,
+    ) -> Result<(), C::Error> {
+        let painted = self.face.area();
+        if painted.is_some_and(|area| area.within(crop).is_empty()) {
+            return self.hide(compositor);
+        }
         if self.is_shown {
             return Ok(());
         }
@@ -241,20 +261,17 @@ impl<C: Compositor> Tile<C> {
                 self.surface.insert(made)
             }
         };
-        let (area, content) = match &self.face {
-            Face::Nothing => (&self.cell, TileContent::Nothing),
-            Face::Color(area, color) => (area, TileContent::Color(*color)),
-            Face::Sheet(sheet) => {
-                let content = TileContent::Buffer {
-                    buffer: &sheet.buffer,
-                    corner: sheet.area.origin(),
-                    is_opaque: sheet.is_opaque,
-                };
-                (&sheet.shown, content)
-            }
+        let content = match &self.face {
+            Face::Nothing => TileContent::Nothing,
+            Face::Color(_, color) => TileContent::Color(*color),
+            Face::Sheet(sheet) => TileContent::Buffer {
+                buffer: &sheet.buffer,
+                corner: sheet.area.origin(),
+                is_opaque: sheet.is_opaque,
+            },
         };
         self.is_on_screen = !matches!(content, TileContent::Nothing);
-        compositor.show(surface, area, content)?;
+        compositor.show(surface, self.face.area().unwrap_or(&self.cell), content)?;
         self.is_shown = true;
         Ok(())
     }

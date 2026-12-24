@@ -116,7 +116,7 @@ impl<C: Compositor> Group<C> {
         let is_in_sight =
             |tile: &&mut Tile<C>| tile.is_in(&self.sight) && tile.is_in(&self.content);
         for tile in self.tiles.iter_mut().filter(is_in_sight) {
-            tile.show(compositor, surface)?;
+            tile.show_through(&place.crop, compositor, surface)?;
         }
         Ok(())
     }

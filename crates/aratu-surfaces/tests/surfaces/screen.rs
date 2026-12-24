@@ -134,6 +134,10 @@ impl Screen {
             let own = self.tiles.iter().filter(|(tile, _)| tile.0 == *group);
             for (area, shown) in own.map(|(_, tile)| tile) {
                 let seen = area.within(&place.crop);
+                assert!(
+                    !seen.is_empty(),
+                    "Android shows all of a tile that is out of the crop"
+                );
                 let reached = in_window(&seen, place).within(&window);
                 for y in reached.down.clone() {
                     for x in reached.across.clone() {
