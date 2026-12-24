@@ -4,6 +4,7 @@ mod bands;
 mod blend;
 mod boxes;
 mod canvas;
+mod changed;
 mod mapping;
 mod part;
 mod pen;

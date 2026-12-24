@@ -50,6 +50,23 @@ pub enum SlotStyle {
     Glyph(GlyphStyle),
 }
 
+/// What a slot had before a message and what it has now, or nothing where it was not there.
+#[derive(Clone, Copy, Debug)]
+pub struct SlotChange {
+    pub was: Option<(Rect, SlotStyle)>,
+    pub is: Option<(Rect, SlotStyle)>,
+}
+
+impl SlotChange {
+    fn new<S>(was: Option<(Rect, S)>, is: Option<(Rect, S)>, style: fn(S) -> SlotStyle) -> Self {
+        let slot = |slot: Option<(Rect, S)>| slot.map(|(rect, own)| (rect, style(own)));
+        Self {
+            was: slot(was),
+            is: slot(is),
+        }
+    }
+}
+
 impl<S> Default for Columns<S> {
     fn default() -> Self {
         Self {
@@ -77,10 +94,14 @@ impl<S: Pod + Default + PartialEq> Columns<S> {
         self.room
     }
 
-    fn apply(&mut self, change: &StoreChange<'_, S>, mut changed: impl FnMut(Rect, S)) {
+    fn apply(
+        &mut self,
+        change: &StoreChange<'_, S>,
+        mut changed: impl FnMut(Option<(Rect, S)>, Option<(Rect, S)>),
+    ) {
         let slots = change.slots as usize;
         for (rect, style) in self.rects.iter().zip(&self.styles).skip(slots) {
-            changed(*rect, *style);
+            changed(Some((*rect, *style)), None);
         }
         self.room = change.room.unwrap_or(self.room);
         self.rects.resize(slots, Rect::default());
@@ -91,10 +112,10 @@ impl<S: Pod + Default + PartialEq> Columns<S> {
             for (at, (rect, style)) in kept.enumerate() {
                 let new_rect = update.rects.get(at).copied().unwrap_or(*rect);
                 let new_style = update.styles.get(at).copied().unwrap_or(*style);
-                if (new_rect, new_style) != (*rect, *style) {
-                    changed(*rect, *style);
-                    (*rect, *style) = (new_rect, new_style);
-                    changed(*rect, *style);
+                let (was, is) = ((*rect, *style), (new_rect, new_style));
+                if was != is {
+                    changed(Some(was), Some(is));
+                    (*rect, *style) = is;
                 }
             }
         }
@@ -143,13 +164,9 @@ impl SceneMirror {
         &self.atlas
     }
 
-    /// Takes a message, and tells `changed` what each slot that is other had and has now, with the
-    /// index of its layer. A picture is other where its image is.
-    pub fn apply(
-        &mut self,
-        message: &SceneChanges,
-        mut changed: impl FnMut(usize, Rect, SlotStyle),
-    ) {
+    /// Takes a message, and tells `changed` of each slot that is other now, with the index of its
+    /// layer. A picture is other where its image is.
+    pub fn apply(&mut self, message: &SceneChanges, mut changed: impl FnMut(usize, SlotChange)) {
         let Some(viewport) = message.viewport() else {
             return;
         };
@@ -165,14 +182,14 @@ impl SceneMirror {
             layer.place = change.place;
             layer.track = change.track.cloned();
             layer.native_view = change.native_view;
-            (layer.quads).apply(&change.quads, |rect, style| {
-                changed(index, rect, SlotStyle::Quad(style));
+            (layer.quads).apply(&change.quads, |was, is| {
+                changed(index, SlotChange::new(was, is, SlotStyle::Quad));
             });
-            (layer.pictures).apply(&change.pictures, |rect, style| {
-                changed(index, rect, SlotStyle::Picture(style));
+            (layer.pictures).apply(&change.pictures, |was, is| {
+                changed(index, SlotChange::new(was, is, SlotStyle::Picture));
             });
-            (layer.glyphs).apply(&change.glyphs, |rect, style| {
-                changed(index, rect, SlotStyle::Glyph(style));
+            (layer.glyphs).apply(&change.glyphs, |was, is| {
+                changed(index, SlotChange::new(was, is, SlotStyle::Glyph));
             });
         }
         self.apply_images(message, changed);
@@ -184,17 +201,15 @@ impl SceneMirror {
         }
     }
 
-    fn apply_images(
-        &mut self,
-        message: &SceneChanges,
-        mut changed: impl FnMut(usize, Rect, SlotStyle),
-    ) {
+    fn apply_images(&mut self, message: &SceneChanges, mut changed: impl FnMut(usize, SlotChange)) {
+        let mut changed = |index: usize, rect: Rect, style: ImageStyle| {
+            let picture = Some((rect, style));
+            changed(index, SlotChange::new(None, picture, SlotStyle::Picture));
+        };
         for slot in message.removed_images() {
             if let Some(image) = self.images.get_mut(*slot as usize) {
                 *image = None;
-                self.each_picture_of(*slot, |index, rect, style| {
-                    changed(index, rect, SlotStyle::Picture(style));
-                });
+                self.each_picture_of(*slot, &mut changed);
             }
         }
         for (slot, image) in message.images() {
@@ -203,9 +218,7 @@ impl SceneMirror {
                 self.images.resize(at + 1, None);
             }
             self.images[at] = Some(image.clone());
-            self.each_picture_of(*slot, |index, rect, style| {
-                changed(index, rect, SlotStyle::Picture(style));
-            });
+            self.each_picture_of(*slot, &mut changed);
         }
         for change in message.image_changes() {
             let image = self.images.get_mut(change.slot as usize);
@@ -215,8 +228,7 @@ impl SceneMirror {
             let rows = change.rows.chunks_exact(change.region.width as usize * 4);
             image.write(change.region, rows);
             self.each_picture_of(change.slot, |index, rect, style| {
-                let part = style.place_of(change.region, rect);
-                changed(index, part, SlotStyle::Picture(style));
+                changed(index, style.place_of(change.region, rect), style);
             });
         }
     }

@@ -33,6 +33,7 @@ struct App {
     thumb: LayerId,
     cover: [LayerId; 2],
     dot: LayerId,
+    panel: (LayerId, [QuadId; 2]),
 }
 
 impl App {
@@ -64,6 +65,12 @@ impl App {
         }
         let round = QuadStyle::fill(Rgba::rgb(220, 40, 40)).radius(9.0);
         (window.scene[dot].quads).insert(Rect::new(100.0, 90.0, 18.0, 18.0), round);
+        let panel = window.scene.push_layer();
+        let shade = QuadStyle::shadow(Rgba::new(0, 0, 0, 70), 8.0).radius(10.0);
+        let edged = QuadStyle::fill(Rgba::new(240, 240, 255, 235)).radius(10.0);
+        let looks = [shade, edged.border(2.0, Rgba::rgb(60, 60, 200))];
+        let side = Rect::new(40.0, 300.0, 120.0, 90.0);
+        let parts = looks.map(|look| window.scene[panel].quads.insert(side, look));
         Self {
             window,
             list,
@@ -74,6 +81,7 @@ impl App {
             thumb,
             cover: [cover, on_cover],
             dot,
+            panel: (panel, parts),
         }
     }
 
@@ -129,9 +137,25 @@ impl App {
         self.window.scene.play_track(self.dot, track);
     }
 
+    fn resize_panel(&mut self, random: &mut Random) {
+        let (layer, parts) = self.panel;
+        let quads = &mut self.window.scene[layer].quads;
+        let Rect { x, y, w, h } = quads.rect(parts[0]).expect("the panel");
+        let (right, bottom) = (x + w, y + h);
+        let mut to = |edge: f32, from: f32, until: f32| {
+            let by = random.below(4) as f32 * (random.below(41) as f32 - 20.0);
+            (edge + by).clamp(from, until)
+        };
+        let (x, y) = (to(x, 0.0, 150.0), to(y, 200.0, 330.0));
+        let (right, bottom) = (to(right, x, 320.0), to(bottom, y, HEIGHT as f32));
+        for part in parts {
+            quads.set_rect(part, Rect::new(x, y, right - x, bottom - y));
+        }
+    }
+
     fn act(&mut self, random: &mut Random) {
         let scene = &mut self.window.scene;
-        match random.below(14) {
+        match random.below(16) {
             0..5 => {
                 let by = random.below(220) as f32 - 70.0;
                 self.scroll(by);
@@ -154,6 +178,7 @@ impl App {
             10 => while let (0..2, Ok(true)) = (random.below(4), self.window.tree.prepare()) {},
             11 => drop(self.window.draw_without_showing()),
             12 => self.grow_dot(random),
+            13 | 14 => self.resize_panel(random),
             _ => {
                 self.window.frame();
                 let Ok(()) = self.window.tree.rest();

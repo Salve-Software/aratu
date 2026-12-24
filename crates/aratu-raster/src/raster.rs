@@ -2,12 +2,11 @@
 
 use std::time::Instant;
 
-use aratu_render::{
-    BoxPlan, ChangeTracker, LayerMirror, SceneChanges, SceneMirror, SlotStyle, Viewport,
-};
+use aratu_render::{BoxPlan, ChangeTracker, LayerMirror, SceneChanges, SceneMirror, Viewport};
 use aratu_scene::{Placement, QuadStyle, Rect, Rgba, Scene};
 
 use crate::canvas::{Area, Surface};
+use crate::changed::changed_parts;
 use crate::part::Part;
 use crate::shadows::ShadowMasks;
 
@@ -36,10 +35,9 @@ impl Raster {
 
     /// Takes a message. `changed` gets the layers that look different, and where in each of them.
     pub fn apply(&mut self, message: &SceneChanges, mut changed: impl FnMut(usize, Rect)) {
-        self.scene.apply(message, |layer, rect, style| {
-            if let Some(painted) = painted(rect, &style) {
-                changed(layer, painted);
-            }
+        self.scene.apply(message, |layer, change| {
+            let parts = changed_parts(change).into_iter().flatten();
+            parts.for_each(|part| changed(layer, part));
         });
         let Some(viewport) = message.viewport() else {
             return;
@@ -106,13 +104,6 @@ impl Raster {
             area: Area::new([0, 0], [width, height]),
         };
         self.draw_parts([(surface, &part)]);
-    }
-}
-
-fn painted(rect: Rect, style: &SlotStyle) -> Option<Rect> {
-    match style {
-        SlotStyle::Quad(style) => painted_by_box(rect, style),
-        SlotStyle::Picture(_) | SlotStyle::Glyph(_) => painted_by_texture(rect),
     }
 }
 

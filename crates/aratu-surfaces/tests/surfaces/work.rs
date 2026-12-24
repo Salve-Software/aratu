@@ -362,3 +362,37 @@ fn a_box_drawn_elsewhere_twice_before_it_shows_is_in_one_place() {
         "and the backdrop"
     );
 }
+
+#[test]
+fn a_box_that_grows_is_drawn_again_near_the_edge_that_moved() {
+    let mut window = Window::new();
+    window.add_page();
+    let panel = window.scene.push_layer();
+    let shade = QuadStyle::shadow(Rgba::new(0, 0, 0, 60), 10.0).radius(16.0);
+    let paper = QuadStyle::fill(Rgba::WHITE).radius(16.0);
+    let line = QuadStyle::fill(Rgba::BLACK);
+    let quads = &mut window.scene[panel].quads;
+    let sheet = Rect::new(20.0, 100.0, 280.0, 200.0);
+    let parts = [shade, paper].map(|style| quads.insert(sheet, style));
+    for at in 0..5 {
+        quads.insert(Rect::new(40.0, 120.0 + 30.0 * at as f32, 200.0, 10.0), line);
+    }
+    window.frame();
+    let mut grow = |step: u32| {
+        let quads = &mut window.scene[panel].quads;
+        let grown = Rect {
+            h: 200.0 + 3.0 * step as f32,
+            ..sheet
+        };
+        for part in parts {
+            quads.set_rect(part, grown);
+        }
+        window.frame().0
+    };
+    let frames: Vec<_> = (1..=12).map(&mut grow).collect();
+    let (corner, blurred, steps_of_a_buffer) = (16, 15, 4 * 3);
+    let rows = blurred + corner + blurred + steps_of_a_buffer + 4;
+    for work in &frames[4..] {
+        assert!(work.pixels <= rows * u64::from(WIDTH), "{}", work.pixels);
+    }
+}

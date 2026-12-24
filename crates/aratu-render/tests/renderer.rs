@@ -592,7 +592,7 @@ fn another_renderer_goes_on_from_a_copy_of_the_scene() {
                 screen.change();
             }
             tracker.collect(&mut screen.scene, VIEWPORT, Instant::now(), &mut changes);
-            copy.apply(&changes, |_, _, _| ());
+            copy.apply(&changes, |_, _| ());
             if screen.random.below(8) == 0 {
                 expect_frames(renderer.gpu_mut(), &expected, seed);
                 expected.clear();

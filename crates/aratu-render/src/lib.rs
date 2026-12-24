@@ -20,7 +20,7 @@ pub use changes::{
     AtlasChange, ChangeTracker, ImageChange, LayerChange, RunChange, SceneChanges, StoreChange,
 };
 pub use gpu::{Gpu, LayerConstants, Pass, Shader, TexelFormat};
-pub use mirror::{AtlasMirror, Columns, LayerMirror, SceneMirror, SlotStyle};
+pub use mirror::{AtlasMirror, Columns, LayerMirror, SceneMirror, SlotChange, SlotStyle};
 pub use renderer::{Renderer, SceneRenderer};
 pub use staging::Staging;
 
