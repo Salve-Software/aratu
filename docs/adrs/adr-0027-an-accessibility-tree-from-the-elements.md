@@ -1,8 +1,8 @@
 # ADR-0027: An accessibility tree from the elements
 
 **Status:** Accepted
-**Date:** 2026-12-20
-**Version:** 1.8
+**Date:** 2026-12-20, amended 2026-12-24
+**Version:** 1.9
 
 ---
 
@@ -98,6 +98,13 @@ next frame. The shell tells the elements after the first frame; once a reader ha
 after each frame, when they changed, with `AXLayoutChanged`. Since version 1.7 the window's one view
 is Aratu's (ADR-0055): it has the elements itself, and does what a reader asks when it asks.
 
+**Actions with a name** (version 1.9). What only a gesture does, as a swipe on a row, is out of the
+reach of who cannot see or make it. `accessibility_action` gives an element an action with a name,
+and each element that is read inside of it offers it, unless it has actions of its own or is off.
+The name goes with the element, and the number of the action in its list comes back. VoiceOver gets
+a `UIAccessibilityCustomAction` for each, macOS an `NSAccessibilityCustomAction`, and TalkBack an
+`AccessibilityAction` with a label. `components::swipeable` adds one for each of its actions.
+
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
@@ -144,6 +151,9 @@ nothing, and both readers check it on a message. The Android shell tells service
 app has begun. An activity started again, as the reader does after `mail` is replaced while in
 front, said its screen was empty in the meantime, and the reader, which had found the title in the
 window that was going, read that empty one; `test.sh` now stops `mail` before it replaces it.
+
+Since version 1.9 the Android reader also writes a note in `examples/notes` and deletes it with the
+action of its row, on Android 17.
 
 ## References
 

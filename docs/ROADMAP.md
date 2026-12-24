@@ -135,6 +135,8 @@ The goals beyond the phases:
 - [x] Signals that tell that an end of a list is near, for a button that goes there or for what to
   load next, without a frame of the app along a fling (ADR-0083)
 - [x] Pull to refresh, as each phone shows it (ADR-0012)
+- [x] Actions beside a row that is swiped, also by name for screen readers, and rows that close as
+  they leave (ADR-0027, ADR-0042)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
 - [x] Scroll elements that rest on pages, as a gallery does (ADR-0012)

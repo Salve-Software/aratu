@@ -1,8 +1,8 @@
 # ADR-0024: Absolute elements paint in one overlay per pane
 
 **Status:** Accepted
-**Date:** 2026-12-20
-**Version:** 2.0
+**Date:** 2026-12-20, amended 2026-12-24
+**Version:** 2.1
 
 ---
 
@@ -56,6 +56,15 @@ layer:
 The children of an `each` that have a pane each are put in the order of the list when it changes, as
 one that came later was painted over the ones after it.
 
+**A pane has no layer until something is painted in it** (version 2.1, `host/pane_order.rs`). It had
+one from the start, only to keep its place. Now it waits over the layer that was on top when it
+opened, in a list of the panes that wait there, back to front. When its turn comes, its layer goes
+right over that one and the panes after it in the list wait over the new layer. A layer that goes
+leaves its list to the one below. A wrapper that only clips or moves what is in it, and a `show`
+that shows nothing, have none. Two kinds of pane have a layer anyway: one that scrolls, which is
+touched also where it is empty, and one that plays a track, for what is mounted in it on the way to
+see it.
+
 ## Alternatives Considered
 
 - **A pane per absolute element.** Tree order among siblings, as React Native, SwiftUI and
@@ -68,6 +77,8 @@ one that came later was painted over the ones after it.
   moving instances on insertion.
 - **The same for every element, in the flow or not**, as GPUI orders its primitives. It needs the
   bounds of everything on each frame, and what is in the flow does not overlap.
+- **Empty layers that nobody is told of.** The renderers would skip them, and the host would still
+  place each one in every frame that scrolls.
 - **A depth for each instance and a depth buffer.** Translucent edges still have to be drawn from
   back to front, and the compositor's layers have none.
 
@@ -95,9 +106,14 @@ Native. Content in the flow that goes past the box of its element is under the t
 as in CSS too.
 
 Content added in the flow after a nested pane opens a new layer below the overlay. After an element
-that only fades it does not, unless it has a shadow: what fades stays in its box, which nothing in the
-flow overlaps. A page of 1,000 cards with a translucent button each is 1,001 layers, where it was
-2,000, and is mounted in 1.3 ms, where it took 1.8.
+that only fades it does not, unless it has a shadow: what fades stays in its box, which nothing in
+the flow overlaps. A page of 1,000 cards with a translucent button each is 1,001 layers, where it
+was 2,000, and is mounted in 1.3 ms, where it took 1.8.
+
+Since version 2.1 a row that can be swiped (`components::swipeable`) has one layer at rest, where it
+had six, and is mounted in 4.2 µs instead of 4.9. A list of them that scrolls 9 points a frame in a
+window of macOS takes 0.45 million instructions a frame instead of 0.58, and one of plain rows 0.20
+(300 frames, medians of 3 runs, `--release`).
 
 The area of a float is a rectangle around all that is in it. Two that only touch at an empty corner
 are piled, which costs a layer and changes nothing on the screen.
@@ -110,5 +126,6 @@ element in the flow shift it from where the flow put it.
 - [ADR-0002](adr-0002-columnar-scene-with-dirty-pages.md)
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md)
 - [ADR-0013](adr-0013-mounting-after-the-screen-is-up.md)
-- `crates/aratu-ui/src/host/floats.rs`, `crates/aratu-ui/src/tests/overlay.rs`,
+- `crates/aratu-ui/src/host/floats.rs`, `crates/aratu-ui/src/host/pane_order.rs`,
+  `crates/aratu-ui/src/tests/overlay.rs`, `crates/aratu-ui/src/tests/pane_order.rs`,
   `crates/aratu-ui/src/tests/paint_order.rs`

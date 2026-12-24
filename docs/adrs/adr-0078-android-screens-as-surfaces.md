@@ -62,6 +62,11 @@ is freed, except one where the last change was. A clock that ticks each second n
 frame that drew much, the memory that the allocator keeps goes back to the system once there is a
 pause of 100 ms (version 1.2).
 
+**A tile with nothing in the crop of its group is hidden.** SurfaceFlinger shows all of a surface
+whose crop does not meet the one of its parent, also the pixels that nobody drew: a row that closed
+over its text showed what its memory held before. The compositor of the tests does the same, and no
+random scene may ask for it.
+
 **The keyboard and the screen go in the same pass** (ADR-0044). The transaction with the frame is
 applied right before the keyboard is moved. There is no queue of images between them anymore.
 
