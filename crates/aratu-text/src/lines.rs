@@ -168,6 +168,20 @@ impl Lines {
         self.rows.iter().any(|row| row.ellipsis)
     }
 
+    pub(crate) fn copy_from(&mut self, other: &Self) {
+        let mut words = std::mem::take(&mut self.words);
+        let mut level_runs = std::mem::take(&mut self.level_runs);
+        words.clone_from(&other.words);
+        level_runs.clone_from(&other.level_runs);
+        *self = Self {
+            words,
+            level_runs,
+            lines: other.lines.clone(),
+            rows: other.rows.clone(),
+            ..*other
+        };
+    }
+
     pub(crate) fn widest_word(&self) -> f32 {
         self.widest_word
     }

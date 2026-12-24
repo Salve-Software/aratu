@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use aratu_layout::Style;
-use aratu_scene::QuadStyle;
+use aratu_scene::{FreeSlots, QuadStyle};
 use rustc_hash::FxHashMap;
 
 use super::bindings::{Binding, Pose};
@@ -114,6 +114,46 @@ pub(super) struct RareParts {
     pub(super) spans: Option<Box<Prop<Vec<Span>>>>,
 }
 
+impl DraftState {
+    pub(super) fn held_by_hand(self) -> Self {
+        Self {
+            is_by_hand: true,
+            ..self
+        }
+    }
+}
+
+impl RareParts {
+    pub(super) fn copied(&self) -> Result<Self, &'static str> {
+        if self.handlers.is_some() {
+            return Err("what hears gestures");
+        }
+        if self.scroll.is_some() || self.field.is_some() || self.spans.is_some() {
+            return Err("what scrolls, is written in or has spans");
+        }
+        if self.show.is_some() || self.each.is_some() || self.is_over_app {
+            return Err("what makes its own content");
+        }
+        Ok(Self {
+            floating: self.floating,
+            only_fades: self.only_fades,
+            outer_border: self.outer_border,
+            decoration: copied(self.decoration.as_deref(), DecorationSpec::copied)?,
+            motion: copied(self.motion.as_deref(), MotionSpec::copied)?,
+            access: copied(self.access.as_deref(), AccessSpec::copied)?,
+            media: copied(self.media.as_deref(), Media::copied)?,
+            ..Self::default()
+        })
+    }
+}
+
+fn copied<T>(
+    part: Option<&T>,
+    copy: impl FnOnce(&T) -> Result<T, &'static str>,
+) -> Result<Option<Box<T>>, &'static str> {
+    part.map(|part| copy(part).map(Box::new)).transpose()
+}
+
 impl Element {
     fn is_plain(&self) -> bool {
         let is_dynamic = self.scroll.is_some() || self.show.is_some() || self.each.is_some();
@@ -156,7 +196,15 @@ impl Drafts {
         self.states[node].has_box |= is_seen;
     }
 
-    fn rare(&self, node: usize) -> Option<&RareParts> {
+    pub(super) fn reads(&self, node: usize) -> bool {
+        self.bindings.iter().any(|(bound, _)| *bound == node)
+    }
+
+    pub(super) fn give_rare(&mut self, node: usize, rare: RareParts) {
+        self.rare.insert(node, Box::new(rare));
+    }
+
+    pub(super) fn rare(&self, node: usize) -> Option<&RareParts> {
         let is_plain = self.states[node].is_plain;
         let rare = (!is_plain).then(|| self.rare.get(&node)).flatten();
         rare.map(|rare| &**rare)
@@ -451,7 +499,7 @@ impl Host {
         self.pictures.of_node.resize(count, None);
         self.panes.of_node.resize(count, None);
         self.panes.moved.resize(count, None);
-        self.nodes.free.clear();
+        self.nodes.free = FreeSlots::new();
         for node in (0..count).rev() {
             if !self.drafts.states[node].is_waiting {
                 self.free_label(node);

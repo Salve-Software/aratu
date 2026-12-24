@@ -16,6 +16,19 @@ impl<T> Prop<T> {
     }
 }
 
+impl<T: Clone> Prop<T> {
+    pub(crate) fn copied(&self) -> Result<Self, &'static str> {
+        match self {
+            Self::Fixed(value) => Ok(Self::Fixed(value.clone())),
+            Self::Reactive(_) => Err("what reads signals"),
+        }
+    }
+}
+
+pub(crate) fn copied<T: Clone>(prop: Option<&Prop<T>>) -> Result<Option<Prop<T>>, &'static str> {
+    prop.map(Prop::copied).transpose()
+}
+
 impl<T: Copy> Prop<T> {
     pub(crate) fn fixed(&self) -> Option<T> {
         match self {

@@ -261,6 +261,12 @@ impl Plan {
             .fold(self.alone(), |all, child| all.child(child.element()))
     }
 
+    pub(super) fn may_be_copied(&self) -> bool {
+        let kinds = [Kind::Row, Kind::Column, Kind::Picture, Kind::Text];
+        let mut all = self.all().into_iter();
+        all.all(|it| kinds.contains(&it.kind) && !it.look.is_tapped)
+    }
+
     pub(super) fn all(&self) -> Vec<&Self> {
         let inside = self.children.iter().flat_map(Self::all);
         std::iter::once(self).chain(inside).collect()

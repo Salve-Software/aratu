@@ -7,7 +7,7 @@ use aratu_reactive::{Signal, signal};
 use rustc_hash::FxHasher;
 
 use super::Element;
-use super::props::{IntoProp, Prop};
+use super::props::{IntoProp, Prop, copied};
 use crate::Spring;
 use crate::transition::{Presence, TransitionState};
 
@@ -41,6 +41,22 @@ pub(crate) struct LayoutAnimation {
 }
 
 impl MotionSpec {
+    pub(crate) fn copied(&self) -> Result<Self, &'static str> {
+        let is_animated = self.layout_animation.is_some() || self.transition.is_some();
+        let follows_others = self.screen.is_some() || self.shared.is_some();
+        if is_animated || follows_others || self.stretch.is_some() || self.closed.is_some() {
+            return Err("what is animated by itself");
+        }
+        Ok(Self {
+            offset: copied(self.offset.as_ref())?,
+            opacity: copied(self.opacity.as_ref())?,
+            scale: copied(self.scale.as_ref())?,
+            rotation: copied(self.rotation.as_ref())?,
+            slide: copied(self.slide.as_ref())?,
+            ..Self::default()
+        })
+    }
+
     pub(crate) fn moves(&self) -> bool {
         let is_shifted = self.offset.is_some() || self.slide.is_some();
         let is_turned = self.scale.is_some() || self.rotation.is_some();

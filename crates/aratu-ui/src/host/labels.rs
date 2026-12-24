@@ -99,7 +99,46 @@ pub(super) struct Labels {
     pub(super) recolored: Vec<usize>,
 }
 
+impl Label {
+    pub(super) fn new(paragraph: Paragraph, written: [f32; 3]) -> Self {
+        Self {
+            paragraph,
+            written,
+            width: 0.0,
+            glyphs: Vec::new(),
+            pictures: Vec::new(),
+            rows: 0..0,
+            shown_for: None,
+            drawn_at: [0.0, 0.0],
+            origin: [0.0, 0.0],
+        }
+    }
+
+    pub(super) fn written(&self) -> [f32; 3] {
+        self.written
+    }
+}
+
 impl Host {
+    fn vacant_label(&mut self) -> usize {
+        self.labels.free.pop().unwrap_or_else(|| {
+            self.labels.all.push(None);
+            self.labels.spots.push(Spot::default());
+            self.labels.all.len() - 1
+        })
+    }
+
+    pub(super) fn copy_label(&mut self, node: usize, paragraph: &Paragraph, written: [f32; 3]) {
+        let index = self.vacant_label();
+        if let Some(vacant) = &mut self.labels.all[index] {
+            vacant.paragraph.copy_from(paragraph);
+            (vacant.written, vacant.shown_for) = (written, None);
+        } else {
+            self.labels.all[index] = Some(Label::new(paragraph.clone(), written));
+        }
+        self.labels.of_node[node] = Some(index);
+    }
+
     pub(super) fn shape_label(
         &mut self,
         node: usize,
@@ -143,23 +182,10 @@ impl Host {
             )
         };
         let font = self.labels.font;
+        let index = self.vacant_label();
         let text = (self.labels.system).get_or_insert_with(|| text_system(font));
-        let index = self.labels.free.pop().unwrap_or_else(|| {
-            self.labels.all.push(None);
-            self.labels.spots.push(Spot::default());
-            self.labels.all.len() - 1
-        });
-        let label = self.labels.all[index].get_or_insert_with(|| Label {
-            paragraph: Paragraph::new(style),
-            written,
-            width: 0.0,
-            glyphs: Vec::new(),
-            pictures: Vec::new(),
-            rows: 0..0,
-            shown_for: None,
-            drawn_at: [0.0, 0.0],
-            origin: [0.0, 0.0],
-        });
+        let label = self.labels.all[index]
+            .get_or_insert_with(|| Label::new(Paragraph::new(style), written));
         debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
         match icon {
             Some(icon) => text.set_icon(&mut label.paragraph, icon, style),
@@ -340,7 +366,7 @@ impl Host {
     }
 }
 
-fn scaled(
+pub(super) fn scaled(
     style: TextStyle,
     [size, line_height, letter_spacing]: [f32; 3],
     scale: f32,

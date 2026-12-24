@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use aratu_layout::{Style, Tree};
 use aratu_reactive::Signal;
-use aratu_scene::{QuadStyle, Rect};
+use aratu_scene::{FreeSlots, QuadStyle, Rect};
 use rustc_hash::FxHashMap;
 
 use super::Host;
@@ -29,6 +29,13 @@ impl NodeRef {
         Self {
             node: (id & u64::from(u32::MAX)) as usize,
             generation: (id >> 32) as u32,
+        }
+    }
+
+    pub(crate) fn after(self, place: usize) -> Self {
+        Self {
+            node: self.node + place,
+            ..self
         }
     }
 }
@@ -56,7 +63,7 @@ pub(super) struct Nodes {
     pub(super) generations: Vec<u32>,
     pub(super) sources: Vec<Source>,
     pub(super) floor: u32,
-    pub(super) free: Vec<usize>,
+    pub(super) free: FreeSlots,
     pub(super) freed_count: usize,
     pub(super) sparse_since: Option<Instant>,
     pub(super) measured: FxHashMap<usize, Vec<Signal<[f32; 2]>>>,
@@ -82,45 +89,61 @@ impl Host {
         self.nodes.reach[node] = Reach::Unplaced;
         self.drafts.states[node] = DraftState::default();
         if node != ROOT {
-            self.nodes.free.push(node);
+            self.nodes.free.add(node);
         }
         self.nodes.freed_count += 1;
     }
 
     pub(super) fn alloc(&mut self, style: QuadStyle) -> usize {
-        if let Some(node) = self.nodes.free.pop() {
+        let node = if let Some(node) = self.nodes.free.take_from(0) {
             self.nodes.frames[node] = Rect::default();
-            self.boxes.styles[node] = style;
-            return node;
-        }
-        self.reserve_root();
-        self.grow();
-        let node = self.nodes.frames.len() - 1;
+            node
+        } else {
+            self.reserve_root();
+            self.grow(1)
+        };
         self.boxes.styles[node] = style;
         node
     }
 
+    // Slots that follow each other, of one generation, so that their numbers do too.
+    pub(super) fn alloc_run(&mut self, count: usize) -> usize {
+        let Some(first) = self.nodes.free.take_run(count) else {
+            self.reserve_root();
+            return self.grow(count);
+        };
+        let run = first..first + count;
+        self.nodes.frames[run.clone()].fill(Rect::default());
+        let generations = &mut self.nodes.generations[run];
+        let newest = generations.iter().copied().max().unwrap_or_default();
+        generations.fill(newest);
+        first
+    }
+
     pub(super) fn reserve_root(&mut self) {
         if self.nodes.frames.is_empty() {
-            self.grow();
+            self.grow(1);
         }
     }
 
-    fn grow(&mut self) {
-        self.nodes.frames.push(Rect::default());
-        self.nodes.lifts.push(0.0);
-        self.nodes.noted.push(false);
-        self.nodes.touched.push(false);
-        self.nodes.reach.push(Reach::Unplaced);
-        self.boxes.styles.push(QuadStyle::default());
-        self.boxes.quads.push(None);
-        self.labels.of_node.push(None);
-        self.pictures.of_node.push(None);
-        self.panes.of_node.push(None);
-        self.panes.moved.push(None);
-        self.nodes.generations.push(self.nodes.floor);
-        self.nodes.sources.push(Source::default());
-        self.drafts.states.push(DraftState::default());
+    fn grow(&mut self, count: usize) -> usize {
+        let first = self.nodes.frames.len();
+        let len = first + count;
+        self.nodes.frames.resize(len, Rect::default());
+        self.nodes.lifts.resize(len, 0.0);
+        self.nodes.noted.resize(len, false);
+        self.nodes.touched.resize(len, false);
+        self.nodes.reach.resize(len, Reach::Unplaced);
+        self.boxes.styles.resize(len, QuadStyle::default());
+        self.boxes.quads.resize(len, None);
+        self.labels.of_node.resize(len, None);
+        self.pictures.of_node.resize(len, None);
+        self.panes.of_node.resize(len, None);
+        self.panes.moved.resize(len, None);
+        self.nodes.generations.resize(len, self.nodes.floor);
+        self.nodes.sources.resize(len, Source::default());
+        self.drafts.states.resize(len, DraftState::default());
+        first
     }
 
     pub(super) fn hide(&mut self, node: usize, hidden: bool) {

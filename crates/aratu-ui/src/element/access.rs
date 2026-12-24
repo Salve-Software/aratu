@@ -18,6 +18,22 @@ pub(crate) struct AccessSpec {
     pub(crate) value: Option<Box<dyn Fn() -> String>>,
 }
 
+impl AccessSpec {
+    pub(crate) fn copied(&self) -> Result<Self, &'static str> {
+        let tells_state = self.checked.is_some() || self.selected.is_some();
+        if tells_state || self.disabled.is_some() || self.value.is_some() {
+            return Err("what tells its state to screen readers");
+        }
+        Ok(Self {
+            label: self.label.clone(),
+            role: self.role,
+            hidden: self.hidden,
+            is_modal: self.is_modal,
+            ..Self::default()
+        })
+    }
+}
+
 impl Element {
     /// Sets the name read by assistive technologies, instead of what is inside the element.
     pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {

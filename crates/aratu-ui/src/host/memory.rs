@@ -37,7 +37,7 @@ pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
             + bytes(&host.nodes.generations)
             + bytes(&host.nodes.sources)
             + bytes(&host.drafts.states)
-            + host.nodes.free.capacity() * size_of::<usize>();
+            + host.nodes.free.bytes();
         let labels = host.labels.all.iter().flatten();
         MemoryUse {
             nodes: host.nodes.frames.len(),

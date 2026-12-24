@@ -6,7 +6,7 @@ use aratu_layout::{Align, Length};
 use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS};
-use crate::{Node, Rgba};
+use crate::{Node, Rgba, Template};
 
 #[derive(Clone, Debug)]
 pub(super) enum Step {
@@ -255,6 +255,12 @@ pub(super) struct Live {
 
 impl Live {
     fn plant(&mut self, plan: &Plan) -> Node {
+        if plan.id.is_multiple_of(3) && plan.may_be_copied() {
+            let copy = Template::new(plan.element()).copy();
+            let places = plan.ids().into_iter().zip(0..);
+            (self.nodes).extend(places.map(|(id, place)| (id, copy.nth(place))));
+            return copy;
+        }
         let node = Node::build(|| plan.alone());
         self.nodes.insert(plan.id, node);
         self.awaits_content |= plan.kind == Kind::Region;

@@ -15,6 +15,7 @@ use rustc_hash::FxHashMap;
 use super::bindings::{Binding, Pose, bind};
 use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
+use super::templates::Mold;
 use super::{Host, with};
 use crate::element::Element;
 use describing::Renewal;
@@ -252,6 +253,17 @@ pub(crate) fn add(mut element: Element) -> NodeRef {
         host.edits.has_nodes = true;
         host.node_ref(node)
     })
+}
+
+pub(crate) fn mold(element: Element) -> Result<Mold, &'static str> {
+    let node = add(element);
+    let mold = with(|host| host.mold(node));
+    take_out(node);
+    mold
+}
+
+pub(crate) fn copy(mold: &mut Mold) -> NodeRef {
+    with(|host| host.copy(mold))
 }
 
 pub(crate) fn describe(node: NodeRef, mut element: Element) {

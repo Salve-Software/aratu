@@ -4,7 +4,7 @@ use aratu_scene::{Corners, Rgba};
 use aratu_shell::Insets;
 
 use super::Element;
-use super::props::{IntoProp, Prop};
+use super::props::{IntoProp, Prop, copied};
 
 /// A box shadow, with the meaning its parts have in CSS.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -28,6 +28,18 @@ pub(crate) struct DecorationSpec {
     pub(crate) gradient: Option<Prop<Gradient>>,
     pub(crate) shadow: Option<Prop<Shadow>>,
     pub(crate) edges: Vec<(Insets, Prop<Rgba>)>,
+}
+
+impl DecorationSpec {
+    pub(crate) fn copied(&self) -> Result<Self, &'static str> {
+        let edges = self.edges.iter();
+        let edges = edges.map(|(widths, color)| Ok((*widths, color.copied()?)));
+        Ok(Self {
+            gradient: copied(self.gradient.as_ref())?,
+            shadow: copied(self.shadow.as_ref())?,
+            edges: edges.collect::<Result<_, _>>()?,
+        })
+    }
 }
 
 impl Element {

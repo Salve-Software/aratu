@@ -27,6 +27,7 @@ mod spring;
 mod stack;
 mod tabs;
 mod task;
+mod template;
 #[cfg(test)]
 mod tests;
 mod timer;
@@ -92,6 +93,7 @@ pub use spring::Spring;
 pub use stack::{Stack, stack};
 pub use tabs::tabs;
 pub use task::{Sleep, Task, sleep, spawn};
+pub use template::Template;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 

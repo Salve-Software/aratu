@@ -15,7 +15,6 @@ impl Host {
             return;
         }
         let since = *self.nodes.sparse_since.get_or_insert_with(|| {
-            sort_free_slots(self.nodes.frames.len(), &mut self.nodes.free);
             sort_free_slots(self.labels.all.len(), &mut self.labels.free);
             now
         });
@@ -39,7 +38,9 @@ impl Host {
     fn compact(&mut self) {
         self.nodes.freed_count = 0;
         self.nodes.sparse_since = None;
-        let end = used_len(&vacant_slots(self.nodes.frames.len(), &self.nodes.free));
+        let mut used = (0..self.nodes.frames.len()).rev();
+        let last = used.find(|node| !self.nodes.free.contains(*node));
+        let end = last.map_or(0, |last| last + 1);
         if let Some(gone) = self.nodes.generations[end..].iter().copied().max() {
             self.nodes.floor = self.nodes.floor.max(gone.wrapping_add(1));
         }
@@ -58,8 +59,7 @@ impl Host {
         truncate(&mut self.nodes.generations, end);
         truncate(&mut self.nodes.sources, end);
         truncate(&mut self.drafts.states, end);
-        self.nodes.free.retain(|node| *node < end);
-        self.nodes.free.shrink_to_fit();
+        self.nodes.free.truncate(end);
         let labels = used_len(&vacant_slots(self.labels.all.len(), &self.labels.free));
         truncate(&mut self.labels.all, labels);
         truncate(&mut self.labels.spots, labels);

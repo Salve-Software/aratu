@@ -26,6 +26,7 @@ impl From<usize> for Position {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Content {
     pub(crate) text: Cow<'static, str>,
     pub(crate) style: TextStyle,
@@ -37,6 +38,7 @@ pub(crate) struct Content {
 }
 
 /// A text already laid out, which can be measured and emitted without laying it out again.
+#[derive(Clone)]
 pub struct Paragraph {
     pub(crate) content: Content,
     pub(crate) width: Option<f32>,
@@ -82,6 +84,13 @@ impl Paragraph {
             lines: Lines::default(),
             change: Change::All,
         }
+    }
+
+    /// Becomes the same as another, in the memory that it has already.
+    pub fn copy_from(&mut self, other: &Self) {
+        self.content.clone_from(&other.content);
+        self.lines.copy_from(&other.lines);
+        (self.width, self.change) = (other.width, Change::All);
     }
 
     /// Returns the text, which is empty when there is an icon in its place.

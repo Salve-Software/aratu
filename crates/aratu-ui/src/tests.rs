@@ -49,6 +49,7 @@ mod stack;
 mod sticky;
 mod taps;
 mod task;
+mod templates;
 mod text;
 mod touches;
 mod transform;

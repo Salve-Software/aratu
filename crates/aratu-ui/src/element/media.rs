@@ -115,6 +115,18 @@ pub(crate) struct ImageSpec {
     pub(crate) fit: Fit,
 }
 
+impl Media {
+    pub(crate) fn copied(&self) -> Result<Self, &'static str> {
+        match self {
+            Self::Image(ImageSpec { source, fit }) => Ok(Self::Image(ImageSpec {
+                source: source.copied()?,
+                fit: *fit,
+            })),
+            Self::NativeView(_) => Err("a view of the system"),
+        }
+    }
+}
+
 /// An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
 #[track_caller]
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
