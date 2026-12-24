@@ -105,6 +105,7 @@ cargo run --release -p views       # native views in a list
 cargo run --release -p article     # 100 KB of text; -- --edit to edit it
 cargo run --release -p cards       # a grid that animates when it is shuffled
 cargo run --release -p list        # 10,000 rows; -- --help for the other kinds of list
+cargo run --release -p gallery     # pictures that fly from a grid to a screen and back
 cargo run --release -p photo       # a picture to zoom; -- --file photo.jpg for yours
 cargo run --release -p search      # filters 100,000 names as you type
 cargo run --release -p tasks       # a to-do list with swipe to delete
