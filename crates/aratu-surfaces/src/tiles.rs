@@ -23,7 +23,7 @@ impl<B> SpareBuffers<B> {
         self.0 = Vec::new();
     }
 
-    fn put(&mut self, size: [u32; 2], buffer: B) {
+    pub(crate) fn put(&mut self, size: [u32; 2], buffer: B) {
         if self.0.len() == MOST_SPARE_BUFFERS {
             self.0.remove(0);
         }

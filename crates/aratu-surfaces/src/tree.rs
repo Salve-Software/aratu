@@ -44,9 +44,14 @@ pub struct FrameWork {
     pub groups: usize,
 }
 
-fn tile_size(viewport: Viewport) -> [i32; 2] {
-    let down = viewport.height.div_ceil(TILES_DOWN_THE_WINDOW);
-    [viewport.width, down.next_multiple_of(TILE_STEP)].map(|side| side.max(1) as i32)
+/// Returns the size of the largest tiles, and of most, in a window of a size in pixels.
+pub fn tile_size([width, height]: [u32; 2]) -> [u32; 2] {
+    let down = height.div_ceil(TILES_DOWN_THE_WINDOW);
+    [width, down.next_multiple_of(TILE_STEP)].map(|side| side.max(1))
+}
+
+fn cell_size(viewport: Viewport) -> [i32; 2] {
+    tile_size([viewport.width, viewport.height]).map(|side| side as i32)
 }
 
 fn cells_in(area: &Area, [width, height]: [i32; 2]) -> impl Iterator<Item = Area> {
@@ -90,6 +95,11 @@ impl<C: Compositor> SurfaceTree<C> {
         &mut self.compositor
     }
 
+    /// Takes a buffer that was made ahead, for the first tile of its size.
+    pub fn stock(&mut self, size: [u32; 2], buffer: C::Buffer) {
+        self.spare.put(size, buffer);
+    }
+
     /// Returns the scene as the last message left it.
     pub fn scene(&self) -> &SceneMirror {
         self.raster.scene()
@@ -128,7 +138,8 @@ impl<C: Compositor> SurfaceTree<C> {
         let Some(viewport) = self.raster.scene().viewport() else {
             return Ok(FrameWork::default());
         };
-        if self.viewport.replace(viewport) != Some(viewport) {
+        let before = self.viewport.replace(viewport);
+        if before.is_some_and(|before| before != viewport) {
             self.remove_groups();
         }
         let window = Area::new([0, 0], [viewport.width, viewport.height]);
@@ -136,7 +147,7 @@ impl<C: Compositor> SurfaceTree<C> {
         self.arrange(window)?;
         self.frame += 1;
         for at in 0..self.groups.len() {
-            self.update_tiles(at, tile_size(viewport))?;
+            self.update_tiles(at, cell_size(viewport))?;
         }
         let pixels = self.draw_tiles()?;
         self.show_tiles()?;
@@ -242,7 +253,7 @@ impl<C: Compositor> SurfaceTree<C> {
         let Some(viewport) = self.viewport else {
             return Ok(false);
         };
-        let size = tile_size(viewport);
+        let size = cell_size(viewport);
         for group in &mut self.groups {
             let ahead = group.area_around(size, TILES_AHEAD);
             for cell in cells_in(&ahead, size) {

@@ -1,9 +1,10 @@
 //! What a frame draws, counted in pixels, and what it tells the compositor.
 
 use aratu_scene::{QuadStyle, Rect, Rgba};
+use aratu_surfaces::{Compositor, tile_size};
 
 use crate::screen::Counts;
-use crate::window::{TILE_PIXELS, Window};
+use crate::window::{HEIGHT, TILE_PIXELS, WIDTH, Window};
 
 #[test]
 fn a_page_of_one_color_takes_no_buffer() {
@@ -14,6 +15,21 @@ fn a_page_of_one_color_takes_no_buffer() {
     assert_eq!(window.tree.compositor().shown_buffers(), 0);
     let (_, told) = window.frame();
     assert_eq!(told, Counts::default(), "nothing changed");
+}
+
+#[test]
+fn buffers_made_before_there_is_a_window_are_the_first_to_be_used() {
+    let mut window = Window::new();
+    let size = tile_size([WIDTH, HEIGHT]);
+    for _ in 0..2 {
+        let Ok(buffer) = window.tree.compositor_mut().create_buffer(size);
+        window.tree.stock(size, buffer);
+    }
+    window.add_page();
+    window.add_list(100);
+    let (work, told) = window.frame();
+    assert_eq!(work.pixels, 3 * TILE_PIXELS);
+    assert_eq!(told.buffers, 1, "two of three were there");
 }
 
 #[test]

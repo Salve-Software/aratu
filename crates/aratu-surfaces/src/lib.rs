@@ -12,4 +12,4 @@ mod tree;
 mod view;
 
 pub use compositor::{Compositor, GroupPlace, TileContent};
-pub use tree::{FrameWork, SurfaceTree};
+pub use tree::{FrameWork, SurfaceTree, tile_size};
