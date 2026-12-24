@@ -20,62 +20,49 @@ pub struct Part<'a> {
     pub area: Area,
 }
 
-/// What layers show in an area: nothing, one color all over it, or anything else in a part of it.
+/// What layers show: nothing, one color all over an area, or anything else in it. The rest is clear.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
     Nothing,
-    Plain(Rgba),
+    Plain { area: Area, color: Rgba },
     Painted { area: Area, is_opaque: bool },
 }
 
-// What an area shows, and the first box to draw for it: a box that covers it all hides the others.
+// The layers of an area as far as they were looked at. Nothing before `first` shows, and `ground` is
+// where that box puts one color.
 struct Glance {
     painted: Area,
     plain: Option<Rgba>,
-    clear: Rgba,
-    is_covered: bool,
+    is_opaque: bool,
     first: (usize, u32),
+    ground: Option<(Area, Rgba)>,
 }
 
 impl Glance {
-    fn add(&mut self, painted: Area) {
-        if !painted.is_empty() {
-            self.painted = self.painted.around(&painted);
+    const NOTHING: Self = Self {
+        painted: Area::EMPTY,
+        plain: None,
+        is_opaque: false,
+        first: (0, 0),
+        ground: None,
+    };
+
+    fn add(&mut self, touched: &Area) {
+        if !touched.is_empty() {
+            self.is_opaque &= self.painted.has(touched);
+            self.painted = self.painted.around(touched);
             self.plain = None;
         }
     }
 
-    fn add_cover(&mut self, area: &Area, color: Rgba) {
-        let is_first = self.painted.is_empty();
-        self.painted = area.clone();
-        self.plain = is_first.then_some(color);
-    }
-
-    fn start_at(&mut self, area: &Area, first: (usize, u32), clear: Option<Rgba>) {
-        self.painted = area.clone();
-        self.plain = clear;
-        self.clear = clear.unwrap_or(self.clear);
-        self.is_covered = true;
-        self.first = first;
-    }
-
-    fn content(self, area: &Area) -> Content {
-        let is_over_color = self.clear.0[3] > 0 && !self.is_covered;
-        let whole = |is_opaque| Content::Painted {
-            area: area.clone(),
-            is_opaque,
+    fn start_at(&mut self, first: (usize, u32), area: Area, color: Option<Rgba>) {
+        *self = Self {
+            plain: color,
+            is_opaque: true,
+            first,
+            ground: color.map(|color| (area.clone(), color)),
+            painted: area,
         };
-        match self.plain {
-            Some(color) if color.0[3] == u8::MAX || !is_over_color => Content::Plain(color),
-            None if self.painted.is_empty() && is_over_color => Content::Plain(self.clear),
-            None if self.painted.is_empty() => Content::Nothing,
-            _ if is_over_color => whole(self.clear.0[3] == u8::MAX),
-            _ if self.is_covered => whole(true),
-            _ => Content::Painted {
-                area: self.painted,
-                is_opaque: false,
-            },
-        }
     }
 }
 
@@ -129,14 +116,8 @@ fn is_one_color(style: &QuadStyle) -> bool {
 }
 
 impl Raster {
-    fn glance(&self, layers: &[(u32, Placement)], area: &Area, clear: Rgba) -> Glance {
-        let mut glance = Glance {
-            painted: Area::EMPTY,
-            plain: None,
-            clear,
-            is_covered: false,
-            first: (0, 0),
-        };
+    fn glance(&self, layers: &[(u32, Placement)], area: &Area) -> Glance {
+        let mut glance = Glance::NOTHING;
         for (at, (index, place)) in layers.iter().enumerate() {
             let (layer, scale) = (self.scene.layer(*index), self.scale());
             let Some(clip) = clip_of(place, scale, area).filter(|_| !is_empty(layer)) else {
@@ -144,7 +125,7 @@ impl Raster {
             };
             let mapping = Mapping::new(place, scale, [0, 0]);
             let sight = sight_through(&clip, place, scale);
-            let covers = |pixels: Area| clip == *area && pixels.within(area) == *area;
+            let touched_by = |rect: Rect| mapping.area_touched(rect).within(&clip);
             self.plans[*index as usize].runs(0, sight, place, |_, _, slots| {
                 for slot in slots {
                     let rect = layer.quads.rects()[slot as usize];
@@ -152,28 +133,26 @@ impl Raster {
                     let Some(painted) = painted_by_box(rect, style) else {
                         continue;
                     };
+                    let touched = touched_by(mapping.stretched(painted));
                     let color = is_one_color(style).then_some(style.fill);
-                    if covers(boxes::pixels_hidden_by(rect, style, mapping)) {
-                        let first = slot + u32::from(color.is_some());
-                        glance.start_at(area, (at, first), color);
-                    } else if let Some(color) = color
-                        && covers(boxes::pixels_filled_if_square(rect, style, mapping))
-                    {
-                        glance.add_cover(area, faded(color, place.opacity));
-                    } else {
-                        glance.add(
-                            mapping
-                                .area_touched(mapping.stretched(painted))
-                                .within(&clip),
-                        );
+                    let hidden = boxes::pixels_hidden_by(rect, style, mapping).within(&clip);
+                    if !touched.is_empty() && hidden.has(&touched) && hidden.has(&glance.painted) {
+                        glance.start_at((at, slot), touched, color);
+                        continue;
+                    }
+                    let is_alone = glance.painted.is_empty()
+                        && boxes::pixels_filled_if_square(rect, style, mapping).has(&touched);
+                    glance.add(&touched);
+                    if is_alone {
+                        glance.plain = color.map(|color| faded(color, place.opacity));
                     }
                 }
             });
             for rect in painted_in(layer.pictures.rects(), &sight) {
-                glance.add(mapping.area_touched(mapping.stretched(*rect)).within(&clip));
+                glance.add(&touched_by(mapping.stretched(*rect)));
             }
             for rect in painted_in(layer.glyphs.rects(), &sight) {
-                glance.add(mapping.area_touched(*rect).within(&clip));
+                glance.add(&touched_by(*rect));
             }
         }
         glance
@@ -213,10 +192,19 @@ impl Raster {
         (!clip.is_empty()).then_some(clip)
     }
 
-    /// Returns what a part shows in its area, without drawing it.
-    pub fn content(&self, part: &Part<'_>) -> Content {
-        let glance = self.glance(part.layers, &part.area, part.clear);
-        glance.content(&part.area)
+    /// Returns what layers show in an area, without drawing them.
+    pub fn content(&self, layers: &[(u32, Placement)], area: &Area) -> Content {
+        let Glance {
+            painted: area,
+            plain,
+            is_opaque,
+            ..
+        } = self.glance(layers, area);
+        match plain {
+            _ if area.is_empty() => Content::Nothing,
+            Some(color) => Content::Plain { area, color },
+            None => Content::Painted { area, is_opaque },
+        }
     }
 
     pub(crate) fn draw_part(
@@ -225,10 +213,15 @@ impl Raster {
         part: &Part<'_>,
         masks: &mut ShadowMasks,
     ) {
-        let glance = self.glance(part.layers, &part.area, part.clear);
+        let glance = self.glance(part.layers, &part.area);
+        let (first_layer, first_slot) = glance.first;
+        let (clear, first_slot) = match glance.ground {
+            Some((area, color)) if area == part.area => (color, first_slot + 1),
+            _ => (part.clear, first_slot),
+        };
         let [left, top] = part.corner;
         let area = part.area.moved([-left, -top]);
-        canvas.fill(&area, pack(premultiplied(glance.clear, 1.0)));
+        canvas.fill(&area, pack(premultiplied(clear, 1.0)));
         let mut pen = Pen {
             canvas,
             corner: part.corner,
@@ -237,14 +230,10 @@ impl Raster {
             images: &self.scene,
             masks,
         };
-        let layers = part.layers.iter().enumerate().skip(glance.first.0);
+        let layers = part.layers.iter().enumerate().skip(first_layer);
         for (at, (index, place)) in layers {
             let (layer, plan) = (self.scene.layer(*index), &self.plans[*index as usize]);
-            let from = if at == glance.first.0 {
-                glance.first.1
-            } else {
-                0
-            };
+            let from = if at == first_layer { first_slot } else { 0 };
             if let Some(area) = self.area_to_draw((*index, place), &part.area) {
                 pen.draw_layer((layer, plan), place, &area, from);
             }

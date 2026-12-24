@@ -88,8 +88,8 @@ impl Raster {
         self.scene.order().iter().map(place)
     }
 
-    // Before the first message nothing is drawn, so any scale will do.
-    pub(crate) fn scale(&self) -> f32 {
+    /// Returns the pixels to a point, or 1 before the first message.
+    pub fn scale(&self) -> f32 {
         (self.scene.viewport()).map_or(1.0, |viewport| viewport.scale)
     }
 

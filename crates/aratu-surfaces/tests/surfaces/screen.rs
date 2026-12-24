@@ -53,18 +53,22 @@ impl Surface for Pixels<'_> {
 
 enum Shown {
     Color(Rgba),
-    Buffer(Arc<Memory>, bool),
+    Buffer {
+        memory: Arc<Memory>,
+        first_shown: [i32; 2],
+        is_opaque: bool,
+    },
 }
 
 impl Shown {
     fn hold(&self) {
-        if let Self::Buffer(memory, _) = self {
+        if let Self::Buffer { memory, .. } = self {
             memory.showings.fetch_add(1, Ordering::Relaxed);
         }
     }
 
     fn release(&self) {
-        if let Self::Buffer(memory, _) = self {
+        if let Self::Buffer { memory, .. } = self {
             memory.showings.fetch_sub(1, Ordering::Relaxed);
         }
     }
@@ -106,7 +110,7 @@ impl Screen {
     }
 
     pub(crate) fn shown_buffers(&self) -> usize {
-        let is_buffer = |shown: &&(Area, Shown)| matches!(shown.1, Shown::Buffer(..));
+        let is_buffer = |shown: &&(Area, Shown)| matches!(shown.1, Shown::Buffer { .. });
         self.tiles.values().filter(is_buffer).count()
     }
 
@@ -152,7 +156,12 @@ fn color_at(shown: &Shown, [x, y]: [i32; 2]) -> [f32; 4] {
             let [r, g, b] = [r, g, b].map(|side| f32::from(*side) / 255.0 * alpha);
             [r, g, b, alpha]
         }
-        Shown::Buffer(memory, is_opaque) => {
+        Shown::Buffer {
+            memory,
+            first_shown: [right, below],
+            is_opaque,
+        } => {
+            let [x, y] = [x + right, y + below];
             let at = y as usize * memory.size[0] as usize + x as usize;
             let pixel = memory.pixels.lock().unwrap()[at];
             assert_ne!(pixel, NEVER_DRAWN, "({x}, {y}) of a tile was not drawn");
@@ -224,9 +233,21 @@ impl Compositor for Screen {
         let shown = match content {
             TileContent::Nothing => None,
             TileContent::Color(color) => Some(Shown::Color(color)),
-            TileContent::Buffer { buffer, is_opaque } => {
-                assert_eq!(area.size(), buffer.0.size, "a buffer fills its tile");
-                Some(Shown::Buffer(Arc::clone(&buffer.0), is_opaque))
+            TileContent::Buffer {
+                buffer,
+                corner,
+                is_opaque,
+            } => {
+                assert!(
+                    Area::new(corner, buffer.0.size).has(area),
+                    "past its pixels"
+                );
+                let from = [0, 1].map(|axis| area.origin()[axis] - corner[axis]);
+                Some(Shown::Buffer {
+                    memory: Arc::clone(&buffer.0),
+                    first_shown: from,
+                    is_opaque,
+                })
             }
         };
         if let Some(shown) = &shown {

@@ -1,8 +1,8 @@
 //! A window with a scene, whose frames are compared with the scene drawn whole.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use aratu_raster::{Bitmap, Raster};
+use aratu_raster::{Area, Bitmap, Part, Raster};
 use aratu_render::{ChangeTracker, SceneChanges, Viewport};
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_surfaces::{FrameWork, SurfaceTree};
@@ -17,6 +17,7 @@ const VIEWPORT: Viewport = Viewport {
     height: HEIGHT,
     scale: 1.0,
 };
+pub(crate) const REFRESH: Duration = Duration::from_micros(8_333);
 const HEADER: f32 = 128.0;
 const ROW: f32 = 40.0;
 const PAGE: Rgba = Rgba::rgb(240, 240, 245);
@@ -24,6 +25,7 @@ const PAGE: Rgba = Rgba::rgb(240, 240, 245);
 pub(crate) struct Window {
     pub(crate) scene: Scene,
     pub(crate) tree: SurfaceTree<Screen>,
+    pub(crate) now: Instant,
     tracker: ChangeTracker,
     message: SceneChanges,
 }
@@ -33,6 +35,7 @@ impl Window {
         Self {
             scene: Scene::new(),
             tree: SurfaceTree::new(Screen::default()),
+            now: Instant::now(),
             tracker: ChangeTracker::default(),
             message: SceneChanges::default(),
         }
@@ -42,8 +45,8 @@ impl Window {
     pub(crate) fn frame(&mut self) -> (FrameWork, Counts) {
         self.tree.compositor_mut().counts = Counts::default();
         (self.tracker).collect(&mut self.scene, VIEWPORT, &mut self.message);
-        let now = Instant::now();
-        let Ok(work) = self.tree.render(&mut self.message, Rgba::WHITE, now);
+        self.now += REFRESH;
+        let Ok(work) = (self.tree).render(&mut self.message, Rgba::WHITE, self.now);
         self.expect_the_scene();
         (work, self.tree.compositor().counts)
     }
@@ -60,8 +63,16 @@ impl Window {
             layer.invalidate();
         }
         raster.sync(&mut self.scene, VIEWPORT);
+        raster.advance_tracks(self.now);
         let mut expected = Bitmap::new(WIDTH, HEIGHT);
-        raster.draw(&mut expected, Rgba::WHITE);
+        let layers: Vec<_> = raster.layers().collect();
+        let whole = Part {
+            layers: &layers,
+            clear: Rgba::WHITE,
+            corner: [0, 0],
+            area: Area::new([0, 0], [WIDTH, HEIGHT]),
+        };
+        raster.draw_parts([(&mut expected, &whole)]);
         let shown = self.tree.compositor().picture([WIDTH, HEIGHT]);
         let expected = expected.as_bytes().chunks_exact(4);
         for (at, (shown, expected)) in shown.chunks_exact(4).zip(expected).enumerate() {

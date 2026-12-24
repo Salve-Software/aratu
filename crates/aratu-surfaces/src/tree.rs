@@ -1,16 +1,20 @@
 //! The groups of a scene on the screen, brought up to date by each message.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use aratu_raster::{Area, Part, Raster};
 use aratu_render::{SceneChanges, SceneMirror, Viewport};
-use aratu_scene::{Placement, Rgba};
+use aratu_scene::Rgba;
 
-use crate::arrangement::{Arrangement, Lead, Span};
+use crate::arrangement::Arrangement;
+use crate::backdrop::Backdrop;
 use crate::changes::{Changes, Damage};
-use crate::compositor::{Compositor, GroupPlace};
+use crate::compositor::Compositor;
+use crate::group::{Group, regroup};
 use crate::tiles::{SpareBuffers, Tile, TileContext, pixels_in};
+use crate::view::View;
 
+const NEXT_FRAME: Duration = Duration::from_millis(8);
 const TILES_DOWN_THE_WINDOW: u32 = 4;
 const TILE_STEP: u32 = 64;
 const TILES_AHEAD: i32 = 1;
@@ -22,23 +26,15 @@ pub struct SurfaceTree<C: Compositor> {
     compositor: C,
     raster: Raster,
     arrangement: Arrangement,
+    backdrop: Backdrop<C>,
     groups: Vec<Group<C>>,
     changes: Changes,
     damage: Damage,
     spare: SpareBuffers<C::Buffer>,
     viewport: Option<Viewport>,
     clear: Rgba,
+    now: Instant,
     frame: u64,
-}
-
-struct Group<C: Compositor> {
-    lead: Lead,
-    surface: C::Group,
-    sent: Option<GroupPlace>,
-    members: Vec<(u32, Placement)>,
-    scrolls: [bool; 2],
-    clear: Rgba,
-    tiles: Vec<Tile<C>>,
 }
 
 /// What a frame took: the pixels it drew, and the groups there are.
@@ -68,50 +64,20 @@ fn cells_in(area: &Area, [width, height]: [i32; 2]) -> impl Iterator<Item = Area
         })
 }
 
-impl<C: Compositor> Group<C> {
-    fn crop(&self) -> Area {
-        (self.sent.as_ref()).map_or(Area::EMPTY, |place| place.crop.clone())
-    }
-
-    fn area_around(&self, [width, height]: [i32; 2], tiles: i32) -> Area {
-        let crop = self.crop();
-        let [beside, below] = self.scrolls.map(i32::from);
-        let (across, down) = (tiles * width * beside, tiles * height * below);
-        Area {
-            across: crop.across.start - across..crop.across.end + across,
-            down: crop.down.start - down..crop.down.end + down,
-        }
-    }
-
-    fn tile_at(&mut self, cell: Area) -> &mut Tile<C> {
-        let known = self.tiles.iter().position(|tile| tile.cell == cell);
-        let at = known.unwrap_or_else(|| {
-            self.tiles.push(Tile::new(cell));
-            self.tiles.len() - 1
-        });
-        &mut self.tiles[at]
-    }
-
-    fn remove(self, compositor: &mut C, spare: &mut SpareBuffers<C::Buffer>) {
-        for tile in self.tiles {
-            tile.remove(compositor, spare);
-        }
-        compositor.remove_group(self.surface);
-    }
-}
-
 impl<C: Compositor> SurfaceTree<C> {
     pub fn new(compositor: C) -> Self {
         Self {
             compositor,
             raster: Raster::default(),
             arrangement: Arrangement::default(),
+            backdrop: Backdrop::default(),
             groups: Vec::new(),
             changes: Changes::default(),
             damage: Damage::default(),
             spare: SpareBuffers::default(),
             viewport: None,
             clear: Rgba::TRANSPARENT,
+            now: Instant::now(),
             frame: 0,
         }
     }
@@ -141,7 +107,7 @@ impl<C: Compositor> SurfaceTree<C> {
         (self.raster).apply(message, |layer, rect| changes.push(layer as u32, rect));
         message.clear();
         self.raster.advance_tracks(now);
-        self.clear = clear;
+        (self.clear, self.now) = (clear, now);
         self.show_scene()
     }
 
@@ -166,12 +132,10 @@ impl<C: Compositor> SurfaceTree<C> {
             self.remove_groups();
         }
         let window = Area::new([0, 0], [viewport.width, viewport.height]);
-        (self.arrangement).update(&self.raster, viewport.scale, &window, &self.changes);
-        self.match_groups()?;
+        (self.backdrop).show(&mut self.compositor, &window, self.clear)?;
+        self.arrange(window)?;
         self.frame += 1;
         for at in 0..self.groups.len() {
-            let span = self.arrangement.groups[at].clone();
-            self.update_group(at, &span);
             self.update_tiles(at, tile_size(viewport))?;
         }
         let pixels = self.draw_tiles()?;
@@ -183,70 +147,29 @@ impl<C: Compositor> SurfaceTree<C> {
         })
     }
 
-    fn match_groups(&mut self) -> Result<(), C::Error> {
-        let mut before = std::mem::take(&mut self.groups);
-        for span in &self.arrangement.groups {
-            let known = before.iter().position(|group| group.lead == span.lead);
-            let group = match known {
-                Some(at) => before.swap_remove(at),
-                None => Group {
-                    lead: span.lead,
-                    surface: self.compositor.create_group()?,
-                    sent: None,
-                    members: Vec::new(),
-                    scrolls: span.scrolls,
-                    clear: Rgba::TRANSPARENT,
-                    tiles: Vec::new(),
-                },
-            };
-            self.groups.push(group);
+    fn arrange(&mut self, window: Area) -> Result<(), C::Error> {
+        let view = View {
+            raster: &self.raster,
+            window,
+            next_frame_at: self.now + NEXT_FRAME,
+        };
+        self.arrangement.update(&view, &self.changes);
+        let (compositor, spans) = (&mut self.compositor, &self.arrangement.groups);
+        let leads = self.groups.iter().map(|group| group.lead);
+        if !leads.eq(spans.iter().map(|span| span.lead)) {
+            let before = std::mem::take(&mut self.groups);
+            let context = (&view, &self.arrangement);
+            self.groups = regroup(before, context, compositor, &mut self.spare)?;
         }
-        for group in before {
-            group.remove(&mut self.compositor, &mut self.spare);
+        for (group, span) in self.groups.iter_mut().zip(spans) {
+            group.update(
+                compositor,
+                (&view, &self.arrangement),
+                (span, &self.changes),
+                &mut self.damage,
+            );
         }
         Ok(())
-    }
-
-    fn update_group(&mut self, at: usize, span: &Span) {
-        let members = &self.arrangement.members[span.members.clone()];
-        self.damage.clear();
-        let group = &mut self.groups[at];
-        let is_base = at == 0;
-        let clear = if is_base {
-            self.clear
-        } else {
-            Rgba::TRANSPARENT
-        };
-        if group.members != members {
-            add_member_changes(&self.raster, &group.members, members, &mut self.damage);
-        }
-        for layer in self.changes.layers() {
-            let places = [&group.members[..], members].map(|members| {
-                let own = members.iter().find(|(index, _)| *index == layer);
-                own.map(|(_, place)| place)
-            });
-            for rect in self.changes.of(layer) {
-                for place in places.into_iter().flatten() {
-                    self.damage.add(&self.raster.area_reached(rect, place));
-                }
-            }
-        }
-        let is_recolored = std::mem::replace(&mut group.clear, clear) != clear;
-        for tile in &mut group.tiles {
-            let damage = if is_recolored {
-                tile.cell.clone()
-            } else {
-                self.damage.within(&tile.cell)
-            };
-            tile.damage = tile.damage.around(&damage);
-        }
-        group.members.clear();
-        group.members.extend_from_slice(members);
-        group.scrolls = span.scrolls;
-        if group.sent.as_ref() != Some(&span.place) {
-            self.compositor.place(&group.surface, &span.place);
-            group.sent = Some(span.place.clone());
-        }
     }
 
     fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<(), C::Error> {
@@ -261,7 +184,6 @@ impl<C: Compositor> SurfaceTree<C> {
             raster: &self.raster,
             spare: &mut self.spare,
             layers: &group.members,
-            clear: group.clear,
             frame: self.frame,
         };
         let mut next = 0;
@@ -290,7 +212,7 @@ impl<C: Compositor> SurfaceTree<C> {
                 };
                 let part = Part {
                     layers: &group.members,
-                    clear: group.clear,
+                    clear: Rgba::TRANSPARENT,
                     corner: undrawn.buffer_corner,
                     area: undrawn.area,
                 };
@@ -333,7 +255,6 @@ impl<C: Compositor> SurfaceTree<C> {
                     raster: &self.raster,
                     spare: &mut self.spare,
                     layers: &group.members,
-                    clear: group.clear,
                     frame: self.frame,
                 })?;
                 self.draw_tiles()?;
@@ -372,30 +293,7 @@ impl<C: Compositor> SurfaceTree<C> {
         for group in std::mem::take(&mut self.groups) {
             group.remove(&mut self.compositor, &mut self.spare);
         }
+        self.backdrop.remove(&mut self.compositor);
         self.spare.clear();
     }
-}
-
-fn add_member_changes(
-    raster: &Raster,
-    before: &[(u32, Placement)],
-    now: &[(u32, Placement)],
-    damage: &mut Damage,
-) {
-    let mut add = |(index, place): &(u32, Placement)| {
-        if let Some(bounds) = raster.bounds(*index) {
-            damage.add(&raster.area_reached(bounds, place));
-        }
-    };
-    let mut next = 0;
-    for member in before {
-        match now[next..].iter().position(|other| other == member) {
-            Some(skipped) => {
-                now[next..next + skipped].iter().for_each(&mut add);
-                next += skipped + 1;
-            }
-            None => add(member),
-        }
-    }
-    now[next..].iter().for_each(add);
 }

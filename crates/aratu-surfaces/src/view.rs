@@ -1,0 +1,40 @@
+//! What a frame is looked at through: the window, and when the next frame may come.
+
+use std::time::Instant;
+
+use aratu_raster::{Area, Raster};
+use aratu_scene::{Placement, Rect};
+
+pub(crate) struct View<'a> {
+    pub(crate) raster: &'a Raster,
+    pub(crate) window: Area,
+    pub(crate) next_frame_at: Instant,
+}
+
+pub(crate) fn pixels_of(clip: Rect, scale: f32) -> Area {
+    let edge = |side: f32| (side * scale).round() as i32;
+    Area {
+        across: edge(clip.x)..edge(clip.x + clip.w),
+        down: edge(clip.y)..edge(clip.y + clip.h),
+    }
+}
+
+impl View<'_> {
+    pub(crate) fn scale(&self) -> f32 {
+        self.raster.scale()
+    }
+
+    pub(crate) fn reached(&self, bounds: Rect, place: &Placement) -> Area {
+        self.raster.area_reached(bounds, place)
+    }
+
+    pub(crate) fn shown(&self, bounds: Rect, place: &Placement) -> Area {
+        let reached = self.reached(bounds, place);
+        let clip = place.clip.map(|clip| pixels_of(clip, self.scale()));
+        clip.map_or(reached.clone(), |clip| reached.within(&clip))
+    }
+
+    pub(crate) fn has_in_sight(&self, area: &Area) -> bool {
+        !area.within(&self.window).is_empty()
+    }
+}

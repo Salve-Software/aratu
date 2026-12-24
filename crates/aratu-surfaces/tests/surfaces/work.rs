@@ -219,5 +219,5 @@ fn a_scene_shown_by_something_else_for_a_while_comes_back_as_it_is_now() {
     window.follow();
     window.scene[list].set_offset([0.0, -70.0]);
     let (work, _) = window.frame();
-    assert_eq!(work.pixels, 4 * TILE_PIXELS, "all that is in sight");
+    assert_eq!(work.pixels, 3 * TILE_PIXELS, "all that is in sight");
 }

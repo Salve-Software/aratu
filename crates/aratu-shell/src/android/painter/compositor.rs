@@ -69,9 +69,9 @@ impl WindowCompositor {
     }
 }
 
-fn whole(area: &Area) -> [i32; 4] {
-    let [width, height] = area.size().map(|side| side as i32);
-    [0, 0, width, height]
+fn edges(area: &Area) -> [i32; 4] {
+    let Area { across, down } = area;
+    [across.start, down.start, across.end, down.end]
 }
 
 impl Compositor for WindowCompositor {
@@ -118,13 +118,9 @@ impl Compositor for WindowCompositor {
 
     fn place(&mut self, group: &Group, place: &GroupPlace) {
         let mut transaction = lock(&self.transaction);
-        let Area { across, down } = &place.crop;
         transaction.set_order(&group.surface, place.order);
         transaction.set_position(&group.surface, place.position);
-        transaction.set_crop(
-            &group.surface,
-            [across.start, down.start, across.end, down.end],
-        );
+        transaction.set_crop(&group.surface, edges(&place.crop));
         transaction.set_opacity(&group.surface, place.opacity);
     }
 
@@ -153,15 +149,23 @@ impl Compositor for WindowCompositor {
             Some(shown) => shown,
             none => none.insert((SurfaceControl::inside(&tile.group, c"tile")?, kind)),
         };
-        match content {
-            TileContent::Nothing => {}
-            TileContent::Color(color) => transaction.set_color(surface, color),
-            TileContent::Buffer { buffer, is_opaque } => {
+        let corner = match content {
+            TileContent::Buffer {
+                buffer,
+                corner,
+                is_opaque,
+            } => {
                 transaction.set_buffer(surface, buffer, is_opaque);
+                corner
             }
-        }
-        transaction.set_position(surface, area.origin());
-        transaction.set_crop(surface, whole(area));
+            TileContent::Color(color) => {
+                transaction.set_color(surface, color);
+                area.origin()
+            }
+            TileContent::Nothing => area.origin(),
+        };
+        transaction.set_position(surface, corner);
+        transaction.set_crop(surface, edges(&area.moved(corner.map(|side| -side))));
         transaction.set_visible(surface, true);
         Ok(())
     }

@@ -2,12 +2,13 @@
 
 use std::ops::Range;
 
-use aratu_raster::{Area, Raster};
+use aratu_raster::Area;
 use aratu_scene::{Placement, Rect, Transform};
 
 use crate::changes::Changes;
 use crate::compositor::GroupPlace;
-use crate::motion::{Motion, is_same_edge, is_whole, pixels_of, position};
+use crate::motion::{Motion, is_same_edge, is_whole, position};
+use crate::view::{View, pixels_of};
 
 const PIXEL_PARTS: f32 = 64.0;
 const FAR: f32 = 1e6;
@@ -35,7 +36,7 @@ pub(crate) struct Arrangement {
 }
 
 impl Arrangement {
-    pub(crate) fn update(&mut self, raster: &Raster, scale: f32, window: &Area, changes: &Changes) {
+    pub(crate) fn update(&mut self, view: &View<'_>, changes: &Changes) {
         self.members.clear();
         self.groups.clear();
         self.motions.iter_mut().for_each(Motion::begin_frame);
@@ -43,15 +44,16 @@ impl Arrangement {
             let area = rects.iter().map(|rect| rect.w * rect.h).sum();
             self.motion(layer).content_changed(area);
         }
-        self.start_group(Lead::Still { over: None }, scale, window);
-        for (index, place) in raster.layers().filter(|(_, place)| place.opacity > 0.0) {
-            let motion = self.motion(index);
-            if motion.is_seen_at(raster, (index, &place), scale, window) {
+        self.start_group(Lead::Still { over: None }, view);
+        let layers = view.raster.layers();
+        for (index, place) in layers.filter(|(_, place)| place.opacity > 0.0) {
+            let leader = self.last_leader();
+            if self.motion(index).is_seen(view, (index, &place), leader) {
                 let lead = self.lead_of(index);
                 if self.groups.last().is_none_or(|last| last.lead != lead) {
-                    self.start_group(lead, scale, window);
+                    self.start_group(lead, view);
                 }
-                self.join_last_group(index, scale);
+                self.join_last_group(index, view.scale());
             }
         }
     }
@@ -62,6 +64,21 @@ impl Arrangement {
 
     pub(crate) fn has_settled(&self) -> bool {
         !self.motions.iter().any(Motion::may_settle)
+    }
+
+    pub(crate) fn area_shown(&self, view: &View<'_>, member: &(u32, Placement)) -> Area {
+        let (index, place) = member;
+        let motion = self.motions.get(*index as usize);
+        let bounds = motion.and_then(|motion| motion.bounds);
+        let bounds = bounds.unwrap_or_else(|| view.raster.bounds(*index));
+        bounds.map_or(Area::EMPTY, |bounds| view.shown(bounds, place))
+    }
+
+    fn last_leader(&self) -> Option<u32> {
+        match self.groups.last()?.lead {
+            Lead::Moving(leader) => Some(leader),
+            Lead::Still { .. } => None,
+        }
     }
 
     fn motion(&mut self, index: u32) -> &mut Motion {
@@ -94,7 +111,8 @@ impl Arrangement {
         }
     }
 
-    fn start_group(&mut self, lead: Lead, scale: f32, window: &Area) {
+    fn start_group(&mut self, lead: Lead, view: &View<'_>) {
+        let (window, scale) = (&view.window, view.scale());
         let order = self.groups.len() as i32;
         let still = GroupPlace {
             order,
@@ -107,9 +125,9 @@ impl Arrangement {
             Lead::Moving(leader) => {
                 let motion = &self.motions[leader as usize];
                 let place = &motion.place;
-                let ([x, y], [beside, below]) = (position(place), motion.drawn_fraction);
-                let whole = |side: f32, fraction: f32| (side * scale - fraction).round() as i32;
-                let position = [whole(x, beside), whole(y, below)];
+                let ([x, y], [from_x, from_y]) = (position(place), motion.drawn_at);
+                let moved = |side: f32, from: f32| (side * scale - from).round() as i32;
+                let position = [moved(x, from_x), moved(y, from_y)];
                 let clip = place.clip.map(|clip| pixels_of(clip, scale));
                 let seen = clip.map_or(window.clone(), |clip| clip.within(window));
                 let place = GroupPlace {
@@ -135,22 +153,22 @@ impl Arrangement {
             return;
         };
         let own = &self.motions[index as usize].place;
-        let (lead, fraction) = match group.lead {
+        let (lead, drawn_at) = match group.lead {
             Lead::Still { .. } => (Placement::default(), [0.0; 2]),
             Lead::Moving(leader) => {
                 let motion = &self.motions[leader as usize];
-                (motion.place, motion.drawn_fraction)
+                (motion.place, motion.drawn_at)
             }
         };
-        let place = place_beside(own, &lead, fraction, scale);
+        let place = place_beside(own, &lead, drawn_at, scale);
         self.members.push((index, place));
         group.members.end = self.members.len();
     }
 }
 
-fn place_beside(own: &Placement, lead: &Placement, fraction: [f32; 2], scale: f32) -> Placement {
+fn place_beside(own: &Placement, lead: &Placement, drawn_at: [f32; 2], scale: f32) -> Placement {
     let ([x, y], from) = (position(own), position(lead));
-    let from = [0, 1].map(|axis| from[axis] - fraction[axis] / scale);
+    let from = [0, 1].map(|axis| from[axis] - drawn_at[axis] / scale);
     let rounded = |side: f32| (side * scale * PIXEL_PARTS).round() / PIXEL_PARTS / scale;
     let share = own.opacity / lead.opacity.max(f32::EPSILON);
     Placement {

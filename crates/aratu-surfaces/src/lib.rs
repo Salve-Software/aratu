@@ -2,11 +2,14 @@
 //! again. The processor draws what is in them (ADR-0078).
 
 mod arrangement;
+mod backdrop;
 mod changes;
 mod compositor;
+mod group;
 mod motion;
 mod tiles;
 mod tree;
+mod view;
 
 pub use compositor::{Compositor, GroupPlace, TileContent};
 pub use tree::{FrameWork, SurfaceTree};

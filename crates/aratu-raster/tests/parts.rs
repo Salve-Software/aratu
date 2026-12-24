@@ -22,37 +22,34 @@ impl PartStage {
             area: area.clone(),
         };
         self.raster.draw_parts([(&mut bitmap, &part)]);
-        expect_content(&self.raster.content(&part), &bitmap, area, clear);
+        if clear == Rgba::TRANSPARENT {
+            expect_content(&self.raster.content(layers, area), &bitmap, area);
+        }
         bitmap
     }
 }
 
-fn expect_content(content: &Content, drawn: &Bitmap, area: &Area, clear: Rgba) {
+fn expect_content(content: &Content, drawn: &Bitmap, area: &Area) {
     let width = area.size()[0] as usize;
+    let (painted, plain, is_opaque) = match content {
+        Content::Nothing => (&Area::EMPTY, None, false),
+        Content::Plain { area, color } => (area, Some(*color), false),
+        Content::Painted { area, is_opaque } => (area, None, *is_opaque),
+    };
     for (at, texel) in drawn.as_bytes().chunks_exact(4).enumerate() {
         let [x, y] = [at % width, at / width].map(|side| side as i32);
         let [x, y] = [x + area.across.start, y + area.down.start];
-        match content {
-            Content::Nothing => assert_eq!(texel, [0; 4], "nothing at ({x}, {y})"),
-            Content::Plain(Rgba([r, g, b, a])) => {
-                let expected = [*r, *g, *b].map(|side| f32::from(side) * f32::from(*a) / 255.0);
-                let expected = [expected[0], expected[1], expected[2], f32::from(*a)];
-                let is_near = |(shown, there): (&u8, f32)| (f32::from(*shown) - there).abs() <= 1.0;
-                let is_same = texel.iter().zip(expected).all(is_near);
-                assert!(is_same, "{texel:?} for {expected:?} at ({x}, {y})");
-            }
-            Content::Painted {
-                area: painted,
-                is_opaque,
-            } => {
-                assert!(!is_opaque || texel[3] == u8::MAX, "{texel:?} at ({x}, {y})");
-                let is_in = painted.across.contains(&x) && painted.down.contains(&y);
-                let is_clear = clear == Rgba::TRANSPARENT && texel == [0; 4];
-                assert!(
-                    is_in || is_clear,
-                    "{texel:?} at ({x}, {y}), past {painted:?}"
-                );
-            }
+        if !painted.across.contains(&x) || !painted.down.contains(&y) {
+            assert_eq!(texel, [0; 4], "({x}, {y}) is past {painted:?}");
+            continue;
+        }
+        assert!(!is_opaque || texel[3] == u8::MAX, "{texel:?} at ({x}, {y})");
+        if let Some(Rgba([r, g, b, a])) = plain {
+            let [r, g, b] = [r, g, b].map(|side| f32::from(side) * f32::from(a) / 255.0);
+            let expected = [r, g, b, f32::from(a)];
+            let is_near = |(shown, there): (&u8, f32)| (f32::from(*shown) - there).abs() <= 1.0;
+            let is_same = texel.iter().zip(expected).all(is_near);
+            assert!(is_same, "{texel:?} for {expected:?} at ({x}, {y})");
         }
     }
 }

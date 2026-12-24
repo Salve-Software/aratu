@@ -33,7 +33,7 @@ pub trait Compositor {
 
     fn place(&mut self, group: &Self::Group, place: &GroupPlace);
 
-    /// Shows something else in a tile, at `area` of its group.
+    /// Shows something else in `area` of the group of a tile, and nothing past it.
     fn show(
         &mut self,
         tile: &mut Self::Tile,
@@ -54,9 +54,14 @@ pub struct GroupPlace {
     pub opacity: f32,
 }
 
+/// The first pixel of a buffer goes to `corner` of the group. `is_opaque` is of what is shown of it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TileContent<'a, B> {
     Nothing,
     Color(Rgba),
-    Buffer { buffer: &'a B, is_opaque: bool },
+    Buffer {
+        buffer: &'a B,
+        corner: [i32; 2],
+        is_opaque: bool,
+    },
 }

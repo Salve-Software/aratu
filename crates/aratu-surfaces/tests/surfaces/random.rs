@@ -1,9 +1,9 @@
 //! A screen of an app that is used at random: a list whose rows are used again, a strip to scroll
 //! to the side, a thumb that follows, and things that fade and slide over them.
 
-use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba};
+use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track};
 
-use crate::window::{HEIGHT, WIDTH, Window, row};
+use crate::window::{HEIGHT, REFRESH, WIDTH, Window, row};
 
 const ROWS_MADE: u32 = 14;
 
@@ -29,7 +29,7 @@ struct App {
     strip: LayerId,
     aside: f32,
     thumb: LayerId,
-    cover: LayerId,
+    cover: [LayerId; 2],
     dot: LayerId,
 }
 
@@ -46,7 +46,7 @@ impl App {
         }
         let across = Rect::new(0.0, 10.0, WIDTH as f32, 100.0);
         window.scene[strip].set_clip(Some(across));
-        let [thumb, cover, dot] = [(); 3].map(|()| window.scene.push_layer());
+        let [thumb, cover, on_cover, dot] = [(); 4].map(|()| window.scene.push_layer());
         let bar = Rect::new(312.0, 130.0, 4.0, 60.0);
         let gray = QuadStyle::fill(Rgba::new(90, 90, 90, 160)).radius(2.0);
         window.scene[thumb].quads.insert(bar, gray);
@@ -55,7 +55,11 @@ impl App {
         window.scene[cover].quads.insert(whole, paper);
         let title = Rect::new(20.0, 200.0, 200.0, 30.0);
         (window.scene[cover].quads).insert(title, QuadStyle::fill(Rgba::BLACK).radius(4.0));
-        window.scene[cover].set_opacity(0.0);
+        let badge = QuadStyle::fill(Rgba::rgb(0, 120, 90)).radius(11.0);
+        (window.scene[on_cover].quads).insert(Rect::new(250.0, 400.0, 50.0, 50.0), badge);
+        for layer in [cover, on_cover] {
+            window.scene[layer].set_opacity(0.0);
+        }
         let round = QuadStyle::fill(Rgba::rgb(220, 40, 40)).radius(9.0);
         (window.scene[dot].quads).insert(Rect::new(100.0, 90.0, 18.0, 18.0), round);
         Self {
@@ -66,7 +70,7 @@ impl App {
             strip,
             aside: 0.0,
             thumb,
-            cover,
+            cover: [cover, on_cover],
             dot,
         }
     }
@@ -80,6 +84,32 @@ impl App {
         for at in first..first + ROWS_MADE {
             let slot = self.rows[(at % ROWS_MADE) as usize];
             scene[self.list].quads.set_rect(slot, row(at));
+        }
+    }
+
+    fn move_cover_by_whole_pixels(&mut self, random: &mut Random) {
+        let from = self.window.scene[self.cover[0]].placement();
+        let to = Placement {
+            offset: [random.below(5) as f32 * 80.0, 0.0],
+            opacity: random.below(5) as f32 / 4.0,
+            ..from
+        };
+        let steps = [1, 4, 8][random.below(3) as usize];
+        let way = (0..=steps).map(|step| {
+            let part = step as f32 / steps as f32;
+            Placement {
+                offset: [from.offset[0] + (to.offset[0] - from.offset[0]) * part, 0.0],
+                opacity: from.opacity + (to.opacity - from.opacity) * part,
+                ..from
+            }
+        });
+        let track = Track::new(self.window.now + REFRESH, REFRESH, way.collect::<Vec<_>>());
+        for layer in self.cover {
+            if steps == 1 {
+                self.window.scene[layer].place(to);
+            } else {
+                self.window.scene.play_track(layer, track.clone());
+            }
         }
     }
 
@@ -99,8 +129,7 @@ impl App {
                 let style = QuadStyle::fill(random.color()).radius(6.0);
                 scene[self.list].quads.set_style(row, style);
             }
-            7 => scene[self.cover].set_opacity(random.below(5) as f32 / 4.0),
-            8 => scene[self.cover].set_offset([random.below(4) as f32 * 80.0, 0.0]),
+            7 | 8 => self.move_cover_by_whole_pixels(random),
             9 => scene[self.dot].set_offset([random.below(90) as f32, 0.0]),
             10 => while let (0..2, Ok(true)) = (random.below(4), self.window.tree.prepare()) {},
             _ => {

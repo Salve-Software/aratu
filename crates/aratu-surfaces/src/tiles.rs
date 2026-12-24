@@ -1,6 +1,6 @@
 //! The tiles of a group: each is a surface with a buffer, with a color, or with nothing.
 
-use aratu_raster::{Area, Content, Part, Raster};
+use aratu_raster::{Area, Content, Raster};
 use aratu_scene::{Placement, Rgba};
 
 use crate::compositor::{Compositor, TileContent};
@@ -41,12 +41,13 @@ struct Sheet<B> {
     buffer: B,
     area: Area,
     stale: Area,
+    shown: Area,
     is_opaque: bool,
 }
 
 enum Face<B> {
     Nothing,
-    Color(Rgba),
+    Color(Area, Rgba),
     Sheet(Sheet<B>),
 }
 
@@ -65,7 +66,6 @@ pub(crate) struct TileContext<'a, C: Compositor> {
     pub(crate) raster: &'a Raster,
     pub(crate) spare: &'a mut SpareBuffers<C::Buffer>,
     pub(crate) layers: &'a [(u32, Placement)],
-    pub(crate) clear: Rgba,
     pub(crate) frame: u64,
 }
 
@@ -119,18 +119,16 @@ impl<C: Compositor> Tile<C> {
         if damage.is_empty() {
             return Ok(());
         }
-        let content = context.raster.content(&Part {
-            layers: context.layers,
-            clear: context.clear,
-            corner: self.cell.origin(),
-            area: self.cell.clone(),
-        });
-        let face = match content {
+        let face = match context.raster.content(context.layers, &self.cell) {
             Content::Nothing => Face::Nothing,
-            Content::Plain(color) => Face::Color(color),
+            Content::Plain { area, color } => Face::Color(area, color),
             Content::Painted { area, is_opaque } => {
                 let sheet = self.sheet_for(&area, &damage, context)?;
-                self.face = Face::Sheet(Sheet { is_opaque, ..sheet });
+                self.face = Face::Sheet(Sheet {
+                    shown: area,
+                    is_opaque,
+                    ..sheet
+                });
                 self.drawn_in = context.frame;
                 self.is_shown = false;
                 return Ok(());
@@ -193,6 +191,7 @@ impl<C: Compositor> Tile<C> {
             buffer: spare.map_or_else(|| compositor.create_buffer(area.size()), Ok)?,
             stale: area.clone(),
             area,
+            shown: Area::EMPTY,
             is_opaque: false,
         })
     }
@@ -211,15 +210,14 @@ impl<C: Compositor> Tile<C> {
         };
         let (area, content) = match &self.face {
             Face::Nothing => (&self.cell, TileContent::Nothing),
-            Face::Color(color) => (&self.cell, TileContent::Color(*color)),
-            Face::Sheet(Sheet {
-                buffer,
-                area,
-                is_opaque,
-                ..
-            }) => {
-                let is_opaque = *is_opaque;
-                (area, TileContent::Buffer { buffer, is_opaque })
+            Face::Color(area, color) => (area, TileContent::Color(*color)),
+            Face::Sheet(sheet) => {
+                let content = TileContent::Buffer {
+                    buffer: &sheet.buffer,
+                    corner: sheet.area.origin(),
+                    is_opaque: sheet.is_opaque,
+                };
+                (&sheet.shown, content)
             }
         };
         compositor.show(surface, area, content)?;

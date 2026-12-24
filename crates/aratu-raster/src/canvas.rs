@@ -97,6 +97,11 @@ impl Area {
         }
     }
 
+    /// Returns whether all of another is in it.
+    pub fn has(&self, other: &Self) -> bool {
+        self.around(other) == *self
+    }
+
     /// Returns the smallest area with both in it.
     pub fn around(&self, other: &Self) -> Self {
         if self.is_empty() {
