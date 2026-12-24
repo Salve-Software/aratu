@@ -37,6 +37,7 @@ impl<A: App> Runner<A> {
         self.request_frame();
     }
 
+    // A display may get faster once it is touched, so what follows a finger asks it each time.
     fn plan_frame(&mut self) {
         if matches!(self.begin, Some(Begin::Now | Begin::At(_))) {
             return;
@@ -44,9 +45,8 @@ impl<A: App> Runner<A> {
         if let Some(frame) = self.painter.take_timed_frame() {
             self.pacer.frame_ready(frame.began, frame.ready);
         }
-        let now = Instant::now();
-        let begin = self.next_beginning(now);
-        if begin == Begin::WithRefresh || self.pacer.needs_refresh(now) {
+        let begin = self.next_beginning(Instant::now());
+        if begin == Begin::WithRefresh || self.trails.is_any_followed_closely() {
             self.clock.request();
         }
         self.begin = Some(begin);

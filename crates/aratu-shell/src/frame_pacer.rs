@@ -9,8 +9,7 @@ const RESTED_AFTER: Duration = Duration::from_millis(40);
 const MARGIN: Duration = Duration::from_millis(1);
 const FIRST_GUESS: Duration = Duration::from_millis(3);
 const FORGETTING: u32 = 8;
-const KNOWN_FOR: Duration = Duration::from_millis(500);
-const RENEWED_AFTER: Duration = Duration::from_millis(100);
+const KNOWN_FOR: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Begin {
@@ -68,18 +67,9 @@ impl FramePacer {
         self.heard = Some(now);
     }
 
-    pub(crate) fn needs_refresh(&self, now: Instant) -> bool {
-        self.heard_before(now, RENEWED_AFTER)
-    }
-
-    fn heard_before(&self, now: Instant, time: Duration) -> bool {
-        let age = |heard| now.saturating_duration_since(heard);
-        self.heard.is_none_or(|heard| age(heard) > time)
-    }
-
     fn deadlines_at(&self, now: Instant) -> Option<Deadlines> {
-        let is_known = !self.heard_before(now, KNOWN_FOR);
-        self.deadlines.filter(|_| is_known)
+        let age = now.saturating_duration_since(self.heard?);
+        self.deadlines.filter(|_| age <= KNOWN_FOR)
     }
 
     pub(crate) fn frame_began(&mut self, now: Instant) {
@@ -209,10 +199,7 @@ mod tests {
     fn deadlines_heard_of_long_ago_count_no_more() {
         let mut display = Display::new();
         display.draws(micros(0), micros(500));
-        assert!(!display.pacer.needs_refresh(display.start + micros(90_000)));
-        assert!(display.pacer.needs_refresh(display.start + micros(110_000)));
-        display.refreshes(display.start);
-        let later = display.start + micros(510_000);
+        let later = display.start + micros(110_000);
         display.pacer.frame_began(later);
         let soon = later + micros(1_000);
         assert_eq!(display.pacer.next_frame(soon, true), Begin::WithRefresh);
