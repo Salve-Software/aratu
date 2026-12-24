@@ -17,10 +17,22 @@ use support::{Arguments, script};
 const ACCENT: Rgba = Rgba::hex(0x0f9488);
 const SCRIPT_INTERVAL: Duration = Duration::from_millis(8);
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Script {
+    None,
+    Read,
+    Write,
+}
+
 /// Runs the example with the options of a command line.
-pub fn run(arguments: Arguments) -> Result<(), Error> {
-    let options = arguments.finish("");
-    let is_scripted = options.auto;
+pub fn run(mut arguments: Arguments) -> Result<(), Error> {
+    let writes = arguments.flag("--write");
+    let options = arguments.finish("  --write          with --auto, write instead of reading");
+    let script = match (options.auto, writes) {
+        (false, _) => Script::None,
+        (true, false) => Script::Read,
+        (true, true) => Script::Write,
+    };
     let config = Config {
         title: "Aratu: drawing".into(),
         size: (420.0, 820.0),
@@ -28,12 +40,12 @@ pub fn run(arguments: Arguments) -> Result<(), Error> {
         dark_background: Some(Rgba::hex(0x0d1211)),
         ..Config::default()
     };
-    options.run(config, move || screen(is_scripted))
+    options.run(config, move || screen(script))
 }
 
-fn screen(is_scripted: bool) -> Element {
+fn screen(script: Script) -> Element {
     let hour = signal(9.5);
-    if is_scripted {
+    if script == Script::Read {
         script::every(SCRIPT_INTERVAL, move |step| {
             hour.set((step % 960) as f32 / 40.0);
         });
@@ -44,7 +56,7 @@ fn screen(is_scripted: bool) -> Element {
         .padding_edges(|| safe_area() + Insets::all(16.0))
         .child(tide::card(hour))
         .child(rings::card())
-        .child(signature::card());
+        .child(signature::card(script == Script::Write));
     scroll().fill().child(content)
 }
 

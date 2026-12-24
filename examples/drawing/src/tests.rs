@@ -3,7 +3,7 @@ use aratu::Headless;
 use super::*;
 
 fn open() -> Headless {
-    Headless::new(400.0, 900.0, 2.0, || screen(false))
+    Headless::new(400.0, 900.0, 2.0, || screen(Script::None))
 }
 
 fn value(app: &Headless, label: &str) -> String {
@@ -41,4 +41,17 @@ fn each_drag_on_the_pad_is_a_line_until_it_is_cleared() {
     assert_eq!(value(&app, "Signature"), "3 lines");
     app.tap("Clear");
     assert_eq!(value(&app, "Signature"), "0 lines");
+}
+
+#[test]
+fn the_script_writes_one_line_and_begins_again() {
+    let mut app = Headless::new(400.0, 900.0, 2.0, || screen(Script::Write));
+    let mut last = app.picture();
+    for _ in 0..8 {
+        app.advance(0.5);
+        assert_eq!(value(&app, "Signature"), "1 lines");
+        let picture = app.picture();
+        assert_ne!(picture, last);
+        last = picture;
+    }
 }

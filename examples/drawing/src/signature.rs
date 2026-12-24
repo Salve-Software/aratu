@@ -2,15 +2,22 @@
 
 use aratu::canvas::{Canvas, Path, Stroke};
 use aratu::{Element, Signal, Touch, TouchPhase, canvas, signal, text};
+use support::script;
 
-use crate::{ACCENT, line_color, text_color};
+use crate::{ACCENT, SCRIPT_INTERVAL, line_color, text_color};
 
 const WIDTH: f32 = 3.0;
+const POINTS_WRITTEN: usize = 400;
 
 type Lines = Vec<Vec<[f32; 2]>>;
 
-pub(crate) fn card() -> Element {
+pub(crate) fn card(is_written: bool) -> Element {
     let lines: Signal<Lines> = signal(Vec::new());
+    if is_written {
+        script::every(SCRIPT_INTERVAL, move |step| {
+            lines.update(|lines| write_wave(lines, step % POINTS_WRITTEN));
+        });
+    }
     let clear = text("Clear").font_size(15.0).color(ACCENT);
     let clear = clear.on_tap(move || lines.set(Vec::new()));
     let pad = canvas(move |canvas| lines.with(|lines| draw(canvas, lines)))
@@ -26,6 +33,15 @@ fn write(lines: &mut Lines, touch: Touch) {
         (TouchPhase::Began, _) => lines.push(vec![touch.at]),
         (_, Some(line)) if line.last() != Some(&touch.at) => line.push(touch.at),
         _ => {}
+    }
+}
+
+fn write_wave(lines: &mut Lines, step: usize) {
+    let part = step as f32 / POINTS_WRITTEN as f32;
+    let point = [10.0 + 320.0 * part, 60.0 + 40.0 * (part * 60.0).sin()];
+    match lines.last_mut() {
+        Some(line) if step > 0 => line.push(point),
+        _ => *lines = vec![vec![point]],
     }
 }
 
