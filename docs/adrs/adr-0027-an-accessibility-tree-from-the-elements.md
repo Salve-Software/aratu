@@ -152,8 +152,8 @@ app has begun. An activity started again, as the reader does after `mail` is rep
 front, said its screen was empty in the meantime, and the reader, which had found the title in the
 window that was going, read that empty one; `test.sh` now stops `mail` before it replaces it.
 
-Since version 1.9 the Android reader also writes a note in `examples/notes` and deletes it with the
-action of its row, on Android 17.
+Since version 1.9 both readers also write a note in `examples/notes` and delete it with the action
+of its row, on Android 17 and iOS 27.0.
 
 ## References
 
