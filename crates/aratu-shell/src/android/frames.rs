@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_android::Refresh;
 
 use super::Runner;
-use crate::frame_pacer::{Begin, Deadlines};
+use crate::frame_pacer::{Begin, Deadlines, Following, FrameTimes};
 use crate::{App, Input, Pointer, TracePoint};
 
 // The loop waits for whole milliseconds, and a frame begins early rather than late.
@@ -25,7 +25,7 @@ impl<A: App> Runner<A> {
         self.plan_frame();
         if self.window.is_some() {
             let begins = match self.begin {
-                Some(Begin::At(at)) => Some(at),
+                Some(Begin::Late(frame)) => Some(frame.begins),
                 _ => None,
             };
             self.painter.announce_frame(begins);
@@ -37,33 +37,53 @@ impl<A: App> Runner<A> {
         self.request_frame();
     }
 
-    // A display may get faster once it is touched, so what follows a finger asks it each time.
     fn plan_frame(&mut self) {
-        if matches!(self.begin, Some(Begin::Now | Begin::At(_))) {
+        if matches!(self.begin, Some(Begin::Now | Begin::Late(_))) {
             return;
         }
         if let Some(frame) = self.painter.take_timed_frame() {
-            self.pacer.frame_ready(frame.began, frame.ready);
+            (self.pacer).frame_ready(frame.began, frame.ready, frame.is_queued);
         }
         let begin = self.next_beginning(Instant::now());
-        if begin == Begin::WithRefresh || self.trails.is_any_followed_closely() {
+        if begin == Begin::WithRefresh || self.following() != Following::Nothing {
             self.clock.request();
         }
         self.begin = Some(begin);
+    }
+
+    fn begin_sooner_if_the_display_got_faster(&mut self, now: Instant) {
+        let Some(Begin::Late(planned)) = self.begin else {
+            return;
+        };
+        let begin = self.next_beginning(now);
+        if matches!(begin, Begin::Late(frame) if frame.begins < planned.begins) {
+            self.begin = Some(begin);
+        }
+    }
+
+    // A GPU goes on with a frame while the next one is made, and to be late they would have to wait
+    // for one another.
+    fn following(&self) -> Following {
+        if self.trails.is_any_followed_closely() {
+            Following::Closely
+        } else if self.trails.is_behind() && !self.painter.draws_with_gpu() {
+            Following::Evenly
+        } else {
+            Following::Nothing
+        }
     }
 
     fn next_beginning(&self, now: Instant) -> Begin {
         if self.window.is_none() || self.keyboard.is_some() {
             return Begin::WithRefresh;
         }
-        let is_drawing = self.trails.is_any_followed_closely();
-        self.pacer.next_frame(now, is_drawing)
+        self.pacer.next_frame(now, self.following())
     }
 
     pub(super) fn time_until_frame(&self) -> Option<Duration> {
         match self.begin? {
             Begin::Now => Some(Duration::ZERO),
-            Begin::At(at) => Some(at.saturating_duration_since(Instant::now())),
+            Begin::Late(frame) => Some(frame.begins.saturating_duration_since(Instant::now())),
             Begin::WithRefresh => None,
         }
     }
@@ -73,38 +93,42 @@ impl<A: App> Runner<A> {
         let now = Instant::now();
         if let Some(refresh) = &refresh {
             self.pacer.set_deadlines(deadlines_of(refresh), now);
+            self.begin_sooner_if_the_display_got_faster(now);
         }
-        let Some(time) = self.due_time(refresh, now) else {
+        let Some(times) = self.times_if_due(refresh, now) else {
             return;
         };
         self.begin = Some(Begin::Now);
-        self.give_moves(time);
+        self.give_moves(times.fingers);
         self.begin = None;
         if std::mem::take(&mut self.is_frame_wanted) {
-            self.draw_for_refresh(time);
+            self.draw_for_refresh(times.tick);
         }
         if self.trails.is_behind() {
             self.plan_frame();
         }
     }
 
-    fn due_time(&mut self, refresh: Option<Refresh>, now: Instant) -> Option<Instant> {
-        let begins_alone = matches!(self.begin, Some(Begin::Now | Begin::At(_)));
+    fn times_if_due(&mut self, refresh: Option<Refresh>, now: Instant) -> Option<FrameTimes> {
+        let begins_alone = matches!(self.begin, Some(Begin::Now | Begin::Late(_)));
         if self.keyboard.is_some() && begins_alone {
             self.begin = Some(Begin::WithRefresh);
             self.clock.request();
         }
         match self.begin? {
-            Begin::Now => Some(now),
-            Begin::At(at) => (at < now + SHORTEST_WAIT).then_some(now),
+            Begin::Now => Some(FrameTimes::of_refresh(now)),
+            Begin::Late(frame) => {
+                let is_due = frame.begins < now + SHORTEST_WAIT;
+                is_due.then(|| self.pacer.begin_late(frame, now))
+            }
             Begin::WithRefresh => {
                 let refresh = refresh?;
                 let begin = self.next_beginning(now);
-                if matches!(begin, Begin::At(_)) {
+                if matches!(begin, Begin::Late(_)) {
                     self.begin = Some(begin);
                     return None;
                 }
-                Some(refresh.time)
+                Some(FrameTimes::of_refresh(refresh.time))
             }
         }
     }
@@ -138,9 +162,9 @@ impl<A: App> Runner<A> {
         self.dispatch_touch(Input::Cancel, time);
     }
 
-    fn give_moves(&mut self, refresh: Instant) {
+    fn give_moves(&mut self, time: Instant) {
         self.give_paths();
-        while let Some((pointer, place)) = self.trails.next_move(refresh) {
+        while let Some((pointer, place)) = self.trails.next_move(time) {
             let [x, y] = place.at;
             self.dispatch_touch(Input::Move { x, y, pointer }, place.time);
         }

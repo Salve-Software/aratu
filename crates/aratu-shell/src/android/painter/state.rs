@@ -117,6 +117,7 @@ impl Screen {
 pub(crate) struct TimedFrame {
     pub(crate) began: Instant,
     pub(crate) ready: Instant,
+    pub(crate) is_queued: bool,
 }
 
 #[derive(Default)]
@@ -135,6 +136,7 @@ pub(super) struct FrameState {
     pub(super) owed: Option<Instant>,
     pub(super) began: Option<Instant>,
     pub(super) timed: Option<TimedFrame>,
+    pub(super) draws_with_gpu: bool,
     pub(super) is_moving: bool,
     pub(super) is_urgent: bool,
     pub(super) window: WindowState,

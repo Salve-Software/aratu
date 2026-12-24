@@ -197,7 +197,8 @@ The goals beyond the phases:
 - [x] Touches as they come, all the points of a finger that draws, and its frames as late as they
   can begin (ADR-0084)
 - [ ] The same on Android 11 and 12, which tell the deadline of a frame in another way
-- [ ] A list that is dragged placed by the render thread, with what the finger did since
+- [x] Drags whose frames begin as late as they can, too, and still move in every refresh (ADR-0084)
+- [ ] A list that is dragged placed by the render thread, also while the app is busy
 - [ ] The way of a finger one refresh ahead, for apps that ask for it
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
 - [x] The system's light or dark appearance, on every platform (ADR-0050)

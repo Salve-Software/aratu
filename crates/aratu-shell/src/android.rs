@@ -397,10 +397,9 @@ impl<A: App> Runner<A> {
     }
 
     fn draw_in(&mut self, view: View) {
-        let now = Instant::now();
-        self.pacer.frame_began(now);
-        if self.trails.is_any_followed_closely() {
-            self.painter.time_frame(now);
+        let began = self.pacer.frame_began(Instant::now());
+        if self.trails.is_any_followed_closely() || !self.painter.draws_with_gpu() {
+            self.painter.time_frame(began);
         }
         let views = &mut self.views_to_change;
         let mut on_change = |change| views.push(change);

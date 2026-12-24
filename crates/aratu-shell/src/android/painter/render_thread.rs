@@ -225,14 +225,18 @@ impl PaintLoop {
         {
             let mut orders = lock(&self.shared.state);
             orders.finished = asked;
+            orders.draws_with_gpu = self.canvas.draws_in_window();
             orders.failure = shown.err().or(orders.failure.take());
         }
         self.shared.done.notify_all();
         if let Some(began) = began
             && self.canvas.wait_for_gpu().is_ok()
         {
-            let ready = Instant::now();
-            lock(&self.shared.state).timed = Some(TimedFrame { began, ready });
+            lock(&self.shared.state).timed = Some(TimedFrame {
+                began,
+                ready: Instant::now(),
+                is_queued: self.canvas.draws_in_window(),
+            });
         }
         self.canvas.show_blank_buffer();
         if self.is_playing {

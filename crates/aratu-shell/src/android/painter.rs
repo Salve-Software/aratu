@@ -185,6 +185,10 @@ impl Painter {
         lock(&self.shared.state).began = Some(began);
     }
 
+    pub(super) fn draws_with_gpu(&self) -> bool {
+        lock(&self.shared.state).draws_with_gpu
+    }
+
     pub(super) fn take_timed_frame(&self) -> Option<TimedFrame> {
         lock(&self.shared.state).timed.take()
     }

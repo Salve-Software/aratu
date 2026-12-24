@@ -29,24 +29,33 @@ UIKit gives an app the touches right before a frame, and the points in between o
 **Touches come one by one.** The window asks Android for them unbuffered, as browsers do. A native
 view on the screen is written for one event a refresh, so while it is touched they are held again.
 
-**What only moves gets one place in each frame.** The points that come between two frames are kept,
+**What is dragged gets one place in each frame.** The points that come between two frames are kept,
 finger by finger. A panel samples 60 to 240 times a second, at times of its own, and what followed
-the last sample would go in uneven steps. So a finger is placed where it was 5 ms before the
-refresh, between two samples or past the last one, by three quarters of the time between samples at
-most. Android did the same for us while it held them.
+the last sample would go in uneven steps. So a finger is placed where it was at a moment that is as
+far from one frame's to the next as the refreshes are: between two samples, or past the last one by
+the time between samples at most. Android did the same for us while it held them.
 
 **What draws the way of a finger gets every point.** An element with `on_touch` asks the shell to
 follow its finger closely (`Cx::follow_closely`), and gets all points with their times, once a frame
 (`App::traced`). On iOS they are the coalesced touches, in their precise places.
 
-**A frame that follows closely begins as late as it can.** Android 13 tells when the next frames are
-collected. Such a frame begins before that by what a frame takes and 1 ms more. What it takes is the
-longest of the last ones, with the GPU's part, and an eighth of the difference is forgotten with
-each shorter one. There is one frame for each collection: two would leave a buffer in the queue, and
-all the ones behind it a refresh late.
+**A frame that follows a finger begins as late as it can.** Android 13 tells when the next frames
+are collected. Such a frame begins before that by what a frame takes and 1 ms more, and there is one
+for each collection. What a frame takes is known from the last 32, counted from when each was
+planned to begin, since a thread may wake up late:
 
-All other frames begin with the refresh (ADR-0043). They have more to do and less to win: a row that
-comes into sight takes longer than the frames before it, and a late frame is a jump.
+- What is drawn after a finger plans for the longest but one. What happens once, as a picture that
+  has to grow, makes one frame late and not the next 32 earlier.
+- What is dragged plans for the longest, for a refresh in which it stands still is seen. The finger
+  is placed 7.5 ms before the collection, whenever the frame begins.
+
+Frames that take over three quarters of a refresh begin with it, so that the two threads can work on
+two of them. So do those that Vulkan draws, unless they draw after a finger, and all that follow no
+finger (ADR-0043).
+
+**What changes out of sight waits.** Rows come into the scene an eighth of the window before they
+show, in tiles of a quarter (ADR-0078). The frame that brought them drew all of that tile again, in
+3 to 5 ms. Now it is drawn between two frames, unless it comes in sight first.
 
 **On iOS 18 the app asks for its frames a refresh sooner**, with a `UIUpdateLink`, and only while a
 finger is followed closely.
@@ -55,6 +64,9 @@ finger is followed closely.
 
 - **A frame at once, if the last one began long enough ago.** It changed nothing: the touches
   themselves came late.
+- **A plan by the average frame.** 11 to 15 refreshes of 120 brought nothing new in a drag, since a
+  thread wakes up a millisecond late now and then. Taking a frame that began late for one that
+  missed its deadline lost the next one too.
 - **Ink drawn in the buffer that is on the screen.** It saves the wait for the compositor, 5 ms or
   so. It takes a layer of its own, which may tear, and ink that is drawn twice.
 - **Predicting where the finger goes**, as `MotionPredictor` and `predictedTouches` do. It hides one
@@ -76,10 +88,11 @@ three rounds in turns:
 | `examples/drawing`, before | 31.0 | 26.2 | 26.0 |
 | `examples/drawing`, now | 13.8 | 15.0 | 15.5 |
 | `examples/list` dragged, before | 31.0 | 26.8 | 26.2 |
-| `examples/list` dragged, now | 19.1 | 18.5 | 18.8 |
+| `examples/list` dragged, now | 15.0 | 14.8 | 14.9 |
 
-- **A dragged list shows 120 or 121 frames in a second**, at any of the rates. It showed 60, 113 and
-  117.
+- **A dragged list moves in every refresh**, but for one of 119 in three of nine drags of a second.
+  It showed 60, 113 and 117 frames in a second. Its longest frame takes about 1 ms, from 3.3 to 5.2.
+- Of that list, touches that come unheld are worth 8 ms, and frames that begin late 4.
 - **The keyboard follows a finger better too.** Dragged down in 1.4 s, 3 and 7 frames had it and the
   content apart in two films, and now 1 of 30 and 2 of 40.
 - **The app's thread wakes for each sample**, up to 240 times a second while a finger moves. That
@@ -89,6 +102,8 @@ three rounds in turns:
 - **With Vulkan the thread that draws waits for the GPU** after each frame that follows closely, to
   learn when it was ready.
 - **A frame that takes longer than the ones before it is late**, by one refresh.
+- **A finger that stops at once is passed** by what it did in the time between two samples, for one
+  frame or two.
 - **Before Android 13** nobody tells when frames are collected. What follows closely begins with the
   refresh there.
 - **On iOS** a touch shows 28.9 ms after it comes, on the simulator, which has 60 Hz and does not

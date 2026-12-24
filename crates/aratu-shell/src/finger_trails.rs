@@ -1,14 +1,13 @@
 //! The points that fingers go through, kept from when they come until a frame begins.
 //!
-//! The system samples a finger at a rate of its own. One that moves something is placed at the same
-//! time before each refresh, between two samples or a little past the last one, so that what it
-//! moves goes evenly. One that is followed closely gives all of its points.
+//! The system samples a finger at a rate of its own. One that moves something is placed where it was
+//! at a moment that a frame chooses, between two samples or a little past the last one, so that what
+//! it moves goes evenly. One that is followed closely gives all of its points.
 
 use std::time::{Duration, Instant};
 
 use crate::{Pointer, TracePoint};
 
-const PLACED_BEFORE_REFRESH: Duration = Duration::from_millis(5);
 const SHORTEST_STEP: Duration = Duration::from_millis(2);
 const LONGEST_STEP: Duration = Duration::from_millis(20);
 
@@ -61,8 +60,7 @@ fn past(before: TracePoint, last: TracePoint, time: Instant) -> [f32; 2] {
     if !(SHORTEST_STEP..=LONGEST_STEP).contains(&step) || since > LONGEST_STEP {
         return last.at;
     }
-    let ahead = since.min(step * 3 / 4);
-    let part = 1.0 + ahead.as_secs_f32() / step.as_secs_f32();
+    let part = 1.0 + since.min(step).as_secs_f32() / step.as_secs_f32();
     along(before.at, last.at, part)
 }
 
@@ -109,8 +107,7 @@ impl FingerTrails {
         self.trails.iter().any(Trail::is_behind)
     }
 
-    pub(crate) fn next_move(&mut self, refresh: Instant) -> Option<(Pointer, TracePoint)> {
-        let time = refresh.checked_sub(PLACED_BEFORE_REFRESH)?;
+    pub(crate) fn next_move(&mut self, time: Instant) -> Option<(Pointer, TracePoint)> {
         let mut trails = self.trails.iter_mut();
         trails.find_map(|trail| {
             if trail.is_followed_closely {
@@ -192,13 +189,20 @@ mod tests {
         }
 
         fn place(&mut self, refresh: f32) -> Option<f32> {
-            let refresh = self.start + millis(refresh);
-            let (_, place) = self.trails.next_move(refresh)?;
+            self.place_at(refresh - 5.0)
+        }
+
+        fn place_at(&mut self, time: f32) -> Option<f32> {
+            let (_, place) = self.trails.next_move(self.start + millis(time))?;
             Some((place.at[0] * 1000.0).round() / 1000.0)
         }
     }
 
-    fn steps_of_an_even_finger(between_samples: f32, heard_after: f32) -> Vec<f32> {
+    fn steps_of_an_even_finger(
+        between_samples: f32,
+        heard_after: f32,
+        placed_before_frame: f32,
+    ) -> Vec<f32> {
         let mut touch = Touch::new();
         let mut places = Vec::new();
         let mut sample = 1;
@@ -209,7 +213,7 @@ mod tests {
                 touch.moves(time, time * SPEED);
                 sample += 1;
             }
-            places.push(touch.place(refresh));
+            places.push(touch.place_at(refresh - placed_before_frame));
         }
         let places: Vec<f32> = places.into_iter().skip(6).map(Option::unwrap).collect();
         places.windows(2).map(|two| two[1] - two[0]).collect()
@@ -219,8 +223,8 @@ mod tests {
     fn a_finger_that_goes_evenly_is_placed_evenly_whatever_the_rate_of_its_samples() {
         let each = REFRESH.as_secs_f32() * 1000.0 * SPEED;
         for between_samples in [4.17, 5.5, 8.33, 9.1, 11.1, 16.67] {
-            for heard_after in [0.3, 1.0, 2.0] {
-                for step in steps_of_an_even_finger(between_samples, heard_after) {
+            for (heard_after, before) in [(0.3, 5.0), (1.0, 5.0), (2.0, 5.0), (1.0, 3.0)] {
+                for step in steps_of_an_even_finger(between_samples, heard_after, before) {
                     let is_even = (step - each).abs() < each / 20.0;
                     assert!(is_even, "{step} at every {between_samples} ms");
                 }
@@ -242,7 +246,7 @@ mod tests {
         let mut touch = Touch::new();
         touch.moves(8.0, 16.0);
         assert_eq!(touch.place(15.0), Some(20.0));
-        assert_eq!(touch.place(23.0), Some(28.0));
+        assert_eq!(touch.place(23.0), Some(32.0));
         assert_eq!(touch.place(31.0), None);
         assert!(touch.trails.is_behind());
         assert_eq!(touch.place(39.0), Some(16.0));
@@ -302,16 +306,16 @@ mod tests {
         touch.trails.begin(other, touch.point(4.0, 100.0));
         touch.moves(8.0, 16.0);
         touch.trails.add(other, touch.point(12.0, 90.0));
-        let refresh = touch.start + millis(13.0);
+        let time = touch.start + millis(8.0);
         assert_eq!(
-            touch.trails.next_move(refresh),
+            touch.trails.next_move(time),
             Some((FINGER, touch.point(8.0, 16.0)))
         );
         assert_eq!(
-            touch.trails.next_move(refresh),
+            touch.trails.next_move(time),
             Some((other, touch.point(8.0, 95.0)))
         );
-        assert_eq!(touch.trails.next_move(refresh), None);
+        assert_eq!(touch.trails.next_move(time), None);
         touch.moves(16.0, 24.0);
         touch.trails.clear();
         assert!(!touch.trails.is_behind());
