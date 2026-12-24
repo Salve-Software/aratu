@@ -122,8 +122,10 @@ public final class AccessibilityTest extends AppTest {
         check("an empty reply cannot be sent", send != null && !send.isEnabled()
                 && !offers(send, AccessibilityAction.ACTION_CLICK));
         waitFor("the field to be focused", () -> field().isFocused() ? field() : null);
-        AccessibilityNodeInfo focused = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-        check("the focused field is found", focused != null && focused.isEditable());
+        waitFor("the focused field to be found", () -> {
+            AccessibilityNodeInfo focused = ui.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+            return focused != null && focused.isEditable() ? focused : null;
+        });
     }
 
     private void testTextField() {
