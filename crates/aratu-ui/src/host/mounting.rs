@@ -99,6 +99,8 @@ impl Host {
             next = self.nodes.tree.next_sibling(child);
             if self.drafts.is_waiting(child) {
                 self.show_draft(scene, pane, child, bindings);
+            } else if self.edits.aside.holds(child) {
+                self.edits.carried.push(self.node_ref(child));
             }
         }
     }
@@ -162,11 +164,14 @@ impl Host {
     }
 
     fn move_over_app(&mut self, scene: &mut Scene, node: usize) -> usize {
-        let root = self.overlay_root(scene);
         if let Some(owner) = self.nodes.tree.parent(node) {
             self.nodes.tree.detach(node);
             self.own_overlay(owner, node);
+            if !self.is_attached(owner) {
+                return self.set_overlay_aside(scene, [owner, node]);
+            }
         }
+        let root = self.overlay_root(scene);
         self.nodes.tree.append(root.node, node);
         root.pane
     }
@@ -423,19 +428,12 @@ impl Host {
     }
 
     pub(super) fn remove_handlers(&mut self, node: usize) {
-        self.handlers.taps.remove(&node);
+        self.handlers.forget_gestures(node);
         self.handlers.presses.remove(&node);
         self.handlers.presses_outside.remove(&node);
         self.handlers.links.remove(&node);
-        self.handlers.long_presses.remove(&node);
-        self.handlers.double_taps.remove(&node);
         self.handlers.steps.remove(&node);
         self.handlers.named_actions.remove(&node);
-        self.handlers.pans.remove(&node);
-        self.handlers.held_pans.remove(&node);
-        self.handlers.inner_drags.remove(&node);
-        self.handlers.pinches.remove(&node);
-        self.handlers.touches.remove(&node);
         self.handlers.drag_containers.remove(&node);
         self.nodes.measured.remove(&node);
     }

@@ -131,7 +131,7 @@ impl Host {
 
     fn collect_access(&self, node: usize, mut context: AccessContext, elements: &mut Vec<Access>) {
         let spec = self.accessibility.specs.get(&node);
-        if spec.is_some_and(|spec| spec.hidden) || self.is_removed(node) {
+        if spec.is_some_and(|spec| spec.hidden) {
             return;
         }
         if let Some(pane) = self.panes.moved[node] {
@@ -266,7 +266,7 @@ impl Host {
     }
 
     pub(super) fn scroller_of(&self, target: NodeRef) -> Option<usize> {
-        let is_there = self.is_alive(target) && !self.is_removed(target.node);
+        let is_there = self.is_there(target);
         let pane = is_there.then(|| self.panes.of_node[target.node]).flatten();
         pane.filter(|pane| self.panes[*pane].node.is_some())
     }
@@ -292,7 +292,7 @@ impl Host {
     }
 
     pub(super) fn reveal(&mut self, target: NodeRef) {
-        if !self.is_alive(target) || self.is_removed(target.node) {
+        if !self.is_there(target) {
             return;
         }
         self.reveal_rect(self.pane_of(target.node), self.nodes.frames[target.node]);
@@ -320,11 +320,6 @@ impl Host {
             transform: pane.transform,
             ..around
         }
-    }
-
-    pub(crate) fn is_removed(&self, node: usize) -> bool {
-        let is_root = node == 0 || self.overlays.root_node() == Some(node);
-        !is_root && self.nodes.tree.parent(node).is_none()
     }
 
     fn access_state(&self, node: usize) -> AccessState {
@@ -412,7 +407,7 @@ impl Host {
 
     pub(super) fn activate(&mut self, target: NodeRef) -> bool {
         let node = target.node;
-        if !self.is_alive(target) || self.is_removed(node) {
+        if !self.is_there(target) {
             return false;
         }
         if let Some(field) = self.fields.by_node.get(&node) {
@@ -455,7 +450,7 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
         }
         AccessAction::Perform(index) => {
             let holder = with(|host| {
-                let is_there = host.is_alive(target) && !host.is_removed(target.node);
+                let is_there = host.is_there(target);
                 let holder = host.holder_of_actions(target.node).filter(|_| is_there);
                 holder.map(|holder| host.node_ref(holder))
             });

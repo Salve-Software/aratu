@@ -70,6 +70,17 @@ pub(crate) struct GestureHandlers {
 }
 
 impl GestureHandlers {
+    pub(crate) fn forget_gestures(&mut self, node: usize) {
+        self.taps.remove(&node);
+        self.long_presses.remove(&node);
+        self.double_taps.remove(&node);
+        self.pans.remove(&node);
+        self.held_pans.remove(&node);
+        self.inner_drags.remove(&node);
+        self.pinches.remove(&node);
+        self.touches.remove(&node);
+    }
+
     pub(super) fn takes_gestures(&self, node: usize) -> bool {
         self.taps.contains_key(&node)
             || self.presses.contains_key(&node)
@@ -137,7 +148,7 @@ pub(crate) fn press_outside(scene: &Scene, at: [f32; 2]) {
         let hit = host.node_at(scene, at[0], at[1]);
         let around: FxHashSet<usize> = host.ancestors(hit).collect();
         let mut outside: Vec<usize> = waiting.keys().copied().collect();
-        outside.retain(|node| !around.contains(node) && !host.is_removed(*node));
+        outside.retain(|node| !around.contains(node) && host.is_attached(*node));
         outside.sort_unstable();
         outside
             .into_iter()

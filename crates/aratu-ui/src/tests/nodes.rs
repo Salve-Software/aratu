@@ -1,3 +1,4 @@
+mod aside;
 mod described_again;
 mod random;
 
@@ -188,14 +189,20 @@ fn what_went_into_an_element_that_never_came_leaves_with_it() {
 }
 
 #[test]
-#[should_panic(expected = "put what it went into there too")]
-fn an_element_on_the_screen_does_not_go_into_one_that_never_comes() {
+fn an_element_on_the_screen_waits_in_one_that_comes_later() {
     let (mut app, all) = screen();
-    let (one, unused) = (card(30.0), card(30.0));
+    let later = Node::new(column().padding(10.0).background(GREEN));
+    let one = card(30.0);
     all.append(one);
     app.settle();
-    unused.append(one);
+    later.append(one);
     app.settle();
+    assert_eq!(one.frame(), None);
+    assert!(app.scene().hit_test(50.0, 15.0).is_none());
+    all.append(later);
+    app.settle();
+    let fills = [5.0, 15.0].map(|y| quad_at(app.scene(), 50.0, y).1.fill);
+    assert_eq!(fills, [GREEN, RED]);
 }
 
 #[test]
@@ -483,15 +490,6 @@ fn a_text_takes_no_node() {
 fn a_node_goes_before_one_of_the_same_parent() {
     let (one, other) = (card(9.0), card(9.0));
     one.insert_before(card(9.0), other);
-}
-
-#[test]
-#[should_panic(expected = "a node is in one place")]
-fn a_node_is_described_in_one_place() {
-    let (_app, all) = screen();
-    let one = card(9.0);
-    all.append(one);
-    drop(column().node(one));
 }
 
 #[test]

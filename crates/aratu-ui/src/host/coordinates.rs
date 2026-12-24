@@ -174,7 +174,7 @@ impl Host {
     }
 
     pub(super) fn window_frame(&self, target: NodeRef) -> Option<Rect> {
-        if !self.is_alive(target) || self.is_removed(target.node) {
+        if !self.is_there(target) {
             return None;
         }
         let pane = self.pane_of(target.node);

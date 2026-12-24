@@ -276,7 +276,7 @@ impl Host {
         }
         rows.window = (0, 0);
         for (node, scope) in removed {
-            self.remove(scene, node);
+            self.remove_around_held(scene, node);
             wanted.push(DeferredWork::Dispose(scope));
         }
     }
@@ -388,13 +388,15 @@ impl Host {
         self.place_moved_rows();
         let mut unpinned = std::mem::take(&mut self.lists.scratch.unpinned);
         for node in unpinned.drain(..) {
-            self.remove(scene, node);
+            self.remove_around_held(scene, node);
         }
         self.lists.scratch.unpinned = unpinned;
+        let mut ended = Vec::with_capacity(strays.len());
         for (node, scope) in strays {
-            self.remove(scene, node);
-            wanted.push(DeferredWork::Dispose(scope));
+            self.remove_around_held(scene, node);
+            ended.push(DeferredWork::Dispose(scope));
         }
+        wanted.splice(0..0, ended);
     }
 
     fn place_moved_rows(&mut self) {

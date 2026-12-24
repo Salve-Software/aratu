@@ -7,8 +7,8 @@ use crate::element::blank;
 use crate::host::edits;
 use crate::host::nodes::NodeRef;
 
-/// An element that is put, changed and taken out by hand, and not by what it reads. It is a number,
-/// which does nothing once the element is gone.
+/// An element that is put, changed and taken out by hand, and not by what it reads. It lasts until
+/// `remove`, and is a number that does nothing from then on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Node(pub(crate) NodeRef);
 
@@ -119,8 +119,8 @@ impl Node {
 }
 
 impl Element {
-    /// Adds a node as a child, which stays in the hands of who made it.
-    #[track_caller]
+    /// Adds a node as a child. If it is elsewhere, it moves. When this goes, as the row of a list
+    /// does, the node leaves it and waits as it is, to be put again or removed.
     pub fn node(mut self, node: Node) -> Self {
         self.push_node(node.0);
         self

@@ -138,10 +138,10 @@ impl Motion {
     }
 }
 
-// What an element held by hand reads for itself ends when it is described again.
+// What is read in an element held by hand goes on when what it is in ends.
 pub(super) fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
-        match with(|host| host.own_scope_for(&binding)) {
+        match with(|host| host.scope_by_hand(&binding)) {
             Some(own) => own.run(|| bind_one(binding)),
             None => bind_one(binding),
         }

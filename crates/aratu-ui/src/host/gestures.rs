@@ -268,12 +268,13 @@ pub(crate) fn fire_long_presses(now: f64) -> bool {
         let mut finger = host.pointers.fingers.remove(index);
         let aim = std::mem::take(&mut finger.aim);
         let text = aim.text.filter(|_| is_due(&aim.text));
-        if let Some((field, _)) = text.filter(|(field, _)| host.is_alive(*field)) {
+        if let Some((field, _)) = text.filter(|(field, _)| host.is_there(*field)) {
             (finger.drag, finger.selects) = (None, true);
             host.long_press_text(field.node, aim.start);
         }
         let element = aim.long_press.filter(|_| is_due(&aim.long_press));
         let element = element.map(|(target, _)| target);
+        let element = element.filter(|target| host.is_there(*target));
         let dragged = element.and_then(|element| host.drag_after_hold(&mut finger, element, now));
         host.pointers.fingers.insert(index, finger);
         Some((element, aim.press, dragged))
@@ -341,7 +342,9 @@ impl Host {
             self.show_handles(before);
         }
         let again = stays && self.pointers.last_presses.count == 2;
-        let twice = aim.double_tap.filter(|_| again);
+        let twice = aim
+            .double_tap
+            .filter(|target| again && self.is_there(*target));
         TapOutcome {
             lifted: LiftOutcome {
                 is_scrolling: ended.is_scrolling,

@@ -14,6 +14,7 @@ use self::plan::{Kind, Look, Plan, Stance};
 use self::steps::{Live, Random, Step};
 use super::super::{marks, topmost};
 use super::{VIEW, flush};
+use crate::host::memory::nodes_in_use;
 use crate::host::testing;
 use crate::{Node, element_ref, mount};
 
@@ -113,6 +114,7 @@ fn root_of(random: &mut Random) -> Plan {
         kind: Kind::Column,
         look,
         stance: None,
+        is_open: true,
         children: Vec::new(),
     }
 }
@@ -173,7 +175,13 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
             compare("what is on top", &on_top, &on_top_anew).map_err(beside)?;
         }
     }
-    Ok(ordered)
+    let made = live.nodes.iter().filter(|(id, _)| **id > 0);
+    made.for_each(|(_, node)| node.remove());
+    flush(&mut scene);
+    match nodes_in_use() {
+        1 => Ok(ordered),
+        left => Err(format!("{left} nodes are left once all are removed")),
+    }
 }
 
 fn fails(root: &Plan, story: &[Step]) -> Option<String> {

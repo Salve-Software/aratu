@@ -6,6 +6,7 @@ use aratu_scene::{LayerId, Scene};
 
 use super::Host;
 use super::culling::CulledItem;
+use super::nodes::ROOT;
 use super::panes::Seal;
 
 impl Host {
@@ -15,14 +16,22 @@ impl Host {
             if let Some(own) = self.panes.moved[at].or(self.floats.overlay_of(at)) {
                 return own;
             }
-            let root = self.overlays.root().filter(|root| root.node == at);
             let Some(around) = self.nodes.tree.parent(at) else {
-                return root.map_or(0, |root| root.pane);
+                return self.pane_of_root(at);
             };
             if let Some(inside) = self.panes.of_node[around] {
                 return inside;
             }
             at = around;
+        }
+    }
+
+    fn pane_of_root(&self, root: usize) -> usize {
+        let over_app = self.overlays.root().filter(|over| over.node == root);
+        match over_app {
+            Some(over) => over.pane,
+            None if root == ROOT => 0,
+            None => self.edits.aside.pane().unwrap_or(0),
         }
     }
 
@@ -150,6 +159,10 @@ impl Host {
         self.panes[to].seal = Seal::Closed;
         self.list_after(pane, to);
         self.stop_culling_outside(pane);
+        let is_exiting = self.panes[to].is_exiting;
+        if self.panes[pane].is_exiting != is_exiting {
+            self.set_exiting(scene, pane, is_exiting);
+        }
         self.pending.scroll = true;
     }
 

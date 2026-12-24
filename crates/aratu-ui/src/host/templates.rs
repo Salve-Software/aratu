@@ -46,6 +46,9 @@ impl Host {
             if self.drafts.reads(node) {
                 return Err("what reads signals");
             }
+            if place > 0 && self.drafts.is_by_hand(node) {
+                return Err("nodes made before");
+            }
             if let Some(own) = self.drafts.rare(node) {
                 rare.push((place, own.copied()?));
             }

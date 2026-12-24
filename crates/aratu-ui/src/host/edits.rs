@@ -1,6 +1,7 @@
 //! Elements that are put, changed and taken out by hand, through a `Node`. The tree changes at once,
 //! and the scene with the next flush.
 
+mod aside;
 pub(super) mod describing;
 mod looks;
 mod placing;
@@ -18,6 +19,7 @@ use super::nodes::{NodeRef, ROOT};
 use super::templates::Mold;
 use super::{Host, with};
 use crate::element::Element;
+use aside::Aside;
 use describing::Renewal;
 use poses::Stance;
 
@@ -32,10 +34,11 @@ pub(super) struct Edits {
     posed: Vec<NodeRef>,
     stances: FxHashMap<usize, Stance>,
     floated: Vec<NodeRef>,
-    carried: Vec<NodeRef>,
+    pub(super) carried: Vec<NodeRef>,
     stacked: Vec<NodeRef>,
     renewed: Vec<NodeRef>,
     renewals: FxHashMap<usize, Renewal>,
+    pub(super) aside: Aside,
     pub(super) has_nodes: bool,
     pub(super) scopes: FxHashMap<usize, Scope>,
     own_scopes: FxHashMap<usize, Scope>,
@@ -59,6 +62,7 @@ impl Host {
         self.edits.ended.extend(ended);
         self.edits.stances.remove(&node);
         self.edits.renewals.remove(&node);
+        self.edits.aside.forget(node);
     }
 
     // The text that a field shows until the new one that it was described with does.
@@ -90,12 +94,12 @@ impl Host {
             }
             self.edits.arriving.push(child);
         } else {
-            if was_in != Some(parent) {
-                self.edits.carried.push(child);
-                let floats = self.floats_by_hand(node);
-                (self.edits.floated).extend((self.floats.holds(node) != floats).then_some(child));
-            }
-            self.edits.stacked.push(child);
+            let changed = if was_in == Some(parent) {
+                &mut self.edits.stacked
+            } else {
+                &mut self.edits.carried
+            };
+            changed.push(child);
         }
         self.touch(node);
         self.touch(parent);
@@ -106,6 +110,7 @@ impl Host {
     }
 
     fn expect_a_place(&self, parent: usize, node: usize, next: Option<usize>) {
+        self.expect_no_promise(node);
         assert!(
             self.labels.of_node[parent].is_none(),
             "a text has no children: put both in a row or a column"
@@ -148,11 +153,15 @@ impl Host {
             return;
         };
         assert!(node != ROOT, "the root of the app stays");
+        self.expect_no_promise(node);
         let parent = self.nodes.tree.parent(node);
         self.nodes.tree.detach(node);
         if self.drafts.is_waiting(node) {
-            self.take_out_shown_in(node);
-            self.free_linked_drafts(node);
+            for shown in self.outermost(node, |it| !self.drafts.is_waiting(it)) {
+                self.nodes.tree.detach(shown);
+                self.edits.leaving.push(self.node_ref(shown));
+            }
+            self.free_drafts(vec![node]);
         } else {
             self.edits.leaving.push(target);
         }
@@ -162,16 +171,28 @@ impl Host {
         }
     }
 
-    // What is on the screen may be in what is not there yet.
-    fn take_out_shown_in(&mut self, draft: usize) {
-        for at in 0..self.edits.carried.len() {
-            let target = self.edits.carried[at];
-            let shown = self.live(target);
-            if let Some(node) = shown.filter(|node| self.is_within(*node, draft)) {
-                self.nodes.tree.detach(node);
-                self.edits.leaving.push(target);
-            }
+    // Takes a node from where it is, for an element that is given to another later.
+    pub(super) fn promise(&mut self, target: NodeRef) -> Option<usize> {
+        let node = self.live(target)?;
+        assert!(node != ROOT, "the root of the app stays");
+        self.expect_no_promise(node);
+        if let Some(parent) = self.nodes.tree.parent(node) {
+            self.touch(parent);
+            self.nodes.tree.detach(node);
         }
+        self.drafts.promised.push(node);
+        if !(self.drafts.is_waiting(node) || self.edits.aside.holds(node)) {
+            self.edits.carried.push(target);
+            self.pending.layout = true;
+        }
+        Some(node)
+    }
+
+    fn expect_no_promise(&self, node: usize) {
+        assert!(
+            !self.drafts.promised.contains(&node),
+            "a node is in one place, and an element that is not there yet was described with it"
+        );
     }
 
     // What moved out of an element that leaves is painted there until it is carried.
@@ -198,7 +219,8 @@ impl Host {
             self.pose_late(scene, node);
         }
         for node in std::mem::take(&mut self.edits.floated) {
-            if let Some(node) = self.live(node) {
+            let node = self.live(node);
+            if let Some(node) = node.filter(|node| !self.drafts.is_waiting(*node)) {
                 self.float_or_not(scene, node);
             }
         }
@@ -215,12 +237,17 @@ impl Host {
         work.extend(self.edits.ended.drain(..).map(DeferredWork::Dispose));
     }
 
-    pub(super) fn own_scope_for(&mut self, binding: &Binding) -> Option<Scope> {
+    pub(super) fn scope_by_hand(&mut self, binding: &Binding) -> Option<Scope> {
         if !self.edits.has_nodes {
             return None;
         }
-        let node = self.node_of(binding);
-        self.drafts.is_by_hand(node).then(|| self.own_scope(node))
+        let of = self.node_of(binding);
+        let holder = self.holder_of(of)?;
+        Some(if holder == of {
+            self.own_scope(of)
+        } else {
+            self.scope_of(holder)
+        })
     }
 
     fn set_node_layout(&mut self, target: NodeRef, mut style: Style) {

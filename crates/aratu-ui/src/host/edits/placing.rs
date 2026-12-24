@@ -6,6 +6,8 @@ use crate::host::Host;
 use crate::host::dynamic::DeferredWork;
 use crate::host::nodes::NodeRef;
 
+use super::Edits;
+
 impl Host {
     pub(super) fn remove_leaving(&mut self, scene: &mut Scene) {
         for node in std::mem::take(&mut self.edits.leaving) {
@@ -15,38 +17,41 @@ impl Host {
         }
     }
 
-    fn expect_to_leave(&self, target: NodeRef) -> bool {
-        let outermost = self.ancestors(Some(target.node)).last();
-        let is_never_shown = outermost.is_some_and(|node| self.drafts.is_waiting(node));
-        assert!(
-            !is_never_shown || self.drafts.is_waiting(target.node),
-            "an element on the screen went into one that is not: put what it went into there too"
-        );
-        false
-    }
-
     // What came or moved, each after those that it is in, so that it goes where they are for good.
     pub(super) fn place_put(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
         let mut placed = std::mem::take(&mut self.edits.arriving);
         if !self.edits.carried.is_empty() {
             placed.append(&mut self.edits.carried);
-            placed.retain(|it| self.is_attached(it.node) || self.expect_to_leave(*it));
             placed.sort_by_cached_key(|it| self.ancestors(Some(it.node)).count());
         }
         for target in placed {
-            let node = self.live(target);
-            let place = node.and_then(|node| Some((node, self.nodes.tree.parent(node)?)));
-            let Some((node, parent)) = place else {
+            let Some(node) = self.live(target) else {
                 continue;
             };
-            if self.drafts.is_waiting(node) {
-                self.show_arrived(scene, node, parent, work);
-                continue;
+            let is_new = self.drafts.is_waiting(node);
+            let parent = self.nodes.tree.parent(node);
+            match parent.filter(|parent| !self.drafts.is_waiting(*parent)) {
+                Some(parent) if is_new => self.show_arrived(scene, node, parent, work),
+                Some(parent) => self.bring(scene, target, parent),
+                None if is_new => {}
+                None => self.set_aside(scene, node),
             }
-            self.make_room_in_float(scene, parent);
-            self.moves_in_float(parent);
-            self.carry(scene, node, self.pane_inside(parent));
         }
+        let Edits { carried, aside, .. } = &mut self.edits;
+        carried.retain(|it| aside.holds(it.node));
+        self.bring_overlays_back(scene);
+    }
+
+    fn bring(&mut self, scene: &mut Scene, target: NodeRef, parent: usize) {
+        let node = target.node;
+        self.edits.aside.forget(node);
+        self.make_room_in_float(scene, parent);
+        self.moves_in_float(parent);
+        self.carry(scene, node, self.pane_inside(parent));
+        if self.floats.holds(node) != self.floats_by_hand(node) {
+            self.edits.floated.push(target);
+        }
+        self.edits.stacked.push(target);
     }
 
     pub(super) fn parent_to_stack(&mut self, node: usize) -> Option<usize> {
@@ -66,9 +71,6 @@ impl Host {
         parent: usize,
         work: &mut Vec<DeferredWork>,
     ) {
-        if self.drafts.is_waiting(parent) {
-            return;
-        }
         if !self.floats.is_empty() {
             let inside = self.draft_content(node);
             if inside.has_layers {

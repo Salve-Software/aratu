@@ -43,7 +43,7 @@ impl Host {
         let frame = self.nodes.frames[node];
         let seen = frame.w > 0.0 && frame.h > 0.0 && self.is_in_sight(node, frame);
         let Some(passage) = self.exits.transitions.remove(&node).filter(|_| seen) else {
-            self.remove(scene, node);
+            self.remove_around_held(scene, node);
             wanted.push(DeferredWork::Dispose(scope));
             return;
         };
@@ -84,31 +84,34 @@ impl Host {
         }
     }
 
+    // What is held by hand in it goes on hearing once it is elsewhere.
     fn disable_input(&mut self, scene: &mut Scene, root: usize) {
-        let mut pending = vec![root];
-        while let Some(node) = pending.pop() {
-            pending.extend(self.nodes.tree.children(node));
+        let mut pending = vec![(root, false)];
+        while let Some((node, is_held)) = pending.pop() {
+            let is_held = is_held || self.drafts.is_by_hand(node);
+            let children = self.nodes.tree.children(node);
+            pending.extend(children.map(|child| (child, is_held)));
             self.end_flight(node);
-            self.handlers.taps.remove(&node);
-            self.handlers.long_presses.remove(&node);
-            self.handlers.double_taps.remove(&node);
-            self.handlers.pans.remove(&node);
-            self.handlers.held_pans.remove(&node);
-            self.handlers.inner_drags.remove(&node);
-            self.handlers.pinches.remove(&node);
-            self.handlers.touches.remove(&node);
+            if !is_held {
+                self.handlers.forget_gestures(node);
+            }
             if self.fields.focused == Some(node) {
                 self.leave_field();
             }
         }
+        if let Some(own) = self.panes.moved[root] {
+            self.set_exiting(scene, own, true);
+        }
+    }
+
+    pub(super) fn set_exiting(&mut self, scene: &mut Scene, root: usize, is_exiting: bool) {
         let mut within = vec![false; self.panes.all.len()];
         for &pane in &self.panes.order {
-            let own = self.panes.moved[root] == Some(pane);
-            within[pane] = own || (pane != 0 && within[self.panes[pane].parent]);
+            within[pane] = pane == root || (pane != 0 && within[self.panes[pane].parent]);
             if within[pane] {
-                self.panes.all[pane].is_exiting = true;
+                self.panes.all[pane].is_exiting = is_exiting;
                 for (layer, _) in self.panes[pane].layer_placements([0.0, 0.0]) {
-                    scene[layer].set_hit_testable(false);
+                    scene[layer].set_hit_testable(!is_exiting);
                 }
             }
         }
@@ -129,7 +132,7 @@ impl Host {
             .position(|departing| departing.over || !self.is_alive(departing.container))
         {
             let departing = self.exits.departing.swap_remove(at);
-            self.remove(scene, departing.node);
+            self.remove_around_held(scene, departing.node);
             wanted.push(DeferredWork::Dispose(departing.scope));
         }
     }

@@ -32,6 +32,17 @@ impl AppOverlays {
         owners.find_map(|(owner, owned)| owned.contains(&overlay).then_some(*owner))
     }
 
+    pub(super) fn owners(&self) -> Vec<usize> {
+        self.by_owner.keys().copied().collect()
+    }
+
+    pub(super) fn owned_by(&self, owner: usize) -> &[usize] {
+        if self.by_owner.is_empty() {
+            return &[];
+        }
+        self.by_owner.get(&owner).map_or(&[], Vec::as_slice)
+    }
+
     pub(super) fn is_pane(&self, pane: usize) -> bool {
         self.root.is_some_and(|root| root.pane == pane)
     }
@@ -47,9 +58,7 @@ impl Host {
         style.set(Side::Width, Length::Fraction(1.0));
         style.set(Side::Height, Length::Fraction(1.0));
         self.nodes.tree.insert(node, style, false);
-        let seal = self.panes[0].seal;
         let pane = self.open_pane_over_all(scene);
-        self.panes[0].seal = seal;
         let root = OverlayRoot { node, pane };
         self.overlays.root = Some(root);
         root

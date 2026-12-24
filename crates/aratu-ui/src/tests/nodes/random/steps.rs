@@ -1,12 +1,14 @@
 //! Changes to a tree, drawn at random, which are made to its plan and to the nodes on the screen.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use aratu_layout::{Align, Length};
 use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS};
-use crate::{Node, Rgba, Template};
+use crate::{Element, Node, Rgba, Signal, Template, column, show, signal};
 
 #[derive(Clone, Debug)]
 pub(super) enum Step {
@@ -21,6 +23,7 @@ pub(super) enum Step {
     Pad(u32, f32),
     LayOut(u32, Look),
     Describe(u32, Kind, Look, Option<Stance>),
+    Open(u32, bool),
     Ask,
     Draw,
 }
@@ -95,10 +98,13 @@ impl Random {
             Kind::Field,
             Kind::Hosted,
             Kind::Region,
+            Kind::Gate,
+            Kind::Gate,
         ];
         let is_rare = self.below(4) == 0;
         let kind = self.pick(if is_rare { &rare } else { &simple });
-        let count = if !kind.takes_children() || depth == 0 {
+        let has_children = kind.takes_children() || kind == Kind::Gate;
+        let count = if !has_children || depth == 0 {
             0
         } else {
             self.below(4)
@@ -108,6 +114,7 @@ impl Random {
             kind,
             look: self.look(),
             stance: (self.below(8) == 0).then(|| self.stance()),
+            is_open: self.below(3) > 0,
             children: (0..count).map(|_| self.plan(next, depth - 1)).collect(),
         }
     }
@@ -121,6 +128,11 @@ impl Random {
 
     fn step(&mut self, all: &Plan, next: &mut u32) -> Step {
         let every = all.all();
+        let gates = every.iter().filter(|it| it.kind == Kind::Gate);
+        let gates: Vec<u32> = gates.map(|it| it.id).collect();
+        if !gates.is_empty() && self.below(5) == 0 {
+            return Step::Open(self.pick(&gates), self.below(2) == 0);
+        }
         let it = every[self.below(every.len())];
         let (id, new, what) = (it.id, self.look(), self.below(20));
         match what {
@@ -219,6 +231,7 @@ impl Plan {
             | Step::Round(id, _)
             | Step::Pad(id, _)
             | Step::Describe(id, ..)
+            | Step::Open(id, _)
             | Step::LayOut(id, _) => {
                 let it = self.with_id(*id);
                 it.map(|it| it.change(step)).is_some()
@@ -242,8 +255,26 @@ impl Plan {
             Step::Describe(_, kind, new, stance) => {
                 (self.kind, self.look, self.stance) = (*kind, new.clone(), *stance);
             }
+            Step::Open(_, is_open) => self.is_open = *is_open,
             _ => {}
         }
+    }
+}
+
+// Shows nodes that it does not hold.
+struct Gate {
+    is_open: Signal<bool>,
+    shows: Rc<RefCell<Vec<Node>>>,
+}
+
+impl Gate {
+    fn element(&self) -> Element {
+        let (is_open, shows) = (self.is_open, Rc::clone(&self.shows));
+        let content = move || {
+            let nodes = shows.borrow().clone();
+            nodes.into_iter().fold(column(), Element::node)
+        };
+        show(move || is_open.get(), content)
     }
 }
 
@@ -251,6 +282,7 @@ impl Plan {
 pub(super) struct Live {
     pub(super) nodes: HashMap<u32, Node>,
     pub(super) awaits_content: bool,
+    gates: HashMap<u32, Gate>,
 }
 
 impl Live {
@@ -260,6 +292,9 @@ impl Live {
             let places = plan.ids().into_iter().zip(0..);
             (self.nodes).extend(places.map(|(id, place)| (id, copy.nth(place))));
             return copy;
+        }
+        if plan.kind == Kind::Gate {
+            return self.plant_gate(plan);
         }
         let node = Node::build(|| plan.alone());
         self.nodes.insert(plan.id, node);
@@ -279,6 +314,19 @@ impl Live {
                 None => node.append(child),
             }
         }
+        node
+    }
+
+    fn plant_gate(&mut self, plan: &Plan) -> Node {
+        let children = plan.children.iter().map(|child| self.plant(child));
+        let gate = Gate {
+            shows: Rc::new(RefCell::new(children.collect())),
+            is_open: signal(plan.is_open),
+        };
+        let node = Node::build(|| plan.dress(gate.element()));
+        self.gates.insert(plan.id, gate);
+        self.nodes.insert(plan.id, node);
+        self.awaits_content = true;
         node
     }
 
@@ -306,11 +354,18 @@ impl Live {
                 self.put(*into, planted, plan.after(child.id));
             }
             Step::Move { child, into, .. } => {
+                let moved = plan.with_id(*child).expect("one that is there");
+                let shows = |it: &&Plan| matches!(it.kind, Kind::Gate | Kind::Region);
+                let was_seen = self.nodes[child].frame().is_some();
+                self.awaits_content |= !was_seen && moved.all().iter().any(shows);
                 self.put(*into, self.nodes[child], plan.after(*child));
             }
             Step::TakeOut(id) => {
                 self.nodes[id].remove();
-                self.nodes.retain(|id, _| plan.ids().contains(id));
+                let left = plan.ids();
+                self.gates.retain(|id, _| left.contains(id));
+                let gone = self.nodes.extract_if(|id, _| !left.contains(id));
+                gone.for_each(|(_, node)| node.remove());
             }
             Step::Pose(id, new) => {
                 let was = before.all().into_iter().find(|it| it.id == *id);
@@ -334,9 +389,19 @@ impl Live {
             }
             Step::Describe(id, ..) => {
                 let it = plan.with_id(*id).expect("one that is there");
-                self.nodes[id].describe(it.alone());
+                let gate = self.gates.get(id).map(Gate::element);
+                self.nodes[id].describe(it.dress(gate.unwrap_or_else(|| it.bare())));
+            }
+            Step::Open(id, is_open) => {
+                self.gates[id].is_open.set(*is_open);
+                self.awaits_content = true;
             }
             Step::Ask | Step::Draw => {}
+        }
+        for (id, gate) in &self.gates {
+            let children = plan.with_id(*id).into_iter().flat_map(|it| &it.children);
+            let children = children.map(|child| self.nodes[&child.id]);
+            *gate.shows.borrow_mut() = children.collect();
         }
     }
 }

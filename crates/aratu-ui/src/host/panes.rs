@@ -428,8 +428,9 @@ impl Host {
     }
 
     pub(super) fn open_pane_over_all(&mut self, scene: &Scene) -> usize {
-        let spot = self.spot_over_all(scene);
+        let (spot, seal) = (self.spot_over_all(scene), self.panes[0].seal);
         let pane = self.add_pane(None, 0);
+        self.panes[0].seal = seal;
         self.wait_at(pane, spot);
         pane
     }

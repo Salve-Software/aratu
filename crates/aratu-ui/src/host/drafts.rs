@@ -56,16 +56,17 @@ impl Children {
         }));
     }
 
-    #[track_caller]
     pub(crate) fn push_node(&mut self, node: NodeRef) {
-        let is_free = with(|host| host.is_free_draft(node));
-        assert!(is_free, "a node is in one place, and was not shown before");
-        let node = node.node;
-        let ends = self.ends.map_or([node as u32; 2], |[first, last]| {
-            with(|host| host.nodes.tree.link(last as usize, node));
-            [first, node as u32]
+        let ends = self.ends;
+        let with_node = with(|host| {
+            let node = host.promise(node)?;
+            let Some([first, last]) = ends else {
+                return Some([node as u32; 2]);
+            };
+            host.nodes.tree.link(last as usize, node);
+            Some([first, node as u32])
         });
-        self.ends = Some(ends);
+        self.ends = with_node.or(ends);
     }
 }
 
@@ -173,6 +174,7 @@ pub(super) struct Drafts {
     pub(super) states: Vec<DraftState>,
     rare: FxHashMap<usize, Box<RareParts>>,
     bindings: Vec<(usize, Binding)>,
+    pub(super) promised: Vec<usize>,
 }
 
 impl Drafts {
@@ -386,7 +388,9 @@ impl Host {
         let is_text = element.text.is_some();
         self.nodes.tree.insert(node, element.layout, is_text);
         if !is_text && let Some(ends) = element.children.take_ends() {
-            self.nodes.tree.adopt(node, ends);
+            let tree = &mut self.nodes.tree;
+            tree.adopt(node, ends);
+            (self.drafts.promised).retain(|promised| tree.parent(*promised).is_none());
         }
         let (state, rare) = self.read_own(node, element, field);
         self.drafts.states[node] = state;
@@ -449,25 +453,30 @@ impl Host {
         (state, rare)
     }
 
-    fn is_free_draft(&self, node: NodeRef) -> bool {
-        self.is_alive(node)
-            && self.drafts.is_waiting(node.node)
-            && self.nodes.tree.parent(node.node).is_none()
-    }
-
     pub(super) fn restyle_draft(&mut self, node: usize, change: impl FnOnce(&mut Style)) {
         let mut style = self.nodes.tree.style(node);
         change(&mut style);
         self.nodes.tree.restyle(node, style);
     }
 
+    // What was described and is not to be shown goes, but for the nodes in it that others hold.
     pub(super) fn free_linked_drafts(&mut self, first: usize) {
-        let mut pending = Vec::new();
-        let mut next = Some(first);
-        while let Some(root) = next {
-            next = self.nodes.tree.next_sibling(root);
-            pending.push(root);
+        let tree = &self.nodes.tree;
+        let linked = std::iter::successors(Some(first), |node| tree.next_sibling(*node));
+        let mut linked: Vec<usize> = linked.collect();
+        let held = linked.iter().flat_map(|root| self.held_in(*root));
+        let held: Vec<usize> = held.collect();
+        for node in &held {
+            self.nodes.tree.detach(*node);
         }
+        if !held.is_empty() {
+            (self.drafts.promised).retain(|promised| !held.contains(promised));
+            linked.retain(|root| !held.contains(root));
+        }
+        self.free_drafts(linked);
+    }
+
+    pub(super) fn free_drafts(&mut self, mut pending: Vec<usize>) {
         while let Some(node) = pending.pop() {
             pending.extend(self.nodes.tree.children(node));
             self.drop_draft(node);
@@ -502,6 +511,7 @@ impl Host {
         self.nodes.free = FreeSlots::new();
         for node in (0..count).rev() {
             if !self.drafts.states[node].is_waiting {
+                self.nodes.tree.detach(node);
                 self.free_label(node);
                 self.nodes.noted[node] = false;
                 self.free(node);

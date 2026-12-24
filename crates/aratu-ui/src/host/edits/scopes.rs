@@ -48,11 +48,8 @@ impl Host {
     pub(super) fn by_scope(&mut self, bindings: Vec<Binding>) -> Vec<(Scope, Vec<Binding>)> {
         let mut by_scope: Vec<(Scope, Vec<Binding>)> = Vec::new();
         for binding in bindings {
-            let of = self.node_of(&binding);
-            let scope = match self.holder_of(of) {
-                Some(holder) if holder != of => self.scope_of(holder),
-                _ => self.own_scope(of),
-            };
+            let by_hand = self.scope_by_hand(&binding);
+            let scope = by_hand.unwrap_or_else(|| self.own_scope(self.node_of(&binding)));
             let last = by_scope.last_mut();
             match last.filter(|(last, _)| last.id() == scope.id()) {
                 Some((_, bindings)) => bindings.push(binding),

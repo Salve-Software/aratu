@@ -35,6 +35,7 @@ pub(super) enum Kind {
     Field,
     Hosted,
     Region,
+    Gate,
 }
 
 #[derive(Clone)]
@@ -73,6 +74,7 @@ pub(super) struct Plan {
     pub(super) kind: Kind,
     pub(super) look: Look,
     pub(super) stance: Option<Stance>,
+    pub(super) is_open: bool,
     pub(super) children: Vec<Self>,
 }
 
@@ -111,6 +113,9 @@ impl fmt::Debug for Plan {
         if let Some(stance) = self.stance {
             write!(to, " {stance:?}")?;
         }
+        if self.kind == Kind::Gate {
+            write!(to, " open {}", self.is_open)?;
+        }
         self.children.iter().try_for_each(|child| {
             let inside = format!("{child:?}").replace('\n', "\n  ");
             write!(to, "\n  {inside}")
@@ -129,6 +134,7 @@ impl Kind {
             Self::List => &[Self::List],
             Self::Field => &[Self::Field],
             Self::Region => &[Self::Region],
+            Self::Gate => &[Self::Gate],
         }
     }
 
@@ -197,6 +203,7 @@ impl Plan {
             .size(50.0, 40.0),
             Kind::Field => text_input(signal("a field".into())).width(80.0),
             Kind::Hosted => native(NativeView::default()).size(12.0, 10.0),
+            Kind::Gate => show(|| false, row),
             Kind::Region => show(
                 || true,
                 || {
@@ -209,6 +216,10 @@ impl Plan {
     }
 
     pub(super) fn alone(&self) -> Element {
+        self.dress(self.bare())
+    }
+
+    pub(super) fn dress(&self, bare: Element) -> Element {
         let Look {
             background,
             border: (width, color),
@@ -220,7 +231,7 @@ impl Plan {
             is_loud,
             ..
         } = self.look;
-        let mut element = self.look.lay_out(self.bare());
+        let mut element = self.look.lay_out(bare);
         if is_shaded {
             element = element.gradient(Gradient {
                 from: COLORS[0],
@@ -263,9 +274,16 @@ impl Plan {
     }
 
     pub(super) fn element(&self) -> Element {
-        self.children
-            .iter()
-            .fold(self.alone(), |all, child| all.child(child.element()))
+        let children = self.children.clone();
+        let fill = move |all| {
+            let add = |all: Element, child: &Self| all.child(child.element());
+            children.iter().fold(all, add)
+        };
+        if self.kind != Kind::Gate {
+            return fill(self.alone());
+        }
+        let is_open = self.is_open;
+        self.dress(show(move || is_open, move || fill(column())))
     }
 
     pub(super) fn may_be_copied(&self) -> bool {
@@ -335,7 +353,8 @@ impl Plan {
         }
         let mut whole = around(frames[&self.id]);
         let (mut beside, mut floating): (Vec<Rect>, _) = (Vec::new(), Vec::new());
-        for child in &self.children {
+        let is_shut = self.kind == Kind::Gate && !self.is_open;
+        for child in self.children.iter().filter(|_| !is_shut) {
             let (rect, over) = child.extent(frames)?;
             floating.extend(over);
             if child.look.place.is_some() || (self.kind == Kind::Picture && child.has_box()) {

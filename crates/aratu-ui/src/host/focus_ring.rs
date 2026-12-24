@@ -35,7 +35,7 @@ impl Host {
             .accessibility
             .focus_ring
             .around
-            .filter(|(target, ..)| self.is_alive(*target) && !self.is_removed(target.node));
+            .filter(|(target, ..)| self.is_there(*target));
         let Some((target, color, width)) = around else {
             scene[layer].quads.set_rect(quad, Rect::default());
             return;

@@ -153,7 +153,9 @@ impl Host {
         changed.sort_unstable();
         changed.dedup();
         for overlay in changed.drain(..) {
-            self.pile_overlay(scene, overlay);
+            if !self.edits.aside.is_pane(self.panes[overlay].parent) {
+                self.pile_overlay(scene, overlay);
+            }
         }
         self.floats.changed = changed;
     }

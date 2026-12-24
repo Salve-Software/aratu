@@ -48,7 +48,8 @@ impl Host {
     pub(super) fn is_inside(&self, mut other: usize, pane: usize) -> bool {
         let overlay = self.panes[pane].overlay;
         while other != pane {
-            if other == 0 || Some(other) == overlay || self.overlays.is_pane(other) {
+            let is_outermost = self.overlays.is_pane(other) || self.edits.aside.is_pane(other);
+            if other == 0 || Some(other) == overlay || is_outermost {
                 return false;
             }
             other = self.panes[other].parent;

@@ -202,6 +202,10 @@ impl Host {
         }
     }
 
+    pub(super) fn is_there(&self, target: NodeRef) -> bool {
+        self.is_alive(target) && self.is_attached(target.node)
+    }
+
     pub(super) fn is_alive(&self, target: NodeRef) -> bool {
         self.nodes.generations.get(target.node) == Some(&target.generation)
     }
