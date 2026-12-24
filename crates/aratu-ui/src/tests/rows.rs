@@ -6,7 +6,10 @@ use aratu_scene::{Rect, Scene};
 use super::panes::scrolled;
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{flush, gestures, mounting, scrolling};
-use crate::{Element, Signal, batch, list, mount, row, signal};
+use crate::{
+    Element, Headless, Signal, batch, effect, list, measured_list, mount, row, signal, text,
+    untrack,
+};
 
 fn striped(count: usize) -> Element {
     let stripe = |index: Signal<usize>| {
@@ -228,4 +231,64 @@ fn rows_stay_exact_twenty_million_points_down() {
     assert_eq!(rect.y + offset, 10.0, "it starts 10 points into the box");
     assert!(rect.y.abs() < 70_000.0, "kept near the origin: {}", rect.y);
     assert_eq!(scene[hit.layer].quads.style(hit.quad).unwrap().fill, GREEN);
+}
+
+#[test]
+fn a_row_is_used_again_for_others_of_its_kind_only() {
+    let is_header = |index: usize| index.is_multiple_of(7);
+    let (position, builds) = (signal(0.0), signal([0, 0]));
+    let row_of = move |index: Signal<usize>| {
+        let kind = is_header(index.get_untracked());
+        builds.update(|builds| builds[usize::from(kind)] += 1);
+        effect(move || assert_eq!(is_header(index.get()), kind));
+        text(move || format!("{kind} {}", index.get()))
+    };
+    let root = move || {
+        measured_list(10_000, 20.0, row_of)
+            .kinds(is_header)
+            .position(position)
+    };
+    let mut app = Headless::new(100.0, 200.0, 1.0, move || root().fill());
+    for at in [30.0, 5_000.0, 5_100.0, 90_000.0, 0.0, 199_000.0] {
+        position.set(at);
+        app.settle();
+        let first = app.read()[0].clone();
+        let index: usize = first
+            .split(' ')
+            .next_back()
+            .and_then(|at| at.parse().ok())
+            .expect("a row");
+        assert_eq!(first, format!("{} {index}", is_header(index)));
+    }
+    let [others, headers] = builds.get();
+    assert!(
+        headers <= 4 && others <= 16,
+        "{headers} headers and {others} others"
+    );
+}
+
+#[test]
+fn a_row_that_is_of_another_kind_now_is_built_again() {
+    let kinds = signal(vec![0, 0, 1, 0]);
+    let builds = signal(0);
+    let kind_of = move |index: usize| kinds.with(|kinds| kinds[index]);
+    let row_of = move |index: Signal<usize>| {
+        builds.update(|count| *count += 1);
+        let kind = untrack(|| kind_of(index.get()));
+        text(move || format!("{kind} at {}", index.get()))
+    };
+    let count = move || kinds.with(Vec::len);
+    let mut app = Headless::new(100.0, 200.0, 1.0, move || {
+        list(count, 20.0, row_of).kinds(kind_of).fill()
+    });
+    assert_eq!(app.read(), ["0 at 0", "0 at 1", "1 at 2", "0 at 3"]);
+    kinds.set(vec![0, 1, 1, 0, 0]);
+    app.settle();
+    let mut now = app.read();
+    now.sort_unstable_by_key(|row| row.chars().last());
+    assert_eq!(now, ["0 at 0", "1 at 1", "1 at 2", "0 at 3", "0 at 4"]);
+    assert_eq!(builds.get(), 5, "the one that was at 1 went to 4");
+    kinds.set(vec![1]);
+    app.settle();
+    assert_eq!(app.read(), ["1 at 0"]);
 }

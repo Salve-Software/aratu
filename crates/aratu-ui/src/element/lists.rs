@@ -81,6 +81,7 @@ pub(crate) type Keys = Rc<dyn Fn(usize) -> u64>;
 pub(crate) struct RowSpec {
     pub(crate) heights: Prop<Heights>,
     pub(crate) keys: Option<Keys>,
+    pub(crate) kinds: Option<Keys>,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(crate) headers: Option<Rc<[usize]>>,
     pub(crate) sticky: bool,
@@ -193,6 +194,7 @@ pub(crate) fn virtualized<T: 'static>(
         scroll.rows = Some(RowSpec {
             heights,
             keys: None,
+            kinds: None,
             build: Rc::new(row),
             headers: None,
             sticky: false,
@@ -216,6 +218,16 @@ impl Element {
         let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
         if let Some(rows) = rows {
             rows.keys = Some(Rc::new(move |index| FxBuildHasher.hash_one(key(index))));
+        }
+        self
+    }
+
+    /// Tells the kind of each row, such as a header or a message. A row that scrolls out of sight is
+    /// used again for others of its kind only, so that what is in it does not have to be built again.
+    pub fn kinds<K: Hash>(mut self, kind: impl Fn(usize) -> K + 'static) -> Self {
+        let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
+        if let Some(rows) = rows {
+            rows.kinds = Some(Rc::new(move |index| FxBuildHasher.hash_one(kind(index))));
         }
         self
     }

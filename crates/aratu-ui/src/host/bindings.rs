@@ -6,7 +6,7 @@ use aratu_reactive::{Effect, Signal, effect};
 use aratu_scene::Rgba;
 use aratu_text::Icon;
 
-use super::{keyed_rows, with};
+use super::{keyed_rows, row_kinds, with};
 use crate::element::decoration::{Gradient, Shadow};
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{KeyedList, Keys};
@@ -18,7 +18,7 @@ use crate::rich::Span;
 const PAINTS: u8 = 1;
 
 pub(super) enum Binding {
-    Rows(usize, Option<Box<dyn Fn() -> Heights>>, Option<Keys>),
+    Rows(usize, RowSources),
     Layout(usize, LayoutUpdate),
     Fill(usize, Box<dyn Fn() -> Rgba>),
     Ink(usize, Box<dyn Fn() -> Rgba>),
@@ -38,6 +38,12 @@ pub(super) enum Binding {
     Each(usize, Box<dyn FnMut() -> KeyedList>),
     Motions(usize, Rc<[Motion]>),
     SharedKey(usize, Box<dyn Fn() -> u64>),
+}
+
+pub(super) struct RowSources {
+    pub(super) heights: Option<Box<dyn Fn() -> Heights>>,
+    pub(super) keys: Option<Keys>,
+    pub(super) kinds: Option<Keys>,
 }
 
 pub(super) enum Motion {
@@ -202,12 +208,15 @@ fn bind_one(binding: Binding) {
                 let wanted = focused.get();
                 with(|host| host.request_focus(node, wanted));
             }),
-            Binding::Rows(pane, read, keys) => effect(move || {
-                let heights = read.as_ref().map(|read| read());
-                match (&keys, heights) {
+            Binding::Rows(pane, from) => effect(move || {
+                let heights = from.heights.as_ref().map(|read| read());
+                match (&from.keys, heights) {
                     (Some(keys), heights) => keyed_rows::update_keys(pane, heights, keys),
                     (None, Some(heights)) => with(|host| host.set_heights(pane, heights)),
                     (None, None) => {}
+                }
+                if let Some(kinds) = &from.kinds {
+                    row_kinds::follow_kinds(pane, kinds);
                 }
             }),
             Binding::Position(pane, position) => {

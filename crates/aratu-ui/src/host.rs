@@ -54,6 +54,7 @@ mod pull;
 #[cfg(test)]
 mod retention;
 mod reveal;
+mod row_kinds;
 pub(crate) mod row_places;
 mod rows;
 pub(crate) mod scrolling;

@@ -1,15 +1,17 @@
 //! Virtualized rows, mounted near the visible area and recycled as the list scrolls.
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use aratu_layout::{Length, Side, Style};
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
-use super::bindings::Binding;
+use super::bindings::{Binding, RowSources};
 use super::dynamic::{DeferredWork, run_deferred};
 use super::keyed_rows::{ListChange, RowOrigin};
 use super::pinned::PinnedHeader;
+use super::row_kinds::KnownKinds;
 use super::{Host, glide, with};
 use crate::element::lists::{Keys, RowSpec};
 use crate::element::{Element, column};
@@ -23,6 +25,8 @@ const MAX_LOCAL_OFFSET: f64 = 65_536.0;
 pub(super) struct Rows {
     pub(super) heights: Heights,
     pub(super) keys: Option<Keys>,
+    pub(super) kinds: Option<Keys>,
+    pub(super) known_kinds: KnownKinds,
     pub(super) changed: Option<ListChange>,
     pub(super) settled: bool,
     pub(super) gap: f32,
@@ -44,7 +48,14 @@ pub(super) struct Row {
     pub(super) index_signal: Signal<usize>,
     pub(super) shown_index: usize,
     pub(super) key: Option<u64>,
+    kind: Option<u64>,
     pub(super) origin: Option<RowOrigin>,
+}
+
+pub(super) struct RowsNearSight {
+    pub(super) first: usize,
+    pub(super) last: usize,
+    topmost: (usize, usize),
 }
 
 #[derive(Default)]
@@ -64,6 +75,21 @@ pub(super) struct Lists {
     pub(super) renewed: Vec<usize>,
 }
 
+impl Rows {
+    // Those that show a row that is of another kind by now, and that no other row took.
+    fn take_strays(&mut self, near: Range<usize>) -> Vec<(usize, Scope)> {
+        if self.kinds.is_none() {
+            return Vec::new();
+        }
+        let known = &self.known_kinds;
+        let is_stray = |row: &mut Row| {
+            near.contains(&row.shown_index) && row.kind != known.of(row.shown_index)
+        };
+        let strays = self.mounted.extract_if(.., is_stray);
+        strays.map(|row| (row.node, row.scope)).collect()
+    }
+}
+
 impl Host {
     pub(super) fn add_rows(
         &mut self,
@@ -81,8 +107,13 @@ impl Host {
         }
         let gap = self.nodes.tree.style(node).gaps[1].max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
-        if read.is_some() || spec.keys.is_some() {
-            bindings.push(Binding::Rows(pane, read, spec.keys.clone()));
+        if read.is_some() || spec.keys.is_some() || spec.kinds.is_some() {
+            let sources = RowSources {
+                heights: read,
+                keys: spec.keys.clone(),
+                kinds: spec.kinds.clone(),
+            };
+            bindings.push(Binding::Rows(pane, sources));
         }
         if matches!(heights, Heights::Measured(_)) {
             self.panes.measured.push(pane);
@@ -93,6 +124,8 @@ impl Host {
         self.panes[pane].rows = Some(Box::new(Rows {
             heights,
             keys: spec.keys,
+            kinds: spec.kinds,
+            known_kinds: KnownKinds::default(),
             changed: None,
             settled: false,
             gap,
@@ -149,6 +182,7 @@ impl Host {
                 shown_index: shows,
                 scope,
                 key: None,
+                kind: rows.kind_of(shows),
                 origin: None,
             });
             if rows.keys.is_some() {
@@ -236,29 +270,44 @@ impl Host {
         }
     }
 
+    pub(super) fn rows_near_sight(&self, index: usize) -> Option<RowsNearSight> {
+        let pane = &self.panes[index];
+        let (frame, rows) = (self.nodes.frames[pane.node?], pane.rows.as_ref()?);
+        if frame.h <= 0.0 || rows.heights.count() == 0 {
+            return None;
+        }
+        let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
+        let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
+        let (top, bottom) = (least - above, most - above + f64::from(frame.h));
+        let (start, end) = rows.heights.visible(top, bottom, rows.gap);
+        let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
+        let last = (end.saturating_add(OVERSCAN_ROWS)).min(rows.heights.count());
+        Some(RowsNearSight {
+            first: start.saturating_sub(OVERSCAN_ROWS).min(last),
+            last,
+            topmost: (at_top(top), at_top(most - above)),
+        })
+    }
+
     fn recycle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
+        let mut strays = Vec::new();
         for at in 0..self.panes.scrollers.len() {
             let index = self.panes.scrollers[at];
-            let Some(node) = self.panes[index].node else {
+            if let Some(rows) = &mut self.panes[index].rows {
+                rows.settled = true;
+            }
+            let Some(RowsNearSight {
+                first,
+                last,
+                topmost,
+            }) = self.rows_near_sight(index)
+            else {
                 continue;
             };
-            let frame = self.nodes.frames[node];
-            let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
             let pane = &mut self.panes[index];
             let Some(rows) = &mut pane.rows else {
                 continue;
             };
-            rows.settled = true;
-            if frame.h <= 0.0 || rows.heights.count() == 0 {
-                continue;
-            }
-            let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
-            let (top, bottom) = (least - above, most - above + f64::from(frame.h));
-            let (start, end) = rows.heights.visible(top, bottom, rows.gap);
-            let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
-            let topmost = (at_top(top), at_top(most - above));
-            let last = end.saturating_add(OVERSCAN_ROWS).min(rows.heights.count());
-            let first = start.saturating_sub(OVERSCAN_ROWS).min(last);
             let rebase = (pane.scrolled - pane.base).abs() > MAX_LOCAL_OFFSET;
             let settled = (first, last) == rows.window && !rebase;
             rows.window = (first, last);
@@ -281,7 +330,7 @@ impl Host {
             scratch.covered.resize(last - first, false);
             scratch.free.clear();
             for (slot, row) in rows.mounted.iter().enumerate() {
-                if inside(row.shown_index) {
+                if inside(row.shown_index) && row.kind == rows.kind_of(row.shown_index) {
                     scratch.covered[row.shown_index - first] = true;
                 } else {
                     scratch.free.push(slot);
@@ -289,7 +338,10 @@ impl Host {
             }
             let measured = matches!(rows.heights, Heights::Measured(_));
             for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {
-                match scratch.free.pop() {
+                let kind = rows.kind_of(shows);
+                let is_alike = |slot: &usize| rows.mounted[*slot].kind == kind;
+                let alike = scratch.free.iter().rposition(is_alike);
+                match alike.map(|at| scratch.free.swap_remove(at)) {
                     Some(slot) => {
                         let row = &mut rows.mounted[slot];
                         (row.shown_index, row.key, row.origin) = (shows, None, None);
@@ -309,6 +361,7 @@ impl Host {
                     }),
                 }
             }
+            strays.extend(rows.take_strays(first..last));
             let (heights, gap, scale) = (&rows.heights, rows.gap, self.view.2);
             for row in &mut rows.mounted {
                 let (lift, height) = heights.place(row.shown_index, gap, pane.base, scale);
@@ -321,6 +374,19 @@ impl Host {
                 }
             }
         }
+        self.place_moved_rows();
+        let mut unpinned = std::mem::take(&mut self.lists.scratch.unpinned);
+        for node in unpinned.drain(..) {
+            self.remove(scene, node);
+        }
+        self.lists.scratch.unpinned = unpinned;
+        for (node, scope) in strays {
+            self.remove(scene, node);
+            wanted.push(DeferredWork::Dispose(scope));
+        }
+    }
+
+    fn place_moved_rows(&mut self) {
         let mut placements = std::mem::take(&mut self.lists.scratch.placements);
         for (node, lift, resize) in placements.drain(..) {
             if let Some(height) = resize {
@@ -333,11 +399,6 @@ impl Host {
             }
         }
         self.lists.scratch.placements = placements;
-        let mut unpinned = std::mem::take(&mut self.lists.scratch.unpinned);
-        for node in unpinned.drain(..) {
-            self.remove(scene, node);
-        }
-        self.lists.scratch.unpinned = unpinned;
     }
 }
 

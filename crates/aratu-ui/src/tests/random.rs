@@ -218,6 +218,7 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
     };
     variable_list(heights, row)
         .keys(entry)
+        .kinds(move |index| entry(index) % 3)
         .height(80.0)
         .shrink(0.0)
         .position(position)
@@ -323,6 +324,7 @@ fn screen(page: Signal<Page>, live: Live) -> Element {
         )
         .child(
             list(move || page.get().rows, 24.0, rows)
+                .kinds(|index| index % 5 == 0)
                 .height(100.0)
                 .shrink(0.0)
                 .position(scrolled[1]),

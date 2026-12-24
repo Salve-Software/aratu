@@ -36,6 +36,10 @@ pub fn section_list(
         row(memo(move || locate(&headers, index.get())))
     });
     if let Some(rows) = list.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
+        let is_header = Rc::clone(&heads);
+        rows.kinds = Some(Rc::new(move |index| {
+            u64::from(is_header.binary_search(&index).is_ok())
+        }));
         rows.headers = Some(heads);
     }
     list

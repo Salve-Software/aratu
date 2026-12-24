@@ -1,0 +1,106 @@
+//! Rows of several kinds. One that scrolled out of sight shows another item of its own kind only, so
+//! what is built for a message never has to become a header.
+
+use aratu_reactive::untrack;
+
+use super::rows::Rows;
+use super::{Host, with};
+use crate::element::lists::Keys;
+
+#[derive(Default)]
+pub(super) struct KnownKinds {
+    first: usize,
+    kinds: Vec<u64>,
+}
+
+impl KnownKinds {
+    pub(super) fn of(&self, index: usize) -> Option<u64> {
+        self.kinds.get(index.checked_sub(self.first)?).copied()
+    }
+}
+
+struct Unknown {
+    pane: usize,
+    kind: Keys,
+    first: usize,
+    kinds: Vec<Option<u64>>,
+}
+
+impl Rows {
+    pub(super) fn kind_of(&self, index: usize) -> Option<u64> {
+        self.kinds.as_ref().and(self.known_kinds.of(index))
+    }
+}
+
+pub(super) fn refresh_kinds() {
+    let unknown = with(|host| host.unknown_kinds());
+    for Unknown {
+        pane,
+        kind,
+        first,
+        kinds,
+    } in unknown
+    {
+        let kinds = kinds.into_iter().enumerate();
+        let kinds = kinds.map(|(at, known)| known.unwrap_or_else(|| untrack(|| kind(first + at))));
+        let known = KnownKinds {
+            first,
+            kinds: kinds.collect(),
+        };
+        with(|host| host.set_known_kinds(pane, known));
+    }
+}
+
+pub(super) fn follow_kinds(pane: usize, kind: &Keys) {
+    let Some((first, count)) = with(|host| host.rows_with_kind(pane)) else {
+        return;
+    };
+    let kinds = (first..first + count).map(|index| kind(index)).collect();
+    with(|host| {
+        host.set_known_kinds(pane, KnownKinds { first, kinds });
+        if let Some(rows) = &mut host.panes[pane].rows {
+            rows.window = (0, 0);
+        }
+    });
+}
+
+impl Host {
+    fn unknown_kinds(&self) -> Vec<Unknown> {
+        let mut unknown = Vec::new();
+        for pane in self.panes.scrollers.iter().copied() {
+            let rows = self.panes[pane].rows.as_ref();
+            let Some((rows, kind)) = rows.and_then(|rows| Some((rows, rows.kinds.clone()?))) else {
+                continue;
+            };
+            let Some(near) = self.rows_near_sight(pane) else {
+                continue;
+            };
+            let kinds: Vec<_> = (near.first..near.last)
+                .map(|index| rows.kind_of(index))
+                .collect();
+            if kinds.iter().any(Option::is_none) {
+                unknown.push(Unknown {
+                    pane,
+                    kind,
+                    first: near.first,
+                    kinds,
+                });
+            }
+        }
+        unknown
+    }
+
+    fn set_known_kinds(&mut self, pane: usize, known: KnownKinds) {
+        if let Some(rows) = &mut self.panes[pane].rows {
+            rows.known_kinds = known;
+        }
+    }
+
+    // The first rows count while none is known, so that what they come from is followed.
+    fn rows_with_kind(&self, pane: usize) -> Option<(usize, usize)> {
+        let rows = self.panes[pane].rows.as_ref()?;
+        let KnownKinds { first, kinds } = &rows.known_kinds;
+        let left = rows.heights.count().checked_sub(*first)?;
+        Some((*first, kinds.len().max(1).min(left)))
+    }
+}

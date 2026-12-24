@@ -10,6 +10,7 @@ use super::end_lag::laggards;
 use super::exits::{animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
 use super::nodes::Reach;
+use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
@@ -253,6 +254,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
             });
         }
         placed += with(|host| host.flush(scene, width, height, scale));
+        refresh_kinds();
         if !recycle(scene) {
             break;
         }
