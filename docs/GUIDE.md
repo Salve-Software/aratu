@@ -293,6 +293,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | load more near the end of a list                    | `near_end`, `near_start`                             | `chat`         |
 | load a list again when it is pulled                 | `refreshable`, or `pull` for a look of your own      | `components`   |
 | delete or archive a row with a swipe                | `swipeable`, `swipe_action`                          | `notes`        |
+| let the user put rows in order                      | `reorderable`, `reorder_handle`                      | `tasks`        |
 | close the gap that a row leaves                     | `animate_layout`, `Transition::height_fraction`      | `notes`        |
 | close a menu when something else is pressed         | `on_press_outside`                                   |                |
 | keep rows in a database                             | feature `database`                                   | `notes`        |

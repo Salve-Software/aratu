@@ -112,7 +112,7 @@ cargo run --release -p gallery     # pictures that fly from a grid to a screen a
 cargo run --release -p photo       # a picture to zoom; -- --file photo.jpg for yours
 cargo run --release -p drawing     # a chart to read with a finger, rings and a place to sign
 cargo run --release -p search      # filters 100,000 names as you type
-cargo run --release -p tasks       # a to-do list with swipe to delete
+cargo run --release -p tasks       # a to-do list, with rows to swipe and to put in order
 cargo run --release -p shopping    # the app of the guide
 cargo run --release -p components  # a gallery of the components, each beside its code
 cargo run --release -p notes       # notes in a database

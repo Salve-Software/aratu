@@ -137,6 +137,7 @@ The goals beyond the phases:
 - [x] Pull to refresh, as each phone shows it (ADR-0012)
 - [x] Actions beside a row that is swiped, also by name for screen readers, and rows that close as
   they leave (ADR-0027, ADR-0042)
+- [x] Rows put in order by holding and dragging them, or by a handle (ADR-0086)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Optional scroll indicators on both axes (ADR-0012)
 - [x] Scroll elements that rest on pages, as a gallery does (ADR-0012)
