@@ -52,7 +52,6 @@ struct CachedImage {
 pub(super) struct ShownImage {
     source: ImageSource,
     fit: Fit,
-    round: (f32, Corners),
     layer: LayerId,
     pane: usize,
     key: Option<ImageKey>,
@@ -111,7 +110,6 @@ impl Host {
         scene: &mut Scene,
         (pane, node): (usize, usize),
         spec: ImageSpec,
-        round: (f32, Corners),
         bindings: &mut Vec<Binding>,
     ) {
         let source = match spec.source {
@@ -126,7 +124,6 @@ impl Host {
         let shown = ShownImage {
             source,
             fit: spec.fit,
-            round,
             layer,
             pane,
             key: None,
@@ -289,10 +286,9 @@ impl Host {
             .key
             .as_ref()
             .and_then(|key| self.pictures.entries.get(key)?.part);
-        let (radius, corners) = shown.round;
-        let round = part.map_or(shown.round, |part| {
-            (radius, corners_in(frame, part, corners))
-        });
+        let look = &self.boxes.styles[node];
+        let (radius, corners) = (look.corner_radius(), look.rounded());
+        let corners = part.map_or(corners, |part| corners_in(frame, part, corners));
         let frame = part.map_or(frame, |part| part_of(frame, part));
         let ready = made.or_else(|| self.image_ready(shown.last.as_ref()?));
         let corner = self.panes.corner_of(shown.layer);
@@ -300,7 +296,7 @@ impl Host {
         let size = image.map(|(_, image)| [image.width(), image.height()]);
         let placed = image.zip(size).and_then(|((id, _), size)| {
             (frame.w > 0.0 && frame.h > 0.0).then(|| {
-                let (rect, style) = fitted(frame, size, shown.fit, round, id);
+                let (rect, style) = fitted(frame, size, shown.fit, (radius, corners), id);
                 (snap_from(corner, rect, scale), style)
             })
         });

@@ -1,6 +1,6 @@
 //! The native views of the screen, each in a layer of its own.
 
-use aratu_scene::{Corners, Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
@@ -56,11 +56,9 @@ impl Host {
         pane: usize,
         node: usize,
         view: NativeView,
-        (radius, corners): (f32, Corners),
     ) {
         let layer = self.layer_for(scene, pane);
-        let style = QuadStyle::default().radius(radius).corners(corners);
-        let quad = self.insert_quad(scene, layer, node, style);
+        let quad = self.insert_quad(scene, layer, node, QuadStyle::default());
         let number = self.native_views.mount(node, view, layer, quad);
         scene[layer].set_native_view(Some((number, quad)));
         self.panes[pane].seal = Seal::Closed;
@@ -74,7 +72,11 @@ impl Host {
         let [left, top, w, h] = self.nodes.tree.content_rect(node);
         let content = Rect::new(frame.x + left, frame.y + top, w, h);
         let content = snap_from(self.panes.corner_of(view.layer), content, scale);
-        scene[view.layer].quads.set_rect(view.quad, content);
+        let look = &self.boxes.styles[node];
+        let style = QuadStyle::default().radius(look.corner_radius());
+        let quads = &mut scene[view.layer].quads;
+        quads.set_rect(view.quad, content);
+        quads.set_style(view.quad, style.corners(look.rounded()));
     }
 
     pub(super) fn remove_native_view(&mut self, scene: &mut Scene, node: usize) {

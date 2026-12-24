@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use aratu_layout::Style;
-use aratu_scene::{Corners, QuadStyle};
+use aratu_scene::QuadStyle;
 use rustc_hash::FxHashMap;
 
 use super::bindings::Binding;
@@ -89,7 +89,6 @@ pub(super) struct RareParts {
     pub(super) is_over_app: bool,
     pub(super) floating: Option<Content>,
     pub(super) only_fades: bool,
-    pub(super) rounding: (f32, Corners),
     pub(super) outer_border: Option<QuadStyle>,
     pub(super) decoration: Option<Box<DecorationSpec>>,
     pub(super) handlers: Option<Box<Handlers>>,
@@ -236,7 +235,6 @@ impl Host {
                 is_over_app: element.is_over_app,
                 floating,
                 only_fades,
-                rounding: element.rounding,
                 outer_border: look.outer_border,
                 decoration: look.decoration,
                 handlers: element.handlers.take(),

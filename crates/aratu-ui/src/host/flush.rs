@@ -88,6 +88,7 @@ impl Host {
         }
         for node in std::mem::take(&mut self.boxes.changed_decorations) {
             self.place_decoration(scene, node, scale);
+            self.place_native_view(scene, node, scale);
         }
         for at in 0..self.pictures.changed.len() {
             self.cull_item(scene, CulledItem::Image(self.pictures.changed[at]), scale);

@@ -4,14 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use aratu_scene::{Rect, Scene};
+use aratu_scene::{Image, ImageStyle, Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::memory::nodes_in_use;
 use crate::host::{flush, testing};
 use crate::{
-    Element, Headless, Node, column, effect, element_ref, list, memo, on_cleanup, row, scroll,
-    show, signal, text,
+    Element, Headless, ImageSource, NativeView, Node, column, effect, element_ref, image, list,
+    memo, native, on_cleanup, row, scroll, show, signal, text,
 };
 
 const VIEW: (f32, f32) = (400.0, 800.0);
@@ -114,6 +114,30 @@ fn a_background_that_comes_late_is_under_what_is_inside() {
     outer.set_background(GREEN);
     app.settle();
     assert_eq!(colors(&app), [Some(GREEN), Some(BLUE), Some(RED)]);
+}
+
+#[test]
+fn a_picture_and_a_hosted_view_are_rounded_late() {
+    let (mut app, all) = screen();
+    let pixels = Image::new(4, 4, vec![200; 64]).expect("a valid size");
+    let picture = Node::new(image(ImageSource::Pixels(pixels)).size(40.0, 40.0));
+    let hosted = Node::new(native(NativeView::default()).size(40.0, 40.0));
+    all.append(picture);
+    all.append(hosted);
+    app.settle();
+    picture.set_radius(6.0);
+    hosted.set_radius(7.0);
+    app.settle();
+    let layers = app.scene().order().iter().map(|layer| &app.scene()[*layer]);
+    let radii = layers.flat_map(|layer| {
+        let pictures = layer
+            .pictures
+            .styles()
+            .iter()
+            .map(ImageStyle::corner_radius);
+        pictures.chain(layer.native_view().map(|view| view.style.corner_radius()))
+    });
+    assert_eq!(radii.collect::<Vec<_>>(), [6.0, 7.0]);
 }
 
 #[test]

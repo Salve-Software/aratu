@@ -226,14 +226,21 @@ impl Host {
         self.boxes.styles[node] = style;
         let is_seen = style.fill.0[3] > 0 || style.border_width() > 0.0;
         if self.drafts.is_waiting(node) {
-            self.drafts.give_box(node, is_seen);
-        } else if self.boxes.quads[node].is_none() {
-            self.edits.unboxed.extend(is_seen.then_some(target));
-        } else if style != before {
+            return self.drafts.give_box(node, is_seen);
+        }
+        if style == before {
+            return;
+        }
+        if self.boxes.quads[node].is_some() {
             self.boxes.changed_styles.push(node);
-            if self.nodes.noted[node] {
-                self.boxes.changed_decorations.push(node);
-            }
+        } else if is_seen {
+            self.edits.unboxed.push(target);
+        }
+        if self.pictures.of_node[node].is_some() {
+            self.pictures.changed.push(node);
+        }
+        if self.nodes.noted[node] {
+            self.boxes.changed_decorations.push(node);
         }
     }
 
