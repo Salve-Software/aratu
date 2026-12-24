@@ -5,7 +5,7 @@ use crate::bounds::{Bounds, contains, intersection, union, whole_pixels};
 use crate::drawing::{bounds_of, changed_bounds};
 use crate::{Affine, Drawing, Rasterizer};
 
-const GROWTH: f32 = 64.0;
+const LEAST_GROWTH: f32 = 64.0;
 
 /// The part of a drawing's view that it covers, painted at a scale.
 #[derive(Clone, Debug)]
@@ -49,7 +49,7 @@ impl Painted {
         let area = if is_enough {
             area
         } else {
-            intersection(grown(union(area, covered)), now.pixels_of_view(&map))?
+            intersection(grown(area, covered), now.pixels_of_view(&map))?
         };
         let mut canvas = self.canvas.moved_to(area);
         let changed = changed_area(before, now, &map).map(whole_pixels);
@@ -117,11 +117,20 @@ impl Drawing {
     }
 }
 
-fn grown([low, high]: Bounds) -> Bounds {
-    [
-        low.map(|side| (side / GROWTH).floor() * GROWTH),
-        high.map(|side| (side / GROWTH).ceil() * GROWTH),
-    ]
+// By half of itself where it has to, so that a line that goes on seldom asks for more.
+fn grown(area: Bounds, covered: Bounds) -> Bounds {
+    let [mut low, mut high] = area;
+    for side in 0..2 {
+        let half = ((high[side] - low[side]) / 2.0).round();
+        let more = half.max(LEAST_GROWTH);
+        if covered[0][side] < area[0][side] {
+            low[side] = covered[0][side] - more;
+        }
+        if covered[1][side] > area[1][side] {
+            high[side] = covered[1][side] + more;
+        }
+    }
+    [low, high]
 }
 
 fn changed_area(before: &Drawing, now: &Drawing, map: &Affine) -> Option<Bounds> {
@@ -318,6 +327,30 @@ mod tests {
         }
         let anew = Painted::new(&before, 2.0, &mut rasterizer);
         assert_eq!(whole(Some(&painted)), whole(anew.as_ref()));
+    }
+
+    #[test]
+    fn a_line_across_a_wide_view_seldom_needs_a_larger_picture() {
+        let mut rasterizer = Rasterizer::default();
+        let line = |points| Drawing {
+            size: [1_000.0, 40.0],
+            ..signature(points)
+        };
+        let mut before = line(2);
+        let mut painted = Painted::new(&before, 2.0, &mut rasterizer).expect("a line");
+        let mut sizes = vec![painted.size()];
+        for points in (12..6_000).step_by(10) {
+            let now = line(points);
+            painted = painted
+                .update(&before, &now, &mut rasterizer)
+                .expect("a line");
+            sizes.push(painted.size());
+            before = now;
+        }
+        sizes.dedup();
+        let reached = sizes.last().map(|[width, _]| *width);
+        assert!(reached > Some(1_990), "the line goes to the end");
+        assert!(sizes.len() <= 12, "{sizes:?}");
     }
 
     #[test]

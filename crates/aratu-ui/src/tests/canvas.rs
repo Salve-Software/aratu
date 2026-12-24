@@ -95,7 +95,7 @@ fn only_what_is_drawn_takes_memory_and_only_while_it_is_near_sight() {
         size.set(side as f32);
         app.advance(0.02);
     }
-    assert_eq!(bytes(&app), 120 * 80 * 4, "one image, with room to grow");
+    assert_eq!(bytes(&app), 88 * 72 * 4, "one image, with room to grow");
     position.set(3_000.0);
     app.settle();
     assert_eq!(bytes(&app), 0);
