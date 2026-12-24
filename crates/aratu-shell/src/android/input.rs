@@ -6,7 +6,7 @@ use aratu_android::input::{
 };
 
 use super::Runner;
-use crate::{App, Input, Key, Modifiers, Pointer};
+use crate::{App, Input, Key, Modifiers, Pointer, TracePoint};
 
 const WHEEL_LINE: f32 = 40.0;
 
@@ -73,38 +73,43 @@ impl<A: App> Runner<A> {
             } else {
                 Pointer::Touch(pointer.pointer_id().unsigned_abs())
             };
-            (pointer.x() / scale, pointer.y() / scale, which)
+            let at = [pointer.x() / scale, pointer.y() / scale];
+            (which, TracePoint { at, time })
         };
-        let input = match event.action() {
+        match event.action() {
             MotionAction::Down | MotionAction::PointerDown => {
-                let (x, y, pointer) = at(event.pointer_index());
-                Input::Down { x, y, pointer }
+                let (pointer, point) = at(event.pointer_index());
+                self.finger_down(pointer, point);
             }
             MotionAction::Move => {
                 for index in 0..event.pointer_count() {
-                    let (x, y, pointer) = at(index);
-                    self.dispatch_touch(Input::Move { x, y, pointer }, time);
+                    let (pointer, point) = at(index);
+                    for earlier in event.pointer_at_index(index).history() {
+                        let place = [earlier.x() / scale, earlier.y() / scale];
+                        let time = aratu_android::instant(earlier.event_time());
+                        self.finger_moved(pointer, TracePoint { at: place, time });
+                    }
+                    self.finger_moved(pointer, point);
                 }
-                return InputStatus::Handled;
             }
             MotionAction::Up | MotionAction::PointerUp => {
-                let (x, y, pointer) = at(event.pointer_index());
-                Input::Up { x, y, pointer }
+                let (pointer, point) = at(event.pointer_index());
+                self.finger_up(pointer, point);
             }
-            MotionAction::Cancel => Input::Cancel,
+            MotionAction::Cancel => self.touches_cancelled(time),
             MotionAction::Scroll => {
-                let (x, y, _) = at(0);
+                let (_, TracePoint { at: [x, y], .. }) = at(0);
                 let wheel = event.pointer_at_index(0);
-                Input::Scroll {
+                let scrolled = Input::Scroll {
                     x,
                     y,
                     dx: wheel.axis_value(Axis::Hscroll) * WHEEL_LINE,
                     dy: wheel.axis_value(Axis::Vscroll) * WHEEL_LINE,
-                }
+                };
+                self.dispatch_at(scrolled, time);
             }
             _ => return InputStatus::Unhandled,
-        };
-        self.dispatch_touch(input, time);
+        }
         InputStatus::Handled
     }
 

@@ -9,7 +9,7 @@ use aratu_scene::{HitArea, Rgba};
 use super::Runner;
 use crate::surroundings::{Surroundings, inner_pixels, outer_pixels};
 use crate::view_placement::ViewPlacement;
-use crate::{App, Input, Pointer};
+use crate::{App, Pointer, TracePoint};
 
 pub(super) fn to_native_placements(
     placements: &[(u32, ViewPlacement)],
@@ -141,14 +141,17 @@ impl<A: App> Runner<A> {
     }
 
     pub(super) fn take_returned_touch(&mut self, touch: ReturnedTouch) {
-        let [x, y] = touch.at.map(|at| at / self.scale());
-        let pointer = Pointer::Touch(FIRST_RETURNED_FINGER + touch.finger);
-        let input = match touch.phase {
-            TouchPhase::Down => Input::Down { x, y, pointer },
-            TouchPhase::Move => Input::Move { x, y, pointer },
-            TouchPhase::Up => Input::Up { x, y, pointer },
-            TouchPhase::Cancel => Input::Cancel,
+        let at = touch.at.map(|at| at / self.scale());
+        let point = TracePoint {
+            at,
+            time: touch.time,
         };
-        self.dispatch_touch(input, touch.time);
+        let pointer = Pointer::Touch(FIRST_RETURNED_FINGER + touch.finger);
+        match touch.phase {
+            TouchPhase::Down => self.finger_down(pointer, point),
+            TouchPhase::Move => self.finger_moved(pointer, point),
+            TouchPhase::Up => self.finger_up(pointer, point),
+            TouchPhase::Cancel => self.touches_cancelled(touch.time),
+        }
     }
 }

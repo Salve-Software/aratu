@@ -151,6 +151,12 @@ public final class AratuActivity extends NativeActivity {
     }
 
     @Override
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        nativeViews.holdTouchesUntilRefresh(false);
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {

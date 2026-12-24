@@ -21,6 +21,10 @@ mod desktop;
     )
 )]
 mod editor_mirror;
+#[cfg(any(target_os = "android", test))]
+mod finger_trails;
+#[cfg(any(target_os = "android", test))]
+mod frame_pacer;
 mod haptic;
 mod input;
 #[cfg(any(target_os = "android", test))]
@@ -46,7 +50,9 @@ use aratu_scene::{HitArea, Rgba, Scene};
 pub use aratu_android::AndroidApp;
 pub use aratu_fonts::FontFamily;
 pub use haptic::{Haptic, haptic};
-pub use input::{BackPreview, EditState, Input, Key, Keyboard, Modifiers, Pointer, TextInput};
+pub use input::{
+    BackPreview, EditState, Input, Key, Keyboard, Modifiers, Pointer, TextInput, TracePoint,
+};
 pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::NativeView;
 pub use stats::{FrameSample, Report};
@@ -373,6 +379,7 @@ pub(crate) struct Requests {
     pub(crate) access_changed: bool,
     pub(crate) screen: bool,
     pub(crate) back: Option<bool>,
+    pub(crate) followed: Option<Pointer>,
     pub(crate) views: Vec<native::NativeViewChange>,
     pub(crate) config: Option<Config>,
 }
@@ -399,6 +406,12 @@ impl Cx<'_> {
     pub fn request_frame_at(&mut self, at: Instant) {
         let requested = self.requests.frame_at;
         self.requests.frame_at = Some(requested.map_or(at, |earlier| earlier.min(at)));
+    }
+
+    /// Gives every point of a pointer to `App::traced` until it is lifted, as late as a frame allows.
+    /// The others give one `Input::Move` for each refresh.
+    pub fn follow_closely(&mut self, pointer: Pointer) {
+        self.requests.followed = Some(pointer);
     }
 
     /// Changes the background and the largest text of the config. The rest is read only once.
@@ -461,6 +474,11 @@ pub trait App {
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
         let _ = (cx, input);
+    }
+
+    /// Called with the points that a pointer went through, if the app follows it closely.
+    fn traced(&mut self, cx: &mut Cx, pointer: Pointer, points: &[TracePoint]) {
+        let _ = (cx, pointer, points);
     }
 
     /// Called before each frame. Returning `true` requests another one.

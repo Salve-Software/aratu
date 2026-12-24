@@ -1,6 +1,7 @@
 //! What the user does: pointers, keys and text.
 
 use std::ops::Range;
+use std::time::Instant;
 
 use crate::AppState;
 
@@ -9,6 +10,13 @@ use crate::AppState;
 pub enum Pointer {
     Mouse,
     Touch(u32),
+}
+
+/// A point that a pointer went through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TracePoint {
+    pub at: [f32; 2],
+    pub time: Instant,
 }
 
 /// A key press other than typed text. `Character` is for shortcuts.

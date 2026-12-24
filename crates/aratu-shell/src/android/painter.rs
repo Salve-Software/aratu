@@ -19,7 +19,8 @@ use crate::view_placement::ViewPlacement;
 use crate::{Backend, Error};
 use render_thread::{PREWARMED, RenderThread};
 use state::{
-    FrameState, KeyboardSync, PresentTrigger, Shared, ViewEvent, WindowReader, WindowState, lock,
+    FrameState, KeyboardSync, PresentTrigger, Shared, TimedFrame, ViewEvent, WindowReader,
+    WindowState, lock,
 };
 
 const MAX_SYSTEM_WAIT: Duration = Duration::from_millis(250);
@@ -176,8 +177,16 @@ impl Painter {
         orders.draw_time + orders.present_time
     }
 
-    pub(super) fn announce_frame(&self) {
-        lock(&self.shared.state).is_owed = true;
+    pub(super) fn announce_frame(&self, begins: Option<Instant>) {
+        lock(&self.shared.state).owed = Some(begins.unwrap_or_else(Instant::now));
+    }
+
+    pub(super) fn time_frame(&self, began: Instant) {
+        lock(&self.shared.state).began = Some(began);
+    }
+
+    pub(super) fn take_timed_frame(&self) -> Option<TimedFrame> {
+        lock(&self.shared.state).timed.take()
     }
 
     pub(super) fn keep_rate_high(&self) {
@@ -265,7 +274,7 @@ impl WindowRenderer for Painter {
         {
             let mut orders = lock(&self.shared.state);
             orders.requested += 1;
-            orders.is_owed = false;
+            orders.owed = None;
         }
         self.looper.wake();
     }

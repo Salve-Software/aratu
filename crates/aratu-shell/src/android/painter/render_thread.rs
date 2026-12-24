@@ -10,8 +10,8 @@ use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper};
 use super::canvas::Canvas;
 use super::frame_rate::FrameRate;
 use super::state::{
-    FrameState, HeldFrame, KeyboardSync, Shared, WindowReader, WindowState, lock, notify_collected,
-    smoothed,
+    FrameState, HeldFrame, KeyboardSync, Shared, TimedFrame, WindowReader, WindowState, lock,
+    notify_collected, smoothed,
 };
 use crate::Error;
 use crate::trace::{self, in_span};
@@ -83,10 +83,10 @@ struct PaintLoop {
 
 impl PaintLoop {
     fn run(mut self, looper: &ThreadLooper) {
-        let mut waiting = false;
+        let mut waiting: Option<Instant> = None;
         loop {
-            let patience = if waiting {
-                Some(OWED_FRAME_GRACE)
+            let patience = if let Some(until) = waiting {
+                Some(until.saturating_duration_since(Instant::now()))
             } else {
                 let timers = [self.frame_rate.time_held(), self.rest_work_in];
                 timers.into_iter().flatten().min()
@@ -96,7 +96,7 @@ impl PaintLoop {
                 None => looper.poll_once(),
             };
             let is_quiet = matches!(polled, Ok(Poll::Timeout) | Err(_));
-            let late = waiting && is_quiet;
+            let late = waiting.is_some() && is_quiet;
             let ticked = self.clock.take_refresh().is_some();
             let Some((brought, owed)) = self.take_requests() else {
                 return;
@@ -109,12 +109,13 @@ impl PaintLoop {
             };
             if brought {
                 self.is_frame_ahead |= self.is_playing && already && !ticked;
-                waiting = false;
+                waiting = None;
                 self.draw();
             } else if late || (ticked && self.is_playing) {
                 let skipped = ticked && std::mem::take(&mut self.is_frame_ahead);
-                waiting = ticked && owed && !skipped;
-                if skipped || waiting {
+                let owed = owed.filter(|_| ticked && !skipped);
+                waiting = owed.map(|begins| begins.max(Instant::now()) + OWED_FRAME_GRACE);
+                if skipped || waiting.is_some() {
                     self.clock.request();
                 } else {
                     self.draw();
@@ -152,7 +153,7 @@ impl PaintLoop {
         }
     }
 
-    fn take_requests(&mut self) -> Option<(bool, bool)> {
+    fn take_requests(&mut self) -> Option<(bool, Option<Instant>)> {
         let mut orders = lock(&self.shared.state);
         loop {
             let coming = match &orders.window {
@@ -189,7 +190,7 @@ impl PaintLoop {
             self.shared.done.notify_all();
         }
         let size = orders.size;
-        let next = (!orders.quit).then_some((orders.finished < orders.requested, orders.is_owed));
+        let next = (!orders.quit).then_some((orders.finished < orders.requested, orders.owed));
         let events = std::mem::take(&mut orders.view_events);
         let is_moving = std::mem::take(&mut orders.is_moving);
         let is_read = !matches!(orders.window_reader, WindowReader::None);
@@ -207,10 +208,10 @@ impl PaintLoop {
 
     fn draw(&mut self) {
         let _part = trace::span(c"draw");
-        let asked = {
+        let (asked, began) = {
             let mut orders = lock(&self.shared.state);
             orders.started = orders.requested;
-            orders.requested
+            (orders.requested, orders.began.take())
         };
         let drawn = in_span(c"render", || self.canvas.draw());
         let shown = if self.canvas.has_window() {
@@ -227,6 +228,12 @@ impl PaintLoop {
             orders.failure = shown.err().or(orders.failure.take());
         }
         self.shared.done.notify_all();
+        if let Some(began) = began
+            && self.canvas.wait_for_gpu().is_ok()
+        {
+            let ready = Instant::now();
+            lock(&self.shared.state).timed = Some(TimedFrame { began, ready });
+        }
         self.canvas.show_blank_buffer();
         if self.is_playing {
             self.clock.request();

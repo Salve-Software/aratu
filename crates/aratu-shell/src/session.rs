@@ -8,7 +8,7 @@ use crate::stats::{FrameSample, Report};
 use crate::trace::{self, in_span};
 use crate::{
     Access, AccessAction, App, Appearance, Config, Cx, Input, Pointer, Requests, TextInput, Tick,
-    View, Waker,
+    TracePoint, View, Waker,
 };
 
 const ACCESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -108,6 +108,32 @@ impl<A: App> Session<A> {
         self.app.input(&mut cx, input);
         self.apply_config();
         self.requests.frame || self.scene.is_dirty()
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "android", test)),
+        expect(dead_code, reason = "only Android gives more than one point at once")
+    )]
+    pub(crate) fn trace(&mut self, view: View, pointer: Pointer, points: &[TracePoint]) -> bool {
+        let _part = trace::span(c"input");
+        let mut cx = Cx {
+            scene: &mut self.scene,
+            view,
+            requests: &mut self.requests,
+            waker: &self.waker,
+            input_time: points.last().map(|point| point.time),
+        };
+        self.app.traced(&mut cx, pointer, points);
+        self.apply_config();
+        self.requests.frame || self.scene.is_dirty()
+    }
+
+    #[cfg_attr(
+        not(any(target_os = "android", test)),
+        expect(dead_code, reason = "only Android gives more than one point at once")
+    )]
+    pub(crate) fn take_followed(&mut self) -> Option<Pointer> {
+        self.requests.followed.take()
     }
 
     fn apply_config(&mut self) {
@@ -489,6 +515,42 @@ mod tests {
         let before = before.expect("the clock runs for longer");
         session.input(VIEW, Input::Cancel, before);
         assert_eq!(session.app.0, [before]);
+    }
+
+    #[test]
+    fn an_app_gets_all_the_points_of_a_pointer_it_follows_closely() {
+        #[derive(Default)]
+        struct Pad(Vec<TracePoint>);
+
+        impl App for Pad {
+            fn start(&mut self, _: &mut Cx) {}
+
+            fn input(&mut self, cx: &mut Cx, input: Input) {
+                if let Input::Down { pointer, .. } = input {
+                    cx.follow_closely(pointer);
+                }
+            }
+
+            fn traced(&mut self, cx: &mut Cx, _: Pointer, points: &[TracePoint]) {
+                assert_eq!(cx.input_time(), points[points.len() - 1].time);
+                self.0.extend(points);
+                cx.request_frame();
+            }
+        }
+
+        let mut session = Session::new(Config::default(), Pad::default(), Waker::new(|| {}));
+        assert_eq!(session.take_followed(), None);
+        let (now, pointer) = (Instant::now(), Pointer::Touch(3));
+        let [x, y] = [10.0, 20.0];
+        session.input(VIEW, Input::Down { x, y, pointer }, now);
+        assert_eq!(session.take_followed(), Some(pointer));
+        assert_eq!(session.take_followed(), None);
+        let points = [1, 2].map(|millis| TracePoint {
+            at: [x + millis as f32, y],
+            time: now + Duration::from_millis(millis),
+        });
+        assert!(session.trace(VIEW, pointer, &points));
+        assert_eq!(session.app.0, points);
     }
 
     #[test]

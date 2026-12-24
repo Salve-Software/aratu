@@ -3,6 +3,7 @@
 mod access;
 mod back_swipe;
 mod events;
+mod frames;
 mod input;
 mod keyboard;
 mod keyboard_drag;
@@ -21,6 +22,8 @@ use aratu_scene::Rgba;
 use crate::access_ids::AccessIds;
 use crate::back_swipe::BackSwipe;
 use crate::editor_mirror::EditorMirror;
+use crate::finger_trails::FingerTrails;
+use crate::frame_pacer::{Begin, FramePacer};
 use crate::keyboard_animation::RefreshPeriod;
 use crate::keyboard_drag::KeyboardDrag;
 use crate::native::NativeViewChange;
@@ -32,7 +35,6 @@ use keyboard::MovingKeyboard;
 use native_views::to_native_placements;
 use painter::Painter;
 
-const IMMEDIATE_FRAME_AFTER: Duration = Duration::from_millis(40);
 const MEDIUM_DPI: f32 = 160.0;
 
 aratu_android::on_launch!(Painter::prewarm);
@@ -80,8 +82,10 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         insets: None,
         bottom_bar: None,
         last_view: None,
-        draw_now: false,
-        frame_started: None,
+        begin: None,
+        is_frame_wanted: false,
+        pacer: FramePacer::default(),
+        trails: FingerTrails::default(),
         keyboard: None,
         keyboard_drag: None,
         thrown_at: None,
@@ -123,11 +127,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         if runner.is_due() {
             runner.run_due();
         }
-        if std::mem::take(&mut runner.draw_now) {
-            runner.draw_for_refresh(Instant::now());
-        } else if let Some(refresh) = runner.clock.take_refresh() {
-            runner.draw_for_refresh(refresh.time);
-        }
+        runner.begin_frame_if_due();
         runner.send_access_changes();
     }
     runner.close();
@@ -152,8 +152,10 @@ struct Runner<A> {
     insets: Option<[i32; 4]>,
     bottom_bar: Option<i32>,
     last_view: Option<View>,
-    draw_now: bool,
-    frame_started: Option<Instant>,
+    begin: Option<Begin>,
+    is_frame_wanted: bool,
+    pacer: FramePacer,
+    trails: FingerTrails,
     keyboard: Option<MovingKeyboard>,
     keyboard_drag: Option<KeyboardDrag>,
     thrown_at: Option<f32>,
@@ -179,15 +181,14 @@ struct Runner<A> {
 
 impl<A: App> Runner<A> {
     fn poll_timeout(&self) -> Option<Duration> {
-        if self.draw_now {
-            return Some(Duration::ZERO);
-        }
         let news_at = self
             .session
             .next_access_change()
             .filter(|_| self.has_screen_reader());
-        let next = [self.wake_at, news_at].into_iter().flatten().min()?;
-        Some(next.saturating_duration_since(Instant::now()) + Duration::from_millis(1))
+        let next = [self.wake_at, news_at].into_iter().flatten().min();
+        let next = next
+            .map(|next| next.saturating_duration_since(Instant::now()) + Duration::from_millis(1));
+        next.into_iter().chain(self.time_until_frame()).min()
     }
 
     fn is_due(&mut self) -> bool {
@@ -368,34 +369,21 @@ impl<A: App> Runner<A> {
         self.dispatch(Input::Resize);
     }
 
-    fn request_frame(&mut self) {
-        let is_old = |started: Instant| started.elapsed() > IMMEDIATE_FRAME_AFTER;
-        let still = self.window.is_some() && self.keyboard.is_none();
-        self.draw_now = still && self.frame_started.is_none_or(is_old);
-        if !self.draw_now {
-            self.clock.request();
-        }
-        if self.window.is_some() {
-            self.painter.announce_frame();
-        }
-    }
-
-    fn request_next_frame(&mut self) {
-        self.painter.keep_rate_high();
-        self.request_frame();
-    }
-
     fn dispatch(&mut self, input: Input) {
         self.dispatch_at(input, Instant::now());
     }
 
-    fn dispatch_at(&mut self, input: Input, time: Instant) {
+    fn current_view(&mut self) -> Option<View> {
         let size = self.window.as_ref().map(Window::size);
         let view = size.map(|size| self.view(size));
-        let Some(view) = view.or(self.last_view) else {
+        self.last_view = view.or(self.last_view);
+        self.last_view
+    }
+
+    fn dispatch_at(&mut self, input: Input, time: Instant) {
+        let Some(view) = self.current_view() else {
             return;
         };
-        self.last_view = Some(view);
         if self.session.input(view, input, time) {
             self.request_frame();
         }
@@ -409,7 +397,11 @@ impl<A: App> Runner<A> {
     }
 
     fn draw_in(&mut self, view: View) {
-        self.frame_started = Some(Instant::now());
+        let now = Instant::now();
+        self.pacer.frame_began(now);
+        if self.trails.is_any_followed_closely() {
+            self.painter.time_frame(now);
+        }
         let views = &mut self.views_to_change;
         let mut on_change = |change| views.push(change);
         let step = self.session.frame(&mut self.painter, view, &mut on_change);

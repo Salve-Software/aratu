@@ -113,6 +113,12 @@ impl Screen {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct TimedFrame {
+    pub(crate) began: Instant,
+    pub(crate) ready: Instant,
+}
+
 #[derive(Default)]
 pub(super) struct FrameState {
     pub(super) backend: Backend,
@@ -126,7 +132,9 @@ pub(super) struct FrameState {
     pub(super) marks_sent: u64,
     pub(super) marks_collected: u64,
     pub(super) collected_at: Option<Instant>,
-    pub(super) is_owed: bool,
+    pub(super) owed: Option<Instant>,
+    pub(super) began: Option<Instant>,
+    pub(super) timed: Option<TimedFrame>,
     pub(super) is_moving: bool,
     pub(super) is_urgent: bool,
     pub(super) window: WindowState,

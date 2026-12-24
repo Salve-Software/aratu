@@ -9,6 +9,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.AttachedSurfaceControl;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.SurfaceControl;
 import android.view.View;
 import android.view.ViewGroup;
@@ -154,9 +156,20 @@ final class NativeViews {
                                 AccessibilityServiceInfo::isAccessibilityTool));
     }
 
+    void holdTouchesUntilRefresh(boolean isHolding) {
+        container.requestUnbufferedDispatch(isHolding
+                ? InputDevice.SOURCE_CLASS_NONE
+                : InputDevice.SOURCE_CLASS_POINTER);
+    }
+
     void touch(int number, long downTime, long eventTime, int action, int[] pointerIds,
             float[] pointerCoords, int device, int source) {
         asyncHandler.post(() -> {
+            if (action == MotionEvent.ACTION_DOWN) {
+                holdTouchesUntilRefresh(true);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                holdTouchesUntilRefresh(false);
+            }
             NativeViewHost host = hosts.get(number);
             if (host != null) {
                 host.touch(downTime, eventTime, action, pointerIds, pointerCoords, device, source);
