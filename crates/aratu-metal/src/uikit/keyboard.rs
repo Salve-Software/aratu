@@ -14,6 +14,7 @@ use objc2_foundation::{NSArray, NSString};
 use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime, CALayer, CATransaction};
 
 use super::VIEW;
+use super::keyboard_drag::add_dragger;
 use super::view::AratuView;
 use crate::host::{after_host, with_host};
 use crate::slide;
@@ -39,10 +40,14 @@ pub(super) fn observe_keyboard() {
         // SAFETY: the center passes a live `NSNotification`.
         let duration = keyboard_duration(unsafe { notification.as_ref() }).unwrap_or(0.5);
         after_host(move || {
-            let view = VIEW.with_borrow(Clone::clone);
-            if view.is_some_and(|view| {
-                !view.animate_with_keyboard() && view.follow_keyboard_for(duration)
-            }) {
+            let Some(view) = VIEW.with_borrow(Clone::clone) else {
+                return;
+            };
+            if !view.ivars().has_dragger.replace(true) {
+                add_dragger(&view);
+            }
+            if !view.animate_with_keyboard() {
+                view.follow_keyboard_for(duration);
                 with_host(|host| host.woken());
             }
         });
@@ -163,10 +168,34 @@ impl AratuView {
         });
     }
 
-    fn follow_keyboard_for(&self, duration: f64) -> bool {
+    pub(super) fn take_keyboard_from(&self, above: CGFloat) {
+        self.ivars().drags_keyboard.set(true);
+        // SAFETY: a `UIView` has the guide, and the guide is asked for the padding it has since iOS 17.
+        unsafe {
+            let guide: Retained<AnyObject> = msg_send![self, keyboardLayoutGuide];
+            let set_padding = sel!(setKeyboardDismissPadding:);
+            if msg_send![&*guide, respondsToSelector: set_padding] {
+                let _: () = msg_send![&*guide, setKeyboardDismissPadding: above];
+            }
+        }
+    }
+
+    pub(super) fn follow_dragged_keyboard(&self) {
+        if !self.ivars().drags_keyboard.get() {
+            return;
+        }
+        // SAFETY: `UIView` has `layoutIfNeeded`, which takes nothing.
+        let lay_out = || -> () { unsafe { msg_send![self, layoutIfNeeded] } };
+        lay_out();
+        if let Some([_, height]) = self.probe_heights() {
+            self.set_covered_height(height);
+            lay_out();
+        }
+    }
+
+    fn follow_keyboard_for(&self, duration: f64) {
         let until = CACurrentMediaTime() + duration + 0.1;
         self.ivars().follow_until.set(until);
-        true
     }
 
     pub(super) fn follow_keyboard(&self) {

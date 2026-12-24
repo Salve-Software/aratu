@@ -5,6 +5,7 @@ mod drags;
 mod editor;
 pub mod haptics;
 mod keyboard;
+mod keyboard_drag;
 mod loupe;
 mod menu;
 mod scenes;
@@ -68,4 +69,11 @@ extern_class!(
     #[derive(Debug, PartialEq, Eq, Hash)]
     #[name = "UIView"]
     pub(crate) struct View;
+);
+
+extern_class!(
+    #[unsafe(super(View, Responder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "UIScrollView"]
+    struct ScrollView;
 );

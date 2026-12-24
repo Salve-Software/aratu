@@ -382,6 +382,11 @@ impl<A: App> Host for State<A> {
         view.is_some_and(|(view, _)| self.session.can_drag_around(view, travel))
     }
 
+    #[cfg(target_os = "ios")]
+    fn keyboard_reach(&mut self, finger: u32, to: [f32; 2]) -> Option<f32> {
+        self.session.keyboard_reach(Pointer::Touch(finger), to)
+    }
+
     fn native_view(&mut self, number: u32) -> Option<MountedView> {
         self.scene_view.as_ref()?.native_view(number)
     }

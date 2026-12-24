@@ -97,7 +97,7 @@ static void tap(UIWindow *window, CGPoint point) {
 }
 
 // Moves a finger at an even speed, a step on each frame, and lifts it after resting some frames.
-static void drag(UIWindow *window, CGPoint from, CGPoint to, int rest) {
+__attribute__((unused)) static void drag(UIWindow *window, CGPoint from, CGPoint to, int rest) {
     enum { STEPS = 12, FRAME = 16000 };
     __block UITouch *touch;
     dispatch_sync(dispatch_get_main_queue(), ^{

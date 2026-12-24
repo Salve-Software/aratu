@@ -132,15 +132,18 @@ define_class!(
         #[unsafe(method(touchesMoved:withEvent:))]
         fn touches_moved(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
             self.touch(TouchPhase::Moved, touches);
+            self.follow_dragged_keyboard();
         }
 
         #[unsafe(method(touchesEnded:withEvent:))]
         fn touches_ended(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.ivars().drags_keyboard.set(false);
             self.touch(TouchPhase::Ended, touches);
         }
 
         #[unsafe(method(touchesCancelled:withEvent:))]
         fn touches_cancelled(&self, touches: &AnyObject, _event: Option<&AnyObject>) {
+            self.ivars().drags_keyboard.set(false);
             self.touch(TouchPhase::Cancelled, touches);
         }
 
@@ -240,6 +243,8 @@ pub(super) struct ViewState {
     pub(super) keyboard_height: Cell<CGFloat>,
     pub(super) probe: RefCell<Option<Retained<AnyObject>>>,
     pub(super) follow_until: Cell<f64>,
+    pub(super) has_dragger: Cell<bool>,
+    pub(super) drags_keyboard: Cell<bool>,
     fingers: RefCell<Vec<usize>>,
 }
 
@@ -271,7 +276,13 @@ impl AratuView {
     }
 
     pub(super) fn follows(&self, touch: usize) -> bool {
-        self.ivars().fingers.borrow().contains(&touch)
+        self.finger_of(touch).is_some()
+    }
+
+    pub(super) fn finger_of(&self, touch: usize) -> Option<u32> {
+        let fingers = self.ivars().fingers.borrow();
+        let number = fingers.iter().position(|finger| *finger == touch)?;
+        Some(number as u32)
     }
 
     pub(super) fn finger_number(&self, touch: usize, phase: TouchPhase) -> u32 {

@@ -12,7 +12,7 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::NSString;
 
 use super::view::{AratuView, EdgeInsets};
-use super::{FieldTraits, Responder, VIEW, View, menu};
+use super::{FieldTraits, Responder, ScrollView, VIEW, View, menu};
 use crate::host::{FieldText, notify_host};
 
 const RETURN: isize = 0x28;
@@ -32,13 +32,6 @@ extern_class!(
     #[thread_kind = MainThreadOnly]
     #[name = "UITextField"]
     struct TextField;
-);
-
-extern_class!(
-    #[unsafe(super(View, Responder, NSObject))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "UIScrollView"]
-    struct ScrollView;
 );
 
 extern_class!(

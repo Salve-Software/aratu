@@ -127,6 +127,11 @@ pub trait Host {
         let _ = (at, travel);
         false
     }
+    /// Returns how far above the keyboard the finger takes hold of it, if it drags it.
+    fn keyboard_reach(&mut self, finger: u32, to: [f32; 2]) -> Option<f32> {
+        let _ = (finger, to);
+        None
+    }
     /// Returns the native view with this number.
     fn native_view(&mut self, number: u32) -> Option<MountedView> {
         let _ = number;
