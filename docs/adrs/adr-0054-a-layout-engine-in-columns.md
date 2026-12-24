@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -21,8 +21,16 @@ and baselines. taffy also has grids, blocks, floats and calculated lengths.
 ## Decision
 
 **A crate of our own, `aratu-layout`, that does flexbox alone.** It depends on nothing. A box is 92
-bytes of links, place and answers, and 92 of style, in two columns by the slot the host gives it.
+bytes of links, place and answers, and 52 of style, in two columns by the slot the host gives it.
 The links are the only copy: `aratu-ui` asks the tree for parents and children.
+
+**What few boxes say is apart** (version 1.2). Limits, insets, margins, a basis and a ratio are 60
+bytes in a list, only for the boxes that say any of them, and the style of a box has its place
+there. A box that says none is not asked: it is laid out as if they did not exist.
+
+**Margins are those of CSS** (version 1.2). A fraction is of the width of the parent on all four
+sides, an automatic one takes what is left of the room before the parent shares it, and one that is
+less than zero pulls the box over its neighbors.
 
 **Two walks.** Sizes are asked from the content up, and places are given from the top down. A box
 keeps what it answered: its widest and narrowest widths, one within a room, and its height at two
@@ -56,6 +64,9 @@ says what is expected:
 | A box that scrolls across | asks for no more than its padding at least |
 | Texts that shrink, in a centered row | wrap in the room there is |
 | A child with a ratio, not stretched | takes its other side from the size it was flexed to |
+| An automatic margin across a parent that is too small | is nothing, as in browsers: the box starts where the room does |
+| A limit | is of the box, not of the box with its margins |
+| A margin less than zero | counts whole in the size of a parent sized by its content |
 
 ## Alternatives Considered
 
@@ -93,7 +104,11 @@ interleaved, milliseconds; `layout` is the whole update of the frame, with eleme
 | The same, restyled | 1.89 | 0.68 | 8.32 | 8.32 |
 
 A tree costs what it has, not how deep it is: 156 ns a box with every feature on, from 10 to 1,000
-levels. Of 500,000 random trees, the 237,305 that keep to the rules both share came out the same.
+levels. Of 500,000 random trees, the 237,305 that keep to the rules both share came out the same. So
+did three million with margins.
+
+With what few say apart, 7,000 boxes in rows of 7 take 168 bytes each instead of 215, and are laid
+out in the same 0.30 ms. Margins on four boxes of each row add 0.07 ms: 18 ns for each.
 `aratu-ui` has 279 lines less, and a stripped app 66 to 83 KB less.
 
 It is ours to maintain: 1,000 lines whose rules are CSS's, where a mistake is a screen that looks
@@ -107,5 +122,6 @@ Text is still asked for at up to three widths in one layout, when a row has to b
   [ADR-0052](adr-0052-slots-given-back-once-a-screen-left.md),
   [ADR-0080](adr-0080-layout-in-whole-pixels.md)
 - `crates/aratu-layout/src/flow.rs`, `crates/aratu-layout/src/tree.rs`,
-  `crates/aratu-layout/src/random_tests.rs`, `crates/aratu-layout/tests/rules.rs`
+  `crates/aratu-layout/src/styles.rs`, `crates/aratu-layout/tests/rules.rs`,
+  `crates/aratu-layout/tests/margins.rs`
 - CSS Flexible Box Layout Module Level 1, https://www.w3.org/TR/css-flexbox-1/

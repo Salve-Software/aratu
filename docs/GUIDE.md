@@ -62,7 +62,9 @@ There are no classes and no macros: a component of your own is a function that r
 `examples/components` is a gallery with all the ready-made ones, each beside its code.
 
 Sizes are in points. An element takes its content's size, or a share of the free space with `flex`.
-`safe_area` is what the notch, the bars and the keyboard cover, and it changes with them:
+`gap` keeps children apart from each other, `padding` from the edges, and `margin` a single element
+from what is around it. `safe_area` is what the notch, the bars and the keyboard cover, and it
+changes with them:
 
 ```rust
 let items = scroll()
