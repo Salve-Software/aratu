@@ -24,6 +24,7 @@ pub struct Sheet {
     is_open: Signal<bool>,
     content: Rc<dyn Fn() -> Element>,
     is_dismissible: bool,
+    is_padded: bool,
     stops: Rc<[f32]>,
     stop: Option<Signal<usize>>,
 }
@@ -35,6 +36,7 @@ pub fn sheet(is_open: Signal<bool>, content: impl Fn() -> Element + 'static) -> 
         is_open,
         content: Rc::new(content),
         is_dismissible: true,
+        is_padded: true,
         stops: Rc::new([]),
         stop: None,
     }
@@ -44,6 +46,13 @@ impl Sheet {
     /// Leaves closing the sheet to its content.
     pub fn not_dismissible(mut self) -> Self {
         self.is_dismissible = false;
+        self
+    }
+
+    /// Leaves the edges of the sheet to its content, for a list that goes on under them. What covers
+    /// them is in `safe_area`.
+    pub fn edge_to_edge(mut self) -> Self {
+        self.is_padded = false;
         self
     }
 
@@ -72,6 +81,7 @@ impl From<Sheet> for Element {
             is_open,
             content,
             is_dismissible,
+            is_padded,
             stops,
             stop,
         } = sheet;
@@ -79,11 +89,15 @@ impl From<Sheet> for Element {
         rise.follow_signals();
         let hidden = rise.hidden;
         let is_mounted = memo(move || is_open.get() || hidden.get() < 1.0);
-        overlay(is_mounted, move || open_sheet(&rise, content()))
+        overlay(is_mounted, move || open_sheet(&rise, is_padded, &*content))
     }
 }
 
-fn open_sheet(rise: &Rc<Rise>, content: Element) -> Element {
+fn covered() -> Insets {
+    Insets::bottom(window_safe_area().bottom)
+}
+
+fn open_sheet(rise: &Rc<Rise>, is_padded: bool, content: &dyn Fn() -> Element) -> Element {
     let (is_open, is_dismissible, hidden) = (rise.is_open, rise.is_dismissible, rise.hidden);
     let dismiss = move || {
         if is_dismissible {
@@ -91,7 +105,13 @@ fn open_sheet(rise: &Rc<Rise>, content: Element) -> Element {
         }
     };
     on_back(move || is_open.get(), dismiss);
-    provide_safe_area(Insets::default);
+    provide_safe_area(move || {
+        if is_padded {
+            Insets::default()
+        } else {
+            covered()
+        }
+    });
     let scrim = row()
         .absolute()
         .inset(0.0)
@@ -106,11 +126,10 @@ fn open_sheet(rise: &Rc<Rise>, content: Element) -> Element {
         .shrink(0.0)
         .center()
         .children((is_dismissible || has_stops).then_some(handle));
-    let content = if has_stops {
-        content.flex(1.0)
-    } else {
-        content
-    };
+    let mut content = content();
+    if has_stops {
+        content = content.flex(1.0);
+    }
     let (dragged, inside) = (Rc::clone(rise), Rc::clone(rise));
     let mut panel = column()
         .flex(1.0)
@@ -125,9 +144,12 @@ fn open_sheet(rise: &Rc<Rise>, content: Element) -> Element {
             offset: [0.0, -2.0],
             spread: 0.0,
         })
-        .padding_edges(|| {
-            let covered = window_safe_area().bottom;
-            Insets::horizontal(20.0) + Insets::bottom(covered + 20.0)
+        .padding_edges(move || {
+            if is_padded {
+                Insets::horizontal(20.0) + Insets::bottom(20.0) + covered()
+            } else {
+                Insets::default()
+            }
         })
         .measure(rise.panel)
         .slide(move || [0.0, hidden.get()])

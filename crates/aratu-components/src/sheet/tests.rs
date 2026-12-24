@@ -238,3 +238,25 @@ fn a_sheet_that_its_content_closes_gives_way_a_little() {
 fn stops_go_up() {
     let _ = sheet(signal(true), column).stops([0.9, 0.4]);
 }
+
+#[test]
+fn a_list_goes_on_to_the_edges_that_a_sheet_leaves_to_it() {
+    for (is_edged, bottom) in [(false, 780.0), (true, 800.0)] {
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let line = |_: Signal<usize>| row().accessibility_label("Line");
+            let lines = move || list(100, 40.0, line);
+            let mut sheet = sheet(signal(true), lines).stops([0.5]);
+            if is_edged {
+                sheet = sheet.edge_to_edge();
+            }
+            column().fill().child(sheet)
+        });
+        app.settle();
+        let ends = app
+            .elements()
+            .into_iter()
+            .map(|line| line.frame[1] + line.frame[3]);
+        let last = ends.fold(0.0, f32::max);
+        assert!(is_near(last, bottom), "{last}");
+    }
+}
