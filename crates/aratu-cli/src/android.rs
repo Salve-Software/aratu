@@ -18,7 +18,7 @@ use anyhow::Result;
 use crate::cargo::{Output, Toolchain};
 use crate::command::run;
 use crate::project::Project;
-use crate::{Destination, sqlite, symbols};
+use crate::{Destination, order, sqlite, symbols};
 
 use package::Contents;
 use sdk::{Sdk, tool};
@@ -41,9 +41,13 @@ fn abi_of(target: &str) -> &'static str {
     }
 }
 
+fn linker(sdk: &Sdk, target: &str) -> Result<PathBuf> {
+    Ok(tool(&sdk.compilers()?, &format!("{target}{MIN_SDK}-clang")))
+}
+
 pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
-    let compilers = Sdk::find()?.compilers()?;
-    let clang = tool(&compilers, &format!("{target}{MIN_SDK}-clang"));
+    let sdk = Sdk::find()?;
+    let (compilers, clang) = (sdk.compilers()?, linker(&sdk, target)?);
     let variable = target.replace('-', "_");
     Ok(Toolchain {
         target: Some(target),
@@ -67,7 +71,9 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
 
 pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result<PathBuf> {
     let sdk = Sdk::find()?;
-    let library = toolchain(ARM)?.build_for_release(project, Output::Library, profile)?;
+    let mut toolchain = toolchain(ARM)?;
+    order::link_in_order(&mut toolchain, ARM, linker(&sdk, ARM)?)?;
+    let library = toolchain.build_for_release(project, Output::Library, profile)?;
     package::check_entry(&library)?;
     let directory = library.parent().unwrap_or(Path::new("."));
     let (stripped, names) = split_symbols(project, &sdk, &library, directory)?;

@@ -11,6 +11,7 @@ mod device;
 mod doctor;
 mod icon;
 mod new;
+mod order;
 mod output;
 mod project;
 mod run;
@@ -99,9 +100,12 @@ enum Destination {
 }
 
 fn main() -> ExitCode {
-    let command = Cli::parse().command;
-    match execute(command) {
-        Ok(()) => ExitCode::SUCCESS,
+    let done = match order::linker() {
+        Some(linker) => order::link(&linker),
+        None => execute(Cli::parse().command).map(|()| ExitCode::SUCCESS),
+    };
+    match done {
+        Ok(code) => code,
         Err(error) => {
             output::error(format!("{error:#}"));
             ExitCode::FAILURE
