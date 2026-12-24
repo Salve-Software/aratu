@@ -1,71 +1,19 @@
 //! Parses the subset of SVG used by icons and illustrations: shapes, strokes, groups and gradients.
 
 mod defined;
+mod shapes;
+mod style;
 mod tags;
+mod values;
 
 use defined::Definitions;
+use shapes::read_shape;
+use style::PaintStyle;
 use tags::{Kind, Tag, Tags};
 
+use crate::drawing::fit_transform;
 use crate::numbers::{Reader, leading_number};
-use crate::path::{push_ellipse, push_rect};
-use crate::raster::TOLERANCE;
-use crate::{
-    Affine, Cap, Join, PathCommand, Point, Rasterizer, Shader, Stroke, parse_path, stroke_path,
-};
-
-/// The shapes of an SVG, inside its view box.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Drawing {
-    pub origin: Point,
-    pub size: Point,
-    pub shapes: Vec<Shape>,
-    pub gradients: Vec<Gradient>,
-}
-
-/// A gradient; when `of_box` is set, its units are fractions of the shape's box.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Gradient {
-    pub shader: Shader,
-    pub map: Affine,
-    pub of_box: bool,
-}
-
-/// A path with its paint and the map from its units to the drawing's.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Shape {
-    pub steps: Vec<PathCommand>,
-    pub map: Affine,
-    pub stroke: Option<Stroke>,
-    pub even_odd: bool,
-    pub paint: Paint,
-    pub opacity: f32,
-}
-
-/// The paint of a shape: the color of the surrounding text, a color, or a gradient by index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Paint {
-    Ink,
-    Color([u8; 3]),
-    Gradient(u16),
-}
-
-impl Shape {
-    /// Adds the outline of the shape to a rasterizer.
-    pub fn outline(&self, map: &Affine, rasterizer: &mut Rasterizer) {
-        let map = map.after(&self.map);
-        rasterizer.set_transform(map);
-        match self.stroke {
-            None => (self.steps.iter()).for_each(|step| rasterizer.push(*step)),
-            Some(line) => {
-                let tolerance = TOLERANCE / map.growth().max(f32::EPSILON);
-                stroke_path(&self.steps, line, tolerance, &mut |step| {
-                    rasterizer.push(step);
-                });
-            }
-        }
-        rasterizer.end(self.even_odd, self.opacity);
-    }
-}
+use crate::{Affine, Drawing, Point};
 
 const MAX_DEPTH: u32 = 48;
 const MAX_TAGS: u32 = 20_000;
@@ -143,13 +91,6 @@ fn is_definition(tag: &str) -> bool {
     )
 }
 
-fn fit_transform(origin: Point, size: Point, [width, height]: Point) -> Affine {
-    let by = (width / size[0]).min(height / size[1]);
-    let left = (width - by * size[0]) / 2.0 - by * origin[0];
-    let top = (height - by * size[1]) / 2.0 - by * origin[1];
-    Affine([by, 0.0, 0.0, by, left, top])
-}
-
 impl Drawing {
     /// Parses an SVG; `None` when it is not valid or has no size.
     pub fn parse(svg: &str) -> Option<Self> {
@@ -171,160 +112,6 @@ impl Drawing {
         reading.read_element(root, &mut tags, &PaintStyle::default(), 0);
         Some(reading.drawing)
     }
-
-    /// Adds the outline of every shape, for a drawing of a single color.
-    pub fn outline(&self, map: Affine, rasterizer: &mut Rasterizer) {
-        rasterizer.begin(map);
-        for shape in &self.shapes {
-            shape.outline(&map, rasterizer);
-        }
-    }
-
-    /// Returns the map that centers the drawing in `room`, as large as it fits.
-    pub fn fit_in(&self, room: Point) -> Affine {
-        fit_transform(self.origin, self.size, room)
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct PaintStyle {
-    fill: Option<Paint>,
-    line: Option<Paint>,
-    stroke: Stroke,
-    even_odd: bool,
-    opacity: f32,
-    fill_opacity: f32,
-    line_opacity: f32,
-    hidden: bool,
-    map: Affine,
-}
-
-impl Default for PaintStyle {
-    fn default() -> Self {
-        Self {
-            fill: Some(Paint::Color([0; 3])),
-            line: None,
-            stroke: Stroke::default(),
-            even_odd: false,
-            opacity: 1.0,
-            fill_opacity: 1.0,
-            line_opacity: 1.0,
-            hidden: false,
-            map: Affine::default(),
-        }
-    }
-}
-
-impl PaintStyle {
-    fn inherit<'a>(&self, tag: &Tag<'a>, defined: &Definitions<'a>) -> Self {
-        let mut look = *self;
-        for (name, value) in tag.attributes().chain(defined.styles(tag)) {
-            look.set(name, value, defined);
-        }
-        look
-    }
-
-    fn set(&mut self, name: &str, value: &str, defined: &Definitions) {
-        let share = || parse_fraction(value).unwrap_or(1.0);
-        match name {
-            "fill" => defined.parse_paint(value, &mut self.fill),
-            "stroke" => defined.parse_paint(value, &mut self.line),
-            "stroke-width" => {
-                self.stroke.width = leading_number(value).unwrap_or(self.stroke.width);
-            }
-            "stroke-miterlimit" => {
-                self.stroke.miter = leading_number(value).unwrap_or(self.stroke.miter);
-            }
-            "stroke-linecap" => {
-                self.stroke.cap = match value {
-                    "round" => Cap::Round,
-                    "square" => Cap::Square,
-                    _ => Cap::Butt,
-                }
-            }
-            "stroke-linejoin" => {
-                self.stroke.join = match value {
-                    "round" => Join::Round,
-                    "bevel" => Join::Bevel,
-                    _ => Join::Miter,
-                }
-            }
-            "fill-rule" => self.even_odd = value == "evenodd",
-            "opacity" => self.opacity *= share(),
-            "fill-opacity" => self.fill_opacity = share(),
-            "stroke-opacity" => self.line_opacity = share(),
-            "display" => self.hidden |= value == "none",
-            "visibility" => self.hidden = value != "visible",
-            "transform" => self.map = self.map.after(&parse_transform(value)),
-            _ => {}
-        }
-    }
-
-    fn push_shapes(&self, steps: Vec<PathCommand>, shapes: &mut Vec<Shape>) {
-        let mut add = |steps, paint, opacity: f32, stroke| {
-            let opacity = opacity * self.opacity;
-            if opacity > 0.0 {
-                shapes.push(Shape {
-                    steps,
-                    map: self.map,
-                    stroke,
-                    even_odd: self.even_odd && stroke.is_none(),
-                    paint,
-                    opacity,
-                });
-            }
-        };
-        match (self.fill, self.line) {
-            (Some(fill), None) => add(steps, fill, self.fill_opacity, None),
-            (fill, Some(line)) => {
-                if let Some(fill) = fill {
-                    add(steps.clone(), fill, self.fill_opacity, None);
-                }
-                add(steps, line, self.line_opacity, Some(self.stroke));
-            }
-            (None, None) => {}
-        }
-    }
-}
-
-fn parse_fraction(value: &str) -> Option<f32> {
-    let share = leading_number(value)?;
-    Some(if value.ends_with('%') {
-        share / 100.0
-    } else {
-        share
-    })
-}
-
-fn parse_transform(value: &str) -> Affine {
-    let mut map = Affine::default();
-    for part in value.split(')') {
-        let Some((name, numbers)) = part.split_once('(') else {
-            continue;
-        };
-        let mut reader = Reader::new(numbers);
-        let mut next = || reader.number();
-        let step = match name.trim_matches([' ', ',', '\n', '\t', '\r']) {
-            "translate" => next().map(|x| Affine::translate([x, next().unwrap_or(0.0)])),
-            "scale" => next().map(|x| Affine([x, 0.0, 0.0, next().unwrap_or(x), 0.0, 0.0])),
-            "rotate" => next().map(|degrees| {
-                let (sin, cos) = degrees.to_radians().sin_cos();
-                let turn = Affine([cos, sin, -sin, cos, 0.0, 0.0]);
-                match (next(), next()) {
-                    (Some(x), Some(y)) => Affine::translate([x, y])
-                        .after(&turn)
-                        .after(&Affine::translate([-x, -y])),
-                    _ => turn,
-                }
-            }),
-            "skewX" => next().map(|x| Affine([1.0, 0.0, x.to_radians().tan(), 1.0, 0.0, 0.0])),
-            "skewY" => next().map(|y| Affine([1.0, y.to_radians().tan(), 0.0, 1.0, 0.0, 0.0])),
-            "matrix" => reader.numbers().map(Affine),
-            _ => None,
-        };
-        map = map.after(&step.unwrap_or_default());
-    }
-    map
 }
 
 fn view_box(svg: &Tag) -> Option<(Point, Point)> {
@@ -344,52 +131,10 @@ fn view_box(svg: &Tag) -> Option<(Point, Point)> {
     size.iter().all(is_side).then_some((origin, size))
 }
 
-fn read_shape(tag: &Tag, out: &mut Vec<PathCommand>) {
-    let side = |name| tag.get(name).and_then(leading_number).unwrap_or(0.0);
-    match tag.name {
-        "path" => parse_path(tag.get("d").unwrap_or_default(), out),
-        "circle" | "ellipse" => {
-            let radii = match tag.name {
-                "circle" => [side("r"); 2],
-                _ => [side("rx"), side("ry")],
-            };
-            if radii[0] > 0.0 && radii[1] > 0.0 {
-                push_ellipse([side("cx"), side("cy")], radii, out);
-            }
-        }
-        "rect" => {
-            let size = [side("width"), side("height")];
-            let round = ["rx", "ry"].map(|name| tag.get(name).and_then(leading_number));
-            let round = [round[0].or(round[1]), round[1].or(round[0])];
-            if size[0] > 0.0 && size[1] > 0.0 {
-                let round = round.map(|radius| radius.unwrap_or(0.0));
-                push_rect([side("x"), side("y")], size, round, out);
-            }
-        }
-        "line" => out.extend([
-            PathCommand::Move([side("x1"), side("y1")]),
-            PathCommand::Line([side("x2"), side("y2")]),
-        ]),
-        "polyline" | "polygon" => {
-            let mut points = Reader::new(tag.get("points").unwrap_or_default());
-            while let Some(point) = points.numbers() {
-                out.push(if out.is_empty() {
-                    PathCommand::Move(point)
-                } else {
-                    PathCommand::Line(point)
-                });
-            }
-            if tag.name == "polygon" && !out.is_empty() {
-                out.push(PathCommand::Close);
-            }
-        }
-        _ => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Cap, Join, Paint, Rasterizer, Shape};
 
     const CHECK: &str = r#"<?xml version="1.0"?>
         <!-- a > in a comment, and a <path d="M0 0"/> -->
@@ -560,23 +305,6 @@ mod tests {
         assert!(!read(itself).is_empty());
         let deep = format!("{}<path d='M0 0h1v1z'/>", "<g>".repeat(100_000));
         assert!(read(&deep).is_empty());
-    }
-
-    #[test]
-    fn a_transform_goes_from_its_last_step_to_its_first() {
-        let there = |map: &str, at| {
-            parse_transform(map)
-                .apply(at)
-                .map(|side| (side * 1e3).round() / 1e3)
-        };
-        assert_eq!(there("translate(10) scale(2)", [1.0, 1.0]), [12.0, 2.0]);
-        assert_eq!(there("rotate(90)", [1.0, 0.0]), [0.0, 1.0]);
-        assert_eq!(there("rotate(180, 5 5)", [1.0, 0.0]), [9.0, 10.0]);
-        assert_eq!(
-            there("matrix(1 0 0 1 3 4),skewX(45)", [0.0, 1.0]),
-            [4.0, 5.0]
-        );
-        assert_eq!(there("nonsense(1)", [1.0, 2.0]), [1.0, 2.0]);
     }
 
     #[test]
