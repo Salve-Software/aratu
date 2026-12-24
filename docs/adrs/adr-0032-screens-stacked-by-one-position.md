@@ -28,8 +28,8 @@ release hands its speed to the spring. Interrupting any of them is setting the n
 the backends skip its layers, no pointer reaches it, and assistive technologies do not read it. A
 screen is unmounted when it has finished leaving.
 
-**Moving is not layout.** A screen is a pane (ADR-0012), and `slide` moves a pane by multiples of its
-own size, so a transition writes the uniforms of its layers and places no node.
+**Moving is not layout.** A screen is a pane (ADR-0012), and `slide` moves a pane by multiples of
+its own size, so a transition writes the uniforms of its layers and places no node.
 
 **A finger goes to the innermost element that follows its way.** `on_pan` names an axis. Past ten
 points of travel, the elements under the pointer are asked from the inside out: a pan takes its
@@ -76,18 +76,19 @@ Android 17 emulator (tap, the system's back inside the app and out of it, long p
 Since version 1.1 a transition is worked out when it starts and handed to the compositor on Apple
 systems, where it goes on while the app is busy (ADR-0034). On Android a long task still stalls it.
 
-Since version 1.2 the stack follows the system's back gesture while it is on its way:
-from API 34 the activity hears its start, progress and cancel (`OnBackAnimationCallback`), the
-app gets them as `Input::BackPreview`, and the stack slides its top screen by the progress, from
-where it stood, and springs it back if the gesture is cancelled; its end pops as before, from
-there. A test checks the stack. On the Android 17 emulator, for gestures the device tool injected,
-the system sent the start, three progresses of 0 and the end, so the screen moved only at the end
-there. A pan follows one finger. Opening a screen moves the focus of VoiceOver
-nowhere yet.
+Since version 1.2 the stack follows the system's back gesture while it is on its way: from API 34
+the activity hears its start, progress and cancel (`OnBackAnimationCallback`), the app gets them as
+`Input::BackPreview`, and the stack slides its top screen by the progress, from where it stood, and
+springs it back if the gesture is cancelled; its end pops as before, from there. A test checks the
+stack. On the Android 17 emulator the system sent the start, three progresses of 0 and the end, so
+the screen moved only at the end there. It was not the injected touches, as was thought: that system
+leaves the progress to the window of the app. Since 24 December it comes from the touches (ADR-0044,
+version 2.0). A pan follows one finger. Opening a screen moves the focus of VoiceOver nowhere yet.
 
 ## References
 
-- [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md), [ADR-0013](adr-0013-mounting-after-the-screen-is-up.md),
-  [ADR-0021](adr-0021-spring-motion.md), [ADR-0028](adr-0028-scale-and-rotation-as-a-layer-transform.md)
+- [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),
+  [ADR-0013](adr-0013-mounting-after-the-screen-is-up.md), [ADR-0021](adr-0021-spring-motion.md),
+  [ADR-0028](adr-0028-scale-and-rotation-as-a-layer-transform.md)
 - `crates/aratu-ui/src/stack.rs`, `crates/aratu-ui/src/back.rs`,
   `crates/aratu-ui/src/host/gestures.rs`

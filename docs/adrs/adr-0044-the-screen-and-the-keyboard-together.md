@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 2.0, the keyboard moved by a finger and by the back gesture
 
 ---
 
@@ -58,6 +58,27 @@ until that one is in hand.
 
 `focused(signal)` gives a field the focus from code, which brings the keyboard the same way.
 
+**A finger that scrolls content into the keyboard takes it along** (version 2.0), where the element
+asks for it with `keyboard_dismiss(KeyboardDismiss::Interactive)`. It takes hold where the element
+ends, so a bar between the two goes with the keyboard. Let go, the keyboard goes on the way the
+finger was going, at its speed, and if the finger rested, back up when more than half is there. The
+shell asks the app which finger drags it and from how far above; the app hears of nothing but its
+safe area.
+
+- **Android.** The app takes control as the drag begins, with the finger still above, for the
+  control comes a refresh or two later. Until the finger is in the keyboard it is held in its place.
+  Each refresh in which the finger moved is a pair as those of a slide.
+- **iOS.** Only the pan of a `UIScrollView` moves the keyboard. A hidden one adds its recognizer to
+  the app's view when a keyboard first comes, and lets it begin if the app says so. After each touch
+  what is over the keyboard is laid out for where UIKit has it, with what the touch scrolled, in the
+  same turn of the run loop.
+
+**The back gesture of Android pulls the keyboard down** by up to a tenth before it closes it, as the
+input method did by itself (version 2.0). Android 17 tells an app when the gesture starts and ends,
+and leaves its progress to the window, which gets the touches. The app's own queue of input takes
+them from the window, so the progress stayed at 0, here and in a `Stack` (ADR-0032). It is now
+worked out from the touches, which no longer go to the elements while the gesture lasts.
+
 ## Alternatives Considered
 
 - **A layout per frame, drawn ahead by a guess** of how long a frame takes. Right on average and
@@ -69,6 +90,12 @@ until that one is in hand.
   after it is handed over, and the keyboard was a pass ahead.
 - **Taking the keyboard anew each time the system reports its controls.** It shows and hides it
   again in answer, and the two fight.
+- **Taking control when the finger reaches the keyboard.** The keyboard stays behind for the two
+  refreshes that it takes, and then jumps to the finger.
+- **Taking something hidden along**, for the system not to think that the keyboard is leaving. It is
+  what the source of Android 14 does with several types; on Android 17 control never comes.
+- **Moving the iOS keyboard by the layer of its window.** It is what some apps do, on classes that
+  UIKit does not publish.
 - **A hardware accelerated window**, where the system merges the move of the keyboard with the frame
   of the views. The frames are ours and not the views', and the window would keep a second set of
   buffers.
@@ -107,14 +134,35 @@ A slide on Android costs a frame per step even if nothing on the screen moves wi
 one more refresh of delay as it sets off. The main thread of the activity waits for the frame to be
 handed over, 3 to 20 ms on the emulator.
 
-The back gesture no longer shows the keyboard peeking down as it is dragged, which the input method
-does by itself from Android 15 on: the app hears the gesture first.
+`examples/chat` on the Android 17 emulator at 120 Hz (version 2.0), filmed with `screenrecord`: in
+which frames the field was as far from the keyboard as at rest, within 4 pixels.
+
+| | Frames in which something moved | Together |
+| --- | ---: | ---: |
+| Dragged down in 4 s and let go | 144 | 144 |
+| In 1.4 s | 71 | 70 |
+| In 0.25 s, thrown | 23 | 22 |
+| Let go at rest, and back up by itself | 113 | 113 |
+| The back gesture, 0.9 s | 78 | 78 |
+
+The two were apart by 5 and 7 pixels. Taken hold of ten times, the keyboard was on the screen in
+every pass of the compositor. The first version asked for control twice in a row, and it was gone
+for one pass each time.
+
+On the iOS 27 simulator the same drag, three times in turns with an app that has a `UIScrollView`
+and a bar pinned to `keyboardLayoutGuide`: the bar was a touch behind the keyboard in 11 of 105
+frames, and in 11 of 110 of UIKit's. Another process shows the keyboard, and a frame may fall
+between the two. The messages stayed within a pixel of the bar in all of them.
+`crates/aratu-metal/tests/keyboard_drag.m` checks the layout after each touch.
 
 ## References
 
 - [ADR-0026](adr-0026-text-input.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
   [ADR-0037](adr-0037-drawing-on-a-thread-apart-on-android.md),
   [ADR-0043](adr-0043-a-frame-at-once-after-a-rest.md)
-- `crates/aratu-metal/src/slide.rs`, `crates/aratu-metal/src/uikit.rs`
-- `crates/aratu-android/java/dev/aratu/AratuActivity.java`, `crates/aratu-android/src/commit.rs`,
-  `crates/aratu-shell/src/android/painter.rs`, `crates/aratu-shell/src/slide.rs`
+- [ADR-0082](adr-0082-lists-that-start-at-their-end.md)
+- `crates/aratu-metal/src/slide.rs`, `crates/aratu-metal/src/uikit/keyboard.rs`,
+  `crates/aratu-metal/src/uikit/keyboard_drag.rs`
+- `crates/aratu-android/java/dev/aratu/InsetsController.java`,
+  `crates/aratu-shell/src/android/keyboard.rs`, `crates/aratu-shell/src/android/keyboard_drag.rs`,
+  `crates/aratu-shell/src/android/back_swipe.rs`
