@@ -16,6 +16,24 @@ const RATE: CAFrameRateRange = CAFrameRateRange {
 
 const DEFAULT_INTERVAL: Duration = Duration::from_nanos(16_666_667);
 
+fn screen_interval(window: RawWindowHandle) -> Option<Duration> {
+    let view: &AnyObject = match window {
+        // SAFETY: the handle names the window's `NSView`, alive as long as the window.
+        RawWindowHandle::AppKit(handle) => unsafe { handle.ns_view.cast().as_ref() },
+        // SAFETY: as above, for the `UIView`.
+        RawWindowHandle::UiKit(handle) => unsafe { handle.ui_view.cast().as_ref() },
+        _ => return None,
+    };
+    // SAFETY: both kinds of views have a window, whose screen has this property.
+    let rate: isize = unsafe {
+        let window: Option<Retained<AnyObject>> = msg_send![view, window];
+        let screen: Option<Retained<AnyObject>> = msg_send![&*window?, screen];
+        msg_send![&*screen?, maximumFramesPerSecond]
+    };
+    let rate = u32::try_from(rate).ok().filter(|rate| *rate > 0)?;
+    Some(Duration::from_secs(1) / rate)
+}
+
 // `UITouch` and `NSEvent` count from the same start as Core Animation.
 pub(crate) fn instant(media_time: f64) -> Instant {
     let age = Duration::try_from_secs_f64(CACurrentMediaTime() - media_time);
@@ -63,7 +81,7 @@ impl FrameClock {
         let ticker = Ticker::alloc().set_ivars(TickerState {
             tick: Box::new(tick),
             last_tick: Cell::new(None),
-            interval: Cell::new(DEFAULT_INTERVAL),
+            interval: Cell::new(screen_interval(window).unwrap_or(DEFAULT_INTERVAL)),
         });
         // SAFETY: `init` is the designated initializer of `NSObject`, the superclass.
         let ticker: Retained<Ticker> = unsafe { msg_send![super(ticker), init] };
