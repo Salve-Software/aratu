@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -20,8 +20,9 @@ node, put it before that one, change its text and take a third one out. Over sig
 
 **A `Node` is an element that code holds.** `Node::new` takes the same description as anywhere else,
 with its children in it or without, and gives a number of 8 bytes. `append`, `insert_before` and
-`remove` put it in place, and `set_text`, `set_color`, `set_background`, `set_border`, `set_radius`
-and `set_layout` change it. It does nothing once the element is gone.
+`remove` put it in place, and `set_text`, `set_color`, `set_background`, `set_border`, `set_radius`,
+`set_layout`, `set_offset`, `set_opacity`, `set_scale` and `set_rotation` change it. It does nothing
+once the element is gone.
 
 There is no other tree. A new node is a draft (ADR-0076), as any child is before its parent is
 mounted, so making one costs what describing it costs. `Element::node` puts one in a description,
@@ -29,7 +30,8 @@ and `ElementRef::node` gives the node of an element that was described.
 
 **The tree changes at once, and the scene with the next flush.** Layout does not need the scene, so
 `Node::frame` lays out what changed and tells the place of an element before anything is drawn,
-which React's layout effects need. However many calls there are, there is one frame.
+which React's layout effects need. It counts the offsets, the scales and the scrolling around it, as
+they will be drawn. However many calls there are, there is one frame.
 
 **What is painted late still goes over the box that it is in.** The boxes of a layer are painted by
 the number of their slots, and one that leaves gives its slot to the next. That was right while only
@@ -37,6 +39,14 @@ the number of their slots, and one that leaves gives its slot to the next. That 
 pane of what is around them, or each parent would cost a pane of 632 bytes and a layer. So a store
 gives the first free slot past another, and the free ones are bits, to find it at once. A background
 that comes late takes a slot over those around it, and what is inside goes over it again.
+
+**What an element paints is carried when it needs another pane.** An element that moves or fades is
+drawn in a pane of its own (ADR-0012), and one that is not described so has none. It gets one the
+first time that it leaves its rest, and an absolute element that shares a layer with others gets one
+once there are layers in it. Boxes, pictures, texts with their selection, hosted views and the panes
+inside go there in paint order, and keep their focus and their scrolling. The same is done when an
+element is put in another parent. An element on the screen may go into a new one, whichever is put
+first. Each commit places what came or moved from the outside in, so that nothing is carried twice.
 
 **What a node reads ends with it.** A description with signals, `show` or a list works in a node.
 Its effects belong to a scope of the node, made only for those that have any. `Node::build` is for
@@ -65,13 +75,23 @@ The same 1,000 rows, medians of 15 in turns, no window, MacBook M4:
 | One row less in the middle, ms | | 0.221 | 0.146 |
 | Two rows far apart swapped, ms | | | 0.027 |
 
+The first time that a row of 7 fades, among 1,000, takes 0.012 ms, and the first time of all of them
+at once 2.5 ms. After that all of them take 0.02 ms.
+
 - **Siblings that cover each other** in the flow, as those that overflow do, are painted in the
   order they came, and not in that of the tree. Absolute elements are painted in order, as before.
 - A node that was made and never put in place stays in memory until `remove`.
-- What moves or fades has to be described with `offset`, `opacity` or `scale` for now.
-- A random test changes trees by hand and compares each with the same one described at once, in
-  4,000 runs of 30 rounds. It found two bugs that had nothing to do with nodes: a selection painted
-  under its card, and boxes left behind when a scroll element moved and its content did not.
+- An element that first moves or fades once it is there is painted over the ones after it in the
+  flow from then on, also those that it did not cover before. One described with an `offset` is not.
+- An element on the screen that goes into one that is never put there is an error at the next frame.
+- What `show`, `each` and lists make in a node comes with the frame, so `Node::frame` before that is
+  without it.
+- A random test changes trees by hand and compares each frame with the same tree described at once:
+  what is painted, and where nothing in the flow overlaps, also what covers what. When one fails it
+  leaves steps out until it has the shortest story that does. It was run for over 100,000 stories of
+  30 frames. It found seven bugs that had nothing to do with nodes, among them a text wrapped for
+  another width when it was measured out of sight, content that opened under another item of a list
+  in a new order, and new elements with no size at the corner of the window whose content was lost.
 
 ## References
 
@@ -80,4 +100,4 @@ The same 1,000 rows, medians of 15 in turns, no window, MacBook M4:
   [ADR-0074](adr-0074-signals-for-other-languages-without-their-values.md),
   [ADR-0076](adr-0076-elements-in-their-columns-from-the-start.md)
 - `crates/aratu-ui/src/node.rs`, `crates/aratu-ui/src/host/edits.rs`,
-  `crates/aratu-scene/src/free_slots.rs`
+  `crates/aratu-ui/src/host/carrying.rs`, `crates/aratu-scene/src/free_slots.rs`
