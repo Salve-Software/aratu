@@ -28,8 +28,21 @@ static UIView *aratuView(void) {
     return nil;
 }
 
+// In reading order, with the elements of a list in the place of the list.
+static NSArray *elementsIn(NSObject *container) {
+    NSMutableArray *found = [NSMutableArray array];
+    for (id element in container.accessibilityElements) {
+        if ([NSStringFromClass([element class]) isEqualToString:@"AratuScroller"]) {
+            [found addObjectsFromArray:elementsIn(element)];
+        } else {
+            [found addObject:element];
+        }
+    }
+    return found;
+}
+
 static UIAccessibilityElement *elementLabeled(NSString *label) {
-    for (id element in aratuView().accessibilityElements) {
+    for (id element in elementsIn(aratuView())) {
         if ([element isKindOfClass:UIAccessibilityElement.class]
             && [[element accessibilityLabel] isEqualToString:label]) {
             return element;
@@ -40,7 +53,7 @@ static UIAccessibilityElement *elementLabeled(NSString *label) {
 
 static void fail(NSString *message) {
     printf("FAILED: %s\nAccessibility elements:\n", message.UTF8String);
-    for (id element in aratuView().accessibilityElements) {
+    for (id element in elementsIn(aratuView())) {
         CGRect frame = [element accessibilityFrame];
         printf("  %s '%s' '%s' %s\n", NSStringFromClass([element class]).UTF8String,
                [element accessibilityLabel].UTF8String, [element accessibilityValue].UTF8String,

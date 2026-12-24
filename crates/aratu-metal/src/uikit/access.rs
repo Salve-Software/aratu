@@ -13,8 +13,10 @@ use objc2::{MainThreadMarker, MainThreadOnly, define_class, extern_class, msg_se
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
+use super::VIEW;
+use super::scroller::Scroller;
 use super::view::AratuView;
-use crate::host::{AccessItem, AccessRole, ask_host, notify_host, with_host};
+use crate::host::{AccessItem, AccessRole, ScrollRange, ask_host, notify_host, with_host};
 
 // `RTLD_DEFAULT` on Apple systems.
 const RTLD_DEFAULT: *mut c_void = -2_isize as *mut c_void;
@@ -53,24 +55,27 @@ fn traits_of(item: &AccessItem) -> u64 {
         AccessRole::Field => 0,
         AccessRole::Toggle => BUTTON | toggle_trait(),
         AccessRole::Slider => STEPS,
-        AccessRole::NativeView(_) => 0,
+        AccessRole::Scroll(_) | AccessRole::NativeView(_) => 0,
     };
     let off = if item.enabled { 0 } else { OFF };
     kind | off | if item.selected { PICKED } else { 0 }
 }
 
 #[derive(Default)]
-pub(super) struct ElementCache {
+struct ElementCache {
     elements: HashMap<(u64, u64), Retained<AccessElement>>,
-    pub(super) order: Option<Retained<NSArray<AnyObject>>>,
+    scrollers: HashMap<u64, Retained<Scroller>>,
+    order: Option<Retained<NSArray<AnyObject>>>,
 }
 
 #[link(name = "UIKit", kind = "framework")]
 unsafe extern "C" {
     fn UIAccessibilityIsVoiceOverRunning() -> bool;
     fn UIAccessibilityPostNotification(notification: u32, argument: Option<&AnyObject>);
+    fn UIAccessibilityConvertFrameToScreenCoordinates(rect: CGRect, view: &AratuView) -> CGRect;
     static UIAccessibilityLayoutChangedNotification: u32;
     static UIAccessibilityScreenChangedNotification: u32;
+    static UIAccessibilityPageScrolledNotification: u32;
 }
 
 /// Discards the cached elements.
@@ -97,7 +102,24 @@ pub fn announce_changes() {
 }
 
 thread_local! {
-    pub(super) static CACHE: RefCell<ElementCache> = RefCell::default();
+    static CACHE: RefCell<ElementCache> = RefCell::default();
+}
+
+pub(super) fn scroll_from(index: usize, direction: isize) -> bool {
+    let mut done = false;
+    with_host(|host| done = host.access_scrolled(index, direction));
+    if done {
+        // SAFETY: a UIKit function called on the main thread; the argument is optional.
+        unsafe { UIAccessibilityPostNotification(UIAccessibilityPageScrolledNotification, None) }
+    }
+    done
+}
+
+#[derive(Default)]
+struct ElementState {
+    id: u64,
+    index: Cell<usize>,
+    frame: Cell<CGRect>,
 }
 
 extern_class!(
@@ -112,58 +134,69 @@ define_class!(
     #[unsafe(super(AccessibilityElement, NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "AratuAccessElement"]
-    #[ivars = (u64, Cell<usize>)]
+    #[ivars = ElementState]
     struct AccessElement;
 
     impl AccessElement {
         #[unsafe(method(accessibilityActivate))]
         fn activate(&self) -> bool {
             let mut done = false;
-            with_host(|host| done = host.access_activated(self.ivars().0));
+            with_host(|host| done = host.access_activated(self.ivars().id));
             done
+        }
+
+        #[unsafe(method(accessibilityFrame))]
+        fn screen_frame(&self) -> CGRect {
+            let frame = self.ivars().frame.get();
+            let view = VIEW.with_borrow(Clone::clone);
+            view.map_or(frame, |view| {
+                // SAFETY: a UIKit function called on the main thread, with a view.
+                unsafe { UIAccessibilityConvertFrameToScreenCoordinates(frame, &view) }
+            })
         }
 
         #[unsafe(method(accessibilityScroll:))]
         fn scroll(&self, direction: isize) -> bool {
-            let mut done = false;
-            with_host(|host| done = host.access_scrolled(self.ivars().1.get(), direction));
-            done
+            scroll_from(self.ivars().index.get(), direction)
         }
 
         #[unsafe(method(accessibilityIncrement))]
         fn increment(&self) {
-            let id = self.ivars().0;
+            let id = self.ivars().id;
             with_host(|host| host.access_adjusted(id, true));
         }
 
         #[unsafe(method(accessibilityDecrement))]
         fn decrement(&self) {
-            let id = self.ivars().0;
+            let id = self.ivars().id;
             with_host(|host| host.access_adjusted(id, false));
         }
 
         #[unsafe(method(accessibilityElementDidBecomeFocused))]
         fn became_focused(&self) {
-            let id = self.ivars().0;
+            let id = self.ivars().id;
             notify_host(move |host| host.access_focused(id));
         }
     }
 );
 
 impl AccessElement {
-    fn new(container: &AratuView, id: u64) -> Option<Retained<Self>> {
-        let this = Self::alloc(MainThreadMarker::from(container)).set_ivars((id, Cell::default()));
+    fn new(view: &AratuView, id: u64) -> Option<Retained<Self>> {
+        let this = Self::alloc(MainThreadMarker::from(view)).set_ivars(ElementState {
+            id,
+            ..ElementState::default()
+        });
         // SAFETY: this is the designated initializer of `UIAccessibilityElement`.
-        unsafe { msg_send![super(this), initWithAccessibilityContainer: container] }
+        unsafe { msg_send![super(this), initWithAccessibilityContainer: view] }
     }
 
-    fn update(&self, item: &AccessItem, at: usize) {
-        self.ivars().1.set(at);
+    fn update(&self, item: &AccessItem, index: usize, container: &AnyObject) {
+        self.ivars().index.set(index);
         let [x, y, width, height] = item.frame.map(CGFloat::from);
-        let frame = CGRect {
+        self.ivars().frame.set(CGRect {
             origin: CGPoint { x, y },
             size: CGSize { width, height },
-        };
+        });
         let value = match item.checked {
             Some(true) => "1",
             Some(false) => "0",
@@ -171,38 +204,93 @@ impl AccessElement {
         };
         // SAFETY: `UIAccessibilityElement` has these setters, with these types.
         unsafe {
+            let _: () = msg_send![self, setAccessibilityContainer: container];
             let _: () = msg_send![self, setAccessibilityLabel: &*NSString::from_str(&item.label)];
             let _: () = msg_send![self, setAccessibilityValue: &*NSString::from_str(value)];
             let _: () = msg_send![self, setAccessibilityTraits: traits_of(item)];
-            let _: () = msg_send![self, setAccessibilityFrameInContainerSpace: frame];
         }
     }
 }
 
+struct Builder<'a> {
+    view: &'a AratuView,
+    before: ElementCache,
+    known: ElementCache,
+    inside: HashMap<Option<usize>, Vec<Retained<AnyObject>>>,
+    containers: HashMap<usize, Retained<Scroller>>,
+}
+
+impl Builder<'_> {
+    fn add(&mut self, index: usize, item: &AccessItem) {
+        let object = match item.role {
+            AccessRole::NativeView(number) => {
+                let mounted = ask_host(|host| host.native_view(number)).flatten();
+                mounted.map(|mounted| mounted.view().retain().into())
+            }
+            AccessRole::Scroll(range) => self.scroller(index, item, range),
+            _ => self.element(index, item),
+        };
+        self.inside.entry(item.inside).or_default().extend(object);
+    }
+
+    fn scroller(
+        &mut self,
+        index: usize,
+        item: &AccessItem,
+        range: ScrollRange,
+    ) -> Option<Retained<AnyObject>> {
+        let known = self.before.scrollers.remove(&item.id);
+        let scroller = known.or_else(|| Scroller::new(self.view))?;
+        scroller.update(item.id, index, item.frame, range);
+        self.known.scrollers.insert(item.id, scroller.clone());
+        self.containers.insert(index, scroller.clone());
+        Some(scroller.into())
+    }
+
+    fn element(&mut self, index: usize, item: &AccessItem) -> Option<Retained<AnyObject>> {
+        let what = (item.id, item.row);
+        let known = self.before.elements.remove(&what);
+        let element = known.or_else(|| AccessElement::new(self.view, item.id))?;
+        let around = item.inside.and_then(|around| self.containers.get(&around));
+        let container = around.map_or::<&AnyObject, _>(self.view, |around| around);
+        element.update(item, index, container);
+        self.known.elements.insert(what, element.clone());
+        Some(element.into())
+    }
+
+    fn finish(mut self) -> Retained<NSArray<AnyObject>> {
+        for scroller in self.before.scrollers.values() {
+            scroller.leave();
+        }
+        for (index, scroller) in &self.containers {
+            let elements = self.inside.remove(&Some(*index));
+            scroller.hold(&elements.unwrap_or_default());
+        }
+        let order = self.inside.remove(&None).unwrap_or_default();
+        let order = NSArray::from_retained_slice(&order);
+        self.known.order = Some(order.clone());
+        CACHE.set(self.known);
+        order
+    }
+}
+
 impl AratuView {
-    pub(super) fn build_elements(&self) -> Retained<NSArray<AnyObject>> {
+    pub(super) fn current_elements(&self) -> Retained<NSArray<AnyObject>> {
+        if let Some(known) = CACHE.with_borrow(|known| known.order.clone()) {
+            return known;
+        }
         let mut items = Vec::new();
         with_host(|host| items = host.access_items());
-        let mut before = CACHE.take().elements;
-        let mut known = ElementCache::default();
-        let mut order: Vec<Retained<AnyObject>> = Vec::with_capacity(items.len());
-        for (at, item) in items.iter().enumerate() {
-            if let AccessRole::NativeView(number) = item.role {
-                let mounted = ask_host(|host| host.native_view(number)).flatten();
-                order.extend(mounted.map(|mounted| mounted.view().retain().into()));
-                continue;
-            }
-            let what = (item.id, item.row);
-            let element = before.remove(&what);
-            if let Some(element) = element.or_else(|| AccessElement::new(self, item.id)) {
-                element.update(item, at);
-                known.elements.insert(what, element.clone());
-                order.push(element.into());
-            }
+        let mut builder = Builder {
+            view: self,
+            before: CACHE.take(),
+            known: ElementCache::default(),
+            inside: HashMap::new(),
+            containers: HashMap::new(),
+        };
+        for (index, item) in items.iter().enumerate() {
+            builder.add(index, item);
         }
-        let order = NSArray::from_retained_slice(&order);
-        known.order = Some(order.clone());
-        CACHE.set(known);
-        order
+        builder.finish()
     }
 }

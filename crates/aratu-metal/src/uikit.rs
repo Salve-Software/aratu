@@ -9,6 +9,7 @@ mod keyboard_drag;
 mod loupe;
 mod menu;
 mod scenes;
+mod scroller;
 mod view;
 
 use std::cell::RefCell;

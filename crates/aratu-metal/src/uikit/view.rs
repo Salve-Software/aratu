@@ -10,7 +10,6 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
-use super::access::CACHE;
 use super::{Responder, View, editor, menu};
 use crate::clock::instant;
 use crate::host::{Geometry, Touch, TouchPhase, ask_host, notify_host, with_host};
@@ -163,10 +162,7 @@ define_class!(
 
         #[unsafe(method_id(accessibilityElements))]
         fn accessibility_elements(&self) -> Retained<NSArray<AnyObject>> {
-            match CACHE.with_borrow(|known| known.order.clone()) {
-                Some(known) => known,
-                None => self.build_elements(),
-            }
+            self.current_elements()
         }
 
         #[unsafe(method(accessibilityPerformEscape))]

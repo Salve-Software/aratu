@@ -10,7 +10,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_metal::host::{
-    self, AccessItem, AccessRole, FieldText, Geometry, Host, KeyPress, Touch, TouchPhase,
+    self, AccessItem, AccessRole, FieldText, Geometry, Host, KeyPress, ScrollRange, Touch,
+    TouchPhase,
 };
 use aratu_metal::{
     AdaptiveBackend, FrameClock, LayerBackend, MountedView, SceneView, SurfaceBackend,
@@ -284,6 +285,14 @@ fn scroll_direction(direction: isize) -> (Option<bool>, bool) {
 }
 
 fn to_role(access: &Access) -> AccessRole {
+    if let Some(scroll) = access.scroll {
+        return AccessRole::Scroll(ScrollRange {
+            horizontal: scroll.horizontal,
+            scrolled: scroll.scrolled,
+            extent: scroll.extent,
+            is_list: scroll.rows.is_some(),
+        });
+    }
     match access.role {
         Role::TextField => AccessRole::Field,
         _ if access.state.adjustable => AccessRole::Slider,
@@ -446,21 +455,20 @@ impl<A: App> Host for State<A> {
     }
 
     fn access_items(&mut self) -> Vec<AccessItem> {
-        let mut read = self.session.access();
-        read.retain(|access| access.scroll.is_none());
-        read.into_iter()
-            .map(|access| AccessItem {
-                id: access.id,
-                row: access.row,
-                frame: access.frame,
-                role: to_role(&access),
-                label: access.label,
-                value: access.value,
-                enabled: !access.state.disabled,
-                selected: access.state.selected,
-                checked: access.state.checked,
-            })
-            .collect()
+        let read = self.session.access().into_iter();
+        read.map(|access| AccessItem {
+            id: access.id,
+            row: access.row,
+            inside: access.scroller,
+            frame: access.frame,
+            role: to_role(&access),
+            label: access.label,
+            value: access.value,
+            enabled: !access.state.disabled,
+            selected: access.state.selected,
+            checked: access.state.checked,
+        })
+        .collect()
     }
 
     fn access_adjusted(&mut self, id: u64, up: bool) {
@@ -487,10 +495,7 @@ impl<A: App> Host for State<A> {
     fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
         let (across, on) = scroll_direction(direction);
         let read = self.session.access();
-        let elements = read.iter().enumerate();
-        let mut elements = elements.filter(|(_, access)| access.scroll.is_none());
-        let around = elements.nth(at);
-        let scroll = around.and_then(|(at, _)| scroller_around(&read, at, across, on));
+        let scroll = scroller_around(&read, at, across, on);
         let Some(id) = scroll.map(|scroll| scroll.id) else {
             return false;
         };
@@ -503,6 +508,10 @@ impl<A: App> Host for State<A> {
             },
         );
         true
+    }
+
+    fn access_scrolled_to(&mut self, id: u64, place: f64) {
+        self.perform_access_action(id, AccessAction::ScrollTo(place));
     }
 
     fn state_changed(&mut self, state: host::AppState) {

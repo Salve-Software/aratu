@@ -71,7 +71,7 @@ pub struct FieldText {
 }
 
 /// The role of an accessibility element; a native view exposes its own elements.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AccessRole {
     Button,
     Text,
@@ -80,14 +80,26 @@ pub enum AccessRole {
     Field,
     Toggle,
     Slider,
+    Scroll(ScrollRange),
     NativeView(u32),
 }
 
-/// An accessibility element, with its frame in points from the top left of the view.
+/// How far a scroll element is scrolled, and how far it can be, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollRange {
+    pub horizontal: bool,
+    pub scrolled: f64,
+    pub extent: f64,
+    pub is_list: bool,
+}
+
+/// An accessibility element, with its frame in points from the top left of the view. `inside` is
+/// the index of the scroll element around it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessItem {
     pub id: u64,
     pub row: u64,
+    pub inside: Option<usize>,
     pub frame: [f32; 4],
     pub role: AccessRole,
     pub label: String,
@@ -190,6 +202,10 @@ pub trait Host {
     fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
         let _ = (at, direction);
         false
+    }
+    /// An assistive technology scrolled the scroll element with this id to a place, in points.
+    fn access_scrolled_to(&mut self, id: u64, place: f64) {
+        let _ = (id, place);
     }
     /// An assistive technology incremented or decremented an element.
     fn access_adjusted(&mut self, id: u64, up: bool) {

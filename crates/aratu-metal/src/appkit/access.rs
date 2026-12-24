@@ -66,7 +66,7 @@ fn role(kind: AccessRole) -> &'static NSAccessibilityRole {
             AccessRole::Field => NSAccessibilityTextFieldRole,
             AccessRole::Toggle => NSAccessibilityCheckBoxRole,
             AccessRole::Slider => NSAccessibilitySliderRole,
-            AccessRole::NativeView(_) => NSAccessibilityGroupRole,
+            AccessRole::Scroll(_) | AccessRole::NativeView(_) => NSAccessibilityGroupRole,
         }
     }
 }
@@ -159,6 +159,7 @@ pub(super) fn elements(view: &AratuView) -> Retained<NSArray<AnyObject>> {
     }
     let mut items = Vec::new();
     with_host(|host| items = host.access_items());
+    items.retain(|item| !matches!(item.role, AccessRole::Scroll(_)));
     let mut before = CACHE.take().elements;
     let mut known = ElementCache {
         was_requested: true,

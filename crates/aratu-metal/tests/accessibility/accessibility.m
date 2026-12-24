@@ -4,11 +4,11 @@
 typedef UIAccessibilityElement Element;
 
 static NSArray<Element *> *elements(void) {
-    return aratuView().accessibilityElements ?: @[];
+    return elementsIn(aratuView());
 }
 
 static CGRect frameOf(Element *element) {
-    return element.accessibilityFrameInContainerSpace;
+    return element.accessibilityFrame;
 }
 
 static BOOL hasTrait(Element *element, UIAccessibilityTraits trait) {
@@ -23,6 +23,15 @@ static NSArray<Element *> *rows(void) {
         }
     }
     return rows;
+}
+
+static UIScrollView *list(void) {
+    for (id element in aratuView().accessibilityElements) {
+        if ([element isKindOfClass:UIScrollView.class]) {
+            return element;
+        }
+    }
+    return nil;
 }
 
 static UIView *firstResponder(void) {
@@ -47,6 +56,20 @@ static void testList(void) {
         }
         return rows().count > 4;
     });
+    check(@"the list holds the rows, and says how many there are to see", ^BOOL {
+        return [rows().firstObject accessibilityContainer] == list()
+            && list().accessibilityElements.count == rows().count
+            && list().accessibilityContainerType == UIAccessibilityContainerTypeList
+            && list().contentSize.height > 50 * list().frame.size.height;
+    });
+    check(@"the rows below its edge are there to go on to", ^BOOL {
+        return CGRectGetMinY(frameOf(rows().lastObject)) >= CGRectGetMaxY(list().frame);
+    });
+    check(@"a touch on the list is for the app", ^BOOL {
+        CGRect row = frameOf(rows()[1]);
+        CGPoint middle = CGPointMake(CGRectGetMidX(row), CGRectGetMidY(row));
+        return [aratuView() hitTest:middle withEvent:nil] == aratuView();
+    });
 }
 
 static NSString *testScrolling(void) {
@@ -64,6 +87,9 @@ static NSString *testScrolling(void) {
     check(@"the list scrolls by a page", ^BOOL {
         return [visibleRow accessibilityScroll:UIAccessibilityScrollDirectionDown];
     });
+    waitUntil(@"the list says how far it is scrolled", ^BOOL {
+        return list().contentOffset.y > 0.5 * list().frame.size.height;
+    });
     waitUntil(@"a row that is still visible keeps its element", ^BOOL {
         return !elementLabeled(firstRow) && elementLabeled(visibleLabel) == visibleRow;
     });
@@ -73,16 +99,31 @@ static NSString *testScrolling(void) {
     check(@"the last row gets the focus", ^BOOL {
         Element *last = rows().lastObject;
         lastLabel = last.accessibilityLabel;
-        rowHeight = frameOf(rows()[2]).size.height;
+        rowHeight = frameOf(last).size.height;
         [last accessibilityElementDidBecomeFocused];
         return YES;
     });
     waitUntil(@"the focused row is fully visible", ^BOOL {
-        return frameOf(elementLabeled(lastLabel)).size.height == rowHeight;
+        CGRect row = frameOf(elementLabeled(lastLabel));
+        return row.size.height == rowHeight && CGRectContainsRect(list().frame, row);
     });
     waitUntil(@"the list scrolls back to the start", ^BOOL {
         return ![rows().firstObject accessibilityScroll:UIAccessibilityScrollDirectionPrevious]
             && elementLabeled(firstRow);
+    });
+    check(@"the system scrolls the list", ^BOOL {
+        [list() setContentOffset:CGPointMake(0, 10 * rowHeight) animated:YES];
+        return YES;
+    });
+    waitUntil(@"other rows are there", ^BOOL {
+        return !elementLabeled(firstRow) && list().contentOffset.y == 10 * rowHeight;
+    });
+    check(@"the system shows the start of the list", ^BOOL {
+        [list() scrollRectToVisible:CGRectMake(0, 0, 10, 10) animated:NO];
+        return YES;
+    });
+    waitUntil(@"the first row is there again", ^BOOL {
+        return elementLabeled(firstRow) && list().contentOffset.y == 0;
     });
     return firstRow;
 }
