@@ -9,6 +9,7 @@ use crate::host::gestures::handlers::{
 };
 use crate::host::gestures::pans::{Pan, PanAxis, PanSpec};
 use crate::host::gestures::targets::TapPosition;
+use crate::host::gestures::touches::{Touch, TouchHandler};
 use crate::host::pinches::{Pinch, PinchHandler};
 
 #[derive(Default)]
@@ -19,6 +20,7 @@ pub(crate) struct Handlers {
     pub(crate) double_tap: Option<PositionedTapHandler>,
     pub(crate) pan: Option<PanSpec>,
     pub(crate) pinch: Option<PinchHandler>,
+    pub(crate) touch: Option<TouchHandler>,
     pub(crate) step: Option<StepHandler>,
     pub(crate) reference: Option<ElementRef>,
     pub(crate) measured: Option<Signal<[f32; 2]>>,
@@ -33,6 +35,7 @@ impl Handlers {
             || self.double_tap.is_some()
             || self.pan.is_some()
             || self.pinch.is_some()
+            || self.touch.is_some()
     }
 }
 
@@ -40,6 +43,13 @@ impl Element {
     /// Tells a signal the size that the layout gives the element, in points.
     pub fn measure(mut self, size: Signal<[f32; 2]>) -> Self {
         self.handlers.get_or_insert_default().measured = Some(size);
+        self
+    }
+
+    /// Called for each finger that goes down on the element, at once, and with each of its moves. The
+    /// finger is the element's: it scrolls nothing. What is inside and takes gestures keeps its own.
+    pub fn on_touch(mut self, handler: impl FnMut(Touch) + 'static) -> Self {
+        self.handlers.get_or_insert_default().touch = Some(Box::new(handler));
         self
     }
 

@@ -1,0 +1,68 @@
+//! Fingers that an element takes as soon as they go down.
+
+use aratu_shell::Pointer;
+
+use super::handlers::GestureEvents;
+use crate::host::Host;
+use crate::host::nodes::NodeRef;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchPhase {
+    Began,
+    Moved,
+    Ended,
+    Cancelled,
+}
+
+/// A finger on an element, in points from its top left corner. Each has a number for as long as it
+/// is down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Touch {
+    pub phase: TouchPhase,
+    pub finger: u32,
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+}
+
+pub(crate) type TouchHandler = Box<dyn FnMut(Touch)>;
+
+impl Host {
+    pub(super) fn who_takes_touch(&self, hit: Option<usize>) -> Option<NodeRef> {
+        let handlers = &self.handlers;
+        let takes_less = |node: usize| {
+            handlers.takes_gestures(node)
+                || self.fields.by_node.contains_key(&node)
+                || self.panes.of_node[node].is_some_and(|pane| self.takes_drags(pane))
+        };
+        let mut nodes = self.ancestors(hit);
+        let nearest = nodes.find(|node| handlers.touches.contains_key(node) || takes_less(*node));
+        let taker = nearest.filter(|node| handlers.touches.contains_key(node));
+        taker.map(|node| self.node_ref(node))
+    }
+
+    pub(super) fn touched(
+        &self,
+        phase: TouchPhase,
+        target: NodeRef,
+        pointer: Pointer,
+        at: [f32; 2],
+    ) -> GestureEvents {
+        let node = target.node;
+        let space = self.panes.moved[node].unwrap_or_else(|| self.containing_pane(node));
+        let [x, y] = self.to_content(space, at).unwrap_or(at);
+        let frame = self.nodes.frames[node];
+        let touch = Touch {
+            phase,
+            finger: match pointer {
+                Pointer::Mouse => 0,
+                Pointer::Touch(finger) => finger,
+            },
+            at: [x - frame.x, y - frame.y],
+            size: [frame.w, frame.h],
+        };
+        GestureEvents {
+            touched: Some((target, touch)),
+            ..GestureEvents::default()
+        }
+    }
+}

@@ -308,6 +308,9 @@ impl Host {
         if let Some(pinch) = handlers.pinch {
             self.handlers.pinches.insert(node, pinch);
         }
+        if let Some(touch) = handlers.touch {
+            self.handlers.touches.insert(node, touch);
+        }
         if handlers.contains_drags {
             self.handlers.drag_containers.insert(node);
         }
@@ -388,6 +391,7 @@ impl Host {
         self.handlers.steps.remove(&node);
         self.handlers.pans.remove(&node);
         self.handlers.pinches.remove(&node);
+        self.handlers.touches.remove(&node);
         self.handlers.drag_containers.remove(&node);
         self.exits.layout_animations.remove(&node);
         self.exits.transitions.remove(&node);

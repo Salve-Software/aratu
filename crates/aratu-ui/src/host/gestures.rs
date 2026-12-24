@@ -5,6 +5,7 @@ pub(crate) mod handlers;
 pub(crate) mod pans;
 pub(crate) mod targets;
 mod touched;
+pub(crate) mod touches;
 
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
@@ -18,12 +19,14 @@ use drags::{Drag, DragOutcome, DragTarget};
 use handlers::{GestureEvents, call, dispatch, set_pressed, tap_at, tappable_at};
 use pans::{Pan, PanPhase};
 use targets::{PressStreak, PressTargets, TapPosition};
+use touches::TouchPhase;
 
 pub(crate) struct Finger {
     pub(super) pointer: Pointer,
     pub(super) at: [f32; 2],
     pub(super) hit: Option<usize>,
     selects: bool,
+    taken_by: Option<NodeRef>,
     aim: PressTargets,
     pub(crate) drag: Option<Drag>,
 }
@@ -35,6 +38,7 @@ impl Finger {
             at,
             hit: None,
             selects: false,
+            taken_by: None,
             aim: PressTargets::default(),
             drag: None,
         }
@@ -45,6 +49,10 @@ impl Finger {
             Some(DragTarget::Pane(pane)) => Some(pane),
             _ => None,
         }
+    }
+
+    pub(super) fn is_free(&self) -> bool {
+        self.taken_by.is_none()
     }
 
     pub(super) fn drag_target(&self) -> Option<DragTarget> {
@@ -99,7 +107,7 @@ impl TapOutcome {
 
 pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now: f64) -> bool {
     let touch = pointer != Pointer::Mouse;
-    let (field, pressed) = with(|host| {
+    let (field, touched, pressed) = with(|host| {
         host.pointers
             .fingers
             .retain(|finger| finger.pointer != pointer);
@@ -107,7 +115,14 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
         if touch && host.grab_handle(at) {
             finger.selects = true;
             host.pointers.fingers.push(finger);
-            return (false, None);
+            return (false, GestureEvents::default(), None);
+        }
+        finger.hit = host.node_at(scene, at[0], at[1]);
+        if let Some(target) = host.who_takes_touch(finger.hit) {
+            finger.taken_by = Some(target);
+            host.pointers.fingers.push(finger);
+            let began = host.touched(TouchPhase::Began, target, pointer, at);
+            return (false, began, None);
         }
         if !touch {
             host.hide_handles();
@@ -117,7 +132,6 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
         if !touch {
             host.fields.selecting = host.fields.focused.filter(|_| finger.selects);
         }
-        finger.hit = host.node_at(scene, at[0], at[1]);
         let (drag, caught) = host.start_drag(finger.hit, at, touch, now);
         finger.drag = drag;
         finger.aim = match finger.hit.filter(|_| !caught) {
@@ -131,8 +145,10 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
         let pressed = finger.aim.press;
         host.pointers.fingers.push(finger);
         host.start_pinch();
-        (field && host.editing_field().is_some(), pressed)
+        let focuses = field && host.editing_field().is_some();
+        (focuses, GestureEvents::default(), pressed)
     });
+    dispatch(touched);
     set_pressed(pressed, true);
     field
 }
@@ -159,6 +175,12 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
     let Some(finger) = finger else {
         return LiftOutcome::default();
     };
+    if let Some(target) = finger.taken_by {
+        dispatch(with(|host| {
+            host.touched(TouchPhase::Ended, target, pointer, at)
+        }));
+        return LiftOutcome::default();
+    }
     if finger.selects
         && let Some(from_hold) = with(Host::release_handle)
     {
@@ -182,6 +204,13 @@ pub(crate) fn pointer_cancel() -> bool {
     let pinched = with(Host::pinch_cancelled);
     let mut springs = false;
     for finger in with(|host| std::mem::take(&mut host.pointers.fingers)) {
+        if let Some(target) = finger.taken_by {
+            let (pointer, at) = (finger.pointer, finger.at);
+            dispatch(with(|host| {
+                host.touched(TouchPhase::Cancelled, target, pointer, at)
+            }));
+            continue;
+        }
         let (returning, panned) = with(|host| {
             if finger.selects {
                 host.stop_selecting();
@@ -241,6 +270,9 @@ pub(crate) fn fire_long_presses(now: f64) -> bool {
 
 impl Host {
     fn finger_moved(&mut self, finger: &mut Finger, now: f64) -> GestureEvents {
+        if let Some(target) = finger.taken_by {
+            return self.touched(TouchPhase::Moved, target, finger.pointer, finger.at);
+        }
         if finger.selects && self.extend_selection(finger.at) {
             return GestureEvents::default();
         }

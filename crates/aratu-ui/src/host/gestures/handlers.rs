@@ -5,6 +5,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::pans::{Pan, PanSpec};
 use super::targets::TapPosition;
+use super::touches::{Touch, TouchHandler};
 use crate::host::links::Link;
 use crate::host::nodes::NodeRef;
 use crate::host::pinches::{Pinch, PinchHandler};
@@ -23,6 +24,7 @@ pub(crate) struct GestureEvents {
     pub(crate) released: [Option<NodeRef>; 2],
     pub(crate) panned: [Option<(NodeRef, Pan)>; 2],
     pub(crate) pinched: Option<(NodeRef, Pinch)>,
+    pub(crate) touched: Option<(NodeRef, Touch)>,
 }
 
 impl GestureEvents {
@@ -30,7 +32,7 @@ impl GestureEvents {
         Self {
             released: [released, None],
             panned: [panned, None],
-            pinched: None,
+            ..Self::default()
         }
     }
 
@@ -52,7 +54,19 @@ pub(crate) struct GestureHandlers {
     pub(crate) steps: FxHashMap<usize, StepHandler>,
     pub(crate) pans: FxHashMap<usize, PanSpec>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
+    pub(crate) touches: FxHashMap<usize, TouchHandler>,
     pub(crate) drag_containers: FxHashSet<usize>,
+}
+
+impl GestureHandlers {
+    pub(super) fn takes_gestures(&self, node: usize) -> bool {
+        self.taps.contains_key(&node)
+            || self.presses.contains_key(&node)
+            || self.long_presses.contains_key(&node)
+            || self.double_taps.contains_key(&node)
+            || self.pans.contains_key(&node)
+            || self.pinches.contains_key(&node)
+    }
 }
 
 pub(crate) fn call<H>(
@@ -103,6 +117,13 @@ pub(crate) fn set_pressed(target: Option<NodeRef>, down: bool) {
 }
 
 pub(crate) fn dispatch(events: GestureEvents) {
+    if let Some((target, touch)) = events.touched {
+        call(
+            target,
+            |host| &mut host.handlers.touches,
+            |handler| handler(touch),
+        );
+    }
     for released in events.released {
         set_pressed(released, false);
     }

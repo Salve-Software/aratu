@@ -45,6 +45,7 @@ mod sticky;
 mod taps;
 mod task;
 mod text;
+mod touches;
 mod transform;
 mod transition;
 mod trim;

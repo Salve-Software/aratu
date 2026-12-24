@@ -68,6 +68,7 @@ pub use host::environment::{
 };
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};
 pub use host::gestures::targets::TapPosition;
+pub use host::gestures::touches::{Touch, TouchPhase};
 #[doc(hidden)]
 #[cfg(feature = "inspector")]
 pub use host::inspector::{Inspected, inspect};

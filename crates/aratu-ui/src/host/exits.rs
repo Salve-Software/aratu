@@ -89,6 +89,7 @@ impl Host {
             self.handlers.double_taps.remove(&node);
             self.handlers.pans.remove(&node);
             self.handlers.pinches.remove(&node);
+            self.handlers.touches.remove(&node);
             if self.fields.focused == Some(node) {
                 self.leave_field();
             }
