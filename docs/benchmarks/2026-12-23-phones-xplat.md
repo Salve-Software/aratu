@@ -102,6 +102,16 @@ the simulator runs these frames wholly on the efficiency cores of the M4, as the
 by kind of core say. The frame that mounts 2,500 tiles takes a performance core 11 million cycles,
 2.5 ms at its full clock.
 
+## Android without Vulkan, 2026-12-24
+
+At commit `4a94bf7` the app draws these screens with the processor into surfaces that the system
+composes (ADR-0078), and Vulkan does not start. The same emulator at 120 Hz, two rounds, only
+Aratu's arm:
+
+- The 51 medians go from 8.28 to 8.63 ms: one frame each, as with Vulkan.
+- After the suite the process holds 31.7 MB of PSS, against 28.9 with Vulkan and 50.8 of Views. The
+  first version of the surfaces, a day before, kept 42.8.
+
 ## What changed during the day
 
 - Android gave apps 60 Hz until they ask for more (ADR-0075), so the first runs were at 60 Hz.
