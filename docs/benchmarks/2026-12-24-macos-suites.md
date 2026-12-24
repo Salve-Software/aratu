@@ -88,6 +88,11 @@ compared row by row. In turns, 300 frames three times each, in windows so transp
 sees them: 180 tiles took 520 µs before, 435 after, and 306 in AppKit. What is left is what Aratu
 does itself, a quarter of the frame, and the memory that both sides take with an active window.
 
+At 9:20, after the runtime of the signals was entered once for each effect and panes were placed
+without copies, the same three runs in turns: 405 µs before, 392 after, and 308 in AppKit. Our side
+of the frame went from 94 to 84 µs. The rest, 308 µs, is what AppKit takes too: Core Animation, told
+of 180 new transforms.
+
 The main thread takes longer per frame here than in the pages of each suite, on both sides: with
 nothing else running, the processor stays slow. A text of 20 paragraphs written while a build had
 just ended took 166 µs per character in place of 373.
