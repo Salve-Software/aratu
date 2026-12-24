@@ -20,6 +20,16 @@ impl Effect {
         }
     }
 
+    /// Leaves a mark on the effect, for whoever finds it among the readers of a signal.
+    pub fn set_mark(self, mark: u8) {
+        runtime::set_mark(self.id, mark);
+    }
+
+    /// Returns the mark of the effect. It is 0 until `set_mark`.
+    pub fn mark(self) -> u8 {
+        runtime::mark(self.id)
+    }
+
     pub fn dispose(self) {
         runtime::dispose(self.id);
     }

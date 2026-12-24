@@ -52,6 +52,7 @@ pub(super) struct Node {
     pub(super) alive: bool,
     pub(super) kind: Kind,
     pub(super) state: State,
+    pub(super) mark: u8,
 }
 
 const _: () = assert!(size_of::<Node>() == 64);
@@ -92,6 +93,7 @@ impl Runtime {
             alive: true,
             kind,
             state,
+            mark: 0,
         };
         let id = if let Some(index) = self.free.pop() {
             let generation = self.nodes[index as usize].generation;

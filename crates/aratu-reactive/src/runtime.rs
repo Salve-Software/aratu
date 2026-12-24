@@ -360,6 +360,18 @@ pub(crate) fn effects_reading(id: NodeId) -> Option<Vec<NodeId>> {
     with(|runtime| runtime.effects_reading(id))
 }
 
+pub(crate) fn mark(id: NodeId) -> u8 {
+    with(|runtime| runtime.node(id).map_or(0, |node| node.mark))
+}
+
+pub(crate) fn set_mark(id: NodeId, mark: u8) {
+    with(|runtime| {
+        if let Some(node) = runtime.node_mut(id) {
+            node.mark = mark;
+        }
+    });
+}
+
 pub(crate) fn provide<T: 'static>(value: T) {
     with(|runtime| runtime.provide(TypeId::of::<T>(), Rc::new(value)));
 }

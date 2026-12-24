@@ -749,6 +749,28 @@ fn an_effect_provides_again_each_time_it_runs() {
 }
 
 #[test]
+fn an_effect_keeps_its_mark_until_it_is_disposed() {
+    let source = signal(1);
+    let read = move || {
+        effect(move || {
+            source.get();
+        })
+    };
+    let (plain, marked) = (read(), read());
+    marked.set_mark(7);
+    source.set(2);
+    let marks = || {
+        let readers = source.readers().expect("no memo reads it").into_iter();
+        readers.map(Effect::mark).collect::<Vec<_>>()
+    };
+    assert_eq!(marks(), [0, 7]);
+    marked.dispose();
+    let in_its_place = read();
+    assert_eq!((marked.mark(), in_its_place.mark()), (0, 0));
+    plain.dispose();
+}
+
+#[test]
 fn a_signal_names_the_effects_that_read_it_and_not_through_a_memo() {
     let source = signal(1);
     let (seen, bump) = counter();
