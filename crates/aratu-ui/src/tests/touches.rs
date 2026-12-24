@@ -1,13 +1,14 @@
 //! Fingers that an element takes as soon as they go down.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
 
 use crate::host::{flush, gestures};
-use crate::{Element, Rgba, Touch, TouchPhase, column, mount, row, scroll, signal};
+use crate::{Element, Rgba, Touch, TouchPhase, column, effect, mount, row, scroll, signal};
 
 const ONE: Pointer = Pointer::Touch(0);
 const TWO: Pointer = Pointer::Touch(1);
@@ -70,7 +71,7 @@ fn each_finger_has_its_number_and_a_touch_can_be_cancelled() {
     gestures::finger_down(&mut scene, TWO, [90.0, 10.0], 0.01);
     gestures::finger_move(ONE, [10.0, 30.0], 0.02);
     gestures::finger_up(&scene, TWO, [90.0, 10.0], 0.03);
-    gestures::pointer_cancel();
+    gestures::pointer_cancel(0.04);
     let wanted = [
         (TouchPhase::Began, 0, [10.0, 10.0]),
         (TouchPhase::Began, 1, [90.0, 10.0]),
@@ -79,6 +80,39 @@ fn each_finger_has_its_number_and_a_touch_can_be_cancelled() {
         (TouchPhase::Cancelled, 0, [10.0, 30.0]),
     ];
     assert_eq!(told(&seen), wanted);
+}
+
+#[test]
+fn points_that_come_together_are_all_told_and_what_follows_them_changes_once() {
+    let (points, changes) = (signal(Vec::new()), Rc::new(Cell::new(0)));
+    let pad = row().size(200.0, 100.0).shrink(0.0);
+    let pad =
+        pad.on_touch(move |touch| points.update(|points| points.push((touch.time, touch.at))));
+    let mut scene = open(column().fill().child(pad));
+    let counted = Rc::clone(&changes);
+    effect(move || {
+        points.with(Vec::len);
+        counted.set(counted.get() + 1);
+    });
+    gestures::finger_down(&mut scene, ONE, [10.0, 10.0], 5.0);
+    assert!(gestures::is_taken(ONE));
+    let path = [
+        ([12.0, 10.0], 5.25),
+        ([14.0, 12.0], 5.5),
+        ([16.0, 15.0], 5.75),
+    ];
+    gestures::finger_traced(ONE, path.into_iter());
+    assert_eq!(changes.get(), 3);
+    let millis = Duration::from_millis;
+    let wanted = [
+        (millis(0), [10.0, 10.0]),
+        (millis(250), [12.0, 10.0]),
+        (millis(500), [14.0, 12.0]),
+        (millis(750), [16.0, 15.0]),
+    ];
+    assert_eq!(points.get(), wanted);
+    gestures::finger_up(&scene, ONE, [16.0, 15.0], 6.0);
+    assert!(!gestures::is_taken(ONE));
 }
 
 #[test]

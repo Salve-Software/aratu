@@ -1,7 +1,10 @@
 //! Fingers that an element takes as soon as they go down.
 
+use std::time::Duration;
+
 use aratu_shell::Pointer;
 
+use super::Finger;
 use super::handlers::GestureEvents;
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
@@ -14,13 +17,14 @@ pub enum TouchPhase {
     Cancelled,
 }
 
-/// A finger on an element, in points from its top left corner. Each has a number for as long as it
-/// is down.
+/// A finger on an element, in points from its top left corner. It has a number for as long as it is
+/// down, and `time` is since then.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
     pub phase: TouchPhase,
     pub finger: u32,
     pub at: [f32; 2],
+    pub time: Duration,
     pub size: [f32; 2],
 }
 
@@ -40,24 +44,22 @@ impl Host {
         taker.map(|node| self.node_ref(node))
     }
 
-    pub(super) fn touched(
-        &self,
-        phase: TouchPhase,
-        target: NodeRef,
-        pointer: Pointer,
-        at: [f32; 2],
-    ) -> GestureEvents {
-        let node = target.node;
+    pub(super) fn touched(&self, phase: TouchPhase, finger: &Finger, now: f64) -> GestureEvents {
+        let Some(target) = finger.taken_by else {
+            return GestureEvents::default();
+        };
+        let (node, at) = (target.node, finger.at);
         let space = self.panes.moved[node].unwrap_or_else(|| self.containing_pane(node));
         let [x, y] = self.to_content(space, at).unwrap_or(at);
         let frame = self.nodes.frames[node];
         let touch = Touch {
             phase,
-            finger: match pointer {
+            finger: match finger.pointer {
                 Pointer::Mouse => 0,
-                Pointer::Touch(finger) => finger,
+                Pointer::Touch(number) => number,
             },
             at: [x - frame.x, y - frame.y],
+            time: Duration::try_from_secs_f64(now - finger.down_at).unwrap_or_default(),
             size: [frame.w, frame.h],
         };
         GestureEvents {

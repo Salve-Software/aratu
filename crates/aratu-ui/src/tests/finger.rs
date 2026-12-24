@@ -278,7 +278,7 @@ fn the_finger_that_is_left_goes_on_by_itself() {
 
     hand.down(TWO, [120.0, 90.0]);
     hand.slide(TWO, [120.0, 90.0], [190.0, 90.0]);
-    gestures::pointer_cancel();
+    gestures::pointer_cancel(hand.now);
     let over = *pinches.borrow().last().expect("a pinch");
     assert_eq!((over.phase, over.speed), (PanPhase::Cancelled, [0.0, 0.0]));
 }

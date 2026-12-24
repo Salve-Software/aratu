@@ -103,7 +103,7 @@ pub(crate) fn drag_begin(scene: &Scene, x: f32, y: f32, at: f64) -> bool {
     with(|host| {
         let hit = host.node_at(scene, x, y);
         let (drag, caught) = host.start_drag(hit, [x, y], true, at);
-        let mut finger = Finger::new(Pointer::Touch(0), [x, y]);
+        let mut finger = Finger::new(Pointer::Touch(0), [x, y], at);
         (finger.hit, finger.drag) = (hit, drag);
         host.pointers.fingers = vec![finger];
         caught

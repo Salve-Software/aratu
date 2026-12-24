@@ -235,7 +235,7 @@ fn a_drag_the_system_takes_puts_the_screen_back() {
     testing::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
     testing::pointer_move(40.0, 400.0, 0.01);
     testing::pointer_move(340.0, 400.0, 0.05);
-    gestures::pointer_cancel();
+    gestures::pointer_cancel(0.06);
     settle(&mut scene);
 
     assert_eq!((nav.depth(), shown(&scene)), (2, vec![(1, 0.0)]));

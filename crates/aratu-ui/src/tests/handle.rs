@@ -367,7 +367,7 @@ fn an_end_out_of_sight_has_no_handle_and_a_page_that_moves_no_menu() {
         "the first end is above the window"
     );
     up(&mut scene, [150.0, 240.0]);
-    gestures::pointer_cancel();
+    gestures::pointer_cancel(1.0);
     assert!(position.get() > 20.0);
     while testing::coast(0.1) {
         flush(&mut scene);

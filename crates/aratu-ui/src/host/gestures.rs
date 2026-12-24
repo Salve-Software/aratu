@@ -7,6 +7,7 @@ pub(crate) mod targets;
 mod touched;
 pub(crate) mod touches;
 
+use aratu_reactive::batch;
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
 
@@ -25,6 +26,7 @@ pub(crate) struct Finger {
     pub(super) pointer: Pointer,
     pub(super) at: [f32; 2],
     pub(super) hit: Option<usize>,
+    down_at: f64,
     selects: bool,
     taken_by: Option<NodeRef>,
     aim: PressTargets,
@@ -32,11 +34,12 @@ pub(crate) struct Finger {
 }
 
 impl Finger {
-    pub(super) fn new(pointer: Pointer, at: [f32; 2]) -> Self {
+    pub(super) fn new(pointer: Pointer, at: [f32; 2], now: f64) -> Self {
         Self {
             pointer,
             at,
             hit: None,
+            down_at: now,
             selects: false,
             taken_by: None,
             aim: PressTargets::default(),
@@ -111,7 +114,7 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
         host.pointers
             .fingers
             .retain(|finger| finger.pointer != pointer);
-        let mut finger = Finger::new(pointer, at);
+        let mut finger = Finger::new(pointer, at, now);
         if touch && host.grab_handle(at) {
             finger.selects = true;
             host.pointers.fingers.push(finger);
@@ -120,8 +123,8 @@ pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now
         finger.hit = host.node_at(scene, at[0], at[1]);
         if let Some(target) = host.who_takes_touch(finger.hit) {
             finger.taken_by = Some(target);
+            let began = host.touched(TouchPhase::Began, &finger, now);
             host.pointers.fingers.push(finger);
-            let began = host.touched(TouchPhase::Began, target, pointer, at);
             return (false, began, None);
         }
         if !touch {
@@ -166,19 +169,29 @@ pub(crate) fn finger_move(pointer: Pointer, to: [f32; 2], now: f64) {
     dispatch(events.unwrap_or_default());
 }
 
+pub(crate) fn finger_traced(pointer: Pointer, points: impl Iterator<Item = ([f32; 2], f64)>) {
+    batch(|| points.for_each(|(to, now)| finger_move(pointer, to, now)));
+}
+
+pub(crate) fn is_taken(pointer: Pointer) -> bool {
+    with(|host| {
+        let mut fingers = host.pointers.fingers.iter();
+        fingers.any(|finger| finger.pointer == pointer && !finger.is_free())
+    })
+}
+
 pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64) -> LiftOutcome {
     let finger = with(|host| {
         let mut fingers = host.pointers.fingers.iter();
         let index = fingers.position(|finger| finger.pointer == pointer)?;
         Some(host.pointers.fingers.remove(index))
     });
-    let Some(finger) = finger else {
+    let Some(mut finger) = finger else {
         return LiftOutcome::default();
     };
-    if let Some(target) = finger.taken_by {
-        dispatch(with(|host| {
-            host.touched(TouchPhase::Ended, target, pointer, at)
-        }));
+    if !finger.is_free() {
+        finger.at = at;
+        dispatch(with(|host| host.touched(TouchPhase::Ended, &finger, now)));
         return LiftOutcome::default();
     }
     if finger.selects
@@ -200,14 +213,13 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
     lifted
 }
 
-pub(crate) fn pointer_cancel() -> bool {
+pub(crate) fn pointer_cancel(now: f64) -> bool {
     let pinched = with(Host::pinch_cancelled);
     let mut springs = false;
     for finger in with(|host| std::mem::take(&mut host.pointers.fingers)) {
-        if let Some(target) = finger.taken_by {
-            let (pointer, at) = (finger.pointer, finger.at);
+        if !finger.is_free() {
             dispatch(with(|host| {
-                host.touched(TouchPhase::Cancelled, target, pointer, at)
+                host.touched(TouchPhase::Cancelled, &finger, now)
             }));
             continue;
         }
@@ -270,8 +282,8 @@ pub(crate) fn fire_long_presses(now: f64) -> bool {
 
 impl Host {
     fn finger_moved(&mut self, finger: &mut Finger, now: f64) -> GestureEvents {
-        if let Some(target) = finger.taken_by {
-            return self.touched(TouchPhase::Moved, target, finger.pointer, finger.at);
+        if !finger.is_free() {
+            return self.touched(TouchPhase::Moved, finger, now);
         }
         if finger.selects && self.extend_selection(finger.at) {
             return GestureEvents::default();

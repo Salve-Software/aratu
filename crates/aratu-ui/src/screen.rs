@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
-use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Tick};
+use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Tick, TracePoint};
 use aratu_text::FontFamily;
 
 use crate::host::{
@@ -36,6 +36,11 @@ impl<F> ScreenApp<F> {
             revision: 0,
             back: false,
         }
+    }
+
+    fn seconds_at(&self, time: Instant) -> f64 {
+        let since_start = time.saturating_duration_since(self.started);
+        since_start.as_secs_f64()
     }
 
     fn flush(&mut self, cx: &mut Cx) {
@@ -120,8 +125,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
-        let since_start = cx.input_time().saturating_duration_since(self.started);
-        let now = since_start.as_secs_f64();
+        let now = self.seconds_at(cx.input_time());
         baking::update_signals(clock::now());
         let moves = matches!(
             input,
@@ -136,6 +140,9 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
                 if gestures::finger_down(cx.scene, pointer, [x, y], now) {
                     cx.show_keyboard();
                 }
+                if gestures::is_taken(pointer) {
+                    cx.follow_closely(pointer);
+                }
             }
             Input::Move { x, y, pointer } => gestures::finger_move(pointer, [x, y], now),
             Input::Up { x, y, pointer } => {
@@ -148,7 +155,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
                 }
             }
             Input::Cancel => {
-                if gestures::pointer_cancel() {
+                if gestures::pointer_cancel(now) {
                     cx.request_frame();
                 }
             }
@@ -178,6 +185,15 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             Input::Woken => timer::run_due(clock::now()),
             Input::Resize => {}
         }
+        self.flush(cx);
+        self.update_shell(cx);
+    }
+
+    fn traced(&mut self, cx: &mut Cx, pointer: Pointer, points: &[TracePoint]) {
+        baking::update_signals(clock::now());
+        let points = points.iter();
+        let points = points.map(|point| (point.at, self.seconds_at(point.time)));
+        gestures::finger_traced(pointer, points);
         self.flush(cx);
         self.update_shell(cx);
     }

@@ -203,7 +203,7 @@ fn a_cancelled_pointer_neither_taps_nor_throws() {
     let mut scene = screen(column().fill().child(card));
 
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 0.0);
-    gestures::pointer_cancel();
+    gestures::pointer_cancel(0.05);
     assert_eq!(
         (taps.get(), presses.borrow().as_slice()),
         (0, &[true, false][..])
@@ -212,7 +212,7 @@ fn a_cancelled_pointer_neither_taps_nor_throws() {
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
     testing::pointer_move(80.0, 30.0, 1.01);
     testing::pointer_move(90.0, 30.0, 1.02);
-    gestures::pointer_cancel();
+    gestures::pointer_cancel(1.03);
     testing::pointer_up(&scene, 90.0, 30.0, 1.03);
     assert_eq!(
         moves(&seen).last(),
