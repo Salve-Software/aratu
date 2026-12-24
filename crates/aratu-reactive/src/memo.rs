@@ -3,8 +3,7 @@ use std::rc::Rc;
 
 use crate::runtime;
 use crate::runtime::nodes::{Kind, NodeId};
-use crate::runtime::{Computed, Value};
-use crate::signal::typed;
+use crate::signal::with_value;
 
 /// A derived value, recomputed only when one of its dependencies changes.
 pub struct Memo<T> {
@@ -42,25 +41,29 @@ impl<T: 'static> Memo<T> {
     }
 
     pub fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
-        f(&typed::<T>(self.id, true))
+        with_value(self.id, true, f)
     }
 
     pub fn with_untracked<R>(self, f: impl FnOnce(&T) -> R) -> R {
-        f(&typed::<T>(self.id, false))
+        with_value(self.id, false, f)
     }
 }
 
 pub fn memo<T: PartialEq + 'static>(mut f: impl FnMut() -> T + 'static) -> Memo<T> {
-    let compute = Box::new(move |old: Option<Value>| {
+    let compute = Box::new(move |id: NodeId| {
         let new = f();
-        let same = old
-            .as_deref()
-            .and_then(|old| old.downcast_ref::<T>())
-            .is_some_and(|old| *old == new);
-        Computed {
-            value: Some(Rc::new(new)),
-            changed: !same,
+        let mut held = runtime::take(id);
+        let last = held.as_deref().and_then(|last| last.downcast_ref::<T>());
+        let has_changed = last.is_none_or(|last| *last != new);
+        let place = held.as_mut().and_then(Rc::get_mut);
+        match place.and_then(|place| place.downcast_mut::<T>()) {
+            Some(place) => *place = new,
+            None => held = Some(Rc::new(new)),
         }
+        if let Some(held) = held {
+            runtime::put(id, held);
+        }
+        has_changed
     });
     Memo {
         id: runtime::create(Kind::Memo, None, Some(compute)),

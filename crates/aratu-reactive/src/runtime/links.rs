@@ -14,6 +14,7 @@ pub(super) struct Link {
 }
 
 impl Runtime {
+    #[inline]
     pub(super) fn track(&mut self, source: u32) {
         let observer = self.context.observer.index;
         if observer == NONE || observer == source {
@@ -37,6 +38,7 @@ impl Runtime {
         }
     }
 
+    #[cold]
     fn add_link(&mut self, source: u32, observer: u32, [tail, next]: [u32; 2]) {
         let prev_sub = self.nodes[source as usize].subs_tail;
         let link = Link {
@@ -101,6 +103,19 @@ impl Runtime {
             next => self.links[next as usize].prev_sub = prev_sub,
         }
         self.free_links.push(index);
+    }
+
+    pub(super) fn unlink_sources(&mut self, index: u32) {
+        while self.nodes[index as usize].deps != NONE {
+            self.unlink(self.nodes[index as usize].deps);
+        }
+    }
+
+    pub(super) fn unlink_all(&mut self, index: u32) {
+        self.unlink_sources(index);
+        while self.nodes[index as usize].subs != NONE {
+            self.unlink(self.nodes[index as usize].subs);
+        }
     }
 
     pub(super) fn drop_stale_links(&mut self, observer: u32) {

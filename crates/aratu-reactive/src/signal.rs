@@ -7,6 +7,9 @@ use crate::runtime;
 use crate::runtime::Value;
 use crate::runtime::nodes::{Kind, NodeId};
 
+const DISPOSED: &str = "signal used after its scope was disposed";
+const OTHER_TYPE: &str = "signal holds a value of another type";
+
 /// An observable value; copying the handle does not copy the value.
 pub struct Signal<T> {
     id: NodeId,
@@ -64,11 +67,11 @@ impl<T: 'static> Signal<T> {
     }
 
     pub fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
-        f(&typed::<T>(self.id, true))
+        with_value(self.id, true, f)
     }
 
     pub fn with_untracked<R>(self, f: impl FnOnce(&T) -> R) -> R {
-        f(&typed::<T>(self.id, false))
+        with_value(self.id, false, f)
     }
 
     /// Notifies observers only if the value changed.
@@ -127,17 +130,13 @@ pub fn signal<T: 'static>(value: T) -> Signal<T> {
     }
 }
 
-pub(super) fn typed<T: 'static>(id: NodeId, tracked: bool) -> Rc<T> {
-    downcast(runtime::read(id, tracked))
+#[inline]
+pub(super) fn with_value<T: 'static, R>(id: NodeId, tracked: bool, f: impl FnOnce(&T) -> R) -> R {
+    let value: Value = runtime::read(id, tracked).expect(DISPOSED);
+    f(value.downcast_ref().expect(OTHER_TYPE))
 }
 
 fn typed_taken<T: 'static>(id: NodeId) -> Rc<T> {
-    downcast(runtime::take(id))
-}
-
-fn downcast<T: 'static>(value: Option<Value>) -> Rc<T> {
-    value
-        .expect("signal used after its scope was disposed")
-        .downcast::<T>()
-        .unwrap_or_else(|_| panic!("signal holds a value of another type"))
+    let value = runtime::take(id).expect(DISPOSED).downcast();
+    value.unwrap_or_else(|_| panic!("{OTHER_TYPE}"))
 }

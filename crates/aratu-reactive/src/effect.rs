@@ -1,5 +1,4 @@
 use crate::runtime;
-use crate::runtime::Computed;
 use crate::runtime::nodes::{Kind, NodeId};
 
 /// Code that runs again whenever something it read changes.
@@ -29,10 +28,7 @@ impl Effect {
 pub fn effect(mut f: impl FnMut() + 'static) -> Effect {
     let compute = Box::new(move |_| {
         f();
-        Computed {
-            value: None,
-            changed: false,
-        }
+        false
     });
     let id = runtime::create(Kind::Effect, None, Some(compute));
     runtime::run_now(id);

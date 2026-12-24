@@ -2,6 +2,7 @@
 
 mod links;
 pub(crate) mod nodes;
+mod owners;
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -9,18 +10,14 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use links::Link;
-use nodes::{Kind, Node, NodeId, Released, State};
+use nodes::{Kind, Node, NodeId, State};
+use owners::{Family, Released};
 
 pub(crate) type Value = Rc<dyn Any>;
-pub(crate) type Compute = Box<dyn FnMut(Option<Value>) -> Computed>;
+pub(crate) type Compute = Box<dyn FnMut(NodeId) -> bool>;
 type Cleanup = Box<dyn FnOnce()>;
 
 const NONE: u32 = u32::MAX;
-
-pub(crate) struct Computed {
-    pub value: Option<Value>,
-    pub changed: bool,
-}
 
 #[derive(Clone, Copy)]
 struct Context {
@@ -37,6 +34,7 @@ impl Context {
 
 struct Runtime {
     nodes: Vec<Node>,
+    families: Vec<Family>,
     free: Vec<u32>,
     links: Vec<Link>,
     free_links: Vec<u32>,
@@ -44,6 +42,7 @@ struct Runtime {
     context: Context,
     pending: Vec<NodeId>,
     flushed: usize,
+    cleanups: BTreeMap<u32, Vec<Cleanup>>,
     provided: BTreeMap<u32, Vec<(TypeId, Value)>>,
     released: Vec<Released>,
     batch_depth: u32,
@@ -53,7 +52,6 @@ struct Runtime {
 struct Running {
     id: NodeId,
     compute: Compute,
-    old: Option<Value>,
 }
 
 enum Step {
@@ -76,6 +74,7 @@ impl Runtime {
     const fn new() -> Self {
         Self {
             nodes: Vec::new(),
+            families: Vec::new(),
             free: Vec::new(),
             links: Vec::new(),
             free_links: Vec::new(),
@@ -83,6 +82,7 @@ impl Runtime {
             context: Context::OUTSIDE,
             pending: Vec::new(),
             flushed: 0,
+            cleanups: BTreeMap::new(),
             provided: BTreeMap::new(),
             released: Vec::new(),
             batch_depth: 0,
@@ -102,21 +102,20 @@ impl Runtime {
     }
 
     fn next_step(&mut self, id: NodeId) -> Option<Step> {
-        let node = self.node_mut(id)?;
-        match node.state {
+        match self.node(id)?.state {
             State::Clean => return None,
             State::Check => return Some(Step::CheckSources(id)),
-            State::Dirty if node.holds_anything() => return Some(Step::Clean(id)),
+            State::Dirty if self.holds_anything(id.index) => return Some(Step::Clean(id)),
             State::Dirty => {}
         }
+        let node = &mut self.nodes[id.index as usize];
         let compute = node.compute.take()?;
-        let old = node.value.clone();
         node.deps_tail = NONE;
         self.context = Context {
             observer: id,
             owner: id,
         };
-        Some(Step::Run(Running { id, compute, old }))
+        Some(Step::Run(Running { id, compute }))
     }
 
     fn next_pending(&mut self) -> Option<Step> {
@@ -130,18 +129,33 @@ impl Runtime {
         }
     }
 
-    fn finish(&mut self, id: NodeId, compute: Compute, computed: Computed) -> Option<Released> {
+    fn finish_or_give_back(
+        &mut self,
+        id: NodeId,
+        compute: Compute,
+        has_changed: bool,
+    ) -> Option<Compute> {
         let Some(node) = self.node_mut(id) else {
-            return Some((computed.value, Some(compute)));
+            return Some(compute);
         };
         node.compute = Some(compute);
         node.state = State::Clean;
-        let old = computed.value.and_then(|value| node.value.replace(value));
         self.drop_stale_links(id.index);
-        if computed.changed {
+        if has_changed {
             self.mark_readers_dirty(id.index);
         }
-        old.map(|old| (Some(old), None))
+        None
+    }
+
+    #[inline]
+    fn read_settled(&mut self, id: NodeId, tracked: bool) -> Option<Value> {
+        let node = self.node(id)?;
+        let is_settled = node.state == State::Clean;
+        let value = if is_settled { node.value.clone() } else { None };
+        if tracked {
+            self.track(id.index);
+        }
+        value
     }
 
     fn begin_flush(&mut self) -> Option<Context> {
@@ -169,18 +183,16 @@ pub(crate) fn is_alive(id: NodeId) -> bool {
 }
 
 pub(crate) fn read(id: NodeId, tracked: bool) -> Option<Value> {
-    let settled = with(|runtime| {
-        let node = runtime.node(id)?;
-        let value = (node.state == State::Clean).then(|| node.value.clone());
-        if tracked {
-            runtime.track(id.index);
-        }
-        value
-    });
-    settled.unwrap_or_else(|| {
-        refresh(id);
-        with(|runtime| runtime.node(id).and_then(|node| node.value.clone()))
-    })
+    match with(|runtime| runtime.read_settled(id, tracked)) {
+        None => read_when_settled(id),
+        settled => settled,
+    }
+}
+
+#[cold]
+fn read_when_settled(id: NodeId) -> Option<Value> {
+    refresh(id);
+    with(|runtime| runtime.node(id).and_then(|node| node.value.clone()))
 }
 
 pub(crate) fn take(id: NodeId) -> Option<Value> {
@@ -188,10 +200,9 @@ pub(crate) fn take(id: NodeId) -> Option<Value> {
 }
 
 pub(crate) fn put(id: NodeId, value: Value) {
-    with(|runtime| {
-        if let Some(node) = runtime.node_mut(id) {
-            node.value = Some(value);
-        }
+    let _released = with(|runtime| match runtime.node_mut(id) {
+        Some(node) => node.value.replace(value),
+        None => Some(value),
     });
 }
 
@@ -256,17 +267,13 @@ fn check_sources(id: NodeId) {
 }
 
 fn run<R>(running: Running, around: Context, then: impl FnOnce(&mut Runtime) -> R) -> R {
-    let Running {
-        id,
-        mut compute,
-        old,
-    } = running;
+    let Running { id, mut compute } = running;
     let if_it_panics = OnDrop(|runtime| runtime.restore(around));
-    let computed = compute(old);
+    let has_changed = compute(id);
     std::mem::forget(if_it_panics);
     let finished = with(|runtime| {
         runtime.restore(around);
-        match runtime.finish(id, compute, computed) {
+        match runtime.finish_or_give_back(id, compute, has_changed) {
             None => Ok(then(runtime)),
             Some(released) => Err((released, then)),
         }
@@ -343,7 +350,10 @@ pub(crate) fn owner() -> Option<NodeId> {
 }
 
 pub(crate) fn on_cleanup(cleanup: impl FnOnce() + 'static) {
-    with(|runtime| runtime.add_cleanup(runtime.context.owner, Box::new(cleanup)));
+    let _unowned = with(|runtime| {
+        let owner = runtime.context.owner;
+        runtime.add_cleanup_or_give_back(owner, Box::new(cleanup))
+    });
 }
 
 pub(crate) fn effects_reading(id: NodeId) -> Option<Vec<NodeId>> {
@@ -370,7 +380,9 @@ fn dispose_owned(id: NodeId) {
     run_cleanups(id);
     releasing(|runtime| {
         runtime.release_owned(id);
-        runtime.forget_contexts(id);
+        if runtime.node(id).is_some() {
+            runtime.forget_contexts(id.index);
+        }
     });
 }
 
@@ -413,22 +425,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_long_lived_scope_does_not_accumulate_disposed_children() {
+    fn what_ends_leaves_the_list_of_its_owner() {
         let mut runtime = Runtime::new();
         let parent = runtime.create(Kind::Scope, None, None);
         runtime.context.owner = parent;
-        let kept = runtime.create(Kind::Signal, None, None);
-        for _ in 0..1024 {
+        let kept = [(); 3].map(|()| {
             let child = runtime.create(Kind::Scope, None, None);
             runtime.release(child);
-        }
-        let owned = &runtime.node(parent).expect("live parent").owned;
-        assert!(owned.len() <= 8, "{} retained child IDs", owned.len());
-        assert_eq!(owned[0], kept);
+            runtime.create(Kind::Signal, None, None)
+        });
+        runtime.release(kept[1]);
+        assert_eq!(runtime.nodes.len(), 4, "the slots are taken again");
         runtime.context.owner = NodeId::NONE;
         let unrelated = runtime.create(Kind::Scope, None, None);
+        assert!(runtime.holds_anything(parent.index));
+        runtime.release(kept[0]);
+        runtime.release(kept[2]);
+        assert!(!runtime.holds_anything(parent.index));
+
+        runtime.context.owner = parent;
+        let last = runtime.create(Kind::Signal, None, None);
         runtime.release(parent);
-        assert!(runtime.node(kept).is_none());
+        assert!(runtime.node(last).is_none());
         assert!(
             runtime.node(unrelated).is_some(),
             "a reused slot has a new owner"

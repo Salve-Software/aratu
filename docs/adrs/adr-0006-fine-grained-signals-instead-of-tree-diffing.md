@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -41,13 +41,16 @@ not with the size of the change. Aratu needs the opposite, for the same reason a
   disposed.
 - **Contexts** (version 1.2). `provide` leaves a value, by its type, in the scope or effect that is
   running; `context` finds the nearest one, going out from owner to owner. It is a lookup and not a
-  dependency: a value that changes is a signal that was provided. A node keeps the index of its
-  owner for it, in room its layout had to spare.
+  dependency: a value that changes is a signal that was provided.
+- **A node takes 64 bytes** (version 1.3), so an effect that runs is in one line of the cache. Who
+  owns whom is in a second column: each node knows its owner and its neighbors in the list of what
+  that owner created, which makes and ends a node with no allocation for the list. A memo writes
+  its value in the place of the last one, as `set` does.
 - **`set` compares** and notifies no one if the value is the same; `update` always notifies.
 
-The tests in `crates/aratu-reactive/src/lib.rs` lock in each rule: the diamond runs the effect once,
-the memo that does not change value does not wake whoever depends on it, the dependency follows the
-branch of the `if` that actually ran.
+The tests in `crates/aratu-reactive/src/tests.rs` lock in each rule: the diamond runs the effect
+once, the memo that does not change value does not wake whoever depends on it, the dependency
+follows the branch of the `if` that actually ran.
 
 ---
 
@@ -74,6 +77,8 @@ branch of the `if` that actually ran.
 
 - In the `tiles` example, flipping a tile runs one closure and re-uploads one quad
 - The Rust compiler stays out of the conversation: closures capture `Copy` handles
+- A read takes 93 instructions, an effect with one read 329, one over a memo 1,193, and a row with a
+  signal, a memo and four effects 7,859 to make and to end (MacBook M4, `--release`)
 
 **Negative:**
 
@@ -84,8 +89,6 @@ branch of the `if` that actually ran.
 - **The same source can appear twice in a node's list**, when the node reads it at two points
   separated by another read. It costs one extra edge and nothing in the semantics.
 - **A single thread.** The runtime is `thread_local`; signals do not cross threads.
-- **A panic inside an effect leaves the runtime stuck**, with the old observer active. No mitigation
-  for now.
 - **An effect that writes to a signal that it itself reads does not run again.** It is on purpose,
   to avoid entering a loop, and it can be surprising.
 
