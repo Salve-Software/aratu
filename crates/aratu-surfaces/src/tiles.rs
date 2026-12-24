@@ -84,6 +84,27 @@ pub(crate) fn pixels_in(area: &Area) -> u64 {
     width * height
 }
 
+pub(crate) fn parts_outside(area: &Area, other: &Area) -> [Area; 4] {
+    let inside = area.within(other);
+    if inside.is_empty() {
+        return [area.clone(), Area::EMPTY, Area::EMPTY, Area::EMPTY];
+    }
+    let rows = |down| Area {
+        across: area.across.clone(),
+        down,
+    };
+    let columns = |across| Area {
+        across,
+        down: inside.down.clone(),
+    };
+    [
+        rows(area.down.start..inside.down.start),
+        rows(inside.down.end..area.down.end),
+        columns(area.across.start..inside.across.start),
+        columns(inside.across.end..area.across.end),
+    ]
+}
+
 fn fitted(content: &Area, cell: &Area) -> Area {
     let [left, top] = cell.origin();
     let grown = |from: i32, start: i32, end: i32| {
@@ -127,7 +148,11 @@ impl<C: Compositor> Tile<C> {
             Content::Nothing => Face::Nothing,
             Content::Plain { area, color } => Face::Color(area, color),
             Content::Painted { area, is_opaque } => {
-                let sheet = self.sheet_for(&area, &damage, context)?;
+                let mut sheet = self.sheet_for(&area, &damage, context)?;
+                for part in parts_outside(&area, &sheet.shown) {
+                    sheet.stale = sheet.stale.around(&part);
+                }
+                sheet.stale = sheet.stale.within(&area);
                 self.face = Face::Sheet(Sheet {
                     shown: area,
                     is_opaque,
@@ -177,7 +202,7 @@ impl<C: Compositor> Tile<C> {
             context.spare.put(back.area.size(), back.buffer);
         }
         for back in &mut self.backs {
-            back.stale = back.stale.around(damage).within(&area);
+            back.stale = back.stale.around(damage).within(&back.shown);
         }
         let compositor = &mut *context.compositor;
         let free = (self.backs.iter().enumerate())
@@ -193,7 +218,7 @@ impl<C: Compositor> Tile<C> {
         let spare = (context.spare).take(area.size(), |buffer| compositor.is_free(buffer));
         Ok(Sheet {
             buffer: spare.map_or_else(|| compositor.create_buffer(area.size()), Ok)?,
-            stale: area.clone(),
+            stale: Area::EMPTY,
             area,
             shown: Area::EMPTY,
             is_opaque: false,

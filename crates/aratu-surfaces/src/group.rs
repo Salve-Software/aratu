@@ -8,7 +8,7 @@ use aratu_scene::Placement;
 use crate::arrangement::{Arrangement, Lead, Span};
 use crate::changes::{Changes, Damage};
 use crate::compositor::{Compositor, GroupPlace};
-use crate::tiles::{SpareBuffers, Tile, pixels_in};
+use crate::tiles::{SpareBuffers, Tile, parts_outside, pixels_in};
 use crate::view::View;
 
 type Member = (u32, Placement);
@@ -180,27 +180,6 @@ fn heirs<C: Compositor>(
         }
     }
     heirs
-}
-
-fn parts_outside(area: &Area, other: &Area) -> [Area; 4] {
-    let inside = area.within(other);
-    if inside.is_empty() {
-        return [area.clone(), Area::EMPTY, Area::EMPTY, Area::EMPTY];
-    }
-    let rows = |down| Area {
-        across: area.across.clone(),
-        down,
-    };
-    let columns = |across| Area {
-        across,
-        down: inside.down.clone(),
-    };
-    [
-        rows(area.down.start..inside.down.start),
-        rows(inside.down.end..area.down.end),
-        columns(area.across.start..inside.across.start),
-        columns(inside.across.end..area.across.end),
-    ]
 }
 
 // Adds what looks different in a group that has other members now, and returns how many pixels of
