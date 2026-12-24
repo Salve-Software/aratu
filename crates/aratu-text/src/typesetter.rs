@@ -31,6 +31,8 @@ impl Typesetter {
     pub(crate) fn choose_fonts(&mut self, content: &mut Content) {
         let style = content.style;
         content.font_style = self.font_style(style);
+        let own = self.fonts.tracking(self.first_font(content), style.size);
+        content.tracking = own + style.letter_spacing_ems();
         content.style_runs.clear();
         if let Some(icon) = content.icon {
             content.style_runs.push(StyleRun {
@@ -114,20 +116,17 @@ impl Typesetter {
         &'a mut self,
         content: &'a Content,
     ) -> (Shaper<'a>, &'a mut ShapedRow) {
-        let size = content.style.size;
-        let letter_spacing = content.style.letter_spacing_ems();
-        let font = self.first_font(content);
         let shaper = Shaper {
             text: &content.text,
-            tracking: self.fonts.tracking(font, size) + letter_spacing,
+            tracking: content.tracking,
             fonts: &mut self.fonts,
             words: &mut self.words,
             styles: &self.styles,
             style_runs: &content.style_runs,
             base_style: content.font_style,
             style_index: content.font_style,
-            size,
-            letter_spacing,
+            size: content.style.size,
+            letter_spacing: content.style.letter_spacing_ems(),
             space: None,
             misses_glyphs: false,
         };

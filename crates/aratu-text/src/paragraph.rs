@@ -32,6 +32,7 @@ pub(crate) struct Content {
     pub(crate) icon: Option<Icon>,
     pub(crate) spans: Vec<(usize, Span)>,
     pub(crate) font_style: u16,
+    pub(crate) tracking: f32,
     pub(crate) style_runs: Vec<StyleRun>,
 }
 
@@ -74,6 +75,7 @@ impl Paragraph {
                 icon: None,
                 spans: Vec::new(),
                 font_style: 0,
+                tracking: 0.0,
                 style_runs: Vec::new(),
             },
             width: None,
