@@ -201,6 +201,7 @@ impl Host {
         inside.culls &= spec.rows.is_none();
         inside.elastic = spec.elastic.then(Elastic::default);
         inside.paged = spec.paged;
+        inside.end = spec.sticks_to_end.then(Box::default);
         inside.position = spec.position;
         let position = spec.position.map(|to| Binding::Position(pane, to));
         bindings.extend(position);

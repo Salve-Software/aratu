@@ -12,6 +12,7 @@ pub(crate) mod detail;
 pub(crate) mod drafts;
 mod dynamic;
 mod elastic;
+mod end_anchor;
 mod end_lag;
 pub(crate) mod environment;
 mod exits;

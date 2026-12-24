@@ -21,8 +21,21 @@ pub(super) struct RowOrigin {
 
 pub(super) struct ListChange {
     count: usize,
-    scrolled: Option<f64>,
+    view: Option<ListView>,
+    shifted: f64,
     removed: Vec<Row>,
+}
+
+#[derive(Clone, Copy)]
+struct ListView {
+    scrolled: f64,
+    above_rows: f64,
+}
+
+impl ListView {
+    fn top(self) -> f64 {
+        self.scrolled - self.above_rows
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -149,6 +162,7 @@ impl Host {
     ) -> KeyUpdate {
         let mut update = KeyUpdate::default();
         let base = self.panes[pane].base;
+        let sticks_to_end = self.panes[pane].end.is_some();
         let Some(rows) = &mut self.panes.all[pane].rows else {
             return update;
         };
@@ -156,11 +170,12 @@ impl Host {
         let count = heights.as_ref().map_or(before, Heights::count);
         let mut stay = rows.mounted.iter().zip(found);
         let is_same = stay.all(|(row, found)| *found == Some(row.shown_index));
-        let is_first = before == 0 && count > 0 && rows.settled;
-        if !is_same || is_first {
+        let moves_all = count != before && (before == 0 || sticks_to_end);
+        if !is_same || (rows.settled && moves_all) {
             let changed = rows.changed.get_or_insert_with(|| ListChange {
                 count: before,
-                scrolled: None,
+                view: None,
+                shifted: 0.0,
                 removed: Vec::new(),
             });
             let mounted = std::mem::take(&mut rows.mounted);
@@ -221,7 +236,9 @@ impl Host {
     pub(super) fn apply_list_changes(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
         for at in 0..self.lists.rekeyed.len() {
             let pane = self.lists.rekeyed[at];
-            let scrolled = self.panes[pane].scrolled;
+            let Some(now) = self.list_view(pane) else {
+                continue;
+            };
             let Some(rows) = &mut self.panes[pane].rows else {
                 continue;
             };
@@ -229,13 +246,15 @@ impl Host {
             let Some(changed) = &mut rows.changed else {
                 continue;
             };
-            let from = *changed.scrolled.get_or_insert(scrolled);
+            let before = *changed.view.get_or_insert(now);
             let removed = std::mem::take(&mut changed.removed);
-            let to = self.anchored_offset(pane, from).max(0.0);
-            if to != scrolled {
-                self.panes[pane].scrolled = to;
+            let to = self.anchored_offset(pane, before).max(0.0);
+            if to != now.scrolled {
+                self.panes[pane].shift_scroll(to - now.scrolled);
+                self.shift_exiting_from(spacer, to - now.scrolled);
                 self.pending.scroll = true;
             }
+            let shifted = to - before.scrolled;
             let mut rows = self.panes[pane].rows.iter().flat_map(|rows| &rows.mounted);
             let spring =
                 rows.find_map(|row| Some(self.exits.layout_animations.get(&row.node)?.model()));
@@ -244,44 +263,72 @@ impl Host {
             }
             for row in removed {
                 self.remove_or_exit(scene, (row.node, row.scope), spacer, wanted);
-                self.shift_exiting(row.node, (to - from) as f32);
+                self.shift_exiting(row.node, shifted);
+            }
+            if let Some(rows) = &mut self.panes[pane].rows
+                && let Some(changed) = &mut rows.changed
+            {
+                changed.shifted = shifted;
             }
         }
     }
 
-    fn anchored_offset(&self, pane: usize, from: f64) -> f64 {
+    fn list_view(&self, pane: usize) -> Option<ListView> {
         let list = &self.panes[pane];
-        let (Some(rows), Some(node), true) = (&list.rows, list.node, from > 0.0) else {
+        let spacer = self.nodes.frames[list.rows.as_ref()?.spacer];
+        Some(ListView {
+            scrolled: list.scrolled,
+            above_rows: f64::from(spacer.y - self.nodes.frames[list.node?].y),
+        })
+    }
+
+    fn anchored_offset(&self, pane: usize, before: ListView) -> f64 {
+        let list = &self.panes[pane];
+        let sticks_to_end = list.end.is_some();
+        let from = before.scrolled;
+        let Some(rows) = list.rows.as_ref().filter(|_| from > 0.0 || sticks_to_end) else {
             return list.scrolled;
         };
-        let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
-        let top = from - above;
+        let anchor = before.top() + list.anchor_depth();
         let matched = self.matched_rows(pane);
         let anchors: Vec<MatchedRow> = longest_increasing(&matched)
             .into_iter()
             .map(|at| matched[at])
             .collect();
         let now = |row: &MatchedRow| rows.heights.offset(row.index, rows.gap);
-        match anchors.iter().rfind(|row| row.origin.offset <= top) {
-            Some(row) => from + now(row) - row.origin.offset,
-            None => anchors.first().map_or(from, |row| now(row) + above),
+        let in_place = |row: &MatchedRow| from + now(row) - row.origin.offset;
+        match (
+            anchors.iter().rfind(|row| row.origin.offset <= anchor),
+            anchors.first(),
+        ) {
+            (Some(row), _) => in_place(row),
+            (None, Some(row)) if sticks_to_end => in_place(row),
+            (None, Some(row)) => now(row) + before.above_rows,
+            (None, None) => from,
         }
     }
 
     pub(super) fn animate_rows(&mut self) {
         for pane in std::mem::take(&mut self.lists.rekeyed) {
             let matched = self.matched_rows(pane);
-            let to = self.panes[pane].scrolled + self.overshoot(pane);
+            let Some(now) = self.list_view(pane) else {
+                continue;
+            };
+            let to = now.top() + self.overshoot(pane);
             let Some(rows) = &mut self.panes[pane].rows else {
                 continue;
             };
             let Some(ListChange {
-                count, scrolled, ..
+                count,
+                view,
+                shifted,
+                ..
             }) = rows.changed.take()
             else {
                 continue;
             };
-            let from = scrolled.unwrap_or(to);
+            let from = view.map_or(to, ListView::top);
+            let (spacer, unshifted) = (rows.spacer, to - from - shifted);
             let offset = |row: &MatchedRow| {
                 let now = rows.heights.offset(row.index, rows.gap) - to;
                 (row.origin.offset - from - now) as f32
@@ -329,6 +376,9 @@ impl Host {
             }
             for (node, offset) in going {
                 self.animate_row(node, offset);
+            }
+            if unshifted != 0.0 {
+                self.shift_exiting_from(spacer, unshifted);
             }
         }
     }

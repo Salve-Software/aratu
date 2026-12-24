@@ -7,6 +7,7 @@ impl Host {
         for at in 0..self.panes.measured.len() {
             let index = self.panes.measured[at];
             let pane = &mut self.panes[index];
+            let depth = pane.anchor_depth();
             let Some(rows) = &mut pane.rows else {
                 continue;
             };
@@ -17,9 +18,9 @@ impl Host {
             if width <= 0.0 {
                 continue;
             }
-            let top = pane.scrolled - f64::from(above);
-            let first = heights.row_at(top, rows.gap);
-            let old_offset = heights.offset(first, rows.gap);
+            let anchor = pane.scrolled - f64::from(above) + depth;
+            let anchored_row = heights.row_at(anchor, rows.gap);
+            let old_offset = heights.offset(anchored_row, rows.gap);
             let measured = rows.measured_width.replace(width);
             let mut changed = measured.is_some_and(|before| before != width);
             if changed {
@@ -34,10 +35,10 @@ impl Host {
                 }
             }
             if changed {
-                if top >= 0.0 && first < heights.count() {
-                    let new_offset = heights.offset(first, rows.gap);
-                    let pitch = heights.offset(first + 1, rows.gap) - new_offset;
-                    pane.scrolled += new_offset + (top - old_offset).min(pitch) - top;
+                if anchor >= 0.0 && anchored_row < heights.count() {
+                    let new_offset = heights.offset(anchored_row, rows.gap);
+                    let pitch = heights.offset(anchored_row + 1, rows.gap) - new_offset;
+                    pane.shift_scroll(new_offset + (anchor - old_offset).min(pitch) - anchor);
                 }
                 self.resize_spacer(index);
             }

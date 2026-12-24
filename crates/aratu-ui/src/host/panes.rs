@@ -9,6 +9,7 @@ use super::box_stretch::BoxStretch;
 use super::culling::PackedItem;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
+use super::end_anchor::EndAnchor;
 use super::end_lag::EndLag;
 use super::flights::Flight;
 use super::indicator::Indicator;
@@ -29,6 +30,7 @@ pub(super) struct Pane {
     pub(super) indicator: Option<Indicator>,
     pub(super) elastic: Option<Elastic>,
     pub(super) lag: Option<EndLag>,
+    pub(super) end: Option<Box<EndAnchor>>,
     pub(super) scrolled: f64,
     pub(super) extent: f64,
     pub(super) base: f64,
@@ -136,6 +138,7 @@ impl Pane {
             indicator: None,
             elastic: None,
             lag: None,
+            end: None,
             scrolled: 0.0,
             extent: 0.0,
             base: 0.0,

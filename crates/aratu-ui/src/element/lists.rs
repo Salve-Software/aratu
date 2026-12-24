@@ -3,7 +3,7 @@
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
-use aratu_layout::Axis;
+use aratu_layout::{Axis, Justify};
 use aratu_reactive::Signal;
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap};
@@ -17,6 +17,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) only_clips: bool,
     pub(crate) elastic: bool,
     pub(crate) paged: bool,
+    pub(crate) sticks_to_end: bool,
     pub(crate) indicator: Option<Rgba>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) rows: Option<RowSpec>,
@@ -37,6 +38,7 @@ impl ScrollSpec {
             only_clips: false,
             elastic: cfg!(target_os = "ios"),
             paged: false,
+            sticks_to_end: false,
             indicator: None,
             position: None,
             rows: None,
@@ -221,7 +223,17 @@ impl Element {
         self
     }
 
-    /// Binds the scroll offset, in points, to a signal, both ways.
+    /// Shows the end of the content first, and follows it as the content grows, until it is scrolled
+    /// away. What is at the end of the view stays there when the view changes size.
+    pub fn stick_to_end(mut self) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.sticks_to_end = true;
+            self.layout.justify = Justify::SafeEnd;
+        }
+        self
+    }
+
+    /// Binds the scroll offset, in points, to a signal, both ways. An offset past the end is the end.
     pub fn position(mut self, position: Signal<f64>) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.position = Some(position);

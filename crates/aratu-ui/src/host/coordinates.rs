@@ -100,12 +100,13 @@ impl Host {
             self.resolve_stretch(index, grown, scale, at_rest);
             return None;
         };
-        let ended = self.panes[index].extent;
+        let before = self.panes[index].scrolled.min(self.panes[index].extent);
         self.refresh_extent(index);
-        let past = self.panes[index].scrolled.min(ended) - self.panes[index].extent;
+        let past = before - self.panes[index].extent;
         if past > 0.0 {
             self.start_lag(index, past);
         }
+        self.follow_end(index, node);
         let frame = self.stretched_box(node, scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
         let pane = &mut self.panes[index];

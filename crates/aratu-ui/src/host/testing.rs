@@ -30,6 +30,14 @@ pub(crate) fn set_culling(on: bool) {
     culling::CULLING.set(on);
 }
 
+pub(crate) fn mounted_rows() -> Vec<usize> {
+    with(|host| {
+        let rows = host.panes.all.iter().filter_map(|pane| pane.rows.as_ref());
+        let rows = rows.flat_map(|rows| &rows.mounted);
+        rows.map(|row| row.shown_index).collect()
+    })
+}
+
 pub(crate) fn rewind_fields() {
     with(Host::rewind_fields);
 }

@@ -49,12 +49,12 @@ struct Page {
     sections: Option<(usize, usize)>,
     story: usize,
     note: String,
-    scrolled: [f64; 4],
+    scrolled: [f64; 5],
 }
 
 #[derive(Clone, Copy)]
 struct Live {
-    scrolled: [Signal<f64>; 4],
+    scrolled: [Signal<f64>; 5],
     note: Signal<String>,
 }
 
@@ -209,6 +209,29 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
         .position(position)
 }
 
+fn talk(page: Signal<Page>, position: Signal<f64>) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let heights = move || {
+        let tall = |entry: &u32| 12.0 + (entry % 4) as f32 * 5.0;
+        page.with(|page| page.entries.iter().map(tall).collect::<Vec<_>>())
+    };
+    let row = move |index: Signal<usize>| {
+        let shown = move || entry(index.get());
+        row()
+            .background(move || COLORS[shown() as usize % 4])
+            .animate_layout(Spring::default())
+            .transition(Transition::fade().offset([0.0, 9.0]))
+            .child(text(move || format!("said {}", shown())).font_size(9.0))
+    };
+    variable_list(heights, row)
+        .keys(entry)
+        .stick_to_end()
+        .height(move || 40.0 + page.get().padding * 4.0)
+        .padding_edges(move || Insets::bottom(page.get().gap))
+        .shrink(0.0)
+        .position(position)
+}
+
 fn viewer(page: Signal<Page>) -> Element {
     let viewed = move || page.with(|page| page.viewed.unwrap_or(0));
     let content = move || {
@@ -273,6 +296,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                 .position(scrolled[1]),
         )
         .child(entries(page, scrolled[3]))
+        .child(talk(page, scrolled[4]))
         .child(column().shrink(0.0).each(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             |shape| *shape,
@@ -293,15 +317,17 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
         .child(viewer(page))
 }
 
-fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 4])>) {
+fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 5])>) {
     testing::set_culling(false);
     for page in pages {
         mounting::reset();
         let live = Live::of(&page);
         let (width, height, scale) = page.size;
+        let from_the_end = page.scrolled[4];
         let page = signal(page);
         let mut scene = Scene::new();
         mount(&mut scene, screen(page, live), width, height, scale);
+        live.scrolled[4].set(from_the_end);
         testing::show_thumbs();
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
@@ -418,7 +444,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "scroll"
         }
         14 | 15 => {
-            let list = random.pick(&[1, 2, 3]);
+            let list = random.pick(&[1, 2, 3, 4]);
             page.scrolled[list] += f64::from(random.below(4_000)) - 1_200.0;
             "scroll rows"
         }
@@ -443,7 +469,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     }
 }
 
-fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 4], random: &mut Random) -> &'static str {
+fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 5], random: &mut Random) -> &'static str {
     if random.below(2) == 0 {
         let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
         fling(random.pick(&scrolled), speed);
@@ -522,7 +548,7 @@ fn compare(
     seed: u32,
     rounds: u32,
     pages: &Sender<Page>,
-    shows: &Receiver<(Vec<[i64; 11]>, [f64; 4])>,
+    shows: &Receiver<(Vec<[i64; 11]>, [f64; 5])>,
 ) -> [usize; 3] {
     let mut random = Random(seed);
     let mut ids = 5;
@@ -539,7 +565,7 @@ fn compare(
         sections: None,
         story: 0,
         note: String::new(),
-        scrolled: [0.0; 4],
+        scrolled: [0.0; 5],
     };
     mounting::reset();
     let page = signal(now.clone());
@@ -565,7 +591,7 @@ fn compare(
             batch(|| {
                 page.set(now.clone());
                 live.note.set(now.note.clone());
-                for at in [0, 1, 3] {
+                for at in [0, 1, 3, 4] {
                     if now.scrolled[at] != before[at] {
                         scrolled[at].set(now.scrolled[at]);
                     }

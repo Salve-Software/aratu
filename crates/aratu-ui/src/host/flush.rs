@@ -241,9 +241,12 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         (shifted, std::mem::take(&mut host.exits.entering))
     });
     shifted.extend(laggards());
-    if !(shifted.is_empty() && coming.is_empty()) {
+    let animates = !(shifted.is_empty() && coming.is_empty());
+    if animates {
         spring_to_rest(&shifted);
         animate_in(coming);
+    }
+    if animates || with(|host| host.pending.lifted) {
         placed += with(|host| host.flush(scene, width, height, scale));
     }
     if start_flights(scene) {
