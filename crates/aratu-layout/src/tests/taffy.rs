@@ -98,7 +98,7 @@ fn taffy_style(style: &Style) -> taffy::Style {
         justify_content: match style.justify {
             Justify::Start => JustifyContent::FLEX_START,
             Justify::Center => JustifyContent::CENTER,
-            Justify::End => JustifyContent::FLEX_END,
+            Justify::End | Justify::SafeEnd => JustifyContent::FLEX_END,
             Justify::Between => JustifyContent::SPACE_BETWEEN,
             Justify::Around => JustifyContent::SPACE_AROUND,
             Justify::Evenly => JustifyContent::SPACE_EVENLY,

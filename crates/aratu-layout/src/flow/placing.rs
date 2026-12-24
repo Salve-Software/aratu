@@ -35,7 +35,7 @@ impl InsetArea {
         let side = if is_free && axis == style.direction as usize {
             match style.justify {
                 Justify::Start | Justify::Between => Align::Start,
-                Justify::End => Align::End,
+                Justify::End | Justify::SafeEnd => Align::End,
                 _ => Align::Center,
             }
         } else if is_free {

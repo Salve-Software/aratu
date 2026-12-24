@@ -431,6 +431,7 @@ pub(super) fn justify_offsets(justify: Justify, free: f32, count: usize) -> (f32
         Justify::Start => (0.0, 0.0),
         Justify::Center => (free / 2.0, 0.0),
         Justify::End => (free, 0.0),
+        Justify::SafeEnd => (open, 0.0),
         Justify::Between if count < 2.0 => (0.0, 0.0),
         Justify::Between => (0.0, open / (count - 1.0)),
         Justify::Around => (open / count / 2.0, open / count),

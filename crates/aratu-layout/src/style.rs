@@ -62,13 +62,15 @@ pub enum Align {
     Baseline,
 }
 
-/// How children are distributed on the main axis when there is room left.
+/// How children are distributed on the main axis when there is room left. Those that do not fit go
+/// past the start with `End`, and past the end with `SafeEnd`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Justify {
     #[default]
     Start,
     Center,
     End,
+    SafeEnd,
     Between,
     Around,
     Evenly,
