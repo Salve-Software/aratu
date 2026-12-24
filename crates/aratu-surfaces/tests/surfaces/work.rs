@@ -1,6 +1,6 @@
 //! What a frame draws, counted in pixels, and what it tells the compositor.
 
-use aratu_scene::{QuadStyle, Rect, Rgba};
+use aratu_scene::{Image, ImageStyle, QuadStyle, Rect, Rgba, TexelRegion};
 use aratu_surfaces::{Compositor, tile_size};
 
 use crate::screen::Counts;
@@ -120,6 +120,31 @@ fn a_row_that_changes_is_drawn_alone() {
         assert!(work.pixels <= row, "{} pixels for {row}", work.pixels);
         assert_eq!((told.shown, told.buffers), (1, 0), "two buffers take turns");
     }
+}
+
+#[test]
+fn a_line_that_is_written_in_a_picture_is_drawn_alone() {
+    let mut window = Window::new();
+    let page = window.add_page();
+    let image = Image::new(200, 100, vec![0; 200 * 100 * 4]).expect("four bytes a texel");
+    let image = window.scene.images.insert(image);
+    let style = ImageStyle::new(image.slot(), [0, 0, 200, 100]);
+    let rect = Rect::new(20.0, 10.0, 200.0, 100.0);
+    window.scene[page].pictures.insert(rect, style);
+    window.frame();
+    let mut drawn = Vec::new();
+    for step in 0..12 {
+        let region = TexelRegion::from([step * 15, 40, 12, 6]);
+        let row = [200, 0, 0, 255].repeat(12);
+        assert!(window.scene.images.update(image, region, [&row[..]; 6]));
+        drawn.push(window.frame().0.pixels);
+    }
+    let last_two = (12 + 15 + 2) * (6 + 2);
+    let is_small = |pixels: &u64| *pixels <= last_two;
+    assert!(
+        drawn[1..].iter().all(is_small),
+        "two buffers take turns: {drawn:?}"
+    );
 }
 
 #[test]

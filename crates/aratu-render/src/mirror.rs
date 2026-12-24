@@ -143,8 +143,8 @@ impl SceneMirror {
         &self.atlas
     }
 
-    /// Takes a message, and tells `changed` what each slot that is other had and what it has now,
-    /// with the index of its layer. A picture is other also when its image is.
+    /// Takes a message, and tells `changed` what each slot that is other had and has now, with the
+    /// index of its layer. A picture is other where its image is.
     pub fn apply(
         &mut self,
         message: &SceneChanges,
@@ -192,7 +192,9 @@ impl SceneMirror {
         for slot in message.removed_images() {
             if let Some(image) = self.images.get_mut(*slot as usize) {
                 *image = None;
-                self.each_picture_of(*slot, &mut changed);
+                self.each_picture_of(*slot, |index, rect, style| {
+                    changed(index, rect, SlotStyle::Picture(style));
+                });
             }
         }
         for (slot, image) in message.images() {
@@ -201,16 +203,30 @@ impl SceneMirror {
                 self.images.resize(at + 1, None);
             }
             self.images[at] = Some(image.clone());
-            self.each_picture_of(*slot, &mut changed);
+            self.each_picture_of(*slot, |index, rect, style| {
+                changed(index, rect, SlotStyle::Picture(style));
+            });
+        }
+        for change in message.image_changes() {
+            let image = self.images.get_mut(change.slot as usize);
+            let Some(image) = image.and_then(Option::as_mut) else {
+                continue;
+            };
+            let rows = change.rows.chunks_exact(change.region.width as usize * 4);
+            image.write(change.region, rows);
+            self.each_picture_of(change.slot, |index, rect, style| {
+                let part = style.place_of(change.region, rect);
+                changed(index, part, SlotStyle::Picture(style));
+            });
         }
     }
 
-    fn each_picture_of(&self, image: u32, visit: &mut impl FnMut(usize, Rect, SlotStyle)) {
+    fn each_picture_of(&self, image: u32, mut visit: impl FnMut(usize, Rect, ImageStyle)) {
         for (index, layer) in self.layers.iter().enumerate() {
             let Columns { rects, styles, .. } = &layer.pictures;
             for (rect, style) in rects.iter().zip(styles) {
                 if style.image == image {
-                    visit(index, *rect, SlotStyle::Picture(*style));
+                    visit(index, *rect, *style);
                 }
             }
         }

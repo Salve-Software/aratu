@@ -143,6 +143,19 @@ impl<G: Gpu> GpuMemory<G> {
         self.gpu.upload_texels(&mut held.texture, region, rows)
     }
 
+    fn refill(
+        &mut self,
+        held: &mut HeldTexture<G::Texture>,
+        region: TexelRegion,
+        rows: &[u8],
+    ) -> Result<(), G::Error> {
+        if !self.gpu.is_in_flight(held.used) {
+            return self.fill(held, region, rows);
+        }
+        held.used = self.gpu.next_frame();
+        self.gpu.stage_texels(&mut held.texture, region, rows)
+    }
+
     fn trim(&mut self) {
         let gpu = &self.gpu;
         self.retired.retain(|(used, _)| gpu.is_in_flight(*used));
@@ -173,6 +186,11 @@ impl<T> Textures<T> {
                 self.images.resize_with(at + 1, || None);
             }
             self.images[at] = Some(Self::upload_image(memory, image)?);
+        }
+        for change in changes.image_changes() {
+            if let Some(held) = self.image(change.slot) {
+                memory.refill(held, change.region, change.rows)?;
+            }
         }
         let Some(part) = changes.atlas() else {
             return Ok(());

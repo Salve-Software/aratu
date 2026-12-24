@@ -171,6 +171,14 @@ pub trait Gpu {
         rows: &[u8],
     ) -> Result<(), Self::Error>;
 
+    /// Uploads texels from the next frame, after the frames that still sample them.
+    fn stage_texels(
+        &mut self,
+        texture: &mut Self::Texture,
+        region: TexelRegion,
+        rows: &[u8],
+    ) -> Result<(), Self::Error>;
+
     /// Runs a render pass that clears the target, after the writes left for this frame.
     fn render_pass(
         &mut self,

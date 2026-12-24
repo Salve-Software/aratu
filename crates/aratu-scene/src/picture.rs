@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 
 use crate::quad::Rounding;
-use crate::{Corners, Rect, Store};
+use crate::{Corners, Rect, Store, TexelRegion};
 
 const KEEPS_PROPORTIONS: u16 = 1 << 8;
 
@@ -67,6 +67,24 @@ impl ImageStyle {
         ]
     }
 
+    /// Returns where a region of the image shows in the box of a picture, with the texels that are
+    /// blended with it.
+    pub fn place_of(&self, region: TexelRegion, rect: Rect) -> Rect {
+        if self.rounding.has_flag(KEEPS_PROPORTIONS) {
+            return rect;
+        }
+        let [x, y, width, height] = self.source.map(f32::from);
+        let side = |start: u32, length: u32, first: f32, count: f32, low: f32, drawn: f32| {
+            let texel = drawn / count;
+            let edge = |at: f32| low + ((at - first) * texel).clamp(0.0, drawn);
+            let start = start as f32;
+            (edge(start - 1.0), edge(start + length as f32 + 1.0))
+        };
+        let (left, right) = side(region.x, region.width, x, width, rect.x, rect.w);
+        let (top, bottom) = side(region.y, region.height, y, height, rect.y, rect.h);
+        Rect::new(left, top, right - left, bottom - top)
+    }
+
     pub fn corner_radius(&self) -> f32 {
         self.rounding.corner_radius()
     }
@@ -108,5 +126,25 @@ impl Store<ImageStyle> {
     /// Collects the runs in slot order, without the empty slots.
     pub fn runs(&self, runs: &mut Vec<PictureRun>) {
         PictureRun::collect(&self.rects, &self.styles, runs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_region_of_an_image_shows_in_a_part_of_its_picture() {
+        let rect = Rect::new(100.0, 50.0, 40.0, 20.0);
+        let whole = ImageStyle::new(0, [0, 0, 80, 40]);
+        let region = TexelRegion::from([20, 10, 8, 6]);
+        let shown = whole.place_of(region, rect);
+        assert_eq!(shown, Rect::new(109.5, 54.5, 5.0, 4.0));
+        let edge = whole.place_of(TexelRegion::from([0, 0, 80, 1]), rect);
+        assert_eq!(edge, Rect::new(100.0, 50.0, 40.0, 1.0));
+
+        let cut = ImageStyle::new(0, [40, 0, 40, 40]);
+        assert_eq!(cut.place_of(region, rect).w, 0.0);
+        assert_eq!(whole.keeps_proportions().place_of(region, rect), rect);
     }
 }

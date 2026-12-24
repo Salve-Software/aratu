@@ -2,7 +2,7 @@
 
 use aratu_scene::{
     Atlas, GlyphId, GlyphStyle, ImageId, LayerId, PictureId, Placement, QuadId, QuadStyle, Rect,
-    Rgba, Scene, Transform,
+    Rgba, Scene, TexelRegion, Transform,
 };
 
 use super::pictures::{insert_image, quadrant_image, whole};
@@ -154,7 +154,8 @@ fn rebuild(scene: &Scene) -> Scene {
     let all = copy.atlas.allocate(width, height).expect("as large");
     let texels = scene.atlas.texels().rows(all.into()).flatten();
     copy.atlas.write(all, &texels.copied().collect::<Vec<_>>());
-    copy.images.insert(quadrant_image(255));
+    let (_, image) = scene.images.slot(0).expect("the image");
+    copy.images.insert(image.clone());
     for id in scene.order() {
         let (from, to) = (&scene[*id], copy.push_layer());
         let to = &mut copy[to];
@@ -198,11 +199,20 @@ pub fn random_changes_look_as_if_drawn_anew<S: TestBackend>() {
         let mut scene = Scene::new();
         scene.atlas = Atlas::new(256, 64);
         let mut letters = rasterize_letters(&mut scene);
-        let image = insert_image::<S>(&mut scene, 255);
+        let image = if seed % 2 == 0 {
+            insert_image::<S>(&mut scene, 255)
+        } else {
+            scene.images.insert(quadrant_image(255))
+        };
         let mut layers = Vec::new();
         for round in 0..60 {
             for _ in 0..=random.below(6) {
                 change_at_random(&mut scene, &mut layers, &mut letters, image, &mut random);
+            }
+            if random.below(3) == 0 {
+                let region = TexelRegion::from([random.below(4) as u16, 2, 4, 3]);
+                let row = [random.color().0; 4];
+                scene.images.update(image, region, [row.as_flattened(); 3]);
             }
             stage.sync(&mut scene);
             let shot = stage.screenshot(WHITE);

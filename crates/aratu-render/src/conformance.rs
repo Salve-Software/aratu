@@ -166,6 +166,7 @@ macro_rules! conformance_tests {
             a_translucent_image_blends_with_what_is_below
             an_image_is_uploaded_once_and_a_move_is_one_rect
             a_picture_of_a_removed_image_draws_nothing
+            an_image_that_changes_in_part_is_sent_in_part
             a_removed_picture_gets_no_size_from_the_stretch_of_its_layer
             a_picture_is_cut_anew_where_its_layer_changes_its_shape
             a_picture_is_cut_along_the_track_of_its_layer

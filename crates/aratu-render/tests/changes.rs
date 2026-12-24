@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_render::{ChangeTracker, SceneChanges, StoreChange, SyncStats, Viewport};
 use aratu_scene::{
     Atlas, GlyphStyle, Image, ImageStyle, Layer, LayerId, NativeViewFrame, PAGE_SLOTS, PictureRun,
-    Placement, QuadStyle, Rect, Rgba, Scene, Store, Track,
+    Placement, QuadStyle, Rect, Rgba, Scene, Store, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -106,6 +106,11 @@ impl Mirror {
             }
             let before = self.images[at].replace(image.clone());
             assert!(before.is_none(), "slot {slot} is sent once");
+        }
+        for change in changes.image_changes() {
+            let image = self.images[change.slot as usize].as_mut();
+            let rows = change.rows.chunks_exact(change.region.width as usize * 4);
+            assert!(image.expect("it was sent").write(change.region, rows));
         }
         if let Some(part) = changes.atlas() {
             let (width, height) = part.size;
@@ -227,7 +232,7 @@ fn change_at_random(
 ) {
     let many = layers.len() as u32;
     let at = random.below(many.max(1)) as usize;
-    match random.below(17) {
+    match random.below(19) {
         0 | 1 if many < 9 => {
             let below = random.pick(scene.order());
             let id = scene.insert_layer(below);
@@ -235,8 +240,23 @@ fn change_at_random(
         }
         2 if many > 3 => scene.remove_layer(layers.swap_remove(at).0),
         3 => {
-            let image = Image::new(1, 1, [random.below(256) as u8; 4]).expect("a texel");
+            let texels = [random.below(256) as u8; 3 * 2 * 4];
+            let image = Image::new(3, 2, texels).expect("four bytes a texel");
             images.push(scene.images.insert(image));
+        }
+        17 | 18 if !images.is_empty() => {
+            let image = random.pick(images).expect("an image");
+            let [x, y] = [random.below(3), random.below(2)];
+            let (width, height) = (1 + random.below(3 - x), 1 + random.below(2 - y));
+            let region = TexelRegion {
+                x,
+                y,
+                width,
+                height,
+            };
+            let row = [random.below(256) as u8; 3 * 4];
+            let row = &row[..width as usize * 4];
+            assert!(scene.images.update(image, region, [row; 2]));
         }
         4 if images.len() > 3 => {
             let gone = images.swap_remove(random.below(images.len() as u32) as usize);

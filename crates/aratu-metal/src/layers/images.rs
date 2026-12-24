@@ -62,6 +62,12 @@ impl ImageSurfaces {
         })
     }
 
+    pub(super) fn forget(&mut self, image: u32) {
+        if let Some(surface) = self.0.get_mut(image as usize) {
+            *surface = None;
+        }
+    }
+
     fn surface(&mut self, image: u32, images: &Images) -> Option<&ImageSurface> {
         let slot = image as usize;
         let current = images.slot(image);

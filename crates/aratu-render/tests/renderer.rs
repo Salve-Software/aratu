@@ -105,6 +105,26 @@ struct Write {
     bytes: Vec<u8>,
 }
 
+impl Sheet {
+    fn writes(&self, region: TexelRegion, rows: &[u8]) -> impl Iterator<Item = Write> {
+        let row = region.width as usize * self.each;
+        assert_eq!(rows.len(), row * region.height as usize);
+        let rows = (region.y as usize..).zip(rows.chunks_exact(row));
+        rows.map(move |(y, texels)| Write {
+            columns: Rc::clone(&self.texels),
+            at: ((y * self.width + region.x as usize) * self.each) as u64,
+            bytes: texels.to_vec(),
+        })
+    }
+}
+
+impl Write {
+    fn run(&self) {
+        let at = self.at as usize;
+        self.columns.borrow_mut()[at..at + self.bytes.len()].copy_from_slice(&self.bytes);
+    }
+}
+
 #[derive(Default)]
 struct Fake {
     given: u64,
@@ -118,10 +138,7 @@ struct Fake {
 impl Fake {
     fn run(&mut self) {
         let (writes, draws) = self.frames.pop_front().expect("a frame");
-        for write in writes {
-            let at = write.at as usize;
-            write.columns.borrow_mut()[at..at + write.bytes.len()].copy_from_slice(&write.bytes);
-        }
+        writes.iter().for_each(Write::run);
         let mut shown = Vec::new();
         for draw in draws {
             draw.run(&mut shown);
@@ -199,12 +216,25 @@ impl Gpu for Fake {
         region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), ()> {
-        let row = region.width as usize * sheet.each;
-        assert_eq!(rows.len(), row * region.height as usize);
-        for (y, texels) in (region.y as usize..).zip(rows.chunks_exact(row)) {
-            let at = (y * sheet.width + region.x as usize) * sheet.each;
-            sheet.texels.borrow_mut()[at..at + row].copy_from_slice(texels);
+        for draw in self.frames.iter().flat_map(|(_, draws)| draws) {
+            let sampled = draw
+                .sheet
+                .as_ref()
+                .filter(|_| draw.shader == Shader::Picture);
+            let is_same = |sampled: &Sheet| Rc::ptr_eq(&sampled.texels, &sheet.texels);
+            assert!(!sampled.is_some_and(is_same), "it is sampled");
         }
+        sheet.writes(region, rows).for_each(|write| write.run());
+        Ok(())
+    }
+
+    fn stage_texels(
+        &mut self,
+        sheet: &mut Sheet,
+        region: TexelRegion,
+        rows: &[u8],
+    ) -> Result<(), ()> {
+        self.waiting.extend(sheet.writes(region, rows));
         Ok(())
     }
 
@@ -398,10 +428,19 @@ impl Screen {
         }
     }
 
+    fn change_an_image(&mut self) {
+        let image = self.images[self.random.below(self.images.len())];
+        let (x, y) = (self.random.below(2) as u16, self.random.below(2) as u16);
+        let region = TexelRegion::from([x, y, 2 - x, 2 - y]);
+        let row = [self.random.color(), self.random.color()].map(|color| color.0);
+        let row = &row.as_flattened()[..region.width as usize * 4];
+        assert!(self.scene.images.update(image, region, [row; 2]));
+    }
+
     fn change(&mut self) {
         let layer = self.layers[self.random.below(self.layers.len())];
         let rect = self.random.rect();
-        match self.random.below(16) {
+        match self.random.below(18) {
             0..=3 => {
                 for _ in 0..=self.random.below(60) {
                     let (rect, style) = (self.random.rect(), self.random.style());
@@ -486,6 +525,7 @@ impl Screen {
                 self.layers.retain(|id| *id != layer);
                 self.layers.push(self.scene.push_layer());
             }
+            16 | 17 if !self.images.is_empty() => self.change_an_image(),
             _ => {
                 let cut = self.random.below(4) as f32 / 4.0;
                 let clip = Rect::new(0.0, 0.0, SIDE, SIDE - 1.0 + cut);

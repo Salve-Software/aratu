@@ -5,6 +5,8 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
+use crate::TexelRegion;
+
 /// The pixels of an image in memory that the system's compositor or the GPU reads in place.
 pub trait SharedPixels: Any + Send + Sync {
     /// Copies them as `Image::new` takes them.
@@ -82,6 +84,39 @@ impl Image {
         }
     }
 
+    /// Iterates over the rows of a region, unless the pixels are shared with the system.
+    pub fn rows(&self, region: TexelRegion) -> Option<impl Iterator<Item = &[u8]>> {
+        let Pixels::Own(pixels) = &self.pixels else {
+            return None;
+        };
+        let (first, length) = (region.x as usize * 4, region.width as usize * 4);
+        let rows = pixels.chunks_exact(self.width as usize * 4);
+        let rows = rows.skip(region.y as usize).take(region.height as usize);
+        Some(rows.map(move |row| &row[first..first + length]))
+    }
+
+    /// Replaces the rows of a region, but not in the copies of this image. Returns whether it
+    /// could: not if the pixels are shared with the system or the region goes past them.
+    pub fn write<'a>(
+        &mut self,
+        region: TexelRegion,
+        rows: impl IntoIterator<Item = &'a [u8]>,
+    ) -> bool {
+        let Pixels::Own(pixels) = &mut self.pixels else {
+            return false;
+        };
+        if !region.is_within([self.width, self.height]) {
+            return false;
+        }
+        let (first, length) = (region.x as usize * 4, region.width as usize * 4);
+        let kept = Arc::make_mut(pixels).chunks_exact_mut(self.width as usize * 4);
+        let kept = kept.skip(region.y as usize).take(region.height as usize);
+        for (kept, row) in kept.zip(rows) {
+            kept[first..first + length].copy_from_slice(row);
+        }
+        true
+    }
+
     /// Returns where the pixels are, which images that have the same ones tell alike.
     pub fn address(&self) -> usize {
         match &self.pixels {
@@ -125,6 +160,7 @@ pub struct Images {
     generations: Vec<u32>,
     free: Vec<u32>,
     removals: u64,
+    updates: Vec<(u32, TexelRegion)>,
     bytes: usize,
 }
 
@@ -147,6 +183,7 @@ impl Images {
 
     pub fn remove(&mut self, id: ImageId) -> Option<Image> {
         self.get(id)?;
+        self.updates.retain(|(slot, _)| *slot != id.slot);
         let slot = id.slot as usize;
         let image = self.slots[slot].take()?;
         self.bytes -= image.byte_len();
@@ -154,6 +191,38 @@ impl Images {
         self.free.push(id.slot);
         self.removals += 1;
         Some(image)
+    }
+
+    /// Replaces the rows of a region of an image. The backends get only that part again. Returns
+    /// whether it could, as `Image::write`.
+    pub fn update<'a>(
+        &mut self,
+        id: ImageId,
+        region: TexelRegion,
+        rows: impl IntoIterator<Item = &'a [u8]>,
+    ) -> bool {
+        if self.get(id).is_none() {
+            return false;
+        }
+        let image = self.slots[id.slot as usize].as_mut();
+        if !image.is_some_and(|image| image.write(region, rows)) {
+            return false;
+        }
+        let mut updates = self.updates.iter_mut();
+        match updates.find(|(slot, _)| *slot == id.slot) {
+            Some((_, updated)) => *updated = updated.around(region),
+            None => self.updates.push((id.slot, region)),
+        }
+        true
+    }
+
+    /// Returns the regions updated since the last call, with the slots of their images.
+    pub fn take_updates(&mut self) -> Vec<(u32, TexelRegion)> {
+        std::mem::take(&mut self.updates)
+    }
+
+    pub(crate) fn is_dirty(&self) -> bool {
+        !self.updates.is_empty()
     }
 
     pub fn get(&self, id: ImageId) -> Option<&Image> {
@@ -260,6 +329,55 @@ mod tests {
         assert_eq!(images.bytes(), 16);
         assert_eq!(images.len(), 1);
         assert!(images.get(small).is_some());
+    }
+
+    #[test]
+    fn an_update_changes_its_region_and_not_the_copies() {
+        let mut images = Images::default();
+        let id = images.insert(opaque(4, 3));
+        let copy = images.get(id).expect("an image").clone();
+        let region = |x, y, width, height| TexelRegion {
+            x,
+            y,
+            width,
+            height,
+        };
+        let rows = [&[1; 8][..], &[2; 8][..]];
+        assert!(images.update(id, region(1, 1, 2, 2), rows));
+        let image = images.get(id).expect("an image");
+        let around: Vec<_> = image.rows(region(0, 0, 4, 3)).expect("rows").collect();
+        assert_eq!(around[0], [255; 16]);
+        assert_eq!(around[1][..4], [255; 4]);
+        assert_eq!(around[1][4..12], [1; 8]);
+        assert_eq!(around[2][4..], [[2; 4], [2; 4], [255; 4]].concat());
+        assert_eq!(copy, opaque(4, 3));
+
+        assert!(images.update(id, region(3, 0, 1, 1), [&[3; 4][..]]));
+        assert_eq!(images.take_updates(), [(id.slot(), region(1, 0, 3, 3))]);
+        assert!(!images.is_dirty());
+    }
+
+    #[test]
+    fn an_image_that_is_shared_or_too_small_or_gone_is_not_updated() {
+        struct Elsewhere;
+
+        impl SharedPixels for Elsewhere {
+            fn copy(&self) -> Vec<u8> {
+                vec![7; 16]
+            }
+        }
+
+        let mut images = Images::default();
+        let shared = images.insert(Image::shared(2, 2, Arc::new(Elsewhere)));
+        let own = images.insert(opaque(2, 2));
+        let texel = TexelRegion::from([1, 1, 1, 1]);
+        assert!(!images.update(shared, texel, [&[0; 4][..]]));
+        let past = TexelRegion::from([1, 1, 2, 1]);
+        assert!(!images.update(own, past, [&[0; 8][..]]));
+        assert!(images.update(own, texel, [&[0; 4][..]]));
+        images.remove(own);
+        assert!(!images.update(own, texel, [&[0; 4][..]]));
+        assert!(images.take_updates().is_empty());
     }
 
     #[test]

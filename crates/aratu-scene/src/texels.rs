@@ -16,6 +16,28 @@ pub struct TexelRegion {
     pub height: u32,
 }
 
+impl TexelRegion {
+    /// Returns the region around this one and another.
+    pub fn around(self, other: Self) -> Self {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let right = (self.x + self.width).max(other.x + other.width);
+        let bottom = (self.y + self.height).max(other.y + other.height);
+        Self {
+            x,
+            y,
+            width: right - x,
+            height: bottom - y,
+        }
+    }
+
+    pub(crate) fn is_within(self, [width, height]: [u32; 2]) -> bool {
+        let is_inside = |start: u32, length: u32, side: u32| {
+            start.checked_add(length).is_some_and(|end| end <= side)
+        };
+        is_inside(self.x, self.width, width) && is_inside(self.y, self.height, height)
+    }
+}
+
 impl From<[u16; 4]> for TexelRegion {
     fn from(region: [u16; 4]) -> Self {
         let [x, y, width, height] = region.map(u32::from);

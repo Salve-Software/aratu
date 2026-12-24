@@ -14,7 +14,7 @@ mod sight;
 use std::rc::Rc;
 
 use aratu_render::{FrameStart, SyncStats, WindowRenderer};
-use aratu_scene::{Atlas, Images, Layer, Rgba, Scene};
+use aratu_scene::{Atlas, Images, Layer, Rgba, Scene, TexelRegion};
 use objc2::rc::Retained;
 use objc2_core_foundation::CGRect;
 use objc2_quartz_core::{CALayer, CATransaction};
@@ -124,8 +124,9 @@ impl LayerTree {
         }
         self.begin_text(&mut scene.atlas);
         let reordered = self.sync_order(scene);
+        let updates = scene.images.take_updates();
         let (layers, atlas, images) = scene.split_mut();
-        self.reload_images(layers, images);
+        self.reload_images(layers, images, &updates);
 
         let mut resources = Resources {
             root: &self.root,
@@ -204,9 +205,12 @@ impl LayerTree {
         reordered
     }
 
-    fn reload_images(&mut self, layers: &[Layer], images: &Images) {
-        if images.removals() == self.image_removals {
+    fn reload_images(&mut self, layers: &[Layer], images: &Images, updates: &[(u32, TexelRegion)]) {
+        if images.removals() == self.image_removals && updates.is_empty() {
             return;
+        }
+        for (slot, _) in updates {
+            self.images.forget(*slot);
         }
         self.image_removals = images.removals();
         for (shown, layer) in self.layers.iter().zip(layers) {

@@ -292,6 +292,15 @@ impl aratu_render::Gpu for WgpuApi {
         Ok(())
     }
 
+    fn stage_texels(
+        &mut self,
+        texture: &mut Texture,
+        region: TexelRegion,
+        rows: &[u8],
+    ) -> Result<(), Infallible> {
+        self.upload_texels(texture, region, rows)
+    }
+
     fn render_pass(
         &mut self,
         target: &wgpu::TextureView,

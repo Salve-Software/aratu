@@ -10,11 +10,11 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLBlendFactor, MTLBuffer, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
-    MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction, MTLOrigin, MTLPixelFormat,
-    MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder, MTLRenderPassDescriptor,
-    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect, MTLSize, MTLStorageMode,
-    MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
+    MTLBlendFactor, MTLBlitCommandEncoder, MTLBuffer, MTLClearColor, MTLCommandBuffer,
+    MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLIndexType, MTLLibrary, MTLLoadAction,
+    MTLOrigin, MTLPixelFormat, MTLPrimitiveType, MTLRegion, MTLRenderCommandEncoder,
+    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLScissorRect,
+    MTLSize, MTLStorageMode, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
 };
 
 use crate::columns::Columns;
@@ -187,11 +187,57 @@ pub(crate) struct Texture {
     bytes_per_texel: usize,
 }
 
+struct TexelCopy {
+    from: Buffer,
+    into: Retained<ProtocolObject<dyn MTLTexture>>,
+    region: MTLRegion,
+    bytes_per_row: usize,
+}
+
+fn copy_texels(copies: &[TexelCopy], commands: &Commands) {
+    let Some(encoder) = commands.blitCommandEncoder() else {
+        return;
+    };
+    for copy in copies {
+        let MTLRegion { origin, size } = copy.region;
+        // SAFETY: the buffer has all the rows of the region, which is in the texture. The commands
+        // keep both.
+        unsafe {
+            encoder.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                &copy.from,
+                0,
+                copy.bytes_per_row,
+                copy.bytes_per_row * size.height,
+                size,
+                &copy.into,
+                0,
+                0,
+                origin,
+            );
+        }
+    }
+    encoder.endEncoding();
+}
+
+fn metal_region(region: TexelRegion) -> MTLRegion {
+    let [x, y, width, height] =
+        [region.x, region.y, region.width, region.height].map(|side| side as usize);
+    MTLRegion {
+        origin: MTLOrigin { x, y, z: 0 },
+        size: MTLSize {
+            width,
+            height,
+            depth: 1,
+        },
+    }
+}
+
 pub(crate) struct MetalGpu {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     pipelines: Pipelines,
     index_buffer: Buffer,
     frames: FramesInFlight,
+    copies: Vec<TexelCopy>,
 }
 
 impl MetalGpu {
@@ -205,6 +251,7 @@ impl MetalGpu {
             pipelines,
             index_buffer,
             frames: FramesInFlight::default(),
+            copies: Vec::new(),
         })
     }
 }
@@ -275,18 +322,10 @@ impl aratu_render::Gpu for MetalGpu {
         region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), Error> {
-        let [x, y, width, height] =
-            [region.x, region.y, region.width, region.height].map(|side| side as usize);
-        let row = width * texture.bytes_per_texel;
-        assert!(rows.len() >= row * height, "rows for all of the region");
-        let part = MTLRegion {
-            origin: MTLOrigin { x, y, z: 0 },
-            size: MTLSize {
-                width,
-                height,
-                depth: 1,
-            },
-        };
+        let part = metal_region(region);
+        let row = part.size.width * texture.bytes_per_texel;
+        let bytes = row * part.size.height;
+        assert!(rows.len() >= bytes, "rows for all of the region");
         // SAFETY: `rows` holds as many rows as the region has, packed, which is what Metal reads.
         unsafe {
             let from = NonNull::from(rows).cast();
@@ -296,12 +335,32 @@ impl aratu_render::Gpu for MetalGpu {
         Ok(())
     }
 
+    fn stage_texels(
+        &mut self,
+        texture: &mut Texture,
+        region: TexelRegion,
+        rows: &[u8],
+    ) -> Result<(), Error> {
+        let from = shared_buffer(&self.device, rows.len())?;
+        write(&from, 0, rows);
+        self.copies.push(TexelCopy {
+            from,
+            into: texture.texture.clone(),
+            region: metal_region(region),
+            bytes_per_row: region.width as usize * texture.bytes_per_texel,
+        });
+        Ok(())
+    }
+
     fn render_pass(
         &mut self,
         target: &Target,
         clear: Rgba,
         draw: impl FnOnce(&mut PassEncoder<'_>),
     ) -> Result<(), Error> {
+        if !self.copies.is_empty() {
+            copy_texels(&std::mem::take(&mut self.copies), &target.commands);
+        }
         let frame = self.frames.next_frame();
         self.frames.commands.push_back(target.commands.clone());
 

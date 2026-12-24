@@ -46,7 +46,15 @@ pub struct SceneChanges {
     shown: Vec<PictureRun>,
     gone: Vec<u32>,
     images: Vec<(u32, Image)>,
+    patches: Vec<ImagePatch>,
+    texels: Vec<u8>,
     atlas: Option<AtlasPart>,
+}
+
+struct ImagePatch {
+    slot: u32,
+    region: TexelRegion,
+    texels: Range<usize>,
 }
 
 struct LayerPart {
@@ -105,6 +113,13 @@ pub struct RunChange<'a, S> {
     pub styles: &'a [S],
 }
 
+/// A changed region of an image that was sent before, in rows.
+pub struct ImageChange<'a> {
+    pub slot: u32,
+    pub region: TexelRegion,
+    pub rows: &'a [u8],
+}
+
 /// A changed region of the glyph atlas; `fresh` when the atlas was replaced.
 pub struct AtlasChange<'a> {
     pub size: (u32, u32),
@@ -130,6 +145,9 @@ impl ChangeTracker {
         (changes.order).extend(scene.order().iter().map(|id| id.index() as u32));
 
         let removed = self.collect_removed_images(&scene.images, changes);
+        for (slot, region) in scene.images.take_updates() {
+            self.collect_updated_image(&scene.images, (slot, region), changes, &mut stats);
+        }
         let (layers, _, images) = scene.split_mut();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {
@@ -208,6 +226,7 @@ impl ChangeTracker {
             {
                 continue;
             }
+            changes.patches.retain(|patch| patch.slot != slot);
             match changes
                 .images
                 .iter()
@@ -218,6 +237,38 @@ impl ChangeTracker {
             }
         }
         true
+    }
+
+    fn collect_updated_image(
+        &self,
+        images: &Images,
+        (slot, region): (u32, TexelRegion),
+        changes: &mut SceneChanges,
+        stats: &mut SyncStats,
+    ) {
+        let sent = self.images.get(slot as usize).copied().flatten();
+        let Some((generation, image)) = images.slot(slot) else {
+            return;
+        };
+        if sent != Some(generation) {
+            return;
+        }
+        let mut waiting = changes.images.iter_mut();
+        if let Some((_, waiting)) = waiting.find(|(waiting, _)| *waiting == slot) {
+            *waiting = image.clone();
+            return;
+        }
+        let first = changes.texels.len();
+        for row in image.rows(region).into_iter().flatten() {
+            changes.texels.extend_from_slice(row);
+        }
+        let texels = first..changes.texels.len();
+        stats.add(texels.len() as u64);
+        changes.patches.push(ImagePatch {
+            slot,
+            region,
+            texels,
+        });
     }
 
     fn collect_new_images(
@@ -394,6 +445,15 @@ impl SceneChanges {
         &self.images
     }
 
+    /// Iterates over the changed regions of the images sent before, to be made after `images`.
+    pub fn image_changes(&self) -> impl Iterator<Item = ImageChange<'_>> {
+        self.patches.iter().map(|patch| ImageChange {
+            slot: patch.slot,
+            region: patch.region,
+            rows: &self.texels[patch.texels.clone()],
+        })
+    }
+
     pub fn atlas(&self) -> Option<AtlasChange<'_>> {
         self.atlas.as_ref().map(|part| AtlasChange {
             size: part.size,
@@ -415,6 +475,8 @@ impl SceneChanges {
             shown: cleared(old.shown),
             gone: cleared(old.gone),
             images: cleared(old.images),
+            patches: cleared(old.patches),
+            texels: cleared(old.texels),
             atlas: None,
         };
     }

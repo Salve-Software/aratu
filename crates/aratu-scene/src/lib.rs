@@ -179,7 +179,10 @@ impl Scene {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.reordered || self.atlas.is_dirty() || self.layers.iter().any(Layer::is_dirty)
+        self.reordered
+            || self.atlas.is_dirty()
+            || self.images.is_dirty()
+            || self.layers.iter().any(Layer::is_dirty)
     }
 
     /// Moves a layer along a track.
