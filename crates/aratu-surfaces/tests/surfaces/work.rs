@@ -33,6 +33,36 @@ fn buffers_made_before_there_is_a_window_are_the_first_to_be_used() {
 }
 
 #[test]
+fn what_is_drawn_before_there_is_a_window_only_has_to_be_shown_in_it() {
+    let mut window = Window::new();
+    window.add_page();
+    window.add_list(100);
+    let (work, told) = window.draw_without_showing();
+    assert_eq!(work.pixels, 3 * TILE_PIXELS);
+    let buffers_only = Counts {
+        buffers: 3,
+        ..Counts::default()
+    };
+    assert_eq!(told, buffers_only);
+    let (work, told) = window.frame();
+    assert_eq!((work.pixels, told.buffers), (0, 0));
+}
+
+#[test]
+fn a_change_is_drawn_over_what_was_never_shown() {
+    let mut window = Window::new();
+    window.add_page();
+    let (list, rows) = window.add_list(100);
+    window.draw_without_showing();
+    let quads = &mut window.scene[list].quads;
+    quads.set_style(rows[0], QuadStyle::fill(Rgba::WHITE));
+    let (work, told) = window.draw_without_showing();
+    assert!(work.pixels < TILE_PIXELS, "one row changed");
+    assert_eq!(told.buffers, 0);
+    window.frame();
+}
+
+#[test]
 fn a_scrolled_list_draws_only_the_tiles_that_come() {
     let mut window = Window::new();
     window.add_page();

@@ -115,7 +115,7 @@ impl App {
 
     fn act(&mut self, random: &mut Random) {
         let scene = &mut self.window.scene;
-        match random.below(12) {
+        match random.below(13) {
             0..5 => {
                 let by = random.below(220) as f32 - 70.0;
                 self.scroll(by);
@@ -132,6 +132,7 @@ impl App {
             7 | 8 => self.move_cover_by_whole_pixels(random),
             9 => scene[self.dot].set_offset([random.below(90) as f32, 0.0]),
             10 => while let (0..2, Ok(true)) = (random.below(4), self.window.tree.prepare()) {},
+            11 => drop(self.window.draw_without_showing()),
             _ => {
                 self.window.frame();
                 let Ok(()) = self.window.tree.rest();

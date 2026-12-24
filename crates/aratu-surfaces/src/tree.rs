@@ -112,13 +112,40 @@ impl<C: Compositor> SurfaceTree<C> {
         clear: Rgba,
         now: Instant,
     ) -> Result<FrameWork, C::Error> {
+        let work = self.draw(message, clear, now)?;
+        self.show()?;
+        Ok(work)
+    }
+
+    /// Takes a message and draws the scene for the next `show`. It asks the compositor for buffers
+    /// only, so there may be no window yet.
+    pub fn draw(
+        &mut self,
+        message: &mut SceneChanges,
+        clear: Rgba,
+        now: Instant,
+    ) -> Result<FrameWork, C::Error> {
         self.changes.clear();
         let changes = &mut self.changes;
         (self.raster).apply(message, |layer, rect| changes.push(layer as u32, rect));
         message.clear();
         self.raster.advance_tracks(now);
         (self.clear, self.now) = (clear, now);
-        self.show_scene()
+        self.draw_scene()
+    }
+
+    /// Shows the scene as it was last drawn.
+    pub fn show(&mut self) -> Result<(), C::Error> {
+        let Some(viewport) = self.viewport else {
+            return Ok(());
+        };
+        let window = Area::new([0, 0], [viewport.width, viewport.height]);
+        (self.backdrop).show(&mut self.compositor, &window, self.clear)?;
+        for group in &mut self.groups {
+            group.show(&mut self.compositor)?;
+        }
+        self.compositor.commit();
+        Ok(())
     }
 
     /// Takes a message while something else shows the scene.
@@ -134,7 +161,7 @@ impl<C: Compositor> SurfaceTree<C> {
         self.compositor.commit();
     }
 
-    fn show_scene(&mut self) -> Result<FrameWork, C::Error> {
+    fn draw_scene(&mut self) -> Result<FrameWork, C::Error> {
         let Some(viewport) = self.raster.scene().viewport() else {
             return Ok(FrameWork::default());
         };
@@ -142,23 +169,18 @@ impl<C: Compositor> SurfaceTree<C> {
         if before.is_some_and(|before| before != viewport) {
             self.remove_groups();
         }
-        let window = Area::new([0, 0], [viewport.width, viewport.height]);
-        (self.backdrop).show(&mut self.compositor, &window, self.clear)?;
-        self.arrange(window)?;
+        self.arrange(Area::new([0, 0], [viewport.width, viewport.height]));
         self.frame += 1;
         for at in 0..self.groups.len() {
             self.update_tiles(at, cell_size(viewport))?;
         }
-        let pixels = self.draw_tiles()?;
-        self.show_tiles()?;
-        self.compositor.commit();
         Ok(FrameWork {
-            pixels,
+            pixels: self.draw_tiles()?,
             groups: self.groups.len(),
         })
     }
 
-    fn arrange(&mut self, window: Area) -> Result<(), C::Error> {
+    fn arrange(&mut self, window: Area) {
         let view = View {
             raster: &self.raster,
             window,
@@ -170,17 +192,15 @@ impl<C: Compositor> SurfaceTree<C> {
         if !leads.eq(spans.iter().map(|span| span.lead)) {
             let before = std::mem::take(&mut self.groups);
             let context = (&view, &self.arrangement);
-            self.groups = regroup(before, context, compositor, &mut self.spare)?;
+            self.groups = regroup(before, context, compositor, &mut self.spare);
         }
         for (group, span) in self.groups.iter_mut().zip(spans) {
             group.update(
-                compositor,
                 (&view, &self.arrangement),
                 (span, &self.changes),
                 &mut self.damage,
             );
         }
-        Ok(())
     }
 
     fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<(), C::Error> {
@@ -238,16 +258,6 @@ impl<C: Compositor> SurfaceTree<C> {
         Ok(pixels)
     }
 
-    fn show_tiles(&mut self) -> Result<(), C::Error> {
-        for group in &mut self.groups {
-            let sight = group.crop();
-            for tile in group.tiles.iter_mut().filter(|tile| tile.is_in(&sight)) {
-                tile.show(&mut self.compositor, &group.surface)?;
-            }
-        }
-        Ok(())
-    }
-
     /// Draws one tile that is about to come in sight. Returns `false` when none was left.
     pub fn prepare(&mut self) -> Result<bool, C::Error> {
         let Some(viewport) = self.viewport else {
@@ -281,7 +291,8 @@ impl<C: Compositor> SurfaceTree<C> {
         if !self.arrangement.has_settled() {
             self.arrangement.settle();
             self.changes.clear();
-            self.show_scene()?;
+            self.draw_scene()?;
+            self.show()?;
         }
         let mut changed_last = self.tiles().map(|tile| tile.drawn_in).max();
         for tile in self.groups.iter_mut().flat_map(|group| &mut group.tiles) {

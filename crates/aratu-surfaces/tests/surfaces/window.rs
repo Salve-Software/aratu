@@ -43,12 +43,22 @@ impl Window {
 
     // Returns what the frame drew, and what it told the compositor.
     pub(crate) fn frame(&mut self) -> (FrameWork, Counts) {
-        self.tree.compositor_mut().counts = Counts::default();
-        (self.tracker).collect(&mut self.scene, VIEWPORT, &mut self.message);
-        self.now += REFRESH;
+        self.collect();
         let Ok(work) = (self.tree).render(&mut self.message, Rgba::WHITE, self.now);
         self.expect_the_scene();
         (work, self.tree.compositor().counts)
+    }
+
+    pub(crate) fn draw_without_showing(&mut self) -> (FrameWork, Counts) {
+        self.collect();
+        let Ok(work) = (self.tree).draw(&mut self.message, Rgba::WHITE, self.now);
+        (work, self.tree.compositor().counts)
+    }
+
+    fn collect(&mut self) {
+        self.tree.compositor_mut().counts = Counts::default();
+        (self.tracker).collect(&mut self.scene, VIEWPORT, &mut self.message);
+        self.now += REFRESH;
     }
 
     pub(crate) fn follow(&mut self) {

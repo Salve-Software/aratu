@@ -15,21 +15,23 @@ type Member = (u32, Placement);
 
 pub(crate) struct Group<C: Compositor> {
     pub(crate) lead: Lead,
-    pub(crate) surface: C::Group,
     pub(crate) members: Vec<Member>,
     pub(crate) tiles: Vec<Tile<C>>,
+    surface: Option<C::Group>,
     place: Option<GroupPlace>,
+    is_placed: bool,
     scrolls: [bool; 2],
 }
 
 impl<C: Compositor> Group<C> {
-    pub(crate) fn new(lead: Lead, surface: C::Group) -> Self {
+    pub(crate) fn new(lead: Lead) -> Self {
         Self {
             lead,
-            surface,
             members: Vec::new(),
             tiles: Vec::new(),
+            surface: None,
             place: None,
+            is_placed: false,
             scrolls: [false; 2],
         }
     }
@@ -59,7 +61,6 @@ impl<C: Compositor> Group<C> {
 
     pub(crate) fn update(
         &mut self,
-        compositor: &mut C,
         (view, arrangement): (&View<'_>, &Arrangement),
         (span, changes): (&Span, &Changes),
         damage: &mut Damage,
@@ -87,16 +88,35 @@ impl<C: Compositor> Group<C> {
         self.members.extend_from_slice(members);
         self.scrolls = span.scrolls;
         if self.place.as_ref() != Some(&span.place) {
-            compositor.place(&self.surface, &span.place);
             self.place = Some(span.place.clone());
+            self.is_placed = false;
         }
+    }
+
+    pub(crate) fn show(&mut self, compositor: &mut C) -> Result<(), C::Error> {
+        let Some(place) = &self.place else {
+            return Ok(());
+        };
+        let surface = match &mut self.surface {
+            Some(surface) => surface,
+            none => none.insert(compositor.create_group()?),
+        };
+        if !std::mem::replace(&mut self.is_placed, true) {
+            compositor.place(surface, place);
+        }
+        for tile in self.tiles.iter_mut().filter(|tile| tile.is_in(&place.crop)) {
+            tile.show(compositor, surface)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn remove(self, compositor: &mut C, spare: &mut SpareBuffers<C::Buffer>) {
         for tile in self.tiles {
             tile.remove(compositor, spare);
         }
-        compositor.remove_group(self.surface);
+        if let Some(surface) = self.surface {
+            compositor.remove_group(surface);
+        }
     }
 }
 
@@ -120,22 +140,20 @@ pub(crate) fn regroup<C: Compositor>(
     (view, arrangement): (&View<'_>, &Arrangement),
     compositor: &mut C,
     spare: &mut SpareBuffers<C::Buffer>,
-) -> Result<Vec<Group<C>>, C::Error> {
+) -> Vec<Group<C>> {
     let heirs = heirs(&before, (view, arrangement));
     let mut before: Vec<_> = before.into_iter().map(Some).collect();
     let mut groups = Vec::with_capacity(heirs.len());
     for (span, heir) in arrangement.groups.iter().zip(heirs) {
-        let mut group = match heir.and_then(|from| before[from].take()) {
-            Some(group) => group,
-            None => Group::new(span.lead, compositor.create_group()?),
-        };
+        let heir = heir.and_then(|from| before[from].take());
+        let mut group = heir.unwrap_or_else(|| Group::new(span.lead));
         group.lead = span.lead;
         groups.push(group);
     }
     for group in before.into_iter().flatten() {
         group.remove(compositor, spare);
     }
-    Ok(groups)
+    groups
 }
 
 fn heirs<C: Compositor>(

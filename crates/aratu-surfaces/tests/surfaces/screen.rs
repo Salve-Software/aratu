@@ -85,6 +85,7 @@ pub(crate) struct Counts {
     pub(crate) placed: u32,
     pub(crate) shown: u32,
     pub(crate) buffers: u32,
+    pub(crate) groups: u32,
 }
 
 #[derive(Default)]
@@ -180,6 +181,7 @@ impl Compositor for Screen {
     type Pixels<'a> = Pixels<'a>;
 
     fn create_group(&mut self) -> Result<GroupId, Infallible> {
+        self.counts.groups += 1;
         Ok(GroupId(self.next()))
     }
 
