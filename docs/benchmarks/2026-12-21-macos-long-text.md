@@ -69,3 +69,24 @@ Written in, `NSTextView` costs the same in any text, as it lays out what it show
 height of the rest. Aratu lays out all of the text, and then again only the line that was edited.
 What it moves in memory to make room for a character grows with what comes after it (ADR-0023): five
 to six times less work than AppKit up to 100 KB, the same with a megabyte, and by then 40 MB more.
+
+## 2026-12-24: what was wrong, and what changed
+
+**The rival drew nothing in the runs above where it was written in.** `NSTextView` stood scrolled
+away from the line it was given, so those are the costs of AppKit's layout alone.
+`bench/macos/appkit-article` now goes back to that line after each character, as Aratu does.
+
+A paragraph of Aratu no longer holds its glyphs (ADR-0023, version 1.4), and what moves in memory
+for a character is 8 bytes for each word after it. Three runs of 400 frames, before that, after it,
+and AppKit, all of it shown:
+
+| Paragraphs | Measure | Before | After | `NSTextView` |
+| ---: | --- | ---: | ---: | ---: |
+| 20 | Main thread per frame, median, µs | 416 | 397 | 3,268 |
+| | Peak memory, MB | 27.8 | 27.6 | 104.7 |
+| 200 | Main thread per frame, median, µs | 639 | 440 | 2,946 |
+| | Peak memory, MB | 31.8 | 28.2 | 104.1 |
+| 2,000 | Main thread per frame, median, µs | 2,341 | 816 | 2,933 |
+| | Peak memory, MB | 57.5 | 38.1 | 107.2 |
+
+All the suites as of this day are in [another page](2026-12-24-macos-suites.md).

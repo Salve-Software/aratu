@@ -32,8 +32,9 @@ The goals beyond the phases:
 - [x] Android emulator: an inbox against a `ListView`
   (`docs/benchmarks/2026-12-21-android-inbox.md`)
 - [ ] Android: on a cheap device; a Compose arm
-- [ ] Every suite again, after the refactoring of 2026-12-22: done on the phones
-  (`docs/benchmarks/2026-12-23-phones-xplat.md`), missing on macOS
+- [x] Every suite again, after the refactoring of 2026-12-22
+  (`docs/benchmarks/2026-12-23-phones-xplat.md`, `docs/benchmarks/2026-12-24-macos-suites.md`)
+- [ ] No case behind AppKit on macOS: 180 tiles that all turn, and 1 to 3 MB in lists and feeds
 - [x] Fixed cost per frame: direct Metal backend in place of wgpu (ADR-0005)
 - [x] Direct Vulkan backend in place of wgpu on Android (ADR-0039)
 - [x] The suites xplat-benchmarks, on both phones and macOS, and nitro-ui-desktop-bench, with
@@ -80,7 +81,8 @@ The goals beyond the phases:
   (ADR-0059)
 - [x] Fonts an app brings with it (ADR-0059)
 - [x] Parts of a text in bold, in a color, as links, with icons among them (ADR-0063)
-- [ ] Such a text selected, and written in
+- [x] Such a text selected (ADR-0063)
+- [ ] Such a text written in
 - [x] The system's monospaced, serif and rounded fonts, by what they are (ADR-0059)
 - [x] Bold where a font has none, as Android makes it (ADR-0059)
 - [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
@@ -89,7 +91,8 @@ The goals beyond the phases:
   (`docs/benchmarks/2026-12-21-macos-long-text.md`)
 - [x] Benchmark: the same against `UITextView`, `TextView` and labels, on the simulator and the
   emulator (`docs/benchmarks/2026-12-21-phones-long-text.md`)
-- [ ] Texts of a megabyte laid out in blocks, with only the ones near sight kept
+- [x] Texts of a megabyte: only the width of each word is kept, and its glyphs are shaped when it
+  is drawn (ADR-0023)
 
 ## Phase 3 — UI core
 
@@ -147,7 +150,9 @@ The goals beyond the phases:
 - [x] Animations of layout, and content that comes and leaves (ADR-0042)
 - [x] Animations of sizes, and of a page whose end comes nearer (ADR-0042)
 - [x] Rows of a list that spring, come and leave, told apart by keys (ADR-0064)
-- [ ] Animations of an element that changes parents
+- [x] An element shared by two parents, which goes from one to the other as far as the transition or
+  the finger that swipes a screen back has come (ADR-0081)
+- [ ] Corners and written content that change on the way of a shared element
 - [x] Animations worked out ahead and played by Core Animation (ADR-0034)
 - [x] The same tracks played by a render thread on Android (ADR-0037)
 - [ ] And on the Metal path
