@@ -10,6 +10,7 @@ use super::end_lag::laggards;
 use super::keyed_rows::{animate_in, refresh_keys};
 use super::rows::recycle;
 use super::scrolling::publish_signals;
+use super::shared_elements::start_flights;
 use super::{Host, with};
 use crate::animation::spring_to_rest;
 use crate::clock;
@@ -243,6 +244,9 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     if !(shifted.is_empty() && coming.is_empty()) {
         spring_to_rest(&shifted);
         animate_in(coming);
+        placed += with(|host| host.flush(scene, width, height, scale));
+    }
+    if start_flights(scene) {
         placed += with(|host| host.flush(scene, width, height, scale));
     }
     if with(|host| std::mem::take(&mut host.motions.may_retry)) {

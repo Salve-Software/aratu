@@ -1,11 +1,15 @@
 //! Transforms and opacity, which do not affect layout.
 
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
 use aratu_reactive::{Signal, signal};
+use rustc_hash::FxHasher;
 
 use super::Element;
 use super::props::{IntoProp, Prop};
 use crate::Spring;
-use crate::transition::TransitionState;
+use crate::transition::{Presence, TransitionState};
 
 #[derive(Default)]
 pub(crate) struct MotionSpec {
@@ -17,6 +21,15 @@ pub(crate) struct MotionSpec {
     pub(crate) stretch: Option<[Signal<f32>; 2]>,
     pub(crate) layout_animation: Option<LayoutAnimation>,
     pub(crate) transition: Option<TransitionState>,
+    pub(crate) screen: Option<Rc<dyn Fn() -> f32>>,
+    pub(crate) shared: Option<SharedSpec>,
+}
+
+pub(crate) struct SharedSpec {
+    pub(crate) key: Box<dyn Fn() -> u64>,
+    pub(crate) away: Signal<f32>,
+    pub(crate) follows: Signal<Rc<[Presence]>>,
+    pub(crate) spring: Spring,
 }
 
 #[derive(Clone, Copy)]
@@ -91,6 +104,28 @@ impl Element {
             stretch,
             spring: model,
         });
+        self
+    }
+
+    /// Shows only the element in front of those with a key. It comes from the place of the one
+    /// behind it, and goes back, with its transition or its screen, or else with a spring.
+    pub fn shared_element<K: Hash>(self, key: impl Fn() -> K + 'static, model: Spring) -> Self {
+        let mut element = self.animate_layout(model);
+        element.motion.get_or_insert_default().shared = Some(SharedSpec {
+            key: Box::new(move || {
+                let mut hasher = FxHasher::default();
+                key().hash(&mut hasher);
+                hasher.finish()
+            }),
+            away: signal(0.0),
+            follows: signal(Rc::new([])),
+            spring: model,
+        });
+        element
+    }
+
+    pub(crate) fn screen(mut self, shown: impl Fn() -> f32 + 'static) -> Self {
+        self.motion.get_or_insert_default().screen = Some(Rc::new(shown));
         self
     }
 }

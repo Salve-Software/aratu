@@ -1,0 +1,342 @@
+//! `shared_element`: of the elements with a key only the one in front shows. It sets off from the
+//! place of the one that showed before, and goes back to the one behind it as its screen leaves.
+
+use std::rc::Rc;
+
+use aratu_reactive::{Signal, untrack};
+use aratu_scene::{Rect, Scene};
+use rustc_hash::FxHashMap;
+
+use super::bindings::Binding;
+use super::flights::{Flight, Origin};
+use super::nodes::{NodeRef, ROOT};
+use super::{Host, with};
+use crate::Spring;
+use crate::animation::spring_then;
+use crate::element::motion::SharedSpec;
+use crate::transition::Presence;
+
+const UNSEEN_DISTANCE: f32 = 0.5;
+
+struct SharedElement {
+    key: Option<u64>,
+    away: Signal<f32>,
+    follows: Signal<Rc<[Presence]>>,
+    spring: Spring,
+}
+
+struct Departure {
+    place: Rect,
+    around: Vec<NodeRef>,
+}
+
+#[derive(Default)]
+struct Sharing {
+    elements: Vec<usize>,
+    arriving: Vec<(usize, bool)>,
+    shown: Option<usize>,
+    left: Option<Departure>,
+}
+
+impl Sharing {
+    fn forget(&mut self, node: usize) {
+        self.elements.retain(|one| *one != node);
+        self.arriving.retain(|(one, _)| *one != node);
+        self.shown = self.shown.filter(|one| *one != node);
+    }
+}
+
+#[derive(Default)]
+pub(super) struct SharedElements {
+    elements: FxHashMap<usize, SharedElement>,
+    by_key: FxHashMap<u64, Sharing>,
+    changed: Vec<u64>,
+}
+
+struct Course {
+    node: NodeRef,
+    away: Signal<f32>,
+    follows: Signal<Rc<[Presence]>>,
+    presences: Rc<[Presence]>,
+    spring: Option<Spring>,
+}
+
+impl Host {
+    pub(super) fn add_shared_element(
+        &mut self,
+        node: usize,
+        spec: SharedSpec,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let element = SharedElement {
+            key: None,
+            away: spec.away,
+            follows: spec.follows,
+            spring: spec.spring,
+        };
+        self.shared.elements.insert(node, element);
+        bindings.push(Binding::SharedKey(node, spec.key));
+    }
+
+    pub(super) fn set_shared_key(&mut self, node: usize, key: u64) {
+        let Some(element) = self.shared.elements.get_mut(&node) else {
+            return;
+        };
+        let before = element.key.replace(key);
+        if before == Some(key) {
+            return;
+        }
+        if let Some(before) = before {
+            self.shared.changed.push(before);
+            if let Some(sharing) = self.shared.by_key.get_mut(&before) {
+                sharing.forget(node);
+            }
+        }
+        self.shared.changed.push(key);
+        let sharing = self.shared.by_key.entry(key).or_default();
+        sharing.arriving.push((node, before.is_none()));
+    }
+
+    pub(super) fn leave_shared_elements(&mut self, root: usize) {
+        let is_inside = |node: &usize| {
+            let mut around = std::iter::successors(Some(*node), |node| self.outward(*node));
+            around.any(|node| node == root)
+        };
+        let elements = self.shared.elements.keys().copied();
+        let leaving: Vec<usize> = elements.filter(is_inside).collect();
+        for node in leaving {
+            self.leave_shared_element(node);
+        }
+    }
+
+    fn leave_shared_element(&mut self, node: usize) {
+        let element = self.shared.elements.remove(&node);
+        let Some(key) = element.and_then(|element| element.key) else {
+            return;
+        };
+        let Some(mut sharing) = self.shared.by_key.remove(&key) else {
+            return;
+        };
+        if sharing.shown == Some(node) {
+            sharing.left = self.departure(node);
+        }
+        sharing.forget(node);
+        for other in &sharing.elements {
+            self.lose_origin(*other, node);
+        }
+        self.shared.by_key.insert(key, sharing);
+        self.shared.changed.push(key);
+    }
+
+    fn departure(&self, node: usize) -> Option<Departure> {
+        let own = self.panes.moved[node]?;
+        let place = self.to_window_rect(own, self.stretched_box(node, self.view.2));
+        let is_visible = place.w > 0.0 && place.h > 0.0;
+        is_visible.then(|| Departure {
+            place,
+            around: self.nodes_around(node),
+        })
+    }
+
+    fn lose_origin(&mut self, node: usize, gone: usize) {
+        let Some(own) = self.panes.moved[node] else {
+            return;
+        };
+        let flight = self.panes[own].flight.as_ref();
+        let Some(flight) = flight.filter(|flight| flight.from == Origin::Element(gone)) else {
+            return;
+        };
+        let place = self.origin_in(flight.from, flight.around).place;
+        if let Some(flight) = &mut self.panes[own].flight {
+            flight.from = Origin::Place(place);
+        }
+    }
+
+    pub(super) fn end_flight(&mut self, node: usize) {
+        let Some(own) = self.panes.moved[node] else {
+            return;
+        };
+        let flight = self.panes[own].flight.as_ref();
+        let ends = |flight: &Flight| flight.is_over() && matches!(flight.from, Origin::Place(_));
+        if flight.is_some_and(|flight| ends(flight)) {
+            self.panes[own].flight = None;
+            let element = self.shared.elements.get(&node);
+            let key = element.and_then(|element| element.key);
+            self.shared.changed.extend(key);
+        }
+    }
+
+    fn plot_courses(&mut self, scene: &mut Scene) -> Vec<Course> {
+        let mut changed = std::mem::take(&mut self.shared.changed);
+        changed.sort_unstable();
+        changed.dedup();
+        let mut courses = Vec::new();
+        for key in changed {
+            let Some(mut sharing) = self.shared.by_key.remove(&key) else {
+                continue;
+            };
+            courses.extend(self.plot_course(scene, &mut sharing));
+            if !sharing.elements.is_empty() {
+                self.shared.by_key.insert(key, sharing);
+            }
+        }
+        courses
+    }
+
+    fn plot_course(&mut self, scene: &mut Scene, sharing: &mut Sharing) -> Option<Course> {
+        let arriving = std::mem::take(&mut sharing.arriving);
+        for (node, _) in &arriving {
+            let mut others = sharing.elements.iter();
+            let behind = others.rposition(|other| self.is_behind(*other, *node));
+            let at = behind.map_or(0, |behind| behind + 1);
+            sharing.elements.insert(at, *node);
+        }
+        let front = *sharing.elements.last()?;
+        for node in &sharing.elements {
+            self.set_replaced(*node, *node != front);
+        }
+        let shown = sharing.shown.replace(front).filter(|shown| *shown != front);
+        let is_new = shown.is_some() && arriving.contains(&(front, true));
+        let left = sharing.left.take();
+        let left = left.and_then(|left| self.origin_left(front, &left));
+        let sets_off = is_new || left.is_some();
+        let own = self.panes.moved[front]?;
+        if !sets_off && self.is_in_flight(own) {
+            return None;
+        }
+
+        let behind = sharing.elements.iter().rev().nth(1);
+        let behind = behind.map(|node| {
+            let around = self.common_pane(front, &self.nodes_around(*node));
+            (Origin::Element(*node), around)
+        });
+        let Some((from, around)) = left.or(behind) else {
+            self.panes[own].flight = None;
+            return None;
+        };
+        let presences = self.presences_within(own, around);
+        let there: f32 = untrack(|| presences.iter().map(Presence::read).product());
+        let springs = sets_off && there > 0.0;
+        let element = self.shared.elements.get(&front)?;
+        let course = Course {
+            node: self.node_ref(front),
+            away: element.away,
+            follows: element.follows,
+            presences: presences.into(),
+            spring: Some(element.spring).filter(|_| springs),
+        };
+        if self.has_box(front) {
+            self.separate_box(scene, front);
+        }
+        self.panes[own].flight = Some(Box::new(Flight {
+            from,
+            around,
+            progress: 1.0,
+        }));
+        self.pending.scroll = true;
+        Some(course)
+    }
+
+    fn origin_left(&self, front: usize, left: &Departure) -> Option<(Origin, usize)> {
+        let around = self.common_pane(front, &left.around);
+        let place = self.to_content_rect(around, left.place)?;
+        is_apart(place, self.settled(front, around).place).then_some((Origin::Place(place), around))
+    }
+
+    fn set_replaced(&mut self, node: usize, is_replaced: bool) {
+        if let Some(own) = self.panes.moved[node]
+            && self.panes[own].is_replaced != is_replaced
+        {
+            self.panes[own].is_replaced = is_replaced;
+            self.pending.scroll = true;
+        }
+    }
+
+    fn outward(&self, node: usize) -> Option<usize> {
+        let owner = self.overlays.owner(node);
+        owner.or_else(|| self.around(node))
+    }
+
+    fn nodes_around(&self, node: usize) -> Vec<NodeRef> {
+        let around = std::iter::successors(self.around(node), |node| self.around(*node));
+        around.map(|node| self.node_ref(node)).collect()
+    }
+
+    fn around(&self, node: usize) -> Option<usize> {
+        let leaving = || self.exiting_origin(node).map(|(container, _)| container);
+        self.nodes.tree.parent(node).or_else(leaving)
+    }
+
+    fn common_pane(&self, node: usize, others: &[NodeRef]) -> usize {
+        let around = std::iter::successors(self.around(node), |node| self.around(*node));
+        let mut common = around.skip_while(|node| !others.contains(&self.node_ref(*node)));
+        let pane = common.find_map(|node| self.panes.of_node[node].or(self.panes.moved[node]));
+        pane.unwrap_or(0)
+    }
+
+    fn is_behind(&self, one: usize, other: usize) -> bool {
+        let path = |node: usize| {
+            let mut path: Vec<usize> = self.ancestors(Some(node)).collect();
+            path.reverse();
+            path
+        };
+        let height = |root: usize| match root {
+            ROOT => 1,
+            root if self.overlays.root_node() == Some(root) => 2,
+            _ => 0,
+        };
+        let (one, other) = (path(one), path(other));
+        if one[0] != other[0] {
+            return height(one[0]) <= height(other[0]);
+        }
+        let shared = one.iter().zip(&other).take_while(|(a, b)| a == b).count();
+        let (Some(one), Some(other)) = (one.get(shared), other.get(shared)) else {
+            return one.len() < other.len();
+        };
+        let next = |node: &usize| self.nodes.tree.next_sibling(*node);
+        std::iter::successors(next(one), next).any(|node| node == *other)
+    }
+
+    pub(super) fn place_shared_elements_now(&mut self) {
+        if self.shared.elements.is_empty() {
+            return;
+        }
+        for at in 0..self.panes.order.len() {
+            let index = self.panes.order[at];
+            if index != 0 {
+                self.resolve_pane(index, self.view.2, true);
+            }
+        }
+    }
+}
+
+fn is_apart(one: Rect, other: Rect) -> bool {
+    let sides = |rect: Rect| [rect.x, rect.y, rect.w, rect.h];
+    let mut sides = sides(one).into_iter().zip(sides(other));
+    sides.any(|(one, other)| (one - other).abs() > UNSEEN_DISTANCE)
+}
+
+pub(super) fn start_flights(scene: &mut Scene) -> bool {
+    let (courses, has_moved) = with(|host| {
+        let is_pending = std::mem::take(&mut host.pending.scroll);
+        let courses = host.plot_courses(scene);
+        let has_moved = host.pending.scroll;
+        host.pending.scroll |= is_pending;
+        (courses, has_moved)
+    });
+    for course in courses {
+        course.follows.update(|follows| *follows = course.presences);
+        if let Some(spring) = course.spring {
+            let node = course.node;
+            course.away.set(1.0);
+            spring_then(course.away, 0.0, None, spring, move || {
+                with(|host| {
+                    if host.is_alive(node) {
+                        host.end_flight(node.node);
+                    }
+                });
+            });
+        }
+    }
+    has_moved
+}

@@ -71,6 +71,7 @@ impl Host {
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
             pending.extend(self.nodes.tree.children(node));
+            self.end_flight(node);
             self.handlers.taps.remove(&node);
             self.handlers.long_presses.remove(&node);
             self.handlers.double_taps.remove(&node);

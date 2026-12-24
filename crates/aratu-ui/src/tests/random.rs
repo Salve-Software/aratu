@@ -42,6 +42,7 @@ struct Page {
     gap: f32,
     header: Option<usize>,
     badge: Option<[f32; 2]>,
+    viewed: Option<u32>,
     items: Vec<Item>,
     rows: usize,
     entries: Vec<u32>,
@@ -128,6 +129,7 @@ fn item(first: Item, page: Signal<Page>) -> Element {
     let aside = Transition::fade().offset([9.0, 0.0]);
     let mark = move || {
         let mark = row().size(14.0, 9.0).background(COLORS[3]).radius(3.0);
+        let mark = mark.shared_element(move || first_id, Spring::default());
         mark.transition(aside)
     };
     let hosted = || native(NativeView::default()).size(12.0, 10.0).radius(2.0);
@@ -207,6 +209,23 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
         .position(position)
 }
 
+fn viewer(page: Signal<Page>) -> Element {
+    let viewed = move || page.with(|page| page.viewed.unwrap_or(0));
+    let content = move || {
+        let mark = row().fill().background(COLORS[0]).radius(8.0);
+        row()
+            .size(60.0, 40.0)
+            .padding(5.0)
+            .background(COLORS[2])
+            .transition(Transition::fade().scale(0.8).slide([0.5, 0.0]))
+            .child(mark.shared_element(viewed, Spring::default()))
+    };
+    show(move || page.with(|page| page.viewed.is_some()), content)
+        .absolute()
+        .right(4.0)
+        .bottom(4.0)
+}
+
 fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
     let rows = move |index: Signal<usize>| {
         row()
@@ -271,6 +290,7 @@ fn screen(page: Signal<Page>, Live { scrolled, note }: Live) -> Element {
                     .animate_layout(Spring::default())
             },
         ))
+        .child(viewer(page))
 }
 
 fn anew(pages: &Receiver<Page>, shows: &Sender<(Vec<[i64; 11]>, [f64; 4])>) {
@@ -319,6 +339,13 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
                 }
             }
             "entries"
+        }
+        23 => {
+            let newest = page.items.last().map_or(*ids, |item| item.id);
+            let older = at(random, page);
+            let older = page.items.get(older).map_or(0, |item| item.id);
+            page.viewed = random.pick(&[None, Some(newest), Some(older)]);
+            "viewed"
         }
         22 => {
             let shapes = [None, Some((3, 2)), Some((40, 5)), Some((200, 3))];
@@ -505,6 +532,7 @@ fn compare(
         gap: 4.0,
         header: Some(3),
         badge: None,
+        viewed: None,
         items: (1..=ids).map(|id| random.item(id)).collect(),
         rows: 40,
         entries: (1..=30).collect(),

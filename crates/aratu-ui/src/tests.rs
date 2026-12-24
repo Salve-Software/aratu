@@ -32,6 +32,7 @@ mod rich;
 mod rows;
 mod scroll;
 mod selectable;
+mod shared_elements;
 mod stack;
 mod sticky;
 mod taps;

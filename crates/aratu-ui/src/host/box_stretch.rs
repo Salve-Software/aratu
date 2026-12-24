@@ -77,7 +77,7 @@ impl Host {
     pub(super) fn stretched_box(&self, node: usize, scale: f32) -> Rect {
         let own = self.panes.moved[node].and_then(|own| self.panes[own].stretch.as_ref());
         let [wider, taller] = own.map_or([0.0, 0.0], |stretch| stretch.drawn);
-        let frame = snap(self.nodes.frames[node], scale);
+        let frame = snap(self.painted_frame(node), scale);
         Rect {
             w: (frame.w + wider).max(0.0),
             h: (frame.h + taller).max(0.0),
@@ -85,12 +85,19 @@ impl Host {
         }
     }
 
-    pub(super) fn resolve_stretch(&mut self, index: usize, scale: f32, at_rest: bool) {
+    pub(super) fn resolve_stretch(
+        &mut self,
+        index: usize,
+        flown: [f32; 2],
+        scale: f32,
+        at_rest: bool,
+    ) {
         let Some(stretch) = &mut self.panes[index].stretch else {
             return;
         };
-        let ([wider, taller], node) = (stretch.by, stretch.node);
-        stretch.drawn = stretch.by.map(|by| {
+        let node = stretch.node;
+        let [wider, taller] = [stretch.by[0] + flown[0], stretch.by[1] + flown[1]];
+        stretch.drawn = [wider, taller].map(|by| {
             if at_rest {
                 (by * scale).round() / scale
             } else {

@@ -18,6 +18,7 @@ use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
 use crate::element::motion::MotionSpec;
 use crate::element::props::Prop;
+use crate::transition::Presence;
 
 type DynamicParts = (
     Option<Box<ScrollSpec>>,
@@ -213,6 +214,11 @@ impl Host {
         spec: MotionSpec,
         bindings: &mut Vec<Binding>,
     ) -> usize {
+        let screen = spec.screen.map(Presence::Screen);
+        let presence = spec
+            .transition
+            .map(|transition| Presence::Transition(transition.away))
+            .or(screen);
         if let Some(passage) = spec.transition {
             self.exits.transitions.insert(node, passage);
         }
@@ -224,6 +230,7 @@ impl Host {
         let own = self.open_pane(scene, None, pane);
         self.panes.moved[node] = Some(own);
         self.panes[own].carried = Some(node);
+        self.panes[own].presence = presence;
         if turned {
             self.panes[own].transform_values = Some(BoxTransform {
                 scale: 1.0,
@@ -259,6 +266,14 @@ impl Host {
         }
         if let Some(by) = spec.stretch {
             motion.stretch = Some(Box::new(move || by.map(Signal::get)));
+        }
+        if let Some(shared) = spec.shared {
+            let (away, follows) = (shared.away, shared.follows);
+            motion.progress = Some(Box::new(move || {
+                let there = |all: &Rc<[Presence]>| all.iter().map(Presence::read).product::<f32>();
+                (1.0 - away.get()) * follows.with(there)
+            }));
+            self.add_shared_element(node, shared, bindings);
         }
         if !motion.is_empty() {
             bindings.push(Binding::Motion(own, Rc::new(motion)));
@@ -297,6 +312,7 @@ impl Host {
     }
 
     pub(super) fn remove(&mut self, scene: &mut Scene, root: usize) {
+        self.leave_shared_elements(root);
         self.nodes.tree.detach(root);
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {

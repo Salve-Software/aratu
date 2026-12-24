@@ -306,6 +306,7 @@ fn page<T: 'static>(stack: Stack<T>, id: u32, content: impl FnOnce() -> Element)
             .inset(0.0)
             .slide(move || [1.0 - shown() - COVERED_SHIFT * covered(), 0.0])
             .opacity(move || if covered() < 1.0 { 1.0 } else { 0.0 })
+            .screen(shown)
             .child(content()),
     )
 }

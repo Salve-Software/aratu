@@ -61,7 +61,12 @@ impl Host {
         let outer = &self.panes[self.panes[index].parent];
         let (shift, outer_clip, outer_fade) = (outer.origin, outer.clip, outer.total_opacity);
         let outer_transform = outer.transform;
-        self.panes[index].total_opacity = outer_fade * self.panes[index].opacity;
+        let own_fade = if self.panes[index].is_replaced {
+            0.0
+        } else {
+            self.panes[index].opacity
+        };
+        self.panes[index].total_opacity = outer_fade * own_fade;
         let Some(node) = self.panes[index].node else {
             let turned = self.panes[index].transform_values;
             let carried = self.panes[index].carried;
@@ -91,7 +96,8 @@ impl Host {
                 }
                 None => outer_transform,
             };
-            self.resolve_stretch(index, scale, at_rest);
+            let grown = self.fly(index, scale, at_rest);
+            self.resolve_stretch(index, grown, scale, at_rest);
             return None;
         };
         let ended = self.panes[index].extent;

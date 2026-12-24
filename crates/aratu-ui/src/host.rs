@@ -16,6 +16,7 @@ mod end_lag;
 pub(crate) mod environment;
 mod exits;
 pub(crate) mod fields;
+mod flights;
 #[cfg(any(target_os = "android", test))]
 mod fling;
 mod floats;
@@ -48,6 +49,7 @@ mod retention;
 mod reveal;
 mod rows;
 pub(crate) mod scrolling;
+mod shared_elements;
 #[cfg(test)]
 pub(crate) mod testing;
 pub(crate) mod text_input;
@@ -71,6 +73,7 @@ use overlays::AppOverlays;
 use panes::Panes;
 use pictures::Pictures;
 use rows::Lists;
+use shared_elements::SharedElements;
 
 #[derive(Default)]
 pub(crate) struct Host {
@@ -86,6 +89,7 @@ pub(crate) struct Host {
     motions: Motions,
     lists: Lists,
     exits: Exits,
+    shared: SharedElements,
     fields: Fields,
     handlers: GestureHandlers,
     pointers: Pointers,

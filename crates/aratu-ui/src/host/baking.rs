@@ -31,6 +31,7 @@ pub(super) struct MotionValues {
     slide: Option<[f32; 2]>,
     stretch: Option<[f32; 2]>,
     lag: Option<f32>,
+    progress: Option<f32>,
 }
 
 impl ReactiveMotion {
@@ -43,6 +44,7 @@ impl ReactiveMotion {
             slide: self.slide.as_ref().map(|by| by()),
             stretch: self.stretch.as_ref().map(|by| by()),
             lag: self.lag.map(Signal::get),
+            progress: self.progress.as_ref().map(|progress| progress()),
         }
     }
 }
@@ -89,6 +91,9 @@ impl Host {
         }
         if let Some(by) = values.lag {
             self.set_lag(pane, by);
+        }
+        if let Some(progress) = values.progress {
+            self.set_progress(pane, progress);
         }
     }
 
@@ -388,4 +393,5 @@ pub(crate) fn unbake_at(now: Instant) {
             }
         });
     }
+    with(Host::place_shared_elements_now);
 }

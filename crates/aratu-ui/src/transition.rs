@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use aratu_reactive::{Signal, signal};
 
 use crate::Spring;
@@ -63,6 +65,21 @@ impl Transition {
 pub(crate) struct TransitionState {
     pub(crate) away: Signal<f32>,
     pub(crate) spring: Spring,
+}
+
+#[derive(Clone)]
+pub(crate) enum Presence {
+    Transition(Signal<f32>),
+    Screen(Rc<dyn Fn() -> f32>),
+}
+
+impl Presence {
+    pub(crate) fn read(&self) -> f32 {
+        match self {
+            Self::Transition(away) => 1.0 - away.get(),
+            Self::Screen(shown) => shown(),
+        }
+    }
 }
 
 fn read<T: Copy>(prop: Option<&Prop<T>>, none: T) -> T {

@@ -54,6 +54,7 @@ pub(super) struct ShownImage {
     key: Option<ImageKey>,
     last: Option<ImageKey>,
     picture: Option<PictureId>,
+    image_size: Option<[f32; 2]>,
 }
 
 #[derive(Default)]
@@ -113,6 +114,7 @@ impl Host {
             key: None,
             last: None,
             picture: None,
+            image_size: None,
         };
         let pictures = &mut self.pictures;
         let index = if let Some(index) = pictures.free.pop() {
@@ -227,15 +229,17 @@ impl Host {
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let ready = made.or_else(|| self.image_ready(shown.last.as_ref()?));
         let corner = self.panes.corner_of(shown.layer);
-        let placed = ready.and_then(|id| {
-            let image = scene.images.get(id)?;
-            let size = (image.width(), image.height());
+        let image = ready.and_then(|id| Some((id, scene.images.get(id)?)));
+        let size = image.map(|(_, image)| [image.width(), image.height()]);
+        let placed = image.zip(size).and_then(|((id, _), size)| {
             (frame.w > 0.0 && frame.h > 0.0).then(|| {
                 let (rect, style) = fitted(frame, size, shown.fit, shown.round, id);
                 (snap_from(corner, rect, scale), style)
             })
         });
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
+        let size = size.map(|size| size.map(|side| side as f32));
+        shown.image_size = size.or(shown.image_size);
         let pictures = &mut scene[shown.layer].pictures;
         match (placed, shown.picture) {
             (Some((rect, style)), Some(picture)) if pictures.contains(picture) => {
@@ -249,6 +253,16 @@ impl Host {
             }
             (None, None) => {}
         }
+    }
+
+    pub(super) fn painted_frame(&self, node: usize) -> Rect {
+        let frame = self.nodes.frames[node];
+        let shown = self.pictures.of_node[node];
+        let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
+        let is_bare =
+            |shown: &&ShownImage| shown.fit == Fit::Contain && self.boxes.quads[node].is_none();
+        let size = shown.filter(is_bare).and_then(|shown| shown.image_size);
+        size.map_or(frame, |size| contained(frame, size))
     }
 
     fn other_size_of(&self, key: &ImageKey, scene: &Scene) -> Option<ImageKey> {
@@ -474,9 +488,17 @@ fn key_of(source: &ImageSource, size: Size) -> ImageKey {
     ImageKey { origin, size }
 }
 
+fn contained(frame: Rect, [across, down]: [f32; 2]) -> Rect {
+    let ratio = f32::min(frame.w / across, frame.h / down);
+    let (w, h) = (across * ratio, down * ratio);
+    let x = frame.x + (frame.w - w) / 2.0;
+    let y = frame.y + (frame.h - h) / 2.0;
+    Rect::new(x, y, w, h)
+}
+
 fn fitted(
     frame: Rect,
-    (width, height): (u32, u32),
+    [width, height]: [u32; 2],
     fit: Fit,
     (radius, corners): (f32, Corners),
     image: ImageId,
@@ -485,13 +507,7 @@ fn fitted(
     let whole = [0, 0, width as u16, height as u16];
     let (rect, source) = match fit {
         Fit::Fill => (frame, whole),
-        Fit::Contain => {
-            let ratio = f32::min(frame.w / across, frame.h / down);
-            let (w, h) = (across * ratio, down * ratio);
-            let x = frame.x + (frame.w - w) / 2.0;
-            let y = frame.y + (frame.h - h) / 2.0;
-            (Rect::new(x, y, w, h), whole)
-        }
+        Fit::Contain => (contained(frame, [across, down]), whole),
         Fit::Cover => {
             let ratio = f32::max(frame.w / across, frame.h / down);
             let (w, h) = (

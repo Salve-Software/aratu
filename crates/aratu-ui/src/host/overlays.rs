@@ -27,6 +27,11 @@ impl AppOverlays {
         self.root.map(|root| root.node)
     }
 
+    pub(super) fn owner(&self, overlay: usize) -> Option<usize> {
+        let mut owners = self.by_owner.iter();
+        owners.find_map(|(owner, owned)| owned.contains(&overlay).then_some(*owner))
+    }
+
     pub(super) fn is_pane(&self, pane: usize) -> bool {
         self.root.is_some_and(|root| root.pane == pane)
     }

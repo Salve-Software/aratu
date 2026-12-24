@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -101,18 +101,17 @@ Every element with `animate_layout` or `transition` has a pane of its own, with 
 with an offset. Past 64 that move at once they are told frame by frame (ADR-0034).
 
 What is in the middle or at the end of a box that changes size is in its last place from the start:
-it needs `animate_layout` too to go along. A gradient aslant has the ends of the last size on the way,
-and an image is stretched, not cut anew, if its box changes shape. Once a box was stretched, its
-element keeps the second layer and a clip.
+it needs `animate_layout` too to go along. A gradient aslant has the ends of the last size on the way.
+Once a box was stretched, its element keeps the second layer and a clip.
 
-The rows of a list do all of this once it has keys (ADR-0064). Not there: an element that goes from
-one parent to another.
+The rows of a list do all of this once it has keys (ADR-0064). An element that goes from one parent
+to another is in ADR-0081, and an image is cut anew as its box changes shape.
 
 ## References
 
 - [ADR-0021](adr-0021-spring-motion.md),
   [ADR-0028](adr-0028-scale-and-rotation-as-a-layer-transform.md),
   [ADR-0034](adr-0034-animations-baked-into-the-scene.md)
-- `crates/aratu-ui/src/host/shift.rs`, `crates/aratu-ui/src/host/stretch.rs`,
-  `crates/aratu-ui/src/host/ending.rs`, `crates/aratu-ui/src/host/passage.rs`,
+- `crates/aratu-ui/src/host/layout_animation.rs`, `crates/aratu-ui/src/host/box_stretch.rs`,
+  `crates/aratu-ui/src/host/end_lag.rs`, `crates/aratu-ui/src/host/exits.rs`,
   `crates/aratu-ui/src/transition.rs`, `examples/cards`, `examples/questions`

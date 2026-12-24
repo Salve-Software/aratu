@@ -10,11 +10,13 @@ use super::culling::PackedItem;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
 use super::end_lag::EndLag;
+use super::flights::Flight;
 use super::indicator::Indicator;
 use super::momentum::Momentum;
 use super::pinned::StickyRange;
 use super::rows::Rows;
 use super::{Host, culling};
+use crate::transition::Presence;
 
 pub(super) struct Pane {
     pub(super) node: Option<usize>,
@@ -42,6 +44,9 @@ pub(super) struct Pane {
     pub(super) clip: Option<Rect>,
     pub(super) needs_extent: bool,
     pub(super) is_exiting: bool,
+    pub(super) is_replaced: bool,
+    pub(super) presence: Option<Presence>,
+    pub(super) flight: Option<Box<Flight>>,
     pub(super) momentum: Momentum,
     pub(super) released_at: Option<f64>,
     pub(super) position: Option<Signal<f64>>,
@@ -146,6 +151,9 @@ impl Pane {
             clip: None,
             needs_extent: true,
             is_exiting: false,
+            is_replaced: false,
+            presence: None,
+            flight: None,
             momentum: Momentum::default(),
             released_at: None,
             position: None,

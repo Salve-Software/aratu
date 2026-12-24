@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use aratu_reactive::{Signal, effect};
+use aratu_reactive::{Effect, Signal, effect};
 use aratu_scene::Rgba;
 use aratu_text::Icon;
 
@@ -34,6 +34,7 @@ pub(super) enum Binding {
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
     Motion(usize, Rc<ReactiveMotion>),
+    SharedKey(usize, Box<dyn Fn() -> u64>),
 }
 
 #[derive(Default)]
@@ -45,6 +46,7 @@ pub(super) struct ReactiveMotion {
     pub(super) slide: Option<Box<dyn Fn() -> [f32; 2]>>,
     pub(super) stretch: Option<Box<dyn Fn() -> [f32; 2]>>,
     pub(super) lag: Option<Signal<f32>>,
+    pub(super) progress: Option<Box<dyn Fn() -> f32>>,
 }
 
 impl ReactiveMotion {
@@ -56,6 +58,7 @@ impl ReactiveMotion {
             && self.slide.is_none()
             && self.stretch.is_none()
             && self.lag.is_none()
+            && self.progress.is_none()
     }
 }
 
@@ -146,15 +149,21 @@ pub(super) fn bind(bindings: Vec<Binding>) {
                 let list = list();
                 with(|host| host.set_list(pane, list));
             }),
-            Binding::Motion(pane, motion) => {
-                let moving = Rc::clone(&motion);
-                let effect = effect(move || {
-                    let pose = moving.read();
-                    with(|host| host.apply_motion(pane, &pose));
-                });
-                with(|host| host.set_motion(pane, effect, motion));
-                effect
-            }
+            Binding::Motion(pane, motion) => bind_motion(pane, motion),
+            Binding::SharedKey(node, read) => effect(move || {
+                let key = read();
+                with(|host| host.set_shared_key(node, key));
+            }),
         };
     }
+}
+
+fn bind_motion(pane: usize, motion: Rc<ReactiveMotion>) -> Effect {
+    let moving = Rc::clone(&motion);
+    let effect = effect(move || {
+        let pose = moving.read();
+        with(|host| host.apply_motion(pane, &pose));
+    });
+    with(|host| host.set_motion(pane, effect, motion));
+    effect
 }
