@@ -1,33 +1,54 @@
-//! The free slots of a store, one bit each, so that the first one past another is found at once.
+//! The free slots of a store, one bit each, so that the first one past another is found at once, and
+//! so are many in a row.
 
 use std::ops::Range;
 
 const BITS: usize = u64::BITS as usize;
+const MOST_SEARCHED: usize = 64 * BITS;
 
-pub(crate) struct FreeSlots {
+/// The free slots of a column.
+#[derive(Default)]
+pub struct FreeSlots {
     words: Vec<u64>,
     count: usize,
     known_empty: Range<usize>,
+    searched: Vec<Searched>,
+}
+
+// There is no run of so many free slots before this one.
+struct Searched {
+    count: usize,
+    until: usize,
 }
 
 impl FreeSlots {
-    pub(crate) const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             words: Vec::new(),
             count: 0,
             known_empty: 0..0,
+            searched: Vec::new(),
         }
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.count == 0
     }
 
-    pub(crate) fn bytes(&self) -> usize {
+    pub fn len(&self) -> usize {
+        self.count
+    }
+
+    pub fn bytes(&self) -> usize {
         self.words.capacity() * size_of::<u64>()
     }
 
-    pub(crate) fn add(&mut self, slot: usize) {
+    pub fn contains(&self, slot: usize) -> bool {
+        let word = self.words.get(slot / BITS);
+        word.is_some_and(|word| word & 1 << (slot % BITS) != 0)
+    }
+
+    pub fn add(&mut self, slot: usize) {
         let word = slot / BITS;
         if word >= self.words.len() {
             self.words.resize(word + 1, 0);
@@ -37,9 +58,13 @@ impl FreeSlots {
         if self.known_empty.contains(&word) {
             self.known_empty = word + 1..self.known_empty.end;
         }
+        for Searched { count, until } in &mut self.searched {
+            *until = (*until).min((slot + 1).saturating_sub(*count));
+        }
     }
 
-    pub(crate) fn take_from(&mut self, from: usize) -> Option<usize> {
+    /// Takes the first free slot from `from` on.
+    pub fn take_from(&mut self, from: usize) -> Option<usize> {
         if self.is_empty() {
             return None;
         }
@@ -55,6 +80,60 @@ impl FreeSlots {
         self.words[word] &= !(1 << bit);
         self.count -= 1;
         Some(word * BITS + bit)
+    }
+
+    /// Takes so many free slots in a row, and returns the first. When there are many slots to look at,
+    /// it goes on the next time from where it stopped.
+    pub fn take_run(&mut self, count: usize) -> Option<usize> {
+        let known = self.searched.iter().position(|run| run.count == count);
+        let known = known.unwrap_or_else(|| {
+            self.searched.push(Searched { count, until: 0 });
+            self.searched.len() - 1
+        });
+        let from = self.searched[known].until;
+        let (run, until) = self.search_run(count, from);
+        self.searched[known].until = until;
+        let first = run?;
+        for slot in first..first + count {
+            self.words[slot / BITS] &= !(1 << (slot % BITS));
+        }
+        self.count -= count;
+        Some(first)
+    }
+
+    fn search_run(&self, count: usize, from: usize) -> (Option<usize>, usize) {
+        let end = (self.words.len() * BITS).min(from + MOST_SEARCHED + count);
+        let (mut first, mut at) = (from, from);
+        while at < end {
+            let rest = self.words[at / BITS] >> (at % BITS);
+            let left = BITS - at % BITS;
+            let free = (rest.trailing_ones() as usize).min(left);
+            at += free;
+            if at - first >= count {
+                return (Some(first), first + count);
+            }
+            if free < left {
+                at += ((rest >> free).trailing_zeros() as usize).min(left - free);
+                first = at;
+            }
+        }
+        (None, first)
+    }
+
+    /// Forgets the slots from `len` on.
+    pub fn truncate(&mut self, len: usize) {
+        self.words.truncate(len.div_ceil(BITS));
+        if let Some(last) = self.words.get_mut(len / BITS) {
+            *last &= !(u64::MAX << (len % BITS));
+        }
+        self.words.shrink_to_fit();
+        self.count = self
+            .words
+            .iter()
+            .map(|word| word.count_ones() as usize)
+            .sum();
+        self.known_empty = 0..0;
+        self.searched.clear();
     }
 
     fn next_word(&mut self, first: usize) -> Option<(usize, u64)> {
@@ -109,6 +188,59 @@ mod tests {
                 assert_eq!(free.is_empty(), model.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn a_run_is_the_first_that_a_sorted_set_has() {
+        for seed in 0..60_u32 {
+            let mut state = seed;
+            let mut below = |limit: usize| {
+                state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (state >> 16) as usize % limit
+            };
+            let (mut free, mut model) = (FreeSlots::new(), BTreeSet::new());
+            for _ in 0..2_000 {
+                match below(8) {
+                    0..4 => {
+                        let slot = below(600);
+                        if model.insert(slot) {
+                            free.add(slot);
+                        }
+                    }
+                    4 => {
+                        let slot = free.take_from(below(700));
+                        slot.map(|slot| model.remove(&slot));
+                    }
+                    5 if below(20) == 0 => {
+                        let len = below(700);
+                        free.truncate(len);
+                        model.retain(|slot| *slot < len);
+                    }
+                    _ => {
+                        let count = 1 + below(9) * below(12);
+                        let is_run =
+                            |from: &usize| (*from..from + count).all(|at| model.contains(&at));
+                        let expected = model.iter().copied().find(is_run);
+                        assert_eq!(free.take_run(count), expected, "seed {seed}, {count} slots");
+                        if let Some(first) = expected {
+                            model.retain(|slot| !(first..first + count).contains(slot));
+                        }
+                    }
+                }
+                assert_eq!(free.len(), model.len());
+            }
+            assert!((0..700).all(|slot| free.contains(slot) == model.contains(&slot)));
+        }
+    }
+
+    #[test]
+    fn a_run_far_away_is_found_in_a_few_turns() {
+        let mut free = FreeSlots::new();
+        (0..200_000).step_by(2).for_each(|slot| free.add(slot));
+        (200_000..200_007).for_each(|slot| free.add(slot));
+        let turns = std::iter::repeat_with(|| free.take_run(7)).take_while(Option::is_none);
+        assert!((10..100).contains(&turns.count()), "a part each time");
+        assert!(!free.contains(200_006) && free.contains(199_998));
     }
 
     #[test]

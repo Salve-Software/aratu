@@ -24,6 +24,7 @@ use std::time::Instant;
 pub use atlas::{Atlas, AtlasChange, RegionMoves};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
+pub use free_slots::FreeSlots;
 pub use glyph::GlyphStyle;
 pub use hit_area::HitArea;
 pub use images::{Image, ImageId, Images, SharedPixels};
