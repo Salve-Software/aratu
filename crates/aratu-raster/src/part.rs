@@ -4,10 +4,11 @@ use aratu_scene::{Placement, QuadKind, QuadStyle, Rect, Rgba};
 
 use crate::blend::{pack, premultiplied};
 use crate::boxes;
-use crate::canvas::{Area, Canvas, Surface};
+use crate::canvas::{Area, Canvas};
 use crate::mapping::Mapping;
 use crate::pen::Pen;
 use crate::raster::{Raster, is_empty, painted_by_box, painted_by_texture};
+use crate::shadows::ShadowMasks;
 use crate::textures::Texels;
 
 /// Layers to draw, back to front, each with a place in a space of their own. The surface starts at
@@ -218,21 +219,23 @@ impl Raster {
         glance.content(&part.area)
     }
 
-    /// Draws a part.
-    pub fn draw_part(&mut self, surface: &mut impl Surface, part: &Part<'_>) {
+    pub(crate) fn draw_part(
+        &self,
+        mut canvas: Canvas<'_>,
+        part: &Part<'_>,
+        masks: &mut ShadowMasks,
+    ) {
         let glance = self.glance(part.layers, &part.area, part.clear);
         let [left, top] = part.corner;
         let area = part.area.moved([-left, -top]);
-        let mut canvas = Canvas::new(surface);
         canvas.fill(&area, pack(premultiplied(glance.clear, 1.0)));
-        let mut masks = std::mem::take(&mut self.masks);
         let mut pen = Pen {
             canvas,
             corner: part.corner,
             scale: self.scale(),
             atlas: Texels::Letters(self.scene.atlas()),
             images: &self.scene,
-            masks: &mut masks,
+            masks,
         };
         let layers = part.layers.iter().enumerate().skip(glance.first.0);
         for (at, (index, place)) in layers {
@@ -252,6 +255,5 @@ impl Raster {
                 pen.cut_hole(&layer.quads, place, &clip, view.slot as usize);
             }
         }
-        self.masks = masks;
     }
 }

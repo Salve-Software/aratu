@@ -21,7 +21,7 @@ impl PartStage {
             corner: area.origin(),
             area: area.clone(),
         };
-        self.raster.draw_part(&mut bitmap, &part);
+        self.raster.draw_parts([(&mut bitmap, &part)]);
         expect_content(&self.raster.content(&part), &bitmap, area, clear);
         bitmap
     }

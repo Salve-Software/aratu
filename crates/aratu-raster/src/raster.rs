@@ -17,7 +17,7 @@ pub struct Raster {
     pub(crate) scene: SceneMirror,
     pub(crate) plans: Vec<BoxPlan>,
     pub(crate) holes: Vec<u32>,
-    pub(crate) masks: ShadowMasks,
+    pub(crate) masks: Vec<ShadowMasks>,
     tracker: ChangeTracker,
 }
 
@@ -104,7 +104,7 @@ impl Raster {
             corner: [0, 0],
             area: Area::new([0, 0], [width, height]),
         };
-        self.draw_part(surface, &part);
+        self.draw_parts([(surface, &part)]);
     }
 }
 

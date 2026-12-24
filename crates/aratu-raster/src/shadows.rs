@@ -1,6 +1,6 @@
 //! How dark a shadow is at a point: the integral of a normal distribution over its box.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use aratu_scene::Corners;
 
@@ -130,7 +130,7 @@ impl Mask {
 }
 
 #[derive(Default)]
-pub(crate) struct ShadowMasks(Vec<(MaskKey, Rc<Mask>)>);
+pub(crate) struct ShadowMasks(Vec<(MaskKey, Arc<Mask>)>);
 
 impl ShadowMasks {
     pub(crate) fn corner(
@@ -139,7 +139,7 @@ impl ShadowMasks {
         is_round: bool,
         deviation: f32,
         reached_past: [f32; 2],
-    ) -> Rc<Mask> {
+    ) -> Arc<Mask> {
         let key = MaskKey {
             radius: look.radius,
             deviation,
@@ -150,12 +150,12 @@ impl ShadowMasks {
         let known = self.0.iter().position(|(known, _)| *known == key);
         let last_used = match known {
             Some(at) => self.0.remove(at),
-            None => (key, Rc::new(Mask::new(look, key))),
+            None => (key, Arc::new(Mask::new(look, key))),
         };
         if self.0.len() == MAX_MASKS {
             self.0.remove(0);
         }
-        let mask = Rc::clone(&last_used.1);
+        let mask = Arc::clone(&last_used.1);
         self.0.push(last_used);
         mask
     }

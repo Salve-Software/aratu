@@ -135,7 +135,10 @@ pub(crate) struct Canvas<'a> {
 impl<'a> Canvas<'a> {
     pub(crate) fn new(surface: &'a mut impl Surface) -> Self {
         let stride = surface.stride();
-        let pixels = surface.pixels();
+        Self::from_rows(surface.pixels(), stride)
+    }
+
+    pub(crate) fn from_rows(pixels: &'a mut [u32], stride: usize) -> Self {
         Self { pixels, stride }
     }
 
