@@ -44,13 +44,14 @@ jobs:
       - run: cargo test --release --workspace damaged
 
   apps:
-    name: App for ${{ matrix.platform }}
+    name: App for ${{ matrix.for }}
     runs-on: macos-latest
     strategy:
       matrix:
-        platform: [android, desktop, ios]
+        for: [android, android --store, desktop, ios, ios --store]
     steps:
       - uses: actions/checkout@v5
-      - run: rustup update stable && rustup target add aarch64-apple-ios-sim aarch64-linux-android
+      - run: rustup update stable
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
-      - run: cargo aratu build ${{ matrix.platform }} --package services --profile ship
+      - run: cargo aratu build ${{ matrix.for }} --package services --profile ship
