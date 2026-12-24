@@ -1,0 +1,205 @@
+//! Content that is pulled down to load it again.
+
+use std::cell::Cell;
+use std::f32::consts::TAU;
+
+use aratu_ui::{
+    Element, Haptic, Icon, Rgba, Shadow, Signal, Spring, column, effect, haptic, icon, memo,
+    repeat, row, show, signal, spring, stop_animation, untrack,
+};
+
+use crate::theme;
+
+const ARC: Icon = Icon::new(include_str!("../icons/spinner.svg"));
+const FAR_ENOUGH: f32 = 64.0;
+const SIZE: f32 = 40.0;
+const GAP: f32 = (FAR_ENOUGH - SIZE) / 2.0;
+const TURN_SECONDS: f32 = 0.8;
+const MOTION: Spring = Spring::new(3.0, 1.0);
+const CONTENT_FOLLOWS: bool = cfg!(target_os = "ios");
+
+/// A scroll element or a list that is loaded again when it is pulled down far enough and let go.
+/// That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
+#[track_caller]
+pub fn refreshable(
+    content: Element,
+    is_loading: Signal<bool>,
+    on_refresh: impl Fn() + 'static,
+) -> Element {
+    let rest = move || if is_loading.get() { FAR_ENOUGH } else { 0.0 };
+    let (pull, shown, held) = (signal(0.0), signal(untrack(rest)), signal(untrack(rest)));
+    follow_pull(pull, shown, is_loading, on_refresh);
+    effect(move || {
+        let to = rest();
+        for place in [shown, held] {
+            if untrack(|| place.get()) != to {
+                spring(place, to, MOTION);
+            }
+        }
+    });
+    let content = content.flex(1.0).pull(pull);
+    let content = if CONTENT_FOLLOWS {
+        content.offset(move || [0.0, held.get()])
+    } else {
+        content
+    };
+    let is_seen = memo(move || is_loading.get() || shown.get() > 0.0);
+    let above = show(move || is_seen.get(), move || indicator(shown, is_loading));
+    column()
+        .fill()
+        .min_height(0.0)
+        .shrink(1.0)
+        .clip()
+        .child(content)
+        .child(above.absolute().top(0.0).left(0.0).right(0.0))
+}
+
+fn follow_pull(
+    pull: Signal<f32>,
+    shown: Signal<f32>,
+    is_loading: Signal<bool>,
+    on_refresh: impl Fn() + 'static,
+) {
+    let last = Cell::new(0.0);
+    effect(move || {
+        let distance = pull.get();
+        let before = last.replace(distance);
+        if is_loading.get_untracked() {
+            return;
+        }
+        if before < FAR_ENOUGH && distance >= FAR_ENOUGH {
+            haptic(Haptic::Light);
+        }
+        if distance > 0.0 {
+            stop_animation(shown);
+            shown.set(distance);
+        } else if before >= FAR_ENOUGH {
+            is_loading.set(true);
+            on_refresh();
+        } else if before > 0.0 {
+            spring(shown, 0.0, MOTION);
+        }
+    });
+}
+
+fn indicator(shown: Signal<f32>, is_loading: Signal<bool>) -> Element {
+    let turn = signal(0.0);
+    effect(move || {
+        if is_loading.get() {
+            repeat(turn, TAU, TURN_SECONDS);
+        } else {
+            stop_animation(turn);
+        }
+    });
+    let progress = move || (shown.get() / FAR_ENOUGH).clamp(0.0, 1.0);
+    let arc = icon(ARC)
+        .font_size(24.0)
+        .color(theme::accent)
+        .opacity(move || progress().powi(3))
+        .rotation(move || turn.get() + progress() * TAU * 0.75)
+        .accessibility_label("Loading");
+    let bubble = row()
+        .size(SIZE, SIZE)
+        .radius(SIZE / 2.0)
+        .center()
+        .child(arc);
+    let bubble = if CONTENT_FOLLOWS {
+        bubble
+    } else {
+        let shadow = Shadow {
+            color: Rgba::new(0, 0, 0, 60),
+            blur: 10.0,
+            offset: [0.0, 2.0],
+            spread: 0.0,
+        };
+        let bubble = bubble.background(theme::surface);
+        bubble.border(1.0, theme::border).shadow(shadow)
+    };
+    row()
+        .center()
+        .offset(move || [0.0, shown.get() - SIZE - GAP])
+        .child(bubble)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use aratu_ui::{Headless, list, row, text};
+
+    use super::*;
+
+    struct Inbox {
+        app: Headless,
+        is_loading: Signal<bool>,
+        calls: Rc<Cell<u32>>,
+    }
+
+    fn inbox() -> Inbox {
+        let (is_loading, calls) = (signal(false), Rc::new(Cell::new(0)));
+        let counted = Rc::clone(&calls);
+        let app = Headless::new(400.0, 600.0, 1.0, move || {
+            let row = |index: Signal<usize>| text(move || format!("Row {}", index.get()));
+            let on_refresh = move || counted.set(counted.get() + 1);
+            refreshable(list(30, 40.0, row), is_loading, on_refresh)
+        });
+        Inbox {
+            app,
+            is_loading,
+            calls,
+        }
+    }
+
+    #[test]
+    fn a_long_pull_loads_the_content_again() {
+        let mut inbox = inbox();
+        assert!(inbox.app.find("Loading").is_none());
+        inbox.app.drag([200.0, 100.0], [200.0, 300.0], 0.5);
+        assert_eq!((inbox.is_loading.get(), inbox.calls.get()), (true, 1));
+        inbox.app.advance(1.0);
+        let shown = inbox.app.find("Loading").expect("the indicator");
+        assert!(shown.frame[1] > 0.0, "at rest under the edge: {shown:?}");
+
+        inbox.app.drag([200.0, 100.0], [200.0, 300.0], 0.5);
+        assert_eq!(inbox.calls.get(), 1, "it is loading already");
+        inbox.is_loading.set(false);
+        inbox.app.settle();
+        assert!(inbox.app.find("Loading").is_none());
+        inbox.app.drag([200.0, 100.0], [200.0, 300.0], 0.5);
+        assert_eq!(inbox.calls.get(), 2);
+    }
+
+    #[test]
+    fn a_short_pull_or_one_taken_back_loads_nothing() {
+        let mut inbox = inbox();
+        inbox.app.drag([200.0, 100.0], [200.0, 150.0], 0.5);
+        inbox.app.settle();
+        assert_eq!((inbox.is_loading.get(), inbox.calls.get()), (false, 0));
+        assert!(inbox.app.find("Loading").is_none(), "it went back up");
+        inbox.app.drag([200.0, 300.0], [200.0, 100.0], 0.5);
+        inbox.app.settle();
+        assert_eq!(inbox.calls.get(), 0, "scrolled");
+    }
+
+    #[test]
+    fn loading_that_the_app_starts_shows_the_indicator() {
+        let mut inbox = inbox();
+        inbox.is_loading.set(true);
+        inbox.app.advance(1.0);
+        assert!(inbox.app.find("Loading").is_some());
+        assert_eq!(inbox.calls.get(), 0);
+    }
+
+    #[test]
+    fn it_takes_what_a_header_leaves_free() {
+        let app = Headless::new(400.0, 600.0, 1.0, || {
+            let row_at = |index: Signal<usize>| text(move || format!("Row {}", index.get()));
+            let rows = list(30, 40.0, row_at).position(signal(9_999.0));
+            let content = refreshable(rows, signal(false), || {});
+            let header = row().height(60.0).shrink(0.0);
+            column().fill().child(header).child(content)
+        });
+        let last = app.find("Row 29").expect("the last row");
+        assert_eq!(last.frame[1] + last.frame[3], 600.0);
+    }
+}
