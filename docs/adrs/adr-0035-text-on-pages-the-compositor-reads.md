@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -38,6 +38,12 @@ regions back: holes beside each other join, and empty shelves are cut again to o
 first page has room for the first text and three quarters more, which a scrolling list fills to
 about three quarters. Another is opened when none has room. When more is open than three times what
 is shown, the emptiest page is copied to the others and closed.
+
+**A page is as wide as its lines** (version 1.2): as the widest of the runs about to go on it, or as
+many such columns as 1,280 texels hold. Every page was 1,280 texels wide, and beside a line of 780
+nothing else fits, so a third of the memory of a long text was never written. A text area on macOS
+peaks at 24.3 MB in place of 27.5, and a long text that is read at 25.2 in place of 26.7. A list of
+short texts takes what it took.
 
 **A free layer waits for text on its own page**, since going to another surface is what costs. New
 text goes first to the page with the most free layers.
