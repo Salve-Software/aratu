@@ -9,6 +9,7 @@ use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{Access, Appearance, Key, Modifiers, Pointer, Role};
 
+use crate::host::pictures::is_any_decoding;
 use crate::host::{access, environment, flush, gestures, mounting, scrolling, text_input};
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
@@ -245,7 +246,7 @@ impl Headless {
                     "still moving after {MAX_SETTLE_SECONDS} seconds"
                 );
             }
-            let is_waiting = background::is_any_pending();
+            let is_waiting = background::is_any_pending() || is_any_decoding();
             if task::is_any_ready() {
                 continue;
             }

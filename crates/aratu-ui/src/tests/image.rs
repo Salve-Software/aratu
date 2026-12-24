@@ -7,7 +7,7 @@ use aratu_scene::{Image, ImageStyle, Rect, Scene};
 use aratu_shell::Waker;
 
 use crate::host::{detail, environment, flush, pictures};
-use crate::{Fit, ImageSource, column, image, signal};
+use crate::{Fit, Headless, ImageSource, column, image, signal};
 
 fn solid(width: u32, height: u32) -> Image {
     Image::new(width, height, vec![255; (width * height * 4) as usize]).expect("a valid size")
@@ -453,4 +453,18 @@ fn an_image_no_element_waits_for_any_more_is_not_shown_or_kept() {
         0,
         "cancelled, or dropped when it came back"
     );
+}
+
+#[test]
+fn an_app_that_has_settled_shows_its_images() {
+    let photo = ImageSource::Bytes(png(640, 480));
+    let page = move || column().fill().child(image(photo).size(64.0, 48.0));
+    let mut app = Headless::new(200.0, 200.0, 1.0, page);
+    app.settle();
+    let shown = app
+        .scene()
+        .layers()
+        .iter()
+        .map(|layer| layer.pictures.len());
+    assert_eq!(shown.sum::<usize>(), 1);
 }

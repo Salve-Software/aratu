@@ -497,3 +497,11 @@ fn fitted(
 pub(crate) fn set_waker(waker: Waker) {
     with(|host| host.pictures.waker = Some(waker));
 }
+
+pub(crate) fn is_any_decoding() -> bool {
+    let is_decoding = |image: &CachedImage| {
+        let is_here = image.asked.is_none();
+        is_here && matches!(image.state, LoadState::Decoding(_))
+    };
+    with(|host| host.pictures.entries.values().any(is_decoding))
+}
