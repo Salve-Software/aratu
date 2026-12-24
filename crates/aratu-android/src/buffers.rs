@@ -141,6 +141,9 @@ pub struct LockedPixels<'a> {
     first: NonNull<u32>,
 }
 
+// SAFETY: it holds the only access to the pixels, which any thread may write.
+unsafe impl Send for LockedPixels<'_> {}
+
 impl LockedPixels<'_> {
     pub fn size(&self) -> [u32; 2] {
         self.buffer.0.size

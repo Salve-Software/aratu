@@ -10,7 +10,7 @@ pub trait Compositor {
     type Group;
     type Tile;
     type Buffer;
-    type Pixels<'a>: Surface
+    type Pixels<'a>: Surface + Send
     where
         Self::Buffer: 'a;
 

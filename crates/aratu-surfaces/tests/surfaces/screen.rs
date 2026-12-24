@@ -1,9 +1,9 @@
 //! A compositor in memory, which puts its surfaces together when a test looks at the screen.
 
-use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
-use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use aratu_raster::{Area, Surface};
 use aratu_scene::Rgba;
@@ -19,24 +19,31 @@ pub(crate) struct TileId(GroupId, u32);
 
 struct Memory {
     size: [u32; 2],
-    pixels: RefCell<Vec<u32>>,
-    showings: Cell<u32>,
+    pixels: Mutex<Vec<u32>>,
+    showings: AtomicU32,
 }
 
-pub(crate) struct Buffer(Rc<Memory>);
+pub(crate) struct Buffer(Arc<Memory>);
 
+// It has the pixels of a buffer, and gives them back.
 pub(crate) struct Pixels<'a> {
-    size: [u32; 2],
-    pixels: std::cell::RefMut<'a, Vec<u32>>,
+    memory: &'a Memory,
+    pixels: Vec<u32>,
+}
+
+impl Drop for Pixels<'_> {
+    fn drop(&mut self) {
+        *self.memory.pixels.lock().unwrap() = std::mem::take(&mut self.pixels);
+    }
 }
 
 impl Surface for Pixels<'_> {
     fn size(&self) -> (u32, u32) {
-        self.size.into()
+        self.memory.size.into()
     }
 
     fn stride(&self) -> usize {
-        self.size[0] as usize
+        self.memory.size[0] as usize
     }
 
     fn pixels(&mut self) -> &mut [u32] {
@@ -46,15 +53,19 @@ impl Surface for Pixels<'_> {
 
 enum Shown {
     Color(Rgba),
-    Buffer(Rc<Memory>, bool),
+    Buffer(Arc<Memory>, bool),
 }
 
 impl Shown {
-    fn hold(&self, by: i32) {
+    fn hold(&self) {
         if let Self::Buffer(memory, _) = self {
-            memory
-                .showings
-                .set(memory.showings.get().strict_add_signed(by));
+            memory.showings.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    fn release(&self) {
+        if let Self::Buffer(memory, _) = self {
+            memory.showings.fetch_sub(1, Ordering::Relaxed);
         }
     }
 }
@@ -143,7 +154,7 @@ fn color_at(shown: &Shown, [x, y]: [i32; 2]) -> [f32; 4] {
         }
         Shown::Buffer(memory, is_opaque) => {
             let at = y as usize * memory.size[0] as usize + x as usize;
-            let pixel = memory.pixels.borrow()[at];
+            let pixel = memory.pixels.lock().unwrap()[at];
             assert_ne!(pixel, NEVER_DRAWN, "({x}, {y}) of a tile was not drawn");
             let color = pixel.to_le_bytes();
             assert!(!is_opaque || color[3] == u8::MAX, "{color:?} is not opaque");
@@ -177,24 +188,24 @@ impl Compositor for Screen {
 
     fn create_buffer(&mut self, size: [u32; 2]) -> Result<Buffer, Infallible> {
         self.counts.buffers += 1;
-        let memory = Rc::new(Memory {
+        let memory = Arc::new(Memory {
             size,
-            pixels: RefCell::new(vec![NEVER_DRAWN; (size[0] * size[1]) as usize]),
-            showings: Cell::new(0),
+            pixels: Mutex::new(vec![NEVER_DRAWN; (size[0] * size[1]) as usize]),
+            showings: AtomicU32::new(0),
         });
-        self.buffers.push(Rc::downgrade(&memory));
+        self.buffers.push(Arc::downgrade(&memory));
         Ok(Buffer(memory))
     }
 
     fn is_free(&self, buffer: &Buffer) -> bool {
-        buffer.0.showings.get() == 0
+        buffer.0.showings.load(Ordering::Relaxed) == 0
     }
 
     fn pixels<'a>(&mut self, buffer: &'a mut Buffer) -> Result<Pixels<'a>, Infallible> {
         assert!(self.is_free(buffer), "it is on the screen");
         Ok(Pixels {
-            size: buffer.0.size,
-            pixels: buffer.0.pixels.borrow_mut(),
+            pixels: std::mem::take(&mut buffer.0.pixels.lock().unwrap()),
+            memory: &buffer.0,
         })
     }
 
@@ -215,11 +226,11 @@ impl Compositor for Screen {
             TileContent::Color(color) => Some(Shown::Color(color)),
             TileContent::Buffer { buffer, is_opaque } => {
                 assert_eq!(area.size(), buffer.0.size, "a buffer fills its tile");
-                Some(Shown::Buffer(Rc::clone(&buffer.0), is_opaque))
+                Some(Shown::Buffer(Arc::clone(&buffer.0), is_opaque))
             }
         };
         if let Some(shown) = &shown {
-            shown.hold(1);
+            shown.hold();
         }
         let shown = shown.map(|shown| (area.clone(), shown));
         self.told.push(Told::Show(*tile, shown));
@@ -248,7 +259,7 @@ impl Compositor for Screen {
         self.replaced.push_back(replaced);
         while self.replaced.len() > self.frames_held {
             let free = self.replaced.pop_front().into_iter().flatten();
-            free.for_each(|shown| shown.hold(-1));
+            free.for_each(|shown| shown.release());
         }
     }
 }

@@ -2,14 +2,14 @@
 
 use std::time::Instant;
 
-use aratu_raster::{Area, Raster};
+use aratu_raster::{Area, Part, Raster};
 use aratu_render::{SceneChanges, SceneMirror, Viewport};
 use aratu_scene::{Placement, Rgba};
 
 use crate::arrangement::{Arrangement, Lead, Span};
 use crate::changes::{Changes, Damage};
 use crate::compositor::{Compositor, GroupPlace};
-use crate::tiles::{Brush, SpareBuffers, Tile};
+use crate::tiles::{SpareBuffers, Tile, TileContext, pixels_in};
 
 const TILES_DOWN_THE_WINDOW: u32 = 4;
 const TILE_STEP: u32 = 64;
@@ -169,12 +169,13 @@ impl<C: Compositor> SurfaceTree<C> {
         (self.arrangement).update(&self.raster, viewport.scale, &window, &self.changes);
         self.match_groups()?;
         self.frame += 1;
-        let mut pixels = 0;
         for at in 0..self.groups.len() {
             let span = self.arrangement.groups[at].clone();
             self.update_group(at, &span);
-            pixels += self.show_group(at, tile_size(viewport))?;
+            self.update_tiles(at, tile_size(viewport))?;
         }
+        let pixels = self.draw_tiles()?;
+        self.show_tiles()?;
         self.compositor.commit();
         Ok(FrameWork {
             pixels,
@@ -248,38 +249,70 @@ impl<C: Compositor> SurfaceTree<C> {
         }
     }
 
-    fn show_group(&mut self, at: usize, tile: [i32; 2]) -> Result<u64, C::Error> {
+    fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<(), C::Error> {
         let group = &mut self.groups[at];
         let sight = group.crop();
         for cell in cells_in(&sight, tile) {
             group.tile_at(cell);
         }
         let kept = group.area_around(tile, TILES_KEPT);
-        let mut brush = Brush {
+        let mut context = TileContext {
             compositor: &mut self.compositor,
-            raster: &mut self.raster,
+            raster: &self.raster,
             spare: &mut self.spare,
-            group: &group.surface,
             layers: &group.members,
             clear: group.clear,
             frame: self.frame,
-            pixels_drawn: 0,
         };
         let mut next = 0;
         while let Some(tile) = group.tiles.get_mut(next) {
-            if !tile.cell.within(&sight).is_empty() {
-                tile.refresh(&mut brush)?;
-                tile.show(&mut brush)?;
-            } else if tile.cell.within(&kept).is_empty() {
-                let gone = group.tiles.swap_remove(next);
-                gone.remove(brush.compositor, brush.spare);
-                continue;
+            if tile.is_in(&sight) {
+                tile.update_face(&mut context)?;
+            } else if tile.is_in(&kept) {
+                tile.hide(context.compositor)?;
             } else {
-                tile.hide(brush.compositor)?;
+                let gone = group.tiles.swap_remove(next);
+                gone.remove(context.compositor, context.spare);
+                continue;
             }
             next += 1;
         }
-        Ok(brush.pixels_drawn)
+        Ok(())
+    }
+
+    // All that is new in a frame goes to the threads together.
+    fn draw_tiles(&mut self) -> Result<u64, C::Error> {
+        let mut parts = Vec::new();
+        for group in &mut self.groups {
+            for tile in &mut group.tiles {
+                let Some(undrawn) = tile.take_undrawn() else {
+                    continue;
+                };
+                let part = Part {
+                    layers: &group.members,
+                    clear: group.clear,
+                    corner: undrawn.buffer_corner,
+                    area: undrawn.area,
+                };
+                parts.push((self.compositor.pixels(undrawn.buffer)?, part));
+            }
+        }
+        let pixels = parts.iter().map(|(_, part)| pixels_in(&part.area)).sum();
+        if pixels > 0 {
+            let parts = parts.iter_mut().map(|(pixels, part)| (pixels, &*part));
+            self.raster.draw_parts(parts);
+        }
+        Ok(pixels)
+    }
+
+    fn show_tiles(&mut self) -> Result<(), C::Error> {
+        for group in &mut self.groups {
+            let sight = group.crop();
+            for tile in group.tiles.iter_mut().filter(|tile| tile.is_in(&sight)) {
+                tile.show(&mut self.compositor, &group.surface)?;
+            }
+        }
+        Ok(())
     }
 
     /// Draws one tile that is about to come in sight. Returns `false` when none was left.
@@ -289,26 +322,21 @@ impl<C: Compositor> SurfaceTree<C> {
         };
         let size = tile_size(viewport);
         for group in &mut self.groups {
-            for cell in cells_in(&group.area_around(size, TILES_AHEAD), size) {
-                let tile = group.tile_at(cell);
-                if tile.damage.is_empty() {
-                    continue;
-                }
-                let cell = tile.cell.clone();
-                let mut brush = Brush {
+            let ahead = group.area_around(size, TILES_AHEAD);
+            for cell in cells_in(&ahead, size) {
+                group.tile_at(cell);
+            }
+            let is_next = |tile: &&mut Tile<C>| !tile.damage.is_empty() && tile.is_in(&ahead);
+            if let Some(tile) = group.tiles.iter_mut().find(is_next) {
+                tile.update_face(&mut TileContext {
                     compositor: &mut self.compositor,
-                    raster: &mut self.raster,
+                    raster: &self.raster,
                     spare: &mut self.spare,
-                    group: &group.surface,
                     layers: &group.members,
                     clear: group.clear,
                     frame: self.frame,
-                    pixels_drawn: 0,
-                };
-                let mut tiles = group.tiles.iter_mut();
-                if let Some(tile) = tiles.find(|tile| tile.cell == cell) {
-                    tile.refresh(&mut brush)?;
-                }
+                })?;
+                self.draw_tiles()?;
                 return Ok(true);
             }
         }

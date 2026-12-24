@@ -60,18 +60,22 @@ pub(crate) struct Tile<C: Compositor> {
     is_shown: bool,
 }
 
-pub(crate) struct Brush<'a, C: Compositor> {
+pub(crate) struct TileContext<'a, C: Compositor> {
     pub(crate) compositor: &'a mut C,
-    pub(crate) raster: &'a mut Raster,
+    pub(crate) raster: &'a Raster,
     pub(crate) spare: &'a mut SpareBuffers<C::Buffer>,
-    pub(crate) group: &'a C::Group,
     pub(crate) layers: &'a [(u32, Placement)],
     pub(crate) clear: Rgba,
     pub(crate) frame: u64,
-    pub(crate) pixels_drawn: u64,
 }
 
-fn pixels_in(area: &Area) -> u64 {
+pub(crate) struct Undrawn<'a, B> {
+    pub(crate) buffer: &'a mut B,
+    pub(crate) buffer_corner: [i32; 2],
+    pub(crate) area: Area,
+}
+
+pub(crate) fn pixels_in(area: &Area) -> u64 {
     let [width, height] = area.size().map(u64::from);
     width * height
 }
@@ -106,14 +110,18 @@ impl<C: Compositor> Tile<C> {
         }
     }
 
-    pub(crate) fn refresh(&mut self, brush: &mut Brush<'_, C>) -> Result<(), C::Error> {
+    pub(crate) fn is_in(&self, area: &Area) -> bool {
+        !self.cell.within(area).is_empty()
+    }
+
+    pub(crate) fn update_face(&mut self, context: &mut TileContext<'_, C>) -> Result<(), C::Error> {
         let damage = std::mem::replace(&mut self.damage, Area::EMPTY);
         if damage.is_empty() {
             return Ok(());
         }
-        let content = brush.raster.content(&Part {
-            layers: brush.layers,
-            clear: brush.clear,
+        let content = context.raster.content(&Part {
+            layers: context.layers,
+            clear: context.clear,
             corner: self.cell.origin(),
             area: self.cell.clone(),
         });
@@ -121,31 +129,31 @@ impl<C: Compositor> Tile<C> {
             Content::Nothing => Face::Nothing,
             Content::Plain(color) => Face::Color(color),
             Content::Painted { area, is_opaque } => {
-                let mut sheet = self.sheet_for(&area, &damage, brush)?;
-                let stale = std::mem::replace(&mut sheet.stale, Area::EMPTY);
-                brush.pixels_drawn += pixels_in(&stale);
-                let part = Part {
-                    layers: brush.layers,
-                    clear: brush.clear,
-                    corner: sheet.area.origin(),
-                    area: stale,
-                };
-                let mut pixels = brush.compositor.pixels(&mut sheet.buffer)?;
-                brush.raster.draw_part(&mut pixels, &part);
-                drop(pixels);
-                sheet.is_opaque = is_opaque;
-                self.drawn_in = brush.frame;
-                self.face = Face::Sheet(sheet);
+                let sheet = self.sheet_for(&area, &damage, context)?;
+                self.face = Face::Sheet(Sheet { is_opaque, ..sheet });
+                self.drawn_in = context.frame;
                 self.is_shown = false;
                 return Ok(());
             }
         };
         self.is_shown = false;
         if let Face::Sheet(old) = std::mem::replace(&mut self.face, face) {
-            brush.spare.put(old.area.size(), old.buffer);
+            context.spare.put(old.area.size(), old.buffer);
         }
-        self.drop_backs(brush.spare);
+        self.drop_backs(context.spare);
         Ok(())
+    }
+
+    pub(crate) fn take_undrawn(&mut self) -> Option<Undrawn<'_, C::Buffer>> {
+        let Face::Sheet(sheet) = &mut self.face else {
+            return None;
+        };
+        let area = std::mem::replace(&mut sheet.stale, Area::EMPTY);
+        (!area.is_empty()).then(|| Undrawn {
+            buffer: &mut sheet.buffer,
+            buffer_corner: sheet.area.origin(),
+            area,
+        })
     }
 
     // The buffer on the screen cannot be drawn into. Those before it can, and lack little.
@@ -153,7 +161,7 @@ impl<C: Compositor> Tile<C> {
         &mut self,
         content: &Area,
         damage: &Area,
-        brush: &mut Brush<'_, C>,
+        context: &mut TileContext<'_, C>,
     ) -> Result<Sheet<C::Buffer>, C::Error> {
         let front = match std::mem::replace(&mut self.face, Face::Nothing) {
             Face::Sheet(front) => Some(front),
@@ -164,12 +172,12 @@ impl<C: Compositor> Tile<C> {
         let area = kept.unwrap_or_else(|| fitted(content, &self.cell));
         self.backs.extend(front);
         for back in self.backs.extract_if(.., |back| back.area != area) {
-            brush.spare.put(back.area.size(), back.buffer);
+            context.spare.put(back.area.size(), back.buffer);
         }
         for back in &mut self.backs {
             back.stale = back.stale.around(damage).within(&area);
         }
-        let compositor = &mut *brush.compositor;
+        let compositor = &mut *context.compositor;
         let free = (self.backs.iter().enumerate())
             .filter(|(_, back)| compositor.is_free(&back.buffer))
             .min_by_key(|(_, back)| pixels_in(&back.stale));
@@ -178,9 +186,9 @@ impl<C: Compositor> Tile<C> {
         }
         if self.backs.len() > MOST_HELD_BY_THE_SYSTEM {
             let oldest = self.backs.remove(0);
-            brush.spare.put(oldest.area.size(), oldest.buffer);
+            context.spare.put(oldest.area.size(), oldest.buffer);
         }
-        let spare = (brush.spare).take(area.size(), |buffer| compositor.is_free(buffer));
+        let spare = (context.spare).take(area.size(), |buffer| compositor.is_free(buffer));
         Ok(Sheet {
             buffer: spare.map_or_else(|| compositor.create_buffer(area.size()), Ok)?,
             stale: area.clone(),
@@ -189,7 +197,7 @@ impl<C: Compositor> Tile<C> {
         })
     }
 
-    pub(crate) fn show(&mut self, brush: &mut Brush<'_, C>) -> Result<(), C::Error> {
+    pub(crate) fn show(&mut self, compositor: &mut C, group: &C::Group) -> Result<(), C::Error> {
         if self.is_shown {
             return Ok(());
         }
@@ -197,7 +205,7 @@ impl<C: Compositor> Tile<C> {
             (None, Face::Nothing) => return Ok(()),
             (Some(surface), _) => surface,
             (None, _) => {
-                let made = brush.compositor.create_tile(brush.group)?;
+                let made = compositor.create_tile(group)?;
                 self.surface.insert(made)
             }
         };
@@ -214,7 +222,7 @@ impl<C: Compositor> Tile<C> {
                 (area, TileContent::Buffer { buffer, is_opaque })
             }
         };
-        brush.compositor.show(surface, area, content)?;
+        compositor.show(surface, area, content)?;
         self.is_shown = true;
         Ok(())
     }
