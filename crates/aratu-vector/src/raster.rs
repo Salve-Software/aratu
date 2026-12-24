@@ -20,6 +20,7 @@ pub struct Mask<'a> {
 #[derive(Clone, Copy, Debug)]
 struct OutlineRange {
     end: usize,
+    bounds: [Point; 2],
     even_odd: bool,
     opacity: f32,
 }
@@ -55,8 +56,13 @@ impl Rasterizer {
     /// Ends the current outline, so that another can be drawn over it.
     pub fn end(&mut self, even_odd: bool, opacity: f32) {
         self.push(PathCommand::Close);
+        let first = self.outlines.last().map_or(0, |outline| outline.end);
+        let Some(bounds) = edge_bounds(&self.edges[first..]) else {
+            return;
+        };
         self.outlines.push(OutlineRange {
             end: self.edges.len(),
+            bounds,
             even_odd,
             opacity: opacity.clamp(0.0, 1.0),
         });
@@ -91,21 +97,21 @@ impl Rasterizer {
 
     /// Returns the bounding box of the outline; `None` when it is empty.
     pub fn bounds(&self) -> Option<[Point; 2]> {
-        let first = self.edges.first()?[0];
-        let ends = self.edges.iter().flatten();
-        Some(ends.fold([first; 2], |[low, high], [x, y]| {
+        if self.outlines.is_empty() {
+            return edge_bounds(&self.edges);
+        }
+        let outlines = self.outlines.iter().map(|outline| outline.bounds);
+        outlines.reduce(|[low, high], [other_low, other_high]| {
             [
-                [low[0].min(*x), low[1].min(*y)],
-                [high[0].max(*x), high[1].max(*y)],
+                [0, 1].map(|side| low[side].min(other_low[side])),
+                [0, 1].map(|side| high[side].max(other_high[side])),
             ]
-        }))
+        })
     }
 
     /// Returns the coverage; `None` when it is empty or a side is longer than `longest`.
     pub fn mask(&mut self, longest: u32) -> Option<Mask<'_>> {
-        let [low, high] = self.bounds()?;
-        let [left, top] = low.map(f32::floor);
-        let (width, height) = (high[0].ceil() - left, high[1].ceil() - top);
+        let ([left, top], [width, height]) = pixel_box(self.bounds()?);
         let sides = 1.0..=longest as f32;
         if !sides.contains(&width) || !sides.contains(&height) {
             return None;
@@ -128,12 +134,15 @@ impl Rasterizer {
             let mut first = 0;
             for outline in &self.outlines {
                 let edges = &self.edges[first..outline.end];
-                accumulate_edges(changes, edges, [left, top], columns, rows);
-                let below = self.texels.chunks_exact_mut(columns);
-                for (row, below) in changes.chunks_exact(columns + 2).zip(below) {
-                    outline.blend_row(&row[..columns], below);
-                }
                 first = outline.end;
+                let (start, size) = pixel_box(outline.bounds);
+                let [across, down] = size.map(|side| side as usize);
+                let [column, row] = [start[0] - left, start[1] - top].map(|side| side as usize);
+                accumulate_edges(changes, edges, start, across, down);
+                let below = self.texels.chunks_exact_mut(columns).skip(row);
+                for (changes, below) in changes.chunks_exact(across + 2).zip(below) {
+                    outline.blend_row(&changes[..across], &mut below[column..][..across]);
+                }
             }
         }
         Some(Mask {
@@ -263,6 +272,23 @@ fn deviation(from: Point, control: Point, to: Point) -> Point {
 fn segment_count(away: f32, tolerance: f32, least: f32) -> f32 {
     let enough = (away / tolerance).sqrt().ceil().max(least);
     enough.clamp(1.0, MAX_SEGMENTS)
+}
+
+fn edge_bounds(edges: &[[Point; 2]]) -> Option<[Point; 2]> {
+    let first = edges.first()?[0];
+    let ends = edges.iter().flatten();
+    Some(ends.fold([first; 2], |[low, high], [x, y]| {
+        [
+            [low[0].min(*x), low[1].min(*y)],
+            [high[0].max(*x), high[1].max(*y)],
+        ]
+    }))
+}
+
+fn pixel_box([low, high]: [Point; 2]) -> (Point, Point) {
+    let start = low.map(f32::floor);
+    let size = [high[0].ceil() - start[0], high[1].ceil() - start[1]];
+    (start, size)
 }
 
 fn accumulate_edges(
