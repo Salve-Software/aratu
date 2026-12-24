@@ -558,7 +558,8 @@ impl<G: Gpu> SceneRenderer<G> {
 
     /// Collects the changes of the scene for the next `draw` and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) -> SyncStats {
-        self.tracker.collect(scene, viewport, &mut self.changes)
+        self.tracker
+            .collect(scene, viewport, Instant::now(), &mut self.changes)
     }
 
     /// Draws the scene from the last `sync` and returns the number of draw calls.

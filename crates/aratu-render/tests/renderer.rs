@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::rc::Rc;
+use std::time::Instant;
 
 use aratu_render::{
     ChangeTracker, Gpu, LayerConstants, Pass, Renderer, SceneChanges, SceneMirror, Shader,
@@ -506,7 +507,7 @@ fn a_frame_shows_the_scene_it_was_told_of_however_late_it_runs() {
             for _ in 0..screen.random.below(4) {
                 screen.change();
             }
-            tracker.collect(&mut screen.scene, VIEWPORT, &mut changes);
+            tracker.collect(&mut screen.scene, VIEWPORT, Instant::now(), &mut changes);
             if screen.random.below(4) == 0 {
                 continue;
             }
@@ -550,7 +551,7 @@ fn another_renderer_goes_on_from_a_copy_of_the_scene() {
             for _ in 0..screen.random.below(4) {
                 screen.change();
             }
-            tracker.collect(&mut screen.scene, VIEWPORT, &mut changes);
+            tracker.collect(&mut screen.scene, VIEWPORT, Instant::now(), &mut changes);
             copy.apply(&changes, |_, _, _| ());
             if screen.random.below(8) == 0 {
                 expect_frames(renderer.gpu_mut(), &expected, seed);
@@ -578,7 +579,7 @@ fn what_is_gone_leaves_its_memory_to_what_comes() {
         let ids: Vec<_> = (0..many)
             .map(|_| scene[layer].quads.insert(rect, style))
             .collect();
-        tracker.collect(&mut scene, VIEWPORT, &mut changes);
+        tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
         assert_eq!(renderer.draw(&(), Rgba::WHITE, &mut changes), Ok(1));
         if round % 3 > 0 {
             renderer.gpu_mut().run();
@@ -602,7 +603,7 @@ fn what_was_let_go_of_comes_back_when_told_anew() {
     }
     let mut changes = SceneChanges::default();
     for _ in 0..2 {
-        ChangeTracker::default().collect(&mut screen.scene, VIEWPORT, &mut changes);
+        ChangeTracker::default().collect(&mut screen.scene, VIEWPORT, Instant::now(), &mut changes);
         let drawn = renderer.draw(&(), Rgba::WHITE, &mut changes);
         assert!(drawn.is_ok() && renderer.held_bytes() > 0);
         renderer.gpu_mut().run();

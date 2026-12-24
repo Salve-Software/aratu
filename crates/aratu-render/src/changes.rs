@@ -115,11 +115,12 @@ pub struct AtlasChange<'a> {
 
 impl ChangeTracker {
     /// Collects the changes into the message, on top of any not yet taken, and marks the scene
-    /// clean.
+    /// clean. A track that ended by `now` is dropped.
     pub fn collect(
         &mut self,
         scene: &mut Scene,
         viewport: Viewport,
+        now: Instant,
         changes: &mut SceneChanges,
     ) -> SyncStats {
         let mut stats = SyncStats::default();
@@ -129,7 +130,6 @@ impl ChangeTracker {
         (changes.order).extend(scene.order().iter().map(|id| id.index() as u32));
 
         let removed = self.collect_removed_images(&scene.images, changes);
-        let now = Instant::now();
         let (layers, _, images) = scene.split_mut();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {

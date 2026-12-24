@@ -29,7 +29,8 @@ impl Raster {
     /// Takes what changed in a scene on the same thread, and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) {
         let mut message = SceneChanges::default();
-        self.tracker.collect(scene, viewport, &mut message);
+        self.tracker
+            .collect(scene, viewport, Instant::now(), &mut message);
         self.apply(&message, |_, _| ());
     }
 

@@ -35,7 +35,7 @@ impl Window {
         Self {
             scene: Scene::new(),
             tree: SurfaceTree::new(Screen::default()),
-            now: Instant::now(),
+            now: long_ago(),
             tracker: ChangeTracker::default(),
             message: SceneChanges::default(),
         }
@@ -73,12 +73,12 @@ impl Window {
 
     fn collect(&mut self) {
         self.tree.compositor_mut().counts = Counts::default();
-        (self.tracker).collect(&mut self.scene, VIEWPORT, &mut self.message);
+        (self.tracker).collect(&mut self.scene, VIEWPORT, self.now, &mut self.message);
         self.now += REFRESH;
     }
 
     pub(crate) fn follow(&mut self) {
-        (self.tracker).collect(&mut self.scene, VIEWPORT, &mut self.message);
+        (self.tracker).collect(&mut self.scene, VIEWPORT, self.now, &mut self.message);
         self.tree.follow(&self.message);
         self.message.clear();
     }
@@ -88,7 +88,9 @@ impl Window {
         for layer in self.scene.layers_mut() {
             layer.invalidate();
         }
-        raster.sync(&mut self.scene, VIEWPORT);
+        let mut message = SceneChanges::default();
+        ChangeTracker::default().collect(&mut self.scene, VIEWPORT, self.now, &mut message);
+        raster.apply(&message, |_, _| ());
         raster.advance_tracks(self.now);
         let mut expected = Bitmap::new(WIDTH, HEIGHT);
         let layers: Vec<_> = raster.layers().collect();
@@ -125,6 +127,12 @@ impl Window {
         let rows = (0..rows).map(|at| quads.insert(row(at), style));
         (layer, rows.collect())
     }
+}
+
+// A frame may take longer than a refresh, so the clock of the tests is not that of the machine.
+fn long_ago() -> Instant {
+    let now = Instant::now();
+    now.checked_sub(Duration::from_hours(1)).unwrap_or(now)
 }
 
 pub(crate) fn row(at: u32) -> Rect {

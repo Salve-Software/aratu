@@ -247,7 +247,8 @@ impl WindowRenderer for Painter {
         if std::mem::take(&mut canvas.needs_full_scene) {
             self.tracker = ChangeTracker::default();
         }
-        self.tracker.collect(scene, viewport, &mut canvas.changes)
+        self.tracker
+            .collect(scene, viewport, Instant::now(), &mut canvas.changes)
     }
 
     fn plays_tracks(&self) -> bool {

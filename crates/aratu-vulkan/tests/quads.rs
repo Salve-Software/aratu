@@ -1,5 +1,7 @@
 //! Runs the conformance tests on the Vulkan backend, in every rotation.
 
+use std::time::Instant;
+
 use aratu_render::conformance::{Screenshot, TestBackend};
 use aratu_render::{ChangeTracker, SceneChanges, SyncStats, Viewport, conformance_tests};
 use aratu_scene::{Rgba, Scene};
@@ -51,7 +53,7 @@ impl<const TURN: u8> TestBackend for VulkanStage<TURN> {
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
         let stats = self
             .tracker
-            .collect(scene, self.viewport, &mut self.changes);
+            .collect(scene, self.viewport, Instant::now(), &mut self.changes);
         self.screenshot(Rgba::TRANSPARENT);
         stats
     }

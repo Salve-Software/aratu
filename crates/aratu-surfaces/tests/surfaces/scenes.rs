@@ -33,7 +33,8 @@ impl TestBackend for SurfaceStage {
     }
 
     fn sync(&mut self, scene: &mut Scene) -> SyncStats {
-        let stats = (self.tracker).collect(scene, self.viewport, &mut self.message);
+        let (viewport, now) = (self.viewport, Instant::now());
+        let stats = (self.tracker).collect(scene, viewport, now, &mut self.message);
         self.screenshot(Rgba::TRANSPARENT);
         stats
     }

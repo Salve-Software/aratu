@@ -312,7 +312,7 @@ fn what_is_told_bit_by_bit_adds_up_to_the_scene() {
             for _ in 0..random.below(6) {
                 change_at_random(&mut scene, &mut layers, &mut images, &mut random);
             }
-            tracker.collect(&mut scene, VIEWPORT, &mut changes);
+            tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
             assert!(!scene.is_dirty(), "seed {seed}, round {round}");
             if random.below(3) > 0 {
                 mirror.take(&mut changes);
@@ -329,7 +329,7 @@ fn thousand() -> (Scene, Vec<aratu_scene::QuadId>, ChangeTracker, SceneChanges) 
     let ids = (0..1_000).map(|at| scene[layer].quads.insert(place(at), RED));
     let ids = ids.collect();
     let (mut tracker, mut changes) = (ChangeTracker::default(), SceneChanges::default());
-    tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     changes.clear();
     (scene, ids, tracker, changes)
 }
@@ -339,7 +339,7 @@ fn a_change_is_told_as_a_page_of_its_column() {
     let (mut scene, ids, mut tracker, mut changes) = thousand();
     let layer = scene.order()[0];
     scene[layer].quads.set_position(ids[500], 0.0, 7.0);
-    let stats = tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    let stats = tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
 
     let page = SyncStats {
         bytes: PAGE_BYTES,
@@ -362,7 +362,7 @@ fn a_change_is_told_as_a_page_of_its_column() {
 #[test]
 fn nothing_new_is_told_in_no_bytes() {
     let (mut scene, _, mut tracker, mut changes) = thousand();
-    let stats = tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    let stats = tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     assert_eq!(stats, SyncStats::default());
     assert_eq!(changes.layers().count(), 0);
     assert_eq!(changes.order(), [0]);
@@ -374,7 +374,7 @@ fn a_layer_that_moves_is_told_by_its_place_alone() {
     let (mut scene, _, mut tracker, mut changes) = thousand();
     let layer = scene.order()[0];
     scene[layer].set_offset([0.0, -40.0]);
-    let stats = tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    let stats = tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     assert_eq!(stats, SyncStats::default());
     let places: Vec<_> = changes.layers().map(|layer| layer.place.offset).collect();
     assert_eq!(places, [[0.0, -40.0]]);
@@ -385,13 +385,13 @@ fn what_nobody_took_costs_its_own_pages_again_and_no_more() {
     let (mut scene, ids, mut tracker, mut changes) = thousand();
     let layer = scene.order()[0];
     scene[layer].quads.set_position(ids[0], 0.0, 7.0);
-    tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     scene[layer].quads.set_style(ids[999], BLUE);
-    let stats = tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    let stats = tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     let last = 16 * (1_000 % PAGE_SLOTS as u64);
     assert_eq!(stats.bytes, PAGE_BYTES + last);
     scene[layer].quads.set_position(ids[1], 0.0, 7.0);
-    let stats = tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    let stats = tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     assert_eq!(stats.bytes, PAGE_BYTES + last, "the page is sent once");
 }
 
@@ -403,7 +403,7 @@ fn an_image_is_told_the_first_time_it_shows_and_not_copied() {
     let pixels = image.pixels().as_ptr();
     let id = scene.images.insert(image);
     let (mut tracker, mut changes) = (ChangeTracker::default(), SceneChanges::default());
-    tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     assert_eq!(changes.images().len(), 0, "nothing shows it yet");
     changes.clear();
 
@@ -411,7 +411,7 @@ fn an_image_is_told_the_first_time_it_shows_and_not_copied() {
     for x in [0.0, 5.0] {
         let rect = Rect::new(x, 0.0, 2.0, 2.0);
         scene[layer].pictures.insert(rect, style);
-        tracker.collect(&mut scene, VIEWPORT, &mut changes);
+        tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     }
     let told_images: Vec<_> = (changes.images().iter())
         .map(|(slot, image)| (*slot, image.pixels().as_ptr()))
@@ -420,7 +420,7 @@ fn an_image_is_told_the_first_time_it_shows_and_not_copied() {
     changes.clear();
 
     scene.images.remove(id);
-    tracker.collect(&mut scene, VIEWPORT, &mut changes);
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     assert_eq!(changes.removed_images(), [id.slot()]);
 }
 
@@ -430,7 +430,7 @@ fn a_renderer_that_lost_everything_is_told_everything() {
     let layer = scene.order()[0];
     scene[layer].quads.remove(ids[3]);
     let mut mirror = Mirror::default();
-    ChangeTracker::default().collect(&mut scene, VIEWPORT, &mut changes);
+    ChangeTracker::default().collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     mirror.take(&mut changes);
     mirror.check(&scene, "sent again");
 }

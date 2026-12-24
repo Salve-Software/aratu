@@ -416,7 +416,8 @@ mod tests {
         }
 
         fn draw(&mut self, scene: &mut Scene, target: usize) {
-            self.tracker.collect(scene, VIEWPORT, &mut self.changes);
+            self.tracker
+                .collect(scene, VIEWPORT, Instant::now(), &mut self.changes);
             let (renderer, changes) = (&mut self.renderer, &mut self.changes);
             let drawn = self.targets[target].draw(renderer, Rgba::WHITE, changes);
             drawn.expect("a frame");
@@ -428,7 +429,8 @@ mod tests {
         }
 
         fn draw_after(&mut self, scene: &mut Scene, copies: u32) -> u64 {
-            self.tracker.collect(scene, VIEWPORT, &mut self.changes);
+            self.tracker
+                .collect(scene, VIEWPORT, Instant::now(), &mut self.changes);
             let api = self.renderer.0.gpu_mut();
             api.begin().expect("a frame");
             let commands = api.commands;
