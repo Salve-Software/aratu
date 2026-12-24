@@ -293,6 +293,9 @@ impl Host {
         if let Some(press) = handlers.press {
             self.handlers.presses.insert(node, press);
         }
+        if let Some(press) = handlers.press_outside {
+            self.handlers.presses_outside.insert(node, press);
+        }
         if let Some(hold) = handlers.long_press {
             self.handlers.long_presses.insert(node, hold);
         }
@@ -389,6 +392,7 @@ impl Host {
         self.accessibility.specs.remove(&node);
         self.handlers.taps.remove(&node);
         self.handlers.presses.remove(&node);
+        self.handlers.presses_outside.remove(&node);
         self.handlers.links.remove(&node);
         self.handlers.long_presses.remove(&node);
         self.handlers.double_taps.remove(&node);

@@ -16,6 +16,7 @@ use crate::host::pinches::{Pinch, PinchHandler};
 pub(crate) struct Handlers {
     pub(crate) tap: Option<PositionedTapHandler>,
     pub(crate) press: Option<PressHandler>,
+    pub(crate) press_outside: Option<TapHandler>,
     pub(crate) long_press: Option<TapHandler>,
     pub(crate) double_tap: Option<PositionedTapHandler>,
     pub(crate) pan: Option<PanSpec>,
@@ -32,6 +33,7 @@ impl Handlers {
     pub(crate) fn need_hit_area(&self) -> bool {
         self.tap.is_some()
             || self.press.is_some()
+            || self.press_outside.is_some()
             || self.long_press.is_some()
             || self.double_tap.is_some()
             || self.pan.is_some()
@@ -74,6 +76,13 @@ impl Element {
     /// or leaves.
     pub fn on_press(mut self, handler: impl FnMut(bool) + 'static) -> Self {
         self.handlers.get_or_insert_default().press = Some(Box::new(handler));
+        self
+    }
+
+    /// Called when a finger or the mouse goes down outside of the element, or a wheel starts to scroll
+    /// there, before what is there hears of it. For what goes away then, as a menu.
+    pub fn on_press_outside(mut self, handler: impl FnMut() + 'static) -> Self {
+        self.handlers.get_or_insert_default().press_outside = Some(Box::new(handler));
         self
     }
 

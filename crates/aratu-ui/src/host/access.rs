@@ -323,7 +323,7 @@ impl Host {
         }
     }
 
-    pub(super) fn is_removed(&self, node: usize) -> bool {
+    pub(crate) fn is_removed(&self, node: usize) -> bool {
         let is_root = node == 0 || self.overlays.root_node() == Some(node);
         !is_root && self.nodes.tree.parent(node).is_none()
     }

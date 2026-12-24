@@ -8,6 +8,7 @@ use aratu_scene::Scene;
 
 use super::baking::unbake;
 use super::elastic::Elastic;
+use super::gestures::handlers::press_outside;
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::{Host, with};
@@ -145,8 +146,9 @@ pub(super) fn publish_signals() -> bool {
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {
     let axis = Axis::dominant(dx, dy);
     let (by, now) = (axis.component(dx, dy), clock::now());
-    with(|host| {
-        let pane = host.pane_of_run(axis, [x, y], now).or_else(|| {
+    let (pane, goes_on) = with(|host| {
+        let of_run = host.pane_of_run(axis, [x, y], now);
+        let pane = of_run.or_else(|| {
             let pane = host.pane_around(host.node_at(scene, x, y))?;
             host.wheel_target(pane, axis, by)
         });
@@ -157,8 +159,13 @@ pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool
             pointer: [x, y],
             last: now,
         });
-        pane.is_some_and(|pane| host.scroll(pane, by))
-    })
+        (pane, of_run.is_some())
+    });
+    let Some(pane) = pane else { return false };
+    if !goes_on {
+        press_outside(scene, [x, y]);
+    }
+    with(|host| host.scroll(pane, by))
 }
 
 pub(crate) fn advance_inertia(dt: f32, now: f64) -> bool {

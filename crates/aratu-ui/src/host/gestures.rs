@@ -17,7 +17,7 @@ use super::pinches::ActivePinch;
 use super::scrolling::WheelRun;
 use super::{Host, with};
 use drags::{Drag, DragOutcome, DragTarget};
-use handlers::{GestureEvents, call, dispatch, set_pressed, tap_at, tappable_at};
+use handlers::{GestureEvents, call, dispatch, press_outside, set_pressed, tap_at, tappable_at};
 use pans::{Pan, PanPhase};
 use targets::{PressStreak, PressTargets, TapPosition};
 use touches::TouchPhase;
@@ -109,6 +109,7 @@ impl TapOutcome {
 }
 
 pub(crate) fn finger_down(scene: &mut Scene, pointer: Pointer, at: [f32; 2], now: f64) -> bool {
+    press_outside(scene, at);
     let touch = pointer != Pointer::Mouse;
     let (field, touched, pressed) = with(|host| {
         host.pointers

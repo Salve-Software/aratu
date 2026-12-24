@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use aratu_scene::Scene;
 
-use crate::host::{flush, testing};
+use crate::host::{flush, scrolling, testing};
 use crate::{Rgba, column, mount, row, scroll, show, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -142,4 +142,48 @@ fn a_tap_reaches_no_element_that_took_the_slot_of_the_pressed_one() {
     testing::pointer_up(&scene, 50.0, 20.0, 0.1);
 
     assert_eq!(taps.get(), 0, "the element pressed is gone");
+}
+
+#[test]
+fn an_element_hears_of_presses_outside_of_it_before_what_is_there() {
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let tell = |what: &'static str| {
+        let told = Rc::clone(&told);
+        move || told.borrow_mut().push(what)
+    };
+    let inside = row().size(40.0, 40.0).on_tap(tell("inside"));
+    let menu = row().size(100.0, 40.0).child(inside);
+    let button = row().size(100.0, 40.0).on_tap(tell("button"));
+    let root = column()
+        .fill()
+        .child(menu.on_press_outside(tell("outside")))
+        .child(button);
+    let mut scene = Scene::new();
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+    let mut tap = |x: f32, y: f32| {
+        testing::pointer_down(&mut scene, x, y, true, 0.0);
+        testing::pointer_up(&scene, x, y, 0.1);
+        told.take()
+    };
+    assert_eq!(tap(20.0, 20.0), ["inside"]);
+    assert_eq!(tap(80.0, 20.0), [""; 0], "on the menu itself");
+    assert_eq!(tap(50.0, 60.0), ["outside", "button"]);
+    assert_eq!(tap(150.0, 150.0), ["outside"]);
+}
+
+#[test]
+fn a_wheel_is_a_press_outside_once_for_each_run() {
+    let presses = signal(0);
+    let page = scroll().fill().child(row().size(200.0, 900.0));
+    let menu = row().size(40.0, 40.0).absolute().top(0.0).left(0.0);
+    let menu = menu.on_press_outside(move || presses.update(|presses| *presses += 1));
+    let mut scene = Scene::new();
+    let root = column().fill().child(page).child(menu);
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+    for _ in 0..3 {
+        scrolling::scroll_at(&scene, 100.0, 100.0, 0.0, 10.0);
+    }
+    assert_eq!(presses.get(), 1);
+    scrolling::scroll_at(&scene, 20.0, 20.0, 0.0, 10.0);
+    assert_eq!(presses.get(), 1, "over the menu");
 }

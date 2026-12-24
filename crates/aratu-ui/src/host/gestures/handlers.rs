@@ -53,6 +53,7 @@ impl GestureEvents {
 pub(crate) struct GestureHandlers {
     pub(crate) taps: FxHashMap<usize, PositionedTapHandler>,
     pub(crate) presses: FxHashMap<usize, PressHandler>,
+    pub(crate) presses_outside: FxHashMap<usize, TapHandler>,
     pub(crate) links: FxHashMap<usize, Vec<Link>>,
     pub(crate) long_presses: FxHashMap<usize, TapHandler>,
     pub(crate) double_taps: FxHashMap<usize, PositionedTapHandler>,
@@ -118,6 +119,31 @@ pub(crate) fn set_pressed(target: Option<NodeRef>, down: bool) {
             target,
             |host| &mut host.handlers.presses,
             |press| press(down),
+        );
+    }
+}
+
+pub(crate) fn press_outside(scene: &Scene, at: [f32; 2]) {
+    let waiting = with(|host| {
+        let waiting = &host.handlers.presses_outside;
+        if waiting.is_empty() {
+            return Vec::new();
+        }
+        let hit = host.node_at(scene, at[0], at[1]);
+        let around: FxHashSet<usize> = host.ancestors(hit).collect();
+        let mut outside: Vec<usize> = waiting.keys().copied().collect();
+        outside.retain(|node| !around.contains(node) && !host.is_removed(*node));
+        outside.sort_unstable();
+        outside
+            .into_iter()
+            .map(|node| host.node_ref(node))
+            .collect()
+    });
+    for target in waiting {
+        call(
+            target,
+            |host| &mut host.handlers.presses_outside,
+            |handler| handler(),
         );
     }
 }
