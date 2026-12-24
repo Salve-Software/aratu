@@ -2,11 +2,11 @@
 
 use super::defined::Definitions;
 use super::tags::Tag;
-use super::values::{parse_fraction, parse_transform};
+use super::values::{parse_dashes, parse_fraction, parse_transform};
 use crate::numbers::leading_number;
 use crate::{Affine, Cap, Join, Paint, PathCommand, Shape, Stroke};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct PaintStyle {
     fill: Option<Paint>,
     line: Option<Paint>,
@@ -37,7 +37,7 @@ impl Default for PaintStyle {
 
 impl PaintStyle {
     pub(super) fn inherit<'a>(&self, tag: &Tag<'a>, defined: &Definitions<'a>) -> Self {
-        let mut look = *self;
+        let mut look = self.clone();
         for (name, value) in tag.attributes().chain(defined.styles(tag)) {
             look.set(name, value, defined);
         }
@@ -69,6 +69,10 @@ impl PaintStyle {
                     _ => Join::Miter,
                 }
             }
+            "stroke-dasharray" => self.stroke.dashes = parse_dashes(value),
+            "stroke-dashoffset" => {
+                self.stroke.dash_offset = leading_number(value).unwrap_or_default();
+            }
             "fill-rule" => self.even_odd = value == "evenodd",
             "opacity" => self.opacity *= share(),
             "fill-opacity" => self.fill_opacity = share(),
@@ -80,15 +84,25 @@ impl PaintStyle {
         }
     }
 
+    pub(super) fn dash_count(&self, steps: &[PathCommand]) -> usize {
+        self.line.map_or(0, |_| self.stroke.dash_count(steps))
+    }
+
+    pub(super) fn scale_dashes(&mut self, steps: &[PathCommand], path_length: f32) {
+        if !self.stroke.dashes.is_empty() {
+            self.stroke.scale_dashes(steps, path_length);
+        }
+    }
+
     pub(super) fn push_shapes(&self, steps: Vec<PathCommand>, shapes: &mut Vec<Shape>) {
-        let mut add = |steps, paint, opacity: f32, stroke| {
+        let mut add = |steps, paint, opacity: f32, stroke: Option<Stroke>| {
             let opacity = opacity * self.opacity;
             if opacity > 0.0 {
                 shapes.push(Shape {
                     steps,
                     map: self.map,
-                    stroke,
                     even_odd: self.even_odd && stroke.is_none(),
+                    stroke,
                     paint,
                     opacity,
                 });
@@ -100,7 +114,7 @@ impl PaintStyle {
                 if let Some(fill) = fill {
                     add(steps.clone(), fill, self.fill_opacity, None);
                 }
-                add(steps, line, self.line_opacity, Some(self.stroke));
+                add(steps, line, self.line_opacity, Some(self.stroke.clone()));
             }
             (None, None) => {}
         }

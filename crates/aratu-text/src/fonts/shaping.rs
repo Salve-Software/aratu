@@ -177,7 +177,7 @@ impl Fonts {
                     ..Stroke::default()
                 };
                 pen.end(false, 1.0);
-                stroke_path(&steps, around, TOLERANCE, &mut |step| pen.push(step));
+                stroke_path(&steps, &around, TOLERANCE, &mut |step| pen.push(step));
                 pen.end(false, 1.0);
             }
         } else if let Some(outline) = self.platform.outline {

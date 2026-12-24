@@ -1,6 +1,9 @@
 //! Turns strokes into outlines: segments, joins and caps, all with the same winding.
 
+mod dashes;
+
 use std::f32::consts::TAU;
+use std::mem;
 
 use crate::Point;
 use crate::path::PathCommand;
@@ -25,12 +28,15 @@ pub enum Join {
 }
 
 /// The style of a stroke. Joins sharper than `miter` are beveled.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// `dashes` has lengths drawn and skipped in turns; none for a solid line.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
     pub width: f32,
     pub cap: Cap,
     pub join: Join,
     pub miter: f32,
+    pub dashes: Vec<f32>,
+    pub dash_offset: f32,
 }
 
 impl Default for Stroke {
@@ -40,6 +46,8 @@ impl Default for Stroke {
             cap: Cap::Butt,
             join: Join::Miter,
             miter: 4.0,
+            dashes: Vec::new(),
+            dash_offset: 0.0,
         }
     }
 }
@@ -51,10 +59,12 @@ struct Vertex {
 }
 
 struct Stroker<'a, F> {
-    stroke: Stroke,
+    stroke: &'a Stroke,
+    is_dashed: bool,
     half: f32,
     turn: f32,
     points: Vec<Vertex>,
+    ways: Vec<Point>,
     draws: bool,
     out: &'a mut F,
 }
@@ -62,7 +72,7 @@ struct Stroker<'a, F> {
 /// Emits the outline of a stroked path, accurate to `tolerance`.
 pub fn stroke_path(
     steps: &[PathCommand],
-    stroke: Stroke,
+    stroke: &Stroke,
     tolerance: f32,
     out: &mut impl FnMut(PathCommand),
 ) {
@@ -73,9 +83,11 @@ pub fn stroke_path(
     let turn = 2.0 * (1.0 - (tolerance / half).min(0.5)).acos();
     let mut stroker = Stroker {
         stroke,
+        is_dashed: stroke.dash_count(steps) > 0,
         half,
         turn: turn.max(TAU / MAX_PARTS_OF_A_TURN),
         points: Vec::new(),
+        ways: Vec::new(),
         draws: false,
         out,
     };
@@ -174,24 +186,31 @@ impl<F: FnMut(PathCommand)> Stroker<'_, F> {
     }
 
     fn finish_subpath(&mut self, closed: bool) {
-        let mut points = std::mem::take(&mut self.points);
-        let draws = std::mem::take(&mut self.draws);
+        let mut points = mem::take(&mut self.points);
+        let draws = mem::take(&mut self.draws);
         if closed && points.len() > 1 && points[0].at == points[points.len() - 1].at {
             points.pop();
         }
-        if let [Vertex { at, .. }] = points[..] {
-            if draws {
-                self.point_caps(at);
-            }
-            return;
+        match points[..] {
+            [] => {}
+            [Vertex { at, .. }] if draws => self.caps(at, [1.0, 0.0]),
+            [_] => {}
+            _ if self.is_dashed => self.dashed_line(&points, closed),
+            _ => self.line(&points, closed),
         }
+        points.clear();
+        self.points = points;
+    }
+
+    fn line(&mut self, points: &[Vertex], closed: bool) {
         let count = points.len();
         let parts = if closed {
             count
         } else {
             count.saturating_sub(1)
         };
-        let mut ways = Vec::with_capacity(parts);
+        let mut ways = mem::take(&mut self.ways);
+        ways.clear();
         for part in 0..parts {
             let (from, to) = (points[part].at, points[(part + 1) % count].at);
             let Some(way) = direction(from, to) else {
@@ -207,13 +226,12 @@ impl<F: FnMut(PathCommand)> Stroker<'_, F> {
                 self.join(*through, before, *after);
             }
         }
-        if let (false, [first, .., last]) = (closed, &points[..]) {
+        if let (false, [first, .., last]) = (closed, points) {
             let (out, back) = (ways[parts - 1], ways[0].map(|side| -side));
             self.cap(last.at, out);
             self.cap(first.at, back);
         }
-        points.clear();
-        self.points = points;
+        self.ways = ways;
     }
 
     fn segment(&mut self, from: Point, to: Point, way: Point) {
@@ -292,9 +310,9 @@ impl<F: FnMut(PathCommand)> Stroker<'_, F> {
         }
     }
 
-    fn point_caps(&mut self, at: Point) {
-        self.cap(at, [1.0, 0.0]);
-        self.cap(at, [-1.0, 0.0]);
+    fn caps(&mut self, at: Point, way: Point) {
+        self.cap(at, way);
+        self.cap(at, way.map(|side| -side));
     }
 }
 
@@ -310,7 +328,7 @@ mod tests {
         parse_path(data, &mut steps);
         let mut rasterizer = Rasterizer::default();
         rasterizer.begin(Affine::scale(SCALE));
-        super::stroke_path(&steps, stroke, 0.01, &mut |step| rasterizer.push(step));
+        super::stroke_path(&steps, &stroke, 0.01, &mut |step| rasterizer.push(step));
         let bounds = rasterizer.bounds().unwrap_or_default();
         let texels = rasterizer.mask(4096).map(|mask| mask.texels.to_vec());
         let covered = texels.iter().flatten().map(|texel| f32::from(*texel));
@@ -336,7 +354,7 @@ mod tests {
         let round = line(1e38, Cap::Round, Join::Round);
         let mut commands = 0;
         let steps = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].map(PathCommand::Line);
-        super::stroke_path(&steps, round, 0.01, &mut |_| commands += 1);
+        super::stroke_path(&steps, &round, 0.01, &mut |_| commands += 1);
         assert!((500..5_000).contains(&commands), "{commands} commands");
     }
 

@@ -22,7 +22,7 @@ const EVERYTHING: &str = r##"<?xml version="1.0"?>
     <polyline points="1,1 5,9 9,1" stroke-linecap="square" stroke-miterlimit="8"/>
     <polygon points="0 0 8 0 8 4" opacity=".4"/>
     <ellipse cx="5" cy="5" rx="4" ry="2" stroke-opacity="50%"/>
-    <line x1="1" y1="1" x2="9" y2="1"/>
+    <line x1="1" y1="1" x2="9" y2="1" stroke-dasharray="2,1 .5" stroke-dashoffset="-3"/>
   </g>
   <use href="#leaf" x="4" y="4" width="6" height="6" fill="green"/>
 </svg>"##;

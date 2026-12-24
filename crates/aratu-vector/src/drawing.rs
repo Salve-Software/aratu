@@ -44,7 +44,7 @@ impl Shape {
     pub fn outline(&self, map: &Affine, rasterizer: &mut Rasterizer) {
         let map = map.after(&self.map);
         rasterizer.set_transform(map);
-        match self.stroke {
+        match &self.stroke {
             None => (self.steps.iter()).for_each(|step| rasterizer.push(*step)),
             Some(line) => {
                 let tolerance = TOLERANCE / map.growth().max(f32::EPSILON);

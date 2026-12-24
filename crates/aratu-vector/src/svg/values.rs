@@ -12,6 +12,13 @@ pub(super) fn parse_fraction(value: &str) -> Option<f32> {
     })
 }
 
+pub(super) fn parse_dashes(value: &str) -> Vec<f32> {
+    let lengths = value.split([',', ' ', '\n', '\t', '\r']);
+    let lengths = lengths.filter(|length| !length.is_empty());
+    let lengths = lengths.map(|length| leading_number(length).filter(|length| *length >= 0.0));
+    lengths.collect::<Option<_>>().unwrap_or_default()
+}
+
 pub(super) fn parse_transform(value: &str) -> Affine {
     let mut map = Affine::default();
     for part in value.split(')') {
@@ -100,6 +107,14 @@ mod tests {
         }
         for none in ["", "#12", "#zzz", "rgb(1,2)", "no color"] {
             assert_eq!(parse_color(none), None, "{none:?}");
+        }
+    }
+
+    #[test]
+    fn one_wrong_length_makes_a_line_solid() {
+        assert_eq!(parse_dashes("4, 1.5 2px"), [4.0, 1.5, 2.0]);
+        for solid in ["none", "", "4 -1", "4 x"] {
+            assert_eq!(parse_dashes(solid), [], "{solid:?}");
         }
     }
 

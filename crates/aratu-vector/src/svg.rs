@@ -33,13 +33,17 @@ impl<'a> SvgReader<'a> {
             return;
         }
         self.tags_left -= 1;
-        let look = around.inherit(&tag, &self.defined);
+        let mut look = around.inherit(&tag, &self.defined);
         if tag.name == "use" {
-            self.read_use(&tag, look, deep);
+            self.read_use(&tag, &look, deep);
         }
         let mut steps = Vec::new();
         read_shape(&tag, &mut steps);
-        self.steps_left = self.steps_left.saturating_sub(steps.len());
+        if let Some(length) = tag.get("pathLength").and_then(leading_number) {
+            look.scale_dashes(&steps, length);
+        }
+        let count = steps.len() + look.dash_count(&steps);
+        self.steps_left = self.steps_left.saturating_sub(count);
         if !steps.is_empty() && !look.hidden {
             look.push_shapes(steps, &mut self.drawing.shapes);
         }
@@ -55,7 +59,7 @@ impl<'a> SvgReader<'a> {
         }
     }
 
-    fn read_use(&mut self, tag: &Tag<'a>, mut look: PaintStyle, deep: u32) {
+    fn read_use(&mut self, tag: &Tag<'a>, around: &PaintStyle, deep: u32) {
         let name = tag.get("href").and_then(|name| name.strip_prefix('#'));
         let named = name.and_then(|name| self.defined.tag(name));
         let Some((named, mut rest)) = named.filter(|_| deep < MAX_DEPTH) else {
@@ -63,6 +67,7 @@ impl<'a> SvgReader<'a> {
         };
         let side = |name| tag.get(name).and_then(leading_number);
         let place = ["x", "y"].map(|name| side(name).unwrap_or(0.0));
+        let mut look = around.clone();
         look.map = look.map.after(&Affine::translate(place));
         if let Some((origin, size)) = named.get("viewBox").and_then(|_| view_box(&named)) {
             let [across, down] = self.drawing.size;
@@ -168,7 +173,7 @@ mod tests {
         };
         assert_eq!(shape.paint, Paint::Ink);
         assert_eq!(shape.steps.len(), 3);
-        let line = shape.stroke.expect("a line");
+        let line = shape.stroke.as_ref().expect("a line");
         assert_eq!(
             (line.width, line.cap, line.join),
             (2.0, Cap::Round, Join::Round)
@@ -248,7 +253,8 @@ mod tests {
         let paints: Vec<_> = shapes.iter().map(|shape| shape.paint).collect();
         let [blue, lime] = [[0, 0, 255], [0, 255, 0]].map(Paint::Color);
         assert_eq!(paints, [blue, lime, blue]);
-        assert_eq!(shapes[1].stroke.map(|line| line.width), Some(3.0));
+        let line = shapes[1].stroke.as_ref();
+        assert_eq!(line.map(|line| line.width), Some(3.0));
     }
 
     #[test]
