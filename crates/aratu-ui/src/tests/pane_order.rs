@@ -68,15 +68,16 @@ fn what_opens_or_closes_in_any_order_is_painted_in_the_order_of_the_tree() {
     }
 }
 
-#[test]
-fn what_opens_in_a_list_stays_with_its_item_in_a_new_order() {
+fn item_that_opens(open: Signal<[bool; COUNT]>, at: usize) -> Element {
+    let content = show(move || open.get()[at], move || sheet(at));
+    let moved = column().offset([0.0, 0.0]).child(content);
+    moved.height(0.0).shrink(0.0)
+}
+
+fn expect_items_to_open_in_order(item: impl Fn(Signal<[bool; COUNT]>, usize) -> Element + 'static) {
     let (items, open) = (signal(vec![0, 1, 2]), signal([false; COUNT]));
-    let item = move |at: usize| {
-        let content = show(move || open.get()[at], move || sheet(at));
-        let moved = column().offset([0.0, 0.0]).child(content);
-        moved.height(0.0).shrink(0.0)
-    };
     let mut app = Headless::new(SIDE, SIDE, 1.0, move || {
+        let item = move |at: usize| item(open, at);
         column().fill().each(move || items.get(), |at| *at, item)
     });
     for order in [vec![2, 0, 1], vec![1, 2, 0], vec![0, 1, 2], vec![2, 1]] {
@@ -91,6 +92,20 @@ fn what_opens_in_a_list_stays_with_its_item_in_a_new_order() {
         open.set([false; COUNT]);
         app.settle();
     }
+}
+
+#[test]
+fn what_opens_in_a_list_stays_with_its_item_in_a_new_order() {
+    expect_items_to_open_in_order(item_that_opens);
+}
+
+#[test]
+fn what_opens_under_the_rest_of_an_item_stays_with_it_in_a_new_order() {
+    expect_items_to_open_in_order(|open, at| {
+        let mark = row().size(2.0, 2.0).background(color(at));
+        let all = column().offset([0.0, 0.0]).child(item_that_opens(open, at));
+        all.child(mark).height(0.0).shrink(0.0)
+    });
 }
 
 #[test]

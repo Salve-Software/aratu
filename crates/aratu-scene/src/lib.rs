@@ -106,17 +106,28 @@ impl Scene {
         self.reordered = true;
     }
 
-    /// Gives layers a new paint order among themselves, in the places they have among the others.
-    pub fn arrange(&mut self, layers: &[LayerId]) {
-        let mut is_listed = vec![false; self.layers.len()];
-        for layer in layers {
-            is_listed[layer.index()] = true;
+    /// Gives groups of layers a new paint order among themselves. Each goes whole to where the
+    /// lowest layer of one of them was.
+    pub fn arrange(&mut self, groups: &[Vec<LayerId>]) {
+        let mut group_of = vec![None; self.layers.len()];
+        for (at, group) in groups.iter().enumerate() {
+            for layer in group {
+                group_of[layer.index()] = Some(at);
+            }
         }
-        let places = self.order.iter_mut().filter(|id| is_listed[id.index()]);
-        for (place, layer) in places.zip(layers) {
-            self.reordered |= place != layer;
-            *place = *layer;
+        let (mut next, mut is_placed) = (groups.iter(), vec![false; groups.len()]);
+        let mut order = Vec::with_capacity(self.order.len());
+        for layer in &self.order {
+            let Some(group) = group_of[layer.index()] else {
+                order.push(*layer);
+                continue;
+            };
+            if !std::mem::replace(&mut is_placed[group], true) {
+                order.extend(next.next().into_iter().flatten());
+            }
         }
+        self.reordered |= order != self.order;
+        self.order = order;
     }
 
     fn allocate(&mut self) -> LayerId {
@@ -423,12 +434,22 @@ mod tests {
         let [first, second, third, fourth] = std::array::from_fn(|_| scene.push_layer());
         scene.take_reorder();
 
-        scene.arrange(&[fourth, second]);
+        scene.arrange(&[vec![fourth], vec![second]]);
         assert_eq!(scene.order(), [first, fourth, third, second]);
         assert!(scene.take_reorder());
 
-        scene.arrange(&[fourth, second]);
+        scene.arrange(&[vec![fourth], vec![second]]);
         assert!(!scene.take_reorder(), "they are in that order already");
+    }
+
+    #[test]
+    fn layers_that_change_places_together_stay_together() {
+        let mut scene = Scene::new();
+        let [first, second, third, fourth] = std::array::from_fn(|_| scene.push_layer());
+        scene.arrange(&[vec![fourth], vec![first, third]]);
+        assert_eq!(scene.order(), [fourth, second, first, third]);
+        scene.arrange(&[vec![first, third], vec![fourth]]);
+        assert_eq!(scene.order(), [first, third, second, fourth]);
     }
 
     #[test]

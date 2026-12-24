@@ -252,10 +252,10 @@ impl Host {
                     }
                 }
             }
-            arranged.extend(shared);
+            arranged.extend(shared.map(|layer| vec![layer]));
             for (_, place) in &at_level {
                 if let Place::Pane(pane) = place {
-                    arranged.extend(inside.remove(pane).unwrap_or_default());
+                    arranged.extend(inside.remove(pane));
                 }
             }
         }

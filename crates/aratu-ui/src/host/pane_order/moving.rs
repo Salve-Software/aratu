@@ -1,0 +1,107 @@
+//! Where the panes with no layer yet wait once the layers of others move. Those in a pane go along
+//! with it, over the nearest of its layers that was under them, or under all of them. The others
+//! stay between the panes.
+
+use aratu_scene::{LayerId, Scene};
+use rustc_hash::FxHashMap;
+
+use super::Host;
+
+impl Host {
+    fn is_part_of(&self, inner: usize, pane: usize) -> bool {
+        self.pane_among(inner, |outer| outer == pane).is_some()
+    }
+
+    fn pane_among(&self, inner: usize, is_one: impl Fn(usize) -> bool) -> Option<usize> {
+        let outward = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
+        std::iter::successors(Some(inner), outward).find(|pane| is_one(*pane))
+    }
+
+    // Returns the ones that wait under all the layers of their pane.
+    fn gather_waiting(
+        &mut self,
+        scene: &Scene,
+        moved: &FxHashMap<usize, Vec<LayerId>>,
+    ) -> FxHashMap<usize, Vec<usize>> {
+        let mover = |inner: usize| self.pane_among(inner, |pane| moved.contains_key(&pane));
+        let mut strays = Vec::new();
+        for (on, waiting) in &self.panes.waiting.0 {
+            let of_layer = on.and_then(|on| mover(self.panes.of_layer.get(on)?));
+            for (at, inner) in waiting.iter().enumerate() {
+                let own = mover(*inner).filter(|own| Some(*own) != of_layer);
+                strays.extend(own.map(|own| (*on, at, *inner, own)));
+            }
+        }
+        let mut lowest: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
+        if strays.is_empty() {
+            return lowest;
+        }
+        let order = scene.order().iter().enumerate();
+        let height: FxHashMap<LayerId, usize> = order.map(|(at, layer)| (*layer, at)).collect();
+        strays.sort_unstable_by_key(|(on, at, ..)| (on.map(|on| height[&on]), *at));
+        for (on, _, inner, own) in strays {
+            self.stop_waiting(inner);
+            let is_under = |layer: &&LayerId| on.is_some_and(|on| height[*layer] < height[&on]);
+            match moved[&own].iter().rfind(is_under) {
+                Some(layer) => self.wait_on(vec![inner], Some(*layer)),
+                None => lowest.entry(own).or_default().push(inner),
+            }
+        }
+        lowest
+    }
+
+    pub(crate) fn arrange_layers(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        groups: &[Vec<LayerId>],
+    ) {
+        let mut inside = self.layers_by_pane(scene, pane);
+        let lowest = self.gather_waiting(scene, &inside);
+        let between = self.take_waiting_between(scene, pane, groups);
+        scene.arrange(groups);
+        for (group, waiting) in groups.iter().zip(between) {
+            self.wait_on(waiting, group.last().copied());
+        }
+        for (own, waiting) in lowest {
+            let first = inside.remove(&own).map(|layers| layers[0]);
+            let mut order = scene.order().iter();
+            let at = order.position(|layer| Some(*layer) == first).unwrap_or(0);
+            self.wait_on(waiting, at.checked_sub(1).map(|under| scene.order()[under]));
+        }
+    }
+
+    // Returns what waits right over each group and is not in it, from the lowest up.
+    fn take_waiting_between(
+        &mut self,
+        scene: &Scene,
+        pane: usize,
+        groups: &[Vec<LayerId>],
+    ) -> Vec<Vec<usize>> {
+        let of_group = |(at, group): (usize, &Vec<LayerId>)| {
+            let layers = group.iter().copied();
+            layers.map(move |layer| (layer, at)).collect::<Vec<_>>()
+        };
+        let group_of: FxHashMap<LayerId, usize> =
+            groups.iter().enumerate().flat_map(of_group).collect();
+        let (mut heights, mut between) = (FxHashMap::default(), vec![Vec::new(); groups.len()]);
+        for layer in scene.order() {
+            let Some(group) = group_of.get(layer) else {
+                continue;
+            };
+            let next = heights.len();
+            let height = *heights.entry(*group).or_insert(next);
+            let Some(waiting) = self.panes.waiting.0.remove(&Some(*layer)) else {
+                continue;
+            };
+            let owner = self.panes.of_layer.get(*layer);
+            let is_child = |inner: usize| inner != pane && self.panes[inner].parent == pane;
+            let own = owner.and_then(|owner| self.pane_among(owner, is_child));
+            let is_own = |inner: &usize| own.is_some_and(|own| self.is_part_of(*inner, own));
+            let (inside, others): (Vec<_>, Vec<_>) = waiting.into_iter().partition(is_own);
+            self.wait_on(inside, Some(*layer));
+            between[height].extend(others);
+        }
+        between
+    }
+}

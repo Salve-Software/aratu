@@ -115,7 +115,7 @@ pub fn layers_that_change_places_cover_each_other_the_other_way<S: TestBackend>(
     stage.sync(&mut scene);
     assert_eq!(stage.screenshot(WHITE).at(32, 32), BLUE);
 
-    scene.arrange(&[right, left]);
+    scene.arrange(&[vec![right], vec![left]]);
     stage.sync(&mut scene);
     let shot = stage.screenshot(WHITE);
     assert_eq!([shot.at(32, 32), shot.at(60, 32)], [RED, BLUE]);

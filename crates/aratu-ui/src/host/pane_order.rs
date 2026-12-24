@@ -2,6 +2,8 @@
 //! Until then it waits right over the layer that was on top when it opened, and the layers of the
 //! panes inside of it come right over that one too.
 
+mod moving;
+
 use aratu_scene::{LayerId, Scene};
 use rustc_hash::FxHashMap;
 
@@ -145,17 +147,6 @@ impl Host {
         }
         self.panes.of_layer.remove(layer);
         scene.remove_layer(layer);
-    }
-
-    pub(super) fn arrange_layers(&mut self, scene: &mut Scene, pane: usize, layers: &[LayerId]) {
-        let mut over_all = Vec::new();
-        for layer in layers {
-            let spot = self.spot_after_those_in(pane, Some(*layer));
-            over_all.extend(self.panes.waiting.take_after(spot));
-        }
-        scene.arrange(layers);
-        let top = self.top_layer(scene, pane);
-        self.wait_on(over_all, top);
     }
 
     pub(super) fn wait_again(&mut self, scene: &mut Scene, pane: usize) {

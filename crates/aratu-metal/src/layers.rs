@@ -532,7 +532,8 @@ mod tests {
                 }
                 1 if layers.len() > 3 => scene.remove_layer(layers.swap_remove(at)),
                 2 => {
-                    let mut among = scene.order().to_vec();
+                    let order = scene.order().iter();
+                    let mut among: Vec<_> = order.map(|layer| vec![*layer]).collect();
                     among.swap(below(layers.len()), below(layers.len()));
                     scene.arrange(&among);
                 }

@@ -200,9 +200,8 @@ impl Host {
         }
         if !panes.is_empty() {
             let mut inside = self.layers_by_pane(scene, pane);
-            let layers = panes.iter().filter_map(|pane| inside.remove(pane));
-            let layers: Vec<_> = layers.flatten().collect();
-            self.arrange_layers(scene, pane, &layers);
+            let groups = panes.iter().filter_map(|pane| inside.remove(pane));
+            self.arrange_layers(scene, pane, &groups.collect::<Vec<_>>());
         }
     }
 
