@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -48,9 +48,17 @@ inside go there in paint order, and keep their focus and their scrolling. The sa
 element is put in another parent. An element on the screen may go into a new one, whichever is put
 first. Each commit places what came or moved from the outside in, so that nothing is carried twice.
 
+**An element can be described again.** `Node::describe` takes another description for an element
+that is there. The element keeps what no description says: its place, its children, its focus, how
+far it scrolled and the rows that it made. All the rest becomes what the new one says, so a layer
+needs no function for each property. Layout, words, handlers and what screen readers get change at
+once. What takes a layer changes with the next flush, and only once, however many times it was
+described.
+
 **What a node reads ends with it.** A description with signals, `show` or a list works in a node.
-Its effects belong to a scope of the node, made only for those that have any. `Node::build` is for
-descriptions that create signals or effects.
+Its effects belong to a scope of the node, made only for those that have any, which ends when the
+element is described again. `Node::build` is for descriptions that create signals or effects, and
+those have another scope that lasts as long as the node.
 
 ## Alternatives Considered
 
@@ -74,9 +82,11 @@ The same 1,000 rows, medians of 15 in turns, no window, MacBook M4:
 | One row more at the end, ms | | 0.097 | 0.030 |
 | One row less in the middle, ms | | 0.221 | 0.146 |
 | Two rows far apart swapped, ms | | | 0.027 |
+| One row described again, ms | | | 0.009 |
 
 The first time that a row of 7 fades, among 1,000, takes 0.012 ms, and the first time of all of them
-at once 2.5 ms. After that all of them take 0.02 ms.
+at once 2.5 ms. After that all of them take 0.02 ms. All of them described again at once take 0.28
+ms.
 
 - **Siblings that cover each other** in the flow, as those that overflow do, are painted in the
   order they came, and not in that of the tree. Absolute elements are painted in order, as before.
@@ -84,14 +94,16 @@ at once 2.5 ms. After that all of them take 0.02 ms.
 - An element that first moves or fades once it is there is painted over the ones after it in the
   flow from then on, also those that it did not cover before. One described with an `offset` is not.
 - An element on the screen that goes into one that is never put there is an error at the next frame.
+- A text that is described again stays a text, and a field a field. Transitions, screens and shared
+  elements stay as they were first described, and so does a text that can be selected.
 - What `show`, `each` and lists make in a node comes with the frame, so `Node::frame` before that is
   without it.
 - A random test changes trees by hand and compares each frame with the same tree described at once:
   what is painted, and where nothing in the flow overlaps, also what covers what. When one fails it
   leaves steps out until it has the shortest story that does. It was run for over 100,000 stories of
-  30 frames. It found seven bugs that had nothing to do with nodes, among them a text wrapped for
-  another width when it was measured out of sight, content that opened under another item of a list
-  in a new order, and new elements with no size at the corner of the window whose content was lost.
+  30 frames. It found nine bugs that had nothing to do with nodes, among them a text wrapped for
+  another width when it was measured out of sight, a text cut long before the end of its row, and
+  content that opened under another item of a list in a new order.
 
 ## References
 
@@ -99,5 +111,5 @@ at once 2.5 ms. After that all of them take 0.02 ms.
   [ADR-0010](adr-0010-placing-only-what-layout-changed.md),
   [ADR-0074](adr-0074-signals-for-other-languages-without-their-values.md),
   [ADR-0076](adr-0076-elements-in-their-columns-from-the-start.md)
-- `crates/aratu-ui/src/node.rs`, `crates/aratu-ui/src/host/edits.rs`,
+- `crates/aratu-ui/src/node.rs`, `crates/aratu-ui/src/host/edits/`,
   `crates/aratu-ui/src/host/carrying.rs`, `crates/aratu-scene/src/free_slots.rs`
