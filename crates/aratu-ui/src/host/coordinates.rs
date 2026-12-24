@@ -5,6 +5,7 @@ use aratu_scene::{LayerId, Rect, Scene, Transform};
 
 use super::flush::intersection;
 use super::nodes::NodeRef;
+use super::panes::Pane;
 use super::{Host, with};
 use crate::element::lists::KeyboardDismiss;
 
@@ -31,76 +32,90 @@ impl Host {
             let viewport = self.resolve_pane(index, scale, true);
             self.note_scale(index);
             let pane = &self.panes[index];
-            let on_track = |layer: LayerId| scene[layer].track().is_some();
-            let outer = self.panes[pane.parent].layers.first;
-            let mut strayed = has_tracks && outer.is_some_and(on_track);
-            for (layer, place) in pane.layer_placements(self.panes.corner(index)) {
-                let there = &mut scene[layer];
-                if has_tracks && there.track().is_some() {
-                    strayed = there.placement() != place;
-                    if !strayed {
-                        continue;
-                    }
+            let corner = self.panes.corner(index);
+            if has_tracks {
+                self.motions.may_retry |= self.place_beside_tracks(scene, pane, corner);
+            } else {
+                let place = pane.placement(corner);
+                (pane.layers.iter()).for_each(|layer| scene[layer].place(place));
+                if let Some((layer, place)) = pane.box_placement(corner) {
+                    scene[layer].place(place);
                 }
-                there.place(place);
             }
-            self.motions.may_retry |= strayed;
             if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
                 thumb.place(scene, pane, viewport, scale);
             }
         }
     }
 
-    pub(super) fn resolve_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
-        let edge = |value: f64| {
-            if at_rest {
-                ((value * f64::from(scale)).round() / f64::from(scale)) as f32
-            } else {
-                value as f32
-            }
-        };
-        let outer = &self.panes[self.panes[index].parent];
-        let (shift, outer_clip, outer_fade) = (outer.origin, outer.clip, outer.total_opacity);
-        let outer_transform = outer.transform;
-        let own_fade = if self.panes[index].is_replaced {
-            0.0
-        } else {
-            self.panes[index].opacity
-        };
-        self.panes[index].total_opacity = outer_fade * own_fade;
-        let Some(node) = self.panes[index].node else {
-            let turned = self.panes[index].transform_values;
-            let carried = self.panes[index].carried;
-            let turned = turned.zip(carried.map(|node| self.nodes.frames[node]));
-            let stuck = self.panes[index]
-                .stick
-                .and_then(|stick| self.sticky_offset(stick));
-            let pane = &mut self.panes[index];
-            let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
-                [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
-            });
-            let by = [pane.offset[0] + wide, pane.offset[1] + tall];
-            pane.widen_stride([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
-            let [across, down] = by.map(|by| edge(f64::from(by)));
-            pane.origin = match stuck {
-                Some((_, from, away)) => [shift[0] + across, from + edge(f64::from(by[1]) + away)],
-                None => [shift[0] + across, shift[1] + down],
-            };
-            pane.clip = outer_clip;
-            pane.transform = match turned {
-                Some((turn, frame)) => {
-                    let pivot = [
-                        frame.x + frame.w / 2.0 + pane.origin[0],
-                        frame.y + frame.h / 2.0 + pane.origin[1],
-                    ];
-                    Transform::around(pivot, turn.scale, turn.radians).then(&outer_transform)
+    fn place_beside_tracks(&self, scene: &mut Scene, pane: &Pane, corner: [f32; 2]) -> bool {
+        let outer = self.panes[pane.parent].layers.first;
+        let mut has_strayed = outer.is_some_and(|layer| scene[layer].track().is_some());
+        for (layer, place) in pane.layer_placements(corner) {
+            let there = &mut scene[layer];
+            if there.track().is_some() {
+                has_strayed = there.placement() != place;
+                if !has_strayed {
+                    continue;
                 }
-                None => outer_transform,
-            };
+            }
+            there.place(place);
+        }
+        has_strayed
+    }
+
+    pub(super) fn resolve_pane(&mut self, index: usize, scale: f32, at_rest: bool) -> Option<Rect> {
+        if let Some(node) = self.panes[index].node {
+            return Some(self.resolve_scroller(index, node, scale, at_rest));
+        }
+        self.resolve_moved(index, scale, at_rest);
+        let pane = &self.panes[index];
+        if pane.flight.is_some() || pane.stretch.is_some() {
             let grown = self.fly(index, scale, at_rest);
             self.resolve_stretch(index, grown, scale, at_rest);
-            return None;
+        }
+        None
+    }
+
+    fn resolve_moved(&mut self, index: usize, scale: f32, at_rest: bool) {
+        let pane = &self.panes[index];
+        let frame = pane.carried.map(|node| self.nodes.frames[node]);
+        let stuck = pane.stick.and_then(|stick| self.sticky_offset(stick));
+        let outer = &self.panes[pane.parent];
+        let (shift, clip, transform) = (outer.origin, outer.clip, outer.transform);
+        let opacity = outer.total_opacity;
+
+        let pane = &mut self.panes[index];
+        pane.total_opacity = opacity * pane.shown_opacity();
+        pane.clip = clip;
+        let turned = pane.transform_values.zip(frame);
+        let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
+            [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
+        });
+        let by = [pane.offset[0] + wide, pane.offset[1] + tall];
+        pane.widen_stride([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
+        let edge = |value: f64| to_edge(value, scale, at_rest);
+        let [across, down] = by.map(|by| edge(f64::from(by)));
+        pane.origin = match stuck {
+            Some((_, from, away)) => [shift[0] + across, from + edge(f64::from(by[1]) + away)],
+            None => [shift[0] + across, shift[1] + down],
         };
+        pane.transform = match turned {
+            Some((turn, frame)) => {
+                let pivot = [
+                    frame.x + frame.w / 2.0 + pane.origin[0],
+                    frame.y + frame.h / 2.0 + pane.origin[1],
+                ];
+                Transform::around(pivot, turn.scale, turn.radians).then(&transform)
+            }
+            None => transform,
+        };
+    }
+
+    fn resolve_scroller(&mut self, index: usize, node: usize, scale: f32, at_rest: bool) -> Rect {
+        let outer = &self.panes[self.panes[index].parent];
+        let (shift, clip, transform) = (outer.origin, outer.clip, outer.transform);
+        let opacity = outer.total_opacity;
         let before = self.panes[index].scrolled.min(self.panes[index].extent);
         self.refresh_extent(index);
         let past = before - self.panes[index].extent;
@@ -110,7 +125,9 @@ impl Host {
         self.follow_end(index, node);
         let frame = self.stretched_box(node, scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
+
         let pane = &mut self.panes[index];
+        pane.total_opacity = opacity * pane.shown_opacity();
         pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
         if let Some(elastic) = &mut pane.elastic {
             let by = elastic.offset();
@@ -121,15 +138,16 @@ impl Host {
                 elastic.reset();
             }
         }
-        let distance = edge(pane.scrolled - pane.base + pane.overscroll());
+        let scrolled = pane.scrolled - pane.base + pane.overscroll();
+        let distance = to_edge(scrolled, scale, at_rest);
         pane.origin = match pane.axis {
             Axis::Horizontal => [shift[0] - distance, shift[1]],
             Axis::Vertical => [shift[0], shift[1] - distance],
         };
-        let seen = outer_transform.bounds(shown);
-        pane.clip = Some(outer_clip.map_or(seen, |outer| intersection(seen, outer)));
-        pane.transform = outer_transform;
-        Some(shown)
+        let seen = transform.bounds(shown);
+        pane.clip = Some(clip.map_or(seen, |outer| intersection(seen, outer)));
+        pane.transform = transform;
+        shown
     }
 
     pub(super) fn refresh_extent(&mut self, index: usize) {
@@ -205,6 +223,14 @@ impl Host {
             pane = current.parent;
         }
         None
+    }
+}
+
+fn to_edge(value: f64, scale: f32, at_rest: bool) -> f32 {
+    if at_rest {
+        ((value * f64::from(scale)).round() / f64::from(scale)) as f32
+    } else {
+        value as f32
     }
 }
 
