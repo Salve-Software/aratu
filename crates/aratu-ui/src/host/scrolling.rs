@@ -78,7 +78,11 @@ impl Host {
         if let Some(elastic) = &mut pane.elastic {
             elastic.reset();
         }
-        pane.scrolled = to.max(0.0).min(FARTHEST);
+        pane.scrolled = if to.is_nan() {
+            0.0
+        } else {
+            to.clamp(0.0, FARTHEST)
+        };
         self.pending.scroll = true;
     }
 
