@@ -33,7 +33,7 @@ impl Host {
             let on_track = |layer: LayerId| scene[layer].track().is_some();
             let outer = self.panes[pane.parent].layers.first;
             let mut strayed = has_tracks && outer.is_some_and(on_track);
-            for (layer, place) in pane.layer_placements() {
+            for (layer, place) in pane.layer_placements(self.panes.corner(index)) {
                 let there = &mut scene[layer];
                 if has_tracks && there.track().is_some() {
                     strayed = there.placement() != place;

@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 
 use crate::clock;
 use crate::host::Host;
-use crate::host::flush::{intersection, snap};
+use crate::host::flush::{intersection, snap_from};
 
 const BLINK: Duration = Duration::from_millis(530);
 pub(crate) const CARET_WIDTH: f32 = 2.0;
@@ -41,7 +41,6 @@ impl TextMarks {
         nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
         (layer, words): (LayerId, usize),
         rects: &[Rect],
-        scale: f32,
     ) {
         let quads = &mut scene[layer].quads;
         if std::mem::take(&mut self.is_restyled) {
@@ -54,7 +53,7 @@ impl TextMarks {
             nodes.insert((layer, quad), words);
             self.quads.push(quad);
         }
-        let rects = rects.iter().map(|rect| snap(*rect, scale));
+        let rects = rects.iter().copied();
         let rects = rects.chain(std::iter::repeat(Rect::default()));
         for (quad, rect) in self.quads.iter().zip(rects) {
             quads.set_rect(*quad, rect);
@@ -154,11 +153,21 @@ impl Host {
             return;
         }
         self.fields.stale = false;
-        let (selection, mark) = self.highlights();
+        let (mut selection, mut mark) = self.highlights();
         let shows = self.blink_count(clock::now()).is_multiple_of(2) && selection.is_empty();
         let caret = self.editing_field().filter(|_| shows);
         let caret = caret.and_then(|_| self.caret_rect());
-        let caret = caret.map(|(_, caret)| caret);
+        let mut caret = caret.map(|(_, caret)| caret);
+        if let Some(field) = self
+            .fields
+            .focused
+            .and_then(|node| self.fields.by_node.get(&node))
+        {
+            let corner = self.panes.corner_of(field.layer);
+            for rect in selection.iter_mut().chain(&mut mark).chain(&mut caret) {
+                *rect = snap_from(corner, *rect, scale);
+            }
+        }
         for (node, field) in &mut self.fields.by_node {
             let text = (field.layer, field.words);
             let [selection, mark, caret] = if self.fields.focused == Some(*node) {
@@ -167,9 +176,9 @@ impl Host {
                 [&[][..]; 3]
             };
             let nodes = &mut self.boxes.by_quad;
-            field.selection.place(scene, nodes, text, selection, scale);
-            field.mark.place(scene, nodes, text, mark, scale);
-            field.caret.place(scene, nodes, text, caret, scale);
+            field.selection.place(scene, nodes, text, selection);
+            field.mark.place(scene, nodes, text, mark);
+            field.caret.place(scene, nodes, text, caret);
         }
         self.place_handles(scene, scale);
     }

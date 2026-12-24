@@ -140,10 +140,10 @@ impl Host {
         }
         for path in paths {
             let viewport = self.resolve_pane(path.pane, scale, at_rest);
-            let pane = &self.panes[path.pane];
-            path.placements.push(pane.placement());
+            let (pane, corner) = (&self.panes[path.pane], self.panes.corner(path.pane));
+            path.placements.push(pane.placement(corner));
             path.stretched
-                .extend(pane.box_placement().map(|(_, place)| place));
+                .extend(pane.box_placement(corner).map(|(_, place)| place));
             if let (Some(indicator), Some(viewport)) = (&pane.indicator, viewport) {
                 indicator.follow(pane, now);
                 path.indicator
@@ -168,7 +168,11 @@ impl Host {
     fn is_ever_seen(&self, pane: usize, places: &[Placement]) -> bool {
         let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
         let carried = self.panes[pane].carried;
-        let content = carried.map(|node| thrice(self.bounds_with_children(node)));
+        let [left, top] = self.panes.corner(pane);
+        let content = carried.map(|node| {
+            let content = thrice(self.bounds_with_children(node));
+            content.at(content.x - left, content.y - top)
+        });
         places.iter().any(|place| {
             let seen = match content {
                 Some(content) => place.visible_bounds(content),

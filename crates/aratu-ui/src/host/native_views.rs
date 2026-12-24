@@ -4,7 +4,7 @@ use aratu_scene::{Corners, Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Rgba,
 use aratu_shell::NativeView;
 use rustc_hash::FxHashMap;
 
-use super::flush::snap;
+use super::flush::snap_from;
 use super::panes::Seal;
 use super::{Host, with};
 use crate::clock;
@@ -74,8 +74,8 @@ impl Host {
         let frame = self.nodes.frames[node];
         let (w, h) = (frame.w - left - right, frame.h - top - bottom);
         let content = Rect::new(frame.x + left, frame.y + top, w.max(0.0), h.max(0.0));
-        let quads = &mut scene[view.layer].quads;
-        quads.set_rect(view.quad, snap(content, scale));
+        let content = snap_from(self.panes.corner_of(view.layer), content, scale);
+        scene[view.layer].quads.set_rect(view.quad, content);
     }
 
     pub(super) fn remove_native_view(&mut self, scene: &mut Scene, node: usize) {
@@ -110,9 +110,10 @@ impl Host {
         let view = self.native_views.by_node.get(node);
         let view = view.filter(|view| view.quad == hit.quad)?;
         let pane = self.pane_at_rest(scene, view)?;
-        let [x, y] = self.to_content(pane, [x, y])?;
-        let corner = scene[hit.layer].quads.rect(hit.quad)?;
-        Some((view.number, [x - corner.x, y - corner.y]))
+        let ([x, y], corner) = (self.to_content(pane, [x, y])?, self.panes.corner(pane));
+        let shown = scene[hit.layer].quads.rect(hit.quad)?;
+        let inside = [x - corner[0] - shown.x, y - corner[1] - shown.y];
+        Some((view.number, inside))
     }
 
     pub(super) fn native_view_hit_areas(&self, scene: &Scene) -> Vec<(u32, HitArea)> {

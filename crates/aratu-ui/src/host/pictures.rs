@@ -11,7 +11,7 @@ use rustc_hash::FxHashMap;
 
 use super::bindings::Binding;
 use super::culling::CulledItem;
-use super::flush::snap;
+use super::flush::snap_from;
 use super::{Host, with};
 use crate::element::media::{Fit, ImageSource, ImageSpec};
 use crate::element::props::Prop;
@@ -220,11 +220,14 @@ impl Host {
         }
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let ready = made.or_else(|| self.image_ready(shown.last.as_ref()?));
+        let corner = self.panes.corner_of(shown.layer);
         let placed = ready.and_then(|id| {
             let image = scene.images.get(id)?;
             let size = (image.width(), image.height());
-            (frame.w > 0.0 && frame.h > 0.0)
-                .then(|| fitted(frame, size, shown.fit, shown.round, id, scale))
+            (frame.w > 0.0 && frame.h > 0.0).then(|| {
+                let (rect, style) = fitted(frame, size, shown.fit, shown.round, id);
+                (snap_from(corner, rect, scale), style)
+            })
         });
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let pictures = &mut scene[shown.layer].pictures;
@@ -460,7 +463,6 @@ fn fitted(
     fit: Fit,
     (radius, corners): (f32, Corners),
     image: ImageId,
-    scale: f32,
 ) -> (Rect, ImageStyle) {
     let (across, down) = (width as f32, height as f32);
     let whole = [0, 0, width as u16, height as u16];
@@ -485,7 +487,7 @@ fn fitted(
         }
     };
     let style = ImageStyle::new(image.slot(), source);
-    (snap(rect, scale), style.radius(radius).corners(corners))
+    (rect, style.radius(radius).corners(corners))
 }
 
 pub(crate) fn set_waker(waker: Waker) {

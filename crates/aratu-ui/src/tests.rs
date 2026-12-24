@@ -42,7 +42,7 @@ mod transition;
 mod trim;
 mod websocket;
 
-use aratu_scene::{Atlas, QuadKind, QuadStyle, Rect, Scene};
+use aratu_scene::{Atlas, Layer, QuadKind, QuadStyle, Rect, Scene};
 
 use crate::Rgba;
 
@@ -50,11 +50,16 @@ const RED: Rgba = Rgba::rgb(255, 0, 0);
 const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 
+fn in_window(layer: &Layer, rect: Rect) -> Rect {
+    let [x, y] = layer.offset();
+    rect.at(rect.x + x, rect.y + y)
+}
+
 fn quad_at(scene: &Scene, x: f32, y: f32) -> (Rect, QuadStyle) {
     let hit = scene.hit_test(x, y).expect("a quad under the point");
     let layer = &scene[hit.layer];
     (
-        layer.quads.rect(hit.quad).unwrap(),
+        in_window(layer, layer.quads.rect(hit.quad).unwrap()),
         layer.quads.style(hit.quad).unwrap(),
     )
 }

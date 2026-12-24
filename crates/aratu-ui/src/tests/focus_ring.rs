@@ -1,8 +1,8 @@
-use crate::host::testing;
 use aratu_scene::{Layer, Rect, Rgba, Scene};
 use aratu_shell::AccessAction;
 
-use crate::host::{access, baking, flush, gestures};
+use super::in_window;
+use crate::host::{access, baking, flush, gestures, testing};
 use crate::{column, list, mount, row, scroll, signal, text};
 
 const RING_COLOR: Rgba = Rgba::rgb(57, 181, 0);
@@ -23,7 +23,8 @@ fn line(scene: &Scene) -> Option<(&Layer, Rect)> {
     let layer = &scene[*scene.order().last()?];
     let rect = *layer.quads.rects().first()?;
     let style = layer.quads.styles().first()?;
-    (style.border_color == RING_COLOR && rect.w > 0.0).then_some((layer, rect))
+    let is_shown = style.border_color == RING_COLOR && rect.w > 0.0;
+    is_shown.then_some((layer, in_window(layer, rect)))
 }
 
 #[test]
@@ -50,11 +51,11 @@ fn a_line_goes_around_what_is_read_and_stays_with_it() {
 
     position.set(60.0);
     flush(&mut scene);
-    let (layer, _) = line(&scene).expect("a line");
-    assert_eq!(layer.offset(), [0.0, -60.0], "it scrolls with its element");
+    let place = |scene: &Scene| line(scene).map(|(_, rect)| rect.y);
+    assert_eq!(place(&scene), Some(70.0), "it scrolls with its element");
     mark("Row 3", 3.0);
     flush(&mut scene);
-    assert_eq!(line(&scene).map(|(_, rect)| rect.y), Some(170.0));
+    assert_eq!(place(&scene), Some(110.0));
     assert_eq!(scene.layers().len(), layers + 1, "one line, that moves");
 
     mark("Row 3", 0.0);
@@ -112,8 +113,8 @@ fn a_line_is_around_an_element_where_it_moved_to() {
     flush(&mut scene);
     mark("Moved", 2.0);
     flush(&mut scene);
-    let (layer, _) = line(&scene).expect("a line");
-    assert_eq!(layer.offset(), [40.0, 25.0]);
+    let (_, rect) = line(&scene).expect("a line");
+    assert_eq!([rect.x, rect.y], [40.0, 25.0]);
 }
 
 #[test]

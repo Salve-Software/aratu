@@ -6,6 +6,7 @@ use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::bindings::Binding;
+use super::flush::snap_from;
 use super::panes::Seal;
 use crate::element::Element;
 use crate::element::decoration::{DecorationSpec, Gradient, Shadow};
@@ -275,10 +276,12 @@ impl Host {
         edges.collect()
     }
 
-    pub(super) fn place_decoration(&self, scene: &mut Scene, node: usize, rect: Rect, scale: f32) {
+    pub(super) fn place_decoration(&self, scene: &mut Scene, node: usize, scale: f32) {
         let Some(trim) = self.boxes.decorations.get(&node) else {
             return;
         };
+        let corner = self.panes.corner_of(trim.layer);
+        let rect = snap_from(corner, self.nodes.frames[node], scale);
         let quads = &mut scene[trim.layer].quads;
         if let Some((quad, shadow)) = trim.shadow {
             quads.set_rect(quad, shadow_rect(shadow, rect));

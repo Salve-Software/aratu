@@ -176,7 +176,7 @@ fn rows_that_scroll_out_come_back_showing_what_scrolled_in() {
     scrolling::scroll_at(&scene, 50.0, 50.0, 0.0, 300.0);
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
     let (rect, style) = quad_at(&scene, 50.0, 15.0);
-    assert_eq!(rect, Rect::new(0.0, 300.0, 100.0, 30.0), "the eleventh row");
+    assert_eq!(rect, Rect::new(0.0, 0.0, 100.0, 30.0), "the eleventh row");
     assert_eq!(style.fill, RED);
     assert_eq!(quad_at(&scene, 50.0, 45.0).1.fill, GREEN);
     let mounted = scene.layers()[1].quads.len();

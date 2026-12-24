@@ -80,7 +80,7 @@ impl Indicator {
     pub(super) fn placement(&self, pane: &Pane, viewport: Rect, scale: f32) -> Placement {
         let rect = thumb_rect(pane.axis, viewport, pane.scrolled, pane.extent);
         let edge = |value: f32| (value * scale).round() / scale;
-        let place = pane.placement();
+        let place = pane.placement([0.0, 0.0]);
         Placement {
             offset: [edge(rect.x), edge(rect.y)],
             opacity: self.until.get().map_or(0.0, |_| place.opacity),

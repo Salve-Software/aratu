@@ -3,7 +3,7 @@
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 
 use super::Host;
-use super::flush::snap;
+use super::flush::snap_from;
 use super::nodes::NodeRef;
 
 const RADIUS: f32 = 2.0;
@@ -41,12 +41,14 @@ impl Host {
             return;
         };
         let line = QuadStyle::fill(Rgba::TRANSPARENT).radius(RADIUS);
-        let frame = snap(self.nodes.frames[target.node], scale);
+        let pane = self.pane_of(target.node);
+        let frame = self.nodes.frames[target.node];
+        let frame = snap_from(self.panes.corner(pane), frame, scale);
         scene[layer].quads.set_rect(quad, frame);
         scene[layer]
             .quads
             .set_style(quad, line.border(width, color));
-        let Some(guide) = self.panes[self.pane_of(target.node)].layers.first else {
+        let Some(guide) = self.panes[pane].layers.first else {
             return;
         };
         match scene[guide].track().cloned() {

@@ -9,6 +9,7 @@ use std::rc::Rc;
 use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{Key, Modifiers};
 
+use super::in_window;
 use crate::host::{flush, testing, text_input};
 use crate::{Element, Signal, column, mount, signal, text_area, text_input};
 
@@ -29,10 +30,10 @@ fn field(value: Signal<String>) -> Element {
 fn glyphs(scene: &Scene) -> Vec<(Rect, Rgba)> {
     let mut shown = Vec::new();
     for layer in scene.order() {
-        let store = &scene[*layer].glyphs;
-        for (rect, style) in store.rects().iter().zip(store.styles()) {
+        let layer = &scene[*layer];
+        for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
             if rect.w > 0.0 {
-                shown.push((*rect, style.color));
+                shown.push((in_window(layer, *rect), style.color));
             }
         }
     }
@@ -43,11 +44,14 @@ fn glyphs(scene: &Scene) -> Vec<(Rect, Rgba)> {
 fn drawn(scene: &Scene, alpha: u8) -> Vec<Rect> {
     let layers = scene.order().iter().map(|layer| &scene[*layer]);
     let text = layers.filter(|layer| !layer.glyphs.is_empty());
-    let quads = text.flat_map(|layer| layer.quads.rects().iter().zip(layer.quads.styles()));
+    let quads = text.flat_map(|layer| {
+        let quads = layer.quads.rects().iter().zip(layer.quads.styles());
+        quads.map(|(rect, style)| (in_window(layer, *rect), style))
+    });
     let Rgba([red, green, blue, _]) = INK;
     let mut drawn: Vec<Rect> = quads
         .filter(|(rect, style)| rect.w > 0.0 && style.fill == Rgba::new(red, green, blue, alpha))
-        .map(|(rect, _)| *rect)
+        .map(|(rect, _)| rect)
         .collect();
     drawn.sort_by(|a, b| a.y.total_cmp(&b.y));
     drawn

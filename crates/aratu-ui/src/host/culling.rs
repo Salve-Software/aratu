@@ -106,13 +106,13 @@ impl Label {
         layer: &mut Layer,
         rows: Option<&Range<usize>>,
         emitted: &[EmittedGlyph],
+        at: [f32; 2],
     ) {
         let every = [self.glyphs.len(), self.pictures.len()].map(|count| 0..count);
         let [glyphs, pictures] = match rows {
             Some(rows) => [places(&self.glyphs, rows), places(&self.pictures, rows)],
             None => every,
         };
-        let at = self.origin;
         let (masks, colors) = (masks(emitted), colors(emitted));
         replace_instances(&mut layer.glyphs, &mut self.glyphs, glyphs, masks, at);
         replace_instances(
@@ -316,6 +316,7 @@ impl Host {
         let Some(pane) = self.pane_with(item) else {
             return;
         };
+        let corner = self.panes.corner(pane);
         let pane = &self.panes[pane];
         match item {
             CulledItem::Text(label) => {
@@ -324,13 +325,18 @@ impl Host {
                     return;
                 }
                 let area = pane.culls.then(|| pane.drawn_area.unwrap_or_default());
-                let size = self.labels.all[label]
-                    .as_ref()
-                    .map_or(0.0, |label| label.paragraph.style().size);
+                let Some(shown) = &self.labels.all[label] else {
+                    return;
+                };
+                let size = shown.paragraph.style().size;
                 let detail = pane
                     .detail
                     .min((MAX_PIXELS_PER_EM / (size * scale)).max(1.0));
-                self.cull_text(scene, label, area, scale * detail);
+                let at = [0, 1].map(|axis| {
+                    let from = [shown.origin[axis], corner[axis]].map(|at| (at * scale).round());
+                    (from[0] - from[1]) / scale
+                });
+                self.cull_text(scene, (label, at), area, scale * detail);
             }
             CulledItem::Image(node) => {
                 let near = !pane.culls || self.is_near(pane, item);
@@ -340,7 +346,13 @@ impl Host {
         }
     }
 
-    fn cull_text(&mut self, scene: &mut Scene, label: usize, area: Option<Rect>, scale: f32) {
+    fn cull_text(
+        &mut self,
+        scene: &mut Scene,
+        (label, at): (usize, [f32; 2]),
+        area: Option<Rect>,
+        scale: f32,
+    ) {
         let Some(text) = self.labels.system.as_mut() else {
             return;
         };
@@ -361,12 +373,11 @@ impl Host {
             0..0
         };
         let emitted = &mut self.labels.emitted;
-        let at = label.origin;
         if rows.is_empty() {
             label.remove_glyphs(&mut scene[layer]);
         } else if stay.is_empty() {
             text.emit(&label.paragraph, rows.clone(), scale, scene, emitted);
-            label.show_glyphs(&mut scene[layer], None, emitted);
+            label.show_glyphs(&mut scene[layer], None, emitted, at);
         } else {
             let shown = &mut scene[layer];
             if label.rows != rows {
@@ -384,13 +395,13 @@ impl Host {
             for part in [changed, rows.start..stay.start, stay.end..rows.end] {
                 if !part.is_empty() {
                     text.emit(&label.paragraph, part.clone(), scale, scene, emitted);
-                    label.show_glyphs(&mut scene[layer], Some(&part), emitted);
+                    label.show_glyphs(&mut scene[layer], Some(&part), emitted, at);
                 }
             }
         }
         label.shown_for = (!rows.is_empty()).then_some(shape);
         label.rows = rows;
-        label.drawn_at = label.origin;
+        label.drawn_at = at;
     }
 }
 

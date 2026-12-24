@@ -86,7 +86,7 @@ impl Host {
             within[pane] = own || (pane != 0 && within[self.panes[pane].parent]);
             if within[pane] {
                 self.panes.all[pane].is_exiting = true;
-                for (layer, _) in self.panes[pane].layer_placements() {
+                for (layer, _) in self.panes[pane].layer_placements([0.0, 0.0]) {
                     scene[layer].set_hit_testable(false);
                 }
             }

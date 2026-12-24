@@ -2,7 +2,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at, settle};
 use crate::host::{flush, mounting, scrolling, testing};
-use crate::{Element, Headless, column, row, scroll, signal};
+use crate::{Element, Headless, column, row, scroll, show, signal, text};
 
 fn framed_list() -> Element {
     column()
@@ -78,15 +78,54 @@ fn scrolling_moves_a_layer_and_places_no_node() {
 
     assert_eq!(
         quad_at(&scene, 50.0, 25.0).0,
-        Rect::new(0.0, 50.0, 100.0, 30.0),
+        Rect::new(0.0, 5.0, 100.0, 30.0),
         "the second row is under the point now"
     );
     let content = scene.hit_test(50.0, 25.0).unwrap().layer;
-    assert_eq!(scene[content].offset(), [0.0, -45.0]);
     assert!(
         !scene[content].quads.is_dirty(),
         "no rectangle was rewritten"
     );
+}
+
+#[test]
+fn layout_moves_an_element_with_layers_and_writes_none_of_its_content_again() {
+    let (above, opened) = (signal(20.0), signal(true));
+    let card = row()
+        .size(80.0, 40.0)
+        .shrink(0.0)
+        .background(RED)
+        .offset(move || [0.0, 0.0])
+        .child(text("5"))
+        .child(show(
+            move || opened.get(),
+            || row().padding(2.0).background(BLUE).child(text("7")),
+        ));
+    let list = scroll()
+        .height(60.0)
+        .children((0..4).map(|row| text(row.to_string()).padding(9.0).background(GREEN)));
+    let root = column()
+        .fill()
+        .child(row().shrink(0.0).height(move || above.get()))
+        .child(card)
+        .child(list);
+    let mut scene = Scene::new();
+    mounting::mount(&mut scene, root);
+    flush::flush(&mut scene, 100.0, 300.0, 2.0);
+    let seen = |scene: &Scene| [30.0, 70.0].map(|y| scene.hit_test(5.0, y).is_some());
+    assert_eq!(seen(&scene), [true, true]);
+    for layer in scene.layers_mut() {
+        layer.forget_changes();
+    }
+
+    above.set(150.0);
+    flush::flush(&mut scene, 100.0, 300.0, 2.0);
+    assert_eq!(seen(&scene), [false, false]);
+    assert_eq!(quad_at(&scene, 5.0, 155.0).1.fill, RED);
+    assert_eq!(quad_at(&scene, 5.0, 200.0).1.fill, GREEN);
+    for layer in scene.layers() {
+        assert!(!layer.quads.is_dirty() && !layer.glyphs.is_dirty());
+    }
 }
 
 #[test]
@@ -103,7 +142,7 @@ fn scrolling_stops_at_both_ends() {
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert_eq!(
         quad_at(&scene, 50.0, 85.0).0,
-        Rect::new(0.0, 290.0, 100.0, 30.0),
+        Rect::new(0.0, 60.0, 100.0, 30.0),
         "the last row ends where the box ends"
     );
 
@@ -218,7 +257,7 @@ fn a_fling_starts_at_release_even_if_the_last_frame_was_long_ago() {
 fn coasting_ends_where_the_content_ends() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, framed_list());
-    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    let start = scrolled(&mut scene, 1);
     assert!(fling(&scene, 85.0));
 
     let mut frames = 0;
@@ -226,7 +265,7 @@ fn coasting_ends_where_the_content_ends() {
         frames += 1;
     }
 
-    assert_eq!(scrolled(&mut scene, 1), 230.0);
+    assert_eq!(scrolled(&mut scene, 1) - start, 230.0);
     assert!(
         frames < 60,
         "it stopped at the edge instead of pushing on it"

@@ -227,11 +227,9 @@ fn what_only_moves_with_the_position_goes_along() {
 
     let tracks = tracks(&scene);
     assert_eq!(tracks.len(), 2, "the header and the list");
-    let ends: Vec<f32> = tracks
-        .iter()
-        .map(|(_, places)| places[places.len() - 1])
-        .collect();
-    assert!((ends[1] - ends[0] * 2.0).abs() <= 2.0, "{ends:?}");
+    let moved = |(_, places): &(usize, Vec<f32>)| places[places.len() - 1] - places[0];
+    let moved: Vec<f32> = tracks.iter().map(moved).collect();
+    assert!((moved[1] - moved[0] * 2.0).abs() <= 2.0, "{moved:?}");
 }
 
 #[test]

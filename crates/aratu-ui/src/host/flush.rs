@@ -88,7 +88,7 @@ impl Host {
             }
         }
         for node in std::mem::take(&mut self.boxes.changed_decorations) {
-            self.place_decoration(scene, node, snap(self.nodes.frames[node], scale), scale);
+            self.place_decoration(scene, node, scale);
         }
         for at in 0..self.pictures.changed.len() {
             self.cull_item(scene, CulledItem::Image(self.pictures.changed[at]), scale);
@@ -142,12 +142,14 @@ impl Host {
             self.nodes.touched[node] = false;
             self.nodes.resized[node] = frame.w != before.w || frame.h != before.h;
 
-            let rect = snap(frame, scale);
+            let corner = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
+            self.pending.scroll |= self.panes.set_corner(node, corner);
             if let Some((layer, quad)) = self.boxes.quads[node] {
+                let rect = snap_from(self.panes.corner_of(layer), frame, scale);
                 scene[layer].quads.set_rect(quad, rect);
             }
             if self.nodes.noted[node] {
-                self.place_decoration(scene, node, rect, scale);
+                self.place_decoration(scene, node, scale);
                 self.place_native_view(scene, node, scale);
                 self.floats.note_change(node);
             }
@@ -196,17 +198,22 @@ pub(super) fn intersection(a: Rect, b: Rect) -> Rect {
 }
 
 pub(super) fn snap(frame: Rect, scale: f32) -> Rect {
-    let edge = |value: f32| (value * scale).round() / scale;
-    let side = |from: f32, length: f32| {
+    snap_from([0.0, 0.0], frame, scale)
+}
+
+pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
+    let side = |corner: f32, from: f32, length: f32| {
+        let edge = |value: f32| (value * scale).round();
         let (start, end, pixels) = (edge(from), edge(from + length), length * scale);
-        if pixels > 0.0 && pixels < MAX_LINE_THICKNESS {
-            let thick = pixels.round().max(1.0) / scale;
-            (end - thick, thick)
+        let start = if pixels > 0.0 && pixels < MAX_LINE_THICKNESS {
+            end - pixels.round().max(1.0)
         } else {
-            (start, end - start)
-        }
+            start
+        };
+        ((start - edge(corner)) / scale, (end - start) / scale)
     };
-    let ((x, w), (y, h)) = (side(frame.x, frame.w), side(frame.y, frame.h));
+    let (x, w) = side(corner[0], frame.x, frame.w);
+    let (y, h) = side(corner[1], frame.y, frame.h);
     Rect { x, y, w, h }
 }
 

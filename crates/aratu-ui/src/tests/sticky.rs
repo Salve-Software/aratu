@@ -135,8 +135,10 @@ fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
         .max_by(|a, b| moved(&a.1).total_cmp(&moved(&b.1)));
     let (list, rows) = list.expect("the list moves");
     let stuck = |places: &Vec<f32>| -> Vec<f32> {
+        let section = SECTION as f32;
+        let above = ((places[0] - rows[0]) / section).floor() * section;
         let along = places.iter().zip(rows);
-        along.map(|(place, row)| place - row).collect()
+        along.map(|(place, row)| place - row - above).collect()
     };
     let top = tracks.iter().filter(|(layer, _)| layer != list);
     let top = top

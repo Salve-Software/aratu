@@ -38,6 +38,7 @@ pub(super) struct Pane {
     pub(super) total_opacity: f32,
     pub(super) owner: Option<Scope>,
     pub(super) origin: [f32; 2],
+    corner: [f32; 2],
     pub(super) clip: Option<Rect>,
     pub(super) needs_extent: bool,
     pub(super) is_exiting: bool,
@@ -108,9 +109,9 @@ impl Pane {
         is_dynamic && self.node.is_none() && self.carried.is_none()
     }
 
-    pub(super) fn placement(&self) -> Placement {
+    pub(super) fn placement(&self, corner: [f32; 2]) -> Placement {
         Placement {
-            offset: self.origin,
+            offset: [self.origin[0] + corner[0], self.origin[1] + corner[1]],
             stretch: [0.0, 0.0],
             transform: self.transform,
             opacity: self.total_opacity,
@@ -141,6 +142,7 @@ impl Pane {
             total_opacity: 1.0,
             owner: None,
             origin: [0.0, 0.0],
+            corner: [0.0, 0.0],
             clip: None,
             needs_extent: true,
             is_exiting: false,
@@ -199,6 +201,32 @@ pub(super) struct Panes {
     pub(super) of_layer: PaneOfLayer,
     pub(super) painted: Vec<u32>,
     pub(super) mounting: Option<Scope>,
+}
+
+impl Panes {
+    // Layers are written from the corner of the element they move with, so that moving it writes
+    // nothing again.
+    pub(super) fn corner(&self, mut pane: usize) -> [f32; 2] {
+        while pane != 0 && self[pane].node.or(self[pane].carried).is_none() {
+            pane = self[pane].parent;
+        }
+        self[pane].corner
+    }
+
+    pub(super) fn corner_of(&self, layer: LayerId) -> [f32; 2] {
+        let pane = self.of_layer.get(layer);
+        pane.map_or([0.0, 0.0], |pane| self.corner(pane))
+    }
+
+    pub(super) fn set_corner(&mut self, node: usize, corner: [f32; 2]) -> bool {
+        let inside = self.of_node[node].filter(|pane| self[*pane].node.is_some());
+        let mut has_moved = false;
+        for pane in self.moved[node].into_iter().chain(inside) {
+            let before = std::mem::replace(&mut self[pane].corner, corner);
+            has_moved |= before != corner;
+        }
+        has_moved
+    }
 }
 
 impl std::ops::Index<usize> for Panes {

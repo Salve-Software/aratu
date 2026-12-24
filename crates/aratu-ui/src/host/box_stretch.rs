@@ -15,20 +15,23 @@ pub(super) struct BoxStretch {
 }
 
 impl Pane {
-    pub(super) fn box_placement(&self) -> Option<(LayerId, Placement)> {
+    pub(super) fn box_placement(&self, corner: [f32; 2]) -> Option<(LayerId, Placement)> {
         let stretch = self.stretch.as_ref()?;
         let place = Placement {
             stretch: stretch.drawn,
             clip: stretch.clip,
-            ..self.placement()
+            ..self.placement(corner)
         };
         Some((stretch.layer, place))
     }
 
-    pub(super) fn layer_placements(&self) -> impl Iterator<Item = (LayerId, Placement)> + '_ {
-        let place = self.placement();
+    pub(super) fn layer_placements(
+        &self,
+        corner: [f32; 2],
+    ) -> impl Iterator<Item = (LayerId, Placement)> + '_ {
+        let place = self.placement(corner);
         let rest = self.layers.iter().map(move |layer| (layer, place));
-        self.box_placement().into_iter().chain(rest)
+        self.box_placement(corner).into_iter().chain(rest)
     }
 }
 

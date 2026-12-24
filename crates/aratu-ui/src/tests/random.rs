@@ -380,7 +380,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "resize"
         }
         11 => {
-            page.size.2 = random.pick(&[1.0, 2.0, 3.0]);
+            page.size.2 = random.pick(&[1.0, 2.0, 2.625, 3.0]);
             "scale"
         }
         12 | 13 => {
