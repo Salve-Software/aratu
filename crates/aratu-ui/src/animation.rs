@@ -266,13 +266,18 @@ pub(crate) fn trajectories() -> Vec<(Signal<f32>, Trajectory, f64)> {
     })
 }
 
-pub(crate) fn set_baked(since: Instant, courses: impl Iterator<Item = Duration>) {
+// They come in the order of `trajectories`, which may have been more.
+pub(crate) fn set_baked(since: Instant, courses: impl Iterator<Item = (Signal<f32>, Duration)>) {
+    let mut courses = courses.peekable();
     RUNNING.with_borrow_mut(|running| {
-        for (animation, lasts) in running.iter_mut().zip(courses) {
-            animation.baked = Some(BakedSpan {
-                start: since,
-                duration: lasts,
-            });
+        for animation in running {
+            let course = courses.next_if(|(signal, _)| *signal == animation.signal);
+            if let Some((_, duration)) = course {
+                animation.baked = Some(BakedSpan {
+                    start: since,
+                    duration,
+                });
+            }
         }
     });
 }
@@ -415,17 +420,16 @@ mod tests {
         let start = Instant::now();
         let after = |millis| start + Duration::from_millis(millis);
         let wake_with = |awaited: usize| {
-            for at in 0..3 {
+            let signals = [signal(0.0), signal(0.0), signal(0.0)];
+            for (at, value) in signals.into_iter().enumerate() {
                 if at == awaited {
-                    spring_then(signal(0.0), 1.0, None, Spring::default(), || {});
+                    spring_then(value, 1.0, None, Spring::default(), || {});
                 } else {
-                    spring(signal(0.0), 1.0, Spring::default());
+                    spring(value, 1.0, Spring::default());
                 }
             }
-            set_baked(
-                start,
-                [200, 900, 400].map(Duration::from_millis).into_iter(),
-            );
+            let courses = [200, 900, 400].map(Duration::from_millis);
+            set_baked(start, signals.into_iter().zip(courses));
             let until = next_wake();
             reset();
             until

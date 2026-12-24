@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Rect, Scene, Track};
 
-use super::bindings::{Motion, Pose};
+use super::bindings::{Motion, Pose, only_paints};
 use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
@@ -23,6 +23,7 @@ const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
 
 type MovingPane = (usize, Rc<[Motion]>);
+type Course = (Signal<f32>, Trajectory, f64);
 
 struct PanePath {
     pane: usize,
@@ -192,12 +193,9 @@ pub(crate) fn is_baked() -> bool {
     animation::has_baked() || with(|host| !host.motions.glides.is_empty())
 }
 
-fn moving_panes(
-    trajectories: &[(Signal<f32>, Trajectory, f64)],
-    scrolling: &[usize],
-) -> Option<Vec<MovingPane>> {
+fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPane>> {
     let mut readers = Vec::new();
-    for (signal, ..) in trajectories {
+    for (signal, ..) in courses {
         readers.extend(signal.readers()?);
     }
     for pane in scrolling {
@@ -230,22 +228,41 @@ fn read_poses(moving: &[MovingPane], poses: &mut Vec<(usize, Pose)>) {
     });
 }
 
+fn seconds_after(step: u32) -> f64 {
+    f64::from(step) * BAKE_STEP.as_secs_f64()
+}
+
+fn steps_until_rest(courses: &[Course], is_scrolling: bool) -> Option<u32> {
+    let mut all = courses.iter().map(|(_, trajectory, _)| trajectory);
+    let first = if all.clone().all(Trajectory::repeats) && !is_scrolling {
+        MAX_BAKED_STEPS - 1
+    } else if all.any(Trajectory::repeats) {
+        MIN_LOOP_STEPS
+    } else {
+        1
+    };
+    let is_over = |step: &u32| {
+        courses.iter().all(|(_, trajectory, elapsed)| {
+            let later = elapsed + seconds_after(*step);
+            trajectory.repeats() || trajectory.sample(later).is_over
+        })
+    };
+    (first..MAX_BAKED_STEPS).find(is_over)
+}
+
 pub(crate) fn bake(scene: &mut Scene) -> bool {
-    let trajectories = animation::trajectories();
+    if is_baked() {
+        return false;
+    }
+    let mut trajectories = animation::trajectories();
+    trajectories.retain(|(signal, ..)| !only_paints(*signal));
     let Some(scrolling) = with(|host| host.can_bake().then(|| host.panes_with_inertia()).flatten())
     else {
         return false;
     };
-    if (trajectories.is_empty() && scrolling.is_empty()) || is_baked() {
+    if trajectories.is_empty() && scrolling.is_empty() {
         return false;
     }
-    let after = |step: u32| f64::from(step) * BAKE_STEP.as_secs_f64();
-    let over = |step: u32| {
-        let mut trajectories = trajectories.iter();
-        trajectories.all(|(_, trajectory, elapsed)| {
-            trajectory.repeats() || trajectory.sample(elapsed + after(step)).is_over
-        })
-    };
     let start = clock::now();
     if moving_panes(&trajectories, &scrolling).is_none()
         || !with(|host| host.compute_glides(&scrolling, start))
@@ -255,16 +272,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     if !scrolling.is_empty() {
         mount_ahead(scene);
     }
-    let mut courses = trajectories.iter().map(|(_, trajectory, _)| trajectory);
-    let first_step = if courses.clone().all(Trajectory::repeats) && scrolling.is_empty() {
-        MAX_BAKED_STEPS - 1
-    } else if courses.any(Trajectory::repeats) {
-        MIN_LOOP_STEPS
-    } else {
-        1
-    };
-    let rest = (first_step..MAX_BAKED_STEPS).find(|step| over(*step));
-    let plan = rest
+    let plan = steps_until_rest(&trajectories, !scrolling.is_empty())
         .zip(moving_panes(&trajectories, &scrolling))
         .and_then(|(rest, moving)| {
             let moved = moving.iter().map(|(pane, _)| *pane);
@@ -287,7 +295,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     let mut poses = Vec::new();
     for step in 0..=last {
         for ((signal, trajectory, elapsed), durations) in trajectories.iter().zip(&mut durations) {
-            let sample = trajectory.sample_shared(elapsed + after(step), &mut responses);
+            let sample = trajectory.sample_shared(elapsed + seconds_after(step), &mut responses);
             signal.set_untracked(sample.value);
             if sample.is_over {
                 *durations = step.min(*durations);
@@ -322,7 +330,8 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
             BAKE_STEP * steps
         }
     });
-    animation::set_baked(start, durations);
+    let baked = trajectories.iter().map(|(signal, ..)| *signal);
+    animation::set_baked(start, baked.zip(durations));
     with(|host| {
         host.place_handles(scene, host.view.2);
         host.place_focus_ring(scene, host.view.2);

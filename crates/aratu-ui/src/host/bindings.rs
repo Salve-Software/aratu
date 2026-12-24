@@ -14,6 +14,9 @@ use crate::element::media::ImageSource;
 use crate::heights::Heights;
 use crate::rich::Span;
 
+// Of the effects that change how something is painted, and neither its place nor its size.
+const PAINTS: u8 = 1;
+
 pub(super) enum Binding {
     Rows(usize, Option<Box<dyn Fn() -> Heights>>, Option<Keys>),
     Layout(usize, LayoutUpdate),
@@ -86,11 +89,11 @@ pub(super) fn bind(bindings: Vec<Binding>) {
                 restyle(&mut style);
                 with(|host| host.set_layout_style(node, style));
             }),
-            Binding::Fill(node, color) => effect(move || {
+            Binding::Fill(node, color) => paint(move || {
                 let color = color();
                 with(|host| host.set_fill(node, color));
             }),
-            Binding::Ink(node, color) => effect(move || {
+            Binding::Ink(node, color) => paint(move || {
                 let color = color();
                 with(|host| host.set_text_color(node, color));
             }),
@@ -118,19 +121,19 @@ pub(super) fn bind(bindings: Vec<Binding>) {
                 let ink = inks();
                 with(|host| host.set_field_color(node, ink));
             }),
-            Binding::Border(node, colors) => effect(move || {
+            Binding::Border(node, colors) => paint(move || {
                 let color = colors();
                 with(|host| host.set_border(node, color));
             }),
-            Binding::Edge(node, at, colors) => effect(move || {
+            Binding::Edge(node, at, colors) => paint(move || {
                 let color = colors();
                 with(|host| host.set_edge(node, at, color));
             }),
-            Binding::Gradient(node, read) => effect(move || {
+            Binding::Gradient(node, read) => paint(move || {
                 let gradient = read();
                 with(|host| host.set_gradient(node, gradient));
             }),
-            Binding::Shadow(node, read) => effect(move || {
+            Binding::Shadow(node, read) => paint(move || {
                 let shadow = read();
                 with(|host| host.set_shadow(node, shadow));
             }),
@@ -172,6 +175,17 @@ pub(super) fn bind(bindings: Vec<Binding>) {
             }),
         };
     }
+}
+
+fn paint(f: impl FnMut() + 'static) -> Effect {
+    let effect = effect(f);
+    effect.set_mark(PAINTS);
+    effect
+}
+
+pub(super) fn only_paints(signal: Signal<f32>) -> bool {
+    let readers = signal.readers().unwrap_or_default();
+    !readers.is_empty() && readers.iter().all(|reader| reader.mark() == PAINTS)
 }
 
 fn bind_motions(pane: usize, motions: Rc<[Motion]>) -> Effect {

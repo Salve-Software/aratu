@@ -6,8 +6,8 @@ use aratu_scene::{Placement, Scene, Track};
 use crate::host::{baking, detail, flush, scrolling};
 use crate::root::Root;
 use crate::{
-    Element, Rgba, Spring, Stack, Transition, animate, animation, clock, column, mount, repeat,
-    row, scroll, show, signal, spring, stack, text,
+    Element, Rgba, Signal, Spring, Stack, Transition, animate, animation, clock, column, mount,
+    repeat, row, scroll, show, signal, spring, stack, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -113,23 +113,81 @@ fn a_baked_animation_is_over_when_its_track_is() {
 
 #[test]
 fn an_animation_that_does_more_than_move_stays_on_frames() {
-    let progress = signal(0.0_f32);
+    let square = || row().size(10.0, 10.0).background(RED);
+    type Other = fn(Signal<f32>) -> Element;
+    let others: [(&str, Other); 3] = [
+        ("tells how far it is", |part| {
+            text(move || format!("{:.0}%", part.get() * 100.0))
+        }),
+        ("changes a color too", |part| {
+            let color = move || RED.with_opacity(part.get());
+            row().size(10.0, 10.0).background(color)
+        }),
+        ("takes more room", |part| {
+            row().size(10.0, 10.0).height(move || part.get())
+        }),
+    ];
+    for (what, other) in others {
+        let (part, away) = (signal(0.0_f32), signal(0.0_f32));
+        let mut scene = Scene::new();
+        let page = column()
+            .child(square().opacity(move || part.get()))
+            .child(square().offset(move || [away.get(), 0.0]))
+            .child(other(part));
+        let root = Root::mount(&mut scene, || page);
+        flush(&mut scene);
+        animate(part, 1.0, 0.5);
+        animate(away, 90.0, 0.5);
+
+        assert!(!baking::bake(&mut scene), "{what}");
+        assert!(animation::needs_frames() && tracks(&scene).is_empty());
+        root.unmount(&mut scene);
+        animation::reset();
+    }
+}
+
+#[test]
+fn a_color_that_fades_does_not_hold_back_what_moves() {
+    let start = Instant::now();
+    clock::set_override(Some(start));
+    let (away, aside, lit) = (signal(0.0_f32), signal(0.0_f32), signal(1.0_f32));
     let mut scene = Scene::new();
+    let card = || row().size(100.0, 40.0).background(RED);
+    let fading = row().size(100.0, 40.0);
     let page = column()
         .fill()
-        .child(
-            row()
-                .size(10.0, 10.0)
-                .background(RED)
-                .opacity(move || progress.get()),
-        )
-        .child(text(move || format!("{:.0}%", progress.get() * 100.0)));
+        .child(card().offset(move || [away.get(), 0.0]))
+        .child(card().offset(move || [aside.get(), 0.0]))
+        .child(fading.background(move || Rgba::WHITE.with_opacity(lit.get())));
     mount(&mut scene, page, 400.0, 800.0, 1.0);
-    animate(progress, 1.0, 0.5);
+    let shade = |scene: &Scene| {
+        let layers = scene.layers().iter();
+        let mut styles = layers.flat_map(|layer| layer.quads.styles());
+        let fading = styles.find(|style| style.fill.0[..3] == [255; 3]);
+        fading.expect("the one that fades").fill.0[3]
+    };
+    animate(away, 200.0, 0.5);
+    animate(aside, 20.0, 0.1);
+    animate(lit, 0.0, 0.2);
+    flush(&mut scene);
 
-    assert!(!baking::bake(&mut scene));
-    assert!(animation::needs_frames());
-    assert!(tracks(&scene).is_empty());
+    assert!(baking::bake(&mut scene));
+    let ends = |scene: &Scene| tracks(scene).iter().map(|(_, track)| track.end()).max();
+    let sent = ends(&scene);
+    assert!(sent.is_some());
+    let mut shades = vec![shade(&scene)];
+    for millis in [50, 150, 250] {
+        assert!(animation::needs_frames(), "for the color, at {millis}");
+        clock::set_override(Some(start + Duration::from_millis(millis)));
+        animation::advance_frame(1.0);
+        flush(&mut scene);
+        assert!(!baking::bake(&mut scene), "it is on its way");
+        shades.push(shade(&scene));
+    }
+    assert!(shades.is_sorted_by(|a, b| a > b), "{shades:?}");
+    assert_eq!((shades[3], animation::needs_frames()), (0, false));
+    assert_eq!(ends(&scene), sent, "the same track all along");
+    clock::set_override(None);
 }
 
 #[test]
