@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -13,11 +13,11 @@ thrown at 120 Hz that is 38 ms of processor time a second, a swapchain of three 
 a driver that no small app would load otherwise: the smallest one took 17.2 MB of PSS against 15.8
 for the same app in Views, the last measure where Aratu was behind.
 
-On Apple systems a scene is shown by layers of Core Animation, which move and fade with nothing drawn
-(ADR-0009). Android has the same thing in its compositor, SurfaceFlinger. An app reaches it with
-`ASurfaceControl`: surfaces inside of surfaces, each with a buffer or a color, whose changes go out
-together in a transaction. What was missing was a way to draw into those buffers without a GPU, which
-`aratu-raster` is (ADR-0077).
+On Apple systems a scene is shown by layers of Core Animation, which move and fade with nothing
+drawn (ADR-0009). Android has the same thing in its compositor, SurfaceFlinger. An app reaches it
+with `ASurfaceControl`: surfaces inside of surfaces, each with a buffer or a color, whose changes go
+out together in a transaction. What was missing was a way to draw into those buffers without a GPU,
+which `aratu-raster` is (ADR-0077).
 
 ## Decision
 
@@ -31,8 +31,8 @@ which takes no memory, or a buffer around what is painted in it. The color behin
 a surface of its own, so that a group looks the same wherever it goes.
 
 **What changed is drawn again, and no more.** The copy of the scene tells what each slot had and has
-(ADR-0077), so a tile draws the part of it that looks different. The system reads a buffer for one or
-two frames after another took its place, so up to four take turns in a tile that changes in every
+(ADR-0077), so a tile draws the part of it that looks different. The system reads a buffer for one
+or two frames after another took its place, so up to four take turns in a tile that changes in every
 frame, and each one knows what it lacks.
 
 **A layer gets its own surface when that saves drawing.** One that covers a sixteenth of the window
@@ -45,19 +45,31 @@ rest at, and is the same when the group goes back into another. Groups that part
 the tiles that save the most drawing, and what an opaque layer covers is not drawn again. All that
 is new in a frame goes to several threads together (ADR-0077).
 
+**Layers go together if they do so to the end** (version 1.2). Springs set off and settle so slowly
+that their steps look alike whatever the way is, and sixty cards joined and parted at both ends of a
+shuffle. So the next frame, the one 100 ms later and the end of the way have to agree. A layer that
+led a group leads until the app rests, and past 100 groups the rest is drawn in the ones there are.
+
+**The compositor scales, too** (version 1.2). A layer that a track takes to another size, as a card
+that comes or a button that is pressed, is drawn once, in the larger of the two, and shown smaller,
+with its edges on whole pixels all the way. Back in its own size, or at rest in another, it is drawn
+in that. What an app scales frame by frame, with two fingers, is drawn in each frame.
+
 **At rest there is less.** Between frames the tile about to come in sight is drawn. After a second
 without a frame the layers that stopped go back together, and every buffer that is not on the screen
-is freed, except one where the last change was. A clock that ticks each second needs it.
+is freed, except one where the last change was. A clock that ticks each second needs it. After a
+frame that drew much, the memory that the allocator keeps goes back to the system once there is a
+pause of 100 ms (version 1.2).
 
 **The keyboard and the screen go in the same pass** (ADR-0044). The transaction with the frame is
 applied right before the keyboard is moved. There is no queue of images between them anymore.
 
 **Vulkan is there for what is too much to draw.** It starts on a thread of its own, beside the
-surfaces, when four frames in a row took 4 ms or more, when there is a native view, whose hole is cut
-by a shader, and when the system reads the pixels of the window, as its loupe does. Its first frame
-is drawn in the window, under the surfaces, and only then do they go. After two seconds of calm the
-surfaces cover the window again and Vulkan goes away with its memory. A screen that needs it again
-within 20 seconds keeps it for twice as long, up to a minute.
+surfaces, when four frames in a row took 4 ms or more, when there is a native view, whose hole is
+cut by a shader, and when the system reads the pixels of the window, as its loupe does. Its first
+frame is drawn in the window, under the surfaces, and only then do they go. After two seconds of
+calm the surfaces cover the window again and Vulkan goes away with its memory. A screen that needs
+it again within 20 seconds keeps it for twice as long, up to a minute.
 
 **The window has a blank buffer.** Without one it gets no touches and no screen reader sees it. A
 smaller one scales the surfaces over it. So it is as large as the window, in the format with the
@@ -71,17 +83,18 @@ surface cannot be placed inside of another, and Vulkan draws everything too.
 
 ## Alternatives Considered
 
-- **The processor draws the whole window in each frame**, through `ANativeWindow_lock`. 2.1 to 2.6 ms
-  a frame on the emulator, and as much power for a list that moves as for one that changes.
-- **A `SurfaceView` or a `TextureView` for each layer.** Java objects for what a native call does, and
-  they bring the renderer of views that the activity does without (ADR-0030).
+- **The processor draws the whole window in each frame**, through `ANativeWindow_lock`. 2.1 to 2.6
+  ms a frame on the emulator, and as much power for a list that moves as for one that changes.
+- **A `SurfaceView` or a `TextureView` for each layer.** Java objects for what a native call does,
+  and they bring the renderer of views that the activity does without (ADR-0030).
 - **Tiles drawn with Vulkan**, as Chrome does with OpenGL. They would be quick on any phone, but a
   small app would load the driver again, and a tile would wait for the GPU.
 - **Vulkan always ready, freed at rest.** It has to start for the first frame, which is when a small
   app is measured, and when it is waited for.
 - **A surface of its own for each layer.** A page with twenty small layers would have the compositor
   put twenty surfaces together in each frame. Phones have planes for a few.
-- **No buffer in the window, or one of a pixel.** No touches, or surfaces a thousand times too large.
+- **No buffer in the window, or one of a pixel.** No touches, or surfaces a thousand times too
+  large.
 
 ## Consequences
 
@@ -101,17 +114,22 @@ surfaces of an hour before, with 3 repetitions:
 - **The keyboard:** in the compositor's own trace, 196 of 196 passes had it and the content at the
   same pixel, 8.3 ms apart. So did 503 of 503 with 120 taps at random, some mid-way. With Vulkan a
   slide had about 12 passes there, and now it has 33.
-- **A page that opens or closes** draws 3.0 million pixels in one frame, a window and a sixth. Before
-  version 1.1 it drew 13.5 to 15.8 million in six frames or more.
-- **There are two ways to draw on Android.** 2,000 random scenes and 500 random uses of an app look
-  the same through surfaces as drawn whole, to 2 levels of 255, and the conformance tests hold both
-  ways to the same pixels.
-- **The loupe comes about 100 ms after the selection** on the emulator, where Vulkan has to start for
-  it.
+- **A page that opens or closes** draws 3.0 million pixels in one frame, a window and a sixth.
+  Before version 1.1 it drew 13.5 to 15.8 million in six frames or more.
+- **Sixty shuffled cards**, `--suite cards` of the same script, 5 repetitions: 20 ms of processor
+  time a second, 125 in the compositor and 17.5 MB, from 59, 65 and 31.3 when the screen went to
+  Vulkan for them. Of 521 frames, 7 draw something. Views take 42, 28 and 17.3 for a third of the
+  frames.
+- **There are two ways to draw on Android.** 2,000 random scenes and 1,200 random uses of an app
+  look the same through surfaces as drawn whole, to 3 levels of 255, and the conformance tests hold
+  both ways to the same pixels. What the compositor scales is compared once it has its own size
+  again.
+- **The loupe comes about 100 ms after the selection** on the emulator, where Vulkan has to start
+  for it.
 - **An app that needed Vulkan once keeps some of its memory:** 7 MB on the emulator, in the driver.
-- **The compositor has more surfaces to put together.** A phone with too few planes for them uses the
-  GPU for it. No phone was at hand to measure that. A whole window takes the slow cores of an M4 0.6
-  to 2.8 ms to draw (ADR-0077), which is the nearest we have to a cheap phone.
+- **The compositor has more surfaces to put together.** A phone with too few planes for them uses
+  the GPU for it. No phone was at hand to measure that. A whole window takes the slow cores of an M4
+  0.6 to 2.8 ms to draw (ADR-0077), which is the nearest we have to a cheap phone.
 - The blank buffer takes 5.2 MB of graphics memory on a window of 1080 by 2424, and a tile 2.8. A
   swapchain takes 31.
 
@@ -122,7 +140,8 @@ surfaces of an hour before, with 3 repetitions:
   [ADR-0033](adr-0033-an-android-shell-of-our-own.md),
   [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),
   [ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md),
-  [ADR-0077](adr-0077-a-scene-drawn-by-the-processor.md)
+  [ADR-0077](adr-0077-a-scene-drawn-by-the-processor.md),
+  [ADR-0080](adr-0080-layout-in-whole-pixels.md)
 - `crates/aratu-surfaces`, `crates/aratu-android/src/{surfaces,buffers}.rs`,
   `crates/aratu-shell/src/android/painter/`
 - `docs/benchmarks/2026-12-21-android-inbox.md`

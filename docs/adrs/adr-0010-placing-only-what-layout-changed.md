@@ -1,8 +1,8 @@
 # ADR-0010: Placing Only What Layout Changed
 
-**Status:** Accepted
+**Status:** Accepted, except for where lengths are rounded: ADR-0080
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -82,8 +82,8 @@ on a text change) and `edges_land_on_device_pixels`.
   and percentages of the parent. A new property whose result depends on something else (the window
   size, for example) has to mark the affected nodes, or they are left with the old box and no error
   at all.
-- **Moving a node still visits all of its descendants**, because the scene stores absolute position.
-  It goes away when the content that moves together becomes a layer with its own offset.
+- **Moving a node still visits all of its descendants**, because their frames are places in the
+  page. Nothing is written in the scene if the node has layers of its own (ADR-0080).
 - **The position can now be half a point**, where before it was always whole. Whoever compares
   rectangles in a test has to account for the scale.
 

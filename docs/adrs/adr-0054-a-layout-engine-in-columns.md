@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -34,6 +34,8 @@ in the size it has. The deepest go first, and each box once.
 
 **A length that is not set is NaN**, and goes through sums and limits as one. A pair of lengths is
 read as it is stored unless one is a part of the parent's.
+
+**Everything is a whole number of pixels** (version 1.1, ADR-0080).
 
 **A text is measured at the width it ends with**, never at one it was only thought to have. A box
 that is in a content-sized one, and asks for a part of it, takes that part of the final size.
@@ -102,7 +104,8 @@ Text is still asked for at up to three widths in one layout, when a row has to b
 ## References
 
 - [ADR-0010](adr-0010-placing-only-what-layout-changed.md),
-  [ADR-0052](adr-0052-slots-given-back-once-a-screen-left.md)
+  [ADR-0052](adr-0052-slots-given-back-once-a-screen-left.md),
+  [ADR-0080](adr-0080-layout-in-whole-pixels.md)
 - `crates/aratu-layout/src/flow.rs`, `crates/aratu-layout/src/tree.rs`,
   `crates/aratu-layout/src/random_tests.rs`, `crates/aratu-layout/tests/rules.rs`
 - CSS Flexible Box Layout Module Level 1, https://www.w3.org/TR/css-flexbox-1/
