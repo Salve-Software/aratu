@@ -3,7 +3,7 @@
 
 use aratu_reactive::untrack;
 
-use super::rows::Rows;
+use super::rows::{Rows, RowsNearSight};
 use super::{Host, with};
 use crate::element::lists::Keys;
 
@@ -16,6 +16,10 @@ pub(super) struct KnownKinds {
 impl KnownKinds {
     pub(super) fn of(&self, index: usize) -> Option<u64> {
         self.kinds.get(index.checked_sub(self.first)?).copied()
+    }
+
+    fn cover(&self, near: &RowsNearSight) -> bool {
+        self.first <= near.first && near.last <= self.first + self.kinds.len()
     }
 }
 
@@ -65,6 +69,7 @@ pub(super) fn follow_kinds(pane: usize, kind: &Keys) {
 }
 
 impl Host {
+    // As many rows again on each side are asked for, so that few frames of a scroll ask.
     fn unknown_kinds(&self) -> Vec<Unknown> {
         let mut unknown = Vec::new();
         for pane in self.panes.scrollers.iter().copied() {
@@ -72,20 +77,19 @@ impl Host {
             let Some((rows, kind)) = rows.and_then(|rows| Some((rows, rows.kinds.clone()?))) else {
                 continue;
             };
-            let Some(near) = self.rows_near_sight(pane) else {
+            let near = self.rows_near_sight(pane);
+            let Some(near) = near.filter(|near| !rows.known_kinds.cover(near)) else {
                 continue;
             };
-            let kinds: Vec<_> = (near.first..near.last)
-                .map(|index| rows.kind_of(index))
-                .collect();
-            if kinds.iter().any(Option::is_none) {
-                unknown.push(Unknown {
-                    pane,
-                    kind,
-                    first: near.first,
-                    kinds,
-                });
-            }
+            let beside = near.last - near.first;
+            let first = near.first.saturating_sub(beside);
+            let last = (near.last + beside).min(rows.heights.count());
+            unknown.push(Unknown {
+                pane,
+                kind,
+                first,
+                kinds: (first..last).map(|index| rows.kind_of(index)).collect(),
+            });
         }
         unknown
     }
