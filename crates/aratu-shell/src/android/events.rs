@@ -5,6 +5,7 @@ use aratu_scene::Rgba;
 
 use super::Runner;
 use crate::access_ids::AccessIds;
+use crate::back_swipe::BackTarget;
 use crate::{AccessAction, App, BackPreview, EditState, Input, Key, Modifiers};
 
 fn to_access_action(action: NativeAction) -> AccessAction {
@@ -63,12 +64,33 @@ impl<A: App> Runner<A> {
                 self.mirror.menu_closed();
                 Some(Input::MenuClosed)
             }
-            Event::BackStarted => Some(Input::BackPreview(BackPreview::Began)),
-            Event::BackProgressed(progress) => {
-                Some(Input::BackPreview(BackPreview::Moved(progress)))
+            Event::BackStarted => {
+                self.start_back_swipe(BackTarget::Screen);
+                Some(Input::BackPreview(BackPreview::Began))
             }
-            Event::BackCancelled => Some(Input::BackPreview(BackPreview::Cancelled)),
-            Event::BackInvoked => Some(Input::Back),
+            Event::KeyboardBackStarted => {
+                self.start_back_swipe(BackTarget::Keyboard);
+                None
+            }
+            Event::BackProgressed(progress) => {
+                if let Some(swipe) = &mut self.back_swipe {
+                    swipe.told(progress);
+                }
+                self.show_back_progress();
+                None
+            }
+            Event::KeyboardBackEnded => {
+                self.back_swipe = None;
+                None
+            }
+            Event::BackCancelled => {
+                self.back_swipe = None;
+                Some(Input::BackPreview(BackPreview::Cancelled))
+            }
+            Event::BackInvoked => {
+                self.back_swipe = None;
+                Some(Input::Back)
+            }
             Event::MemoryLow => Some(Input::LowMemory),
             Event::LinkOpened(link) => {
                 self.session.open_link(&link);

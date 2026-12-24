@@ -49,7 +49,7 @@ final class InsetsController {
         this.asyncHandler = asyncHandler;
         window = activity.getWindow();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backGesture = BackGesture.forKeyboard(activity, () -> setKeyboardVisible(false));
+            backGesture = BackGesture.forKeyboard(activity, this);
         }
         window.getDecorView().setOnApplyWindowInsetsListener((view, all) -> {
             update(all);

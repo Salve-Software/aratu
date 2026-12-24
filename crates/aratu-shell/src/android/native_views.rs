@@ -130,6 +130,16 @@ impl<A: App> Runner<A> {
         true
     }
 
+    pub(super) fn cancel_native_touch(&mut self, event: &MotionEvent) {
+        if let (Some(number), Some(bridge)) = (self.touched_view.take(), &self.bridge) {
+            let cancelled = Touch {
+                action: u32::from(MotionAction::Cancel) as i32,
+                ..to_touch(event)
+            };
+            bridge.touch_native_view(number, &cancelled);
+        }
+    }
+
     pub(super) fn take_returned_touch(&mut self, touch: ReturnedTouch) {
         let [x, y] = touch.at.map(|at| at / self.scale());
         let pointer = Pointer::Touch(FIRST_RETURNED_FINGER + touch.finger);

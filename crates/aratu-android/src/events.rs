@@ -48,6 +48,8 @@ pub enum Event {
     FocusLost,
     MenuClosed,
     BackStarted,
+    KeyboardBackStarted,
+    KeyboardBackEnded,
     BackProgressed(f32),
     BackCancelled,
     BackInvoked,

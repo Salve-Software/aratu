@@ -18,7 +18,7 @@ use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
 use crate::input::MotionAction;
 use crate::native_views::{ReturnedTouch, TouchPhase};
 
-const NATIVES: [NativeMethod; 19] = [
+const NATIVES: [NativeMethod; 21] = [
     native_method! {
         static fn insets_changed(insets: jint[], bottom_bar: jint),
     },
@@ -48,6 +48,12 @@ const NATIVES: [NativeMethod; 19] = [
     },
     native_method! {
         static fn back_started(),
+    },
+    native_method! {
+        static fn keyboard_back_started(),
+    },
+    native_method! {
+        static fn keyboard_back_ended(),
     },
     native_method! {
         static fn back_progressed(progress: jfloat),
@@ -188,6 +194,22 @@ fn menu_closed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::e
 
 fn back_started<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
     events::push(Event::BackStarted);
+    Ok(())
+}
+
+fn keyboard_back_started<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+) -> jni::errors::Result<()> {
+    events::push(Event::KeyboardBackStarted);
+    Ok(())
+}
+
+fn keyboard_back_ended<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+) -> jni::errors::Result<()> {
+    events::push(Event::KeyboardBackEnded);
     Ok(())
 }
 

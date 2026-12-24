@@ -6,6 +6,8 @@ mod access_ids;
 mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+#[cfg(any(target_os = "android", test))]
+mod back_swipe;
 #[cfg(any(
     not(any(target_vendor = "apple", target_os = "android")),
     all(target_os = "macos", feature = "wgpu")

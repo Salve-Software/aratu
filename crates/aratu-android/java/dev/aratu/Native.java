@@ -21,6 +21,10 @@ final class Native {
 
     static native void backStarted();
 
+    static native void keyboardBackStarted();
+
+    static native void keyboardBackEnded();
+
     static native void backProgressed(float progress);
 
     static native void backCancelled();

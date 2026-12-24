@@ -1,6 +1,7 @@
 //! The shell of an Android activity.
 
 mod access;
+mod back_swipe;
 mod events;
 mod input;
 mod keyboard;
@@ -18,6 +19,7 @@ use aratu_android::{AndroidApp, Bridge, Choreographer, MainEvent, PollEvent, Win
 use aratu_scene::Rgba;
 
 use crate::access_ids::AccessIds;
+use crate::back_swipe::BackSwipe;
 use crate::editor_mirror::EditorMirror;
 use crate::keyboard_animation::RefreshPeriod;
 use crate::keyboard_drag::KeyboardDrag;
@@ -87,6 +89,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         refresh_period: RefreshPeriod::default(),
         mirror: EditorMirror::default(),
         can_go_back: false,
+        back_swipe: None,
+        finger_x: None,
         started: false,
         running: true,
         input_available: false,
@@ -157,6 +161,8 @@ struct Runner<A> {
     refresh_period: RefreshPeriod,
     mirror: EditorMirror,
     can_go_back: bool,
+    back_swipe: Option<BackSwipe>,
+    finger_x: Option<f32>,
     started: bool,
     running: bool,
     input_available: bool,

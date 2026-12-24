@@ -56,6 +56,10 @@ impl<A: App> Runner<A> {
             MotionAction::Move => self.painter.keep_rate_high(),
             _ => {}
         }
+        if self.take_back_touch(event) {
+            self.cancel_native_touch(event);
+            return InputStatus::Handled;
+        }
         if self.touch_native_view(event) {
             return InputStatus::Handled;
         }
