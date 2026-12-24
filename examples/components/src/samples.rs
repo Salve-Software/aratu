@@ -11,6 +11,7 @@ mod menu;
 mod nav_bar;
 mod progress_bar;
 mod radio_group;
+mod refresh;
 mod segmented;
 mod sheet;
 mod slider;
@@ -150,6 +151,12 @@ const LISTS: &[Sample] = &[
         "A line of a list, with an icon, a second text, a switch or an arrow.",
         include_str!("samples/list_row.rs"),
         list_row::sample,
+    ),
+    sample(
+        "Pull to refresh",
+        "Loads a list again when it is pulled down and let go.",
+        include_str!("samples/refresh.rs"),
+        refresh::sample,
     ),
 ];
 
