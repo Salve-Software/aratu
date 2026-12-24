@@ -77,11 +77,13 @@ impl Rasterizer {
             PathCommand::Line(to) => self.line(self.map.apply(to)),
             PathCommand::Quad(points) => {
                 let (from, [control, to]) = (self.at, points.map(|point| self.map.apply(point)));
-                flatten_quad(from, control, to, TOLERANCE, 1.0, |at| self.line(at));
+                flatten_quad(from, control, to, TOLERANCE, 1.0, |at, _| self.line(at));
             }
             PathCommand::Cubic(points) => {
                 let (from, [one, other, to]) = (self.at, points.map(|at| self.map.apply(at)));
-                flatten_cubic(from, [one, other], to, TOLERANCE, 1.0, |at| self.line(at));
+                flatten_cubic(from, [one, other], to, TOLERANCE, 1.0, |at, _| {
+                    self.line(at);
+                });
             }
             PathCommand::Close => self.line(self.start),
         }
@@ -205,18 +207,19 @@ pub(crate) fn flatten_quad(
     to: Point,
     tolerance: f32,
     least: f32,
-    mut line: impl FnMut(Point),
+    mut line: impl FnMut(Point, Point),
 ) {
     let bend = deviation(from, control, to);
     let lines = segment_count(bend[0].hypot(bend[1]) / 4.0, tolerance, least);
     for step in 1..lines as u32 {
         let part = step as f32 / lines;
-        line([0, 1].map(|side| {
-            let along = 2.0 * (control[side] - from[side]);
-            from[side] + part * (along + part * bend[side])
-        }));
+        let along = [0, 1].map(|side| 2.0 * (control[side] - from[side]));
+        line(
+            [0, 1].map(|side| from[side] + part * (along[side] + part * bend[side])),
+            [0, 1].map(|side| along[side] + 2.0 * part * bend[side]),
+        );
     }
-    line(to);
+    line(to, [0, 1].map(|side| to[side] - control[side]));
 }
 
 pub(crate) fn flatten_cubic(
@@ -225,7 +228,7 @@ pub(crate) fn flatten_cubic(
     to: Point,
     tolerance: f32,
     least: f32,
-    mut line: impl FnMut(Point),
+    mut line: impl FnMut(Point, Point),
 ) {
     let bends = [
         deviation(from, controls[0], controls[1]),
@@ -235,13 +238,22 @@ pub(crate) fn flatten_cubic(
     let lines = segment_count(most[0].max(most[1]) * 0.75, tolerance, least);
     for step in 1..lines as u32 {
         let part = step as f32 / lines;
-        line([0, 1].map(|side| {
-            let along = 3.0 * (controls[0][side] - from[side]);
-            let turn = bends[1][side] - bends[0][side];
-            from[side] + part * (along + part * (3.0 * bends[0][side] + part * turn))
-        }));
+        let along = [0, 1].map(|side| 3.0 * (controls[0][side] - from[side]));
+        let turn = [0, 1].map(|side| bends[1][side] - bends[0][side]);
+        let bend = bends[0].map(|side| 3.0 * side);
+        line(
+            [0, 1].map(|side| {
+                from[side] + part * (along[side] + part * (bend[side] + part * turn[side]))
+            }),
+            [0, 1].map(|side| along[side] + part * (2.0 * bend[side] + 3.0 * part * turn[side])),
+        );
     }
-    line(to);
+    let before = if controls[1] == to {
+        controls[0]
+    } else {
+        controls[1]
+    };
+    line(to, [0, 1].map(|side| to[side] - before[side]));
 }
 
 fn deviation(from: Point, control: Point, to: Point) -> Point {

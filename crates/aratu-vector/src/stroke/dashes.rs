@@ -2,7 +2,7 @@
 
 use std::mem;
 
-use super::{Stroke, Stroker, Vertex, direction, offset_point};
+use super::{Segment, Stroke, Stroker, direction};
 use crate::raster::{flatten_cubic, flatten_quad};
 use crate::{PathCommand, Point};
 
@@ -59,6 +59,41 @@ impl<'a> DashPattern<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Cut {
+    at: Point,
+    way: Point,
+    part: f32,
+}
+
+impl Segment {
+    fn length(&self) -> f64 {
+        let [across, down] = [0, 1].map(|side| self.to[side] - self.from[side]);
+        f64::from(across.hypot(down))
+    }
+
+    fn cut_at(&self, part: f32) -> Cut {
+        let mix = |[one, other]: [Point; 2]| {
+            [0, 1].map(|side| one[side] + (other[side] - one[side]) * part)
+        };
+        let way = mix(self.ways);
+        Cut {
+            at: mix([self.from, self.to]),
+            way: direction([0.0; 2], way).unwrap_or(way),
+            part,
+        }
+    }
+
+    fn between(&self, from: Cut, to: Cut) -> Option<Self> {
+        (from.part < to.part).then_some(Self {
+            from: from.at,
+            to: to.at,
+            ways: [from.way, to.way],
+            ends_at_corner: self.ends_at_corner,
+        })
+    }
+}
+
 impl Stroke {
     pub(crate) fn dash_count(&self, steps: &[PathCommand]) -> usize {
         let period: f32 = self.dashes.iter().sum();
@@ -96,11 +131,25 @@ fn path_length(steps: &[PathCommand]) -> f32 {
             }
             PathCommand::Line(to) => line(to),
             PathCommand::Quad([control, to]) => {
-                flatten_quad(from, control, to, f32::INFINITY, PARTS_OF_A_CURVE, line);
+                flatten_quad(
+                    from,
+                    control,
+                    to,
+                    f32::INFINITY,
+                    PARTS_OF_A_CURVE,
+                    |at, _| line(at),
+                );
             }
             PathCommand::Cubic([one, other, to]) => {
                 let controls = [one, other];
-                flatten_cubic(from, controls, to, f32::INFINITY, PARTS_OF_A_CURVE, line);
+                flatten_cubic(
+                    from,
+                    controls,
+                    to,
+                    f32::INFINITY,
+                    PARTS_OF_A_CURVE,
+                    |at, _| line(at),
+                );
             }
             PathCommand::Close => line(start),
         }
@@ -109,59 +158,49 @@ fn path_length(steps: &[PathCommand]) -> f32 {
 }
 
 impl<F: FnMut(PathCommand)> Stroker<'_, F> {
-    pub(super) fn dashed_line(&mut self, points: &[Vertex], closed: bool) {
+    pub(super) fn dashed_line(&mut self, segments: &[Segment], closed: bool) {
         let mut pattern = DashPattern::new(self.stroke);
         let holds_first = closed && pattern.is_on();
         let mut first = None;
-        if pattern.is_on() {
-            self.line_to(points[0].at, false);
-        }
-        let ends = points.iter().skip(1).chain(closed.then_some(&points[0]));
-        for (from, to) in points.iter().zip(ends) {
-            let Some(way) = direction(from.at, to.at) else {
-                return;
-            };
-            let length = f64::from((to.at[0] - from.at[0]).hypot(to.at[1] - from.at[1]));
+        let mut dash = Vec::new();
+        for segment in segments {
+            let mut from = segment.cut_at(0.0);
+            let length = segment.length();
             let mut along = 0.0;
             while let Some(after) = pattern.next_change(length - along) {
                 along += after;
-                self.line_to(offset_point(from.at, way, along as f32, 0.0), false);
-                if pattern.is_on() {
-                    continue;
+                let to = segment.cut_at((along / length) as f32);
+                if !pattern.is_on() {
+                    dash.extend(segment.between(from, to));
+                    if holds_first && first.is_none() {
+                        first = Some((mem::take(&mut dash), to));
+                    } else {
+                        self.dash(&dash, to);
+                        dash.clear();
+                    }
                 }
-                let mut dash = mem::take(&mut self.points);
-                if holds_first && first.is_none() {
-                    first = Some((dash, way));
-                } else {
-                    self.dash(&dash, way);
-                    dash.clear();
-                    self.points = dash;
-                }
+                from = to;
             }
             if pattern.is_on() {
-                self.line_to(to.at, to.corner);
+                dash.extend(segment.between(from, segment.cut_at(1.0)));
             }
         }
-        let last = mem::take(&mut self.points);
         match first {
-            None if holds_first => self.line(points, true),
-            None => self.line(&last, false),
-            Some((first, way)) if last.is_empty() => self.dash(&first, way),
+            None if holds_first => self.line(segments, true),
+            None => self.line(&dash, false),
+            Some((first, end)) if dash.is_empty() => self.dash(&first, end),
             Some((first, _)) => {
-                self.points = last;
-                for vertex in first {
-                    self.line_to(vertex.at, vertex.corner);
-                }
-                let joined = mem::take(&mut self.points);
-                self.line(&joined, false);
+                dash.extend(first);
+                self.line(&dash, false);
             }
         }
     }
 
-    fn dash(&mut self, points: &[Vertex], way: Point) {
-        match points {
-            [only] => self.caps(only.at, way),
-            _ => self.line(points, false),
+    fn dash(&mut self, segments: &[Segment], end: Cut) {
+        if segments.is_empty() {
+            self.caps(end.at, end.way);
+        } else {
+            self.line(segments, false);
         }
     }
 }
