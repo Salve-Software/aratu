@@ -187,6 +187,7 @@ impl<C: Compositor> SurfaceTree<C> {
             window,
             next_frame_at: self.now + NEXT_FRAME,
             soon: self.now + SOON,
+            can_scale: self.compositor.can_scale(),
         };
         self.arrangement.update(&view, &self.changes);
         let (compositor, spans) = (&mut self.compositor, &self.arrangement.groups);

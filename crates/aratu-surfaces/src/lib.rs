@@ -7,6 +7,7 @@ mod changes;
 mod compositor;
 mod group;
 mod motion;
+mod space;
 mod tiles;
 mod tree;
 mod view;

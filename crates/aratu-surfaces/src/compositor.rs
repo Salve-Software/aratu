@@ -14,6 +14,9 @@ pub trait Compositor {
     where
         Self::Buffer: 'a;
 
+    /// Returns whether it shows groups in other sizes than they were drawn in.
+    fn can_scale(&self) -> bool;
+
     fn create_group(&mut self) -> Result<Self::Group, Self::Error>;
 
     fn remove_group(&mut self, group: Self::Group);
@@ -45,13 +48,26 @@ pub trait Compositor {
 }
 
 /// Where a group goes: over the groups with a lower `order`, with its first pixel at `position` of
-/// the window, and nothing of it past `crop`, which is in pixels of its own.
+/// the window, `scale` times as large, and nothing of it past `crop`, in pixels of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupPlace {
     pub order: i32,
     pub position: [i32; 2],
+    pub scale: [f32; 2],
     pub crop: Area,
     pub opacity: f32,
+}
+
+impl GroupPlace {
+    pub(crate) fn at_rest(order: i32, window: &Area) -> Self {
+        Self {
+            order,
+            position: [0, 0],
+            scale: [1.0; 2],
+            crop: window.clone(),
+            opacity: 1.0,
+        }
+    }
 }
 
 /// The first pixel of a buffer goes to `corner` of the group. `is_opaque` is of what is shown of it.

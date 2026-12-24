@@ -22,6 +22,7 @@ struct RawStats([u8; 0]);
 type Callback = unsafe extern "C" fn(*mut c_void, *mut RawStats);
 type SetCallback = unsafe extern "C" fn(*mut RawTransaction, *mut c_void, Callback);
 type SetPosition = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, i32, i32);
+type SetScale = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, f32, f32);
 type SetCrop = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, *const ARect);
 
 unsafe extern "C" {
@@ -98,6 +99,7 @@ const OPAQUE: i8 = 2;
 #[derive(Clone, Copy)]
 struct Placing {
     set_position: SetPosition,
+    set_scale: SetScale,
     set_crop: SetCrop,
 }
 
@@ -109,11 +111,13 @@ fn find_function(name: &CStr) -> Option<NonNull<c_void>> {
 fn placing() -> Option<Placing> {
     static PLACING: LazyLock<Option<Placing>> = LazyLock::new(|| {
         let position = find_function(c"ASurfaceTransaction_setPosition")?;
+        let scale = find_function(c"ASurfaceTransaction_setScale")?;
         let crop = find_function(c"ASurfaceTransaction_setCrop")?;
-        // SAFETY: the NDK declares both functions with these signatures.
+        // SAFETY: the NDK declares these functions with these signatures.
         unsafe {
             Some(Placing {
                 set_position: std::mem::transmute::<*mut c_void, SetPosition>(position.as_ptr()),
+                set_scale: std::mem::transmute::<*mut c_void, SetScale>(scale.as_ptr()),
                 set_crop: std::mem::transmute::<*mut c_void, SetCrop>(crop.as_ptr()),
             })
         }
@@ -221,6 +225,12 @@ impl SurfaceTransaction {
     pub fn set_position(&mut self, surface: &SurfaceControl, [x, y]: [i32; 2]) {
         // SAFETY: the transaction and the surface are alive.
         unsafe { (self.placing.set_position)(self.change(), surface.raw(), x, y) };
+    }
+
+    /// Shows a surface and those inside of it larger or smaller, from its first pixel.
+    pub fn set_scale(&mut self, surface: &SurfaceControl, [across, down]: [f32; 2]) {
+        // SAFETY: the transaction and the surface are alive.
+        unsafe { (self.placing.set_scale)(self.change(), surface.raw(), across, down) };
     }
 
     /// Cuts a surface and those inside of it, in its own pixels.

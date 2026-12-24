@@ -98,12 +98,17 @@ pub(crate) struct Screen {
     replaced: VecDeque<Vec<Shown>>,
     pub(crate) counts: Counts,
     pub(crate) frames_held: usize,
+    pub(crate) can_scale: bool,
 }
 
 impl Screen {
     fn next(&mut self) -> u32 {
         self.made += 1;
         self.made
+    }
+
+    pub(crate) fn places(&self) -> impl Iterator<Item = &GroupPlace> {
+        self.places.values()
     }
 
     pub(crate) fn shown_tiles(&self) -> usize {
@@ -128,14 +133,15 @@ impl Screen {
         for (group, place) in groups {
             let own = self.tiles.iter().filter(|(tile, _)| tile.0 == *group);
             for (area, shown) in own.map(|(_, tile)| tile) {
-                let seen = area.within(&place.crop).moved(place.position);
-                let seen = seen.within(&window);
-                for y in seen.down.clone() {
-                    for x in seen.across.clone() {
-                        let at = [
-                            x - place.position[0] - area.across.start,
-                            y - place.position[1] - area.down.start,
-                        ];
+                let seen = area.within(&place.crop);
+                let reached = in_window(&seen, place).within(&window);
+                for y in reached.down.clone() {
+                    for x in reached.across.clone() {
+                        let [right, below] = pixel_under([x, y], place);
+                        if !(seen.across.contains(&right) && seen.down.contains(&below)) {
+                            continue;
+                        }
+                        let at = [right - area.across.start, below - area.down.start];
                         let color = color_at(shown, at).map(|side| side * place.opacity);
                         let below = &mut frame[(y as u32 * width + x as u32) as usize];
                         for (channel, below) in color.iter().zip(below.iter_mut()) {
@@ -148,6 +154,24 @@ impl Screen {
         let channel = |side: f32| (side.clamp(0.0, 1.0) * 255.0).round() as u8;
         frame.iter().flatten().map(|side| channel(*side)).collect()
     }
+}
+
+fn in_window(area: &Area, place: &GroupPlace) -> Area {
+    let edge = |axis: usize, at: i32| place.position[axis] as f32 + at as f32 * place.scale[axis];
+    let range = |axis: usize, from: i32, to: i32| {
+        edge(axis, from).floor() as i32..edge(axis, to).ceil() as i32
+    };
+    Area {
+        across: range(0, area.across.start, area.across.end),
+        down: range(1, area.down.start, area.down.end),
+    }
+}
+
+fn pixel_under(at: [i32; 2], place: &GroupPlace) -> [i32; 2] {
+    [0, 1].map(|axis| {
+        let from = (at[axis] - place.position[axis]) as f32 + 0.5;
+        (from / place.scale[axis]).floor() as i32
+    })
 }
 
 fn color_at(shown: &Shown, [x, y]: [i32; 2]) -> [f32; 4] {
@@ -179,6 +203,10 @@ impl Compositor for Screen {
     type Tile = TileId;
     type Buffer = Buffer;
     type Pixels<'a> = Pixels<'a>;
+
+    fn can_scale(&self) -> bool {
+        self.can_scale
+    }
 
     fn create_group(&mut self) -> Result<GroupId, Infallible> {
         self.counts.groups += 1;

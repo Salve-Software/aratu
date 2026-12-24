@@ -32,13 +32,7 @@ impl<C: Compositor> Backdrop<C> {
             return shown.recolor(compositor, window, color);
         }
         let group = compositor.create_group()?;
-        let place = GroupPlace {
-            order: UNDER_THE_GROUPS,
-            position: [0, 0],
-            crop: window.clone(),
-            opacity: 1.0,
-        };
-        compositor.place(&group, &place);
+        compositor.place(&group, &GroupPlace::at_rest(UNDER_THE_GROUPS, window));
         let shown = self.0.insert(Shown {
             tile: compositor.create_tile(&group)?,
             group,

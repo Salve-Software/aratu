@@ -1,11 +1,13 @@
 //! A screen of an app that is used at random: a list whose rows are used again, a strip to scroll
 //! to the side, a thumb that follows, and things that fade and slide over them.
 
-use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track};
+use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track, Transform};
 
 use crate::window::{HEIGHT, REFRESH, WIDTH, Window, row};
 
 const ROWS_MADE: u32 = 14;
+const SIZES: [f32; 4] = [0.4, 1.0, 1.0, 1.6];
+const WHOLE_IN_EVERY_SIZE: f32 = 5.0;
 
 struct Random(u32);
 
@@ -113,9 +115,23 @@ impl App {
         }
     }
 
+    fn grow_dot(&mut self, random: &mut Random) {
+        let from = self.window.scene[self.dot].placement();
+        let to = SIZES[random.below(4) as usize];
+        let center = [from.offset[0] + 109.0, 99.0];
+        let places = [from.transform.scale(), to].map(|scale| Placement {
+            transform: Transform::around(center, scale, 0.0),
+            opacity: random.below(4) as f32 / 3.0,
+            ..from
+        });
+        let step = REFRESH * (1 + random.below(12));
+        let track = Track::new(self.window.now + REFRESH, step, places);
+        self.window.scene.play_track(self.dot, track);
+    }
+
     fn act(&mut self, random: &mut Random) {
         let scene = &mut self.window.scene;
-        match random.below(13) {
+        match random.below(14) {
             0..5 => {
                 let by = random.below(220) as f32 - 70.0;
                 self.scroll(by);
@@ -130,13 +146,18 @@ impl App {
                 scene[self.list].quads.set_style(row, style);
             }
             7 | 8 => self.move_cover_by_whole_pixels(random),
-            9 => scene[self.dot].set_offset([random.below(90) as f32, 0.0]),
+            9 => {
+                let offset = [WHOLE_IN_EVERY_SIZE * random.below(18) as f32, 0.0];
+                let place = scene[self.dot].placement();
+                scene[self.dot].place(Placement { offset, ..place });
+            }
             10 => while let (0..2, Ok(true)) = (random.below(4), self.window.tree.prepare()) {},
             11 => drop(self.window.draw_without_showing()),
+            12 => self.grow_dot(random),
             _ => {
                 self.window.frame();
                 let Ok(()) = self.window.tree.rest();
-                self.window.expect_the_scene();
+                self.window.expect_the_scene_unless_scaled();
             }
         }
     }
@@ -147,7 +168,9 @@ fn an_app_used_at_random_looks_as_if_drawn_whole() {
     for seed in 1..=4 {
         let mut random = Random(seed);
         let mut app = App::new();
-        app.window.tree.compositor_mut().frames_held = seed as usize % 3;
+        let compositor = app.window.tree.compositor_mut();
+        compositor.frames_held = seed as usize % 3;
+        compositor.can_scale = seed % 2 == 0;
         app.window.frame();
         for _ in 0..80 {
             for _ in 0..=random.below(3) {

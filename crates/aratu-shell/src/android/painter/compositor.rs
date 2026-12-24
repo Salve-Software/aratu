@@ -87,6 +87,10 @@ impl Compositor for WindowCompositor {
     type Buffer = SharedBuffer;
     type Pixels<'a> = Pixels<'a>;
 
+    fn can_scale(&self) -> bool {
+        true
+    }
+
     fn create_group(&mut self) -> io::Result<Group> {
         let window = self.window.as_ref().ok_or(io::ErrorKind::NotConnected)?;
         let surface = SurfaceControl::inside(window, c"group")?;
@@ -127,6 +131,7 @@ impl Compositor for WindowCompositor {
         let mut transaction = lock(&self.transaction);
         transaction.set_order(&group.surface, place.order);
         transaction.set_position(&group.surface, place.position);
+        transaction.set_scale(&group.surface, place.scale);
         transaction.set_crop(&group.surface, edges(&place.crop));
         transaction.set_opacity(&group.surface, place.opacity);
     }

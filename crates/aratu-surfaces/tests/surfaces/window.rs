@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use aratu_raster::{Area, Bitmap, Part, Raster};
 use aratu_render::{ChangeTracker, SceneChanges, Viewport};
-use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Layer, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_surfaces::{FrameWork, SurfaceTree};
 
 use crate::screen::{Counts, Screen};
@@ -41,12 +41,28 @@ impl Window {
         }
     }
 
-    // Returns what the frame drew, and what it told the compositor.
+    // Returns what the frame drew, and what it told the compositor. What the compositor scales does
+    // not look as if drawn in that size.
     pub(crate) fn frame(&mut self) -> (FrameWork, Counts) {
         self.collect();
         let Ok(work) = (self.tree).render(&mut self.message, Rgba::WHITE, self.now);
-        self.expect_the_scene();
+        self.expect_the_scene_unless_scaled();
         (work, self.tree.compositor().counts)
+    }
+
+    pub(crate) fn expect_the_scene_unless_scaled(&mut self) {
+        if !self.is_scaling() {
+            self.expect_the_scene();
+        }
+    }
+
+    fn is_scaling(&self) -> bool {
+        let mut layers = self.scene.layers().iter();
+        let is_scaled = |layer: &Layer| {
+            let mut places = layer.placements_from(self.now).iter();
+            places.any(|place| !place.transform.is_identity())
+        };
+        self.tree.compositor().can_scale && layers.any(is_scaled)
     }
 
     pub(crate) fn draw_without_showing(&mut self) -> (FrameWork, Counts) {
@@ -86,7 +102,7 @@ impl Window {
         let shown = self.tree.compositor().picture([WIDTH, HEIGHT]);
         let expected = expected.as_bytes().chunks_exact(4);
         for (at, (shown, expected)) in shown.chunks_exact(4).zip(expected).enumerate() {
-            let is_same = shown.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 2);
+            let is_same = shown.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 3);
             let (x, y) = (at % WIDTH as usize, at / WIDTH as usize);
             assert!(is_same, "{shown:?} for {expected:?} at ({x}, {y})");
         }

@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use aratu_scene::{Placement, Rect, Track};
 
+use crate::space::{Space, differs_in_size_only, growth_between};
 use crate::tiles::pixels_in;
 use crate::view::View;
 
@@ -13,8 +14,6 @@ const SAME_POSITION: f32 = 0.05;
 const SAME_OPACITY: f32 = 0.004;
 const SAME_EDGE: f32 = 0.01;
 
-// A group moves by whole pixels from `drawn_at`, the position in pixels that its content was drawn
-// for: where the layer rests, or where its track ends, so that nothing is drawn again there.
 #[derive(Clone, Default)]
 pub(crate) struct Motion {
     pub(crate) bounds: Option<Option<Rect>>,
@@ -22,11 +21,12 @@ pub(crate) struct Motion {
     pub(crate) place: Placement,
     before: Placement,
     ahead: Option<[Placement; 3]>,
-    pub(crate) drawn_at: [f32; 2],
+    pub(crate) space: Space,
     pub(crate) rides: Option<u32>,
     pub(crate) leads: bool,
     pub(crate) scrolls: [bool; 2],
     pub(crate) moves: bool,
+    may_scale: bool,
     has_moved: bool,
     is_seen: bool,
     was_seen: bool,
@@ -119,20 +119,29 @@ impl Motion {
         let is_large = pixels_in(&shown) * SMALLEST_LARGE_PART >= pixels_in(&view.window);
         let ahead = |track: &Track| [track.at(view.next_frame_at), track.at(view.soon), end];
         self.ahead = track.map(ahead);
-        self.follow(place, is_large);
-        self.anchor(&end, view.scale());
+        self.follow(place, is_large, view.can_scale);
+        self.choose_space(&end, bounds, view);
         true
     }
 
-    fn anchor(&mut self, end: &Placement, scale: f32) {
-        let [at, end] = [&self.place, end].map(|place| position(place).map(|side| side * scale));
+    fn choose_space(&mut self, end: &Placement, bounds: Rect, view: &View<'_>) {
+        let (now, size) = (&self.place, |place: &Placement| place.transform.scale());
+        if self.moves && self.may_scale && !has_same_shape(now, end) {
+            let larger = if size(end) > size(now) { end } else { now };
+            if !self.was_seen {
+                self.space = Space::default();
+            }
+            return self.space.make_room_for(larger, bounds, view);
+        }
         if !self.was_seen {
-            self.drawn_at = end;
+            self.space = Space::around(end, view.scale());
         } else if !self.moves {
-            self.drawn_at = at;
-        } else if !self.has_moved {
-            let moved = [0, 1].map(|axis| (at[axis] - self.drawn_at[axis]).round());
-            self.drawn_at = [at[0] - moved[0], at[1] - moved[1]];
+            self.space = Space::around(now, view.scale());
+        } else if !self.may_scale || now.transform.is_identity() {
+            self.space.take_size_of(now, view.scale());
+        }
+        if !self.has_moved && self.space.has_size_of(now) {
+            self.space.move_whole_pixels_from(now, view.scale());
         }
     }
 
@@ -141,7 +150,7 @@ impl Motion {
         self.area_changed * 2.0 >= whole
     }
 
-    fn follow(&mut self, place: &Placement, is_large: bool) {
+    fn follow(&mut self, place: &Placement, is_large: bool, can_scale: bool) {
         let was = std::mem::replace(&mut self.place, *place);
         self.before = if self.was_seen { was } else { *place };
         let ahead = || self.ahead.iter().flatten();
@@ -152,8 +161,10 @@ impl Motion {
         let fades_in = !self.was_seen && is_large && place.opacity < 1.0;
         let starts = is_leaving || has_moved && lasts && !is_drawn_again;
         let goes_on = self.moves && self.was_seen;
-        let mut others = ahead().chain([&self.before]);
-        let keeps_shape = others.all(|other| has_same_shape(place, other));
+        let others = || ahead().chain([&self.before]);
+        let may_scale = can_scale && (self.ahead.is_some() || self.moves);
+        self.may_scale = may_scale && others().all(|other| differs_in_size_only(place, other));
+        let keeps_shape = self.may_scale || others().all(|other| has_same_shape(place, other));
         self.moves = self.is_scroller() || keeps_shape && (fades_in || starts || goes_on);
         self.has_moved = has_moved;
     }
@@ -196,13 +207,17 @@ impl Motion {
 }
 
 fn is_same_step(own: &[Placement; 2], lead: &[Placement; 2]) -> bool {
-    let moved = |[from, to]: &[Placement; 2]| {
-        let ([old_x, old_y], [x, y]) = (position(from), position(to));
-        [x - old_x, y - old_y]
+    let growth =
+        |[from, to]: &[Placement; 2]| growth_between(from.transform.matrix, to.transform.matrix);
+    let grown = growth(lead);
+    let beside = |at: usize, by: [f32; 2]| {
+        let ([x, y], [lead_x, lead_y]) = (position(&own[at]), position(&lead[at]));
+        [(x - lead_x) / by[0], (y - lead_y) / by[1]]
     };
-    let ([x, y], [lead_x, lead_y]) = (moved(own), moved(lead));
+    let ([old_x, old_y], [x, y]) = (beside(0, [1.0; 2]), beside(1, grown));
     let shares = [0, 1].map(|at| own[at].opacity / lead[at].opacity.max(f32::EPSILON));
-    (x - lead_x).abs() < SAME_POSITION
-        && (y - lead_y).abs() < SAME_POSITION
+    (x - old_x).abs() < SAME_POSITION
+        && (y - old_y).abs() < SAME_POSITION
+        && (grown == [1.0; 2] || growth(own) == grown)
         && (shares[0] - shares[1]).abs() < SAME_OPACITY
 }

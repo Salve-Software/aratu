@@ -2,9 +2,9 @@
 
 use std::f32::consts::TAU;
 
-use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track};
+use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track, Transform};
 
-use crate::window::{REFRESH, Window};
+use crate::window::{REFRESH, TILE_PIXELS, Window};
 
 const ACROSS: usize = 5;
 const SIDE: f32 = 44.0;
@@ -148,5 +148,137 @@ fn there_are_never_more_surfaces_than_a_system_can_move() {
     for _ in 0..4 {
         let (work, _) = window.frame();
         assert!(work.groups <= 101, "{}", work.groups);
+    }
+}
+
+fn sized(at: usize, scale: f32, opacity: f32) -> Placement {
+    let offset = slot(at);
+    let center = offset.map(|side| side + SIDE / 2.0);
+    Placement {
+        offset,
+        transform: Transform::around(center, scale, 0.0),
+        opacity,
+        ..Placement::default()
+    }
+}
+
+fn play_from(window: &mut Window, layer: LayerId, from: Placement, to: Placement) -> Vec<u64> {
+    let at = |step: u32| {
+        let left = 1.0 - step as f32 / SPRING_STEPS as f32;
+        let mix = |from: f32, to: f32| to + (from - to) * left;
+        let scale = mix(from.transform.scale(), to.transform.scale());
+        let center = from.offset.map(|side| side + SIDE / 2.0);
+        Placement {
+            transform: Transform::around(center, scale, 0.0),
+            opacity: mix(from.opacity, to.opacity),
+            ..to
+        }
+    };
+    let places: Vec<_> = (0..=SPRING_STEPS).map(at).collect();
+    let track = Track::new(window.now + REFRESH, REFRESH, places);
+    window.scene.play_track(layer, track);
+    play(window)
+}
+
+fn window_that_scales(count: usize) -> (Window, Vec<Card>) {
+    let mut window = Window::new();
+    window.tree.compositor_mut().can_scale = true;
+    let cards = add_cards(&mut window, count);
+    (window, cards)
+}
+
+#[test]
+fn a_card_that_comes_growing_is_drawn_once() {
+    let (mut window, cards) = window_that_scales(9);
+    let layer = cards[8].layer;
+    let (away, here) = (sized(8, 0.4, 0.0), sized(8, 1.0, 1.0));
+    window.scene[layer].place(away);
+    window.frame();
+    let drawn = play_from(&mut window, layer, away, here);
+    assert_eq!(drawn.iter().sum::<u64>(), CARD_PIXELS, "{drawn:?}");
+    window.expect_the_scene();
+}
+
+#[test]
+fn a_card_that_leaves_shrinking_is_drawn_as_it_sets_off() {
+    for (scale, opacity) in [(0.4, 0.0), (0.0, 1.0)] {
+        let (mut window, cards) = window_that_scales(9);
+        let layer = cards[8].layer;
+        window.frame();
+        let (here, away) = (sized(8, 1.0, 1.0), sized(8, scale, opacity));
+        let drawn = play_from(&mut window, layer, here, away);
+        let first = drawn.iter().position(|pixels| *pixels > 0);
+        let first = first.expect("it gets a surface of its own");
+        assert_eq!(
+            drawn[first],
+            CARD_PIXELS + TILE_PIXELS,
+            "and what was under it"
+        );
+        assert_eq!(drawn[first + 1..].iter().sum::<u64>(), 0, "{drawn:?}");
+        assert_eq!(window.frame().0.groups, 1);
+    }
+}
+
+#[test]
+fn a_card_that_is_pressed_and_let_go_is_drawn_once() {
+    let (mut window, cards) = window_that_scales(9);
+    let layer = cards[8].layer;
+    window.frame();
+    let (at_rest, pressed) = (sized(8, 1.0, 1.0), sized(8, 0.94, 1.0));
+    play_from(&mut window, layer, at_rest, pressed);
+    let let_go = play_from(&mut window, layer, pressed, at_rest);
+    assert_eq!(let_go.iter().sum::<u64>(), 0, "{let_go:?}");
+    window.expect_the_scene();
+}
+
+#[test]
+fn the_edges_of_a_card_that_grows_stay_on_the_nearest_pixels() {
+    let (mut window, cards) = window_that_scales(9);
+    let layer = cards[7].layer;
+    window.frame();
+    let track = Track::new(
+        window.now + REFRESH,
+        REFRESH * 60,
+        [sized(7, 0.5, 1.0), sized(7, 1.0, 1.0)],
+    );
+    window.scene.play_track(layer, track.clone());
+    let mut before = 0;
+    for _ in 0..58 {
+        window.frame();
+        let place = track.at(window.now);
+        let exact = place
+            .transform
+            .bounds(Rect::new(place.offset[0], place.offset[1], SIDE, SIDE));
+        let scaled = |place: &&aratu_surfaces::GroupPlace| place.scale != [1.0; 2];
+        let shown = window.tree.compositor().places().find(scaled);
+        let shown = shown.expect("a group that is scaled");
+        let width = (SIDE * shown.scale[0]).round() as i32;
+        assert!((shown.position[0] as f32 - exact.x).abs() <= 0.51);
+        assert!((shown.position[0] as f32 + width as f32 - exact.x - exact.w).abs() <= 0.51);
+        assert!(width >= before, "it never shrinks on the way");
+        before = width;
+    }
+}
+
+#[test]
+fn what_is_in_a_card_grows_with_it() {
+    let (mut window, cards) = window_that_scales(9);
+    let badge = window.scene.push_layer();
+    let red = QuadStyle::fill(Rgba::rgb(220, 0, 0));
+    (window.scene[badge].quads).insert(Rect::new(30.0, 4.0, 10.0, 10.0), red);
+    let last = cards[8].layer;
+    window.frame();
+    let track = Track::new(
+        window.now + REFRESH,
+        REFRESH * 30,
+        [sized(8, 0.5, 1.0), sized(8, 1.0, 1.0)],
+    );
+    for layer in [last, badge] {
+        window.scene.play_track(layer, track.clone());
+    }
+    window.frame();
+    for _ in 0..28 {
+        let (work, _) = window.frame();
+        assert_eq!((work.pixels, work.groups), (0, 2));
     }
 }

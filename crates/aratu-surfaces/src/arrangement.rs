@@ -3,16 +3,15 @@
 use std::ops::Range;
 
 use aratu_raster::Area;
-use aratu_scene::{Placement, Rect, Transform};
+use aratu_scene::Placement;
 
 use crate::changes::Changes;
 use crate::compositor::GroupPlace;
-use crate::motion::{Motion, is_same_edge, is_whole, position};
+use crate::motion::Motion;
+use crate::space::Space;
 use crate::view::{View, pixels_of};
 
 const MOST_GROUPS: usize = 100;
-const PIXEL_PARTS: f32 = 64.0;
-const FAR: f32 = 1e6;
 
 // Layers that stay are told apart by the group that moves under them, if there is one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,8 +46,8 @@ impl Arrangement {
             self.motion(layer).content_changed(area);
         }
         self.start_group(Lead::Still { over: None }, view);
-        let layers = view.raster.layers();
-        for (index, place) in layers.filter(|(_, place)| place.opacity > 0.0) {
+        let shows = |place: &Placement| place.opacity > 0.0 && place.transform.scale() > 0.0;
+        for (index, place) in view.raster.layers().filter(|(_, place)| shows(place)) {
             let leader = self.last_leader();
             if self.motion(index).is_seen(view, (index, &place), leader) {
                 let lead = self.lead_of(index);
@@ -116,28 +115,20 @@ impl Arrangement {
     }
 
     fn start_group(&mut self, lead: Lead, view: &View<'_>) {
-        let (window, scale) = (&view.window, view.scale());
-        let order = self.groups.len() as i32;
-        let still = GroupPlace {
-            order,
-            position: [0, 0],
-            crop: window.clone(),
-            opacity: 1.0,
-        };
+        let (window, order) = (&view.window, self.groups.len() as i32);
         let (place, scrolls) = match lead {
-            Lead::Still { .. } => (still, [false; 2]),
+            Lead::Still { .. } => (GroupPlace::at_rest(order, window), [false; 2]),
             Lead::Moving(leader) => {
                 let motion = &self.motions[leader as usize];
                 let place = &motion.place;
-                let ([x, y], [from_x, from_y]) = (position(place), motion.drawn_at);
-                let moved = |side: f32, from: f32| (side * scale - from).round() as i32;
-                let position = [moved(x, from_x), moved(y, from_y)];
-                let clip = place.clip.map(|clip| pixels_of(clip, scale));
+                let fit = (motion.space).fit(place, motion.bounds.flatten(), view);
+                let clip = place.clip.map(|clip| pixels_of(clip, view.scale()));
                 let seen = clip.map_or(window.clone(), |clip| clip.within(window));
                 let place = GroupPlace {
                     order,
-                    position,
-                    crop: seen.moved(position.map(|side| -side)),
+                    position: fit.position,
+                    scale: fit.scale,
+                    crop: fit.before(&seen),
                     opacity: place.opacity,
                 };
                 (place, motion.scrolls)
@@ -160,59 +151,18 @@ impl Arrangement {
         let Motion {
             place: own, bounds, ..
         } = &self.motions[index as usize];
-        let (lead, drawn_at) = match group.lead {
-            Lead::Still { .. } => (Placement::default(), [0.0; 2]),
+        let (lead, space) = match group.lead {
+            Lead::Still { .. } => (Placement::default(), Space::default()),
             Lead::Moving(leader) => {
                 let motion = &self.motions[leader as usize];
-                (motion.place, motion.drawn_at)
+                (motion.place, motion.space)
             }
         };
-        let place = place_beside(own, &lead, drawn_at, view.scale());
+        let place = space.place_beside(own, &lead, view.scale());
         if let Some(bounds) = bounds.flatten() {
             group.content = group.content.around(&view.reached(bounds, &place));
         }
         self.members.push((index, place));
         group.members.end = self.members.len();
     }
-}
-
-fn place_beside(own: &Placement, lead: &Placement, drawn_at: [f32; 2], scale: f32) -> Placement {
-    let ([x, y], from) = (position(own), position(lead));
-    let from = [0, 1].map(|axis| from[axis] - drawn_at[axis] / scale);
-    let rounded = |side: f32| (side * scale * PIXEL_PARTS).round() / PIXEL_PARTS / scale;
-    let share = own.opacity / lead.opacity.max(f32::EPSILON);
-    Placement {
-        offset: [0.0, 0.0],
-        stretch: own.stretch,
-        transform: Transform {
-            matrix: own.transform.matrix,
-            translate: [rounded(x - from[0]), rounded(y - from[1])],
-        },
-        opacity: if is_whole(share) { 1.0 } else { share },
-        clip: (own.clip).and_then(|clip| clip_beside(clip, lead.clip, from, rounded)),
-    }
-}
-
-// The group is cut along the clip of its leader, so an edge that comes from there is left out: it
-// stays in the window while the content of the group moves.
-fn clip_beside(
-    clip: Rect,
-    of_leader: Option<Rect>,
-    [x, y]: [f32; 2],
-    rounded: impl Fn(f32) -> f32,
-) -> Option<Rect> {
-    let edges = |clip: Rect| [clip.x, clip.y, clip.x + clip.w, clip.y + clip.h];
-    let (own, of_leader) = (edges(clip), of_leader.map(edges));
-    let is_of_leader =
-        |edge: usize| of_leader.is_some_and(|edges| is_same_edge(edges[edge], own[edge]));
-    let (from, past) = ([x, y, x, y], [-FAR, -FAR, FAR, FAR]);
-    let [left, top, right, bottom] = std::array::from_fn(|edge| {
-        if is_of_leader(edge) {
-            past[edge]
-        } else {
-            rounded(own[edge] - from[edge])
-        }
-    });
-    let is_cut = !(0..4).all(is_of_leader);
-    is_cut.then(|| Rect::new(left, top, right - left, bottom - top))
 }
