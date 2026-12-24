@@ -14,6 +14,7 @@ use super::{Host, with};
 use crate::clock;
 
 const WHEEL_PAUSE: Duration = Duration::from_millis(150);
+const FARTHEST: f64 = 1e12;
 
 // A wheel moves the same element until it pauses, even past its end.
 #[derive(Clone, Copy)]
@@ -77,7 +78,7 @@ impl Host {
         if let Some(elastic) = &mut pane.elastic {
             elastic.reset();
         }
-        pane.scrolled = to.max(0.0);
+        pane.scrolled = to.max(0.0).min(FARTHEST);
         self.pending.scroll = true;
     }
 

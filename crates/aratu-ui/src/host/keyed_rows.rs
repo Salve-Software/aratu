@@ -29,12 +29,13 @@ pub(super) struct ListChange {
 #[derive(Clone, Copy)]
 struct ListView {
     scrolled: f64,
+    extent: f64,
     above_rows: f64,
 }
 
 impl ListView {
     fn top(self) -> f64 {
-        self.scrolled - self.above_rows
+        self.scrolled.min(self.extent) - self.above_rows
     }
 }
 
@@ -278,6 +279,7 @@ impl Host {
         let spacer = self.nodes.frames[list.rows.as_ref()?.spacer];
         Some(ListView {
             scrolled: list.scrolled,
+            extent: list.extent,
             above_rows: f64::from(spacer.y - self.nodes.frames[list.node?].y),
         })
     }

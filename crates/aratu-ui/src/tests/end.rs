@@ -236,11 +236,15 @@ fn rows_that_come_above_do_not_move_what_is_in_sight_even_at_the_very_top() {
 
 #[test]
 fn a_new_row_pushes_the_others_up_with_their_spring() {
-    for count in [3, 100] {
+    for (count, goes_there) in [(3, false), (3, true), (100, false), (100, true)] {
         let items = numbers(count);
-        let mut scene = open(moving_tiles(items), 400.0);
+        let position = signal(0.0);
+        let mut scene = open(moving_tiles(items).position(position), 400.0);
         let before = drawn(&scene, 400.0);
         items.update(|items| items.push(500));
+        if goes_there {
+            position.set(f64::INFINITY);
+        }
         show(&mut scene, 400.0);
         assert_eq!(drawn(&scene, 400.0), before, "as it was, to set off from");
         animation::advance(0.1);
