@@ -127,7 +127,7 @@ def install(command, script=""):
     environment = {**os.environ, "ARATU_SCRIPT": script}
     out = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True, check=True)
     apk = out.stdout.strip().split("\n")[-1]
-    adb("install", "-r", apk)
+    adb("install", "--no-incremental", "-r", apk)
     return pathlib.Path(apk).stat().st_size / 2**20
 
 
