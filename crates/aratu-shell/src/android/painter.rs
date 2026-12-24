@@ -197,8 +197,8 @@ impl Painter {
         lock(&self.shared.state).is_moving = true;
     }
 
-    pub(super) fn raise_rate(&self) {
-        self.keep_rate_high();
+    pub(super) fn touched(&self) {
+        lock(&self.shared.state).is_touched = true;
         self.looper.wake();
     }
 

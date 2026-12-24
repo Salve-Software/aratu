@@ -138,6 +138,7 @@ pub(super) struct FrameState {
     pub(super) timed: Option<TimedFrame>,
     pub(super) draws_with_gpu: bool,
     pub(super) is_moving: bool,
+    pub(super) is_touched: bool,
     pub(super) is_urgent: bool,
     pub(super) window: WindowState,
     pub(super) size: (u32, u32),

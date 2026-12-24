@@ -174,8 +174,8 @@ impl<C: Compositor> SurfaceTree<C> {
         if before.is_some_and(|before| before != viewport) {
             self.remove_groups();
         }
-        self.spare
-            .make_room(tile_size([viewport.width, viewport.height]));
+        let largest = tile_size([viewport.width, viewport.height]);
+        self.spare.make_room(TILES_DOWN_THE_WINDOW, largest);
         self.arrange(Area::new([0, 0], [viewport.width, viewport.height]));
         self.frame += 1;
         let mut first_uses = 0;
@@ -308,6 +308,21 @@ impl<C: Compositor> SurfaceTree<C> {
             }
         }
         Ok(false)
+    }
+
+    /// Makes one buffer for what may come next, until there are enough for a whole window. Returns
+    /// `false` when there are. The next `rest` frees those that nothing took.
+    pub fn stock_up(&mut self) -> Result<bool, C::Error> {
+        let Some(viewport) = self.viewport else {
+            return Ok(false);
+        };
+        let size = tile_size([viewport.width, viewport.height]);
+        if self.spare.count(size) >= TILES_DOWN_THE_WINDOW as usize {
+            return Ok(false);
+        }
+        let buffer = self.compositor.create_buffer(size)?;
+        self.spare.stock(size, buffer);
+        Ok(true)
     }
 
     /// Frees the buffers that only frames in a row need, except where the next change is likely, and

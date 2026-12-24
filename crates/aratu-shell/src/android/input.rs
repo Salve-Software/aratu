@@ -52,7 +52,7 @@ impl<A: App> Runner<A> {
 
     fn handle_motion(&mut self, event: &MotionEvent) -> InputStatus {
         match event.action() {
-            MotionAction::Down | MotionAction::PointerDown => self.painter.raise_rate(),
+            MotionAction::Down | MotionAction::PointerDown => self.painter.touched(),
             MotionAction::Move => self.painter.keep_rate_high(),
             _ => {}
         }

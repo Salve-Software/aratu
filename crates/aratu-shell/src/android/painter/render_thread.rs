@@ -193,11 +193,16 @@ impl PaintLoop {
         let next = (!orders.quit).then_some((orders.finished < orders.requested, orders.owed));
         let events = std::mem::take(&mut orders.view_events);
         let is_moving = std::mem::take(&mut orders.is_moving);
+        let is_touched = std::mem::take(&mut orders.is_touched);
         let is_read = !matches!(orders.window_reader, WindowReader::None);
         drop(orders);
         self.canvas.set_window_read(is_read);
-        if is_moving || self.is_playing {
+        if is_moving || is_touched || self.is_playing {
             self.frame_rate.hold();
+        }
+        if is_touched {
+            self.canvas.expect_a_change();
+            self.rest_work_in = Some(Duration::ZERO);
         }
         for (number, event) in events {
             self.canvas.set_native_view(number, event);

@@ -6,7 +6,6 @@ use aratu_raster::Area;
 
 // Buffers have sides of whole steps, so that one can be used again after what it shows grows.
 const SIDE_STEP: i32 = 64;
-const MOST_SPARE_TILES: u64 = 3;
 
 pub(crate) struct SpareBuffers<B> {
     buffers: Vec<([u32; 2], B)>,
@@ -27,8 +26,12 @@ impl<B> SpareBuffers<B> {
         self.buffers = Vec::new();
     }
 
-    pub(crate) fn make_room(&mut self, largest_tile: [u32; 2]) {
-        self.most_pixels = MOST_SPARE_TILES * pixels_of(largest_tile);
+    pub(crate) fn make_room(&mut self, tiles: u32, size: [u32; 2]) {
+        self.most_pixels = u64::from(tiles) * pixels_of(size);
+    }
+
+    pub(crate) fn count(&self, size: [u32; 2]) -> usize {
+        self.buffers.iter().filter(|(own, _)| *own == size).count()
     }
 
     pub(crate) fn stock(&mut self, size: [u32; 2], buffer: B) {
@@ -45,10 +48,20 @@ impl<B> SpareBuffers<B> {
         }
     }
 
-    pub(crate) fn take(&mut self, size: [u32; 2], is_free: impl Fn(&B) -> bool) -> Option<B> {
-        let fits = |(own, buffer): &([u32; 2], B)| *own == size && is_free(buffer);
-        let at = self.buffers.iter().position(fits)?;
-        Some(self.buffers.swap_remove(at).1)
+    pub(crate) fn take(
+        &mut self,
+        area: &Area,
+        (cell, most_pixels): (&Area, u64),
+        is_free: impl Fn(&B) -> bool,
+    ) -> Option<(Area, B)> {
+        let spare = self.buffers.iter().enumerate();
+        let fitting = spare.filter_map(|(at, (size, buffer))| {
+            let pixels = Some(pixels_of(*size)).filter(|pixels| *pixels <= most_pixels)?;
+            let around = grown_to(*size, area, cell).filter(|_| is_free(buffer))?;
+            Some((pixels, at, around))
+        });
+        let (_, at, around) = fitting.min_by_key(|(pixels, ..)| *pixels)?;
+        Some((around, self.buffers.swap_remove(at).1))
     }
 }
 
@@ -73,12 +86,28 @@ pub(crate) fn fitted(content: &Area, cell: &Area) -> Area {
     area.within(cell)
 }
 
-pub(crate) fn has_room(area: &Area, content: &Area, cell: &Area) -> bool {
-    area.has(content) && pixels_in(area) <= 2 * pixels_in(&fitted(content, cell))
+pub(crate) fn most_pixels(content: &Area, cell: &Area) -> u64 {
+    2 * pixels_in(&fitted(content, cell))
 }
 
-// What grows is likely to go on, so a new buffer for it has room on the same sides. It is no more
-// than twice as large as it has to be, or `has_room` would send it back.
+pub(crate) fn has_room(area: &Area, content: &Area, cell: &Area) -> bool {
+    area.has(content) && pixels_in(area) <= most_pixels(content, cell)
+}
+
+fn grown_to([width, height]: [u32; 2], area: &Area, cell: &Area) -> Option<Area> {
+    let [across, down] = [
+        (&area.across, &cell.across, width as i32),
+        (&area.down, &cell.down, height as i32),
+    ]
+    .map(|(side, whole, length)| {
+        let start = side.start.min(whole.end - length);
+        start..start + length
+    });
+    let grown = Area { across, down };
+    (grown.has(area) && cell.has(&grown)).then_some(grown)
+}
+
+// What grows is likely to go on, so a new buffer for it has room on the same sides.
 pub(crate) fn fitted_with_room(content: &Area, before: &Area, cell: &Area) -> Area {
     let least = fitted(content, cell);
     let grows = [

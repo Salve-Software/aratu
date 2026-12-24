@@ -3,7 +3,7 @@
 use aratu_raster::{Area, Content, Raster};
 use aratu_scene::{Placement, Rgba};
 
-use crate::buffers::{SpareBuffers, fitted, fitted_with_room, has_room, pixels_in};
+use crate::buffers::{SpareBuffers, fitted, fitted_with_room, has_room, most_pixels, pixels_in};
 use crate::compositor::{Compositor, TileContent};
 
 const MOST_HELD_BY_THE_SYSTEM: usize = 3;
@@ -152,10 +152,13 @@ impl<C: Compositor> Tile<C> {
             Face::Sheet(front) => Some(front),
             _ => None,
         };
-        let area = match &front {
-            Some(front) if has_room(&front.area, content, &self.cell) => front.area.clone(),
-            Some(front) => fitted_with_room(content, &front.shown, &self.cell),
-            None => fitted(content, &self.cell),
+        let most = most_pixels(content, &self.cell);
+        let (area, most) = match &front {
+            Some(Sheet { area, .. }) if has_room(area, content, &self.cell) => {
+                (area.clone(), pixels_in(area))
+            }
+            Some(front) => (fitted_with_room(content, &front.shown, &self.cell), most),
+            None => (fitted(content, &self.cell), most),
         };
         self.backs.extend(front);
         for back in self.backs.extract_if(.., |back| back.area != area) {
@@ -176,9 +179,14 @@ impl<C: Compositor> Tile<C> {
             context.spare.put(oldest.area.size(), oldest.buffer);
         }
         context.first_uses += 1;
-        let spare = (context.spare).take(area.size(), |buffer| compositor.is_free(buffer));
+        let is_free = |buffer: &C::Buffer| compositor.is_free(buffer);
+        let spare = (context.spare).take(&area, (&self.cell, most), is_free);
+        let (area, buffer) = match spare {
+            Some(spare) => spare,
+            None => (area.clone(), compositor.create_buffer(area.size())?),
+        };
         Ok(Sheet {
-            buffer: spare.map_or_else(|| compositor.create_buffer(area.size()), Ok)?,
+            buffer,
             stale: Area::EMPTY,
             area,
             shown: Area::EMPTY,

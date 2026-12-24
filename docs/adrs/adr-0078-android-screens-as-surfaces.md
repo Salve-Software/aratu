@@ -39,7 +39,13 @@ turns in a tile that changes in every frame, and each one knows what it lacks.
 **What grows gets room to grow** (version 1.4). A buffer has sides of whole steps of 64 pixels, and
 a new one costs a call to another process. Once what a tile shows outgrows its buffer, the next one
 is up to twice as large, on the sides that grow. Those that are left over are kept until the app
-rests, up to the pixels of three whole tiles.
+rests, up to the pixels of a whole window, and a tile takes one that is up to twice as large as it
+needs.
+
+**A finger that goes down has buffers made for a whole window** (version 1.4). It often opens
+another page or scrolls to other rows, and a new page would ask for all of its buffers in its first
+frame. They are made one by one between the frames of the touch, and freed a second later if nothing
+took them.
 
 **A layer gets its own surface when that saves drawing.** One that covers a sixteenth of the window
 gets it at its first step, a smaller one at its second. One whose content is drawn again anyway does
@@ -137,6 +143,8 @@ surfaces of an hour before, with 3 repetitions:
   frames.
 - **A sheet that a finger drags up**, from 1,050 to 2,100 pixels in 0.7 s: 20 new buffers instead of
   55, and 2 frames of more than 4 ms instead of 8 (medians of 4 drags of each, interleaved).
+- **The first frame of a page** that a tap of 80 ms opens or closes takes 6 ms, from 9 when its
+  buffers were made in it (medians of 6, one build after the other).
 - **There are two ways to draw on Android.** 2,000 random scenes and 1,200 random uses of an app
   look the same through surfaces as drawn whole, to 3 levels of 255, and the conformance tests hold
   both ways to the same pixels. What the compositor scales is compared once it has its own size

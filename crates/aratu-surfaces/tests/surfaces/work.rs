@@ -36,6 +36,38 @@ fn buffers_made_before_there_is_a_window_are_the_first_to_be_used() {
 }
 
 #[test]
+fn a_page_that_opens_after_a_touch_finds_its_buffers_made() {
+    let mut window = Window::new();
+    window.add_page();
+    window.add_list(100);
+    window.frame();
+    let Ok(()) = window.tree.rest();
+
+    window.tree.compositor_mut().counts = Counts::default();
+    while let Ok(true) = window.tree.stock_up() {}
+    let whole_window = window.tree.compositor().counts.buffers;
+    assert_eq!(whole_window, 4);
+    let page = window.scene.push_layer();
+    window.scene[page].set_opacity(0.9);
+    let quads = &mut window.scene[page].quads;
+    for at in 0..7 {
+        quads.insert(row(at), QuadStyle::fill(Rgba::WHITE).radius(6.0));
+    }
+    let (work, told) = window.frame();
+    let height = 7 * 40 - 2;
+    assert!((2 * TILE_ROWS..3 * TILE_ROWS).contains(&height));
+    assert!(work.pixels >= height * 300);
+    assert_eq!(told.buffers, 0, "none is waited for");
+
+    let Ok(()) = window.tree.rest();
+    let kept = window.tree.compositor().kept_buffers();
+    while let Ok(true) = window.tree.stock_up() {}
+    assert_eq!(window.tree.compositor().kept_buffers(), kept + 4);
+    let Ok(()) = window.tree.rest();
+    assert_eq!(window.tree.compositor().kept_buffers(), kept, "none came");
+}
+
+#[test]
 fn what_is_drawn_before_there_is_a_window_only_has_to_be_shown_in_it() {
     let mut window = Window::new();
     window.add_page();

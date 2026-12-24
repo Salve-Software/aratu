@@ -51,6 +51,7 @@ pub(super) struct Canvas {
     drawn_at: Instant,
     has_rested: bool,
     has_unused_memory: bool,
+    expects_a_change: bool,
 }
 
 fn start_vulkan() -> Started {
@@ -82,6 +83,7 @@ impl Canvas {
             drawn_at: Instant::now(),
             has_rested: false,
             has_unused_memory: false,
+            expects_a_change: false,
         }
     }
 
@@ -216,6 +218,14 @@ impl Canvas {
 
     pub(super) fn set_window_read(&mut self, is_read: bool) {
         self.is_window_read = is_read;
+    }
+
+    pub(super) fn expect_a_change(&mut self) {
+        if !self.draws_in_window() {
+            self.expects_a_change = true;
+            self.has_rested = false;
+            self.drawn_at = Instant::now();
+        }
     }
 
     pub(super) fn is_playing(&self) -> bool {
@@ -374,9 +384,10 @@ impl Canvas {
         let Some(tree) = &mut self.tree else {
             return Ok(None);
         };
-        if tree.prepare()? {
+        if tree.prepare()? || self.expects_a_change && tree.stock_up()? {
             return Ok(Some(Duration::ZERO));
         }
+        self.expects_a_change = false;
         let left = REST_AFTER.saturating_sub(self.drawn_at.elapsed());
         if !left.is_zero() {
             return Ok(Some(self.release_memory_in_a_pause().unwrap_or(left)));
