@@ -22,8 +22,7 @@ impl Host {
         let point = pane.and_then(|pane| self.to_content(pane, [x, y]));
         let [x, y] = point.unwrap_or([x, y]);
         let [left, top] = label.origin;
-        let paragraph = &label.paragraph;
-        let shown = paragraph.position_at(&label.content, x - left, y - top);
+        let shown = label.paragraph.position_at(x - left, y - top);
         Position {
             byte: field.to_typed(shown.byte),
             ..shown

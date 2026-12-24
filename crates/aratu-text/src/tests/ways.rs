@@ -6,21 +6,22 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::{STYLE, emitted, glyphs, with_every_font};
 use crate::{Align, Paragraph, Position, TextStyle, TextSystem};
 
-fn letters(paragraph: &Paragraph, text: &str) -> Vec<(String, [f32; 2])> {
+fn letters(paragraph: &Paragraph) -> Vec<(String, [f32; 2])> {
     let letter = |(at, letter): (usize, &str)| {
-        let before = paragraph.caret(text, at.into())[0];
+        let before = paragraph.caret(at.into())[0];
         let end = Position {
             byte: at + letter.len(),
             upstream: true,
         };
-        let after = paragraph.caret(text, end)[0];
+        let after = paragraph.caret(end)[0];
         (letter.to_owned(), [before.min(after), before.max(after)])
     };
-    text.grapheme_indices(true).map(letter).collect()
+    let letters = paragraph.text().grapheme_indices(true);
+    letters.map(letter).collect()
 }
 
-pub(super) fn seen(paragraph: &Paragraph, text: &str) -> String {
-    let mut letters = letters(paragraph, text);
+pub(super) fn seen(paragraph: &Paragraph) -> String {
+    let mut letters = letters(paragraph);
     letters.sort_by(|(_, one), (_, other)| one[0].total_cmp(&other[0]));
     letters.into_iter().map(|(letter, _)| letter).collect()
 }
@@ -37,8 +38,8 @@ fn text_that_runs_right_to_left_is_seen_from_the_right() {
         ("abc", "abc"),
     ] {
         let paragraph = system.paragraph(text, STYLE);
-        assert_eq!(seen(&paragraph, text), shown);
-        let whole: f32 = (letters(&paragraph, text).iter())
+        assert_eq!(seen(&paragraph), shown);
+        let whole: f32 = (letters(&paragraph).iter())
             .map(|(_, [from, to])| to - from)
             .sum();
         let (width, _) = paragraph.extent();
@@ -52,7 +53,7 @@ fn glyphs_are_drawn_where_their_carets_are() {
     let text = "abc שלום 12";
     let paragraph = system.paragraph(text, STYLE);
     let drawn = glyphs(&mut system, &mut Scene::new(), text);
-    let letters = letters(&paragraph, text);
+    let letters = letters(&paragraph);
     let shown: Vec<_> = (letters.iter())
         .filter(|(letter, _)| letter != " ")
         .collect();
@@ -81,7 +82,7 @@ fn a_line_starts_where_its_first_letter_runs_from() {
         for (line, room) in [("שלום עולם", hebrew), ("abc", latin)] {
             let from = text.find(line).expect("a line of it");
             let width = system.measure(line, STYLE, None).0;
-            let letters = letters(&paragraph, text);
+            let letters = letters(&paragraph);
             let count = text[..from].graphemes(true).count();
             let letters = &letters[count..][..line.graphemes(true).count()];
             let left = letters.iter().map(|(_, [from, _])| *from);
@@ -125,9 +126,9 @@ fn every_caret_of_a_text_that_runs_both_ways_is_found_again() {
         let bounds = text.grapheme_indices(true).map(|(at, _)| at);
         for byte in bounds.chain([text.len()]) {
             for upstream in [false, true] {
-                let [x, top, height] = paragraph.caret(&text, Position { byte, upstream });
-                let found = paragraph.position_at(&text, x, top + height / 2.0);
-                let again = paragraph.caret(&text, found);
+                let [x, top, height] = paragraph.caret(Position { byte, upstream });
+                let found = paragraph.position_at(x, top + height / 2.0);
+                let again = paragraph.caret(found);
                 assert!(
                     again[1] == top && (again[0] - x).abs() < 0.02,
                     "round {round}: {text:?}, {byte} at {x} is found at {found:?}, {}",
@@ -145,10 +146,10 @@ fn a_highlight_of_text_that_runs_both_ways_covers_each_part_of_it() {
     let paragraph = system.paragraph(text, STYLE);
     let taken = |range: Range<usize>| {
         let mut rects = Vec::new();
-        paragraph.highlight(text, range, |rect| rects.push(rect));
+        paragraph.highlight(range, |rect| rects.push(rect));
         rects
     };
-    let letters = letters(&paragraph, text);
+    let letters = letters(&paragraph);
     let width = |range: Range<usize>| -> f32 {
         letters[range].iter().map(|(_, [from, to])| to - from).sum()
     };
@@ -195,7 +196,7 @@ fn a_tab_goes_to_the_next_stop() {
     let mut after = |text: &str| {
         let paragraph = system.paragraph(text, STYLE);
         let byte = text.rfind('\t').expect("a tab") + 1;
-        paragraph.caret(text, byte.into())[0]
+        paragraph.caret(byte.into())[0]
     };
     assert!((after("\tb") - stop).abs() < 0.01);
     assert!((after("a\tb") - stop).abs() < 0.01);

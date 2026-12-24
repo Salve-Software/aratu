@@ -70,17 +70,15 @@ impl TextSystem {
     }
 
     /// Creates a paragraph with no width limit.
-    pub fn paragraph(&mut self, text: &str, style: TextStyle) -> Paragraph {
+    pub fn paragraph(&mut self, text: impl Into<String>, style: TextStyle) -> Paragraph {
         let mut paragraph = Paragraph::new(style);
-        self.shape(&mut paragraph, text);
+        self.reset(&mut paragraph, text, style);
         paragraph
     }
 
     /// Replaces the text and the style of a paragraph and removes its width limit.
-    pub fn reset(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
-        (paragraph.style, paragraph.width) = (style, None);
-        (paragraph.icon, paragraph.spans) = (None, Spans::default());
-        self.shape(paragraph, text);
+    pub fn reset(&mut self, paragraph: &mut Paragraph, text: impl Into<String>, style: TextStyle) {
+        self.set_spans(paragraph, text, Vec::new(), style);
     }
 
     /// Replaces the content of a paragraph with styled spans, each with the byte offset where it
@@ -88,19 +86,21 @@ impl TextSystem {
     pub fn set_spans(
         &mut self,
         paragraph: &mut Paragraph,
-        text: &str,
+        text: impl Into<String>,
         spans: Vec<(usize, Span)>,
         style: TextStyle,
     ) {
+        paragraph.text = text.into();
         (paragraph.style, paragraph.width) = (style, None);
         (paragraph.icon, paragraph.spans.all) = (None, spans);
-        self.shape(paragraph, text);
+        self.shape(paragraph);
         let ends = paragraph.spans.all.iter().map(|(end, _)| *end);
         paragraph.spans.ends = paragraph.lines.glyphs_before(ends);
     }
 
     /// Replaces the content of a paragraph with an icon.
     pub fn set_icon(&mut self, paragraph: &mut Paragraph, icon: Icon, style: TextStyle) {
+        paragraph.text.clear();
         (paragraph.style, paragraph.width) = (style, None);
         paragraph.style.line_height = style.size;
         (paragraph.icon, paragraph.spans) = (Some(icon), Spans::default());
@@ -110,33 +110,30 @@ impl TextSystem {
         paragraph.wrap();
     }
 
-    /// Changes the style of a paragraph, whose content must still be `text`.
-    pub fn restyle(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
+    /// Changes the style of a paragraph and removes its width limit.
+    pub fn restyle(&mut self, paragraph: &mut Paragraph, style: TextStyle) {
+        if let Some(icon) = paragraph.icon {
+            return self.set_icon(paragraph, icon, style);
+        }
+        let text = std::mem::take(&mut paragraph.text);
         let spans = std::mem::take(&mut paragraph.spans.all);
-        match paragraph.icon {
-            Some(icon) => self.set_icon(paragraph, icon, style),
-            None if spans.is_empty() => self.reset(paragraph, text, style),
-            None => self.set_spans(paragraph, text, spans, style),
-        }
+        self.set_spans(paragraph, text, spans, style);
     }
 
-    /// Replaces `old` with `text`. In a long text, only the lines that changed are shaped again.
-    pub fn set_text(&mut self, paragraph: &mut Paragraph, old: &str, text: &str) {
+    /// Replaces the text of a paragraph. In a long one, only the lines that changed are shaped
+    /// again.
+    pub fn set_text(&mut self, paragraph: &mut Paragraph, text: impl Into<String>) {
         (paragraph.icon, paragraph.spans) = (None, Spans::default());
-        if old.len() < MIN_INCREMENTAL_BYTES || !self.shape_changes(paragraph, old, text) {
-            self.shape(paragraph, text);
+        let old = std::mem::replace(&mut paragraph.text, text.into());
+        if old.len() < MIN_INCREMENTAL_BYTES || !self.shape_changes(paragraph, &old) {
+            self.shape(paragraph);
         }
     }
 
-    pub(crate) fn shape_changes(
-        &mut self,
-        paragraph: &mut Paragraph,
-        old: &str,
-        text: &str,
-    ) -> bool {
+    fn shape_changes(&mut self, paragraph: &mut Paragraph, old: &str) -> bool {
         let style_index = self.font_style(paragraph.style);
         let shaper = &mut self.shaper(paragraph.style, style_index, &[]);
-        let Some(change) = paragraph.lines.update(old, text, shaper) else {
+        let Some(change) = (paragraph.lines).update(old, &paragraph.text, shaper) else {
             return false;
         };
         paragraph.change.merge(change);
@@ -144,8 +141,8 @@ impl TextSystem {
         true
     }
 
-    fn shape(&mut self, paragraph: &mut Paragraph, text: &str) {
-        let style = paragraph.style;
+    fn shape(&mut self, paragraph: &mut Paragraph) {
+        let (style, text) = (paragraph.style, paragraph.text.as_str());
         let style_index = self.font_style(style);
         let runs = self.style_runs(&paragraph.spans, style);
         let mut fill = |system: &mut Self| {

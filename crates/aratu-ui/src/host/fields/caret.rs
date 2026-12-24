@@ -114,7 +114,7 @@ impl Host {
     fn visible_caret_line(&self, node: usize, at: Position) -> Option<(LayerId, Rect)> {
         let (field, label) = self.field_and_label(node)?;
         let [left, down] = label.origin;
-        let [x, top, height] = label.paragraph.caret(&label.content, at);
+        let [x, top, height] = label.paragraph.caret(at);
         Some((field.layer, Rect::new(left + x, down + top, 0.0, height)))
     }
 
@@ -132,18 +132,13 @@ impl Host {
         let focused = self.fields.focused;
         if let Some((field, label)) = focused.and_then(|node| self.field_and_label(node)) {
             let [left, top] = label.origin;
-            let text = label.content.as_str();
-            label
-                .paragraph
-                .highlight(text, field.shown_selection(), |rect| {
-                    push_or_extend(&mut selection, rect.at(left + rect.x, top + rect.y));
-                });
-            label
-                .paragraph
-                .highlight(text, field.shown_composition(), |rect| {
-                    let down = top + rect.y + rect.h * UNDERLINE_LEVEL;
-                    mark.push(Rect::new(left + rect.x, down, rect.w, UNDERLINE_HEIGHT));
-                });
+            (label.paragraph).highlight(field.shown_selection(), |rect| {
+                push_or_extend(&mut selection, rect.at(left + rect.x, top + rect.y));
+            });
+            (label.paragraph).highlight(field.shown_composition(), |rect| {
+                let down = top + rect.y + rect.h * UNDERLINE_LEVEL;
+                mark.push(Rect::new(left + rect.x, down, rect.w, UNDERLINE_HEIGHT));
+            });
         }
         (selection, mark)
     }

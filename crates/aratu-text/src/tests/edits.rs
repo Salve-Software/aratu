@@ -14,7 +14,7 @@ fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {
         seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         (seed >> 16) as usize % below
     };
-    let mut kept = 0;
+    let mut in_place = 0;
     for round in 0..60 {
         let words = &words[..words.len() - usize::from(round % 10 != 9)];
         let parts = (0..400).map(|_| words[next(9 + 2 * (round % 3 / 2))]);
@@ -31,13 +31,12 @@ fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {
             let mut new = text.clone();
             new.replace_range(at..to, &typed.collect::<String>());
 
-            if system.shape_changes(&mut edited, &text, &new) {
-                kept += 1;
-            } else {
-                system.set_text(&mut edited, "", &new);
-            }
+            edited.take_change();
+            system.set_text(&mut edited, &new);
+            in_place += usize::from(edited.take_change() != Change::All);
             let mut written = system.paragraph(&new, STYLE);
             system.set_width(&mut written, edited.width);
+            written.take_change();
             let width = Some(60.0 + next(400) as f32);
             let sizes = [&mut edited, &mut written].map(|text| system.size_at(text, width));
             assert_eq!(sizes[0], sizes[1], "round {round}, step {step}");
@@ -46,7 +45,10 @@ fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {
             text = new;
         }
     }
-    assert!(kept > 1_000, "{kept} of 1,200 were changed in place");
+    assert!(
+        in_place > 400,
+        "{in_place} of 1,200 with as many rows as before"
+    );
 }
 
 #[test]
@@ -86,7 +88,7 @@ fn an_edit_tells_which_rows_are_others() {
             let to = (at + next(3)).min(text.len());
             let mut new = text.clone();
             new.replace_range(at..to, ["", "i", "l", "w", "crab", " "][next(6)]);
-            system.set_text(&mut paragraph, &text, &new);
+            system.set_text(&mut paragraph, &new);
             text = new;
         }
         let now = rows_of(&mut system, &paragraph);
@@ -122,7 +124,7 @@ fn a_script_first_typed_in_a_long_text_finds_its_font() {
     let text = "crab ".repeat(200);
     let typed = text.clone() + "漢字";
     let mut edited = system.paragraph(&text, STYLE);
-    system.set_text(&mut edited, &text, &typed);
+    system.set_text(&mut edited, &typed);
     let written = system.paragraph(&typed, STYLE);
     assert_eq!(edited.extent(), written.extent());
     let lines = &edited.lines;
@@ -145,7 +147,7 @@ fn a_word_is_shaped_once_for_every_size() {
 fn the_word_cache_keeps_two_generations_at_most() {
     let mut system = TextSystem::new();
     for word in 0..5_000 {
-        system.paragraph(&format!("w{word}"), STYLE);
+        system.paragraph(format!("w{word}"), STYLE);
     }
     assert!(
         system.words.len() <= 2 * 2048,
@@ -203,7 +205,7 @@ fn a_paragraph_is_measured_and_rewritten_without_starting_over() {
     let mut paragraph = system.paragraph("12", STYLE);
     let (two_digits, _) = paragraph.extent();
 
-    system.set_text(&mut paragraph, "", "123");
+    system.set_text(&mut paragraph, "123");
     let (three_digits, height) = paragraph.extent();
     let inks = inks(&mut system, &paragraph, &mut scene);
 

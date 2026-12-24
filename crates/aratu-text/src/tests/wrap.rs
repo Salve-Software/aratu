@@ -162,7 +162,7 @@ fn new_text_wraps_at_the_width_already_set() {
     let (pair, height) = paragraph.extent();
     system.set_width(&mut paragraph, Some(pair.ceil()));
 
-    system.set_text(&mut paragraph, "", "one two one two");
+    system.set_text(&mut paragraph, "one two one two");
 
     let (width, wrapped) = paragraph.extent();
     assert!(width <= pair.ceil(), "{width} fits in {pair}");

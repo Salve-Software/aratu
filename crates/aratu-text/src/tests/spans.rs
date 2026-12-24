@@ -10,15 +10,15 @@ fn style() -> TextStyle {
     TextStyle::new(16.0, Rgba::BLACK)
 }
 
-fn set(system: &mut TextSystem, parts: &[(&str, Span)]) -> (Paragraph, String) {
+fn set(system: &mut TextSystem, parts: &[(&str, Span)]) -> Paragraph {
     let (mut text, mut spans) = (String::new(), Vec::new());
     for (part, span) in parts {
         text.push_str(part);
         spans.push((text.len(), *span));
     }
     let mut paragraph = Paragraph::new(style());
-    system.set_spans(&mut paragraph, &text, spans, style());
-    (paragraph, text)
+    system.set_spans(&mut paragraph, text, spans, style());
+    paragraph
 }
 
 fn emitted(system: &mut TextSystem, paragraph: &Paragraph, scale: f32) -> Vec<EmittedGlyph> {
@@ -51,7 +51,7 @@ fn in_color(color: Rgba) -> Span {
 #[test]
 fn each_part_is_as_wide_as_it_would_be_alone() {
     let mut system = with_every_font();
-    let (paragraph, _) = set(
+    let paragraph = set(
         &mut system,
         &[("Low tide ", Span::default()), ("on Saturday", bold())],
     );
@@ -73,18 +73,18 @@ fn a_row_does_not_break_where_a_part_ends_inside_a_word() {
         ("gro", bold()),
         ("ve", in_color(RED)),
     ];
-    let (mut paragraph, text) = set(&mut system, &parts);
+    let mut paragraph = set(&mut system, &parts);
     let whole = paragraph.extent().0;
     system.set_width(&mut paragraph, Some(whole - 4.0));
     assert_eq!(paragraph.rows(), 2);
-    let [x, y, _] = paragraph.caret(&text, 2.into());
+    let [x, y, _] = paragraph.caret(2.into());
     assert_eq!((x, y), (0.0, 20.0), "all of the word is in the second row");
 }
 
 #[test]
 fn letters_are_in_the_color_of_their_part() {
     let mut system = with_every_font();
-    let (paragraph, _) = set(
+    let paragraph = set(
         &mut system,
         &[
             ("ab ", in_color(RED)),
@@ -99,7 +99,7 @@ fn letters_are_in_the_color_of_their_part() {
     let black = Rgba::BLACK;
     assert_eq!(colors, [RED, RED, black, black, BLUE, BLUE]);
 
-    let (hebrew, _) = set(
+    let hebrew = set(
         &mut system,
         &[("שלום ", in_color(RED)), ("עולם", in_color(BLUE))],
     );
@@ -119,8 +119,8 @@ fn letters_are_in_the_color_of_their_part() {
 #[test]
 fn letters_of_two_colors_still_join() {
     let mut system = with_every_font();
-    let (whole, _) = set(&mut system, &[("سلام", in_color(RED))]);
-    let (apart, _) = set(
+    let whole = set(&mut system, &[("سلام", in_color(RED))]);
+    let apart = set(
         &mut system,
         &[("سل", in_color(RED)), ("ام", in_color(BLUE))],
     );
@@ -151,10 +151,14 @@ fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
         (" ", Span::default()),
         ("gone", through),
     ];
-    let (mut paragraph, text) = set(&mut system, &parts);
+    let mut paragraph = set(&mut system, &parts);
     system.set_width(&mut paragraph, Some(100.0));
     let glyphs = emitted(&mut system, &paragraph, 2.0);
-    let letters = text.chars().filter(|letter| *letter != ' ').count();
+    let letters = paragraph
+        .text()
+        .chars()
+        .filter(|letter| *letter != ' ')
+        .count();
     let bars: Vec<_> = glyphs[letters..]
         .iter()
         .map(|bar| (bar.row, look(bar)))
@@ -164,7 +168,7 @@ fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
             .filter(move |(at, (_, color))| (*at, *color) == (row, BLUE))
     };
 
-    let start = paragraph.caret(&text, 4.into())[0];
+    let start = paragraph.caret(4.into())[0];
     let from = of_row(0)
         .map(|(_, (rect, _))| rect.x)
         .fold(f32::MAX, f32::min);
@@ -189,7 +193,7 @@ fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
 
     let through = bars.iter().filter(|(_, (_, color))| *color == Rgba::BLACK);
     let (_, (strike, _)) = through.clone().next().expect("the other line");
-    let [x, y, _] = paragraph.caret(&text, (text.len() - 4).into());
+    let [x, y, _] = paragraph.caret((paragraph.text().len() - 4).into());
     assert!((strike.x - x).abs() <= 0.5, "{strike:?} from {x}");
     assert!((y + 7.0..y + 14.0).contains(&strike.y), "{strike:?} in {y}");
 }
@@ -208,13 +212,13 @@ fn an_icon_takes_the_room_of_an_em_among_letters() {
         ("\u{fffc}", icon),
         (" b", Span::default()),
     ];
-    let (paragraph, text) = set(&mut system, &parts);
+    let paragraph = set(&mut system, &parts);
     let before = system.measure("a ", style(), None).0;
     let glyphs = emitted(&mut system, &paragraph, 2.0);
     let (rect, color) = look(&glyphs[1]);
     assert_eq!((rect.w, rect.h, color), (16.0, 16.0, RED));
     assert!((rect.x - before).abs() <= 0.5);
-    let after = paragraph.caret(&text, 5.into())[0];
+    let after = paragraph.caret(5.into())[0];
     assert!(
         (after - before - 16.0).abs() < 0.01,
         "{after} after {before}"
@@ -224,7 +228,7 @@ fn an_icon_takes_the_room_of_an_em_among_letters() {
 #[test]
 fn a_part_in_another_script_finds_its_fonts() {
     let mut system = with_every_font();
-    let (paragraph, _) = set(&mut system, &[("Tide ", Span::default()), ("潮", bold())]);
+    let paragraph = set(&mut system, &[("Tide ", Span::default()), ("潮", bold())]);
     let heavy = TextStyle {
         weight: Weight::BOLD,
         ..style()
@@ -237,12 +241,12 @@ fn a_part_in_another_script_finds_its_fonts() {
 #[test]
 fn parts_stay_apart_in_another_style_and_go_with_another_text() {
     let mut system = with_every_font();
-    let (mut paragraph, text) = set(
+    let mut paragraph = set(
         &mut system,
         &[("ab", in_color(RED)), ("cd", Span::default())],
     );
     let larger = TextStyle::new(32.0, BLUE);
-    system.restyle(&mut paragraph, &text, larger);
+    system.restyle(&mut paragraph, larger);
     assert!(paragraph.has_spans());
     let colors: Vec<_> = emitted(&mut system, &paragraph, 1.0)
         .iter()
@@ -250,7 +254,7 @@ fn parts_stay_apart_in_another_style_and_go_with_another_text() {
         .collect();
     assert_eq!(colors, [RED, RED, BLUE, BLUE]);
 
-    system.set_text(&mut paragraph, &text, "ef");
+    system.set_text(&mut paragraph, "ef");
     assert!(!paragraph.has_spans());
     let colors: Vec<_> = emitted(&mut system, &paragraph, 1.0)
         .iter()

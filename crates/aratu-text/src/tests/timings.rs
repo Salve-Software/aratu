@@ -30,7 +30,7 @@ fn time_words_not_seen_before() {
     let mut system = with_every_font();
     let mut from = 0;
     for (script, alphabet) in alphabets {
-        drop(system.paragraph(&spell(alphabet, 1), STYLE));
+        drop(system.paragraph(spell(alphabet, 1), STYLE));
         let mut times: Vec<f64> = (0..ROUNDS)
             .map(|_| {
                 let words: Vec<String> = (from..from + WORDS)

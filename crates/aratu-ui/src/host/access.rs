@@ -327,12 +327,13 @@ impl Host {
             }
             if let Some(label) =
                 self.labels.of_node[at].and_then(|label| self.labels.all[label].as_ref())
-                && !label.content.is_empty()
+                && !label.paragraph.text().is_empty()
             {
+                let words = label.paragraph.text();
                 texts.push(if label.paragraph.has_spans() {
-                    label.content.replace(OBJECT, "")
+                    words.replace(OBJECT, "")
                 } else {
-                    label.content.clone()
+                    words.to_owned()
                 });
             }
             let first = pending.len();

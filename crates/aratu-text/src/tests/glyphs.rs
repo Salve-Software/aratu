@@ -222,7 +222,7 @@ fn time_the_first_label() {
     system.emit(&paragraph, 0..paragraph.rows(), 2.0, &mut scene, &mut out);
     let emitted = emitting.elapsed();
     let again = Instant::now();
-    system.set_text(&mut paragraph, "", "Aratu 1 of 180 lit");
+    system.set_text(&mut paragraph, "Aratu 1 of 180 lit");
     system.emit(&paragraph, 0..paragraph.rows(), 2.0, &mut scene, &mut out);
     println!(
         "fonts {fonts:?}, first shape {shaped:?}, first emit {emitted:?}, next label {:?}",

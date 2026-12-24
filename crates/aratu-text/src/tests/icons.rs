@@ -54,7 +54,7 @@ fn a_paragraph_keeps_its_icon_in_another_style_until_it_has_a_text() {
         size: 30.0,
         ..STYLE
     };
-    system.restyle(&mut paragraph, "", larger);
+    system.restyle(&mut paragraph, larger);
     assert_eq!(
         (paragraph.icon(), paragraph.extent()),
         (Some(HALF), (30.0, 30.0))
@@ -63,7 +63,7 @@ fn a_paragraph_keeps_its_icon_in_another_style_until_it_has_a_text() {
     system.reset(&mut paragraph, "words", STYLE);
     assert_eq!(paragraph.icon(), None);
     assert_eq!(paragraph.extent(), system.measure("words", STYLE, None));
-    system.restyle(&mut paragraph, "words", larger);
+    system.restyle(&mut paragraph, larger);
     assert_eq!(paragraph.extent(), system.measure("words", larger, None));
 }
 

@@ -62,7 +62,6 @@ impl Measure for TextMeasurer<'_> {
 }
 
 pub(super) struct Label {
-    pub(super) content: String,
     written: [f32; 3],
     pub(super) paragraph: Paragraph,
     pub(super) glyphs: Vec<Instance<GlyphStyle>>,
@@ -151,7 +150,6 @@ impl Host {
         });
         let label = self.labels.all[index].get_or_insert_with(|| Label {
             paragraph: Paragraph::new(style),
-            content: String::new(),
             written,
             glyphs: Vec::new(),
             pictures: Vec::new(),
@@ -163,9 +161,9 @@ impl Host {
         debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
         match icon {
             Some(icon) => text.set_icon(&mut label.paragraph, icon, style),
-            None => text.reset(&mut label.paragraph, &content, style),
+            None => text.reset(&mut label.paragraph, content, style),
         }
-        (label.content, label.written) = (content, written);
+        label.written = written;
         label.shown_for = None;
         self.labels.of_node[node] = Some(index);
         spans
@@ -190,7 +188,7 @@ impl Host {
                 continue;
             };
             let style = scaled(label.paragraph.style(), label.written, scale);
-            text.restyle(&mut label.paragraph, &label.content, style);
+            text.restyle(&mut label.paragraph, style);
             label.shown_for = None;
             laid.push(node);
         }
@@ -266,11 +264,10 @@ impl Host {
             return;
         };
         let label = self.labels.all[label].as_mut().expect("mounted label");
-        if label.content != content {
+        if label.paragraph.text() != content {
             if let Some(text) = self.labels.system.as_mut() {
-                text.set_text(&mut label.paragraph, &label.content, &content);
+                text.set_text(&mut label.paragraph, content);
             }
-            label.content = content;
             self.pending.layout = true;
             self.nodes.tree.mark_dirty(node);
             self.touch(node);

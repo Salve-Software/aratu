@@ -71,8 +71,7 @@ impl Host {
             }
         }
         let style = label.paragraph.style();
-        text.set_spans(&mut label.paragraph, &content, looks, style);
-        label.content = content;
+        text.set_spans(&mut label.paragraph, content, looks, style);
         self.nodes.noted[node] |= !links.is_empty();
         if links.is_empty() {
             self.handlers.links.remove(&node)
@@ -90,7 +89,7 @@ impl Host {
         let label = self.labels.all[self.labels.of_node[node]?].as_ref()?;
         let [left, top] = label.origin;
         let mut boxes = Vec::new();
-        (label.paragraph).highlight(&label.content, range.clone(), |rect| {
+        label.paragraph.highlight(range.clone(), |rect| {
             boxes.push(rect.at(left + rect.x, top + rect.y));
         });
         Some(boxes)
@@ -110,7 +109,7 @@ impl Host {
             })?;
             let label = self.labels.all[self.labels.of_node[node]?].as_ref()?;
             let range = self.handlers.links.get(&node)?[number].range.clone();
-            Some((link, around, &label.content[range]))
+            Some((link, around, &label.paragraph.text()[range]))
         })
     }
 

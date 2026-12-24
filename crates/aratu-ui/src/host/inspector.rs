@@ -78,7 +78,7 @@ impl Host {
         let label = self.labels.of_node[node].and_then(|label| self.labels.all[label].as_ref());
         Inspected {
             kind: self.kind_of(node),
-            text: label.map_or_else(String::new, |label| label.content.clone()),
+            text: label.map_or_else(String::new, |label| label.paragraph.text().to_owned()),
             frame: context.bounds(self.nodes.frames[node]),
             padding: style.padding,
             gap: style.gap,

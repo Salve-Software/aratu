@@ -111,15 +111,14 @@ fn edits_text(key: Key, modifiers: Modifiers) -> bool {
 fn caret_target(
     way: CaretMove,
     paragraph: &Paragraph,
-    text: &str,
     from: Position,
     goal: Option<f32>,
 ) -> CaretTarget {
-    let [x, top, height] = paragraph.caret(text, from);
+    let [x, top, height] = paragraph.caret(from);
     let middle = top + height / 2.0;
     let y = match way {
-        CaretMove::RowStart => return (paragraph.position_at(text, f32::MIN, middle), None),
-        CaretMove::RowEnd => return (paragraph.position_at(text, f32::MAX, middle), None),
+        CaretMove::RowStart => return (paragraph.position_at(f32::MIN, middle), None),
+        CaretMove::RowEnd => return (paragraph.position_at(f32::MAX, middle), None),
         CaretMove::Up => middle - height,
         CaretMove::Down => middle + height,
     };
@@ -127,8 +126,8 @@ fn caret_target(
     let (_, bottom) = paragraph.extent();
     let to = match () {
         () if y < 0.0 => 0.into(),
-        () if y >= bottom => text.len().into(),
-        () => paragraph.position_at(text, goal, y),
+        () if y >= bottom => paragraph.text().len().into(),
+        () => paragraph.position_at(goal, y),
     };
     (to, Some(goal))
 }
@@ -136,8 +135,7 @@ fn caret_target(
 impl Host {
     fn caret_target(&self, node: usize, way: CaretMove) -> Option<CaretTarget> {
         let (field, label) = self.field_and_label(node)?;
-        let (paragraph, text) = (&label.paragraph, label.content.as_str());
-        let (to, goal) = caret_target(way, paragraph, text, field.shown_cursor(), field.goal);
+        let (to, goal) = caret_target(way, &label.paragraph, field.shown_cursor(), field.goal);
         let byte = field.to_typed(to.byte);
         Some((Position { byte, ..to }, goal))
     }

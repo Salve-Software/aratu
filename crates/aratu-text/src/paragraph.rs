@@ -24,8 +24,9 @@ impl From<usize> for Position {
     }
 }
 
-/// A text already shaped, which can be measured and emitted without shaping it again.
+/// A text already laid out, which can be measured and emitted without laying it out again.
 pub struct Paragraph {
+    pub(crate) text: String,
     pub(crate) style: TextStyle,
     pub(crate) width: Option<f32>,
     pub(crate) icon: Option<Icon>,
@@ -59,6 +60,7 @@ impl Paragraph {
     /// Creates an empty paragraph.
     pub fn new(style: TextStyle) -> Self {
         Self {
+            text: String::new(),
             style,
             width: None,
             icon: None,
@@ -66,6 +68,10 @@ impl Paragraph {
             lines: Lines::default(),
             change: Change::All,
         }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
     }
 
     pub fn has_spans(&self) -> bool {
@@ -129,22 +135,22 @@ impl Paragraph {
     }
 
     /// Returns the x, the top and the height of the caret.
-    pub fn caret(&self, text: &str, at: Position) -> [f32; 3] {
+    pub fn caret(&self, at: Position) -> [f32; 3] {
         let height = self.style.line_height;
-        let (row, x) = self.lines.caret(text, at, self.alignment());
+        let (row, x) = self.lines.caret(&self.text, at, self.alignment());
         [x, row as f32 * height, height]
     }
 
     /// Returns the caret position nearest to a point.
-    pub fn position_at(&self, text: &str, x: f32, y: f32) -> Position {
+    pub fn position_at(&self, x: f32, y: f32) -> Position {
         let row = (y / self.style.line_height).max(0.0) as usize;
-        self.lines.position_at(text, row, x, self.alignment())
+        self.lines.position_at(&self.text, row, x, self.alignment())
     }
 
     /// Calls `each` with the rectangles that cover a range of the text, row by row.
-    pub fn highlight(&self, text: &str, range: Range<usize>, mut each: impl FnMut(Rect)) {
+    pub fn highlight(&self, range: Range<usize>, mut each: impl FnMut(Rect)) {
         let height = self.style.line_height;
-        (self.lines).highlight(text, range, self.alignment(), |row, from, to| {
+        (self.lines).highlight(&self.text, range, self.alignment(), |row, from, to| {
             each(Rect::new(from, row as f32 * height, to - from, height));
         });
     }
