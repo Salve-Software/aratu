@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -24,19 +24,20 @@ for that reason.
 Text is laid out by `aratu-text` itself (`lines.rs`):
 
 - The text is split at line endings, and each line into words at the break opportunities of
-  `unicode-linebreak`, with each white space character a word of its own.
+  `unicode-linebreak`. A word takes the space after it, and any other white space is a word of its
+  own (version 1.4).
 - A word is shaped alone and kept in a cache keyed by its text (`words.rs`). A glyph is 16 bytes:
   glyph id, the font it is of, and advance and offsets in ems, so one entry serves every font size.
 - The cache has two generations of up to 2,048 words. A word found in the older one moves to
   the younger; when the younger is full it becomes the older and the previous older one is
   dropped. When a font is added, the words that had a letter in none are forgotten.
-- A paragraph copies its words' glyphs. Lines are broken greedily: word by word, glyph by glyph for a
-  word wider than the line, and the white space before a break left out of both lines.
+- A paragraph keeps the width of each word. Lines are broken greedily: word by word, cluster by
+  cluster for a word wider than the line, and the white space before a break left out of both lines.
 - A width that every unwrapped line fits in keeps the unwrapped lines.
 
 Until version 1.3, text with a right-to-left run, a tab, a bidi control or a separator inside a line
-was laid out by cosmic-text, which also shaped the words. Now every text comes this way, and HarfRust
-is called directly (ADR-0059).
+was laid out by cosmic-text, which also shaped the words. Now every text comes this way, and
+HarfRust is called directly (ADR-0059).
 
 ### Styles (version 1.1)
 
@@ -66,6 +67,30 @@ A text with a limit on its rows or with line endings other than `\n` goes the wh
 Random edits of random texts are compared with laying the result out from nothing, and random widths
 with breaking the lines there: words, lines, rows, sizes and the ranges themselves.
 
+### No glyphs in a paragraph (version 1.4)
+
+A paragraph used to copy the glyphs of its words, 16 bytes each, and keep them for as long as it was
+mounted. They were read when a row came into sight, once, since the scene keeps what it draws; when
+a caret was looked for; and by nothing else. A text of 1 MB took 31.6 MB, and a page of 600
+paragraphs 8.6, most of them never seen.
+
+Now a paragraph holds its text and, for each word with the space after it, its length and its width:
+8 bytes. That is all that breaking lines needs. A row is a range of bytes that names its first word.
+Its glyphs are shaped from the word cache when it is drawn, or when a caret or a point is looked for
+in it, into one buffer that the text system keeps. Two things follow from it:
+
+- **Whoever asks where a letter is asks the text system**, not the paragraph, as a word may have
+  left the cache and be shaped again.
+- **A word of more than 256 bytes is kept in parts**, joined with no break between them. Without it,
+  a pasted address or base64 would be shaped whole for each of its rows.
+
+The key of the cache is the word itself up to 16 bytes, in two overlapping numbers, so nothing is
+hashed letter by letter or compared after. The advance of a word is kept beside its glyphs, and
+measuring reads no glyph.
+
+The one line and the one row of a short text are kept in place, with `smallvec`, which HarfRust
+brings anyway: 1,000 rows of two labels are mounted with 4,409 allocations, from 10,409.
+
 ## Alternatives Considered
 
 - **cosmic-text's `shape-run-cache` feature.** It caches shaped runs inside the `FontSystem`.
@@ -85,9 +110,12 @@ with breaking the lines there: words, lines, rows, sizes and the ranges themselv
   breaks between them, with no probe.
 
 - **A text laid out in blocks of a few kilobytes**, with only the ones near sight kept. An edit
-  would cost the same in any text, and a megabyte would not take 20 to hold. It is a second kind of
-  layout with every question about carets and rows asked across its blocks, for texts that few
-  screens have. To be done when one does.
+  would cost the same in any text, but another width would shape all of the text again: 5 ms for 100
+  KB, in each frame in which a window is resized. It is also a second kind of layout, with every
+  question about carets and rows asked across its blocks. Keeping the widths of the words takes 1.6
+  MB for each megabyte of text, serves every text alike, and breaks lines faster than before.
+- **The place of each word in the cache, kept in the paragraph**, to draw a row without looking its
+  words up. It would save 4 of the 16 µs that a screen of text takes, for half as much memory again.
 
 ## Consequences
 
@@ -98,18 +126,31 @@ process went from 28.4 to 15.3 and from 32.9 to 16.4 MB (ship build, M4).
 A character written near the start of a text area, on a MacBook M4 (`--release`,
 `time_typing_in_a_long_text`), layout and scene:
 
-| Text | Before version 1.2 | Now |
+| Text | Before version 1.2 | Version 1.2 | Version 1.4 |
+| --- | ---: | ---: | ---: |
+| 1 KB | 43 µs | 20 µs | 8 µs |
+| 10 KB | 384 µs | 26 µs | 7 µs |
+| 100 KB | 3,660 µs | 67 µs | 19 µs |
+| 1 MB | 48 ms | 0.6 ms | 133 µs |
+
+What is left grows with the text: comparing the two, and moving the words, lines and rows that come
+after the edit.
+
+What version 1.4 changed, on the same Mac, `--release`, medians of runs in turns, in `Headless`, a
+window of a phone's size with no display:
+
+| | Version 1.3 | Version 1.4 |
 | --- | ---: | ---: |
-| 1 KB | 43 µs | 20 µs |
-| 10 KB | 384 µs | 26 µs |
-| 100 KB | 3,660 µs | 67 µs |
-| 1 MB | 48 ms | 0.6 ms |
+| 600 paragraphs of 300 letters, mounted | 2,137 µs, 8.6 MB | 1,730 µs, 2.2 MB |
+| 1,000 rows of two labels, mounted | 878 µs, 3.7 MB | 855 µs, 2.6 MB |
+| One text of 1 MB, mounted | 6.1 ms, 31.6 MB | 4.8 ms, 5.5 MB |
+| A text of 1 MB, at another width in each frame | 780 µs | 496 µs |
+| Forty rows of a phone, drawn | 13.3 µs | 14.4 µs |
 
-What is left grows with the text: comparing the two, and moving the glyphs and words that come after
-the edit, 16 bytes each.
+A screen of text costs a little more to draw, 27 ns a row, for its words are looked up twice.
 
-Words are shaped apart, so nothing is kerned across a space, and a text has one style: attributes per
-run will need a key per style in the cache.
+Words are shaped apart, so nothing is kerned across a space, and a text has one style: attributes
+per run will need a key per style in the cache.
 
 The cache holds at most 4,096 words, each with its key and a boxed glyph slice. Dropping a full
 generation frees 2,048 entries in one call.
