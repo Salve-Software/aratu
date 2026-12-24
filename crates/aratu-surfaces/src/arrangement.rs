@@ -25,6 +25,7 @@ pub(crate) enum Lead {
 pub(crate) struct Span {
     pub(crate) lead: Lead,
     pub(crate) members: Range<usize>,
+    pub(crate) content: Area,
     pub(crate) place: GroupPlace,
     pub(crate) scrolls: [bool; 2],
 }
@@ -54,7 +55,7 @@ impl Arrangement {
                 if self.groups.last().is_none_or(|last| last.lead != lead) {
                     self.start_group(lead, view);
                 }
-                self.join_last_group(index, view.scale());
+                self.join_last_group(index, view);
             }
         }
     }
@@ -146,16 +147,19 @@ impl Arrangement {
         self.groups.push(Span {
             lead,
             members: end..end,
+            content: Area::EMPTY,
             place,
             scrolls,
         });
     }
 
-    fn join_last_group(&mut self, index: u32, scale: f32) {
+    fn join_last_group(&mut self, index: u32, view: &View<'_>) {
         let Some(group) = self.groups.last_mut() else {
             return;
         };
-        let own = &self.motions[index as usize].place;
+        let Motion {
+            place: own, bounds, ..
+        } = &self.motions[index as usize];
         let (lead, drawn_at) = match group.lead {
             Lead::Still { .. } => (Placement::default(), [0.0; 2]),
             Lead::Moving(leader) => {
@@ -163,7 +167,10 @@ impl Arrangement {
                 (motion.place, motion.drawn_at)
             }
         };
-        let place = place_beside(own, &lead, drawn_at, scale);
+        let place = place_beside(own, &lead, drawn_at, view.scale());
+        if let Some(bounds) = bounds.flatten() {
+            group.content = group.content.around(&view.reached(bounds, &place));
+        }
         self.members.push((index, place));
         group.members.end = self.members.len();
     }

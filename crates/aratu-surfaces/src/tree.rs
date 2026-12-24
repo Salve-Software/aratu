@@ -209,9 +209,11 @@ impl<C: Compositor> SurfaceTree<C> {
         let group = &mut self.groups[at];
         let sight = group.crop();
         for cell in cells_in(&sight, tile) {
-            group.tile_at(cell);
+            if group.has_content_in(&cell) {
+                group.tile_at(cell);
+            }
         }
-        let kept = group.area_around(tile, TILES_KEPT);
+        let (kept, content) = (group.area_around(tile, TILES_KEPT), group.content.clone());
         let mut context = TileContext {
             compositor: &mut self.compositor,
             raster: &self.raster,
@@ -221,7 +223,7 @@ impl<C: Compositor> SurfaceTree<C> {
         };
         let mut next = 0;
         while let Some(tile) = group.tiles.get_mut(next) {
-            if tile.is_in(&sight) {
+            if tile.is_in(&sight) && tile.is_in(&content) {
                 tile.update_face(&mut context)?;
             } else if tile.is_in(&kept) {
                 tile.hide(context.compositor)?;
@@ -269,7 +271,9 @@ impl<C: Compositor> SurfaceTree<C> {
         for group in &mut self.groups {
             let ahead = group.area_around(size, TILES_AHEAD);
             for cell in cells_in(&ahead, size) {
-                group.tile_at(cell);
+                if group.has_content_in(&cell) {
+                    group.tile_at(cell);
+                }
             }
             let is_next = |tile: &&mut Tile<C>| !tile.damage.is_empty() && tile.is_in(&ahead);
             if let Some(tile) = group.tiles.iter_mut().find(is_next) {

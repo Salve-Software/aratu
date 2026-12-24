@@ -63,6 +63,7 @@ pub(crate) struct Tile<C: Compositor> {
     backs: Vec<Sheet<C::Buffer>>,
     pub(crate) drawn_in: u64,
     is_shown: bool,
+    is_on_screen: bool,
 }
 
 pub(crate) struct TileContext<'a, C: Compositor> {
@@ -132,6 +133,7 @@ impl<C: Compositor> Tile<C> {
             backs: Vec::new(),
             drawn_in: 0,
             is_shown: false,
+            is_on_screen: false,
         }
     }
 
@@ -249,14 +251,16 @@ impl<C: Compositor> Tile<C> {
                 (&sheet.shown, content)
             }
         };
+        self.is_on_screen = !matches!(content, TileContent::Nothing);
         compositor.show(surface, area, content)?;
         self.is_shown = true;
         Ok(())
     }
 
     pub(crate) fn hide(&mut self, compositor: &mut C) -> Result<(), C::Error> {
-        let is_shown = std::mem::take(&mut self.is_shown);
-        match self.surface.as_mut().filter(|_| is_shown) {
+        self.is_shown = false;
+        let is_on_screen = std::mem::take(&mut self.is_on_screen);
+        match self.surface.as_mut().filter(|_| is_on_screen) {
             Some(surface) => compositor.show(surface, &self.cell, TileContent::Nothing),
             None => Ok(()),
         }

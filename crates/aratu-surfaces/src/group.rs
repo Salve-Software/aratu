@@ -17,6 +17,7 @@ pub(crate) struct Group<C: Compositor> {
     pub(crate) lead: Lead,
     pub(crate) members: Vec<Member>,
     pub(crate) tiles: Vec<Tile<C>>,
+    pub(crate) content: Area,
     surface: Option<C::Group>,
     place: Option<GroupPlace>,
     is_placed: bool,
@@ -29,6 +30,7 @@ impl<C: Compositor> Group<C> {
             lead,
             members: Vec::new(),
             tiles: Vec::new(),
+            content: Area::EMPTY,
             surface: None,
             place: None,
             is_placed: false,
@@ -38,6 +40,10 @@ impl<C: Compositor> Group<C> {
 
     pub(crate) fn crop(&self) -> Area {
         (self.place.as_ref()).map_or(Area::EMPTY, |place| place.crop.clone())
+    }
+
+    pub(crate) fn has_content_in(&self, cell: &Area) -> bool {
+        !self.content.within(cell).is_empty()
     }
 
     pub(crate) fn area_around(&self, [width, height]: [i32; 2], tiles: i32) -> Area {
@@ -87,6 +93,7 @@ impl<C: Compositor> Group<C> {
         self.members.clear();
         self.members.extend_from_slice(members);
         self.scrolls = span.scrolls;
+        self.content = span.content.clone();
         if self.place.as_ref() != Some(&span.place) {
             self.place = Some(span.place.clone());
             self.is_placed = false;
@@ -104,7 +111,9 @@ impl<C: Compositor> Group<C> {
         if !std::mem::replace(&mut self.is_placed, true) {
             compositor.place(surface, place);
         }
-        for tile in self.tiles.iter_mut().filter(|tile| tile.is_in(&place.crop)) {
+        let is_in_sight =
+            |tile: &&mut Tile<C>| tile.is_in(&place.crop) && tile.is_in(&self.content);
+        for tile in self.tiles.iter_mut().filter(is_in_sight) {
             tile.show(compositor, surface)?;
         }
         Ok(())

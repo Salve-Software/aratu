@@ -271,3 +271,24 @@ fn a_scene_shown_by_something_else_for_a_while_comes_back_as_it_is_now() {
     let (work, _) = window.frame();
     assert!(work.pixels > 2 * TILE_PIXELS, "all that is in sight");
 }
+
+#[test]
+fn a_box_drawn_elsewhere_twice_before_it_shows_is_in_one_place() {
+    let mut window = Window::new();
+    let layer = window.scene.push_layer();
+    let place = |x: f32, y: f32| Rect::new(x, y, 20.0, 20.0);
+    let black = QuadStyle::fill(Rgba::BLACK).radius(4.0);
+    let quad = window.scene[layer].quads.insert(place(10.0, 10.0), black);
+    window.frame();
+    let quads = &mut window.scene[layer].quads;
+    quads.set_rect(quad, place(60.0, 10.0));
+    window.draw_without_showing();
+    let quads = &mut window.scene[layer].quads;
+    quads.set_rect(quad, place(10.0, 300.0));
+    window.frame();
+    assert_eq!(
+        window.tree.compositor().shown_tiles(),
+        2,
+        "and the backdrop"
+    );
+}
