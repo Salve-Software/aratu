@@ -1,6 +1,6 @@
 //! The message that gives a renderer a whole scene.
 
-use aratu_scene::{AtlasRegion, PictureRun, SlotRun};
+use aratu_scene::{PictureRun, SlotRun, TexelRegion};
 use bytemuck::Pod;
 
 use super::{AtlasPart, LayerPart, RunPart, SceneChanges, StorePart};
@@ -37,7 +37,7 @@ impl SceneMirror {
         let images = (0..).zip(&self.images);
         (message.images).extend(images.filter_map(|(slot, image)| Some((slot, image.clone()?))));
         let (size, texels) = (self.atlas.size(), self.atlas.texels());
-        let region = AtlasRegion {
+        let region = TexelRegion {
             x: 0,
             y: 0,
             width: size.0,

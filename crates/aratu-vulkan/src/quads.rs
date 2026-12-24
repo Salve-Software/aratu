@@ -1,7 +1,7 @@
 use aratu_render::{
     LayerConstants, Renderer, SceneChanges, Shader, Staging, TexelFormat, Viewport, quad_indices,
 };
-use aratu_scene::{AtlasRegion, NativeViewFrame, Placement, Rgba};
+use aratu_scene::{NativeViewFrame, Placement, Rgba, TexelRegion};
 use ash::vk;
 
 use crate::columns::{Columns, PendingCopies};
@@ -107,7 +107,7 @@ impl aratu_render::Gpu for VulkanApi {
     fn upload_texels(
         &mut self,
         texture: &mut Texture,
-        region: AtlasRegion,
+        region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), Error> {
         let from = self.stage_bytes(rows)?;

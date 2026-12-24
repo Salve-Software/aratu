@@ -1,6 +1,6 @@
 //! The interface a GPU API implements for the renderer.
 
-use aratu_scene::{AtlasRegion, Image, Placement, Rgba, Transform};
+use aratu_scene::{Image, Placement, Rgba, TexelRegion, Transform};
 use bytemuck::{Pod, Zeroable};
 
 use crate::{BoxShader, Viewport};
@@ -167,7 +167,7 @@ pub trait Gpu {
     fn upload_texels(
         &mut self,
         texture: &mut Self::Texture,
-        region: AtlasRegion,
+        region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), Self::Error>;
 

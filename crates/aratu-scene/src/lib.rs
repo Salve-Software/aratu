@@ -19,7 +19,7 @@ mod transform;
 use std::ops::{Index, IndexMut};
 use std::time::Instant;
 
-pub use atlas::{Atlas, AtlasChange, AtlasRegion, RegionMoves};
+pub use atlas::{Atlas, AtlasChange, RegionMoves};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
 pub use glyph::GlyphStyle;
@@ -31,7 +31,7 @@ pub use quad::{Corners, QuadKind, QuadStyle};
 pub use rect::Rect;
 pub use shelves::Shelves;
 pub use store::{GlyphId, PictureId, QuadId, SlotId, Store};
-pub use texels::AtlasTexels;
+pub use texels::{AtlasTexels, TexelRegion};
 pub use track::{Placement, Track};
 pub use transform::Transform;
 

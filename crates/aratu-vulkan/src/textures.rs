@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use aratu_render::{Allocation, BlockAllocator};
-use aratu_scene::AtlasRegion;
+use aratu_scene::TexelRegion;
 use ash::vk;
 
 use crate::gpu::{Device, Error};
@@ -74,7 +74,7 @@ struct PendingUpload {
     into: vk::Image,
     first: bool,
     whole: bool,
-    region: AtlasRegion,
+    region: TexelRegion,
 }
 
 pub(crate) struct Textures {
@@ -126,7 +126,7 @@ impl Textures {
     pub(crate) fn upload(
         &mut self,
         texture: &mut Texture,
-        region: AtlasRegion,
+        region: TexelRegion,
         from: (vk::Buffer, u64),
     ) {
         self.waiting.push(PendingUpload {

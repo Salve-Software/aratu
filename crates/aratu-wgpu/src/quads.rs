@@ -3,7 +3,7 @@ use std::convert::Infallible;
 use aratu_render::{
     LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
 };
-use aratu_scene::{AtlasRegion, Rgba, Scene};
+use aratu_scene::{Rgba, Scene, TexelRegion};
 
 use crate::Gpu;
 
@@ -263,7 +263,7 @@ impl aratu_render::Gpu for WgpuApi {
     fn upload_texels(
         &mut self,
         texture: &mut Texture,
-        region: AtlasRegion,
+        region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), Infallible> {
         self.queue.write_texture(

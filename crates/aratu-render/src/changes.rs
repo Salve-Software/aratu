@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{
-    Atlas, AtlasRegion, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, NativeViewFrame,
-    PictureRun, Placement, QuadStyle, Rect, Scene, SlotRun, Store, Track,
+    Atlas, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, NativeViewFrame, PictureRun,
+    Placement, QuadStyle, Rect, Scene, SlotRun, Store, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -73,7 +73,7 @@ struct RunPart {
 struct AtlasPart {
     size: (u32, u32),
     fresh: bool,
-    region: AtlasRegion,
+    region: TexelRegion,
     texels: AtlasTexels,
 }
 
@@ -109,7 +109,7 @@ pub struct RunChange<'a, S> {
 pub struct AtlasChange<'a> {
     pub size: (u32, u32),
     pub fresh: bool,
-    pub region: AtlasRegion,
+    pub region: TexelRegion,
     pub texels: &'a AtlasTexels,
 }
 

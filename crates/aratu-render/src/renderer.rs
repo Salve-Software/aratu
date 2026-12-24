@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{
-    AtlasRegion, Image, NativeViewFrame, PictureRun, Placement, Rect, Rgba, Scene, Track,
+    Image, NativeViewFrame, PictureRun, Placement, Rect, Rgba, Scene, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -136,7 +136,7 @@ impl<G: Gpu> GpuMemory<G> {
     fn fill(
         &mut self,
         held: &mut HeldTexture<G::Texture>,
-        region: AtlasRegion,
+        region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), G::Error> {
         held.used = self.gpu.next_frame();
@@ -206,7 +206,7 @@ impl<T> Textures<T> {
         }
         let (width, height) = (image.width(), image.height());
         let mut held = memory.texture([width, height], TexelFormat::Color)?;
-        let whole = AtlasRegion {
+        let whole = TexelRegion {
             x: 0,
             y: 0,
             width,

@@ -1,30 +1,9 @@
-use crate::AtlasTexels;
 use crate::shelves::{GUTTER, Shelves};
+use crate::{AtlasTexels, TexelRegion};
 
 const INITIAL_SIZE: [u32; 2] = [1024, 256];
 // A few screens of small text on a dense display: below this the atlas only grows.
 const PACK_THRESHOLD: u64 = 1024 * 2048;
-
-/// A region of the atlas, in texels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AtlasRegion {
-    pub x: u32,
-    pub y: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
-impl From<[u16; 4]> for AtlasRegion {
-    fn from(region: [u16; 4]) -> Self {
-        let [x, y, width, height] = region.map(u32::from);
-        Self {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-}
 
 pub(crate) fn region_key([x, y, width, height]: [u16; 4]) -> u64 {
     let size = u64::from(height) << 16 | u64::from(width);
@@ -61,7 +40,7 @@ pub enum AtlasChange {
 pub struct Atlas {
     shelves: Shelves,
     texels: AtlasTexels,
-    dirty: Option<AtlasRegion>,
+    dirty: Option<TexelRegion>,
     generation: u32,
 }
 
@@ -105,8 +84,8 @@ impl Atlas {
 
     /// Copies `coverage`, row by row, into a reserved region.
     pub fn write(&mut self, at: [u16; 4], coverage: &[u8]) {
-        let region = AtlasRegion::from(at);
-        let AtlasRegion {
+        let region = TexelRegion::from(at);
+        let TexelRegion {
             x,
             y,
             width,
@@ -133,7 +112,7 @@ impl Atlas {
         self.shelves.used_height()
     }
 
-    pub fn take_dirty(&mut self) -> Option<AtlasRegion> {
+    pub fn take_dirty(&mut self) -> Option<TexelRegion> {
         self.dirty.take()
     }
 
@@ -141,7 +120,7 @@ impl Atlas {
     pub fn invalidate(&mut self) {
         let used = self.used_height();
         if used > 0 {
-            self.dirty = Some(AtlasRegion {
+            self.dirty = Some(TexelRegion {
                 x: 0,
                 y: 0,
                 width: self.size().0,
@@ -233,7 +212,7 @@ impl Atlas {
     }
 
     /// Marks a region for upload.
-    pub fn mark(&mut self, region: AtlasRegion) {
+    pub fn mark(&mut self, region: TexelRegion) {
         self.dirty = Some(match self.dirty {
             None => region,
             Some(old) => {
@@ -241,7 +220,7 @@ impl Atlas {
                 let y = old.y.min(region.y);
                 let right = (old.x + old.width).max(region.x + region.width);
                 let bottom = (old.y + old.height).max(region.y + region.height);
-                AtlasRegion {
+                TexelRegion {
                     x,
                     y,
                     width: right - x,
@@ -472,7 +451,7 @@ mod tests {
 
         assert_eq!(atlas.texels().row([0, 0], 6), [1, 2, 0, 9, 9, 9]);
         assert_eq!(atlas.texels().row([0, 1], 2), [3, 4]);
-        let dirty = AtlasRegion {
+        let dirty = TexelRegion {
             x: 0,
             y: 0,
             width: 6,
@@ -493,7 +472,7 @@ mod tests {
         atlas.take_dirty();
         atlas.invalidate();
 
-        let used = AtlasRegion {
+        let used = TexelRegion {
             x: 0,
             y: 0,
             width: 64,

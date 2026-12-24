@@ -4,7 +4,7 @@ use std::ptr::NonNull;
 use aratu_render::{
     LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
 };
-use aratu_scene::{AtlasRegion, Image, Rgba, Scene};
+use aratu_scene::{Image, Rgba, Scene, TexelRegion};
 use objc2::Message;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::ProtocolObject;
@@ -272,7 +272,7 @@ impl aratu_render::Gpu for MetalGpu {
     fn upload_texels(
         &mut self,
         texture: &mut Texture,
-        region: AtlasRegion,
+        region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), Error> {
         let [x, y, width, height] =

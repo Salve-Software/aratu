@@ -3,9 +3,30 @@
 use std::iter::repeat_n;
 use std::sync::Arc;
 
-use crate::{Atlas, AtlasRegion};
+use crate::Atlas;
 
 const BAND_ROWS: u32 = 64;
+
+/// A region of a texture, in texels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TexelRegion {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl From<[u16; 4]> for TexelRegion {
+    fn from(region: [u16; 4]) -> Self {
+        let [x, y, width, height] = region.map(u32::from);
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
 
 static NO_COVERAGE: [u8; Atlas::LARGEST as usize] = [0; Atlas::LARGEST as usize];
 
@@ -39,8 +60,8 @@ impl AtlasTexels {
     }
 
     /// Iterates over the rows of a region.
-    pub fn rows(&self, region: AtlasRegion) -> impl Iterator<Item = &[u8]> {
-        let AtlasRegion {
+    pub fn rows(&self, region: TexelRegion) -> impl Iterator<Item = &[u8]> {
+        let TexelRegion {
             x,
             y,
             width,
@@ -95,7 +116,7 @@ mod tests {
         let mut texels = AtlasTexels::new(8);
         texels.row_mut([0, BAND_ROWS + 1], 8).fill(5);
         assert_eq!(texels.height(), 2 * BAND_ROWS);
-        let region = AtlasRegion {
+        let region = TexelRegion {
             x: 1,
             y: 2 * BAND_ROWS - 1,
             width: 7,

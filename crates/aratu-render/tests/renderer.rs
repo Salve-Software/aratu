@@ -11,8 +11,8 @@ use aratu_render::{
     TexelFormat, Viewport,
 };
 use aratu_scene::{
-    Atlas, AtlasChange, AtlasRegion, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId,
-    PictureId, PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, Store, Transform,
+    Atlas, AtlasChange, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId, PictureId,
+    PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, Store, TexelRegion, Transform,
 };
 
 const VIEWPORT: Viewport = Viewport {
@@ -196,7 +196,7 @@ impl Gpu for Fake {
     fn upload_texels(
         &mut self,
         sheet: &mut Sheet,
-        region: AtlasRegion,
+        region: TexelRegion,
         rows: &[u8],
     ) -> Result<(), ()> {
         let row = region.width as usize * sheet.each;
