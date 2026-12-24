@@ -1,3 +1,5 @@
+//! The refreshes of the display.
+
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -5,18 +7,81 @@ use std::rc::Rc;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+use ndk_sys::{AChoreographer, AChoreographerFrameCallbackData as FrameData};
+
+use crate::system_functions::find_function;
+
 const CLOCK_SAMPLES: usize = 5;
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
+
+/// A refresh of the display, which apps begin their frames with.
+#[derive(Clone, Copy, Debug)]
+pub struct Refresh {
+    pub time: Instant,
+    pub deadlines: Option<Deadlines>,
+}
+
+/// When the compositor collects frames: the next time, and every how long.
+#[derive(Clone, Copy, Debug)]
+pub struct Deadlines {
+    pub next: Instant,
+    pub period: Duration,
+}
+
+type OnFrameData = unsafe extern "C" fn(*const FrameData, *mut c_void);
+type Post = unsafe extern "C" fn(*mut AChoreographer, OnFrameData, *mut c_void);
+type Time = unsafe extern "C" fn(*const FrameData) -> i64;
+type Count = unsafe extern "C" fn(*const FrameData) -> usize;
+type Deadline = unsafe extern "C" fn(*const FrameData, usize) -> i64;
+
+// They came with Android 13.
+#[derive(Clone, Copy)]
+struct DeadlineFunctions {
+    post: Post,
+    time: Time,
+    count: Count,
+    deadline: Deadline,
+}
+
+fn deadline_functions() -> Option<DeadlineFunctions> {
+    static FUNCTIONS: LazyLock<Option<DeadlineFunctions>> = LazyLock::new(|| {
+        let post = find_function(c"AChoreographer_postVsyncCallback")?;
+        let time = find_function(c"AChoreographerFrameCallbackData_getFrameTimeNanos")?;
+        let count = find_function(c"AChoreographerFrameCallbackData_getFrameTimelinesLength")?;
+        let deadline =
+            find_function(c"AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos")?;
+        // SAFETY: the NDK declares these functions with these signatures.
+        unsafe {
+            Some(DeadlineFunctions {
+                post: std::mem::transmute::<*mut c_void, Post>(post.as_ptr()),
+                time: std::mem::transmute::<*mut c_void, Time>(time.as_ptr()),
+                count: std::mem::transmute::<*mut c_void, Count>(count.as_ptr()),
+                deadline: std::mem::transmute::<*mut c_void, Deadline>(deadline.as_ptr()),
+            })
+        }
+    });
+    *FUNCTIONS
+}
 
 #[derive(Default)]
 struct Vsync {
     is_requested: Cell<bool>,
-    latest: Cell<Option<Instant>>,
+    latest: Cell<Option<Refresh>>,
 }
 
-/// The vsync of the display, for a thread that polls its looper.
+impl Vsync {
+    fn arrived(&self, time: i64, deadlines: Option<Deadlines>) {
+        self.is_requested.set(false);
+        self.latest.set(Some(Refresh {
+            time: instant(time),
+            deadlines,
+        }));
+    }
+}
+
+/// The refreshes of the display, for a thread that polls its looper.
 pub struct Choreographer {
-    instance: NonNull<ndk_sys::AChoreographer>,
+    instance: NonNull<AChoreographer>,
     vsync: Rc<Vsync>,
 }
 
@@ -31,34 +96,57 @@ impl Choreographer {
         })
     }
 
-    /// Requests the next vsync, once until it arrives.
+    /// Requests the next refresh, once until it arrives.
     pub fn request(&self) {
         if self.vsync.is_requested.replace(true) {
             return;
         }
+        let instance = self.instance.as_ptr();
         let vsync = Rc::into_raw(Rc::clone(&self.vsync)).cast_mut().cast();
-        // SAFETY: `Choreographer` is not `Send`, so this is the thread of the instance.
-        // `on_vsync` runs there once, and takes the reference back.
+        // SAFETY: `Choreographer` is not `Send`, so this is the thread of the instance. The
+        // callback runs there once, and takes the reference back.
         unsafe {
-            ndk_sys::AChoreographer_postFrameCallback64(
-                self.instance.as_ptr(),
-                Some(on_vsync),
-                vsync,
-            );
+            match deadline_functions() {
+                Some(functions) => (functions.post)(instance, on_frame_data, vsync),
+                None => {
+                    ndk_sys::AChoreographer_postFrameCallback64(instance, Some(on_time), vsync);
+                }
+            }
         }
     }
 
-    /// Returns the time of the vsync that arrived since the last call.
-    pub fn take_vsync(&self) -> Option<Instant> {
+    /// Returns the refresh that arrived since the last call.
+    pub fn take_refresh(&self) -> Option<Refresh> {
         self.vsync.latest.take()
     }
 }
 
-unsafe extern "C" fn on_vsync(nanos: i64, vsync: *mut c_void) {
+unsafe extern "C" fn on_time(nanos: i64, vsync: *mut c_void) {
     // SAFETY: `request` leaked this reference for this call alone.
     let vsync = unsafe { Rc::from_raw(vsync.cast::<Vsync>()) };
-    vsync.is_requested.set(false);
-    vsync.latest.set(Some(instant(nanos)));
+    vsync.arrived(nanos, None);
+}
+
+unsafe extern "C" fn on_frame_data(data: *const FrameData, vsync: *mut c_void) {
+    // SAFETY: `request` leaked this reference for this call alone.
+    let vsync = unsafe { Rc::from_raw(vsync.cast::<Vsync>()) };
+    let Some(functions) = deadline_functions() else {
+        return;
+    };
+    // SAFETY: the data is valid until this function returns, and the indices are below the count.
+    let (time, deadlines) = unsafe {
+        let has_two = (functions.count)(data) > 1;
+        let deadlines = has_two.then(|| [0, 1].map(|index| (functions.deadline)(data, index)));
+        ((functions.time)(data), deadlines)
+    };
+    let deadlines = deadlines.filter(|[first, second]| second > first);
+    vsync.arrived(
+        time,
+        deadlines.map(|[first, second]| Deadlines {
+            next: instant(first),
+            period: Duration::from_nanos((second - first).unsigned_abs()),
+        }),
+    );
 }
 
 fn monotonic_nanos() -> i64 {

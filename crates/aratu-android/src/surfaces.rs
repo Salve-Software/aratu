@@ -11,6 +11,7 @@ use ndk_sys::{ADataSpace, AHardwareBuffer, ANativeWindow, ARect};
 
 use crate::Window;
 use crate::buffers::{Memory, SharedBuffer};
+use crate::system_functions::find_function;
 
 #[repr(C)]
 struct RawControl([u8; 0]);
@@ -101,11 +102,6 @@ struct Placing {
     set_position: SetPosition,
     set_scale: SetScale,
     set_crop: SetCrop,
-}
-
-fn find_function(name: &CStr) -> Option<NonNull<c_void>> {
-    // SAFETY: the name is a C string.
-    NonNull::new(unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) })
 }
 
 fn placing() -> Option<Placing> {

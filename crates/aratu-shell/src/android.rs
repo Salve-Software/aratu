@@ -125,8 +125,8 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         }
         if std::mem::take(&mut runner.draw_now) {
             runner.draw_for_refresh(Instant::now());
-        } else if let Some(refresh) = runner.clock.take_vsync() {
-            runner.draw_for_refresh(refresh);
+        } else if let Some(refresh) = runner.clock.take_refresh() {
+            runner.draw_for_refresh(refresh.time);
         }
         runner.send_access_changes();
     }

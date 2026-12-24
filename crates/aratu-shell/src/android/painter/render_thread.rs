@@ -97,7 +97,7 @@ impl PaintLoop {
             };
             let is_quiet = matches!(polled, Ok(Poll::Timeout) | Err(_));
             let late = waiting && is_quiet;
-            let ticked = self.clock.take_vsync().is_some();
+            let ticked = self.clock.take_refresh().is_some();
             let Some((brought, owed)) = self.take_requests() else {
                 return;
             };
