@@ -1,0 +1,226 @@
+//! A drawing in pixels: only the part that it covers, and later only what changes in it.
+
+use super::canvas::Canvas;
+use crate::bounds::{Bounds, intersection, union, whole_pixels};
+use crate::drawing::bounds_of;
+use crate::{Affine, Drawing, Rasterizer};
+
+/// The part of a drawing's view that it covers, painted at a scale.
+#[derive(Clone, Debug)]
+pub struct Painted {
+    canvas: Canvas,
+    scale: f32,
+}
+
+impl Painted {
+    /// Returns `None` when the drawing covers nothing of its view.
+    pub fn new(drawing: &Drawing, scale: f32, rasterizer: &mut Rasterizer) -> Option<Self> {
+        let map = drawing.map_at(scale);
+        let area = drawing.covered(&map)?;
+        let mut canvas = Canvas::new(area);
+        drawing.paint_in(area, &map, &mut canvas, rasterizer);
+        Some(Self { canvas, scale })
+    }
+
+    /// Paints what is not the same in another drawing. `before` is the one that was painted.
+    pub fn update(
+        self,
+        before: &Drawing,
+        now: &Drawing,
+        rasterizer: &mut Rasterizer,
+    ) -> Option<Self> {
+        let is_alike = before.size == now.size
+            && before.origin == now.origin
+            && before.gradients == now.gradients;
+        if !is_alike {
+            return Self::new(now, self.scale, rasterizer);
+        }
+        let map = now.map_at(self.scale);
+        let area = now.covered(&map)?;
+        let mut canvas = self.canvas.moved_to(area);
+        let changed = changed_area(before, now, &map).map(whole_pixels);
+        if let Some(changed) = changed.and_then(|changed| intersection(changed, area)) {
+            canvas.clear_in(changed);
+            now.paint_in(changed, &map, &mut canvas, rasterizer);
+        }
+        Some(Self { canvas, ..self })
+    }
+
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// Returns where it is in the view, in pixels.
+    pub fn corner(&self) -> [u32; 2] {
+        self.canvas.corner.map(|side| side as u32)
+    }
+
+    pub fn size(&self) -> [u32; 2] {
+        let height = self.canvas.texels.len() / self.canvas.width;
+        [self.canvas.width, height].map(|side| side as u32)
+    }
+
+    /// Returns premultiplied RGBA rows.
+    pub fn bytes(&self) -> &[u8] {
+        self.canvas.texels.as_flattened()
+    }
+}
+
+impl Drawing {
+    fn map_at(&self, scale: f32) -> Affine {
+        let to_corner = Affine::translate(self.origin.map(|side| -side));
+        Affine::scale(scale).after(&to_corner)
+    }
+
+    fn covered(&self, map: &Affine) -> Option<Bounds> {
+        let view = self.view(map).map(|corner| corner.map(f32::round));
+        intersection(whole_pixels(bounds_of(&self.items, map)?), view)
+    }
+}
+
+fn changed_area(before: &Drawing, now: &Drawing, map: &Affine) -> Option<Bounds> {
+    let count = before.items.len().max(now.items.len());
+    let changed = (0..count).filter(|at| before.items.get(*at) != now.items.get(*at));
+    let items = changed.flat_map(|at| [before.items.get(at), now.items.get(at)]);
+    let bounds = items.flatten().filter_map(|item| item.bounds(map));
+    bounds.reduce(union)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        ColorStops, Gradient, Group, Item, Paint, PathCommand, Shader, Shape, Spread, Stencil,
+        StencilKind, Stroke,
+    };
+
+    struct Dice(u32);
+
+    impl Dice {
+        fn below(&mut self, count: u32) -> u32 {
+            self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (self.0 >> 8) % count
+        }
+
+        fn point(&mut self) -> [f32; 2] {
+            [0, 1].map(|_| self.below(700) as f32 / 10.0 - 5.0)
+        }
+
+        fn shape(&mut self) -> Shape {
+            let steps = vec![
+                PathCommand::Move(self.point()),
+                PathCommand::Line(self.point()),
+                PathCommand::Cubic([self.point(), self.point(), self.point()]),
+            ];
+            let line = Stroke::new(1.0 + self.below(5) as f32).rounded();
+            Shape {
+                steps,
+                map: Affine::default(),
+                stroke: (self.below(2) == 0).then_some(line),
+                even_odd: false,
+                paint: match self.below(3) {
+                    0 => Paint::Gradient(0),
+                    _ => Paint::Color([0, 1, 2].map(|_| self.below(256) as u8)),
+                },
+                opacity: [1.0, 0.4][self.below(2) as usize],
+            }
+        }
+
+        fn item(&mut self) -> Item {
+            if self.below(4) > 0 {
+                return Item::Shape(self.shape());
+            }
+            let stencil = Stencil {
+                items: vec![Item::Shape(self.shape())],
+                kind: StencilKind::Alpha,
+            };
+            Item::Group(Group {
+                items: vec![Item::Shape(self.shape()), Item::Shape(self.shape())],
+                area: None,
+                stencils: [vec![], vec![stencil]][self.below(2) as usize].clone(),
+                opacity: 0.6,
+            })
+        }
+
+        fn change(&mut self, items: &mut Vec<Item>) {
+            let item = self.item();
+            match self.below(4) {
+                0 if !items.is_empty() => {
+                    items.remove(self.below(items.len() as u32) as usize);
+                }
+                1 if !items.is_empty() => {
+                    let at = self.below(items.len() as u32) as usize;
+                    items[at] = item;
+                }
+                _ => items.push(item),
+            }
+        }
+    }
+
+    fn drawing() -> Drawing {
+        let stops = vec![(0.0, [0.9, 0.1, 0.0, 1.0]), (1.0, [0.0, 0.2, 0.3, 0.4])];
+        let line = ColorStops {
+            stops,
+            spread: Spread::Pad,
+        };
+        let shader = Shader::linear([0.0; 2], [50.0, 40.0], line);
+        Drawing {
+            origin: [0.0; 2],
+            size: [60.0, 40.0],
+            items: Vec::new(),
+            gradients: vec![Gradient {
+                shader: shader.expect("two points"),
+                map: Affine::default(),
+                of_box: false,
+            }],
+        }
+    }
+
+    #[test]
+    fn a_drawing_that_changes_ends_as_if_it_were_painted_anew() {
+        let mut rasterizer = Rasterizer::default();
+        for seed in 0..60 {
+            let mut dice = Dice(seed * 977 + 5);
+            let mut before = drawing();
+            let mut painted: Option<Painted> = None;
+            for step in 0..12 {
+                let mut now = before.clone();
+                dice.change(&mut now.items);
+                painted = match painted {
+                    Some(painted) => painted.update(&before, &now, &mut rasterizer),
+                    None => Painted::new(&now, 2.0, &mut rasterizer),
+                };
+                let anew = Painted::new(&now, 2.0, &mut rasterizer);
+                let place = |painted: &Painted| (painted.corner(), painted.size());
+                let (updated, anew) = (painted.as_ref(), anew.as_ref());
+                assert_eq!(updated.map(place), anew.map(place));
+                let (updated, anew) = (updated.map(Painted::bytes), anew.map(Painted::bytes));
+                let pairs = updated
+                    .into_iter()
+                    .flatten()
+                    .zip(anew.into_iter().flatten());
+                let most = pairs.map(|(one, other)| one.abs_diff(*other)).max();
+                assert!(most <= Some(1), "seed {seed}, step {step}: off by {most:?}");
+                before = now;
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_part_that_is_covered_is_painted() {
+        let svg = "<svg viewBox='0 0 40 30'><path d='M10 5h8v4h-8z' fill='#ff0000'/>
+            <path d='M35 28h20v20h-20z'/></svg>";
+        let mut drawing = Drawing::parse(svg).expect("a drawing");
+        let mut rasterizer = Rasterizer::default();
+        let mut paint = |drawing: &Drawing| Painted::new(drawing, 2.0, &mut rasterizer);
+        let both = paint(&drawing).expect("two boxes");
+        let place = (both.corner(), both.size());
+        assert_eq!(place, ([20, 10], [60, 50]), "cut at the view");
+        drawing.items.pop();
+        let one = paint(&drawing).expect("a box");
+        assert_eq!((one.corner(), one.size()), ([20, 10], [16, 8]));
+        assert_eq!(one.bytes(), [255, 0, 0, 255].repeat(16 * 8));
+        drawing.items.clear();
+        assert!(paint(&drawing).is_none());
+    }
+}

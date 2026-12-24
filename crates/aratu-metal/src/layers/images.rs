@@ -92,7 +92,8 @@ fn contents_of(image: &Image) -> Option<Retained<AnyObject>> {
 #[cfg(not(stills))]
 fn contents_of(image: &Image) -> Option<Retained<AnyObject>> {
     let shared = surface_of(image).cloned();
-    let surface = shared.or_else(|| surface_with(image))?;
+    let (width, height) = (image.width(), image.height());
+    let surface = shared.or_else(|| surface_with(width, height, &image.pixels()))?;
     let contents: &CFType = &surface;
     let contents: &AnyObject = contents.as_ref();
     Some(contents.retain())

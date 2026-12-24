@@ -52,10 +52,13 @@ fn with_rows(
     true
 }
 
-pub(crate) fn surface_with(image: &Image) -> Option<CFRetained<IOSurfaceRef>> {
-    let surface = bgra_surface(image.width(), image.height())?;
-    let pixels = image.pixels();
-    let mut rows = pixels.chunks_exact(image.width() as usize * 4);
+pub(crate) fn surface_with(
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+) -> Option<CFRetained<IOSurfaceRef>> {
+    let surface = bgra_surface(width, height)?;
+    let mut rows = pixels.chunks_exact(width as usize * 4);
     let is_written = with_rows(&surface, WRITE, |line| {
         let Some(row) = rows.next() else { return };
         let ((to, _), (from, _)) = (line.as_chunks_mut::<4>(), row.as_chunks::<4>());
@@ -73,16 +76,19 @@ pub(crate) fn surface_of(image: &Image) -> Option<&CFRetained<IOSurfaceRef>> {
 
 /// Moves the pixels of an image to a surface. It is the same image if there is no memory for one.
 pub fn share_image(image: Image) -> Image {
-    if cfg!(stills) || image.shared_pixels().is_some() {
+    if image.shared_pixels().is_some() {
         return image;
     }
-    match surface_with(&image) {
-        Some(surface) => {
-            let pixels = Arc::new(SurfacePixels(surface));
-            Image::shared(image.width(), image.height(), pixels)
-        }
-        None => image,
+    share_pixels(image.width(), image.height(), &image.pixels()).unwrap_or(image)
+}
+
+/// Makes an image of premultiplied RGBA rows in a surface. `None` if there is no memory for one.
+pub fn share_pixels(width: u32, height: u32, pixels: &[u8]) -> Option<Image> {
+    if cfg!(stills) {
+        return None;
     }
+    let pixels = Arc::new(SurfacePixels(surface_with(width, height, pixels)?));
+    Some(Image::shared(width, height, pixels))
 }
 
 #[cfg(test)]

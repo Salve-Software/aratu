@@ -3,6 +3,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use crate::canvas::{Canvas, Path, Stroke, canvas};
+use crate::host::sketches;
 use crate::{Corners, Element, Gradient, Headless, Rect, Rgba, column, row, scroll, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -99,6 +100,50 @@ fn only_what_is_drawn_takes_memory_and_only_while_it_is_near_sight() {
     position.set(0.0);
     app.settle();
     assert_eq!(bytes(&app), 60 * 60 * 4);
+}
+
+#[test]
+fn a_part_that_moves_leaves_the_rest_as_if_it_were_drawn_anew() {
+    let chart = |canvas: &mut Canvas, at: f32| {
+        let points = (0..=12).map(|step| [step as f32 * 5.0, 20.0 + 15.0 * (step as f32).sin()]);
+        canvas.stroke(&Path::curve(points), Stroke::new(3.0), RED);
+        canvas.fill(&Path::circle([at, 20.0], 6.0), BLUE.with_opacity(0.6));
+    };
+    let places = [-4.7, 2.6, 9.9, 9.9, 30.0, 58.0, 70.0, 12.0];
+    let place = signal(0.0);
+    let mut app = draw(move |canvas| chart(canvas, place.get()));
+    let mut moved = Vec::new();
+    for at in places {
+        place.set(at);
+        app.advance(0.01);
+        moved.push(app.picture());
+    }
+    for (at, moved) in places.into_iter().zip(moved) {
+        let mut anew = draw(move |canvas| chart(canvas, at));
+        let anew = anew.picture();
+        let pairs = moved
+            .pixels()
+            .into_owned()
+            .into_iter()
+            .zip(anew.pixels().into_owned());
+        let most = pairs.map(|(one, other)| one.abs_diff(other)).max();
+        assert!(most <= Some(1), "at {at}: off by {most:?}");
+    }
+}
+
+#[test]
+fn what_was_painted_is_kept_only_while_the_drawing_changes() {
+    let side = signal(10.0);
+    let mut app = draw(move |canvas| {
+        let side = side.get();
+        canvas.fill(&Path::rect(Rect::new(0.0, 0.0, side, side)), RED);
+    });
+    assert_eq!(sketches::next_release(), None, "it may never change");
+    side.set(12.0);
+    app.advance(0.01);
+    assert!(sketches::next_release().is_some());
+    app.advance(1.5);
+    assert_eq!(sketches::next_release(), None);
 }
 
 #[test]

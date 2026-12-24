@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use super::colors::ColorRows;
-use crate::bounds::{Bounds, pixel_box};
+use crate::bounds::{Bounds, intersection, pixel_box};
 use crate::raster::Mask;
 use crate::{Affine, Shader};
 
@@ -14,6 +14,7 @@ pub(super) enum Brush<'a> {
     Shader(&'a Shader, Affine),
 }
 
+#[derive(Clone, Debug)]
 pub(super) struct Canvas {
     pub corner: [i32; 2],
     pub width: usize,
@@ -89,6 +90,30 @@ impl Canvas {
 
     pub(super) fn clear(&mut self) {
         self.texels.fill([0; 4]);
+    }
+
+    pub(super) fn clear_in(&mut self, area: Bounds) {
+        let (corner, _) = pixel_box(area);
+        let [width, height] = Self::size(area);
+        let rows = self.rows(corner.map(|side| side as i32), width);
+        rows.take(height).for_each(|row| row.fill([0; 4]));
+    }
+
+    pub(super) fn moved_to(mut self, area: Bounds) -> Self {
+        if self.bounds() == area {
+            return self;
+        }
+        let mut moved = Self::new(area);
+        if let Some(shared) = intersection(self.bounds(), area) {
+            let (corner, _) = pixel_box(shared);
+            let [width, height] = Self::size(shared);
+            let corner = corner.map(|side| side as i32);
+            let rows = moved.rows(corner, width).zip(self.rows(corner, width));
+            for (to, from) in rows.take(height) {
+                to.copy_from_slice(from);
+            }
+        }
+        moved
     }
 
     pub(super) fn keep(&mut self, mask: &Mask) {

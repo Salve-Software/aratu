@@ -54,7 +54,7 @@ mod reveal;
 mod rows;
 pub(crate) mod scrolling;
 mod shared_elements;
-mod sketches;
+pub(crate) mod sketches;
 #[cfg(test)]
 pub(crate) mod testing;
 pub(crate) mod text_input;

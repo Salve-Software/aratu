@@ -1,11 +1,16 @@
 //! What apps draw on canvases: pictures painted when they are placed, as large as they are shown.
 
-use aratu_scene::{Corners, Image, ImageId, Rect, Scene};
+use std::time::{Duration, Instant};
 
-use super::Host;
+use aratu_scene::{Corners, Image, ImageId, Rect, Scene};
+use aratu_vector::Painted;
+
+use super::{Host, with};
 use crate::canvas::Sketch;
+use crate::clock;
 
 const LONGEST: f32 = 4_096.0;
+const KEPT_FOR: Duration = Duration::from_secs(1);
 
 pub(super) fn scale_in(frame: Rect, scale: f32) -> f32 {
     scale.min(LONGEST / frame.w.max(frame.h))
@@ -30,19 +35,58 @@ pub(super) fn corners_in(frame: Rect, part: Rect, corners: Corners) -> Corners {
     kept.fold(Corners::NONE, |kept, (corner, _)| kept | corner)
 }
 
+pub(super) struct LastSketch {
+    node: usize,
+    sketch: Sketch,
+    painted: Painted,
+    until: Instant,
+}
+
 impl Host {
     pub(super) fn paint_sketch(
-        &self,
+        &mut self,
         scene: &mut Scene,
+        node: usize,
         sketch: &Sketch,
         scale: f32,
     ) -> Option<(ImageId, Rect)> {
-        let painted = sketch.drawing.paint_covered(scale)?;
-        let [x, y] = painted.corner.map(|side| side as f32 / scale);
-        let [width, height] = painted.size;
+        let was_shown = self.pictures.was_shown(node);
+        let pictures = &mut self.pictures;
+        let rasterizer = &mut pictures.rasterizer;
+        let last = pictures.last_sketch.take();
+        let last = last.filter(|last| last.node == node && last.painted.scale() == scale);
+        let painted = match last {
+            Some(LastSketch {
+                sketch: before,
+                painted,
+                ..
+            }) => painted.update(&before.drawing, &sketch.drawing, rasterizer)?,
+            None => Painted::new(&sketch.drawing, scale, rasterizer)?,
+        };
+        let [x, y] = painted.corner().map(|side| side as f32 / scale);
+        let [width, height] = painted.size();
         let part = Rect::new(x, y, width as f32 / scale, height as f32 / scale);
-        let image = Image::new(width, height, painted.texels)?;
-        let image = self.pictures.place()(image);
-        Some((scene.images.insert(image), part))
+        let image = if pictures.waker.is_some() {
+            aratu_shell::share_pixels(width, height, painted.bytes())
+        } else {
+            Image::new(width, height, painted.bytes())
+        };
+        if was_shown {
+            pictures.last_sketch = Some(LastSketch {
+                node,
+                sketch: sketch.clone(),
+                painted,
+                until: clock::now() + KEPT_FOR,
+            });
+        }
+        Some((scene.images.insert(image?), part))
     }
+
+    pub(super) fn forget_last_sketch(&mut self, now: Instant) {
+        self.pictures.last_sketch.take_if(|last| last.until <= now);
+    }
+}
+
+pub(crate) fn next_release() -> Option<Instant> {
+    with(|host| Some(host.pictures.last_sketch.as_ref()?.until))
 }

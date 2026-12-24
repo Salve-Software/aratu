@@ -6,7 +6,7 @@ use aratu_text::FontFamily;
 
 use crate::host::{
     access, baking, compact, detail, environment, flush, gestures, glide, indicator, keyboard,
-    native_views, pictures, pinches, scrolling, text_input,
+    native_views, pictures, pinches, scrolling, sketches, text_input,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
 use crate::{animation, back, clock, link, saved, task, timer};
@@ -94,6 +94,7 @@ impl<F> ScreenApp<F> {
             detail::sharpen_due(),
             compact::compact_due(),
             text_input::next_autoscroll(),
+            sketches::next_release(),
             timer::next(),
         ];
         for at in wakes.into_iter().flatten() {

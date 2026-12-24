@@ -2,6 +2,9 @@
 
 mod canvas;
 mod colors;
+mod painted;
+
+pub use painted::Painted;
 
 use canvas::{Brush, Canvas};
 
@@ -22,31 +25,7 @@ struct Painter<'a> {
     texels_left: usize,
 }
 
-/// A part of a drawing in pixels: where it is in the whole, its size, and premultiplied RGBA rows.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Painted {
-    pub corner: [u32; 2],
-    pub size: [u32; 2],
-    pub texels: Vec<u8>,
-}
-
 impl Drawing {
-    /// Paints the part of the view that the drawing covers, at a scale. `None` when it covers none.
-    pub fn paint_covered(&self, scale: f32) -> Option<Painted> {
-        let to_corner = Affine::translate(self.origin.map(|side| -side));
-        let map = Affine::scale(scale).after(&to_corner);
-        let view = self.view(&map).map(|corner| corner.map(f32::round));
-        let covered = whole_pixels(bounds_of(&self.items, &map)?);
-        let mut canvas = Canvas::new(intersection(covered, view)?);
-        self.paint_view(&map, &mut canvas, &mut Rasterizer::default());
-        let height = canvas.texels.len() / canvas.width;
-        Some(Painted {
-            corner: canvas.corner.map(|side| side as u32),
-            size: [canvas.width, height].map(|side| side as u32),
-            texels: canvas.into_bytes(),
-        })
-    }
-
     /// Paints the drawing, as large as it fits, into premultiplied RGBA rows.
     pub fn paint(&self, size: [u32; 2]) -> Vec<u8> {
         let room = size.map(|side| side as f32);
@@ -81,13 +60,23 @@ impl Drawing {
     }
 
     fn paint_view(&self, map: &Affine, canvas: &mut Canvas, rasterizer: &mut Rasterizer) {
+        self.paint_in(canvas.bounds(), map, canvas, rasterizer);
+    }
+
+    fn paint_in(
+        &self,
+        area: Bounds,
+        map: &Affine,
+        canvas: &mut Canvas,
+        rasterizer: &mut Rasterizer,
+    ) {
         let mut painter = Painter {
             gradients: &self.gradients,
             map: *map,
             rasterizer,
             texels_left: canvas.texels.len() * LAYERS,
         };
-        if let Some(area) = intersection(self.view(map), canvas.bounds()) {
+        if let Some(area) = intersection(self.view(map), area) {
             painter.paint(&self.items, area, canvas);
         }
     }
@@ -215,25 +204,6 @@ mod tests {
         assert_eq!(at(&texels, 7, 0), [127, 0, 128, 255]);
         assert_eq!(at(&texels, 7, 7), [0, 0, 128, 128], "premultiplied");
         assert_eq!(at(&texels, 0, 7), [0; 4]);
-    }
-
-    #[test]
-    fn only_the_part_that_is_covered_is_painted() {
-        let svg = "<svg viewBox='0 0 40 30'><path d='M10 5h8v4h-8z' fill='#ff0000'/>
-            <path d='M35 28h20v20h-20z'/></svg>";
-        let mut drawing = Drawing::parse(svg).expect("a drawing");
-        let both = drawing.paint_covered(2.0).expect("two boxes");
-        assert_eq!(
-            (both.corner, both.size),
-            ([20, 10], [60, 50]),
-            "cut at the view"
-        );
-        drawing.items.pop();
-        let one = drawing.paint_covered(2.0).expect("a box");
-        assert_eq!((one.corner, one.size), ([20, 10], [16, 8]));
-        assert_eq!(one.texels, [255, 0, 0, 255].repeat(16 * 8));
-        drawing.items.clear();
-        assert_eq!(drawing.paint_covered(2.0), None);
     }
 
     const OVER: &str = "<rect width='3' height='4' fill='#ff0000'/>

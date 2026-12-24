@@ -746,6 +746,15 @@ pub fn share_image(image: aratu_scene::Image) -> aratu_scene::Image {
     image
 }
 
+/// Makes an image of premultiplied RGBA rows, where `share_image` would put it.
+pub fn share_pixels(width: u32, height: u32, pixels: &[u8]) -> Option<aratu_scene::Image> {
+    #[cfg(target_vendor = "apple")]
+    if let Some(image) = aratu_metal::share_pixels(width, height, pixels) {
+        return Some(image);
+    }
+    aratu_scene::Image::new(width, height, pixels)
+}
+
 /// Returns the function that sends HTTP requests on this platform.
 pub fn http() -> aratu_net::Sender {
     #[cfg(target_vendor = "apple")]

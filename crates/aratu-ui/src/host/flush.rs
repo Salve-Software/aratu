@@ -102,6 +102,7 @@ impl Host {
             self.sharpen(scene, scale);
         }
         self.take_decoded(scene, scale);
+        self.forget_last_sketch(clock::now());
         self.place_fields(scene, scale);
         self.place_focus_ring(scene, scale);
         placed

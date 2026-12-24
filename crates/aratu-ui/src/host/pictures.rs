@@ -7,12 +7,13 @@ use aratu_net::{RequestHandle, Response};
 use aratu_reactive::untrack;
 use aratu_scene::{Corners, Image, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
 use aratu_shell::Waker;
+use aratu_vector::Rasterizer;
 use rustc_hash::FxHashMap;
 
 use super::bindings::Binding;
 use super::culling::CulledItem;
 use super::flush::snap_from;
-use super::sketches::{corners_in, part_of, scale_in};
+use super::sketches::{LastSketch, corners_in, part_of, scale_in};
 use super::{Host, with};
 use crate::element::media::{Fit, ImageSource, ImageSpec};
 use crate::element::props::Prop;
@@ -72,21 +73,25 @@ pub(super) struct Pictures {
     spare: VecDeque<ImageKey>,
     spare_bytes: usize,
     decoder: Option<Decoder>,
+    pub(super) rasterizer: Rasterizer,
+    pub(super) last_sketch: Option<LastSketch>,
     pub(super) waker: Option<Waker>,
 }
 
 impl Pictures {
-    pub(super) fn place(&self) -> fn(Image) -> Image {
-        let has_window = self.waker.is_some();
-        if has_window {
-            aratu_shell::share_image
-        } else {
-            std::convert::identity
-        }
+    pub(super) fn was_shown(&self, node: usize) -> bool {
+        let shown = self.of_node[node].and_then(|index| self.shown[index].as_ref());
+        shown.is_some_and(|shown| shown.image_size.is_some())
     }
 
     fn decoder(&mut self) -> &Decoder {
-        let (waker, place) = (self.waker.clone(), self.place());
+        let waker = self.waker.clone();
+        let has_window = waker.is_some();
+        let place = if has_window {
+            aratu_shell::share_image
+        } else {
+            std::convert::identity
+        };
         self.decoder.get_or_insert_with(|| {
             let threads = std::thread::available_parallelism()
                 .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
@@ -326,7 +331,7 @@ impl Host {
             ImageSource::Drawing(sketch) => {
                 let painted = match key.origin {
                     Origin::Canvas(_, scale) => {
-                        self.paint_sketch(scene, &sketch, f32::from_bits(scale))
+                        self.paint_sketch(scene, node, &sketch, f32::from_bits(scale))
                     }
                     _ => None,
                 };
@@ -422,6 +427,7 @@ impl Host {
     }
 
     pub(super) fn drop_spares(&mut self, scene: &mut Scene) {
+        self.pictures.last_sketch = None;
         self.trim_spares_to(scene, 0);
     }
 

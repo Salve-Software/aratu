@@ -46,6 +46,6 @@ pub use layers::{LayerBackend, LayerTree};
 pub use native_views::{MountedView, NativeView, SceneView};
 pub use offscreen::Offscreen;
 pub use quads::QuadRenderer;
-pub use shared_image::share_image;
+pub use shared_image::{share_image, share_pixels};
 pub use surface::{SurfaceBackend, SurfaceTarget};
 pub use window::WindowBackend;
