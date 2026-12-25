@@ -113,13 +113,19 @@ impl Element {
         let mut words = flex(Axis::Horizontal);
         words.text = Some(text);
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
-        if field.target.is_some() {
+        let is_edited = field.target.is_some();
+        if is_edited {
             words.layout.padding[2] = CARET_WIDTH;
         }
-        self.push(match (field.multiline, most) {
+        let shown = match (field.multiline, most) {
             (false, _) => single_line(words),
             (true, None) => auto_height(words, field.min_lines, rows),
             (true, Some(most)) => scrolling_lines(words, [field.min_lines, most], rows),
+        };
+        self.push(if is_edited {
+            with_caret_past_the_end(shown)
+        } else {
+            shown
         });
         Some(field)
     }
@@ -206,6 +212,13 @@ impl Element {
         }));
         self
     }
+}
+
+// A field is as wide as its words, as those of the system, and the caret after the last letter shows.
+fn with_caret_past_the_end(mut shown: Element) -> Element {
+    let past = Length::Points(-CARET_WIDTH);
+    shown.layout.set(Side::MarginRight, past);
+    shown
 }
 
 fn single_line(mut words: Element) -> Element {

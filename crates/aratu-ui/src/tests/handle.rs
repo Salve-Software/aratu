@@ -337,7 +337,8 @@ fn what_the_menu_selects_keeps_the_handles_and_the_menu() {
     assert_eq!(selected(), (0, TEXT.len()));
     assert_eq!(handles(&scene).len(), 4);
     let menu = text_input::menu().expect("cut and copy now");
-    assert_eq!([menu[0], menu[2]], [20.0, 260.0], "as wide as the field");
+    let of_field_and_caret = [20.0, 260.0 + 2.0];
+    assert_eq!([menu[0], menu[2]], of_field_and_caret);
 
     text_input::restore(all("cut"));
     flush(&mut scene);

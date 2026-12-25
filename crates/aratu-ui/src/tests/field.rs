@@ -3,6 +3,7 @@ mod focus;
 mod input_method;
 mod secure;
 mod selection;
+mod width;
 
 use std::cell::RefCell;
 use std::rc::Rc;
