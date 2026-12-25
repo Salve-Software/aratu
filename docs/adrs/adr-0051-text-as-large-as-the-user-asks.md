@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -22,9 +22,10 @@ view's trait collection on iOS, whose change asks for a layout. The desktop's is
 `Config::largest_text` bounds it, two by default, and one keeps an app's text as written.
 
 **Every text follows, from the first frame.** A text is made at the size and line height it was
-written with times the scale, the line height rounded to a whole point. When the scale changes,
-every text is laid out again, and text areas keep room for as many lines as they had, at the new
-size. `text_scale()` is a signal, for an app to size what holds text: the height of a list's rows.
+written with times the scale. Without a line height, its font gives one (ADR-0093). When the scale
+changes, every text is laid out again, and text areas keep room for as many lines as they had, at
+the new size. `text_scale()` is a signal, for an app to size what holds text: the height of a list's
+rows.
 
 ## Alternatives Considered
 
@@ -50,6 +51,7 @@ sizes unless the app sizes them by `text_scale()`.
 ## References
 
 - [ADR-0023](adr-0023-text-from-cached-words.md),
-  [ADR-0050](adr-0050-the-systems-appearance.md)
+  [ADR-0050](adr-0050-the-systems-appearance.md),
+  [ADR-0093](adr-0093-rows-as-tall-as-their-font.md)
 - `crates/aratu-shell/src/lib.rs`, `crates/aratu-shell/src/android.rs`,
   `crates/aratu-metal/src/uikit.rs`, `crates/aratu-ui/src/host.rs`, `crates/aratu-ui/src/element.rs`
