@@ -89,8 +89,9 @@ fn what_left_is_never_named_by_what_came_in_its_slots() {
 }
 
 #[test]
-fn an_element_is_small_enough_to_be_handed_from_one_call_to_the_next() {
+fn an_element_is_handed_from_one_call_to_the_next_by_its_address() {
+    assert_eq!(size_of::<Element>(), size_of::<usize>());
     let only_in_development = size_of::<Source>();
-    let size = size_of::<Element>() - only_in_development;
-    assert!(size <= 352, "{size}");
+    let size = size_of_val(&*column()) - only_in_development;
+    assert!(size <= 352, "{size}: a new one is written as a whole");
 }
