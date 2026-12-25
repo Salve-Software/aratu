@@ -1,8 +1,8 @@
 # ADR-0062: Icons as glyphs, and drawings from SVG
 
 **Status:** Accepted
-**Date:** 2026-12-22, amended 2026-12-24
-**Version:** 1.2
+**Date:** 2026-12-22, amended 2026-12-25
+**Version:** 1.3
 
 ---
 
@@ -62,6 +62,15 @@ from there it is a glyph as any other. There is no such set outside of Apple's s
 shows nothing: an app for all of them has its own icons, and may take these where it follows the
 system, as in a bar of tabs.
 
+**An image in one color is a glyph too.** `image(source).tint(color)` paints all that shows of an
+image in one color, as much as it covers, whatever it came from: an SVG, a photo, pixels or an icon
+of the system, `ImageSource::system("house")`. What goes to the atlas is how much of each pixel of
+the box it covers, after its `Fit` and its round corners, so each texel is one pixel. The color
+changes as that of a text does, and no pixel is sent or drawn anew. A small file is read in the
+frame that first shows it, as an icon is, and a large one on a worker thread. It stretches with a
+box that changes size on its way, for which a layer now stretches its glyphs as it does its
+pictures.
+
 **An SVG is also an image.** `image(...)` takes one as it takes a PNG, and paints it in its own
 colors on a worker thread, as large as its box in pixels. It is made anew for a larger box, where a
 PNG would be stretched.
@@ -89,6 +98,11 @@ tags and a million steps of a path or dashes are drawn at most, whatever names i
 - **A canvas of coverage alone for icons with groups.** It takes a quarter of the memory for what is
   done once for each icon and size, and a second painter.
 - **Only the icons of the systems.** Their licenses keep SF Symbols on Apple's.
+- **An image in one color as a picture whose pixels are painted in it.** Each color takes pixels, a
+  texture and a draw call of its own, and one that changes on its way is painted and sent for each
+  frame.
+- **A color in the picture that the shader applies.** Core Animation has none for the contents of a
+  layer, so it would paint the pixels anyway.
 - **The outlines of SF Symbols**, to draw them here. The systems tell them to nobody.
 
 ## Consequences
@@ -118,6 +132,10 @@ An SF Symbol takes 0.13 to 0.37 ms on the same Mac, and 2.5 to 4.7 the first tim
 for. The first of all takes 48 ms, and 50 in the simulator of an iPhone, in which the system opens
 its icons.
 
+In a screen with 120 icons, of 20 drawings, all of them are there with the first frame, which takes
+0.36 ms and not 0.27. As pictures in colors they come a frame or two later. Another color for the
+120 takes 7 µs.
+
 Glyphs come out as before, texel by texel, in the same 2.5 µs each.
 
 The library of `examples/mail`, which now has four icons, went from 2,649,896 to 2,707,352 bytes,
@@ -132,7 +150,9 @@ dashes and the colors and rules of CSS, and from 1,684,537 to 1,715,679 compress
 Filters, blend modes, patterns, markers, pictures and text in an SVG are left out, and so are
 animations. A shadow made with a filter does not show.
 
-An icon as large as a screen is a mask in the atlas as large as that. Such a drawing is an image.
+An icon as large as a screen is a mask in the atlas as large as that, and so is an image in one
+color, up to 2,048 pixels a side. A larger one is stretched from there. What is stretched has soft
+edges until it is drawn anew at its size, where a picture has sharp ones.
 
 ## References
 
@@ -141,5 +161,6 @@ An icon as large as a screen is a mask in the atlas as large as that. Such a dra
   [ADR-0058](adr-0058-glyphs-drawn-by-a-rasterizer-of-our-own.md),
   [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
 - `crates/aratu-vector/src`, `crates/aratu-text/src/icons.rs`, `crates/aratu-image/src/svg.rs`,
+  `crates/aratu-image/src/coverage.rs`, `crates/aratu-ui/src/host/pictures/shapes.rs`,
   `crates/aratu-metal/src/symbols.rs`
 - [SVG 2](https://www.w3.org/TR/SVG2/)

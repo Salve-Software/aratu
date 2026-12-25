@@ -299,6 +299,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | animate                                             | `spring`, `animate`, `Transition`, `animate_layout`  | `cards`        |
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
 | show an icon, yours or one of Apple's systems       | `icon`, `Icon::new`, `Icon::system`                  | `components`   |
+| show an image in one color                          | `image`, `tint`, `ImageSource::system`               |                |
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
 | draw a chart, a ring or a shape of your own         | `canvas`, `measure`                                  | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |
