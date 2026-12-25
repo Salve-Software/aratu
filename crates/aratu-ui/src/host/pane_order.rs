@@ -58,14 +58,10 @@ impl Host {
     }
 
     pub(super) fn top_layer(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
-        let thumb = self.panes[pane]
-            .way
-            .indicator
-            .as_ref()
-            .map(|thumb| thumb.layer);
         let inside = |layer: &&LayerId| {
             let owner = self.panes.of_layer.get(**layer);
-            Some(**layer) != thumb && owner.is_some_and(|owner| self.is_inside(owner, pane))
+            let is_content = !self.panes[pane].has_thumb(**layer);
+            is_content && owner.is_some_and(|owner| self.is_inside(owner, pane))
         };
         let order = scene.order();
         let Some(on) = self.panes[pane].waits_on else {
@@ -113,8 +109,7 @@ impl Host {
 
     fn is_thumb(&self, layer: LayerId) -> bool {
         let pane = self.panes.of_layer.get(layer);
-        let thumb = pane.and_then(|pane| self.panes[pane].way.indicator.as_ref());
-        thumb.is_some_and(|thumb| thumb.layer == layer)
+        pane.is_some_and(|pane| self.panes[pane].has_thumb(layer))
     }
 
     pub(super) fn stop_waiting(&mut self, pane: usize) {

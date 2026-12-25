@@ -58,25 +58,27 @@ impl Host {
             return 0.0;
         };
         let way = &self.panes[pane].way;
+        let axis = way.axis;
         if way.overscroll() != 0.0 {
-            self.drag_by(pane, by);
+            self.drag_by(pane, axis, by);
             return 0.0;
         }
         let before = way.scrolled;
-        self.scroll(pane, by);
+        self.scroll(pane, axis, by);
         by - (self.panes[pane].way.scrolled - before) as f32
     }
 
     fn pull_shared(&mut self, scroller: NodeRef, by: f32) {
         if let Some(pane) = self.scroller_of(scroller).filter(|_| by != 0.0) {
             let by = self.pull_by(pane, by);
-            self.drag_by(pane, by);
+            self.drag_by(pane, self.panes[pane].way.axis, by);
         }
     }
 
     fn release_shared(&mut self, scroller: NodeRef, speed: f32, now: f64) {
         if let Some(pane) = self.scroller_of(scroller) {
-            self.release_at(pane, speed, now);
+            let axis = self.panes[pane].way.axis;
+            self.release_at(pane, axis, [speed, speed.abs()], now);
         }
     }
 }

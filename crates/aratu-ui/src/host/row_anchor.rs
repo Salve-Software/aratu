@@ -157,7 +157,7 @@ impl Host {
         let [left, top, right, bottom] = self.nodes.tree.padding(node);
         let before = pane.way.axis.component(left, top);
         let after = pane.way.axis.component(right, bottom);
-        let room = self.open_view(index) - before - after;
+        let room = self.open_view(index, &pane.way) - before - after;
         if room <= 0.0 || row >= rows.heights.count() {
             return None;
         }

@@ -35,6 +35,7 @@ pub struct Anchor {
 
 pub(crate) struct ScrollSpec {
     pub(crate) axis: Axis,
+    pub(crate) goes_both_ways: bool,
     pub(crate) only_clips: bool,
     pub(crate) elastic: bool,
     pub(crate) paged: bool,
@@ -44,6 +45,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) keyboard_dismiss: KeyboardDismiss,
     pub(crate) indicator: Option<Rgba>,
     pub(crate) position: Option<Signal<f64>>,
+    pub(crate) position_across: Option<Signal<f64>>,
     pub(crate) watches: Vec<EdgeWatch>,
     pub(crate) pull: Option<Signal<f32>>,
     pub(crate) rows: Option<RowSpec>,
@@ -61,6 +63,7 @@ impl ScrollSpec {
     fn new(axis: Axis) -> Self {
         Self {
             axis,
+            goes_both_ways: false,
             only_clips: false,
             elastic: cfg!(target_os = "ios"),
             paged: false,
@@ -70,6 +73,7 @@ impl ScrollSpec {
             keyboard_dismiss: KeyboardDismiss::Never,
             indicator: None,
             position: None,
+            position_across: None,
             watches: Vec::new(),
             pull: None,
             rows: None,
@@ -80,7 +84,8 @@ impl ScrollSpec {
         if self.rows.is_some() {
             return Err("a list");
         }
-        let is_told = self.position.is_some() || self.pull.is_some() || !self.watches.is_empty();
+        let has_position = self.position.is_some() || self.position_across.is_some();
+        let is_told = has_position || self.pull.is_some() || !self.watches.is_empty();
         if is_told {
             return Err("a scroll that signals follow");
         }
@@ -240,9 +245,20 @@ impl Element {
     pub fn horizontal(mut self) -> Self {
         let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
         if let Some(scroll) = scroll {
-            scroll.axis = Axis::Horizontal;
+            (scroll.axis, scroll.goes_both_ways) = (Axis::Horizontal, false);
             self.layout.direction = Axis::Horizontal;
             self.layout.scrolls = Scrolls::Horizontally;
+        }
+        self
+    }
+
+    /// Scrolls sideways too, as a table or a map does. What is in it is as wide as the widest of it wants
+    /// to be, and at least as the element. It does nothing after `horizontal`.
+    pub fn both_ways(mut self) -> Self {
+        let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
+        if let Some(scroll) = scroll.filter(|scroll| scroll.axis == Axis::Vertical) {
+            scroll.goes_both_ways = true;
+            self.layout.scrolls = Scrolls::BothWays;
         }
         self
     }
@@ -347,6 +363,14 @@ impl Element {
     pub fn position(mut self, position: Signal<f64>) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.position = Some(position);
+        }
+        self
+    }
+
+    /// Binds how far sideways the content of a `both_ways` is, as `position` does with the other way.
+    pub fn position_across(mut self, position: Signal<f64>) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.position_across = Some(position);
         }
         self
     }

@@ -2,6 +2,7 @@ mod access;
 mod app_overlay;
 mod arrange;
 mod baking;
+mod both_ways;
 mod box_stretch;
 mod boxes;
 mod canvas;

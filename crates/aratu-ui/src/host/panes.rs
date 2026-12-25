@@ -30,6 +30,7 @@ pub(super) struct Pane {
     pub(super) waits_on: Option<Option<LayerId>>,
     pub(super) seal: Seal,
     pub(super) way: Way,
+    pub(super) across: Option<Box<Way>>,
     pub(super) only_clips: bool,
     pub(super) is_locked: bool,
     pub(super) pull: Option<Pull>,
@@ -168,6 +169,7 @@ impl Pane {
             waits_on: None,
             seal: Seal::Open,
             way: Way::new(Axis::Vertical),
+            across: None,
             only_clips: false,
             is_locked: false,
             pull: None,
@@ -521,9 +523,7 @@ impl Host {
             self.close_pane(scene, overlay);
         }
         self.stop_waiting(pane);
-        if let Some(thumb) = self.panes[pane].way.indicator.take() {
-            self.remove_layer(scene, thumb.layer);
-        }
+        self.remove_indicators(scene, pane);
         let layers = std::mem::take(&mut self.panes[pane].layers);
         let stretched = self.panes[pane].stretched_layers();
         self.panes[pane].stretch = None;

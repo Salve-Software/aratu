@@ -1,7 +1,6 @@
 //! How an element that is changed by hand moves, fades and turns, and where that puts it before
 //! anything is drawn.
 
-use aratu_layout::Axis;
 use aratu_scene::{Rect, Scene, Transform};
 
 use crate::element::lists::ScrollSpec;
@@ -9,7 +8,8 @@ use crate::host::Host;
 use crate::host::bindings::Pose;
 use crate::host::coordinates::to_edge;
 use crate::host::nodes::NodeRef;
-use crate::host::panes::{BoxTransform, Pane};
+use crate::host::panes::BoxTransform;
+use crate::host::way::{BOTH_AXES, Way};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Stance {
@@ -118,29 +118,42 @@ impl Host {
         }
     }
 
-    fn scrolled_now(&self, node: usize) -> Option<(Axis, f64)> {
+    fn scrolled_now(&self, node: usize) -> Option<[f64; 2]> {
         if self.drafts.is_waiting(node) {
-            return self.drafts.scroll(node).map(ScrollSpec::start);
+            return self.drafts.scroll(node).map(ScrollSpec::starts_at);
         }
+        let spec = match self.edits.renewals.get(&node) {
+            Some(renewal) => Some(renewal.scroll()?),
+            None => None,
+        };
         let own = self.panes.of_node.get(node);
         let own = own.filter(|own| self.panes[*own].node.is_some());
-        if let Some(renewal) = self.edits.renewals.get(&node) {
-            let spec = renewal.scroll()?;
-            let goes_on = |pane: &Pane| {
-                let is_moved = pane.way.scrolled > pane.way.travel.least;
-                is_moved && pane.way.axis == spec.axis && !spec.only_clips
-            };
-            if !own.is_some_and(|own| goes_on(&self.panes[own])) {
-                return Some(spec.start());
-            }
-        }
-        let own = own?;
+        let Some(own) = own else {
+            return spec.map(ScrollSpec::starts_at);
+        };
         let pane = &self.panes[own];
-        let mut scrolled = pane.way.scrolled;
-        if self.pending.layout && scrolled > pane.way.travel.least {
-            scrolled = scrolled.min(self.travel_now(own, node).most);
+        let goes_on = |way: &&Way| {
+            let is_moved = way.scrolled > way.travel.least;
+            let goes_along =
+                |spec: &ScrollSpec| spec.axis == pane.way.axis && spec.goes_along(way.axis);
+            spec.is_none_or(|spec| is_moved && goes_along(spec))
+        };
+        let (shift, at_first) = (pane.shift_of_content(), spec.map(ScrollSpec::starts_at));
+        Some(BOTH_AXES.map(|axis| {
+            let way = pane.way_along(axis).filter(goes_on);
+            way.map_or(at_first.unwrap_or_default()[axis as usize], |way| {
+                let scrolled = self.scrolled_after_layout(own, node, way);
+                shift[axis as usize] + scrolled - way.scrolled
+            })
+        }))
+    }
+
+    fn scrolled_after_layout(&self, pane: usize, node: usize, way: &Way) -> f64 {
+        if !self.pending.layout || way.scrolled <= way.travel.least {
+            return way.scrolled;
         }
-        Some((pane.way.axis, scrolled - pane.way.base + pane.overscroll()))
+        let travel = self.travel_now(pane, node, way);
+        travel.clamp(way.scrolled)
     }
 
     // Maps from the corner of an element to what its parent is measured from.
@@ -161,12 +174,10 @@ impl Host {
             place = place.then(&Transform::around(center, turn.scale, turn.radians));
         }
         let parent = self.nodes.tree.parent(node);
-        if let Some((axis, by)) = parent.and_then(|parent| self.scrolled_now(parent)) {
-            let by = to_edge(by, self.view.2, true);
-            match axis {
-                Axis::Horizontal => place.translate[0] -= by,
-                Axis::Vertical => place.translate[1] -= by,
-            }
+        if let Some(shift) = parent.and_then(|parent| self.scrolled_now(parent)) {
+            let [across, down] = shift.map(|by| to_edge(by, self.view.2, true));
+            place.translate[0] -= across;
+            place.translate[1] -= down;
         }
         place
     }

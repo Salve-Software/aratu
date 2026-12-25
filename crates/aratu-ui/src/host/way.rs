@@ -3,13 +3,16 @@
 
 use aratu_layout::Axis;
 use aratu_reactive::{Effect, Signal};
+use aratu_scene::LayerId;
 
 use super::elastic::Elastic;
 use super::indicator::Indicator;
 use super::momentum::Momentum;
+use super::panes::Pane;
 use super::travel::Travel;
 
 const FARTHEST: f64 = 1e12;
+pub(super) const BOTH_AXES: [Axis; 2] = [Axis::Horizontal, Axis::Vertical];
 
 pub(super) struct Way {
     pub(super) axis: Axis,
@@ -25,6 +28,58 @@ pub(super) struct Way {
     pub(super) position_effect: Option<Effect>,
     pub(super) published_offset: f64,
     pub(super) indicator: Option<Indicator>,
+}
+
+impl Pane {
+    pub(super) fn ways(&self) -> impl Iterator<Item = &Way> {
+        std::iter::once(&self.way).chain(self.across.as_deref())
+    }
+
+    pub(super) fn ways_mut(&mut self) -> impl Iterator<Item = &mut Way> {
+        std::iter::once(&mut self.way).chain(self.across.as_deref_mut())
+    }
+
+    pub(super) fn way_along(&self, axis: Axis) -> Option<&Way> {
+        if self.way.axis == axis {
+            Some(&self.way)
+        } else {
+            self.across.as_deref()
+        }
+    }
+
+    pub(super) fn way_along_mut(&mut self, axis: Axis) -> Option<&mut Way> {
+        if self.way.axis == axis {
+            Some(&mut self.way)
+        } else {
+            self.across.as_deref_mut()
+        }
+    }
+
+    pub(super) fn scrolls(&self) -> [bool; 2] {
+        if self.node.is_none() || self.only_clips {
+            return [false; 2];
+        }
+        let moves = |axis| (self.way_along(axis)).is_some_and(|way| way.travel.is_any());
+        BOTH_AXES.map(moves)
+    }
+
+    pub(super) fn is_past_an_end(&self) -> bool {
+        self.ways().any(|way| way.overscroll() != 0.0)
+    }
+
+    pub(super) fn has_thumb(&self, layer: LayerId) -> bool {
+        let mut thumbs = self.ways().filter_map(|way| way.indicator.as_ref());
+        thumbs.any(|thumb| thumb.layer == layer)
+    }
+
+    pub(super) fn shift_of_content(&self) -> [f64; 2] {
+        let mut shift = [0.0; 2];
+        shift[self.way.axis as usize] = self.way.scrolled - self.way.base + self.overscroll();
+        if let Some(across) = &self.across {
+            shift[across.axis as usize] = across.scrolled + across.overscroll();
+        }
+        shift
+    }
 }
 
 impl Way {
@@ -50,8 +105,12 @@ impl Way {
         self.elastic.as_ref().map_or(0.0, Elastic::offset)
     }
 
-    pub(super) fn has_inertia(&self, is_dragged: bool) -> bool {
-        self.momentum.is_moving() || (self.overscroll() != 0.0 && !is_dragged)
+    pub(super) fn has_inertia(&self, is_dragged: impl Fn() -> bool) -> bool {
+        self.momentum.is_moving() || (self.overscroll() != 0.0 && !is_dragged())
+    }
+
+    pub(super) fn is_at_rest(&self) -> bool {
+        self.released_at.is_none() && !self.momentum.is_moving() && self.overscroll() == 0.0
     }
 
     pub(super) fn can_follow(&self, finger: f32) -> bool {
@@ -59,6 +118,22 @@ impl Way {
             self.scrolled > self.travel.least
         } else {
             self.scrolled < self.travel.most
+        }
+    }
+
+    // Returns how far the content goes along with its start, if it was there.
+    pub(super) fn set_insets(&mut self, insets: [f32; 2]) -> f64 {
+        let was_at_start = self.scrolled <= self.travel.least;
+        let least = -f64::from(insets[0]);
+        self.content_insets = insets;
+        self.travel = Travel {
+            least,
+            most: self.travel.most.max(least),
+        };
+        if was_at_start {
+            least - self.scrolled
+        } else {
+            0.0
         }
     }
 

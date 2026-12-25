@@ -16,6 +16,13 @@ impl Axis {
         }
     }
 
+    pub fn other(self) -> Self {
+        match self {
+            Self::Horizontal => Self::Vertical,
+            Self::Vertical => Self::Horizontal,
+        }
+    }
+
     /// Returns the component of `(x, y)` along the axis.
     pub fn component(self, x: f32, y: f32) -> f32 {
         match self {

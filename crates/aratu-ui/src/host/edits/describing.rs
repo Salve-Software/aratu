@@ -160,13 +160,15 @@ impl Host {
             is_field || is_waiting || self.has_children_of_its_own(node) == shows_its_own,
             "a list stays a list, and so do `show` and `each`"
         );
-        let shown = self
-            .panes
-            .of_node
-            .get(node)
-            .map(|pane| self.panes[pane].way.axis);
+        let shown = self.panes.of_node.get(node);
+        let has_the_ways_of = |list: &ScrollSpec| {
+            shown.is_none_or(|pane| {
+                let pane = &self.panes[pane];
+                (list.axis, list.goes_both_ways) == (pane.way.axis, pane.across.is_some())
+            })
+        };
         assert!(
-            shown.is_none_or(|axis| list.is_none_or(|list| list.axis == axis)),
+            list.is_none_or(|list| has_the_ways_of(list)),
             "a list goes on scrolling the way it did"
         );
         assert!(
@@ -404,11 +406,16 @@ impl Host {
         let Some(mut spec) = spec else {
             return;
         };
-        if self.panes[pane].way.axis != spec.axis {
+        let has_turned = self.panes[pane].way.axis != spec.axis;
+        if has_turned || self.panes[pane].across.is_some() != spec.goes_both_ways {
+            self.remove_indicators(scene, pane);
+        }
+        if has_turned {
             self.panes[pane].way.scrolled = self.panes[pane].way.travel.least;
+            self.panes[pane].across = None;
         }
         self.set_scroll(pane, &mut spec, bindings);
-        self.renew_indicator(scene, pane, spec.indicator);
+        self.renew_indicators(scene, pane, spec.indicator);
         if let Some(rows) = spec.rows.take() {
             self.renew_rows(pane, rows, bindings);
         }

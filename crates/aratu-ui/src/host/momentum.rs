@@ -30,6 +30,8 @@ pub(super) struct Momentum {
     fling: Option<Fling>,
     #[cfg(not(target_os = "android"))]
     speed: f32,
+    #[cfg(not(target_os = "android"))]
+    slowest: f32,
     toward: Option<PageSettle>,
 }
 
@@ -56,15 +58,18 @@ impl Momentum {
         self.toward.is_some()
     }
 
-    pub(super) fn start(&mut self, velocity: f32) -> bool {
+    // The velocity may be a part of a movement both ways, of this speed, and ends when that does.
+    pub(super) fn start(&mut self, velocity: f32, speed: f32) -> bool {
         #[cfg(target_os = "android")]
         {
-            self.fling = Fling::new(velocity);
+            self.fling = Fling::new(velocity, speed);
             self.fling.is_some()
         }
         #[cfg(not(target_os = "android"))]
         {
+            const SLOWEST: f32 = 10.0;
             self.speed = velocity;
+            self.slowest = SLOWEST * (velocity / speed).abs();
             self.speed != 0.0
         }
     }
@@ -125,14 +130,13 @@ impl Momentum {
         #[cfg(not(target_os = "android"))]
         {
             const DECAY: f32 = 2.002;
-            const SLOWEST: f32 = 10.0;
             let speed = self.speed;
             if speed == 0.0 {
                 return None;
             }
             let kept = (-DECAY * dt).exp();
             let velocity = speed * kept;
-            let moving = velocity.abs() >= SLOWEST;
+            let moving = velocity.abs() >= self.slowest;
             self.speed = if moving { velocity } else { 0.0 };
             Some(MomentumStep {
                 distance: speed * (1.0 - kept) / DECAY,

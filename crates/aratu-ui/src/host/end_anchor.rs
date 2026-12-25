@@ -51,7 +51,8 @@ impl Pane {
 impl Host {
     fn room_to_the_end(&self, index: usize, node: usize) -> f32 {
         let [_, _, right, bottom] = self.nodes.tree.padding(node);
-        self.open_view(index) - self.panes[index].way.axis.component(right, bottom)
+        let way = &self.panes[index].way;
+        self.open_view(index, way) - way.axis.component(right, bottom)
     }
 
     pub(super) fn note_whether_at_end(&mut self, index: usize, node: usize) {

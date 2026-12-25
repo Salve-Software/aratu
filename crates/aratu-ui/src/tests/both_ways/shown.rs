@@ -1,0 +1,212 @@
+//! What is drawn and revealed of content that scrolls both ways.
+
+use std::time::Duration;
+
+use aratu_scene::{Layer, Rect, Scene};
+use aratu_shell::AccessAction;
+
+use super::{CELL, VIEW, cell, corner, now, open, swipe, table};
+use crate::host::{access, flush, scrolling, testing};
+use crate::{
+    Element, Headless, Node, Rgba, column, element_ref, mount, row, scroll, signal, text_input,
+};
+
+const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+
+// The one at the bottom first, then the one at the right.
+fn thumbs(scene: &Scene) -> Vec<&Layer> {
+    let layers = scene.order().iter().map(|layer| &scene[*layer]);
+    let is_thumb = |layer: &&Layer| layer.quads.styles().iter().any(|quad| quad.fill == BLUE);
+    let mut thumbs: Vec<&Layer> = layers.filter(is_thumb).collect();
+    thumbs.sort_by_key(|thumb| thumb.quads.rects()[0].h > 3.0);
+    thumbs
+}
+
+fn place(thumb: &Layer) -> Rect {
+    let ([x, y], rect) = (thumb.offset(), thumb.quads.rects()[0]);
+    rect.at(rect.x + x, rect.y + y)
+}
+
+fn letters(app: &Headless) -> usize {
+    let layers = app.scene().layers().iter();
+    let seen = |rects: &[Rect]| rects.iter().filter(|rect| rect.w > 0.0).count();
+    layers.map(|layer| seen(layer.glyphs.rects())).sum()
+}
+
+#[test]
+fn nothing_is_placed_or_written_again_while_it_scrolls() {
+    let mut scene = Scene::new();
+    let (across, down) = (signal(0.0), signal(0.0));
+    let table = table([10, 20]).position_across(across).position(down);
+    mount(&mut scene, table, VIEW[0], VIEW[1], 2.0);
+    let layer = scene.hit_test(5.0, 4.0).expect("a line").layer;
+    scene[layer].quads.flush_rects(|_, _| {});
+    scene[layer].quads.flush_styles(|_, _| {});
+    assert!(scrolling::scroll_at(&scene, 25.0, 25.0, 12.0, 9.5));
+    assert_eq!(flush::flush(&mut scene, VIEW[0], VIEW[1], 2.0), 0);
+    assert_eq!(scene[layer].offset(), [-12.0, -9.5]);
+    assert!(!scene[layer].quads.is_dirty());
+}
+
+#[test]
+fn it_has_an_indicator_for_each_way_and_they_do_not_meet() {
+    let (mut app, places) = open(table([10, 20]).scroll_indicator(BLUE), [0.0, 0.0]);
+    let places_of =
+        |app: &Headless| -> Vec<Rect> { thumbs(app.scene()).into_iter().map(place).collect() };
+    let ends = |rect: Rect| [rect.x + rect.w, rect.y + rect.h];
+    let at_first = places_of(&app);
+    let [across, down] = at_first[..] else {
+        panic!("two thumbs, not {at_first:?}");
+    };
+    assert_eq!([across.x, down.y], [2.0, 2.0]);
+    assert_eq!([across.h, down.w], [3.0, 3.0]);
+    assert_eq!([ends(across)[1], ends(down)[0]], [198.0, 298.0]);
+    places[0].set(700.0);
+    places[1].set(600.0);
+    app.settle();
+    let at_last = places_of(&app);
+    let [right, foot] = [ends(at_last[0])[0], ends(at_last[1])[1]];
+    assert!((right - 293.0).abs() < 1.0, "{right}");
+    assert!((foot - 193.0).abs() < 1.0, "{foot}");
+}
+
+#[test]
+fn only_the_indicator_of_the_way_it_went_shows() {
+    let mut scene = Scene::new();
+    let (across, down) = (signal(0.0), signal(0.0));
+    let table = table([10, 20]).position_across(across).position(down);
+    let table = table.scroll_indicator(BLUE);
+    mount(&mut scene, table, VIEW[0], VIEW[1], 1.0);
+    testing::fade_thumbs_after(&mut scene, Duration::from_secs(2));
+    let shows = |scene: &Scene| -> Vec<bool> {
+        let thumbs = thumbs(scene).into_iter();
+        thumbs.map(|thumb| thumb.opacity() > 0.0).collect()
+    };
+    assert_eq!(shows(&scene), [false, false]);
+    down.set(40.0);
+    flush::flush(&mut scene, VIEW[0], VIEW[1], 1.0);
+    assert_eq!(shows(&scene), [false, true]);
+    across.set(40.0);
+    flush::flush(&mut scene, VIEW[0], VIEW[1], 1.0);
+    assert_eq!(shows(&scene), [true, true]);
+}
+
+#[test]
+fn only_the_texts_near_sight_are_drawn() {
+    let (narrow, _) = open(table([12, 14]), [0.0, 0.0]);
+    let few = letters(&narrow);
+    drop(narrow);
+    let (mut wide, places) = open(table([100, 100]), [0.0, 0.0]);
+    assert!(letters(&wide) <= few, "{} and {few}", letters(&wide));
+    for at in [[5_000.0, 0.0], [5_000.0, 2_000.0], [9_700.0, 3_800.0]] {
+        places[0].set(at[0]);
+        places[1].set(at[1]);
+        wide.settle();
+        let first = [at[0] / f64::from(CELL[0]), at[1] / f64::from(CELL[1])];
+        let name = format!("{}.{}", first[0] as usize, first[1] as usize);
+        assert_eq!(corner(&wide, &name), [0.0, 0.0]);
+        let shown = letters(&wide);
+        assert!(shown > 60 && shown < 400, "{shown} letters at {at:?}");
+    }
+}
+
+#[test]
+fn a_cell_out_of_sight_is_revealed_both_ways() {
+    let (mut app, places) = open(table([10, 20]), [150.0, 110.0]);
+    let cut = app.find("4.7").expect("a corner of it is in sight");
+    assert_eq!(cut.frame, [250.0, 170.0, 50.0, 30.0]);
+    access::perform(cut.id, AccessAction::Reveal);
+    app.settle();
+    assert_eq!(now(places), [200.0, 128.0]);
+    let cut = app.find("2.3").expect("a corner of it is in sight");
+    access::perform(cut.id, AccessAction::Reveal);
+    app.settle();
+    assert_eq!(corner(&app, "2.3"), [0.0, 8.0]);
+}
+
+#[test]
+fn a_field_that_gets_the_focus_comes_in_sight() {
+    let (is_focused, note) = (signal(false), signal(String::new()));
+    let field = text_input(note).focused(is_focused).size(120.0, 40.0);
+    let line = row()
+        .shrink(0.0)
+        .child(column().size(900.0, 700.0).shrink(0.0));
+    let page = scroll().fill().both_ways();
+    let page = page.child(line.child(field.shrink(0.0)));
+    let (mut app, places) = open(page, [0.0, 0.0]);
+    is_focused.set(true);
+    app.settle();
+    let [across, down] = now(places);
+    assert!(across > 600.0 && down == 0.0, "{across} {down}");
+}
+
+#[test]
+fn an_element_knows_where_it_is_before_the_next_frame() {
+    let marked = element_ref();
+    let line = row()
+        .shrink(0.0)
+        .child(cell(0, 0))
+        .child(cell(1, 0).reference(marked));
+    let tall = column().size(900.0, 700.0).shrink(0.0);
+    let page = scroll().fill().both_ways().child(line).child(tall);
+    let (mut app, places) = open(page, [30.0, 5.0]);
+    let at = || {
+        let frame = marked.node().and_then(Node::frame).expect("it is there");
+        [frame.x, frame.y]
+    };
+    assert_eq!(at(), [70.0, -5.0]);
+    places[0].set(90.0);
+    places[1].set(25.0);
+    assert_eq!(at(), [10.0, -25.0]);
+    app.settle();
+    assert_eq!(at(), [10.0, -25.0]);
+}
+
+#[test]
+fn it_may_stop_going_sideways_and_begin_again() {
+    let all = element_ref();
+    let mut app = Headless::new(VIEW[0], VIEW[1], 1.0, move || {
+        column().fill().reference(all)
+    });
+    let look = |goes_both_ways: bool| -> Element {
+        let list = scroll().size(200.0, 100.0).scroll_indicator(BLUE);
+        if goes_both_ways {
+            list.both_ways()
+        } else {
+            list
+        }
+    };
+    let (list, inside) = (
+        Node::new(look(true)),
+        Node::new(column().size(600.0, 500.0).shrink(0.0)),
+    );
+    list.append(inside);
+    all.node().expect("it is mounted").append(list);
+    app.settle();
+    let at = || {
+        let frame = inside.frame().expect("it is there");
+        [frame.x, frame.y]
+    };
+    swipe(&mut app, [150.0, 90.0], [-100.0, -80.0]);
+    app.settle();
+    let [across, down] = at();
+    assert!(across < -90.0 && down < -70.0);
+    assert_eq!(thumbs(app.scene()).len(), 2);
+
+    list.describe(look(false));
+    assert_eq!(at(), [0.0, down]);
+    app.settle();
+    assert_eq!(at(), [0.0, down]);
+    assert_eq!(thumbs(app.scene()).len(), 1);
+    swipe(&mut app, [150.0, 90.0], [-100.0, 0.0]);
+    app.settle();
+    assert_eq!(at(), [0.0, down]);
+
+    list.describe(look(true));
+    app.settle();
+    assert_eq!(at(), [0.0, down]);
+    assert_eq!(thumbs(app.scene()).len(), 2);
+    swipe(&mut app, [150.0, 90.0], [-100.0, 0.0]);
+    app.settle();
+    assert!(at()[0] < -90.0);
+}

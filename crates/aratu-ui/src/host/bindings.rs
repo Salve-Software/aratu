@@ -1,5 +1,6 @@
 //! The effects that update nodes when the signals of their properties change.
 
+use aratu_layout::Axis;
 use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
@@ -37,7 +38,7 @@ pub(super) enum Binding {
     Shadow((usize, usize), Box<dyn Fn() -> Shadow>),
     Material(usize, Box<dyn Fn() -> Material>),
     Focus(usize, Signal<bool>),
-    Position(usize, Signal<f64>),
+    Position(usize, Axis, Signal<f64>),
     Anchor(usize, Box<dyn Fn() -> Option<Anchor>>),
     Locked(usize, Box<dyn Fn() -> bool>),
     ContentInsets(usize, Box<dyn Fn() -> Insets>),
@@ -145,7 +146,7 @@ impl Binding {
     pub(super) fn pane(&self) -> Option<usize> {
         match self {
             Self::Rows(pane, ..)
-            | Self::Position(pane, _)
+            | Self::Position(pane, ..)
             | Self::Anchor(pane, _)
             | Self::Locked(pane, _)
             | Self::ContentInsets(pane, _)
@@ -294,7 +295,7 @@ fn bind_one(binding: Binding) -> Effect {
                     row_kinds::follow_kinds(pane, kinds);
                 }
             }),
-            Binding::Position(pane, position) => bind_position(pane, position),
+            Binding::Position(pane, axis, position) => bind_position(pane, axis, position),
             Binding::Anchor(pane, read) => effect(move || {
                 let anchor = read();
                 with(|host| host.ask_anchor(pane, anchor));
@@ -343,20 +344,24 @@ fn bind_selection(node: usize, selection: Signal<Selection>) -> Effect {
     })
 }
 
-fn bind_position(pane: usize, position: Signal<f64>) -> Effect {
+fn bind_position(pane: usize, axis: Axis, position: Signal<f64>) -> Effect {
     let mut is_open = false;
     let tie = effect(move || {
         let to = position.get();
         with(|host| {
             host.end_glide(pane);
             if std::mem::replace(&mut is_open, true) {
-                host.scroll_to(pane, to);
+                host.scroll_to(pane, axis, to);
             } else {
-                host.open_at(pane, to);
+                host.open_at(pane, axis, to);
             }
         });
     });
-    with(|host| host.panes[pane].way.position_effect = Some(tie));
+    with(|host| {
+        if let Some(way) = host.panes[pane].way_along_mut(axis) {
+            way.position_effect = Some(tie);
+        }
+    });
     tie
 }
 

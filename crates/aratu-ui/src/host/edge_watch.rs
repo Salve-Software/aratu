@@ -39,7 +39,7 @@ impl Host {
             if pane.watches.is_empty() {
                 continue;
             }
-            let (scrolled, _) = self.scroll_range(index, Duration::ZERO);
+            let (scrolled, _) = self.scroll_range(index, &pane.way, Duration::ZERO);
             let near = |watch: &EdgeWatch| (watch.is_near, pane.is_near(watch, scrolled));
             told.extend(pane.watches.iter().map(near));
         }
@@ -58,6 +58,6 @@ impl Host {
             let mut told = told.iter();
             told.any(|(watch, was_near)| pane.is_near(watch, scrolled) != *was_near)
         };
-        glide.first_time_after(now, changes)
+        glide.first_time_after(now, pane.way.axis, changes)
     }
 }

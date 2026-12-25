@@ -254,7 +254,7 @@ impl Host {
         let insides: Vec<usize> = fields.filter_map(|field| field.inside).collect();
         for inside in insides {
             if let Some(pane) = self.panes.of_node.get(inside) {
-                self.scroll_to(pane, 0.0);
+                self.scroll_to(pane, self.panes[pane].way.axis, 0.0);
             }
         }
     }

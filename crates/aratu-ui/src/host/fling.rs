@@ -15,14 +15,13 @@ pub(super) struct Fling {
 }
 
 impl Fling {
-    pub(super) fn new(velocity: f32) -> Option<Self> {
-        if !velocity.is_finite() || velocity == 0.0 {
+    pub(super) fn new(velocity: f32, speed: f32) -> Option<Self> {
+        if !(velocity.is_finite() && speed.is_finite()) || velocity == 0.0 {
             return None;
         }
 
-        let velocity = f64::from(velocity);
-        let duration =
-            (INFLECTION * velocity.abs() / RESISTANCE).powf(1.0 / (DECELERATION_RATE - 1.0));
+        let (velocity, speed) = (f64::from(velocity), f64::from(speed));
+        let duration = (INFLECTION * speed / RESISTANCE).powf(1.0 / (DECELERATION_RATE - 1.0));
         let distance = INFLECTION * velocity * duration;
         if distance.abs() > f64::from(f32::MAX) {
             return None;
@@ -92,16 +91,16 @@ mod tests {
 
     #[test]
     fn a_thousand_point_fling_runs_for_the_expected_duration() {
-        let fling = Fling::new(1000.0).expect("finite fling");
+        let fling = Fling::new(1000.0, 1000.0).expect("finite fling");
         assert!((fling.duration - 0.55518).abs() < 1e-5);
         assert!((fling.distance - 194.314).abs() < 1e-3);
     }
 
     #[test]
     fn a_dropped_frame_reaches_the_same_position_as_small_steps() {
-        let mut single = Fling::new(2200.0).expect("finite fling");
+        let mut single = Fling::new(2200.0, 2200.0).expect("finite fling");
         let (direct, velocity, running) = single.advance(0.25);
-        let mut stepped = Fling::new(2200.0).expect("finite fling");
+        let mut stepped = Fling::new(2200.0, 2200.0).expect("finite fling");
         let traveled: f32 = (0..16)
             .map(|_| {
                 let (delta, _, moving) = stepped.advance(1.0 / 64.0);
@@ -115,9 +114,21 @@ mod tests {
     }
 
     #[test]
+    fn a_fling_both_ways_goes_on_in_its_direction() {
+        let [across, down] = [600.0_f32, 800.0].map(|part| Fling::new(part, 1000.0));
+        let (mut across, mut down) = (across.expect("a fling"), down.expect("a fling"));
+        assert_eq!(across.duration, down.duration);
+        assert!((across.distance.hypot(down.distance) - 194.314).abs() < 1e-3);
+        for _ in 0..40 {
+            let [(x, ..), (y, ..)] = [&mut across, &mut down].map(|part| part.advance(1.0 / 60.0));
+            assert!((x * 4.0 - y * 3.0).abs() < 1e-3, "{x} {y}");
+        }
+    }
+
+    #[test]
     fn a_negative_fling_has_the_mirrored_trajectory_and_stops_at_its_target() {
-        let mut forward = Fling::new(1000.0).expect("finite fling");
-        let mut backward = Fling::new(-1000.0).expect("finite reverse fling");
+        let mut forward = Fling::new(1000.0, 1000.0).expect("finite fling");
+        let mut backward = Fling::new(-1000.0, 1000.0).expect("finite reverse fling");
         let (delta, velocity, running) = forward.advance(0.2);
         assert_eq!(backward.advance(0.2), (-delta, -velocity, running));
         let (last, speed, running) = backward.advance(1.0);

@@ -3,8 +3,10 @@
 use aratu_layout::Axis;
 use aratu_scene::{Rect, Scene, ScrollView, Transform};
 
+use super::indicator::place_thumb;
 use super::nodes::NodeRef;
 use super::panes::Pane;
+use super::way::{BOTH_AXES, Way};
 use super::{Host, with};
 use crate::element::lists::KeyboardDismiss;
 
@@ -35,8 +37,9 @@ impl Host {
                     scene[layer].place(place);
                 }
             }
-            if let (Some(thumb), Some(viewport)) = (&pane.way.indicator, viewport) {
-                thumb.place(scene, pane, viewport, scale);
+            if let Some(viewport) = viewport {
+                let with_thumb = pane.ways().filter(|way| way.indicator.is_some());
+                with_thumb.for_each(|way| place_thumb(scene, (pane, way), viewport, scale));
             }
         }
     }
@@ -45,11 +48,8 @@ impl Host {
     fn scroll_view_around(&self, mut pane: usize) -> Option<ScrollView> {
         while pane != 0 {
             let current = &self.panes[pane];
-            let scrolls =
-                current.node.is_some() && !current.only_clips && current.way.travel.is_any();
-            if let Some(base) = current.layers.first.filter(|_| scrolls) {
-                let is_sideways = current.way.axis == Axis::Horizontal;
-                let scrolls = [is_sideways, !is_sideways];
+            let scrolls = current.scrolls();
+            if let Some(base) = current.layers.first.filter(|_| scrolls != [false; 2]) {
                 return Some(ScrollView { base, scrolls });
             }
             pane = current.parent;
@@ -147,13 +147,10 @@ impl Host {
 
         let pane = &mut self.panes[index];
         pane.total_opacity = opacity * pane.shown_opacity();
-        pane.way.keep_within_ends();
-        let scrolled = pane.way.scrolled - pane.way.base + pane.overscroll();
-        let distance = to_edge(scrolled, scale, at_rest);
-        pane.origin = match pane.way.axis {
-            Axis::Horizontal => [shift[0] - distance, shift[1]],
-            Axis::Vertical => [shift[0], shift[1] - distance],
-        };
+        pane.ways_mut().for_each(Way::keep_within_ends);
+        let gone = pane.shift_of_content();
+        let [across, down] = gone.map(|by| to_edge(by, scale, at_rest));
+        pane.origin = [shift[0] - across, shift[1] - down];
         pane.clip = Some(clip.map_or(own, |outer| own.within(&outer)));
         pane.transform = transform;
         shown
@@ -184,19 +181,30 @@ impl Host {
     }
 
     // Content that all fits has nowhere to go, but may still be pulled, or take the keyboard along.
-    pub(super) fn takes_drags(&self, index: usize) -> bool {
+    pub(super) fn takes_drags_along(&self, index: usize, axis: Axis) -> bool {
         let pane = &self.panes[index];
-        let takes_keyboard = self.keyboard_dismiss(index) != KeyboardDismiss::Never;
-        !pane.is_locked && (pane.way.travel.is_any() || pane.pull.is_some() || takes_keyboard)
+        let Some(way) = pane.way_along(axis).filter(|_| !pane.is_locked) else {
+            return false;
+        };
+        let is_first = axis == pane.way.axis;
+        let takes_more = || {
+            let takes_keyboard = self.keyboard_dismiss(index) != KeyboardDismiss::Never;
+            pane.pull.is_some() || takes_keyboard
+        };
+        way.travel.is_any() || is_first && takes_more()
+    }
+
+    pub(super) fn takes_drags(&self, index: usize) -> bool {
+        let mut axes = BOTH_AXES.into_iter();
+        axes.any(|axis| self.takes_drags_along(index, axis))
     }
 
     pub(super) fn scrollable_along(&self, mut pane: usize, axis: Axis) -> Option<usize> {
         while pane != 0 {
-            let current = &self.panes[pane];
-            if current.way.axis == axis && self.takes_drags(pane) {
+            if self.takes_drags_along(pane, axis) {
                 return Some(pane);
             }
-            pane = current.parent;
+            pane = self.panes[pane].parent;
         }
         None
     }

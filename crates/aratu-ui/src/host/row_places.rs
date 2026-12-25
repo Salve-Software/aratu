@@ -92,7 +92,7 @@ pub(crate) fn scroll_rows(list: ElementRef, by: f32) -> bool {
     };
     with(|host| {
         let pane = host.scroller_of(list);
-        pane.is_some_and(|pane| host.scroll(pane, by))
+        pane.is_some_and(|pane| host.scroll(pane, host.panes[pane].way.axis, by))
     })
 }
 

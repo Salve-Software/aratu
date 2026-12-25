@@ -40,7 +40,7 @@ impl Host {
         let index = self.scroller_of(target)?;
         let pane = &self.panes[index];
         let told = pane.pull.as_ref()?.told;
-        let whole_view = f64::from(self.viewport_axis(index));
+        let whole_view = f64::from(self.viewport_along(index, pane.way.axis));
         let can_pull = pane.way.scrolled <= pane.way.travel.least && told.is_alive();
         can_pull.then(|| (told, compress(whole_view, whole_view) as f32))
     }
@@ -63,7 +63,10 @@ impl Host {
         let pane = &self.panes[index];
         let distance = match (&pane.way.elastic, &pane.pull) {
             (Some(elastic), _) => (-elastic.offset()).max(0.0),
-            (None, Some(pull)) => compress(pull.by, f64::from(self.viewport_axis(index))),
+            (None, Some(pull)) => compress(
+                pull.by,
+                f64::from(self.viewport_along(index, pane.way.axis)),
+            ),
             (None, None) => 0.0,
         };
         distance as f32

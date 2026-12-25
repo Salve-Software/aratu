@@ -32,7 +32,7 @@ struct PanePath {
     is_seen: bool,
     placements: Vec<Placement>,
     stretched: [Vec<Placement>; 2],
-    indicator: Vec<Placement>,
+    thumbs: [Vec<Placement>; 2],
 }
 
 #[derive(Default)]
@@ -121,7 +121,7 @@ impl Host {
                     is_seen: true,
                     placements: Vec::new(),
                     stretched: Default::default(),
-                    indicator: Vec::new(),
+                    thumbs: Default::default(),
                 });
             }
         }
@@ -149,10 +149,13 @@ impl Host {
             for (all, place) in path.stretched.iter_mut().zip(stretched) {
                 all.extend(place.map(|(_, place)| place));
             }
-            if let (Some(indicator), Some(viewport)) = (&pane.way.indicator, viewport) {
-                indicator.follow(pane, now);
-                path.indicator
-                    .push(indicator.placement(pane, viewport, scale));
+            let Some(viewport) = viewport else { continue };
+            for way in pane.ways() {
+                if let Some(thumb) = &way.indicator {
+                    thumb.follow((pane, way), now);
+                    let place = thumb.placement((pane, way), viewport, scale);
+                    path.thumbs[way.axis as usize].push(place);
+                }
             }
         }
     }
@@ -220,8 +223,11 @@ impl Host {
                     send(layer, places, path.is_seen);
                 }
             }
-            if let Some(indicator) = &pane.way.indicator {
-                send(indicator.layer, &path.indicator, path.is_seen);
+            for way in pane.ways() {
+                if let Some(thumb) = &way.indicator {
+                    let places = &path.thumbs[way.axis as usize];
+                    send(thumb.layer, places, path.is_seen);
+                }
             }
         }
         self.pending.scroll = false;
@@ -242,15 +248,15 @@ fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPan
         readers.extend(signal.readers()?);
     }
     for pane in scrolling {
-        let (position, tie) = with(|host| {
-            (
-                host.panes[*pane].way.position,
-                host.panes[*pane].way.position_effect,
-            )
+        let told: Vec<(Signal<f64>, Option<Effect>)> = with(|host| {
+            let ways = host.panes[*pane].ways();
+            let told = ways.filter_map(|way| Some((way.position?, way.position_effect)));
+            told.collect()
         });
-        let Some(position) = position else { continue };
-        let others = position.readers()?.into_iter();
-        readers.extend(others.filter(|reader| Some(*reader) != tie));
+        for (position, tie) in told {
+            let others = position.readers()?.into_iter();
+            readers.extend(others.filter(|reader| Some(*reader) != tie));
+        }
     }
     let mut moving: Vec<MovingPane> = Vec::new();
     for reader in readers {

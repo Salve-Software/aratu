@@ -113,7 +113,9 @@ impl Host {
         let scrollers = self.panes.scrollers.iter().copied();
         let inside: Vec<usize> = scrollers.filter(|it| self.is_part_of(*it, pane)).collect();
         for scroller in inside {
-            self.panes[scroller].way.momentum.stop();
+            for way in self.panes[scroller].ways_mut() {
+                way.momentum.stop();
+            }
             self.end_glide(scroller);
             self.cancel_drags_in(scroller);
         }

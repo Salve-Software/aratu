@@ -10,6 +10,7 @@ use super::elastic::Elastic;
 use super::nodes::ROOT;
 use super::panes::{BoxTransform, Seal};
 use super::pull::Pull;
+use super::way::Way;
 use super::{Host, with};
 use crate::Insets;
 use crate::element::Element;
@@ -216,8 +217,8 @@ impl Host {
             if let Some(rows) = scroll.rows {
                 self.add_rows(scene, (inside, node), rows, bindings);
             }
-            if let Some(color) = scroll.indicator {
-                self.add_indicator(scene, inside, color);
+            if scroll.indicator.is_some() {
+                self.renew_indicators(scene, inside, scroll.indicator);
             }
         }
         if let Some(EachSpec { list }) = keyed {
@@ -237,6 +238,15 @@ impl Host {
         bindings.extend(read.map(|read| Binding::Locked(pane, read)));
         let inside = &mut self.panes[pane];
         inside.way.axis = spec.axis;
+        if spec.goes_both_ways {
+            let new = || Box::new(Way::new(spec.axis.other()));
+            let across = inside.across.get_or_insert_with(new);
+            across.elastic = spec.elastic.then(Elastic::default);
+            across.paged = spec.paged;
+            across.position = spec.position_across;
+        } else {
+            inside.across = None;
+        }
         inside.only_clips = spec.only_clips;
         inside.culls &= spec.rows.is_none();
         inside.way.elastic = spec.elastic.then(Elastic::default);
@@ -250,8 +260,12 @@ impl Host {
         let (insets, read) = insets.split(Insets::default());
         self.set_content_insets(pane, insets);
         bindings.extend(read.map(|read| Binding::ContentInsets(pane, read)));
-        let position = spec.position.map(|to| Binding::Position(pane, to));
-        bindings.extend(position);
+        let told = [
+            (spec.axis, spec.position),
+            (spec.axis.other(), spec.position_across),
+        ];
+        let told = told.into_iter().filter_map(|(axis, to)| Some((axis, to?)));
+        bindings.extend(told.map(|(axis, to)| Binding::Position(pane, axis, to)));
     }
 
     fn add_motion(

@@ -278,7 +278,7 @@ impl Host {
         let Some(index) = self.scroller_of(target) else {
             return;
         };
-        let page = f64::from(self.open_view(index) * PAGE_FRACTION);
+        let page = f64::from(self.open_view(index, &self.panes[index].way) * PAGE_FRACTION);
         let by = if on { page } else { -page };
         self.scroll_element_to(target, self.panes[index].way.scrolled + by);
     }

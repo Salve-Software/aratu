@@ -8,6 +8,7 @@ use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Trac
 
 use super::flush::snap;
 use super::panes::Pane;
+use super::way::{BOTH_AXES, Way};
 use super::{Host, with};
 use crate::clock;
 
@@ -43,9 +44,10 @@ impl Indicator {
         scene[self.layer].quads.set_style(self.quad, style);
     }
 
-    pub(super) fn follow(&self, pane: &Pane, now: Instant) {
-        let scrolled = Some(pane.way.scrolled + pane.overscroll());
-        if pane.way.travel.is_any() && self.scrolled.get() != scrolled {
+    pub(super) fn follow(&self, (pane, way): (&Pane, &Way), now: Instant) {
+        let shift = pane.shift_of_content()[way.axis as usize];
+        let scrolled = Some(way.base + shift);
+        if way.travel.is_any() && self.scrolled.get() != scrolled {
             let first = self.scrolled.replace(scrolled).is_none();
             let stay = if first {
                 INITIAL_DURATION
@@ -69,21 +71,13 @@ impl Indicator {
         scene.play_track(self.layer, Track::new(now, FADE_DURATION, [place, gone]));
     }
 
-    pub(super) fn place(&self, scene: &mut Scene, pane: &Pane, viewport: Rect, scale: f32) {
-        self.follow(pane, clock::now());
-        let place = self.placement(pane, viewport, scale);
-        let layer = &mut scene[self.layer];
-        if layer.track().is_none() || layer.placement() != place {
-            layer.place(place);
-        }
-        let rect = thumb_of(pane, viewport);
-        layer
-            .quads
-            .set_rect(self.quad, snap(rect.at(0.0, 0.0), scale));
-    }
-
-    pub(super) fn placement(&self, pane: &Pane, viewport: Rect, scale: f32) -> Placement {
-        let rect = thumb_of(pane, viewport);
+    pub(super) fn placement(
+        &self,
+        (pane, way): (&Pane, &Way),
+        viewport: Rect,
+        scale: f32,
+    ) -> Placement {
+        let rect = thumb_of(pane, way, viewport);
         let edge = |value: f32| (value * scale).round() / scale;
         let place = pane.placement([0.0, 0.0]);
         Placement {
@@ -94,28 +88,60 @@ impl Indicator {
     }
 }
 
+pub(super) fn place_thumb(
+    scene: &mut Scene,
+    (pane, way): (&Pane, &Way),
+    viewport: Rect,
+    scale: f32,
+) {
+    let Some(thumb) = &way.indicator else {
+        return;
+    };
+    thumb.follow((pane, way), clock::now());
+    let place = thumb.placement((pane, way), viewport, scale);
+    let layer = &mut scene[thumb.layer];
+    if layer.track().is_none() || layer.placement() != place {
+        layer.place(place);
+    }
+    let rect = thumb_of(pane, way, viewport).at(0.0, 0.0);
+    layer.quads.set_rect(thumb.quad, snap(rect, scale));
+}
+
 impl Host {
-    pub(super) fn add_indicator(&mut self, scene: &mut Scene, pane: usize, color: Rgba) {
-        let layer = self.insert_layer_over(scene, pane);
-        self.give_layer(layer, pane);
-        self.panes[pane].way.indicator = Some(Indicator::new(scene, layer, color));
+    pub(super) fn renew_indicators(&mut self, scene: &mut Scene, pane: usize, color: Option<Rgba>) {
+        let Some(color) = color else {
+            return self.remove_indicators(scene, pane);
+        };
+        for axis in BOTH_AXES {
+            let Some(way) = self.panes[pane].way_along(axis) else {
+                continue;
+            };
+            if let Some(thumb) = &way.indicator {
+                thumb.recolor(scene, color);
+                continue;
+            }
+            let layer = self.insert_layer_over(scene, pane);
+            self.give_layer(layer, pane);
+            let thumb = Indicator::new(scene, layer, color);
+            if let Some(way) = self.panes[pane].way_along_mut(axis) {
+                way.indicator = Some(thumb);
+            }
+        }
     }
 
-    pub(super) fn renew_indicator(&mut self, scene: &mut Scene, pane: usize, color: Option<Rgba>) {
-        match (&self.panes[pane].way.indicator, color) {
-            (Some(thumb), Some(color)) => thumb.recolor(scene, color),
-            (None, Some(color)) => self.add_indicator(scene, pane, color),
-            (_, None) => {
-                if let Some(thumb) = self.panes[pane].way.indicator.take() {
-                    self.remove_layer(scene, thumb.layer);
-                }
+    pub(super) fn remove_indicators(&mut self, scene: &mut Scene, pane: usize) {
+        for axis in BOTH_AXES {
+            let way = self.panes[pane].way_along_mut(axis);
+            if let Some(thumb) = way.and_then(|way| way.indicator.take()) {
+                self.remove_layer(scene, thumb.layer);
             }
         }
     }
 
     fn indicators(&self) -> impl Iterator<Item = &Indicator> {
         let panes = self.panes.scrollers.iter();
-        panes.filter_map(|pane| self.panes[*pane].way.indicator.as_ref())
+        let ways = panes.flat_map(|pane| self.panes[*pane].ways());
+        ways.filter_map(|way| way.indicator.as_ref())
     }
 
     pub(super) fn next_indicator_fade(&self) -> Option<Instant> {
@@ -135,20 +161,22 @@ impl Host {
     }
 }
 
-fn thumb_of(pane: &Pane, viewport: Rect) -> Rect {
-    let [before, after] = pane.way.content_insets;
+// Two of them leave the corner where they would meet.
+fn thumb_of(pane: &Pane, way: &Way, viewport: Rect) -> Rect {
+    let [before, mut after] = way.content_insets;
+    if pane
+        .way_along(way.axis.other())
+        .is_some_and(|way| way.travel.is_any())
+    {
+        after += THUMB_WIDTH + THUMB_INSET;
+    }
     let Rect { x, y, w, h } = viewport;
-    let open = match pane.way.axis {
+    let open = match way.axis {
         Axis::Horizontal => Rect::new(x + before, y, w - before - after, h),
         Axis::Vertical => Rect::new(x, y + before, w, h - before - after),
     };
-    let travel = pane.way.travel;
-    thumb_rect(
-        pane.way.axis,
-        open,
-        pane.way.scrolled - travel.least,
-        travel.length(),
-    )
+    let travel = way.travel;
+    thumb_rect(way.axis, open, way.scrolled - travel.least, travel.length())
 }
 
 fn thumb_rect(axis: Axis, viewport: Rect, position: f64, extent: f64) -> Rect {

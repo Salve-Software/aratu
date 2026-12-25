@@ -329,7 +329,7 @@ impl Host {
         if room <= 0.0 || rows.heights.count() == 0 {
             return None;
         }
-        let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
+        let (least, most) = self.scroll_range(index, &pane.way, glide::MOUNT_WINDOW);
         let bar = f64::from(pane.way.content_insets[0]);
         let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
         let Range { start, end } = self.rows_within(index, 0.0)?;
@@ -342,9 +342,10 @@ impl Host {
     }
 
     pub(super) fn rows_within(&self, index: usize, distance: f64) -> Option<Range<usize>> {
-        let rows = self.panes[index].rows.as_ref()?;
+        let pane = &self.panes[index];
+        let rows = pane.rows.as_ref()?;
         let [above, room] = self.start_and_room_of_rows(index)?;
-        let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
+        let (least, most) = self.scroll_range(index, &pane.way, glide::MOUNT_WINDOW);
         let (top, bottom) = (least - above, most - above + room);
         let (start, end) = (rows.heights).visible(top - distance, bottom + distance, rows.gap);
         Some(start..end)

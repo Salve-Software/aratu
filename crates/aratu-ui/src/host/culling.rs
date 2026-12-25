@@ -11,6 +11,7 @@ use super::Host;
 use super::flush::intersection;
 use super::labels::{Label, LabelPlace, Spot};
 use super::panes::Pane;
+use super::way::Way;
 
 const MAX_WHOLE_ROWS: usize = 4;
 const MIN_STRIDE: f32 = 64.0;
@@ -212,20 +213,23 @@ impl Host {
         }
     }
 
-    fn visible_content(&self, index: usize, scrolled: f64) -> Rect {
-        let pane = &self.panes[index];
+    // From the least to the most that the content goes each way.
+    fn visible_between(&self, index: usize, span: impl Fn(&Way) -> (f64, f64)) -> Rect {
         let visible = self.visible_box(index);
-        let by = (scrolled - pane.way.base) as f32;
-        stretched(visible, pane.way.axis, -by, by)
+        self.panes[index].ways().fold(visible, |visible, way| {
+            let (least, most) = span(way);
+            let [least, most] = [least, most].map(|at| (at - way.base) as f32);
+            stretched(visible, way.axis, -least, most)
+        })
     }
 
-    pub(super) fn is_drawn_at(&self, index: usize, scrolled: f64) -> bool {
+    pub(super) fn is_drawn_at(&self, index: usize, shown: impl Fn(&Way) -> f64) -> bool {
         let pane = &self.panes[index];
         let area = pane
             .drawn_area
             .filter(|_| pane.culls && !pane.culled_items.is_empty());
         area.is_none_or(|area| {
-            let visible = self.visible_content(index, scrolled);
+            let visible = self.visible_between(index, |way| (shown(way), shown(way)));
             is_empty(visible) || covers(area, visible)
         })
     }
@@ -248,27 +252,23 @@ impl Host {
             };
             return (pane.drawn_area != Some(wanted)).then_some(wanted);
         }
-        let (least, most) = self.scroll_range(index, GLIDE_LEAD);
-        let (from, to) = (
-            self.visible_content(index, least),
-            self.visible_content(index, most),
-        );
-        let goes_on = pane.way.axis.component(to.x - from.x, to.y - from.y);
-        let visible = stretched(from, pane.way.axis, 0.0, goes_on);
+        let visible = self.visible_between(index, |way| self.scroll_range(index, way, GLIDE_LEAD));
         if is_empty(visible) {
             return (pane.drawn_area != Some(Rect::default())).then(Rect::default);
         }
-        let (ahead, margin) = if pane.way.travel.is_any() {
-            let length = pane.way.axis.component(from.w, from.h);
-            (self.look.along(pane.way.axis), CULL_MARGIN * length)
-        } else {
-            (0.0, 0.0)
-        };
-        let wanted = stretched(visible, pane.way.axis, ahead, ahead);
+        let moving = || pane.ways().filter(|way| way.travel.is_any());
+        let wanted = moving().fold(visible, |wanted, way| {
+            let ahead = self.look.along(way.axis);
+            stretched(wanted, way.axis, ahead, ahead)
+        });
         if pane.drawn_area.is_some_and(|area| covers(area, wanted)) {
             return None;
         }
-        Some(stretched(wanted, pane.way.axis, margin, margin))
+        let view = self.visible_box(index);
+        Some(moving().fold(wanted, |drawn, way| {
+            let margin = CULL_MARGIN * way.axis.component(view.w, view.h);
+            stretched(drawn, way.axis, margin, margin)
+        }))
     }
 
     pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
@@ -314,10 +314,12 @@ impl Host {
         match item {
             CulledItem::Text(label) => overlap(self.labels.spots[label].bounds, area),
             CulledItem::Image(node) => {
-                let ahead = 2.0 * self.look.along(pane.way.axis);
-                let near_sight = (pane.way.axis.component(area.w, area.h) - ahead).max(0.0);
-                let margin = IMAGE_MARGIN * near_sight;
-                let area = stretched(area, pane.way.axis, margin, margin);
+                let area = pane.ways().fold(area, |near, way| {
+                    let ahead = 2.0 * self.look.along(way.axis);
+                    let near_sight = (way.axis.component(area.w, area.h) - ahead).max(0.0);
+                    let margin = IMAGE_MARGIN * near_sight;
+                    stretched(near, way.axis, margin, margin)
+                });
                 let reach = self.reach_of_shape(node);
                 overlap(widened(self.nodes.frames[node], reach), area)
             }

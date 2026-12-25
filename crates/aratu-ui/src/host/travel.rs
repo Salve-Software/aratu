@@ -5,6 +5,7 @@ use aratu_layout::Axis;
 use aratu_scene::Rect;
 
 use super::Host;
+use super::way::{BOTH_AXES, Way};
 use crate::Insets;
 use crate::element::lists::ScrollSpec;
 
@@ -43,29 +44,31 @@ pub(super) fn start_and_length(axis: Axis, rect: Rect) -> [f32; 2] {
 }
 
 impl ScrollSpec {
-    pub(super) fn start(&self) -> (Axis, f64) {
+    pub(super) fn goes_along(&self, axis: Axis) -> bool {
+        !self.only_clips && (axis == self.axis || self.goes_both_ways)
+    }
+
+    pub(super) fn starts_at(&self) -> [f64; 2] {
         let insets = self.content_insets.fixed().unwrap_or_default();
-        let [before, _] = insets_along(self.axis, insets);
-        (self.axis, f64::from(-before))
+        BOTH_AXES.map(|axis| {
+            let [before, _] = insets_along(axis, insets);
+            f64::from(if self.goes_along(axis) { -before } else { 0.0 })
+        })
     }
 }
 
 impl Host {
     pub(super) fn set_content_insets(&mut self, index: usize, insets: Insets) {
         let pane = &mut self.panes[index];
-        let insets = insets_along(pane.way.axis, insets);
-        if pane.way.content_insets == insets {
+        let is_same = |way: &Way| way.content_insets == insets_along(way.axis, insets);
+        if pane.ways().all(is_same) {
             return;
         }
-        let is_at_start = pane.way.scrolled <= pane.way.travel.least;
-        let least = -f64::from(insets[0]);
-        pane.way.content_insets = insets;
-        pane.way.travel = Travel {
-            least,
-            most: pane.way.travel.most.max(least),
-        };
-        if is_at_start {
-            pane.shift_scroll(least - pane.way.scrolled);
+        let by = pane.way.set_insets(insets_along(pane.way.axis, insets));
+        pane.shift_scroll(by);
+        if let Some(across) = &mut pane.across {
+            let by = across.set_insets(insets_along(across.axis, insets));
+            across.scrolled += by;
         }
         pane.needs_travel = true;
         self.pending.scroll = true;
@@ -75,18 +78,31 @@ impl Host {
         if let Some(node) = self.panes[index].node
             && std::mem::take(&mut self.panes[index].needs_travel)
         {
-            self.panes[index].way.travel = self.travel_now(index, node);
+            self.renew_travel(index, node);
         }
     }
 
-    pub(super) fn travel_now(&self, index: usize, node: usize) -> Travel {
+    fn renew_travel(&mut self, index: usize, node: usize) {
+        let pane = &self.panes[index];
+        let travel = |way: &Way| self.travel_now(index, node, way);
+        let (travel, across) = (travel(&pane.way), pane.across.as_deref().map(travel));
+        let pane = &mut self.panes[index];
+        pane.way.travel = travel;
+        if let Some((way, travel)) = pane.across.as_mut().zip(across) {
+            way.travel = travel;
+        }
+    }
+
+    pub(super) fn travel_now(&self, index: usize, node: usize, way: &Way) -> Travel {
         let pane = &self.panes[index];
         if pane.only_clips {
             return Travel::default();
         }
-        let measured = self.measured_overflow(index, node);
-        let overflow = measured.unwrap_or_else(|| self.overflow(node, pane.way.axis));
-        let [before, after] = pane.way.content_insets.map(f64::from);
+        let is_along_rows = way.axis == pane.way.axis;
+        let measured = is_along_rows.then(|| self.measured_overflow(index, node));
+        let overflow = measured.flatten();
+        let overflow = overflow.unwrap_or_else(|| self.overflow(node, way.axis));
+        let [before, after] = way.content_insets.map(f64::from);
         Travel {
             least: -before,
             most: (overflow + after).max(-before),
@@ -109,8 +125,8 @@ impl Host {
     }
 
     // How much of the element shows its content, past what covers it.
-    pub(super) fn open_view(&self, index: usize) -> f32 {
-        let [before, after] = self.panes[index].way.content_insets;
-        (self.viewport_axis(index) - before - after).max(0.0)
+    pub(super) fn open_view(&self, index: usize, way: &Way) -> f32 {
+        let [before, after] = way.content_insets;
+        (self.viewport_along(index, way.axis) - before - after).max(0.0)
     }
 }
