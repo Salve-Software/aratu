@@ -307,6 +307,20 @@ fn a_floating_sheet_is_smaller_below_its_whole_height_and_goes_to_the_edges_ther
 }
 
 #[test]
+fn the_corners_at_the_bottom_of_a_floating_sheet_are_rounder() {
+    let (mut app, _) = floating(&[0.5, 1.0]);
+    app.settle();
+    let layers = app.scene().layers().iter();
+    let boxes = layers.flat_map(|layer| layer.quads.styles());
+    let radii: Vec<_> = boxes.map(|style| style.radii().to_array()).collect();
+    assert!(radii.contains(&[38.0, 38.0, 54.0, 54.0]), "{radii:?}");
+    let layers = app.scene().layers().iter();
+    let mut clips = layers.filter_map(|layer| layer.placement().clip);
+    let is_so = |radius: f32| is_near(radius, 54.0 * 0.96);
+    assert!(clips.any(|clip| clip.round_corners().any(|corner| is_so(corner.radius))));
+}
+
+#[test]
 fn what_is_in_a_floating_sheet_never_goes_under_the_window() {
     let (mut app, stop) = floating(&[0.5, 1.0]);
     app.settle();

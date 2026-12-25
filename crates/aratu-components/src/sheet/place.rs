@@ -10,11 +10,10 @@ impl Rise {
     }
 
     pub(super) fn sunken(&self) -> f32 {
-        let has_corners = self.look.margin > 0.0 && !self.stops.is_empty();
-        if has_corners {
-            self.look.radius * self.wholeness()
-        } else {
+        if self.stops.is_empty() {
             0.0
+        } else {
+            self.look.bottom_radius * self.wholeness()
         }
     }
 

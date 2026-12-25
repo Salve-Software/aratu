@@ -7,6 +7,8 @@ pub struct SheetLook {
     pub scrim: Rgba,
     pub shadow: Option<Shadow>,
     pub radius: f32,
+    /// The radius of the corners at the bottom, which are out of the window at its whole height.
+    pub bottom_radius: f32,
     /// How far it floats from the sides and the bottom of the window, below its whole height.
     pub margin: f32,
     /// How far under the bars of the system it begins at its whole height.
@@ -22,6 +24,7 @@ impl SheetLook {
         scrim: Rgba::new(0, 0, 0, 51),
         shadow: None,
         radius: 38.0,
+        bottom_radius: 54.0,
         margin: 8.0,
         top_margin: 0.0,
         has_handle: false,
@@ -40,6 +43,7 @@ impl Default for SheetLook {
                 spread: 0.0,
             }),
             radius: 24.0,
+            bottom_radius: 0.0,
             margin: 0.0,
             top_margin: 12.0,
             has_handle: true,

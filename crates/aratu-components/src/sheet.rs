@@ -215,13 +215,8 @@ fn open_sheet(
 fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
     let look = dress.look;
     let rise = || Rc::clone(rise);
-    let corners = if look.margin > 0.0 {
-        Corners::ALL
-    } else {
-        Corners::TOP
-    };
     if look.margin > 0.0 {
-        inside = inside.radius(look.radius).corners(corners).clip();
+        inside = round(inside, &look).clip();
     }
     let color = Rc::clone(&dress.background);
     let mut panel = column();
@@ -236,12 +231,10 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
     }
     let (sized, limited, lowered) = (rise(), rise(), rise());
     let (scaled, dragged, dragged_inside) = (rise(), rise(), rise());
-    let panel = panel
+    let panel = round(panel, &look)
         .flex(1.0)
         .max_width(MAX_WIDTH)
         .max_height(move || limited.whole_height() + limited.sunken())
-        .radius(look.radius)
-        .corners(corners)
         .background(move || color())
         .measure(sized.panel)
         .slide({
@@ -251,7 +244,7 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
         .on_pan(PanAxis::Vertical, move |pan| dragged.pan(pan))
         .on_inner_drag(move |drag| dragged_inside.take_inner_drag(drag))
         .child(inside)
-        .children(look.recedes.then(|| shade(rise(), corners)));
+        .children(look.recedes.then(|| shade(rise())));
     let panel = match look.shadow {
         Some(shadow) => panel.shadow(shadow),
         None => panel,
@@ -269,7 +262,12 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
     panel.height(move || sized.height() + sized.sunken())
 }
 
-fn shade(rise: Rc<Rise>, corners: Corners) -> Element {
+fn round(element: Element, look: &SheetLook) -> Element {
+    let element = element.radius(look.radius);
+    element.corner_radius(Corners::BOTTOM, look.bottom_radius)
+}
+
+fn shade(rise: Rc<Rise>) -> Element {
     let is_shaded = {
         let rise = Rc::clone(&rise);
         memo(move || rise.is_shaded() > 0.0)
@@ -277,8 +275,7 @@ fn shade(rise: Rc<Rise>, corners: Corners) -> Element {
     let shade = move || {
         let rise = Rc::clone(&rise);
         let shade = row().fill().background(stack::shade);
-        let shade = shade.radius(rise.look.radius).corners(corners);
-        shade.opacity(move || rise.is_shaded())
+        round(shade, &rise.look).opacity(move || rise.is_shaded())
     };
     show(is_shaded, shade).absolute().inset(0.0)
 }
