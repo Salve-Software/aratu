@@ -41,6 +41,7 @@ final class InsetsController {
     private Insets insets;
     private KeyboardControl control;
     private BackGesture backGesture;
+    private boolean isKeyboardControllable;
     private boolean keyboardVisible;
     private boolean connected;
 
@@ -57,6 +58,7 @@ final class InsetsController {
         });
         window.getDecorView().setWindowInsetsAnimationCallback(new AnimationCallback());
         window.getInsetsController().addOnControllableInsetsChangedListener((bars, types) -> {
+            isKeyboardControllable = (types & WindowInsets.Type.ime()) != 0;
             if (control != null) {
                 control.onControllableTypesChanged();
             }
@@ -89,7 +91,7 @@ final class InsetsController {
         WindowInsets all = window.getDecorView().getRootWindowInsets();
         if (control != null) {
             control.retarget(visible);
-        } else if (window.getInsetsController() == null || all == null
+        } else if (!isKeyboardControllable || all == null
                 || all.isVisible(WindowInsets.Type.ime()) == visible) {
             requestKeyboard(visible);
         } else {
@@ -99,7 +101,7 @@ final class InsetsController {
     }
 
     void holdKeyboard() {
-        if (control == null && keyboardVisible && window.getInsetsController() != null) {
+        if (control == null && keyboardVisible && isKeyboardControllable) {
             control = new KeyboardControl(true, true);
             control.isHeld = true;
             control.acquire();

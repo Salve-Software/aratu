@@ -52,6 +52,13 @@ time.
 whole way is told as it sets off, its curve and its start. A frame is drawn for where the keyboard
 will be, held, and shown as the system reports that it got there.
 
+So it goes with a keyboard that the window does not control yet, as when a field gets the focus
+while the app opens. Android 17 does not answer a request to move one, with a yes or a no, and shows
+it by itself later. The activity asks for control only once an `OnControllableInsetsChangedListener`
+tells that the window has it, and otherwise for the keyboard to be shown or hidden. Before, it
+waited for the answer from then on: the back key did not hide the keyboard, and one that came up in
+two steps ended over the field.
+
 The system lets go of a hidden keyboard's surface some half a second after it is gone. If the app is
 bringing it back by then, the one it holds is replaced by another with no word: all stands still
 until that one is in hand.

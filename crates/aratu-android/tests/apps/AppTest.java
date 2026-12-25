@@ -51,10 +51,14 @@ abstract class AppTest extends Instrumentation {
     }
 
     protected void openApp() {
+        startApp();
+        SystemClock.sleep(REPLACEMENT_MILLIS);
+    }
+
+    protected void startApp() {
         getContext().startActivity(new Intent()
                 .setClassName(app, "dev.aratu.AratuActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-        SystemClock.sleep(REPLACEMENT_MILLIS);
     }
 
     protected static String textOf(AccessibilityNodeInfo node) {
