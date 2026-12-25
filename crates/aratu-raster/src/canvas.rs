@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::blend::{over, scaled};
+use crate::blend::{scaled, texel_over};
 
 /// Rows of RGBA pixels with premultiplied alpha, red in the lowest byte.
 pub trait Surface {
@@ -158,7 +158,7 @@ impl<'a> Canvas<'a> {
         let rows = pixels.chunks_exact(area.across.len());
         for (y, row) in area.down.clone().zip(rows) {
             for (pixel, color) in self.row(y, &area.across).iter_mut().zip(row) {
-                *pixel = over(*pixel, scaled(*color, opacity));
+                *pixel = texel_over(*pixel, scaled(*color, opacity));
             }
         }
     }
@@ -166,5 +166,24 @@ impl<'a> Canvas<'a> {
     pub(crate) fn row(&mut self, y: i32, across: &Range<i32>) -> &mut [u32] {
         let start = y as usize * self.stride;
         &mut self.pixels[start + across.start as usize..start + across.end as usize]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::blend::packed;
+
+    #[test]
+    fn a_drawing_with_more_color_than_alpha_adds_up_to_white_at_most() {
+        let mut below = Bitmap::new(2, 1);
+        below.pixels.fill(packed([200, 0, 0, 255]));
+        let area = Area::new([0, 0], [2, 1]);
+        let bright = packed([250, 0, 250, 40]);
+        Canvas::new(&mut below).draw(&area, &[bright, 0], 0.9);
+        let [r, g, b, a] = below.pixels[0].to_le_bytes();
+        assert_eq!([r, g, a], [255, 0, 255]);
+        assert!((220..230).contains(&b), "{b}");
+        assert_eq!(below.pixels[1], packed([200, 0, 0, 255]));
     }
 }
