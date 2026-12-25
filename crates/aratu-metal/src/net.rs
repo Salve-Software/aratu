@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
-use aratu_net::{Error, Headers, Receive, Request, RequestHandle};
+use aratu_net::{Error, Receive, Request, RequestHandle, Response};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, ProtocolObject};
@@ -65,8 +65,7 @@ define_class!(
             if let Some(receiver) = &mut *self.receiver()
                 && let Some(response) = response.downcast_ref::<NSHTTPURLResponse>()
             {
-                let status = u16::try_from(response.statusCode()).unwrap_or(0);
-                receiver.head(status, headers_of(response));
+                receiver.head(head_of(response));
             }
             answer.call((NSURLSessionResponseDisposition::Allow,));
         }
@@ -153,13 +152,19 @@ fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     Some(url_request)
 }
 
-fn headers_of(response: &NSHTTPURLResponse) -> Headers {
+fn head_of(response: &NSHTTPURLResponse) -> Response {
+    let url = response.URL().and_then(|url| url.absoluteString());
     let (names, values) = response.allHeaderFields().to_vecs();
     let headers = names.iter().zip(&values).filter_map(|(name, value)| {
         let [name, value] = [name, value].map(|text| text.downcast_ref::<NSString>());
         Some((name?.to_string(), value?.to_string()))
     });
-    headers.collect()
+    Response {
+        status: u16::try_from(response.statusCode()).unwrap_or(0),
+        url: url.map_or_else(String::new, |url| url.to_string()),
+        headers: headers.collect(),
+        body: Vec::new(),
+    }
 }
 
 fn to_error(error: &NSError) -> Error {

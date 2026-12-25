@@ -3,7 +3,7 @@
 mod registry;
 pub mod websocket;
 
-use aratu_net::{Error, Headers, Receive, Request, RequestHandle};
+use aratu_net::{Error, Receive, Request, RequestHandle, Response};
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
 use jni::sys::{jint, jlong};
 use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
@@ -14,7 +14,7 @@ use crate::activity::NativeClass;
 static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClient"), || {
     const NATIVES: [NativeMethod; 3] = [
         native_method! {
-            static fn head_arrived(id: jlong, status: jint, headers: JString[]),
+            static fn head_arrived(id: jlong, status: jint, url: JString, headers: JString[]),
         },
         native_method! {
             static fn body_arrived(id: jlong, buffer: jbyte[], count: jint),
@@ -119,6 +119,7 @@ fn head_arrived<'local>(
     _class: JClass<'local>,
     id: jlong,
     status: jint,
+    url: JString<'local>,
     headers: JObjectArray<'local, JString<'local>>,
 ) -> jni::errors::Result<()> {
     let mut words = Vec::new();
@@ -128,9 +129,13 @@ fn head_arrived<'local>(
         env.delete_local_ref(word);
     }
     let mut words = words.into_iter();
-    let headers: Headers = std::iter::from_fn(|| words.next().zip(words.next())).collect();
-    let status = u16::try_from(status).unwrap_or(0);
-    RECEIVERS.with(id, |receiver| receiver.head(status, headers));
+    let response = Response {
+        status: u16::try_from(status).unwrap_or(0),
+        url: url.try_to_string(env)?,
+        headers: std::iter::from_fn(|| words.next().zip(words.next())).collect(),
+        body: Vec::new(),
+    };
+    RECEIVERS.with(id, |receiver| receiver.head(response));
     Ok(())
 }
 

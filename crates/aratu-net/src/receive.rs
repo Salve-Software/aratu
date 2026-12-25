@@ -3,14 +3,14 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use crate::response::{Headers, find_header};
 use crate::{Error, Response, Result};
 
 const LARGEST_RESERVE: usize = 64 << 20;
 
 /// Receives a response as it arrives, on any thread. It is dropped when the request is cancelled.
 pub trait Receive: Send {
-    fn head(&mut self, status: u16, headers: Headers);
+    /// Receives the response with an empty body.
+    fn head(&mut self, response: Response);
 
     /// Receives the next bytes of the body, decompressed.
     fn data(&mut self, bytes: &[u8]);
@@ -36,14 +36,11 @@ pub fn collect(callback: Callback) -> Box<dyn Receive> {
 }
 
 impl Receive for Collector {
-    fn head(&mut self, status: u16, headers: Headers) {
-        let length = find_header(&headers, "Content-Length").and_then(|text| text.parse().ok());
-        let body = Vec::with_capacity(length.unwrap_or(0).min(LARGEST_RESERVE));
-        self.response = Response {
-            status,
-            headers,
-            body,
-        };
+    fn head(&mut self, response: Response) {
+        let length = response.header("Content-Length");
+        let length = length.and_then(|text| text.parse().ok()).unwrap_or(0);
+        self.response = response;
+        self.response.body.reserve(length.min(LARGEST_RESERVE));
     }
 
     fn data(&mut self, bytes: &[u8]) {
@@ -109,13 +106,9 @@ pub fn save(target: PathBuf, callback: Callback) -> Box<dyn Receive> {
 }
 
 impl Receive for Download {
-    fn head(&mut self, status: u16, headers: Headers) {
-        self.refusal.response = Response {
-            status,
-            headers,
-            body: Vec::new(),
-        };
-        let is_ok = self.refusal.response.is_ok();
+    fn head(&mut self, response: Response) {
+        let is_ok = response.is_ok();
+        self.refusal.response = response;
         self.file = is_ok.then(|| PartialFile::beside(&self.target));
     }
 
@@ -152,6 +145,13 @@ mod tests {
         (Box::new(callback), results)
     }
 
+    fn head(status: u16) -> Response {
+        Response {
+            status,
+            ..Response::default()
+        }
+    }
+
     fn directory(name: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("aratu-net-{name}-{}", std::process::id()));
         fs::create_dir_all(&path).expect("a directory");
@@ -168,7 +168,10 @@ mod tests {
     fn the_parts_of_a_body_are_joined() {
         let (callback, results) = callback();
         let mut receiver = collect(callback);
-        receiver.head(200, vec![("content-length".into(), "7".into())]);
+        receiver.head(Response {
+            headers: vec![("content-length".into(), "7".into())],
+            ..head(200)
+        });
         receiver.data(b"low ");
         receiver.data(b"six");
         receiver.end(Ok(()));
@@ -182,7 +185,7 @@ mod tests {
         let target = directory.join("tides.txt");
         let (callback, results) = callback();
         let mut receiver = save(target.clone(), callback);
-        receiver.head(200, Headers::new());
+        receiver.head(head(200));
         receiver.data(b"low ");
         assert!(!target.exists());
         receiver.data(b"six");
@@ -202,7 +205,7 @@ mod tests {
         for is_cancelled in [false, true] {
             let (callback, results) = callback();
             let mut receiver = save(target.clone(), callback);
-            receiver.head(200, Headers::new());
+            receiver.head(head(200));
             receiver.data(b"low ");
             if is_cancelled {
                 drop(receiver);
@@ -220,7 +223,7 @@ mod tests {
         let directory = directory("refused");
         let (callback, results) = callback();
         let mut receiver = save(directory.join("tides.txt"), callback);
-        receiver.head(404, Headers::new());
+        receiver.head(head(404));
         receiver.data(b"nothing here");
         receiver.end(Ok(()));
         let response = results.recv().expect("a result").expect("a response");
@@ -236,7 +239,7 @@ mod tests {
     fn a_file_that_cannot_be_written_is_an_error() {
         let (callback, results) = callback();
         let mut receiver = save("/nowhere/at/all/tides.txt".into(), callback);
-        receiver.head(200, Headers::new());
+        receiver.head(head(200));
         receiver.data(b"low six");
         receiver.end(Ok(()));
         let result = results.recv().expect("a result");

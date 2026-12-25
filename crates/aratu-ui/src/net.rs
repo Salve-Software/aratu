@@ -37,9 +37,13 @@ pub(crate) fn send(request: Request, mut receiver: Box<dyn Receive>) -> RequestH
         None if clock::is_overridden() => Err(Error::Unreachable),
         None => return aratu_shell::http()(request, receiver),
     };
-    let end = result.map(|response| {
-        receiver.head(response.status, response.headers);
-        receiver.data(&response.body);
+    let end = result.map(|mut response| {
+        let body = std::mem::take(&mut response.body);
+        if response.url.is_empty() {
+            response.url = request.url;
+        }
+        receiver.head(response);
+        receiver.data(&body);
     });
     receiver.end(end);
     RequestHandle::done()

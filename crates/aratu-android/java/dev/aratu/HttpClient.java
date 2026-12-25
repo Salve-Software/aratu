@@ -55,7 +55,7 @@ final class HttpClient {
         }
     }
 
-    private static native void headArrived(long id, int status, String[] headers);
+    private static native void headArrived(long id, int status, String url, String[] headers);
 
     private static native void bodyArrived(long id, byte[] buffer, int count);
 
@@ -107,7 +107,7 @@ final class HttpClient {
                 for (int count = 0; count < MAX_REDIRECTS && followRedirect(response); count++) {
                     response = request();
                 }
-                headArrived(id, response.getResponseCode(), headersOf(response));
+                headArrived(id, response.getResponseCode(), url, headersOf(response));
                 readBody(response, (buffer, count) -> bodyArrived(id, buffer, count));
                 end(NetworkErrors.NONE, "");
             } catch (IOException | IllegalArgumentException | SecurityException exception) {

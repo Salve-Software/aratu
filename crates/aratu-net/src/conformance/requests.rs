@@ -4,9 +4,7 @@ use std::time::Duration;
 
 use super::TIMEOUT;
 use super::server::{LARGE, Server};
-use crate::{
-    Error, Headers, Method, Receive, Request, RequestHandle, Response, Result, Sender, collect,
-};
+use crate::{Error, Method, Receive, Request, RequestHandle, Response, Result, Sender, collect};
 
 fn start(send: Sender, request: Request) -> (RequestHandle, Receiver<Result<Response>>) {
     let (results, received) = channel();
@@ -22,8 +20,10 @@ fn fetch(send: Sender, request: Request) -> Result<Response> {
 
 pub fn a_response_has_its_status_headers_and_body(send: Sender) {
     let server = Server::new();
-    let response = fetch(send, server.url("/hello").into()).expect("a response");
+    let url = server.url("/hello");
+    let response = fetch(send, url.clone().into()).expect("a response");
     assert_eq!((response.status, response.is_ok()), (200, true));
+    assert_eq!(response.url, url);
     assert_eq!(response.header("x-tide"), Some("low"));
     assert_eq!(response.header("ETag"), Some("\"a\""));
     assert_eq!(response.text().as_deref(), Ok("tide"));
@@ -90,6 +90,7 @@ pub fn a_redirect_is_followed(send: Sender) {
     let server = Server::new();
     let response = fetch(send, server.url("/moved").into()).expect("a response");
     assert_eq!((response.status, &*response.body), (200, &b"tide"[..]));
+    assert_eq!(response.url, server.url("/hello"));
 }
 
 pub fn a_compressed_body_is_decompressed(send: Sender) {
@@ -188,8 +189,8 @@ enum Part {
 struct Parts(mpsc::Sender<Part>);
 
 impl Receive for Parts {
-    fn head(&mut self, status: u16, _: Headers) {
-        let _ = self.0.send(Part::Head(status));
+    fn head(&mut self, response: Response) {
+        let _ = self.0.send(Part::Head(response.status));
     }
 
     fn data(&mut self, bytes: &[u8]) {

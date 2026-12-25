@@ -1,11 +1,11 @@
-use aratu_net::{Headers, Receive, Request, RequestHandle, Result};
+use aratu_net::{Headers, Receive, Request, RequestHandle, Response, Result};
 
 use super::mailbox::Mailbox;
 use super::send;
 
 #[derive(Default)]
 struct Arrived {
-    head: Option<(u16, Headers)>,
+    head: Option<Response>,
     body: Vec<u8>,
     end: Option<Result<()>>,
 }
@@ -13,9 +13,8 @@ struct Arrived {
 struct Receiver(Mailbox<Arrived>);
 
 impl Receive for Receiver {
-    fn head(&mut self, status: u16, headers: Headers) {
-        self.0
-            .update(|arrived| arrived.head = Some((status, headers)));
+    fn head(&mut self, response: Response) {
+        self.0.update(|arrived| arrived.head = Some(response));
     }
 
     fn data(&mut self, bytes: &[u8]) {
@@ -31,6 +30,8 @@ impl Receive for Receiver {
 /// A response whose body is read as it arrives. Dropping it cancels the request.
 pub struct ResponseStream {
     pub status: u16,
+    /// The address that it comes from: the last one, if there were redirects.
+    pub url: String,
     pub headers: Headers,
     arrived: Mailbox<Arrived>,
     unread: Vec<u8>,
@@ -53,12 +54,13 @@ impl ResponseStream {
                 return Some(Ok(head));
             }
             let end = arrived.end.clone()?;
-            Some(end.map(|()| Default::default()))
+            Some(end.map(|()| Response::default()))
         });
-        let (status, headers) = head.await?;
+        let head = head.await?;
         Ok(Self {
-            status,
-            headers,
+            status: head.status,
+            url: head.url,
+            headers: head.headers,
             arrived,
             unread: Vec::new(),
             _handle: handle,

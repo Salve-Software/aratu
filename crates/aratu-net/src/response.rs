@@ -17,6 +17,8 @@ pub(crate) fn find_header<'a>(headers: &'a Headers, name: &str) -> Option<&'a st
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Response {
     pub status: u16,
+    /// The address that it came from: the last one, if there were redirects.
+    pub url: String,
     pub headers: Headers,
     pub body: Vec<u8>,
 }
@@ -53,6 +55,7 @@ mod tests {
             status: 204,
             headers: vec![("Content-Type".into(), "text/plain".into())],
             body: b"tide".to_vec(),
+            ..Response::default()
         };
         assert!(response.is_ok());
         assert_eq!(response.header("content-type"), Some("text/plain"));
