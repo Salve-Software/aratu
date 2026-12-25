@@ -11,6 +11,7 @@ name = "Aratu Services"
 identifier = "dev.aratu.services"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 links = ["aratu-services"]
+opens = ["aratu-boat", "geo", "maps"]
 
 [package.metadata.aratu.android]
 permissions = ["android.permission.INTERNET"]

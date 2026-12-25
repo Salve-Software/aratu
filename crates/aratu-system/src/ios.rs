@@ -9,7 +9,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString};
+use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
 use crate::{apple, photo_picker};
 
@@ -33,6 +33,14 @@ pub(crate) fn open_url(url: &str) {
             completionHandler: on_done
         ];
     }
+}
+
+pub(crate) fn can_open_url(url: &str) -> bool {
+    let can_open = |url: Retained<NSURL>| -> bool {
+        // SAFETY: `canOpenURL:` takes a URL and returns a boolean, and this is the main thread.
+        unsafe { msg_send![&*application(), canOpenURL: &*url] }
+    };
+    apple::parse_url(url).is_some_and(can_open)
 }
 
 pub(crate) fn open_settings() {

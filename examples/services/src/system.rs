@@ -3,13 +3,19 @@
 use std::fs;
 use std::path::PathBuf;
 
-use aratu::components::{caption, list_row};
+use aratu::components::{ListRow, caption, list_row};
 use aratu::system::{
-    cache_directory, copy, open_url, paste, persisted, pick_photos, share, share_file,
+    cache_directory, can_open_url, copy, open_url, paste, persisted, pick_photos, share, share_file,
 };
 use aratu::{Element, Fit, Haptic, Signal, column, haptic, image, on_cleanup, row, signal, spawn};
 
 use crate::{Message, section};
+
+const MAP: &str = if cfg!(target_os = "android") {
+    "geo:-27.6,-48.5"
+} else {
+    "maps:?q=Florianopolis"
+};
 
 const HAPTICS: [(&str, Haptic); 7] = [
     ("Selection", Haptic::Selection),
@@ -34,9 +40,21 @@ fn disk() -> Element {
     section("Kept on the disk", [count.into(), choice.into()])
 }
 
+fn for_an_app(title: &'static str, address: &'static str) -> ListRow {
+    let told = if can_open_url(address) {
+        "There is an app for it"
+    } else {
+        "No app for it"
+    };
+    let row = list_row(title).subtitle(told);
+    row.on_tap(move || open_url(address))
+}
+
 fn sharing() -> Element {
     let rows = [
         list_row("Open a page").on_tap(|| open_url("https://www.rust-lang.org")),
+        for_an_app("Open a map", MAP),
+        for_an_app("Call a boat", "aratu-boat:call"),
         list_row("Share a link").on_tap(|| share("https://www.rust-lang.org")),
         list_row("Share a file").on_tap(|| {
             let path = cache_directory().join("Shopping list.txt");

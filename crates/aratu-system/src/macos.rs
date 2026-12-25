@@ -20,10 +20,20 @@ pub(crate) fn open_url(url: &str) {
         return;
     };
     // SAFETY: `openURL:` takes a URL and returns whether it was opened.
-    let _: bool = unsafe {
-        let workspace: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
-        msg_send![&*workspace, openURL: &*url]
+    let _: bool = unsafe { msg_send![&*workspace(), openURL: &*url] };
+}
+
+pub(crate) fn can_open_url(url: &str) -> bool {
+    let app_for = |url: Retained<NSURL>| -> Option<Retained<NSURL>> {
+        // SAFETY: the method takes a URL, and returns that of an app or nil.
+        unsafe { msg_send![&*workspace(), URLForApplicationToOpenURL: &*url] }
     };
+    apple::parse_url(url).and_then(app_for).is_some()
+}
+
+fn workspace() -> Retained<AnyObject> {
+    // SAFETY: there always is a shared workspace.
+    unsafe { msg_send![class!(NSWorkspace), sharedWorkspace] }
 }
 
 pub(crate) fn open_settings() {

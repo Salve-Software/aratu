@@ -4,18 +4,28 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.util.Log;
 
 import java.io.File;
 
-/** Links, sharing and the clipboard, called by native code on the main thread. */
+/** Links, sharing and the clipboard, for native code. What shows anything is on the main thread. */
 final class SystemServices {
     private SystemServices() {}
 
     static void openUrl(Activity activity, String url) {
         start(activity, new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+    }
+
+    // Every phone has a browser, and the system does not tell of it unless the manifest asks.
+    static boolean canOpenUrl(Context context, String url) {
+        Uri address = Uri.parse(url).normalizeScheme();
+        Intent intent = new Intent(Intent.ACTION_VIEW, address);
+        String scheme = String.valueOf(address.getScheme());
+        return scheme.equals("https") || scheme.equals("http")
+                || intent.resolveActivity(context.getPackageManager()) != null;
     }
 
     static void shareText(Activity activity, String text) {

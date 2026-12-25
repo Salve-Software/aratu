@@ -55,6 +55,12 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that
+/// `opens` in `[package.metadata.aratu]` has.
+pub fn can_open_url(url: &str) -> bool {
+    !Headless::is_running() && platform::can_open_url(url)
+}
+
 /// Lets the user send a text or a link to another app.
 pub fn share(text: &str) {
     if !Headless::is_running() {

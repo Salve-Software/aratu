@@ -16,6 +16,19 @@ pub(crate) fn open_url(url: &str) {
     call(jni_str!("openUrl"), url);
 }
 
+pub(crate) fn can_open_url(url: &str) -> bool {
+    let can_open = with_activity(|env, activity| {
+        let services = load_class(env, activity, jni_str!("dev.aratu.system.SystemServices"))?;
+        let url = env.new_string(url)?;
+        let signature = jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Z");
+        let arguments = [JValue::Object(activity), JValue::Object(&url)];
+        let method = jni_str!("canOpenUrl");
+        env.call_static_method(services, method, signature, &arguments)?
+            .z()
+    });
+    can_open.unwrap_or(false)
+}
+
 pub(crate) fn open_settings() {
     aratu_android::open_settings();
 }

@@ -19,6 +19,25 @@ pub(crate) fn open_url(url: &str) {
     }
 }
 
+pub(crate) fn can_open_url(url: &str) -> bool {
+    let Some((scheme, _)) = url.split_once(':') else {
+        return false;
+    };
+    let mut command = if cfg!(windows) {
+        let mut command = Command::new("reg");
+        let key = format!(r"HKEY_CLASSES_ROOT\{scheme}");
+        command.args(["query", &key, "/v", "URL Protocol"]);
+        command
+    } else {
+        let mut command = Command::new("xdg-mime");
+        let kind = format!("x-scheme-handler/{scheme}");
+        command.args(["query", "default", &kind]);
+        command
+    };
+    let told = command.output();
+    told.is_ok_and(|told| told.status.success() && !told.stdout.is_empty())
+}
+
 pub(crate) fn open_settings() {}
 
 pub(crate) fn share_text(_text: &str) {}

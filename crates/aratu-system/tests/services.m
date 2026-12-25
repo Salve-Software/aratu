@@ -160,6 +160,10 @@ static void testNotifications(void) {
 
 static void testFirstLaunch(void) {
     waitUntil(@"the app is open", ^BOOL { return elementLabeled(@"Opened 1 times") != nil; });
+    check(@"the system tells which apps there are", ^BOOL {
+        return elementLabeled(@"Open a map, There is an app for it") != nil
+            && elementLabeled(@"Call a boat, No app for it") != nil;
+    });
     tap(@"Copy a text");
     tap(@"Paste");
     waitUntil(@"the text is pasted", ^BOOL { return elementLabeled(@"Aratus pisonii") != nil; });
