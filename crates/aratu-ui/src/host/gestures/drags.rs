@@ -120,9 +120,8 @@ impl Host {
         while pane != 0 {
             let is_dragged = self.is_dragged(pane);
             let current = &mut self.panes[pane];
-            let elastic = current.elastic.as_ref();
-            let returns = !is_dragged && elastic.is_some_and(|edge| edge.offset() != 0.0);
-            if current.momentum.stop() || returns {
+            let returns = !is_dragged && current.way.overscroll() != 0.0;
+            if current.way.momentum.stop() || returns {
                 stopped = stopped.or(Some(pane));
             }
             pane = current.parent;
@@ -160,12 +159,7 @@ impl Host {
     }
 
     fn can_scroll(&self, pane: usize, travel: f32) -> bool {
-        let pane = &self.panes[pane];
-        if travel > 0.0 {
-            pane.scrolled > pane.travel.least
-        } else {
-            pane.scrolled < pane.travel.most
-        }
+        self.panes[pane].way.can_follow(travel)
     }
 
     fn travel_in(&self, pane: usize, travel: [f32; 2]) -> [f32; 2] {
@@ -227,7 +221,7 @@ impl Host {
         self.panes
             .of_node
             .get(node)
-            .filter(|pane| self.panes[*pane].axis == axis && self.takes_drags(*pane))
+            .filter(|pane| self.panes[*pane].way.axis == axis && self.takes_drags(*pane))
     }
 
     pub(crate) fn free_drag_target(&self, drag: &Drag, to: [f32; 2]) -> Option<DragTarget> {
@@ -263,7 +257,7 @@ impl Host {
         let moved = match drag.target {
             Some(DragTarget::Pane(pane)) => {
                 let (from, to) = (self.to_pane(pane, before), self.to_pane(pane, to));
-                let axis = self.panes[pane].axis;
+                let axis = self.panes[pane].way.axis;
                 let by = axis.component(from[0] - to[0], from[1] - to[1]);
                 let shared = self.shared(pane, &drag, SharedStep::Moved(by));
                 shared.map_or_else(
@@ -311,7 +305,7 @@ impl Host {
         };
         let travel = [to[0] - drag.origin[0], to[1] - drag.origin[1]];
         let [across, down] = self.travel_in(stopped, travel);
-        drag.takers.is_some() || Axis::dominant(across, down) == self.panes[stopped].axis
+        drag.takers.is_some() || Axis::dominant(across, down) == self.panes[stopped].way.axis
     }
 
     fn shared(&self, pane: usize, drag: &Drag, step: SharedStep) -> Option<SharedDrag> {
@@ -358,7 +352,7 @@ impl Host {
 
     fn speed_of(&self, pane: usize, drag: &Drag, now: f64) -> f32 {
         let [across, down] = self.velocity_in(pane, &drag.trail, now);
-        let speed = -self.panes[pane].axis.component(across, down);
+        let speed = -self.panes[pane].way.axis.component(across, down);
         if speed.is_finite() { speed } else { 0.0 }
     }
 
@@ -367,18 +361,18 @@ impl Host {
         self.end_pull(pane);
         let page = f64::from(self.viewport_axis(pane));
         let current = &mut self.panes[pane];
-        let goes_on = match current.paged && page > 0.0 {
+        let goes_on = match current.way.paged && page > 0.0 {
             _ if returns => true,
             true => {
-                let start = current.travel.least;
-                let to = page_after((current.scrolled - start) / page, speed) * page + start;
-                let way = current.travel.clamp(to) - current.scrolled;
-                current.momentum.toward(way as f32, speed)
+                let start = current.way.travel.least;
+                let to = page_after((current.way.scrolled - start) / page, speed) * page + start;
+                let way = current.way.travel.clamp(to) - current.way.scrolled;
+                current.way.momentum.toward(way as f32, speed)
             }
-            false => speed.abs() >= MIN_FLING_SPEED && current.momentum.start(speed),
+            false => speed.abs() >= MIN_FLING_SPEED && current.way.momentum.start(speed),
         };
         if goes_on {
-            current.released_at = Some(now);
+            current.way.released_at = Some(now);
         }
         goes_on
     }

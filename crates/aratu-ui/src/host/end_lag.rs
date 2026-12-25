@@ -3,7 +3,6 @@
 use aratu_reactive::{Signal, signal, unowned};
 
 use super::bindings::{Binding, Motion, bind};
-use super::elastic::Elastic;
 use super::layout_animation::SpringStart;
 use super::panes::Pane;
 use super::{Host, with};
@@ -22,8 +21,7 @@ pub(super) struct SpringingContent {
 
 impl Pane {
     pub(super) fn overscroll(&self) -> f64 {
-        let pulled = self.elastic.as_ref().map_or(0.0, Elastic::offset);
-        pulled + self.lag.as_ref().map_or(0.0, |lag| f64::from(lag.by))
+        self.way.overscroll() + self.lag.as_ref().map_or(0.0, |lag| f64::from(lag.by))
     }
 }
 

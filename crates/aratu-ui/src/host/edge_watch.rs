@@ -24,8 +24,8 @@ pub(crate) struct EdgeWatch {
 impl Pane {
     fn is_near(&self, watch: &EdgeWatch, scrolled: f64) -> bool {
         let left = match watch.edge {
-            Edge::Start => scrolled - self.travel.least,
-            Edge::End => self.travel.most - scrolled,
+            Edge::Start => scrolled - self.way.travel.least,
+            Edge::End => self.way.travel.most - scrolled,
         };
         left <= watch.within
     }

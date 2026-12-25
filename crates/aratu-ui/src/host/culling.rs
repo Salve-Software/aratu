@@ -215,8 +215,8 @@ impl Host {
     fn visible_content(&self, index: usize, scrolled: f64) -> Rect {
         let pane = &self.panes[index];
         let visible = self.visible_box(index);
-        let by = (scrolled - pane.base) as f32;
-        stretched(visible, pane.axis, -by, by)
+        let by = (scrolled - pane.way.base) as f32;
+        stretched(visible, pane.way.axis, -by, by)
     }
 
     pub(super) fn is_drawn_at(&self, index: usize, scrolled: f64) -> bool {
@@ -253,22 +253,22 @@ impl Host {
             self.visible_content(index, least),
             self.visible_content(index, most),
         );
-        let goes_on = pane.axis.component(to.x - from.x, to.y - from.y);
-        let visible = stretched(from, pane.axis, 0.0, goes_on);
+        let goes_on = pane.way.axis.component(to.x - from.x, to.y - from.y);
+        let visible = stretched(from, pane.way.axis, 0.0, goes_on);
         if is_empty(visible) {
             return (pane.drawn_area != Some(Rect::default())).then(Rect::default);
         }
-        let (ahead, margin) = if pane.travel.is_any() {
-            let length = pane.axis.component(from.w, from.h);
-            (self.look.along(pane.axis), CULL_MARGIN * length)
+        let (ahead, margin) = if pane.way.travel.is_any() {
+            let length = pane.way.axis.component(from.w, from.h);
+            (self.look.along(pane.way.axis), CULL_MARGIN * length)
         } else {
             (0.0, 0.0)
         };
-        let wanted = stretched(visible, pane.axis, ahead, ahead);
+        let wanted = stretched(visible, pane.way.axis, ahead, ahead);
         if pane.drawn_area.is_some_and(|area| covers(area, wanted)) {
             return None;
         }
-        Some(stretched(wanted, pane.axis, margin, margin))
+        Some(stretched(wanted, pane.way.axis, margin, margin))
     }
 
     pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
@@ -314,10 +314,10 @@ impl Host {
         match item {
             CulledItem::Text(label) => overlap(self.labels.spots[label].bounds, area),
             CulledItem::Image(node) => {
-                let ahead = 2.0 * self.look.along(pane.axis);
-                let near_sight = (pane.axis.component(area.w, area.h) - ahead).max(0.0);
+                let ahead = 2.0 * self.look.along(pane.way.axis);
+                let near_sight = (pane.way.axis.component(area.w, area.h) - ahead).max(0.0);
                 let margin = IMAGE_MARGIN * near_sight;
-                let area = stretched(area, pane.axis, margin, margin);
+                let area = stretched(area, pane.way.axis, margin, margin);
                 let reach = self.reach_of_shape(node);
                 overlap(widened(self.nodes.frames[node], reach), area)
             }

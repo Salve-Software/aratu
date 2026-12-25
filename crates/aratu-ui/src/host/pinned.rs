@@ -37,18 +37,18 @@ impl Host {
         let (Some(rows), Some(node)) = (&list.rows, list.node) else {
             return None;
         };
-        if list.axis != Axis::Vertical {
+        if list.way.axis != Axis::Vertical {
             return None;
         }
         let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
         let pulled = list.overscroll();
-        let top = list.scrolled + pulled - above + f64::from(list.content_insets[0]);
+        let top = list.way.scrolled + pulled - above + f64::from(list.way.content_insets[0]);
         let stuck = (top - stick.top).clamp(0.0, stick.room);
         let from = self.panes[list.parent].origin[1];
         Some((
             stuck as f32,
             from,
-            stuck - (list.scrolled - list.base + pulled),
+            stuck - (list.way.scrolled - list.way.base + pulled),
         ))
     }
 
@@ -59,7 +59,7 @@ impl Host {
         wanted: &mut Vec<DeferredWork>,
     ) {
         let owner = self.panes[pane].owner;
-        let (base, scale) = (self.panes[pane].base, self.view.2);
+        let (base, scale) = (self.panes[pane].way.base, self.view.2);
         let Some(rows) = &mut self.panes[pane].rows else {
             return;
         };
@@ -161,7 +161,7 @@ impl Host {
             self.free_linked_drafts(node);
             return Vec::new();
         };
-        let (base, scale) = (self.panes[pane].base, self.view.2);
+        let (base, scale) = (self.panes[pane].way.base, self.view.2);
         let (_, height) = rows.heights.place(shows, rows.gap, base, scale);
         let spacer = rows.spacer;
         self.restyle_draft(node, |style| {

@@ -38,7 +38,7 @@ impl Host {
     // From the innermost outward.
     pub(super) fn takers_around(&self, pane: usize) -> Option<Rc<[NodeRef]>> {
         let takers = &self.handlers.inner_drags;
-        if takers.is_empty() || self.panes[pane].axis != Axis::Vertical {
+        if takers.is_empty() || self.panes[pane].way.axis != Axis::Vertical {
             return None;
         }
         let mut found = Vec::new();
@@ -57,15 +57,14 @@ impl Host {
         let Some(pane) = self.scroller_of(scroller) else {
             return 0.0;
         };
-        let current = &self.panes[pane];
-        let is_past_an_end = (current.elastic.as_ref()).is_some_and(|edge| edge.offset() != 0.0);
-        if is_past_an_end {
+        let way = &self.panes[pane].way;
+        if way.overscroll() != 0.0 {
             self.drag_by(pane, by);
             return 0.0;
         }
-        let before = current.scrolled;
+        let before = way.scrolled;
         self.scroll(pane, by);
-        by - (self.panes[pane].scrolled - before) as f32
+        by - (self.panes[pane].way.scrolled - before) as f32
     }
 
     fn pull_shared(&mut self, scroller: NodeRef, by: f32) {

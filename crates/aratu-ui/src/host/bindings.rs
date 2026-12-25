@@ -356,7 +356,7 @@ fn bind_position(pane: usize, position: Signal<f64>) -> Effect {
             }
         });
     });
-    with(|host| host.panes[pane].position_effect = Some(tie));
+    with(|host| host.panes[pane].way.position_effect = Some(tie));
     tie
 }
 

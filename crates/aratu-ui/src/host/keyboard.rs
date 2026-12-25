@@ -30,7 +30,7 @@ impl Host {
         };
         let pane = &self.panes[index];
         let follows = self.keyboard_dismiss(index) == KeyboardDismiss::Interactive;
-        if !follows || pane.axis != Axis::Vertical {
+        if !follows || pane.way.axis != Axis::Vertical {
             return None;
         }
         let shown = self.to_window_rect(pane.parent, self.nodes.frames[pane.node?]);

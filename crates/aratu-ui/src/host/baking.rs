@@ -149,7 +149,7 @@ impl Host {
             for (all, place) in path.stretched.iter_mut().zip(stretched) {
                 all.extend(place.map(|(_, place)| place));
             }
-            if let (Some(indicator), Some(viewport)) = (&pane.indicator, viewport) {
+            if let (Some(indicator), Some(viewport)) = (&pane.way.indicator, viewport) {
                 indicator.follow(pane, now);
                 path.indicator
                     .push(indicator.placement(pane, viewport, scale));
@@ -220,7 +220,7 @@ impl Host {
                     send(layer, places, path.is_seen);
                 }
             }
-            if let Some(indicator) = &pane.indicator {
+            if let Some(indicator) = &pane.way.indicator {
                 send(indicator.layer, &path.indicator, path.is_seen);
             }
         }
@@ -244,8 +244,8 @@ fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPan
     for pane in scrolling {
         let (position, tie) = with(|host| {
             (
-                host.panes[*pane].position,
-                host.panes[*pane].position_effect,
+                host.panes[*pane].way.position,
+                host.panes[*pane].way.position_effect,
             )
         });
         let Some(position) = position else { continue };

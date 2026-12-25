@@ -113,7 +113,7 @@ impl Host {
         let pane = &mut self.panes[index];
         let rows = pane.rows.as_mut();
         if rows.is_some_and(|rows| rows.take_anchor(key)) {
-            pane.stop();
+            pane.way.stop();
         }
         self.pending.scroll = true;
     }
@@ -126,8 +126,8 @@ impl Host {
             return false;
         };
         let pane = &mut self.panes[index];
-        let to = pane.travel.clamp(to);
-        pane.scrolled = to;
+        let to = pane.way.travel.clamp(to);
+        pane.way.scrolled = to;
         if let Some(rows) = &mut pane.rows {
             let scrolled = Some(to);
             rows.anchor.held = Some(Held { scrolled, ..held });
@@ -138,7 +138,7 @@ impl Host {
 
     fn held_row(&mut self, index: usize) -> Option<(Held, usize)> {
         let held = self.panes[index].rows.as_ref()?.anchor.held?;
-        let now = self.panes[index].scrolled;
+        let now = self.panes[index].way.scrolled;
         let is_let_go = |scrolled: f64| scrolled != now || self.is_dragged(index);
         let row = held.row.filter(|_| !held.scrolled.is_some_and(is_let_go));
         let is_asked_again = self.lists.anchored.contains(&index);
@@ -155,17 +155,17 @@ impl Host {
         let pane = &self.panes[index];
         let rows = pane.rows.as_ref()?;
         let [left, top, right, bottom] = self.nodes.tree.padding(node);
-        let before = pane.axis.component(left, top);
-        let after = pane.axis.component(right, bottom);
+        let before = pane.way.axis.component(left, top);
+        let after = pane.way.axis.component(right, bottom);
         let room = self.open_view(index) - before - after;
         if room <= 0.0 || row >= rows.heights.count() {
             return None;
         }
         let [left, top, ..] = self.nodes.tree.rect(rows.spacer);
-        let above = f64::from(pane.axis.component(left, top));
+        let above = f64::from(pane.way.axis.component(left, top));
         let start = above + rows.heights.offset(row, rows.gap);
         let free = room - rows.heights.height(row);
-        let covered = pane.content_insets[0] + before;
+        let covered = pane.way.content_insets[0] + before;
         Some(start - f64::from(covered + free * at))
     }
 }

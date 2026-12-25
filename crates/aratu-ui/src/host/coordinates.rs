@@ -35,7 +35,7 @@ impl Host {
                     scene[layer].place(place);
                 }
             }
-            if let (Some(thumb), Some(viewport)) = (&pane.indicator, viewport) {
+            if let (Some(thumb), Some(viewport)) = (&pane.way.indicator, viewport) {
                 thumb.place(scene, pane, viewport, scale);
             }
         }
@@ -45,11 +45,12 @@ impl Host {
     fn scroll_view_around(&self, mut pane: usize) -> Option<ScrollView> {
         while pane != 0 {
             let current = &self.panes[pane];
-            let scrolls = current.node.is_some() && !current.only_clips && current.travel.is_any();
+            let scrolls =
+                current.node.is_some() && !current.only_clips && current.way.travel.is_any();
             if let Some(base) = current.layers.first.filter(|_| scrolls) {
                 return Some(ScrollView {
                     base,
-                    is_sideways: current.axis == Axis::Horizontal,
+                    is_sideways: current.way.axis == Axis::Horizontal,
                 });
             }
             pane = current.parent;
@@ -131,11 +132,10 @@ impl Host {
         let outer = &self.panes[self.panes[index].parent];
         let (shift, clip, transform) = (outer.origin, outer.clip, outer.transform);
         let opacity = outer.total_opacity;
-        let before = self.panes[index]
-            .scrolled
-            .min(self.panes[index].travel.most);
+        let way = &self.panes[index].way;
+        let before = way.scrolled.min(way.travel.most);
         self.refresh_travel(index);
-        let past = before - self.panes[index].travel.most;
+        let past = before - self.panes[index].way.travel.most;
         if past > 0.0 {
             self.start_lag(index, past);
         }
@@ -148,20 +148,10 @@ impl Host {
 
         let pane = &mut self.panes[index];
         pane.total_opacity = opacity * pane.shown_opacity();
-        let travel = pane.travel;
-        pane.scrolled = travel.clamp(pane.scrolled);
-        if let Some(elastic) = &mut pane.elastic {
-            let by = elastic.offset();
-            if (by < 0.0 && pane.scrolled > travel.least)
-                || (by > 0.0 && pane.scrolled < travel.most)
-                || (by != 0.0 && !travel.is_any())
-            {
-                elastic.reset();
-            }
-        }
-        let scrolled = pane.scrolled - pane.base + pane.overscroll();
+        pane.way.keep_within_ends();
+        let scrolled = pane.way.scrolled - pane.way.base + pane.overscroll();
         let distance = to_edge(scrolled, scale, at_rest);
-        pane.origin = match pane.axis {
+        pane.origin = match pane.way.axis {
             Axis::Horizontal => [shift[0] - distance, shift[1]],
             Axis::Vertical => [shift[0], shift[1] - distance],
         };
@@ -198,13 +188,13 @@ impl Host {
     pub(super) fn takes_drags(&self, index: usize) -> bool {
         let pane = &self.panes[index];
         let takes_keyboard = self.keyboard_dismiss(index) != KeyboardDismiss::Never;
-        !pane.is_locked && (pane.travel.is_any() || pane.pull.is_some() || takes_keyboard)
+        !pane.is_locked && (pane.way.travel.is_any() || pane.pull.is_some() || takes_keyboard)
     }
 
     pub(super) fn scrollable_along(&self, mut pane: usize, axis: Axis) -> Option<usize> {
         while pane != 0 {
             let current = &self.panes[pane];
-            if current.axis == axis && self.takes_drags(pane) {
+            if current.way.axis == axis && self.takes_drags(pane) {
                 return Some(pane);
             }
             pane = current.parent;

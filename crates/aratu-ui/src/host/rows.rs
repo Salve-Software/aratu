@@ -109,7 +109,7 @@ impl Host {
         spec: RowSpec,
         bindings: &mut Vec<Binding>,
     ) {
-        let axis = self.panes[pane].axis;
+        let axis = self.panes[pane].way.axis;
         assert!(
             axis == Axis::Vertical || !(spec.sticky && spec.headers.is_some()),
             "the headers of a list that is horizontal are not sticky"
@@ -205,8 +205,8 @@ impl Host {
             return Vec::new();
         };
         let spacer = rows.spacer;
-        let axis = self.panes[pane].axis;
-        let (base, scale) = (self.panes[pane].base, self.view.2);
+        let axis = self.panes[pane].way.axis;
+        let (base, scale) = (self.panes[pane].way.base, self.view.2);
         let (lift, height) = rows.heights.place(shows, rows.gap, base, scale);
         let is_measured = matches!(rows.heights, Heights::Measured(_));
         let height = (!is_measured).then_some(height);
@@ -280,7 +280,7 @@ impl Host {
         self.pending.scroll = true;
         rows.window = (0, 0);
         rows.pinned_for = None;
-        let (spacer, axis) = (rows.spacer, pane.axis);
+        let (spacer, axis) = (rows.spacer, pane.way.axis);
         let extent = rows.heights.extent(rows.gap) as f32;
         self.set_length_along(spacer, axis, extent);
     }
@@ -330,7 +330,7 @@ impl Host {
             return None;
         }
         let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
-        let bar = f64::from(pane.content_insets[0]);
+        let bar = f64::from(pane.way.content_insets[0]);
         let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
         let Range { start, end } = self.rows_within(index, 0.0)?;
         let last = (end.saturating_add(OVERSCAN_ROWS)).min(rows.heights.count());
@@ -352,7 +352,7 @@ impl Host {
 
     pub(super) fn start_and_room_of_rows(&self, index: usize) -> Option<[f64; 2]> {
         let pane = &self.panes[index];
-        let ends_of = |node: usize| start_and_length(pane.axis, self.nodes.frames[node]);
+        let ends_of = |node: usize| start_and_length(pane.way.axis, self.nodes.frames[node]);
         let [start, room] = ends_of(pane.node?);
         let [first, _] = ends_of(pane.rows.as_ref()?.spacer);
         Some([f64::from(first - start), f64::from(room)])
@@ -377,11 +377,11 @@ impl Host {
             let Some(rows) = &mut pane.rows else {
                 continue;
             };
-            let rebase = (pane.scrolled - pane.base).abs() > MAX_LOCAL_OFFSET;
+            let rebase = (pane.way.scrolled - pane.way.base).abs() > MAX_LOCAL_OFFSET;
             let settled = (first, last) == rows.window && !rebase;
             rows.window = (first, last);
             if rebase {
-                pane.base = rows.heights.offset(first, rows.gap);
+                pane.way.base = rows.heights.offset(first, rows.gap);
                 self.pending.scroll = true;
             }
             self.update_pinned(index, topmost, wanted);
@@ -449,7 +449,7 @@ impl Host {
 
     fn place_rows_of(&mut self, index: usize) {
         let (pane, scale) = (&mut self.panes.all[index], self.view.2);
-        let (axis, base) = (pane.axis, pane.base);
+        let (axis, base) = (pane.way.axis, pane.way.base);
         let Some(rows) = &mut pane.rows else {
             return;
         };

@@ -162,7 +162,7 @@ impl Host {
         found: &[Option<usize>],
     ) -> KeyUpdate {
         let mut update = KeyUpdate::default();
-        let (base, axis) = (self.panes[pane].base, self.panes[pane].axis);
+        let (base, axis) = (self.panes[pane].way.base, self.panes[pane].way.axis);
         let sticks_to_end = self.panes[pane].end.is_some();
         let Some(rows) = &mut self.panes.all[pane].rows else {
             return update;
@@ -240,7 +240,7 @@ impl Host {
     pub(super) fn apply_list_changes(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
         for at in 0..self.lists.rekeyed.len() {
             let pane = self.lists.rekeyed[at];
-            let axis = self.panes[pane].axis;
+            let axis = self.panes[pane].way.axis;
             let Some(now) = self.list_view(pane) else {
                 continue;
             };
@@ -253,7 +253,7 @@ impl Host {
             };
             let before = *changed.view.get_or_insert(now);
             let removed = std::mem::take(&mut changed.removed);
-            let start = self.panes[pane].travel.least;
+            let start = self.panes[pane].way.travel.least;
             let to = self.anchored_offset(pane, before).max(start);
             if to != now.scrolled {
                 self.panes[pane].shift_scroll(to - now.scrolled);
@@ -283,8 +283,8 @@ impl Host {
         let list = &self.panes[pane];
         let [above_rows, _] = self.start_and_room_of_rows(pane)?;
         Some(ListView {
-            scrolled: list.scrolled,
-            extent: list.travel.most,
+            scrolled: list.way.scrolled,
+            extent: list.way.travel.most,
             above_rows,
         })
     }
@@ -293,9 +293,9 @@ impl Host {
         let list = &self.panes[pane];
         let sticks_to_end = list.end.is_some();
         let from = before.scrolled;
-        let is_past_start = from > list.travel.least;
+        let is_past_start = from > list.way.travel.least;
         let Some(rows) = (list.rows.as_ref()).filter(|_| is_past_start || sticks_to_end) else {
-            return list.scrolled;
+            return list.way.scrolled;
         };
         let anchor = before.top() + list.anchor_depth();
         let matched = self.matched_rows(pane);
@@ -319,7 +319,7 @@ impl Host {
     pub(super) fn animate_rows(&mut self) {
         for pane in std::mem::take(&mut self.lists.rekeyed) {
             let matched = self.matched_rows(pane);
-            let axis = self.panes[pane].axis;
+            let axis = self.panes[pane].way.axis;
             let Some(now) = self.list_view(pane) else {
                 continue;
             };

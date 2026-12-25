@@ -1,7 +1,7 @@
 //! Panes: groups of nodes that move and are clipped together, each with layers of its own.
 
 use aratu_layout::Axis;
-use aratu_reactive::{Effect, Scope, Signal};
+use aratu_reactive::Scope;
 use aratu_scene::{Clip, LayerId, Placement, Rect, Scene, Transform};
 use rustc_hash::FxHashMap;
 
@@ -9,18 +9,15 @@ use super::box_stretch::BoxStretch;
 use super::culling::PackedItem;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::edge_watch::EdgeWatch;
-use super::elastic::Elastic;
 use super::end_anchor::EndAnchor;
 use super::end_lag::EndLag;
 use super::flights::Flight;
-use super::indicator::Indicator;
-use super::momentum::Momentum;
 use super::pane_order::WaitingPanes;
 use super::pinned::StickyRange;
 use super::places::Places;
 use super::pull::Pull;
 use super::rows::Rows;
-use super::travel::Travel;
+use super::way::Way;
 use super::{Host, culling};
 use crate::element::lists::KeyboardDismiss;
 use crate::transition::Presence;
@@ -32,18 +29,12 @@ pub(super) struct Pane {
     pub(super) layers: PaneLayers,
     pub(super) waits_on: Option<Option<LayerId>>,
     pub(super) seal: Seal,
-    pub(super) axis: Axis,
+    pub(super) way: Way,
     pub(super) only_clips: bool,
     pub(super) is_locked: bool,
-    pub(super) indicator: Option<Indicator>,
-    pub(super) elastic: Option<Elastic>,
     pub(super) pull: Option<Pull>,
     pub(super) lag: Option<EndLag>,
     pub(super) end: Option<Box<EndAnchor>>,
-    pub(super) scrolled: f64,
-    pub(super) travel: Travel,
-    pub(super) content_insets: [f32; 2],
-    pub(super) base: f64,
     pub(super) rows: Option<Box<Rows>>,
     pub(super) region: Option<Box<ShowRegion>>,
     pub(super) keyed: Option<Box<KeyedChildren>>,
@@ -60,11 +51,6 @@ pub(super) struct Pane {
     pub(super) is_replaced: bool,
     pub(super) presence: Option<Presence>,
     pub(super) flight: Option<Box<Flight>>,
-    pub(super) momentum: Momentum,
-    pub(super) released_at: Option<f64>,
-    pub(super) position: Option<Signal<f64>>,
-    pub(super) position_effect: Option<Effect>,
-    pub(super) published_offset: f64,
     pub(super) watches: Box<[EdgeWatch]>,
     pub(super) overlay: Option<usize>,
     pub(super) mask: Option<usize>,
@@ -80,7 +66,6 @@ pub(super) struct Pane {
     pub(super) culled_items: Vec<PackedItem>,
     pub(super) scale: f32,
     pub(super) detail: f32,
-    pub(super) paged: bool,
     pub(super) keyboard_dismiss: KeyboardDismiss,
     pub(super) stick: Option<StickyRange>,
 }
@@ -182,18 +167,12 @@ impl Pane {
             layers: PaneLayers::default(),
             waits_on: None,
             seal: Seal::Open,
-            axis: Axis::Vertical,
+            way: Way::new(Axis::Vertical),
             only_clips: false,
             is_locked: false,
-            indicator: None,
-            elastic: None,
             pull: None,
             lag: None,
             end: None,
-            scrolled: 0.0,
-            travel: Travel::default(),
-            content_insets: [0.0, 0.0],
-            base: 0.0,
             rows: None,
             region: None,
             keyed: None,
@@ -210,11 +189,6 @@ impl Pane {
             is_replaced: false,
             presence: None,
             flight: None,
-            momentum: Momentum::default(),
-            released_at: None,
-            position: None,
-            position_effect: None,
-            published_offset: 0.0,
             watches: Box::default(),
             overlay: None,
             mask: None,
@@ -230,7 +204,6 @@ impl Pane {
             culled_items: Vec::new(),
             scale: 1.0,
             detail: 1.0,
-            paged: false,
             keyboard_dismiss: KeyboardDismiss::Never,
             stick: None,
         }
@@ -548,7 +521,7 @@ impl Host {
             self.close_pane(scene, overlay);
         }
         self.stop_waiting(pane);
-        if let Some(thumb) = self.panes[pane].indicator.take() {
+        if let Some(thumb) = self.panes[pane].way.indicator.take() {
             self.remove_layer(scene, thumb.layer);
         }
         let layers = std::mem::take(&mut self.panes[pane].layers);

@@ -164,7 +164,7 @@ impl Host {
             .panes
             .of_node
             .get(node)
-            .map(|pane| self.panes[pane].axis);
+            .map(|pane| self.panes[pane].way.axis);
         assert!(
             shown.is_none_or(|axis| list.is_none_or(|list| list.axis == axis)),
             "a list goes on scrolling the way it did"
@@ -404,8 +404,8 @@ impl Host {
         let Some(mut spec) = spec else {
             return;
         };
-        if self.panes[pane].axis != spec.axis {
-            self.panes[pane].scrolled = self.panes[pane].travel.least;
+        if self.panes[pane].way.axis != spec.axis {
+            self.panes[pane].way.scrolled = self.panes[pane].way.travel.least;
         }
         self.set_scroll(pane, &mut spec, bindings);
         self.renew_indicator(scene, pane, spec.indicator);

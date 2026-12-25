@@ -127,8 +127,8 @@ impl Host {
         if let Some(renewal) = self.edits.renewals.get(&node) {
             let spec = renewal.scroll()?;
             let goes_on = |pane: &Pane| {
-                let is_moved = pane.scrolled > pane.travel.least;
-                is_moved && pane.axis == spec.axis && !spec.only_clips
+                let is_moved = pane.way.scrolled > pane.way.travel.least;
+                is_moved && pane.way.axis == spec.axis && !spec.only_clips
             };
             if !own.is_some_and(|own| goes_on(&self.panes[own])) {
                 return Some(spec.start());
@@ -136,11 +136,11 @@ impl Host {
         }
         let own = own?;
         let pane = &self.panes[own];
-        let mut scrolled = pane.scrolled;
-        if self.pending.layout && scrolled > pane.travel.least {
+        let mut scrolled = pane.way.scrolled;
+        if self.pending.layout && scrolled > pane.way.travel.least {
             scrolled = scrolled.min(self.travel_now(own, node).most);
         }
-        Some((pane.axis, scrolled - pane.base + pane.overscroll()))
+        Some((pane.way.axis, scrolled - pane.way.base + pane.overscroll()))
     }
 
     // Maps from the corner of an element to what its parent is measured from.

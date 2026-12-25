@@ -7,7 +7,6 @@ use aratu_reactive::Signal;
 use aratu_scene::Scene;
 
 use super::baking::unbake;
-use super::elastic::Elastic;
 use super::fields::selection::tell_selections;
 use super::gestures::handlers::press_outside;
 use super::nodes::NodeRef;
@@ -16,7 +15,6 @@ use super::{Host, with};
 use crate::clock;
 
 const WHEEL_PAUSE: Duration = Duration::from_millis(150);
-const FARTHEST: f64 = 1e12;
 
 // A wheel moves the same element until it pauses, even past its end.
 #[derive(Clone, Copy)]
@@ -25,15 +23,6 @@ pub(crate) struct WheelRun {
     axis: Axis,
     pointer: [f32; 2],
     last: Instant,
-}
-
-impl Pane {
-    pub(super) fn stop(&mut self) {
-        self.momentum.stop();
-        if let Some(elastic) = &mut self.elastic {
-            elastic.reset();
-        }
-    }
 }
 
 impl Host {
@@ -51,59 +40,35 @@ impl Host {
     }
 
     pub(super) fn scroll(&mut self, pane: usize, by: f32) -> bool {
-        let pane = &mut self.panes[pane];
-        let scrolled = pane.travel.clamp(pane.scrolled + f64::from(by));
-        let reset = pane.elastic.as_mut().is_some_and(Elastic::reset);
-        let moved = reset || scrolled != pane.scrolled;
-        pane.scrolled = scrolled;
-        self.pending.scroll |= moved;
-        moved
+        let has_moved = self.panes[pane].way.go(by);
+        self.pending.scroll |= has_moved;
+        has_moved
     }
 
     pub(super) fn viewport_axis(&self, index: usize) -> f32 {
         let pane = &self.panes[index];
         pane.node.map_or(0.0, |node| {
             let frame = self.nodes.frames[node];
-            pane.axis.component(frame.w, frame.h)
+            pane.way.axis.component(frame.w, frame.h)
         })
     }
 
     pub(super) fn drag_by(&mut self, index: usize, by: f32) -> bool {
-        if self.panes[index].elastic.is_none() {
-            return self.scroll(index, by);
-        }
         let viewport = self.viewport_axis(index);
-        let pane = &mut self.panes[index];
-        let elastic = pane.elastic.as_mut().expect("elastic scroll pane");
-        let before = elastic.offset();
-        let scrolled = elastic.drag(pane.scrolled, by, pane.travel, viewport);
-        let moved = scrolled != pane.scrolled || elastic.offset() != before;
-        pane.scrolled = scrolled;
-        self.pending.scroll |= moved;
-        moved
+        let has_moved = self.panes[index].way.drag(by, viewport);
+        self.pending.scroll |= has_moved;
+        has_moved
     }
 
     pub(super) fn scroll_to(&mut self, pane: usize, to: f64) {
-        let pane = &mut self.panes[pane];
-        pane.published_offset = to;
-        if to == pane.scrolled {
-            return;
-        }
-        pane.stop();
-        let start = pane.travel.least;
-        pane.scrolled = if to.is_nan() {
-            start
-        } else {
-            to.clamp(start, FARTHEST)
-        };
-        self.pending.scroll = true;
+        self.pending.scroll |= self.panes[pane].way.go_to(to);
     }
 
     // A position of zero at first is the start of the content, wherever that is.
     pub(super) fn open_at(&mut self, pane: usize, to: f64) {
-        let start = self.panes[pane].travel.least;
+        let start = self.panes[pane].way.travel.least;
         self.scroll_to(pane, if to == 0.0 { start } else { to });
-        self.panes[pane].published_offset = to;
+        self.panes[pane].way.published_offset = to;
     }
 
     pub(super) fn lock_scroll(&mut self, index: usize, is_locked: bool) {
@@ -111,7 +76,7 @@ impl Host {
         if is_locked {
             self.let_go_of(index);
             self.end_glide(index);
-            self.panes[index].momentum.stop();
+            self.panes[index].way.momentum.stop();
             self.release_edge(index, 0.0);
         }
     }
@@ -121,31 +86,22 @@ impl Host {
         let moved = |index: usize| {
             let pane = &mut self.panes.all[index];
             let position = pane
+                .way
                 .position
-                .filter(|_| pane.published_offset != pane.scrolled)?;
+                .filter(|_| pane.way.published_offset != pane.way.scrolled)?;
             if glides.iter().any(|glide| glide.pane == index) {
                 return None;
             }
-            pane.published_offset = pane.scrolled;
-            Some((position, pane.scrolled))
+            pane.way.published_offset = pane.way.scrolled;
+            Some((position, pane.way.scrolled))
         };
         let scrollers = self.panes.scrollers.iter().copied();
         scrollers.filter_map(moved).collect()
     }
 
     pub(super) fn release_edge(&mut self, index: usize, speed: f32) -> bool {
-        if self.panes[index]
-            .elastic
-            .as_ref()
-            .is_none_or(|elastic| elastic.offset() == 0.0)
-        {
-            return false;
-        }
         let viewport = self.viewport_axis(index);
-        self.panes[index]
-            .elastic
-            .as_mut()
-            .is_some_and(|elastic| elastic.release(speed, viewport))
+        self.panes[index].way.release_edge(speed, viewport)
     }
 }
 
@@ -210,10 +166,10 @@ pub(crate) fn needs_inertia_frames() -> bool {
 pub fn fling(position: Signal<f64>, speed: f32) {
     unbake();
     with(|host| {
-        let tied = |pane: &&mut Pane| pane.position == Some(position);
+        let tied = |pane: &&mut Pane| pane.way.position == Some(position);
         if let Some(pane) = host.panes.all.iter_mut().find(tied) {
-            pane.momentum.start(speed);
-            pane.released_at = Some(f64::INFINITY);
+            pane.way.momentum.start(speed);
+            pane.way.released_at = Some(f64::INFINITY);
         }
     });
 }

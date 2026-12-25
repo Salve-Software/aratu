@@ -8,7 +8,7 @@ impl Host {
         for at in 0..self.panes.measured.len() {
             let index = self.panes.measured[at];
             let pane = &mut self.panes[index];
-            let (depth, axis) = (pane.anchor_depth(), pane.axis);
+            let (depth, axis) = (pane.anchor_depth(), pane.way.axis);
             let Some(rows) = &mut pane.rows else {
                 continue;
             };
@@ -23,7 +23,7 @@ impl Host {
             if across <= 0.0 {
                 continue;
             }
-            let anchor = pane.scrolled - f64::from(above) + depth;
+            let anchor = pane.way.scrolled - f64::from(above) + depth;
             let anchored_row = heights.row_at(anchor, rows.gap);
             let old_offset = heights.offset(anchored_row, rows.gap);
             let measured = rows.measured_across.replace(across);
@@ -56,7 +56,7 @@ impl Host {
         if !matches!(rows.heights, Heights::Measured(_)) {
             return None;
         }
-        let axis = self.panes[pane].axis;
+        let axis = self.panes[pane].way.axis;
         let [left, top, ..] = self.nodes.tree.rect(rows.spacer);
         let [.., width, height] = self.nodes.tree.rect(node);
         let [.., right, bottom] = self.nodes.tree.padding(node);

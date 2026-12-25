@@ -53,19 +53,19 @@ impl ScrollSpec {
 impl Host {
     pub(super) fn set_content_insets(&mut self, index: usize, insets: Insets) {
         let pane = &mut self.panes[index];
-        let insets = insets_along(pane.axis, insets);
-        if pane.content_insets == insets {
+        let insets = insets_along(pane.way.axis, insets);
+        if pane.way.content_insets == insets {
             return;
         }
-        let is_at_start = pane.scrolled <= pane.travel.least;
+        let is_at_start = pane.way.scrolled <= pane.way.travel.least;
         let least = -f64::from(insets[0]);
-        pane.content_insets = insets;
-        pane.travel = Travel {
+        pane.way.content_insets = insets;
+        pane.way.travel = Travel {
             least,
-            most: pane.travel.most.max(least),
+            most: pane.way.travel.most.max(least),
         };
         if is_at_start {
-            pane.shift_scroll(least - pane.scrolled);
+            pane.shift_scroll(least - pane.way.scrolled);
         }
         pane.needs_travel = true;
         self.pending.scroll = true;
@@ -75,7 +75,7 @@ impl Host {
         if let Some(node) = self.panes[index].node
             && std::mem::take(&mut self.panes[index].needs_travel)
         {
-            self.panes[index].travel = self.travel_now(index, node);
+            self.panes[index].way.travel = self.travel_now(index, node);
         }
     }
 
@@ -85,8 +85,8 @@ impl Host {
             return Travel::default();
         }
         let measured = self.measured_overflow(index, node);
-        let overflow = measured.unwrap_or_else(|| self.overflow(node, pane.axis));
-        let [before, after] = pane.content_insets.map(f64::from);
+        let overflow = measured.unwrap_or_else(|| self.overflow(node, pane.way.axis));
+        let [before, after] = pane.way.content_insets.map(f64::from);
         Travel {
             least: -before,
             most: (overflow + after).max(-before),
@@ -110,7 +110,7 @@ impl Host {
 
     // How much of the element shows its content, past what covers it.
     pub(super) fn open_view(&self, index: usize) -> f32 {
-        let [before, after] = self.panes[index].content_insets;
+        let [before, after] = self.panes[index].way.content_insets;
         (self.viewport_axis(index) - before - after).max(0.0)
     }
 }

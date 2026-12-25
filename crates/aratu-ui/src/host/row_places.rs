@@ -47,7 +47,7 @@ impl Host {
         let pane = &self.panes[self.panes.of_node.get(list.node)?];
         let rows = pane.rows.as_deref()?;
         let above = self.nodes.frames[rows.spacer].y - self.nodes.frames[list.node].y;
-        let top = f64::from(frame.y + above) - pane.scrolled;
+        let top = f64::from(frame.y + above) - pane.way.scrolled;
         Some(RowPlaces { rows, top })
     }
 }

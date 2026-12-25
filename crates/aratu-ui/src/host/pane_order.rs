@@ -58,7 +58,11 @@ impl Host {
     }
 
     pub(super) fn top_layer(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
-        let thumb = self.panes[pane].indicator.as_ref().map(|thumb| thumb.layer);
+        let thumb = self.panes[pane]
+            .way
+            .indicator
+            .as_ref()
+            .map(|thumb| thumb.layer);
         let inside = |layer: &&LayerId| {
             let owner = self.panes.of_layer.get(**layer);
             Some(**layer) != thumb && owner.is_some_and(|owner| self.is_inside(owner, pane))
@@ -109,7 +113,7 @@ impl Host {
 
     fn is_thumb(&self, layer: LayerId) -> bool {
         let pane = self.panes.of_layer.get(layer);
-        let thumb = pane.and_then(|pane| self.panes[pane].indicator.as_ref());
+        let thumb = pane.and_then(|pane| self.panes[pane].way.indicator.as_ref());
         thumb.is_some_and(|thumb| thumb.layer == layer)
     }
 

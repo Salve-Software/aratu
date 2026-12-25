@@ -78,7 +78,7 @@ impl Host {
         let mut scrolling = false;
         for at in 0..self.panes.scrollers.len() {
             let index = self.panes.scrollers[at];
-            let released = self.panes[index].released_at.take();
+            let released = self.panes[index].way.released_at.take();
             let since_release = released.zip(now).map(|(then, now)| (now - then) as f32);
             let dt = since_release
                 .map_or(dt, |since_release| dt.min(since_release))
@@ -91,13 +91,13 @@ impl Host {
     fn advance_pane_inertia(&mut self, index: usize, dt: f32) -> bool {
         let dragged = self.is_dragged(index);
         let pane = &mut self.panes[index];
-        if let Some(elastic) = &mut pane.elastic
+        if let Some(elastic) = &mut pane.way.elastic
             && elastic.offset() != 0.0
         {
             self.pending.scroll |= !dragged;
             return !dragged && elastic.advance(dt);
         }
-        let Some(step) = pane.momentum.advance(dt) else {
+        let Some(step) = pane.way.momentum.advance(dt) else {
             return false;
         };
         if step.distance == 0.0 {
@@ -107,25 +107,19 @@ impl Host {
         let returning = self.release_edge(index, step.velocity);
         let pane = &mut self.panes[index];
         let edge = if step.distance > 0.0 {
-            pane.travel.most
+            pane.way.travel.most
         } else {
-            pane.travel.least
+            pane.way.travel.least
         };
-        let at_edge = pane.elastic.is_none() && pane.scrolled == edge;
+        let at_edge = pane.way.elastic.is_none() && pane.way.scrolled == edge;
         if returning || !moved || at_edge {
-            pane.momentum.stop();
+            pane.way.momentum.stop();
         }
         returning || (step.moving && moved && !at_edge)
     }
 
     pub(super) fn has_inertia(&self, index: usize) -> bool {
-        let pane = &self.panes[index];
-        let pulled = pane
-            .elastic
-            .as_ref()
-            .is_some_and(|elastic| elastic.offset() != 0.0);
-        let dragged = self.is_dragged(index);
-        pane.momentum.is_moving() || (pulled && !dragged)
+        self.panes[index].way.has_inertia(self.is_dragged(index))
     }
 
     pub(super) fn needs_inertia_frames(&self) -> bool {
@@ -177,27 +171,27 @@ impl Host {
     }
 
     fn inertia_source(&self, index: usize) -> InertiaSource {
-        let pane = &self.panes[index];
+        let way = &self.panes[index].way;
         InertiaSource {
-            scrolled: pane.scrolled,
-            momentum: pane.momentum.clone(),
-            elastic: pane.elastic.clone(),
+            scrolled: way.scrolled,
+            momentum: way.momentum.clone(),
+            elastic: way.elastic.clone(),
         }
     }
 
     fn glide_position(&self, index: usize) -> GlidePosition {
-        let pane = &self.panes[index];
+        let way = &self.panes[index].way;
         GlidePosition {
-            scrolled: pane.scrolled,
-            overscroll: pane.elastic.as_ref().map_or(0.0, Elastic::offset),
+            scrolled: way.scrolled,
+            overscroll: way.overscroll(),
         }
     }
 
     fn start_glide(&mut self, index: usize, start: InertiaSource) {
-        let pane = &mut self.panes[index];
-        pane.scrolled = start.scrolled;
-        pane.momentum = start.momentum;
-        pane.elastic = start.elastic;
+        let way = &mut self.panes[index].way;
+        way.scrolled = start.scrolled;
+        way.momentum = start.momentum;
+        way.elastic = start.elastic;
     }
 
     pub(super) fn place_glides(&mut self, glides: &[Glide], step: u32) -> Vec<(Signal<f64>, f64)> {
@@ -209,11 +203,11 @@ impl Host {
                 overscroll,
             } = glide.positions[last.min(step as usize)];
             let pane = &mut self.panes[glide.pane];
-            pane.scrolled = scrolled;
-            if let Some(elastic) = &mut pane.elastic {
+            pane.way.scrolled = scrolled;
+            if let Some(elastic) = &mut pane.way.elastic {
                 elastic.hold(overscroll);
             }
-            positions.extend(pane.position.map(|position| (position, scrolled)));
+            positions.extend(pane.way.position.map(|position| (position, scrolled)));
         }
         positions
     }
@@ -229,8 +223,12 @@ impl Host {
             }
             self.pending.scroll = true;
             let pane = &mut self.panes[glide.pane];
-            pane.published_offset = pane.scrolled;
-            positions.extend(pane.position.map(|position| (position, pane.scrolled)));
+            pane.way.published_offset = pane.way.scrolled;
+            positions.extend(
+                pane.way
+                    .position
+                    .map(|position| (position, pane.way.scrolled)),
+            );
         }
         positions
     }
@@ -241,8 +239,8 @@ impl Host {
         for glide in &self.motions.glides {
             let pane = &mut self.panes[glide.pane];
             let position = glide.positions[glide.step_at(now)];
-            pane.published_offset = position.scrolled;
-            scrolled.extend(pane.position.map(|signal| (signal, position.scrolled)));
+            pane.way.published_offset = position.scrolled;
+            scrolled.extend(pane.way.position.map(|signal| (signal, position.scrolled)));
         }
         scrolled
     }
@@ -256,7 +254,7 @@ impl Host {
     pub(super) fn scroll_range(&self, pane: usize, reach: Duration) -> (f64, f64) {
         let glide = self.motions.glides.iter().find(|glide| glide.pane == pane);
         glide.map_or_else(
-            || (self.panes[pane].scrolled, self.panes[pane].scrolled),
+            || (self.panes[pane].way.scrolled, self.panes[pane].way.scrolled),
             |glide| glide.span(clock::now(), reach),
         )
     }

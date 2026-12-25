@@ -32,7 +32,7 @@ impl EndAnchor {
 impl Pane {
     // Content that comes above what is in sight moves the offset, and is not a scroll.
     pub(super) fn shift_scroll(&mut self, by: f64) {
-        self.scrolled += by;
+        self.way.scrolled += by;
         if let Some(end) = &mut self.end {
             end.scrolled += by;
         }
@@ -51,7 +51,7 @@ impl Pane {
 impl Host {
     fn room_to_the_end(&self, index: usize, node: usize) -> f32 {
         let [_, _, right, bottom] = self.nodes.tree.padding(node);
-        self.open_view(index) - self.panes[index].axis.component(right, bottom)
+        self.open_view(index) - self.panes[index].way.axis.component(right, bottom)
     }
 
     pub(super) fn note_whether_at_end(&mut self, index: usize, node: usize) {
@@ -61,16 +61,15 @@ impl Host {
         let room = self.room_to_the_end(index, node);
         let Pane {
             end: Some(end),
-            scrolled,
-            travel,
+            way,
             ..
         } = &mut self.panes[index]
         else {
             return;
         };
-        end.extent = travel.most;
-        end.is_at_end = end.is_reached_at(*scrolled);
-        end.scrolled = *scrolled;
+        end.extent = way.travel.most;
+        end.is_at_end = end.is_reached_at(way.scrolled);
+        end.scrolled = way.scrolled;
         end.room = Some(room);
     }
 
@@ -84,22 +83,22 @@ impl Host {
         let Some(end) = &mut pane.end else {
             return;
         };
-        if pane.scrolled < end.scrolled {
+        if pane.way.scrolled < end.scrolled {
             end.is_at_end = false;
-        } else if pane.scrolled > end.scrolled {
-            end.is_at_end = end.is_reached_at(pane.scrolled);
+        } else if pane.way.scrolled > end.scrolled {
+            end.is_at_end = end.is_reached_at(pane.way.scrolled);
         }
         let wider = end.room.map_or(0.0, |before| f64::from(room - before));
         let followed = if end.is_at_end {
-            pane.travel.most
+            pane.way.travel.most
         } else {
-            pane.scrolled - wider
+            pane.way.scrolled - wider
         };
         if !is_dragged {
-            pane.scrolled = pane.travel.clamp(followed);
+            pane.way.scrolled = pane.way.travel.clamp(followed);
         }
-        end.scrolled = pane.scrolled;
-        end.extent = pane.travel.most;
+        end.scrolled = pane.way.scrolled;
+        end.extent = pane.way.travel.most;
         end.room = Some(room);
     }
 }

@@ -44,8 +44,8 @@ impl Indicator {
     }
 
     pub(super) fn follow(&self, pane: &Pane, now: Instant) {
-        let scrolled = Some(pane.scrolled + pane.overscroll());
-        if pane.travel.is_any() && self.scrolled.get() != scrolled {
+        let scrolled = Some(pane.way.scrolled + pane.overscroll());
+        if pane.way.travel.is_any() && self.scrolled.get() != scrolled {
             let first = self.scrolled.replace(scrolled).is_none();
             let stay = if first {
                 INITIAL_DURATION
@@ -98,15 +98,15 @@ impl Host {
     pub(super) fn add_indicator(&mut self, scene: &mut Scene, pane: usize, color: Rgba) {
         let layer = self.insert_layer_over(scene, pane);
         self.give_layer(layer, pane);
-        self.panes[pane].indicator = Some(Indicator::new(scene, layer, color));
+        self.panes[pane].way.indicator = Some(Indicator::new(scene, layer, color));
     }
 
     pub(super) fn renew_indicator(&mut self, scene: &mut Scene, pane: usize, color: Option<Rgba>) {
-        match (&self.panes[pane].indicator, color) {
+        match (&self.panes[pane].way.indicator, color) {
             (Some(thumb), Some(color)) => thumb.recolor(scene, color),
             (None, Some(color)) => self.add_indicator(scene, pane, color),
             (_, None) => {
-                if let Some(thumb) = self.panes[pane].indicator.take() {
+                if let Some(thumb) = self.panes[pane].way.indicator.take() {
                     self.remove_layer(scene, thumb.layer);
                 }
             }
@@ -115,7 +115,7 @@ impl Host {
 
     fn indicators(&self) -> impl Iterator<Item = &Indicator> {
         let panes = self.panes.scrollers.iter();
-        panes.filter_map(|pane| self.panes[*pane].indicator.as_ref())
+        panes.filter_map(|pane| self.panes[*pane].way.indicator.as_ref())
     }
 
     pub(super) fn next_indicator_fade(&self) -> Option<Instant> {
@@ -136,17 +136,17 @@ impl Host {
 }
 
 fn thumb_of(pane: &Pane, viewport: Rect) -> Rect {
-    let [before, after] = pane.content_insets;
+    let [before, after] = pane.way.content_insets;
     let Rect { x, y, w, h } = viewport;
-    let open = match pane.axis {
+    let open = match pane.way.axis {
         Axis::Horizontal => Rect::new(x + before, y, w - before - after, h),
         Axis::Vertical => Rect::new(x, y + before, w, h - before - after),
     };
-    let travel = pane.travel;
+    let travel = pane.way.travel;
     thumb_rect(
-        pane.axis,
+        pane.way.axis,
         open,
-        pane.scrolled - travel.least,
+        pane.way.scrolled - travel.least,
         travel.length(),
     )
 }

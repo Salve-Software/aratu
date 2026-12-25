@@ -21,13 +21,13 @@ impl Host {
     // Content with no elastic effect stays where it is while the finger goes on.
     pub(super) fn pull_by(&mut self, index: usize, by: f32) -> f32 {
         let pane = &mut self.panes[index];
-        let Some(pull) = pane.pull.as_mut().filter(|_| pane.elastic.is_none()) else {
+        let Some(pull) = pane.pull.as_mut().filter(|_| pane.way.elastic.is_none()) else {
             return by;
         };
-        let to = pane.scrolled - pull.by + f64::from(by);
-        let start = pane.travel.least;
+        let to = pane.way.scrolled - pull.by + f64::from(by);
+        let start = pane.way.travel.least;
         pull.by = (start - to).max(0.0);
-        (to.max(start) - pane.scrolled) as f32
+        (to.max(start) - pane.way.scrolled) as f32
     }
 
     pub(super) fn end_pull(&mut self, index: usize) {
@@ -41,7 +41,7 @@ impl Host {
         let pane = &self.panes[index];
         let told = pane.pull.as_ref()?.told;
         let whole_view = f64::from(self.viewport_axis(index));
-        let can_pull = pane.scrolled <= pane.travel.least && told.is_alive();
+        let can_pull = pane.way.scrolled <= pane.way.travel.least && told.is_alive();
         can_pull.then(|| (told, compress(whole_view, whole_view) as f32))
     }
 
@@ -61,7 +61,7 @@ impl Host {
             return 0.0;
         }
         let pane = &self.panes[index];
-        let distance = match (&pane.elastic, &pane.pull) {
+        let distance = match (&pane.way.elastic, &pane.pull) {
             (Some(elastic), _) => (-elastic.offset()).max(0.0),
             (None, Some(pull)) => compress(pull.by, f64::from(self.viewport_axis(index))),
             (None, None) => 0.0,

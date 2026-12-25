@@ -84,9 +84,9 @@ fn with_a_page_around(view: Rect, axis: Axis) -> Rect {
 fn scroll_state(pane: &Pane) -> AccessScroll {
     let rows = pane.rows.as_ref();
     AccessScroll {
-        horizontal: pane.axis == Axis::Horizontal,
-        scrolled: pane.travel.clamp(pane.scrolled) - pane.travel.least,
-        extent: pane.travel.length(),
+        horizontal: pane.way.axis == Axis::Horizontal,
+        scrolled: pane.way.travel.clamp(pane.way.scrolled) - pane.way.travel.least,
+        extent: pane.way.travel.length(),
         can_be_pulled: pane.pull.is_some(),
         rows: rows.map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
     }
@@ -155,7 +155,7 @@ impl Host {
             if cuts && visible.is_none() {
                 return;
             }
-            let moves = pane.travel.is_any() || pane.pull.is_some();
+            let moves = pane.way.travel.is_any() || pane.pull.is_some();
             let mut scroller = None;
             if let Some(visible) = visible.filter(|_| cuts && moves) {
                 scroller = Some(elements.len());
@@ -280,14 +280,14 @@ impl Host {
         };
         let page = f64::from(self.open_view(index) * PAGE_FRACTION);
         let by = if on { page } else { -page };
-        self.scroll_element_to(target, self.panes[index].scrolled + by);
+        self.scroll_element_to(target, self.panes[index].way.scrolled + by);
     }
 
     fn scroll_element_to(&mut self, target: NodeRef, place: f64) {
         if let Some(index) = self.scroller_of(target) {
             let pane = &mut self.panes[index];
-            pane.momentum.stop();
-            pane.scrolled = pane.travel.clamp(place);
+            pane.way.momentum.stop();
+            pane.way.scrolled = pane.way.travel.clamp(place);
             self.pending.scroll = true;
         }
     }
@@ -311,9 +311,8 @@ impl Host {
         let scrolls = reads_ahead() && !pane.only_clips;
         let near = match pane.node {
             None => around.near,
-            Some(_) => {
-                (pane.clip.filter(|_| scrolls)).map(|clip| with_a_page_around(clip.rect, pane.axis))
-            }
+            Some(_) => (pane.clip.filter(|_| scrolls))
+                .map(|clip| with_a_page_around(clip.rect, pane.way.axis)),
         };
         AccessContext {
             offset: pane.origin,
