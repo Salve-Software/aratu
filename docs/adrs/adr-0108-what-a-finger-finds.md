@@ -1,6 +1,6 @@
 # ADR-0108: What a Finger Finds
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 **Version:** 1.0
 

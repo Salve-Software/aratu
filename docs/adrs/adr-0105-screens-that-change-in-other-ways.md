@@ -1,6 +1,6 @@
 # ADR-0105: Screens That Change in Other Ways Than Sliding
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 **Version:** 1.0
 
@@ -72,10 +72,10 @@ an Android app that has no animation for it.
 
 ## Consequences
 
-- A stack that slides pays 0.5 µs to open a screen, 26.4 where it was 25.9 for one of 30 rows. To
-  work out where it goes takes 14.9 where it was 15.0, and a frame that the app draws 0.54 as
-  before. They are the lowest of 8 medians, by turns, on a MacBook M4 (macOS 26.6.2, `ship`,
-  2026-12-25).
+- A stack that slides opens a screen of 30 rows with as many instructions as before (521 thousand),
+  works out where it goes with 2 % less (342 thousand) and draws a frame with 1 % less. To go back
+  takes 10.5 thousand where it took 10.1. They are medians of 400 changes, in 5 rounds by turns, on
+  a MacBook M4 (macOS 26.6.2, `ship`, 2026-12-25).
 - A change that is interrupted plays its curves backwards: one that slowed down speeds up.
 - Of a `Transition`, a stack ignores the height and the spring.
 - A stack that takes another transition gives it to the screens that open from then on. Those that

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -20,7 +20,7 @@ and baselines. taffy also has grids, blocks, floats and calculated lengths.
 
 ## Decision
 
-**A crate of our own, `aratu-layout`, that does flexbox alone.** It depends on nothing. A box is 92
+**A crate of our own, `aratu-layout`, that does flexbox alone.** It depends on nothing. A box is 100
 bytes of links, place and answers, and 56 of style, in two columns by the slot the host gives it.
 The links are the only copy: `aratu-ui` asks the tree for parents and children.
 
@@ -35,6 +35,19 @@ less than zero pulls the box over its neighbors.
 **Two walks.** Sizes are asked from the content up, and places are given from the top down. A box
 keeps what it answered: its widest and narrowest widths, one within a room, and its height at two
 widths. The items of a row are on a stack all boxes share, so laying out allocates nothing.
+
+**The two are one where a box is as tall as its content** (version 1.3). To know its height is to
+work out all that is in it, and to place that took the same work again. Who asks for the height says
+whether it is most likely the one that the box gets, and then the children are placed along with the
+answer. A box keeps the size that its children are placed for. Placing it with that size writes four
+numbers, and with another one lays it out again. The ones that are asked as before are those that a
+row stretches, or that grow or shrink in a column: the height of their content is seldom theirs.
+
+A box can be asked about sizes that it does not get, by a window that changes. Those that were on
+the screen are looked at once more at the end of the layout, and get their children back in place.
+
+Whether a height is given or is that of the content changes what a part of it is. A box knows if
+anything in it asks for one, so all the others have places that hold for both.
 
 **A change stops where the answers are the same.** A box that changed is asked again what it had
 been asked. If it says the same, what is above it is not looked at, and it is laid out again alone,
@@ -107,6 +120,11 @@ A tree costs what it has, not how deep it is: 156 ns a box with every feature on
 levels. Of 500,000 random trees, the 237,305 that keep to the rules both share came out the same. So
 did three million with margins.
 
+Placing children by the measure of a box took a third off the layout of 1,000 cards of four boxes:
+from 3,780 to 2,500 instructions a card, counted one by one (2026-12-25). In random trees 100 boxes
+deep, with every feature on, the items worked out for each box went from 1.39 to 1.22, and at worst
+from 2.89 to 2.68. Children are placed 6 % more often, which costs half as much as an item.
+
 With what few say apart, 7,000 boxes in rows of 7 take 173 bytes each instead of 215, and are laid
 out in the same 0.30 ms. Margins on four boxes of each row add 0.07 ms: 18 ns for each.
 `aratu-ui` has 279 lines less, and a stripped app 66 to 83 KB less.
@@ -122,6 +140,7 @@ Text is still asked for at up to three widths in one layout, when a row has to b
   [ADR-0052](adr-0052-slots-given-back-once-a-screen-left.md),
   [ADR-0080](adr-0080-layout-in-whole-pixels.md)
 - `crates/aratu-layout/src/flow.rs`, `crates/aratu-layout/src/tree.rs`,
-  `crates/aratu-layout/src/styles.rs`, `crates/aratu-layout/tests/rules.rs`,
+  `crates/aratu-layout/src/styles.rs`, `crates/aratu-layout/src/laid.rs`,
+  `crates/aratu-layout/src/tests/laid_once.rs`, `crates/aratu-layout/tests/rules.rs`,
   `crates/aratu-layout/tests/margins.rs`
 - CSS Flexible Box Layout Module Level 1, https://www.w3.org/TR/css-flexbox-1/

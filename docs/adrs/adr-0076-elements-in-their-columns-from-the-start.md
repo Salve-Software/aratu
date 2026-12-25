@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -24,14 +24,22 @@ tree, the look of the box, and the text already shaped. What is left of the chil
 node with no layer, no pane and no parent. The parent holds the first and the last of its drafts,
 linked to each other in the layout tree, and takes them as it is written itself.
 
-- The properties that few elements have (handlers, motion, scrolling, images) stay in a box by node
-  until the mount.
+- The properties that few elements have (handlers, motion, scrolling, images) stay in a list until
+  the mount.
 - What follows a signal goes to one list with its node, and is bound after the mount.
 - The mount goes over the drafts in paint order, and gives them panes, layers and quads.
 - An element that is dropped frees its drafts. If the host itself is what drops it, along with a
   closure, they are noted and freed in the next frame.
 
 So the only descriptions in memory are those on the way from the root to the element being built.
+
+**What few elements have is in a list with no gaps, and a column tells where** (version 1.1). It was
+in maps by node, as were the shadows and borders of what is mounted. A place in a list takes 4 bytes
+for each element, and only for apps that have any. To find one is to read a number, and what is not
+there costs nothing to ask for.
+
+**The columns grow 64 slots at a time** (version 1.1), since there are sixteen of them. Those that
+tell where the text, the image or the pane of an element is take 4 bytes too, and took 16.
 
 Drafts can exist before the root does. The root still is node 0, which is kept for it.
 
@@ -60,6 +68,11 @@ turns with the version before:
 
 In a loop on macOS nothing changes (0.96 to 1.03). No page is faulted for them anymore.
 
+To describe and mount a card of four boxes, one with a shadow and one whose color follows a signal,
+takes 12,565 instructions, and to take it out 2,956 (1,000 of them, MacBook M4, 2026-12-25). It was
+15,323 and 3,499 before the lists, the blocks of columns and the children placed by the measure of a
+box (ADR-0054).
+
 - Building an element needs the host of the thread, which it did not.
 - Signals are bound children first. It was parents first, and nothing depended on it.
 - The nodes of a parent are numbered after those of its children.
@@ -69,4 +82,5 @@ In a loop on macOS nothing changes (0.96 to 1.03). No page is faulted for them a
 
 - [ADR-0054](adr-0054-a-layout-engine-in-columns.md),
   [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
-- `crates/aratu-ui/src/host/drafts.rs`, `crates/aratu-ui/src/host/mounting.rs`
+- `crates/aratu-ui/src/host/drafts.rs`, `crates/aratu-ui/src/host/mounting.rs`,
+  `crates/aratu-ui/src/host/by_node.rs`, `crates/aratu-ui/src/host/places.rs`
