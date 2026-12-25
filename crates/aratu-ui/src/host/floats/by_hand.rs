@@ -10,7 +10,7 @@ use crate::host::panes::Seal;
 
 impl Host {
     fn is_picture(&self, node: usize) -> bool {
-        self.pictures.of_node[node].is_some() || self.drafts.is_picture(node)
+        self.pictures.of_node.get(node).is_some() || self.drafts.is_picture(node)
     }
 
     // What is in a picture floats too, since a layer paints its boxes under its pictures.
@@ -31,7 +31,7 @@ impl Host {
             } else {
                 self.drafts.floats(node)
             };
-            let is_text = self.labels.of_node[node].is_some();
+            let is_text = self.labels.of_node.get(node).is_some();
             let content = self.drafts.content(node, is_text);
             all.has_layers |= self.masks.holds(node);
             let is_apart = is_in_float || node != root && floats;
@@ -52,8 +52,8 @@ impl Host {
         }
         let is_apart = |node: &usize| {
             self.floats.holds(*node)
-                || self.panes.moved[*node].is_some()
-                || self.panes.of_node[*node].is_some()
+                || self.panes.moved.get(*node).is_some()
+                || self.panes.of_node.get(*node).is_some()
         };
         let float = self.ancestors(Some(node)).find(is_apart);
         float.filter(|float| self.floats.shares_a_layer(*float))

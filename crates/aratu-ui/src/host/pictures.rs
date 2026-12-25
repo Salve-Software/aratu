@@ -18,6 +18,7 @@ use aratu_vector::Rasterizer;
 use super::bindings::{Binding, first_tint};
 use super::culling::CulledItem;
 use super::flush::snap_from;
+use super::places::Places;
 use super::sketches::{LastSketch, part_of, radii_in};
 use super::{Host, with};
 use crate::element::media::{ImageSource, ImageSpec};
@@ -121,7 +122,7 @@ impl ShownImage {
 
 #[derive(Default)]
 pub(super) struct Pictures {
-    pub(super) of_node: Vec<Option<usize>>,
+    pub(super) of_node: Places,
     pub(super) changed: Vec<usize>,
     pub(super) reframed: bool,
     pub(super) shown: Vec<Option<ShownImage>>,
@@ -134,7 +135,10 @@ pub(super) struct Pictures {
 
 impl Pictures {
     pub(super) fn was_shown(&self, node: usize) -> bool {
-        let shown = self.of_node[node].and_then(|index| self.shown[index].as_ref());
+        let shown = self
+            .of_node
+            .get(node)
+            .and_then(|index| self.shown[index].as_ref());
         shown.is_some_and(|shown| shown.image_size.is_some())
     }
 }
@@ -177,7 +181,7 @@ impl Host {
             pictures.shown.push(Some(shown));
             pictures.shown.len() - 1
         };
-        self.pictures.of_node[node] = Some(index);
+        self.pictures.of_node.set(node, index);
         self.track_item(pane, CulledItem::Image(node));
     }
 
@@ -192,7 +196,11 @@ impl Host {
             Prop::Reactive(read) => bindings.push(Binding::Image(node, read)),
         }
         let tint = first_tint(node, spec.tint, bindings);
-        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
+        let shown = self
+            .pictures
+            .of_node
+            .get(node)
+            .and_then(|at| self.pictures.shown[at].as_mut());
         if let Some(shown) = shown {
             (shown.fit, shown.tint) = (spec.fit, tint);
             shown.pixels_per_point = spec.pixels_per_point;
@@ -206,7 +214,7 @@ impl Host {
         node: usize,
         layer: LayerId,
     ) -> Option<LayerId> {
-        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_mut()?;
+        let shown = self.pictures.shown[self.pictures.of_node.get(node)?].as_mut()?;
         let from = std::mem::replace(&mut shown.layer, layer);
         if let Some(mark) = shown.mark.take() {
             mark.remove_from(&mut scene[from]);
@@ -216,19 +224,23 @@ impl Host {
     }
 
     pub(super) fn set_pane_of_picture(&mut self, node: usize, pane: usize) {
-        let shown = self.pictures.of_node[node].map(|index| &mut self.pictures.shown[index]);
+        let shown = self
+            .pictures
+            .of_node
+            .get(node)
+            .map(|index| &mut self.pictures.shown[index]);
         if let Some(shown) = shown.and_then(Option::as_mut) {
             shown.pane = pane;
         }
     }
 
     pub(super) fn pane_of_image(&self, node: usize) -> Option<usize> {
-        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_ref()?;
+        let shown = self.pictures.shown[self.pictures.of_node.get(node)?].as_ref()?;
         Some(shown.pane)
     }
 
     pub(super) fn set_image(&mut self, node: usize, source: ImageSource) {
-        let Some(index) = self.pictures.of_node[node] else {
+        let Some(index) = self.pictures.of_node.get(node) else {
             return;
         };
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
@@ -243,7 +255,11 @@ impl Host {
             field.set_tint(tint);
             return self.fields_changed();
         }
-        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
+        let shown = self
+            .pictures
+            .of_node
+            .get(node)
+            .and_then(|at| self.pictures.shown[at].as_mut());
         let before = shown.map(|shown| std::mem::replace(&mut shown.tint, tint));
         if before.is_some_and(|before| before != tint) {
             self.pictures.changed.push(node);
@@ -258,7 +274,7 @@ impl Host {
         scale: f32,
         detail: f32,
     ) {
-        let Some(index) = self.pictures.of_node[node] else {
+        let Some(index) = self.pictures.of_node.get(node) else {
             return;
         };
         let frame = self.nodes.frames[node];
@@ -306,7 +322,7 @@ impl Host {
     }
 
     fn show_picture(&mut self, scene: &mut Scene, node: usize, scale: f32) {
-        let Some(index) = self.pictures.of_node[node] else {
+        let Some(index) = self.pictures.of_node.get(node) else {
             return;
         };
         let pictures = &mut self.pictures;
@@ -400,7 +416,7 @@ impl Host {
 
     fn note_size_of_image(&mut self, node: usize, size: [f32; 2]) {
         let clips = self.clips(node);
-        let index = self.pictures.of_node[node];
+        let index = self.pictures.of_node.get(node);
         let Some(shown) = index.and_then(|at| self.pictures.shown[at].as_mut()) else {
             return;
         };
@@ -410,7 +426,7 @@ impl Host {
 
     pub(super) fn painted_frame(&self, node: usize) -> Rect {
         let frame = self.nodes.frames[node];
-        let shown = self.pictures.of_node[node];
+        let shown = self.pictures.of_node.get(node);
         let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
         let shown = shown.filter(|_| !self.paints_box(node));
         let size = shown.and_then(|shown| Some((shown.image_size?, shown.fit)));
@@ -418,7 +434,7 @@ impl Host {
     }
 
     pub(super) fn is_apart_from_its_box(&self, node: usize) -> bool {
-        let shown = self.pictures.of_node[node];
+        let shown = self.pictures.of_node.get(node);
         let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
         let is_apart = shown.is_some_and(|shown| may_leave_room(shown.fit));
         is_apart && self.paints_box(node)
@@ -429,13 +445,13 @@ impl Host {
     }
 
     pub(super) fn picture_in(&self, node: usize, frame: Rect) -> Option<Rect> {
-        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_ref()?;
+        let shown = self.pictures.shown[self.pictures.of_node.get(node)?].as_ref()?;
         Some(painted_in(frame, shown.image_size?, shown.fit))
     }
 
     pub(super) fn remove_picture(&mut self, scene: &mut Scene, node: usize) {
         self.forget_shades(scene, node);
-        let Some(index) = self.pictures.of_node[node].take() else {
+        let Some(index) = self.pictures.of_node.take(node) else {
             return;
         };
         let Some(shown) = self.pictures.shown[index].take() else {

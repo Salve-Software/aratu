@@ -13,14 +13,14 @@ impl Host {
     pub(super) fn painted_in(&self, node: usize) -> usize {
         let mut at = node;
         loop {
-            let apart = self.panes.moved[at].or(self.floats.overlay_of(at));
+            let apart = self.panes.moved.get(at).or(self.floats.overlay_of(at));
             if let Some(own) = apart.or(self.masks.pane_of(at)) {
                 return own;
             }
             let Some(around) = self.nodes.tree.parent(at) else {
                 return self.pane_of_root(at);
             };
-            if let Some(inside) = self.panes.of_node[around] {
+            if let Some(inside) = self.panes.of_node.get(around) {
                 return inside;
             }
             at = around;
@@ -37,12 +37,12 @@ impl Host {
     }
 
     pub(super) fn pane_inside(&self, node: usize) -> usize {
-        let inside = self.panes.of_node[node];
+        let inside = self.panes.of_node.get(node);
         inside.unwrap_or_else(|| self.painted_in(node))
     }
 
     pub(super) fn give_pane(&mut self, scene: &mut Scene, node: usize) -> usize {
-        if let Some(own) = self.panes.moved[node] {
+        if let Some(own) = self.panes.moved.get(node) {
             return own;
         }
         let around = self.painted_in(node);
@@ -55,7 +55,7 @@ impl Host {
     pub(super) fn carry(&mut self, scene: &mut Scene, node: usize, to: usize) {
         if self.floats.overlay_of(node).is_some() {
             self.carry_float(scene, node, to);
-        } else if let Some(own) = self.panes.moved[node] {
+        } else if let Some(own) = self.panes.moved.get(node) {
             self.touch(node);
             self.adopt_pane(scene, own, to);
         } else {
@@ -77,7 +77,7 @@ impl Host {
             if self.drafts.is_waiting(node) || self.masks.holds(node) {
                 continue;
             }
-            let is_moved = self.panes.moved[node].is_some();
+            let is_moved = self.panes.moved.get(node).is_some();
             if node != root {
                 if is_moved || self.floats.overlay_of(node).is_some() {
                     self.carry(scene, node, to);
@@ -87,7 +87,7 @@ impl Host {
                 self.carry_label(scene, node, to);
             }
             self.touch(node);
-            if let Some(inside) = self.panes.of_node[node] {
+            if let Some(inside) = self.panes.of_node.get(node) {
                 self.adopt_pane(scene, inside, to);
                 self.touch_inside(node);
                 if self.panes[inside].node.is_none() {
@@ -138,7 +138,7 @@ impl Host {
             let layer = self.layer_under(scene, to, seal);
             left[0] = self.move_box(scene, node, layer);
         }
-        if self.pictures.of_node[node].is_some() {
+        if self.pictures.of_node.get(node).is_some() {
             let layer = self.layer_for(scene, to);
             left[1] = self.move_picture(scene, node, layer);
             self.set_pane_of_picture(node, to);
@@ -153,7 +153,7 @@ impl Host {
     }
 
     fn carry_label(&mut self, scene: &mut Scene, node: usize, to: usize) {
-        let Some(label) = self.labels.of_node[node] else {
+        let Some(label) = self.labels.of_node.get(node) else {
             return;
         };
         let layer = self.layer_for(scene, to);

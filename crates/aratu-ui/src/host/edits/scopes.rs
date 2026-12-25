@@ -25,7 +25,7 @@ impl Host {
     }
 
     fn is_made_by(&self, node: usize, around: usize) -> bool {
-        self.panes.of_node[around].is_some_and(|pane| {
+        self.panes.of_node.get(around).is_some_and(|pane| {
             let pane = &self.panes[pane];
             let is_of_list = (pane.rows.as_ref()).is_some_and(|rows| rows.spacer == node);
             let is_item = (pane.keyed.as_ref()).is_some_and(|keyed| !keyed.is_static(node));

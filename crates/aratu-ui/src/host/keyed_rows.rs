@@ -183,7 +183,10 @@ impl Host {
             let mounted = std::mem::take(&mut rows.mounted);
             for (mut row, found) in mounted.into_iter().zip(found) {
                 let Some(index) = *found else {
-                    let own = self.panes.moved[row.node]
+                    let own = self
+                        .panes
+                        .moved
+                        .get(row.node)
                         .filter(|_| self.exits.transitions.contains_key(&row.node));
                     let motion = own.and_then(|own| self.motions.by_pane.get(own)?.as_ref());
                     let matched = motion.map(|(effect, _)| *effect);

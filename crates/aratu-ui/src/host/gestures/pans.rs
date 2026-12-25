@@ -76,7 +76,7 @@ impl Host {
             return 0;
         };
         let pane = self.panes.of_layer.get(layer).unwrap_or(0);
-        if self.panes.moved[node] == Some(pane) {
+        if self.panes.moved.get(node) == Some(pane) {
             self.panes[pane].parent
         } else {
             pane
@@ -88,7 +88,7 @@ impl Host {
         let from = self.to_pane(space, drag.origin);
         let to = self.to_pane(space, drag.last);
         let frame = self.nodes.frames[target.node];
-        let own = self.panes.moved[target.node].unwrap_or(space);
+        let own = self.panes.moved.get(target.node).unwrap_or(space);
         let on_element = |point: [f32; 2]| {
             let [x, y] = self.to_content(own, point).unwrap_or(point);
             [x - frame.x, y - frame.y]

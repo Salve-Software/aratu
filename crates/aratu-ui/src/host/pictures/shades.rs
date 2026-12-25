@@ -82,7 +82,7 @@ impl Host {
         node: usize,
         (under, made): (Option<Rect>, Vec<Rc<Shade>>),
     ) {
-        let index = self.pictures.of_node[node];
+        let index = self.pictures.of_node.get(node);
         let shown = index.and_then(|at| self.pictures.shown[at].as_mut());
         if let Some(shown) = shown {
             let shades = shown.shades.get_or_insert_default();
@@ -92,7 +92,7 @@ impl Host {
     }
 
     fn place_shades(&mut self, scene: &mut Scene, node: usize) {
-        let index = self.pictures.of_node[node];
+        let index = self.pictures.of_node.get(node);
         let shown = index.and_then(|at| self.pictures.shown[at].as_mut());
         let Some(shades) = shown.and_then(|shown| shown.shades.as_deref_mut()) else {
             return;

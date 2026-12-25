@@ -113,7 +113,7 @@ impl Host {
 
     fn show_as_it_is(&mut self, node: usize) {
         self.set_replaced(node, false);
-        if let Some(own) = self.panes.moved[node] {
+        if let Some(own) = self.panes.moved.get(node) {
             self.panes[own].flight = None;
             self.pending.scroll = true;
         }
@@ -235,7 +235,7 @@ impl Host {
     }
 
     fn departure(&self, node: usize) -> Option<Departure> {
-        let own = self.panes.moved[node]?;
+        let own = self.panes.moved.get(node)?;
         let place = self.to_window_rect(own, self.stretched_box(node, self.view.2));
         let is_visible = place.w > 0.0 && place.h > 0.0;
         is_visible.then(|| Departure {
@@ -245,7 +245,7 @@ impl Host {
     }
 
     fn lose_origin(&mut self, node: usize, gone: usize) {
-        let Some(own) = self.panes.moved[node] else {
+        let Some(own) = self.panes.moved.get(node) else {
             return;
         };
         let flight = self.panes[own].flight.as_ref();
@@ -259,7 +259,7 @@ impl Host {
     }
 
     pub(super) fn end_flight(&mut self, node: usize) {
-        let Some(own) = self.panes.moved[node] else {
+        let Some(own) = self.panes.moved.get(node) else {
             return;
         };
         let flight = self.panes[own].flight.as_ref();
@@ -309,7 +309,7 @@ impl Host {
         let left = sharing.left.take();
         let left = left.and_then(|left| self.origin_left(front, &left));
         let sets_off = is_new || left.is_some();
-        let own = self.panes.moved[front]?;
+        let own = self.panes.moved.get(front)?;
         if !sets_off && self.is_in_flight(own) {
             return None;
         }
@@ -353,7 +353,7 @@ impl Host {
     }
 
     fn set_replaced(&mut self, node: usize, is_replaced: bool) {
-        if let Some(own) = self.panes.moved[node]
+        if let Some(own) = self.panes.moved.get(node)
             && self.panes[own].is_replaced != is_replaced
         {
             self.panes[own].is_replaced = is_replaced;
@@ -379,7 +379,8 @@ impl Host {
     fn common_pane(&self, node: usize, others: &[NodeRef]) -> usize {
         let around = std::iter::successors(self.around(node), |node| self.around(*node));
         let mut common = around.skip_while(|node| !others.contains(&self.node_ref(*node)));
-        let pane = common.find_map(|node| self.panes.of_node[node].or(self.panes.moved[node]));
+        let pane =
+            common.find_map(|node| self.panes.of_node.get(node).or(self.panes.moved.get(node)));
         pane.unwrap_or(0)
     }
 

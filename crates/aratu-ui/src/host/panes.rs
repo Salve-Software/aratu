@@ -17,6 +17,7 @@ use super::indicator::Indicator;
 use super::momentum::Momentum;
 use super::pane_order::WaitingPanes;
 use super::pinned::StickyRange;
+use super::places::Places;
 use super::pull::Pull;
 use super::rows::Rows;
 use super::travel::Travel;
@@ -266,8 +267,8 @@ pub(super) struct Panes {
     pub(super) order: Vec<usize>,
     pub(super) scrollers: Vec<usize>,
     pub(super) measured: Vec<usize>,
-    pub(super) of_node: Vec<Option<usize>>,
-    pub(super) moved: Vec<Option<usize>>,
+    pub(super) of_node: Places,
+    pub(super) moved: Places,
     pub(super) of_layer: PaneOfLayer,
     pub(super) waiting: WaitingPanes,
     pub(super) painted: Vec<u32>,
@@ -291,13 +292,16 @@ impl Panes {
 
     pub(super) fn has_corner(&self, node: usize) -> bool {
         let scrolls = |pane: usize| self[pane].node.is_some();
-        self.moved[node].is_some() || self.of_node[node].is_some_and(scrolls)
+        self.moved.get(node).is_some() || self.of_node.get(node).is_some_and(scrolls)
     }
 
     pub(super) fn set_corner(&mut self, node: usize, corner: [f32; 2]) -> bool {
-        let inside = self.of_node[node].filter(|pane| self[*pane].node.is_some());
+        let inside = self
+            .of_node
+            .get(node)
+            .filter(|pane| self[*pane].node.is_some());
         let mut has_moved = false;
-        for pane in self.moved[node].into_iter().chain(inside) {
+        for pane in self.moved.get(node).into_iter().chain(inside) {
             let before = std::mem::replace(&mut self[pane].corner, corner);
             has_moved |= before != corner;
         }
@@ -459,7 +463,7 @@ impl Host {
 
     pub(super) fn open_pane_of(&mut self, scene: &Scene, node: usize, around: usize) -> usize {
         let own = self.open_pane(scene, None, around);
-        self.panes.moved[node] = Some(own);
+        self.panes.moved.set(node, own);
         self.panes[own].carried = Some(node);
         own
     }

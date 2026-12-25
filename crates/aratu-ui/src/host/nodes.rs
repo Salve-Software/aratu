@@ -15,6 +15,8 @@ use crate::element::source::Source;
 
 pub(super) const ROOT: usize = 0;
 
+const SLOTS_AT_ONCE: usize = 64;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct NodeRef {
     pub(super) node: usize,
@@ -55,6 +57,7 @@ pub(super) enum Reach {
 #[derive(Default)]
 pub(super) struct Nodes {
     pub(super) tree: Tree,
+    pub(super) count: usize,
     pub(super) pending: Vec<usize>,
     pub(super) frames: Vec<Rect>,
     pub(super) lifts: Vec<[f32; 2]>,
@@ -115,7 +118,7 @@ impl Host {
             node
         } else {
             self.reserve_root();
-            self.grow(1)
+            self.add_slots(1)
         };
         self.boxes.styles[node] = style;
         node
@@ -125,7 +128,7 @@ impl Host {
     pub(super) fn alloc_run(&mut self, count: usize) -> usize {
         let Some(first) = self.nodes.free.take_run(count) else {
             self.reserve_root();
-            return self.grow(count);
+            return self.add_slots(count);
         };
         let run = first..first + count;
         self.nodes.frames[run.clone()].fill(Rect::default());
@@ -136,14 +139,22 @@ impl Host {
     }
 
     pub(super) fn reserve_root(&mut self) {
-        if self.nodes.frames.is_empty() {
-            self.grow(1);
+        if self.nodes.count == 0 {
+            self.add_slots(1);
         }
     }
 
-    fn grow(&mut self, count: usize) -> usize {
-        let first = self.nodes.frames.len();
-        let len = first + count;
+    fn add_slots(&mut self, count: usize) -> usize {
+        let first = self.nodes.count;
+        self.nodes.count += count;
+        if self.nodes.count > self.nodes.frames.len() {
+            self.grow(self.nodes.count.next_multiple_of(SLOTS_AT_ONCE));
+        }
+        first
+    }
+
+    #[cold]
+    fn grow(&mut self, len: usize) {
         self.nodes.frames.resize(len, Rect::default());
         self.nodes.lifts.resize(len, [0.0; 2]);
         self.nodes.noted.resize(len, false);
@@ -151,14 +162,13 @@ impl Host {
         self.nodes.reach.resize(len, Reach::Unplaced);
         self.boxes.styles.resize(len, QuadStyle::default());
         self.boxes.quads.resize(len, None);
-        self.labels.of_node.resize(len, None);
-        self.pictures.of_node.resize(len, None);
-        self.panes.of_node.resize(len, None);
-        self.panes.moved.resize(len, None);
+        self.labels.of_node.grow(len);
+        self.pictures.of_node.grow(len);
+        self.panes.of_node.grow(len);
+        self.panes.moved.grow(len);
         self.nodes.generations.resize(len, self.nodes.floor);
         self.nodes.sources.resize(len, Source::default());
         self.drafts.states.resize(len, DraftState::default());
-        first
     }
 
     pub(super) fn hide(&mut self, node: usize, hidden: bool) {
@@ -178,7 +188,7 @@ impl Host {
 
     pub(super) fn set_layout_style(&mut self, node: usize, style: Style) {
         if self.nodes.tree.style(node) != style {
-            if let Some(pane) = self.panes.of_node[node]
+            if let Some(pane) = self.panes.of_node.get(node)
                 && let Some(rows) = &mut self.panes[pane].rows
                 && rows.gap != style.gaps[style.direction as usize].max(0.0)
             {

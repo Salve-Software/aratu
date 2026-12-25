@@ -71,13 +71,13 @@ impl Pane {
 impl Host {
     pub(super) fn has_box(&self, node: usize) -> bool {
         self.boxes.quads[node].is_some()
-            || self.pictures.of_node[node].is_some()
+            || self.pictures.of_node.get(node).is_some()
             || self.boxes.decorations.contains_key(&node)
             || self.nodes.tree.children(node).next().is_some()
     }
 
     pub(super) fn stretched_layer_of(&self, node: usize) -> Option<LayerId> {
-        let [of_box, _] = self.panes[self.panes.moved[node]?].stretched_layers();
+        let [of_box, _] = self.panes[self.panes.moved.get(node)?].stretched_layers();
         of_box
     }
 
@@ -103,7 +103,7 @@ impl Host {
     }
 
     pub(super) fn separate_box(&mut self, scene: &mut Scene, node: usize) {
-        let Some(own) = self.panes.moved[node] else {
+        let Some(own) = self.panes.moved.get(node) else {
             return;
         };
         if self.panes[own].stretch.is_some() {
@@ -127,7 +127,7 @@ impl Host {
     }
 
     pub(super) fn separate_picture(&mut self, scene: &mut Scene, node: usize) {
-        let Some(own) = self.panes.moved[node] else {
+        let Some(own) = self.panes.moved.get(node) else {
             return;
         };
         let [Some(of_box), None] = self.panes[own].stretched_layers() else {
@@ -150,7 +150,11 @@ impl Host {
     }
 
     pub(super) fn stretched_box(&self, node: usize, scale: f32) -> Rect {
-        let own = self.panes.moved[node].and_then(|own| self.panes[own].stretch.as_ref());
+        let own = self
+            .panes
+            .moved
+            .get(node)
+            .and_then(|own| self.panes[own].stretch.as_ref());
         let [wider, taller] = own.map_or([0.0, 0.0], |stretch| stretch.drawn);
         let frame = snap(self.painted_frame(node), scale);
         Rect {

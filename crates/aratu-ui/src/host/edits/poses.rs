@@ -49,7 +49,7 @@ impl Host {
         if self.drafts.is_waiting(node) {
             return self.drafts.pose(node, pose);
         }
-        if let Some(own) = self.panes.moved[node] {
+        if let Some(own) = self.panes.moved.get(node) {
             if !matches!(pose, Pose::Opacity(_)) {
                 self.moves_in_float(node);
             }
@@ -86,7 +86,7 @@ impl Host {
         if self.drafts.is_waiting(node) {
             return self.drafts.stance(node);
         }
-        let Some(own) = self.panes.moved[node] else {
+        let Some(own) = self.panes.moved.get(node) else {
             return self.edits.stances.get(&node).copied().unwrap_or_default();
         };
         let pane = &self.panes[own];
@@ -107,7 +107,7 @@ impl Host {
         if self.drafts.is_waiting(node) {
             return self.drafts.scroll(node).map(ScrollSpec::start);
         }
-        let own = self.panes.of_node[node];
+        let own = self.panes.of_node.get(node);
         let own = own.filter(|own| self.panes[*own].node.is_some());
         if let Some(renewal) = self.edits.renewals.get(&node) {
             let spec = renewal.scroll()?;

@@ -200,21 +200,25 @@ impl Host {
     }
 
     pub(super) fn extent_of_all_in(&self, root: usize, pending: &mut Vec<usize>) -> Option<Rect> {
-        let has_pane = self.panes.moved[root].is_some();
+        let has_pane = self.panes.moved.get(root).is_some();
         let mut extent: Option<Rect> = None;
         pending.push(root);
         while let Some(node) = pending.pop() {
             if !has_pane && node != root && self.is_float(node) {
                 continue;
             }
-            let words = self.labels.of_node[node].map(|label| self.labels.spots[label].bounds);
+            let words = self
+                .labels
+                .of_node
+                .get(node)
+                .map(|label| self.labels.spots[label].bounds);
             for frame in words.into_iter().chain([self.nodes.frames[node]]) {
                 if frame.w > 0.0 && frame.h > 0.0 {
                     extent = Some(extent.map_or(frame, |extent| extent.union(frame)));
                 }
             }
             let scrolls = |pane: usize| self.panes[pane].node.is_some();
-            if !self.panes.of_node[node].is_some_and(scrolls) {
+            if !self.panes.of_node.get(node).is_some_and(scrolls) {
                 pending.extend(self.nodes.tree.children(node));
             }
         }

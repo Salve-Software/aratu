@@ -224,7 +224,9 @@ impl Host {
     }
 
     fn scroll_along(&self, node: usize, axis: Axis) -> Option<usize> {
-        self.panes.of_node[node]
+        self.panes
+            .of_node
+            .get(node)
             .filter(|pane| self.panes[*pane].axis == axis && self.takes_drags(*pane))
     }
 

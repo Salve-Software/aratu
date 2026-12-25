@@ -122,7 +122,7 @@ impl Host {
     }
 
     pub(super) fn is_in_sight(&self, node: usize, frame: Rect) -> bool {
-        let Some(own) = self.panes.moved[node] else {
+        let Some(own) = self.panes.moved.get(node) else {
             return false;
         };
         let around = &self.panes[self.panes[own].parent];

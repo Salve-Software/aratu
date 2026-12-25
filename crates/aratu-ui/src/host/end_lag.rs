@@ -40,7 +40,7 @@ impl Host {
     }
 
     pub(super) fn note_spring(&mut self, node: usize, model: Spring) {
-        let own = self.panes.moved[node].unwrap_or(0);
+        let own = self.panes.moved.get(node).unwrap_or(0);
         let outward = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut around = std::iter::successors(Some(own), outward);
         if let Some(pane) = around.find(|pane| self.panes[*pane].node.is_some()) {

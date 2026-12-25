@@ -194,7 +194,7 @@ impl Host {
         let mut inside = pane;
         if scroll.is_some() || region.is_some() || keyed.is_some() {
             inside = self.open_pane(scene, scroll.is_some().then_some(node), pane);
-            self.panes.of_node[node] = Some(inside);
+            self.panes.of_node.set(node, inside);
             if let Some(owner) = self.owner_by_hand(node) {
                 self.panes[inside].owner = Some(owner);
             }
@@ -390,10 +390,10 @@ impl Host {
         let (mut pending, mut drops_drafts) = (vec![root], false);
         while let Some(node) = pending.pop() {
             pending.extend(self.nodes.tree.children(node));
-            if let Some(pane) = self.panes.of_node[node].take() {
+            if let Some(pane) = self.panes.of_node.take(node) {
                 self.close_pane(scene, pane);
             }
-            if let Some(pane) = self.panes.moved[node].take() {
+            if let Some(pane) = self.panes.moved.take(node) {
                 self.close_pane(scene, pane);
             }
             self.close_shape(scene, node);
@@ -428,7 +428,7 @@ impl Host {
         let mut old = self.take_all_but_drafts();
         std::mem::swap(&mut self.pictures.of_node, &mut old.pictures.of_node);
         self.pictures = old.pictures;
-        self.pictures.of_node.fill(None);
+        self.pictures.of_node.forget_all();
         self.native_views = old.native_views;
         self.fields.revision = old.fields.revision;
         self.fields.keyboard_height = old.fields.keyboard_height;

@@ -161,7 +161,7 @@ impl Host {
         let mut inside = vec![node];
         while let Some(node) = inside.pop() {
             bounds = bounds.union(self.nodes.frames[node]);
-            let pane = self.panes.of_node[node];
+            let pane = self.panes.of_node.get(node);
             if pane.is_none_or(|pane| self.panes[pane].node.is_none()) {
                 inside.extend(self.nodes.tree.children(node));
             }

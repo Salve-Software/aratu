@@ -211,7 +211,7 @@ impl Host {
     pub(super) fn stack_children(&mut self, scene: &mut Scene, pane: usize, container: usize) {
         let children = self.nodes.tree.children(container);
         let panes: Vec<usize> = children
-            .filter_map(|child| self.panes.moved[child])
+            .filter_map(|child| self.panes.moved.get(child))
             .collect();
         for pane in &panes {
             self.first_layer(scene, *pane);

@@ -76,7 +76,7 @@ impl Host {
         around: usize,
         node: usize,
     ) -> usize {
-        if self.panes.moved[node].is_some() || self.shape_in(node).is_none() {
+        if self.panes.moved.get(node).is_some() || self.shape_in(node).is_none() {
             return around;
         }
         self.open_pane_of(scene, node, around)

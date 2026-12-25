@@ -10,6 +10,7 @@ use super::Host;
 use super::bindings::{Binding, ColorOf};
 use super::culling::{CulledItem, Instance};
 use super::environment::{current_display_scale, current_text_scale};
+use super::places::Places;
 use super::with;
 use crate::element::props::Prop;
 use crate::element::texts::{TextContent, TextSpec};
@@ -46,7 +47,7 @@ impl WrittenSizes {
 }
 
 struct TextMeasurer<'a> {
-    label_of: &'a [Option<usize>],
+    label_of: &'a Places,
     labels: &'a mut [Option<Label>],
     text: Option<&'a mut TextSystem>,
 }
@@ -57,7 +58,10 @@ impl TextMeasurer<'_> {
         node: usize,
         ask: impl FnOnce(&mut TextSystem, &mut Paragraph) -> f32,
     ) -> f32 {
-        let label = self.label_of[node].and_then(|label| self.labels[label].as_mut());
+        let label = self
+            .label_of
+            .get(node)
+            .and_then(|label| self.labels[label].as_mut());
         match (label, self.text.as_deref_mut()) {
             (Some(label), Some(text)) => ask(text, &mut label.paragraph),
             _ => 0.0,
@@ -118,7 +122,7 @@ pub(super) struct Spot {
 
 #[derive(Default)]
 pub(super) struct Labels {
-    pub(super) of_node: Vec<Option<usize>>,
+    pub(super) of_node: Places,
     pub(super) all: Vec<Option<Label>>,
     pub(super) spots: Vec<Spot>,
     pub(super) free: Vec<usize>,
@@ -170,7 +174,7 @@ impl Host {
         } else {
             self.labels.all[index] = Some(Label::new(paragraph.clone(), written));
         }
-        self.labels.of_node[node] = Some(index);
+        self.labels.of_node.set(node, index);
     }
 
     pub(super) fn shape_label(
@@ -216,15 +220,16 @@ impl Host {
         }
         label.written = written;
         label.shown_for = None;
-        self.labels.of_node[node] = Some(index);
+        self.labels.of_node.set(node, index);
         spans
     }
 
     // Shows in a label what was just shaped for its element in another.
     pub(super) fn rewrite_label(&mut self, node: usize, label: usize) {
-        let Some(new) = self.labels.of_node[node].replace(label) else {
+        let Some(new) = self.labels.of_node.get(node) else {
             return;
         };
+        self.labels.of_node.set(node, label);
         if let Ok([Some(shown), Some(next)]) = self.labels.all.get_disjoint_mut([label, new]) {
             let (one, other) = (&shown.paragraph, &next.paragraph);
             let has_words = one.text() == other.text() && one.icon() == other.icon();
@@ -241,7 +246,7 @@ impl Host {
     }
 
     pub(super) fn add_label(&mut self, scene: &mut Scene, pane: usize, node: usize) {
-        let Some(index) = self.labels.of_node[node] else {
+        let Some(index) = self.labels.of_node.get(node) else {
             return;
         };
         let layer = self.layer_for(scene, pane);
@@ -283,7 +288,7 @@ impl Host {
         node: usize,
         layer: LayerId,
     ) -> Option<LayerId> {
-        let index = self.labels.of_node[node]?;
+        let index = self.labels.of_node.get(node)?;
         let label = self.labels.all[index].as_mut()?;
         let place = self.labels.spots[index].place.as_mut()?;
         let from = std::mem::replace(&mut place.layer, layer);
@@ -294,7 +299,7 @@ impl Host {
     }
 
     pub(super) fn remove_label(&mut self, scene: &mut Scene, node: usize) {
-        let Some(index) = self.labels.of_node[node] else {
+        let Some(index) = self.labels.of_node.get(node) else {
             return;
         };
         let Some(LabelPlace { layer, .. }) = self.labels.spots[index].place.take() else {
@@ -308,7 +313,7 @@ impl Host {
     }
 
     pub(super) fn free_label(&mut self, node: usize) {
-        if let Some(index) = self.labels.of_node[node].take() {
+        if let Some(index) = self.labels.of_node.take(node) {
             self.drop_label(index);
         }
     }
@@ -326,7 +331,7 @@ impl Host {
     }
 
     pub(super) fn set_text_color(&mut self, node: usize, color: Rgba) {
-        let Some(label) = self.labels.of_node[node] else {
+        let Some(label) = self.labels.of_node.get(node) else {
             return;
         };
         let mounted = self.labels.all[label].as_mut().expect("mounted label");
@@ -341,7 +346,7 @@ impl Host {
     }
 
     pub(super) fn set_text(&mut self, node: usize, content: String) {
-        let Some(label) = self.labels.of_node[node] else {
+        let Some(label) = self.labels.of_node.get(node) else {
             return;
         };
         let label = self.labels.all[label].as_mut().expect("mounted label");
@@ -356,7 +361,11 @@ impl Host {
     }
 
     pub(super) fn set_icon(&mut self, node: usize, icon: Icon) {
-        let label = self.labels.of_node[node].and_then(|label| self.labels.all[label].as_mut());
+        let label = self
+            .labels
+            .of_node
+            .get(node)
+            .and_then(|label| self.labels.all[label].as_mut());
         let (Some(label), Some(text)) = (label, self.labels.system.as_mut()) else {
             return;
         };

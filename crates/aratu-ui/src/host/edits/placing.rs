@@ -64,7 +64,7 @@ impl Host {
         if let Some(overlay) = self.overlay_around(self.pane_inside(parent)) {
             self.floats.note_change_in(overlay);
         }
-        let is_apart = self.panes.moved[node].is_some() && !self.floats.holds(node);
+        let is_apart = self.panes.moved.get(node).is_some() && !self.floats.holds(node);
         let is_last = self.nodes.tree.next_sibling(node).is_none();
         (is_apart && !is_last).then_some(parent)
     }

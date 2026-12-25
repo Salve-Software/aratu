@@ -13,7 +13,7 @@ impl Host {
         }
         let node = target.node;
         assert!(
-            self.labels.of_node[node].is_none() && !self.is_field(node),
+            self.labels.of_node.get(node).is_none() && !self.is_field(node),
             "a text has no mask of its own: put it in a row or a column"
         );
         if let Some(before) = self.shape_in(node) {

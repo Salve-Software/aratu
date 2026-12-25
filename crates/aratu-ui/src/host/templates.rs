@@ -55,8 +55,11 @@ impl Host {
             if let Some(own) = self.drafts.rare(node) {
                 rare.push((place, own.copied()?));
             }
-            if let Some(label) =
-                self.labels.of_node[node].and_then(|at| self.labels.all[at].as_ref())
+            if let Some(label) = self
+                .labels
+                .of_node
+                .get(node)
+                .and_then(|at| self.labels.all[at].as_ref())
             {
                 texts.push(MoldText {
                     place,

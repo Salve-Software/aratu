@@ -30,20 +30,19 @@ impl Host {
     fn is_sparse(&self) -> bool {
         let free = self.nodes.free.len();
         let held = !self.pointers.fingers.is_empty() || self.pointers.pinch.is_some();
-        !held
-            && self.nodes.freed_count >= MIN_FREED_SLOTS
-            && free > 2 * (self.nodes.frames.len() - free)
+        !held && self.nodes.freed_count >= MIN_FREED_SLOTS && free > 2 * (self.nodes.count - free)
     }
 
     fn compact(&mut self) {
         self.nodes.freed_count = 0;
         self.nodes.sparse_since = None;
-        let mut used = (0..self.nodes.frames.len()).rev();
+        let mut used = (0..self.nodes.count).rev();
         let last = used.find(|node| !self.nodes.free.contains(*node));
         let end = last.map_or(0, |last| last + 1);
         if let Some(gone) = self.nodes.generations[end..].iter().copied().max() {
             self.nodes.floor = self.nodes.floor.max(gone.wrapping_add(1));
         }
+        self.nodes.count = end;
         self.nodes.tree.truncate(end);
         truncate(&mut self.nodes.frames, end);
         truncate(&mut self.nodes.lifts, end);
@@ -53,10 +52,10 @@ impl Host {
         truncate(&mut self.boxes.styles, end);
         truncate(&mut self.boxes.quads, end);
         self.boxes.by_quad.give_back();
-        truncate(&mut self.labels.of_node, end);
-        truncate(&mut self.pictures.of_node, end);
-        truncate(&mut self.panes.of_node, end);
-        truncate(&mut self.panes.moved, end);
+        self.labels.of_node.truncate(end);
+        self.pictures.of_node.truncate(end);
+        self.panes.of_node.truncate(end);
+        self.panes.moved.truncate(end);
         truncate(&mut self.nodes.generations, end);
         truncate(&mut self.nodes.sources, end);
         truncate(&mut self.drafts.states, end);

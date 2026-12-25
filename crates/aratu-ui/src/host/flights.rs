@@ -90,7 +90,7 @@ impl Host {
     }
 
     pub(super) fn settled(&self, node: usize, around: usize) -> Settled {
-        let stand = self.stand(self.panes.moved[node].unwrap_or(around), around);
+        let stand = self.stand(self.panes.moved.get(node).unwrap_or(around), around);
         let frame = self.painted_frame(node);
         let [x, y] = stand.shift;
         Settled {
@@ -106,7 +106,11 @@ impl Host {
                 opacity: 1.0,
             },
             Origin::Element(node) => {
-                let own = self.panes.moved[node].filter(|own| self.is_in_flight(*own));
+                let own = self
+                    .panes
+                    .moved
+                    .get(node)
+                    .filter(|own| self.is_in_flight(*own));
                 let drawn =
                     own.map(|own| self.to_window_rect(own, self.stretched_box(node, self.view.2)));
                 let settled = self.settled(node, around);

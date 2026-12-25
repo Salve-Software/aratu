@@ -571,13 +571,13 @@ impl Host {
         self.labels.spots = std::mem::take(&mut old.labels.spots);
         self.labels.free = std::mem::take(&mut old.labels.free);
         self.labels.of_node = std::mem::take(&mut old.labels.of_node);
-        let count = self.nodes.frames.len();
-        self.boxes.quads.resize(count, None);
-        self.pictures.of_node.resize(count, None);
-        self.panes.of_node.resize(count, None);
-        self.panes.moved.resize(count, None);
+        let len = self.nodes.frames.len();
+        self.boxes.quads.resize(len, None);
+        self.pictures.of_node.grow(len);
+        self.panes.of_node.grow(len);
+        self.panes.moved.grow(len);
         self.nodes.free = FreeSlots::new();
-        for node in (0..count).rev() {
+        for node in (0..self.nodes.count).rev() {
             if !self.drafts.states[node].is_waiting {
                 self.nodes.tree.detach(node);
                 self.free_label(node);

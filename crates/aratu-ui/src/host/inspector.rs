@@ -29,7 +29,7 @@ pub fn inspect(x: f32, y: f32) -> Vec<Inspected> {
         let over_app = host.overlays.root().map(|root| (root.node, root.pane));
         for (node, pane) in over_app.into_iter().chain([(0, 0)]) {
             let context = host.context_in(pane, AccessContext::SCREEN);
-            let has_nodes = !host.nodes.frames.is_empty();
+            let has_nodes = host.nodes.count > 0;
             let found = has_nodes && host.find_path(node, [x, y], context, &mut path);
             if found && (node == 0 || path.len() > 1) {
                 break;
@@ -51,7 +51,7 @@ impl Host {
         if self.nodes.sources[node].is_tool || self.masks.holds(node) {
             return false;
         }
-        if let Some(pane) = self.panes.moved[node] {
+        if let Some(pane) = self.panes.moved.get(node) {
             if self.panes[pane].total_opacity <= 0.0 {
                 return false;
             }
@@ -60,7 +60,7 @@ impl Host {
         let depth = path.len();
         path.push(self.inspected(node, context));
         let visible = context.visible_part(self.nodes.frames[node]);
-        let inside = self.panes.of_node[node];
+        let inside = self.panes.of_node.get(node);
         let inside = inside.map_or(context, |pane| self.context_in(pane, context));
         let children: Vec<usize> = self.nodes.tree.children(node).collect();
         let is_found = |child: &usize| self.find_path(*child, at, inside, path);
@@ -75,7 +75,11 @@ impl Host {
 
     fn inspected(&self, node: usize, context: AccessContext) -> Inspected {
         let style = self.nodes.tree.style(node);
-        let label = self.labels.of_node[node].and_then(|label| self.labels.all[label].as_ref());
+        let label = self
+            .labels
+            .of_node
+            .get(node)
+            .and_then(|label| self.labels.all[label].as_ref());
         Inspected {
             kind: self.kind_of(node),
             text: label.map_or_else(String::new, |label| label.paragraph.text().to_owned()),
@@ -88,12 +92,12 @@ impl Host {
     }
 
     fn kind_of(&self, node: usize) -> &'static str {
-        let pane = self.panes.of_node[node].map(|pane| &self.panes[pane]);
+        let pane = self.panes.of_node.get(node).map(|pane| &self.panes[pane]);
         if self.fields.by_node.contains_key(&node) {
             "field"
-        } else if self.labels.of_node[node].is_some() {
+        } else if self.labels.of_node.get(node).is_some() {
             "text"
-        } else if self.pictures.of_node[node].is_some() {
+        } else if self.pictures.of_node.get(node).is_some() {
             "image"
         } else if self.native_views.number(node).is_some() {
             "native view"

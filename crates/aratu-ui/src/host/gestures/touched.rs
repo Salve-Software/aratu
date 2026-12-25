@@ -43,7 +43,7 @@ impl Host {
     pub(crate) fn pane_around(&self, hit: Option<usize>) -> Option<usize> {
         let mut panes = self
             .ancestors(hit)
-            .filter_map(|node| self.panes.of_node[node]);
+            .filter_map(|node| self.panes.of_node.get(node));
         panes.find(|pane| self.takes_drags(*pane))
     }
 
@@ -73,7 +73,7 @@ impl Host {
         self.handlers.hear_fingers(node)
             || self.fields.by_node.contains_key(&node)
             || self.native_views.number(node).is_some()
-            || self.panes.of_node[node].is_some()
+            || self.panes.of_node.get(node).is_some()
     }
 
     fn scroller_from(&self, scene: &Scene, layer: LayerId, [x, y]: [f32; 2]) -> Option<usize> {

@@ -118,7 +118,7 @@ impl Host {
             Some(DragTarget::Pan(moved)) => Some(moved.element.node),
             Some(DragTarget::Pane(pane)) => {
                 let mut under = self.ancestors(finger.hit);
-                under.find(|node| self.panes.of_node[*node] == Some(pane))
+                under.find(|node| self.panes.of_node.get(*node) == Some(pane))
             }
         };
         moved.is_some_and(|moved| self.is_within(moved, target))

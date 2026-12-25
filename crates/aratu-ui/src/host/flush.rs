@@ -194,19 +194,19 @@ impl Host {
                 self.place_native_view(scene, node, scale);
                 self.floats.note_change(node);
             }
-            if let Some(label) = self.labels.of_node[node] {
+            if let Some(label) = self.labels.of_node.get(node) {
                 let [left, top, w, h] = self.nodes.tree.content_rect(node);
                 let content = Rect::new(frame.x + left, frame.y + top, w, h);
                 self.place_label(label, content, scale);
                 self.place_item(scene, CulledItem::Text(label), scale);
             }
-            if self.pictures.of_node[node].is_some() {
+            if self.pictures.of_node.get(node).is_some() {
                 self.place_item(scene, CulledItem::Image(node), scale);
             }
-            if let Some(pane) = self.panes.of_node[node] {
+            if let Some(pane) = self.panes.of_node.get(node) {
                 self.panes[pane].needs_travel = true;
             }
-            if let Some(pane) = self.panes.moved[node]
+            if let Some(pane) = self.panes.moved.get(node)
                 && self.panes[pane].transform_values.is_some()
             {
                 self.panes[pane].spread = None;

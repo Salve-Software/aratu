@@ -61,7 +61,7 @@ impl Host {
     }
 
     pub(super) fn clips(&self, node: usize) -> bool {
-        let own = self.panes.of_node[node];
+        let own = self.panes.of_node.get(node);
         own.is_some_and(|pane| self.panes[pane].node.is_some())
     }
 

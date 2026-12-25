@@ -67,14 +67,14 @@ pub(crate) fn coast(dt: f32) -> bool {
 }
 
 pub(crate) fn has_pane(node: Node) -> bool {
-    with(|host| host.panes.moved[node.0.node].is_some())
+    with(|host| host.panes.moved.get(node.0.node).is_some())
 }
 
 // Where an element paints: a text may be larger than the element.
 pub(crate) fn painted_frame(node: Node) -> Rect {
     with(|host| {
         let node = node.0.node;
-        let label = host.labels.of_node[node];
+        let label = host.labels.of_node.get(node);
         let words = label.map(|label| host.labels.spots[label].bounds);
         let own = host.nodes.frames[node];
         let whole = words.map_or(own, |words| own.union(words));
@@ -253,10 +253,8 @@ pub(crate) fn layers_of(scene: &Scene, name: impl Fn(Node) -> String) -> String 
         });
         let texts = host.labels.of_node.iter().enumerate();
         let texts = texts.filter_map(|(node, label)| {
-            let (spot, label) = (
-                &host.labels.spots[(*label)?],
-                host.labels.all[(*label)?].as_ref()?,
-            );
+            let label = label?;
+            let (spot, label) = (&host.labels.spots[label], host.labels.all[label].as_ref()?);
             let area = spot.place.map(|place| host.panes[place.pane].drawn_area);
             let (all, bounds) = (label.paragraph.rows(), spot.bounds);
             let rows = &label.rows;

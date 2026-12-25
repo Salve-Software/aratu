@@ -53,6 +53,7 @@ mod panes;
 pub(crate) mod pictures;
 pub(crate) mod pinches;
 mod pinned;
+pub(crate) mod places;
 mod pull;
 pub(crate) mod quad_owners;
 #[cfg(test)]

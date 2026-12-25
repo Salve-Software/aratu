@@ -115,7 +115,7 @@ pub(super) struct AccessibilityState {
 impl Host {
     pub(super) fn access_elements(&self) -> Vec<Access> {
         let mut read = Vec::new();
-        if !self.panes.all.is_empty() && !self.nodes.frames.is_empty() {
+        if !self.panes.all.is_empty() && self.nodes.count > 0 {
             let screen = AccessContext::SCREEN;
             if let Some(modal) = self.modal_node() {
                 let context = self.context_in(self.pane_of(modal), screen);
@@ -134,7 +134,7 @@ impl Host {
         if !self.is_read(node) {
             return;
         }
-        if let Some(pane) = self.panes.moved[node] {
+        if let Some(pane) = self.panes.moved.get(node) {
             context = self.context_in(pane, context);
         }
         let visible = context.part_to_read(self.nodes.frames[node]);
@@ -149,7 +149,7 @@ impl Host {
             }
             context.is_in_control = true;
         }
-        if let Some(index) = self.panes.of_node[node] {
+        if let Some(index) = self.panes.of_node.get(node) {
             let pane = &self.panes[index];
             let cuts = pane.node.is_some();
             if cuts && visible.is_none() {
@@ -268,7 +268,9 @@ impl Host {
 
     pub(super) fn scroller_of(&self, target: NodeRef) -> Option<usize> {
         let is_there = self.is_there(target);
-        let pane = is_there.then(|| self.panes.of_node[target.node]).flatten();
+        let pane = is_there
+            .then(|| self.panes.of_node.get(target.node))
+            .flatten();
         pane.filter(|pane| self.panes[*pane].node.is_some())
     }
 
@@ -299,8 +301,9 @@ impl Host {
 
     pub(super) fn pane_of(&self, node: usize) -> usize {
         let mut around = self.ancestors(self.nodes.tree.parent(node));
-        let around = around.find_map(|node| self.panes.of_node[node].or(self.panes.moved[node]));
-        self.panes.moved[node].or(around).unwrap_or(0)
+        let around =
+            around.find_map(|node| self.panes.of_node.get(node).or(self.panes.moved.get(node)));
+        self.panes.moved.get(node).or(around).unwrap_or(0)
     }
 
     pub(super) fn context_in(&self, pane: usize, around: AccessContext) -> AccessContext {
@@ -369,12 +372,12 @@ impl Host {
         } else if self.handlers.taps.contains_key(&node) || self.handlers.steps.contains_key(&node)
         {
             Some(Role::Button)
-        } else if field.is_some() || self.labels.of_node[node].is_some() {
+        } else if field.is_some() || self.labels.of_node.get(node).is_some() {
             Some(Role::Text)
         } else {
             let spec = self.accessibility.specs.get(&node);
             let is_named = spec.is_some_and(|spec| spec.label.is_some());
-            let is_picture = self.pictures.of_node[node].is_some();
+            let is_picture = self.pictures.of_node.get(node).is_some();
             is_named.then_some(if is_picture { Role::Image } else { Role::Text })
         }
     }
@@ -390,7 +393,7 @@ impl Host {
     fn is_read(&self, node: usize) -> bool {
         let spec = self.accessibility.specs.get(&node);
         let is_hidden = spec.is_some_and(|spec| spec.hidden);
-        let own = self.panes.moved[node];
+        let own = self.panes.moved.get(node);
         let is_seen = own.is_none_or(|own| self.panes[own].total_opacity > 0.0);
         !is_hidden && is_seen && !self.masks.holds(node)
     }
@@ -409,7 +412,11 @@ impl Host {
                 }
             }
             let shown = self.nodes.frames[at];
-            let label = self.labels.of_node[at].and_then(|label| self.labels.all[label].as_ref());
+            let label = self
+                .labels
+                .of_node
+                .get(at)
+                .and_then(|label| self.labels.all[label].as_ref());
             if let Some(label) = label.filter(|_| shown.w > 0.0 && shown.h > 0.0) {
                 let words = label.paragraph.text();
                 texts.push(if label.paragraph.has_spans() {

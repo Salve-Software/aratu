@@ -44,7 +44,7 @@ impl RowPlaces<'_> {
 impl Host {
     fn row_places(&self, list: NodeRef) -> Option<RowPlaces<'_>> {
         let frame = self.window_frame(list)?;
-        let pane = &self.panes[self.panes.of_node[list.node]?];
+        let pane = &self.panes[self.panes.of_node.get(list.node)?];
         let rows = pane.rows.as_deref()?;
         let above = self.nodes.frames[rows.spacer].y - self.nodes.frames[list.node].y;
         let top = f64::from(frame.y + above) - pane.scrolled;

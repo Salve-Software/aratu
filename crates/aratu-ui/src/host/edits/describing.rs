@@ -84,7 +84,7 @@ impl Host {
         let words = words.map(|new| self.swap_words(node, new));
         let rules = element.take_rules();
         self.set_node_layout(target, element.layout, rules);
-        let (label, is_noted) = (self.labels.of_node[node].take(), self.nodes.noted[node]);
+        let (label, is_noted) = (self.labels.of_node.take(node), self.nodes.noted[node]);
         let (state, rare) = self.read_own(node, element, field);
         self.nodes.noted[node] |= is_noted;
         if let Some(label) = label {
@@ -138,7 +138,7 @@ impl Host {
             "an element described in another is described again with it: hold it with `Node::new`"
         );
         let is_waiting = self.drafts.is_waiting(node);
-        let was_text = self.labels.of_node[node].is_some();
+        let was_text = self.labels.of_node.get(node).is_some();
         assert!(
             (was_text, self.is_field(node)) == (element.text.is_some(), is_field),
             "a text stays a text, and a field a field"
@@ -158,7 +158,11 @@ impl Host {
             is_field || is_waiting || self.has_children_of_its_own(node) == shows_its_own,
             "a list stays a list, and so do `show` and `each`"
         );
-        let shown = self.panes.of_node[node].map(|pane| self.panes[pane].axis);
+        let shown = self
+            .panes
+            .of_node
+            .get(node)
+            .map(|pane| self.panes[pane].axis);
         assert!(
             shown.is_none_or(|axis| list.is_none_or(|list| list.axis == axis)),
             "a list goes on scrolling the way it did"
@@ -229,7 +233,7 @@ impl Host {
         mut spec: MotionSpec,
         bindings: &mut Vec<Binding>,
     ) -> Vec<Motion> {
-        if let Some(own) = self.panes.moved[node]
+        if let Some(own) = self.panes.moved.get(node)
             && let Some(before) = self.motions.by_pane.get_mut(own)
         {
             *before = None;
@@ -317,7 +321,7 @@ impl Host {
         media: Option<Box<Media>>,
         bindings: &mut Vec<Binding>,
     ) {
-        let had_picture = self.pictures.of_node[node].is_some();
+        let had_picture = self.pictures.of_node.get(node).is_some();
         let had_view = self.native_views.number(node).is_some();
         let had_material = self.native_views.is_material(node);
         let media = media.map(|media| *media);
@@ -368,7 +372,7 @@ impl Host {
         spec: Option<Box<ScrollSpec>>,
         bindings: &mut Vec<Binding>,
     ) {
-        let own = self.panes.of_node[node];
+        let own = self.panes.of_node.get(node);
         if own.is_some_and(|pane| self.panes[pane].node.is_none()) {
             return;
         }
@@ -379,7 +383,7 @@ impl Host {
             (None, true) => {
                 self.make_room_in_float(scene, node);
                 let pane = self.open_pane(scene, Some(node), self.painted_in(node));
-                self.panes.of_node[node] = Some(pane);
+                self.panes.of_node.set(node, pane);
                 self.first_layer(scene, pane);
                 self.look.wait_for_scroll_view();
                 for child in children {
@@ -388,7 +392,7 @@ impl Host {
                 pane
             }
             (Some(pane), false) => {
-                self.panes.of_node[node] = None;
+                self.panes.of_node.take(node);
                 let around = self.painted_in(node);
                 for child in children {
                     self.carry(scene, child, around);
@@ -414,7 +418,7 @@ impl Host {
     }
 
     fn renew_content(&mut self, node: usize, rare: &mut RareParts, bindings: &mut Vec<Binding>) {
-        let Some(pane) = self.panes.of_node[node] else {
+        let Some(pane) = self.panes.of_node.get(node) else {
             return;
         };
         if let Some(spec) = rare.show.take() {

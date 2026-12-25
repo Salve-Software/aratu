@@ -100,7 +100,7 @@ impl Host {
                 self.leave_field();
             }
         }
-        if let Some(own) = self.panes.moved[root] {
+        if let Some(own) = self.panes.moved.get(root) {
             self.set_exiting(scene, own, true);
         }
     }

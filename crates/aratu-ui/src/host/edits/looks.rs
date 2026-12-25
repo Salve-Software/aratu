@@ -136,7 +136,7 @@ impl Host {
         } else if is_seen {
             self.edits.unboxed.push(target);
         }
-        if self.pictures.of_node[node].is_some() {
+        if self.pictures.of_node.get(node).is_some() {
             self.pictures.changed.push(node);
         }
         if self.nodes.noted[node] {
@@ -146,7 +146,7 @@ impl Host {
 
     fn layer_around(&self, node: usize, pane: usize) -> Option<Around> {
         let outer = self.nodes.tree.parent(node);
-        let around = self.ancestors(outer.filter(|_| self.panes.moved[node].is_none()));
+        let around = self.ancestors(outer.filter(|_| self.panes.moved.get(node).is_none()));
         let mut around = around.take_while(|around| self.painted_in(*around) == pane);
         let around = around.find_map(|around| {
             let material = self.native_views.layer_of_material(around);
@@ -176,7 +176,7 @@ impl Host {
     }
 
     pub(super) fn layer_of_new_picture(&mut self, scene: &mut Scene, node: usize) -> LayerId {
-        let own = self.panes.moved[node];
+        let own = self.panes.moved.get(node);
         let stretched = own.and_then(|own| self.panes[own].stretched_layers()[1]);
         stretched.unwrap_or_else(|| self.layer_under_content(scene, node))
     }
@@ -204,7 +204,7 @@ impl Host {
     pub(super) fn raise_inside(&mut self, scene: &mut Scene, root: usize, layer: LayerId) {
         let mut pending: Vec<usize> = self.nodes.tree.children(root).collect();
         while let Some(node) = pending.pop() {
-            if self.panes.moved[node].is_some() {
+            if self.panes.moved.get(node).is_some() {
                 continue;
             }
             let around = self.quad_around(node, layer);
@@ -212,7 +212,7 @@ impl Host {
             if lowest.zip(around).is_some_and(|(own, around)| own < around) {
                 self.move_box(scene, node, layer);
             }
-            if self.panes.of_node[node].is_none() {
+            if self.panes.of_node.get(node).is_none() {
                 pending.extend(self.nodes.tree.children(node));
             }
         }

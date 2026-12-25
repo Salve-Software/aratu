@@ -42,7 +42,11 @@ impl Host {
         let goes_on = (run.axis, run.pointer) == (axis, pointer)
             && now.saturating_duration_since(run.last) < WHEEL_PAUSE
             && self.is_alive(run.element);
-        let pane = self.panes.of_node[run.element.node].filter(|_| goes_on)?;
+        let pane = self
+            .panes
+            .of_node
+            .get(run.element.node)
+            .filter(|_| goes_on)?;
         (!self.panes[pane].is_exiting).then_some(pane)
     }
 

@@ -279,7 +279,7 @@ impl Host {
         let node = self.fields.focused?;
         let (field, label) = self.field_and_label(node)?;
         let (outer, around) = match field.inside {
-            Some(inside) => (self.panes[self.panes.of_node[inside]?].parent, inside),
+            Some(inside) => (self.panes[self.panes.of_node.get(inside)?].parent, inside),
             None => (self.panes.of_layer.get(field.layer)?, field.words),
         };
         let text = self.to_window_rect(outer, self.nodes.frames[around]);

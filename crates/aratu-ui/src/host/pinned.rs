@@ -174,7 +174,11 @@ impl Host {
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, node, Some(spacer));
         self.panes.mounting = None;
-        let own = self.panes.moved[node].expect("a copy moves in a pane of its own");
+        let own = self
+            .panes
+            .moved
+            .get(node)
+            .expect("a copy moves in a pane of its own");
         if let Some(rows) = &mut self.panes[pane].rows {
             rows.pinned.push(PinnedHeader {
                 node,

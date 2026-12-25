@@ -47,7 +47,11 @@ impl Host {
         let takes_less = |node: usize| {
             handlers.takes_gestures(node)
                 || self.fields.by_node.contains_key(&node)
-                || self.panes.of_node[node].is_some_and(|pane| self.takes_drags(pane))
+                || self
+                    .panes
+                    .of_node
+                    .get(node)
+                    .is_some_and(|pane| self.takes_drags(pane))
         };
         let mut nodes = self.ancestors(hit);
         let nearest = nodes.find(|node| handlers.touches.contains_key(node) || takes_less(*node));
@@ -74,7 +78,11 @@ impl Host {
         now: f64,
     ) -> Touch {
         let (node, at) = (target.node, finger.at);
-        let space = self.panes.moved[node].unwrap_or_else(|| self.containing_pane(node));
+        let space = self
+            .panes
+            .moved
+            .get(node)
+            .unwrap_or_else(|| self.containing_pane(node));
         let [x, y] = self.to_content(space, at).unwrap_or(at);
         let frame = self.nodes.frames[node];
         Touch {

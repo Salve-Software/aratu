@@ -132,7 +132,7 @@ impl Host {
     fn expect_a_place(&self, parent: usize, node: usize, next: Option<usize>) {
         self.expect_no_promise(node);
         assert!(
-            self.labels.of_node[parent].is_none(),
+            self.labels.of_node.get(parent).is_none(),
             "a text has no children: put both in a row or a column"
         );
         assert!(
@@ -155,14 +155,14 @@ impl Host {
             return self.drafts.has_children_of_its_own(node);
         }
         let has_rows = |pane: usize| self.panes[pane].rows.is_some();
-        self.panes.of_node[node].is_some_and(has_rows) || self.hides_when_empty(node)
+        self.panes.of_node.get(node).is_some_and(has_rows) || self.hides_when_empty(node)
     }
 
     pub(super) fn hides_when_empty(&self, node: usize) -> bool {
         if self.drafts.is_waiting(node) {
             return self.drafts.hides_when_empty(node);
         }
-        self.panes.of_node[node].is_some_and(|pane| {
+        self.panes.of_node.get(node).is_some_and(|pane| {
             let pane = &self.panes[pane];
             pane.region.is_some() || pane.keyed.is_some()
         })

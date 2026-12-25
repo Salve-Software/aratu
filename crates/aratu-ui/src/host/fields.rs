@@ -101,10 +101,14 @@ impl Host {
         bindings.extend(spec.focused.map(|focused| Binding::Focus(node, focused)));
         let tree = &self.nodes.tree;
         let child = tree.children(node).next().expect("a field has text");
-        let inside = self.labels.of_node[child].is_none().then_some(child);
+        let inside = self.labels.of_node.get(child).is_none().then_some(child);
         let words = inside.map_or(Some(child), |inside| tree.children(inside).next());
         let words = words.expect("a field scrolls its text");
-        let place = self.labels.of_node[words].and_then(|label| self.labels.spots[label].place);
+        let place = self
+            .labels
+            .of_node
+            .get(words)
+            .and_then(|label| self.labels.spots[label].place);
         let layer = place.expect("mounted label").layer;
         let tint = first_tint(node, spec.tint.take(), bindings);
         let field = Field::new(spec, tint, inside, words, layer);
@@ -117,7 +121,7 @@ impl Host {
 
     pub(super) fn show_text_of_field(&mut self, node: usize, inside: usize) {
         let shown = self.fields.by_node.get(&node).map(Field::shown_text);
-        let has_label = self.labels.of_node[inside].is_some();
+        let has_label = self.labels.of_node.get(inside).is_some();
         let words = (!has_label)
             .then(|| self.nodes.tree.first_child(inside))
             .flatten();
@@ -157,7 +161,11 @@ impl Host {
             let field = self.fields.by_node.get(node);
             field.is_some_and(|field| field.shows_spans && field.words == words)
         });
-        let label = self.labels.of_node[words].and_then(|label| self.labels.all[label].as_ref());
+        let label = self
+            .labels
+            .of_node
+            .get(words)
+            .and_then(|label| self.labels.all[label].as_ref());
         if let (Some(field), Some(label)) = (field, label) {
             let text = label.paragraph.text().to_owned();
             self.set_field_value(field, text);
@@ -183,7 +191,7 @@ impl Host {
 
     pub(super) fn field_and_label(&self, node: usize) -> Option<(&Field, &Label)> {
         let field = self.fields.by_node.get(&node)?;
-        let label = self.labels.of_node[field.words]?;
+        let label = self.labels.of_node.get(field.words)?;
         Some((field, self.labels.all[label].as_ref()?))
     }
 
@@ -245,7 +253,7 @@ impl Host {
         let fields = self.fields.by_node.values();
         let insides: Vec<usize> = fields.filter_map(|field| field.inside).collect();
         for inside in insides {
-            if let Some(pane) = self.panes.of_node[inside] {
+            if let Some(pane) = self.panes.of_node.get(inside) {
                 self.scroll_to(pane, 0.0);
             }
         }

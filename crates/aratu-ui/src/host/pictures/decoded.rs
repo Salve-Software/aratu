@@ -313,7 +313,11 @@ impl Host {
         node: usize,
         wanted: Option<&ImageKey>,
     ) -> bool {
-        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_ref());
+        let shown = self
+            .pictures
+            .of_node
+            .get(node)
+            .and_then(|at| self.pictures.shown[at].as_ref());
         let (Some(shown), Some(wanted)) = (shown, wanted) else {
             return false;
         };
@@ -355,7 +359,7 @@ impl Host {
             ..entry
         });
         entries.extend(entry.map(|entry| (wanted.clone(), entry)));
-        let index = self.pictures.of_node[node];
+        let index = self.pictures.of_node.get(node);
         if let Some(shown) = index.and_then(|at| self.pictures.shown[at].as_mut()) {
             shown.key = Some(wanted.clone());
         }
@@ -379,7 +383,7 @@ impl Host {
             }
             return;
         }
-        let index = self.pictures.of_node[node].expect("a shown image");
+        let index = self.pictures.of_node.get(node).expect("a shown image");
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let source = shown.source.clone();
         let (mut asked, mut part) = (None, None);

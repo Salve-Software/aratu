@@ -53,7 +53,11 @@ impl Host {
     }
 
     pub(super) fn set_spans(&mut self, node: usize, spans: Vec<Span>) {
-        let label = self.labels.of_node[node].and_then(|label| self.labels.all[label].as_mut());
+        let label = self
+            .labels
+            .of_node
+            .get(node)
+            .and_then(|label| self.labels.all[label].as_mut());
         let (Some(label), Some(text)) = (label, self.labels.system.as_mut()) else {
             return;
         };
@@ -87,7 +91,7 @@ impl Host {
     fn link_boxes(&self, link: LinkRef) -> Option<Vec<Rect>> {
         let node = link.text.node;
         let range = &self.handlers.links.get(&node)?.get(link.number)?.range;
-        let label = self.labels.all[self.labels.of_node[node]?].as_ref()?;
+        let label = self.labels.all[self.labels.of_node.get(node)?].as_ref()?;
         let text = self.labels.system.as_ref()?;
         let [left, top] = label.origin;
         let mut boxes = Vec::new();
@@ -109,7 +113,7 @@ impl Host {
                 let bottom = (one.y + one.h).max(other.y + other.h);
                 Rect::new(x, y, right - x, bottom - y)
             })?;
-            let label = self.labels.all[self.labels.of_node[node]?].as_ref()?;
+            let label = self.labels.all[self.labels.of_node.get(node)?].as_ref()?;
             let range = self.handlers.links.get(&node)?[number].range.clone();
             Some((link, around, &label.paragraph.text()[range]))
         })
