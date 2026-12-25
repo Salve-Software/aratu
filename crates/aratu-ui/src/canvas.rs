@@ -7,20 +7,19 @@ use std::sync::Arc;
 
 use aratu_image::Fit;
 use aratu_reactive::signal;
-use aratu_scene::{Rect, Rgba};
+use aratu_scene::{Gradient, Rect, Rgba};
 use aratu_vector::{
     Affine, Color, ColorStops, Drawing, Group, Item, Shader, Shape, Spread, Stencil, StencilKind,
 };
 
 use crate::element::Element;
-use crate::element::decoration::Gradient;
 use crate::element::media::{ImageSource, image};
 
 pub use aratu_vector::{Cap, Join, Stroke};
 pub use path::Path;
 
 /// What a path is painted with. A gradient goes over the box around the path.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Paint {
     Color(Rgba),
     Gradient(Gradient),
@@ -92,23 +91,24 @@ impl Canvas {
     fn add(&mut self, path: &Path, stroke: Option<Stroke>, paint: Paint) {
         let (paint, opacity) = match paint {
             Paint::Color(color) => solid(color),
-            Paint::Gradient(gradient) => match shader_over(path.bounds(), gradient) {
-                Some(shader) => {
-                    let Ok(index) = u16::try_from(self.gradients.len()) else {
-                        return;
-                    };
-                    self.gradients.push(aratu_vector::Gradient {
-                        shader,
-                        map: Affine::default(),
-                        of_box: false,
-                    });
-                    (aratu_vector::Paint::Gradient(index), 1.0)
-                }
-                None => solid(gradient.from),
-            },
+            Paint::Gradient(gradient) => self.gradient_over(path.bounds(), &gradient),
         };
         self.items
             .push(Item::Shape(shape(path, stroke, paint, opacity)));
+    }
+
+    fn gradient_over(&mut self, rect: Rect, gradient: &Gradient) -> (aratu_vector::Paint, f32) {
+        let index = u16::try_from(self.gradients.len()).ok();
+        let Some((shader, index)) = shader_over(rect, gradient).zip(index) else {
+            let last = gradient.stops().last();
+            return solid(last.map_or(Rgba::TRANSPARENT, |(_, color)| color));
+        };
+        self.gradients.push(aratu_vector::Gradient {
+            shader,
+            map: Affine::default(),
+            of_box: false,
+        });
+        (aratu_vector::Paint::Gradient(index), 1.0)
     }
 }
 
@@ -129,23 +129,24 @@ fn shape(path: &Path, stroke: Option<Stroke>, paint: aratu_vector::Paint, opacit
     }
 }
 
-fn shader_over(rect: Rect, gradient: Gradient) -> Option<Shader> {
-    let (across, up) = gradient.radians.sin_cos();
-    let length = (rect.w * across).abs() + (rect.h * up).abs();
-    let center = [rect.x + rect.w / 2.0, rect.y + rect.h / 2.0];
-    let end = |part: f32| {
-        let by = length * part;
-        [center[0] + across * by, center[1] - up * by]
+fn shader_over(Rect { x, y, w, h }: Rect, gradient: &Gradient) -> Option<Shader> {
+    let along = gradient.along([w, h]);
+    let in_a_point = |change: f32, side: f32| if side > 0.0 { change / side } else { 0.0 };
+    let slope = [in_a_point(along.across, w), in_a_point(along.down, h)];
+    let square = slope[0] * slope[0] + slope[1] * slope[1];
+    let way = slope.map(|side| side / square);
+    let at = |place: f32| {
+        let by = place - along.corner;
+        [x + way[0] * by, y + way[1] * by]
     };
-    let stops = vec![
-        (0.0, premultiplied(gradient.from)),
-        (1.0, premultiplied(gradient.to)),
-    ];
+    let stops = gradient.stops();
     let line = ColorStops {
-        stops,
+        stops: stops
+            .map(|(at, color)| (at, premultiplied(color)))
+            .collect(),
         spread: Spread::Pad,
     };
-    Shader::linear(end(-0.5), end(0.5), line)
+    Shader::linear(at(0.0), at(1.0), line)
 }
 
 fn premultiplied(color: Rgba) -> Color {

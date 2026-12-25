@@ -3,12 +3,12 @@
 use std::rc::Rc;
 
 use aratu_reactive::{Effect, Signal, effect, untrack};
-use aratu_scene::{Material, Rgba};
+use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
 
 use super::{Host, keyed_rows, row_kinds, with};
 use crate::Insets;
-use crate::element::decoration::{Gradient, Shadow};
+use crate::element::decoration::Shadow;
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{Anchor, KeyedList, Keys};
 use crate::element::media::ImageSource;

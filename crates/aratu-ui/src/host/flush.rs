@@ -85,11 +85,14 @@ impl Host {
                 }
             }
         }
-        for node in self.boxes.changed_styles.drain(..) {
+        let mut restyled = std::mem::take(&mut self.boxes.changed_styles);
+        for node in restyled.drain(..) {
             if let Some((layer, quad)) = self.boxes.quads[node] {
-                scene[layer].quads.set_style(quad, self.boxes.styles[node]);
+                let style = self.boxes.shown_style(scene, node);
+                scene[layer].quads.set_style(quad, style);
             }
         }
+        self.boxes.changed_styles = restyled;
         for node in std::mem::take(&mut self.boxes.changed_decorations) {
             self.place_decoration(scene, node, scale);
             self.place_native_view(scene, node, scale);

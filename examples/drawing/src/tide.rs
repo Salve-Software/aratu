@@ -1,6 +1,6 @@
 //! The tide along a day, and how high it is at the hour under the finger.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
 use aratu::canvas::{Canvas, Path, Stroke};
 use aratu::{Element, Gradient, Justify, PanAxis, Rgba, Signal, canvas, column, row, text};
@@ -63,11 +63,10 @@ fn draw(canvas: &mut Canvas, hour: f32) {
         .line_to([width, height])
         .line_to([0.0, height])
         .close();
-    let fade = Gradient {
-        from: Rgba::new(0x0f, 0x94, 0x88, 130),
-        to: Rgba::new(0x0f, 0x94, 0x88, 10),
-        radians: PI,
-    };
+    let fade = Gradient::new([
+        Rgba::new(0x0f, 0x94, 0x88, 130),
+        Rgba::new(0x0f, 0x94, 0x88, 10),
+    ]);
     canvas.fill(&water, fade);
     canvas.stroke(&curve, Stroke::new(2.5).rounded(), ACCENT);
 

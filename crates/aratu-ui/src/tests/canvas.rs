@@ -253,26 +253,34 @@ fn what_was_painted_is_kept_only_while_the_drawing_changes() {
 #[test]
 fn a_gradient_goes_over_a_path_as_over_an_element() {
     for radians in [0.0, FRAC_PI_2, PI, 2.2, -0.7] {
-        let gradient = Gradient {
-            from: RED,
-            to: Rgba::new(0, 0, 255, 100),
-            radians,
-        };
-        let mut element = show(|| row().gradient(gradient));
-        let mut drawn = draw(move |canvas| {
-            let [width, height] = canvas.size();
-            let whole = Path::rect(Rect::new(0.0, 0.0, width, height));
-            canvas.fill(&whole, gradient);
-        });
-        for place in [[1.0, 1.0], [30.0, 20.0], [58.0, 3.0], [10.0, 35.0]] {
-            let (one, other) = (at(&mut element, place), at(&mut drawn, place));
-            let off = one
-                .iter()
-                .zip(other)
-                .map(|(one, other)| one.abs_diff(other));
-            let most = off.max().expect("four channels");
-            assert!(most <= 3, "{radians} at {place:?}: {one:?}, {other:?}");
-        }
+        let blue = Rgba::new(0, 0, 255, 100);
+        let of_two = Gradient::new([RED, blue]).angle(radians);
+        let of_three = Gradient::new([(0.0, RED), (0.3, blue), (0.8, BLUE)]).angle(radians);
+        assert_same_on_a_path_and_an_element(&of_two);
+        assert_same_on_a_path_and_an_element(&of_three);
+        let ends = [[0.2, 0.0], [0.7, radians]];
+        assert_same_on_a_path_and_an_element(&of_three.clone().between(ends[0], ends[1]));
+        assert_same_on_a_path_and_an_element(&of_three.stretched_between(ends[0], ends[1]));
+    }
+}
+
+fn assert_same_on_a_path_and_an_element(gradient: &Gradient) {
+    let of_element = gradient.clone();
+    let mut element = show(move || row().gradient(of_element.clone()));
+    let of_path = gradient.clone();
+    let mut drawn = draw(move |canvas| {
+        let [width, height] = canvas.size();
+        let whole = Path::rect(Rect::new(0.0, 0.0, width, height));
+        canvas.fill(&whole, of_path.clone());
+    });
+    for place in [[1.0, 1.0], [30.0, 20.0], [58.0, 3.0], [10.0, 35.0]] {
+        let (one, other) = (at(&mut element, place), at(&mut drawn, place));
+        let off = one
+            .iter()
+            .zip(other)
+            .map(|(one, other)| one.abs_diff(other));
+        let most = off.max().expect("four channels");
+        assert!(most <= 3, "{gradient:?} at {place:?}: {one:?}, {other:?}");
     }
 }
 

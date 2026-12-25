@@ -528,11 +528,7 @@ fn a_field_gets_no_mask_by_hand() {
 
 #[test]
 fn a_mask_of_a_gradient_fades_the_ends_of_a_list() {
-    let fading = Gradient {
-        from: Rgba::BLACK,
-        to: Rgba::TRANSPARENT,
-        radians: 0.0,
-    };
+    let fading = Gradient::new([Rgba::BLACK, Rgba::TRANSPARENT]).angle(0.0);
     let app = open(move || {
         let ends = column().fill().child(column().grow(1.0).background(SHAPE));
         let ends = ends.child(column().height(30.0).gradient(fading));

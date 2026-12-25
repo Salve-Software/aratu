@@ -34,11 +34,7 @@ pub(super) fn pad(page: Signal<Page>, ink: Signal<Ink>) -> Element {
 fn draw(canvas: &mut Canvas, ink: &[[f32; 2]]) {
     let [width, height] = canvas.size();
     let level = height * (ink.len() % 7) as f32 / 7.0;
-    let fade = Gradient {
-        from: Rgba::rgb(20, 90, 200),
-        to: Rgba::new(20, 90, 200, 0),
-        radians: 0.4,
-    };
+    let fade = Gradient::new([Rgba::rgb(20, 90, 200), Rgba::new(20, 90, 200, 0)]).angle(0.4);
     let bar = Rect::new(width - 21.0, height - level, 17.0, level);
     canvas.fill(&Path::rect(bar), fade);
     let line = Stroke::new(2.5).rounded();

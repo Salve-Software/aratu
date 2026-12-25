@@ -328,11 +328,7 @@ fn a_reactive_background_restyles_its_quad_when_the_signal_changes() {
 fn a_border_with_no_width_leaves_a_gradient_as_it_is() {
     let mut scene = Scene::new();
     let color = signal(BLUE);
-    let gradient = Gradient {
-        from: RED,
-        to: GREEN,
-        radians: 0.0,
-    };
+    let gradient = Gradient::new([RED, GREEN]).angle(0.0);
     let band = row().size(24.0, 24.0).gradient(gradient);
     let band = band.border(0.0, move || color.get());
     mounting::mount(&mut scene, column().child(band));

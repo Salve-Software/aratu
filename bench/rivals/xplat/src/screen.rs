@@ -313,11 +313,7 @@ fn card(card: &Card) -> Element {
             .padding(2.0)
             .child(inner),
         2 => {
-            let gradient = Gradient {
-                from: color,
-                to: other,
-                radians: PI * 0.75,
-            };
+            let gradient = Gradient::new([color, other]).angle(PI * 0.75);
             outer.radius(8.0).gradient(gradient).child(inner)
         }
         3 => outer

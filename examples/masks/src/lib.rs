@@ -1,7 +1,7 @@
 //! What is seen through masks: words full of color, a picture in the shape of an icon, lines that
 //! wait for their words, and a list that fades out at its ends.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
 use aratu::{
@@ -85,17 +85,15 @@ fn waiting_ink() -> impl Fn() -> Rgba + Copy {
 
 fn colorful(words: &str) -> Element {
     let shift = signal(0.0);
-    repeat(shift, COLORS.len() as f32 * POOL_WIDTH, 9.0);
-    let pools = (0..2 * COLORS.len()).map(|at| {
-        let [from, to] = [at, at + 1].map(|at| COLORS[at % COLORS.len()]);
-        let radians = FRAC_PI_2;
-        row()
-            .size(POOL_WIDTH, 60.0)
-            .shrink(0.0)
-            .gradient(Gradient { from, to, radians })
-    });
+    let once = COLORS.len() as f32 * POOL_WIDTH;
+    repeat(shift, once, 9.0);
+    let colors = COLORS.into_iter().cycle().take(2 * COLORS.len() + 1);
+    let pools = row()
+        .size(2.0 * once, 60.0)
+        .shrink(0.0)
+        .gradient(Gradient::new(colors).angle(FRAC_PI_2))
+        .offset(move || [-shift.get(), 0.0]);
     let words = text(words).font_size(44.0).bold();
-    let pools = row().children(pools).offset(move || [-shift.get(), 0.0]);
     row()
         .height(56.0)
         .shrink(0.0)
@@ -128,15 +126,9 @@ fn waiting() -> Element {
     let widths = [0.7, 1.0, 0.9, 0.45];
     let shift = signal(-0.6);
     repeat(shift, 1.6, 1.5);
-    let glow = |[from, to]: [Rgba; 2]| {
-        let radians = FRAC_PI_2;
-        row().flex(1.0).gradient(Gradient { from, to, radians })
-    };
-    let [none, bright] = [0.0, 0.7].map(|opacity| Rgba::WHITE.with_opacity(opacity));
-    let glow = row()
-        .fill()
-        .child(glow([none, bright]))
-        .child(glow([bright, none]));
+    let bright = Rgba::WHITE.with_opacity(0.7);
+    let glow = Gradient::new([Rgba::TRANSPARENT, bright, Rgba::TRANSPARENT]);
+    let glow = row().fill().gradient(glow.angle(FRAC_PI_2));
     column()
         .height(100.0)
         .background(waiting_ink())
@@ -146,12 +138,7 @@ fn waiting() -> Element {
 }
 
 fn soft_ends() -> Element {
-    let end = |[from, to]: [Rgba; 2]| {
-        let radians = PI;
-        row()
-            .height(LINE_HEIGHT)
-            .gradient(Gradient { from, to, radians })
-    };
+    let end = |colors: [Rgba; 2]| row().height(LINE_HEIGHT).gradient(Gradient::new(colors));
     let [none, whole] = [Rgba::TRANSPARENT, Rgba::BLACK];
     column()
         .fill()

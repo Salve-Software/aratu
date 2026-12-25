@@ -1,6 +1,6 @@
 //! Backgrounds, borders and shadows.
 
-use aratu_scene::{Corners, Rgba};
+use aratu_scene::{Corners, Gradient, Rgba};
 use aratu_shell::Insets;
 
 use super::Element;
@@ -13,14 +13,6 @@ pub struct Shadow {
     pub blur: f32,
     pub offset: [f32; 2],
     pub spread: f32,
-}
-
-/// A linear gradient. At an angle of 0 it goes from bottom to top; angles grow clockwise.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Gradient {
-    pub from: Rgba,
-    pub to: Rgba,
-    pub radians: f32,
 }
 
 #[derive(Default)]

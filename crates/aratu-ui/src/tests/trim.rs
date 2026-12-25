@@ -1,5 +1,7 @@
+use std::slice;
+
 use crate::host::testing;
-use aratu_scene::{QuadStyle, Radii, Rect, Scene};
+use aratu_scene::{QuadKind, QuadStyle, Radii, Rect, Scene};
 
 use crate::host::flush;
 use crate::{Corners, Gradient, Insets, Rgba, Shadow, column, mount, row, show, signal};
@@ -194,11 +196,7 @@ fn a_gradient_takes_the_place_of_a_background_under_the_border() {
         .radius(6.0)
         .background(SHADE)
         .border(2.0, move || edge.get())
-        .gradient(move || Gradient {
-            from: RED,
-            to: BLUE,
-            radians: turned.get(),
-        });
+        .gradient(move || Gradient::new([RED, BLUE]).angle(turned.get()));
     mount(&mut scene, column().fill().child(band), 200.0, 200.0, 1.0);
 
     let at = Rect::new(0.0, 0.0, 100.0, 40.0);
@@ -215,6 +213,46 @@ fn a_gradient_takes_the_place_of_a_background_under_the_border() {
     assert_eq!(quads(&scene), [(at, filled(1.5)), (at, line(RED))]);
 }
 
+fn gradients(scene: &Scene) -> Vec<Gradient> {
+    let of_style = |style: QuadStyle| match style.kind() {
+        QuadKind::Ramp { number } => scene.ramps.get(number).cloned(),
+        _ => None,
+    };
+    let styles = quads(scene).into_iter().map(|(_, style)| style);
+    styles.filter_map(of_style).collect()
+}
+
+#[test]
+fn a_gradient_may_have_any_number_of_colors_from_one_moment_to_the_next() {
+    let mut scene = Scene::new();
+    let colors = signal(vec![RED, SHADE, BLUE]);
+    let band = row().size(100.0, 40.0).radius(6.0).border(1.0, RED);
+    let band = band.gradient(move || Gradient::new(colors.get()));
+    let still = Gradient::new([(0.0, RED), (0.2, BLUE)]).between([0.0, 0.5], [0.5, 0.5]);
+    let root = column().fill().child(band);
+    let root = root.child(row().size(100.0, 40.0).gradient(still.clone()));
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+    let first = Gradient::new([RED, SHADE, BLUE]);
+    assert_eq!(gradients(&scene), [first, still.clone()]);
+    let [(_, shown), ..] = quads(&scene)[..] else {
+        panic!("nothing is shown");
+    };
+    assert_eq!(shown.radii(), Radii::all(6.0));
+
+    colors.set(vec![RED, BLUE, BLUE]);
+    flush(&mut scene);
+    let other = Gradient::new([RED, BLUE, BLUE]);
+    assert_eq!(gradients(&scene), [other.clone(), still.clone()]);
+    colors.set(vec![RED, BLUE]);
+    flush(&mut scene);
+    assert_eq!(gradients(&scene), slice::from_ref(&still));
+    let two = Gradient::new([RED, BLUE]).style().radius(6.0);
+    assert_eq!(quads(&scene)[0].1, two);
+    colors.set(vec![RED, BLUE, BLUE]);
+    flush(&mut scene);
+    assert_eq!(gradients(&scene), [other, still]);
+}
+
 #[test]
 fn all_that_an_element_paints_leaves_with_it() {
     let mut scene = Scene::new();
@@ -224,15 +262,12 @@ fn all_that_an_element_paints_leaves_with_it() {
         blur: 3.0,
         ..Shadow::default()
     };
-    let colors = Gradient {
-        from: RED,
-        to: BLUE,
-        radians: 0.0,
-    };
+    let colors = Gradient::new([RED, BLUE, RED]);
     let root = column().fill().child(show(
         move || there.get(),
         move || {
-            let card = row().size(100.0, 40.0).shadow(shadow).gradient(colors);
+            let card = row().size(100.0, 40.0).shadow(shadow);
+            let card = card.gradient(colors.clone());
             card.border(1.0, RED).border_edges(Insets::all(1.0), BLUE)
         },
     ));

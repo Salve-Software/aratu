@@ -143,10 +143,9 @@ fn item(first: Item, page: Signal<Page>) -> Element {
             offset: [0.0, item.lifted],
             spread: 1.0,
         }))
-        .gradient(of(&now, |item| Gradient {
-            from: COLORS[item.color],
-            to: COLORS[3],
-            radians: item.lifted,
+        .gradient(of(&now, |item| {
+            let colors = [COLORS[item.color], COLORS[3], COLORS[1]];
+            Gradient::new(colors.into_iter().take(2 + item.color % 2)).angle(item.lifted)
         }))
         .border(1.5, COLORS[0])
         .border_edges(Insets::all(1.0), of(&now, |item| COLORS[item.color]))
@@ -194,11 +193,8 @@ fn sections((count, rows): (usize, usize), position: Signal<f64>) -> Element {
 }
 
 fn soft_ends(page: Signal<Page>) -> Element {
-    let fading = Gradient {
-        from: Rgba::BLACK,
-        to: Rgba::TRANSPARENT,
-        radians: 0.0,
-    };
+    let faint = Rgba::new(0, 0, 0, 90);
+    let fading = Gradient::new([Rgba::BLACK, faint, Rgba::TRANSPARENT]);
     let end = column().height(move || 6.0 + page.get().gap * 2.0);
     let middle = column().grow(1.0).background(COLORS[3]);
     column().fill().child(middle).child(end.gradient(fading))

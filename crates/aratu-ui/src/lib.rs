@@ -48,7 +48,7 @@ pub use aratu_reactive::{
     Memo, Scope, Signal, batch, context, effect, memo, on_cleanup, provide, scope, signal, unowned,
     untrack,
 };
-pub use aratu_scene::{Corners, Image, Material, MaterialKind, Rect, Rgba};
+pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
     AppState, Appearance, Backend, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard,
     Modifiers, NativeView, Report, Role, Tick, android_main, haptic, set_appearance,
@@ -59,7 +59,7 @@ pub use animation::{animate, repeat, spring, spring_from, stop_animation};
 pub use back::on_back;
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use canvas::canvas;
-pub use element::decoration::{Gradient, Shadow};
+pub use element::decoration::Shadow;
 pub use element::fields::{text_area, text_input};
 pub use element::lists::{
     Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, overlay, scroll, show,

@@ -307,11 +307,7 @@ impl Plan {
         } = self.look;
         let mut element = self.look.lay_out(bare);
         if is_shaded {
-            element = element.gradient(Gradient {
-                from: COLORS[0],
-                to: COLORS[2],
-                radians: 0.0,
-            });
+            element = element.gradient(Gradient::new([COLORS[0], COLORS[2], COLORS[1]]));
         } else if let Some(color) = background {
             element = element.background(COLORS[color]);
         }

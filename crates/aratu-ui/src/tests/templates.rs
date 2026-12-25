@@ -23,11 +23,7 @@ fn card(title: &str) -> Element {
     let pixels = Image::new(2, 2, vec![90; 16]).expect("four texels");
     let badge = row().absolute().right(-4.0).top(-4.0).size(12.0, 12.0);
     let picture = image(ImageSource::Pixels(pixels)).size(40.0, 30.0);
-    let shade = Gradient {
-        from: RED,
-        to: BLUE,
-        radians: 1.0,
-    };
+    let shade = Gradient::new([RED, BLUE, RED]).angle(1.0);
     let shadow = Shadow {
         color: GREEN,
         blur: 4.0,

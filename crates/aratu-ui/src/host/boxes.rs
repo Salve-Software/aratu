@@ -1,6 +1,6 @@
 //! The quads of an element: its box, its shadow and its edges.
 
-use aratu_scene::{LayerId, LazyStore, QuadId, QuadKind, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Gradient, LayerId, LazyStore, QuadId, QuadKind, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
 use rustc_hash::FxHashMap;
 
@@ -9,12 +9,13 @@ use super::bindings::{Binding, ColorOf};
 use super::flush::snap_from;
 use super::panes::Seal;
 use crate::element::Element;
-use crate::element::decoration::{DecorationSpec, Gradient, Shadow};
+use crate::element::decoration::{DecorationSpec, Shadow};
 use crate::element::media::Media;
 use crate::element::props::Prop;
 
 pub(super) struct Decoration {
     pub(super) layer: LayerId,
+    ramp: Option<Gradient>,
     pub(super) shadow: Option<(QuadId, Shadow)>,
     pub(super) border: Option<(QuadId, QuadStyle)>,
     pub(super) edges: Vec<Edge>,
@@ -70,10 +71,6 @@ impl Edge {
             Rect::new(rect.x, rect.y + top, left, between),
         ]
     }
-}
-
-pub(super) fn gradient_style(gradient: Gradient) -> QuadStyle {
-    QuadStyle::gradient(gradient.from, gradient.to, gradient.radians)
 }
 
 fn shadow_style(shadow: Shadow, of: &QuadStyle) -> QuadStyle {
@@ -136,7 +133,13 @@ impl BoxLook {
         let has_line = gradient.is_some() && width > 0.0;
         let (style, gradients, fills) = if let Some(gradient) = gradient {
             let (gradient, gradients) = gradient.split(Gradient::default());
-            (gradient_style(gradient), gradients, None)
+            let style = gradient.style();
+            if style.is_ramp()
+                && let Some(spec) = decoration.as_mut()
+            {
+                spec.gradient = Some(Prop::Fixed(gradient));
+            }
+            (style, gradients, None)
         } else {
             let fill = fill.unwrap_or(Prop::Fixed(Rgba::TRANSPARENT));
             let (fill, fills) = fill.split(Rgba::TRANSPARENT);
@@ -174,11 +177,31 @@ impl Boxes {
     pub(super) fn add_border(&mut self, layer: LayerId, node: usize, line: (QuadId, QuadStyle)) {
         let trim = self.decorations.entry(node).or_insert(Decoration {
             layer,
+            ramp: None,
             shadow: None,
             border: None,
             edges: Vec::new(),
         });
         trim.border = Some(line);
+    }
+
+    #[inline]
+    pub(super) fn shown_style(&self, scene: &mut Scene, node: usize) -> QuadStyle {
+        let style = self.styles[node];
+        if style.is_ramp() {
+            self.ramp_style(scene, node, style)
+        } else {
+            style
+        }
+    }
+
+    #[cold]
+    fn ramp_style(&self, scene: &mut Scene, node: usize, style: QuadStyle) -> QuadStyle {
+        let trim = self.decorations.get(&node);
+        let ramp = trim.and_then(|trim| trim.ramp.as_ref());
+        ramp.map_or(style, |ramp| {
+            scene.gradient_style(ramp).with_radii(style.radii())
+        })
     }
 }
 
@@ -189,7 +212,8 @@ impl Host {
     }
 
     pub(super) fn add_box_in(&mut self, scene: &mut Scene, layer: LayerId, node: usize) {
-        let quad = self.insert_quad(scene, layer, node, self.boxes.styles[node]);
+        let style = self.boxes.shown_style(scene, node);
+        let quad = self.insert_quad(scene, layer, node, style);
         self.boxes.quads[node] = Some((layer, quad));
     }
 
@@ -225,8 +249,10 @@ impl Host {
             let quad = self.paint_quad(scene, layer, node, (Rect::default(), QuadStyle::default()));
             (quad, shadow)
         });
+        let ramp = spec.gradient;
         let trim = Decoration {
             layer,
+            ramp: ramp.map(|ramp| ramp.split(Gradient::default()).0),
             shadow,
             border: None,
             edges: Vec::new(),
@@ -441,10 +467,15 @@ impl Host {
 
     pub(super) fn set_gradient(&mut self, node: usize, gradient: Gradient) {
         let style = &mut self.boxes.styles[node];
-        let next = gradient_style(gradient);
-        let next = next.with_radii(style.radii());
-        if *style != next {
-            *style = next;
+        let next = gradient.style().with_radii(style.radii());
+        let mut is_other = std::mem::replace(style, next) != next;
+        if next.is_ramp()
+            && let Some(trim) = self.boxes.decorations.get_mut(&node)
+        {
+            is_other |= trim.ramp.as_ref() != Some(&gradient);
+            trim.ramp = Some(gradient);
+        }
+        if is_other {
             self.boxes.changed_styles.push(node);
         }
     }
