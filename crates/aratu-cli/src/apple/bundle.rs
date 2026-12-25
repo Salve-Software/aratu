@@ -51,7 +51,7 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
     let version = project.version.to_string();
     for (key, value) in [
         ("CFBundleExecutable", executable),
-        ("CFBundleIdentifier", &project.identifier),
+        ("CFBundleIdentifier", &project.identifiers.apple),
         ("CFBundleName", &project.name),
         ("CFBundleDisplayName", &project.name),
         ("CFBundleShortVersionString", &version),
@@ -74,7 +74,8 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
 fn url_types(project: &Project) -> Value {
     let schemes = project.links.iter().cloned().map(Value::String);
     let mut links = Dictionary::new();
-    links.insert("CFBundleURLName".into(), project.identifier.clone().into());
+    let name = project.identifiers.apple.clone();
+    links.insert("CFBundleURLName".into(), name.into());
     links.insert("CFBundleURLSchemes".into(), Value::Array(schemes.collect()));
     Value::Array(vec![Value::Dictionary(links)])
 }

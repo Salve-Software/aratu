@@ -6,7 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use crate::output::status;
-use crate::project::{check_identifier, default_identifier, title_of};
+use crate::project::{check_identifier_for_both, default_identifier, title_of};
 
 const FILES: [(&str, &str); 4] = [
     (
@@ -33,7 +33,7 @@ pub(crate) fn create(path: &Path, identifier: Option<String>) -> Result<()> {
     let package = package.context("the project needs a name")?;
     check_package(package)?;
     let identifier = identifier.unwrap_or_else(|| default_identifier(package));
-    check_identifier(&identifier)?;
+    check_identifier_for_both(&identifier)?;
     if path.exists() {
         bail!("{} already exists", path.display());
     }

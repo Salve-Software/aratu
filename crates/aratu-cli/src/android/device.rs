@@ -126,7 +126,7 @@ impl AndroidDevice {
     ) -> Result<Child> {
         let sdk = Sdk::find()?;
         let apk = pack_for_development(project, toolchain, built, &sdk)?;
-        let identifier = &project.identifier;
+        let identifier = &project.identifiers.android;
         status("Installing", format!("{identifier} on {self}"));
         self.install(&sdk, identifier, &apk)?;
         let port = format!("tcp:{}", tool.port());

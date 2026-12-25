@@ -14,6 +14,7 @@ pub(crate) fn build(
     to: Destination,
     profile: &str,
 ) -> Result<PathBuf> {
+    project.identifiers.check(platform)?;
     match platform {
         Platform::Android => android::build(project, to, profile),
         Platform::Desktop if !cfg!(target_os = "macos") => {

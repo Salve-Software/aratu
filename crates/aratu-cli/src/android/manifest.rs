@@ -17,7 +17,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     TEMPLATE
         .replace("{elements}", &project.application_elements)
         .replace("{icon}", icon_attribute(project))
-        .replace("{identifier}", &project.identifier)
+        .replace("{identifier}", &project.identifiers.android)
         .replace("{build}", &project.build_number().to_string())
         .replace("{version}", &project.version.to_string())
         .replace("{min_sdk}", &MIN_SDK.to_string())

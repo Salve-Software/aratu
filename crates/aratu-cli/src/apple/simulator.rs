@@ -95,14 +95,12 @@ impl Simulator {
             .parent()
             .context("an executable is in a directory")?;
         let bundle = bundle::create(project, &built.file, System::Simulator, directory)?;
-        status(
-            "Installing",
-            format!("{} on {}", project.identifier, self.name),
-        );
+        let identifier = &project.identifiers.apple;
+        status("Installing", format!("{identifier} on {}", self.name));
         run(simctl().args(["install", &self.udid]).arg(bundle))?;
         let mut launch = simctl();
         launch.args(["launch", "--console-pty", "--terminate-running-process"]);
-        launch.args([&self.udid, &project.identifier]);
+        launch.args([&self.udid, identifier]);
         let address = format!("SIMCTL_CHILD_{}", aratu_dev::ADDRESS_VARIABLE);
         launch.env(address, tool.to_string()).stdin(Stdio::null());
         Ok(launch.spawn()?)

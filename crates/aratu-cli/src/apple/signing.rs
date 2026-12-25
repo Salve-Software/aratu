@@ -57,15 +57,15 @@ fn entitlements(mut profile: Dictionary, project: &Project) -> Result<Dictionary
     let (team, allowed) = allowed
         .and_then(|allowed| allowed.split_once('.'))
         .with_context(|| format!("{name} is of no app"))?;
+    let identifier = &project.identifiers.apple;
     let is_allowed = match allowed.strip_suffix('*') {
-        Some(start) => project.identifier.starts_with(start),
-        None => project.identifier == allowed,
+        Some(start) => identifier.starts_with(start),
+        None => identifier == allowed,
     };
     if !is_allowed {
-        let identifier = &project.identifier;
         bail!("{name} is for {allowed:?}, and this app is {identifier:?}");
     }
-    let whole = format!("{team}.{}", project.identifier);
+    let whole = format!("{team}.{identifier}");
     let groups = vec![Value::String(whole.clone())];
     entitlements.insert(IDENTIFIER.into(), whole.into());
     entitlements.insert("keychain-access-groups".into(), groups.into());

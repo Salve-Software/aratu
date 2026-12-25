@@ -12,6 +12,7 @@ use cargo_metadata::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
+use crate::Platform;
 use crate::command::run;
 
 const FRAMEWORK: &str = "aratu";
@@ -30,6 +31,7 @@ struct Settings {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 struct AndroidSettings {
+    identifier: Option<String>,
     java: Option<PathBuf>,
     resources: Option<PathBuf>,
     permissions: BTreeSet<String>,
@@ -39,14 +41,43 @@ struct AndroidSettings {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 struct IosSettings {
+    identifier: Option<String>,
     info: Map<String, Value>,
+}
+
+// Each store takes some that the other refuses.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Identifiers {
+    pub(crate) apple: String,
+    pub(crate) android: String,
+}
+
+impl Identifiers {
+    fn of(settings: &Settings, package: &str) -> Self {
+        let own = |identifier: &Option<String>| {
+            let identifier = identifier.as_ref().or(settings.identifier.as_ref());
+            identifier.map_or_else(|| default_identifier(package), Clone::clone)
+        };
+        Self {
+            apple: own(&settings.ios.identifier),
+            android: own(&settings.android.identifier),
+        }
+    }
+
+    pub(crate) fn check(&self, platform: Platform) -> Result<()> {
+        match platform {
+            Platform::Android => check_android_identifier(&self.android),
+            Platform::Desktop if !cfg!(target_os = "macos") => Ok(()),
+            Platform::Desktop | Platform::Ios => check_apple_identifier(&self.apple),
+        }
+    }
 }
 
 pub(crate) struct Project {
     pub(crate) id: PackageId,
     pub(crate) package: String,
     pub(crate) name: String,
-    pub(crate) identifier: String,
+    pub(crate) identifiers: Identifiers,
     pub(crate) version: cargo_metadata::semver::Version,
     pub(crate) icon: Option<PathBuf>,
     pub(crate) links: BTreeSet<String>,
@@ -71,10 +102,8 @@ impl Project {
         let mut project = Self {
             id: app.id.clone(),
             package: app.name.to_string(),
+            identifiers: Identifiers::of(&settings, &app.name),
             name: settings.name.unwrap_or_else(|| title_of(&app.name)),
-            identifier: settings
-                .identifier
-                .unwrap_or_else(|| default_identifier(&app.name)),
             version: app.version.clone(),
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             links: settings.links,
@@ -87,7 +116,6 @@ impl Project {
             application_elements: String::new(),
             ios_info: Map::new(),
         };
-        check_identifier(&project.identifier)?;
         let used = used_by(&app.name)?;
         for package in with_dependencies(&metadata, app).into_iter().rev() {
             if used.contains(&(package.name.to_string(), format!("v{}", package.version))) {
@@ -245,19 +273,39 @@ pub(crate) fn default_identifier(package: &str) -> String {
     format!("com.example.{name}")
 }
 
-// Android refuses dashes and iOS refuses underscores, so neither is allowed.
-pub(crate) fn check_identifier(identifier: &str) -> Result<()> {
-    let is_word = |word: &str| {
-        word.starts_with(|first: char| first.is_ascii_alphabetic())
-            && word.chars().all(|letter| letter.is_ascii_alphanumeric())
-    };
-    if identifier.contains('.') && identifier.split('.').all(is_word) {
+fn has_words(identifier: &str, and: char) -> bool {
+    let is_allowed = |letter: char| letter.is_ascii_alphanumeric() || letter == and;
+    let mut words = identifier.split('.');
+    words.all(|word| !word.is_empty() && word.chars().all(is_allowed))
+}
+
+fn check_apple_identifier(identifier: &str) -> Result<()> {
+    if has_words(identifier, '-') {
         return Ok(());
     }
     bail!(
-        "invalid identifier {identifier:?}: it is two or more words of letters and digits with \
-         dots between them, like com.example.notes"
+        "invalid identifier {identifier:?} for Apple's systems: it has letters, digits and dashes, \
+         in words with dots between them. Another one for them goes in \
+         [package.metadata.aratu.ios]"
     )
+}
+
+fn check_android_identifier(identifier: &str) -> Result<()> {
+    let starts_with_letter = |word: &str| word.starts_with(|first: char| first.is_alphabetic());
+    let is_long = identifier.contains('.') && identifier.split('.').all(starts_with_letter);
+    if is_long && has_words(identifier, '_') {
+        return Ok(());
+    }
+    bail!(
+        "invalid identifier {identifier:?} for Android: it has letters, digits and underscores, in \
+         two or more words with dots between them, and each word starts with a letter. Another one \
+         for it goes in [package.metadata.aratu.android]"
+    )
+}
+
+pub(crate) fn check_identifier_for_both(identifier: &str) -> Result<()> {
+    check_android_identifier(identifier)?;
+    check_apple_identifier(identifier)
 }
 
 #[cfg(test)]
@@ -271,7 +319,7 @@ pub(crate) mod tests {
             },
             package: package.into(),
             name: title_of(package),
-            identifier: default_identifier(package),
+            identifiers: Identifiers::of(&Settings::default(), package),
             version: cargo_metadata::semver::Version::new(1, 2, 3),
             icon: None,
             links: BTreeSet::new(),
@@ -297,20 +345,52 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_identifier_is_valid_in_both_stores() {
-        for valid in ["com.example.notes", "br.com.Loja2"] {
-            assert!(check_identifier(valid).is_ok(), "{valid}");
+    fn each_store_takes_its_own_identifiers() {
+        let cases = [
+            ("com.example.notes", true, true),
+            ("br.com.Loja2", true, true),
+            ("com.example.my-app", true, false),
+            ("com.example.my_app", false, true),
+            ("com.2go", true, false),
+            ("notes", true, false),
+            ("com..a", false, false),
+            ("com.example.água", false, false),
+            ("", false, false),
+        ];
+        for (identifier, on_apple, on_android) in cases {
+            let both = [Platform::Ios, Platform::Android].map(|platform| {
+                let settings = Settings {
+                    identifier: Some(identifier.into()),
+                    ..Settings::default()
+                };
+                let own = Identifiers::of(&settings, "notes");
+                own.check(platform).is_ok()
+            });
+            assert_eq!(both, [on_apple, on_android], "{identifier:?}");
+            let is_new = check_identifier_for_both(identifier).is_ok();
+            assert_eq!(is_new, on_apple && on_android, "{identifier:?}");
         }
-        for invalid in [
-            "notes",
-            "com.example.my-app",
-            "com.example.my_app",
-            "com..a",
-            "com.2go",
-            "",
-        ] {
-            assert!(check_identifier(invalid).is_err(), "{invalid}");
-        }
+    }
+
+    #[test]
+    fn an_app_may_have_another_identifier_in_each_store() {
+        let settings = |settings| serde_json::from_value::<Settings>(settings).expect("valid");
+        let both = settings(serde_json::json!({
+            "identifier": "com.example.notes",
+            "ios": { "identifier": "com.example.my-notes" },
+            "android": { "identifier": "com.example.my_notes" },
+        }));
+        let wanted = Identifiers {
+            apple: "com.example.my-notes".into(),
+            android: "com.example.my_notes".into(),
+        };
+        assert_eq!(Identifiers::of(&both, "notes"), wanted);
+        let one = settings(serde_json::json!({ "ios": { "identifier": "com.example.my-notes" } }));
+        let wanted = Identifiers {
+            android: "com.example.notes".into(),
+            ..wanted
+        };
+        assert_eq!(Identifiers::of(&one, "notes"), wanted);
     }
 
     #[test]

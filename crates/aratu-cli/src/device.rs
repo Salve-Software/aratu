@@ -10,7 +10,7 @@ use crate::android::device::AndroidDevice;
 use crate::apple::simulator::Simulator;
 use crate::cargo::{Built, Output, Toolchain};
 use crate::project::Project;
-use crate::{android, apple, desktop};
+use crate::{Platform, android, apple, desktop};
 
 #[derive(Clone, Debug)]
 pub(crate) enum Device {
@@ -69,8 +69,14 @@ impl Device {
         match self {
             Self::Desktop if cfg!(target_os = "macos") => Ok(apple::desktop_toolchain()),
             Self::Desktop => Ok(Toolchain::default()),
-            Self::Simulator(_) => apple::development_toolchain(project),
-            Self::Android(device) => android::toolchain(device.target()?),
+            Self::Simulator(_) => {
+                project.identifiers.check(Platform::Ios)?;
+                apple::development_toolchain(project)
+            }
+            Self::Android(device) => {
+                project.identifiers.check(Platform::Android)?;
+                android::toolchain(device.target()?)
+            }
         }
     }
 

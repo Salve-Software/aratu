@@ -11,7 +11,7 @@ use crate::project::Project;
 pub(super) fn link_arguments(project: &Project) -> Result<Vec<String>> {
     let directory = project.target_directory.join("entitlements");
     fs::create_dir_all(&directory)?;
-    let file = directory.join(format!("{}.plist", project.identifier));
+    let file = directory.join(format!("{}.plist", project.identifiers.apple));
     Value::Dictionary(entitlements(project)).to_file_xml(&file)?;
     let section = ["-sectcreate", "__TEXT", "__entitlements"].map(String::from);
     let file = file.display().to_string();
@@ -19,7 +19,7 @@ pub(super) fn link_arguments(project: &Project) -> Result<Vec<String>> {
 }
 
 fn entitlements(project: &Project) -> Dictionary {
-    let identifier = Value::String(project.identifier.clone());
+    let identifier = Value::String(project.identifiers.apple.clone());
     let mut entitlements = Dictionary::new();
     entitlements.insert("application-identifier".into(), identifier.clone());
     entitlements.insert(
