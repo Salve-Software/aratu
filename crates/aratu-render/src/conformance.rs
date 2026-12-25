@@ -5,6 +5,7 @@ pub mod boxes;
 pub mod clips;
 pub mod corners;
 pub mod glyphs;
+pub mod gradients;
 pub mod holes;
 pub mod layers;
 pub mod masks;
@@ -114,9 +115,11 @@ macro_rules! conformance_tests {
             a_corner_as_large_as_its_box_is_a_quarter_of_a_circle
             an_arc_gets_long_as_its_layer_gets_narrower
         );
-        $crate::conformance_tests!(@cases $stage, blends;
+        $crate::conformance_tests!(@cases $stage, gradients;
             a_gradient_goes_from_one_color_to_the_other
             a_gradient_follows_its_angle_and_its_box
+        );
+        $crate::conformance_tests!(@cases $stage, blends;
             a_shadow_fades_over_its_blur
             a_shadow_has_the_corners_of_its_box
             a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient
