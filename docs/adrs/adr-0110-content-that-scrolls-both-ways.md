@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-25
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -20,11 +20,11 @@ What goes one way is nearly all that scrolls, and must not pay for this.
 
 ## Decision
 
-**`both_ways()` has a `scroll` go the other way too**, and a vertical `list`. Its first way is that
-of its content, sideways if it is `horizontal`. `position` is its place along the first way, and
-`position_across` along the other. They change together, so what reads both never sees one without the
-other. It is the same element with another way to go: one pane, one clip and the same layers, whose
-offset has two parts that change.
+**`both_ways()` has a `scroll` or a `list` go the other way too.** Its first way is that of its
+content, sideways if it is `horizontal`. `position` is its place along the first way, and
+`position_across` along the other. They change together, so what reads both never sees one without
+the other. It is the same element with another way to go: one pane, one clip and the same layers,
+whose offset has two parts that change.
 
 **All that moves a pane along an axis is in a `Way`**: how far it went and may go, its insets, its
 speed, its elastic edges, its signal and its indicator. A pane has one, and what goes both ways has
@@ -45,15 +45,16 @@ the scene for both (ADR-0036).
 **Among nested elements the way that the finger goes most decides.** A map that is at its end lets
 the page around it take a finger that goes down, however much it goes sideways too.
 
-**The rows of a list are as wide as the widest that was in sight.** A list knows only the rows near
-the window, so its width grows as wider ones come, and nothing jumps. It is forgotten when the list
-gets another width or has no rows left. An app that knows the width gives it to its rows.
+**The rows of a list are as wide as the widest that was in sight**, and what is side by side in a
+horizontal one as tall as the tallest (version 1.2). A list knows only the rows near the window, so
+its width grows as wider ones come, and nothing jumps. It is forgotten when the list gets another
+width or has no rows left. An app that knows the width gives it to its rows.
 
 **An assistive technology gets one scroll element inside of another**, one for each way. Both phones
 have actions for those, and what turns a page for them does not know of this.
 
-**`Node::scrolls` says which ways have somewhere to go now**, for a layer with gestures of its own that
-has to know what a finger scrolled.
+**`Node::scrolls` says which ways have somewhere to go now**, for a layer with gestures of its own
+that has to know what a finger scrolled.
 
 **What only makes sense along one way is of the first**: pulling to refresh, headers that stick,
 lists that start at their end or at a row, `near_start` and `near_end`, the keyboard that goes with
@@ -97,7 +98,7 @@ costs the same.
 - No element is laid out, placed or written again while a table scrolls. A test counts it.
 - A row wider than all before it lays out the rows in sight once more.
 - A list goes the ways it was described with first: `Node::describe` with another is refused, as for
-  its direction. One that is `horizontal` goes only sideways, for its rows are as tall as it is.
+  its direction.
 - The random screens and stories of nodes scroll both ways too, and compare with the same mounted at
   once. They found two bugs that one way had as well: what is in a mask was told to have scrolled
   with the content, and a frame told before the layout did not count new insets.
