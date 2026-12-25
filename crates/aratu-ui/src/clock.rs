@@ -7,7 +7,9 @@ thread_local! {
     static OVERRIDE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-pub(crate) fn now() -> Instant {
+/// Returns the time of the app, to measure how long something takes. In a test it goes on with
+/// `Headless::advance`. Other threads have the time of the system.
+pub fn now() -> Instant {
     OVERRIDE.get().unwrap_or_else(Instant::now)
 }
 

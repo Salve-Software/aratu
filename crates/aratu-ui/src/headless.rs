@@ -403,7 +403,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Role, Signal, after, animate, column, list, listen, row, signal, text, text_input,
+        Role, Signal, after, animate, column, list, listen, now, row, signal, text, text_input,
         work_guard,
     };
 
@@ -560,6 +560,21 @@ mod tests {
             row > 15,
             "ten rows under the finger and more after it: {first}"
         );
+    }
+
+    #[test]
+    fn what_is_timed_with_the_clock_of_the_app_goes_on_with_it() {
+        let taken = signal(None);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let began = now();
+            after(Duration::from_secs(3), move || {
+                taken.set(Some(now() - began));
+            });
+            column()
+        });
+        app.advance(4.0);
+        let taken = taken.get().expect("three seconds passed").as_secs_f32();
+        assert!((3.0..3.02).contains(&taken), "{taken}");
     }
 
     #[test]
