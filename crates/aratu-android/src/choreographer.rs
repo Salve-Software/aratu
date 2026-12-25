@@ -11,6 +11,7 @@ use ndk_sys::{AChoreographer, AChoreographerFrameCallbackData as FrameData};
 
 use crate::system_functions::find_function;
 
+const TIMELINES: usize = 3;
 const CLOCK_SAMPLES: usize = 5;
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
@@ -21,18 +22,27 @@ pub struct Refresh {
     pub deadlines: Option<Deadlines>,
 }
 
-/// When the compositor collects frames: the next time, and every how long.
+/// When the compositor collects frames: the next time, and every how long. It has numbered the first
+/// ones.
 #[derive(Clone, Copy, Debug)]
 pub struct Deadlines {
     pub next: Instant,
     pub period: Duration,
+    pub timelines: [Option<Timeline>; TIMELINES],
+}
+
+/// One of the times when the compositor collects frames.
+#[derive(Clone, Copy, Debug)]
+pub struct Timeline {
+    pub number: i64,
+    pub deadline: Instant,
 }
 
 type OnFrameData = unsafe extern "C" fn(*const FrameData, *mut c_void);
 type Post = unsafe extern "C" fn(*mut AChoreographer, OnFrameData, *mut c_void);
 type Time = unsafe extern "C" fn(*const FrameData) -> i64;
 type Count = unsafe extern "C" fn(*const FrameData) -> usize;
-type Deadline = unsafe extern "C" fn(*const FrameData, usize) -> i64;
+type OfTimeline = unsafe extern "C" fn(*const FrameData, usize) -> i64;
 
 // They came with Android 13.
 #[derive(Clone, Copy)]
@@ -40,7 +50,8 @@ struct DeadlineFunctions {
     post: Post,
     time: Time,
     count: Count,
-    deadline: Deadline,
+    deadline: OfTimeline,
+    number: OfTimeline,
 }
 
 fn deadline_functions() -> Option<DeadlineFunctions> {
@@ -50,13 +61,15 @@ fn deadline_functions() -> Option<DeadlineFunctions> {
         let count = find_function(c"AChoreographerFrameCallbackData_getFrameTimelinesLength")?;
         let deadline =
             find_function(c"AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos")?;
+        let number = find_function(c"AChoreographerFrameCallbackData_getFrameTimelineVsyncId")?;
         // SAFETY: the NDK declares these functions with these signatures.
         unsafe {
             Some(DeadlineFunctions {
                 post: std::mem::transmute::<*mut c_void, Post>(post.as_ptr()),
                 time: std::mem::transmute::<*mut c_void, Time>(time.as_ptr()),
                 count: std::mem::transmute::<*mut c_void, Count>(count.as_ptr()),
-                deadline: std::mem::transmute::<*mut c_void, Deadline>(deadline.as_ptr()),
+                deadline: std::mem::transmute::<*mut c_void, OfTimeline>(deadline.as_ptr()),
+                number: std::mem::transmute::<*mut c_void, OfTimeline>(number.as_ptr()),
             })
         }
     });
@@ -134,19 +147,31 @@ unsafe extern "C" fn on_frame_data(data: *const FrameData, vsync: *mut c_void) {
         return;
     };
     // SAFETY: the data is valid until this function returns, and the indices are below the count.
-    let (time, deadlines) = unsafe {
-        let has_two = (functions.count)(data) > 1;
-        let deadlines = has_two.then(|| [0, 1].map(|index| (functions.deadline)(data, index)));
-        ((functions.time)(data), deadlines)
+    let (time, timelines) = unsafe {
+        let count = (functions.count)(data);
+        let timeline = |index: usize| {
+            (index < count).then(|| Timeline {
+                number: (functions.number)(data, index),
+                deadline: instant((functions.deadline)(data, index)),
+            })
+        };
+        ((functions.time)(data), std::array::from_fn(timeline))
     };
-    let deadlines = deadlines.filter(|[first, second]| second > first);
-    vsync.arrived(
-        time,
-        deadlines.map(|[first, second]| Deadlines {
-            next: instant(first),
-            period: Duration::from_nanos((second - first).unsigned_abs()),
-        }),
-    );
+    vsync.arrived(time, Deadlines::told_by(timelines));
+}
+
+impl Deadlines {
+    fn told_by(timelines: [Option<Timeline>; TIMELINES]) -> Option<Self> {
+        let [Some(first), Some(second), ..] = timelines else {
+            return None;
+        };
+        let period = second.deadline.checked_duration_since(first.deadline)?;
+        (!period.is_zero()).then_some(Self {
+            next: first.deadline,
+            period,
+            timelines,
+        })
+    }
 }
 
 fn monotonic_nanos() -> i64 {

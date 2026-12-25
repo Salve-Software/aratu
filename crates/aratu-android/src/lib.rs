@@ -27,7 +27,7 @@ pub use activity::{callback, load_class, perform_haptic, run_on_main_thread, wit
 pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
-pub use choreographer::{Choreographer, Deadlines, Refresh, instant};
+pub use choreographer::{Choreographer, Deadlines, Refresh, Timeline, instant};
 pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
 pub use memory::release_unused_memory;
 pub use native_views::{
