@@ -138,7 +138,8 @@ impl Host {
         }
         match rare.media.map(|media| *media) {
             Some(Media::Image(spec)) => {
-                self.add_picture(scene, (pane, node), spec, bindings);
+                let layer = self.layer_for(scene, pane);
+                self.add_picture((layer, pane, node), spec, bindings);
             }
             Some(Media::NativeView(view)) => {
                 self.add_native_view(scene, pane, node, view);

@@ -107,8 +107,7 @@ impl Pictures {
 impl Host {
     pub(super) fn add_picture(
         &mut self,
-        scene: &mut Scene,
-        (pane, node): (usize, usize),
+        (layer, pane, node): (LayerId, usize, usize),
         spec: ImageSpec,
         bindings: &mut Vec<Binding>,
     ) {
@@ -120,11 +119,6 @@ impl Host {
                 first
             }
         };
-        let own = self.panes.moved[node];
-        let stretched = own.map_or([None, None], |own| self.panes[own].stretched_layers());
-        let [of_box, of_picture] = stretched;
-        let stretched = of_picture.or(of_box);
-        let layer = stretched.unwrap_or_else(|| self.layer_for(scene, pane));
         let shown = ShownImage {
             source,
             fit: spec.fit,

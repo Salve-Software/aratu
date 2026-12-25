@@ -132,12 +132,19 @@ impl Host {
             return layer;
         }
         let pane = self.painted_in(node);
-        let layer = match self.layer_around(node, pane) {
+        let around = self.layer_of_quads(node);
+        let layer = match around.or_else(|| self.layer_around(node, pane)) {
             Some(layer) => layer,
             None => self.lowest_layer(scene, pane),
         };
         self.panes.painted[layer.index()] += 1;
         layer
+    }
+
+    pub(super) fn layer_of_new_picture(&mut self, scene: &mut Scene, node: usize) -> LayerId {
+        let own = self.panes.moved[node];
+        let stretched = own.and_then(|own| self.panes[own].stretched_layers()[1]);
+        stretched.unwrap_or_else(|| self.layer_under_content(scene, node))
     }
 
     pub(super) fn give_box(&mut self, scene: &mut Scene, node: usize) {

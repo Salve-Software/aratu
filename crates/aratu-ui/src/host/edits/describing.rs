@@ -315,8 +315,9 @@ impl Host {
             Some(Media::Image(spec)) if had_picture => self.change_picture(node, spec, bindings),
             Some(Media::Image(spec)) => {
                 self.paint_in_float(node, Paints::Mixed);
+                let layer = self.layer_of_new_picture(scene, node);
                 let pane = self.painted_in(node);
-                self.add_picture(scene, (pane, node), spec, bindings);
+                self.add_picture((layer, pane, node), spec, bindings);
             }
             Some(Media::NativeView(view)) if !had_view => {
                 self.make_room_in_float(scene, node);

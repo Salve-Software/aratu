@@ -3,14 +3,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use aratu_scene::{Layer, QuadKind};
+use aratu_scene::{Image, Layer, QuadKind};
 
 use super::super::{BLUE, GREEN, RED, quad_at};
 use super::{card, screen};
 use crate::host::native_views;
 use crate::{
-    Headless, NativeView, Node, Shadow, Signal, column, list, memo, native, on_cleanup, row,
-    scroll, show, signal, text, text_input,
+    Headless, ImageSource, NativeView, Node, Shadow, Signal, column, image, list, memo, native,
+    on_cleanup, row, scroll, show, signal, text, text_input,
 };
 
 fn fill(app: &Headless, y: f32) -> crate::Rgba {
@@ -49,6 +49,28 @@ fn it_keeps_its_children_and_how_far_it_scrolled() {
     app.settle();
     assert_eq!(top(lines[0]), 0.0);
     assert!(app.scene().hit_test(50.0, 115.0).is_none());
+}
+
+#[test]
+fn a_picture_that_it_gets_goes_under_what_it_clips() {
+    let (mut app, all) = screen();
+    let (frame, inside) = (Node::new(column().size(40.0, 40.0).clip()), card(40.0));
+    frame.append(inside);
+    all.append(frame);
+    app.settle();
+    let pixels = Image::new(4, 4, vec![200; 64]).expect("a valid size");
+    let picture = image(ImageSource::Pixels(pixels));
+    frame.describe(picture.size(40.0, 40.0).clip());
+    app.settle();
+    let scene = app.scene();
+    let layers = || scene.order().iter().map(|layer| &scene[*layer]);
+    let picture = layers().position(|layer| !layer.pictures.rects().is_empty());
+    let inside =
+        layers().position(|layer| layer.quads.styles().iter().any(|quad| quad.fill == RED));
+    assert!(
+        picture.is_some() && picture < inside,
+        "{picture:?} is not under {inside:?}"
+    );
 }
 
 #[test]
