@@ -105,6 +105,7 @@ impl Host {
         self.forget_old_sketch(scene);
         self.place_fields(scene, scale);
         self.place_focus_ring(scene, scale);
+        self.tell_masks(scene);
         placed
     }
 

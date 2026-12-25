@@ -60,6 +60,14 @@ impl Element {
         self
     }
 
+    /// Shows the element only where `mask` is opaque, whatever its color, and as much as it is. It is
+    /// laid out in a column as large as the element, and takes no touches.
+    #[track_caller]
+    pub fn mask(mut self, mask: impl Into<Self>) -> Self {
+        self.push_mask(mask.into());
+        self
+    }
+
     pub fn radius(mut self, radius: f32) -> Self {
         self.rounding.0 = radius;
         self

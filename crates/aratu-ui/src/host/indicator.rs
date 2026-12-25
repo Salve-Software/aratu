@@ -97,7 +97,7 @@ impl Indicator {
 impl Host {
     pub(super) fn add_indicator(&mut self, scene: &mut Scene, pane: usize, color: Rgba) {
         let layer = self.insert_layer_over(scene, pane);
-        self.panes.of_layer.insert(layer, pane);
+        self.give_layer(layer, pane);
         self.panes[pane].indicator = Some(Indicator::new(scene, layer, color));
     }
 

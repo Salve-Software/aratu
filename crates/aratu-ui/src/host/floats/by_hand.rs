@@ -15,6 +15,9 @@ impl Host {
 
     // What is in a picture floats too, since a layer paints its boxes under its pictures.
     pub(crate) fn floats_by_hand(&self, node: usize) -> bool {
+        if self.masks.holds(node) {
+            return false;
+        }
         let parent = self.nodes.tree.parent(node);
         let may_cover = self.nodes.tree.may_cover(node) && !self.is_over_app(node);
         may_cover || parent.is_some_and(|parent| self.is_picture(parent))
@@ -30,6 +33,7 @@ impl Host {
             };
             let is_text = self.labels.of_node[node].is_some();
             let content = self.drafts.content(node, is_text);
+            all.has_layers |= self.masks.holds(node);
             let is_apart = is_in_float || node != root && floats;
             if is_apart {
                 all.moves |= content.moves;

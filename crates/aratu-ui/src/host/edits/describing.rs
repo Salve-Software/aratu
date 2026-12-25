@@ -138,16 +138,14 @@ impl Host {
             "an element described in another is described again with it: hold it with `Node::new`"
         );
         let is_waiting = self.drafts.is_waiting(node);
-        let was_field = is_waiting && self.drafts.has_field(node);
-        let was_field = was_field || self.fields.by_node.contains_key(&node);
         let was_text = self.labels.of_node[node].is_some();
         assert!(
-            (was_text, was_field) == (element.text.is_some(), is_field),
+            (was_text, self.is_field(node)) == (element.text.is_some(), is_field),
             "a text stays a text, and a field a field"
         );
         assert!(
             is_field || element.children.is_empty(),
-            "an element that is described again keeps its children: put others in it"
+            "an element described again keeps its children and its mask: put others in it"
         );
         assert!(
             element.is_over_app == self.is_over_app(node),
@@ -166,6 +164,11 @@ impl Host {
             !self.hides_when_empty(node) || self.is_to_clip(node) == element.scroll.is_some(),
             "what shows its own content clips it from the start, or never does"
         );
+    }
+
+    pub(super) fn is_field(&self, node: usize) -> bool {
+        let is_to_be = self.drafts.is_waiting(node) && self.drafts.has_field(node);
+        is_to_be || self.fields.by_node.contains_key(&node)
     }
 
     fn is_to_clip(&self, node: usize) -> bool {

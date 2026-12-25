@@ -83,6 +83,12 @@ impl Node {
         }
     }
 
+    /// Shows the element only as much as another is opaque over it, as `mask` does. The one that did
+    /// so before waits as it is, to be put again or removed.
+    pub fn set_mask(self, mask: impl Into<Option<Self>>) {
+        edits::mask(self.0, mask.into().map(|mask| mask.0));
+    }
+
     /// Moves the element by points, without affecting layout. One that first moves, fades or turns
     /// once it is there is painted over the elements after it from then on.
     pub fn set_offset(self, by: [f32; 2]) {

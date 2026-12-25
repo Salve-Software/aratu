@@ -30,6 +30,7 @@ mod list;
 mod look_ahead;
 mod margins;
 mod marks;
+mod mask;
 mod material;
 mod measured;
 mod memory;

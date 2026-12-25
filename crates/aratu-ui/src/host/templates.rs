@@ -46,6 +46,9 @@ impl Host {
             if self.drafts.reads(node) {
                 return Err("what reads signals");
             }
+            if self.masks.holds(node) {
+                return Err("a mask");
+            }
             if place > 0 && self.drafts.is_by_hand(node) {
                 return Err("nodes made before");
             }

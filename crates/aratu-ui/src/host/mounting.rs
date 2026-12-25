@@ -66,6 +66,7 @@ impl Host {
         if let Some(rare) = rare {
             return self.show_rare(scene, (pane, node), has_box, *rare, bindings);
         }
+        let pane = self.pane_if_masked(scene, pane, node);
         if has_box {
             self.add_box(scene, pane, node);
         }
@@ -97,6 +98,11 @@ impl Host {
         while let Some(child) = next {
             next = self.nodes.tree.next_sibling(child);
             if self.drafts.is_waiting(child) {
+                let pane = if self.masks.holds(child) {
+                    self.open_shape(scene, node, child)
+                } else {
+                    pane
+                };
                 self.show_draft(scene, pane, child, bindings);
             } else if self.edits.aside.holds(child) {
                 self.edits.carried.push(self.node_ref(child));
@@ -125,6 +131,7 @@ impl Host {
         if let Some(content) = rare.floating {
             pane = self.add_float(scene, node, [around, pane], content);
         }
+        pane = self.pane_if_masked(scene, pane, node);
         if let Some(spec) = rare.decoration {
             let (at, border) = ((pane, node), rare.outer_border);
             self.add_decorated_box(scene, at, has_box, *spec, border, bindings);
@@ -204,7 +211,8 @@ impl Host {
             bindings.push(Binding::Shown(inside, region.when));
         }
         if keyed.is_some() {
-            let fixed = self.nodes.tree.children(node).collect();
+            let fixed = self.nodes.tree.children(node);
+            let fixed = fixed.filter(|child| !self.masks.holds(*child)).collect();
             self.panes[inside].keyed = Some(Box::new(KeyedChildren::new(node, fixed)));
         }
         self.show_children(scene, inside, node, bindings);
@@ -272,9 +280,7 @@ impl Host {
         if stays && spec.transition.is_none() {
             return pane;
         }
-        let own = self.open_pane(scene, None, pane);
-        self.panes.moved[node] = Some(own);
-        self.panes[own].carried = Some(node);
+        let own = self.open_pane_of(scene, node, pane);
         self.panes[own].presence = presence;
         if turned {
             self.panes[own].transform_values = Some(BoxTransform::AT_REST);
@@ -380,6 +386,7 @@ impl Host {
             if let Some(pane) = self.panes.moved[node].take() {
                 self.close_pane(scene, pane);
             }
+            self.close_shape(scene, node);
             let layer = self.remove_box(scene, node);
             self.remove_picture(scene, node);
             if std::mem::take(&mut self.nodes.noted[node]) {

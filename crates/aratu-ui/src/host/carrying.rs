@@ -13,7 +13,8 @@ impl Host {
     pub(super) fn painted_in(&self, node: usize) -> usize {
         let mut at = node;
         loop {
-            if let Some(own) = self.panes.moved[at].or(self.floats.overlay_of(at)) {
+            let apart = self.panes.moved[at].or(self.floats.overlay_of(at));
+            if let Some(own) = apart.or(self.masks.pane_of(at)) {
                 return own;
             }
             let Some(around) = self.nodes.tree.parent(at) else {
@@ -45,9 +46,7 @@ impl Host {
             return own;
         }
         let around = self.painted_in(node);
-        let own = self.open_pane(scene, None, around);
-        self.panes.moved[node] = Some(own);
-        self.panes[own].carried = Some(node);
+        let own = self.open_pane_of(scene, node, around);
         self.floats.give_pane(node, own);
         self.carry_inside(scene, node, own);
         own
@@ -75,7 +74,7 @@ impl Host {
         self.carry_label(scene, root, to);
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
-            if self.drafts.is_waiting(node) {
+            if self.drafts.is_waiting(node) || self.masks.holds(node) {
                 continue;
             }
             let is_moved = self.panes.moved[node].is_some();
@@ -111,7 +110,7 @@ impl Host {
         while let Some(node) = pending.pop() {
             if self.floats.holds(node) {
                 self.carry(scene, node, to);
-            } else if !self.panes.has_corner(node) {
+            } else if !(self.panes.has_corner(node) || self.masks.holds(node)) {
                 pending.extend(self.nodes.tree.children(node));
             }
         }
@@ -174,6 +173,7 @@ impl Host {
         self.panes[pane].parent = to;
         self.raise_in(scene, pane, to);
         self.panes[to].seal = Seal::Closed;
+        self.masks.are_due |= self.masks.are_any();
         self.list_after(pane, to);
         self.stop_culling_outside(pane);
         let is_exiting = self.panes[to].is_exiting;

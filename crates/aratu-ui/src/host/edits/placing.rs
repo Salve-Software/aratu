@@ -86,7 +86,11 @@ impl Host {
             }
             self.paint_in_float(parent, inside.paints);
         }
-        let pane = self.pane_inside(parent);
+        let pane = if self.masks.holds(node) {
+            self.open_shape(scene, parent, node)
+        } else {
+            self.pane_inside(parent)
+        };
         let bindings = self.mount_draft(scene, pane, node, None);
         self.touch(node);
         self.touch(parent);

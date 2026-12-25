@@ -112,7 +112,7 @@ impl Host {
         }
         let lowest = self.lowest_layer(scene, own);
         let layer = scene.insert_layer_under(lowest);
-        self.panes.of_layer.insert(layer, own);
+        self.give_layer(layer, own);
         self.move_box(scene, node, layer);
         self.move_picture(scene, node, layer);
         self.panes[own].stretch = Some(Box::new(BoxStretch {
@@ -138,7 +138,7 @@ impl Host {
             return;
         }
         let layer = scene.insert_layer(Some(of_box));
-        self.panes.of_layer.insert(layer, own);
+        self.give_layer(layer, own);
         self.move_picture(scene, node, layer);
         if let Some(stretch) = &mut self.panes[own].stretch {
             stretch.picture = Some(PictureStretch {

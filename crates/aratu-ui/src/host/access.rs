@@ -391,7 +391,8 @@ impl Host {
         let spec = self.accessibility.specs.get(&node);
         let is_hidden = spec.is_some_and(|spec| spec.hidden);
         let own = self.panes.moved[node];
-        !is_hidden && own.is_none_or(|own| self.panes[own].total_opacity > 0.0)
+        let is_seen = own.is_none_or(|own| self.panes[own].total_opacity > 0.0);
+        !is_hidden && is_seen && !self.masks.holds(node)
     }
 
     fn inner_text(&self, node: usize) -> String {

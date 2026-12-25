@@ -39,6 +39,7 @@ pub(crate) mod labels;
 pub(crate) mod layout_animation;
 mod links;
 pub(crate) mod look_ahead;
+pub(crate) mod masks;
 mod measure;
 #[cfg(test)]
 pub(crate) mod memory;
@@ -83,6 +84,7 @@ use gestures::Pointers;
 use gestures::handlers::GestureHandlers;
 use labels::Labels;
 use look_ahead::LookAhead;
+use masks::Masks;
 use native_views::NativeViews;
 use nodes::Nodes;
 use overlays::AppOverlays;
@@ -103,6 +105,7 @@ pub(crate) struct Host {
     panes: Panes,
     overlays: AppOverlays,
     floats: Floats,
+    masks: Masks,
     motions: Motions,
     lists: Lists,
     look: LookAhead,

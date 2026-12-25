@@ -66,6 +66,8 @@ pub(super) struct Pane {
     pub(super) published_offset: f64,
     pub(super) watches: Box<[EdgeWatch]>,
     pub(super) overlay: Option<usize>,
+    pub(super) mask: Option<usize>,
+    pub(super) shape: Option<usize>,
     pub(super) transform_values: Option<BoxTransform>,
     pub(super) stretch: Option<Box<BoxStretch>>,
     pub(super) closed: f32,
@@ -214,6 +216,8 @@ impl Pane {
             published_offset: 0.0,
             watches: Box::default(),
             overlay: None,
+            mask: None,
+            shape: None,
             transform_values: None,
             stretch: None,
             closed: 0.0,
@@ -343,9 +347,14 @@ impl Host {
             self.panes.painted.resize(at + 1, 0);
         }
         self.panes.painted[at] = 0;
-        self.panes.of_layer.insert(layer, pane);
+        self.give_layer(layer, pane);
         self.panes[pane].layers.push(layer);
         self.pending.scroll = true;
+    }
+
+    pub(super) fn give_layer(&mut self, layer: LayerId, pane: usize) {
+        self.panes.of_layer.insert(layer, pane);
+        self.masks.are_due |= self.masks.are_any();
     }
 
     pub(super) fn leave_layer(&mut self, scene: &mut Scene, layer: LayerId) {
@@ -431,7 +440,8 @@ impl Host {
         let pane = &self.panes[pane];
         let region = pane.region.as_ref().map(|region| region.wrapper);
         let keyed = pane.keyed.as_ref().map(|keyed| keyed.container);
-        let own = pane.node.or(pane.carried).or(region).or(keyed);
+        let own = pane.node.or(pane.carried).or(pane.shape).or(region);
+        let own = own.or(keyed);
         own.unwrap_or(0)
     }
 
@@ -445,6 +455,13 @@ impl Host {
         let pane = self.add_pane(node, parent);
         self.wait_at(pane, spot);
         pane
+    }
+
+    pub(super) fn open_pane_of(&mut self, scene: &Scene, node: usize, around: usize) -> usize {
+        let own = self.open_pane(scene, None, around);
+        self.panes.moved[node] = Some(own);
+        self.panes[own].carried = Some(node);
+        own
     }
 
     pub(super) fn open_pane_over_all(&mut self, scene: &Scene) -> usize {

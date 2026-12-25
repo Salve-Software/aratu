@@ -57,6 +57,29 @@ impl Children {
         }));
     }
 
+    pub(crate) fn push_shape(&mut self, shape: &mut Element) {
+        let ends = self.ends.map(|ends| ends.map(|end| end as usize));
+        let ends = with(|host| {
+            let shape = host.add_draft(shape, None);
+            host.hold_shape(shape);
+            let Some([mut first, last]) = ends else {
+                return [shape; 2];
+            };
+            if host.masks.holds(first) {
+                let next = host.nodes.tree.next_sibling(first);
+                host.nodes.tree.detach(first);
+                host.free_linked_drafts(first);
+                match next {
+                    Some(next) => first = next,
+                    None => return [shape; 2],
+                }
+            }
+            host.nodes.tree.link(shape, first);
+            [shape, last]
+        });
+        self.ends = Some(ends.map(|end| end as u32));
+    }
+
     pub(crate) fn push_node(&mut self, node: NodeRef) {
         let ends = self.ends;
         let with_node = with(|host| {
@@ -541,6 +564,7 @@ impl Host {
     pub(super) fn take_drafts_from(&mut self, old: &mut Self) {
         self.nodes = std::mem::take(&mut old.nodes);
         self.drafts = std::mem::take(&mut old.drafts);
+        self.masks = std::mem::take(&mut old.masks);
         self.edits.scopes = std::mem::take(&mut old.edits.scopes);
         (self.edits.scopes).retain(|node, _| self.drafts.is_waiting(*node));
         self.edits.has_nodes = old.edits.has_nodes;

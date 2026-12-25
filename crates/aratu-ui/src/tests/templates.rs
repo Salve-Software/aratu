@@ -184,6 +184,12 @@ fn what_hears_taps_is_not_copied() {
 }
 
 #[test]
+#[should_panic(expected = "a mask in a template")]
+fn a_mask_is_not_copied() {
+    Template::new(row().child(column().mask(row())));
+}
+
+#[test]
 #[should_panic(expected = "in a template: describe it again in its copies")]
 fn a_list_is_not_copied() {
     Template::new(row().child(list(3, 10.0, |_| row())));

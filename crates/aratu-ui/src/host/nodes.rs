@@ -102,6 +102,7 @@ impl Host {
         self.nodes.touched[node] = false;
         self.nodes.reach[node] = Reach::Unplaced;
         self.drafts.states[node] = DraftState::default();
+        self.masks.forget(node);
         if node != ROOT {
             self.nodes.free.add(node);
         }

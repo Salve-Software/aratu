@@ -48,7 +48,7 @@ impl Host {
         mut context: AccessContext,
         path: &mut Vec<Inspected>,
     ) -> bool {
-        if self.nodes.sources[node].is_tool {
+        if self.nodes.sources[node].is_tool || self.masks.holds(node) {
             return false;
         }
         if let Some(pane) = self.panes.moved[node] {

@@ -94,7 +94,7 @@ impl Host {
         let stuck = pane.stick.and_then(|stick| self.sticky_offset(stick));
         let outer = &self.panes[pane.parent];
         let (shift, clip, transform) = (outer.origin, outer.clip, outer.transform);
-        let opacity = outer.total_opacity;
+        let opacity = self.opacity_around(index);
 
         let pane = &mut self.panes[index];
         pane.total_opacity = opacity * pane.shown_opacity();
@@ -122,6 +122,9 @@ impl Host {
             }
             None => transform,
         };
+        if let Some(frame) = frame.filter(|_| pane.mask.is_some()) {
+            pane.cut_along(frame);
+        }
     }
 
     fn resolve_scroller(&mut self, index: usize, node: usize, scale: f32, at_rest: bool) -> Rect {

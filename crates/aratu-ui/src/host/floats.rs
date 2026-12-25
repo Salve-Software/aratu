@@ -121,9 +121,7 @@ impl Host {
         content: Content,
     ) -> usize {
         if pane == overlay && content.has_layers {
-            pane = self.open_pane(scene, None, overlay);
-            self.panes.moved[node] = Some(pane);
-            self.panes[pane].carried = Some(node);
+            pane = self.open_pane_of(scene, node, overlay);
         }
         self.panes[overlay].seal = Seal::Open;
         let shared = (pane == overlay).then(|| {

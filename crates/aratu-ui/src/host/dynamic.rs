@@ -189,9 +189,11 @@ impl Host {
         let container = keyed.container;
         let listed = order.iter().filter_map(|id| keyed.mounted.get(id));
         let tree = &self.nodes.tree;
-        let is_there = |child: &&usize| tree.parent(**child) == Some(container);
-        let fixed = keyed.static_children.iter().filter(is_there);
-        let children: Vec<usize> = (fixed.copied())
+        let shape = tree.first_child(container);
+        let shape = shape.filter(|first| self.masks.holds(*first));
+        let is_there = |child: &usize| tree.parent(*child) == Some(container);
+        let fixed = keyed.static_children.iter().copied().filter(is_there);
+        let children: Vec<usize> = (shape.into_iter().chain(fixed))
             .chain(listed.map(|(node, _)| *node))
             .collect();
         self.nodes.tree.set_children(container, children);

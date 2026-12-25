@@ -4,6 +4,7 @@
 mod aside;
 pub(super) mod describing;
 mod looks;
+mod masking;
 mod overlays;
 mod placing;
 pub(super) mod poses;
@@ -91,6 +92,11 @@ impl Host {
         };
         let next = next.and_then(|next| self.live(next));
         self.expect_a_place(parent, node, next);
+        self.put_in(parent, child, next);
+    }
+
+    fn put_in(&mut self, parent: usize, child: NodeRef, next: Option<usize>) {
+        let node = child.node;
         self.edits.has_new_sizes = true;
         let was_in = self.nodes.tree.parent(node);
         self.nodes.tree.detach(node);
@@ -98,22 +104,26 @@ impl Host {
             Some(next) => self.nodes.tree.insert_before(next, node),
             None => self.nodes.tree.append(parent, node),
         }
-        if self.drafts.is_waiting(node) {
-            if self.drafts.is_waiting(parent) {
-                return;
-            }
-            self.edits.arriving.push(child);
-        } else {
-            let changed = if was_in == Some(parent) {
-                &mut self.edits.stacked
-            } else {
-                &mut self.edits.carried
-            };
-            changed.push(child);
+        if !(self.drafts.is_waiting(node) && self.drafts.is_waiting(parent)) {
+            self.note_put(parent, child, was_in);
         }
-        self.touch(node);
+        if let Some(before) = was_in {
+            self.take_out_if_empty_shape(before);
+        }
+    }
+
+    fn note_put(&mut self, parent: usize, child: NodeRef, was_in: Option<usize>) {
+        let changed = if self.drafts.is_waiting(child.node) {
+            &mut self.edits.arriving
+        } else if was_in == Some(parent) {
+            &mut self.edits.stacked
+        } else {
+            &mut self.edits.carried
+        };
+        changed.push(child);
+        self.touch(child.node);
         self.touch(parent);
-        if let Some(before) = was_in.filter(|before| *before != parent) {
+        if let Some(before) = was_in {
             self.touch(before);
         }
         self.pending.layout = true;
@@ -179,6 +189,9 @@ impl Host {
             self.touch(parent);
             self.pending.layout = true;
         }
+        if let Some(parent) = parent {
+            self.take_out_if_empty_shape(parent);
+        }
     }
 
     // Takes a node from where it is, for an element that is given to another later.
@@ -189,6 +202,7 @@ impl Host {
         if let Some(parent) = self.nodes.tree.parent(node) {
             self.touch(parent);
             self.nodes.tree.detach(node);
+            self.take_out_if_empty_shape(parent);
         }
         self.drafts.promised.push(node);
         if !(self.drafts.is_waiting(node) || self.edits.aside.holds(node)) {
@@ -354,6 +368,10 @@ pub(crate) fn put(parent: NodeRef, child: NodeRef, next: Option<NodeRef>) {
 
 pub(crate) fn take_out(node: NodeRef) {
     with(|host| host.take_out(node));
+}
+
+pub(crate) fn mask(node: NodeRef, mask: Option<NodeRef>) {
+    with_shown(node, |host, node| host.mask(node, mask));
 }
 
 pub(crate) fn fill(node: NodeRef, color: Rgba) {

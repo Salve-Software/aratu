@@ -1,8 +1,9 @@
 //! What an element and its children paint, for the ones that may cover others.
 
-use super::Element;
 use super::media::Media;
 use super::motion::MotionSpec;
+use super::{Element, blank};
+use crate::host::masks::style_of_shape;
 use crate::host::nodes::NodeRef;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,6 +101,19 @@ impl Element {
         self.has_restless_child |= !child.stays_in_place();
         let field = child.extract_field();
         self.children.push(&mut child, field);
+    }
+
+    #[track_caller]
+    pub(super) fn push_mask(&mut self, mask: Self) {
+        assert!(
+            self.text.is_none() && self.field.is_none(),
+            "a text has no mask of its own: put it in a row or a column"
+        );
+        self.inside.has_layers = true;
+        let mut shape = blank();
+        shape.layout = style_of_shape();
+        shape.push(mask);
+        self.children.push_shape(&mut shape);
     }
 
     #[track_caller]
