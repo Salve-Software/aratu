@@ -140,5 +140,8 @@ fn a_copy_lays_out_its_children_by_the_same_rules() {
         let copies = (at..at + order.len()).map(|node| live.tree.rect(node));
         let copy: Vec<[f32; 4]> = copies.collect();
         assert_eq!(copy, first, "seed {seed}\n{}", format_plan(&plan, 0));
+        let copies: Vec<usize> = (at..at + order.len()).collect();
+        let [of_first, of_copy] = [&order, &copies].map(|nodes| live.tree.rules.insides(nodes));
+        assert_eq!(of_copy, of_first, "seed {seed}");
     }
 }

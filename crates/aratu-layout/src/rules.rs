@@ -54,6 +54,14 @@ impl Rules {
         self.of_node[node].inside
     }
 
+    pub(crate) fn insides(&self, nodes: &[usize]) -> Vec<Inside> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        let of_node = |node: &usize| self.of_node.get(*node).unwrap_or(&OfNode::NONE);
+        nodes.iter().map(|node| of_node(node).inside).collect()
+    }
+
     fn of_node(&mut self, node: usize) -> &mut OfNode {
         if node >= self.of_node.len() {
             self.of_node.resize(node + 1, OfNode::NONE);
@@ -110,6 +118,24 @@ impl Tree {
         }
         self.mark_dirty(node);
         self.mark_parent(node);
+    }
+
+    pub(crate) fn plant_rules(
+        &mut self,
+        rules: &[(usize, Rc<dyn Arrange>)],
+        insides: &[Inside],
+        at: usize,
+    ) {
+        for (place, inside) in insides.iter().copied().enumerate() {
+            *self.rules.of_node(at + place) = OfNode {
+                inside,
+                ..OfNode::NONE
+            };
+        }
+        for (place, rules) in rules {
+            self.rules.keep(at + place, rules.clone());
+            self.nodes[at + place].has_rules = true;
+        }
     }
 
     /// Returns the rules that a node lays out its children by, if they are not the ones of flexbox.
