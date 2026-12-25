@@ -301,8 +301,21 @@ fn a_floating_sheet_is_smaller_below_its_whole_height_and_goes_to_the_edges_ther
 
     stop.set(1);
     app.settle();
-    let [[left, right], [top, _]] = ends(&app);
-    assert_eq!([left, right, top], [0.0, 400.0, 0.0]);
+    assert_eq!(ends(&app), [[0.0, 400.0], [0.0, 800.0]]);
+}
+
+#[test]
+fn what_is_in_a_floating_sheet_never_goes_under_the_window() {
+    let (mut app, stop) = floating(&[0.5, 1.0]);
+    app.settle();
+    for wanted in [1, 0] {
+        stop.set(wanted);
+        for _ in 0..60 {
+            app.advance(1.0 / 120.0);
+            let [[left, _], [_, bottom]] = ends(&app);
+            assert!((799.0 - left..801.0).contains(&bottom), "{bottom}, {left}");
+        }
+    }
 }
 
 // Drags the sheet by its first line, or by the list in it, and tells its top at each place.

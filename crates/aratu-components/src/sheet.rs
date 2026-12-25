@@ -1,6 +1,7 @@
 //! A sheet that comes up from the bottom of the window.
 
 pub(crate) mod look;
+mod place;
 mod rise;
 mod shape;
 #[cfg(test)]
@@ -135,29 +136,6 @@ fn covered() -> Insets {
     Insets::bottom(window_safe_area().bottom)
 }
 
-impl Rise {
-    fn wholeness(&self) -> f32 {
-        self.shape().wholeness(self.height())
-    }
-
-    // At its whole height the corners at the bottom are out of the window.
-    fn sunken(&self, look: &SheetLook) -> f32 {
-        let has_corners = look.margin > 0.0 && !self.stops.is_empty();
-        if has_corners {
-            look.radius * self.wholeness()
-        } else {
-            0.0
-        }
-    }
-
-    // It gets smaller about its middle, and its top has to be where it is held.
-    fn lowered(&self, look: &SheetLook) -> f32 {
-        let (shape, height) = (self.shape(), self.height());
-        let margin = look.margin * (1.0 - shape.wholeness(height)) * (1.0 - self.hidden.get());
-        height * (1.0 - shape.scale(height)) / 2.0 - margin + self.sunken(look)
-    }
-}
-
 fn open_sheet(
     rise: &Rc<Rise>,
     dress: &Dress,
@@ -172,15 +150,11 @@ fn open_sheet(
         }
     };
     on_back(move || is_open.get(), dismiss);
-    let sunken = {
-        let rise = Rc::clone(rise);
-        memo(move || Insets::bottom(rise.sunken(&look)))
-    };
     provide_safe_area(move || {
         if is_padded {
             Insets::default()
         } else {
-            covered() + sunken.get()
+            covered()
         }
     });
     let scrim = row()
@@ -201,13 +175,18 @@ fn open_sheet(
     if has_stops {
         content = content.flex(1.0);
     }
+    let under_window = {
+        let rise = Rc::clone(rise);
+        memo(move || Insets::bottom(rise.under_window()))
+    };
     let inside = column()
         .flex(1.0)
         .padding_edges(move || {
+            let own = Insets::horizontal(20.0) + Insets::bottom(20.0);
             if is_padded {
-                Insets::horizontal(20.0) + Insets::bottom(20.0) + covered() + sunken.get()
+                own + covered() + under_window.get()
             } else {
-                Insets::default()
+                under_window.get()
             }
         })
         .children(look.has_handle.then_some(grip))
@@ -254,7 +233,7 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
     let panel = panel
         .flex(1.0)
         .max_width(MAX_WIDTH)
-        .max_height(move || limited.whole_height() + limited.sunken(&look))
+        .max_height(move || limited.whole_height() + limited.sunken())
         .radius(look.radius)
         .corners(corners)
         .background(move || color())
@@ -272,13 +251,13 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
     };
     let panel = if look.margin > 0.0 {
         panel
-            .offset(move || [0.0, lowered.lowered(&look)])
-            .scale(move || scaled.shape().scale(scaled.height()))
+            .offset(move || [0.0, lowered.lowered()])
+            .scale(move || scaled.scale())
     } else {
         panel
     };
     if sized.stops.is_empty() {
         return panel;
     }
-    panel.height(move || sized.height() + sized.sunken(&look))
+    panel.height(move || sized.height() + sized.sunken())
 }

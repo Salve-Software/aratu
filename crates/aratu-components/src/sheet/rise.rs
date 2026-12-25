@@ -23,7 +23,7 @@ pub(super) struct Rise {
     pub(super) stops: Rc<[f32]>,
     pub(super) hidden: Signal<f32>,
     pub(super) panel: Signal<[f32; 2]>,
-    look: SheetLook,
+    pub(super) look: SheetLook,
     stop: Signal<usize>,
     part: Signal<f32>,
     opens_at_first: bool,
