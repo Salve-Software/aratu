@@ -208,6 +208,21 @@ fn a_finger_pulls_the_content_from_where_it_rests() {
 }
 
 #[test]
+fn content_that_is_pulled_follows_a_new_position_at_once() {
+    let position = signal(0.0);
+    let page = scroll().fill().content_insets(BARS).overscroll(true);
+    let mut app = open(|| page.position(position).children(lines(20)));
+    app.press([100.0, 100.0]);
+    app.move_finger([100.0, 115.0], 0.02);
+    app.move_finger([100.0, 155.0], 0.04);
+    app.lift();
+    assert!(top_of(&app, "line 0") > HEADER);
+    position.set(-20.0);
+    app.advance(0.01);
+    assert_eq!(top_of(&app, "line 0"), 20.0);
+}
+
+#[test]
 fn a_throw_to_the_start_takes_as_long_as_with_no_bars() {
     let frames_with = |bars: Insets| {
         let start = f64::from(-bars.top);
