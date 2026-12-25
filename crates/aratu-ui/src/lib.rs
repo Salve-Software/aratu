@@ -36,7 +36,6 @@ mod zoom;
 
 use std::cell::Cell;
 
-use aratu_reactive::{Scope, scope};
 use aratu_scene::Scene;
 
 use crate::host::{environment, flush, mounting};
@@ -45,7 +44,8 @@ use crate::screen::ScreenApp;
 pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
 pub use aratu_reactive::{
-    Memo, Signal, batch, context, effect, memo, on_cleanup, provide, signal, unowned, untrack,
+    Memo, Scope, Signal, batch, context, effect, memo, on_cleanup, provide, scope, signal, unowned,
+    untrack,
 };
 pub use aratu_scene::{Corners, Image, Rect, Rgba};
 pub use aratu_shell::{

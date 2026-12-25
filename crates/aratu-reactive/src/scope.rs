@@ -38,6 +38,7 @@ impl Scope {
     }
 }
 
+/// Runs `f` in a scope of its own, inside the current one, and returns it with what `f` returned.
 pub fn scope<R>(f: impl FnOnce() -> R) -> (Scope, R) {
     let id = runtime::create(Kind::Scope, None, None);
     let result = runtime::scoped(id, f);
