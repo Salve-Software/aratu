@@ -5,6 +5,7 @@ mod calendar;
 mod card;
 mod checkbox;
 mod dialog;
+mod floating;
 mod icon_button;
 mod list_row;
 mod menu;
@@ -187,6 +188,12 @@ const OVER_THE_APP: &[Sample] = &[
         "One with a list, half open at first. The same drag opens it whole and scrolls the list.",
         include_str!("samples/stops.rs"),
         stops::sample,
+    ),
+    sample(
+        "Floating sheet",
+        "One of glass that floats over the app until it is whole, as those of iOS 26.",
+        include_str!("samples/floating.rs"),
+        floating::sample,
     ),
     sample(
         "Dialog",
