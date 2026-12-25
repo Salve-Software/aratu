@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-25
-**Version:** 1.0
+**Version:** 1.1, a page that shrinks is drawn once on Android
 
 ---
 
@@ -52,8 +52,8 @@ until it goes down again.
 track like the scale and the offset, and what scrolls in the screen is cut along it. A clip of 0
 points is no clip, so a screen at rest is as it was.
 
-**The shell tells the edge, and how far down the finger went.** On Android 17 it works the height out
-from the touches, as it does the progress.
+**The shell tells the edge, and how far down the finger went.** On Android 17 it works the height
+out from the touches, as it does the progress.
 
 ## Alternatives Considered
 
@@ -74,10 +74,13 @@ from the touches, as it does the progress.
   and the track of what comes after it 385 thousand where it takes 376. What moves without a radius
   costs what it did, 451 instructions in a frame for one of 1,000 rows. They are medians of what the
   tests count for two screens with 40 rows, on a MacBook M4 (macOS 26.6.2, `release`, 2026-12-25).
-- **On Android a page that shrinks under a finger is drawn again**, for the surfaces take what an
-  app scales in each frame as new. It is 0.33 to 0.97 of a window of 1080×2424 in a frame, for 0.15
-  ms on the M4. The corners take 0.01 to 0.06 of it. Once the finger let go it is 0.31 in the first
-  frame and 0.05 in the last, and nothing between them. `shrinking.rs` keeps the counts from
+- **On Android a page that shrinks under a finger is drawn as the gesture begins, and then only its
+  corners are**, for the compositor scales what it has (ADR-0078, version 1.8). The first frame
+  draws 1.06 of a window of 1080×2424, for 0.78 ms on the M4, and the two that follow 0.64 and 0.21
+  of it, as the corners come. From then on they take 0.01 to 0.06 of it, 0.1 ms a frame. With a
+  radius that stays the same the first frame draws 1.71 windows, and two of the 30 that follow 0.02.
+  Nothing is drawn while the finger holds still, and 0.02 of a window in all once it let go. In
+  version 1.0 each frame drew 0.33 to 0.97 of a window. `shrinking.rs` keeps the counts from
   growing.
 - A stack with a look has one box more, behind its first screen. It is not drawn at rest.
 - When the finger lets go the app is asked about twenty times at once, for the steps of the track.
