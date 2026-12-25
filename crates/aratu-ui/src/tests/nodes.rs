@@ -1,3 +1,4 @@
+mod animated;
 mod aside;
 mod content;
 mod described_again;

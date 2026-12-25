@@ -122,10 +122,14 @@ impl Host {
         let outer = self.nodes.tree.parent(node);
         let around = self.ancestors(outer.filter(|_| self.panes.moved[node].is_none()));
         let mut around = around.take_while(|around| self.painted_in(*around) == pane);
-        around.find_map(|around| self.layer_of_quads(around))
+        let layer = around.find_map(|around| self.layer_of_quads(around));
+        layer.filter(|layer| self.panes[pane].stretched_layer() != Some(*layer))
     }
 
     pub(super) fn layer_under_content(&mut self, scene: &mut Scene, node: usize) -> LayerId {
+        if let Some(layer) = self.stretched_layer_of(node) {
+            return layer;
+        }
         let pane = self.painted_in(node);
         let layer = match self.layer_around(node, pane) {
             Some(layer) => layer,

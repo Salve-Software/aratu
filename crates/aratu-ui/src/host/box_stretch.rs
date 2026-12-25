@@ -15,6 +15,10 @@ pub(super) struct BoxStretch {
 }
 
 impl Pane {
+    pub(super) fn stretched_layer(&self) -> Option<LayerId> {
+        self.stretch.as_ref().map(|stretch| stretch.layer)
+    }
+
     pub(super) fn box_placement(&self, corner: [f32; 2]) -> Option<(LayerId, Placement)> {
         let stretch = self.stretch.as_ref()?;
         let place = Placement {
@@ -41,6 +45,10 @@ impl Host {
             || self.pictures.of_node[node].is_some()
             || self.boxes.decorations.contains_key(&node)
             || self.nodes.tree.children(node).next().is_some()
+    }
+
+    pub(super) fn stretched_layer_of(&self, node: usize) -> Option<LayerId> {
+        self.panes[self.panes.moved[node]?].stretched_layer()
     }
 
     pub(super) fn set_stretch(&mut self, pane: usize, by: [f32; 2]) {
@@ -72,8 +80,8 @@ impl Host {
         if self.panes[own].stretch.is_some() {
             return;
         }
-        let rest = self.first_layer(scene, own);
-        let layer = scene.insert_layer_under(rest);
+        let lowest = self.lowest_layer(scene, own);
+        let layer = scene.insert_layer_under(lowest);
         self.panes.of_layer.insert(layer, own);
         self.move_box(scene, node, layer);
         self.move_picture(scene, node, layer);

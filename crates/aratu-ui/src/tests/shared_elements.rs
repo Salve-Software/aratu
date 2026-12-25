@@ -47,7 +47,7 @@ fn over(content: Element) -> Element {
     content.absolute().inset(0.0)
 }
 
-fn boxes(scene: &Scene, color: Rgba) -> Vec<(&Layer, Rect)> {
+pub(super) fn boxes(scene: &Scene, color: Rgba) -> Vec<(&Layer, Rect)> {
     let mut shown = Vec::new();
     for id in scene.order() {
         let layer = &scene[*id];

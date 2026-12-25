@@ -120,7 +120,8 @@ impl Host {
                 first
             }
         };
-        let layer = self.layer_for(scene, pane);
+        let stretched = self.stretched_layer_of(node);
+        let layer = stretched.unwrap_or_else(|| self.layer_for(scene, pane));
         let shown = ShownImage {
             source,
             fit: spec.fit,
