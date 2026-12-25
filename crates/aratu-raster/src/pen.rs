@@ -29,7 +29,19 @@ fn has_many(layer: &LayerMirror) -> bool {
 }
 
 impl Pen<'_> {
-    fn in_surface(&self, area: &Area) -> Area {
+    // Returns another for a surface that starts at `corner`.
+    pub(crate) fn on<'a>(&'a mut self, canvas: Canvas<'a>, corner: [i32; 2]) -> Pen<'a> {
+        Pen {
+            canvas,
+            corner,
+            scale: self.scale,
+            atlas: self.atlas,
+            images: self.images,
+            masks: self.masks,
+        }
+    }
+
+    pub(crate) fn in_surface(&self, area: &Area) -> Area {
         let [left, top] = self.corner;
         area.moved([-left, -top])
     }
@@ -58,14 +70,7 @@ impl Pen<'_> {
     ) {
         let [width, height] = clip.size();
         let mut whole = Bitmap::new(width, height);
-        let mut pen = Pen {
-            canvas: Canvas::new(&mut whole),
-            corner: clip.origin(),
-            scale: self.scale,
-            atlas: self.atlas,
-            images: self.images,
-            masks: self.masks,
-        };
+        let mut pen = self.on(Canvas::new(&mut whole), clip.origin());
         let opaque = Placement {
             opacity: 1.0,
             ..*place

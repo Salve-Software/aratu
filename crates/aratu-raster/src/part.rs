@@ -1,6 +1,6 @@
 //! Some layers of a scene: drawn into a surface, or looked at without drawing.
 
-use aratu_scene::{Clip, Placement, QuadKind, QuadStyle, Rect, Rgba};
+use aratu_scene::{Clip, MaskPart, Placement, QuadKind, QuadStyle, Rect, Rgba};
 
 use crate::blend::{pack, premultiplied};
 use crate::boxes;
@@ -123,14 +123,18 @@ fn is_one_color(style: &QuadStyle) -> bool {
 }
 
 impl Raster {
-    fn glance(&self, layers: &[(u32, Placement)], area: &Area) -> Glance {
+    fn glance(&self, layers: &[(u32, Placement)], outer: Option<MaskPart>, area: &Area) -> Glance {
         let mut glance = Glance::NOTHING;
         for (at, (index, place)) in layers.iter().enumerate() {
             let (layer, scale) = (self.scene.layer(*index), self.scale());
+            let mask = self.scene.mask_inside(*index, outer);
+            if mask.is_some_and(|mask| mask.is_shape) {
+                continue;
+            }
             let Some(clip) = clip_of(place, scale, area).filter(|_| !is_empty(layer)) else {
                 continue;
             };
-            let is_cut_round = has_round_corner_in(place, scale, &clip);
+            let is_cut = mask.is_some() || has_round_corner_in(place, scale, &clip);
             let mapping = Mapping::new(place, scale, [0, 0]);
             let sight = sight_through(&clip, place, scale);
             let touched_by = |rect: Rect| mapping.area_touched(rect).within(&clip);
@@ -143,7 +147,7 @@ impl Raster {
                     };
                     let touched = touched_by(mapping.stretched(painted));
                     let color = is_one_color(style).then_some(style.fill);
-                    let hidden = if is_cut_round {
+                    let hidden = if is_cut {
                         Area::EMPTY
                     } else {
                         boxes::pixels_hidden_by(rect, style, mapping).within(&clip)
@@ -153,7 +157,7 @@ impl Raster {
                         continue;
                     }
                     let is_alone = glance.painted.is_empty()
-                        && !is_cut_round
+                        && !is_cut
                         && boxes::pixels_filled_if_square(rect, style, mapping).has(&touched);
                     glance.add(&touched);
                     if is_alone {
@@ -195,7 +199,11 @@ impl Raster {
     }
 
     // A faded layer is drawn apart first, which takes as long as the area is large.
-    fn area_to_draw(&self, (index, place): (u32, &Placement), area: &Area) -> Option<Area> {
+    pub(crate) fn area_to_draw(
+        &self,
+        (index, place): (u32, &Placement),
+        area: &Area,
+    ) -> Option<Area> {
         let clip = clip_of(place, self.scale(), area)?;
         if place.opacity >= 1.0 {
             return (!is_empty(self.scene.layer(index))).then_some(clip);
@@ -206,12 +214,21 @@ impl Raster {
 
     /// Returns what layers show in an area, without drawing them.
     pub fn content(&self, layers: &[(u32, Placement)], area: &Area) -> Content {
+        self.content_inside(layers, None, area)
+    }
+
+    pub(crate) fn content_inside(
+        &self,
+        layers: &[(u32, Placement)],
+        outer: Option<MaskPart>,
+        area: &Area,
+    ) -> Content {
         let Glance {
             painted: area,
             plain,
             is_opaque,
             ..
-        } = self.glance(layers, area);
+        } = self.glance(layers, outer, area);
         match plain {
             _ if area.is_empty() => Content::Nothing,
             Some(color) => Content::Plain { area, color },
@@ -225,7 +242,7 @@ impl Raster {
         part: &Part<'_>,
         masks: &mut ShadowMasks,
     ) {
-        let glance = self.glance(part.layers, &part.area);
+        let glance = self.glance(part.layers, None, &part.area);
         let (first_layer, first_slot) = glance.first;
         let (clear, first_slot) = match glance.ground {
             Some((area, color)) if area == part.area => (color, first_slot + 1),
@@ -242,25 +259,32 @@ impl Raster {
             images: &self.scene,
             masks,
         };
-        let layers = part.layers.iter().enumerate().skip(first_layer);
-        for (at, (index, place)) in layers {
-            let Some(clip) = clip_of(place, pen.scale, &part.area) else {
-                continue;
-            };
-            let (layer, plan) = (self.scene.layer(*index), &self.plans[*index as usize]);
-            let from = if at == first_layer { first_slot } else { 0 };
-            let there = (part.corner, &clip);
-            let corners = Kept::from(&mut pen.canvas, place.clip, pen.scale, there);
-            if let Some(area) = self.area_to_draw((*index, place), &part.area) {
-                pen.draw_layer((layer, plan), place, &area, from);
-            }
-            let hole = layer.native_view;
-            if let Some(view) = hole.filter(|view| self.holes.contains(&view.number)) {
-                pen.cut_hole(&layer.quads, place, &clip, view.slot as usize);
-            }
-            if let Some(corners) = corners {
-                corners.put_back(&mut pen.canvas, part.corner);
-            }
+        let layers = &part.layers[first_layer..];
+        self.draw_layers(&mut pen, layers, None, &part.area, first_slot);
+    }
+
+    pub(crate) fn draw_layer(
+        &self,
+        pen: &mut Pen<'_>,
+        (index, place): &(u32, Placement),
+        area: &Area,
+        from: u32,
+    ) {
+        let Some(clip) = clip_of(place, pen.scale, area) else {
+            return;
+        };
+        let (layer, plan) = (self.scene.layer(*index), &self.plans[*index as usize]);
+        let there = (pen.corner, &clip);
+        let corners = Kept::from(&mut pen.canvas, place.clip, pen.scale, there);
+        if let Some(area) = self.area_to_draw((*index, place), area) {
+            pen.draw_layer((layer, plan), place, &area, from);
+        }
+        let hole = layer.native_view;
+        if let Some(view) = hole.filter(|view| self.holes.contains(&view.number)) {
+            pen.cut_hole(&layer.quads, place, &clip, view.slot as usize);
+        }
+        if let Some(corners) = corners {
+            corners.put_back(&mut pen.canvas, pen.corner);
         }
     }
 }

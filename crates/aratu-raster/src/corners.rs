@@ -83,7 +83,8 @@ fn put_back_row(drawn: &mut [u32], before: &[u32], (round, first, y): (&RoundCor
         if past >= 0.5 {
             *pixel = *before;
         } else if past > -0.5 {
-            *pixel = mixed(*before, *pixel, 0.5 - past);
+            let kept = ((0.5 - past) * 255.0).round() as u32;
+            *pixel = mixed(*before, *pixel, kept);
         }
     }
 }

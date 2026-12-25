@@ -108,8 +108,7 @@ pub(crate) fn put(pixel: &mut u32, color: Color, coverage: f32) {
     *pixel = pack(blended);
 }
 
-pub(crate) fn mixed(from: u32, to: u32, part: f32) -> u32 {
-    let part = (part * 255.0).round() as u32;
+pub(crate) fn mixed(from: u32, to: u32, part: u32) -> u32 {
     scaled(from, 255 - part) + scaled(to, part)
 }
 

@@ -7,6 +7,7 @@ mod canvas;
 mod changed;
 mod corners;
 mod mapping;
+mod masked;
 mod part;
 mod pen;
 mod pictures;
