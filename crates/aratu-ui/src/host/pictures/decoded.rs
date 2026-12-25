@@ -1,0 +1,376 @@
+//! The images that elements show, decoded once for each size that they are shown at, and kept for a
+//! while after the last of those elements left.
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use aratu_image::{Decoder, Request, Size, Source};
+use aratu_net::{RequestHandle, Response};
+use aratu_scene::{Image, ImageId, Rect, Scene};
+use aratu_shell::Waker;
+use rustc_hash::FxHashMap;
+
+use super::ShownImage;
+use crate::element::media::{Fit, ImageSource};
+use crate::host::sketches::scale_in;
+use crate::host::{Host, with};
+
+const MAX_SPARE_BYTES: usize = 16 << 20;
+const SIZE_STEP: u32 = 16;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Origin {
+    Memory(usize, usize),
+    File(PathBuf),
+    Url(Arc<str>),
+    Canvas(u64, u32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ImageKey {
+    origin: Origin,
+    size: Size,
+}
+
+enum LoadState {
+    Decoding(u64),
+    Ready(ImageId),
+    Failed,
+}
+
+struct CachedImage {
+    state: LoadState,
+    part: Option<Rect>,
+    asked: Option<RequestHandle>,
+    users: usize,
+    waiting: Vec<usize>,
+}
+
+#[derive(Default)]
+pub(super) struct DecodedImages {
+    entries: FxHashMap<ImageKey, CachedImage>,
+    requests: FxHashMap<u64, ImageKey>,
+    next_request: u64,
+    spare: VecDeque<ImageKey>,
+    spare_bytes: usize,
+    decoder: Option<Decoder>,
+}
+
+impl ImageKey {
+    pub(super) fn new(source: &ImageSource, fit: Fit, frame: Rect, scale: f32) -> Self {
+        let pixels = |length: f32| {
+            let least = (length * scale).ceil() as u32;
+            least.next_multiple_of(SIZE_STEP).max(1)
+        };
+        let (across, down) = (pixels(frame.w), pixels(frame.h));
+        let size = match (source, fit) {
+            (ImageSource::Pixels(_) | ImageSource::Drawing(_), _) => Size::Whole,
+            (_, Fit::Contain) => Size::Within(across, down),
+            (_, Fit::Cover | Fit::Fill) => Size::Covering(across, down),
+        };
+        let memory = |bytes: &[u8]| Origin::Memory(bytes.as_ptr() as usize, bytes.len());
+        let origin = match source {
+            ImageSource::Pixels(image) => Origin::Memory(image.address(), image.byte_len()),
+            ImageSource::Static(bytes) => memory(bytes),
+            ImageSource::Bytes(bytes) => memory(bytes),
+            ImageSource::File(path) => Origin::File(path.clone()),
+            ImageSource::Url(url) => Origin::Url(Arc::clone(url)),
+            ImageSource::Drawing(sketch) => {
+                Origin::Canvas(sketch.id, scale_in(frame, scale).to_bits())
+            }
+        };
+        Self { origin, size }
+    }
+
+    pub(super) fn has_origin_of(&self, other: &Self) -> bool {
+        self.origin == other.origin
+    }
+}
+
+impl DecodedImages {
+    pub(super) fn ready(&self, key: &ImageKey) -> Option<ImageId> {
+        match self.entries.get(key)?.state {
+            LoadState::Ready(id) => Some(id),
+            LoadState::Decoding(_) | LoadState::Failed => None,
+        }
+    }
+
+    pub(super) fn is_ready(&self, key: &ImageKey) -> bool {
+        self.ready(key).is_some()
+    }
+
+    pub(super) fn part(&self, key: &ImageKey) -> Option<Rect> {
+        self.entries.get(key)?.part
+    }
+
+    pub(super) fn other_size_of(&self, key: &ImageKey, scene: &Scene) -> Option<ImageKey> {
+        let entries = self.entries.keys();
+        let ready = entries.filter(|other| other.has_origin_of(key));
+        let ready = ready.filter_map(|other| {
+            let image = scene.images.get(self.ready(other)?)?;
+            Some((image.byte_len(), other))
+        });
+        let largest = ready.max_by_key(|(bytes, _)| *bytes);
+        largest.map(|(_, other)| other.clone())
+    }
+
+    fn decoder(&mut self, waker: Option<&Waker>) -> &Decoder {
+        self.decoder.get_or_insert_with(|| {
+            let (waker, place) = match waker {
+                Some(waker) => (Some(waker.clone()), aratu_shell::share_image as fn(_) -> _),
+                None => (None, std::convert::identity as fn(_) -> _),
+            };
+            let threads = std::thread::available_parallelism()
+                .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
+            Decoder::new(threads, aratu_shell::image_decoder(), place, move || {
+                if let Some(waker) = &waker {
+                    waker.wake();
+                }
+            })
+        })
+    }
+
+    fn track_request(&mut self, key: &ImageKey) -> u64 {
+        let id = self.next_request;
+        self.next_request += 1;
+        self.requests.insert(id, key.clone());
+        id
+    }
+
+    fn request(&mut self, key: &ImageKey, source: Source, waker: Option<&Waker>) -> LoadState {
+        let id = self.track_request(key);
+        let size = key.size;
+        (self.decoder(waker)).submit(Request { id, source, size });
+        LoadState::Decoding(id)
+    }
+
+    fn fetch(&mut self, id: u64, url: &str, size: Size, waker: Option<&Waker>) -> RequestHandle {
+        let decoder = self.decoder(waker).submitter();
+        let callback = move |result: aratu_net::Result<Response>| {
+            let response = result.ok().filter(Response::is_ok);
+            let bytes = response.map_or_else(Vec::new, |response| response.body);
+            let source = Source::Bytes(bytes.into());
+            decoder.submit(Request { id, source, size });
+        };
+        let receiver = aratu_net::collect(Box::new(callback));
+        crate::net::send(aratu_net::Request::get(url), receiver)
+    }
+
+    pub(super) fn release(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
+        let Some(entry) = self.entries.get_mut(key) else {
+            return;
+        };
+        entry.users -= 1;
+        if matches!(entry.state, LoadState::Decoding(_)) {
+            entry.waiting.retain(|user| *user != node);
+        }
+        if entry.users > 0 {
+            return;
+        }
+        match entry.state {
+            LoadState::Failed => {
+                self.entries.remove(key);
+                return;
+            }
+            LoadState::Decoding(request) => {
+                self.entries.remove(key);
+                self.requests.remove(&request);
+                if let Some(decoder) = &self.decoder {
+                    decoder.cancel(request);
+                }
+                return;
+            }
+            LoadState::Ready(id) if matches!(key.origin, Origin::Canvas(..)) => {
+                self.entries.remove(key);
+                scene.images.remove(id);
+                return;
+            }
+            LoadState::Ready(id) => {
+                self.spare_bytes += scene.images.get(id).map_or(0, Image::byte_len);
+            }
+        }
+        self.spare.push_back(key.clone());
+        self.trim_spares_to(scene, MAX_SPARE_BYTES);
+    }
+
+    fn trim_spares_to(&mut self, scene: &mut Scene, most: usize) {
+        while self.spare_bytes > most || (most == 0 && !self.spare.is_empty()) {
+            let Some(oldest) = self.spare.pop_front() else {
+                break;
+            };
+            if let Some(entry) = self.entries.remove(&oldest)
+                && let LoadState::Ready(id) = entry.state
+                && let Some(image) = scene.images.remove(id)
+            {
+                self.spare_bytes -= image.byte_len();
+            }
+        }
+    }
+}
+
+impl Host {
+    // Whether the image of a canvas could change along with it, which nothing else may show.
+    pub(super) fn repaint(
+        &mut self,
+        scene: &mut Scene,
+        node: usize,
+        wanted: Option<&ImageKey>,
+    ) -> bool {
+        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_ref());
+        let (Some(shown), Some(wanted)) = (shown, wanted) else {
+            return false;
+        };
+        let ShownImage {
+            source: ImageSource::Drawing(sketch),
+            key: Some(key),
+            last: None,
+            ..
+        } = shown
+        else {
+            return false;
+        };
+        let (sketch, key) = (sketch.clone(), key.clone());
+        let (Origin::Canvas(_, before), Origin::Canvas(_, scale)) = (&key.origin, &wanted.origin)
+        else {
+            return false;
+        };
+        let entry = self.pictures.decoded.entries.get(&key);
+        let Some(CachedImage {
+            state: LoadState::Ready(image),
+            part: Some(part),
+            users: 1,
+            ..
+        }) = entry.filter(|_| before == scale)
+        else {
+            return false;
+        };
+        let image = (*image, *part);
+        let Some((image, part)) = self.repaint_sketch(scene, node, image, &sketch) else {
+            return false;
+        };
+        let entries = &mut self.pictures.decoded.entries;
+        let entry = entries.remove(&key).map(|entry| CachedImage {
+            state: LoadState::Ready(image),
+            part: Some(part),
+            ..entry
+        });
+        entries.extend(entry.map(|entry| (wanted.clone(), entry)));
+        let index = self.pictures.of_node[node];
+        if let Some(shown) = index.and_then(|at| self.pictures.shown[at].as_mut()) {
+            shown.key = Some(wanted.clone());
+        }
+        true
+    }
+
+    pub(super) fn acquire(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
+        let decoded = &mut self.pictures.decoded;
+        if let Some(entry) = decoded.entries.get_mut(key) {
+            if entry.users == 0
+                && let Some(at) = decoded.spare.iter().position(|spare| spare == key)
+            {
+                decoded.spare.remove(at);
+                if let LoadState::Ready(id) = entry.state {
+                    decoded.spare_bytes -= scene.images.get(id).map_or(0, Image::byte_len);
+                }
+            }
+            entry.users += 1;
+            if matches!(entry.state, LoadState::Decoding(_)) {
+                entry.waiting.push(node);
+            }
+            return;
+        }
+        let index = self.pictures.of_node[node].expect("a shown image");
+        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let source = shown.source.clone();
+        let (mut asked, mut part) = (None, None);
+        let waker = self.pictures.waker.clone();
+        let decoded = &mut self.pictures.decoded;
+        let state = match source {
+            ImageSource::Pixels(image) => LoadState::Ready(scene.images.insert(image)),
+            ImageSource::Drawing(sketch) => {
+                let painted = match key.origin {
+                    Origin::Canvas(_, scale) => {
+                        self.paint_sketch(scene, node, &sketch, f32::from_bits(scale))
+                    }
+                    _ => None,
+                };
+                part = painted.map(|(_, part)| part);
+                painted.map_or(LoadState::Failed, |(id, _)| LoadState::Ready(id))
+            }
+            ImageSource::Static(bytes) => {
+                decoded.request(key, Source::Static(bytes), waker.as_ref())
+            }
+            ImageSource::Bytes(bytes) => decoded.request(key, Source::Bytes(bytes), waker.as_ref()),
+            ImageSource::File(path) => decoded.request(key, Source::File(path), waker.as_ref()),
+            ImageSource::Url(url) => {
+                let id = decoded.track_request(key);
+                asked = Some(decoded.fetch(id, &url, key.size, waker.as_ref()));
+                LoadState::Decoding(id)
+            }
+        };
+        let waiting = match state {
+            LoadState::Decoding(_) => vec![node],
+            LoadState::Ready(_) | LoadState::Failed => Vec::new(),
+        };
+        self.pictures.decoded.entries.insert(
+            key.clone(),
+            CachedImage {
+                state,
+                part,
+                asked,
+                users: 1,
+                waiting,
+            },
+        );
+    }
+
+    pub(crate) fn drop_spares(&mut self, scene: &mut Scene) {
+        self.forget_last_sketch(scene, |_| true);
+        self.pictures.decoded.trim_spares_to(scene, 0);
+    }
+
+    pub(crate) fn take_decoded(&mut self, scene: &mut Scene, scale: f32) -> bool {
+        let Some(decoder) = &self.pictures.decoded.decoder else {
+            return false;
+        };
+        let finished: Vec<_> = decoder.finished().collect();
+        if finished.is_empty() {
+            return false;
+        }
+        for decoded in finished {
+            let images = &mut self.pictures.decoded;
+            let Some(key) = images.requests.remove(&decoded.id) else {
+                continue;
+            };
+            let Some(entry) = images.entries.get_mut(&key) else {
+                continue;
+            };
+            entry.asked = None;
+            entry.state = match decoded.image {
+                Ok(image) => {
+                    let bytes = image.byte_len();
+                    let id = scene.images.insert(image);
+                    if entry.users == 0 {
+                        images.spare_bytes += bytes;
+                    }
+                    LoadState::Ready(id)
+                }
+                Err(_) => LoadState::Failed,
+            };
+            for node in std::mem::take(&mut entry.waiting) {
+                self.show_picture(scene, node, scale);
+            }
+        }
+        (self.pictures.decoded).trim_spares_to(scene, MAX_SPARE_BYTES);
+        true
+    }
+}
+
+pub(crate) fn is_any_decoding() -> bool {
+    let is_decoding = |image: &CachedImage| {
+        let is_here = image.asked.is_none();
+        is_here && matches!(image.state, LoadState::Decoding(_))
+    };
+    with(|host| host.pictures.decoded.entries.values().any(is_decoding))
+}

@@ -9,7 +9,7 @@ use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{Access, AccessAction, Appearance, Key, Modifiers, Pointer, Role};
 
-use crate::host::pictures::is_any_decoding;
+use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{access, environment, flush, gestures, mounting, scrolling, text_input};
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
