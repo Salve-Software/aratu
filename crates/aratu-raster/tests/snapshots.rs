@@ -17,6 +17,7 @@ fn drawn(raster: &mut Raster) -> Vec<u8> {
     let layers: Vec<_> = raster.layers().collect();
     let part = Part {
         layers: &layers,
+        over: None,
         clear: Rgba::WHITE,
         corner: [0, 0],
         area: Area::new([0, 0], [SIDE, SIDE]),

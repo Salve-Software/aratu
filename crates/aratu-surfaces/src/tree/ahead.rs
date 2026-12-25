@@ -3,7 +3,7 @@
 
 use aratu_raster::Area;
 
-use super::{SurfaceTree, TILES_DOWN_THE_WINDOW, cell_size, cells_in, tile_size};
+use super::{SurfaceTree, TILES_DOWN_THE_WINDOW, cell_size, tile_size};
 use crate::compositor::Compositor;
 use crate::errand::Errand;
 use crate::tiles::{Sheet, Tile, TileContext};
@@ -29,13 +29,9 @@ impl<C: Compositor> SurfaceTree<C> {
             return Ok(self.is_errand_out);
         };
         let size = cell_size(viewport);
-        for group in &mut self.groups {
+        for group in self.groups.iter_mut().filter(|group| group.over.is_none()) {
             let ahead = group.area_around(size, TILES_AHEAD);
-            for cell in cells_in(&ahead, size) {
-                if group.has_content_in(&cell) {
-                    group.tile_at(cell);
-                }
-            }
+            group.make_tiles(&ahead, size);
             let is_next = |tile: &&mut Tile<C>| !tile.damage.is_empty() && tile.is_in(&ahead);
             for tile in group.tiles.iter_mut().filter(is_next) {
                 tile.update_face(&mut TileContext {
@@ -43,6 +39,7 @@ impl<C: Compositor> SurfaceTree<C> {
                     raster: &self.raster,
                     spare: &mut self.spare,
                     layers: &group.members,
+                    is_over_mask: false,
                     frame: self.frame,
                     first_uses: 0,
                 });

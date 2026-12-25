@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use aratu_raster::{Area, Raster};
-use aratu_scene::{Placement, Rect};
+use aratu_scene::{Placement, Rect, Rgba};
 
 // Where a track takes a layer: with the next frame, soon after it and at its end.
 pub(crate) type Ahead = Option<[Placement; 3]>;
@@ -15,6 +15,7 @@ pub(crate) struct View<'a> {
     pub(crate) next_frame_at: Instant,
     pub(crate) soon: Instant,
     pub(crate) can_scale: bool,
+    pub(crate) clear: Rgba,
 }
 
 pub(crate) fn pixels_of(clip: Rect, scale: f32) -> Area {

@@ -8,7 +8,7 @@ use aratu_scene::{
     ScrollView, Track, Transform,
 };
 
-use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, row};
+use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, add_soft_ends, row};
 
 const ROWS_MADE: u32 = 14;
 const SIZES: [f32; 4] = [0.4, 1.0, 1.0, 1.6];
@@ -86,27 +86,6 @@ impl Badge {
     }
 }
 
-// Right under the list, from its top to its foot.
-fn add_fading_ends(scene: &mut Scene, (list, clip): (LayerId, Clip)) -> LayerId {
-    let layer = scene.insert_layer_under(list);
-    let Rect { x, y, w, h } = clip.rect;
-    let clear = Rgba::new(0, 0, 0, 0);
-    let ends = [
-        (y, 50.0, QuadStyle::gradient(Rgba::BLACK, clear, 0.0)),
-        (y + 50.0, h - 100.0, QuadStyle::fill(Rgba::BLACK)),
-        (
-            y + h - 50.0,
-            50.0,
-            QuadStyle::gradient(clear, Rgba::BLACK, 0.0),
-        ),
-    ];
-    for (y, h, style) in ends {
-        scene[layer].quads.insert(Rect::new(x, y, w, h), style);
-    }
-    scene[layer].set_clip(Some(clip));
-    layer
-}
-
 impl App {
     fn new(radius_of_list: f32) -> Self {
         let mut window = Window::new();
@@ -118,7 +97,7 @@ impl App {
         window.scene[list].set_clip(Some(clip));
         let badges = (0..ROWS_MADE).map(|at| Badge::new(&mut window.scene, at));
         let badges = badges.collect();
-        let ends = add_fading_ends(&mut window.scene, (list, clip));
+        let ends = add_soft_ends(&mut window.scene, (list, clip));
         let disc = window.scene.push_layer();
         let round = QuadStyle::gradient(Rgba::BLACK, Rgba::new(0, 0, 0, 90), 1.0).radius(55.0);
         (window.scene[disc].quads).insert(Rect::new(60.0, HEADER, 200.0, 110.0), round);

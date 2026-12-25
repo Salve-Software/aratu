@@ -21,7 +21,8 @@ struct Band<'a> {
 
 fn bands_of<'a>(surface: &'a mut impl Surface, part: &Part<'a>) -> impl Iterator<Item = Band<'a>> {
     let stride = surface.stride();
-    let (layers, clear, [left, top]) = (part.layers, part.clear, part.corner);
+    let (layers, clear, over) = (part.layers, part.clear, part.over);
+    let [left, top] = part.corner;
     let Area { across, down } = part.area.clone();
     let first_row = (down.start - top) as usize;
     let rows = surface.pixels()[first_row * stride..].chunks_mut(BAND_ROWS * stride);
@@ -31,6 +32,7 @@ fn bands_of<'a>(surface: &'a mut impl Surface, part: &Part<'a>) -> impl Iterator
         part: Part {
             layers,
             clear,
+            over,
             corner: [left, start],
             area: Area {
                 across: across.clone(),

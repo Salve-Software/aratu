@@ -117,6 +117,7 @@ impl Raster {
         let part = Part {
             layers: &layers,
             clear,
+            over: None,
             corner: [0, 0],
             area: Area::new([0, 0], [width, height]),
         };

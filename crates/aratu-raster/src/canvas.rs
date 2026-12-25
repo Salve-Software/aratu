@@ -86,6 +86,10 @@ impl Area {
         [self.across.len() as u32, self.down.len() as u32]
     }
 
+    pub fn pixels(&self) -> u64 {
+        self.across.len() as u64 * self.down.len() as u64
+    }
+
     /// Returns the part of it that is in another.
     pub fn within(&self, other: &Self) -> Self {
         let across = cut(&self.across, &other.across);
@@ -117,6 +121,28 @@ impl Area {
             across: join(&self.across, &other.across),
             down: join(&self.down, &other.down),
         }
+    }
+
+    /// Returns the parts of it that are not in another: above, below, and at the sides.
+    pub fn outside(&self, other: &Self) -> [Self; 4] {
+        let inside = self.within(other);
+        if inside.is_empty() {
+            return [self.clone(), Self::EMPTY, Self::EMPTY, Self::EMPTY];
+        }
+        let rows = |down| Self {
+            across: self.across.clone(),
+            down,
+        };
+        let columns = |across| Self {
+            across,
+            down: inside.down.clone(),
+        };
+        [
+            rows(self.down.start..inside.down.start),
+            rows(inside.down.end..self.down.end),
+            columns(self.across.start..inside.across.start),
+            columns(inside.across.end..self.across.end),
+        ]
     }
 
     pub fn moved(&self, [x, y]: [i32; 2]) -> Self {

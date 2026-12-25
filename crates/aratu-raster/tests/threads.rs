@@ -53,6 +53,7 @@ fn a_screen_drawn_by_several_threads_is_as_one_would_draw_it() {
         let corner = [0, top as i32];
         let part = Part {
             layers: &layers,
+            over: None,
             clear: Rgba::WHITE,
             corner,
             area: Area::new(corner, [width, STRIP_ROWS]),

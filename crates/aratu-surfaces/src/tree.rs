@@ -12,7 +12,7 @@ use ahead::TILES_AHEAD;
 
 use crate::arrangement::Arrangement;
 use crate::backdrop::Backdrop;
-use crate::buffers::{SpareBuffers, pixels_in};
+use crate::buffers::SpareBuffers;
 use crate::changes::{Changes, Damage};
 use crate::compositor::Compositor;
 use crate::group::{Group, regroup};
@@ -61,21 +61,6 @@ pub fn tile_size([width, height]: [u32; 2]) -> [u32; 2] {
 
 fn cell_size(viewport: Viewport) -> [i32; 2] {
     tile_size([viewport.width, viewport.height]).map(|side| side as i32)
-}
-
-fn cells_in(area: &Area, [width, height]: [i32; 2]) -> impl Iterator<Item = Area> {
-    let count = |start: i32, end: i32, side: i32| {
-        let is_empty = start >= end;
-        let last = if is_empty { start } else { end + side - 1 };
-        start.div_euclid(side)..last.div_euclid(side)
-    };
-    let across = count(area.across.start, area.across.end, width);
-    let down = count(area.down.start, area.down.end, height);
-    down.flat_map(move |y| across.clone().map(move |x| (x, y)))
-        .map(move |(x, y)| Area {
-            across: x * width..(x + 1) * width,
-            down: y * height..(y + 1) * height,
-        })
 }
 
 impl<C: Compositor> SurfaceTree<C> {
@@ -212,6 +197,7 @@ impl<C: Compositor> SurfaceTree<C> {
             next_frame_at: self.now + NEXT_FRAME,
             soon: self.now + SOON,
             can_scale: self.compositor.can_scale(),
+            clear: self.clear,
         };
         self.arrangement.update(&view, &self.changes);
         let (compositor, spans) = (&mut self.compositor, &self.arrangement.groups);
@@ -235,28 +221,27 @@ impl<C: Compositor> SurfaceTree<C> {
     fn update_tiles(&mut self, at: usize, tile: [i32; 2]) -> Result<usize, C::Error> {
         let group = &mut self.groups[at];
         let sight = group.sight.clone();
-        for cell in cells_in(&sight, tile) {
-            if group.has_content_in(&cell) {
-                group.tile_at(cell);
-            }
-        }
+        group.make_tiles(&sight, tile);
         let (kept, content) = (group.area_around(tile, TILES_AHEAD), group.content.clone());
         let (mut next, mut first_uses) = (0, 0);
-        while let Some(tile) = group.tiles.get_mut(next) {
-            if tile.is_in(&sight) && tile.is_in(&content) {
+        while let Some(tile) = group.tiles.get(next) {
+            let has_left = !group.has_cell(&tile.cell);
+            let tile = &mut group.tiles[next];
+            if !has_left && tile.is_in(&sight) && tile.is_in(&content) {
                 if !tile.damage.within(&sight).is_empty() {
                     let mut context = TileContext {
                         compositor: &self.compositor,
                         raster: &self.raster,
                         spare: &mut self.spare,
                         layers: &group.members,
+                        is_over_mask: group.over.is_some(),
                         frame: self.frame,
                         first_uses: 0,
                     };
                     tile.update_face(&mut context);
                     first_uses += context.first_uses;
                 }
-            } else if tile.is_in(&kept) {
+            } else if !has_left && tile.is_in(&kept) {
                 tile.hide(&mut self.compositor)?;
             } else {
                 let gone = group.tiles.swap_remove(next);
@@ -272,13 +257,15 @@ impl<C: Compositor> SurfaceTree<C> {
     fn draw_tiles(&mut self) -> Result<(u64, Duration), C::Error> {
         let mut parts = Vec::new();
         for group in &mut self.groups {
+            let over = group.mask_under();
             for tile in &mut group.tiles {
                 let Some(undrawn) = tile.take_undrawn() else {
                     continue;
                 };
                 let part = Part {
                     layers: &group.members,
-                    clear: Rgba::TRANSPARENT,
+                    clear: group.clear,
+                    over,
                     corner: undrawn.buffer_area.origin(),
                     area: undrawn.area,
                 };
@@ -292,7 +279,7 @@ impl<C: Compositor> SurfaceTree<C> {
                 parts.push((self.compositor.pixels(buffer)?, part));
             }
         }
-        let pixels = parts.iter().map(|(_, part)| pixels_in(&part.area)).sum();
+        let pixels = parts.iter().map(|(_, part)| part.area.pixels()).sum();
         let began = Instant::now();
         if pixels > 0 {
             let drawn = parts.iter_mut().map(|(pixels, part)| (pixels, &*part));

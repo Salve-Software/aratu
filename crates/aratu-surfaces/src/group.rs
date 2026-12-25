@@ -3,13 +3,14 @@
 use std::cmp::Reverse;
 
 use aratu_raster::{Area, Content, areas_cut_by};
-use aratu_scene::Placement;
+use aratu_scene::{LayerId, Placement, Rgba};
 
+use crate::arrangement::masked::Cover;
 use crate::arrangement::{Arrangement, Lead, Span};
-use crate::buffers::{SpareBuffers, pixels_in};
+use crate::buffers::SpareBuffers;
 use crate::changes::{Changes, Damage};
 use crate::compositor::{Compositor, GroupPlace};
-use crate::tiles::{Tile, parts_outside};
+use crate::tiles::Tile;
 use crate::view::View;
 
 type Member = (u32, Placement);
@@ -20,10 +21,27 @@ pub(crate) struct Group<C: Compositor> {
     pub(crate) tiles: Vec<Tile<C>>,
     pub(crate) content: Area,
     pub(crate) sight: Area,
+    pub(crate) over: Option<Cover>,
+    pub(crate) clear: Rgba,
     surface: Option<C::Group>,
     place: Option<GroupPlace>,
     is_placed: bool,
     scrolls: [bool; 2],
+}
+
+fn cells_in(area: &Area, [width, height]: [i32; 2]) -> impl Iterator<Item = Area> {
+    let count = |start: i32, end: i32, side: i32| {
+        let is_empty = start >= end;
+        let last = if is_empty { start } else { end + side - 1 };
+        start.div_euclid(side)..last.div_euclid(side)
+    };
+    let across = count(area.across.start, area.across.end, width);
+    let down = count(area.down.start, area.down.end, height);
+    down.flat_map(move |y| across.clone().map(move |x| (x, y)))
+        .map(move |(x, y)| Area {
+            across: x * width..(x + 1) * width,
+            down: y * height..(y + 1) * height,
+        })
 }
 
 impl<C: Compositor> Group<C> {
@@ -34,6 +52,8 @@ impl<C: Compositor> Group<C> {
             tiles: Vec::new(),
             content: Area::EMPTY,
             sight: Area::EMPTY,
+            over: None,
+            clear: Rgba::TRANSPARENT,
             surface: None,
             place: None,
             is_placed: false,
@@ -41,8 +61,25 @@ impl<C: Compositor> Group<C> {
         }
     }
 
-    pub(crate) fn has_content_in(&self, cell: &Area) -> bool {
-        !self.content.within(cell).is_empty()
+    pub(crate) fn mask_under(&self) -> Option<LayerId> {
+        self.over.as_ref().map(|over| over.base)
+    }
+
+    pub(crate) fn has_cell(&self, cell: &Area) -> bool {
+        let over = self.over.as_ref();
+        over.is_none_or(|over| over.parts.contains(cell))
+    }
+
+    pub(crate) fn make_tiles(&mut self, area: &Area, size: [i32; 2]) {
+        match self.over.clone() {
+            Some(Cover { parts, .. }) => {
+                let parts = parts
+                    .into_iter()
+                    .filter(|part| !part.within(area).is_empty());
+                parts.for_each(|part| self.make_tile(part));
+            }
+            None => cells_in(area, size).for_each(|cell| self.make_tile(cell)),
+        }
     }
 
     pub(crate) fn area_around(&self, [width, height]: [i32; 2], tiles: i32) -> Area {
@@ -55,13 +92,11 @@ impl<C: Compositor> Group<C> {
         }
     }
 
-    pub(crate) fn tile_at(&mut self, cell: Area) -> &mut Tile<C> {
-        let known = self.tiles.iter().position(|tile| tile.cell == cell);
-        let at = known.unwrap_or_else(|| {
+    fn make_tile(&mut self, cell: Area) {
+        let has_content = !self.content.within(&cell).is_empty();
+        if has_content && !self.tiles.iter().any(|tile| tile.cell == cell) {
             self.tiles.push(Tile::new(cell));
-            self.tiles.len() - 1
-        });
-        &mut self.tiles[at]
+        }
     }
 
     pub(crate) fn update(
@@ -86,12 +121,21 @@ impl<C: Compositor> Group<C> {
                 }
             }
         }
+        let clear = if span.over.is_some() {
+            view.clear
+        } else {
+            Rgba::TRANSPARENT
+        };
+        if std::mem::replace(&mut self.clear, clear) != clear {
+            self.tiles.iter_mut().for_each(Tile::draw_again);
+        }
         for tile in &mut self.tiles {
             tile.damage = tile.damage.around(&damage.within(&tile.cell));
         }
         self.members.clear();
         self.members.extend_from_slice(members);
         self.scrolls = span.scrolls;
+        self.over.clone_from(&span.over);
         (self.content, self.sight) = (span.content.clone(), span.place.crop.clone());
         let place = GroupPlace {
             crop: span.place.crop.within(&span.content),
@@ -175,7 +219,11 @@ fn heirs<C: Compositor>(
     let (mut pairs, mut damage) = (Vec::new(), Damage::default());
     for (at, span) in arrangement.groups.iter().enumerate() {
         let members = &arrangement.members[span.members.clone()];
+        let mask = span.over.as_ref().map(|over| over.base);
         for (from, group) in before.iter().enumerate() {
+            if group.mask_under() != mask {
+                continue;
+            }
             damage.clear();
             let kept = compare((view, arrangement), &group.members, members, &mut damage);
             let saved = kept.saturating_sub(damage.pixels());
@@ -232,9 +280,9 @@ fn compare(
             corners.for_each(|cut| damage.add(&cut));
         }
         let (was, is) = (shown(was), shown(is));
-        pixels += pixels_in(&is);
+        pixels += is.pixels();
         if was != is {
-            let parts = [parts_outside(&was, &is), parts_outside(&is, &was)];
+            let parts = [was.outside(&is), is.outside(&was)];
             parts.iter().flatten().for_each(|part| damage.add(part));
         }
     }

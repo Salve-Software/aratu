@@ -1,6 +1,6 @@
 //! Some layers of a scene: drawn into a surface, or looked at without drawing.
 
-use aratu_scene::{Clip, MaskPart, Placement, QuadKind, QuadStyle, Rect, Rgba};
+use aratu_scene::{Clip, LayerId, MaskPart, Placement, QuadKind, QuadStyle, Rect, Rgba};
 
 use crate::blend::{pack, premultiplied};
 use crate::boxes;
@@ -12,12 +12,17 @@ use crate::raster::{Raster, is_empty, painted_by_box, painted_by_texture};
 use crate::shadows::ShadowMasks;
 use crate::textures::Texels;
 
-/// Layers to draw, back to front, each with a place in a space of their own. The surface starts at
-/// the pixel `corner` of it, and only `area` is drawn again.
+/// Layers to draw, back to front, each with a place in a space of their own. What is seen through a
+/// mask is drawn whole if no layer of its shape is among them.
 pub struct Part<'a> {
     pub layers: &'a [(u32, Placement)],
     pub clear: Rgba,
+    /// The mask that this goes over, whose shape is among the layers: the others are what is behind
+    /// it, and they are drawn as much as the shape is clear.
+    pub over: Option<LayerId>,
+    /// The pixel of their space that the surface starts at.
     pub corner: [i32; 2],
+    /// The only pixels to draw again.
     pub area: Area,
 }
 
@@ -30,10 +35,11 @@ pub enum Content {
 }
 
 // The layers of an area as far as they were looked at. Nothing before `first` shows, and `ground` is
-// where that box puts one color.
-struct Glance {
-    painted: Area,
-    plain: Option<Rgba>,
+// where that box puts one color. `hidden` is the most that one box hides all under it.
+pub(crate) struct Glance {
+    pub(crate) painted: Area,
+    pub(crate) hidden: Area,
+    pub(crate) plain: Option<Rgba>,
     is_opaque: bool,
     first: (usize, u32),
     ground: Option<(Area, Rgba)>,
@@ -42,6 +48,7 @@ struct Glance {
 impl Glance {
     const NOTHING: Self = Self {
         painted: Area::EMPTY,
+        hidden: Area::EMPTY,
         plain: None,
         is_opaque: false,
         first: (0, 0),
@@ -58,12 +65,19 @@ impl Glance {
 
     fn start_at(&mut self, first: (usize, u32), area: Area, color: Option<Rgba>) {
         *self = Self {
+            hidden: std::mem::replace(&mut self.hidden, Area::EMPTY),
             plain: color,
             is_opaque: true,
             first,
             ground: color.map(|color| (area.clone(), color)),
             painted: area,
         };
+    }
+
+    fn note_hidden(&mut self, area: &Area) {
+        if area.pixels() > self.hidden.pixels() {
+            self.hidden = area.clone();
+        }
     }
 }
 
@@ -123,11 +137,16 @@ fn is_one_color(style: &QuadStyle) -> bool {
 }
 
 impl Raster {
-    fn glance(&self, layers: &[(u32, Placement)], outer: Option<MaskPart>, area: &Area) -> Glance {
-        let mut glance = Glance::NOTHING;
+    pub(crate) fn glance(
+        &self,
+        layers: &[(u32, Placement)],
+        outer: Option<MaskPart>,
+        area: &Area,
+    ) -> Glance {
+        let (mut glance, shapes) = (Glance::NOTHING, self.shapes_among(layers, outer));
         for (at, (index, place)) in layers.iter().enumerate() {
             let (layer, scale) = (self.scene.layer(*index), self.scale());
-            let mask = self.scene.mask_inside(*index, outer);
+            let mask = self.cut_inside(*index, outer, &shapes);
             if mask.is_some_and(|mask| mask.is_shape) {
                 continue;
             }
@@ -152,6 +171,7 @@ impl Raster {
                     } else {
                         boxes::pixels_hidden_by(rect, style, mapping).within(&clip)
                     };
+                    glance.note_hidden(&hidden);
                     if !touched.is_empty() && hidden.has(&touched) && hidden.has(&glance.painted) {
                         glance.start_at((at, slot), touched, color);
                         continue;
@@ -212,6 +232,12 @@ impl Raster {
         (!clip.is_empty()).then_some(clip)
     }
 
+    /// Returns the first of the layers that shows something in an area: those before it are hidden.
+    pub fn lowest_seen(&self, layers: &[(u32, Placement)], area: &Area) -> usize {
+        let (first, _) = self.glance(layers, None, area).first;
+        first
+    }
+
     /// Returns what layers show in an area, without drawing them.
     pub fn content(&self, layers: &[(u32, Placement)], area: &Area) -> Content {
         self.content_inside(layers, None, area)
@@ -236,21 +262,7 @@ impl Raster {
         }
     }
 
-    pub(crate) fn draw_part(
-        &self,
-        mut canvas: Canvas<'_>,
-        part: &Part<'_>,
-        masks: &mut ShadowMasks,
-    ) {
-        let glance = self.glance(part.layers, None, &part.area);
-        let (first_layer, first_slot) = glance.first;
-        let (clear, first_slot) = match glance.ground {
-            Some((area, color)) if area == part.area => (color, first_slot + 1),
-            _ => (part.clear, first_slot),
-        };
-        let [left, top] = part.corner;
-        let area = part.area.moved([-left, -top]);
-        canvas.fill(&area, pack(premultiplied(clear, 1.0)));
+    pub(crate) fn draw_part(&self, canvas: Canvas<'_>, part: &Part<'_>, masks: &mut ShadowMasks) {
         let mut pen = Pen {
             canvas,
             corner: part.corner,
@@ -259,8 +271,23 @@ impl Raster {
             images: &self.scene,
             masks,
         };
+        match part.over {
+            Some(base) => self.draw_over_mask(&mut pen, part, base),
+            None => self.draw_part_with(&mut pen, part),
+        }
+    }
+
+    pub(crate) fn draw_part_with(&self, pen: &mut Pen<'_>, part: &Part<'_>) {
+        let glance = self.glance(part.layers, None, &part.area);
+        let (first_layer, first_slot) = glance.first;
+        let (clear, first_slot) = match glance.ground {
+            Some((area, color)) if area == part.area => (color, first_slot + 1),
+            _ => (part.clear, first_slot),
+        };
+        let area = pen.in_surface(&part.area);
+        pen.canvas.fill(&area, pack(premultiplied(clear, 1.0)));
         let layers = &part.layers[first_layer..];
-        self.draw_layers(&mut pen, layers, None, &part.area, first_slot);
+        self.draw_layers(pen, layers, None, &part.area, first_slot);
     }
 
     pub(crate) fn draw_layer(

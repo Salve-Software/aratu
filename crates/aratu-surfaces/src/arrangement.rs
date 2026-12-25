@@ -1,17 +1,18 @@
 //! Which layers go together in a group, and where each group goes.
 
-mod masked;
+pub(crate) mod masked;
 
 use std::ops::Range;
 
 use aratu_raster::Area;
-use aratu_scene::{Placement, Rect};
+use aratu_scene::{LayerId, Placement, Rect};
 
 use crate::changes::Changes;
 use crate::compositor::GroupPlace;
 use crate::motion::{Extent, Motion};
 use crate::space::{ClipOfLeader, Space};
 use crate::view::{View, pixels_of};
+use masked::Cover;
 
 const MOST_GROUPS: usize = 100;
 
@@ -20,12 +21,30 @@ const MOST_GROUPS: usize = 100;
 pub(crate) enum Lead {
     Still { over: Option<Leader> },
     Moving(Leader),
+    OverMask { base: LayerId, with: Option<Leader> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Leader {
     Layer(u32),
     Scroll(u32),
+}
+
+// What is seen through a mask fades with the shape, so that only the shape fades with the group.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fade {
+    WithLeader,
+    ByItself,
+}
+
+impl Lead {
+    fn leader(self) -> Option<Leader> {
+        match self {
+            Self::Still { .. } => None,
+            Self::Moving(leader) => Some(leader),
+            Self::OverMask { with, .. } => with,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -35,6 +54,7 @@ pub(crate) struct Span {
     pub(crate) content: Area,
     pub(crate) place: GroupPlace,
     pub(crate) scrolls: [bool; 2],
+    pub(crate) over: Option<Cover>,
     clip_of_leader: Option<ClipOfLeader>,
 }
 
@@ -57,19 +77,9 @@ impl Arrangement {
     pub(crate) fn update(&mut self, view: &View<'_>, changes: &Changes) {
         self.begin_frame(changes);
         self.start_group(Lead::Still { over: None }, view);
-        let scene = view.raster.scene();
-        if scene.has_masks() {
+        if view.raster.scene().has_masks() {
             let layers: Vec<_> = view.raster.layers().collect();
-            let mask_of = |(index, _): &(u32, Placement)| {
-                let part = scene.mask_inside(*index, None);
-                part.map(|part| part.base)
-            };
-            for run in layers.chunk_by(|one, other| mask_of(one) == mask_of(other)) {
-                match mask_of(&run[0]) {
-                    Some(base) => self.add_masked(base, run, view),
-                    None => run.iter().for_each(|layer| self.add_layer(layer, view)),
-                }
-            }
+            self.add_layers_and_masks(&layers, view);
         } else {
             (view.raster.layers()).for_each(|layer| self.add_layer(&layer, view));
         }
@@ -87,7 +97,7 @@ impl Arrangement {
         let extent = Extent::of_layer(bounds, area_changed, place, view);
         if let Some(lead) = self.lead_of((*index, place), (bounds, &extent), view) {
             self.start_group_unless_last(lead, view);
-            self.join_last_group(*index, view);
+            self.join_last_group(*index, Fade::WithLeader, view);
         }
     }
 
@@ -186,16 +196,14 @@ impl Arrangement {
     }
 
     fn last_leader(&self) -> Option<Leader> {
-        match self.groups.last()?.lead {
-            Lead::Moving(leader) => Some(leader),
-            Lead::Still { .. } => None,
-        }
+        self.groups.last()?.lead.leader()
     }
 
     fn last_leader_or_what_is_under(&self) -> Option<Leader> {
         match self.groups.last()?.lead {
             Lead::Moving(leader) => Some(leader),
             Lead::Still { over } => over,
+            Lead::OverMask { base, .. } => Some(Leader::Layer(base.index() as u32)),
         }
     }
 
@@ -233,9 +241,9 @@ impl Arrangement {
 
     fn start_group(&mut self, lead: Lead, view: &View<'_>) {
         let (window, order) = (&view.window, self.groups.len() as i32);
-        let (place, scrolls, clip_of_leader) = match lead {
-            Lead::Still { .. } => (GroupPlace::at_rest(order, window), [false; 2], None),
-            Lead::Moving(leader) => {
+        let (place, scrolls, clip_of_leader) = match lead.leader() {
+            None => (GroupPlace::at_rest(order, window), [false; 2], None),
+            Some(leader) => {
                 let motion = self.motion_of(leader);
                 let place = &motion.place;
                 let fit = (motion.space).fit(place, motion.bounds, view);
@@ -265,16 +273,20 @@ impl Arrangement {
             content: Area::EMPTY,
             place,
             scrolls,
+            over: None,
             clip_of_leader,
         });
     }
 
-    fn join_last_group(&mut self, index: u32, view: &View<'_>) {
+    fn join_last_group(&mut self, index: u32, fade: Fade, view: &View<'_>) {
         let leader = self.last_leader().map(|leader| self.motion_of(leader));
-        let (lead, space) = leader.map_or_else(
+        let (mut lead, space) = leader.map_or_else(
             || (Placement::default(), Space::default()),
             |motion| (motion.place, motion.space),
         );
+        if fade == Fade::ByItself {
+            lead.opacity = 1.0;
+        }
         let Some(group) = self.groups.last_mut() else {
             return;
         };

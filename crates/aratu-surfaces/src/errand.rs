@@ -35,6 +35,7 @@ impl<B> Errand<B> {
         let part = Part {
             layers,
             clear: Rgba::TRANSPARENT,
+            over: None,
             corner: self.sheet.area.origin(),
             area: self.sheet.take_stale(),
         };

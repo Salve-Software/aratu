@@ -69,10 +69,6 @@ fn pixels_of([width, height]: [u32; 2]) -> u64 {
     u64::from(width) * u64::from(height)
 }
 
-pub(crate) fn pixels_in(area: &Area) -> u64 {
-    pixels_of(area.size())
-}
-
 pub(crate) fn fitted(content: &Area, cell: &Area) -> Area {
     let [left, top] = cell.origin();
     let grown = |from: i32, start: i32, end: i32| {
@@ -87,11 +83,11 @@ pub(crate) fn fitted(content: &Area, cell: &Area) -> Area {
 }
 
 pub(crate) fn most_pixels(content: &Area, cell: &Area) -> u64 {
-    2 * pixels_in(&fitted(content, cell))
+    2 * fitted(content, cell).pixels()
 }
 
 pub(crate) fn has_room(area: &Area, content: &Area, cell: &Area) -> bool {
-    area.has(content) && pixels_in(area) <= most_pixels(content, cell)
+    area.has(content) && area.pixels() <= most_pixels(content, cell)
 }
 
 fn grown_to([width, height]: [u32; 2], area: &Area, cell: &Area) -> Option<Area> {

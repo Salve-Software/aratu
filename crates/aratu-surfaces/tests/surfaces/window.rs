@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use aratu_raster::{Area, Bitmap, Part, Raster};
 use aratu_render::{ChangeTracker, SceneChanges, Viewport};
-use aratu_scene::{Layer, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{Clip, Layer, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_surfaces::{FrameWork, SurfaceTree};
 
 use crate::screen::{Counts, Screen};
@@ -20,6 +20,7 @@ const VIEWPORT: Viewport = Viewport {
 pub(crate) const REFRESH: Duration = Duration::from_micros(8_333);
 pub(crate) const HEADER: f32 = 128.0;
 const ROW: f32 = 40.0;
+pub(crate) const SOFT_END: f32 = 50.0;
 const PAGE: Rgba = Rgba::rgb(240, 240, 245);
 
 pub(crate) struct Window {
@@ -101,6 +102,7 @@ impl Window {
         let whole = Part {
             layers: &layers,
             clear: Rgba::WHITE,
+            over: None,
             corner: [0, 0],
             area: Area::new([0, 0], [WIDTH, HEIGHT]),
         };
@@ -131,6 +133,30 @@ impl Window {
         let rows = (0..rows).map(|at| quads.insert(row(at), style));
         (layer, rows.collect())
     }
+}
+
+pub(crate) fn add_soft_ends(scene: &mut Scene, (list, clip): (LayerId, Clip)) -> LayerId {
+    let layer = scene.insert_layer_under(list);
+    let Rect { x, y, w, h } = clip.rect;
+    let clear = Rgba::new(0, 0, 0, 0);
+    let ends = [
+        (y, SOFT_END, QuadStyle::gradient(Rgba::BLACK, clear, 0.0)),
+        (
+            y + SOFT_END,
+            h - 2.0 * SOFT_END,
+            QuadStyle::fill(Rgba::BLACK),
+        ),
+        (
+            y + h - SOFT_END,
+            SOFT_END,
+            QuadStyle::gradient(clear, Rgba::BLACK, 0.0),
+        ),
+    ];
+    for (y, h, style) in ends {
+        scene[layer].quads.insert(Rect::new(x, y, w, h), style);
+    }
+    scene[layer].set_clip(Some(clip));
+    layer
 }
 
 // A frame may take longer than a refresh, so the clock of the tests is not that of the machine.

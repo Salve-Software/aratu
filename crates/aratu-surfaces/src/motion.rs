@@ -6,7 +6,6 @@ use std::ops::Range;
 use aratu_scene::{Clip, Placement, Rect, ScrollView};
 
 use crate::arrangement::Leader;
-use crate::buffers::pixels_in;
 use crate::space::{Space, differs_in_size_only, growth_between};
 use crate::view::{Ahead, View};
 
@@ -90,7 +89,7 @@ impl Extent {
                 is_past(&shown.across, &reached.across),
                 is_past(&shown.down, &reached.down),
             ],
-            is_large: pixels_in(&shown) * SMALLEST_LARGE_PART >= pixels_in(&view.window),
+            is_large: shown.pixels() * SMALLEST_LARGE_PART >= view.window.pixels(),
             is_drawn_again: area_changed * 2.0 >= bounds.w * bounds.h,
         }
     }

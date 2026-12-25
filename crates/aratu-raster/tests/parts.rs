@@ -17,6 +17,7 @@ impl PartStage {
         let mut bitmap = Bitmap::new(area.size()[0], area.size()[1]);
         let part = Part {
             layers,
+            over: None,
             clear,
             corner: area.origin(),
             area: area.clone(),

@@ -5,8 +5,6 @@ use std::ops::Range;
 use aratu_raster::Area;
 use aratu_scene::Rect;
 
-use crate::buffers::pixels_in;
-
 // Rows of text this close, in pixels, are drawn again as one area.
 const LARGEST_GAP: i32 = 32;
 
@@ -69,7 +67,7 @@ impl Damage {
     }
 
     pub(crate) fn pixels(&self) -> u64 {
-        self.0.iter().map(pixels_in).sum()
+        self.0.iter().map(Area::pixels).sum()
     }
 
     pub(crate) fn within(&self, cell: &Area) -> Area {

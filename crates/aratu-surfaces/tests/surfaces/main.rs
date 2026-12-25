@@ -4,6 +4,7 @@ mod ahead;
 mod cards;
 mod corners;
 mod in_lists;
+mod masks;
 mod pages;
 mod random;
 mod scenes;
