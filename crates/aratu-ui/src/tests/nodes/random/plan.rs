@@ -23,6 +23,9 @@ pub(super) const COLORS: [Rgba; 5] = [
 ];
 pub(super) const WORDS: [&str; 5] = ["the crab", "goes", "sideways again and again", "", "á"];
 
+// A position of zero at first is where the content starts, which is before it if there are bars.
+const NEARLY_ZERO: f64 = 1e-9;
+
 thread_local! {
     static IN_TWO_COLUMNS: Rc<dyn Arrange> = masonry(2);
     static PICTURE: Image = Image::new(4, 4, vec![200; 64]).expect("a valid size");
@@ -68,6 +71,8 @@ pub(super) struct Look {
     pub(super) is_loud: bool,
     pub(super) fit: usize,
     pub(super) bars: f32,
+    pub(super) goes_both_ways: bool,
+    pub(super) scrolled: Option<[f64; 2]>,
     pub(super) is_glass: bool,
     pub(super) clips: bool,
     pub(super) spring: Option<Way>,
@@ -109,7 +114,7 @@ impl fmt::Debug for Look {
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
         write!(to, " round {} {:?}", self.radius, self.last_corner)?;
         write!(to, " tint {:?}", self.tint)?;
-        write!(to, " bars {}", self.bars)?;
+        write!(to, " bars {} scrolled {:?}", self.bars, self.scrolled)?;
         if let Some(way) = self.spring {
             write!(to, " springs {way:?}")?;
         }
@@ -123,6 +128,7 @@ impl fmt::Debug for Look {
             (self.is_tapped, " tapped"),
             (self.is_loud, " loud"),
             (self.fit > 0, " with room around it"),
+            (self.goes_both_ways, " both ways"),
             (self.is_glass, " glass"),
             (self.clips, " clips"),
         ];
@@ -194,6 +200,21 @@ impl Look {
         }
     }
 
+    fn scroll(&self, element: Element) -> Element {
+        let bars = Insets {
+            top: self.bars,
+            bottom: self.bars / 2.0,
+            left: self.bars / 3.0,
+            right: 0.0,
+        };
+        let element = element.content_insets(bars);
+        let Some(places) = self.scrolled else {
+            return element;
+        };
+        let [across, down] = places.map(|at| signal(if at == 0.0 { NEARLY_ZERO } else { at }));
+        element.position(down).position_across(across)
+    }
+
     pub(super) fn lay_out(&self, mut element: Element) -> Element {
         if let Some(width) = self.size[0] {
             element = element.width(width);
@@ -241,17 +262,15 @@ pub(super) fn notch(color: impl Fn() -> Rgba + 'static) -> Element {
 
 impl Plan {
     pub(super) fn bare(&self) -> Element {
-        let bars = Insets {
-            top: self.look.bars,
-            bottom: self.look.bars / 2.0,
-            ..Insets::default()
-        };
         match self.kind {
             Kind::Row => self.look.arrange(row()),
             Kind::Column => self.look.arrange(column()),
             Kind::Scroll => {
-                let scroll = scroll().height(60.0).content_insets(bars);
-                self.look.arrange(scroll)
+                let mut scroll = scroll().height(60.0);
+                if self.look.goes_both_ways {
+                    scroll = scroll.both_ways();
+                }
+                self.look.arrange(self.look.scroll(scroll))
             }
             Kind::Picture => {
                 let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
@@ -273,13 +292,14 @@ impl Plan {
                 }
             }
             Kind::Text => text(WORDS[self.look.words]).color(COLORS[self.look.ink]),
-            Kind::List => list(9, 14.0, |row| {
-                let words = move || format!("row {}", row.get());
-                let line = text(words).font_size(9.0).max_lines(1);
-                line.background(COLORS[1])
-            })
-            .size(50.0, 40.0)
-            .content_insets(bars),
+            Kind::List => {
+                let rows = list(9, 14.0, |row| {
+                    let words = move || format!("row {}", row.get());
+                    let line = text(words).font_size(9.0).max_lines(1);
+                    line.background(COLORS[1])
+                });
+                self.look.scroll(rows.size(50.0, 40.0))
+            }
             Kind::Field => text_input(signal("a field".into())).width(80.0),
             Kind::Hosted => native(NativeView::default()).size(12.0, 10.0),
             Kind::Gate => show(|| false, row),

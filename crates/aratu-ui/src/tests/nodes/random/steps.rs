@@ -8,7 +8,7 @@ use aratu_layout::{Align, Length};
 use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
-use crate::host::look_ahead;
+use crate::host::{look_ahead, testing};
 use crate::tests::GREEN;
 use crate::{
     Corners, Curve, Element, Node, Rgba, Signal, Spring, Template, animate_by, column, show, signal,
@@ -32,6 +32,7 @@ pub(super) enum Step {
     LayOut(u32, Look),
     Describe(u32, Kind, Look, Option<Stance>),
     Open(u32, bool),
+    Scroll(u32, [f32; 2]),
     DrawAhead([f32; 2]),
     Ask,
     Pass,
@@ -102,6 +103,8 @@ impl Random {
             is_loud: self.below(4) == 0,
             fit: self.below(6).saturating_sub(3),
             bars: self.pick(&[0.0, 0.0, 9.0]),
+            goes_both_ways: self.below(2) == 0,
+            scrolled: None,
             is_glass: self.below(8) == 0,
             clips: self.below(6) == 0,
             spring: match self.below(10) {
@@ -170,8 +173,17 @@ impl Random {
             return Step::Open(self.pick(&gates), self.below(2) == 0);
         }
         let it = every[self.below(every.len())];
-        let (id, new, what) = (it.id, self.look(), self.below(22));
+        let (id, new, what) = (it.id, self.look(), self.below(24));
         match what {
+            22 | 23 => {
+                let scrolls = every
+                    .iter()
+                    .filter(|it| matches!(it.kind, Kind::Scroll | Kind::List));
+                let scrolls: Vec<u32> = scrolls.map(|it| it.id).collect();
+                let by = [(); 2].map(|()| self.pick(&[0.0, 7.5, 20.0, 300.0, -11.0]));
+                let id = scrolls.get(self.below(scrolls.len().max(1)));
+                id.map_or(Step::Ask, |id| Step::Scroll(*id, by))
+            }
             0 | 1 => {
                 let child = self.plan(next, 2);
                 let (into, at) = self.place(all);
@@ -303,6 +315,7 @@ impl Plan {
             Step::TakeOut(id) => self.take(*id).is_some(),
             Step::DrawAhead(_) | Step::Ask | Step::Pass | Step::Draw => true,
             Step::Mask(id, _)
+            | Step::Scroll(id, _)
             | Step::Pose(id, _)
             | Step::Write(id, _)
             | Step::Fill(id, _)
@@ -545,6 +558,7 @@ impl Live {
                 self.gates[id].is_open.set(*is_open);
                 self.awaits_content = true;
             }
+            Step::Scroll(id, by) => testing::scroll(self.nodes[id], *by),
             Step::DrawAhead(distance) => look_ahead::set_distance(*distance),
             Step::Pass | Step::Draw => self.turn.update(|turn| *turn += 1),
             Step::Ask => {}

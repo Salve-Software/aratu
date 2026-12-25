@@ -9,7 +9,7 @@ use crate::{
     section_list, show, signal, span, text, text_area, variable_list,
 };
 
-pub(super) const SCROLLERS: usize = 6;
+pub(super) const SCROLLERS: usize = 10;
 
 const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 0, 0),
@@ -69,6 +69,16 @@ impl Page {
             top,
             bottom,
             ..Insets::default()
+        }
+    }
+
+    fn insets_around(&self) -> Insets {
+        let Insets { top, bottom, .. } = self.insets();
+        Insets {
+            top,
+            bottom,
+            left: bottom,
+            right: top,
         }
     }
 }
@@ -287,6 +297,48 @@ fn talk(page: Signal<Page>, position: Signal<f64>, near: [Signal<bool>; 2]) -> E
         .near_end(30.0, near[1])
 }
 
+fn map(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
+    let line = |entry: u32| {
+        let far = row().width((entry % 7 * 90) as f32).shrink(0.0);
+        let words = text(format!("spot {entry}")).font_size(9.0).shrink(0.0);
+        row()
+            .background(COLORS[entry as usize % 4])
+            .animate_layout(Spring::default())
+            .transition(Transition::fade())
+            .child(far)
+            .child(words)
+    };
+    scroll()
+        .both_ways()
+        .scroll_indicator(COLORS[3])
+        .height(60.0)
+        .shrink(0.0)
+        .gap(move || page.get().gap)
+        .content_insets(move || page.with(Page::insets_around))
+        .position(down)
+        .position_across(across)
+        .each(move || page.get().entries, |entry| *entry, line)
+}
+
+fn table(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let line = move |index: Signal<usize>| {
+        let cells = (0..5).map(move |cell| {
+            let said = text(move || format!("{cell} of {}", entry(index.get())));
+            said.font_size(9.0).width(90.0).shrink(0.0)
+        });
+        row()
+            .background(move || COLORS[entry(index.get()) as usize % 4])
+            .children(cells)
+    };
+    list(move || page.with(|page| page.entries.len()), 15.0, line)
+        .both_ways()
+        .height(60.0)
+        .shrink(0.0)
+        .position(down)
+        .position_across(across)
+}
+
 fn viewer(page: Signal<Page>) -> Element {
     let viewed = move || page.with(|page| page.viewed.unwrap_or(0));
     let content = move || {
@@ -373,6 +425,8 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
         .child(entries(page, scrolled[3]))
         .child(talk(page, scrolled[4], [near[0], near[1]]))
         .child(shelf(page, scrolled[5]))
+        .child(map(page, [scrolled[6], scrolled[7]]))
+        .child(table(page, [scrolled[8], scrolled[9]]))
         .child(column().shrink(0.0).each(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             |shape| *shape,

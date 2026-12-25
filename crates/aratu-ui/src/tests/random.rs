@@ -221,7 +221,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
         }
         10 => {
             page.size.0 = random.pick(&[200.0, 260.0, 320.0]);
-            page.size.1 = random.pick(&[300.0, 420.0]);
+            page.size.1 = random.pick(&[420.0, 540.0]);
             "resize"
         }
         11 => {
@@ -234,8 +234,9 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "scroll"
         }
         14 | 15 => {
-            let list = random.pick(&[1, 2, 3, 4, 5]);
-            page.scrolled[list] += f64::from(random.below(4_000)) - 1_200.0;
+            let list = random.pick(&[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+            let far = if list < 6 { 4_000 } else { 400 };
+            page.scrolled[list] += f64::from(random.below(far)) - f64::from(far) * 0.3;
             "scroll rows"
         }
         _ if some => {
@@ -380,7 +381,7 @@ fn expect_the_same(here: &Seen, anew: &Seen, when: &str, page: &Page) {
 
 fn first_page(random: &mut Random, ids: u32, has_soft_ends: bool) -> Page {
     Page {
-        size: (260.0, 420.0, 2.0),
+        size: (260.0, 540.0, 2.0),
         padding: 6.0,
         gap: 4.0,
         header: Some(3),
@@ -456,7 +457,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
                 if now.tint != tint {
                     spring(live.tint, now.tint, Spring::default());
                 }
-                for at in [0, 1, 3, 4, 5] {
+                for at in (0..SCROLLERS).filter(|at| *at != 2) {
                     if now.scrolled[at] != before[at] {
                         scrolled[at].set(now.scrolled[at]);
                     }

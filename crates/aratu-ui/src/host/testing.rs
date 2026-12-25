@@ -5,6 +5,7 @@ use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
 use super::scrolling::advance_inertia_by;
+use super::way::BOTH_AXES;
 use super::{Host, access, culling, with};
 use crate::{Node, clock};
 
@@ -64,6 +65,25 @@ pub(crate) fn fade_thumbs_after(scene: &mut Scene, wait: std::time::Duration) {
 
 pub(crate) fn coast(dt: f32) -> bool {
     advance_inertia_by(dt)
+}
+
+pub(crate) fn scrolled(node: Node) -> Option<[f64; 2]> {
+    with(|host| {
+        let pane = &host.panes[host.scroller_of(node.0)?];
+        let along = |axis| pane.way_along(axis).map_or(0.0, |way| way.scrolled);
+        Some(BOTH_AXES.map(along))
+    })
+}
+
+pub(crate) fn scroll(node: Node, by: [f32; 2]) {
+    with(|host| {
+        let Some(pane) = host.scroller_of(node.0) else {
+            return;
+        };
+        for (axis, by) in BOTH_AXES.into_iter().zip(by) {
+            host.scroll(pane, axis, by);
+        }
+    });
 }
 
 pub(crate) fn has_pane(node: Node) -> bool {

@@ -90,11 +90,13 @@ fn compare(what: &str, here: &Marks, anew: &Marks) -> Result<(), String> {
     ))
 }
 
-fn with_a_stance_for_each_pane(plan: &Plan, live: &Live) -> Plan {
+fn with_what_only_the_host_knows(plan: &Plan, live: &Live) -> Plan {
     let mut plan = plan.clone();
     plan.for_each(&mut |it| {
-        let has_pane = testing::has_pane(live.nodes[&it.id]);
+        let node = live.nodes[&it.id];
+        let has_pane = testing::has_pane(node);
         it.stance = has_pane.then(|| it.stance.unwrap_or(Stance::AT_REST));
+        it.look.scrolled = testing::scrolled(node);
     });
     plan
 }
@@ -169,7 +171,7 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
                 )));
             }
         }
-        let as_it_is = with_a_stance_for_each_pane(&plan, &live);
+        let as_it_is = with_what_only_the_host_knows(&plan, &live);
         let ([anew, on_top_anew], _) = reference.mount(&as_it_is, false);
         let [here, on_top] = seen_marks(&scene);
         let beside = |error: String| {
