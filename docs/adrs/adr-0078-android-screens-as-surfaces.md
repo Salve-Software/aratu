@@ -1,8 +1,8 @@
 # ADR-0078: Android screens as surfaces that the system moves
 
 **Status:** Accepted
-**Date:** 2026-12-23, amended 2026-12-24
-**Version:** 1.4
+**Date:** 2026-12-23, amended 2026-12-25
+**Version:** 1.5
 
 ---
 
@@ -50,6 +50,12 @@ took them.
 **A layer gets its own surface when that saves drawing.** One that covers a sixteenth of the window
 gets it at its first step, a smaller one at its second. One whose content is drawn again anyway does
 not: the layout moves a text field that way, with its text, box and clip.
+
+**What a scroll view takes along is one group** (version 1.5). The scene tells for each layer which
+scroll view moves it, by the lowest layer of its content, as long as there is more of it than shows.
+The group has the place and the clip of the scroll view, so it stays the same while rows come and
+go, and rows with layers of their own are drawn before they are in sight. One that moves on its own,
+as a row that a finger takes aside, leaves it.
 
 **A page is drawn once as it opens** (version 1.1). A layer on a track is known to move before it
 does, so its group is there from the first frame. Its content is drawn for the pixels it comes to
@@ -112,6 +118,10 @@ surface cannot be placed inside of another, and Vulkan draws everything too.
   small app would load the driver again, and a tile would wait for the GPU.
 - **Vulkan always ready, freed at rest.** It has to start for the first frame, which is when a small
   app is measured, and when it is waited for.
+- **Finding the scroll views from the clips and from what moves together**, as before version 1.5.
+  At rest a list looks like the page under it, a button over a list like a row, and a row that
+  touches the edge of the list like something that scrolls. Each of those was drawn again once the
+  list moved.
 - **A surface of its own for each layer.** A page with twenty small layers would have the compositor
   put twenty surfaces together in each frame. Phones have planes for a few.
 - **No buffer in the window, or one of a pixel.** No touches, or surfaces a thousand times too
@@ -135,6 +145,9 @@ surfaces of an hour before, with 3 repetitions:
 - **The keyboard:** in the compositor's own trace, 196 of 196 passes had it and the content at the
   same pixel, 8.3 ms apart. So did 503 of 503 with 120 taps at random, some mid-way. With Vulkan a
   slide had about 12 passes there, and now it has 33.
+- **A list whose rows have layers of their own**, `list-scroll L` of xplat-benchmarks, thrown 5
+  times down and 5 up at 60 Hz, counted in memory: 2 groups instead of up to 19, no frame that draws
+  instead of 198 of 290, and 10 µs instead of 46 to work out a frame (medians, on a Mac M4).
 - **A page that opens or closes** draws 3.0 million pixels in one frame, a window and a sixth.
   Before version 1.1 it drew 13.5 to 15.8 million in six frames or more.
 - **Sixty shuffled cards**, `--suite cards` of the same script, 5 repetitions: 20 ms of processor
