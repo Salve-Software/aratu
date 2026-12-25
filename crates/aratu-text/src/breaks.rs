@@ -1,5 +1,7 @@
 //! Line break opportunities (UAX #14), with a fast path for plain ASCII and Latin text.
 
+use std::ops::Range;
+
 use aratu_fonts::FindBreaks;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,8 +15,7 @@ const LETTER: u16 = 1;
 const DIGIT: u16 = 2;
 const NO_BREAK_BEFORE: u16 = 4;
 const NO_BREAK_AFTER: u16 = 8;
-const QUOTES: u16 = 16;
-const OTHER: u16 = 32;
+const OTHER: u16 = 16;
 const BREAK_SHIFT: u32 = 8;
 
 const BYTE_KINDS: [u16; 256] = {
@@ -30,7 +31,6 @@ const BYTE_KINDS: [u16; 256] = {
             b'|' => (LETTER | DIGIT) << BREAK_SHIFT,
             b'-' => LETTER << BREAK_SHIFT,
             b'(' | b'[' | b'{' => NO_BREAK_AFTER,
-            b'"' | b'\'' => QUOTES,
             _ => OTHER,
         };
         byte += 1;
@@ -53,22 +53,23 @@ pub(crate) fn segments(line: &str, find_breaks: Option<FindBreaks>, mut each: im
         plain_segments(line, each);
         return;
     }
-    let mut ends_of_words = ends_of_unspaced_words(line, find_breaks)
-        .into_iter()
-        .peekable();
+    let mut more_breaks = ends_of_unspaced_words(line, find_breaks);
+    more_breaks.extend(spaces_after_quotes(line));
+    more_breaks.sort_unstable_by_key(|between| between.start);
+    let mut more_breaks = more_breaks.into_iter().peekable();
     let mut start = 0;
     for (end, _) in unicode_linebreak::linebreaks(line) {
         if joins_punctuation(line, end) {
             continue;
         }
         let blank = start + line[start..end].trim_end_matches(char::is_whitespace).len();
-        while let Some(word) = ends_of_words.next_if(|at| *at < blank) {
+        while let Some(between) = more_breaks.next_if(|between| between.end < blank) {
             each(Segment {
                 start,
-                blank_start: word,
-                end: word,
+                blank_start: between.start,
+                end: between.end,
             });
-            start = word;
+            start = between.end;
         }
         each(Segment {
             start,
@@ -79,11 +80,34 @@ pub(crate) fn segments(line: &str, find_breaks: Option<FindBreaks>, mut each: im
     }
 }
 
-fn ends_of_unspaced_words(line: &str, find_breaks: Option<FindBreaks>) -> Vec<usize> {
+fn ends_of_unspaced_words(line: &str, find_breaks: Option<FindBreaks>) -> Vec<Range<usize>> {
     let find_breaks = find_breaks.filter(|_| line.contains(is_unspaced));
-    let mut breaks = find_breaks.map_or(Vec::new(), |find_breaks| find_breaks(line));
-    breaks.retain(|at| is_between(line, *at, is_unspaced));
-    breaks
+    let breaks = find_breaks.map_or(Vec::new(), |find_breaks| find_breaks(line));
+    let between = breaks.into_iter();
+    let between = between.filter(|at| is_between(line, *at, is_unspaced));
+    between.map(|at| at..at).collect()
+}
+
+// Unicode 15.1 took back the rule that joined a quote and a bracket with a space between them, and
+// the crate has the rules of before.
+fn spaces_after_quotes(line: &str) -> impl Iterator<Item = Range<usize>> {
+    let brackets = line.match_indices(['(', '[', '{']);
+    brackets.filter_map(|(at, _)| {
+        let before = line[..at].trim_end_matches(' ');
+        let mut letters = before.chars().rev();
+        let quote = letters.next()?;
+        let opens = is_opening_quote(quote) && !letters.next().is_some_and(char::is_alphanumeric);
+        let is_apart = before.len() < at && is_quote(quote) && !opens;
+        is_apart.then_some(before.len()..at)
+    })
+}
+
+fn is_quote(letter: char) -> bool {
+    matches!(letter, '"' | '\'' | '»' | '’' | '”' | '›') || is_opening_quote(letter)
+}
+
+fn is_opening_quote(letter: char) -> bool {
+    matches!(letter, '«' | '‘' | '“' | '‹')
 }
 
 fn plain_segments(line: &str, mut each: impl FnMut(Segment)) {
@@ -96,9 +120,7 @@ fn plain_segments(line: &str, mut each: impl FnMut(Segment)) {
         let is_joined = if at == blank {
             kind & (last >> BREAK_SHIFT) == 0
         } else {
-            kind & NO_BREAK_BEFORE != 0
-                || last & NO_BREAK_AFTER != 0
-                || kind & NO_BREAK_AFTER != 0 && last & QUOTES != 0
+            kind & NO_BREAK_BEFORE != 0 || last & NO_BREAK_AFTER != 0
         };
         if !is_joined {
             each(Segment {
@@ -135,16 +157,19 @@ mod tests {
     fn by_unicode(line: &str) -> Vec<Segment> {
         let mut parts = Vec::new();
         let mut start = 0;
-        for (end, _) in unicode_linebreak::linebreaks(line) {
-            if !joins_punctuation(line, end) {
-                let blank = start + line[start..end].trim_end_matches(' ').len();
-                parts.push(Segment {
-                    start,
-                    blank_start: blank,
-                    end,
-                });
-                start = end;
-            }
+        let breaks = unicode_linebreak::linebreaks(line).map(|(end, _)| end);
+        let breaks = breaks.filter(|end| !joins_punctuation(line, *end));
+        let mut ends: Vec<usize> = breaks.collect();
+        ends.extend(spaces_after_quotes(line).map(|between| between.end));
+        ends.sort_unstable();
+        for end in ends {
+            let blank = start + line[start..end].trim_end_matches(' ').len();
+            parts.push(Segment {
+                start,
+                blank_start: blank,
+                end,
+            });
+            start = end;
         }
         parts
     }
@@ -189,6 +214,22 @@ mod tests {
             "👍🏽 ok",
         ] {
             assert!(!parts(line, Some(unwanted)).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_line_may_end_between_a_quote_and_a_bracket() {
+        for (line, wanted) in [
+            ("a \"b\" (c)", vec!["a ", "\"b\" ", "(c)"]),
+            ("a “b” (c)", vec!["a ", "“b” ", "(c)"]),
+            (
+                "a »b«  [c] ‘d’ {e}",
+                vec!["a ", "»b«  ", "[c] ", "‘d’ ", "{e}"],
+            ),
+            ("a “ (c)”", vec!["a ", "“ (c)”"]),
+            ("a ”(c)", vec!["a ", "”(c)"]),
+        ] {
+            assert_eq!(parts(line, None), wanted, "{line}");
         }
     }
 
