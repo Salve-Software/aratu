@@ -282,7 +282,7 @@ fn the_ends_are_near_where_the_content_rests() {
 #[test]
 fn what_sticks_to_the_end_goes_up_with_the_bar_at_the_bottom() {
     let bottom = signal(TABS);
-    let bars = move || Insets::bottom(bottom.get());
+    let bars = move || Insets::bottom(bottom.get()) + Insets::top(HEADER);
     let page = scroll().fill().content_insets(bars).stick_to_end();
     let mut app = open(|| page.children(lines(20)));
     assert_eq!(top_of(&app, "line 19") + LINE, VIEW - TABS);
@@ -307,6 +307,21 @@ fn what_is_right_above_the_bottom_bar_stays_there_in_a_list_that_sticks_to_its_e
         app.settle();
         assert_eq!(position.get(), expected);
     }
+}
+
+#[test]
+fn a_header_that_grows_does_not_take_a_list_from_its_end() {
+    let (count, header) = (signal(3), signal(HEADER));
+    let row_of = |index: Signal<usize>| text(move || format!("line {}", index.get()));
+    let rows = list(move || count.get(), LINE, row_of).fill();
+    let rows = rows.content_insets(move || Insets::top(header.get()));
+    let mut app = open(|| rows.stick_to_end());
+    assert_eq!(top_of(&app, "line 2") + LINE, VIEW, "they all fit");
+    header.set(90.0);
+    app.settle();
+    count.set(20);
+    app.settle();
+    assert_eq!(top_of(&app, "line 19") + LINE, VIEW);
 }
 
 #[test]

@@ -57,7 +57,7 @@ impl Host {
             most: pane.travel.most.max(least),
         };
         if is_at_start {
-            pane.scrolled = least;
+            pane.shift_scroll(least - pane.scrolled);
         }
         pane.needs_travel = true;
         self.pending.scroll = true;
