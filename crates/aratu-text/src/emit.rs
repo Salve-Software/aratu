@@ -102,6 +102,25 @@ impl TextSystem {
         }
     }
 
+    /// Puts a mask that is no glyph in the atlas, in rows from the top. It stays there until the
+    /// generation of the atlas changes. `None` if there is no room for it.
+    pub fn place_mask(
+        &mut self,
+        size: [u32; 2],
+        coverage: &[u8],
+        scene: &mut Scene,
+    ) -> Option<[u16; 4]> {
+        loop {
+            if let Some(region) = scene.atlas.allocate(size[0], size[1]) {
+                scene.atlas.write(region, coverage);
+                return Some(region);
+            }
+            if let AtlasChange::Packed(moves) = scene.make_room(size, [])? {
+                self.glyphs.move_regions(&moves);
+            }
+        }
+    }
+
     fn emit_rows(
         &mut self,
         paragraph: &Paragraph,
