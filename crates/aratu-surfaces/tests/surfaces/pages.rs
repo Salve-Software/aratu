@@ -12,14 +12,14 @@ const LIST_PIXELS: u64 = (WIDTH * (HEIGHT - TITLE_ROWS)) as u64;
 const PAGE_PIXELS: u64 = TILE_PIXELS + LIST_PIXELS;
 const SHADE: f32 = 0.3;
 
-struct Stack {
-    window: Window,
+pub(crate) struct Stack {
+    pub(crate) window: Window,
     below: [LayerId; 2],
     shade: LayerId,
-    above: [LayerId; 2],
+    pub(crate) above: [LayerId; 2],
 }
 
-fn whole() -> Rect {
+pub(crate) fn whole() -> Rect {
     Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32)
 }
 
@@ -40,7 +40,7 @@ fn add_page_with_a_list(window: &mut Window, color: Rgba) -> [LayerId; 2] {
     [page, list]
 }
 
-fn list_clip(x: f32) -> Rect {
+pub(crate) fn list_clip(x: f32) -> Rect {
     let top = TITLE_ROWS as f32;
     Rect::new(x, top, WIDTH as f32, HEIGHT as f32 - top)
 }
@@ -54,7 +54,7 @@ fn moved(x: f32, clip: Option<Rect>) -> Placement {
 }
 
 impl Stack {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut window = Window::new();
         let below = add_page_with_a_list(&mut window, Rgba::rgb(230, 230, 240));
         let shade = window.scene.push_layer();

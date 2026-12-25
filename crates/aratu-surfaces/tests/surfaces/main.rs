@@ -9,5 +9,6 @@ mod pages;
 mod random;
 mod scenes;
 mod screen;
+mod shrinking;
 mod window;
 mod work;
