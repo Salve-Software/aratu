@@ -2,10 +2,11 @@
 
 use std::cell::Cell;
 use std::f32::consts::TAU;
+use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Icon, Rgba, Shadow, Signal, Spring, column, effect, haptic, icon, memo,
-    repeat, row, show, signal, spring, stop_animation, untrack,
+    Element, Haptic, Icon, IntoProp, Rgba, Shadow, Signal, Spring, column, effect, haptic, icon,
+    memo, repeat, row, show, signal, spring, stop_animation, untrack,
 };
 
 use crate::theme;
@@ -18,40 +19,90 @@ const TURN_SECONDS: f32 = 0.8;
 const MOTION: Spring = Spring::new(3.0, 1.0);
 const CONTENT_FOLLOWS: bool = cfg!(target_os = "ios");
 
+/// Content to pull that is being described. It becomes an element when it is given to a parent.
+#[must_use]
+pub struct Refreshable {
+    content: Element,
+    is_loading: Signal<bool>,
+    on_refresh: Box<dyn Fn()>,
+    look: Look,
+}
+
+#[derive(Clone)]
+struct Look {
+    color: Rc<dyn Fn() -> Rgba>,
+    top: Rc<dyn Fn() -> f32>,
+}
+
 /// A scroll element or a list that is loaded again when it is pulled down far enough and let go.
 /// That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
-#[track_caller]
 pub fn refreshable(
     content: Element,
     is_loading: Signal<bool>,
     on_refresh: impl Fn() + 'static,
-) -> Element {
-    let rest = move || if is_loading.get() { FAR_ENOUGH } else { 0.0 };
-    let (pull, shown, held) = (signal(0.0), signal(untrack(rest)), signal(untrack(rest)));
-    follow_pull(pull, shown, is_loading, on_refresh);
-    effect(move || {
-        let to = rest();
-        for place in [shown, held] {
-            if untrack(|| place.get()) != to {
-                spring(place, to, MOTION);
+) -> Refreshable {
+    Refreshable {
+        content,
+        is_loading,
+        on_refresh: Box::new(on_refresh),
+        look: Look {
+            color: Rc::new(theme::accent),
+            top: Rc::new(|| 0.0),
+        },
+    }
+}
+
+impl Refreshable {
+    /// Gives what turns another color than the accent of the theme.
+    pub fn color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        self.look.color = color.into_reader().into();
+        self
+    }
+
+    /// Shows it this far below the top, for content that goes under a header.
+    pub fn top<Kind>(mut self, top: impl IntoProp<f32, Kind>) -> Self {
+        self.look.top = top.into_reader().into();
+        self
+    }
+}
+
+impl From<Refreshable> for Element {
+    #[track_caller]
+    fn from(refreshable: Refreshable) -> Self {
+        let Refreshable {
+            content,
+            is_loading,
+            on_refresh,
+            look,
+        } = refreshable;
+        let rest = move || if is_loading.get() { FAR_ENOUGH } else { 0.0 };
+        let (pull, shown, held) = (signal(0.0), signal(untrack(rest)), signal(untrack(rest)));
+        follow_pull(pull, shown, is_loading, on_refresh);
+        effect(move || {
+            let to = rest();
+            for place in [shown, held] {
+                if untrack(|| place.get()) != to {
+                    spring(place, to, MOTION);
+                }
             }
-        }
-    });
-    let content = content.flex(1.0).pull(pull);
-    let content = if CONTENT_FOLLOWS {
-        content.offset(move || [0.0, held.get()])
-    } else {
-        content
-    };
-    let is_seen = memo(move || is_loading.get() || shown.get() > 0.0);
-    let above = show(move || is_seen.get(), move || indicator(shown, is_loading));
-    column()
-        .fill()
-        .min_height(0.0)
-        .shrink(1.0)
-        .clip()
-        .child(content)
-        .child(above.absolute().top(0.0).left(0.0).right(0.0))
+        });
+        let content = content.flex(1.0).pull(pull);
+        let content = if CONTENT_FOLLOWS {
+            content.offset(move || [0.0, held.get()])
+        } else {
+            content
+        };
+        let is_seen = memo(move || is_loading.get() || shown.get() > 0.0);
+        let turning = move || indicator(shown, is_loading, look.clone());
+        let above = show(move || is_seen.get(), turning);
+        column()
+            .fill()
+            .min_height(0.0)
+            .shrink(1.0)
+            .clip()
+            .child(content)
+            .child(above.absolute().top(0.0).left(0.0).right(0.0))
+    }
 }
 
 fn follow_pull(
@@ -82,7 +133,8 @@ fn follow_pull(
     });
 }
 
-fn indicator(shown: Signal<f32>, is_loading: Signal<bool>) -> Element {
+fn indicator(shown: Signal<f32>, is_loading: Signal<bool>, look: Look) -> Element {
+    let Look { color, top } = look;
     let turn = signal(0.0);
     effect(move || {
         if is_loading.get() {
@@ -94,7 +146,7 @@ fn indicator(shown: Signal<f32>, is_loading: Signal<bool>) -> Element {
     let progress = move || (shown.get() / FAR_ENOUGH).clamp(0.0, 1.0);
     let arc = icon(ARC)
         .font_size(24.0)
-        .color(theme::accent)
+        .color(move || color())
         .opacity(move || progress().powi(3))
         .rotation(move || turn.get() + progress() * TAU * 0.75)
         .accessibility_label("Loading");
@@ -117,15 +169,13 @@ fn indicator(shown: Signal<f32>, is_loading: Signal<bool>) -> Element {
     };
     row()
         .center()
-        .offset(move || [0.0, shown.get() - SIZE - GAP])
+        .offset(move || [0.0, top() + shown.get() - SIZE - GAP])
         .child(bubble)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
-    use aratu_ui::{Headless, list, row, text};
+    use aratu_ui::{Headless, list, row, scroll, text};
 
     use super::*;
 
@@ -141,7 +191,7 @@ mod tests {
         let app = Headless::new(400.0, 600.0, 1.0, move || {
             let row = |index: Signal<usize>| text(move || format!("Row {}", index.get()));
             let on_refresh = move || counted.set(counted.get() + 1);
-            refreshable(list(30, 40.0, row), is_loading, on_refresh)
+            refreshable(list(30, 40.0, row), is_loading, on_refresh).into()
         });
         Inbox {
             app,
@@ -188,6 +238,27 @@ mod tests {
         inbox.app.advance(1.0);
         assert!(inbox.app.find("Loading").is_some());
         assert_eq!(inbox.calls.get(), 0);
+    }
+
+    #[test]
+    fn it_turns_in_the_color_and_at_the_place_that_the_app_gives() {
+        let (header, red) = (signal(80.0), Rgba::rgb(255, 0, 0));
+        let mut app = Headless::new(400.0, 600.0, 1.0, move || {
+            let content = refreshable(scroll(), signal(true), || {});
+            content.color(red).top(header).into()
+        });
+        let middle = |app: &Headless| {
+            let [_, y, _, height] = app.find("Loading").expect("it is loading").frame;
+            (y + height / 2.0).round()
+        };
+        app.advance(2.0);
+        assert_eq!(middle(&app), 80.0 + FAR_ENOUGH / 2.0);
+        let picture = app.picture();
+        let is_red = |pixel: &[u8]| pixel == [255, 0, 0, 255];
+        assert!(picture.pixels().chunks_exact(4).any(is_red));
+        header.set(100.0);
+        app.advance(0.1);
+        assert_eq!(middle(&app), 100.0 + FAR_ENOUGH / 2.0);
     }
 
     #[test]

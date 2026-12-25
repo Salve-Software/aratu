@@ -32,7 +32,7 @@ pub use lists::{ListRow, card, list_row, separator};
 pub use menu::{Menu, menu};
 pub use navigation::{NavBar, TabView, nav_bar, tab_view};
 pub use progress::{progress_bar, spinner};
-pub use refresh::refreshable;
+pub use refresh::{Refreshable, refreshable};
 pub use sheet::look::SheetLook;
 pub use sheet::{Sheet, sheet};
 pub use slider::{Slider, slider};
