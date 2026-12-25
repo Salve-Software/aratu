@@ -12,7 +12,7 @@ use aratu_scene::{Rect, Scene};
 
 use self::plan::{Kind, Look, Plan, Stance};
 use self::steps::{Live, Random, Step};
-use super::super::{marks, topmost};
+use super::super::{marks, seeds, topmost};
 use super::{VIEW, flush};
 use crate::host::memory::nodes_in_use;
 use crate::host::{look_ahead, testing};
@@ -225,11 +225,10 @@ fn shortest(root: &Plan, mut story: Vec<Step>) -> Vec<Step> {
 
 #[test]
 fn a_tree_changed_by_hand_looks_as_one_described_at_once() {
-    let from_env = |name: &str| std::env::var(name).ok().and_then(|text| text.parse().ok());
-    let first = from_env("FIRST_SEED").unwrap_or(0);
-    let count = from_env("SEEDS").unwrap_or(60);
     let (reference, mut ordered) = (Reference::new(), 0);
-    for seed in first..first + count {
+    let seeds = seeds(60);
+    let count = seeds.end - seeds.start;
+    for seed in seeds {
         let mut random = Random::new(seed);
         let root = root_of(&mut random);
         let story = random.story(root.clone(), 30);

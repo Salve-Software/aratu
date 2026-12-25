@@ -8,7 +8,7 @@ use aratu_scene::Scene;
 use aratu_shell::{Key, Modifiers};
 
 use self::pad::{Ink, Painted, pad};
-use super::shown;
+use super::{seeds, shown};
 use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
 use crate::{
     Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
@@ -376,6 +376,7 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
         let page = signal(page);
         let mut scene = Scene::new();
         mount(&mut scene, screen(page, live), width, height, scale);
+        flush(&mut scene);
         for (at, to) in live.scrolled.iter().zip(scrolled) {
             at.set(to);
         }
@@ -767,5 +768,5 @@ fn run(seeds: std::ops::Range<u32>, rounds: u32) {
 
 #[test]
 fn a_screen_changed_at_random_looks_as_if_mounted_anew() {
-    run(0..30, 30);
+    run(seeds(30), 30);
 }

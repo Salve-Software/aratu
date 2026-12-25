@@ -72,6 +72,12 @@ const RED: Rgba = Rgba::rgb(255, 0, 0);
 const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 
+fn seeds(count: u32) -> std::ops::Range<u32> {
+    let asked = |name: &str| std::env::var(name).ok().and_then(|text| text.parse().ok());
+    let first = asked("FIRST_SEED").unwrap_or(0);
+    first..first + asked("SEEDS").unwrap_or(count)
+}
+
 fn in_window(layer: &Layer, rect: Rect) -> Rect {
     let [x, y] = layer.offset();
     rect.at(rect.x + x, rect.y + y)

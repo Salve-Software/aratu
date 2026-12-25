@@ -238,7 +238,8 @@ impl Plan {
             Kind::Text => text(WORDS[self.look.words]).color(COLORS[self.look.ink]),
             Kind::List => list(9, 14.0, |row| {
                 let words = move || format!("row {}", row.get());
-                text(words).font_size(9.0).background(COLORS[1])
+                let line = text(words).font_size(9.0).max_lines(1);
+                line.background(COLORS[1])
             })
             .size(50.0, 40.0)
             .content_insets(bars),
