@@ -157,7 +157,7 @@ impl Look<'_> {
 
     fn colors_of_row(&self, place: &Upright, below: f32) -> RowColors {
         let shades = match self.paint {
-            Paint::Shadow { deviation } => Some(ShadeRow::new(self, deviation, below)),
+            Paint::Shadow { deviation } => Some(ShadeRow::new(&self.arcs, deviation, below)),
             _ => None,
         };
         let color_at = |beside: f32| {
@@ -247,7 +247,7 @@ impl Look<'_> {
         let [top_left, top_right, bottom_left, bottom_right] = self.arcs.radii;
         let mut mask_of = |(corner, radius): (Corners, f32)| {
             let past = place.reached_past(self, corner);
-            masks.corner(self, radius, deviation, past)
+            masks.corner(self.arcs.half_size, radius, deviation, past)
         };
         let upper = [
             (Corners::TOP_LEFT, top_left),

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::boxes::Look;
+use crate::arcs::Arcs;
 
 const ROWS_AT_A_CORNER: [f32; 4] = [0.125, 0.375, 0.625, 0.875];
 // With less blur, a mask for one place between two pixels would not do for the next.
@@ -26,8 +26,8 @@ pub(crate) fn reach(deviation: f32) -> f32 {
     3.0 * deviation
 }
 
-pub(crate) fn shade(look: &Look, deviation: f32, [x, y]: [f32; 2]) -> f32 {
-    ShadeRow::new(look, deviation, y).at(x)
+pub(crate) fn shade(arcs: &Arcs, deviation: f32, [x, y]: [f32; 2]) -> f32 {
+    ShadeRow::new(arcs, deviation, y).at(x)
 }
 
 fn shade_between(sides: f32, deviation: f32, at: f32) -> f32 {
@@ -50,9 +50,9 @@ struct Slice {
 }
 
 impl ShadeRow {
-    pub(crate) fn new(look: &Look, deviation: f32, y: f32) -> Self {
-        let [wide, tall] = look.arcs.half_size;
-        let corner = look.arcs.largest + reach(deviation);
+    pub(crate) fn new(arcs: &Arcs, deviation: f32, y: f32) -> Self {
+        let [wide, tall] = arcs.half_size;
+        let corner = arcs.largest + reach(deviation);
         let is_past_corners = y.abs() < tall - corner;
         Self {
             deviation,
@@ -63,7 +63,7 @@ impl ShadeRow {
             } else {
                 shade_between(tall, deviation, y)
             },
-            slices: (!is_past_corners).then(|| Slice::near(look, deviation, y)),
+            slices: (!is_past_corners).then(|| Slice::near(arcs, deviation, y)),
         }
     }
 
@@ -83,13 +83,13 @@ impl ShadeRow {
 }
 
 impl Slice {
-    fn near(look: &Look, deviation: f32, y: f32) -> [Self; 4] {
-        let [wide, tall] = look.arcs.half_size;
+    fn near(arcs: &Arcs, deviation: f32, y: f32) -> [Self; 4] {
+        let [wide, tall] = arcs.half_size;
         let ends = [-reach(deviation), reach(deviation)];
         let [first, last] = ends.map(|by| (y + by).clamp(-tall, tall));
         let mut slices = ROWS_AT_A_CORNER.map(|part| {
             let row = first + (last - first) * part;
-            let [left, right] = look.arcs.cut_from_left_and_right_at(row);
+            let [left, right] = arcs.cut_from_left_and_right_at(row);
             let away = (row - y) / deviation;
             Self {
                 share: (-0.5 * away * away).exp(),
@@ -106,9 +106,9 @@ impl Slice {
     }
 }
 
-pub(crate) fn has_mask(look: &Look, deviation: f32) -> bool {
-    let is_wide = |side: &f32| side - look.arcs.largest - reach(deviation) > 3.0;
-    deviation >= LEAST_MASKED_DEVIATION && look.arcs.half_size.iter().all(is_wide)
+pub(crate) fn has_mask(arcs: &Arcs, deviation: f32) -> bool {
+    let is_wide = |side: &f32| side - arcs.largest - reach(deviation) > 3.0;
+    deviation >= LEAST_MASKED_DEVIATION && arcs.half_size.iter().all(is_wide)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -126,7 +126,7 @@ pub(crate) struct Mask {
 }
 
 impl Mask {
-    fn new(look: &Look, key: MaskKey) -> Self {
+    fn new(half_size: [f32; 2], key: MaskKey) -> Self {
         let MaskKey {
             radius,
             deviation,
@@ -134,10 +134,9 @@ impl Mask {
         } = key;
         let past = reached_past[0].max(reached_past[1]);
         let side = (past + radius + reach(deviation)).ceil() as usize + 1;
-        let corner = look.with_radius(radius);
-        let from_center = |axis: usize, pixel: usize| {
-            pixel as f32 + 0.5 - reached_past[axis] - look.arcs.half_size[axis]
-        };
+        let corner = Arcs::new(half_size, [radius; 4]);
+        let from_center =
+            |axis: usize, pixel: usize| pixel as f32 + 0.5 - reached_past[axis] - half_size[axis];
         let mut levels = Vec::with_capacity(side * side);
         for down in 0..side {
             let row = ShadeRow::new(&corner, deviation, from_center(1, down));
@@ -159,7 +158,7 @@ pub(crate) struct ShadowMasks(Vec<(MaskKey, Arc<Mask>)>);
 impl ShadowMasks {
     pub(crate) fn corner(
         &mut self,
-        look: &Look,
+        half_size: [f32; 2],
         radius: f32,
         deviation: f32,
         reached_past: [f32; 2],
@@ -173,7 +172,7 @@ impl ShadowMasks {
         let known = self.0.iter().position(|(known, _)| *known == key);
         let last_used = match known {
             Some(at) => self.0.remove(at),
-            None => (key, Arc::new(Mask::new(look, key))),
+            None => (key, Arc::new(Mask::new(half_size, key))),
         };
         if self.0.len() == MAX_MASKS {
             self.0.remove(0);

@@ -88,13 +88,6 @@ impl<'a> Look<'a> {
         })
     }
 
-    pub(crate) fn with_radius(&self, radius: f32) -> Self {
-        Self {
-            arcs: Arcs::new(self.arcs.half_size, [radius; 4]),
-            ..*self
-        }
-    }
-
     fn reach(&self) -> [f32; 2] {
         let past = match self.paint {
             Paint::Shadow { deviation } => REACH_PAST_EDGE + shadows::reach(deviation),
@@ -109,7 +102,7 @@ impl<'a> Look<'a> {
 
     fn color_and_coverage(&self, at: [f32; 2]) -> (Color, f32) {
         if let Paint::Shadow { deviation } = self.paint {
-            return (self.fill, shadows::shade(self, deviation, at));
+            return (self.fill, shadows::shade(&self.arcs, deviation, at));
         }
         let distance = self.arcs.distance_past(at);
         let color = match self.paint {
@@ -143,7 +136,7 @@ impl<'a> Look<'a> {
         let place = Upright::new(self, clip, mapping, hidden);
         match self.paint {
             _ if self.is_made_of_whole_pixels(&place) => self.paint_strips(canvas, &place),
-            Paint::Shadow { deviation } if shadows::has_mask(self, deviation) => {
+            Paint::Shadow { deviation } if shadows::has_mask(&self.arcs, deviation) => {
                 self.paint_shadow(canvas, &place, deviation, masks);
             }
             _ => self.paint_rows(canvas, &place),
