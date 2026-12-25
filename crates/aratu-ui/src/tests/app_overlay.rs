@@ -153,3 +153,48 @@ fn a_field_and_a_button_work_inside_an_overlay() {
     app.tap("Save");
     assert_eq!((name.get(), taps.get()), ("Caio".into(), 1));
 }
+
+#[test]
+fn the_overlay_that_opens_last_is_over_the_others() {
+    let [is_first_open, is_second_open] = [signal(false), signal(false)];
+    let taps = signal(Vec::new());
+    let mut app = app_with(move || {
+        let dialog = move |name: &'static str, color| {
+            let button = row().size(100.0, 100.0).accessibility_label(name);
+            let button = button.on_tap(move || taps.update(|taps| taps.push(name)));
+            cover(color).accessibility_modal().child(button)
+        };
+        let first = overlay(move || is_first_open.get(), move || dialog("First", RED));
+        let second = overlay(move || is_second_open.get(), move || dialog("Second", BLUE));
+        column().fill().child(first).child(second)
+    });
+    let mut open = |which: Signal<bool>| {
+        which.set(true);
+        app.settle();
+        app.tap_at(50.0, 50.0);
+        (app.read(), fill_at(app.scene(), 200.0, 200.0))
+    };
+    assert_eq!(open(is_second_open), (vec!["Second".into()], BLUE));
+    assert_eq!(open(is_first_open), (vec!["First".into()], RED));
+    is_second_open.set(false);
+    assert_eq!(open(is_first_open), (vec!["First".into()], RED));
+    assert_eq!(open(is_second_open), (vec!["Second".into()], BLUE));
+    assert_eq!(taps.get(), ["Second", "First", "First", "Second"]);
+}
+
+#[test]
+fn the_box_of_an_overlay_goes_over_the_others_with_it() {
+    let [is_first_open, is_second_open] = [signal(false), signal(false)];
+    let mut app = app_with(move || {
+        let mark = || row().absolute().size(20.0, 20.0).background(GREEN);
+        let first = overlay(move || is_first_open.get(), mark).background(RED);
+        let second = overlay(move || is_second_open.get(), mark).background(BLUE);
+        column().fill().child(first).child(second)
+    });
+    for (which, color) in [(is_second_open, BLUE), (is_first_open, RED)] {
+        which.set(true);
+        app.settle();
+        let shown = [10.0, 200.0].map(|at| fill_at(app.scene(), at, at));
+        assert_eq!(shown, [GREEN, color]);
+    }
+}

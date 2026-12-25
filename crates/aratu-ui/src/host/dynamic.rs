@@ -115,6 +115,7 @@ impl Host {
             return None;
         };
         let wrapper = region.wrapper;
+        self.raise_overlay(scene, wrapper);
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, child, Some(wrapper));
         self.panes.mounting = None;

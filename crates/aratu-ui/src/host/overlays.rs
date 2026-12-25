@@ -78,6 +78,20 @@ impl Host {
         self.nodes.noted[owner] = true;
     }
 
+    // What opens last goes over the others.
+    pub(super) fn raise_overlay(&mut self, scene: &mut Scene, overlay: usize) {
+        let Some(root) = self.overlays.root else {
+            return;
+        };
+        let tree = &mut self.nodes.tree;
+        let is_shown_there = tree.parent(overlay) == Some(root.node);
+        if is_shown_there && tree.next_sibling(overlay).is_some() {
+            tree.detach(overlay);
+            tree.append(root.node, overlay);
+            self.carry(scene, overlay, root.pane);
+        }
+    }
+
     pub(super) fn take_overlays(&mut self, owner: usize) -> Vec<usize> {
         let overlays = self.overlays.by_owner.remove(&owner).unwrap_or_default();
         for overlay in &overlays {

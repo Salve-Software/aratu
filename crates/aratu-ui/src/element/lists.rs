@@ -150,8 +150,8 @@ pub fn show<Kind>(
     element
 }
 
-/// Mounts `child` over the whole app while `when` is true, for sheets, dialogs and menus. It
-/// can be anywhere in the tree, where it takes no space.
+/// Mounts `child` over the whole app while `when` is true, for sheets, dialogs and menus. The last
+/// one to open is on top. It can be anywhere in the tree, where it takes no space.
 #[track_caller]
 pub fn overlay<Kind>(
     when: impl IntoProp<bool, Kind>,
