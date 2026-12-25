@@ -186,7 +186,8 @@ The goals beyond the phases:
 - [x] Android: the functions that run side by side in the library, for less of it to be read and to
   stay in memory (ADR-0079)
 - [ ] The same on Apple systems, and a profile for the compiler
-- [ ] Snapshot of the scene and the atlas, memory-mapped at startup
+- [ ] Snapshot of the scene and the atlas, memory-mapped at startup: the app opens on its last
+  screen. It never shows old data as new, and takes no tap before the app can answer it
 - [ ] Shaders and static text prepared at build time
 - [ ] Benchmark: cold start against UIKit and Compose
 
@@ -309,3 +310,25 @@ The goals beyond the phases:
 
 - [x] The signals as a library of their own with an interface in C, for other frameworks on top
   (`crates/aratu-reactive-c`, ADR-0074)
+
+## Phase 15 — What only a framework that draws everything can do
+
+Layout, text, gestures, animation and drawing are all Aratu's, and run without a window. These ideas
+use that for more than speed. None has been tried yet: each starts as a small prototype, and goes on
+only if it passes. The last screen at startup, in phase 6, belongs to them too.
+
+- [ ] Sessions recorded and replayed: touches, the clock, answers of the network and the state at
+  the start go to a file, which `Headless` plays frame by frame, back and forth, with the line of
+  code of each element. A bug of a user becomes a test. Private data is left out of the file.
+  Passes if a session of `examples/mail` gives the same frames in 100 replays
+- [ ] An explorer that uses an app by itself, without a window: large text, right to left, small
+  screens and a slow network. It reports text that is cut, buttons out of reach and panics, each
+  with its line and a recording. It needs the recordings above.
+  Passes if it finds 4 of 5 planted bugs in a minute
+- [ ] The next screen built and drawn while the finger is still down, and shown when it goes up.
+  Building it must have no effect that is seen, and a drag throws it away.
+  Passes if it saves a frame or more from the finger going up to the new screen, on a cheap Android
+  phone
+- [ ] The cost of a frame as a test of the app: a change that makes a screen cost more fails its
+  tests. It counts bytes, layers and draw calls, not time.
+  Passes if it gives the same counts in 100 runs, and catches a cost added on purpose
