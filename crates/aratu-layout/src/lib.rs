@@ -1,16 +1,21 @@
 //! Flexbox layout in whole pixels, over nodes stored in columns, indexed by the caller's slots.
 
+mod arrange;
 mod cutting;
 mod flow;
 mod grid;
+mod rules;
 mod style;
+mod style_ref;
 mod styles;
 #[cfg(test)]
 mod tests;
 mod tree;
 
+pub use arrange::{Arrange, Children, Extent, Inside, Room};
 pub use cutting::Cutting;
 pub use flow::{AvailableWidth, Measure};
 pub use grid::round_height_up;
 pub use style::{Align, Axis, Justify, Length, Lengths, Side, Style};
+pub use style_ref::StyleRef;
 pub use tree::Tree;

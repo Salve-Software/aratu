@@ -1,9 +1,9 @@
 use super::lines::{Item, total_gap};
-use super::{AvailableWidth, Flow, Measure, VERTICAL, clamp_size};
+use super::{AvailableWidth, Flow, VERTICAL, clamp_size};
 use crate::style::{Axis, or_if_nan};
 use crate::tree::{NONE, Node};
 
-impl<C: Measure> Flow<'_, C> {
+impl Flow<'_> {
     fn cached_width(&self, node: usize, room: AvailableWidth, height: f32) -> Option<f32> {
         let Node { answers, looks, .. } = &self.nodes[node];
         let (width, under) = match room {
@@ -36,6 +36,9 @@ impl<C: Measure> Flow<'_, C> {
     }
 
     pub(super) fn content_width(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
+        if self.nodes[node].has_rules {
+            return self.arranged_width(node, room, height);
+        }
         if let Some(width) = self.cached_width(node, room, height) {
             return width;
         }
@@ -68,7 +71,7 @@ impl<C: Measure> Flow<'_, C> {
         width
     }
 
-    fn text_width(&mut self, node: usize, room: AvailableWidth) -> f32 {
+    pub(super) fn text_width(&mut self, node: usize, room: AvailableWidth) -> f32 {
         let room = match room {
             AvailableWidth::Definite(width) => {
                 AvailableWidth::Definite(self.styles.grid.points(width))
@@ -176,6 +179,9 @@ impl<C: Measure> Flow<'_, C> {
     }
 
     pub(super) fn content_height(&mut self, node: usize, width: f32) -> f32 {
+        if self.nodes[node].has_rules {
+            return self.arranged_height(node, width);
+        }
         let heights = &self.nodes[node].answers.heights;
         if let Some([_, height]) = heights.iter().find(|[asked, _]| *asked == width) {
             return *height;

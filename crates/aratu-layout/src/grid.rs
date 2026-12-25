@@ -6,6 +6,8 @@ use std::ops::Deref;
 use crate::style::{Side, or_if_nan};
 use crate::styles::{Common, Rare, Styles};
 
+const ERROR_OF_A_SUM: f32 = 1.0 / 256.0;
+
 // Texts give their height as so many lines, a product that may be a little over a whole number.
 const LESS_ROUNDING_ERROR: f32 = 1.0 - 1.0 / 1_048_576.0;
 
@@ -43,6 +45,28 @@ impl Grid {
 
     pub(crate) fn points(self, pixels: f32) -> f32 {
         pixels / self.scale
+    }
+
+    pub(crate) fn scale(self) -> f32 {
+        self.scale
+    }
+
+    pub(crate) fn round_half_up(self, points: f32) -> f32 {
+        (points * self.scale + 0.5 + ERROR_OF_A_SUM).floor()
+    }
+
+    pub(crate) fn round_up(self, points: f32) -> f32 {
+        (points * self.scale - ERROR_OF_A_SUM).ceil()
+    }
+
+    pub(crate) fn snap(self, points: f32) -> f32 {
+        let pixels = points * self.scale;
+        let whole = pixels.round();
+        if (pixels - whole).abs() < ERROR_OF_A_SUM {
+            whole
+        } else {
+            pixels
+        }
     }
 
     pub(crate) fn pixels_that_fit_width(self, points: f32) -> f32 {

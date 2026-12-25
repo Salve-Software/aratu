@@ -1,12 +1,15 @@
 //! Compares random trees with taffy, and a tree after random changes with one built from scratch.
 
+mod arranged;
 mod plans;
 mod taffy;
 
+use std::rc::Rc;
+
 use self::taffy::{are_near, both_places, differ};
 use crate::grid::Grid;
-use crate::{AvailableWidth, Axis, Length, Measure, Side, Style, Tree};
-use plans::{FEATURES, Grower, NOT_IN_TAFFY, Plan, count, format_plan, nodes, shrink};
+use crate::{Arrange, AvailableWidth, Axis, Length, Measure, Side, Style, Tree};
+use plans::{FEATURES, Grower, NOT_IN_TAFFY, Plan, count, format_plan, nodes, rules_of, shrink};
 
 const LINE: f32 = 10.0;
 const SPACE: f32 = 4.0;
@@ -72,6 +75,9 @@ impl LiveTree {
         self.words.of[plan.node].clone_from(&plan.words);
         self.tree
             .insert(plan.node, plan.style, !plan.words.is_empty());
+        if let Some(rules) = rules_of(plan) {
+            self.tree.arrange(plan.node, Some(rules));
+        }
         let children = plan.children.iter_mut().map(|child| self.plant(child));
         let children: Vec<usize> = children.collect();
         match children[..] {
@@ -169,8 +175,7 @@ fn a_tree_that_changed_is_laid_out_as_a_new_one() {
 }
 
 // The one that changes was measured for the box around it, which is in a tree apart, and not placed.
-#[test]
-fn a_box_that_was_only_measured_is_measured_again_once_it_changes() {
+fn width_of_a_box_that_was_only_measured(rules: Option<&Rc<dyn Arrange>>) -> f32 {
     let row = Style::new(Axis::Horizontal);
     let sized = |width: f32| {
         let mut style = row;
@@ -181,6 +186,7 @@ fn a_box_that_was_only_measured_is_measured_again_once_it_changes() {
     let [root, around, inside, group, content, apart] = [0, 1, 2, 3, 4, 5];
     for node in [root, around, inside, group, apart] {
         tree.insert(node, row, false);
+        tree.arrange(node, rules.cloned());
     }
     tree.insert(content, sized(100.0), false);
     let compute = |tree: &mut Tree| tree.compute(root, [300.0, 400.0], 1.0, &mut ());
@@ -197,7 +203,14 @@ fn a_box_that_was_only_measured_is_measured_again_once_it_changes() {
     tree.detach(group);
     tree.append(root, group);
     compute(&mut tree);
-    assert_eq!(tree.rect(group)[2], 20.0);
+    tree.rect(group)[2]
+}
+
+#[test]
+fn a_box_that_was_only_measured_is_measured_again_once_it_changes() {
+    let rules = arranged::rules();
+    assert_eq!(width_of_a_box_that_was_only_measured(None), 20.0);
+    assert_eq!(width_of_a_box_that_was_only_measured(Some(&rules)), 20.0);
 }
 
 #[test]

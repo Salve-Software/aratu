@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
+use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::style::{Align, Axis, Justify, or_if_nan};
 use crate::styles::Margins;
@@ -81,7 +81,7 @@ pub(super) fn total_gap(items: usize, gap: f32) -> f32 {
     gap * items.saturating_sub(1) as f32
 }
 
-impl<C: Measure> Flow<'_, C> {
+impl Flow<'_> {
     pub(super) fn push_flow_items(
         &mut self,
         node: usize,

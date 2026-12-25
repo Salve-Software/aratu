@@ -1,12 +1,17 @@
 //! Copies of a part of a tree.
 
-use crate::Tree;
+use std::rc::Rc;
+
 use crate::styles::{Common, Rare};
 use crate::tree::{NONE, Node};
+use crate::{Arrange, Tree};
 
-/// Nodes with their links and their styles, each before those that are in it, to be planted in a
-/// tree as many times as wanted.
-pub struct Cutting(Vec<Cut>);
+/// Nodes with their links, their styles and their rules, each before those that are in it, to be
+/// planted in a tree as many times as wanted.
+pub struct Cutting {
+    cuts: Vec<Cut>,
+    rules: Vec<(usize, Rc<dyn Arrange>)>,
+}
 
 struct Cut {
     node: Node,
@@ -16,11 +21,11 @@ struct Cut {
 
 impl Cutting {
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.cuts.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.cuts.is_empty()
     }
 }
 
@@ -67,16 +72,27 @@ impl Tree {
                 common,
             }
         });
-        Cutting(cuts.collect())
+        let rules = order.iter().enumerate().filter_map(|(place, node)| {
+            let rules = self.rules.get(*node)?;
+            Some((place, rules.clone()))
+        });
+        Cutting {
+            cuts: cuts.collect(),
+            rules: rules.collect(),
+        }
     }
 
     /// Makes the nodes of a cutting again, in the slots from `at` on.
     pub fn plant(&mut self, cutting: &Cutting, at: usize) {
         self.reach(at + cutting.len());
-        for (place, cut) in cutting.0.iter().enumerate() {
+        for (place, cut) in cutting.cuts.iter().enumerate() {
             self.nodes[at + place] = cut.node.with_links(|link| link + at as u32);
             self.styles.copy(at + place, cut.common, cut.rare);
         }
+        for (place, rules) in &cutting.rules {
+            self.arrange(at + place, Some(rules.clone()));
+        }
+        (at..at + cutting.len()).for_each(|node| self.note_parts(node));
     }
 }
 

@@ -1,9 +1,11 @@
 //! Random trees, and how to shrink one that fails.
 
 use std::fmt::Write;
+use std::rc::Rc;
 
 use super::LiveTree;
-use crate::{Align, Axis, Justify, Length, Side, Style};
+use super::arranged::rules;
+use crate::{Align, Arrange, Axis, Justify, Length, Side, Style};
 
 const SIDES: [Side; 15] = [
     Side::Width,
@@ -29,6 +31,7 @@ pub(super) struct Plan {
     pub(super) words: Vec<f32>,
     pub(super) children: Vec<Plan>,
     pub(super) node: usize,
+    pub(super) arranged: bool,
 }
 
 pub(super) struct Random(u32);
@@ -134,6 +137,9 @@ impl Grower {
             style.grow = self.random.pick(&[0.0, 0.0, 0.0, 1.0, 2.0]);
             style.shrink = self.random.pick(&[0.0, 1.0, 1.0, 1.0, 3.0]);
         }
+        if self.has("grow", 4) {
+            style.grow = self.random.pick(&[1.0, 2.0]);
+        }
         style.wraps = self.has("wrap", 3) && style.direction == Axis::Horizontal;
         style.wraps |= self.has("piles", 4) && style.direction == Axis::Vertical;
         if self.has("ratio", 5) {
@@ -161,6 +167,8 @@ impl Grower {
         if self.has("scroll", 8) {
             style.scrolls = Some(style.direction);
         }
+        plan.arranged = self.has("rules", 2);
+        let style = &mut plan.style;
         style.absolute = self.has("apart", 6);
         if style.absolute || self.has("moved", 8) {
             for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
@@ -235,8 +243,15 @@ impl Grower {
                 live.tree.mark_dirty(node);
             }
             2 => {
-                it.style = self.grow(0).style;
+                let Plan {
+                    style, arranged, ..
+                } = self.grow(0);
+                it.style = style;
                 live.tree.restyle(node, it.style);
+                if it.arranged != arranged && it.words.is_empty() {
+                    it.arranged = arranged;
+                    live.tree.arrange(node, rules_of(it));
+                }
             }
             3 if it.words.is_empty() => {
                 let mut child = self.grow(1);
@@ -266,6 +281,11 @@ impl Grower {
             _ => {}
         }
     }
+}
+
+pub(super) fn rules_of(plan: &Plan) -> Option<Rc<dyn Arrange>> {
+    let has_rules = plan.arranged && plan.words.is_empty();
+    has_rules.then(rules)
 }
 
 fn with_node(plan: &mut Plan, node: usize) -> &mut Plan {
@@ -365,8 +385,9 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     out += &lengths.concat();
     let _ = writeln!(
         out,
-        " reversed={} padding={:?} gaps={:?} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
+        " arranged={} reversed={} padding={:?} gaps={:?} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
          absolute={} hidden={} {:?}",
+        plan.arranged,
         style.reversed,
         style.padding,
         style.gaps,

@@ -1,8 +1,10 @@
 use std::collections::BinaryHeap;
 
+use crate::flow::arranged::Arranged;
 use crate::flow::lines::{Item, Line};
 use crate::flow::{AvailableWidth, Flow, Measure};
 use crate::grid::Grid;
+use crate::rules::Rules;
 use crate::style::Style;
 use crate::styles::Styles;
 
@@ -47,6 +49,7 @@ pub(crate) struct Node {
     pub place: [f32; 4],
     pub answers: MeasureCache,
     pub measured: bool,
+    pub has_rules: bool,
     pub looks: bool,
     pub definite: bool,
     pub fresh: bool,
@@ -64,6 +67,7 @@ impl Node {
         place: [0.0; 4],
         answers: MeasureCache::NONE,
         measured: false,
+        has_rules: false,
         looks: false,
         definite: false,
         fresh: true,
@@ -82,6 +86,8 @@ impl Node {
 pub struct Tree {
     pub(crate) nodes: Vec<Node>,
     pub(crate) styles: Styles,
+    pub(crate) rules: Rules,
+    pub(crate) arranged: Arranged,
     items: Vec<Item>,
     lines: Vec<Line>,
     changed: Vec<u32>,
@@ -101,8 +107,9 @@ impl Tree {
             measured,
             ..Node::NEW
         };
-        if let Some(slot) = self.nodes.get_mut(node) {
-            *slot = new;
+        if node < self.nodes.len() {
+            self.drop_node_from_rules(node);
+            self.nodes[node] = new;
         } else {
             self.nodes.resize(node, Node::NEW);
             self.nodes.push(new);
@@ -120,11 +127,14 @@ impl Tree {
 
     /// Drops every slot from `len` on, and frees their memory.
     pub fn truncate(&mut self, len: usize) {
+        (len..self.nodes.len()).for_each(|node| self.drop_rules(node));
         self.nodes.truncate(len);
         self.nodes.shrink_to_fit();
         self.styles.truncate(len);
         self.changed.shrink_to_fit();
         (self.items, self.lines, self.settled) = (Vec::new(), Vec::new(), Vec::new());
+        self.rules.truncate(len);
+        self.arranged.truncate(len);
         self.climbing = BinaryHeap::new();
     }
 
@@ -188,11 +198,19 @@ impl Tree {
 
     /// Returns the bytes allocated.
     pub fn bytes(&self) -> usize {
-        self.nodes.capacity() * size_of::<Node>() + self.styles.bytes()
+        self.nodes.capacity() * size_of::<Node>()
+            + self.styles.bytes()
+            + self.rules.bytes()
+            + self.arranged.bytes()
     }
 
     pub fn restyle(&mut self, node: usize, style: Style) {
+        let turns = self.styles.common(node).direction != style.direction;
         self.styles.set(node, &style);
+        if turns {
+            self.note_turn(node);
+        }
+        self.note_parts(node);
         self.mark_dirty(node);
         self.mark_parent(node);
     }
@@ -229,6 +247,7 @@ impl Tree {
     // One that was laid out keeps its place in a parent that was not, until that one is. A hidden
     // one never is.
     fn note_stray(&mut self, child: usize, parent: usize) {
+        self.note_parts(child);
         if self.nodes[parent].fresh && !self.nodes[child].fresh {
             self.strays.push(child as u32);
         }
@@ -253,6 +272,7 @@ impl Tree {
             }
             child = node.next;
         }
+        self.note_parts_of_children(parent);
     }
 
     /// Removes a node from its parent, or from those that it is linked to, keeping its children.
@@ -297,6 +317,7 @@ impl Tree {
 
     /// Clears the slot of a detached node.
     pub fn remove(&mut self, node: usize) {
+        self.drop_node_from_rules(node);
         self.nodes[node] = Node::NEW;
         self.styles.clear(node);
     }
@@ -310,7 +331,7 @@ impl Tree {
         }
     }
 
-    fn mark_parent(&mut self, node: usize) {
+    pub(crate) fn mark_parent(&mut self, node: usize) {
         let parent = self.nodes[node].parent;
         if parent != NONE {
             self.mark_dirty(parent as usize);
@@ -334,7 +355,7 @@ impl Tree {
         root: usize,
         window: [f32; 2],
         scale: f32,
-        contents: &mut impl Measure,
+        contents: &mut dyn Measure,
     ) {
         self.compute_on(Grid::new(scale), root, window, contents);
     }
@@ -345,6 +366,7 @@ impl Tree {
             (node.place, node.answers) = ([0.0; 4], MeasureCache::NONE);
             (node.fresh, node.unplaced, node.looks) = (true, true, false);
         }
+        self.arranged.forget_all();
     }
 
     pub(crate) fn compute_on(
@@ -352,10 +374,13 @@ impl Tree {
         grid: Grid,
         root: usize,
         window: [f32; 2],
-        contents: &mut impl Measure,
+        contents: &mut dyn Measure,
     ) {
         if self.styles.grid != grid {
             self.start_again(grid);
+        }
+        if !self.rules.is_empty() {
+            self.arranged.reach(self.nodes.len());
         }
         let mut changed = std::mem::take(&mut self.changed);
         let mut climbing = std::mem::take(&mut self.climbing);
@@ -369,11 +394,12 @@ impl Tree {
         let mut flow = Flow {
             nodes: &mut self.nodes,
             styles: &self.styles,
+            rules: &self.rules,
+            arranged: &mut self.arranged,
             items: &mut self.items,
             lines: &mut self.lines,
             contents,
         };
-        self.strays.retain(|stray| flow.is_still_a_stray(*stray));
         while let Some((depth, node)) = climbing.pop() {
             let it = &mut flow.nodes[node as usize];
             if !std::mem::take(&mut it.queued) {
@@ -395,6 +421,7 @@ impl Tree {
         while let Some(node) = settled.pop() {
             flow.relayout(node as usize);
         }
+        (self.strays).retain(|stray| flow.is_still_a_stray(*stray, root));
         (self.changed, self.climbing, self.settled) = (changed, climbing, settled);
     }
 }

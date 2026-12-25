@@ -214,6 +214,28 @@ impl Styles {
         PixelStyle::new(&self.common[node], self)
     }
 
+    pub(crate) fn is_flexible(&self, node: usize) -> bool {
+        let common = self.common(node);
+        let has_basis = |rare: &Rare| !rare.lengths[Side::Basis as usize - SIZES].is_nan();
+        common.grow > 0.0 || common.shrink > 0.0 || self.rare_of(common).is_some_and(has_basis)
+    }
+
+    // Whether a node says a length as a fraction, or a ratio.
+    pub(crate) fn has_parts(&self, node: usize) -> bool {
+        let common = self.common(node);
+        let is_part = |rare: &Rare| rare.fractions != 0 || rare.ratio > 0.0;
+        common.size_fractions != 0 || self.rare_of(common).is_some_and(is_part)
+    }
+
+    pub(crate) fn has_most(&self, node: usize) -> bool {
+        let rare = self.rare_of(self.common(node));
+        rare.is_some_and(|rare| {
+            let most =
+                &rare.lengths[Side::MaxWidth as usize - SIZES..=Side::MaxHeight as usize - SIZES];
+            most.iter().any(|side| !side.is_nan())
+        })
+    }
+
     pub(crate) fn rare_of(&self, common: &Common) -> Option<&Rare> {
         if common.rare == NONE {
             return None;

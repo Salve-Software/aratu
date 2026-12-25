@@ -1,11 +1,14 @@
 use super::lines::EPSILON;
-use super::{Flow, Measure, VERTICAL};
+use super::{Flow, VERTICAL};
 use crate::style::{Align, Axis};
 use crate::tree::NONE;
 
-impl<C: Measure> Flow<'_, C> {
+impl Flow<'_> {
     pub(super) fn baseline_of(&mut self, node: usize, size: [f32; 2], definite: bool) -> f32 {
         let style = self.style(node);
+        if self.nodes[node].has_rules {
+            return self.baseline_of_arranged(node, size, definite);
+        }
         self.nodes[node].answers.lost = true;
         let rise = if self.nodes[node].measured {
             let height = (size[1] - style.padding_size()[1]).max(0.0);

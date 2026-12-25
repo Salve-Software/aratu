@@ -1,5 +1,5 @@
 use super::lines::{EPSILON, Line, justify_offsets, total_gap};
-use super::{AvailableWidth, Flow, HORIZONTAL, Measure, VERTICAL, clamp_size};
+use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::style::{Align, Axis, Justify, or_if_nan};
 use crate::tree::{MeasureCache, NONE};
@@ -114,8 +114,12 @@ impl InsetArea {
     }
 }
 
-impl<C: Measure> Flow<'_, C> {
+impl Flow<'_> {
     pub(super) fn place_node(&mut self, node: usize, at: [f32; 2], size: [f32; 2], definite: bool) {
+        if self.nodes[node].has_rules {
+            let room = self.room_of(size, definite);
+            return self.place_arranged(node, at, size, room);
+        }
         let it = &mut self.nodes[node];
         let is_same = it.place[2..] == size && it.definite == definite && !it.fresh;
         it.place = [at[0], at[1], size[0], size[1]];
@@ -310,25 +314,31 @@ impl<C: Measure> Flow<'_, C> {
         self.place_node(child, at, size, definite);
     }
 
-    pub(crate) fn is_still_a_stray(&mut self, node: u32) -> bool {
+    // Asked after a layout from `root`, which places all but what is hidden or left out by rules.
+    pub(crate) fn is_still_a_stray(&mut self, node: u32, root: usize) -> bool {
         let it = self.nodes.get(node as usize).filter(|it| !it.fresh);
-        let Some(parent) = it.map(|it| it.parent).filter(|parent| *parent != NONE) else {
+        let parent = it.map_or(NONE, |it| it.parent);
+        if parent == NONE || !self.nodes[parent as usize].fresh {
             return false;
-        };
-        let mut above = parent;
-        while above != NONE && !self.styles.common(above as usize).hidden {
-            above = self.nodes[above as usize].parent;
         }
-        if above != NONE {
+        let mut above = parent as usize;
+        while self.nodes[above].parent != NONE && !self.styles.common(above).hidden {
+            above = self.nodes[above].parent as usize;
+        }
+        let has_no_place = above == root || self.styles.common(above).hidden;
+        if has_no_place {
             self.collapse(node as usize);
         }
-        above == NONE && self.nodes[parent as usize].fresh
+        !has_no_place
     }
 
     pub(super) fn collapse(&mut self, node: usize) {
         let it = &mut self.nodes[node];
         if it.has_nothing_to_forget() {
             return;
+        }
+        if it.has_rules {
+            self.arranged.forget(self.rules.place(node));
         }
         (it.fresh, it.unplaced, it.looks) = (true, true, false);
         (it.place, it.answers) = ([0.0; 4], MeasureCache::NONE);

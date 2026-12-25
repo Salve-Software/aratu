@@ -1,15 +1,18 @@
 //! Flexbox layout: sizes are measured from the content up, and positions assigned from the root
 //! down.
 
+pub(crate) mod arranged;
 mod baselines;
 pub(crate) mod lines;
 mod placing;
 mod sizes;
 
 use crate::grid::PixelStyle;
+use crate::rules::Rules;
 use crate::style::{Axis, Style};
 use crate::styles::{Common, Styles};
 use crate::tree::{MeasureCache, NONE, Node};
+use arranged::Arranged;
 use lines::{Item, Line};
 
 const HORIZONTAL: usize = Axis::Horizontal as usize;
@@ -30,12 +33,14 @@ pub trait Measure {
     fn baseline(&mut self, node: usize, height: f32) -> f32;
 }
 
-pub(crate) struct Flow<'a, C> {
+pub(crate) struct Flow<'a> {
     pub nodes: &'a mut [Node],
     pub styles: &'a Styles,
+    pub rules: &'a Rules,
+    pub arranged: &'a mut Arranged,
     pub items: &'a mut Vec<Item>,
     pub lines: &'a mut Vec<Line>,
-    pub contents: &'a mut C,
+    pub contents: &'a mut dyn Measure,
 }
 
 fn clamp_size(size: f32, least: f32, most: f32) -> f32 {
@@ -46,7 +51,7 @@ fn clamp_size(size: f32, least: f32, most: f32) -> f32 {
     }
 }
 
-impl<'a, C: Measure> Flow<'a, C> {
+impl<'a> Flow<'a> {
     fn style(&self, node: usize) -> PixelStyle<'a> {
         self.styles.of(node)
     }
@@ -87,11 +92,18 @@ impl<'a, C: Measure> Flow<'a, C> {
         let it = &self.nodes[node];
         if it.unplaced && !it.fresh {
             let [x, y, width, height] = it.place;
+            if it.has_rules {
+                let room = self.placed_in(node);
+                return self.place_arranged(node, [x, y], [width, height], room);
+            }
             self.place_node(node, [x, y], [width, height], it.definite);
         }
     }
 
     pub(crate) fn is_same_size(&mut self, node: usize) -> bool {
+        if self.nodes[node].has_rules {
+            return self.is_arranged_the_same(node);
+        }
         let it = &mut self.nodes[node];
         let old = std::mem::replace(&mut it.answers, MeasureCache::NONE);
         let looked = std::mem::take(&mut it.looks);
