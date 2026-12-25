@@ -88,6 +88,7 @@ impl Random {
             is_tapped: self.below(8) == 0,
             is_loud: self.below(4) == 0,
             is_whole: self.below(3) == 0,
+            clips: self.below(6) == 0,
             spring: match self.below(10) {
                 0 | 1 if self.has_springs => Some(Way::Own),
                 2 if self.has_springs => Some(Way::Shared(0)),
@@ -176,7 +177,13 @@ impl Random {
             14..=17 if id > 0 => {
                 let kind = self.pick(it.kind.may_become());
                 let stance = (self.below(3) == 0).then(|| self.stance());
-                Step::Describe(id, kind, new, stance)
+                let shows_its_own = matches!(it.kind, Kind::Gate | Kind::Region);
+                let clips = if shows_its_own {
+                    it.look.clips
+                } else {
+                    new.clips
+                };
+                Step::Describe(id, kind, Look { clips, ..new }, stance)
             }
             _ => {
                 let place = new.place.filter(|_| id > 0);

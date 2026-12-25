@@ -59,6 +59,7 @@ pub(super) struct Look {
     pub(super) is_tapped: bool,
     pub(super) is_loud: bool,
     pub(super) is_whole: bool,
+    pub(super) clips: bool,
     pub(super) spring: Option<Way>,
 }
 
@@ -107,6 +108,7 @@ impl fmt::Debug for Look {
             (self.is_tapped, " tapped"),
             (self.is_loud, " loud"),
             (self.is_whole, " whole"),
+            (self.clips, " clips"),
         ];
         let mut marks = marks.iter().filter(|(is_on, _)| *is_on);
         marks.try_for_each(|(_, mark)| to.write_str(mark))
@@ -248,6 +250,7 @@ impl Plan {
             is_cut,
             is_tapped,
             is_loud,
+            clips,
             spring,
             ..
         } = self.look;
@@ -286,6 +289,9 @@ impl Plan {
         if is_loud {
             element = element.font_size(21.0).max_lines(1);
         }
+        if clips {
+            element = element.clip();
+        }
         let element = element.radius(radius);
         let element = match spring {
             Some(Way::Own) => element.animate_layout(Spring::default()),
@@ -313,7 +319,13 @@ impl Plan {
     }
 
     pub(super) fn may_be_copied(&self) -> bool {
-        let kinds = [Kind::Row, Kind::Column, Kind::Picture, Kind::Text];
+        let kinds = [
+            Kind::Row,
+            Kind::Column,
+            Kind::Scroll,
+            Kind::Picture,
+            Kind::Text,
+        ];
         let mut all = self.all().into_iter();
         all.all(|it| {
             let is_shared = matches!(it.look.spring, Some(Way::Shared(_)));
@@ -406,7 +418,7 @@ impl Plan {
             beside.push(rect);
             whole = whole.union(rect);
         }
-        if self.stance.is_some() || self.kind == Kind::Scroll {
+        if self.stance.is_some() || self.kind == Kind::Scroll || self.look.clips {
             whole = floating.drain(..).fold(whole, Rect::union);
         }
         Some((whole, floating))

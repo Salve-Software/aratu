@@ -220,7 +220,13 @@ pub(crate) fn layers_of(scene: &Scene, name: impl Fn(Node) -> String) -> String 
             let boxes = host.boxes.quads.iter().enumerate();
             let boxes = boxes.filter(|(_, own)| own.is_some_and(|(at, _)| at == *layer));
             let boxes: Vec<_> = boxes.map(|(node, _)| name(node)).collect();
-            format!("layer {} {pane} boxes {}", layer.index(), boxes.join(" "))
+            let (at, boxes) = (layer.index(), boxes.join(" "));
+            let clip = scene[*layer].clip().map(|clip| {
+                let radii = clip.round_corners().map(|round| round.radius);
+                let Rect { x, y, w, h } = clip.rect;
+                ([x, y, w, h], radii.collect::<Vec<_>>())
+            });
+            format!("layer {at} {pane} clip {clip:?} boxes {boxes}")
         });
         let texts = host.labels.of_node.iter().enumerate();
         let texts = texts.filter_map(|(node, label)| {
