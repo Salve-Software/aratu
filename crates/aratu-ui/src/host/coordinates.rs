@@ -1,7 +1,7 @@
 //! The position of the panes in the window, and conversions between their coordinates.
 
 use aratu_layout::Axis;
-use aratu_scene::{Rect, Scene, Transform};
+use aratu_scene::{Rect, Scene, ScrollView, Transform};
 
 use super::nodes::NodeRef;
 use super::panes::Pane;
@@ -33,6 +33,11 @@ impl Host {
             self.note_scale(index);
             let pane = &self.panes[index];
             let corner = self.panes.corner(index);
+            let scroll_view = self.scroll_view_around(index);
+            let stretched = pane.stretched_layers().into_iter().flatten();
+            for layer in pane.layers.iter().chain(stretched) {
+                scene.set_scroll_view(layer, scroll_view);
+            }
             if has_tracks {
                 self.motions.may_retry |= self.place_beside_tracks(scene, pane, corner);
             } else {
@@ -46,6 +51,22 @@ impl Host {
                 thumb.place(scene, pane, viewport, scale);
             }
         }
+    }
+
+    // One whose content all fits takes nothing along.
+    fn scroll_view_around(&self, mut pane: usize) -> Option<ScrollView> {
+        while pane != 0 {
+            let current = &self.panes[pane];
+            let scrolls = current.node.is_some() && !current.only_clips && current.extent > 0.0;
+            if let Some(base) = current.layers.first.filter(|_| scrolls) {
+                return Some(ScrollView {
+                    base,
+                    is_sideways: current.axis == Axis::Horizontal,
+                });
+            }
+            pane = current.parent;
+        }
+        None
     }
 
     fn place_beside_tracks(&self, scene: &mut Scene, pane: &Pane, corner: [f32; 2]) -> bool {

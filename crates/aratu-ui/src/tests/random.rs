@@ -709,6 +709,8 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         let last = &story[story.len().saturating_sub(6)..];
         let when = format!("seed {seed}, round {round}, after {last:?}");
         expect_the_same(&here, &anew, &when, &now);
+        let out = testing::layer_out_of_its_scroll_view(&scene);
+        assert_eq!(out, None, "{when}");
     }
     let acts = [
         "glide",

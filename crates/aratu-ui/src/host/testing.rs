@@ -1,4 +1,4 @@
-use aratu_scene::{Rect, Scene};
+use aratu_scene::{Clip, LayerId, Rect, Scene};
 use aratu_shell::{Key, Modifiers, Pointer};
 
 use super::gestures::drags::DragOutcome;
@@ -121,6 +121,21 @@ pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
             Some([node, around].map(|node| Node(host.node_ref(node))))
         })
     })
+}
+
+pub(crate) fn layer_out_of_its_scroll_view(scene: &Scene) -> Option<LayerId> {
+    let is_out = |layer: &&LayerId| {
+        let Some(view) = scene.scroll_view(**layer) else {
+            return false;
+        };
+        let [own, around] = [**layer, view.base].map(|layer| scene[layer].clip());
+        let is_inside = |around: Clip| {
+            let cut = own.map(|own| (own.rect, own.within(&around).rect));
+            cut.is_some_and(|(own, cut)| (own.w - cut.w).max(own.h - cut.h) < 0.01)
+        };
+        !scene.order().contains(&view.base) || !around.is_some_and(is_inside)
+    };
+    scene.order().iter().find(is_out).copied()
 }
 
 pub(crate) fn view() -> (f32, f32, f32) {

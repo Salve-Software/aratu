@@ -172,6 +172,9 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
         if let Some([inner, outer]) = testing::sunken_box(&scene).map(|pair| pair.map(name)) {
             return Err(there(format!("{inner} is under {outer}")));
         }
+        if let Some(layer) = testing::layer_out_of_its_scroll_view(&scene) {
+            return Err(there(format!("{layer:?} is out of its scroll view")));
+        }
         let painted = live.nodes.iter();
         let painted = painted.map(|(id, node)| (*id, testing::painted_frame(*node)));
         let painted: HashMap<u32, Rect> = painted.collect();

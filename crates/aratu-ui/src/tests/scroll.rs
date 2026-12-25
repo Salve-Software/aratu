@@ -1,10 +1,12 @@
 use std::time::{Duration, Instant};
 
-use aratu_scene::{LayerId, Rect, Scene};
+use aratu_scene::{LayerId, Rect, Scene, ScrollView};
 
 use crate::clock;
 use crate::host::{flush, gestures, indicator, scrolling, testing};
-use crate::{Element, Headless, Rgba, Signal, horizontal_scroll, mount, row, scroll, show, signal};
+use crate::{
+    Element, Headless, Rgba, Signal, column, horizontal_scroll, mount, row, scroll, show, signal,
+};
 
 fn strip(position: Signal<f64>) -> Element {
     horizontal_scroll()
@@ -42,6 +44,37 @@ fn horizontal_scrolling_only_changes_the_layer_offset() {
     );
     assert!(scene.hit_test(110.0, 4.0).is_none());
     assert!(!scrolling::scroll_at(&scene, 110.0, 4.0, 10.0, 0.0));
+}
+
+#[test]
+fn a_layer_tells_which_scroll_view_takes_it_along() {
+    let mut scene = Scene::new();
+    let is_long = signal(true);
+    let box_of = |width: f32, height: f32| {
+        let size = row().width(width).height(height).shrink(0.0);
+        size.background(Rgba::BLACK)
+    };
+    let strip = horizontal_scroll().height(30.0).shrink(0.0);
+    let strip = strip.child(box_of(60.0, 30.0));
+    let strip = strip.child(show(is_long, move || box_of(80.0, 30.0)));
+    let list = scroll().grow(1.0).child(strip).child(box_of(100.0, 400.0));
+    let page = column().fill().child(box_of(100.0, 20.0)).child(list);
+    mount(&mut scene, page, 100.0, 100.0, 1.0);
+    let at = |scene: &Scene, y: f32| scene.hit_test(5.0, y).expect("a box").layer;
+    let [header, strip, below] = [10.0, 30.0, 70.0].map(|y| at(&scene, y));
+    assert_eq!(scene.scroll_view(header), None);
+    let of_list = scene.scroll_view(below);
+    let of_strip = Some(ScrollView {
+        base: strip,
+        is_sideways: true,
+    });
+    assert_eq!(scene.scroll_view(strip), of_strip);
+    let base = of_list.expect("it is in the list").base;
+    assert_eq!(scene[base].placement(), scene[below].placement());
+
+    is_long.set(false);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(scene.scroll_view(strip), of_list, "all of the strip fits");
 }
 
 #[test]
