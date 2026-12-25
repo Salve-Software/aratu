@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -33,6 +33,13 @@ want it in the same event the innermost gets it.
 the element has it, or if something else does, as a list that began to scroll. So a drag may go on
 along with the scrolling, and one that waits for another to fail knows when it did not.
 
+**A finger that stops a list is the list's until it lifts.** Who touches a list that still scrolls
+by itself wants to stop it, and not what happens to be under the finger. So before anyone is told,
+the list stops, and those that hear are told that something else has the finger. Returning `true`
+does not take it, `on_touch` is not called, and nothing is tapped. The list then follows the finger
+from its first point, with no distance to travel first. A drag across the list may still go to what
+is in it, as a row that is swiped.
+
 `Touch::in_window` is where the finger is in the window, for an element that the gesture moves.
 
 ## Alternatives Considered
@@ -45,6 +52,10 @@ along with the scrolling, and one that waits for another to fail knows when it d
   takes what the inner one leaves.
 - **A finger that is given back.** A list would have to start in the middle of a drag, with the
   distance that it missed.
+- **To give the finger that stops a list to who takes it**, as the first version did. A button that
+  sinks as soon as it is touched kept the finger, and the list went on under it.
+- **To tell nobody of that finger**, as Android does. A gesture that counts fingers, or that waits
+  for a second tap, has to know that this one was no part of it.
 - **`on_touch` that takes the finger later.** It gets every point between two frames, for ink
   (ADR-0084), which costs the app a wake for each. Who listens gets one place in each frame, as what
   is dragged does.
@@ -57,6 +68,10 @@ along with the scrolling, and one that waits for another to fail knows when it d
 - An element with the handler is found also where it draws nothing, as with any other gesture.
 - A list that begins to scroll with a move is only told of in the next event, for the elements are
   asked before.
+- UIKit and Android give a list that was stopped every drag that follows, also across it. Here a
+  swipe of a row, or of a carousel in a page, works while the page still slows down.
+- A carousel that is stopped between two pages and let go goes to the nearest. It used to stay
+  there.
 - What is over the app, as a sheet, is not in the page below, and neither are the handles of a
   selection. A finger there is not told to the page.
 - A listener that takes a finger of a pinch ends the pinch, and the other finger may scroll.
@@ -66,4 +81,5 @@ along with the scrolling, and one that waits for another to fail knows when it d
 - [ADR-0045](adr-0045-fingers-pinches-and-an-element-that-enlarges.md),
   [ADR-0084](adr-0084-touches-as-they-come.md),
   [ADR-0087](adr-0087-drags-shared-by-a-list-and-what-is-around-it.md)
-- `crates/aratu-ui/src/host/gestures/listeners.rs`, `crates/aratu-ui/src/tests/touch_listeners.rs`
+- `crates/aratu-ui/src/host/gestures/{drags,listeners}.rs`,
+  `crates/aratu-ui/src/tests/{caught,touch_listeners}.rs`
