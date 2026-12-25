@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use super::plans::{FEATURES, Grower, format_plan, shrink};
 use super::{LiveTree, Plan, are_near, places, seeds};
-use crate::flow::arranged::KEEPS_ANSWERS;
+use crate::flow::arranged::answers::KEEPS_ANSWERS;
 use crate::grid::Grid;
 use crate::{Arrange, Length, Side};
 use line::Line;

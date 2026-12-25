@@ -1,6 +1,6 @@
 use std::collections::BinaryHeap;
 
-use crate::flow::arranged::Arranged;
+use crate::flow::arranged::answers::Arranged;
 use crate::flow::lines::{Item, Line};
 use crate::flow::{AvailableWidth, Flow, Measure};
 use crate::grid::Grid;

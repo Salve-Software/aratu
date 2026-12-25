@@ -12,7 +12,7 @@ use crate::rules::Rules;
 use crate::style::{Axis, Style};
 use crate::styles::{Common, Styles};
 use crate::tree::{MeasureCache, NONE, Node};
-use arranged::Arranged;
+use arranged::answers::Arranged;
 use lines::{Item, Line};
 
 const HORIZONTAL: usize = Axis::Horizontal as usize;
