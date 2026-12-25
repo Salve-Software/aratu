@@ -125,6 +125,35 @@ fn letters_that_snap_are_whole_pixels_apart_at_each_scale() {
 }
 
 #[test]
+fn a_text_of_optimal_lines_has_room_for_all_of_them() {
+    let words = "The crabs climb the roots of the mangroves when the tide comes in";
+    let shown_in = |width: f32| {
+        let lines = column().width(width).align(Align::Start);
+        let lines = lines.child(
+            text(words)
+                .font_size(16.0)
+                .line_height(20.0)
+                .optimal_line_breaks(),
+        );
+        Headless::new(900.0, 400.0, 2.0, in_a_column(vec![lines]))
+    };
+    let whole = shown_in(900.0).elements()[0].frame[2];
+    for width in (90..400).step_by(7).map(|width| width as f32) {
+        let app = shown_in(width);
+        let [_, top, wide, tall] = app.elements()[0].frame;
+        assert!((wide - whole.min(width)).abs() < 0.51, "{wide} in {width}");
+        let layers = app.scene().layers().iter();
+        let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
+        let bottom = letters.fold(0.0, |bottom, rect| f32::max(bottom, rect.y + rect.h));
+        let last_row = top + tall - 20.0..top + tall + 0.1;
+        assert!(
+            last_row.contains(&bottom),
+            "{bottom} in {last_row:?}, {width}"
+        );
+    }
+}
+
+#[test]
 fn letters_in_the_middle_of_an_element_stay_on_the_baseline_of_their_row() {
     let line = || {
         let tall = letter(TextAlign::Center).height(60.0);

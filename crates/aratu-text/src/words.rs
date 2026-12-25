@@ -10,6 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::fonts::Fonts;
 use crate::fonts::fallback::{is_invisible, script_of};
 use crate::fonts::shaping::{ShapedGlyph, ShapingRun};
+use crate::lines::optimal::Break;
 use crate::pixel_grid::PixelGrid;
 use crate::row_box::Reach;
 use crate::style::FontStyle;
@@ -99,6 +100,7 @@ pub(crate) struct Shaper<'a> {
     pub tracking: f32,
     pub letter_spacing: f32,
     pub space: Option<Glyph>,
+    pub breaks: &'a mut Vec<Break>,
     pub misses_glyphs: bool,
     pub reach_of_fallbacks: Reach,
 }

@@ -3,6 +3,7 @@
 
 mod build;
 mod carets;
+pub(crate) mod optimal;
 pub(crate) mod placement;
 pub(crate) mod shaped_row;
 mod update;
@@ -13,6 +14,7 @@ use std::ops::Range;
 use aratu_scene::RareVec;
 use smallvec::SmallVec;
 
+use crate::LineBreaks;
 use crate::pixel_grid::{self, PixelGrid};
 use crate::row_box::Reach;
 use wrap::{LimitRange, Measurement};
@@ -136,6 +138,7 @@ pub(crate) struct Lines {
     widest_word: f32,
     has_plain_endings: bool,
     snaps_letters: bool,
+    line_breaks: LineBreaks,
     measured: [Option<Measurement>; 2],
 }
 
@@ -158,6 +161,11 @@ impl Lines {
     #[cfg(test)]
     pub(crate) fn same_rows(&self, other: &Self) -> bool {
         self.rows == other.rows
+    }
+
+    #[cfg(test)]
+    pub(crate) fn row_starts(&self) -> impl Iterator<Item = usize> + '_ {
+        self.rows.iter().map(|row| row.start as usize)
     }
 
     #[cfg(test)]
@@ -189,7 +197,7 @@ impl Lines {
     }
 
     pub(crate) fn width(&self) -> f32 {
-        wrap::widest(&self.rows)
+        self.width_in(self.limit, wrap::widest(&self.rows))
     }
 
     fn grid(&self) -> PixelGrid {
@@ -201,6 +209,14 @@ impl Lines {
             pixel_grid::widen(limit)
         } else {
             limit
+        }
+    }
+
+    // Other rows might be better in less room, so rows chosen together take all that there is.
+    fn width_in(&self, limit: f32, widest: f32) -> f32 {
+        match self.line_breaks {
+            LineBreaks::Greedy => widest,
+            LineBreaks::Optimal => self.unwrapped_width.min(limit),
         }
     }
 

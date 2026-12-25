@@ -4,6 +4,7 @@ use aratu_fonts::FontFamily;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::fonts::{FontRequest, Fonts};
+use crate::lines::optimal::Break;
 use crate::lines::shaped_row::ShapedRow;
 use crate::paragraph::Content;
 use crate::pixel_grid::PixelGrid;
@@ -17,6 +18,7 @@ pub(crate) struct Typesetter {
     pub(crate) styles: Vec<FontStyle>,
     pub(crate) words: WordCache,
     pub(crate) scale: f32,
+    breaks: Vec<Break>,
     row: ShapedRow,
 }
 
@@ -28,6 +30,7 @@ impl Typesetter {
             styles: Vec::new(),
             words: WordCache::default(),
             scale: 1.0,
+            breaks: Vec::new(),
             row: ShapedRow::default(),
         }
     }
@@ -140,6 +143,7 @@ impl Typesetter {
             grid: PixelGrid::new(style.size, self.scale, style.snaps_letters),
             letter_spacing: style.letter_spacing_ems(),
             space: None,
+            breaks: &mut self.breaks,
             misses_glyphs: false,
             reach_of_fallbacks: Reach::default(),
         };

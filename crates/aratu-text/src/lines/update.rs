@@ -45,6 +45,7 @@ impl Lines {
             size: self.size,
             scale: self.scale,
             snaps_letters: self.snaps_letters,
+            line_breaks: self.line_breaks,
             ..Self::default()
         };
         fresh.add_lines(bytes.start..grown.apply(bytes.end), shaper);

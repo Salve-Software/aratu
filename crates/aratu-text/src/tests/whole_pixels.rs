@@ -2,7 +2,7 @@
 
 use aratu_scene::Scene;
 
-use super::{SNAPPED, STYLE, emitted, inks_at, mask, with_every_font};
+use super::{AS_TEXT_VIEW, SNAPPED, STYLE, emitted, inks_at, mask, with_every_font};
 use crate::{Align, TextStyle, TextSystem};
 
 const PHONE_SCALE: f32 = 2.625;
@@ -113,7 +113,10 @@ fn letters_are_drawn_where_their_carets_are() {
 fn rows_at_the_end_and_in_the_middle_start_at_a_whole_pixel() {
     let mut system = on_a_phone();
     for align in [Align::Center, Align::End] {
-        let style = TextStyle { align, ..SNAPPED };
+        let style = TextStyle {
+            align,
+            ..AS_TEXT_VIEW
+        };
         let mut paragraph = system.paragraph("Tower and AVATAR, WiFi and LTV", style);
         for pixels in 200..260 {
             system.set_width(&mut paragraph, Some(pixels as f32 / PHONE_SCALE));

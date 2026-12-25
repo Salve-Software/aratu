@@ -39,6 +39,16 @@ impl Align {
     }
 }
 
+/// Which words go in each line of a text that is wider than its room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineBreaks {
+    /// All that fit, one line after the other.
+    #[default]
+    Greedy,
+    /// Those that leave the least room in the lines of a paragraph, as a `TextView` breaks them.
+    Optimal,
+}
+
 /// The style of a text. `family` and `line_height` are otherwise the default font and its own height.
 /// `line_align` places letters in a taller row, and `vertical_align` rows in a taller box.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +66,7 @@ pub struct TextStyle {
     pub snaps_to_last_line: bool,
     /// Has letters start at whole pixels and be as wide as some, as a `TextView` does.
     pub snaps_letters: bool,
+    pub line_breaks: LineBreaks,
     pub max_lines: Option<u32>,
     pub letter_spacing: f32,
     pub tabular: bool,
@@ -75,6 +86,7 @@ impl TextStyle {
             vertical_align: Align::Start,
             snaps_to_last_line: false,
             snaps_letters: false,
+            line_breaks: LineBreaks::Greedy,
             max_lines: None,
             letter_spacing: 0.0,
             tabular: false,

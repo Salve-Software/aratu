@@ -2,7 +2,7 @@
 
 use aratu_layout::Axis;
 use aratu_scene::Rgba;
-use aratu_text::{Align as TextAlign, FontFamily, Icon, TextStyle, Weight};
+use aratu_text::{Align as TextAlign, FontFamily, Icon, LineBreaks, TextStyle, Weight};
 
 use super::props::{IntoProp, Prop};
 use super::{Element, flex};
@@ -35,6 +35,7 @@ pub(crate) struct TypefaceSpec {
     pub(crate) vertical_align: TextAlign,
     pub(crate) snaps_to_last_line: bool,
     pub(crate) snaps_letters: bool,
+    pub(crate) line_breaks: LineBreaks,
     pub(crate) tint: Option<Prop<Rgba>>,
 }
 
@@ -53,6 +54,7 @@ impl TextSpec {
             vertical_align: face.map_or(TextAlign::Start, |face| face.vertical_align),
             snaps_to_last_line: face.is_some_and(|face| face.snaps_to_last_line),
             snaps_letters: face.is_some_and(|face| face.snaps_letters),
+            line_breaks: face.map_or(LineBreaks::Greedy, |face| face.line_breaks),
             max_lines: self.max_lines,
             letter_spacing: face.map_or(0.0, |face| face.letter_spacing),
             tabular: face.is_some_and(|face| face.tabular),
@@ -182,6 +184,12 @@ impl Element {
     /// pixels too, closer to where their font has them.
     pub fn snap_letters(self) -> Self {
         self.update_typeface(|face| face.snaps_letters = true)
+    }
+
+    /// Chooses the lines of a paragraph together, for them to end near each other. A `TextView`
+    /// does it. By default each line takes all the words that fit in it.
+    pub fn optimal_line_breaks(self) -> Self {
+        self.update_typeface(|face| face.line_breaks = LineBreaks::Optimal)
     }
 
     /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.

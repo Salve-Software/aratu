@@ -4,6 +4,11 @@ use std::ops::Range;
 
 use aratu_fonts::FindBreaks;
 
+const HYPHENS: &[char] = &[
+    '-', '\u{ad}', '\u{58a}', '\u{5be}', '\u{1400}', '\u{2010}', '\u{2013}', '\u{2027}',
+    '\u{2e17}', '\u{2e40}',
+];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Segment {
     pub start: usize,
@@ -138,6 +143,23 @@ fn plain_segments(line: &str, mut each: impl FnMut(Segment)) {
             blank_start: blank,
             end: line.len(),
         });
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct HyphenJoiner {
+    start: Option<usize>,
+}
+
+impl HyphenJoiner {
+    pub(crate) fn join(&mut self, line: &str, segment: Segment) -> Option<Segment> {
+        let start = self.start.take().unwrap_or(segment.start);
+        let ends_in_hyphen = line[start..segment.end].ends_with(HYPHENS);
+        if ends_in_hyphen && segment.end < line.len() {
+            self.start = Some(start);
+            return None;
+        }
+        Some(Segment { start, ..segment })
     }
 }
 

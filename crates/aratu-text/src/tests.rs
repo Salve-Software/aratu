@@ -6,6 +6,7 @@ mod families;
 mod fonts;
 mod glyphs;
 mod icons;
+mod optimal;
 #[cfg(target_os = "macos")]
 mod rows;
 mod spans;
@@ -18,7 +19,7 @@ mod wrap;
 use aratu_fonts::Platform;
 use aratu_scene::{GlyphStyle, Rect, Rgba, Scene};
 
-use crate::{Align, Ink, Paragraph, TextStyle, TextSystem, Weight};
+use crate::{Align, Ink, LineBreaks, Paragraph, TextStyle, TextSystem, Weight};
 
 fn mask(ink: Ink) -> GlyphStyle {
     match ink {
@@ -39,6 +40,7 @@ const STYLE: TextStyle = TextStyle {
     vertical_align: Align::Start,
     snaps_to_last_line: false,
     snaps_letters: false,
+    line_breaks: LineBreaks::Greedy,
     max_lines: None,
     letter_spacing: 0.0,
     tabular: false,
@@ -47,6 +49,11 @@ const STYLE: TextStyle = TextStyle {
 const SNAPPED: TextStyle = TextStyle {
     snaps_letters: true,
     ..STYLE
+};
+
+const AS_TEXT_VIEW: TextStyle = TextStyle {
+    line_breaks: LineBreaks::Optimal,
+    ..SNAPPED
 };
 
 fn inks(system: &mut TextSystem, paragraph: &Paragraph, scene: &mut Scene) -> Vec<(Rect, Ink)> {

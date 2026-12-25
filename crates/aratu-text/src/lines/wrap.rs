@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use super::shaped_row::clusters;
 use super::{Line, Lines, Row, Rows, Word};
+use crate::LineBreaks;
 use crate::words::Shaper;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -23,6 +24,13 @@ impl Default for LimitRange {
 }
 
 impl LimitRange {
+    pub(super) fn only(limit: f32) -> Self {
+        Self {
+            from: limit,
+            to: limit.next_up(),
+        }
+    }
+
     pub(super) fn contains(self, limit: f32) -> bool {
         (self.from..self.to).contains(&limit)
     }
@@ -70,15 +78,15 @@ pub(super) fn widest(rows: &[Row]) -> f32 {
     rows.iter().fold(0.0, |widest, row| widest.max(row.width))
 }
 
-#[derive(Clone, Copy)]
-struct Place {
-    byte: u32,
-    word: u32,
-    skipped: u32,
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Place {
+    pub(super) byte: u32,
+    pub(super) word: u32,
+    pub(super) skipped: u32,
 }
 
 impl Place {
-    fn after(self, word: Word) -> Self {
+    pub(super) fn after(self, word: Word) -> Self {
         Self {
             byte: self.byte - self.skipped + word.bytes(),
             word: self.word + 1,
@@ -158,17 +166,18 @@ impl Lines {
     }
 
     pub(crate) fn known_size_at(&self, width: Option<f32>) -> Option<(f32, usize)> {
-        let limit = self.widened(limit_for(width));
+        let room = limit_for(width);
+        let limit = self.widened(room);
         let is_cut = (self.max_lines).is_some_and(|most| self.lines.len() > most.max(1) as usize);
         if self.unwrapped_width <= limit && !is_cut {
             return Some((self.unwrapped_width, self.lines.len()));
         }
         if self.holds_at(limit) {
-            return Some((self.width(), self.rows.len()));
+            return Some((self.width_in(room, widest(&self.rows)), self.rows.len()));
         }
         let mut measured = self.measured.iter().flatten();
         let known = measured.find(|known| known.valid_limits.contains(limit))?;
-        Some((known.width, known.rows.get() as usize))
+        Some((self.width_in(room, known.width), known.rows.get() as usize))
     }
 
     pub(crate) fn measure_at(
@@ -178,8 +187,8 @@ impl Lines {
         scratch: &mut Rows,
     ) -> (f32, usize) {
         scratch.clear();
-        let limit = self.widened(limit_for(width));
-        let valid_limits = self.break_lines(limit, shaper, scratch);
+        let room = limit_for(width);
+        let valid_limits = self.break_lines(self.widened(room), shaper, scratch);
         let width = widest(scratch);
         let measured = NonZeroU32::new(scratch.len() as u32).map(|rows| Measurement {
             valid_limits,
@@ -187,7 +196,7 @@ impl Lines {
             rows,
         });
         self.measured = [measured, self.measured[0]];
-        (width, scratch.len())
+        (self.width_in(room, width), scratch.len())
     }
 
     fn most_rows(&self) -> usize {
@@ -225,7 +234,10 @@ impl Lines {
         let word = self.first_word(line) as u32;
         let line = &self.lines[line];
         if line.unbroken_width > limit {
-            return self.break_words(line, word, limit, shaper, rows);
+            return match self.line_breaks {
+                LineBreaks::Greedy => self.break_words(line, word, limit, shaper, rows),
+                LineBreaks::Optimal => self.break_optimally(line, word, limit, shaper, rows),
+            };
         }
         rows.push(line.as_row(word));
         LimitRange {
@@ -234,7 +246,7 @@ impl Lines {
         }
     }
 
-    fn break_words(
+    pub(super) fn break_words(
         &self,
         line: &Line,
         first: u32,
@@ -369,6 +381,7 @@ impl Lines {
         (row.end, row.width, row.ellipsis) = (row.start, self.ellipsis_width, true);
         let mut valid_limits = LimitRange::default();
         let mut taken = self.ellipsis_width;
+        let keeps_spaces = self.line_breaks == LineBreaks::Optimal;
         let mut glyphs = Vec::new();
         for (word, bytes) in self.words_of(&whole) {
             glyphs.clear();
@@ -384,13 +397,18 @@ impl Lines {
                     valid_limits.to = taken;
                     return valid_limits;
                 }
-                if !word.is_blank() {
+                if keeps_spaces || !word.is_blank() {
                     (row.end, row.width) = (byte, taken);
                     valid_limits.from = taken;
                 }
             }
             if word.has_space() {
+                byte += 1;
                 taken += self.space_width;
+                if keeps_spaces && taken <= limit {
+                    (row.end, row.width) = (byte, taken);
+                    valid_limits.from = taken;
+                }
             }
         }
         valid_limits

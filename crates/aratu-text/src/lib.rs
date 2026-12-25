@@ -25,5 +25,5 @@ pub use emit::{EmittedGlyph, Ink};
 pub use icons::Icon;
 pub use paragraph::{Change, Paragraph, Position};
 pub use spans::Span;
-pub use style::{Align, TextStyle, Weight};
+pub use style::{Align, LineBreaks, TextStyle, Weight};
 pub use system::{PictureDecoder, TextSystem};

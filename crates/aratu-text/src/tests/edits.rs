@@ -1,6 +1,6 @@
 use aratu_scene::{Rgba, Scene};
 
-use super::{SNAPPED, STYLE, inks, with_every_font};
+use super::{AS_TEXT_VIEW, STYLE, inks, with_every_font};
 use crate::{Change, Paragraph, TextStyle, TextSystem};
 
 #[test]
@@ -19,7 +19,7 @@ fn a_long_text_edited_is_laid_out_as_if_it_had_been_written_so() {
         let words = &words[..words.len() - usize::from(round % 10 != 9)];
         let parts = (0..400).map(|_| words[next(9 + 2 * (round % 3 / 2))]);
         let mut text = parts.collect::<Vec<_>>().join([" ", ""][round % 2]);
-        let style = [STYLE, SNAPPED][round / 2 % 2];
+        let style = [STYLE, AS_TEXT_VIEW][round / 2 % 2];
         let mut edited = system.paragraph(&text, style);
         system.set_width(&mut edited, Some(60.0 + next(400) as f32));
         for step in 0..20 {

@@ -7,10 +7,10 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::wrap::LimitRange;
 use super::{LevelRun, Line, Lines, MAX_WORD_BYTES, Word};
-use crate::TextStyle;
-use crate::breaks::{self, Segment};
+use crate::breaks::{self, HyphenJoiner, Segment};
 use crate::row_box::Reach;
 use crate::words::Shaper;
+use crate::{LineBreaks, TextStyle};
 
 const SPACES_PER_TAB: f32 = 8.0;
 const FIRST_RTL_BYTE: u8 = 0xd6;
@@ -25,6 +25,7 @@ impl Lines {
         self.size = shaper.size;
         self.scale = scale;
         self.snaps_letters = style.snaps_letters;
+        self.line_breaks = style.line_breaks;
         self.max_lines = style.max_lines;
         self.ellipsis_width = (style.max_lines).map_or(0.0, |_| shaper.measure_ellipsis());
         self.has_plain_endings = !shaper.text.contains('\r');
@@ -88,7 +89,14 @@ impl Lines {
         let first = self.words.len();
         let mut widest_word = 0.0_f32;
         let find_breaks = shaper.fonts.platform.line_breaks;
-        breaks::segments(line, find_breaks, |segment| {
+        let mut hyphens = HyphenJoiner::default();
+        breaks::segments(line, find_breaks, |mut segment| {
+            if self.line_breaks == LineBreaks::Optimal {
+                let Some(joined) = hyphens.join(line, segment) else {
+                    return;
+                };
+                segment = joined;
+            }
             let Segment {
                 start,
                 blank_start,
