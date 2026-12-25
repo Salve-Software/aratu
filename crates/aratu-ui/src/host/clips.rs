@@ -7,7 +7,17 @@ use super::Host;
 
 impl Host {
     pub(super) fn clip_of(&self, node: usize, shown: Rect, transform: &Transform) -> Clip {
-        let style = &self.boxes.styles[node];
+        let (inside, radii) = self.inside_of_border(node, shown);
+        let seen = transform.bounds(inside);
+        let is_turned = transform.matrix[1] != 0.0;
+        if radii.are_none() || is_turned {
+            return seen.into();
+        }
+        let scale = transform.scale();
+        Clip::rounded(seen, radii.map(|radius| radius * scale))
+    }
+
+    pub(super) fn inside_of_border(&self, node: usize, shown: Rect) -> (Rect, Radii) {
         let edge = |width: f32| {
             if width > 0.0 {
                 (width * self.view.2).round().max(1.0) / self.view.2
@@ -24,16 +34,14 @@ impl Host {
             (shown.w - left - right).max(0.0),
             (shown.h - top - bottom).max(0.0),
         );
-        let seen = transform.bounds(inside);
-        let is_turned = transform.matrix[1] != 0.0;
-        if style.radii().are_none() || is_turned {
-            return seen.into();
+        let radii = self.boxes.styles[node].radii();
+        if radii.are_none() {
+            return (inside, radii);
         }
         let line = left.min(top).min(right).min(bottom);
-        let scale = transform.scale();
-        let radii = style.radii().within([shown.w, shown.h]);
-        let inside = radii.map(|radius| (radius - line).max(0.0) * scale);
-        Clip::rounded(seen, Radii::each(inside))
+        let within = radii.within([shown.w, shown.h]);
+        let inner = within.map(|radius| (radius - line).max(0.0));
+        (inside, Radii::each(inner))
     }
 
     fn border_widths(&self, node: usize) -> Insets {

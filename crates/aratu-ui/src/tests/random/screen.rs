@@ -143,6 +143,12 @@ fn item(first: Item, page: Signal<Page>) -> Element {
             offset: [0.0, item.lifted],
             spread: 1.0,
         }))
+        .inner_shadow(of(&now, |item| Shadow {
+            color: COLORS[item.color],
+            blur: item.lifted,
+            offset: [item.lifted, -1.0],
+            spread: 0.5,
+        }))
         .gradient(of(&now, |item| {
             let colors = [COLORS[item.color], COLORS[3], COLORS[1]];
             Gradient::new(colors.into_iter().take(2 + item.color % 2)).angle(item.lifted)

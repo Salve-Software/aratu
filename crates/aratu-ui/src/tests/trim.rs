@@ -213,6 +213,83 @@ fn a_gradient_takes_the_place_of_a_background_under_the_border() {
     assert_eq!(quads(&scene), [(at, filled(1.5)), (at, line(RED))]);
 }
 
+#[test]
+fn the_first_shadow_is_over_the_others_and_those_inside_are_over_the_box() {
+    let mut scene = Scene::new();
+    let [near, far] = [2.0, 9.0].map(|blur| Shadow {
+        color: SHADE,
+        blur,
+        ..Shadow::default()
+    });
+    let dent = Shadow {
+        offset: [1.0, 3.0],
+        spread: 0.5,
+        ..near
+    };
+    let has_glow = signal(false);
+    let glow = move || Shadow {
+        color: if has_glow.get() { RED } else { BLUE },
+        ..far
+    };
+    let card = row().size(100.0, 40.0).background(RED).radius(8.0);
+    let card = card.shadow(near).shadow(far).inner_shadow(dent);
+    let card = card.inner_shadow(glow).border(2.0, BLUE);
+    mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
+
+    let at = Rect::new(0.0, 0.0, 100.0, 40.0);
+    let inside = Rect::new(2.0, 2.0, 96.0, 36.0);
+    let outer = |blur| QuadStyle::shadow(SHADE, blur).radius(8.0);
+    let inner = |color, blur, offset, spread| {
+        QuadStyle::inner_shadow(color, blur, offset, spread).radius(6.0)
+    };
+    let mut expected = [
+        (at, outer(9.0)),
+        (at, outer(2.0)),
+        (at, QuadStyle::fill(RED).radius(8.0).border(2.0, BLUE)),
+        (inside, inner(BLUE, 9.0, [0.0; 2], 0.0)),
+        (inside, inner(SHADE, 2.0, [1.0, 3.0], 0.5)),
+    ];
+    assert_eq!(quads(&scene), expected);
+
+    has_glow.set(true);
+    flush(&mut scene);
+    expected[3].1 = inner(RED, 9.0, [0.0; 2], 0.0);
+    assert_eq!(quads(&scene), expected);
+}
+
+#[test]
+fn an_inner_shadow_goes_between_a_gradient_and_its_border_and_leaves_taps_alone() {
+    let mut scene = Scene::new();
+    let taps = signal(0);
+    let dent = Shadow {
+        color: SHADE,
+        blur: 4.0,
+        ..Shadow::default()
+    };
+    let band = row().size(100.0, 40.0).gradient(Gradient::new([RED, BLUE]));
+    let band = band
+        .border_edges(Insets::bottom(3.0), RED)
+        .border(1.0, BLUE);
+    let band = band
+        .on_tap(move || taps.set(taps.get() + 1))
+        .inner_shadow(dent);
+    mount(&mut scene, column().fill().child(band), 200.0, 200.0, 1.0);
+    let kinds: Vec<QuadKind> = quads(&scene)
+        .iter()
+        .map(|(_, style)| style.kind())
+        .collect();
+    assert!(matches!(kinds[0], QuadKind::Gradient { .. }), "{kinds:?}");
+    assert!(
+        matches!(kinds[1], QuadKind::InnerShadow { .. }),
+        "{kinds:?}"
+    );
+    assert_eq!(kinds[2..], [QuadKind::Box; 2]);
+    assert_eq!(quads(&scene)[1].0, Rect::new(1.0, 1.0, 98.0, 36.0));
+
+    testing::press(&mut scene, 50.0, 20.0);
+    assert_eq!(taps.get(), 1);
+}
+
 fn gradients(scene: &Scene) -> Vec<Gradient> {
     let of_style = |style: QuadStyle| match style.kind() {
         QuadKind::Ramp { number } => scene.ramps.get(number).cloned(),

@@ -62,6 +62,7 @@ mod row_kinds;
 pub(crate) mod row_places;
 mod rows;
 pub(crate) mod scrolling;
+mod shadows;
 mod shared_elements;
 pub(crate) mod sketches;
 pub(crate) mod templates;

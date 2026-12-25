@@ -31,7 +31,7 @@ pub(super) enum Binding {
     Field(usize, Box<dyn Fn() -> String>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
     Gradient(usize, Box<dyn Fn() -> Gradient>),
-    Shadow(usize, Box<dyn Fn() -> Shadow>),
+    Shadow((usize, usize), Box<dyn Fn() -> Shadow>),
     Material(usize, Box<dyn Fn() -> Material>),
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
@@ -107,7 +107,7 @@ impl Binding {
             | Self::Field(node, _)
             | Self::FieldInk(node, _)
             | Self::Gradient(node, _)
-            | Self::Shadow(node, _)
+            | Self::Shadow((node, _), _)
             | Self::Material(node, _)
             | Self::Focus(node, _)
             | Self::SharedKey(node, _) => Some(*node),

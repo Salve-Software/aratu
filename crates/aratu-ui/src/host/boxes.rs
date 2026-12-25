@@ -3,20 +3,22 @@
 use aratu_scene::{Gradient, LayerId, LazyStore, QuadId, QuadKind, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
 use rustc_hash::FxHashMap;
+use smallvec::SmallVec;
 
 use super::Host;
 use super::bindings::{Binding, ColorOf};
 use super::flush::snap_from;
 use super::panes::Seal;
+use super::shadows::Cast;
 use crate::element::Element;
-use crate::element::decoration::{DecorationSpec, Shadow};
+use crate::element::decoration::DecorationSpec;
 use crate::element::media::Media;
 use crate::element::props::Prop;
 
 pub(super) struct Decoration {
     pub(super) layer: LayerId,
     ramp: Option<Gradient>,
-    pub(super) shadow: Option<(QuadId, Shadow)>,
+    pub(super) shadows: SmallVec<[Cast; 1]>,
     pub(super) border: Option<(QuadId, QuadStyle)>,
     pub(super) edges: Vec<Edge>,
 }
@@ -70,28 +72,6 @@ impl Edge {
             Rect::new(rect.x, rect.y + rect.h - bottom, rect.w, bottom),
             Rect::new(rect.x, rect.y + top, left, between),
         ]
-    }
-}
-
-fn shadow_style(shadow: Shadow, of: &QuadStyle) -> QuadStyle {
-    let wider = |radius: f32| {
-        if radius > 0.0 {
-            (radius + shadow.spread).max(0.0)
-        } else {
-            0.0
-        }
-    };
-    QuadStyle::shadow(shadow.color, shadow.blur).with_radii(of.radii().map(wider))
-}
-
-fn shadow_rect(shadow: Shadow, rect: Rect) -> Rect {
-    let [x, y] = shadow.offset;
-    let around = shadow.spread;
-    let (across, down) = (rect.w + 2.0 * around, rect.h + 2.0 * around);
-    if rect.w > 0.0 && rect.h > 0.0 && across > 0.0 && down > 0.0 {
-        Rect::new(rect.x + x - around, rect.y + y - around, across, down)
-    } else {
-        Rect::default()
     }
 }
 
@@ -178,7 +158,7 @@ impl Boxes {
         let trim = self.decorations.entry(node).or_insert(Decoration {
             layer,
             ramp: None,
-            shadow: None,
+            shadows: SmallVec::new(),
             border: None,
             edges: Vec::new(),
         });
@@ -226,10 +206,10 @@ impl Host {
         border: Option<QuadStyle>,
         bindings: &mut Vec<Binding>,
     ) {
-        let layer = if spec.shadow.is_some() {
-            self.layer_under(scene, pane, Seal::UnlessItSpreads)
-        } else {
+        let layer = if spec.shadows.is_empty() {
             self.layer_for(scene, pane)
+        } else {
+            self.layer_under(scene, pane, Seal::UnlessItSpreads)
         };
         self.add_decorated_box_in(scene, (layer, node), has_box, spec, border, bindings);
     }
@@ -243,24 +223,30 @@ impl Host {
         border: Option<QuadStyle>,
         bindings: &mut Vec<Binding>,
     ) {
-        let shadow = spec.shadow.map(|shadow| {
-            let (shadow, read) = shadow.split(Shadow::default());
-            bindings.extend(read.map(|read| Binding::Shadow(node, read)));
-            let quad = self.paint_quad(scene, layer, node, (Rect::default(), QuadStyle::default()));
-            (quad, shadow)
-        });
-        let ramp = spec.gradient;
+        let (ramp, count) = (spec.gradient, spec.shadows.len() + spec.inner_shadows.len());
         let trim = Decoration {
             layer,
             ramp: ramp.map(|ramp| ramp.split(Gradient::default()).0),
-            shadow,
+            shadows: SmallVec::with_capacity(count),
             border: None,
             edges: Vec::new(),
         };
         self.boxes.decorations.insert(node, trim);
+        self.add_shadows(
+            scene,
+            (layer, node),
+            (spec.shadows.into_iter(), false),
+            bindings,
+        );
         if has_box {
             self.add_box_in(scene, layer, node);
         }
+        self.add_shadows(
+            scene,
+            (layer, node),
+            (spec.inner_shadows.into_iter(), true),
+            bindings,
+        );
         let border = border.map(|line| (self.insert_quad(scene, layer, node, line), line));
         let edges = self.add_edges(scene, layer, node, spec.edges, bindings);
         if let Some(trim) = self.boxes.decorations.get_mut(&node) {
@@ -294,9 +280,9 @@ impl Host {
         };
         let own = own.map(|(_, quad)| take(quad));
         let trim = trim.map(|mut trim| {
-            let shadow = trim.shadow.map(|(quad, _)| take(quad));
+            let shadows: Vec<_> = trim.shadows.iter().map(|cast| take(cast.quad)).collect();
             let borders: Vec<_> = trim.borders_mut().map(|quad| take(*quad)).collect();
-            (trim, shadow, borders)
+            (trim, shadows, borders)
         });
         let mut under = self.quad_around(node, layer);
         let mut paint = |(looks, hit): ((Rect, QuadStyle), Option<usize>)| {
@@ -307,19 +293,25 @@ impl Host {
             under = Some(quad);
             quad
         };
-        let shadow = trim.as_ref().and_then(|(_, shadow, _)| *shadow);
-        let shadow = shadow.map(&mut paint);
-        self.boxes.quads[node] = own.map(|own| (layer, paint(own)));
-        if let Some((mut trim, _, borders)) = trim {
-            trim.layer = layer;
-            if let (Some((old, _)), Some(quad)) = (&mut trim.shadow, shadow) {
-                *old = quad;
-            }
-            for (old, looks) in trim.borders_mut().zip(borders) {
-                *old = paint(looks);
-            }
-            self.boxes.decorations.insert(node, trim);
+        let Some((mut trim, shadows, borders)) = trim else {
+            self.boxes.quads[node] = own.map(|own| (layer, paint(own)));
+            return Some(before);
+        };
+        trim.layer = layer;
+        let outside = trim.shadows.partition_point(|cast| !cast.is_inside);
+        let (outer, inner) = trim.shadows.split_at_mut(outside);
+        let mut shadows = shadows.into_iter();
+        for (cast, looks) in outer.iter_mut().zip(shadows.by_ref()) {
+            cast.quad = paint(looks);
         }
+        self.boxes.quads[node] = own.map(|own| (layer, paint(own)));
+        for (cast, looks) in inner.iter_mut().zip(shadows) {
+            cast.quad = paint(looks);
+        }
+        for (old, looks) in trim.borders_mut().zip(borders) {
+            *old = paint(looks);
+        }
+        self.boxes.decorations.insert(node, trim);
         Some(before)
     }
 
@@ -327,10 +319,14 @@ impl Host {
         let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
         let trim = trim.flatten().filter(|trim| trim.layer == layer);
         let own = self.boxes.quads[node].filter(|(own, _)| *own == layer);
-        let line = trim.and_then(Decoration::last_border);
-        let shadow = trim.and_then(|trim| trim.shadow);
-        line.or(own.map(|(_, quad)| quad))
-            .or(shadow.map(|(quad, _)| quad))
+        let own = own.map(|(_, quad)| quad);
+        let Some(trim) = trim else {
+            return own;
+        };
+        let shadow = trim.shadows.last();
+        let inner = shadow.filter(|cast| cast.is_inside || own.is_none());
+        let over_the_box = trim.last_border().or(inner.map(|cast| cast.quad));
+        over_the_box.or(own)
     }
 
     pub(super) fn layer_of_quads(&self, node: usize) -> Option<LayerId> {
@@ -339,17 +335,14 @@ impl Host {
         own.or_else(|| Some(trim.flatten()?.layer))
     }
 
-    pub(super) fn has_shadow(&self, node: usize) -> bool {
-        let trim = self.boxes.decorations.get(&node);
-        trim.is_some_and(|trim| trim.shadow.is_some())
-    }
-
     pub(super) fn lowest_quad(&self, node: usize, layer: LayerId) -> Option<QuadId> {
         let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
         let trim = trim.flatten().filter(|trim| trim.layer == layer);
-        let shadow = trim.and_then(|trim| trim.shadow).map(|(quad, _)| quad);
         let own = self.boxes.quads[node].filter(|(own, _)| *own == layer);
-        shadow.or(own.map(|(_, quad)| quad))
+        let own = own.map(|(_, quad)| quad);
+        let shadow = trim.and_then(|trim| trim.shadows.first());
+        let shadow = shadow.filter(|cast| !cast.is_inside || own.is_none());
+        shadow.map(|cast| cast.quad).or(own)
     }
 
     pub(super) fn quad_around(&self, node: usize, layer: LayerId) -> Option<QuadId> {
@@ -363,7 +356,7 @@ impl Host {
         around.find_map(|node| self.top_quad(node, layer))
     }
 
-    fn paint_quad(
+    pub(super) fn paint_quad(
         &self,
         scene: &mut Scene,
         layer: LayerId,
@@ -423,9 +416,15 @@ impl Host {
         let corner = self.panes.corner_of(trim.layer);
         let rect = snap_from(corner, self.nodes.frames[node], scale);
         let quads = &mut scene[trim.layer].quads;
-        if let Some((quad, shadow)) = trim.shadow {
-            quads.set_rect(quad, shadow_rect(shadow, rect));
-            quads.set_style(quad, shadow_style(shadow, &self.boxes.styles[node]));
+        for cast in &trim.shadows {
+            let own = if cast.is_inside {
+                self.inside_of_border(node, rect)
+            } else {
+                (rect, self.boxes.styles[node].radii())
+            };
+            let (rect, style) = cast.look(own);
+            quads.set_rect(cast.quad, rect);
+            quads.set_style(cast.quad, style);
         }
         if let Some((quad, style)) = trim.border {
             quads.set_rect(quad, rect);
@@ -445,10 +444,10 @@ impl Host {
         let Some(trim) = self.boxes.decorations.remove(&node) else {
             return;
         };
-        let shadow = trim.shadow.map(|(quad, _)| quad);
+        let shadows = trim.shadows.iter().map(|cast| cast.quad);
         let border = trim.border.map(|(quad, _)| quad);
         let edges = trim.edges.iter().flat_map(|edge| edge.sides).flatten();
-        for quad in shadow.into_iter().chain(border).chain(edges) {
+        for quad in shadows.chain(border).chain(edges) {
             scene[trim.layer].quads.remove(quad);
             self.boxes.by_quad.remove(&(trim.layer, quad));
         }
@@ -477,16 +476,6 @@ impl Host {
         }
         if is_other {
             self.boxes.changed_styles.push(node);
-        }
-    }
-
-    pub(super) fn set_shadow(&mut self, node: usize, shadow: Shadow) {
-        let trim = self.boxes.decorations.get_mut(&node);
-        if let Some((_, shown)) = trim.and_then(|trim| trim.shadow.as_mut())
-            && *shown != shadow
-        {
-            *shown = shadow;
-            self.boxes.changed_decorations.push(node);
         }
     }
 

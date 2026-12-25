@@ -325,7 +325,8 @@ impl Plan {
                 color: COLORS[3],
                 ..Shadow::default()
             };
-            element = element.shadow(shadow).border_edges(edges, COLORS[2]);
+            let shaded = element.shadow(shadow).inner_shadow(shadow).shadow(shadow);
+            element = shaded.border_edges(edges, COLORS[2]);
         }
         if is_cut {
             element = element.corners(Corners::TOP);
