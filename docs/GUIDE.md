@@ -303,6 +303,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | hear the end of an animation, or pause or stop it   | `animate_by`, `Animation`                            |                |
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
 | fade one screen into another, or move it your way   | `Stack::transition`, `StackTransition`, `Curve`      |                |
+| say how screens follow the back gesture of Android  | `Stack::back_look`, `BackLook`                       |                |
 | start with several screens, or replace them         | `Stack::with_screens`, `Stack::set`                  |                |
 | show an icon, yours or one of Apple's systems       | `icon`, `Icon::new`, `Icon::system`                  | `components`   |
 | show an image in one color                          | `image`, `tint`, `ImageSource::system`               |                |

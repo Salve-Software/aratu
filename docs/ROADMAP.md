@@ -248,6 +248,7 @@ The goals beyond the phases:
 - [x] A video of a web page inside of it, and over the whole screen
 - [x] A stack of screens, with a finger or the system going back (ADR-0032)
 - [x] Screens that fade or change in ways of the app, by a spring or by times and curves (ADR-0105)
+- [x] Screens that follow the back gesture of Android as the app says (ADR-0109)
 - [x] Several screens of a stack that open, close or are replaced at once (ADR-0032)
 - [x] Texts the system keeps for an app it ends out of sight (ADR-0047)
 - [x] Android's `onTrimMemory` (ADR-0047)
