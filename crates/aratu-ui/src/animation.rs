@@ -12,7 +12,7 @@ use crate::{Spring, clock};
 const REST_FRACTION: f64 = 1.0 / 4096.0;
 
 #[derive(Clone, Copy)]
-enum Curve {
+enum Motion {
     Ease { seconds: f32 },
     Loop { seconds: f32 },
     Spring { model: Spring, velocity: f64 },
@@ -22,7 +22,7 @@ enum Curve {
 pub(crate) struct Trajectory {
     from: f32,
     to: f32,
-    motion: Curve,
+    motion: Motion,
 }
 
 #[derive(Clone, Copy)]
@@ -34,7 +34,7 @@ pub(crate) struct Sample {
 
 impl Trajectory {
     pub(crate) fn repeats(&self) -> bool {
-        matches!(self.motion, Curve::Loop { .. })
+        matches!(self.motion, Motion::Loop { .. })
     }
 
     pub(crate) fn sample(&self, elapsed: f64) -> Sample {
@@ -48,7 +48,7 @@ impl Trajectory {
     fn sample_with(&self, elapsed: f64, respond: impl FnOnce(Spring) -> Response) -> Sample {
         let distance = f64::from(self.from) - f64::from(self.to);
         let (left, velocity, over) = match self.motion {
-            Curve::Ease { seconds } if elapsed < f64::from(seconds) => {
+            Motion::Ease { seconds } if elapsed < f64::from(seconds) => {
                 let left = 1.0 - elapsed / f64::from(seconds);
                 (
                     distance * left.powi(3),
@@ -56,13 +56,13 @@ impl Trajectory {
                     false,
                 )
             }
-            Curve::Ease { .. } => (0.0, 0.0, true),
-            Curve::Loop { seconds } => {
+            Motion::Ease { .. } => (0.0, 0.0, true),
+            Motion::Loop { seconds } => {
                 let turns = elapsed / f64::from(seconds);
                 let left = 1.0 - turns.fract();
                 (distance * left, -distance / f64::from(seconds), false)
             }
-            Curve::Spring { model, velocity } => {
+            Motion::Spring { model, velocity } => {
                 let (x, v) = respond(model).from(distance, velocity);
                 let unseen = (distance.abs() * REST_FRACTION).max(0.0001);
                 (x, v, x.abs() < unseen && v.abs() < 10.0 * unseen)
@@ -101,7 +101,7 @@ struct Animation {
 }
 
 impl Animation {
-    fn new(signal: Signal<f32>, to: f32, motion: Curve, velocity: f64) -> Self {
+    fn new(signal: Signal<f32>, to: f32, motion: Motion, velocity: f64) -> Self {
         let from = signal.get_untracked();
         Self {
             signal,
@@ -109,8 +109,8 @@ impl Animation {
             updated_at: clock::now(),
             elapsed: 0.0,
             velocity: match motion {
-                Curve::Spring { velocity, .. } => velocity,
-                Curve::Ease { .. } | Curve::Loop { .. } => velocity,
+                Motion::Spring { velocity, .. } => velocity,
+                Motion::Ease { .. } | Motion::Loop { .. } => velocity,
             },
             baked: None,
             on_rest: None,
@@ -144,13 +144,13 @@ thread_local! {
 /// Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current
 /// animation.
 pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
-    start(signal, to, |_| Curve::Ease { seconds }, None);
+    start(signal, to, |_| Motion::Ease { seconds }, None);
 }
 
 /// Animates a signal from its current value to another at a constant speed, over and over. It ends
 /// with the signal or with `stop_animation`.
 pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) {
-    start(signal, to, |_| Curve::Loop { seconds }, None);
+    start(signal, to, |_| Motion::Loop { seconds }, None);
 }
 
 /// Animates a signal with a spring, starting at the speed it already has.
@@ -158,7 +158,7 @@ pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
     start(
         signal,
         to,
-        |velocity| Curve::Spring { model, velocity },
+        |velocity| Motion::Spring { model, velocity },
         None,
     );
 }
@@ -166,7 +166,7 @@ pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
 /// Like `spring`, starting at `speed`, in units per second.
 pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
     let velocity = f64::from(speed);
-    start(signal, to, |_| Curve::Spring { model, velocity }, None);
+    start(signal, to, |_| Motion::Spring { model, velocity }, None);
 }
 
 pub(crate) fn spring_then(
@@ -176,7 +176,7 @@ pub(crate) fn spring_then(
     model: Spring,
     done: impl FnOnce() + 'static,
 ) {
-    let motion = |velocity| Curve::Spring {
+    let motion = |velocity| Motion::Spring {
         model,
         velocity: speed.map_or(velocity, f64::from),
     };
@@ -213,7 +213,7 @@ pub(crate) fn spring_to_rest(aside: &[SpringStart]) {
     });
     let back = aside.iter().map(|(signal, _, model)| {
         let velocity = speeds[signal];
-        let motion = Curve::Spring {
+        let motion = Motion::Spring {
             model: *model,
             velocity,
         };
@@ -225,7 +225,7 @@ pub(crate) fn spring_to_rest(aside: &[SpringStart]) {
 fn start(
     signal: Signal<f32>,
     to: f32,
-    motion: impl FnOnce(f64) -> Curve,
+    motion: impl FnOnce(f64) -> Motion,
     done: Option<Box<dyn FnOnce()>>,
 ) {
     baking::unbake();
