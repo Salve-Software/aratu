@@ -148,6 +148,7 @@ The goals beyond the phases:
   (ADR-0087)
 - [x] Horizontal scroll panes with nested axis selection (ADR-0012)
 - [x] Lists from left to right (ADR-0098)
+- [x] Tables, lists and maps that scroll both ways with one finger (ADR-0110)
 - [x] Optional scroll indicators on both axes (ADR-0012)
 - [x] Scroll elements that rest on pages, as a gallery does (ADR-0012)
 - [x] Scroll indicators that fade when the list rests, as on both phones (ADR-0012)
