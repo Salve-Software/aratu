@@ -31,8 +31,13 @@ public final class ActionsTest extends AppTest {
         waitFor("the note to be gone", () -> row() == null ? findText("New note") : null);
     }
 
+    // The field of the title says the same for as long as its screen takes to leave.
     private AccessibilityNodeInfo row() {
-        return findFirst(node -> node.isClickable() && textOf(node).startsWith(title));
+        return findFirst(
+                node ->
+                        node.isClickable()
+                                && !node.isEditable()
+                                && textOf(node).startsWith(title));
     }
 
     private static AccessibilityAction actionOf(AccessibilityNodeInfo node, String label) {
