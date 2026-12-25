@@ -26,6 +26,16 @@ impl Rotation {
         }
     }
 
+    pub(crate) fn rotate_point(self, [x, y]: [f32; 2], size: [u32; 2]) -> [f32; 2] {
+        let [width, height] = size.map(|side| side as f32);
+        match self {
+            Self::None => [x, y],
+            Self::Quarter => [height - y, x],
+            Self::Half => [width - x, height - y],
+            Self::ThreeQuarters => [y, width - x],
+        }
+    }
+
     /// Rotates the rectangle `[x, y, width, height]` of an upright frame of this size.
     pub fn rotate_rect(self, [x, y, w, h]: [u32; 4], [width, height]: [u32; 2]) -> [u32; 4] {
         match self {
@@ -74,6 +84,8 @@ mod tests {
                 assert!((a - b).abs() < 1e-6, "{turn:?}: {turned:?} and {center:?}");
             }
             assert!(x + w <= size[0] && y + h <= size[1], "{turn:?}");
+            let center = [x + w / 2, y + h / 2].map(|at| at as f32);
+            assert_eq!(turn.rotate_point([9.0, 16.0], upright), center);
         }
     }
 }

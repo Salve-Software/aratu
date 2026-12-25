@@ -28,3 +28,8 @@ fn vs_glyph(@builtin(vertex_index) vertex: u32) -> Glyph {
 fn fs_glyph(in: Glyph) -> @location(0) vec4<f32> {
     return in.color * textureSample(sheet, sheet_sampler, in.uv).r;
 }
+
+@fragment
+fn fs_glyph_in_corners(in: Glyph) -> @location(0) vec4<f32> {
+    return in.color * textureSample(sheet, sheet_sampler, in.uv).r * kept_at(in.clip.xy);
+}

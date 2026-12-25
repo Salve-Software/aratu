@@ -64,6 +64,7 @@ impl TestBackend for MetalStage {
 conformance_tests!(MetalStage);
 conformance_tests!(glyphs MetalStage);
 conformance_tests!(images MetalStage);
+conformance_tests!(clips MetalStage);
 conformance_tests!(looks MetalStage);
 conformance_tests!(holes MetalStage);
 
@@ -125,6 +126,7 @@ mod surface {
     conformance_tests!(SurfaceStage);
     conformance_tests!(glyphs SurfaceStage);
     conformance_tests!(images SurfaceStage);
+    conformance_tests!(clips SurfaceStage);
     conformance_tests!(looks SurfaceStage);
 }
 

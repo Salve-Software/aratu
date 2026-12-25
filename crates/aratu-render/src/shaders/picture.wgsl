@@ -58,8 +58,7 @@ fn vs_picture(@builtin(vertex_index) vertex: u32) -> Picture {
     return out;
 }
 
-@fragment
-fn fs_picture(in: Picture) -> @location(0) vec4<f32> {
+fn sampled(in: Picture) -> vec4<f32> {
     let uv = clamp(in.uv, in.bounds.xy, in.bounds.zw);
     let color = textureSample(sheet, sheet_sampler, uv) * in.opacity;
     if in.reach == 0.0 || is_square(in.square, in.local) {
@@ -67,4 +66,14 @@ fn fs_picture(in: Picture) -> @location(0) vec4<f32> {
     }
     let distance = length(max(abs(in.local) - in.inner, vec2<f32>(0.0)));
     return color * clamp(in.reach - distance, 0.0, 1.0);
+}
+
+@fragment
+fn fs_picture(in: Picture) -> @location(0) vec4<f32> {
+    return sampled(in);
+}
+
+@fragment
+fn fs_picture_in_corners(in: Picture) -> @location(0) vec4<f32> {
+    return sampled(in) * kept_at(in.clip.xy);
 }

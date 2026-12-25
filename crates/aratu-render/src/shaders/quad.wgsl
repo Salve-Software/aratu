@@ -1,7 +1,8 @@
 // Corners, border and antialiasing come from an SDF, and a shadow from the integral of a normal
 // distribution over its box, all of it in pixels. There is a shader for fills alone, another for
 // borders, gradients and corners that differ too, and the last draws everything. A box that a later
-// one hides in part is drawn without that part. `Looks` says which way each box goes.
+// one hides in part is drawn without that part. `Looks` says which way each box goes. A layer cut
+// along round corners has a shader for boxes of every kind.
 
 const TURN: f32 = 6.2831853 / 65536.0;
 const GRADIENT: u32 = 1u;
@@ -257,10 +258,19 @@ fn shade(in: Box) -> f32 {
     return blurred(half_size, radii, sigma, in.local);
 }
 
-@fragment
-fn fs_whole(in: Box) -> @location(0) vec4<f32> {
+fn whole(in: Box) -> vec4<f32> {
     if (in.looks & BLURRED) != 0u {
         return unpack4x8unorm(in.fill) * shade(in);
     }
     return painted(in);
+}
+
+@fragment
+fn fs_whole(in: Box) -> @location(0) vec4<f32> {
+    return whole(in);
+}
+
+@fragment
+fn fs_box_in_corners(in: Box) -> @location(0) vec4<f32> {
+    return whole(in) * kept_at(in.clip.xy);
 }

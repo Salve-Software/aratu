@@ -8,6 +8,9 @@ struct Layer {
     pixel: f32,
     opacity: f32,
     stretch: vec2<f32>,
+    arcs_x: vec4<f32>,
+    arcs_y: vec4<f32>,
+    radii: vec4<f32>,
 }
 
 var<immediate> layer: Layer;
@@ -28,3 +31,12 @@ fn clip_of(point: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(layer.across * at.x + layer.down * at.y + layer.translate, 0.0, 1.0);
 }
 
+// How much of a pixel the round corners of the clip leave. Each arc is in the place of its corner:
+// top left, top right, bottom left and bottom right.
+fn kept_at(pixel: vec2<f32>) -> f32 {
+    let zero = vec4<f32>(0.0);
+    let across = max((pixel.x - layer.arcs_x) * vec4<f32>(-1.0, 1.0, -1.0, 1.0), zero);
+    let down = max((pixel.y - layer.arcs_y) * vec4<f32>(-1.0, -1.0, 1.0, 1.0), zero);
+    let kept = clamp(layer.radii + 0.5 - sqrt(across * across + down * down), zero, zero + 1.0);
+    return min(min(kept.x, kept.y), min(kept.z, kept.w));
+}

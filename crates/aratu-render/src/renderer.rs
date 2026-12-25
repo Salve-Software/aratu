@@ -436,6 +436,7 @@ struct LayerPainter<'a, G: Gpu, P> {
     pass: &'a mut P,
     viewport: Viewport,
     clip: [u32; 4],
+    in_corners: bool,
     shader: Option<Shader>,
     columns: *const G::Columns,
     texture: *const G::Texture,
@@ -448,6 +449,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
             pass,
             viewport,
             clip: [0, 0, viewport.width, viewport.height],
+            in_corners: false,
             shader: None,
             columns: std::ptr::null(),
             texture: std::ptr::null(),
@@ -475,6 +477,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
             self.clip = clip;
             self.pass.clip(clip);
         }
+        self.in_corners = layer.place.has_round_clip();
         (self.pass).layer(&LayerConstants::new(&layer.place, self.viewport));
         if let Some(quads) = &mut layer.quads {
             quads.used = now;
@@ -514,12 +517,18 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         let clip = layer.place.clip;
         let is_seen = clip.is_none_or(|clip| self.viewport.scissor(clip.rect).is_some());
         if is_seen && layer.place.opacity > 0.0 {
+            self.in_corners = layer.place.has_round_clip();
             self.bind(Shader::Hole);
             self.draw_slots(quads, slot..slot + 1, 0);
         }
     }
 
     fn bind(&mut self, shader: Shader) {
+        let shader = if self.in_corners {
+            shader.in_corners()
+        } else {
+            shader
+        };
         if self.shader != Some(shader) {
             self.shader = Some(shader);
             self.pass.shader(shader);

@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 use std::ptr::NonNull;
 
 use aratu_render::{
-    LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
+    Arcs, LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
 };
 use aratu_scene::{Image, Rgba, Scene, TexelRegion};
 use objc2::Message;
@@ -408,7 +408,12 @@ impl aratu_render::Pass<MetalGpu> for PassEncoder<'_> {
         let layer = layer.flip_y();
         let (bytes, length) = (NonNull::from(&layer).cast(), size_of::<LayerConstants>());
         // SAFETY: the bytes are read before the call returns, and are what the shaders take there.
-        unsafe { (self.encoder).setVertexBytes_length_atIndex(bytes, length, LAYER) };
+        unsafe {
+            (self.encoder).setVertexBytes_length_atIndex(bytes, length, LAYER);
+            if layer.arcs != Arcs::NONE {
+                (self.encoder).setFragmentBytes_length_atIndex(bytes, length, LAYER);
+            }
+        }
     }
 
     fn shader(&mut self, shader: Shader) {

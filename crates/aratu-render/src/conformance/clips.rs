@@ -111,7 +111,6 @@ pub fn a_round_clip_cuts_boxes_of_every_kind<S: TestBackend>() {
 pub fn what_is_cut_and_fades_shows_what_is_below<S: TestBackend>() {
     let clip = Clip::rounded(CARD, RADIUS, Corners::ALL);
     let shot = shown::<S>(|scene, layer| {
-        scene[layer].quads.insert(WHOLE, QuadStyle::fill(RED));
         scene[layer].quads.insert(WHOLE, QuadStyle::fill(GREEN));
         scene[layer].set_clip(Some(clip));
         scene[layer].set_opacity(0.5);

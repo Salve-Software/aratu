@@ -109,6 +109,10 @@ impl Drop for ShaderModule {
     }
 }
 
+pub(crate) const LAYER_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
+    vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
+);
+
 const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.spv"));
 
 pub(crate) struct Pipelines {
@@ -172,7 +176,7 @@ impl Pipelines {
 
         let sets = [pipelines.image, pipelines.columns];
         let constants = [vk::PushConstantRange::default()
-            .stage_flags(vk::ShaderStageFlags::VERTEX)
+            .stage_flags(LAYER_STAGES)
             .size(size_of::<LayerConstants>() as u32)];
         let info = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&sets)

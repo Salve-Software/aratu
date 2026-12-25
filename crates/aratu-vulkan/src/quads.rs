@@ -8,7 +8,7 @@ use crate::columns::{Columns, PendingCopies};
 use crate::frames::{self, Frames};
 use crate::gpu::{Error, Gpu};
 use crate::memory::Buffer;
-use crate::pipelines::Pipelines;
+use crate::pipelines::{LAYER_STAGES, Pipelines};
 use crate::rotation::Rotation;
 use crate::surface::Frame;
 use crate::textures::{Texture, Textures};
@@ -214,11 +214,12 @@ impl aratu_render::Pass<VulkanApi> for PassRecorder<'_> {
     }
 
     fn layer(&mut self, layer: &LayerConstants) {
-        let turned = layer.map_axes(|vector| self.turn.rotate_vector(vector));
-        let (stage, bytes) = (vk::ShaderStageFlags::VERTEX, bytemuck::bytes_of(&turned));
-        let layout = self.pipelines.layout;
+        let turned = layer
+            .map_axes(|vector| self.turn.rotate_vector(vector))
+            .map_arcs(|pixel| self.turn.rotate_point(pixel, self.upright));
+        let (layout, bytes) = (self.pipelines.layout, bytemuck::bytes_of(&turned));
         // SAFETY: the buffer is recording, and the layout has one range, of these constants.
-        unsafe { (self.device).cmd_push_constants(self.commands, layout, stage, 0, bytes) };
+        unsafe { (self.device).cmd_push_constants(self.commands, layout, LAYER_STAGES, 0, bytes) };
     }
 
     fn shader(&mut self, shader: Shader) {

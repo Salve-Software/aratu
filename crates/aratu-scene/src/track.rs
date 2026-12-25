@@ -34,6 +34,11 @@ impl Placement {
         self.clip.map(|clip| clip.rect)
     }
 
+    /// Returns whether the clip has a corner that is round.
+    pub fn has_round_clip(&self) -> bool {
+        self.clip.is_some_and(|clip| clip.is_round())
+    }
+
     /// Returns the bounds of what is seen of a box; `None` when nothing is.
     pub fn visible_bounds(&self, rect: Rect) -> Option<Rect> {
         let ([dx, dy], [wider, taller]) = (self.offset, self.stretch);

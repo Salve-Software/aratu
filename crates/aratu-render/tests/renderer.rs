@@ -7,12 +7,12 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use aratu_render::{
-    ChangeTracker, Gpu, LayerConstants, Pass, Renderer, SceneChanges, SceneMirror, Shader,
+    Arcs, ChangeTracker, Gpu, LayerConstants, Pass, Renderer, SceneChanges, SceneMirror, Shader,
     TexelFormat, Viewport,
 };
 use aratu_scene::{
-    Atlas, AtlasChange, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId, PictureId,
-    PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, Store, TexelRegion, Transform,
+    Atlas, AtlasChange, Clip, Corners, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId,
+    PictureId, PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, Store, TexelRegion, Transform,
 };
 
 const VIEWPORT: Viewport = Viewport {
@@ -21,6 +21,12 @@ const VIEWPORT: Viewport = Viewport {
     scale: 4.0,
 };
 const SIDE: f32 = 100.0;
+const RADIUS: f32 = 10.0;
+const ARCS_AT_THE_TOP: Arcs = Arcs {
+    x: [40.0, 360.0, 0.0, 0.0],
+    y: [40.0, 40.0, 0.0, 0.0],
+    radius: [40.0, 40.0, 1e9, 1e9],
+};
 const SLOT: u64 = 16;
 const LATE: usize = 3;
 
@@ -82,11 +88,11 @@ impl Draw {
             }
             let rows = |region: [usize; 4]| self.sheet.as_ref().expect("a texture").rows(region);
             shown.push(match self.shader {
-                Shader::Picture => {
+                Shader::Picture | Shader::PictureInCorners => {
                     let style: ImageStyle = bytemuck::pod_read_unaligned(cell(half));
                     Thing::Picture(rect, style, rows([0, 0, 2, 2]))
                 }
-                Shader::Glyph => {
+                Shader::Glyph | Shader::GlyphInCorners => {
                     let style: GlyphStyle = bytemuck::pod_read_unaligned(cell(half));
                     Thing::Glyph(rect, style, rows(style.atlas.map(usize::from)))
                 }
@@ -220,7 +226,7 @@ impl Gpu for Fake {
             let sampled = draw
                 .sheet
                 .as_ref()
-                .filter(|_| draw.shader == Shader::Picture);
+                .filter(|_| matches!(draw.shader, Shader::Picture | Shader::PictureInCorners));
             let is_same = |sampled: &Sheet| Rc::ptr_eq(&sampled.texels, &sheet.texels);
             assert!(!sampled.is_some_and(is_same), "it is sampled");
         }
@@ -287,6 +293,8 @@ impl Pass<Fake> for FakePass<'_> {
         let shader = self.shader.expect("a shader");
         let is_cut = matches!(shader, Shader::RichCut | Shader::WholeCut);
         assert_eq!(is_cut, ahead > 0);
+        let in_corners = shader as usize >= Shader::BoxInCorners as usize;
+        assert_eq!(in_corners, self.layer.arcs != Arcs::NONE);
         let quads = if is_cut { 4 } else { 1 };
         let first = vertex as u64 / 4 / quads;
         self.draws.push(Draw {
@@ -338,6 +346,11 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
                 transform,
                 opacity,
             } = layer.placement();
+            let arcs = if clip.is_some_and(|clip| clip.is_round()) {
+                ARCS_AT_THE_TOP
+            } else {
+                Arcs::NONE
+            };
             let clip = clip.and_then(|clip| VIEWPORT.scissor(clip.rect));
             let Transform { matrix, translate } = transform;
             assert_eq!((matrix, translate), ([1.0, 0.0, 0.0, 1.0], [0.0; 2]));
@@ -350,6 +363,7 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
                 pixel: 0.25,
                 opacity,
                 stretch,
+                arcs,
             };
             let whole = [0, 0, VIEWPORT.width, VIEWPORT.height];
             let layer = Thing::Layer(constants, clip.unwrap_or(whole));
@@ -529,7 +543,8 @@ impl Screen {
             _ => {
                 let cut = self.random.below(4) as f32 / 4.0;
                 let clip = Rect::new(0.0, 0.0, SIDE, SIDE - 1.0 + cut);
-                self.scene[layer].set_clip(Some(clip.into()));
+                let radius = [0.0, RADIUS][self.random.below(2)];
+                self.scene[layer].set_clip(Some(Clip::rounded(clip, radius, Corners::TOP)));
                 self.scene[layer].set_opacity(0.25 + self.random.below(3) as f32 / 4.0);
             }
         }

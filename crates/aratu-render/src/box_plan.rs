@@ -115,7 +115,7 @@ impl BoxPlan {
         let whole = [0, 0, viewport.width, viewport.height];
         let is_cut = place
             .clip
-            .is_some_and(|clip| clip.is_round() || viewport.scissor(clip.rect) != Some(whole));
+            .is_some_and(|clip| viewport.scissor(clip.rect) != Some(whole));
         if is_cut || !keeps_occlusion(place) {
             return None;
         }
@@ -142,6 +142,7 @@ impl BoxPlan {
         mut draw: impl FnMut(BoxShader, u32, Range<u32>),
     ) {
         let hides = keeps_occlusion(place);
+        let is_cut_round = place.has_round_clip();
         let [wider, taller] = place.stretch.map(|by| by.max(0.0));
         let sight = Rect {
             x: sight.x - wider,
@@ -166,7 +167,11 @@ impl BoxPlan {
                 let most = if is_cut { count.min(reaches) } else { count };
                 let end = (slot + length).min(most);
                 let slots = (first + slot) as u32..(first + end) as u32;
-                let way = (shader, if is_cut { ahead as u32 } else { 0 });
+                let way = if is_cut_round {
+                    (BoxShader::Whole, 0)
+                } else {
+                    (shader, if is_cut { ahead as u32 } else { 0 })
+                };
                 if (way, slots.start) == (last, run.end) {
                     run.end = slots.end;
                 } else {
@@ -187,7 +192,7 @@ impl BoxPlan {
 
 fn keeps_occlusion(place: &Placement) -> bool {
     let [_, b, c, _] = place.transform.matrix;
-    place.opacity >= 1.0 && [b, c] == [0.0; 2]
+    place.opacity >= 1.0 && [b, c] == [0.0; 2] && !place.has_round_clip()
 }
 
 /// Where a frame starts: after the last box that covers the viewport, whose color becomes the clear

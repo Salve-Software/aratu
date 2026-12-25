@@ -19,7 +19,7 @@ pub use box_plan::{BoxPlan, BoxShader, FrameBackdrop};
 pub use changes::{
     AtlasChange, ChangeTracker, ImageChange, LayerChange, RunChange, SceneChanges, StoreChange,
 };
-pub use gpu::{Gpu, LayerConstants, Pass, Shader, TexelFormat};
+pub use gpu::{Arcs, Gpu, LayerConstants, Pass, Shader, TexelFormat};
 pub use mirror::{AtlasMirror, Columns, LayerMirror, SceneMirror, SlotChange, SlotStyle};
 pub use renderer::{Renderer, SceneRenderer};
 pub use staging::Staging;
