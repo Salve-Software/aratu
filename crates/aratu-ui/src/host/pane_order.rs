@@ -167,6 +167,26 @@ impl Host {
         layer
     }
 
+    pub(super) fn layer_right_over(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        under: LayerId,
+    ) -> LayerId {
+        let mut above = scene.order().iter().skip_while(|layer| **layer != under);
+        let next = above.nth(1).copied();
+        let is_own = |layer: &LayerId| self.panes.of_layer.get(*layer) == Some(pane);
+        let is_free = self.panes.waiting.at(Some(under)).is_empty();
+        if let Some(next) = next.filter(|next| is_free && is_own(next)) {
+            return next;
+        }
+        let on = Some(under);
+        let layer = self.insert_layer_at(scene, Spot { on, after: 0 });
+        self.add_layer(layer, pane);
+        self.panes[pane].layers.put_last_after(under);
+        layer
+    }
+
     pub(super) fn remove_layer(&mut self, scene: &mut Scene, layer: LayerId) {
         if let Some(waiting) = self.panes.waiting.0.remove(&Some(layer)) {
             let mut order = scene.order().iter();

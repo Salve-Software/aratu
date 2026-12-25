@@ -28,6 +28,7 @@ mod layout_animation;
 mod list;
 mod look_ahead;
 mod margins;
+mod material;
 mod measured;
 mod memory;
 mod native;

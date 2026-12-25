@@ -145,6 +145,9 @@ impl Host {
             Some(Media::NativeView(view)) => {
                 self.add_native_view(scene, pane, node, view);
             }
+            Some(Media::Material(material)) => {
+                self.add_material(scene, pane, node, material, bindings);
+            }
             None => {}
         }
         self.add_label(scene, pane, node);

@@ -117,7 +117,7 @@ impl Element {
     }
 
     pub(crate) fn has_rare_properties(&self) -> bool {
-        let shows_view = matches!(self.media.as_deref(), Some(Media::NativeView(_)));
+        let shows_view = self.media.as_deref().is_some_and(Media::has_a_layer);
         self.motion.is_some() || self.handlers.is_some() || self.access.is_some() || shows_view
     }
 

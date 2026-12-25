@@ -9,8 +9,8 @@ use super::super::{BLUE, GREEN, RED, quad_at};
 use super::{card, screen};
 use crate::host::native_views;
 use crate::{
-    Headless, ImageSource, Insets, NativeView, Node, Shadow, Signal, column, image, list, memo,
-    native, on_cleanup, row, scroll, show, signal, text, text_input,
+    Element, Headless, ImageSource, Insets, Material, NativeView, Node, Shadow, Signal, column,
+    image, list, memo, native, on_cleanup, row, scroll, show, signal, text, text_input,
 };
 
 fn fill(app: &Headless, y: f32) -> crate::Rgba {
@@ -321,4 +321,73 @@ fn what_a_new_description_reads_counts_before_it_is_drawn() {
     assert!(told > 2.0 * short);
     app.settle();
     assert_eq!(width(line), told);
+}
+
+fn material_changes() -> Vec<(u32, String)> {
+    let changes = native_views::take_native_view_changes().into_iter();
+    changes
+        .map(|(number, view)| (number, format!("{view:?}")))
+        .collect()
+}
+
+fn shows(material: Material) -> (u32, String) {
+    (0, format!("Some({material:?})"))
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn it_gets_another_material_in_its_place_and_its_background_without_one() {
+    let (mut app, all) = screen();
+    let bar = || row().size(120.0, 40.0).background(RED);
+    let sheet = Node::new(bar());
+    sheet.append(Node::new(text("Words")));
+    all.append(sheet);
+    app.settle();
+    let mut describe = |element: Element| {
+        sheet.describe(element);
+        app.settle();
+        let scene = app.scene();
+        let order = || scene.order().iter().map(|id| &scene[*id]);
+        let glass = order().position(|layer| layer.native_view().is_some());
+        let has_letters = |layer: &Layer| layer.glyphs.rects().iter().any(|rect| rect.w > 0.0);
+        let words = order().position(has_letters);
+        let fill = quad_at(scene, 100.0, 35.0).1.fill;
+        (
+            material_changes(),
+            glass.is_some(),
+            glass < words,
+            fill == RED,
+        )
+    };
+    let glass = describe(bar().material(Material::GLASS));
+    assert_eq!(glass, (vec![shows(Material::GLASS)], true, true, false));
+    let thin = describe(bar().material(Material::THIN));
+    assert_eq!(thin, (vec![shows(Material::THIN)], true, true, false));
+    let none = describe(bar());
+    assert_eq!(none, (vec![(0, "None".into())], false, true, true));
+    let glass = describe(bar().material(|| Material::GLASS));
+    assert_eq!(glass, (vec![shows(Material::GLASS)], true, true, false));
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_view_of_the_app_and_a_material_take_the_place_of_each_other() {
+    let (mut app, all) = screen();
+    let view = || native(NativeView::default()).size(50.0, 50.0);
+    let place = Node::new(view());
+    all.append(place);
+    app.settle();
+    let none = || (0, "None".into());
+    let some = || (0, "Some(NativeView)".into());
+    assert_eq!(material_changes(), [some()]);
+    let here = |app: &Headless| native_views::native_view_at(app.scene(), 25.0, 25.0);
+    assert!(here(&app).is_some());
+    place.describe(row().size(50.0, 50.0).material(Material::THICK));
+    app.settle();
+    assert_eq!(material_changes(), [none(), shows(Material::THICK)]);
+    assert_eq!(here(&app), None);
+    place.describe(view());
+    app.settle();
+    assert_eq!(material_changes(), [none(), some()]);
+    assert!(here(&app).is_some());
 }

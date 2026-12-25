@@ -10,6 +10,7 @@ use super::flush::snap_from;
 use super::panes::Seal;
 use crate::element::Element;
 use crate::element::decoration::{DecorationSpec, Gradient, Shadow};
+use crate::element::media::Media;
 use crate::element::props::Prop;
 
 pub(super) struct Decoration {
@@ -119,8 +120,10 @@ pub(super) struct BoxLook {
 impl BoxLook {
     pub(super) fn take_from(element: &mut Element, is_hit: bool) -> Self {
         let mut decoration = element.decoration.take();
+        let is_filled = !element.media.as_deref().is_some_and(Media::is_material);
         let gradient = decoration.as_mut().and_then(|spec| spec.gradient.take());
-        let fill = element.background.take();
+        let gradient = gradient.filter(|_| is_filled);
+        let fill = element.background.take().filter(|_| is_filled);
         let nothing = (0.0, Prop::Fixed(Rgba::TRANSPARENT));
         let (width, border) = std::mem::replace(&mut element.border, nothing);
         let has_box = is_hit || gradient.is_some() || fill.is_some() || width > 0.0;

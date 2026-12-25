@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use aratu_image::Fit;
 use aratu_layout::Axis;
-use aratu_scene::{Image, Rgba};
-use aratu_shell::NativeView;
+use aratu_scene::{Image, Material, Rgba};
+use aratu_shell::{HAS_MATERIALS, NativeView};
 use aratu_text::Weight;
 use rustc_hash::FxHashMap;
 
@@ -139,6 +139,7 @@ impl IntoProp<ImageSource, Fixed> for PathBuf {
 pub(crate) enum Media {
     Image(ImageSpec),
     NativeView(NativeView),
+    Material(Prop<Material>),
 }
 
 pub(crate) struct ImageSpec {
@@ -148,6 +149,14 @@ pub(crate) struct ImageSpec {
 }
 
 impl Media {
+    pub(crate) fn has_a_layer(&self) -> bool {
+        matches!(self, Self::NativeView(_) | Self::Material(_))
+    }
+
+    pub(crate) fn is_material(&self) -> bool {
+        matches!(self, Self::Material(_))
+    }
+
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         match self {
             Self::Image(ImageSpec { source, fit, tint }) => Ok(Self::Image(ImageSpec {
@@ -156,6 +165,7 @@ impl Media {
                 tint: copied(tint.as_ref())?,
             })),
             Self::NativeView(_) => Err("a view of the system"),
+            Self::Material(material) => Ok(Self::Material(material.copied()?)),
         }
     }
 }
@@ -178,6 +188,15 @@ impl Element {
         let mut element = flex(Axis::Horizontal);
         element.media = Some(Box::new(Media::NativeView(view)));
         element
+    }
+
+    /// Shows a material of the system behind what is in the element, as round as it is, in the place
+    /// of its `background`. That is what shows where the system has none, as on Android.
+    pub fn material<Kind>(mut self, material: impl IntoProp<Material, Kind>) -> Self {
+        if HAS_MATERIALS {
+            self.media = Some(Box::new(Media::Material(material.into_prop().0)));
+        }
+        self
     }
 
     pub fn fit(mut self, fit: Fit) -> Self {

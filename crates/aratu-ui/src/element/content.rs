@@ -56,7 +56,7 @@ impl Element {
         let has_look = self.background.is_some() || self.border.0 > 0.0;
         let has_box = has_look || self.decoration.is_some() || self.needs_hit_area();
         let media = self.media.as_deref();
-        let shows_view = matches!(media, Some(Media::NativeView(_)));
+        let shows_view = media.is_some_and(Media::has_a_layer);
         let is_dynamic = self.show.is_some() || self.each.is_some();
         let motion = self.motion.as_deref();
         let mut content = Content {

@@ -44,6 +44,10 @@ impl Renewal {
         self.words
     }
 
+    pub(super) fn is_material(&self) -> bool {
+        self.rare.media.as_deref().is_some_and(Media::is_material)
+    }
+
     pub(super) fn scroll(&self) -> Option<&ScrollSpec> {
         self.rare.scroll.as_deref()
     }
@@ -307,16 +311,15 @@ impl Host {
     ) {
         let had_picture = self.pictures.of_node[node].is_some();
         let had_view = self.native_views.number(node).is_some();
+        let had_material = self.native_views.is_material(node);
         let media = media.map(|media| *media);
-        let (has_picture, has_view) = match &media {
-            Some(Media::Image(_)) => (true, false),
-            Some(Media::NativeView(_)) => (false, true),
-            None => (false, false),
-        };
+        let has_picture = matches!(&media, Some(Media::Image(_)));
+        let has_view = matches!(&media, Some(Media::NativeView(_)));
+        let has_material = media.as_ref().is_some_and(Media::is_material);
         if had_picture && !has_picture {
             self.remove_picture(scene, node);
         }
-        if had_view && !has_view {
+        if (had_view && !has_view) || (had_material && !has_material) {
             self.remove_native_view(scene, node);
         }
         match media {
@@ -331,6 +334,15 @@ impl Host {
                 self.make_room_in_float(scene, node);
                 let pane = self.painted_in(node);
                 self.add_native_view(scene, pane, node, view);
+            }
+            Some(Media::Material(material)) if had_material => {
+                self.change_material(node, material, bindings);
+            }
+            Some(Media::Material(material)) => {
+                self.make_room_in_float(scene, node);
+                let pane = self.painted_in(node);
+                self.add_material(scene, pane, node, material, bindings);
+                self.carry_content(scene, node, pane);
             }
             _ => {}
         }

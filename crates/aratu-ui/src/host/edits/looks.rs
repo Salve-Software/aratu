@@ -6,9 +6,16 @@ use crate::element::content::Content;
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
+// The closest thing that an element is painted over, of what it is in.
+#[derive(Clone, Copy)]
+enum Around {
+    Quads(LayerId),
+    Material(LayerId),
+}
+
 impl Host {
     pub(super) fn fill(&mut self, target: NodeRef, color: Rgba) {
-        let Some(node) = self.live(target) else {
+        let Some(node) = self.live(target).filter(|node| !self.shows_material(*node)) else {
             return;
         };
         let style = self.boxes.styles[node];
@@ -26,6 +33,14 @@ impl Host {
         let plain = QuadStyle::fill(color).border(line.border_width(), line.border_color);
         let plain = plain.radius(style.corner_radius()).corners(style.rounded());
         self.paint(target, |_| plain);
+    }
+
+    fn shows_material(&self, node: usize) -> bool {
+        match self.edits.renewals.get(&node) {
+            Some(renewal) => renewal.is_material(),
+            None if self.drafts.is_waiting(node) => self.drafts.is_material(node),
+            None => self.native_views.is_material(node),
+        }
     }
 
     pub(super) fn border(&mut self, target: NodeRef, width: f32, color: Rgba) {
@@ -129,13 +144,20 @@ impl Host {
         }
     }
 
-    fn layer_around(&self, node: usize, pane: usize) -> Option<LayerId> {
+    fn layer_around(&self, node: usize, pane: usize) -> Option<Around> {
         let outer = self.nodes.tree.parent(node);
         let around = self.ancestors(outer.filter(|_| self.panes.moved[node].is_none()));
         let mut around = around.take_while(|around| self.painted_in(*around) == pane);
-        let layer = around.find_map(|around| self.layer_of_quads(around));
+        let around = around.find_map(|around| {
+            let material = self.native_views.layer_of_material(around);
+            let quads = || self.layer_of_quads(around).map(Around::Quads);
+            material.map(Around::Material).or_else(quads)
+        });
         let stretched = self.panes[pane].stretched_layers();
-        layer.filter(|layer| !stretched.contains(&Some(*layer)))
+        around.filter(|around| match around {
+            Around::Quads(layer) => !stretched.contains(&Some(*layer)),
+            Around::Material(_) => true,
+        })
     }
 
     pub(super) fn layer_under_content(&mut self, scene: &mut Scene, node: usize) -> LayerId {
@@ -143,9 +165,10 @@ impl Host {
             return layer;
         }
         let pane = self.painted_in(node);
-        let around = self.layer_of_quads(node);
-        let layer = match around.or_else(|| self.layer_around(node, pane)) {
-            Some(layer) => layer,
+        let own = self.layer_of_quads(node).map(Around::Quads);
+        let layer = match own.or_else(|| self.layer_around(node, pane)) {
+            Some(Around::Quads(layer)) => layer,
+            Some(Around::Material(under)) => self.layer_right_over(scene, pane, under),
             None => self.lowest_layer(scene, pane),
         };
         self.panes.painted[layer.index()] += 1;

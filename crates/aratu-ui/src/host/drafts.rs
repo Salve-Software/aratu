@@ -274,6 +274,11 @@ impl Drafts {
         stance
     }
 
+    pub(super) fn is_material(&self, node: usize) -> bool {
+        let media = self.rare(node).and_then(|rare| rare.media.as_deref());
+        media.is_some_and(Media::is_material)
+    }
+
     pub(super) fn scroll(&self, node: usize) -> Option<&ScrollSpec> {
         self.rare(node)?.scroll.as_deref()
     }
@@ -284,7 +289,7 @@ impl Drafts {
             return Content::of([has_box, false, is_text]);
         };
         let media = rare.media.as_deref();
-        let shows_view = matches!(media, Some(Media::NativeView(_)));
+        let shows_view = media.is_some_and(Media::has_a_layer);
         let motion = rare.motion.as_deref();
         let is_dynamic = rare.show.is_some() || rare.each.is_some();
         let is_apart = shows_view || rare.scroll.is_some() || rare.field.is_some();

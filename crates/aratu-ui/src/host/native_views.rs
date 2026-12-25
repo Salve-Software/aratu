@@ -1,18 +1,21 @@
 //! The native views of the screen, each in a layer of its own.
 
-use aratu_scene::{Hit, HitArea, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
-use aratu_shell::NativeView;
+use aratu_scene::{Hit, HitArea, LayerId, Material, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_shell::{NativeView, view_of_material};
 use rustc_hash::FxHashMap;
 
+use super::bindings::Binding;
 use super::flush::snap_from;
 use super::panes::Seal;
 use super::{Host, with};
 use crate::clock;
+use crate::element::props::Prop;
 
 struct MountedView {
     number: u32,
     layer: LayerId,
     quad: QuadId,
+    is_material: bool,
 }
 
 #[derive(Default)]
@@ -25,7 +28,21 @@ pub(super) struct NativeViews {
 
 impl NativeViews {
     pub(super) fn number(&self, node: usize) -> Option<u32> {
-        self.by_node.get(&node).map(|view| view.number)
+        let view = self.by_node.get(&node)?;
+        (!view.is_material).then_some(view.number)
+    }
+
+    pub(super) fn is_material(&self, node: usize) -> bool {
+        self.by_node.get(&node).is_some_and(|view| view.is_material)
+    }
+
+    pub(super) fn layer_of_material(&self, node: usize) -> Option<LayerId> {
+        let view = self.by_node.get(&node)?;
+        view.is_material.then_some(view.layer)
+    }
+
+    pub(super) fn has(&self, node: usize) -> bool {
+        self.by_node.contains_key(&node)
     }
 
     fn mount(&mut self, node: usize, view: NativeView, layer: LayerId, quad: QuadId) -> u32 {
@@ -36,6 +53,7 @@ impl NativeViews {
             number,
             layer,
             quad,
+            is_material: false,
         };
         self.by_node.insert(node, mounted);
         number
@@ -64,6 +82,52 @@ impl Host {
         self.panes[pane].seal = Seal::Closed;
     }
 
+    pub(super) fn add_material(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        node: usize,
+        material: Prop<Material>,
+        bindings: &mut Vec<Binding>,
+    ) {
+        let (shown, read) = material.split(Material::GLASS);
+        let Some(view) = view_of_material(shown) else {
+            return;
+        };
+        self.add_native_view(scene, pane, node, view);
+        if let Some(view) = self.native_views.by_node.get_mut(&node) {
+            view.is_material = true;
+        }
+        bindings.extend(read.map(|read| Binding::Material(node, read)));
+    }
+
+    pub(super) fn change_material(
+        &mut self,
+        node: usize,
+        material: Prop<Material>,
+        bindings: &mut Vec<Binding>,
+    ) {
+        match material {
+            Prop::Fixed(material) => self.set_material(node, material),
+            Prop::Reactive(read) => bindings.push(Binding::Material(node, read)),
+        }
+    }
+
+    pub(super) fn set_material(&mut self, node: usize, material: Material) {
+        let views = &mut self.native_views;
+        let Some(view) = views.by_node.get(&node).filter(|view| view.is_material) else {
+            return;
+        };
+        let number = view.number;
+        let is_known = |change: &(u32, Option<NativeView>)| change.0 == number;
+        let waiting = views.changes.iter_mut().rfind(|change| is_known(change));
+        let change = view_of_material(material);
+        match waiting.filter(|change| change.1.is_some()) {
+            Some(waiting) => waiting.1 = change,
+            None => views.changes.push((number, change)),
+        }
+    }
+
     pub(super) fn move_native_view(
         &mut self,
         scene: &mut Scene,
@@ -90,14 +154,16 @@ impl Host {
         let Some(view) = self.native_views.by_node.get(&node) else {
             return;
         };
-        let frame = self.nodes.frames[node];
-        let [left, top, w, h] = self.nodes.tree.content_rect(node);
-        let content = Rect::new(frame.x + left, frame.y + top, w, h);
-        let content = snap_from(self.panes.corner_of(view.layer), content, scale);
+        let mut frame = self.nodes.frames[node];
+        if !view.is_material {
+            let [left, top, w, h] = self.nodes.tree.content_rect(node);
+            frame = Rect::new(frame.x + left, frame.y + top, w, h);
+        }
+        let shown = snap_from(self.panes.corner_of(view.layer), frame, scale);
         let look = &self.boxes.styles[node];
         let style = QuadStyle::default().radius(look.corner_radius());
         let quads = &mut scene[view.layer].quads;
-        quads.set_rect(view.quad, content);
+        quads.set_rect(view.quad, shown);
         quads.set_style(view.quad, style.corners(look.rounded()));
     }
 
@@ -131,7 +197,7 @@ impl Host {
         let hit = scene.hit_test(x, y)?;
         let node = self.boxes.by_quad.get(&(hit.layer, hit.quad))?;
         let view = self.native_views.by_node.get(node);
-        let view = view.filter(|view| view.quad == hit.quad)?;
+        let view = view.filter(|view| view.quad == hit.quad && !view.is_material)?;
         let pane = self.pane_at_rest(scene, view)?;
         let ([x, y], corner) = (self.to_content(pane, [x, y])?, self.panes.corner(pane));
         let shown = scene[hit.layer].quads.rect(hit.quad)?;
@@ -146,6 +212,7 @@ impl Host {
             Some((view.number, scene.hit_area(Hit { layer, quad })?))
         };
         let views = self.native_views.by_node.values();
+        let views = views.filter(|view| !view.is_material);
         let mut areas: Vec<_> = views.filter_map(hit_area).collect();
         areas.sort_unstable_by_key(|(number, _)| *number);
         areas

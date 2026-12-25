@@ -65,19 +65,29 @@ impl Host {
     }
 
     pub(super) fn carry_inside(&mut self, scene: &mut Scene, root: usize, to: usize) {
+        if !self.drafts.is_waiting(root) {
+            self.carry_own(scene, root, to);
+            self.carry_content(scene, root, to);
+        }
+    }
+
+    pub(super) fn carry_content(&mut self, scene: &mut Scene, root: usize, to: usize) {
+        self.carry_label(scene, root, to);
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
             if self.drafts.is_waiting(node) {
                 continue;
             }
-            let is_apart = node != root
-                && (self.panes.moved[node].is_some() || self.floats.overlay_of(node).is_some());
-            if is_apart {
-                self.carry(scene, node, to);
-                continue;
+            let is_moved = self.panes.moved[node].is_some();
+            if node != root {
+                if is_moved || self.floats.overlay_of(node).is_some() {
+                    self.carry(scene, node, to);
+                    continue;
+                }
+                self.carry_own(scene, node, to);
+                self.carry_label(scene, node, to);
             }
             self.touch(node);
-            self.carry_own(scene, node, to);
             if let Some(inside) = self.panes.of_node[node] {
                 self.adopt_pane(scene, inside, to);
                 self.touch_inside(node);
@@ -119,7 +129,7 @@ impl Host {
     }
 
     fn carry_own(&mut self, scene: &mut Scene, node: usize, to: usize) {
-        let mut left: [Option<LayerId>; 4] = [None; 4];
+        let mut left: [Option<LayerId>; 3] = [None; 3];
         if self.layer_of_quads(node).is_some() {
             let seal = if self.has_shadow(node) {
                 Seal::UnlessItSpreads
@@ -135,19 +145,26 @@ impl Host {
             self.set_pane_of_picture(node, to);
             self.track_item(to, CulledItem::Image(node));
         }
-        if self.native_views.number(node).is_some() {
+        if self.native_views.has(node) {
             left[2] = self.move_native_view(scene, node, to);
         }
-        if let Some(label) = self.labels.of_node[node] {
-            let layer = self.layer_for(scene, to);
-            left[3] = self.move_label(scene, node, layer);
-            if let Some(place) = &mut self.labels.spots[label].place {
-                place.pane = to;
-            }
-            self.track_item(to, CulledItem::Text(label));
-            self.move_marks(scene, node, layer);
-        }
         for layer in left.into_iter().flatten() {
+            self.leave_layer(scene, layer);
+        }
+    }
+
+    fn carry_label(&mut self, scene: &mut Scene, node: usize, to: usize) {
+        let Some(label) = self.labels.of_node[node] else {
+            return;
+        };
+        let layer = self.layer_for(scene, to);
+        let left = self.move_label(scene, node, layer);
+        if let Some(place) = &mut self.labels.spots[label].place {
+            place.pane = to;
+        }
+        self.track_item(to, CulledItem::Text(label));
+        self.move_marks(scene, node, layer);
+        if let Some(layer) = left {
             self.leave_layer(scene, layer);
         }
     }

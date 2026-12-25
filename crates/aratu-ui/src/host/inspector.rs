@@ -97,6 +97,8 @@ impl Host {
             "image"
         } else if self.native_views.number(node).is_some() {
             "native view"
+        } else if self.native_views.is_material(node) {
+            "material"
         } else if pane.is_some_and(|pane| pane.rows.is_some()) {
             "list"
         } else if pane.is_some_and(|pane| pane.node.is_some()) {

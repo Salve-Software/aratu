@@ -7,8 +7,8 @@ use aratu_layout::{Align, Length, Side};
 use aratu_scene::{Image, Rect};
 
 use crate::{
-    Corners, Element, Fit, Gradient, ImageSource, Insets, NativeView, Rgba, Shadow, Spring, column,
-    image, list, native, row, scroll, show, signal, text, text_input,
+    Corners, Element, Fit, Gradient, ImageSource, Insets, Material, NativeView, Rgba, Shadow,
+    Spring, column, image, list, native, row, scroll, show, signal, text, text_input,
 };
 
 pub(super) const COLORS: [Rgba; 5] = [
@@ -62,6 +62,7 @@ pub(super) struct Look {
     pub(super) is_loud: bool,
     pub(super) is_whole: bool,
     pub(super) bars: f32,
+    pub(super) is_glass: bool,
     pub(super) clips: bool,
     pub(super) spring: Option<Way>,
 }
@@ -113,6 +114,7 @@ impl fmt::Debug for Look {
             (self.is_tapped, " tapped"),
             (self.is_loud, " loud"),
             (self.is_whole, " whole"),
+            (self.is_glass, " glass"),
             (self.clips, " clips"),
         ];
         let mut marks = marks.iter().filter(|(is_on, _)| *is_on);
@@ -268,6 +270,7 @@ impl Plan {
             is_cut,
             is_tapped,
             is_loud,
+            is_glass,
             clips,
             spring,
             ..
@@ -309,6 +312,9 @@ impl Plan {
         }
         if clips {
             element = element.clip();
+        }
+        if is_glass && !matches!(self.kind, Kind::Picture | Kind::Hosted) {
+            element = element.material(Material::GLASS);
         }
         let element = element.radius(radius);
         let element = match spring {

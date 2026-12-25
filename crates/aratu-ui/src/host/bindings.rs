@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use aratu_reactive::{Effect, Signal, effect, untrack};
-use aratu_scene::Rgba;
+use aratu_scene::{Material, Rgba};
 use aratu_text::Icon;
 
 use super::{Host, keyed_rows, row_kinds, with};
@@ -32,6 +32,7 @@ pub(super) enum Binding {
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
     Gradient(usize, Box<dyn Fn() -> Gradient>),
     Shadow(usize, Box<dyn Fn() -> Shadow>),
+    Material(usize, Box<dyn Fn() -> Material>),
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
     Locked(usize, Box<dyn Fn() -> bool>),
@@ -106,6 +107,7 @@ impl Binding {
             | Self::FieldInk(node, _)
             | Self::Gradient(node, _)
             | Self::Shadow(node, _)
+            | Self::Material(node, _)
             | Self::Focus(node, _)
             | Self::SharedKey(node, _) => Some(*node),
             _ => None,
@@ -230,6 +232,10 @@ fn bind_one(binding: Binding) {
                 let shadow = read();
                 with(|host| host.set_shadow(node, shadow));
             }),
+            Binding::Material(node, read) => paint(move || {
+                let material = read();
+                with(|host| host.set_material(node, material));
+            }),
             Binding::Focus(node, focused) => effect(move || {
                 let wanted = focused.get();
                 with(|host| host.request_focus(node, wanted));
@@ -245,22 +251,7 @@ fn bind_one(binding: Binding) {
                     row_kinds::follow_kinds(pane, kinds);
                 }
             }),
-            Binding::Position(pane, position) => {
-                let mut is_open = false;
-                let tie = effect(move || {
-                    let to = position.get();
-                    with(|host| {
-                        host.end_glide(pane);
-                        if std::mem::replace(&mut is_open, true) {
-                            host.scroll_to(pane, to);
-                        } else {
-                            host.open_at(pane, to);
-                        }
-                    });
-                });
-                with(|host| host.panes[pane].position_effect = Some(tie));
-                tie
-            }
+            Binding::Position(pane, position) => bind_position(pane, position),
             Binding::Locked(pane, when) => effect(move || {
                 let is_locked = when();
                 with(|host| host.lock_scroll(pane, is_locked));
@@ -284,6 +275,23 @@ fn bind_one(binding: Binding) {
             }),
         }
     };
+}
+
+fn bind_position(pane: usize, position: Signal<f64>) -> Effect {
+    let mut is_open = false;
+    let tie = effect(move || {
+        let to = position.get();
+        with(|host| {
+            host.end_glide(pane);
+            if std::mem::replace(&mut is_open, true) {
+                host.scroll_to(pane, to);
+            } else {
+                host.open_at(pane, to);
+            }
+        });
+    });
+    with(|host| host.panes[pane].position_effect = Some(tie));
+    tie
 }
 
 fn paint(f: impl FnMut() + 'static) -> Effect {

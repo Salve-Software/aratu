@@ -309,7 +309,8 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | show a conversation, over the keyboard              | `stick_to_end`, `keyboard_dismiss`                   | `chat`         |
 | scroll through rows of several kinds                | `kinds`                                              |                |
 | scroll something only from the app, or not now      | `scroll_locked`, `position`                          |                |
-| scroll under a header or a tab bar                  | `content_insets`                                     |                |
+| scroll under a header or a tab bar                  | `content_insets`                                     | `gallery`      |
+| put the system's glass or blur behind a bar         | `material`, with a `background` for the others       | `gallery`      |
 | load more near the end of a list                    | `near_end`, `near_start`                             | `chat`         |
 | load a list again when it is pulled                 | `refreshable`, or `pull` for a look of your own      | `components`   |
 | delete or archive a row with a swipe                | `swipeable`, `swipe_action`                          | `notes`        |

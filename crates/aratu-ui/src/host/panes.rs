@@ -129,6 +129,14 @@ impl PaneLayers {
         }
     }
 
+    pub(super) fn put_last_after(&mut self, under: LayerId) {
+        let place = self.rest.iter().position(|layer| *layer == under);
+        if let Some(last) = self.rest.pop() {
+            let place = place.map_or(0, |at| at + 1).min(self.rest.len());
+            self.rest.insert(place, last);
+        }
+    }
+
     pub(super) fn iter(&self) -> impl Iterator<Item = LayerId> + '_ {
         self.first.into_iter().chain(self.rest.iter().copied())
     }

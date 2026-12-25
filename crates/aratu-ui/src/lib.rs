@@ -47,7 +47,7 @@ pub use aratu_reactive::{
     Memo, Scope, Signal, batch, context, effect, memo, on_cleanup, provide, scope, signal, unowned,
     untrack,
 };
-pub use aratu_scene::{Corners, Image, Rect, Rgba};
+pub use aratu_scene::{Corners, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
     AppState, Appearance, Backend, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard,
     Modifiers, NativeView, Report, Role, Tick, android_main, haptic, set_appearance,
