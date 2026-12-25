@@ -1,5 +1,7 @@
 use crate::Rect;
 
+const LEAST_SCALE: f32 = 1e-4;
+
 /// A linear map and a translation: `(a x + c y, b x + d y)` for the matrix `[a, b, c, d]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
@@ -21,8 +23,17 @@ impl Transform {
 
     /// Scales and rotates around `pivot`; the angle is clockwise.
     pub fn around(pivot: [f32; 2], by: f32, radians: f32) -> Self {
-        let (sin, cos) = radians.sin_cos();
-        let matrix = [cos * by, sin * by, -sin * by, cos * by];
+        Self::around_axes(pivot, [by, by], radians)
+    }
+
+    /// Like `around`, with a scale for what goes across and another for what goes down.
+    pub fn around_axes(pivot: [f32; 2], [wider, taller]: [f32; 2], radians: f32) -> Self {
+        let (sin, cos) = if radians == 0.0 {
+            (0.0, 1.0)
+        } else {
+            radians.sin_cos()
+        };
+        let matrix = [cos * wider, sin * wider, -sin * taller, cos * taller];
         let [x, y] = pivot;
         let moved = [matrix[0] * x + matrix[2] * y, matrix[1] * x + matrix[3] * y];
         Self {
@@ -39,6 +50,25 @@ impl Transform {
     pub fn scale(&self) -> f32 {
         let [a, b, c, d] = self.matrix;
         (a * d - b * c).abs().sqrt()
+    }
+
+    /// Returns how many times as long something across and something down become.
+    pub fn scale_axes(&self) -> [f32; 2] {
+        let [a, b, c, d] = self.matrix;
+        if b == 0.0 && c == 0.0 {
+            return [a.abs(), d.abs()];
+        }
+        [a.hypot(b), c.hypot(d)]
+    }
+
+    /// Returns the smaller of the scales of both axes, and how many times as much each of them grows.
+    pub fn least_scale(&self) -> (f32, [f32; 2]) {
+        let [wider, taller] = self.scale_axes();
+        let least = wider.min(taller).max(LEAST_SCALE);
+        (
+            least,
+            [wider, taller].map(|by| (by / least).max(LEAST_SCALE)),
+        )
     }
 
     pub fn apply(&self, [x, y]: [f32; 2]) -> [f32; 2] {
@@ -123,6 +153,39 @@ mod tests {
 
     fn close(a: [f32; 2], b: [f32; 2]) -> bool {
         (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4
+    }
+
+    #[test]
+    fn each_axis_is_scaled_before_the_turn() {
+        let both = Transform::around_axes([10.0, 10.0], [2.0, 0.5], FRAC_PI_2);
+        assert!(close(both.apply([10.0, 10.0]), [10.0, 10.0]));
+        assert!(close(both.apply([11.0, 10.0]), [10.0, 12.0]), "across");
+        assert!(close(both.apply([10.0, 12.0]), [9.0, 10.0]), "down");
+        assert!(close(both.scale_axes(), [2.0, 0.5]));
+        assert_eq!(
+            Transform::around([3.0, 4.0], 1.5, 0.3),
+            Transform::around_axes([3.0, 4.0], [1.5, 1.5], 0.3)
+        );
+    }
+
+    #[test]
+    fn a_mirrored_box_has_a_width_and_a_flat_one_no_way_back() {
+        let mirror = Transform::around_axes([10.0, 0.0], [-1.0, 1.0], 0.0);
+        let bounds = mirror.bounds(Rect::new(0.0, 0.0, 5.0, 8.0));
+        assert_eq!(bounds, Rect::new(15.0, 0.0, 5.0, 8.0));
+        assert_eq!(mirror.invert([16.0, 3.0]), Some([4.0, 3.0]));
+        assert_eq!(mirror.scale_axes(), [1.0, 1.0]);
+        let flat = Transform::around_axes([10.0, 0.0], [0.0, 1.0], 0.0);
+        assert_eq!(flat.invert([10.0, 3.0]), None);
+    }
+
+    #[test]
+    fn a_flat_box_still_has_scales_to_divide_by() {
+        for flat in [[0.0, 1.0], [1.0, 0.0], [0.0, 0.0]] {
+            let (least, grown) = Transform::around_axes([3.0, 4.0], flat, 0.0).least_scale();
+            let divided = [1.0 / least, 1.0 / grown[0], 1.0 / grown[1]];
+            assert!(divided.iter().all(|by| by.is_finite()), "{flat:?}");
+        }
     }
 
     #[test]
