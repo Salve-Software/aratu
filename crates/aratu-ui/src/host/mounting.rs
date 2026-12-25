@@ -201,7 +201,8 @@ impl Host {
             bindings.push(Binding::Shown(inside, region.when));
         }
         if keyed.is_some() {
-            self.panes[inside].keyed = Some(Box::new(KeyedChildren::new(node)));
+            let fixed = self.nodes.tree.children(node).collect();
+            self.panes[inside].keyed = Some(Box::new(KeyedChildren::new(node, fixed)));
         }
         self.show_children(scene, inside, node, bindings);
         if let Some(scroll) = scroll {
@@ -213,10 +214,6 @@ impl Host {
             }
         }
         if let Some(EachSpec { list }) = keyed {
-            let fixed = self.nodes.tree.children(node).collect();
-            if let Some(keyed) = &mut self.panes[inside].keyed {
-                keyed.static_children = fixed;
-            }
             bindings.push(Binding::Each(inside, list));
         }
     }

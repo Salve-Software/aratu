@@ -7,7 +7,7 @@ use std::rc::Rc;
 use aratu_layout::{Align, Length};
 use aratu_scene::Rect;
 
-use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS};
+use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, notch};
 use crate::{Element, Node, Rgba, Signal, Template, column, show, signal};
 
 #[derive(Clone, Debug)]
@@ -261,31 +261,47 @@ impl Plan {
     }
 }
 
-// Shows nodes that it does not hold.
+// Shows nodes that it does not hold, after a mark that reads what ends with what is shown.
 struct Gate {
     is_open: Signal<bool>,
+    turn: Signal<u32>,
     shows: Rc<RefCell<Vec<Node>>>,
 }
 
 impl Gate {
     fn element(&self) -> Element {
-        let (is_open, shows) = (self.is_open, Rc::clone(&self.shows));
+        let (is_open, turn, shows) = (self.is_open, self.turn, Rc::clone(&self.shows));
         let content = move || {
-            let nodes = shows.borrow().clone();
-            nodes.into_iter().fold(column(), Element::node)
+            let (own, nodes) = (signal(3), shows.borrow().clone());
+            let color = move || {
+                turn.get();
+                COLORS[own.get()]
+            };
+            nodes
+                .into_iter()
+                .fold(column().child(notch(color)), Element::node)
         };
         show(move || is_open.get(), content)
     }
 }
 
-#[derive(Default)]
 pub(super) struct Live {
     pub(super) nodes: HashMap<u32, Node>,
     pub(super) awaits_content: bool,
     gates: HashMap<u32, Gate>,
+    turn: Signal<u32>,
 }
 
 impl Live {
+    pub(super) fn new(root: Node) -> Self {
+        Self {
+            nodes: HashMap::from([(0, root)]),
+            awaits_content: false,
+            gates: HashMap::new(),
+            turn: signal(0),
+        }
+    }
+
     fn plant(&mut self, plan: &Plan) -> Node {
         if plan.id.is_multiple_of(3) && plan.may_be_copied() {
             let copy = Template::new(plan.element()).copy();
@@ -322,6 +338,7 @@ impl Live {
         let gate = Gate {
             shows: Rc::new(RefCell::new(children.collect())),
             is_open: signal(plan.is_open),
+            turn: self.turn,
         };
         let node = Node::build(|| plan.dress(gate.element()));
         self.gates.insert(plan.id, gate);
@@ -396,7 +413,8 @@ impl Live {
                 self.gates[id].is_open.set(*is_open);
                 self.awaits_content = true;
             }
-            Step::Ask | Step::Draw => {}
+            Step::Draw => self.turn.update(|turn| *turn += 1),
+            Step::Ask => {}
         }
         for (id, gate) in &self.gates {
             let children = plan.with_id(*id).into_iter().flat_map(|it| &it.children);

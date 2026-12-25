@@ -185,6 +185,10 @@ impl Stance {
     }
 }
 
+pub(super) fn notch(color: impl Fn() -> Rgba + 'static) -> Element {
+    row().size(3.0, 3.0).background(color)
+}
+
 impl Plan {
     pub(super) fn bare(&self) -> Element {
         match self.kind {
@@ -283,7 +287,8 @@ impl Plan {
             return fill(self.alone());
         }
         let is_open = self.is_open;
-        self.dress(show(move || is_open, move || fill(column())))
+        let content = move || fill(column().child(notch(|| COLORS[3])));
+        self.dress(show(move || is_open, content))
     }
 
     pub(super) fn may_be_copied(&self) -> bool {

@@ -1,6 +1,6 @@
 //! The scopes of what nodes read: one for what an element reads for itself, which ends when it is
-//! described again, and one for what is inside of it, which ends with it, as what `show`, `each` and
-//! the lists there make.
+//! described again, and one for what is inside of it, which ends with it. What `show`, `each` and the
+//! lists there make has scopes of its own, inside of that one.
 
 use aratu_reactive::{Scope, scope, unowned};
 
@@ -12,8 +12,25 @@ use super::describing::Renewal;
 
 impl Host {
     pub(super) fn holder_of(&self, node: usize) -> Option<usize> {
-        let mut around = self.ancestors(Some(node));
-        around.find(|node| self.drafts.is_by_hand(*node))
+        let mut at = node;
+        while !self.drafts.is_by_hand(at) {
+            let owner = self.overlays.owner(at);
+            let around = owner.or_else(|| self.nodes.tree.parent(at))?;
+            if self.is_made_by(at, around) {
+                return None;
+            }
+            at = around;
+        }
+        Some(at)
+    }
+
+    fn is_made_by(&self, node: usize, around: usize) -> bool {
+        self.panes.of_node[around].is_some_and(|pane| {
+            let pane = &self.panes[pane];
+            let is_of_list = (pane.rows.as_ref()).is_some_and(|rows| rows.spacer == node);
+            let is_item = (pane.keyed.as_ref()).is_some_and(|keyed| !keyed.is_static(node));
+            is_of_list || is_item || pane.region.is_some()
+        })
     }
 
     pub(super) fn node_of(&self, binding: &Binding) -> usize {

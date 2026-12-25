@@ -42,7 +42,7 @@ pub(super) enum DeferredWork {
 
 pub(super) struct KeyedChildren {
     pub(super) container: usize,
-    pub(super) static_children: Vec<usize>,
+    static_children: Vec<usize>,
     mounted: FxHashMap<u64, (usize, Scope)>,
     new_order: Option<Vec<u64>>,
     settled: bool,
@@ -58,15 +58,19 @@ pub(super) struct ShowRegion {
 }
 
 impl KeyedChildren {
-    pub(super) fn new(container: usize) -> Self {
+    pub(super) fn new(container: usize, static_children: Vec<usize>) -> Self {
         Self {
             container,
-            static_children: Vec::new(),
+            static_children,
             mounted: FxHashMap::default(),
             new_order: None,
             settled: false,
             builders: FxHashMap::default(),
         }
+    }
+
+    pub(super) fn is_static(&self, child: usize) -> bool {
+        self.static_children.contains(&child)
     }
 }
 
@@ -184,9 +188,13 @@ impl Host {
         };
         let container = keyed.container;
         let listed = order.iter().filter_map(|id| keyed.mounted.get(id));
-        let listed = listed.map(|(node, _)| *node);
-        let nodes = keyed.static_children.iter().copied().chain(listed);
-        self.nodes.tree.set_children(container, nodes);
+        let tree = &self.nodes.tree;
+        let is_there = |child: &&usize| tree.parent(**child) == Some(container);
+        let fixed = keyed.static_children.iter().filter(is_there);
+        let children: Vec<usize> = (fixed.copied())
+            .chain(listed.map(|(node, _)| *node))
+            .collect();
+        self.nodes.tree.set_children(container, children);
         keyed.builders.clear();
         self.stack_children(scene, pane, container);
         if let Some(overlay) = self.overlay_around(pane) {

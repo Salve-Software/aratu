@@ -124,8 +124,7 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
     let shown = element_ref();
     let element = plan.alone().reference(shown);
     mount(&mut scene, element, VIEW.0, VIEW.1, 2.0);
-    let mut live = Live::default();
-    live.nodes.extend(shown.node().map(|node| (0, node)));
+    let mut live = Live::new(shown.node().expect("it is mounted"));
     let (mut told, mut ordered) = (HashMap::new(), 0);
     for step in story {
         live.follow(step, &mut plan);
