@@ -3,7 +3,10 @@
 mod advances;
 pub(crate) mod fallback;
 mod instances;
+mod layout;
 pub(crate) mod outline;
+mod plain;
+mod rules;
 pub(crate) mod shaping;
 mod tracking;
 
@@ -21,6 +24,7 @@ use crate::style::Weight;
 use advances::Advances;
 use fallback::FallbackFont;
 use instances::Face;
+use plain::PlainWords;
 
 const EMPTY_FONT: &[u8] = &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -47,8 +51,13 @@ pub(crate) struct FontInstance {
     pub is_apple_emoji: bool,
     pub reach: Reach,
     face: u16,
-    plans: Vec<ShapePlan>,
+    plans: Vec<Plan>,
     advances: Option<Advances>,
+}
+
+struct Plan {
+    shaping: ShapePlan,
+    plain_words: PlainWords,
 }
 
 pub(crate) struct Fonts {

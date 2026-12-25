@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use aratu_fonts::{Bytes, FaceId, FontFamily, FontSource};
+use harfrust::Feature;
 use read_fonts::TableProvider;
 use read_fonts::model::Font;
 use read_fonts::model::attribute::Style;
@@ -14,6 +15,7 @@ use read_fonts::types::{NameId, Tag};
 
 use super::advances::Advances;
 use super::fallback::{fonts_of, style_distance};
+use super::rules::FreeLetters;
 use super::shaping::{MAX_OPTICAL_SIZE, MIN_BOLD, MIN_WEIGHT_GAP};
 use super::tracking::{ASSUMED_SIZE, read_tracking, tracking_at, without_trak};
 use super::{ColorFormat, EMPTY_FONT, FontInstance, FontRequest, Fonts};
@@ -32,6 +34,7 @@ pub(super) struct Face {
     has_italic: bool,
     optical_sizes: Option<[f32; 2]>,
     pub(super) tracking: Vec<[f32; 2]>,
+    free_letters: Vec<FreeLetters>,
 }
 
 impl Face {
@@ -54,8 +57,20 @@ impl Face {
             has_italic: fake_italic,
             optical_sizes: sizes.map(|axis| [axis.min_value(), axis.max_value()]),
             tracking: read_tracking(&font).unwrap_or_default(),
+            free_letters: Vec::new(),
             font,
         }
+    }
+
+    pub(super) fn free_letters(&mut self, features: &[Feature]) -> &mut FreeLetters {
+        let mut known = self.free_letters.iter();
+        let at = known.position(|letters| letters.has_features(features));
+        let at = at.unwrap_or_else(|| {
+            let letters = FreeLetters::new(self.font.clone(), features);
+            self.free_letters.push(letters);
+            self.free_letters.len() - 1
+        });
+        &mut self.free_letters[at]
     }
 }
 

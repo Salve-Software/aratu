@@ -10,7 +10,8 @@ use read_fonts::model::glyph::outline::{DrawMemory, DrawOptions};
 use read_fonts::types::GlyphId;
 
 use super::outline::OutlinePen;
-use super::{FontInstance, Fonts};
+use super::plain::PlainWords;
+use super::{FontInstance, Fonts, Plan};
 
 // In ems, as on Android.
 const FAKE_BOLD_WIDTH: f32 = 1.0 / 34.0;
@@ -96,36 +97,50 @@ impl Fonts {
         } else {
             Direction::LeftToRight
         };
-        let buffer = &mut self.buffer;
-        buffer.clear();
-        buffer.push_str(&word[run.bytes.clone()]);
-        buffer.set_pre_context(&word[..run.bytes.start]);
-        buffer.set_post_context(&word[run.bytes.end..]);
-        buffer.set_direction(direction);
-        buffer.set_script(run.script);
         let instance = &mut self.instances[usize::from(run.font)];
         let FontInstance {
             font,
             plans,
             advances,
+            face,
             ..
         } = instance;
+        let em = f32::from(font.units_per_em());
         let key = ShapePlanKey::new(font, run.script, direction).features(features);
-        let plan = plans.iter().position(|plan| key.matches(plan));
+        let plan = plans.iter().position(|plan| key.matches(&plan.shaping));
         let plan = plan.unwrap_or_else(|| {
-            let plan = ShapePlan::new(font, direction, run.script, None, features);
-            plans.push(plan);
+            plans.push(Plan {
+                shaping: ShapePlan::new(font, direction, run.script, None, features),
+                plain_words: PlainWords::default(),
+            });
             plans.len() - 1
         });
-        let options = ShapeOptions::new()
-            .plan(Some(&plans[plan]))
-            .features(features);
+        let Plan {
+            shaping,
+            plain_words,
+        } = &mut plans[plan];
+        let text = &word[run.bytes.clone()];
+        if plain_words.compose(text, run, em, out) {
+            return false;
+        }
+        let buffer = &mut self.buffer;
+        buffer.clear();
+        buffer.push_str(text);
+        buffer.set_pre_context(&word[..run.bytes.start]);
+        buffer.set_post_context(&word[run.bytes.end..]);
+        buffer.set_direction(direction);
+        buffer.set_script(run.script);
+        let options = ShapeOptions::new().plan(Some(shaping)).features(features);
         let advances = advances.as_ref().map(|all| all as &dyn FontFuncs);
         let shaped = ShaperFont::new(font).with_font_funcs(advances);
         if harfrust::shape(&shaped, buffer, options).is_err() {
             return true;
         }
-        let em = f32::from(font.units_per_em());
+        let free = self.faces[usize::from(*face)].free_letters(features);
+        free.count(text);
+        if !rtl && free.are_known() {
+            plain_words.learn(text, buffer, &shaped, free);
+        }
         let ems = |units: i32| units as f32 / em;
         let glyphs = buffer.glyph_infos().iter().zip(buffer.glyph_positions());
         let mut misses = false;
