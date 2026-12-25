@@ -42,10 +42,9 @@ fn list_under_a_mask_over(add_what_is_behind: impl FnOnce(&mut Window)) -> Maske
     let clip = window.scene[list].placement().clip.expect("a list is cut");
     let shape = add_soft_ends(&mut window.scene, (list, clip));
     mask(&mut window, shape, list);
-    let is_sideways = false;
     let view = ScrollView {
         base: list,
-        is_sideways,
+        scrolls: [false, true],
     };
     window.scene.set_scroll_view(list, Some(view));
     Masked {

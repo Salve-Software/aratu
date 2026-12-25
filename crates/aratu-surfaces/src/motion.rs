@@ -99,7 +99,7 @@ impl Extent {
         let shown = shown.unwrap_or_default();
         Self {
             bounds: shown.at(shown.x - x, shown.y - y),
-            scrolls: [scroll_view.is_sideways, !scroll_view.is_sideways],
+            scrolls: scroll_view.scrolls,
             is_large: true,
             is_drawn_again: false,
         }

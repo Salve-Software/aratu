@@ -1,7 +1,8 @@
 //! A screen of an app that is used at random: a list whose rows are used again and that has a card
 //! with round corners, badges in layers of their own on its rows, a round strip to scroll to the
 //! side, a thumb that follows, and things that fade and slide over them. At times the list is seen
-//! through a mask that fades its ends, and so is its card through one that goes along.
+//! through a mask that fades its ends, and so is its card through one that goes along. In some of them
+//! the list goes sideways too.
 
 use aratu_scene::{
     Clip, Gradient, LayerId, MaskPart, Masking, Placement, QuadId, QuadStyle, Radii, Rect, Rgba,
@@ -44,6 +45,8 @@ struct App {
     ends: LayerId,
     disc: LayerId,
     rows: Vec<QuadId>,
+    goes_both_ways: bool,
+    across: f32,
     scrolled: f32,
     strip: LayerId,
     aside: f32,
@@ -77,7 +80,7 @@ impl Badge {
         layer.quads.set_rect(self.quad, spot);
         let opacity = layer.placement().opacity;
         let of_list = scene[list].placement();
-        let offset = [self.aside, of_list.offset[1]];
+        let offset = [self.aside + of_list.offset[0], of_list.offset[1]];
         scene[self.layer].place(Placement {
             offset,
             opacity,
@@ -87,7 +90,7 @@ impl Badge {
 }
 
 impl App {
-    fn new(radius_of_list: f32) -> Self {
+    fn new(radius_of_list: f32, goes_both_ways: bool) -> Self {
         let mut window = Window::new();
         window.add_page();
         let (list, rows) = window.add_list(ROWS_MADE);
@@ -150,6 +153,8 @@ impl App {
             ends,
             disc,
             rows,
+            goes_both_ways,
+            across: 0.0,
             scrolled: 0.0,
             strip,
             aside: 0.0,
@@ -196,17 +201,23 @@ impl App {
         let of_list = self.badges.iter().map(|badge| badge.layer);
         let of_list = of_list.chain([self.list, self.disc, self.card]);
         for layer in of_list.chain([self.strip]) {
-            let is_sideways = layer == self.strip;
-            let base = if is_sideways { layer } else { self.list };
-            let view = ScrollView { base, is_sideways };
+            let (base, scrolls) = if layer == self.strip {
+                (layer, [true, false])
+            } else {
+                (self.list, [self.goes_both_ways, true])
+            };
+            let view = ScrollView { base, scrolls };
             self.window.scene.set_scroll_view(layer, Some(view));
         }
     }
 
     fn scroll(&mut self, by: f32) {
         self.scrolled = (self.scrolled + by).clamp(0.0, 30_000.0);
+        if self.goes_both_ways {
+            self.across = (self.across + (by * 0.7).round()).clamp(0.0, 170.0);
+        }
         let scene = &mut self.window.scene;
-        scene[self.list].set_offset([0.0, -self.scrolled]);
+        scene[self.list].set_offset([-self.across, -self.scrolled]);
         scene[self.thumb].set_offset([0.0, (self.scrolled / 100.0).round()]);
         let first = (self.scrolled / 40.0) as u32;
         for at in first..first + ROWS_MADE {
@@ -217,11 +228,12 @@ impl App {
         let nearest = (self.scrolled / BETWEEN_CARDS).round() * BETWEEN_CARDS;
         let down = nearest + 210.0 - self.scrolled;
         let around = scene[self.list].placement().clip.expect("a list is cut");
-        let own = Clip::rounded(CARD.at(CARD.x, CARD.y + down), Radii::all(16.0));
+        let place = CARD.at(CARD.x - self.across, CARD.y + down);
+        let own = Clip::rounded(place, Radii::all(16.0));
         for layer in [self.disc, self.card] {
             let opacity = scene[layer].placement().opacity;
             scene[layer].place(Placement {
-                offset: [0.0, down],
+                offset: [-self.across, down],
                 clip: Some(own.within(&around)),
                 opacity,
                 ..Placement::default()
@@ -354,7 +366,8 @@ impl App {
 fn an_app_used_at_random_looks_as_if_drawn_whole() {
     for seed in 1..=6 {
         let mut random = Random(seed);
-        let mut app = App::new([0.0, 18.0][seed as usize / 2 % 2]);
+        let radius_of_list = [0.0, 18.0][seed as usize / 2 % 2];
+        let mut app = App::new(radius_of_list, seed.is_multiple_of(3));
         if seed % 4 != 1 {
             app.tell_scroll_views();
         }

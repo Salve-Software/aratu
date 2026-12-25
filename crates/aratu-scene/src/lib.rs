@@ -77,7 +77,8 @@ pub struct Hit {
 pub struct ScrollView {
     /// A layer with the place and the clip of its content.
     pub base: LayerId,
-    pub is_sideways: bool,
+    /// Whether it goes sideways, and up and down.
+    pub scrolls: [bool; 2],
 }
 
 /// The layers of the screen and their paint order.
@@ -533,7 +534,7 @@ mod tests {
 
         let view = ScrollView {
             base: bottom,
-            is_sideways: false,
+            scrolls: [false, true],
         };
         scene.set_scroll_view(top, Some(view));
         scene.remove_layer(top);

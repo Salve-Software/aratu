@@ -45,7 +45,7 @@ impl List {
         self.window.scene[layer].quads.insert(rect, look);
         let view = ScrollView {
             base: self.base,
-            is_sideways: false,
+            scrolls: [false, true],
         };
         self.window.scene.set_scroll_view(layer, Some(view));
         layer
@@ -192,7 +192,7 @@ fn a_strip_that_scrolls_to_the_side_in_a_list_has_a_group_of_its_own() {
     scene[strip].set_clip(Some(own.into()));
     let view = ScrollView {
         base: strip,
-        is_sideways: true,
+        scrolls: [true, false],
     };
     scene.set_scroll_view(strip, Some(view));
     let first = list.window.frame().0;
@@ -203,6 +203,33 @@ fn a_strip_that_scrolls_to_the_side_in_a_list_has_a_group_of_its_own() {
         list.window.scene[strip].set_offset([aside, 0.0]);
         let work = list.window.frame().0;
         assert_eq!((work.pixels, work.groups), (0, 3), "at step {step}");
+    }
+}
+
+#[test]
+fn a_table_that_goes_both_ways_is_drawn_ahead_around_it() {
+    let mut window = Window::new();
+    window.add_page();
+    let table = window.scene.push_layer();
+    for at in 0..600 {
+        let [across, down] = [at % 20, at / 20].map(|at| at as f32);
+        let cell = Rect::new(90.0 * across, HEADER + 40.0 * down, 86.0, 36.0);
+        let look = QuadStyle::fill(Rgba::rgb(at as u8, 90, 160)).radius(6.0);
+        window.scene[table].quads.insert(cell, look);
+    }
+    window.scene[table].set_clip(Some(LIST.into()));
+    let view = ScrollView {
+        base: table,
+        scrolls: [true, true],
+    };
+    window.scene.set_scroll_view(table, Some(view));
+    window.frame();
+    for step in (1..=20).chain((0..20).rev()) {
+        while window.tree.prepare().unwrap() {}
+        let [across, down] = [-31.0, -18.0].map(|by| by * step as f32);
+        window.scene[table].set_offset([across, down]);
+        let work = window.frame().0;
+        assert_eq!((work.pixels, work.groups), (0, 2), "at step {step}");
     }
 }
 
@@ -220,7 +247,7 @@ fn a_hundred_strips_share_the_groups_that_a_system_can_move() {
         window.scene[strip].set_clip(Some(own.into()));
         let view = ScrollView {
             base: strip,
-            is_sideways: true,
+            scrolls: [true, false],
         };
         window.scene.set_scroll_view(strip, Some(view));
     }

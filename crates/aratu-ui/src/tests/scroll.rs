@@ -66,7 +66,7 @@ fn a_layer_tells_which_scroll_view_takes_it_along() {
     let of_list = scene.scroll_view(below);
     let of_strip = Some(ScrollView {
         base: strip,
-        is_sideways: true,
+        scrolls: [true, false],
     });
     assert_eq!(scene.scroll_view(strip), of_strip);
     let base = of_list.expect("it is in the list").base;

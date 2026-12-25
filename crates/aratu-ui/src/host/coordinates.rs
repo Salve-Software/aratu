@@ -48,10 +48,9 @@ impl Host {
             let scrolls =
                 current.node.is_some() && !current.only_clips && current.way.travel.is_any();
             if let Some(base) = current.layers.first.filter(|_| scrolls) {
-                return Some(ScrollView {
-                    base,
-                    is_sideways: current.way.axis == Axis::Horizontal,
-                });
+                let is_sideways = current.way.axis == Axis::Horizontal;
+                let scrolls = [is_sideways, !is_sideways];
+                return Some(ScrollView { base, scrolls });
             }
             pane = current.parent;
         }

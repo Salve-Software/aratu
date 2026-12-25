@@ -496,7 +496,7 @@ fn each_message_tells_which_scroll_view_takes_a_layer_along() {
     let (base, row) = (scene.push_layer(), scene.push_layer());
     let view = Some(ScrollView {
         base,
-        is_sideways: true,
+        scrolls: [true, false],
     });
     scene.set_scroll_view(row, view);
     let mut tracker = ChangeTracker::default();
