@@ -99,6 +99,7 @@ fn colorful(words: &str) -> Element {
     row()
         .height(56.0)
         .shrink(0.0)
+        .background(COLORS[0])
         .child(pools)
         .mask(words)
         .accessibility_role(Role::Header)
@@ -137,7 +138,7 @@ fn waiting() -> Element {
         .child(glow([none, bright]))
         .child(glow([bright, none]));
     column()
-        .height(96.0)
+        .height(100.0)
         .background(waiting_ink())
         .child(glow.slide(move || [shift.get(), 0.0]))
         .mask(column().fill().gap(16.0).children(widths.map(bar)))
