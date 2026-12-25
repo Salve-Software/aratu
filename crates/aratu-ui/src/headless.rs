@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{
-    Access, AccessAction, Appearance, Insets, Key, Modifiers, Pointer, Role, chosen_appearance,
-    set_appearance,
+    Access, AccessAction, Appearance, BackPreview, Insets, Key, Modifiers, Pointer, Role,
+    chosen_appearance, set_appearance,
 };
 
 use crate::host::pictures::decoded::is_any_decoding;
@@ -309,6 +309,12 @@ impl Headless {
         let inside = back::go_back();
         self.flush();
         inside
+    }
+
+    /// Does a step of the system's back gesture, which `go_back` completes.
+    pub fn preview_back(&mut self, step: BackPreview) {
+        back::preview(step);
+        self.flush();
     }
 
     /// Returns whether the app has to draw each frame of what moves now. What only moves, fades or

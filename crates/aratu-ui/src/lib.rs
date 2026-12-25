@@ -52,8 +52,9 @@ pub use aratu_reactive::{
 };
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
-    AppState, Appearance, Backend, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard,
-    Modifiers, NativeView, Report, Role, Tick, android_main, haptic, set_appearance,
+    AppState, Appearance, BackEdge, BackPreview, Backend, Config, Error, FrameSample, Haptic,
+    Insets, Key, Keyboard, Modifiers, NativeView, Report, Role, Tick, android_main, haptic,
+    set_appearance,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
@@ -103,6 +104,7 @@ pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use selection::Selection;
 pub use spring::Spring;
+pub use stack::back_look::{BackGesture, BackLook, ScreenLook};
 pub use stack::transition::StackTransition;
 pub use stack::{Stack, stack};
 pub use tabs::tabs;

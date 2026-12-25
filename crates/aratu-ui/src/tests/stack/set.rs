@@ -3,38 +3,49 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_scene::Scene;
+use aratu_scene::{Layer, Placement, Scene};
+use aratu_shell::{BackEdge, BackPreview};
 
-use super::{COLORS, WIDTH, flush, screen, settle, shown};
+use super::{COLORS, WIDTH, flush, moved, screen, settle, shown};
+use crate::back::{go_back, preview};
 use crate::host::access;
 use crate::tests::seeds;
 use crate::{
-    Curve, Headless, Stack, StackTransition, Transition, animation, mount, on_cleanup, signal,
-    stack, text_input,
+    BackLook, Curve, Headless, Scope, ScreenLook, Stack, StackTransition, Transition, animation,
+    mount, on_cleanup, scope, signal, stack, text_input,
 };
 
 struct App {
     nav: Stack<usize>,
     scene: Scene,
+    scope: Scope,
     built: Rc<RefCell<Vec<usize>>>,
     gone: Rc<RefCell<Vec<usize>>>,
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.scope.dispose();
+    }
 }
 
 impl App {
     fn open(nav: Stack<usize>) -> Self {
         let (built, gone) = <(Rc<RefCell<Vec<usize>>>, Rc<RefCell<Vec<usize>>>)>::default();
         let (builds, ends) = (Rc::clone(&built), Rc::clone(&gone));
-        let root = stack(nav, move |color| {
+        let screens = move |color| {
             builds.borrow_mut().push(color);
             let ends = Rc::clone(&ends);
             on_cleanup(move || ends.borrow_mut().push(color));
             screen(color % COLORS.len())
-        });
+        };
+        let (scope, root) = scope(|| stack(nav, screens));
         let mut scene = Scene::new();
         mount(&mut scene, root, WIDTH, 800.0, 1.0);
         Self {
             nav,
             scene,
+            scope,
             built,
             gone,
         }
@@ -208,7 +219,7 @@ impl Random {
     }
 
     fn change(&mut self, nav: Stack<usize>, open: &mut Vec<usize>, next: &mut usize) {
-        match self.below(6) {
+        match self.below(9) {
             0 | 1 => {
                 open.push(*next);
                 nav.push(*next);
@@ -222,6 +233,7 @@ impl Random {
                 assert_eq!(nav.pop_to_root(), open.len() > 1);
                 open.truncate(1);
             }
+            4..=6 => self.gesture(open),
             _ => {
                 let mut left = std::mem::take(open);
                 for _ in 0..=self.below(4) {
@@ -237,6 +249,37 @@ impl Random {
             }
         }
     }
+
+    fn gesture(&mut self, open: &mut Vec<usize>) {
+        match self.below(6) {
+            0 => {
+                let edges = [None, Some(BackEdge::Left), Some(BackEdge::Right)];
+                preview(BackPreview::Began(edges[self.below(3)]));
+            }
+            1..=3 => preview(moved(self.below(11) as f32 / 10.0)),
+            4 => preview(BackPreview::Cancelled),
+            _ => {
+                assert_eq!(go_back(), open.len() > 1);
+                open.truncate((open.len() - 1).max(1));
+            }
+        }
+    }
+}
+
+fn with_a_look_on_some(nav: Stack<usize>) -> Stack<usize> {
+    nav.back_look(move |gesture| {
+        let leaving = ScreenLook {
+            scale: 1.0 - 0.5 * gesture.progress,
+            opacity: 1.0 - gesture.completion,
+            radius: 9.0,
+            ..ScreenLook::default()
+        };
+        let look = BackLook {
+            leaving,
+            ..BackLook::default()
+        };
+        Some(look).filter(|_| !nav.depth().is_multiple_of(3))
+    })
 }
 
 #[test]
@@ -247,19 +290,31 @@ fn a_stack_changed_at_random_ends_with_the_screens_it_was_given() {
     let transitions = [StackTransition::slide(), fades, fades.enters_in_front()];
     for seed in seeds(300) {
         let mut random = Random(seed);
-        let transition = transitions[random.below(3)];
-        let mut app = App::open(Stack::new(0).transition(transition));
+        let nav = Stack::new(0).transition(transitions[random.below(3)]);
+        let has_looks = random.below(2) > 0;
+        let mut app = App::open(if has_looks {
+            with_a_look_on_some(nav)
+        } else {
+            nav
+        });
         let (mut open, mut next) = (vec![0], 1);
-        for _ in 0..12 {
+        for _ in 0..16 {
             random.change(app.nav, &mut open, &mut next);
             app.pass(random.below(400) as f32 / 1000.0);
             assert_eq!(app.nav.depth(), open.len(), "seed {seed}");
             if random.below(3) > 0 {
                 continue;
             }
+            preview(BackPreview::Cancelled);
             app.settle();
             let top = open[open.len() - 1] % COLORS.len();
             assert_eq!(shown(&app.scene), [(top, 0.0)], "seed {seed}");
+            let layers = app.scene.layers().iter().map(Layer::placement);
+            let mut seen = layers.filter(|place| place.opacity > 0.0);
+            assert!(
+                seen.all(|place| place == Placement::default()),
+                "seed {seed}"
+            );
             let mut mounted = app.built.borrow().clone();
             mounted.retain(|screen| !app.gone.borrow().contains(screen));
             mounted.sort_unstable();

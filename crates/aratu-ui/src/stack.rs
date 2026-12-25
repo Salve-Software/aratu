@@ -1,5 +1,7 @@
 //! Navigation between screens.
 
+mod back_gesture;
+pub(crate) mod back_look;
 mod page;
 mod screens;
 pub(crate) mod transition;
@@ -12,7 +14,11 @@ use serde::de::DeserializeOwned;
 use crate::animation::{move_steadily_then, spring_then};
 use crate::back::on_back_previewed;
 use crate::host::{access, text_input};
-use crate::{Element, Pan, PanAxis, PanPhase, column, saved, stop_animation};
+use crate::{
+    Element, ElementRef, Pan, PanAxis, PanPhase, column, element_ref, saved, stop_animation,
+};
+use back_gesture::BackLooks;
+use back_look::{AppLook, BackGesture, BackLook};
 use screens::{Change, Screens};
 use transition::{StackTransition, Way};
 
@@ -27,8 +33,10 @@ pub struct Stack<T: 'static> {
     grabbed: Signal<Option<f32>>,
     swipe_back: Signal<bool>,
     back_preview: Signal<bool>,
+    back_looks: BackLooks,
     transition: Signal<StackTransition>,
     way: Signal<Way>,
+    container: ElementRef,
 }
 
 impl<T> Clone for Stack<T> {
@@ -80,8 +88,10 @@ impl<T: 'static> Stack<T> {
             grabbed: signal(None),
             swipe_back: signal(cfg!(target_os = "ios")),
             back_preview: signal(true),
+            back_looks: BackLooks::none(),
             transition: signal(StackTransition::default()),
             way: signal(Way::Opening),
+            container: element_ref(),
         }
     }
 
@@ -94,6 +104,13 @@ impl<T: 'static> Stack<T> {
     /// Moves the screen along with the system's back gesture, before it ends. It is on by default.
     pub fn back_preview(self, enabled: bool) -> Self {
         self.back_preview.set(enabled);
+        self
+    }
+
+    /// Sets how screens that are not mounted yet look along the system's back gesture, in place of
+    /// the transition. With `None` they stay still until it ends.
+    pub fn back_look(self, look: impl Fn(BackGesture) -> Option<BackLook> + 'static) -> Self {
+        self.back_looks.set(AppLook::new(look));
         self
     }
 
@@ -112,6 +129,7 @@ impl<T: 'static> Stack<T> {
     pub fn push(self, screen: T) {
         text_input::leave_field();
         batch(|| {
+            self.end_back_gesture();
             let depth = self.depth.get_untracked();
             self.screens.update(|screens| {
                 screens.drop_closed(depth);
@@ -128,6 +146,7 @@ impl<T: 'static> Stack<T> {
 
     /// Closes the current screen, with an animation. Returns `false` when it is the first one.
     pub fn pop(self) -> bool {
+        self.end_back_gesture();
         let depth = self.depth.get_untracked();
         if depth == 1 {
             return false;
@@ -143,6 +162,7 @@ impl<T: 'static> Stack<T> {
 
     /// Goes back to the first screen, with a single animation.
     pub fn pop_to_root(self) -> bool {
+        self.end_back_gesture();
         let depth = self.depth.get_untracked();
         if depth == 1 {
             return false;
@@ -171,6 +191,7 @@ impl<T: 'static> Stack<T> {
             return;
         };
         batch(|| {
+            self.end_back_gesture();
             let depth = self.depth.get_untracked();
             let missing = (self.position.get_untracked() - (depth - 1) as f32).min(0.0);
             let mut change = Change::BelowTheTop;
@@ -211,15 +232,7 @@ impl<T: 'static> Stack<T> {
             };
             self.way.set(way);
         }
-        let done = move || {
-            self.drop_closed();
-            let depth = self.depth.get_untracked();
-            let top = self.screens.with_untracked(|screens| screens.top(depth));
-            if self.shown.get_untracked() != top {
-                self.shown.set(top);
-                access::announce_screen();
-            }
-        };
+        let done = move || self.settle();
         let pace = transition.pace;
         let is_dragged = speed.is_some() || self.way.get_untracked() == Way::Dragged;
         match pace.seconds().filter(|_| !is_dragged) {
@@ -228,6 +241,16 @@ impl<T: 'static> Stack<T> {
                 move_steadily_then(self.position, to, seconds * left, done);
             }
             None => spring_then(self.position, to, speed, pace.spring(), done),
+        }
+    }
+
+    fn settle(self) {
+        self.drop_closed();
+        let depth = self.depth.get_untracked();
+        let top = self.screens.with_untracked(|screens| screens.top(depth));
+        if self.shown.get_untracked() != top {
+            self.shown.set(top);
+            access::announce_screen();
         }
     }
 
@@ -252,6 +275,9 @@ impl<T: 'static> Stack<T> {
         if top == 0 || !self.back_preview.get_untracked() {
             return;
         }
+        if self.back_looks.if_set().is_some() {
+            return self.preview_look(step);
+        }
         let (above, below) = (top as f32, (top - 1) as f32);
         match step {
             BackPreview::Began(_) => {
@@ -268,7 +294,46 @@ impl<T: 'static> Stack<T> {
         }
     }
 
+    fn preview_look(self, step: BackPreview) {
+        match step {
+            BackPreview::Began(edge) => {
+                self.end_back_gesture();
+                let top = (self.depth.get_untracked() - 1) as f32;
+                let is_at_rest = self.position.get_untracked() == top;
+                let frame = self.container.frame().filter(|_| is_at_rest);
+                if let Some((edge, frame)) = edge.zip(frame) {
+                    self.way.set(Way::Dragged);
+                    self.back_looks.begin(top, edge, [frame.w, frame.h]);
+                }
+            }
+            BackPreview::Moved { progress, by } => self.back_looks.follow(progress, by),
+            BackPreview::Cancelled => self.back_looks.cancel(),
+        }
+    }
+
+    fn go_back(self) {
+        batch(|| {
+            let is_on_its_way = self.back_looks.release(move || self.end_back_gesture());
+            if is_on_its_way {
+                text_input::leave_field();
+                self.depth.update(|depth| *depth -= 1);
+            } else {
+                self.pop();
+            }
+        });
+    }
+
+    fn end_back_gesture(self) {
+        batch(|| {
+            if self.back_looks.end() {
+                self.position.set((self.depth.get_untracked() - 1) as f32);
+                self.settle();
+            }
+        });
+    }
+
     fn follow(self, pan: Pan) {
+        self.end_back_gesture();
         let top = self.depth.get_untracked() - 1;
         if top == 0 || !self.swipe_back.get_untracked() {
             return;
@@ -323,14 +388,13 @@ pub fn stack<T: Clone + 'static>(
 ) -> Element {
     on_back_previewed(
         move || stack.depth.get_untracked() > 1,
-        move || {
-            stack.pop();
-        },
+        move || stack.go_back(),
         move |step| stack.preview(step),
     );
     let enters_in_front = stack.transition.get_untracked().enters_in_front;
     column()
         .fill()
+        .reference(stack.container)
         .on_pan(PanAxis::Horizontal, move |pan| stack.follow(pan))
         .each(
             move || stack.in_paint_order(enters_in_front),

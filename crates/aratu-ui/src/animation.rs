@@ -12,7 +12,7 @@ use aratu_reactive::{Signal, batch};
 use crate::host::baking;
 use crate::host::layout_animation::SpringStart;
 use crate::spring::{Response, Responses};
-use crate::{Curve, Spring, clock};
+use crate::{Curve, Pace, Spring, clock};
 use control::{Animation, End, animate_by};
 
 const REST_FRACTION: f64 = 1.0 / 4096.0;
@@ -208,7 +208,16 @@ pub(crate) fn move_steadily_then(
     seconds: f32,
     done: impl FnOnce() + 'static,
 ) {
-    animate_by(signal, to, (seconds, Curve::LINEAR)).on_end(once_there(done));
+    animate_then(signal, to, (seconds, Curve::LINEAR), done);
+}
+
+pub(crate) fn animate_then(
+    signal: Signal<f32>,
+    to: f32,
+    pace: impl Into<Pace>,
+    done: impl FnOnce() + 'static,
+) {
+    animate_by(signal, to, pace).on_end(once_there(done));
 }
 
 pub(crate) fn spring_then(

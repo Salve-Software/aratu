@@ -29,10 +29,15 @@ pub(super) fn page<T: 'static>(
             Way::Dragged
         }
     };
+    let back_looks = stack.back_looks.if_set();
+    let look = move || back_looks?.screen(place.get()?.at);
     let parts = move || {
         let Some(place) = place.get() else {
             return [0.0, 0.0];
         };
+        if look().is_some() {
+            return [1.0, 0.0];
+        }
         let past = stack.position.get() - place.at;
         let covered = pace.part_covered(way(), past.clamp(0.0, 1.0));
         if place.is_over_another {
@@ -65,27 +70,38 @@ pub(super) fn page<T: 'static>(
         .look_like([ahead, covered], move || {
             let [arrived, covered] = parts();
             [1.0 - arrived, covered]
+        });
+    let screen = if back_looks.is_some() {
+        screen.look_as(move || look().unwrap_or_default())
+    } else {
+        screen
+    };
+    let screen = screen.screen(presence).child(content());
+
+    let shade_now = move || {
+        let told = place
+            .get()
+            .and_then(|place| back_looks?.black_behind(place.at));
+        told.unwrap_or_else(|| match presence() {
+            presence if presence < 1.0 => shade * presence,
+            _ => 0.0,
         })
-        .screen(presence)
-        .child(content());
+    };
+    let has_shade = shade != 0.0 || back_looks.is_some();
     let page = column().absolute().inset(0.0);
-    let page = if id == 0 && !enters_in_front {
+    let page = if id == 0 && !enters_in_front && back_looks.is_none() {
         page
     } else {
-        page.child(ground(shade, presence))
+        page.child(ground(has_shade.then_some(shade_now)))
     };
     page.child(screen)
 }
 
 // It keeps touches from the screen below, which may still be seen.
-fn ground(shade: f32, presence: impl Fn() -> f32 + 'static) -> Element {
+fn ground(shade: Option<impl Fn() -> f32 + 'static>) -> Element {
     let ground = row().absolute().inset(0.0);
-    if shade == 0.0 {
-        return ground.background(Rgba::TRANSPARENT);
+    match shade {
+        Some(shade) => ground.background(Rgba::BLACK).opacity(shade),
+        None => ground.background(Rgba::TRANSPARENT),
     }
-    let shade = move || match presence() {
-        presence if presence < 1.0 => shade * presence,
-        _ => 0.0,
-    };
-    ground.background(Rgba::BLACK).opacity(shade)
 }

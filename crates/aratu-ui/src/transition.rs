@@ -92,7 +92,7 @@ impl Presence {
     }
 }
 
-fn read<T: Copy>(prop: Option<&Prop<T>>, none: T) -> T {
+pub(crate) fn read<T: Copy>(prop: Option<&Prop<T>>, none: T) -> T {
     match prop {
         Some(Prop::Fixed(value)) => *value,
         Some(Prop::Reactive(value)) => value(),
