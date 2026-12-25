@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use aratu::Headless;
+use aratu::{Appearance, Headless, appearance};
 
 use super::{app, samples};
 
@@ -50,6 +50,16 @@ fn every_sample_fits_a_small_screen_and_has_its_code() {
                 assert!(fits, "{}: {}", sample.name, element.label);
             }
         }
+    }
+}
+
+#[test]
+fn the_settings_make_the_app_dark_until_it_follows_the_system_again() {
+    let mut app = open_at("A page of settings");
+    for (name, expected) in [("Dark", Appearance::Dark), ("System", Appearance::Light)] {
+        app.tap(name);
+        app.settle();
+        assert_eq!(appearance(), expected);
     }
 }
 

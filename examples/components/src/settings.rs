@@ -1,7 +1,7 @@
 //! A page of settings, in rows.
 
 use aratu::components::{Theme, list_row, segmented, set_theme};
-use aratu::{Element, Rgba, Signal, column, effect, saved};
+use aratu::{Appearance, Element, Rgba, Signal, column, effect, saved, set_appearance};
 
 use crate::group;
 
@@ -11,7 +11,21 @@ const ACCENTS: [(&str, u32, u32); 3] = [
     ("Tide", 0x1d4ed8, 0x7aa2ff),
 ];
 
-pub(crate) fn follow_accent() -> Signal<usize> {
+const APPEARANCES: [(&str, Option<Appearance>); 3] = [
+    ("System", None),
+    ("Light", Some(Appearance::Light)),
+    ("Dark", Some(Appearance::Dark)),
+];
+
+#[derive(Clone, Copy)]
+pub(crate) struct Looks {
+    accent: Signal<usize>,
+    appearance: Signal<usize>,
+}
+
+pub(crate) fn follow_looks() -> Looks {
+    let appearance = saved("appearance", 0_usize);
+    effect(move || set_appearance(APPEARANCES[appearance.get() % APPEARANCES.len()].1));
     let accent = saved("accent", 0_usize);
     effect(move || {
         let (_, light, dark) = ACCENTS[accent.get() % ACCENTS.len()];
@@ -20,10 +34,10 @@ pub(crate) fn follow_accent() -> Signal<usize> {
         theme.dark.accent = Rgba::hex(dark);
         set_theme(theme);
     });
-    accent
+    Looks { accent, appearance }
 }
 
-pub(crate) fn content(accent: Signal<usize>) -> Element {
+pub(crate) fn content(looks: Looks) -> Element {
     let toggles = [
         (
             "Notifications",
@@ -37,9 +51,11 @@ pub(crate) fn content(accent: Signal<usize>) -> Element {
             saved("previews", true),
         ),
     ];
-    let accents = segmented(accent, ACCENTS.map(|(name, ..)| name));
+    let accents = segmented(looks.accent, ACCENTS.map(|(name, ..)| name));
+    let appearances = segmented(looks.appearance, APPEARANCES.map(|(name, _)| name));
     column()
         .gap(20.0)
+        .child(group("Appearance", [appearances].into_iter()))
         .child(group("Accent color", [accents].into_iter()))
         .child(group("General", rows(toggles)))
         .child(group("About", about()))

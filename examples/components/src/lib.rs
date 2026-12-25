@@ -46,7 +46,7 @@ enum Screen {
 fn app() -> Element {
     let screens = Stack::saved("screens", Screen::Gallery);
     let message: Message = signal(None);
-    let accent = settings::follow_accent();
+    let looks = settings::follow_looks();
     let open = stack(screens, move |screen| match screen {
         Screen::Gallery => gallery(screens),
         Screen::Sample(name) => match samples::find(&name) {
@@ -54,7 +54,7 @@ fn app() -> Element {
             None => page(back_bar(screens, &name), body("It is not here anymore.")),
         },
         Screen::Form => page(back_bar(screens, "New account"), form::content(message)),
-        Screen::Settings => page(back_bar(screens, "Settings"), settings::content(accent)),
+        Screen::Settings => page(back_bar(screens, "Settings"), settings::content(looks)),
     });
     column().fill().child(open).child(toast(message))
 }

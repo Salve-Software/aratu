@@ -51,6 +51,27 @@ static UIAccessibilityElement *elementLabeled(NSString *label) {
     return nil;
 }
 
+// The mean of the colors of a pixel on the screen, from 0 to 255.
+__unused static int brightnessAt(CGPoint point) {
+    CGRect bounds = aratuView().bounds;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    UIGraphicsImageRenderer *renderer =
+        [[UIGraphicsImageRenderer alloc] initWithBounds:bounds format:format];
+    UIImage *image = [renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
+        [aratuView() drawViewHierarchyInRect:bounds afterScreenUpdates:YES];
+    }];
+    unsigned char pixel[4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space,
+                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGContextTranslateCTM(context, -point.x, point.y - bounds.size.height + 1);
+    CGContextDrawImage(context, bounds, image.CGImage);
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    return (pixel[0] + pixel[1] + pixel[2]) / 3;
+}
+
 static void fail(NSString *message) {
     printf("FAILED: %s\nAccessibility elements:\n", message.UTF8String);
     for (id element in elementsIn(aratuView())) {
@@ -62,7 +83,7 @@ static void fail(NSString *message) {
     exit(1);
 }
 
-static void check(NSString *what, BOOL (^condition)(void)) {
+__unused static void check(NSString *what, BOOL (^condition)(void)) {
     dispatch_sync(dispatch_get_main_queue(), ^{
         if (!condition()) {
             fail([@"expected that " stringByAppendingString:what]);
