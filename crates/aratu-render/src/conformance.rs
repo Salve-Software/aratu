@@ -185,7 +185,9 @@ macro_rules! conformance_tests {
             a_corner_in_part_out_of_sight_is_cut_where_it_was
             a_round_clip_cuts_boxes_of_every_kind
             what_is_cut_and_fades_shows_what_is_below
+            corners_of_two_boxes_are_each_cut_as_its_own
             a_round_clip_goes_along_the_track_of_its_layer
+            corners_that_leave_along_a_track_are_cut_until_they_do
             a_round_clip_cuts_pictures
             a_round_clip_cuts_glyphs
         );

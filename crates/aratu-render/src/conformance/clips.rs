@@ -1,6 +1,8 @@
 //! Layers whose clip has round corners, which look as if a round box ended where they do.
 
-use aratu_scene::{Atlas, Clip, Corners, LayerId, Placement, QuadStyle, Rect, Rgba, Scene};
+use std::time::{Duration, Instant};
+
+use aratu_scene::{Atlas, Clip, Corners, LayerId, Placement, QuadStyle, Rect, Rgba, Scene, Track};
 
 use super::glyphs::solid_glyph;
 use super::pictures::{insert_image, whole};
@@ -123,6 +125,19 @@ pub fn what_is_cut_and_fades_shows_what_is_below<S: TestBackend>() {
     assert!(green.abs_diff(128) < 3 && blue.abs_diff(128) < 3);
 }
 
+pub fn corners_of_two_boxes_are_each_cut_as_its_own<S: TestBackend>() {
+    let sheet = Clip::rounded(Rect::new(4.0, 6.0, 24.0, 40.0), 10.0, Corners::TOP);
+    let card = Clip::rounded(Rect::new(4.0, 0.0, 24.0, 26.0), 5.0, Corners::ALL);
+    let Some(shot) = shown::<S>(cut_along(card.within(&sheet))) else {
+        return;
+    };
+    for (left, y, color) in [(10, 14, BLUE), (16, 18, RED), (9, 50, BLUE), (12, 48, RED)] {
+        for x in [left, SIDE - 1 - left] {
+            assert_eq!(shot.at(x, y), color, "({x}, {y})");
+        }
+    }
+}
+
 pub fn a_round_clip_goes_along_the_track_of_its_layer<S: TestBackend>() {
     let placed = |x: f32| Placement {
         offset: [x, 0.0],
@@ -146,6 +161,38 @@ pub fn a_round_clip_goes_along_the_track_of_its_layer<S: TestBackend>() {
         return;
     };
     expect_alike(&on_its_way, &there, 0..SIDE, "a tenth of the way");
+}
+
+pub fn corners_that_leave_along_a_track_are_cut_until_they_do<S: TestBackend>() {
+    let view = Clip::from(Rect::new(0.0, 9.0, 32.0, 23.0));
+    let placed = |y: f32| Placement {
+        offset: [0.0, y],
+        clip: Some(Clip::rounded(CARD.at(CARD.x, CARD.y + y), RADIUS, Corners::ALL).within(&view)),
+        ..Placement::default()
+    };
+    let there = |place: Placement| {
+        shown::<S>(|scene, layer| {
+            scene[layer].quads.insert(WHOLE, QuadStyle::fill(RED));
+            scene[layer].place(place);
+        })
+    };
+    for (first, step) in [(1.0, -1.0), (-8.0, 1.5), (12.0, -1.0)] {
+        let places: Vec<Placement> = (0..10_u8)
+            .map(|at| placed(first + step * f32::from(at)))
+            .collect();
+        let hour = Duration::from_hours(1);
+        let Some(start) = Instant::now().checked_sub(hour / 3) else {
+            return;
+        };
+        let on_its_way = shown::<S>(|scene, layer| {
+            scene[layer].quads.insert(WHOLE, QuadStyle::fill(RED));
+            scene.play_track(layer, Track::new(start, hour / 9, places.clone()));
+        });
+        let (Some(on_its_way), Some(there)) = (on_its_way, there(places[3])) else {
+            return;
+        };
+        expect_alike(&on_its_way, &there, 0..SIDE, &format!("{first} by {step}"));
+    }
 }
 
 pub fn a_round_clip_cuts_pictures<S: TestBackend>() {
