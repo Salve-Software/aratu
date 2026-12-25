@@ -11,6 +11,7 @@ use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
 use super::moving::{Mover, Movers, Moving, Part, end_part};
+use super::scrolling::needs_inertia_frames;
 use super::{Host, with};
 use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
@@ -231,6 +232,10 @@ pub(crate) fn is_baked() -> bool {
     animation::has_baked() || with(|host| !host.motions.glides.is_empty())
 }
 
+pub(crate) fn needs_frames() -> bool {
+    animation::needs_frames() || needs_inertia_frames()
+}
+
 fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPane>> {
     let mut readers = Vec::new();
     for (signal, ..) in courses {
@@ -378,6 +383,12 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     });
     update_signals(start);
     true
+}
+
+// Also where some frames are drawn first, after what was baked was taken back.
+pub(crate) fn bake_at_once(scene: &mut Scene) {
+    with(|host| host.motions.skip_frames = 0);
+    bake(scene);
 }
 
 fn mount_ahead(scene: &mut Scene) {

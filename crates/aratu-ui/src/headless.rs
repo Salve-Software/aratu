@@ -14,7 +14,7 @@ use aratu_shell::{
 
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{
-    access, environment, flush, gestures, look_ahead, mounting, scrolling, text_input,
+    access, baking, environment, flush, gestures, look_ahead, mounting, scrolling, text_input,
 };
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
@@ -311,6 +311,16 @@ impl Headless {
         inside
     }
 
+    /// Returns whether the app has to draw each frame of what moves now. What only moves, fades or
+    /// turns is played by the compositor, and the app sleeps until its end.
+    pub fn needs_frames(&mut self) -> bool {
+        baking::bake_at_once(&mut self.scene);
+        let needs_frames = baking::needs_frames();
+        baking::unbake();
+        self.lay_out();
+        needs_frames
+    }
+
     /// Advances the clock: animations, scrolling, long presses and timers follow it.
     pub fn advance(&mut self, seconds: f64) {
         let end = self.clock + seconds;
@@ -361,6 +371,10 @@ impl Headless {
     fn flush(&mut self) {
         task::run_ready();
         environment::set_appearance(chosen_appearance().unwrap_or(self.appearance));
+        self.lay_out();
+    }
+
+    fn lay_out(&mut self) {
         let (width, height, scale) = self.size;
         flush::flush(&mut self.scene, width, height, scale);
     }
@@ -386,6 +400,34 @@ mod tests {
         Role, Signal, after, animate, column, list, listen, row, signal, text, text_input,
         work_guard,
     };
+
+    #[test]
+    fn what_only_moves_needs_no_frame_of_the_app() {
+        let mut places = [false, true].map(|asks| {
+            let by = signal(0.0);
+            let moved = move || text("mark").offset(move || [100.0 * by.get(), 0.0]);
+            let mut app = Headless::new(400.0, 100.0, 1.0, moved);
+            assert!(!app.needs_frames(), "nothing moves");
+            animate(by, 1.0, 0.25);
+            let mut places = Vec::new();
+            for _ in 0..40 {
+                assert!(!asks || !app.needs_frames(), "the compositor plays it");
+                app.advance(1.0 / 120.0);
+                places.push(app.find("mark").map(|mark| mark.frame[0]));
+            }
+            places
+        });
+        assert_eq!(places[0], places[1], "to ask changes nothing");
+        assert_eq!(places[1].pop(), Some(Some(100.0)));
+
+        let count = signal(0.0);
+        let counter = move || text(move || format!("{:.0}", count.get()));
+        let mut app = Headless::new(400.0, 100.0, 1.0, counter);
+        animate(count, 100.0, 0.25);
+        assert!(app.needs_frames(), "a text is written again in each one");
+        app.settle();
+        assert!(!app.needs_frames());
+    }
 
     #[test]
     fn settling_waits_for_the_work_of_other_threads() {

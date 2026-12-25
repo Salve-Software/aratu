@@ -105,8 +105,7 @@ impl<F> ScreenApp<F> {
         for at in wakes.into_iter().flatten() {
             cx.request_frame_at(at);
         }
-        let is_moving = animation::needs_frames() || scrolling::needs_inertia_frames();
-        if is_moving || look_ahead::is_behind() {
+        if baking::needs_frames() || look_ahead::is_behind() {
             cx.request_frame();
         }
     }
