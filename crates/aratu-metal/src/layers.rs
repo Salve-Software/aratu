@@ -2,6 +2,7 @@
 
 mod backend;
 mod box_nodes;
+pub(crate) mod corners;
 mod holder;
 mod images;
 mod layer_nodes;

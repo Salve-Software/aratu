@@ -137,17 +137,35 @@ fn play<T: Copy, const N: usize>(
     boxed: impl Fn(T) -> Retained<AnyObject>,
     timing: Timing,
 ) {
-    let key = NSString::from_str(property);
-    node.removeAnimationForKey(&key);
-    let path: Vec<[f64; N]> = values.iter().map(|value| numbers(*value)).collect();
-    if path.windows(2).all(|pair| pair[0] == pair[1]) {
-        return;
+    remove(node, &[property]);
+    if let Some(segments) = segments_along(values, numbers, tolerance) {
+        play_segments(node, property, values, &segments, boxed, timing);
     }
-    let segments = fit_segments(&path, tolerance);
+}
+
+fn segments_along<T: Copy, const N: usize>(
+    values: &[T],
+    numbers: impl Fn(T) -> [f64; N],
+    tolerance: [f64; N],
+) -> Option<Vec<Segment>> {
+    let path: Vec<[f64; N]> = values.iter().map(|value| numbers(*value)).collect();
+    let moves = path.windows(2).any(|pair| pair[0] != pair[1]);
+    moves.then(|| fit_segments(&path, tolerance))
+}
+
+fn play_segments<T: Copy>(
+    node: &CALayer,
+    property: &str,
+    values: &[T],
+    segments: &[Segment],
+    boxed: impl Fn(T) -> Retained<AnyObject>,
+    timing: Timing,
+) {
+    let key = NSString::from_str(property);
     let mut boxes = vec![boxed(values[0])];
     let mut times = vec![NSNumber::new_f64(0.0)];
     let mut curves = Vec::with_capacity(segments.len());
-    for Segment { to, heights } in segments {
+    for &Segment { to, heights } in segments {
         let [first, second] = heights.map(|height| height as f32);
         let [third, thirds] = LINEAR.map(|part| part as f32);
         let curve = CAMediaTimingFunction::functionWithControlPoints(third, first, thirds, second);
@@ -180,6 +198,18 @@ pub(crate) fn play_bounds(node: &CALayer, bounds: &[CGRect], timing: Timing) {
     let numbers = |CGRect { origin, size }| [origin.x, origin.y, size.width, size.height];
     let tolerance = [timing.tolerance(); 4];
     play(node, BOUNDS, bounds, numbers, tolerance, to_value, timing);
+}
+
+// Both animations turn at the same moments, so what is inside does not move.
+pub(crate) fn play_windows(node: &CALayer, windows: &[CGRect], timing: Timing) {
+    remove(node, &[POSITION, BOUNDS]);
+    let numbers = |CGRect { origin, size }| [origin.x, origin.y, size.width, size.height];
+    let tolerance = [timing.tolerance(); 4];
+    if let Some(segments) = segments_along(windows, numbers, tolerance) {
+        let corners: Vec<CGPoint> = windows.iter().map(|window| window.origin).collect();
+        play_segments(node, POSITION, &corners, &segments, to_value, timing);
+        play_segments(node, BOUNDS, windows, &segments, to_value, timing);
+    }
 }
 
 pub(crate) fn play_contents_rects(node: &CALayer, rects: &[CGRect], timing: Timing) {

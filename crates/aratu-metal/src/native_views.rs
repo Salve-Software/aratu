@@ -14,6 +14,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::boxes::{self, Rounding};
 use crate::gpu::Error;
+use crate::layers::corners::{CornerLayers, Window};
 use crate::layers::placement::{NodePlacement, play_track, to_affine_transform, to_point};
 use crate::slide;
 
@@ -47,6 +48,12 @@ mod system {
         // SAFETY: `UIView` has these setters, and its layer is placed by its corner.
         let _: () = unsafe { msg_send![view, setBounds: CGRect { origin, size }] };
         layer_of(view).setPosition(at);
+    }
+
+    pub(super) fn show_part(view: &View, part: CGRect) {
+        // SAFETY: as above.
+        let _: () = unsafe { msg_send![view, setBounds: part] };
+        layer_of(view).setPosition(part.origin);
     }
 
     pub(super) fn window_view(window: RawWindowHandle) -> Option<Retained<View>> {
@@ -104,6 +111,11 @@ mod system {
         view.setFrame(CGRect { origin: at, size });
     }
 
+    pub(super) fn show_part(view: &View, part: CGRect) {
+        view.setFrame(part);
+        view.setBoundsOrigin(part.origin);
+    }
+
     pub(super) fn window_view(window: RawWindowHandle) -> Option<Retained<View>> {
         let RawWindowHandle::AppKit(handle) = window else {
             return None;
@@ -117,6 +129,16 @@ mod system {
 fn layer_of(view: &View) -> Retained<CALayer> {
     // SAFETY: a `UIView` always has a layer, and an `NSView` that wants one does.
     unsafe { msg_send![view, layer] }
+}
+
+impl Window for Retained<View> {
+    fn layer(&self) -> Retained<CALayer> {
+        layer_of(self)
+    }
+
+    fn show(&self, part: CGRect) {
+        system::show_part(self, part);
+    }
 }
 
 fn add_subview(to: &View, view: &View, autoresizing: usize) {
@@ -193,6 +215,7 @@ impl Pose {
 
 struct Mount {
     clipper: Retained<View>,
+    corners: RefCell<CornerLayers<Retained<View>>>,
     holder: Retained<View>,
     pose: Cell<Option<Pose>>,
 }
@@ -209,15 +232,25 @@ impl Mount {
         add_subview(&clipper, &holder, FIXED_SIZE);
         Self {
             clipper,
+            corners: RefCell::default(),
             holder,
             pose: Cell::new(None),
         }
     }
 
-    fn set_pose(&self, pose: Pose) {
+    fn cut_corners(&self, layer: &Layer, scale: f32, main: MainThreadMarker) {
+        self.corners.borrow_mut().follow(layer, scale, |innermost| {
+            let window = system::plain_view(main);
+            add_subview(innermost.unwrap_or(&self.clipper), &window, FIXED_SIZE);
+            add_subview(&window, &self.holder, FIXED_SIZE);
+            window
+        });
+    }
+
+    fn set_pose(&self, pose: Pose) -> bool {
         let before = self.pose.replace(Some(pose));
         if before == Some(pose) {
-            return;
+            return false;
         }
         let size = |rect: Rect| CGSize {
             width: f64::from(rect.w),
@@ -250,6 +283,7 @@ impl Mount {
             slide::rect_changed(&clipper, clip_before, clip);
             slide::position_changed(&holder, before.node().position, node.position);
         }
+        true
     }
 
     fn set_hidden(&self, hidden: bool) {
@@ -334,7 +368,7 @@ impl SceneView {
         };
         let NativeViewFrame { rect, style, .. } = *view;
         let place = layer.placement();
-        mount.set_pose(Pose {
+        let is_moved = mount.set_pose(Pose {
             placement: place,
             rect,
             style,
@@ -351,6 +385,9 @@ impl SceneView {
                 scale,
                 [rect.x, rect.y],
             );
+        }
+        if tracked || is_moved {
+            mount.cut_corners(layer, scale, self.main);
         }
     }
 

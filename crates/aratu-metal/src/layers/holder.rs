@@ -1,16 +1,17 @@
-//! What puts a layer of the scene in its place: a container, inside another that cuts it where
-//! there is a clip. A box alone in its layer is its own container, at a corner that is not that of
-//! the layer.
+//! What puts a layer of the scene in its place: a container, inside others that cut it where there
+//! is a clip. A box alone in its layer is its own container, at a corner that is not that of the
+//! layer.
 
 use std::time::Instant;
 
 use aratu_render::SyncStats;
-use aratu_scene::{Layer, Placement, Rect, Track};
+use aratu_scene::{Clip, Layer, Placement, Rect, Track};
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
+use super::corners::CornerLayers;
 use super::layer_nodes::Resources;
-use super::nodes::{is_empty, new_node, set_rect};
+use super::nodes::{new_node, set_rect};
 use super::placement::{NodePlacement, play_track, to_affine_transform, to_point};
 use crate::slide;
 use crate::tracks::{self, Timing};
@@ -19,6 +20,7 @@ pub(super) type Along<'a> = Option<(&'a Track, Timing)>;
 
 pub(super) struct Holder {
     clipper: Option<Retained<CALayer>>,
+    corners: CornerLayers<Retained<CALayer>>,
     clip: Rect,
     container: Retained<CALayer>,
     corner: [f32; 2],
@@ -36,10 +38,24 @@ pub(super) struct PlaceChange {
     pub(super) lift: f32,
 }
 
+fn around_content<'a>(
+    clipper: &'a CALayer,
+    content: &'a CALayer,
+) -> impl FnMut(Option<&Retained<CALayer>>) -> Retained<CALayer> + 'a {
+    move |innermost| {
+        let window = new_node();
+        let around = innermost.map_or(clipper, |innermost| innermost);
+        around.addSublayer(&window);
+        window.addSublayer(content);
+        window
+    }
+}
+
 impl Holder {
     pub(super) fn new(container: Retained<CALayer>) -> Self {
         Self {
             clipper: None,
+            corners: CornerLayers::default(),
             clip: Rect::default(),
             container,
             corner: [0.0, 0.0],
@@ -64,7 +80,12 @@ impl Holder {
 
     // Goes there at once, also while what is around slides with the keyboard.
     pub(super) fn put(&mut self, place: &Placement, root: &CALayer) {
-        self.clip_to(place.clip_rect(), root);
+        self.clip_to(place.clip, root);
+        if let Some(clipper) = &self.clipper {
+            let clips = [place.clip.unwrap_or_default()];
+            let insert = around_content(clipper, &self.container);
+            self.corners.cut(&clips, None, insert);
+        }
         self.move_to(place);
     }
 
@@ -77,7 +98,8 @@ impl Holder {
         let container = &self.container;
         tracks::stop_moves(&inner);
         if let Some(clipper) = &self.clipper {
-            clipper.addSublayer(container);
+            let around = self.corners.innermost().unwrap_or(clipper);
+            around.addSublayer(container);
         } else {
             container.setOpacity(self.opacity);
             inner.setOpacity(1.0);
@@ -142,6 +164,14 @@ impl Holder {
             play_track(&self.container, clipper, track, resources.scale, corner);
             stats.add(0);
         }
+        if let Some(clipper) = self
+            .clipper
+            .as_ref()
+            .filter(|_| is_clipped || track_changed)
+        {
+            let insert = around_content(clipper, &self.container);
+            self.corners.follow(layer, resources.scale, insert);
+        }
         let stretch = layer.stretch();
         PlaceChange {
             is_stretched: std::mem::replace(&mut self.stretch, stretch) != stretch,
@@ -177,24 +207,25 @@ impl Holder {
     }
 
     fn sync_clip(&mut self, layer: &Layer, root: &CALayer) -> f32 {
-        let clip = layer.placement().clip_rect();
+        let clip = layer.placement().clip;
         let before = self.clip_to(clip, root);
         let Some(clipper) = &self.clipper else {
             return 0.0;
         };
         slide::rect_changed(clipper, before, self.clip);
-        clipper.setHidden(layer.track().is_none() && clip.is_some_and(is_empty));
+        let is_out = clip.is_some_and(|clip| clip.is_empty());
+        clipper.setHidden(layer.track().is_none() && is_out);
         slide::lift_between(before, self.clip)
     }
 
-    fn clip_to(&mut self, clip: Option<Rect>, root: &CALayer) -> Rect {
+    fn clip_to(&mut self, clip: Option<Clip>, root: &CALayer) -> Rect {
         if clip.is_none() && self.clipper.is_none() {
             return Rect::default();
         }
         if self.clipper.is_none() {
             self.clipper = Some(self.insert_clipper(root));
         }
-        let now = clip.unwrap_or_default();
+        let now = clip.unwrap_or_default().rect;
         if let Some(clipper) = &self.clipper {
             clipper.setMasksToBounds(clip.is_some());
             set_rect(clipper, now);

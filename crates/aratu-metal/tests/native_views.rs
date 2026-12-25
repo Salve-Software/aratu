@@ -7,7 +7,7 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 6] = [
+    let cases: [(&str, fn()); 7] = [
         (
             "a_native_view_is_over_its_layer_and_under_the_next",
             mac::a_native_view_is_over_its_layer_and_under_the_next,
@@ -19,6 +19,10 @@ fn main() {
         (
             "a_native_view_is_cut_with_its_layer",
             mac::a_native_view_is_cut_with_its_layer,
+        ),
+        (
+            "a_native_view_is_cut_along_round_corners",
+            mac::a_native_view_is_cut_along_round_corners,
         ),
         (
             "a_native_view_fades_and_grows_with_its_layer",
@@ -44,7 +48,7 @@ mod mac {
     use std::rc::Rc;
 
     use aratu_metal::{LayerOffscreen, LayerTree, NativeView, SceneView};
-    use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
+    use aratu_scene::{Clip, Corners, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
     use objc2::rc::Retained;
     use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
     use objc2_app_kit::NSView;
@@ -157,6 +161,21 @@ mod mac {
         assert_eq!(set.colors([[12, 14]]), [RED]);
         set.scene[set.middle].set_clip(None);
         assert_eq!(set.colors([[12, 14]]), [GREEN]);
+    }
+
+    pub(crate) fn a_native_view_is_cut_along_round_corners() {
+        let mut set = Set::new();
+        let card = Rect::new(12.0, 12.0, 16.0, 16.0);
+        let round = Clip::rounded(card, 8.0, Corners::ALL);
+        set.scene[set.middle].set_clip(Some(round));
+        let shown = set.colors([[13, 13], [20, 13], [20, 20], [26, 13], [11, 20]]);
+        assert_eq!(shown, [RED, GREEN, GREEN, RED, RED]);
+        let view = Clip::from(Rect::new(0.0, 15.0, 40.0, 25.0));
+        set.scene[set.middle].set_clip(Some(round.within(&view)));
+        let shown = set.colors([[12, 15], [20, 15], [20, 14], [20, 20]]);
+        assert_eq!(shown, [RED, GREEN, RED, GREEN], "in part out of sight");
+        set.scene[set.middle].set_clip(Some(card.into()));
+        assert_eq!(set.colors([[12, 12], [11, 20]]), [GREEN, RED]);
     }
 
     pub(crate) fn a_native_view_fades_and_grows_with_its_layer() {

@@ -1,5 +1,5 @@
 use std::f32::consts::TAU;
-use std::ops::BitOr;
+use std::ops::{BitAnd, BitOr};
 
 use bytemuck::{Pod, Zeroable};
 
@@ -48,6 +48,14 @@ impl Corners {
 impl Default for Corners {
     fn default() -> Self {
         Self::ALL
+    }
+}
+
+impl BitAnd for Corners {
+    type Output = Self;
+
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
     }
 }
 
