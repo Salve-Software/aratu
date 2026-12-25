@@ -1,31 +1,106 @@
 //! The elements that show an image, and where each of them does.
 
 pub(crate) mod decoded;
+mod shapes;
 
+use std::rc::Rc;
+
+use aratu_image::Fit;
 use aratu_reactive::untrack;
-use aratu_scene::{Corners, ImageId, ImageStyle, LayerId, PictureId, Rect, Scene};
+use aratu_scene::{
+    Corners, GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Rect, Rgba, Scene,
+};
 use aratu_shell::Waker;
 use aratu_vector::Rasterizer;
 
-use super::bindings::Binding;
+use super::bindings::{Binding, first_tint};
 use super::culling::CulledItem;
 use super::flush::snap_from;
 use super::sketches::{LastSketch, corners_in, part_of};
 use super::{Host, with};
-use crate::element::media::{Fit, ImageSource, ImageSpec};
+use crate::element::media::{ImageSource, ImageSpec};
 use crate::element::props::Prop;
-use decoded::{DecodedImages, ImageKey};
+use decoded::{DecodedImages, ImageKey, Texels};
+use shapes::Shape;
+
+const LONGEST_SHAPE: f32 = 2_048.0;
 
 pub(super) struct ShownImage {
     source: ImageSource,
     fit: Fit,
+    tint: Option<Rgba>,
     layer: LayerId,
     pane: usize,
     key: Option<ImageKey>,
     last: Option<ImageKey>,
-    picture: Option<PictureId>,
+    pixels_per_point: f32,
+    mark: Option<Mark>,
     image: Option<ImageId>,
     image_size: Option<[f32; 2]>,
+}
+
+// What stands for an image in its layer.
+#[derive(Clone, Copy)]
+enum Mark {
+    Picture(PictureId),
+    Glyph(GlyphId),
+}
+
+enum Look {
+    Picture(ImageStyle),
+    Glyph(GlyphStyle),
+}
+
+impl Mark {
+    fn remove_from(self, layer: &mut Layer) {
+        match self {
+            Self::Picture(id) => {
+                layer.pictures.remove(id);
+            }
+            Self::Glyph(id) => {
+                layer.glyphs.remove(id);
+            }
+        }
+    }
+}
+
+impl ShownImage {
+    fn is_shape(&self) -> bool {
+        match self.source {
+            ImageSource::System(_) => true,
+            ImageSource::Drawing(_) => false,
+            _ => self.tint.is_some(),
+        }
+    }
+
+    fn put(&mut self, layer: &mut Layer, placed: Option<(Rect, Look)>, is_other: bool) {
+        match (placed, self.mark) {
+            (Some((rect, Look::Picture(style))), Some(Mark::Picture(id)))
+                if layer.pictures.contains(id) =>
+            {
+                layer.pictures.set_rect(id, rect);
+                layer.pictures.set_style(id, style);
+                if is_other {
+                    layer.pictures.touch(id);
+                }
+            }
+            (Some((rect, Look::Glyph(style))), Some(Mark::Glyph(id)))
+                if layer.glyphs.contains(id) =>
+            {
+                layer.glyphs.set_rect(id, rect);
+                layer.glyphs.set_style(id, style);
+            }
+            (placed, before) => {
+                if let Some(before) = before {
+                    before.remove_from(layer);
+                }
+                self.mark = placed.map(|(rect, look)| match look {
+                    Look::Picture(style) => Mark::Picture(layer.pictures.insert(rect, style)),
+                    Look::Glyph(style) => Mark::Glyph(layer.glyphs.insert(rect, style)),
+                });
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -66,11 +141,13 @@ impl Host {
         let shown = ShownImage {
             source,
             fit: spec.fit,
+            tint: first_tint(node, spec.tint, bindings),
             layer,
             pane,
             key: None,
             last: None,
-            picture: None,
+            pixels_per_point: 1.0,
+            mark: None,
             image: None,
             image_size: None,
         };
@@ -96,9 +173,10 @@ impl Host {
             Prop::Fixed(source) => self.set_image(node, source),
             Prop::Reactive(read) => bindings.push(Binding::Image(node, read)),
         }
+        let tint = first_tint(node, spec.tint, bindings);
         let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
         if let Some(shown) = shown {
-            shown.fit = spec.fit;
+            (shown.fit, shown.tint) = (spec.fit, tint);
             self.pictures.changed.push(node);
         }
     }
@@ -111,8 +189,8 @@ impl Host {
     ) -> Option<LayerId> {
         let shown = self.pictures.shown[self.pictures.of_node[node]?].as_mut()?;
         let from = std::mem::replace(&mut shown.layer, layer);
-        if let Some(picture) = shown.picture.take() {
-            scene[from].pictures.remove(picture);
+        if let Some(mark) = shown.mark.take() {
+            mark.remove_from(&mut scene[from]);
         }
         self.pending.unculled.push(CulledItem::Image(node));
         Some(from)
@@ -141,6 +219,18 @@ impl Host {
         }
     }
 
+    pub(super) fn set_tint(&mut self, node: usize, tint: Option<Rgba>) {
+        if let Some(field) = self.fields.by_node.get_mut(&node) {
+            field.set_tint(tint);
+            return self.fields_changed();
+        }
+        let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
+        let before = shown.map(|shown| std::mem::replace(&mut shown.tint, tint));
+        if before.is_some_and(|before| before != tint) {
+            self.pictures.changed.push(node);
+        }
+    }
+
     pub(super) fn place_picture(
         &mut self,
         scene: &mut Scene,
@@ -153,10 +243,16 @@ impl Host {
             return;
         };
         let frame = self.nodes.frames[node];
-        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
+        let look = &self.boxes.styles[node];
+        let rounding = (look.corner_radius(), look.rounded());
+        let shown = self.pictures.shown[index].as_mut().expect("a shown image");
+        let mut density = scale * detail;
+        if shown.is_shape() {
+            density = density.min(LONGEST_SHAPE / frame.w.max(frame.h).max(1.0));
+        }
+        shown.pixels_per_point = density;
         let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
-        let wanted =
-            is_wanted.then(|| ImageKey::new(&shown.source, shown.fit, frame, scale * detail));
+        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, rounding, density));
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
@@ -193,62 +289,89 @@ impl Host {
         let Some(index) = self.pictures.of_node[node] else {
             return;
         };
-        let frame = self.nodes.frames[node];
-        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
-        let decoded = &self.pictures.decoded;
-        let made = shown.key.as_ref().and_then(|key| decoded.ready(key));
-        let shown = self.pictures.shown[index].as_mut().expect("a shown image");
-        if let Some(last) = shown.last.take_if(|_| made.is_some()) {
-            self.pictures.decoded.release(scene, &last, node);
+        let pictures = &mut self.pictures;
+        let shown = pictures.shown[index].as_mut().expect("a shown image");
+        let is_made = |key: &ImageKey| pictures.decoded.is_ready(key);
+        let is_exact = shown.key.as_ref().is_some_and(is_made);
+        if let Some(last) = shown.last.take_if(|_| is_exact) {
+            pictures.decoded.release(scene, &last, node);
         }
-        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
-        let decoded = &self.pictures.decoded;
-        let part = shown.key.as_ref().and_then(|key| decoded.part(key));
-        let look = &self.boxes.styles[node];
+        let key = if is_exact { &shown.key } else { &shown.last };
+        let ready = key.as_ref().and_then(|key| pictures.decoded.ready(key));
+        let (image, placed) = match ready.cloned() {
+            None => (None, None),
+            Some(Texels::Image(image)) => {
+                let placed = self.picture_of(scene, (node, index), image, scale);
+                (Some(image), placed)
+            }
+            Some(Texels::Shape(shape)) => {
+                let how = (scale, is_exact);
+                (None, self.glyph_of(scene, (node, index), &shape, how))
+            }
+        };
+        if let Some((size, ..)) = &placed {
+            self.note_size_of_image(node, *size);
+        }
+        let frame = self.nodes.frames[node];
+        let placed = placed.filter(|_| frame.w > 0.0 && frame.h > 0.0);
+        let shown = self.pictures.shown[index].as_mut().expect("a shown image");
+        let is_other = std::mem::replace(&mut shown.image, image) != image;
+        let layer = &mut scene[shown.layer];
+        shown.put(layer, placed.map(|(_, rect, look)| (rect, look)), is_other);
+    }
+
+    fn picture_of(
+        &self,
+        scene: &Scene,
+        (node, index): (usize, usize),
+        id: ImageId,
+        scale: f32,
+    ) -> Option<([f32; 2], Rect, Look)> {
+        let image = scene.images.get(id)?;
+        let size = [image.width(), image.height()];
+        let shown = self.pictures.shown[index].as_ref()?;
+        let part = shown.key.as_ref();
+        let part = part.and_then(|key| self.pictures.decoded.part(key));
+        let (frame, look) = (self.nodes.frames[node], &self.boxes.styles[node]);
         let (radius, corners) = (look.corner_radius(), look.rounded());
         let corners = part.map_or(corners, |part| corners_in(frame, part, corners));
         let frame = part.map_or(frame, |part| part_of(frame, part));
-        let ready = made.or_else(|| decoded.ready(shown.last.as_ref()?));
-        let corner = self.panes.corner_of(shown.layer);
-        let image = ready.and_then(|id| Some((id, scene.images.get(id)?)));
-        let size = image.map(|(_, image)| [image.width(), image.height()]);
-        let placed = image.zip(size).and_then(|((id, _), size)| {
-            (frame.w > 0.0 && frame.h > 0.0).then(|| {
-                let (rect, style) = fitted(frame, size, shown.fit, (radius, corners), id);
-                (snap_from(corner, rect, scale), style)
-            })
-        });
-        if let Some(size) = size {
-            self.note_size_of_image(node, size);
-        }
-        let shown = self.pictures.shown[index].as_mut().expect("a shown image");
-        let is_other = std::mem::replace(&mut shown.image, ready) != ready;
-        let pictures = &mut scene[shown.layer].pictures;
-        match (placed, shown.picture) {
-            (Some((rect, style)), Some(picture)) if pictures.contains(picture) => {
-                pictures.set_rect(picture, rect);
-                pictures.set_style(picture, style);
-                if is_other {
-                    pictures.touch(picture);
-                }
-            }
-            (Some((rect, style)), _) => shown.picture = Some(pictures.insert(rect, style)),
-            (None, Some(picture)) => {
-                pictures.remove(picture);
-                shown.picture = None;
-            }
-            (None, None) => {}
-        }
+        let (rect, style) = fitted(frame, size, shown.fit, (radius, corners), id);
+        let rect = snap_from(self.panes.corner_of(shown.layer), rect, scale);
+        Some((size.map(|side| side as f32), rect, Look::Picture(style)))
     }
 
-    fn note_size_of_image(&mut self, node: usize, size: [u32; 2]) {
+    // Texels go to pixels one by one, which a side rounded apart from the other could spoil.
+    fn glyph_of(
+        &mut self,
+        scene: &mut Scene,
+        (node, index): (usize, usize),
+        shape: &Rc<Shape>,
+        (scale, is_exact): (f32, bool),
+    ) -> Option<([f32; 2], Rect, Look)> {
+        let [x, y, width, height] = self.region_of(scene, shape)?;
+        let shown = self.pictures.shown[index].as_ref()?;
+        let (frame, size) = (self.nodes.frames[node], shape.coverage.image_size);
+        let whole = match shown.fit {
+            Fit::Contain => contained(frame, size),
+            Fit::Cover | Fit::Fill => frame,
+        };
+        let mut rect = snap_from(self.panes.corner_of(shown.layer), whole, scale);
+        if is_exact {
+            [rect.w, rect.h] = [width, height].map(|side| f32::from(side) / shown.pixels_per_point);
+        }
+        let color = shown.tint.unwrap_or(Rgba::BLACK);
+        let style = GlyphStyle::new(x, y, width, height, color);
+        Some((size, rect, Look::Glyph(style)))
+    }
+
+    fn note_size_of_image(&mut self, node: usize, size: [f32; 2]) {
         let clips = self.clips(node);
         let index = self.pictures.of_node[node];
         let Some(shown) = index.and_then(|at| self.pictures.shown[at].as_mut()) else {
             return;
         };
-        let size = Some(size.map(|side| side as f32));
-        let is_other = std::mem::replace(&mut shown.image_size, size) != size;
+        let is_other = shown.image_size.replace(size) != Some(size);
         self.pictures.reframed |= is_other && clips && shown.fit == Fit::Contain;
     }
 
@@ -284,8 +407,8 @@ impl Host {
         let Some(shown) = self.pictures.shown[index].take() else {
             return;
         };
-        if let Some(picture) = shown.picture {
-            scene[shown.layer].pictures.remove(picture);
+        if let Some(mark) = shown.mark {
+            mark.remove_from(&mut scene[shown.layer]);
         }
         for key in [&shown.key, &shown.last].into_iter().flatten() {
             self.pictures.decoded.release(scene, key, node);

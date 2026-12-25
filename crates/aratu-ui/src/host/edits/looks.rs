@@ -56,6 +56,17 @@ impl Host {
         }
     }
 
+    pub(super) fn tint(&mut self, target: NodeRef, color: Option<Rgba>) {
+        let Some(node) = self.live(target) else {
+            return;
+        };
+        match self.edits.renewals.get_mut(&node) {
+            Some(renewal) => renewal.set_tint(color),
+            None if self.drafts.is_waiting(node) => self.drafts.set_tint(node, color),
+            None => self.set_tint(node, color),
+        }
+    }
+
     // The border of a gradient, which has none of its own.
     fn outer_line(&mut self, node: usize) -> Option<&mut QuadStyle> {
         if self.drafts.is_waiting(node) {

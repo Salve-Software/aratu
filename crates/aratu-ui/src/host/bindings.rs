@@ -2,16 +2,17 @@
 
 use std::rc::Rc;
 
-use aratu_reactive::{Effect, Signal, effect};
+use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::Rgba;
 use aratu_text::Icon;
 
-use super::{keyed_rows, row_kinds, with};
+use super::{Host, keyed_rows, row_kinds, with};
 use crate::element::decoration::{Gradient, Shadow};
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{KeyedList, Keys};
 use crate::element::media::ImageSource;
 use crate::element::motion::LayoutShift;
+use crate::element::props::Prop;
 use crate::heights::Heights;
 use crate::rich::Span;
 
@@ -21,16 +22,13 @@ const PAINTS: u8 = 1;
 pub(super) enum Binding {
     Rows(usize, RowSources),
     Layout(usize, LayoutUpdate),
-    Fill(usize, Box<dyn Fn() -> Rgba>),
-    Ink(usize, Box<dyn Fn() -> Rgba>),
+    Color(usize, ColorOf, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
     Icon(usize, Box<dyn Fn() -> Icon>),
     Spans(usize, Box<dyn Fn() -> Vec<Span>>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     Field(usize, Box<dyn Fn() -> String>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
-    Border(usize, Box<dyn Fn() -> Rgba>),
-    Edge(usize, usize, Box<dyn Fn() -> Rgba>),
     Gradient(usize, Box<dyn Fn() -> Gradient>),
     Shadow(usize, Box<dyn Fn() -> Shadow>),
     Focus(usize, Signal<bool>),
@@ -40,6 +38,15 @@ pub(super) enum Binding {
     Each(usize, Box<dyn FnMut() -> KeyedList>),
     Motions(usize, Rc<[Motion]>),
     SharedKey(usize, Box<dyn Fn() -> u64>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ColorOf {
+    Box,
+    Text,
+    Tint,
+    Border,
+    Edge(usize),
 }
 
 pub(super) struct RowSources {
@@ -88,16 +95,13 @@ impl Binding {
     pub(super) fn node(&self) -> Option<usize> {
         match self {
             Self::Layout(node, _)
-            | Self::Fill(node, _)
-            | Self::Ink(node, _)
+            | Self::Color(node, ..)
             | Self::Text(node, _)
             | Self::Icon(node, _)
             | Self::Spans(node, _)
             | Self::Image(node, _)
             | Self::Field(node, _)
             | Self::FieldInk(node, _)
-            | Self::Border(node, _)
-            | Self::Edge(node, ..)
             | Self::Gradient(node, _)
             | Self::Shadow(node, _)
             | Self::Focus(node, _)
@@ -142,6 +146,33 @@ impl Motion {
     }
 }
 
+impl Host {
+    fn recolor(&mut self, node: usize, of: ColorOf, color: Rgba) {
+        match of {
+            ColorOf::Box => self.set_fill(node, color),
+            ColorOf::Text => self.set_text_color(node, color),
+            ColorOf::Tint => self.set_tint(node, Some(color)),
+            ColorOf::Border => self.set_border(node, color),
+            ColorOf::Edge(at) => self.set_edge(node, at, color),
+        }
+    }
+}
+
+pub(super) fn first_tint(
+    node: usize,
+    tint: Option<Prop<Rgba>>,
+    bindings: &mut Vec<Binding>,
+) -> Option<Rgba> {
+    match tint? {
+        Prop::Fixed(color) => Some(color),
+        Prop::Reactive(read) => {
+            let first = untrack(&read);
+            bindings.push(Binding::Color(node, ColorOf::Tint, read));
+            Some(first)
+        }
+    }
+}
+
 // What is read in an element held by hand goes on when what it is in ends.
 pub(super) fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
@@ -160,13 +191,9 @@ fn bind_one(binding: Binding) {
                 restyle(&mut style);
                 with(|host| host.set_layout_style(node, style));
             }),
-            Binding::Fill(node, color) => paint(move || {
-                let color = color();
-                with(|host| host.set_fill(node, color));
-            }),
-            Binding::Ink(node, color) => paint(move || {
-                let color = color();
-                with(|host| host.set_text_color(node, color));
+            Binding::Color(node, of, read) => paint(move || {
+                let color = read();
+                with(|host| host.recolor(node, of, color));
             }),
             Binding::Text(node, content) => effect(move || {
                 let content = content();
@@ -191,14 +218,6 @@ fn bind_one(binding: Binding) {
             Binding::FieldInk(node, inks) => effect(move || {
                 let ink = inks();
                 with(|host| host.set_field_color(node, ink));
-            }),
-            Binding::Border(node, colors) => paint(move || {
-                let color = colors();
-                with(|host| host.set_border(node, color));
-            }),
-            Binding::Edge(node, at, colors) => paint(move || {
-                let color = colors();
-                with(|host| host.set_edge(node, at, color));
             }),
             Binding::Gradient(node, read) => paint(move || {
                 let gradient = read();

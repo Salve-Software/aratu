@@ -7,7 +7,7 @@ use aratu_scene::{GlyphStyle, ImageStyle, LayerId, RareVec, Rect, Rgba, Scene};
 use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 
 use super::Host;
-use super::bindings::Binding;
+use super::bindings::{Binding, ColorOf};
 use super::culling::{CulledItem, Instance};
 use super::environment::{current_display_scale, current_text_scale};
 use super::with;
@@ -149,6 +149,11 @@ impl Label {
 }
 
 impl Host {
+    pub(super) fn text(&mut self) -> &mut TextSystem {
+        let font = self.labels.font;
+        (self.labels.system).get_or_insert_with(|| text_system(font))
+    }
+
     fn vacant_label(&mut self) -> usize {
         self.labels.free.pop().unwrap_or_else(|| {
             self.labels.all.push(None);
@@ -191,13 +196,16 @@ impl Host {
             TextContent::Spans(shown) => spans = Some(shown),
         }
         let (color, read) = spec.color.split(Rgba::TRANSPARENT);
-        drafts.bind(node, read.map(|read| Binding::Ink(node, read)));
+        drafts.bind(
+            node,
+            read.map(|read| Binding::Color(node, ColorOf::Text, read)),
+        );
         let style = TextStyle {
             color,
             ..written.scaled(style, current_text_scale())
         };
-        let font = self.labels.font;
         let index = self.vacant_label();
+        let font = self.labels.font;
         let text = (self.labels.system).get_or_insert_with(|| text_system(font));
         let label = self.labels.all[index]
             .get_or_insert_with(|| Label::new(Paragraph::new(style), written));
@@ -393,11 +401,7 @@ impl Host {
 pub(crate) fn height_of_rows(written: TextStyle, count: u32) -> f32 {
     let (by, pixels) = (text_scale(), display_scale());
     let style = WrittenSizes::of(written).scaled(written, by);
-    let row = with(|host| {
-        let font = host.labels.font;
-        let text = (host.labels.system).get_or_insert_with(|| text_system(font));
-        text.line_height(style)
-    });
+    let row = with(|host| host.text().line_height(style));
     round_height_up(row * count as f32, pixels)
 }
 

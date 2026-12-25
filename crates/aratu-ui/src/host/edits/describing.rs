@@ -3,7 +3,7 @@
 //! and what does with the next flush.
 
 use aratu_reactive::Scope;
-use aratu_scene::{QuadStyle, Scene};
+use aratu_scene::{QuadStyle, Rgba, Scene};
 
 use crate::element::Element;
 use crate::element::access::AccessSpec;
@@ -50,6 +50,10 @@ impl Renewal {
 
     pub(super) fn outer_line(&mut self) -> Option<&mut QuadStyle> {
         self.rare.outer_border.as_mut()
+    }
+
+    pub(super) fn set_tint(&mut self, color: Option<Rgba>) {
+        self.rare.set_tint(color);
     }
 }
 

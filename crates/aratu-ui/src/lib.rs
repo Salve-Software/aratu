@@ -42,6 +42,7 @@ use aratu_scene::Scene;
 use crate::host::{environment, flush, mounting};
 use crate::screen::ScreenApp;
 
+pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
 pub use aratu_reactive::{
     Memo, Signal, batch, context, effect, memo, on_cleanup, provide, signal, unowned, untrack,
@@ -62,7 +63,7 @@ pub use element::fields::{text_area, text_input};
 pub use element::lists::{
     KeyboardDismiss, horizontal_scroll, list, measured_list, overlay, scroll, show, variable_list,
 };
-pub use element::media::{Fit, ImageSource, image};
+pub use element::media::{ImageSource, image};
 pub use element::props::{Fixed, FromSignal, IntoProp, Reactive};
 pub use element::texts::{icon, text};
 pub use element::{Element, column, row};

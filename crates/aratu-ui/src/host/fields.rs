@@ -13,7 +13,7 @@ use aratu_scene::{Rgba, Scene};
 use rustc_hash::FxHashMap;
 
 use super::Host;
-use super::bindings::Binding;
+use super::bindings::{Binding, first_tint};
 use super::edits::describing::Words;
 use super::handles::Handles;
 use super::labels::Label;
@@ -99,7 +99,8 @@ impl Host {
         let words = words.expect("a field scrolls its text");
         let place = self.labels.of_node[words].and_then(|label| self.labels.spots[label].place);
         let layer = place.expect("mounted label").layer;
-        let field = Field::new(spec, inside, words, layer);
+        let tint = first_tint(node, spec.tint.take(), bindings);
+        let field = Field::new(spec, tint, inside, words, layer);
         self.fields.by_node.insert(node, field);
         if !is_followed {
             self.set_field_value(node, text);

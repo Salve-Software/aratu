@@ -352,6 +352,10 @@ pub(crate) fn round(node: NodeRef, radius: f32) {
     with_shown(node, |host, node| host.round(node, radius));
 }
 
+pub(crate) fn tint(node: NodeRef, color: Option<Rgba>) {
+    with_shown(node, |host, node| host.tint(node, color));
+}
+
 pub(crate) fn write(node: NodeRef, content: String) {
     with(|host| {
         if let Some(node) = host.live(node) {

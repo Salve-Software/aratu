@@ -33,7 +33,7 @@ pub(crate) struct TypefaceSpec {
     pub(crate) tabular: bool,
     pub(crate) line_align: Option<TextAlign>,
     pub(crate) vertical_align: TextAlign,
-    pub(crate) tint: Option<Rgba>,
+    pub(crate) tint: Option<Prop<Rgba>>,
 }
 
 impl TextSpec {

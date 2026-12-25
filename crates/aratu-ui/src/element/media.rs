@@ -3,11 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use aratu_image::Fit;
 use aratu_layout::Axis;
-use aratu_scene::Image;
+use aratu_scene::{Image, Rgba};
 use aratu_shell::NativeView;
 
-use super::props::{Fixed, IntoProp, Prop, PropBox};
+use super::props::{Fixed, IntoProp, Prop, PropBox, copied};
 use super::{Element, flex};
 use crate::canvas::Sketch;
 
@@ -19,6 +20,8 @@ pub enum ImageSource {
     Bytes(Arc<[u8]>),
     File(PathBuf),
     Url(Arc<str>),
+    /// An icon of the system, by its name in SF Symbols. Only Apple's systems have them.
+    System(Arc<str>),
     /// What was drawn on a `canvas`.
     Drawing(Sketch),
 }
@@ -27,6 +30,11 @@ impl ImageSource {
     /// An image requested over HTTP when it is about to become visible. Its cache is the system's.
     pub fn url(address: impl Into<Arc<str>>) -> Self {
         Self::Url(address.into())
+    }
+
+    /// An icon of the system, in black or in the color of its `tint`.
+    pub fn system(name: impl Into<Arc<str>>) -> Self {
+        Self::System(name.into())
     }
 }
 
@@ -96,15 +104,6 @@ impl IntoProp<ImageSource, Fixed> for PathBuf {
     }
 }
 
-/// How an image is fitted to its box: cropped, letterboxed or stretched.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Fit {
-    #[default]
-    Cover,
-    Contain,
-    Fill,
-}
-
 pub(crate) enum Media {
     Image(ImageSpec),
     NativeView(NativeView),
@@ -113,14 +112,16 @@ pub(crate) enum Media {
 pub(crate) struct ImageSpec {
     pub(crate) source: Prop<ImageSource>,
     pub(crate) fit: Fit,
+    pub(crate) tint: Option<Prop<Rgba>>,
 }
 
 impl Media {
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         match self {
-            Self::Image(ImageSpec { source, fit }) => Ok(Self::Image(ImageSpec {
+            Self::Image(ImageSpec { source, fit, tint }) => Ok(Self::Image(ImageSpec {
                 source: source.copied()?,
                 fit: *fit,
+                tint: copied(tint.as_ref())?,
             })),
             Self::NativeView(_) => Err("a view of the system"),
         }
@@ -134,6 +135,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     element.media = Some(Box::new(Media::Image(ImageSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,
+        tint: None,
     })));
     element
 }
@@ -151,5 +153,16 @@ impl Element {
             picture.fit = fit;
         }
         self
+    }
+
+    /// Paints all that shows of an image in one color. In a field, it is the color of the caret, the
+    /// selection and its handles, which is that of the text by default.
+    pub fn tint<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        let color = Some(color.into_prop().0);
+        if let Some(Media::Image(picture)) = self.media.as_deref_mut() {
+            picture.tint = color;
+            return self;
+        }
+        self.update_typeface(|face| face.tint = color)
     }
 }

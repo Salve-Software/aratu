@@ -5,6 +5,7 @@ mod path;
 use std::cell::Cell;
 use std::sync::Arc;
 
+use aratu_image::Fit;
 use aratu_reactive::signal;
 use aratu_scene::{Rect, Rgba};
 use aratu_vector::{
@@ -13,7 +14,7 @@ use aratu_vector::{
 
 use crate::element::Element;
 use crate::element::decoration::Gradient;
-use crate::element::media::{Fit, ImageSource, image};
+use crate::element::media::{ImageSource, image};
 
 pub use aratu_vector::{Cap, Join, Stroke};
 pub use path::Path;

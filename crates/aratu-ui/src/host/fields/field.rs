@@ -49,11 +49,12 @@ pub(crate) struct Field {
 impl Field {
     pub(crate) fn new(
         spec: FieldSpec,
+        tint: Option<Rgba>,
         inside: Option<usize>,
         words: usize,
         layer: LayerId,
     ) -> Self {
-        let tint = spec.tint.unwrap_or(spec.color);
+        let color = tint.unwrap_or(spec.color);
         Self {
             value: spec.target,
             focused: spec.focused,
@@ -69,12 +70,12 @@ impl Field {
             multiline: spec.multiline,
             shows_spans: spec.shows_spans,
             ink: spec.color,
-            tint: spec.tint,
+            tint,
             inside,
             words,
             layer,
-            selection: TextMarks::new(selection_color(tint)),
-            caret: TextMarks::new(tint),
+            selection: TextMarks::new(selection_color(color)),
+            caret: TextMarks::new(color),
             mark: TextMarks::new(spec.color),
         }
     }
@@ -105,6 +106,11 @@ impl Field {
         self.selection.recolor(selection_color(self.tint()));
         self.caret.recolor(self.tint());
         self.mark.recolor(ink);
+    }
+
+    pub(crate) fn set_tint(&mut self, tint: Option<Rgba>) {
+        self.tint = tint;
+        self.recolor(self.ink);
     }
 
     pub(crate) fn is_editable(&self) -> bool {

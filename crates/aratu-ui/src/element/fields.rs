@@ -28,7 +28,7 @@ pub(crate) struct FieldSpec {
     pub(crate) min_lines: u32,
     pub(crate) color: Rgba,
     pub(crate) reactive_color: Option<Box<dyn Fn() -> Rgba>>,
-    pub(crate) tint: Option<Rgba>,
+    pub(crate) tint: Option<Prop<Rgba>>,
 }
 
 impl FieldSpec {
@@ -69,7 +69,7 @@ impl FieldSpec {
             Prop::Fixed(ink) => (self.color, text.color) = (ink, Prop::Fixed(ink)),
             Prop::Reactive(inks) => self.reactive_color = Some(inks),
         }
-        self.tint = text.typeface.as_ref().and_then(|face| face.tint);
+        self.tint = text.typeface.as_mut().and_then(|face| face.tint.take());
     }
 }
 
@@ -159,11 +159,6 @@ impl Element {
             field.keyboard = keyboard;
         }
         self
-    }
-
-    /// Sets the color of the caret, the selection and its handles. The default is the text color.
-    pub fn tint(self, color: Rgba) -> Self {
-        self.update_typeface(|face| face.tint = Some(color))
     }
 
     /// Hides the characters of a `text_input`, which can no longer be copied or read aloud.

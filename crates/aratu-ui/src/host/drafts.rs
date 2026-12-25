@@ -4,10 +4,10 @@
 use std::cell::RefCell;
 
 use aratu_layout::Style;
-use aratu_scene::{FreeSlots, QuadStyle};
+use aratu_scene::{FreeSlots, QuadStyle, Rgba};
 use rustc_hash::FxHashMap;
 
-use super::bindings::{Binding, Pose};
+use super::bindings::{Binding, ColorOf, Pose};
 use super::boxes::BoxLook;
 use super::edits::poses::Stance;
 use super::nodes::NodeRef;
@@ -125,6 +125,15 @@ impl DraftState {
 }
 
 impl RareParts {
+    pub(super) fn set_tint(&mut self, color: Option<Rgba>) {
+        let color = color.map(Prop::Fixed);
+        if let Some(Media::Image(image)) = self.media.as_deref_mut() {
+            image.tint = color;
+        } else if let Some(field) = &mut self.field {
+            field.tint = color;
+        }
+    }
+
     pub(super) fn copied(&self) -> Result<Self, &'static str> {
         if self.handlers.is_some() {
             return Err("what hears gestures");
@@ -225,6 +234,13 @@ impl Drafts {
     pub(super) fn is_picture(&self, node: usize) -> bool {
         let media = self.rare(node).and_then(|rare| rare.media.as_deref());
         matches!(media, Some(Media::Image(_)))
+    }
+
+    pub(super) fn set_tint(&mut self, node: usize, color: Option<Rgba>) {
+        let is_plain = self.states[node].is_plain;
+        if let Some(rare) = self.rare.get_mut(&node).filter(|_| !is_plain) {
+            rare.set_tint(color);
+        }
     }
 
     pub(super) fn pose(&mut self, node: usize, pose: Pose) {
@@ -422,8 +438,16 @@ impl Host {
         let drafts = &mut self.drafts;
         let gradient = look.gradient.map(|read| Binding::Gradient(node, read));
         drafts.bind(node, gradient);
-        drafts.bind(node, look.fill.map(|read| Binding::Fill(node, read)));
-        drafts.bind(node, look.border.map(|read| Binding::Border(node, read)));
+        drafts.bind(
+            node,
+            look.fill
+                .map(|read| Binding::Color(node, ColorOf::Box, read)),
+        );
+        drafts.bind(
+            node,
+            look.border
+                .map(|read| Binding::Color(node, ColorOf::Border, read)),
+        );
         let updates = element.layout_updates.take();
         for update in updates.into_iter().flat_map(|updates| updates.0) {
             drafts.bind(node, Some(Binding::Layout(node, update)));

@@ -2,17 +2,20 @@
 //! while after the last of those elements left.
 
 use std::collections::VecDeque;
+use std::mem::discriminant;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use aratu_image::{Decoder, Form, Made, Request, Size, Source};
+use aratu_image::{Coverage, Decoder, Fit, Form, Frame, Made, Request, Size, Source};
 use aratu_net::{RequestHandle, Response};
-use aratu_scene::{Image, ImageId, Rect, Scene};
+use aratu_scene::{Corners, Image, ImageId, Rect, Scene};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
 use super::ShownImage;
-use crate::element::media::{Fit, ImageSource};
+use super::shapes::{Shape, cover_now, is_quick};
+use crate::element::media::ImageSource;
 use crate::host::sketches::scale_in;
 use crate::host::{Host, with};
 
@@ -24,6 +27,7 @@ enum Origin {
     Memory(usize, usize),
     File(PathBuf),
     Url(Arc<str>),
+    System(Arc<str>),
     Canvas(u64, u32),
 }
 
@@ -33,9 +37,15 @@ pub(super) struct ImageKey {
     form: Form,
 }
 
+#[derive(Clone)]
+pub(super) enum Texels {
+    Image(ImageId),
+    Shape(Rc<Shape>),
+}
+
 enum LoadState {
     Decoding(u64),
-    Ready(ImageId),
+    Ready(Texels),
     Failed,
 }
 
@@ -57,17 +67,48 @@ pub(super) struct DecodedImages {
     decoder: Option<Decoder>,
 }
 
+fn size_of(source: &ImageSource, fit: Fit, frame: Rect, scale: f32) -> Size {
+    let pixels = |length: f32| {
+        let least = (length * scale).ceil() as u32;
+        least.next_multiple_of(SIZE_STEP).max(1)
+    };
+    let (across, down) = (pixels(frame.w), pixels(frame.h));
+    match (source, fit) {
+        (ImageSource::Pixels(_) | ImageSource::Drawing(_), _) => Size::Whole,
+        (_, Fit::Contain) => Size::Within(across, down),
+        (_, Fit::Cover | Fit::Fill) => Size::Covering(across, down),
+    }
+}
+
+impl From<Coverage> for LoadState {
+    fn from(coverage: Coverage) -> Self {
+        Self::Ready(Texels::Shape(Rc::new(Shape::new(coverage))))
+    }
+}
+
+impl Texels {
+    fn bytes(&self, scene: &Scene) -> usize {
+        match self {
+            Self::Image(id) => scene.images.get(*id).map_or(0, Image::byte_len),
+            Self::Shape(shape) => shape.coverage.texels.len(),
+        }
+    }
+}
+
 impl ImageKey {
-    pub(super) fn new(source: &ImageSource, fit: Fit, frame: Rect, scale: f32) -> Self {
-        let pixels = |length: f32| {
-            let least = (length * scale).ceil() as u32;
-            least.next_multiple_of(SIZE_STEP).max(1)
-        };
-        let (across, down) = (pixels(frame.w), pixels(frame.h));
-        let size = match (source, fit) {
-            (ImageSource::Pixels(_) | ImageSource::Drawing(_), _) => Size::Whole,
-            (_, Fit::Contain) => Size::Within(across, down),
-            (_, Fit::Cover | Fit::Fill) => Size::Covering(across, down),
+    pub(super) fn new(
+        shown: &ShownImage,
+        frame: Rect,
+        (radius, corners): (f32, Corners),
+        scale: f32,
+    ) -> Self {
+        let source = &shown.source;
+        let form = if shown.is_shape() {
+            let room = [frame.w * scale, frame.h * scale];
+            let frame = Frame::new(room, shown.fit);
+            Form::Coverage(frame.rounded(radius * scale, corners))
+        } else {
+            Form::Colors(size_of(source, shown.fit, frame, scale))
         };
         let memory = |bytes: &[u8]| Origin::Memory(bytes.as_ptr() as usize, bytes.len());
         let origin = match source {
@@ -76,11 +117,11 @@ impl ImageKey {
             ImageSource::Bytes(bytes) => memory(bytes),
             ImageSource::File(path) => Origin::File(path.clone()),
             ImageSource::Url(url) => Origin::Url(Arc::clone(url)),
+            ImageSource::System(name) => Origin::System(Arc::clone(name)),
             ImageSource::Drawing(sketch) => {
                 Origin::Canvas(sketch.id, scale_in(frame, scale).to_bits())
             }
         };
-        let form = Form::Colors(size);
         Self { origin, form }
     }
 
@@ -90,9 +131,9 @@ impl ImageKey {
 }
 
 impl DecodedImages {
-    pub(super) fn ready(&self, key: &ImageKey) -> Option<ImageId> {
-        match self.entries.get(key)?.state {
-            LoadState::Ready(id) => Some(id),
+    pub(super) fn ready(&self, key: &ImageKey) -> Option<&Texels> {
+        match &self.entries.get(key)?.state {
+            LoadState::Ready(texels) => Some(texels),
             LoadState::Decoding(_) | LoadState::Failed => None,
         }
     }
@@ -106,12 +147,11 @@ impl DecodedImages {
     }
 
     pub(super) fn other_size_of(&self, key: &ImageKey, scene: &Scene) -> Option<ImageKey> {
-        let entries = self.entries.keys();
-        let ready = entries.filter(|other| other.has_origin_of(key));
-        let ready = ready.filter_map(|other| {
-            let image = scene.images.get(self.ready(other)?)?;
-            Some((image.byte_len(), other))
-        });
+        let is_alike = |other: &&ImageKey| {
+            other.has_origin_of(key) && discriminant(&other.form) == discriminant(&key.form)
+        };
+        let entries = self.entries.keys().filter(is_alike);
+        let ready = entries.filter_map(|other| Some((self.ready(other)?.bytes(scene), other)));
         let largest = ready.max_by_key(|(bytes, _)| *bytes);
         largest.map(|(_, other)| other.clone())
     }
@@ -169,12 +209,13 @@ impl DecodedImages {
         if entry.users > 0 {
             return;
         }
-        match entry.state {
+        match &entry.state {
             LoadState::Failed => {
                 self.entries.remove(key);
                 return;
             }
             LoadState::Decoding(request) => {
+                let request = *request;
                 self.entries.remove(key);
                 self.requests.remove(&request);
                 if let Some(decoder) = &self.decoder {
@@ -182,14 +223,12 @@ impl DecodedImages {
                 }
                 return;
             }
-            LoadState::Ready(id) if matches!(key.origin, Origin::Canvas(..)) => {
+            LoadState::Ready(Texels::Image(id)) if matches!(key.origin, Origin::Canvas(..)) => {
+                scene.images.remove(*id);
                 self.entries.remove(key);
-                scene.images.remove(id);
                 return;
             }
-            LoadState::Ready(id) => {
-                self.spare_bytes += scene.images.get(id).map_or(0, Image::byte_len);
-            }
+            LoadState::Ready(texels) => self.spare_bytes += texels.bytes(scene),
         }
         self.spare.push_back(key.clone());
         self.trim_spares_to(scene, MAX_SPARE_BYTES);
@@ -200,11 +239,13 @@ impl DecodedImages {
             let Some(oldest) = self.spare.pop_front() else {
                 break;
             };
-            if let Some(entry) = self.entries.remove(&oldest)
-                && let LoadState::Ready(id) = entry.state
-                && let Some(image) = scene.images.remove(id)
-            {
-                self.spare_bytes -= image.byte_len();
+            let entry = self.entries.remove(&oldest);
+            let Some(LoadState::Ready(texels)) = entry.map(|entry| entry.state) else {
+                continue;
+            };
+            self.spare_bytes -= texels.bytes(scene);
+            if let Texels::Image(id) = texels {
+                scene.images.remove(id);
             }
         }
     }
@@ -238,7 +279,7 @@ impl Host {
         };
         let entry = self.pictures.decoded.entries.get(&key);
         let Some(CachedImage {
-            state: LoadState::Ready(image),
+            state: LoadState::Ready(Texels::Image(image)),
             part: Some(part),
             users: 1,
             ..
@@ -252,7 +293,7 @@ impl Host {
         };
         let entries = &mut self.pictures.decoded.entries;
         let entry = entries.remove(&key).map(|entry| CachedImage {
-            state: LoadState::Ready(image),
+            state: LoadState::Ready(Texels::Image(image)),
             part: Some(part),
             ..entry
         });
@@ -271,8 +312,8 @@ impl Host {
                 && let Some(at) = decoded.spare.iter().position(|spare| spare == key)
             {
                 decoded.spare.remove(at);
-                if let LoadState::Ready(id) = entry.state {
-                    decoded.spare_bytes -= scene.images.get(id).map_or(0, Image::byte_len);
+                if let LoadState::Ready(texels) = &entry.state {
+                    decoded.spare_bytes -= texels.bytes(scene);
                 }
             }
             entry.users += 1;
@@ -287,9 +328,17 @@ impl Host {
         let (mut asked, mut part) = (None, None);
         let waker = self.pictures.waker.clone();
         let decoded = &mut self.pictures.decoded;
-        let state = match source {
-            ImageSource::Pixels(image) => LoadState::Ready(scene.images.insert(image)),
-            ImageSource::Drawing(sketch) => {
+        let mut ask = |source: Source| decoded.request(key, source, waker.as_ref());
+        let state = match (source, &key.form) {
+            (source, Form::Coverage(frame)) if is_quick(&source) => {
+                cover_now(&source, frame).map_or(LoadState::Failed, LoadState::from)
+            }
+            (ImageSource::Pixels(image), Form::Coverage(_)) => ask(Source::Pixels(image)),
+            (ImageSource::Pixels(image), Form::Colors(_)) => {
+                LoadState::Ready(Texels::Image(scene.images.insert(image)))
+            }
+            (ImageSource::System(_), _) => LoadState::Failed,
+            (ImageSource::Drawing(sketch), _) => {
                 let painted = match key.origin {
                     Origin::Canvas(_, scale) => {
                         self.paint_sketch(scene, node, &sketch, f32::from_bits(scale))
@@ -297,14 +346,14 @@ impl Host {
                     _ => None,
                 };
                 part = painted.map(|(_, part)| part);
-                painted.map_or(LoadState::Failed, |(id, _)| LoadState::Ready(id))
+                painted.map_or(LoadState::Failed, |(id, _)| {
+                    LoadState::Ready(Texels::Image(id))
+                })
             }
-            ImageSource::Static(bytes) => {
-                decoded.request(key, Source::Static(bytes), waker.as_ref())
-            }
-            ImageSource::Bytes(bytes) => decoded.request(key, Source::Bytes(bytes), waker.as_ref()),
-            ImageSource::File(path) => decoded.request(key, Source::File(path), waker.as_ref()),
-            ImageSource::Url(url) => {
+            (ImageSource::Static(bytes), _) => ask(Source::Static(bytes)),
+            (ImageSource::Bytes(bytes), _) => ask(Source::Bytes(bytes)),
+            (ImageSource::File(path), _) => ask(Source::File(path)),
+            (ImageSource::Url(url), _) => {
                 let id = decoded.track_request(key);
                 asked = Some(decoded.fetch(id, &url, key.form.clone(), waker.as_ref()));
                 LoadState::Decoding(id)
@@ -350,15 +399,14 @@ impl Host {
             entry.asked = None;
             entry.state = match decoded.made {
                 Ok(Made::Colors(image)) => {
-                    let bytes = image.byte_len();
-                    let id = scene.images.insert(image);
-                    if entry.users == 0 {
-                        images.spare_bytes += bytes;
-                    }
-                    LoadState::Ready(id)
+                    LoadState::Ready(Texels::Image(scene.images.insert(image)))
                 }
-                Ok(Made::Coverage(_)) | Err(_) => LoadState::Failed,
+                Ok(Made::Coverage(coverage)) => coverage.into(),
+                Err(_) => LoadState::Failed,
             };
+            if let (LoadState::Ready(texels), 0) = (&entry.state, entry.users) {
+                images.spare_bytes += texels.bytes(scene);
+            }
             for node in std::mem::take(&mut entry.waiting) {
                 self.show_picture(scene, node, scale);
             }

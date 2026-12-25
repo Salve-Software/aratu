@@ -53,6 +53,7 @@ mod task;
 mod templates;
 mod text;
 mod text_rows;
+mod tint;
 mod touch_listeners;
 mod touches;
 mod transform;

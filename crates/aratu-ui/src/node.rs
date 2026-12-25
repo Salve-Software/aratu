@@ -57,6 +57,11 @@ impl Node {
         edits::ink(self.0, color);
     }
 
+    /// Paints an image in one color, or in its own again. In a field, it is the color of the caret.
+    pub fn set_tint(self, color: impl Into<Option<Rgba>>) {
+        edits::tint(self.0, color.into());
+    }
+
     /// Sets the background, also of an element that had none, or a gradient. A transparent one is as
     /// good as none.
     pub fn set_background(self, color: Rgba) {

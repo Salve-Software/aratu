@@ -5,7 +5,7 @@ use aratu_shell::Insets;
 use rustc_hash::FxHashMap;
 
 use super::Host;
-use super::bindings::Binding;
+use super::bindings::{Binding, ColorOf};
 use super::flush::snap_from;
 use super::panes::Seal;
 use crate::element::Element;
@@ -366,7 +366,7 @@ impl Host {
     ) -> Vec<Edge> {
         let edges = edges.into_iter().enumerate().map(|(at, (widths, color))| {
             let (color, read) = color.split(Rgba::TRANSPARENT);
-            bindings.extend(read.map(|read| Binding::Edge(node, at, read)));
+            bindings.extend(read.map(|read| Binding::Color(node, ColorOf::Edge(at), read)));
             let style = QuadStyle::fill(color);
             let sides = [widths.top, widths.right, widths.bottom, widths.left];
             let sides = sides.map(|width| {
