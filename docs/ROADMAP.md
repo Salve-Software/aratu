@@ -211,6 +211,7 @@ The goals beyond the phases:
 - [ ] The same on Android 11 and 12, which tell the deadline of a frame in another way
 - [x] Drags whose frames begin as late as they can, too, and still move in every refresh (ADR-0084)
 - [ ] A list that is dragged placed by the render thread, also while the app is busy
+- [x] Boxes that let touches through to what is under them (ADR-0108)
 - [ ] The way of a finger one refresh ahead, for apps that ask for it
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
 - [x] The system's light or dark appearance, on every platform, or the one that the app chooses, with
