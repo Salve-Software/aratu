@@ -8,6 +8,8 @@ use crate::styles::{Common, Rare, Styles};
 
 const ERROR_OF_A_SUM: f32 = 1.0 / 256.0;
 
+const HALF_UP: f32 = 0.5 + ERROR_OF_A_SUM;
+
 // Texts give their height as so many lines, a product that may be a little over a whole number.
 const LESS_ROUNDING_ERROR: f32 = 1.0 - 1.0 / 1_048_576.0;
 
@@ -52,7 +54,7 @@ impl Grid {
     }
 
     pub(crate) fn round_half_up(self, points: f32) -> f32 {
-        (points * self.scale + 0.5 + ERROR_OF_A_SUM).floor()
+        (points * self.scale + HALF_UP).floor()
     }
 
     pub(crate) fn round_up(self, points: f32) -> f32 {
@@ -204,6 +206,9 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn pads(self) -> [f32; 4] {
+        if self.common.padding == [0.0; 4] {
+            return [0.0; 4];
+        }
         self.common.padding.map(|side| self.grid().pixels(side))
     }
 

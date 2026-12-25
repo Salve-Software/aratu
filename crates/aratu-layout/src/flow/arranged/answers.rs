@@ -167,7 +167,7 @@ impl Flow<'_> {
         let (rules, inside) = (self.rules.of(node), self.rules.inside(node));
         let is_same_if_given = |axis| {
             !claims.has(Claims::is_same_if_given(axis))
-                || rules.is_same_if_given(axis, self.style_of(node), inside)
+                || rules.is_same_if_given(axis, self.styles.said_by(node), inside)
         };
         let wraps_content = |axis| {
             let has_most = axis == Axis::Horizontal && inside.has_most_in_flexbox;

@@ -189,20 +189,12 @@ impl<'a> Flow<'a> {
         baseline.map_or(size[1], |baseline| grid.round_half_up(baseline))
     }
 
-    pub(crate) fn style_of(&self, node: usize) -> StyleRef<'a> {
-        let common = self.styles.common(node);
-        StyleRef {
-            common,
-            rare: self.styles.rare_of(common),
-        }
-    }
-
     pub(crate) fn styles_inside(&self, node: usize) -> impl Iterator<Item = StyleRef<'a>> {
         let mut next = self.nodes[node].first;
         std::iter::from_fn(move || {
             let child = (next != NONE).then_some(next as usize)?;
             next = self.nodes[child].next;
-            Some(self.style_of(child))
+            Some(self.styles.said_by(child))
         })
     }
 

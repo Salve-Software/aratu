@@ -64,7 +64,7 @@ impl Margins {
 pub(crate) struct Rare {
     pub(crate) lengths: [f32; Style::LENGTHS - SIZES],
     pub(crate) fractions: u16,
-    given: u16,
+    pub(crate) given: u16,
     pub(crate) ratio: f32,
     pub(crate) max_content: bool,
 }

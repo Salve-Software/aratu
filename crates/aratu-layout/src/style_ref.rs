@@ -2,14 +2,24 @@
 
 use crate::arrange::{Extent, Room};
 use crate::style::{Align, Axis, Justify, Length, Side, or_if_nan};
-use crate::styles::{Common, Rare};
+use crate::styles::{Common, Rare, Styles};
 
 /// The style of an element that is laid out. Lengths are in points, and NaN where the element does not
 /// say them, or says a fraction of something that is NaN.
 #[derive(Clone, Copy)]
 pub struct StyleRef<'a> {
-    pub(crate) common: &'a Common,
-    pub(crate) rare: Option<&'a Rare>,
+    common: &'a Common,
+    rare: Option<&'a Rare>,
+}
+
+impl Styles {
+    pub(crate) fn said_by(&self, node: usize) -> StyleRef<'_> {
+        let common = self.common(node);
+        StyleRef {
+            common,
+            rare: self.rare_of(common),
+        }
+    }
 }
 
 impl StyleRef<'_> {
@@ -54,7 +64,7 @@ impl StyleRef<'_> {
 
     fn rare_lengths<const COUNT: usize>(&self, first: Side, whole: [f32; COUNT]) -> [f32; COUNT] {
         let Some(rare) = self.rare else {
-            return [f32::NAN; COUNT];
+            return const { [f32::NAN; COUNT] };
         };
         let first = first as usize - Self::SIZES;
         std::array::from_fn(|at| {
@@ -147,6 +157,26 @@ impl StyleRef<'_> {
     /// Whether it says any length but its size.
     pub fn has_rare_lengths(&self) -> bool {
         self.rare.is_some()
+    }
+
+    fn says_any(&self, first: Side, last: Side) -> bool {
+        let sides = (2 << (last as u16 - first as u16)) - 1;
+        self.rare
+            .is_some_and(|rare| rare.given >> first as u16 & sides != 0)
+    }
+
+    /// Whether it says a least or a greatest width or height.
+    pub fn has_limits(&self) -> bool {
+        self.says_any(Side::MinWidth, Side::MaxHeight)
+    }
+
+    pub fn has_margins(&self) -> bool {
+        self.says_any(Side::MarginLeft, Side::MarginBottom)
+    }
+
+    /// Whether it says how far it is from any side of the element around it.
+    pub fn has_insets(&self) -> bool {
+        self.says_any(Side::Left, Side::Bottom)
     }
 
     /// Whether it says any length but its size as a fraction of what is around it.

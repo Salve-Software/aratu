@@ -110,11 +110,11 @@ impl<'a> Children<'a> {
     }
 
     pub fn own_style(&self) -> StyleRef<'a> {
-        self.flow.style_of(self.node)
+        self.flow.styles.said_by(self.node)
     }
 
     pub fn style(&self, child: usize) -> StyleRef<'a> {
-        self.flow.style_of(self.node(child))
+        self.flow.styles.said_by(self.node(child))
     }
 
     /// Whether a child has content of its own, as a text, and no children.
