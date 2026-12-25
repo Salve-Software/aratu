@@ -2,8 +2,8 @@ mod piles;
 
 use aratu_scene::{Image, Scene};
 
-use crate::host::flush;
-use crate::{Element, Fit, Rgba, Shadow, column, image, mount, row, show, signal, text};
+use crate::host::{access, flush};
+use crate::{Element, Fit, Rgba, Shadow, column, image, mount, row, scroll, show, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -170,6 +170,22 @@ fn an_absolute_box_that_comes_later_still_covers_the_ones_before_it() {
         flush::flush(&mut scene, SIDE, SIDE, 1.0);
         assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Letter(INK));
     }
+}
+
+#[test]
+fn a_header_before_a_screen_covers_all_of_it_and_is_read_first() {
+    let header = row().absolute().left(0.0).top(0.0).right(0.0).height(50.0);
+    let header = header.background(BLUE).child(text("Title"));
+    let moved = row().height(60.0).background(RED).offset([0.0, 1.0]);
+    let page = scroll().height(60.0).child(letters(INK)).child(over(RED));
+    let screen = column().fill().clip().child(moved).child(page);
+    let screen = screen.child(over(RED).child(text("Words")));
+    let scene = mounted(column().fill().child(header).child(screen));
+    assert_eq!(painted_at(&scene, 150.0, 25.0), Painted::Box(BLUE));
+    assert_eq!(painted_at(&scene, 150.0, 70.0), Painted::Box(RED));
+    let read = access::elements().into_iter().map(|read| read.label);
+    let read: Vec<_> = read.filter(|label| !label.is_empty()).collect();
+    assert_eq!(read, ["Title", "MMMMMMMM", "Words"]);
 }
 
 #[test]
