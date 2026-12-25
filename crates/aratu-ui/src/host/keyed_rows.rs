@@ -172,6 +172,7 @@ impl Host {
         let is_same = stay.all(|(row, found)| *found == Some(row.shown_index));
         let moves_all = count != before && (before == 0 || sticks_to_end);
         if !is_same || (rows.settled && moves_all) {
+            rows.move_anchor(found);
             let changed = rows.changed.get_or_insert_with(|| ListChange {
                 count: before,
                 view: None,

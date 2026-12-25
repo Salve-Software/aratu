@@ -132,6 +132,7 @@ The goals beyond the phases:
 - [x] Virtualized lists with supplied row heights and sections (ADR-0020)
 - [x] Measure unknown heights and preserve the viewport anchor as estimates change (ADR-0022)
 - [x] Lists that start at their end and follow it, as a conversation does (ADR-0082)
+- [x] Lists held at any of their rows, as they are measured and as others come (ADR-0097)
 - [x] Signals that tell that an end of a list is near, for a button that goes there or for what to
   load next, without a frame of the app along a fling (ADR-0083)
 - [x] Pull to refresh, as each phone shows it (ADR-0012)

@@ -48,6 +48,7 @@ mod random;
 mod reload;
 mod reorder;
 mod rich;
+mod row_anchor;
 mod rows;
 mod scroll;
 mod selectable;

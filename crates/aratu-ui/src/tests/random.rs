@@ -17,6 +17,9 @@ use crate::{Signal, Spring, animation, batch, fling, mount, signal, spring};
 // The marks on the screen, where each list is, whether their ends are near, and what was drawn.
 type Seen = (Vec<[i64; 11]>, [f64; 5], [bool; 4], Painted);
 
+// The list whose rows may be held in place.
+const ENTRIES: usize = 3;
+
 struct Random(u32);
 
 impl Random {
@@ -51,13 +54,15 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
         mounting::reset();
         let live = Live::of(&page);
         let (width, height, scale) = page.size;
-        let scrolled = page.scrolled;
+        let (scrolled, is_held) = (page.scrolled, page.anchor().is_some());
         let page = signal(page);
         let mut scene = Scene::new();
         mount(&mut scene, screen(page, live), width, height, scale);
         flush(&mut scene);
-        for (at, to) in live.scrolled.iter().zip(scrolled) {
-            at.set(to);
+        for (list, (at, to)) in live.scrolled.iter().zip(scrolled).enumerate() {
+            if list != ENTRIES || !is_held {
+                at.set(to);
+            }
         }
         testing::show_thumbs();
         flush(&mut scene);
@@ -76,7 +81,13 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(33) {
+    match random.below(34) {
+        33 => {
+            let entry = random.below(page.entries.len().max(1) as u32) as usize;
+            let entry = page.entries.get(entry).copied();
+            page.held = entry.zip(random.pick(&[None, Some(0.0), Some(0.5), Some(1.0)]));
+            "anchor"
+        }
         32 => {
             page.bars = random.pick(&[[0.0, 0.0], [12.0, 0.0], [7.5, 20.0]]);
             "bars"
@@ -223,10 +234,19 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     }
 }
 
-fn glide(scene: &mut Scene, scrolled: [Signal<f64>; 5], random: &mut Random) -> &'static str {
+fn glide(
+    scene: &mut Scene,
+    scrolled: [Signal<f64>; 5],
+    page: &mut Page,
+    random: &mut Random,
+) -> &'static str {
     if random.below(2) == 0 {
         let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
-        fling(random.pick(&scrolled), speed);
+        let list = random.below(5) as usize;
+        if list == ENTRIES {
+            page.held = None;
+        }
+        fling(scrolled[list], speed);
         testing::coast(0.0);
     }
     if !(0..3).any(|_| baking::bake(scene)) {
@@ -344,6 +364,7 @@ fn first_page(random: &mut Random, ids: u32, has_soft_ends: bool) -> Page {
         tint: 0.3,
         bars: [0.0; 2],
         scrolled: [0.0; 5],
+        held: None,
         has_soft_ends,
     }
 }
@@ -366,7 +387,8 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             now.tint = random.pick(&[0.0, 0.3, 1.0]);
             spring(live.tint, now.tint, Spring::default());
         }
-        story.push(glide(&mut scene, scrolled, &mut random));
+        story.push(glide(&mut scene, scrolled, &mut now, &mut random));
+        page.update(|page| page.held = now.held);
         if random.below(4) == 0 {
             story.push(write(&mut scene, live.note, &mut random));
         }
@@ -381,6 +403,9 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             let tint = now.tint;
             for _ in 0..random.below(4) {
                 story.push(change(&mut now, &mut random, &mut ids));
+            }
+            if now.scrolled[ENTRIES] != before[ENTRIES] {
+                now.held = None;
             }
             batch(|| {
                 page.set(now.clone());

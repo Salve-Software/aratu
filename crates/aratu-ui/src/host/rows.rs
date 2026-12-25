@@ -11,9 +11,11 @@ use super::bindings::{Binding, RowSources};
 use super::dynamic::{DeferredWork, run_deferred};
 use super::keyed_rows::{ListChange, RowOrigin};
 use super::pinned::PinnedHeader;
+use super::row_anchor::RowAnchor;
 use super::row_kinds::KnownKinds;
 use super::{Host, glide, with};
-use crate::element::lists::{Keys, RowSpec};
+use crate::element::lists::{Anchor, Keys, RowSpec};
+use crate::element::props::Prop;
 use crate::element::{Element, column};
 use crate::heights::Heights;
 
@@ -36,6 +38,7 @@ pub(super) struct Rows {
     pub(super) spacer: usize,
     pub(super) mounted: Vec<Row>,
     pub(super) window: (usize, usize),
+    pub(super) anchor: RowAnchor,
     pub(super) headers: Option<Rc<[usize]>>,
     pub(super) pinned: Vec<PinnedHeader>,
     pub(super) pinned_for: Option<(usize, usize, f64)>,
@@ -72,6 +75,7 @@ pub(super) struct Lists {
     pub(super) scratch: RowScratch,
     pub(super) rekeyed: Vec<usize>,
     pub(super) without_key: Vec<(usize, usize, usize)>,
+    pub(super) anchored: Vec<usize>,
     pub(super) renewed: Vec<usize>,
 }
 
@@ -128,10 +132,24 @@ impl Host {
             spacer,
             mounted: Vec::new(),
             window: (0, 0),
+            anchor: RowAnchor::default(),
             headers: spec.headers.filter(|_| spec.sticky),
             pinned: Vec::new(),
             pinned_for: None,
         }));
+        self.bind_anchor(pane, spec.anchor, bindings);
+    }
+
+    fn bind_anchor(
+        &mut self,
+        pane: usize,
+        anchor: Prop<Option<Anchor>>,
+        bindings: &mut Vec<Binding>,
+    ) {
+        match anchor {
+            Prop::Fixed(anchor) => self.ask_anchor(pane, anchor),
+            Prop::Reactive(read) => bindings.push(Binding::Anchor(pane, read)),
+        }
     }
 
     // Those that are mounted stay, and the new description says how others are built.
@@ -142,6 +160,7 @@ impl Host {
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
         let has_fixed_heights = read.is_none();
         bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
+        self.bind_anchor(pane, spec.anchor, bindings);
         if let Some(rows) = &mut self.panes[pane].rows {
             (rows.keys, rows.kinds, rows.build) = (spec.keys, spec.kinds, spec.build);
             rows.headers = spec.headers.filter(|_| spec.sticky);

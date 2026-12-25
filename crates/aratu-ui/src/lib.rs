@@ -62,7 +62,8 @@ pub use canvas::canvas;
 pub use element::decoration::{Gradient, Shadow};
 pub use element::fields::{text_area, text_input};
 pub use element::lists::{
-    KeyboardDismiss, horizontal_scroll, list, measured_list, overlay, scroll, show, variable_list,
+    Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, overlay, scroll, show,
+    variable_list,
 };
 pub use element::media::{ImageSource, image};
 pub use element::props::{Fixed, FromSignal, IntoProp, Reactive};

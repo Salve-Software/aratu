@@ -11,6 +11,7 @@ use super::environment::set_display_scale;
 use super::exits::{animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
 use super::nodes::Reach;
+use super::row_anchor::take_anchors;
 use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
@@ -250,6 +251,7 @@ pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
 }
 
 fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+    take_anchors();
     with(|host| host.flush(scene, width, height, scale))
 }
 

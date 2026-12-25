@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use super::pad::{Ink, pad};
 use crate::{
-    Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
-    Spring, Transition, column, list, native, overlay, rich, row, scroll, section_list, show,
-    signal, span, text, text_area, variable_list,
+    Anchor, Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow,
+    Signal, Spring, Transition, column, list, native, overlay, rich, row, scroll, section_list,
+    show, signal, span, text, text_area, variable_list,
 };
 
 const COLORS: [Rgba; 4] = [
@@ -49,10 +49,17 @@ pub(super) struct Page {
     pub(super) tint: f32,
     pub(super) bars: [f32; 2],
     pub(super) scrolled: [f64; 5],
+    pub(super) held: Option<(u32, f32)>,
     pub(super) has_soft_ends: bool,
 }
 
 impl Page {
+    pub(super) fn anchor(&self) -> Option<Anchor> {
+        let (held, at) = self.held?;
+        let row = self.entries.iter().position(|entry| *entry == held)?;
+        Some(Anchor { row, at })
+    }
+
     fn insets(&self) -> Insets {
         let [top, bottom] = self.bars;
         Insets {
@@ -215,6 +222,7 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
         .height(80.0)
         .shrink(0.0)
         .content_insets(move || page.with(Page::insets))
+        .anchored(move || page.with(Page::anchor))
         .position(position);
     if page.with(|page| page.has_soft_ends) {
         list.mask(soft_ends(page))

@@ -10,7 +10,7 @@ use super::{Host, keyed_rows, row_kinds, with};
 use crate::Insets;
 use crate::element::decoration::{Gradient, Shadow};
 use crate::element::layout::LayoutUpdate;
-use crate::element::lists::{KeyedList, Keys};
+use crate::element::lists::{Anchor, KeyedList, Keys};
 use crate::element::media::ImageSource;
 use crate::element::motion::LayoutShift;
 use crate::element::props::Prop;
@@ -35,6 +35,7 @@ pub(super) enum Binding {
     Material(usize, Box<dyn Fn() -> Material>),
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
+    Anchor(usize, Box<dyn Fn() -> Option<Anchor>>),
     Locked(usize, Box<dyn Fn() -> bool>),
     ContentInsets(usize, Box<dyn Fn() -> Insets>),
     Shown(usize, Box<dyn Fn() -> bool>),
@@ -125,6 +126,7 @@ impl Binding {
         match self {
             Self::Rows(pane, ..)
             | Self::Position(pane, _)
+            | Self::Anchor(pane, _)
             | Self::Locked(pane, _)
             | Self::ContentInsets(pane, _)
             | Self::Shown(pane, _)
@@ -252,6 +254,10 @@ fn bind_one(binding: Binding) {
                 }
             }),
             Binding::Position(pane, position) => bind_position(pane, position),
+            Binding::Anchor(pane, read) => effect(move || {
+                let anchor = read();
+                with(|host| host.ask_anchor(pane, anchor));
+            }),
             Binding::Locked(pane, when) => effect(move || {
                 let is_locked = when();
                 with(|host| host.lock_scroll(pane, is_locked));

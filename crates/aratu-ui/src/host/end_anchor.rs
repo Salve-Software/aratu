@@ -36,6 +36,9 @@ impl Pane {
         if let Some(end) = &mut self.end {
             end.scrolled += by;
         }
+        if let Some(rows) = &mut self.rows {
+            rows.anchor.shift(by);
+        }
     }
 
     // How far below the top of the view is the point that stays in place as rows change.
@@ -49,6 +52,26 @@ impl Host {
     fn room_to_the_end(&self, index: usize, node: usize) -> f32 {
         let [_, _, right, bottom] = self.nodes.tree.padding(node);
         self.open_view(index) - self.panes[index].axis.component(right, bottom)
+    }
+
+    pub(super) fn note_whether_at_end(&mut self, index: usize, node: usize) {
+        if self.panes[index].end.is_none() {
+            return;
+        }
+        let room = self.room_to_the_end(index, node);
+        let Pane {
+            end: Some(end),
+            scrolled,
+            travel,
+            ..
+        } = &mut self.panes[index]
+        else {
+            return;
+        };
+        end.extent = travel.most;
+        end.is_at_end = end.is_reached_at(*scrolled);
+        end.scrolled = *scrolled;
+        end.room = Some(room);
     }
 
     pub(super) fn follow_end(&mut self, index: usize, node: usize) {

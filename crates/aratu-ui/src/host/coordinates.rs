@@ -139,7 +139,9 @@ impl Host {
         if past > 0.0 {
             self.start_lag(index, past);
         }
-        self.follow_end(index, node);
+        if !self.hold_row(index, node) {
+            self.follow_end(index, node);
+        }
         let frame = self.stretched_box(node, scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
         let own = self.clip_of(node, shown, &transform);

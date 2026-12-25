@@ -26,6 +26,13 @@ pub enum KeyboardDismiss {
     Interactive,
 }
 
+/// A row that a list keeps in place, and where in the view it is: at the start for 0, at the end for 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Anchor {
+    pub row: usize,
+    pub at: f32,
+}
+
 pub(crate) struct ScrollSpec {
     pub(crate) axis: Axis,
     pub(crate) only_clips: bool,
@@ -109,6 +116,7 @@ pub(crate) struct RowSpec {
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(crate) headers: Option<Rc<[usize]>>,
     pub(crate) sticky: bool,
+    pub(crate) anchor: Prop<Option<Anchor>>,
     pub(crate) reordered: Option<ElementRef>,
 }
 
@@ -222,6 +230,7 @@ pub(crate) fn virtualized<T: 'static>(
             build: Rc::new(row),
             headers: None,
             sticky: false,
+            anchor: Prop::Fixed(None),
             reordered: None,
         });
     }
@@ -233,6 +242,15 @@ impl Element {
     pub fn sticky_headers(mut self) -> Self {
         if let Some(rows) = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
             rows.sticky = true;
+        }
+        self
+    }
+
+    /// Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and
+    /// go and the view changes size, until the content is scrolled. Another anchor takes the list to it.
+    pub fn anchored<Kind>(mut self, anchor: impl IntoProp<Option<Anchor>, Kind>) -> Self {
+        if let Some(rows) = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
+            rows.anchor = anchor.into_prop().0;
         }
         self
     }
