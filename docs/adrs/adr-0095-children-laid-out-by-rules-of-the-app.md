@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-25
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -38,11 +38,15 @@ a place in points is rounded once, half a pixel up.
 
 **The last two answers of a node are kept, and one is good for other rooms too:**
 
-| Known     | Asked                       | It is the same if                             |
-| --------- | --------------------------- | --------------------------------------------- |
-| `AtMost`  | `AtMost` less, but enough   | always: rules have to be so                   |
-| `Free`    | `AtMost` enough             | the rules say `wraps_content`                 |
-| not given | `Exact`, as much as it took | the rules say `is_same_if_given` for the axis |
+| Known     | Asked                       | It is the same if                              |
+| --------- | --------------------------- | ---------------------------------------------- |
+| `AtMost`  | `AtMost` less, but enough   | always, or for a height if no width follows it |
+| `Free`    | `AtMost` enough             | the same, and the rules say `wraps_content`    |
+| not given | `Exact`, as much as it took | the rules say `is_same_if_given` for the axis  |
+| a height  | only the width, at another  | the rules say `is_as_wide_at_any_height`       |
+
+A width follows a height in a column that wraps, or in rules for a square. Where there is one,
+however deep, `Inside` says so, and flexbox around it asks for the width again at each height.
 
 What a node relied on is kept with its answers. When that is not true any more, as after a fraction
 came to be somewhere in it, the node counts as changed. `Inside` tells rules what there is in an
@@ -55,8 +59,25 @@ not work out all of it again. The engine sees to it that the notes are the ones 
 **What a child says of its own size holds in `Children::size`**, with its limits and its ratio.
 `content_size` and `place_in` are for rules that read the style themselves.
 
+**Rules may measure and place at once** (version 1.1). `Arrange::lay_out` does what `size` and
+`place` do, for rules that find out both by the same work, and `Children::lay_out` asks for the size
+of a child that is likely to be placed in that room. What is in the child is laid out along with it,
+and to place it then only moves it, if it got the size that it took but for the rounding. The parts of
+an answer can be asked for alone: `content_width` for who needs no height, and `measure` for a text
+without its padding.
+
+**Rooms, sizes and children go in registers** (version 1.1). A `Room` is two numbers, below zero
+where they are the most and not what is given, and a `Size` is two more. A `Child` is one: rules go
+from the `first` to the one `after`, and no list of them is made. So it is for the rules to
+`leave_out` the children that they do not place.
+
 ## Alternatives Considered
 
+- **Rooms as two `enum`s, and sizes as `[f32; 2]`**, as in version 1.0. A room was written in parts
+  and copied whole right after, for which the processor waits, and an array of two floats is returned
+  in a register for integers. The page below took 177 cycles a box to lay out and not 136.
+- **A list of the children for each question**, as in version 1.0, by which the engine knew what
+  rules had not placed. The page took 260 cycles a box and not 248.
 - **A place for each child from the app, one frame later.** The children would flash where they were
   before, and a list could not know its height.
 - **Rules that return the places from `size`.** One call and not two, but the places would have to
@@ -74,9 +95,11 @@ not work out all of it again. The engine sees to it that the notes are the ones 
   box to build and lay out where it took 249, and one text that changes in it 117,000, as before.
   The texts are measured through a table of functions now, so that the rules need no generic
   parameter. A node has 92 bytes, as before.
-- A page as large by the rules of Starlight takes 323 cycles a box to lay out, and 2,760 in
-  Starlight itself.
-- A node with rules has 116 bytes more, and in a tree with any, each node has 24 more for the notes.
+- A page as large by the rules of Starlight takes 125 cycles a box to lay out, where it took 361
+  with version 1.0 and 112 in flexbox, and 2,760 in Starlight itself.
+- A node with rules has 80 bytes more, and in a tree with any, each node has 24 more for the notes.
+- Rules have to see to all of their children. One that they neither place nor leave out stays where
+  it was.
 - Rules that are wrong about what they say are laid out wrong after some changes, and right again in
   a new tree. The random tests of the engine have rules to copy: `tests/arranged/line.rs`.
 - A child that rules put over another has to be `absolute`, for the order in which it is painted.
