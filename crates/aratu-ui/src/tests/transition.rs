@@ -4,8 +4,8 @@ use aratu_shell::AccessAction;
 
 use crate::host::{access, baking, flush, gestures, scrolling, text_input};
 use crate::{
-    Element, Rgba, Spring, Transition, animation, column, mount, on_cleanup, row, scroll, show,
-    signal, text, text_input,
+    Element, Rgba, Spring, Transition, animation, batch, column, mount, on_cleanup, row, scroll,
+    show, signal, text, text_input,
 };
 
 const NOTE: Rgba = Rgba::rgb(255, 0, 0);
@@ -176,6 +176,33 @@ fn content_on_its_way_out_goes_with_its_container() {
     scrolling::scroll_at(&scene, 150.0, 200.0, 0.0, 60.0);
     flush(&mut scene);
     assert_eq!(drawn(&scene, NOTE)[0].0, 70.0);
+}
+
+#[test]
+fn content_that_leaves_and_its_container_may_go_in_the_same_frame() {
+    for container_first in [false, true] {
+        let (items, shown) = (signal(vec![1, 2]), signal(true));
+        let badge = || note().transition(Transition::fade());
+        let item = move |_| column().shrink(0.0).child(show(move || shown.get(), badge));
+        let items_of = move || items.get();
+        let list = column().fill().each(items_of, |item| *item, item);
+        let mut scene = open(list);
+        assert_eq!(drawn(&scene, NOTE).len(), 2);
+        batch(|| {
+            if container_first {
+                items.set(vec![2]);
+                shown.set(false);
+            } else {
+                shown.set(false);
+                items.set(vec![2]);
+            }
+        });
+        flush(&mut scene);
+        pass(&mut scene, 0.02);
+        assert_eq!(drawn(&scene, NOTE).len(), 1, "{container_first}");
+        pass(&mut scene, 5.0);
+        assert_eq!(drawn(&scene, NOTE), []);
+    }
 }
 
 #[test]

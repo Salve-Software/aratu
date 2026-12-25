@@ -273,13 +273,16 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         }
     }
     refresh_keys();
-    let (mut shifted, coming, leaving) = with(|host| {
+    let (mut shifted, mut coming, mut leaving) = with(|host| {
         host.animate_rows();
         let exits = &mut host.exits;
         let shifted = std::mem::take(&mut exits.moved);
         let coming = std::mem::take(&mut exits.entering);
         (shifted, coming, std::mem::take(&mut exits.leaving))
     });
+    shifted.retain(|(aside, ..)| aside.is_alive());
+    coming.retain(|passage| passage.away.is_alive());
+    leaving.retain(|(passage, _)| passage.away.is_alive());
     shifted.extend(laggards());
     let animates = !(shifted.is_empty() && coming.is_empty() && leaving.is_empty());
     if animates {
