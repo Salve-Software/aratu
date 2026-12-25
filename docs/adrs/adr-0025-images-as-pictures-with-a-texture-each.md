@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -58,6 +58,18 @@ whoever else asks for them gets a copy. Without a window nothing but the process
 they stay where they were. So they do in the simulator, where a layer shows a `CGImage` (ADR-0035).
 
 An image can change in part since then, for drawings that do (ADR-0085).
+
+### At its own size (version 1.4)
+
+`Fit::Center` shows an image in the middle of its box without scaling it: a point for each of its
+pixels, or for as many as `pixels_per_point` says. A drawing and an icon of the system have their
+size in points already, and are painted with a pixel for each of the screen.
+
+Its size on the screen is known only once it is read, so the decoder tells it along with the pixels.
+A photo shown so in a small box would take all of its own pixels, 48 MB for one of 4,000 x 3,000. Only
+its middle is kept, as large as the box rounded up to a power of two, so that boxes of about the
+same size share it and one that grows a little needs no other. The corners of the box cut the image
+as deep as it reaches into them.
 
 ## Alternatives Considered
 

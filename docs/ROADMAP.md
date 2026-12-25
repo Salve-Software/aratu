@@ -106,6 +106,7 @@ The goals beyond the phases:
 - [x] A radius for each corner (ADR-0101)
 - [x] Gradients of any number of colors, that start and end inside of a box (ADR-0102)
 - [x] Any number of shadows for an element, and shadows inside of it (ADR-0104)
+- [x] Images at their own size (ADR-0025), and with a shadow of their shape (ADR-0106)
 - [x] Futures on the UI's thread, for as long as the scope they are asked in, and work on other
   threads (ADR-0061)
 - [x] Reactive property: background color bound to a signal
