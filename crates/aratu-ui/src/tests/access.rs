@@ -6,8 +6,8 @@ use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role};
 
 use crate::host::{access, flush, testing, text_input};
 use crate::{
-    Headless, column, horizontal_scroll, image, list, mount, row, scroll, show, signal, text,
-    text_area, text_input,
+    Headless, Insets, column, horizontal_scroll, image, list, mount, row, scroll, show, signal,
+    text, text_area, text_input,
 };
 
 fn read(scene: &mut Scene) -> Vec<(Role, String, String)> {
@@ -340,16 +340,26 @@ fn what_scrolls_in_next_is_read_ahead_where_the_reader_needs_it() {
 
 #[test]
 fn an_assistive_technology_scrolls_to_a_place() {
-    let position = signal(0.0);
-    let mut scene = Scene::new();
-    let tall = row().height(1_000.0).shrink(0.0);
-    let page = scroll().fill().position(position).child(tall);
-    mount(&mut scene, page, 300.0, 400.0, 1.0);
-    let page = access::elements()[0].id;
-    for (to, reached) in [(120.0, 120.0), (9_999.0, 600.0), (-5.0, 0.0)] {
-        access::perform(page, AccessAction::ScrollTo(to));
-        flush::flush(&mut scene, 300.0, 400.0, 1.0);
-        assert_eq!(position.get(), reached);
+    for bar in [0.0, 50.0] {
+        let position = signal(0.0);
+        let mut scene = Scene::new();
+        let tall = row().height(1_000.0).shrink(0.0);
+        let bars = Insets {
+            top: bar,
+            ..Insets::default()
+        };
+        let page = scroll().fill().content_insets(bars).position(position);
+        mount(&mut scene, page.child(tall), 300.0, 400.0, 1.0);
+        let told = || access::elements()[0].scroll.expect("it scrolls").scrolled;
+        let page = access::elements()[0].id;
+        assert_eq!(told(), 0.0);
+        let end = 600.0 + f64::from(bar);
+        for (to, reached) in [(120.0, 120.0), (9_999.0, end), (-5.0, 0.0)] {
+            access::perform(page, AccessAction::ScrollTo(to));
+            flush::flush(&mut scene, 300.0, 400.0, 1.0);
+            let shown = reached - f64::from(bar);
+            assert_eq!((told(), position.get()), (reached, shown));
+        }
     }
 }
 

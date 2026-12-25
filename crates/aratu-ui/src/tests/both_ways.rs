@@ -1,5 +1,6 @@
 //! Content that scrolls down and sideways at once.
 
+mod readers;
 mod rows;
 mod shown;
 

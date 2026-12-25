@@ -8,11 +8,12 @@ use super::fields::field::Field;
 use super::flush::intersection;
 use super::focus_ring::FocusRing;
 use super::gestures::handlers::{NamedAction, call, tap};
-use super::links::{LinkRef, tap_link};
+use super::links::{LinkRef, id_of_part, part_from_id, tap_link};
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::rows::Rows;
 use super::text_input::apply_outcome;
+use super::way::{BOTH_AXES, Way};
 use super::{Host, with};
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
@@ -72,24 +73,31 @@ impl AccessContext {
     }
 }
 
-fn with_a_page_around(view: Rect, axis: Axis) -> Rect {
-    let [across, down] = match axis {
-        Axis::Horizontal => [view.w, 0.0],
-        Axis::Vertical => [0.0, view.h],
+fn with_a_page_around(view: Rect, pane: &Pane) -> Rect {
+    let page = |axis: Axis| {
+        let is_along = pane.way_along(axis).is_some();
+        if is_along {
+            axis.component(view.w, view.h)
+        } else {
+            0.0
+        }
     };
+    let [across, down] = BOTH_AXES.map(page);
     let (width, height) = (view.w + 2.0 * across, view.h + 2.0 * down);
     Rect::new(view.x - across, view.y - down, width, height)
 }
 
-fn scroll_state(pane: &Pane) -> AccessScroll {
-    let rows = pane.rows.as_ref();
-    AccessScroll {
-        horizontal: pane.way.axis == Axis::Horizontal,
-        scrolled: pane.way.travel.clamp(pane.way.scrolled) - pane.way.travel.least,
-        extent: pane.way.travel.length(),
-        can_be_pulled: pane.pull.is_some(),
+fn scroll_state(pane: &Pane, way: &Way) -> Option<AccessScroll> {
+    let is_first = way.axis == pane.way.axis;
+    let can_be_pulled = is_first && pane.pull.is_some();
+    let rows = pane.rows.as_ref().filter(|_| is_first);
+    (way.travel.is_any() || can_be_pulled).then(|| AccessScroll {
+        horizontal: way.axis == Axis::Horizontal,
+        scrolled: way.travel.clamp(way.scrolled) - way.travel.least,
+        extent: way.travel.length(),
+        can_be_pulled,
         rows: rows.map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
-    }
+    })
 }
 
 #[cfg(test)]
@@ -155,17 +163,10 @@ impl Host {
             if cuts && visible.is_none() {
                 return;
             }
-            let moves = pane.way.travel.is_any() || pane.pull.is_some();
-            let mut scroller = None;
-            if let Some(visible) = visible.filter(|_| cuts && moves) {
-                scroller = Some(elements.len());
-                elements.push(Access {
-                    scroll: Some(scroll_state(pane)),
-                    ..self.element(node, Role::Scroll, visible, context)
-                });
+            if let Some(visible) = visible.filter(|_| cuts) {
+                context.scroller = self.collect_scrolls(node, pane, visible, context, elements);
             }
             context = self.context_in(index, context);
-            context.scroller = scroller.or(context.scroller);
             if let Some(rows) = &pane.rows {
                 return self.collect_rows(rows, context, elements);
             }
@@ -173,6 +174,32 @@ impl Host {
         for child in self.nodes.tree.children(node) {
             self.collect_access(child, context, elements);
         }
+    }
+
+    // What goes both ways is one that goes sideways in another that goes down.
+    fn collect_scrolls(
+        &self,
+        node: usize,
+        pane: &Pane,
+        visible: Rect,
+        mut context: AccessContext,
+        elements: &mut Vec<Access>,
+    ) -> Option<usize> {
+        for way in pane.ways() {
+            let Some(scroll) = scroll_state(pane, way) else {
+                continue;
+            };
+            let mut element = self.element(node, Role::Scroll, visible, context);
+            if way.axis != pane.way.axis {
+                element.id = id_of_part(self.node_ref(node), 0);
+            }
+            context.scroller = Some(elements.len());
+            elements.push(Access {
+                scroll: Some(scroll),
+                ..element
+            });
+        }
+        context.scroller
     }
 
     fn collect_rows(&self, rows: &Rows, context: AccessContext, elements: &mut Vec<Access>) {
@@ -258,7 +285,7 @@ impl Host {
         let elements = self.links_of(words).filter_map(|(link, frame, text)| {
             let visible = intersection(context.bounds(frame), visible);
             (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
-                id: link.id(),
+                id: id_of_part(link.text, link.number),
                 label: text.replace(OBJECT, ""),
                 ..self.element(node, Role::Button, visible, context)
             })
@@ -274,20 +301,19 @@ impl Host {
         pane.filter(|pane| self.panes[*pane].node.is_some())
     }
 
-    pub(super) fn scroll_page(&mut self, target: NodeRef, on: bool) {
+    fn scroll_told(&mut self, id: u64, to: impl FnOnce(&Way, f64) -> f64) {
+        let (target, part) = part_from_id(id);
         let Some(index) = self.scroller_of(target) else {
             return;
         };
-        let page = f64::from(self.open_view(index, &self.panes[index].way) * PAGE_FRACTION);
-        let by = if on { page } else { -page };
-        self.scroll_element_to(target, self.panes[index].way.scrolled + by);
-    }
-
-    fn scroll_element_to(&mut self, target: NodeRef, place: f64) {
-        if let Some(index) = self.scroller_of(target) {
-            let pane = &mut self.panes[index];
-            pane.way.momentum.stop();
-            pane.way.scrolled = pane.way.travel.clamp(place);
+        let pane = &self.panes[index];
+        let way = part.map_or(Some(&pane.way), |_| pane.across.as_deref());
+        let Some(way) = way else { return };
+        let page = f64::from(self.open_view(index, way) * PAGE_FRACTION);
+        let (axis, place) = (way.axis, way.travel.clamp(to(way, page)));
+        if let Some(way) = self.panes[index].way_along_mut(axis) {
+            way.momentum.stop();
+            way.scrolled = place;
             self.pending.scroll = true;
         }
     }
@@ -311,8 +337,9 @@ impl Host {
         let scrolls = reads_ahead() && !pane.only_clips;
         let near = match pane.node {
             None => around.near,
-            Some(_) => (pane.clip.filter(|_| scrolls))
-                .map(|clip| with_a_page_around(clip.rect, pane.way.axis)),
+            Some(_) => {
+                (pane.clip.filter(|_| scrolls)).map(|clip| with_a_page_around(clip.rect, pane))
+            }
         };
         AccessContext {
             offset: pane.origin,
@@ -452,23 +479,33 @@ pub(crate) fn elements() -> Vec<Access> {
 }
 
 pub(crate) fn perform(id: u64, action: AccessAction) {
-    let (target, link) = LinkRef::from_id(id);
+    let (target, part) = part_from_id(id);
     match action {
-        AccessAction::Activate if link.is_some() => link.into_iter().for_each(tap_link),
         AccessAction::Activate => {
-            if with(|host| host.activate(target)) {
+            if let Some(number) = part {
+                tap_link(LinkRef {
+                    text: target,
+                    number,
+                });
+            } else if with(|host| host.activate(target)) {
                 tap(target);
             }
         }
-        AccessAction::ScrollBackward => match with(|host| host.pull_at_start(target)) {
-            Some((told, distance)) => {
+        AccessAction::ScrollBackward => {
+            let pulled = with(|host| host.pull_at_start(target)).filter(|_| part.is_none());
+            if let Some((told, distance)) = pulled {
                 told.set(distance);
                 told.set(0.0);
+            } else {
+                with(|host| host.scroll_told(id, |way, page| way.scrolled - page));
             }
-            None => with(|host| host.scroll_page(target, false)),
-        },
-        AccessAction::ScrollForward => with(|host| host.scroll_page(target, true)),
-        AccessAction::ScrollTo(place) => with(|host| host.scroll_element_to(target, place)),
+        }
+        AccessAction::ScrollForward => {
+            with(|host| host.scroll_told(id, |way, page| way.scrolled + page));
+        }
+        AccessAction::ScrollTo(place) => {
+            with(|host| host.scroll_told(id, |way, _| way.travel.least + place));
+        }
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Adjust(up) => {
             if with(|host| host.is_alive(target) && !host.is_disabled(target.node)) {

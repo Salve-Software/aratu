@@ -26,17 +26,15 @@ pub(crate) struct LinkRef {
 
 const SLOT_BITS: u32 = 24;
 
-impl LinkRef {
-    pub(super) fn id(self) -> u64 {
-        self.text.id() | (self.number as u64 + 1).min(0xff) << SLOT_BITS
-    }
+// What is told to assistive technologies apart from the element that it is a part of.
+pub(super) fn id_of_part(element: NodeRef, part: usize) -> u64 {
+    element.id() | (part as u64 + 1).min(0xff) << SLOT_BITS
+}
 
-    pub(super) fn from_id(id: u64) -> (NodeRef, Option<Self>) {
-        let number = (id >> SLOT_BITS & 0xff) as usize;
-        let text = NodeRef::from_id(id & !(0xff << SLOT_BITS));
-        let link = number.checked_sub(1).map(|number| Self { text, number });
-        (text, link)
-    }
+pub(super) fn part_from_id(id: u64) -> (NodeRef, Option<usize>) {
+    let number = (id >> SLOT_BITS & 0xff) as usize;
+    let element = NodeRef::from_id(id & !(0xff << SLOT_BITS));
+    (element, number.checked_sub(1))
 }
 
 impl Host {
