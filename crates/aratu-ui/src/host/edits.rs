@@ -233,6 +233,9 @@ impl Host {
             }
         }
         let mut parents = Vec::new();
+        if !self.edits.stacked.is_empty() {
+            self.note_moved_elements();
+        }
         for node in std::mem::take(&mut self.edits.stacked) {
             let node = self.live(node);
             parents.extend(node.and_then(|node| self.parent_to_stack(node)));

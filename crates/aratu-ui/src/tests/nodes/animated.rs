@@ -191,6 +191,46 @@ fn what_a_box_that_sprang_gets_later_is_painted_in_its_order() {
 }
 
 #[test]
+fn the_one_in_front_is_the_last_of_the_tree_wherever_it_moved() {
+    let (mut app, all) = screen();
+    let [low, high] = [300.0, 0.0].map(|y| square(10.0, y, 40.0));
+    let one = Node::new(shared(1, low, BLUE));
+    let other = Node::new(shared(1, high, RED));
+    all.append(one);
+    all.append(other);
+    app.settle();
+    assert_eq!((places(&app, BLUE), place(&app, RED)), (vec![], high));
+    all.append(one);
+    app.settle();
+    assert_eq!((place(&app, BLUE), places(&app, RED)), (low, vec![]));
+}
+
+#[test]
+fn one_that_waits_does_not_take_the_place_of_another() {
+    let (mut app, all) = screen();
+    let [low, high] = [300.0, 0.0].map(|y| square(10.0, y, 40.0));
+    let is_open = signal(true);
+    let card = Node::new(shared(1, high, RED));
+    all.append(Node::new(shared(1, low, BLUE)));
+    let view = move || column().absolute().inset(0.0).node(card);
+    all.append(Node::new(show(move || is_open.get(), view)));
+    app.settle();
+    assert_eq!((places(&app, BLUE), place(&app, RED)), (vec![], high));
+    is_open.set(false);
+    app.advance(4.0 * FRAME);
+    let on_its_way = place(&app, BLUE);
+    assert!(on_its_way.y > high.y + 1.0 && on_its_way.y < low.y - 1.0);
+    app.settle();
+    assert_eq!((place(&app, BLUE), places(&app, RED)), (low, vec![]));
+    is_open.set(true);
+    app.advance(4.0 * FRAME);
+    let on_its_way = place(&app, RED);
+    assert!(on_its_way.y > high.y + 1.0 && on_its_way.y < low.y - 1.0);
+    app.settle();
+    assert_eq!((places(&app, BLUE), place(&app, RED)), (vec![], high));
+}
+
+#[test]
 fn a_spring_that_a_track_plays_goes_on() {
     let mut scene = Scene::new();
     let all = element_ref();

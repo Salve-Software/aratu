@@ -49,6 +49,11 @@ impl Host {
         self.remove(scene, root);
     }
 
+    pub(crate) fn is_aside(&self, node: usize) -> bool {
+        let mut around = self.ancestors(Some(node));
+        !self.edits.aside.nodes.is_empty() && around.any(|it| self.edits.aside.holds(it))
+    }
+
     pub(crate) fn held_in(&self, root: usize) -> Vec<usize> {
         if !self.edits.has_nodes {
             return Vec::new();
@@ -76,6 +81,7 @@ impl Host {
         if !self.edits.aside.nodes.insert(node) {
             return;
         }
+        self.set_shared_elements_aside(node);
         let pane = self.pane_aside(scene);
         self.carry(scene, node, pane);
         self.set_overlays_aside(scene, node);

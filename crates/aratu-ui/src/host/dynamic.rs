@@ -196,6 +196,7 @@ impl Host {
             .collect();
         self.nodes.tree.set_children(container, children);
         keyed.builders.clear();
+        self.note_moved_elements();
         self.stack_children(scene, pane, container);
         if let Some(overlay) = self.overlay_around(pane) {
             self.floats.note_change_in(overlay);

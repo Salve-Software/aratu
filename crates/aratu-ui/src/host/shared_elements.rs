@@ -1,6 +1,7 @@
 //! `shared_element`: of the elements with a key only the one in front shows. It sets off from the
 //! place of the one that showed before, and goes back to the one behind it as its screen leaves.
 
+use std::cmp::Ordering;
 use std::rc::Rc;
 
 use aratu_reactive::{Scope, Signal, signal, untrack};
@@ -24,6 +25,7 @@ struct SharedElement {
     follows: Signal<Rc<[Presence]>>,
     spring: Spring,
     scope: Scope,
+    is_aside: bool,
 }
 
 struct Departure {
@@ -52,6 +54,7 @@ pub(super) struct SharedElements {
     elements: FxHashMap<usize, SharedElement>,
     by_key: FxHashMap<u64, Sharing>,
     changed: Vec<u64>,
+    are_moved: bool,
 }
 
 struct Course {
@@ -93,6 +96,7 @@ impl Host {
             follows,
             spring: spec.spring,
             scope,
+            is_aside: self.is_aside(node),
         };
         let progress = element.progress();
         self.shared.elements.insert(node, element);
@@ -104,6 +108,10 @@ impl Host {
             return;
         }
         self.leave_shared_element(node);
+        self.show_as_it_is(node);
+    }
+
+    fn show_as_it_is(&mut self, node: usize) {
         self.set_replaced(node, false);
         if let Some(own) = self.panes.moved[node] {
             self.panes[own].flight = None;
@@ -116,7 +124,7 @@ impl Host {
             return;
         };
         let before = element.key.replace(key);
-        if before == Some(key) {
+        if before == Some(key) || element.is_aside {
             return;
         }
         if let Some(before) = before {
@@ -130,15 +138,74 @@ impl Host {
         sharing.arriving.push((node, before.is_none()));
     }
 
-    pub(super) fn leave_shared_elements(&mut self, root: usize) {
+    fn shared_elements_in(&self, root: usize) -> Vec<usize> {
         let is_inside = |node: &usize| {
             let mut around = std::iter::successors(Some(*node), |node| self.outward(*node));
             around.any(|node| node == root)
         };
         let elements = self.shared.elements.keys().copied();
-        let leaving: Vec<usize> = elements.filter(is_inside).collect();
-        for node in leaving {
+        elements.filter(is_inside).collect()
+    }
+
+    pub(super) fn leave_shared_elements(&mut self, root: usize) {
+        for node in self.shared_elements_in(root) {
             self.leave_shared_element(node);
+        }
+    }
+
+    pub(super) fn set_shared_elements_aside(&mut self, root: usize) {
+        for node in self.shared_elements_in(root) {
+            let element = self.shared.elements.get_mut(&node);
+            let element = element.filter(|element| !element.is_aside);
+            let Some(element) = element else { continue };
+            element.is_aside = true;
+            if let Some(key) = element.key {
+                self.withdraw(node, key);
+            }
+            self.show_as_it_is(node);
+        }
+    }
+
+    // They come as new ones do, each from the place of the one that shows.
+    pub(super) fn bring_shared_elements(&mut self, root: usize) {
+        for node in self.shared_elements_in(root) {
+            let element = self.shared.elements.get_mut(&node);
+            let element = element.filter(|element| element.is_aside);
+            let Some(element) = element else { continue };
+            element.is_aside = false;
+            if let Some(key) = element.key {
+                self.shared.changed.push(key);
+                let sharing = self.shared.by_key.entry(key).or_default();
+                sharing.arriving.push((node, true));
+            }
+        }
+    }
+
+    pub(super) fn note_moved_elements(&mut self) {
+        self.shared.are_moved |= !self.shared.elements.is_empty();
+    }
+
+    fn sort_moved_elements(&mut self) {
+        let shared = self.shared.by_key.iter();
+        let shared = shared.filter(|(_, sharing)| sharing.elements.len() > 1);
+        let keys: Vec<u64> = shared.map(|(key, _)| *key).collect();
+        for key in keys {
+            let Some(sharing) = self.shared.by_key.get_mut(&key) else {
+                continue;
+            };
+            let mut elements = std::mem::take(&mut sharing.elements);
+            let front = elements.last().copied();
+            elements.sort_by(|one, other| {
+                if self.is_behind(*one, *other) {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                }
+            });
+            if elements.last().copied() != front {
+                self.shared.changed.push(key);
+            }
+            self.shared.by_key.entry(key).or_default().elements = elements;
         }
     }
 
@@ -147,9 +214,12 @@ impl Host {
             return;
         };
         self.end_scope(element.scope);
-        let Some(key) = element.key else {
-            return;
-        };
+        if let Some(key) = element.key.filter(|_| !element.is_aside) {
+            self.withdraw(node, key);
+        }
+    }
+
+    fn withdraw(&mut self, node: usize, key: u64) {
         let Some(mut sharing) = self.shared.by_key.remove(&key) else {
             return;
         };
@@ -203,6 +273,9 @@ impl Host {
     }
 
     fn plot_courses(&mut self, scene: &mut Scene) -> Vec<Course> {
+        if std::mem::take(&mut self.shared.are_moved) {
+            self.sort_moved_elements();
+        }
         let mut changed = std::mem::take(&mut self.shared.changed);
         changed.sort_unstable();
         changed.dedup();

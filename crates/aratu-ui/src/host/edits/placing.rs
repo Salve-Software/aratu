@@ -45,6 +45,11 @@ impl Host {
     fn bring(&mut self, scene: &mut Scene, target: NodeRef, parent: usize) {
         let node = target.node;
         self.edits.aside.forget(node);
+        if self.is_aside(node) {
+            self.set_shared_elements_aside(node);
+        } else {
+            self.bring_shared_elements(node);
+        }
         self.make_room_in_float(scene, parent);
         self.moves_in_float(parent);
         self.carry(scene, node, self.pane_inside(parent));
