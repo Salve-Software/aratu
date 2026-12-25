@@ -146,7 +146,7 @@ impl Host {
         self.panes.of_node[node].is_some_and(has_rows) || self.hides_when_empty(node)
     }
 
-    fn hides_when_empty(&self, node: usize) -> bool {
+    pub(super) fn hides_when_empty(&self, node: usize) -> bool {
         if self.drafts.is_waiting(node) {
             return self.drafts.hides_when_empty(node);
         }

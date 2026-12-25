@@ -294,6 +294,10 @@ impl Drafts {
         self.rare(node).is_some_and(is_region)
     }
 
+    pub(super) fn clips(&self, node: usize) -> bool {
+        self.rare(node).is_some_and(|rare| rare.scroll.is_some())
+    }
+
     pub(super) fn bind(&mut self, node: usize, binding: Option<Binding>) {
         self.bindings.extend(binding.map(|binding| (node, binding)));
     }

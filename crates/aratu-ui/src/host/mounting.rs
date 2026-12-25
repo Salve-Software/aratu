@@ -192,7 +192,8 @@ impl Host {
         }
         if let Some(scroll) = &mut scroll {
             self.set_scroll(inside, scroll, bindings);
-        } else if let Some(region) = region {
+        }
+        if let Some(region) = region {
             self.panes[inside].region = Some(Box::new(ShowRegion::new(node, region.build)));
             bindings.push(Binding::Shown(inside, region.when));
         }

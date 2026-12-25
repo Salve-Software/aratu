@@ -5,7 +5,7 @@ use aratu_scene::{QuadStyle, Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{flush, mounting};
-use crate::{Element, Signal, column, list, row, scroll, show, signal};
+use crate::{Element, Signal, column, list, mount, row, scroll, show, signal};
 
 pub(super) fn framed(between: Element) -> Element {
     column()
@@ -304,4 +304,33 @@ fn a_child_whose_key_left_stops_reacting_and_frees_its_slots() {
         before,
         "each new child took the slot the last one left"
     );
+}
+
+#[test]
+fn what_is_shown_or_made_for_each_item_may_be_clipped() {
+    let wide = || row().size(90.0, 90.0).shrink(0.0).background(GREEN);
+    let is_shown = signal(true);
+    let shown = show(is_shown, wide).size(40.0, 30.0).clip();
+    let each = column().size(40.0, 30.0).shrink(0.0).clip();
+    let each = each.each(|| vec![0], |item| *item, move |_| wide());
+    let mut scene = Scene::new();
+    let root = column().fill().child(shown.shrink(0.0)).child(each);
+    mount(&mut scene, root, 100.0, 100.0, 1.0);
+    let is_green = |scene: &Scene, x, y| {
+        let hit = scene.hit_test(x, y);
+        hit.is_some_and(|hit| scene[hit.layer].quads.style(hit.quad).unwrap().fill == GREEN)
+    };
+    for (x, y, wanted) in [
+        (39.0, 29.0, true),
+        (41.0, 10.0, false),
+        (39.0, 59.0, true),
+        (41.0, 40.0, false),
+        (39.0, 61.0, false),
+    ] {
+        assert_eq!(is_green(&scene, x, y), wanted, "at {x}, {y}");
+    }
+    is_shown.set(false);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert!(is_green(&scene, 39.0, 29.0), "the other one went up");
+    assert!(!is_green(&scene, 39.0, 31.0));
 }
