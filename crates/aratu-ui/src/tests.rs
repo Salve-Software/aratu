@@ -51,6 +51,7 @@ mod taps;
 mod task;
 mod templates;
 mod text;
+mod touch_listeners;
 mod touches;
 mod transform;
 mod transition;

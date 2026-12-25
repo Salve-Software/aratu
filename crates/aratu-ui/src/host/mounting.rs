@@ -339,6 +339,9 @@ impl Host {
         if let Some(touch) = handlers.touch {
             self.handlers.touches.insert(node, touch);
         }
+        if let Some(listener) = handlers.listener {
+            self.handlers.listeners.insert(node, listener);
+        }
         if handlers.contains_drags {
             self.handlers.drag_containers.insert(node);
         }

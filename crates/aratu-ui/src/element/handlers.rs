@@ -8,6 +8,7 @@ use crate::host::gestures::handlers::{
     NamedAction, PositionedTapHandler, PressHandler, StepHandler, TapHandler,
 };
 use crate::host::gestures::inner_drags::{InnerDrag, InnerDragHandler};
+use crate::host::gestures::listeners::TouchListener;
 use crate::host::gestures::pans::{Pan, PanAxis, PanHandler, PanSpec};
 use crate::host::gestures::targets::TapPosition;
 use crate::host::gestures::touches::{Touch, TouchHandler};
@@ -25,6 +26,7 @@ pub(crate) struct Handlers {
     pub(crate) inner_drag: Option<InnerDragHandler>,
     pub(crate) pinch: Option<PinchHandler>,
     pub(crate) touch: Option<TouchHandler>,
+    pub(crate) listener: Option<TouchListener>,
     pub(crate) step: Option<StepHandler>,
     pub(crate) named_actions: Vec<NamedAction>,
     pub(crate) reference: Option<ElementRef>,
@@ -43,6 +45,7 @@ impl Handlers {
             || self.held_pan.is_some()
             || self.pinch.is_some()
             || self.touch.is_some()
+            || self.listener.is_some()
     }
 }
 
@@ -57,6 +60,13 @@ impl Element {
     /// finger is the element's: it scrolls nothing. What is inside and takes gestures keeps its own.
     pub fn on_touch(mut self, handler: impl FnMut(Touch) + 'static) -> Self {
         self.handlers.get_or_insert_default().touch = Some(Box::new(handler));
+        self
+    }
+
+    /// Called for each finger that goes down in the element, with each of its moves, and before it
+    /// scrolls, pans or taps. If it returns `true` the finger is the element's, and does none of that.
+    pub fn on_touch_within(mut self, handler: impl FnMut(Touch) -> bool + 'static) -> Self {
+        self.handlers.get_or_insert_default().listener = Some(Box::new(handler));
         self
     }
 

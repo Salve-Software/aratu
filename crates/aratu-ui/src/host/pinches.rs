@@ -79,6 +79,11 @@ impl Host {
             .is_some_and(|pinch| pinch.began.is_some())
     }
 
+    pub(super) fn pinches_with(&self, pointer: Pointer) -> bool {
+        let pinch = self.pointers.pinch.as_ref();
+        pinch.is_some_and(|pinch| pinch.began.is_some() && pinch.has(pointer))
+    }
+
     pub(super) fn start_pinch(&mut self) {
         let touches = |finger: &&Finger| finger.pointer != Pointer::Mouse && finger.is_free();
         let mut fingers = self.pointers.fingers.iter().rev().filter(touches);

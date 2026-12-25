@@ -4,6 +4,7 @@ use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::inner_drags::{InnerDragHandler, SharedDrag, share};
+use super::listeners::TouchListener;
 use super::pans::{Pan, PanHandler, PanSpec, PanTarget};
 use super::targets::TapPosition;
 use super::touches::{Touch, TouchHandler};
@@ -66,6 +67,7 @@ pub(crate) struct GestureHandlers {
     pub(crate) inner_drags: FxHashMap<usize, InnerDragHandler>,
     pub(crate) pinches: FxHashMap<usize, PinchHandler>,
     pub(crate) touches: FxHashMap<usize, TouchHandler>,
+    pub(crate) listeners: FxHashMap<usize, TouchListener>,
     pub(crate) drag_containers: FxHashSet<usize>,
 }
 
@@ -79,6 +81,7 @@ impl GestureHandlers {
         self.inner_drags.remove(&node);
         self.pinches.remove(&node);
         self.touches.remove(&node);
+        self.listeners.remove(&node);
     }
 
     pub(super) fn takes_gestures(&self, node: usize) -> bool {
