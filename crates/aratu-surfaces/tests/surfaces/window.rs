@@ -45,7 +45,9 @@ impl Window {
     // not look as if drawn in that size.
     pub(crate) fn frame(&mut self) -> (FrameWork, Counts) {
         self.collect();
-        let Ok(work) = (self.tree).render(&mut self.message, Rgba::WHITE, self.now);
+        let work = (self.tree)
+            .render(&mut self.message, Rgba::WHITE, self.now)
+            .unwrap();
         self.expect_the_scene_unless_scaled();
         (work, self.tree.compositor().counts)
     }
@@ -67,7 +69,9 @@ impl Window {
 
     pub(crate) fn draw_without_showing(&mut self) -> (FrameWork, Counts) {
         self.collect();
-        let Ok(work) = (self.tree).draw(&mut self.message, Rgba::WHITE, self.now);
+        let work = (self.tree)
+            .draw(&mut self.message, Rgba::WHITE, self.now)
+            .unwrap();
         (work, self.tree.compositor().counts)
     }
 

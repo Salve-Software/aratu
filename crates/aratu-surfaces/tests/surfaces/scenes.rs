@@ -40,9 +40,11 @@ impl TestBackend for SurfaceStage {
     }
 
     fn screenshot(&mut self, clear: Rgba) -> Screenshot {
-        let Ok(_) = (self.tree).render(&mut self.message, clear, Instant::now());
+        (self.tree)
+            .render(&mut self.message, clear, Instant::now())
+            .unwrap();
         let Viewport { width, height, .. } = self.viewport;
-        while let Ok(true) = self.tree.prepare() {}
+        while self.tree.prepare().unwrap() {}
         Screenshot {
             pixels: self.tree.compositor().picture([width, height]),
             width,

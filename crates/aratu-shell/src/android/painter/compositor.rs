@@ -3,10 +3,13 @@
 use std::io;
 use std::sync::{Arc, Mutex};
 
-use aratu_android::{LockedPixels, SharedBuffer, SurfaceControl, SurfaceTransaction, Window};
+use aratu_android::{
+    ForeignLooper, LockedPixels, SharedBuffer, SurfaceControl, SurfaceTransaction, Window,
+};
 use aratu_raster::{Area, Surface};
-use aratu_surfaces::{Compositor, GroupPlace, TileContent};
+use aratu_surfaces::{Compositor, Errand, GroupPlace, TileContent};
 
+use super::helper::Helper;
 use super::state::lock;
 
 pub(super) type SharedTransaction = Arc<Mutex<SurfaceTransaction>>;
@@ -14,6 +17,7 @@ pub(super) type SharedTransaction = Arc<Mutex<SurfaceTransaction>>;
 pub(super) struct WindowCompositor {
     window: Option<SurfaceControl>,
     transaction: SharedTransaction,
+    pub(super) helper: Helper,
 }
 
 pub(super) struct Group {
@@ -33,7 +37,7 @@ pub(super) struct Tile {
     shown: Option<(SurfaceControl, Kind)>,
 }
 
-pub(super) struct Pixels<'a>(LockedPixels<'a>);
+pub(super) struct Pixels<'a>(pub(super) LockedPixels<'a>);
 
 impl Surface for Pixels<'_> {
     fn size(&self) -> (u32, u32) {
@@ -55,10 +59,11 @@ impl WindowCompositor {
     }
 
     // Before `set_window` it only has buffers.
-    pub(super) fn new() -> Option<Self> {
+    pub(super) fn new(looper: ForeignLooper) -> Option<Self> {
         Some(Self {
             window: None,
             transaction: Arc::new(Mutex::new(SurfaceTransaction::new()?)),
+            helper: Helper::new(looper),
         })
     }
 
@@ -129,6 +134,14 @@ impl Compositor for WindowCompositor {
 
     fn pixels<'a>(&mut self, buffer: &'a mut SharedBuffer) -> io::Result<Pixels<'a>> {
         buffer.lock().map(Pixels)
+    }
+
+    fn send(&mut self, errand: Errand<SharedBuffer>) {
+        self.helper.send(errand);
+    }
+
+    fn receive(&mut self, is_awaited: bool) -> io::Result<Option<Errand<SharedBuffer>>> {
+        self.helper.receive(is_awaited)
     }
 
     fn place(

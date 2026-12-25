@@ -6,6 +6,7 @@ mod backdrop;
 mod buffers;
 mod changes;
 mod compositor;
+mod errand;
 mod group;
 mod motion;
 mod space;
@@ -14,4 +15,6 @@ mod tree;
 mod view;
 
 pub use compositor::{Compositor, GroupPlace, TileContent};
+pub use errand::Errand;
+pub use tree::ahead::drawn_ahead;
 pub use tree::{FrameWork, SurfaceTree, tile_size};

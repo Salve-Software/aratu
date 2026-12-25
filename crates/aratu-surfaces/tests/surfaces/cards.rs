@@ -133,7 +133,7 @@ fn a_card_that_moved_keeps_its_surface_until_the_app_rests() {
         let drawn = play(&mut window);
         assert_eq!(drawn.iter().sum::<u64>(), 0, "{drawn:?}");
     }
-    let Ok(()) = window.tree.rest();
+    window.tree.rest().unwrap();
     assert_eq!(window.frame().0.groups, 1);
 }
 

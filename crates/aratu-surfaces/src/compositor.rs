@@ -3,6 +3,8 @@
 use aratu_raster::{Area, Surface};
 use aratu_scene::Rgba;
 
+use crate::errand::Errand;
+
 /// The compositor of a system. What it is told shows on the screen after a `commit`, all at once.
 pub trait Compositor {
     type Error;
@@ -33,6 +35,12 @@ pub trait Compositor {
     /// Returns the pixels of a free buffer, as they were left.
     fn pixels<'a>(&mut self, buffer: &'a mut Self::Buffer)
     -> Result<Self::Pixels<'a>, Self::Error>;
+
+    /// Has another thread do an errand: make its buffer, if it has none, and draw it there.
+    fn send(&mut self, errand: Errand<Self::Buffer>);
+
+    /// Returns the errand that was sent, or `None` if it is not done yet. One that is awaited is.
+    fn receive(&mut self, is_awaited: bool) -> Result<Option<Errand<Self::Buffer>>, Self::Error>;
 
     fn place(&mut self, group: &mut Self::Group, place: &GroupPlace);
 

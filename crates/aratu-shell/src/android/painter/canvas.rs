@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use aratu_android::{SharedBuffer, Window, release_unused_memory};
+use aratu_android::{ForeignLooper, SharedBuffer, Window, release_unused_memory};
 use aratu_render::SceneChanges;
 use aratu_scene::Rgba;
 use aratu_surfaces::{SurfaceTree, tile_size};
@@ -38,6 +38,7 @@ enum Vulkan {
 
 pub(super) struct Canvas {
     shared: Arc<Shared>,
+    looper: ForeignLooper,
     window: Option<(Window, (u32, u32))>,
     message: SceneChanges,
     buffers_ahead: Vec<SharedBuffer>,
@@ -67,9 +68,10 @@ pub(super) fn draws_surfaces(backend: Backend) -> bool {
 }
 
 impl Canvas {
-    pub(super) fn new(shared: Arc<Shared>) -> Self {
+    pub(super) fn new(shared: Arc<Shared>, looper: ForeignLooper) -> Self {
         Self {
             shared,
+            looper,
             window: None,
             message: SceneChanges::default(),
             buffers_ahead: Vec::new(),
@@ -116,7 +118,7 @@ impl Canvas {
         if self.tree.is_some() || !draws_surfaces(lock(&self.shared.state).backend) {
             return;
         }
-        let mut tree = WindowCompositor::new().map(SurfaceTree::new);
+        let mut tree = WindowCompositor::new(self.looper.clone()).map(SurfaceTree::new);
         for buffer in std::mem::take(&mut self.buffers_ahead) {
             if let Some(tree) = &mut tree {
                 tree.stock(buffer.size(), buffer);
@@ -237,6 +239,10 @@ impl Canvas {
         }
     }
 
+    pub(super) fn is_helped(&self) -> bool {
+        self.tree.as_ref().is_some_and(SurfaceTree::is_helped)
+    }
+
     pub(super) fn wait_for_gpu(&self) -> Result<(), Error> {
         match &self.vulkan {
             Vulkan::Drawing(quads) => Ok(quads.last_frame().wait()?),
@@ -325,6 +331,7 @@ impl Canvas {
             quads.last_frame().wait()?;
         }
         tree.clear();
+        tree.compositor_mut().helper.go_home();
         lock(&self.shared.screen).swapchain = Some(swapchain);
         self.vulkan = Vulkan::Drawing(quads);
         self.has_unused_memory = true;
@@ -385,7 +392,7 @@ impl Canvas {
             return Ok(None);
         };
         if tree.prepare()? || self.expects_a_change && tree.stock_up()? {
-            return Ok(Some(Duration::ZERO));
+            return Ok(None);
         }
         self.expects_a_change = false;
         let left = REST_AFTER.saturating_sub(self.drawn_at.elapsed());
@@ -394,6 +401,7 @@ impl Canvas {
         }
         if !std::mem::replace(&mut self.has_rested, true) {
             tree.rest()?;
+            tree.compositor_mut().helper.go_home();
             lock(&self.shared.screen).show()?;
             release_unused_memory();
         }

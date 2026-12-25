@@ -25,7 +25,7 @@ fn buffers_made_before_there_is_a_window_are_the_first_to_be_used() {
     let mut window = Window::new();
     let size = tile_size([WIDTH, HEIGHT]);
     for _ in 0..2 {
-        let Ok(buffer) = window.tree.compositor_mut().create_buffer(size);
+        let buffer = window.tree.compositor_mut().create_buffer(size).unwrap();
         window.tree.stock(size, buffer);
     }
     window.add_page();
@@ -41,10 +41,10 @@ fn a_page_that_opens_after_a_touch_finds_its_buffers_made() {
     window.add_page();
     window.add_list(100);
     window.frame();
-    let Ok(()) = window.tree.rest();
+    window.tree.rest().unwrap();
 
     window.tree.compositor_mut().counts = Counts::default();
-    while let Ok(true) = window.tree.stock_up() {}
+    while window.tree.stock_up().unwrap() {}
     let whole_window = window.tree.compositor().counts.buffers;
     assert_eq!(whole_window, 4);
     let page = window.scene.push_layer();
@@ -59,11 +59,11 @@ fn a_page_that_opens_after_a_touch_finds_its_buffers_made() {
     assert!(work.pixels >= height * 300);
     assert_eq!(told.buffers, 0, "none is waited for");
 
-    let Ok(()) = window.tree.rest();
+    window.tree.rest().unwrap();
     let kept = window.tree.compositor().kept_buffers();
-    while let Ok(true) = window.tree.stock_up() {}
+    while window.tree.stock_up().unwrap() {}
     assert_eq!(window.tree.compositor().kept_buffers(), kept + 4);
-    let Ok(()) = window.tree.rest();
+    window.tree.rest().unwrap();
     assert_eq!(window.tree.compositor().kept_buffers(), kept, "none came");
 }
 
@@ -118,22 +118,6 @@ fn a_scrolled_list_draws_only_the_tiles_that_come() {
 }
 
 #[test]
-fn tiles_drawn_before_they_come_in_sight_leave_the_frame_nothing_to_draw() {
-    let mut window = Window::new();
-    window.add_page();
-    let (list, _) = window.add_list(100);
-    window.frame();
-    for step in 1..=64 {
-        while let Ok(true) = window.tree.prepare() {}
-        window.scene[list].set_offset([0.0, -4.0 * step as f32]);
-        let (work, _) = window.frame();
-        assert_eq!(work.pixels, 0, "at step {step}");
-    }
-    let made = window.tree.compositor().counts.buffers;
-    assert_eq!(made, 0, "the buffers of the tiles that left are used again");
-}
-
-#[test]
 fn a_tile_that_changes_in_every_frame_uses_new_buffers_only_at_first() {
     let mut window = Window::new();
     window.add_page();
@@ -151,31 +135,6 @@ fn a_tile_that_changes_in_every_frame_uses_new_buffers_only_at_first() {
     assert_eq!(later, [0; 8]);
     let few = frames[4..].iter().all(|work| work.pixels < TILE_PIXELS / 2);
     assert!(few, "and then only the row is drawn");
-}
-
-#[test]
-fn what_changes_out_of_sight_in_a_tile_is_drawn_between_frames() {
-    let mut window = Window::new();
-    window.add_page();
-    let (list, rows) = window.add_list(100);
-    window.frame();
-    for offset in [-20.0, -40.0] {
-        window.scene[list].set_offset([0.0, offset]);
-        window.frame();
-        while let Ok(true) = window.tree.prepare() {}
-    }
-
-    let (top, tile_end) = (row(11).y, 5.0 * 128.0);
-    assert!(top - 40.0 > HEIGHT as f32 && top < tile_end, "not in sight");
-    let quads = &mut window.scene[list].quads;
-    quads.set_style(rows[11], QuadStyle::fill(Rgba::WHITE));
-    let (work, told) = window.frame();
-    assert_eq!((work.pixels, told.buffers), (0, 0));
-
-    assert!(matches!(window.tree.prepare(), Ok(true)));
-    window.scene[list].set_offset([0.0, -100.0]);
-    let (work, told) = window.frame();
-    assert_eq!((work.pixels, told.shown), (0, 1), "it was there already");
 }
 
 #[test]
@@ -250,7 +209,7 @@ fn a_clock_is_drawn_alone_also_when_the_screen_rests_between_its_ticks() {
     window.add_page();
     let (list, rows) = window.add_list(9);
     window.frame();
-    let Ok(()) = window.tree.rest();
+    window.tree.rest().unwrap();
     let shown = window.tree.compositor().shown_buffers();
     assert_eq!(window.tree.compositor().kept_buffers(), shown);
 
@@ -261,7 +220,7 @@ fn a_clock_is_drawn_alone_also_when_the_screen_rests_between_its_ticks() {
         let (work, _) = window.frame();
         drawn.push(work.pixels);
         window.frame();
-        let Ok(()) = window.tree.rest();
+        window.tree.rest().unwrap();
         assert_eq!(window.tree.compositor().kept_buffers(), shown + 1);
     }
     let row = 304 * 42;
@@ -337,7 +296,7 @@ fn a_small_thing_that_moves_gets_a_surface_after_two_steps() {
     assert_eq!(groups, [1, 2, 2, 2, 2, 2]);
 
     window.frame();
-    let Ok(()) = window.tree.rest();
+    window.tree.rest().unwrap();
     assert_eq!(window.frame().0.groups, 1, "it is part of the page again");
 }
 

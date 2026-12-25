@@ -137,7 +137,7 @@ impl Stack {
     fn play_and_rest(&mut self) -> Vec<u64> {
         let frames = 0..STEPS + 6;
         let mut drawn: Vec<_> = frames.map(|_| self.window.frame().0.pixels).collect();
-        let Ok(()) = self.window.tree.rest();
+        self.window.tree.rest().unwrap();
         self.window.expect_the_scene();
         drawn.push(self.window.frame().0.pixels);
         drawn

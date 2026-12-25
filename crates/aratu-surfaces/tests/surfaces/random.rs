@@ -239,6 +239,23 @@ impl App {
         }
     }
 
+    fn draw_ahead(&mut self, random: &mut Random) {
+        let tree = &mut self.window.tree;
+        tree.compositor_mut().is_slow = random.below(2) == 0;
+        tree.compositor_mut().fails_next = random.below(6) == 0;
+        while random.below(4) < 2 {
+            let is_going_on = if random.below(3) == 0 {
+                tree.stock_up()
+            } else {
+                tree.prepare()
+            };
+            if !is_going_on.unwrap_or(true) {
+                break;
+            }
+        }
+        tree.compositor_mut().fails_next = false;
+    }
+
     fn act(&mut self, random: &mut Random) {
         let scene = &mut self.window.scene;
         match random.below(18) {
@@ -261,7 +278,7 @@ impl App {
                 let place = scene[self.dot].placement();
                 scene[self.dot].place(Placement { offset, ..place });
             }
-            10 => while let (0..2, Ok(true)) = (random.below(4), self.window.tree.prepare()) {},
+            10 => self.draw_ahead(random),
             11 => drop(self.window.draw_without_showing()),
             12 => self.grow_dot(random),
             13 | 14 => self.resize_panel(random),
@@ -274,7 +291,7 @@ impl App {
             }
             _ => {
                 self.window.frame();
-                let Ok(()) = self.window.tree.rest();
+                self.window.tree.rest().unwrap();
                 self.window.expect_the_scene_unless_scaled();
             }
         }

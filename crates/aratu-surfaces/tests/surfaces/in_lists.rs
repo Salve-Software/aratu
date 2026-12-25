@@ -64,7 +64,7 @@ impl List {
     }
 
     fn draw_ahead(&mut self) {
-        while let Ok(true) = self.window.tree.prepare() {
+        while self.window.tree.prepare().unwrap() {
             self.tiles_ahead += 1;
         }
     }

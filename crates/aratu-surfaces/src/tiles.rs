@@ -8,12 +8,34 @@ use crate::compositor::{Compositor, TileContent};
 
 const MOST_HELD_BY_THE_SYSTEM: usize = 3;
 
-struct Sheet<B> {
-    buffer: B,
-    area: Area,
+pub(crate) struct Sheet<B> {
+    pub(crate) buffer: Option<B>,
+    pub(crate) area: Area,
     stale: Area,
     shown: Area,
     is_opaque: bool,
+}
+
+impl<B> Sheet<B> {
+    pub(crate) fn blank(area: Area) -> Self {
+        Self {
+            buffer: None,
+            area,
+            stale: Area::EMPTY,
+            shown: Area::EMPTY,
+            is_opaque: false,
+        }
+    }
+
+    pub(crate) fn take_stale(&mut self) -> Area {
+        std::mem::replace(&mut self.stale, Area::EMPTY)
+    }
+
+    pub(crate) fn put_away(self, spare: &mut SpareBuffers<B>) {
+        if let Some(buffer) = self.buffer {
+            spare.put(self.area.size(), buffer);
+        }
+    }
 }
 
 enum Face<B> {
@@ -39,12 +61,13 @@ pub(crate) struct Tile<C: Compositor> {
     face: Face<C::Buffer>,
     backs: Vec<Sheet<C::Buffer>>,
     pub(crate) drawn_in: u64,
+    pub(crate) is_lent: bool,
     is_shown: bool,
     is_on_screen: bool,
 }
 
 pub(crate) struct TileContext<'a, C: Compositor> {
-    pub(crate) compositor: &'a mut C,
+    pub(crate) compositor: &'a C,
     pub(crate) raster: &'a Raster,
     pub(crate) spare: &'a mut SpareBuffers<C::Buffer>,
     pub(crate) layers: &'a [(u32, Placement)],
@@ -53,8 +76,8 @@ pub(crate) struct TileContext<'a, C: Compositor> {
 }
 
 pub(crate) struct Undrawn<'a, B> {
-    pub(crate) buffer: &'a mut B,
-    pub(crate) buffer_corner: [i32; 2],
+    pub(crate) buffer: &'a mut Option<B>,
+    pub(crate) buffer_area: Area,
     pub(crate) area: Area,
 }
 
@@ -88,6 +111,7 @@ impl<C: Compositor> Tile<C> {
             face: Face::Nothing,
             backs: Vec::new(),
             drawn_in: 0,
+            is_lent: false,
             is_shown: false,
             is_on_screen: false,
         }
@@ -97,16 +121,16 @@ impl<C: Compositor> Tile<C> {
         !self.cell.within(area).is_empty()
     }
 
-    pub(crate) fn update_face(&mut self, context: &mut TileContext<'_, C>) -> Result<(), C::Error> {
+    pub(crate) fn update_face(&mut self, context: &mut TileContext<'_, C>) {
         let damage = std::mem::replace(&mut self.damage, Area::EMPTY);
         if damage.is_empty() {
-            return Ok(());
+            return;
         }
         let face = match context.raster.content(context.layers, &self.cell) {
             Content::Nothing => Face::Nothing,
             Content::Plain { area, color } => Face::Color(area, color),
             Content::Painted { area, is_opaque } => {
-                let mut sheet = self.sheet_for(&area, &damage, context)?;
+                let mut sheet = self.sheet_for(&area, &damage, context);
                 for part in parts_outside(&area, &sheet.shown) {
                     sheet.stale = sheet.stale.around(&part);
                 }
@@ -118,27 +142,49 @@ impl<C: Compositor> Tile<C> {
                 });
                 self.drawn_in = context.frame;
                 self.is_shown = false;
-                return Ok(());
+                return;
             }
         };
         self.is_shown = false;
         if let Face::Sheet(old) = std::mem::replace(&mut self.face, face) {
-            context.spare.put(old.area.size(), old.buffer);
+            old.put_away(context.spare);
         }
         self.drop_backs(context.spare);
-        Ok(())
     }
 
     pub(crate) fn take_undrawn(&mut self) -> Option<Undrawn<'_, C::Buffer>> {
         let Face::Sheet(sheet) = &mut self.face else {
             return None;
         };
-        let area = std::mem::replace(&mut sheet.stale, Area::EMPTY);
+        let area = sheet.take_stale();
         (!area.is_empty()).then(|| Undrawn {
             buffer: &mut sheet.buffer,
-            buffer_corner: sheet.area.origin(),
+            buffer_area: sheet.area.clone(),
             area,
         })
+    }
+
+    pub(crate) fn lend(&mut self) -> Option<Sheet<C::Buffer>> {
+        let face = std::mem::replace(&mut self.face, Face::Nothing);
+        match face {
+            Face::Sheet(sheet) if !sheet.stale.is_empty() => {
+                self.is_lent = true;
+                Some(sheet)
+            }
+            other => {
+                self.face = other;
+                None
+            }
+        }
+    }
+
+    pub(crate) fn take_back(&mut self, sheet: Sheet<C::Buffer>) {
+        self.is_lent = false;
+        self.face = Face::Sheet(sheet);
+    }
+
+    pub(crate) fn draw_again(&mut self) {
+        (self.is_lent, self.damage) = (false, self.cell.clone());
     }
 
     // The buffer on the screen cannot be drawn into. Those before it can, and lack little.
@@ -147,7 +193,7 @@ impl<C: Compositor> Tile<C> {
         content: &Area,
         damage: &Area,
         context: &mut TileContext<'_, C>,
-    ) -> Result<Sheet<C::Buffer>, C::Error> {
+    ) -> Sheet<C::Buffer> {
         let front = match std::mem::replace(&mut self.face, Face::Nothing) {
             Face::Sheet(front) => Some(front),
             _ => None,
@@ -162,36 +208,29 @@ impl<C: Compositor> Tile<C> {
         };
         self.backs.extend(front);
         for back in self.backs.extract_if(.., |back| back.area != area) {
-            context.spare.put(back.area.size(), back.buffer);
+            back.put_away(context.spare);
         }
         for back in &mut self.backs {
             back.stale = back.stale.around(damage).within(&back.shown);
         }
-        let compositor = &mut *context.compositor;
+        let is_free = |buffer: &C::Buffer| context.compositor.is_free(buffer);
         let free = (self.backs.iter().enumerate())
-            .filter(|(_, back)| compositor.is_free(&back.buffer))
+            .filter(|(_, back)| back.buffer.as_ref().is_some_and(is_free))
             .min_by_key(|(_, back)| pixels_in(&back.stale));
         if let Some((at, _)) = free {
-            return Ok(self.backs.remove(at));
+            return self.backs.remove(at);
         }
         if self.backs.len() > MOST_HELD_BY_THE_SYSTEM {
-            let oldest = self.backs.remove(0);
-            context.spare.put(oldest.area.size(), oldest.buffer);
+            self.backs.remove(0).put_away(context.spare);
         }
         context.first_uses += 1;
-        let is_free = |buffer: &C::Buffer| compositor.is_free(buffer);
-        let spare = (context.spare).take(&area, (&self.cell, most), is_free);
-        let (area, buffer) = match spare {
-            Some(spare) => spare,
-            None => (area.clone(), compositor.create_buffer(area.size())?),
-        };
-        Ok(Sheet {
-            buffer,
-            stale: Area::EMPTY,
-            area,
-            shown: Area::EMPTY,
-            is_opaque: false,
-        })
+        match (context.spare).take(&area, (&self.cell, most), is_free) {
+            Some((area, buffer)) => Sheet {
+                buffer: Some(buffer),
+                ..Sheet::blank(area)
+            },
+            None => Sheet::blank(area),
+        }
     }
 
     // Android shows all of a tile that has nothing in the crop of its group, also what was not drawn.
@@ -217,13 +256,18 @@ impl<C: Compositor> Tile<C> {
             }
         };
         let content = match &self.face {
-            Face::Nothing => TileContent::Nothing,
             Face::Color(_, color) => TileContent::Color(*color),
-            Face::Sheet(sheet) => TileContent::Buffer {
-                buffer: &sheet.buffer,
-                corner: sheet.area.origin(),
-                is_opaque: sheet.is_opaque,
+            Face::Sheet(Sheet {
+                buffer: Some(buffer),
+                area,
+                is_opaque,
+                ..
+            }) => TileContent::Buffer {
+                buffer,
+                corner: area.origin(),
+                is_opaque: *is_opaque,
             },
+            Face::Nothing | Face::Sheet(_) => TileContent::Nothing,
         };
         self.is_on_screen = !matches!(content, TileContent::Nothing);
         compositor.show(surface, self.face.area().unwrap_or(&self.cell), content)?;
@@ -246,7 +290,7 @@ impl<C: Compositor> Tile<C> {
         }
         self.drop_backs(spare);
         if let Face::Sheet(sheet) = self.face {
-            spare.put(sheet.area.size(), sheet.buffer);
+            sheet.put_away(spare);
         }
     }
 
@@ -264,7 +308,7 @@ impl<C: Compositor> Tile<C> {
 
     fn keep_backs(&mut self, count: usize, spare: &mut SpareBuffers<C::Buffer>) {
         for back in self.backs.drain(count..) {
-            spare.put(back.area.size(), back.buffer);
+            back.put_away(spare);
         }
     }
 }

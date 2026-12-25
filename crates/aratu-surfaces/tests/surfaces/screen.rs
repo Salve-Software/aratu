@@ -1,13 +1,12 @@
 //! A compositor in memory, which puts its surfaces together when a test looks at the screen.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::convert::Infallible;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use aratu_raster::{Area, Surface};
 use aratu_scene::Rgba;
-use aratu_surfaces::{Compositor, GroupPlace, TileContent};
+use aratu_surfaces::{Compositor, Errand, GroupPlace, TileContent};
 
 const NEVER_DRAWN: u32 = 0xdead_beef;
 
@@ -16,6 +15,9 @@ pub(crate) struct GroupId(u32);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct TileId(GroupId, u32);
+
+#[derive(Debug)]
+pub(crate) struct Failure;
 
 struct Memory {
     size: [u32; 2],
@@ -99,6 +101,9 @@ pub(crate) struct Screen {
     pub(crate) counts: Counts,
     pub(crate) frames_held: usize,
     pub(crate) can_scale: bool,
+    pub(crate) is_slow: bool,
+    pub(crate) fails_next: bool,
+    errand: Option<Errand<Buffer>>,
 }
 
 impl Screen {
@@ -202,7 +207,7 @@ fn color_at(shown: &Shown, [x, y]: [i32; 2]) -> [f32; 4] {
 }
 
 impl Compositor for Screen {
-    type Error = Infallible;
+    type Error = Failure;
     type Group = GroupId;
     type Tile = TileId;
     type Buffer = Buffer;
@@ -212,7 +217,7 @@ impl Compositor for Screen {
         self.can_scale
     }
 
-    fn create_group(&mut self) -> Result<GroupId, Infallible> {
+    fn create_group(&mut self) -> Result<GroupId, Failure> {
         self.counts.groups += 1;
         Ok(GroupId(self.next()))
     }
@@ -221,7 +226,7 @@ impl Compositor for Screen {
         self.told.push(Told::RemoveGroup(group));
     }
 
-    fn create_tile(&mut self, group: &GroupId) -> Result<TileId, Infallible> {
+    fn create_tile(&mut self, group: &GroupId) -> Result<TileId, Failure> {
         Ok(TileId(*group, self.next()))
     }
 
@@ -229,7 +234,7 @@ impl Compositor for Screen {
         self.told.push(Told::Show(tile, None));
     }
 
-    fn create_buffer(&mut self, size: [u32; 2]) -> Result<Buffer, Infallible> {
+    fn create_buffer(&mut self, size: [u32; 2]) -> Result<Buffer, Failure> {
         self.counts.buffers += 1;
         let memory = Arc::new(Memory {
             size,
@@ -244,12 +249,33 @@ impl Compositor for Screen {
         buffer.0.showings.load(Ordering::Relaxed) == 0
     }
 
-    fn pixels<'a>(&mut self, buffer: &'a mut Buffer) -> Result<Pixels<'a>, Infallible> {
+    fn pixels<'a>(&mut self, buffer: &'a mut Buffer) -> Result<Pixels<'a>, Failure> {
         assert!(self.is_free(buffer), "it is on the screen");
         Ok(Pixels {
             pixels: std::mem::take(&mut buffer.0.pixels.lock().unwrap()),
             memory: &buffer.0,
         })
+    }
+
+    fn send(&mut self, errand: Errand<Buffer>) {
+        assert!(self.errand.replace(errand).is_none(), "one at a time");
+    }
+
+    fn receive(&mut self, is_awaited: bool) -> Result<Option<Errand<Buffer>>, Failure> {
+        if self.is_slow && !is_awaited {
+            return Ok(None);
+        }
+        let mut errand = self.errand.take().expect("something to wait for");
+        if std::mem::take(&mut self.fails_next) {
+            return Err(Failure);
+        }
+        let mut buffer = match errand.buffer().take() {
+            Some(buffer) => buffer,
+            None => self.create_buffer(errand.size())?,
+        };
+        errand.draw(&mut self.pixels(&mut buffer)?);
+        *errand.buffer() = Some(buffer);
+        Ok(Some(errand))
     }
 
     fn place(&mut self, group: &mut GroupId, place: &GroupPlace) {
@@ -262,7 +288,7 @@ impl Compositor for Screen {
         tile: &mut TileId,
         area: &Area,
         content: TileContent<'_, Buffer>,
-    ) -> Result<(), Infallible> {
+    ) -> Result<(), Failure> {
         self.counts.shown += 1;
         let shown = match content {
             TileContent::Nothing => None,

@@ -37,7 +37,7 @@ impl RenderThread {
         let paint = move || {
             let looper = ThreadLooper::prepare();
             let _ = ready.send(looper.as_foreign().clone());
-            let mut canvas = Canvas::new(Arc::clone(&drawing));
+            let mut canvas = Canvas::new(Arc::clone(&drawing), looper.as_foreign().clone());
             canvas.prepare_before_the_window(display);
             let Some(clock) = Choreographer::new() else {
                 return;
@@ -120,7 +120,7 @@ impl PaintLoop {
                 } else {
                     self.draw();
                 }
-            } else if is_quiet {
+            } else if is_quiet || self.canvas.is_helped() {
                 self.rest_work_in = self.work_at_rest();
             }
             self.answer_window_reader();

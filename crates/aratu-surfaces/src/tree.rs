@@ -1,10 +1,14 @@
 //! The groups of a scene on the screen, brought up to date by each message.
 
+pub(crate) mod ahead;
+
 use std::time::{Duration, Instant};
 
 use aratu_raster::{Area, Part, Raster};
 use aratu_render::{SceneChanges, SceneMirror, Viewport};
 use aratu_scene::Rgba;
+
+use ahead::TILES_AHEAD;
 
 use crate::arrangement::Arrangement;
 use crate::backdrop::Backdrop;
@@ -19,9 +23,7 @@ const NEXT_FRAME: Duration = Duration::from_millis(8);
 const SOON: Duration = Duration::from_millis(100);
 const TILES_DOWN_THE_WINDOW: u32 = 4;
 const TILE_STEP: u32 = 64;
-const TILES_AHEAD: i32 = 1;
-const TILES_KEPT: i32 = 2;
-const TILES_NEAR: i32 = 3;
+const TILES_NEAR: i32 = TILES_AHEAD + 1;
 
 /// Shows a scene through a compositor. Each frame costs what its message changed: what only moves is
 /// not drawn again.
@@ -38,6 +40,7 @@ pub struct SurfaceTree<C: Compositor> {
     clear: Rgba,
     now: Instant,
     frame: u64,
+    is_errand_out: bool,
 }
 
 /// What a frame took: the pixels it drew, for how long until the system had them back, the groups
@@ -90,6 +93,7 @@ impl<C: Compositor> SurfaceTree<C> {
             clear: Rgba::TRANSPARENT,
             now: Instant::now(),
             frame: 0,
+            is_errand_out: false,
         }
     }
 
@@ -161,6 +165,7 @@ impl<C: Compositor> SurfaceTree<C> {
 
     /// Takes everything off the screen, until the next `render`.
     pub fn clear(&mut self) {
+        let _is_not_needed_anymore = self.take_back(true);
         self.remove_groups();
         self.arrangement = Arrangement::default();
         self.viewport = None;
@@ -178,6 +183,7 @@ impl<C: Compositor> SurfaceTree<C> {
         let largest = tile_size([viewport.width, viewport.height]);
         self.spare.make_room(TILES_DOWN_THE_WINDOW, largest);
         self.arrange(viewport);
+        self.take_back_what_is_in_sight()?;
         self.frame += 1;
         let mut first_uses = 0;
         for at in 0..self.groups.len() {
@@ -234,31 +240,32 @@ impl<C: Compositor> SurfaceTree<C> {
                 group.tile_at(cell);
             }
         }
-        let (kept, content) = (group.area_around(tile, TILES_KEPT), group.content.clone());
-        let mut context = TileContext {
-            compositor: &mut self.compositor,
-            raster: &self.raster,
-            spare: &mut self.spare,
-            layers: &group.members,
-            frame: self.frame,
-            first_uses: 0,
-        };
-        let mut next = 0;
+        let (kept, content) = (group.area_around(tile, TILES_AHEAD), group.content.clone());
+        let (mut next, mut first_uses) = (0, 0);
         while let Some(tile) = group.tiles.get_mut(next) {
             if tile.is_in(&sight) && tile.is_in(&content) {
                 if !tile.damage.within(&sight).is_empty() {
-                    tile.update_face(&mut context)?;
+                    let mut context = TileContext {
+                        compositor: &self.compositor,
+                        raster: &self.raster,
+                        spare: &mut self.spare,
+                        layers: &group.members,
+                        frame: self.frame,
+                        first_uses: 0,
+                    };
+                    tile.update_face(&mut context);
+                    first_uses += context.first_uses;
                 }
             } else if tile.is_in(&kept) {
-                tile.hide(context.compositor)?;
+                tile.hide(&mut self.compositor)?;
             } else {
                 let gone = group.tiles.swap_remove(next);
-                gone.remove(context.compositor, context.spare);
+                gone.remove(&mut self.compositor, &mut self.spare);
                 continue;
             }
             next += 1;
         }
-        Ok(context.first_uses)
+        Ok(first_uses)
     }
 
     // All that is new in a frame goes to the threads together.
@@ -272,10 +279,17 @@ impl<C: Compositor> SurfaceTree<C> {
                 let part = Part {
                     layers: &group.members,
                     clear: Rgba::TRANSPARENT,
-                    corner: undrawn.buffer_corner,
+                    corner: undrawn.buffer_area.origin(),
                     area: undrawn.area,
                 };
-                parts.push((self.compositor.pixels(undrawn.buffer)?, part));
+                let buffer = match undrawn.buffer {
+                    Some(buffer) => buffer,
+                    none => {
+                        let made = self.compositor.create_buffer(undrawn.buffer_area.size())?;
+                        none.insert(made)
+                    }
+                };
+                parts.push((self.compositor.pixels(buffer)?, part));
             }
         }
         let pixels = parts.iter().map(|(_, part)| pixels_in(&part.area)).sum();
@@ -286,51 +300,6 @@ impl<C: Compositor> SurfaceTree<C> {
         }
         drop(parts);
         Ok((pixels, began.elapsed()))
-    }
-
-    /// Draws one tile that is about to come in sight. Returns `false` when none was left.
-    pub fn prepare(&mut self) -> Result<bool, C::Error> {
-        let Some(viewport) = self.viewport else {
-            return Ok(false);
-        };
-        let size = cell_size(viewport);
-        for group in &mut self.groups {
-            let ahead = group.area_around(size, TILES_AHEAD);
-            for cell in cells_in(&ahead, size) {
-                if group.has_content_in(&cell) {
-                    group.tile_at(cell);
-                }
-            }
-            let is_next = |tile: &&mut Tile<C>| !tile.damage.is_empty() && tile.is_in(&ahead);
-            if let Some(tile) = group.tiles.iter_mut().find(is_next) {
-                tile.update_face(&mut TileContext {
-                    compositor: &mut self.compositor,
-                    raster: &self.raster,
-                    spare: &mut self.spare,
-                    layers: &group.members,
-                    frame: self.frame,
-                    first_uses: 0,
-                })?;
-                self.draw_tiles()?;
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// Makes one buffer for what may come next, until there are enough for a whole window. Returns
-    /// `false` when there are. The next `rest` frees those that nothing took.
-    pub fn stock_up(&mut self) -> Result<bool, C::Error> {
-        let Some(viewport) = self.viewport else {
-            return Ok(false);
-        };
-        let size = tile_size([viewport.width, viewport.height]);
-        if self.spare.count(size) >= TILES_DOWN_THE_WINDOW as usize {
-            return Ok(false);
-        }
-        let buffer = self.compositor.create_buffer(size)?;
-        self.spare.stock(size, buffer);
-        Ok(true)
     }
 
     /// Frees the buffers that only frames in a row need, except where the next change is likely, and
