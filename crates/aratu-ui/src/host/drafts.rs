@@ -129,8 +129,8 @@ impl RareParts {
         if self.handlers.is_some() {
             return Err("what hears gestures");
         }
-        if self.scroll.is_some() || self.field.is_some() || self.spans.is_some() {
-            return Err("what scrolls, is written in or has spans");
+        if self.field.is_some() || self.spans.is_some() {
+            return Err("what is written in or has spans");
         }
         if self.show.is_some() || self.each.is_some() || self.is_over_app {
             return Err("what makes its own content");
@@ -143,6 +143,7 @@ impl RareParts {
             motion: copied(self.motion.as_deref(), MotionSpec::copied)?,
             access: copied(self.access.as_deref(), AccessSpec::copied)?,
             media: copied(self.media.as_deref(), Media::copied)?,
+            scroll: copied(self.scroll.as_deref(), ScrollSpec::copied)?,
             ..Self::default()
         })
     }

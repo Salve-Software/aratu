@@ -40,7 +40,7 @@ fn card(title: &str) -> Element {
         .background(GREEN)
         .radius(6.0)
         .shadow(shadow)
-        .child(picture.child(badge.background(RED).radius(6.0)))
+        .child(picture.clip().child(badge.background(RED).radius(6.0)))
         .child(
             words
                 .border_edges(Insets::bottom(1.0), BLUE)

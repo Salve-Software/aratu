@@ -65,6 +65,22 @@ impl ScrollSpec {
             rows: None,
         }
     }
+
+    pub(crate) fn copied(&self) -> Result<Self, &'static str> {
+        if self.rows.is_some() {
+            return Err("a list");
+        }
+        let is_told = self.position.is_some() || self.pull.is_some() || !self.watches.is_empty();
+        if is_told {
+            return Err("a scroll that signals follow");
+        }
+        Ok(Self {
+            locked: self.locked.copied()?,
+            watches: Vec::new(),
+            rows: None,
+            ..*self
+        })
+    }
 }
 
 type BuildOnce = Box<dyn FnOnce() -> Element>;
