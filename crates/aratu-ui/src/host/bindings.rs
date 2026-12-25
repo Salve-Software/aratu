@@ -70,6 +70,7 @@ pub(super) enum Motion {
     Scale(Box<dyn Fn() -> f32>),
     Rotation(Box<dyn Fn() -> f32>),
     Slide(Box<dyn Fn() -> [f32; 2]>),
+    ClipRadius(Box<dyn Fn() -> f32>),
     Layout(LayoutShift),
     Closed(Box<dyn Fn() -> f32>),
     Lag(Signal<f32>),
@@ -83,6 +84,7 @@ pub(super) enum Pose {
     Scale(f32),
     Rotation(f32),
     Slide([f32; 2]),
+    ClipRadius(f32),
     Layout([f32; 4]),
     Closed(f32),
     Lag(f32),
@@ -97,6 +99,7 @@ impl Pose {
             Self::Scale(_) => Part::Scale,
             Self::Rotation(_) => Part::Rotation,
             Self::Slide(_) => Part::Slide,
+            Self::ClipRadius(_) => Part::ClipRadius,
             Self::Layout(_) => Part::Layout,
             Self::Closed(_) => Part::Closed,
             Self::Lag(_) => Part::Lag,
@@ -109,7 +112,9 @@ impl Pose {
             Self::Offset(by) | Self::Slide(by) => by == [0.0, 0.0],
             Self::Layout(by) => by == [0.0; 4],
             Self::Opacity(part) | Self::Scale(part) | Self::Progress(part) => part == 1.0,
-            Self::Rotation(by) | Self::Closed(by) | Self::Lag(by) => by == 0.0,
+            Self::Rotation(by) | Self::ClipRadius(by) | Self::Closed(by) | Self::Lag(by) => {
+                by == 0.0
+            }
         }
     }
 }
@@ -166,6 +171,7 @@ impl Motion {
             Self::Scale(_) => Part::Scale,
             Self::Rotation(_) => Part::Rotation,
             Self::Slide(_) => Part::Slide,
+            Self::ClipRadius(_) => Part::ClipRadius,
             Self::Layout(_) => Part::Layout,
             Self::Closed(_) => Part::Closed,
             Self::Lag(_) => Part::Lag,
@@ -180,6 +186,7 @@ impl Motion {
             Self::Scale(by) => Pose::Scale(by()),
             Self::Rotation(radians) => Pose::Rotation(radians()),
             Self::Slide(by) => Pose::Slide(by()),
+            Self::ClipRadius(radius) => Pose::ClipRadius(radius()),
             Self::Layout(shift) => Pose::Layout(shift.signals().map(Signal::get)),
             Self::Closed(part) => Pose::Closed(part()),
             Self::Lag(by) => Pose::Lag(by.get()),

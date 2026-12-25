@@ -122,6 +122,9 @@ impl Host {
             }
             None => transform,
         };
+        if let Some(frame) = frame.filter(|_| pane.clip_radius > 0.0) {
+            pane.clip_to(frame, pane.clip_radius);
+        }
         if let Some(frame) = frame.filter(|_| pane.mask.is_some()) {
             pane.cut_along(frame);
         }

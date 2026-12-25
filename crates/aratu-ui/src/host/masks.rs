@@ -2,7 +2,7 @@
 //! all of its box, and is painted in a pane of its own inside of that of the element.
 
 use aratu_layout::{Axis, Length, Side, Style};
-use aratu_scene::{Clip, LayerId, MaskPart, Masking, Rect, Scene};
+use aratu_scene::{LayerId, MaskPart, Masking, Rect, Scene};
 use rustc_hash::FxHashMap;
 
 use super::Host;
@@ -49,10 +49,7 @@ impl Masks {
 impl Pane {
     // Nothing of what is masked is seen past its box, and what is seen fades with the shape.
     pub(super) fn cut_along(&mut self, frame: Rect) {
-        let [x, y] = self.origin;
-        let seen = self.transform.bounds(frame.at(frame.x + x, frame.y + y));
-        let seen = Clip::from(seen);
-        self.clip = Some(self.clip.map_or(seen, |outer| seen.within(&outer)));
+        self.clip_to(frame, 0.0);
         if self.total_opacity > 0.0 {
             self.total_opacity = 1.0;
         }

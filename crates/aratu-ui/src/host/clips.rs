@@ -4,17 +4,31 @@ use aratu_scene::{Clip, Radii, Rect, Transform};
 use aratu_shell::Insets;
 
 use super::Host;
+use super::panes::Pane;
+
+fn clip_along(shown: Rect, radii: Radii, transform: &Transform) -> Clip {
+    let seen = transform.bounds(shown);
+    let is_turned = transform.matrix[1] != 0.0;
+    if radii.are_none() || is_turned {
+        return seen.into();
+    }
+    let scale = transform.scale();
+    Clip::rounded(seen, radii.map(|radius| radius * scale))
+}
+
+impl Pane {
+    pub(super) fn clip_to(&mut self, frame: Rect, radius: f32) {
+        let [x, y] = self.origin;
+        let shown = frame.at(frame.x + x, frame.y + y);
+        let own = clip_along(shown, Radii::all(radius), &self.transform);
+        self.clip = Some(self.clip.map_or(own, |outer| own.within(&outer)));
+    }
+}
 
 impl Host {
     pub(super) fn clip_of(&self, node: usize, shown: Rect, transform: &Transform) -> Clip {
         let (inside, radii) = self.inside_of_border(node, shown);
-        let seen = transform.bounds(inside);
-        let is_turned = transform.matrix[1] != 0.0;
-        if radii.are_none() || is_turned {
-            return seen.into();
-        }
-        let scale = transform.scale();
-        Clip::rounded(seen, radii.map(|radius| radius * scale))
+        clip_along(inside, radii, transform)
     }
 
     pub(super) fn inside_of_border(&self, node: usize, shown: Rect) -> (Rect, Radii) {

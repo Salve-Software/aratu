@@ -59,6 +59,7 @@ pub(super) struct Pane {
     pub(super) transform_values: Option<BoxTransform>,
     pub(super) stretch: Option<Box<BoxStretch>>,
     pub(super) closed: f32,
+    pub(super) clip_radius: f32,
     pub(super) transform: Transform,
     pub(super) culls: bool,
     pub(super) drawn_area: Option<Rect>,
@@ -198,6 +199,7 @@ impl Pane {
             transform_values: None,
             stretch: None,
             closed: 0.0,
+            clip_radius: 0.0,
             transform: Transform::IDENTITY,
             culls: false,
             drawn_area: None,
@@ -514,6 +516,13 @@ impl Host {
             && turn.slide != by
         {
             turn.slide = by;
+            self.pending.scroll = true;
+        }
+    }
+
+    pub(super) fn set_clip_radius(&mut self, pane: usize, radius: f32) {
+        if self.panes[pane].clip_radius != radius {
+            self.panes[pane].clip_radius = radius;
             self.pending.scroll = true;
         }
     }

@@ -286,7 +286,8 @@ impl Host {
         }
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
         let is_shifted = spec.offset.is_some() || spec.layout_shift.is_some();
-        let stays = !turned && !is_shifted && spec.opacity.is_none();
+        let is_seen_whole = spec.opacity.is_none() && spec.clip_radius.is_none();
+        let stays = !turned && !is_shifted && is_seen_whole;
         if stays && spec.transition.is_none() {
             return pane;
         }
@@ -321,6 +322,7 @@ impl Host {
             Some(Prop::Reactive(by)) => motions.push(Motion::Slide(by)),
             None => {}
         }
+        motions.extend(spec.clip_radius.map(Motion::ClipRadius));
         motions.extend(spec.layout_shift.map(Motion::Layout));
         motions.extend(spec.closed.map(Motion::Closed));
         if let Some(shared) = spec.shared {
