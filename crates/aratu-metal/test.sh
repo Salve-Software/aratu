@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs the tests of this crate on the booted iOS simulator, and those that drive an example from
-# inside its process: `mail`, `notes` and `components` as a screen reader does, and `views`, `chat` and
-# `drawing` with fingers.
+# inside its process: `mail`, `notes`, `components` and `gallery` as a screen reader does, and
+# `views`, `chat` and `drawing` with fingers.
 #   sh crates/aratu-metal/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -29,6 +29,7 @@ run_inside() {
 run_inside mail "$here/tests/accessibility/accessibility.m"
 run_inside notes "$here/tests/accessibility/named_actions.m"
 run_inside components "$here/tests/appearance.m"
+run_inside gallery "$here/tests/materials.m"
 run_inside views "$here/tests/native_drags.m"
 xcrun simctl spawn booted defaults write com.apple.keyboard.preferences \
     AutomaticMinimizationEnabled -bool false

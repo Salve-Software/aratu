@@ -1,0 +1,78 @@
+// Tests the bar and the button of the `gallery` example from inside its process: the views of the
+// system behind them have their place and their round corners, and let the touches through.
+#import "app_test.h"
+
+static void addMaterials(UIView *root, NSMutableArray<UIVisualEffectView *> *found) {
+    if ([root isKindOfClass:UIVisualEffectView.class]) {
+        [found addObject:(UIVisualEffectView *)root];
+        return;
+    }
+    for (UIView *child in root.subviews) {
+        addMaterials(child, found);
+    }
+}
+
+static UIVisualEffectView *materialIn(CGRect place) {
+    NSMutableArray<UIVisualEffectView *> *found = [NSMutableArray array];
+    addMaterials(aratuView(), found);
+    for (UIVisualEffectView *material in found) {
+        CGRect frame = [material convertRect:material.bounds toView:aratuView()];
+        if (material.effect && CGRectEqualToRect(CGRectIntegral(frame), place)) {
+            return material;
+        }
+    }
+    return nil;
+}
+
+static UIVisualEffectView *bar(void) {
+    CGRect place = aratuView().bounds;
+    place.size.height = aratuView().safeAreaInsets.top + 52;
+    return materialIn(place);
+}
+
+static UIVisualEffectView *button(void) {
+    return materialIn(CGRectIntegral(elementLabeled(@"Back").accessibilityFrame));
+}
+
+static CGFloat radiusOf(UIVisualEffectView *material) {
+    if (@available(iOS 26.0, *)) {
+        if ([material.effect isKindOfClass:UIGlassEffect.class]) {
+            return [material effectiveRadiusForCorner:UIRectCornerBottomRight];
+        }
+    }
+    return material.layer.cornerRadius;
+}
+
+static void runTests(void) {
+    waitUntil(@"a blur is behind the title", ^BOOL {
+        CGRect title = elementLabeled(@"Gallery").accessibilityFrame;
+        BOOL isBlurred = [bar().effect isKindOfClass:UIBlurEffect.class];
+        return isBlurred && CGRectContainsRect(bar().bounds, title);
+    });
+    waitUntil(@"a picture opens", ^BOOL {
+        return [elementLabeled(@"Picture") accessibilityActivate];
+    });
+    waitUntil(@"its screen is in place", ^BOOL {
+        return CGRectGetMinX(elementLabeled(@"Back").accessibilityFrame) == 16;
+    });
+    waitUntil(@"a round material is behind the button", ^BOOL {
+        return button() && fabs(radiusOf(button()) - 22) < 0.1;
+    });
+    check(@"it is glass where the system has it", ^BOOL {
+        Class glass = NSClassFromString(@"UIGlassEffect");
+        return [button().effect isKindOfClass:glass ?: UIBlurEffect.class];
+    });
+    check(@"touches go through it", ^BOOL {
+        CGRect place = elementLabeled(@"Back").accessibilityFrame;
+        CGPoint middle = CGPointMake(CGRectGetMidX(place), CGRectGetMidY(place));
+        return [aratuView().window hitTest:middle withEvent:nil] == aratuView();
+    });
+    waitUntil(@"the button goes back", ^BOOL {
+        return [elementLabeled(@"Back") accessibilityActivate];
+    });
+    waitUntil(@"it goes with its screen", ^BOOL {
+        NSMutableArray<UIVisualEffectView *> *found = [NSMutableArray array];
+        addMaterials(aratuView(), found);
+        return found.count == 1 && bar();
+    });
+}
