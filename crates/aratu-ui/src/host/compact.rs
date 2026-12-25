@@ -52,13 +52,14 @@ impl Host {
         truncate(&mut self.boxes.styles, end);
         truncate(&mut self.boxes.quads, end);
         self.boxes.by_quad.give_back();
+        self.boxes.decorations.truncate(end);
+        self.drafts.truncate(end);
         self.labels.of_node.truncate(end);
         self.pictures.of_node.truncate(end);
         self.panes.of_node.truncate(end);
         self.panes.moved.truncate(end);
         truncate(&mut self.nodes.generations, end);
         truncate(&mut self.nodes.sources, end);
-        truncate(&mut self.drafts.states, end);
         self.nodes.free.truncate(end);
         let labels = used_len(&vacant_slots(self.labels.all.len(), &self.labels.free));
         truncate(&mut self.labels.all, labels);

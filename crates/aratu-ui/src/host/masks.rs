@@ -76,10 +76,12 @@ impl Host {
         around: usize,
         node: usize,
     ) -> usize {
-        if self.panes.moved.get(node).is_some() || self.shape_in(node).is_none() {
-            return around;
+        let is_masked = self.masks.are_any() && self.shape_in(node).is_some();
+        if is_masked && self.panes.moved.get(node).is_none() {
+            self.open_pane_of(scene, node, around)
+        } else {
+            around
         }
-        self.open_pane_of(scene, node, around)
     }
 
     // What comes next in the element goes on in its last layer: a shape covers nothing.

@@ -72,7 +72,7 @@ impl Host {
     pub(super) fn has_box(&self, node: usize) -> bool {
         self.boxes.quads[node].is_some()
             || self.pictures.of_node.get(node).is_some()
-            || self.boxes.decorations.contains_key(&node)
+            || self.boxes.decorations.holds(node)
             || self.nodes.tree.children(node).next().is_some()
     }
 

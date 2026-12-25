@@ -6,6 +6,7 @@ use std::rc::Rc;
 use aratu_image::Shade;
 use aratu_scene::{Image, ImageId, Rect, Rgba, Scene};
 
+use crate::element::decoration::CastBy;
 use crate::host::Host;
 use crate::host::shadows::Cast;
 
@@ -97,13 +98,13 @@ impl Host {
         let Some(shades) = shown.and_then(|shown| shown.shades.as_deref_mut()) else {
             return;
         };
-        let trim = self.boxes.decorations.get(&node);
-        let casts = trim.map_or(&[][..], |trim| trim.casts_by_shape());
-        let count = shades
-            .under
-            .map_or(0, |_| casts.len().min(shades.made.len()));
+        let trim = self.boxes.decorations.get(node);
+        let casts = trim.into_iter();
+        let casts = casts.flat_map(|trim| trim.casts_by(CastBy::Shape));
+        let made = shades.under.map_or(0, |_| shades.made.len());
+        let count = casts.clone().count().min(made);
         shades.keep(scene, count);
-        for (at, cast) in casts.iter().enumerate() {
+        for (at, cast) in casts.enumerate() {
             let looks = shades.under.filter(|_| at < count).map(|under| {
                 let Cast { shadow, .. } = cast;
                 let image = shades.image(scene, at, shadow.color);

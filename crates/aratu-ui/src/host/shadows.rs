@@ -14,35 +14,42 @@ pub(super) struct Cast {
 }
 
 impl Cast {
-    pub(super) fn look(&self, (rect, radii): (Rect, Radii)) -> (Rect, QuadStyle) {
-        let Shadow {
-            color,
-            blur,
-            offset,
-            spread,
-        } = self.shadow;
-        if self.by == CastBy::Hole {
-            let style = QuadStyle::inner_shadow(color, blur, offset, spread);
-            return (rect, style.with_radii(radii));
+    pub(super) fn style(&self, radii: Radii) -> QuadStyle {
+        style_of_cast(self.by, self.shadow, radii)
+    }
+
+    pub(super) fn outside_of(&self, rect: Rect) -> Rect {
+        let Shadow { offset, spread, .. } = self.shadow;
+        let [x, y] = offset;
+        let (across, down) = (rect.w + 2.0 * spread, rect.h + 2.0 * spread);
+        if rect.w > 0.0 && rect.h > 0.0 && across > 0.0 && down > 0.0 {
+            Rect::new(rect.x + x - spread, rect.y + y - spread, across, down)
+        } else {
+            Rect::default()
         }
-        let wider = |radius: f32| {
-            if radius > 0.0 {
-                (radius + spread).max(0.0)
-            } else {
-                0.0
-            }
-        };
-        let style = QuadStyle::shadow(color, blur).with_radii(radii.map(wider));
-        (cast_outside(rect, offset, spread), style)
     }
 }
 
-fn cast_outside(rect: Rect, [x, y]: [f32; 2], spread: f32) -> Rect {
-    let (across, down) = (rect.w + 2.0 * spread, rect.h + 2.0 * spread);
-    if rect.w > 0.0 && rect.h > 0.0 && across > 0.0 && down > 0.0 {
-        Rect::new(rect.x + x - spread, rect.y + y - spread, across, down)
-    } else {
-        Rect::default()
+pub(super) fn style_of_cast(by: CastBy, shadow: Shadow, radii: Radii) -> QuadStyle {
+    let Shadow {
+        color,
+        blur,
+        offset,
+        spread,
+    } = shadow;
+    match by {
+        CastBy::Box => {
+            let wider = |radius: f32| {
+                if radius > 0.0 {
+                    (radius + spread).max(0.0)
+                } else {
+                    0.0
+                }
+            };
+            QuadStyle::shadow(color, blur).with_radii(radii.map(wider))
+        }
+        CastBy::Hole => QuadStyle::inner_shadow(color, blur, offset, spread).with_radii(radii),
+        CastBy::Shape => QuadStyle::default(),
     }
 }
 
@@ -56,12 +63,12 @@ pub(super) fn sort_as_painted(shadows: &mut SmallVec<[(CastBy, Prop<Shadow>); 1]
 
 impl Host {
     pub(super) fn has_shadow_around(&self, node: usize) -> bool {
-        let trim = self.boxes.decorations.get(&node);
+        let trim = self.boxes.decorations.get(node);
         trim.is_some_and(|trim| trim.casts.iter().any(|cast| cast.by != CastBy::Hole))
     }
 
     pub(super) fn set_shadow(&mut self, (node, at): (usize, usize), shadow: Shadow) {
-        let trim = self.boxes.decorations.get_mut(&node);
+        let trim = self.boxes.decorations.get_mut(node);
         if let Some(cast) = trim.and_then(|trim| trim.casts.get_mut(at))
             && cast.shadow != shadow
         {
@@ -75,9 +82,9 @@ impl Host {
     }
 
     fn shadows_of_shape(&self, node: usize) -> impl Iterator<Item = &Shadow> {
-        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
-        let casts = trim.flatten().map_or(&[][..], |trim| trim.casts_by_shape());
-        casts.iter().map(|cast| &cast.shadow)
+        let trim = self.boxes.decorations.get(node).into_iter();
+        let casts = trim.flat_map(|trim| trim.casts_by(CastBy::Shape));
+        casts.map(|cast| &cast.shadow)
     }
 
     pub(super) fn blurs_of_shape(&self, node: usize) -> Vec<f32> {

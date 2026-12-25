@@ -4,7 +4,7 @@ use aratu_reactive::owner;
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, Motion, bind};
-use super::drafts::{DraftState, RareParts};
+use super::drafts::DraftState;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
 use super::nodes::ROOT;
@@ -62,9 +62,12 @@ impl Host {
         node: usize,
         bindings: &mut Vec<Binding>,
     ) {
-        let (DraftState { has_box, .. }, rare) = self.take_draft(node);
-        if let Some(rare) = rare {
-            return self.show_rare(scene, (pane, node), has_box, *rare, bindings);
+        if self.drafts.is_by_hand(node) {
+            self.float_by_hand(node);
+        }
+        let DraftState { has_box, .. } = self.drafts.take(node);
+        if self.drafts.rare(node).is_some() {
+            return self.show_rare(scene, (pane, node), has_box, bindings);
         }
         let pane = self.pane_if_masked(scene, pane, node);
         if has_box {
@@ -74,17 +77,10 @@ impl Host {
         self.show_children(scene, pane, node, bindings);
     }
 
-    fn take_draft(&mut self, node: usize) -> (DraftState, Option<Box<RareParts>>) {
-        if !self.drafts.is_by_hand(node) {
-            return self.drafts.take(node);
-        }
+    fn float_by_hand(&mut self, node: usize) {
         let floats = self.floats_by_hand(node);
         let floating = floats.then(|| self.draft_content(node));
-        let (state, mut rare) = self.drafts.take(node);
-        if floats || rare.is_some() {
-            rare.get_or_insert_default().floating = floating;
-        }
-        (state, rare)
+        self.drafts.set_floating(node, floating);
     }
 
     fn show_children(
@@ -115,9 +111,9 @@ impl Host {
         scene: &mut Scene,
         (mut pane, node): (usize, usize),
         has_box: bool,
-        rare: RareParts,
         bindings: &mut Vec<Binding>,
     ) {
+        let rare = self.drafts.take_rare(node).unwrap_or_default();
         if rare.is_over_app {
             pane = self.move_over_app(scene, node);
         } else if rare.floating.is_some() {

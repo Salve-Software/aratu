@@ -14,6 +14,11 @@ impl Places {
         known(self.0[node])
     }
 
+    // For a column that is not as long as the others.
+    pub(crate) fn find(&self, node: usize) -> Option<usize> {
+        known(*self.0.get(node)?)
+    }
+
     pub(crate) fn set(&mut self, node: usize, place: usize) {
         self.0[node] = place as u32;
     }

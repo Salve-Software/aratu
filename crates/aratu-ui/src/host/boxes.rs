@@ -2,15 +2,15 @@
 
 use aratu_scene::{Gradient, LayerId, LazyStore, QuadId, QuadKind, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
-use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
 use super::Host;
 use super::bindings::{Binding, ColorOf};
+use super::by_node::ByNode;
 use super::flush::snap_from;
 use super::panes::Seal;
 use super::quad_owners::QuadOwners;
-use super::shadows::{Cast, sort_as_painted};
+use super::shadows::{Cast, sort_as_painted, style_of_cast};
 use crate::element::Element;
 use crate::element::decoration::{CastBy, DecorationSpec, Shadow};
 use crate::element::media::Media;
@@ -35,9 +35,8 @@ impl Decoration {
         }
     }
 
-    pub(super) fn casts_by_shape(&self) -> &[Cast] {
-        let first = (self.casts).partition_point(|cast| cast.by < CastBy::Shape);
-        &self.casts[first..]
+    pub(super) fn casts_by(&self, by: CastBy) -> impl Iterator<Item = &Cast> + Clone {
+        self.casts.iter().filter(move |cast| cast.by == by)
     }
 
     fn quads_as_painted<'a>(
@@ -206,21 +205,21 @@ pub(super) struct Boxes {
     pub(super) styles: Vec<QuadStyle>,
     pub(super) quads: Vec<Option<(LayerId, QuadId)>>,
     pub(super) by_quad: QuadOwners,
-    pub(super) decorations: FxHashMap<usize, Decoration>,
+    pub(super) decorations: ByNode<Decoration>,
     pub(super) changed_styles: Vec<usize>,
     pub(super) changed_decorations: Vec<usize>,
 }
 
 impl Boxes {
     pub(super) fn border_to_change(&mut self, node: usize) -> Option<&mut QuadStyle> {
-        let (_, line) = self.decorations.get_mut(&node)?.border.as_mut()?;
+        let (_, line) = self.decorations.get_mut(node)?.border.as_mut()?;
         self.changed_decorations.push(node);
         Some(line)
     }
 
     pub(super) fn add_border(&mut self, layer: LayerId, node: usize, line: (QuadId, QuadStyle)) {
-        let trim = self.decorations.entry(node);
-        let trim = trim.or_insert_with(|| Decoration::new(layer));
+        let make = || Decoration::new(layer);
+        let trim = self.decorations.get_or_insert_with(node, make);
         trim.border = Some(line);
     }
 
@@ -236,7 +235,7 @@ impl Boxes {
 
     #[cold]
     fn ramp_style(&self, scene: &mut Scene, node: usize, style: QuadStyle) -> QuadStyle {
-        let trim = self.decorations.get(&node);
+        let trim = self.decorations.get(node);
         let ramp = trim.and_then(|trim| trim.ramp.as_ref());
         ramp.map_or(style, |ramp| {
             scene.gradient_style(ramp).with_radii(style.radii())
@@ -290,9 +289,10 @@ impl Host {
         sort_as_painted(&mut shadows);
         let mut trim = Decoration::new(layer);
         trim.ramp = gradient.map(|ramp| ramp.split(Gradient::default()).0);
-        let own = has_box.then(|| self.boxes.styles[node]);
-        let own = own.map(|style| match &trim.ramp {
-            Some(ramp) if style.is_ramp() => scene.gradient_style(ramp).with_radii(style.radii()),
+        let style = self.boxes.styles[node];
+        let radii = style.radii();
+        let own = has_box.then(|| match &trim.ramp {
+            Some(ramp) if style.is_ramp() => scene.gradient_style(ramp).with_radii(radii),
             _ => style,
         });
         let around = (scene[layer].quads.has_free_slots()).then(|| self.quad_around(node, layer));
@@ -306,7 +306,7 @@ impl Host {
                 let (shadow, read) = shadow.split(Shadow::default());
                 let at = trim.casts.len();
                 bindings.extend(read.map(|read| Binding::Shadow((node, at), read)));
-                let quad = pile.add(QuadStyle::default());
+                let quad = pile.add(style_of_cast(by, shadow, radii));
                 trim.casts.push(Cast { quad, by, shadow });
             }
         };
@@ -331,7 +331,7 @@ impl Host {
     }
 
     pub(super) fn remove_box(&mut self, scene: &mut Scene, node: usize) -> Option<LayerId> {
-        let trim = self.boxes.decorations.get(&node).map(|trim| trim.layer);
+        let trim = self.boxes.decorations.get(node).map(|trim| trim.layer);
         let Some((layer, quad)) = self.boxes.quads[node].take() else {
             return trim;
         };
@@ -347,7 +347,7 @@ impl Host {
         layer: LayerId,
     ) -> Option<LayerId> {
         let mut own = self.boxes.quads[node].take();
-        let mut trim = self.boxes.decorations.remove(&node);
+        let mut trim = self.boxes.decorations.remove(node);
         let before = trim.as_ref().map(|trim| trim.layer);
         let before = before.or(own.map(|(from, _)| from))?;
         let mut quads: SmallVec<[&mut QuadId; 4]> = SmallVec::new();
@@ -379,8 +379,8 @@ impl Host {
     }
 
     fn top_quad(&self, node: usize, layer: LayerId) -> Option<QuadId> {
-        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
-        let trim = trim.flatten().filter(|trim| trim.layer == layer);
+        let trim = self.boxes.decorations.get(node);
+        let trim = trim.filter(|trim| trim.layer == layer);
         let own = self.boxes.quads[node].filter(|(own, _)| *own == layer);
         let own = own.map(|(_, quad)| quad);
         let Some(trim) = trim else {
@@ -394,14 +394,13 @@ impl Host {
     }
 
     pub(super) fn layer_of_quads(&self, node: usize) -> Option<LayerId> {
-        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
         let own = self.boxes.quads[node].map(|(layer, _)| layer);
-        own.or_else(|| Some(trim.flatten()?.layer))
+        own.or_else(|| Some(self.boxes.decorations.get(node)?.layer))
     }
 
     pub(super) fn lowest_quad(&self, node: usize, layer: LayerId) -> Option<QuadId> {
-        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
-        let trim = trim.flatten().filter(|trim| trim.layer == layer);
+        let trim = self.boxes.decorations.get(node);
+        let trim = trim.filter(|trim| trim.layer == layer);
         let own = self.boxes.quads[node].filter(|(own, _)| *own == layer);
         let own = own.map(|(_, quad)| quad);
         let Some(trim) = trim else {
@@ -448,39 +447,78 @@ impl Host {
         quad
     }
 
-    pub(super) fn place_decoration(&self, scene: &mut Scene, node: usize, scale: f32) {
-        let Some(trim) = self.boxes.decorations.get(&node) else {
-            return;
-        };
-        let corner = self.panes.corner_of(trim.layer);
-        let rect = snap_from(corner, self.nodes.frames[node], scale);
-        let quads = &mut scene[trim.layer].quads;
-        for cast in &trim.casts {
-            let own = match cast.by {
-                CastBy::Box => (rect, self.boxes.styles[node].radii()),
-                CastBy::Hole => self.inside_of_border(node, rect),
-                CastBy::Shape => break,
-            };
-            let (rect, style) = cast.look(own);
-            quads.set_rect(cast.quad, rect);
-            quads.set_style(cast.quad, style);
+    pub(super) fn place_box(&self, scene: &mut Scene, node: usize, scale: f32) {
+        if self.nodes.noted[node]
+            && let Some(trim) = self.boxes.decorations.get(node)
+        {
+            self.place_decorated_box(scene, (node, trim), scale);
+        } else if let Some((layer, quad)) = self.boxes.quads[node] {
+            let rect = self.rect_in(layer, node, scale);
+            scene[layer].quads.set_rect(quad, rect);
         }
-        if let Some((quad, style)) = trim.border {
+    }
+
+    fn rect_in(&self, layer: LayerId, node: usize, scale: f32) -> Rect {
+        snap_from(self.panes.corner_of(layer), self.nodes.frames[node], scale)
+    }
+
+    fn place_decorated_box(
+        &self,
+        scene: &mut Scene,
+        (node, trim): (usize, &Decoration),
+        scale: f32,
+    ) {
+        let rect = self.rect_in(trim.layer, node, scale);
+        let quads = &mut scene[trim.layer].quads;
+        if let Some((_, quad)) = self.boxes.quads[node] {
             quads.set_rect(quad, rect);
-            quads.set_style(quad, style);
+        }
+        for cast in &trim.casts {
+            match cast.by {
+                CastBy::Box => {
+                    quads.set_rect(cast.quad, cast.outside_of(rect));
+                }
+                CastBy::Hole => {
+                    let (hole, radii) = self.inside_of_border(node, rect);
+                    quads.set_rect(cast.quad, hole);
+                    quads.set_style(cast.quad, cast.style(radii));
+                }
+                CastBy::Shape => break,
+            }
+        }
+        if let Some((quad, _)) = trim.border {
+            quads.set_rect(quad, rect);
         }
         for edge in &trim.edges {
             for (side, rect) in edge.sides.iter().zip(edge.boxes(rect, scale)) {
                 if let Some(quad) = *side {
                     quads.set_rect(quad, rect);
-                    quads.set_style(quad, QuadStyle::fill(edge.color));
                 }
             }
         }
     }
 
+    pub(super) fn repaint_decoration(&self, scene: &mut Scene, node: usize) {
+        let Some(trim) = self.boxes.decorations.get(node) else {
+            return;
+        };
+        let radii = self.boxes.styles[node].radii();
+        let quads = &mut scene[trim.layer].quads;
+        for cast in trim.casts_by(CastBy::Box) {
+            quads.set_style(cast.quad, cast.style(radii));
+        }
+        if let Some((quad, style)) = trim.border {
+            quads.set_style(quad, style);
+        }
+        for edge in &trim.edges {
+            for quad in edge.sides.into_iter().flatten() {
+                quads.set_style(quad, QuadStyle::fill(edge.color));
+            }
+        }
+    }
+
     pub(super) fn remove_decoration(&mut self, scene: &mut Scene, node: usize) {
-        let Some(mut trim) = self.boxes.decorations.remove(&node) else {
+        let Some(mut trim) = self.boxes.decorations.remove(node) else {
             return;
         };
         let layer = trim.layer;
@@ -506,7 +544,7 @@ impl Host {
         let next = gradient.style().with_radii(style.radii());
         let mut is_other = std::mem::replace(style, next) != next;
         if next.is_ramp()
-            && let Some(trim) = self.boxes.decorations.get_mut(&node)
+            && let Some(trim) = self.boxes.decorations.get_mut(node)
         {
             is_other |= trim.ramp.as_ref() != Some(&gradient);
             trim.ramp = Some(gradient);
@@ -517,7 +555,7 @@ impl Host {
     }
 
     pub(super) fn set_edge(&mut self, node: usize, at: usize, color: Rgba) {
-        let trim = self.boxes.decorations.get_mut(&node);
+        let trim = self.boxes.decorations.get_mut(node);
         if let Some(edge) = trim.and_then(|trim| trim.edges.get_mut(at))
             && edge.color != color
         {
@@ -527,7 +565,7 @@ impl Host {
     }
 
     pub(super) fn set_outer_border(&mut self, node: usize, color: Rgba) -> bool {
-        let trim = self.boxes.decorations.get_mut(&node);
+        let trim = self.boxes.decorations.get_mut(node);
         let Some((_, style)) = trim.and_then(|trim| trim.border.as_mut()) else {
             return false;
         };

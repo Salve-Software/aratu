@@ -49,7 +49,7 @@ impl Host {
         if !self.nodes.noted[node] {
             return own;
         }
-        let trim = self.boxes.decorations.get(&node);
+        let trim = self.boxes.decorations.get(node);
         trim.map_or(own, |trim| {
             trim.border_widths().fold(own, |widest, widths| Insets {
                 top: widest.top.max(widths.top),

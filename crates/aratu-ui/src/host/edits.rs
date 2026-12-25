@@ -62,6 +62,9 @@ impl Edits {
 
 impl Host {
     pub(super) fn forget_edits(&mut self, node: usize) {
+        if !self.edits.has_nodes {
+            return;
+        }
         let scopes = [&mut self.edits.scopes, &mut self.edits.own_scopes];
         let ended = scopes.into_iter().filter_map(|scopes| scopes.remove(&node));
         self.edits.ended.extend(ended);

@@ -30,13 +30,14 @@ pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
             + bytes(&host.nodes.reach)
             + bytes(&host.boxes.styles)
             + bytes(&host.boxes.quads)
+            + host.boxes.decorations.bytes()
             + host.labels.of_node.bytes()
             + host.pictures.of_node.bytes()
             + host.panes.of_node.bytes()
             + host.panes.moved.bytes()
             + bytes(&host.nodes.generations)
             + bytes(&host.nodes.sources)
-            + bytes(&host.drafts.states)
+            + host.drafts.bytes()
             + host.nodes.free.bytes();
         let labels = host.labels.all.iter().flatten();
         MemoryUse {

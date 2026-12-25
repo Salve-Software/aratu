@@ -85,12 +85,12 @@ impl Host {
         let rules = element.take_rules();
         self.set_node_layout(target, element.layout, rules);
         let (label, is_noted) = (self.labels.of_node.take(node), self.nodes.noted[node]);
-        let (state, rare) = self.read_own(node, element, field);
+        let state = self.read_own(node, element, field);
         self.nodes.noted[node] |= is_noted;
         if let Some(label) = label {
             self.rewrite_label(node, label);
         }
-        let mut rare = rare.map_or_else(RareParts::default, |rare| *rare);
+        let mut rare = self.drafts.take_rare(node).unwrap_or_default();
         let mut bindings = self.drafts.take_bindings_of(node);
         self.remove_handlers(node);
         if let Some(handlers) = rare.handlers.take() {
@@ -194,7 +194,8 @@ impl Host {
         words: Option<usize>,
     ) {
         let was_picture = self.drafts.is_picture(node);
-        drop(self.drafts.take(node));
+        self.drafts.take(node);
+        self.drafts.drop_rare(node);
         drop(self.drafts.take_bindings_of(node));
         self.free_label(node);
         let rules = element.take_rules();
@@ -206,8 +207,8 @@ impl Host {
             }
             self.nodes.tree.append(node, words);
         }
-        let (state, rare) = self.read_own(node, element, field);
-        self.drafts.describe_again(node, state, rare);
+        let state = self.read_own(node, element, field);
+        self.drafts.describe_again(node, state);
         if was_picture != self.drafts.is_picture(node) {
             self.float_children_or_not(node);
         }
@@ -438,7 +439,7 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) {
         let (trim, border) = (rare.decoration.take(), rare.outer_border.take());
-        let is_plain = trim.is_none() && !self.boxes.decorations.contains_key(&node);
+        let is_plain = trim.is_none() && !self.boxes.decorations.holds(node);
         if is_plain && has_box == self.boxes.quads[node].is_some() {
             return self.boxes.changed_styles.extend(has_box.then_some(node));
         }

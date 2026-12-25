@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 use aratu_layout::{Arrange, Style};
 use aratu_scene::{FreeSlots, QuadStyle, Rgba};
-use rustc_hash::FxHashMap;
 
 use super::bindings::{Binding, ColorOf, Pose};
 use super::boxes::BoxLook;
+use super::by_node::ByNode;
 use super::edits::poses::Stance;
 use super::nodes::NodeRef;
 use super::panes::BoxTransform;
@@ -25,6 +25,9 @@ use crate::element::media::Media;
 use crate::element::motion::MotionSpec;
 use crate::element::props::Prop;
 use crate::rich::Span;
+
+// Room for the parts of so many elements stays for the next ones.
+const SPARE_AFTER_MOUNT: usize = 16;
 
 thread_local! {
     static ABANDONED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
@@ -117,7 +120,6 @@ fn abandon(first: usize) {
 pub(super) struct DraftState {
     is_waiting: bool,
     pub(super) has_box: bool,
-    is_plain: bool,
     is_by_hand: bool,
 }
 
@@ -204,7 +206,7 @@ impl Element {
 #[derive(Default)]
 pub(super) struct Drafts {
     pub(super) states: Vec<DraftState>,
-    rare: FxHashMap<usize, Box<RareParts>>,
+    rare: ByNode<RareParts>,
     bindings: Vec<(usize, Binding)>,
     pub(super) promised: Vec<usize>,
 }
@@ -212,6 +214,17 @@ pub(super) struct Drafts {
 impl Drafts {
     pub(super) fn is_empty(&self) -> bool {
         !self.states.iter().any(|state| state.is_waiting)
+    }
+
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> usize {
+        self.states.capacity() * size_of::<DraftState>() + self.rare.bytes()
+    }
+
+    pub(super) fn truncate(&mut self, nodes: usize) {
+        self.states.truncate(nodes);
+        self.states.shrink_to_fit();
+        self.rare.truncate(nodes);
     }
 
     pub(super) fn is_waiting(&self, node: usize) -> bool {
@@ -235,18 +248,21 @@ impl Drafts {
     }
 
     pub(super) fn give_rare(&mut self, node: usize, rare: RareParts) {
-        self.rare.insert(node, Box::new(rare));
+        self.rare.insert(node, rare);
     }
 
     pub(super) fn rare(&self, node: usize) -> Option<&RareParts> {
-        let is_plain = self.states[node].is_plain;
-        let rare = (!is_plain).then(|| self.rare.get(&node)).flatten();
-        rare.map(|rare| &**rare)
+        self.rare.get(node)
     }
 
     fn rare_mut(&mut self, node: usize) -> &mut RareParts {
-        self.states[node].is_plain = false;
-        self.rare.entry(node).or_default()
+        self.rare.get_or_insert_with(node, RareParts::default)
+    }
+
+    pub(super) fn set_floating(&mut self, node: usize, floating: Option<Content>) {
+        if floating.is_some() || self.rare.holds(node) {
+            self.rare_mut(node).floating = floating;
+        }
     }
 
     pub(super) fn floats(&self, node: usize) -> bool {
@@ -259,8 +275,7 @@ impl Drafts {
     }
 
     pub(super) fn set_tint(&mut self, node: usize, color: Option<Rgba>) {
-        let is_plain = self.states[node].is_plain;
-        if let Some(rare) = self.rare.get_mut(&node).filter(|_| !is_plain) {
+        if let Some(rare) = self.rare.get_mut(node) {
             rare.set_tint(color);
         }
     }
@@ -346,23 +361,33 @@ impl Drafts {
     }
 
     pub(super) fn bind(&mut self, node: usize, binding: Option<Binding>) {
-        self.bindings.extend(binding.map(|binding| (node, binding)));
+        if let Some(binding) = binding {
+            self.bindings.push((node, binding));
+        }
     }
 
-    pub(super) fn take(&mut self, node: usize) -> (DraftState, Option<Box<RareParts>>) {
+    // Those with rare parts have them taken after this.
+    pub(super) fn take(&mut self, node: usize) -> DraftState {
         let state = self.states[node];
         self.states[node] = DraftState {
             is_by_hand: state.is_by_hand,
             ..DraftState::default()
         };
-        let rare = (!state.is_plain).then(|| self.rare.remove(&node)).flatten();
-        (state, rare)
+        state
+    }
+
+    pub(super) fn take_rare(&mut self, node: usize) -> Option<RareParts> {
+        self.rare.remove(node)
+    }
+
+    pub(super) fn drop_rare(&mut self, node: usize) {
+        if self.rare.holds(node) {
+            self.rare.remove(node);
+        }
     }
 
     pub(super) fn outer_line(&mut self, node: usize) -> Option<&mut QuadStyle> {
-        let is_plain = self.states[node].is_plain;
-        let rare = self.rare.get_mut(&node).filter(|_| !is_plain)?;
-        rare.outer_border.as_mut()
+        self.rare.get_mut(node)?.outer_border.as_mut()
     }
 
     pub(super) fn set_outer_line(&mut self, node: usize, line: QuadStyle) {
@@ -380,17 +405,11 @@ impl Drafts {
         own.map(|(_, binding)| binding).collect()
     }
 
-    pub(super) fn describe_again(
-        &mut self,
-        node: usize,
-        state: DraftState,
-        rare: Option<Box<RareParts>>,
-    ) {
+    pub(super) fn describe_again(&mut self, node: usize, state: DraftState) {
         self.states[node] = DraftState {
             is_by_hand: true,
             ..state
         };
-        self.rare.extend(rare.map(|rare| (node, rare)));
     }
 
     pub(super) fn swap_bindings(
@@ -409,7 +428,10 @@ impl Drafts {
         let states = &self.states;
         let is_mounted = |(node, _): &mut (usize, Binding)| !states[*node].is_waiting;
         let mounted = self.bindings.extract_if(.., is_mounted);
-        mounted.map(|(_, binding)| binding).collect()
+        let mounted = mounted.map(|(_, binding)| binding).collect();
+        self.bindings.shrink_to(SPARE_AFTER_MOUNT);
+        self.rare.shrink_to(SPARE_AFTER_MOUNT);
+        mounted
     }
 }
 
@@ -451,18 +473,17 @@ impl Host {
             tree.adopt(node, ends);
             (self.drafts.promised).retain(|promised| tree.parent(*promised).is_none());
         }
-        let (state, rare) = self.read_own(node, element, field);
-        self.drafts.states[node] = state;
-        self.drafts.rare.extend(rare.map(|rare| (node, rare)));
+        self.drafts.states[node] = self.read_own(node, element, field);
     }
 
-    // What an element says of itself, apart from its layout and its children.
+    // What an element says of itself, apart from its layout and its children. What few of them say
+    // is put among the rare parts.
     pub(super) fn read_own(
         &mut self,
         node: usize,
         element: &mut Element,
         field: Option<Box<FieldSpec>>,
-    ) -> (DraftState, Option<Box<RareParts>>) {
+    ) -> DraftState {
         let is_hit = field.is_some() || element.needs_hit_area();
         let floats = element.floats && !element.is_over_app;
         let floating = floats.then(|| element.content());
@@ -492,9 +513,8 @@ impl Host {
         }
         let text = element.text.take();
         let spans = text.and_then(|text| self.shape_label(node, text));
-        let is_plain = is_plain && spans.is_none();
-        let rare = (!is_plain).then(|| {
-            Box::new(RareParts {
+        if !is_plain || spans.is_some() {
+            let rare = RareParts {
                 is_over_app: element.is_over_app,
                 floating,
                 only_fades,
@@ -509,15 +529,14 @@ impl Host {
                 each: element.each.take(),
                 field,
                 spans,
-            })
-        });
-        let state = DraftState {
+            };
+            self.drafts.rare.insert(node, rare);
+        }
+        DraftState {
             is_waiting: true,
             has_box: look.has_box,
-            is_plain,
             is_by_hand: false,
-        };
-        (state, rare)
+        }
     }
 
     pub(super) fn restyle_draft(&mut self, node: usize, change: impl FnOnce(&mut Style)) {
@@ -555,7 +574,8 @@ impl Host {
     }
 
     pub(super) fn drop_draft(&mut self, node: usize) {
-        drop(self.drafts.take(node));
+        self.drafts.take(node);
+        self.drafts.drop_rare(node);
         self.free_label(node);
     }
 

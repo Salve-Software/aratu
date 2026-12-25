@@ -94,7 +94,8 @@ impl Host {
         }
         self.boxes.changed_styles = restyled;
         for node in std::mem::take(&mut self.boxes.changed_decorations) {
-            self.place_decoration(scene, node, scale);
+            self.repaint_decoration(scene, node);
+            self.place_box(scene, node, scale);
             self.place_native_view(scene, node, scale);
         }
         for at in 0..self.pictures.changed.len() {
@@ -185,12 +186,8 @@ impl Host {
             } else {
                 Reach::Itself
             };
-            if let Some((layer, quad)) = self.boxes.quads[node] {
-                let rect = snap_from(self.panes.corner_of(layer), frame, scale);
-                scene[layer].quads.set_rect(quad, rect);
-            }
+            self.place_box(scene, node, scale);
             if self.nodes.noted[node] {
-                self.place_decoration(scene, node, scale);
                 self.place_native_view(scene, node, scale);
                 self.floats.note_change(node);
             }

@@ -5,6 +5,7 @@ pub(crate) mod baking;
 mod bindings;
 mod box_stretch;
 mod boxes;
+pub(crate) mod by_node;
 mod carrying;
 mod clips;
 pub(crate) mod compact;
