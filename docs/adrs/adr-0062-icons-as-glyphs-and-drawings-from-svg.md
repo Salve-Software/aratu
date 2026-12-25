@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22, amended 2026-12-25
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -69,7 +69,9 @@ the box it covers, after its `Fit` and its round corners, so each texel is one p
 changes as that of a text does, and no pixel is sent or drawn anew. A small file is read in the
 frame that first shows it, as an icon is, and a large one on a worker thread. It stretches with a
 box that changes size on its way, for which a layer now stretches its glyphs as it does its
-pictures.
+pictures. The system gives each of its icons a size of its own beside a text, some wide and some
+narrow, and `size_beside_text` tells it (version 1.4): in boxes of those sizes all the icons of a
+bar have lines as thick as the others.
 
 **An SVG is also an image.** `image(...)` takes one as it takes a PNG, and paints it in its own
 colors on a worker thread, as large as its box in pixels. It is made anew for a larger box, where a
@@ -129,8 +131,8 @@ Reading an icon takes 4.2 µs and drawing it 4.8 µs, at 48 pixels on a MacBook 
 and 15 µs. A drawing in colors takes 6 and 17 µs at 96.
 
 An SF Symbol takes 0.13 to 0.37 ms on the same Mac, and 2.5 to 4.7 the first time that it is asked
-for. The first of all takes 48 ms, and 50 in the simulator of an iPhone, in which the system opens
-its icons.
+for. The system takes 33 µs to tell the size of one, which is asked once. The first of all takes 48
+ms, and 50 in the simulator of an iPhone, in which the system opens its icons.
 
 In a screen with 120 icons, of 20 drawings, all of them are there with the first frame, which takes
 0.36 ms and not 0.27. As pictures in colors they come a frame or two later. Another color for the

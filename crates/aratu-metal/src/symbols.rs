@@ -19,19 +19,32 @@ pub(crate) fn draw_symbol(
     font_size: f32,
     place: PlaceSymbol<'_>,
 ) -> Option<Vec<u8>> {
-    if !(1.0..=MAX_SIDE).contains(&font_size) {
-        return None;
-    }
-    let image = find_symbol(name, weight, font_size)?;
-    // SAFETY: both kinds of image tell their size, in points.
-    let size: CGSize = unsafe { msg_send![&*image, size] };
-    let (room, ends) = place([size.width, size.height].map(|side| side.max(1.0) as f32));
+    let (image, size) = symbol_beside(name, weight, font_size)?;
+    let (room, ends) = place(size.map(|side| side.max(1.0)));
     let room = room.map(|side| side as usize);
     let mut texels = vec![0_u8; room[0] * room[1] * 4];
     let context = context_over(&mut texels, room)?;
     draw_image(&image, rect_between(ends), &context);
     drop(context);
     Some(texels.chunks_exact(4).map(|texel| texel[3]).collect())
+}
+
+pub(crate) fn measure_symbol(name: &str, weight: u16, font_size: f32) -> Option<[f32; 2]> {
+    symbol_beside(name, weight, font_size).map(|(_, size)| size)
+}
+
+fn symbol_beside(
+    name: &str,
+    weight: u16,
+    font_size: f32,
+) -> Option<(Retained<AnyObject>, [f32; 2])> {
+    if !(1.0..=MAX_SIDE).contains(&font_size) {
+        return None;
+    }
+    let image = find_symbol(name, weight, font_size)?;
+    // SAFETY: both kinds of image tell their size, in points.
+    let size: CGSize = unsafe { msg_send![&*image, size] };
+    Some((image, [size.width, size.height].map(|side| side as f32)))
 }
 
 fn rect_between(ends: [[f32; 2]; 2]) -> CGRect {

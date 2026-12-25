@@ -300,6 +300,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
 | show an icon, yours or one of Apple's systems       | `icon`, `Icon::new`, `Icon::system`                  | `components`   |
 | show an image in one color                          | `image`, `tint`, `ImageSource::system`               |                |
+| show the system's icons in one scale, as in a bar   | `ImageSource::size_beside_text`                      |                |
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
 | draw a chart, a ring or a shape of your own         | `canvas`, `measure`                                  | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |

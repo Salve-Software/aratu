@@ -17,6 +17,7 @@ pub const PLATFORM: Platform = Platform {
     outline: None,
     paint: None,
     draw_symbol: None,
+    measure_symbol: None,
     emoji_metrics: None,
     find_design: Some(find_design),
     weight_axis: None,

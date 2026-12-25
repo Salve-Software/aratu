@@ -21,7 +21,7 @@ use objc2_core_graphics::{
 };
 
 use crate::breaks::{line_breaks, word_breaks};
-use crate::symbols::draw_symbol;
+use crate::symbols::{draw_symbol, measure_symbol};
 
 const SYSTEM_FONT: u32 = 2;
 const DEFAULT_ORIENTATION: u32 = 0;
@@ -41,6 +41,7 @@ pub const PLATFORM: Platform = Platform {
     outline: Some(glyph_outline),
     paint: Some(paint_glyph),
     draw_symbol: Some(draw_symbol),
+    measure_symbol: Some(measure_symbol),
     emoji_metrics: Some(emoji_metrics),
     find_design: Some(find_design),
     weight_axis: Some(weight_axis),

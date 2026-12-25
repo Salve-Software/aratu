@@ -271,6 +271,36 @@ fn an_icon_of_the_system_fits_in_its_box_in_black_or_in_its_tint() {
 
 #[cfg(target_vendor = "apple")]
 #[test]
+fn icons_of_the_system_in_boxes_of_their_size_are_in_one_scale() {
+    let lines_of = |name: &str| {
+        let icon = ImageSource::system(name).weight(Weight::BLACK);
+        let [width, height] = icon.size_beside_text(80.0).expect("an icon");
+        let scene = open(image(icon).size(width, height));
+        let style = glyphs(&scene)[0].1;
+        let [columns, rows] = [style.atlas[2], style.atlas[3]].map(usize::from);
+        let texels = coverage(&scene, &style);
+        let middle = &texels[rows / 2 * columns..][..columns];
+        let covered = middle.iter().filter(|texel| **texel > 128).count();
+        (width, covered)
+    };
+    let (square, wide) = (lines_of("square"), lines_of("rectangle"));
+    assert!(wide.0 > square.0 + 10.0, "{wide:?} and {square:?}");
+    assert!(
+        square.1 > 10 && square.1.abs_diff(wide.1) <= 2,
+        "{wide:?} and {square:?}"
+    );
+}
+
+#[test]
+fn only_icons_of_the_system_have_a_size_beside_a_text() {
+    let image = ImageSource::url("https://aratu.dev/crab.png");
+    assert_eq!(image.size_beside_text(20.0), None);
+    let icon = ImageSource::system("no.such.icon");
+    assert_eq!(icon.size_beside_text(20.0), None);
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
 fn an_icon_of_the_system_has_lines_as_heavy_as_asked() {
     let ink = |weight| {
         let icon = ImageSource::system("heart").weight(weight);

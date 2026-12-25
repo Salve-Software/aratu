@@ -1,5 +1,6 @@
 //! Images and native views.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -8,10 +9,18 @@ use aratu_layout::Axis;
 use aratu_scene::{Image, Rgba};
 use aratu_shell::NativeView;
 use aratu_text::Weight;
+use rustc_hash::FxHashMap;
 
 use super::props::{Fixed, IntoProp, Prop, PropBox, copied};
 use super::{Element, flex};
 use crate::canvas::Sketch;
+
+type SymbolSizes = FxHashMap<(Arc<str>, Weight, u32), Option<[f32; 2]>>;
+
+thread_local! {
+    // The system takes tens of microseconds to tell each.
+    static SYMBOL_SIZES: RefCell<SymbolSizes> = RefCell::default();
+}
 
 /// The source of an image. Elements with an equal source share the decoded image.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +53,20 @@ impl ImageSource {
             Self::System(name, _) => Self::System(name, weight),
             other => other,
         }
+    }
+
+    /// The size in points of an icon of the system beside a text of that size, for boxes that show
+    /// several in one scale. `None` for other images.
+    pub fn size_beside_text(&self, font_size: f32) -> Option<[f32; 2]> {
+        let Self::System(name, weight) = self else {
+            return None;
+        };
+        let measure = aratu_shell::text_platform().measure_symbol?;
+        let key = (Arc::clone(name), *weight, font_size.to_bits());
+        SYMBOL_SIZES.with_borrow_mut(|sizes| {
+            let size = sizes.entry(key);
+            *size.or_insert_with(|| measure(name, weight.0, font_size))
+        })
     }
 }
 

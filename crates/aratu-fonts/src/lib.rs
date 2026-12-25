@@ -61,6 +61,9 @@ pub type FindBreaks = fn(&str) -> Vec<usize>;
 /// function puts it. Returns how much of each pixel it covers, in rows from the top.
 pub type DrawSymbol = fn(&str, u16, f32, PlaceSymbol<'_>) -> Option<Vec<u8>>;
 
+/// Returns the size of an icon of the system by its name, beside a font of a weight and size.
+pub type MeasureSymbol = fn(&str, u16, f32) -> Option<[f32; 2]>;
+
 /// Returns how many pixels to draw an icon in, from its size, and the two corners it goes between.
 pub type PlaceSymbol<'a> = &'a mut dyn FnMut([f32; 2]) -> ([u32; 2], [[f32; 2]; 2]);
 
@@ -72,6 +75,7 @@ pub struct Platform {
     pub outline: Option<Outline>,
     pub paint: Option<Paint>,
     pub draw_symbol: Option<DrawSymbol>,
+    pub measure_symbol: Option<MeasureSymbol>,
     pub emoji_metrics: Option<EmojiMetrics>,
     pub find_design: Option<FindDesign>,
     pub installed_fonts: Option<fn() -> Vec<PathBuf>>,

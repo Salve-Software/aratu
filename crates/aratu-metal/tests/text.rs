@@ -406,6 +406,28 @@ fn an_icon_of_the_system_fills_its_square_and_is_heavier_in_bold() {
 }
 
 #[test]
+fn icons_of_the_system_have_a_size_of_their_own_beside_a_text() {
+    let measure = PLATFORM.measure_symbol.expect("SF Symbols");
+    let size = |name, weight, font_size| measure(name, weight, font_size).expect("an icon");
+    let [wide, tall] = size("magnifyingglass", 400, 18.0);
+    let [wider, taller] = size("person.2.fill", 400, 18.0);
+    assert!(wider > 1.3 * wide, "{wider} and {wide}");
+    assert!((14.0..24.0).contains(&tall) && (14.0..24.0).contains(&taller));
+    let [twice, _] = size("magnifyingglass", 400, 36.0);
+    assert!((twice / wide - 2.0).abs() < 0.1, "{twice} and {wide}");
+    let [light, heavy] = [300, 900].map(|weight| size("person.2.fill", weight, 100.0));
+    assert!(heavy[0] > light[0], "{heavy:?} and {light:?}");
+    let draw = PLATFORM.draw_symbol.expect("SF Symbols");
+    let mut drawn = [0.0; 2];
+    draw("person.2.fill", 900, 18.0, &mut |icon| {
+        drawn = icon;
+        ([1, 1], [[0.0; 2], [1.0; 2]])
+    });
+    assert_eq!(drawn, size("person.2.fill", 900, 18.0));
+    assert_eq!(measure("no.such.icon", 400, 18.0), None);
+}
+
+#[test]
 fn an_icon_of_the_system_is_stretched_and_cut_where_it_is_put() {
     let draw = PLATFORM.draw_symbol.expect("SF Symbols");
     let mut below = |_: [f32; 2]| ([80, 40], [[-40.0, 20.0], [40.0, 60.0]]);
