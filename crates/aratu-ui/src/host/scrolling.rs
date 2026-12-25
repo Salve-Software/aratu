@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use aratu_layout::Axis;
-use aratu_reactive::Signal;
+use aratu_reactive::{Signal, batch};
 use aratu_scene::Scene;
 use smallvec::SmallVec;
 
@@ -125,8 +125,15 @@ pub(super) fn publish_signals() -> bool {
         let sizes = host.changed_sizes();
         (host.changed_positions(), host.changed_pulls(), sizes, told)
     });
-    for (position, to) in &moved {
-        position.set(*to);
+    let publish_moved = || {
+        for (position, to) in &moved {
+            position.set(*to);
+        }
+    };
+    if moved.len() > 1 {
+        batch(publish_moved);
+    } else {
+        publish_moved();
     }
     for (pull, distance) in &pulled {
         pull.set(*distance);

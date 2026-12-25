@@ -8,7 +8,7 @@ use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Trac
 
 use super::flush::snap;
 use super::panes::Pane;
-use super::way::{BOTH_AXES, Way};
+use super::way::Way;
 use super::{Host, with};
 use crate::clock;
 
@@ -108,33 +108,41 @@ pub(super) fn place_thumb(
 }
 
 impl Host {
-    pub(super) fn renew_indicators(&mut self, scene: &mut Scene, pane: usize, color: Option<Rgba>) {
-        let Some(color) = color else {
-            return self.remove_indicators(scene, pane);
-        };
-        for axis in BOTH_AXES {
-            let Some(way) = self.panes[pane].way_along(axis) else {
-                continue;
-            };
-            if let Some(thumb) = &way.indicator {
-                thumb.recolor(scene, color);
-                continue;
-            }
-            let layer = self.insert_layer_over(scene, pane);
-            self.give_layer(layer, pane);
-            let thumb = Indicator::new(scene, layer, color);
-            if let Some(way) = self.panes[pane].way_along_mut(axis) {
-                way.indicator = Some(thumb);
-            }
-        }
+    pub(super) fn renew_indicators(
+        &mut self,
+        scene: &mut Scene,
+        pane: usize,
+        [color, across]: [Option<Rgba>; 2],
+    ) {
+        let axis = self.panes[pane].way.axis;
+        self.renew_indicator(scene, (pane, axis), color);
+        self.renew_indicator(scene, (pane, axis.other()), across);
     }
 
-    pub(super) fn remove_indicators(&mut self, scene: &mut Scene, pane: usize) {
-        for axis in BOTH_AXES {
-            let way = self.panes[pane].way_along_mut(axis);
-            if let Some(thumb) = way.and_then(|way| way.indicator.take()) {
-                self.remove_layer(scene, thumb.layer);
+    fn renew_indicator(
+        &mut self,
+        scene: &mut Scene,
+        (pane, axis): (usize, Axis),
+        color: Option<Rgba>,
+    ) {
+        let Some(way) = self.panes[pane].way_along_mut(axis) else {
+            return;
+        };
+        match (color, way.indicator.take()) {
+            (Some(color), Some(thumb)) => {
+                thumb.recolor(scene, color);
+                way.indicator = Some(thumb);
             }
+            (Some(color), None) => {
+                let layer = self.insert_layer_over(scene, pane);
+                self.give_layer(layer, pane);
+                let thumb = Indicator::new(scene, layer, color);
+                if let Some(way) = self.panes[pane].way_along_mut(axis) {
+                    way.indicator = Some(thumb);
+                }
+            }
+            (None, Some(thumb)) => self.remove_layer(scene, thumb.layer),
+            (None, None) => {}
         }
     }
 
@@ -164,10 +172,8 @@ impl Host {
 // Two of them leave the corner where they would meet.
 fn thumb_of(pane: &Pane, way: &Way, viewport: Rect) -> Rect {
     let [before, mut after] = way.content_insets;
-    if pane
-        .way_along(way.axis.other())
-        .is_some_and(|way| way.travel.is_any())
-    {
+    let shows = |other: &Way| other.travel.is_any() && other.indicator.is_some();
+    if pane.way_along(way.axis.other()).is_some_and(shows) {
         after += THUMB_WIDTH + THUMB_INSET;
     }
     let Rect { x, y, w, h } = viewport;

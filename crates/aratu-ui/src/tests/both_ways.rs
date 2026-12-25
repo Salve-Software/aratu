@@ -1,5 +1,6 @@
 //! Content that scrolls down and sideways at once.
 
+mod in_a_row;
 mod readers;
 mod rows;
 mod shown;
@@ -10,8 +11,8 @@ use aratu_scene::Scene;
 
 use crate::host::{baking, flush, scrolling, testing};
 use crate::{
-    Element, Headless, Insets, Rgba, Signal, column, fling, horizontal_scroll, mount, row, scroll,
-    signal, text,
+    Element, Headless, Insets, Rgba, Signal, column, effect, fling, horizontal_scroll, mount, row,
+    scroll, signal, text, untrack,
 };
 
 const VIEW: [f32; 2] = [300.0, 200.0];
@@ -31,6 +32,11 @@ fn table([columns, lines]: [usize; 2]) -> Element {
         row().shrink(0.0).background(RED).children(cells)
     };
     scroll().fill().both_ways().children((0..lines).map(line))
+}
+
+fn with_thumbs(content: Element, color: Rgba) -> Element {
+    let content = content.scroll_indicator(color);
+    content.scroll_indicator_across(color)
 }
 
 fn open(root: Element, at_first: [f64; 2]) -> (Headless, Places) {
@@ -110,6 +116,25 @@ fn one_way_ends_at_its_edge_while_the_other_goes_on() {
 }
 
 #[test]
+fn what_reads_both_places_hears_of_them_at_once() {
+    let (mut app, places) = open(table([10, 20]), [0.0, 0.0]);
+    let heard = signal(Vec::new());
+    effect(move || {
+        let at = now(places);
+        untrack(|| heard.update(|heard| heard.push(at)));
+    });
+    app.press([250.0, 150.0]);
+    app.move_finger([150.0, 50.0], 0.1);
+    let heard = heard.get();
+    assert!(heard.len() > 5, "{heard:?}");
+    let steps = heard.windows(2);
+    assert!(
+        { steps }.all(|step| step[1][0] > step[0][0] && step[1][1] > step[0][1]),
+        "{heard:?}"
+    );
+}
+
+#[test]
 fn content_pulled_past_a_corner_goes_back_to_it() {
     let (mut app, places) = open(table([10, 20]).overscroll(true), [0.0, 0.0]);
     app.press([50.0, 50.0]);
@@ -134,7 +159,7 @@ fn it_is_told_to_go_where_frames_would_take_it() {
         let mut scene = Scene::new();
         let (across, down) = (signal(at[0]), signal(at[1]));
         let table = table([10, 100]).position_across(across).position(down);
-        let table = table.overscroll(true).scroll_indicator(Rgba::BLACK);
+        let table = with_thumbs(table.overscroll(true), Rgba::BLACK);
         mount(&mut scene, table, VIEW[0], VIEW[1], 1.0);
         testing::drag_begin(&scene, 150.0, 100.0, 0.0);
         for step in 1..=5 {

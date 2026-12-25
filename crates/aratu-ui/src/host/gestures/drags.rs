@@ -440,14 +440,15 @@ impl Host {
     fn end_scroll(&mut self, pane: usize, drag: &Drag, [x, y]: [f32; 2], now: f64) -> DragEnd {
         let axis = self.panes[pane].way.axis;
         let across = self.panes[pane].across.as_ref().map(|way| way.axis);
-        let speed = axis.component(x, y);
-        let whole = across.map_or(speed.abs(), |_| x.hypot(y));
-        let goes_aside = across.is_some_and(|axis| {
+        let is_free = self.panes[pane].scrolls() == [true; 2];
+        let along = |axis: Axis| {
             let speed = axis.component(x, y);
-            self.release_at(pane, axis, [speed, whole], now)
-        });
+            [speed, if is_free { x.hypot(y) } else { speed.abs() }]
+        };
+        let goes_aside = across.is_some_and(|axis| self.release_at(pane, axis, along(axis), now));
+        let speed = axis.component(x, y);
         let shared = self.shared(pane, drag, SharedStep::Released { speed, now });
-        let goes_on = shared.is_some() || self.release_at(pane, axis, [speed, whole], now);
+        let goes_on = shared.is_some() || self.release_at(pane, axis, along(axis), now);
         DragEnd {
             is_scrolling: goes_on || goes_aside,
             panned: None,

@@ -9,7 +9,7 @@ use crate::{
     section_list, show, signal, span, text, text_area, variable_list,
 };
 
-pub(super) const SCROLLERS: usize = 10;
+pub(super) const SCROLLERS: usize = 12;
 
 const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 0, 0),
@@ -311,6 +311,7 @@ fn map(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
     scroll()
         .both_ways()
         .scroll_indicator(COLORS[3])
+        .scroll_indicator_across(COLORS[2])
         .height(60.0)
         .shrink(0.0)
         .gap(move || page.get().gap)
@@ -318,6 +319,28 @@ fn map(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
         .position(down)
         .position_across(across)
         .each(move || page.get().entries, |entry| *entry, line)
+}
+
+fn board(page: Signal<Page>, [across, down]: [Signal<f64>; 2]) -> Element {
+    let pile = |entry: u32| {
+        let below = row().height((entry % 5 * 25) as f32).shrink(0.0);
+        let words = text(format!("pile {entry}")).font_size(9.0).shrink(0.0);
+        column()
+            .background(COLORS[entry as usize % 4])
+            .transition(Transition::fade())
+            .child(below)
+            .child(words)
+    };
+    scroll()
+        .horizontal()
+        .both_ways()
+        .scroll_indicator_across(COLORS[3])
+        .height(60.0)
+        .gap(move || page.get().gap)
+        .content_insets(move || page.with(Page::insets_around))
+        .position(across)
+        .position_across(down)
+        .each(move || page.get().entries, |entry| *entry, pile)
 }
 
 fn table(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
@@ -425,7 +448,12 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
         .child(entries(page, scrolled[3]))
         .child(talk(page, scrolled[4], [near[0], near[1]]))
         .child(shelf(page, scrolled[5]))
-        .child(map(page, [scrolled[6], scrolled[7]]))
+        .child(
+            row()
+                .shrink(0.0)
+                .child(map(page, [scrolled[6], scrolled[7]]).flex(1.0))
+                .child(board(page, [scrolled[10], scrolled[11]]).flex(1.0)),
+        )
         .child(table(page, [scrolled[8], scrolled[9]]))
         .child(column().shrink(0.0).each(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),

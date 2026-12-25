@@ -214,12 +214,11 @@ impl Host {
         }
         self.show_children(scene, inside, node, bindings);
         if let Some(scroll) = scroll {
+            let colors = [scroll.indicator, scroll.indicator_across];
             if let Some(rows) = scroll.rows {
                 self.add_rows(scene, (inside, node), rows, bindings);
             }
-            if scroll.indicator.is_some() {
-                self.renew_indicators(scene, inside, scroll.indicator);
-            }
+            self.renew_indicators(scene, inside, colors);
         }
         if let Some(EachSpec { list }) = keyed {
             bindings.push(Binding::Each(inside, list));

@@ -103,6 +103,7 @@ impl Random {
             is_loud: self.below(4) == 0,
             fit: self.below(6).saturating_sub(3),
             bars: self.pick(&[0.0, 0.0, 9.0]),
+            is_sideways: self.below(4) == 0,
             goes_both_ways: self.below(2) == 0,
             scrolled: None,
             is_glass: self.below(8) == 0,

@@ -5,16 +5,16 @@ use std::time::Duration;
 use aratu_scene::{Layer, Rect, Scene};
 use aratu_shell::AccessAction;
 
-use super::{CELL, VIEW, cell, corner, now, open, swipe, table};
+use super::{CELL, VIEW, cell, corner, now, open, swipe, table, with_thumbs};
 use crate::host::{access, flush, scrolling, testing};
 use crate::{
     Element, Headless, Node, Rgba, column, element_ref, mount, row, scroll, signal, text_input,
 };
 
-const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+pub(super) const BLUE: Rgba = Rgba::rgb(0, 0, 255);
 
 // The one at the bottom first, then the one at the right.
-fn thumbs(scene: &Scene) -> Vec<&Layer> {
+pub(super) fn thumbs(scene: &Scene) -> Vec<&Layer> {
     let layers = scene.order().iter().map(|layer| &scene[*layer]);
     let is_thumb = |layer: &&Layer| layer.quads.styles().iter().any(|quad| quad.fill == BLUE);
     let mut thumbs: Vec<&Layer> = layers.filter(is_thumb).collect();
@@ -22,7 +22,7 @@ fn thumbs(scene: &Scene) -> Vec<&Layer> {
     thumbs
 }
 
-fn place(thumb: &Layer) -> Rect {
+pub(super) fn place(thumb: &Layer) -> Rect {
     let ([x, y], rect) = (thumb.offset(), thumb.quads.rects()[0]);
     rect.at(rect.x + x, rect.y + y)
 }
@@ -50,7 +50,7 @@ fn nothing_is_placed_or_written_again_while_it_scrolls() {
 
 #[test]
 fn it_has_an_indicator_for_each_way_and_they_do_not_meet() {
-    let (mut app, places) = open(table([10, 20]).scroll_indicator(BLUE), [0.0, 0.0]);
+    let (mut app, places) = open(with_thumbs(table([10, 20]), BLUE), [0.0, 0.0]);
     let places_of =
         |app: &Headless| -> Vec<Rect> { thumbs(app.scene()).into_iter().map(place).collect() };
     let ends = |rect: Rect| [rect.x + rect.w, rect.y + rect.h];
@@ -71,11 +71,29 @@ fn it_has_an_indicator_for_each_way_and_they_do_not_meet() {
 }
 
 #[test]
+fn an_indicator_alone_goes_as_far_as_the_corner() {
+    let end_of = |table: Element| {
+        let (app, _) = open(table, [700.0, 600.0]);
+        let [thumb] = thumbs(app.scene())[..] else {
+            panic!("the other way has none");
+        };
+        let shown = place(thumb);
+        [shown.x + shown.w, shown.y + shown.h]
+    };
+    let table = || table([10, 20]);
+    assert_eq!(end_of(table().scroll_indicator(BLUE)), [298.0, 198.0]);
+    assert_eq!(
+        end_of(table().scroll_indicator_across(BLUE)),
+        [298.0, 198.0]
+    );
+}
+
+#[test]
 fn only_the_indicator_of_the_way_it_went_shows() {
     let mut scene = Scene::new();
     let (across, down) = (signal(0.0), signal(0.0));
     let table = table([10, 20]).position_across(across).position(down);
-    let table = table.scroll_indicator(BLUE);
+    let table = with_thumbs(table, BLUE);
     mount(&mut scene, table, VIEW[0], VIEW[1], 1.0);
     testing::fade_thumbs_after(&mut scene, Duration::from_secs(2));
     let shows = |scene: &Scene| -> Vec<bool> {
@@ -169,7 +187,7 @@ fn it_may_stop_going_sideways_and_begin_again() {
         column().fill().reference(all)
     });
     let look = |goes_both_ways: bool| -> Element {
-        let list = scroll().size(200.0, 100.0).scroll_indicator(BLUE);
+        let list = with_thumbs(scroll().size(200.0, 100.0), BLUE);
         if goes_both_ways {
             list.both_ways()
         } else {

@@ -408,14 +408,14 @@ impl Host {
         };
         let has_turned = self.panes[pane].way.axis != spec.axis;
         if has_turned || self.panes[pane].across.is_some() != spec.goes_both_ways {
-            self.remove_indicators(scene, pane);
+            self.renew_indicators(scene, pane, [None; 2]);
         }
         if has_turned {
             self.panes[pane].way.scrolled = self.panes[pane].way.travel.least;
             self.panes[pane].across = None;
         }
         self.set_scroll(pane, &mut spec, bindings);
-        self.renew_indicators(scene, pane, spec.indicator);
+        self.renew_indicators(scene, pane, [spec.indicator, spec.indicator_across]);
         if let Some(rows) = spec.rows.take() {
             self.renew_rows(pane, rows, bindings);
         }

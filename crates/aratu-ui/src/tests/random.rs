@@ -234,7 +234,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "scroll"
         }
         14 | 15 => {
-            let list = random.pick(&[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+            let list = 1 + random.below(SCROLLERS as u32 - 1) as usize;
             let far = if list < 6 { 4_000 } else { 400 };
             page.scrolled[list] += f64::from(random.below(far)) - f64::from(far) * 0.3;
             "scroll rows"

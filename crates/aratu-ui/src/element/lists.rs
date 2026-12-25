@@ -44,6 +44,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) sticks_to_end: bool,
     pub(crate) keyboard_dismiss: KeyboardDismiss,
     pub(crate) indicator: Option<Rgba>,
+    pub(crate) indicator_across: Option<Rgba>,
     pub(crate) position: Option<Signal<f64>>,
     pub(crate) position_across: Option<Signal<f64>>,
     pub(crate) watches: Vec<EdgeWatch>,
@@ -72,6 +73,7 @@ impl ScrollSpec {
             sticks_to_end: false,
             keyboard_dismiss: KeyboardDismiss::Never,
             indicator: None,
+            indicator_across: None,
             position: None,
             position_across: None,
             watches: Vec::new(),
@@ -245,18 +247,25 @@ impl Element {
     pub fn horizontal(mut self) -> Self {
         let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
         if let Some(scroll) = scroll {
-            (scroll.axis, scroll.goes_both_ways) = (Axis::Horizontal, false);
+            scroll.axis = Axis::Horizontal;
+            scroll.goes_both_ways &= scroll.rows.is_none();
+            let scrolls = if scroll.goes_both_ways {
+                Scrolls::BothWays
+            } else {
+                Scrolls::Horizontally
+            };
             self.layout.direction = Axis::Horizontal;
-            self.layout.scrolls = Scrolls::Horizontally;
+            self.layout.scrolls = scrolls;
         }
         self
     }
 
-    /// Scrolls sideways too, as a table or a map does. What is in it is as wide as the widest of it wants
-    /// to be, and at least as the element. It does nothing after `horizontal`.
+    /// Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall
+    /// as the tallest if it is `horizontal`. It does nothing on a horizontal list.
     pub fn both_ways(mut self) -> Self {
         let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
-        if let Some(scroll) = scroll.filter(|scroll| scroll.axis == Axis::Vertical) {
+        let may = |scroll: &ScrollSpec| scroll.axis == Axis::Vertical || scroll.rows.is_none();
+        if let Some(scroll) = scroll.filter(|scroll| may(scroll)) {
             scroll.goes_both_ways = true;
             self.layout.scrolls = Scrolls::BothWays;
         }
@@ -303,6 +312,14 @@ impl Element {
     pub fn scroll_indicator(mut self, color: Rgba) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.indicator = Some(color);
+        }
+        self
+    }
+
+    /// Shows one for the other way of a `both_ways`, while its content goes that way.
+    pub fn scroll_indicator_across(mut self, color: Rgba) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.indicator_across = Some(color);
         }
         self
     }
@@ -367,7 +384,8 @@ impl Element {
         self
     }
 
-    /// Binds how far sideways the content of a `both_ways` is, as `position` does with the other way.
+    /// Binds how far the content of a `both_ways` is the other way: sideways, or down if it is
+    /// `horizontal`.
     pub fn position_across(mut self, position: Signal<f64>) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.position_across = Some(position);

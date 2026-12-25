@@ -532,7 +532,7 @@ impl Host {
             self.close_pane(scene, overlay);
         }
         self.stop_waiting(pane);
-        self.remove_indicators(scene, pane);
+        self.renew_indicators(scene, pane, [None; 2]);
         let layers = std::mem::take(&mut self.panes[pane].layers);
         let stretched = self.panes[pane].stretched_layers();
         self.panes[pane].stretch = None;

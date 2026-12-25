@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
-use aratu_layout::{Align, Length, Side};
+use aratu_layout::{Align, Axis, Length, Side};
 use aratu_scene::{Image, Rect};
 
 use crate::arrange::Arrange;
@@ -71,6 +71,7 @@ pub(super) struct Look {
     pub(super) is_loud: bool,
     pub(super) fit: usize,
     pub(super) bars: f32,
+    pub(super) is_sideways: bool,
     pub(super) goes_both_ways: bool,
     pub(super) scrolled: Option<[f64; 2]>,
     pub(super) is_glass: bool,
@@ -128,6 +129,7 @@ impl fmt::Debug for Look {
             (self.is_tapped, " tapped"),
             (self.is_loud, " loud"),
             (self.fit > 0, " with room around it"),
+            (self.is_sideways, " sideways"),
             (self.goes_both_ways, " both ways"),
             (self.is_glass, " glass"),
             (self.clips, " clips"),
@@ -212,7 +214,12 @@ impl Look {
             return element;
         };
         let [across, down] = places.map(|at| signal(if at == 0.0 { NEARLY_ZERO } else { at }));
-        element.position(down).position_across(across)
+        let is_sideways = (element.scroll.as_ref()).is_some_and(|it| it.axis == Axis::Horizontal);
+        if is_sideways {
+            element.position(across).position_across(down)
+        } else {
+            element.position(down).position_across(across)
+        }
     }
 
     pub(super) fn lay_out(&self, mut element: Element) -> Element {
@@ -273,6 +280,9 @@ impl Plan {
             Kind::Column => self.look.arrange(column()),
             Kind::Scroll => {
                 let mut scroll = scroll().height(60.0);
+                if self.look.is_sideways {
+                    scroll = scroll.horizontal();
+                }
                 if self.look.goes_both_ways {
                     scroll = scroll.both_ways();
                 }
