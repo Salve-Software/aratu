@@ -29,18 +29,17 @@ pub(crate) fn draw_symbol(
     let room = room.map(|side| side as usize);
     let mut texels = vec![0_u8; room[0] * room[1] * 4];
     let context = context_over(&mut texels, room)?;
-    draw_image(&image, from_below(ends, room[1]), &context);
+    draw_image(&image, rect_between(ends), &context);
     drop(context);
     Some(texels.chunks_exact(4).map(|texel| texel[3]).collect())
 }
 
-// The rows of a context go up.
-fn from_below(ends: [[f32; 2]; 2], rows: usize) -> CGRect {
+fn rect_between(ends: [[f32; 2]; 2]) -> CGRect {
     let [low, high] = ends.map(|corner| corner.map(f64::from));
     CGRect {
         origin: CGPoint {
             x: low[0],
-            y: rows as f64 - high[1],
+            y: low[1],
         },
         size: CGSize {
             width: high[0] - low[0],
@@ -91,8 +90,11 @@ fn find_symbol(name: &str, weight: u16, side: f32) -> Option<Retained<AnyObject>
     }
 }
 
+// AppKit draws with y up.
 #[cfg(target_os = "macos")]
-fn draw_image(image: &AnyObject, place: CGRect, context: &CGContext) {
+fn draw_image(image: &AnyObject, mut place: CGRect, context: &CGContext) {
+    let rows = objc2_core_graphics::CGBitmapContextGetHeight(Some(context));
+    place.origin.y = rows as f64 - place.origin.y - place.size.height;
     let class = class!(NSGraphicsContext);
     // SAFETY: the messages have the types that AppKit declares, and the context before is put back.
     unsafe {
