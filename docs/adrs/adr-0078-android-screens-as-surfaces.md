@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23, amended 2026-12-25
-**Version:** 1.7
+**Version:** 1.8
 
 ---
 
@@ -71,7 +71,14 @@ led a group leads until the app rests, and past 100 groups the rest is drawn in 
 **The compositor scales, too** (version 1.2). A layer that a track takes to another size, as a card
 that comes or a button that is pressed, is drawn once, in the larger of the two, and shown smaller,
 with its edges on whole pixels all the way. Back in its own size, or at rest in another, it is drawn
-in that. What an app scales frame by frame, with two fingers, is drawn in each frame.
+in that.
+
+**It scales what the app scales, too** (version 1.8), as a page that shrinks with a finger or a
+photo between two. Its end is not known, so it is shown as it was drawn until it is 15% larger than
+that, or half as large, and is then drawn for the size it has. What gets smaller and has more to
+show, as a photo that is let out again, is drawn 15% smaller than it is, with what comes in sight
+until it gets there. So each time it takes one window. The first step may be the only one: from 3%
+on it is drawn for its size at once. Once the app stopped for 100 ms all of it is drawn as it is.
 
 **Another thread draws the tiles that are about to come in sight** (version 1.6), and what changed
 out of sight in one that shows. It is lent one tile at a time, with a snapshot of the scene that
@@ -186,6 +193,10 @@ surfaces of an hour before, with 3 repetitions:
   frames.
 - **A sheet that a finger drags up**, from 1,050 to 2,100 pixels in 0.7 s: 20 new buffers instead of
   55, and 2 frames of more than 4 ms instead of 8 (medians of 4 drags of each, interleaved).
+- **A page that shrinks with a finger** to 88% in 30 frames, with corners that grow to 18 points:
+  2.5 windows drawn in all, from 19.6 before version 1.8, and none without the corners, from 26.3.
+  One of 200 boxes that two fingers zoom to three times its size and back: 7 windows in 30 frames,
+  from 30 (counted in memory).
 - **The first frame of a page** that a tap of 80 ms opens or closes takes 6 ms, from 9 when its
   buffers were made in it (medians of 6, one build after the other).
 - **There are two ways to draw on Android.** 2,000 random scenes and 1,200 random uses of an app
