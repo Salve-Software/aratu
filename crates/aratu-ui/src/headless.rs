@@ -275,6 +275,24 @@ impl Headless {
         Some(state.text.get(from..to)?.to_owned())
     }
 
+    /// Writes `text` in the focused field as the input method of a phone, which may still change it
+    /// with the next `compose`. It is there for good once something else happens.
+    pub fn compose(&mut self, text: &str) {
+        let Some(input) = text_input::text_input() else {
+            return;
+        };
+        let mut state = input.state;
+        let selected = state.anchor.min(state.cursor)..state.anchor.max(state.cursor);
+        let over = state.composing.take().unwrap_or(selected);
+        let written = over.start..over.start + text.len();
+        state.text.replace_range(over, text);
+        state.anchor = written.end;
+        state.cursor = written.end;
+        state.composing = Some(written);
+        text_input::restore(state);
+        self.flush();
+    }
+
     /// Types into the focused field.
     pub fn type_text(&mut self, text: &str) {
         text_input::type_text(text);
