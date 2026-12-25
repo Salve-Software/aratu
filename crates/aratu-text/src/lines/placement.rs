@@ -59,8 +59,7 @@ impl Lines {
     ) {
         let size = self.size;
         let row = &self.rows[index];
-        let top = index as f32 * row_box.height;
-        let baseline = ((top + row_box.baseline) * scale).round() as i32;
+        let baseline = row_box.baseline_in_pixels(index, self.rows.len(), scale);
         let mut x = self.row_left(row, across);
         for run in &shaped.runs {
             let glyphs = &shaped.glyphs[run.glyphs.clone()];

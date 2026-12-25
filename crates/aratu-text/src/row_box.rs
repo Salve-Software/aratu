@@ -32,6 +32,7 @@ impl Reach {
 pub(crate) struct RowBox {
     pub height: f32,
     pub baseline: f32,
+    pub snaps_to_last: bool,
 }
 
 impl RowBox {
@@ -55,7 +56,21 @@ impl RowBox {
         Self {
             height,
             baseline: extra * style.line_align.part_before() + ascent,
+            snaps_to_last: style.snaps_to_last_line,
         }
+    }
+
+    pub(crate) fn baseline_in_pixels(&self, row: usize, rows: usize, scale: f32) -> i32 {
+        let nearest_of = |row: usize| {
+            let baseline = row as f32 * self.height + self.baseline;
+            (baseline * scale).round() as i32
+        };
+        if !self.snaps_to_last {
+            return nearest_of(row);
+        }
+        let last = rows - 1;
+        let to_last = (last - row) as f32 * self.height * scale / LESS_ROUNDING_ERROR;
+        nearest_of(last) - to_last.floor() as i32
     }
 }
 

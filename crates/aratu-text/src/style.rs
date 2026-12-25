@@ -52,6 +52,8 @@ pub struct TextStyle {
     pub align: Align,
     pub line_align: Align,
     pub vertical_align: Align,
+    /// Keeps rows whole pixels above the last one, as `UILabel` does, not each at its nearest pixel.
+    pub snaps_to_last_line: bool,
     pub max_lines: Option<u32>,
     pub letter_spacing: f32,
     pub tabular: bool,
@@ -69,6 +71,7 @@ impl TextStyle {
             align: Align::Start,
             line_align: Align::Center,
             vertical_align: Align::Start,
+            snaps_to_last_line: false,
             max_lines: None,
             letter_spacing: 0.0,
             tabular: false,

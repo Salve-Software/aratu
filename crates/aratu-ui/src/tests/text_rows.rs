@@ -85,6 +85,18 @@ fn a_text_stands_where_it_is_asked_to_in_a_taller_element() {
 }
 
 #[test]
+fn lines_that_snap_to_the_last_one_are_whole_pixels_apart_from_it() {
+    let lines = || text(["H"; 9].join("\n")).font_size(16.0).line_height(20.3);
+    let tops = |lines: Element| tops_of_letters(|| column().fill().child(lines));
+    let (plain, snapped) = (tops(lines()), tops(lines().snap_lines_to_last()));
+    assert_eq!(snapped[8], plain[8]);
+    let above = snapped.iter().rev().map(|top| snapped[8] - top);
+    let whole = (0..9).map(|line| (line as f32 * 40.6).floor() / 2.0);
+    assert!(above.eq(whole), "{snapped:?}");
+    assert_ne!(snapped, plain);
+}
+
+#[test]
 fn letters_in_the_middle_of_an_element_stay_on_the_baseline_of_their_row() {
     let line = || {
         let tall = letter(TextAlign::Center).height(60.0);

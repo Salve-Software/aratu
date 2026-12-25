@@ -5,9 +5,21 @@ use aratu_scene::{Rgba, Scene};
 
 use super::families::georgia;
 use super::{STYLE, inks_at, with_every_font};
+use crate::row_box::RowBox;
 use crate::{Align, Span, TextStyle, TextSystem};
 
 const PHONE_SCALE: f32 = 2.625;
+const HEIGHT_ON_IOS: f32 = 1.193_359_4;
+const DESCENT_ON_IOS: f32 = 0.241_210_94;
+const BASELINES_OF_UILABEL: [(f32, Option<f32>, [i32; 5]); 7] = [
+    (11.0, None, [32, 71, 111, 150, 189]),
+    (12.0, Some(16.44), [41, 91, 140, 189, 238]),
+    (13.0, Some(17.81), [45, 98, 152, 205, 258]),
+    (17.0, None, [49, 110, 171, 232, 292]),
+    (17.0, Some(26.0), [66, 144, 222, 300, 378]),
+    (20.0, None, [58, 130, 201, 273, 344]),
+    (34.0, None, [98, 219, 341, 463, 584]),
+];
 
 fn in_whole_pixels() -> TextSystem {
     let mut system = TextSystem::new().with_platform(Platform {
@@ -145,6 +157,37 @@ fn letters_stand_where_they_are_asked_to_in_a_taller_row() {
         let wanted = natural.baseline() + part * extra;
         assert!(close_to(baseline(align), wanted), "{align:?}");
     }
+}
+
+#[test]
+fn rows_that_snap_to_the_last_one_are_in_the_pixels_of_a_label() {
+    for (size, line_height, baselines) in BASELINES_OF_UILABEL {
+        let height = line_height.unwrap_or(size * HEIGHT_ON_IOS);
+        let row_box = RowBox {
+            height,
+            baseline: height - size * DESCENT_ON_IOS,
+            snaps_to_last: true,
+        };
+        let own = [0, 1, 2, 3, 4].map(|row| row_box.baseline_in_pixels(row, 5, 3.0));
+        assert_eq!(own, baselines, "at {size}");
+    }
+}
+
+#[test]
+fn rows_stay_in_their_pixels_as_others_come_after_them() {
+    let row_box = RowBox {
+        height: 11.0 * HEIGHT_ON_IOS,
+        baseline: 10.474,
+        snaps_to_last: false,
+    };
+    let snapped = RowBox {
+        snaps_to_last: true,
+        ..row_box
+    };
+    let first_in =
+        |row_box: RowBox| [1, 2, 3, 9].map(|rows| row_box.baseline_in_pixels(0, rows, 3.0));
+    assert_eq!(first_in(row_box), [31; 4]);
+    assert_eq!(first_in(snapped), [31, 32, 32, 31]);
 }
 
 #[test]

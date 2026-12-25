@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -41,6 +41,10 @@ puts it all above them, and so does `line_align(TextAlign::End)`. In an element 
 its rows they start at the top, as in a `TextView`. `text_align_vertical` puts them in the middle,
 as in a `UILabel`, or at the end.
 
+**Each row is at its nearest pixel, and stays there as others come after it.** A `UILabel` counts
+from the bottom: its last row goes to the nearest pixel, and those above are whole pixels from it.
+`snap_lines_to_last` asks for that, for a screen that has to have the pixels of one in UIKit.
+
 `display_scale()` tells an app how many pixels a point has, for what it wants to round by itself.
 
 ## Alternatives Considered
@@ -54,8 +58,9 @@ as in a `UILabel`, or at the end.
   and not divided for.
 - **To ask the system**, with `CTFontGetAscent` or `Paint.getFontMetricsInt`. The tables of the font
   say the same, and need no call for each style.
-- **The pixels in which `UILabel` puts the baselines of several rows**, which it counts from the
-  bottom. All of them may move by one when a row is added at the end.
+- **To count from the last row in every text**, as `UILabel` does. The rows of a text that grows, as
+  an answer that arrives in parts, would move by a pixel and back, and all of them would be drawn
+  again.
 
 ## Consequences
 
@@ -63,7 +68,10 @@ as in a `UILabel`, or at the end.
   and its three other designs from 10 to 34 points, with one to ten rows, and 165 of 165 on Android
   17, for Roboto, two of its weights, the serif and the monospaced font, with one, two and five
   rows. The baseline of a single row is in the same pixel as that of a `UILabel` in 33 of 33 sizes
-  and faces, and those of several rows are up to one pixel away.
+  and faces, and those of several rows are up to one pixel away. With `snap_lines_to_last` all rows
+  are in the same pixels in 679 of 710 texts, of one to five rows in boxes up to 2 points taller,
+  where they are in 467 without it. In the other 31 there is half a pixel to round, and it goes the
+  other way.
 - The same text is not as tall on each system, and not in the simulator of a phone and on the Mac,
   whose San Francisco is 1.1777 times the size. A test that wants a number writes the `line_height`.
 - On Android a paragraph with one word in Japanese has all of its rows taller. In other scripts a

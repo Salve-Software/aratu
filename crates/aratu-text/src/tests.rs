@@ -36,6 +36,7 @@ const STYLE: TextStyle = TextStyle {
     align: Align::Start,
     line_align: Align::Center,
     vertical_align: Align::Start,
+    snaps_to_last_line: false,
     max_lines: None,
     letter_spacing: 0.0,
     tabular: false,
