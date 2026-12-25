@@ -1,7 +1,7 @@
 use std::ffi::CString;
 use std::sync::Arc;
 
-use aratu_render::{LayerConstants, Shader};
+use aratu_render::{Blend, LayerConstants, Shader};
 use ash::vk;
 
 use crate::gpu::{Device, Error};
@@ -117,6 +117,7 @@ const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.spv"));
 
 pub(crate) struct Pipelines {
     device: Arc<Device>,
+    pub(crate) pass: RenderPass,
     pub(crate) sampler: vk::Sampler,
     pub(crate) image: vk::DescriptorSetLayout,
     pub(crate) columns: vk::DescriptorSetLayout,
@@ -126,8 +127,10 @@ pub(crate) struct Pipelines {
 
 impl Pipelines {
     pub(crate) fn new(device: &Arc<Device>, format: vk::Format) -> Result<Self, Error> {
+        let drawn = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
         let mut pipelines = Self {
             device: Arc::clone(device),
+            pass: RenderPass::new(device, format, drawn)?,
             sampler: vk::Sampler::null(),
             image: vk::DescriptorSetLayout::null(),
             columns: vk::DescriptorSetLayout::null(),
@@ -183,8 +186,7 @@ impl Pipelines {
             .push_constant_ranges(&constants);
         // SAFETY: the layouts of the sets were just made on this device.
         pipelines.layout = unsafe { handle.create_pipeline_layout(&info, None)? };
-        let layout = vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL;
-        pipelines.make(&RenderPass::new(device, format, layout)?)?;
+        pipelines.make()?;
         Ok(pipelines)
     }
 
@@ -192,7 +194,7 @@ impl Pipelines {
         self.made[shader as usize]
     }
 
-    fn make(&mut self, pass: &RenderPass) -> Result<(), Error> {
+    fn make(&mut self) -> Result<(), Error> {
         let cache = PipelineCache::new(&self.device)?;
         let module = ShaderModule::new(&self.device, SPIRV)?;
         let names = Shader::ALL.map(|shader| {
@@ -222,13 +224,12 @@ impl Pipelines {
             .line_width(1.0);
         let samples = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(vk::SampleCountFlags::TYPE_1);
-        let blends = [false, true].map(|takes_away| {
-            let own = if takes_away {
-                vk::BlendFactor::ZERO
-            } else {
-                vk::BlendFactor::ONE
+        let blends = [Blend::Over, Blend::Erase, Blend::Keep].map(|blend| {
+            let (own, below) = match blend {
+                Blend::Over => (vk::BlendFactor::ONE, vk::BlendFactor::ONE_MINUS_SRC_ALPHA),
+                Blend::Erase => (vk::BlendFactor::ZERO, vk::BlendFactor::ONE_MINUS_SRC_ALPHA),
+                Blend::Keep => (vk::BlendFactor::ZERO, vk::BlendFactor::SRC_ALPHA),
             };
-            let below = vk::BlendFactor::ONE_MINUS_SRC_ALPHA;
             [vk::PipelineColorBlendAttachmentState::default()
                 .blend_enable(true)
                 .src_color_blend_factor(own)
@@ -252,10 +253,10 @@ impl Pipelines {
                 .viewport_state(&viewport)
                 .rasterization_state(&raster)
                 .multisample_state(&samples)
-                .color_blend_state(&blends[usize::from(shader.erases())])
+                .color_blend_state(&blends[shader.blend() as usize])
                 .dynamic_state(&dynamic)
                 .layout(self.layout)
-                .render_pass(pass.handle)
+                .render_pass(self.pass.handle)
         });
         let device = &self.device.handle;
         // SAFETY: what `infos` point at outlives the call, and matches the shaders' interfaces.

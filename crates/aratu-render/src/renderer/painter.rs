@@ -2,14 +2,26 @@
 
 use std::ops::Range;
 
-use aratu_scene::NativeViewFrame;
+use aratu_scene::{NativeViewFrame, Placement};
 
+use super::masks::{Canvas, Step};
 use super::{DrawnLayer, StoreSpan, Textures};
+use crate::gpu::Sight;
 use crate::{Gpu, LayerConstants, Pass, Shader, Viewport, draw_calls};
+
+pub(super) struct Drawn<'a, G: Gpu> {
+    pub(super) layers: &'a mut [DrawnLayer<G::Columns>],
+    pub(super) textures: &'a mut Textures<G::Texture>,
+    pub(super) holes: &'a [u32],
+    pub(super) masked: Vec<([u32; 4], Canvas<G::Texture>)>,
+    pub(super) frame: u64,
+    pub(super) draw_calls: u32,
+}
 
 pub(super) struct LayerPainter<'a, G: Gpu, P> {
     pass: &'a mut P,
     viewport: Viewport,
+    sight: Sight,
     clip: [u32; 4],
     in_corners: bool,
     shader: Option<Shader>,
@@ -18,12 +30,21 @@ pub(super) struct LayerPainter<'a, G: Gpu, P> {
     pub(super) draw_calls: u32,
 }
 
+fn within([x, y, width, height]: [u32; 4], other: [u32; 4]) -> Option<[u32; 4]> {
+    let [left, top] = [x.max(other[0]), y.max(other[1])];
+    let right = (x + width).min(other[0] + other[2]);
+    let bottom = (y + height).min(other[1] + other[3]);
+    (right > left && bottom > top).then(|| [left, top, right - left, bottom - top])
+}
+
 impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
-    pub(super) fn new(pass: &'a mut P, viewport: Viewport) -> Self {
+    pub(super) fn new(pass: &'a mut P, viewport: Viewport, sight: Sight) -> Self {
+        let [width, height] = sight.size;
         Self {
             pass,
             viewport,
-            clip: [0, 0, viewport.width, viewport.height],
+            sight,
+            clip: [0, 0, width, height],
             in_corners: false,
             shader: None,
             columns: std::ptr::null(),
@@ -32,28 +53,82 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         }
     }
 
-    pub(super) fn draw_layer(
+    pub(super) fn draw(
+        &mut self,
+        steps: impl IntoIterator<Item = Step>,
+        drawn: &mut Drawn<'_, G>,
+        first_slot: u32,
+    ) {
+        let mut from = first_slot;
+        for step in steps {
+            match step {
+                Step::Layer(index) => {
+                    let layer = &mut drawn.layers[index as usize];
+                    let from = std::mem::take(&mut from);
+                    self.draw_layer(layer, drawn.textures, from, drawn.frame);
+                    self.cut_hole(layer, drawn.holes);
+                }
+                Step::Masked(at) => {
+                    let (area, canvas) = &drawn.masked[at];
+                    self.draw_canvas(&canvas.texture, *area, Shader::Canvas);
+                }
+            }
+        }
+    }
+
+    fn clip_to(&mut self, clip: [u32; 4]) {
+        let [x, y, ..] = self.sight.area;
+        let clip = [clip[0] - x, clip[1] - y, clip[2], clip[3]];
+        if clip != self.clip {
+            self.clip = clip;
+            self.pass.clip(clip);
+        }
+    }
+
+    pub(super) fn draw_canvas(&mut self, canvas: &G::Texture, area: [u32; 4], shader: Shader) {
+        let Some(clip) = within(area, self.sight.area) else {
+            return;
+        };
+        self.clip_to(clip);
+        let [x, y, width, height] = area.map(|side| side as f32 / self.viewport.scale);
+        let place = Placement {
+            offset: [x, y],
+            stretch: [width, height],
+            ..Placement::default()
+        };
+        (self.pass).layer(&LayerConstants::new(
+            &place,
+            self.viewport.scale,
+            &self.sight,
+        ));
+        self.in_corners = false;
+        self.bind(shader);
+        self.sample(canvas);
+        self.pass.draw(0, 6, 0);
+        self.draw_calls += 1;
+    }
+
+    fn draw_layer(
         &mut self,
         layer: &mut DrawnLayer<G::Columns>,
         textures: &mut Textures<G::Texture>,
         from: u32,
         now: u64,
     ) {
-        let whole = [0, 0, self.viewport.width, self.viewport.height];
-        let is_empty = layer.quads.is_none() && layer.pictures.is_none() && layer.glyphs.is_none();
-        if is_empty || layer.place.opacity <= 0.0 {
+        if !layer.paints() {
             return;
         }
-        let clip = layer.place.clip;
-        let Some(clip) = clip.map_or(Some(whole), |clip| self.viewport.scissor(clip.rect)) else {
+        let whole = self.sight.area;
+        let clip = layer.place.clip.map_or(Some(whole), |clip| {
+            within(self.viewport.scissor(clip.rect)?, whole)
+        });
+        let Some(clip) = clip else {
             return;
         };
-        if clip != self.clip {
-            self.clip = clip;
-            self.pass.clip(clip);
-        }
+        self.clip_to(clip);
         self.in_corners = layer.place.has_round_clip();
-        (self.pass).layer(&LayerConstants::new(&layer.place, self.viewport));
+        let constants = LayerConstants::new(&layer.place, self.viewport.scale, &self.sight);
+        self.pass.layer(&constants);
         if let Some(quads) = &mut layer.quads {
             quads.used = now;
             let sight = self.viewport.visible_rect(clip, &layer.place);
@@ -82,7 +157,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         }
     }
 
-    pub(super) fn cut_hole(&mut self, layer: &DrawnLayer<G::Columns>, holes: &[u32]) {
+    fn cut_hole(&mut self, layer: &DrawnLayer<G::Columns>, holes: &[u32]) {
         let view = layer
             .native_view
             .filter(|view| holes.contains(&view.number));
@@ -90,7 +165,10 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
             return;
         };
         let clip = layer.place.clip;
-        let is_seen = clip.is_none_or(|clip| self.viewport.scissor(clip.rect).is_some());
+        let is_seen = clip.is_none_or(|clip| {
+            let clip = self.viewport.scissor(clip.rect);
+            clip.is_some_and(|clip| within(clip, self.sight.area).is_some())
+        });
         if is_seen && layer.place.opacity > 0.0 {
             self.in_corners = layer.place.has_round_clip();
             self.bind(Shader::Hole);

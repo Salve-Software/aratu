@@ -60,5 +60,6 @@ conformance_tests!(WgpuStage);
 conformance_tests!(glyphs WgpuStage);
 conformance_tests!(images WgpuStage);
 conformance_tests!(clips WgpuStage);
+conformance_tests!(masks WgpuStage);
 conformance_tests!(looks WgpuStage);
 conformance_tests!(holes WgpuStage);

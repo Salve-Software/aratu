@@ -2,7 +2,8 @@ use std::collections::VecDeque;
 use std::ptr::NonNull;
 
 use aratu_render::{
-    Arcs, LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
+    Arcs, Blend, LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport,
+    quad_indices,
 };
 use aratu_scene::{Image, Rgba, Scene, TexelRegion};
 use objc2::Message;
@@ -46,7 +47,10 @@ fn shader_library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>,
         .map_err(|error| Error::Shader(error.localizedDescription().to_string()))
 }
 
-pub(crate) struct Pipelines([Pipeline; Shader::ALL.len()]);
+pub(crate) struct Pipelines {
+    made: [Pipeline; Shader::ALL.len()],
+    format: MTLPixelFormat,
+}
 
 impl Pipelines {
     pub(crate) fn new(gpu: &Gpu, format: MTLPixelFormat) -> Result<Self, Error> {
@@ -65,15 +69,15 @@ impl Pipelines {
             let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
             attachment.setPixelFormat(format);
             attachment.setBlendingEnabled(true);
-            let own = if shader.erases() {
-                MTLBlendFactor::Zero
-            } else {
-                MTLBlendFactor::One
+            let (own, below) = match shader.blend() {
+                Blend::Over => (MTLBlendFactor::One, MTLBlendFactor::OneMinusSourceAlpha),
+                Blend::Erase => (MTLBlendFactor::Zero, MTLBlendFactor::OneMinusSourceAlpha),
+                Blend::Keep => (MTLBlendFactor::Zero, MTLBlendFactor::SourceAlpha),
             };
             attachment.setSourceRGBBlendFactor(own);
             attachment.setSourceAlphaBlendFactor(own);
-            attachment.setDestinationRGBBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
-            attachment.setDestinationAlphaBlendFactor(MTLBlendFactor::OneMinusSourceAlpha);
+            attachment.setDestinationRGBBlendFactor(below);
+            attachment.setDestinationAlphaBlendFactor(below);
             gpu.device
                 .newRenderPipelineStateWithDescriptor_error(&descriptor)
                 .map_err(|error| Error::Pipeline(error.localizedDescription().to_string()))
@@ -83,13 +87,17 @@ impl Pipelines {
             made.push(pipeline(shader)?);
         }
         let made = made.try_into().ok();
-        Ok(Self(made.expect("a pipeline for each shader")))
+        Ok(Self {
+            made: made.expect("a pipeline for each shader"),
+            format,
+        })
     }
 
     // The first pass of a process takes the GPU over 10 ms.
-    pub(crate) fn warm_up(&self, gpu: &Gpu, format: MTLPixelFormat) -> Result<(), Error> {
+    pub(crate) fn warm_up(&self, gpu: &Gpu) -> Result<(), Error> {
         autoreleasepool(|_| {
-            let target = texture(&gpu.device, format, [16, 16], MTLTextureUsage::RenderTarget)?;
+            let usage = MTLTextureUsage::RenderTarget;
+            let target = texture(&gpu.device, self.format, [16, 16], usage)?;
             let commands = gpu.queue.commandBuffer();
             let commands = commands.ok_or(Error::Allocation("commands"))?;
             let pass = clearing_pass(&target, Rgba::TRANSPARENT);
@@ -100,7 +108,7 @@ impl Pipelines {
                     // SAFETY: the bytes are read before the call returns.
                     unsafe { encoder.setVertexBytes_length_atIndex(bytes, length, index) };
                 }
-                for pipeline in &self.0[..Shader::Picture as usize] {
+                for pipeline in &self.made[..Shader::Picture as usize] {
                     encoder.setRenderPipelineState(pipeline);
                     // SAFETY: three vertices are of the first slot, which is empty.
                     unsafe {
@@ -259,6 +267,29 @@ impl MetalGpu {
             copies: Vec::new(),
         })
     }
+
+    fn encode(
+        &mut self,
+        Target { commands, .. }: &Target,
+        into: &ProtocolObject<dyn MTLTexture>,
+        clear: Rgba,
+        draw: impl FnOnce(&mut PassEncoder<'_>),
+    ) {
+        if !self.copies.is_empty() {
+            copy_texels(&std::mem::take(&mut self.copies), commands);
+        }
+        let pass = clearing_pass(into, clear);
+        let Some(encoder) = commands.renderCommandEncoderWithDescriptor(&pass) else {
+            return;
+        };
+        draw(&mut PassEncoder {
+            encoder: &encoder,
+            pipelines: &self.pipelines,
+            index_buffer: &self.index_buffer,
+            frame: self.frames.next_frame(),
+        });
+        encoder.endEncoding();
+    }
 }
 
 pub(crate) struct Target {
@@ -359,29 +390,36 @@ impl aratu_render::Gpu for MetalGpu {
         Ok(())
     }
 
+    fn canvas(&mut self, size: [u32; 2]) -> Result<Texture, Error> {
+        let descriptor = texture_descriptor(self.pipelines.format, size);
+        descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+        descriptor.setStorageMode(MTLStorageMode::Private);
+        let texture = self.device.newTextureWithDescriptor(&descriptor);
+        Ok(Texture {
+            texture: texture.ok_or(Error::Allocation("a canvas"))?,
+            bytes_per_texel: 4,
+            image: None,
+        })
+    }
+
+    fn draw_apart(
+        &mut self,
+        target: &Target,
+        canvas: &Texture,
+        draw: impl FnOnce(&mut PassEncoder<'_>),
+    ) -> Result<(), Error> {
+        self.encode(target, &canvas.texture, Rgba::TRANSPARENT, draw);
+        Ok(())
+    }
+
     fn render_pass(
         &mut self,
         target: &Target,
         clear: Rgba,
         draw: impl FnOnce(&mut PassEncoder<'_>),
     ) -> Result<(), Error> {
-        if !self.copies.is_empty() {
-            copy_texels(&std::mem::take(&mut self.copies), &target.commands);
-        }
-        let frame = self.frames.next_frame();
+        self.encode(target, &target.texture, clear, draw);
         self.frames.commands.push_back(target.commands.clone());
-
-        let pass = clearing_pass(&target.texture, clear);
-        let Some(encoder) = target.commands.renderCommandEncoderWithDescriptor(&pass) else {
-            return Ok(());
-        };
-        draw(&mut PassEncoder {
-            encoder: &encoder,
-            pipelines: &self.pipelines,
-            index_buffer: &self.index_buffer,
-            frame,
-        });
-        encoder.endEncoding();
         Ok(())
     }
 }
@@ -417,7 +455,7 @@ impl aratu_render::Pass<MetalGpu> for PassEncoder<'_> {
     }
 
     fn shader(&mut self, shader: Shader) {
-        (self.encoder).setRenderPipelineState(&self.pipelines.0[shader as usize]);
+        (self.encoder).setRenderPipelineState(&self.pipelines.made[shader as usize]);
     }
 
     fn columns(&mut self, columns: &Columns) {

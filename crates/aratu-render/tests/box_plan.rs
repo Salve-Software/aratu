@@ -308,7 +308,7 @@ fn start(layers: &[(Rect, QuadStyle, Placement)]) -> FrameBackdrop {
             (plan, place)
         })
         .collect();
-    let layers = layers.iter().map(|(plan, place)| (plan, *place));
+    let layers = layers.iter().map(|(plan, place)| Some((plan, *place)));
     FrameBackdrop::find(VIEWPORT, Rgba::WHITE, layers)
 }
 
@@ -384,7 +384,7 @@ fn a_box_over_all_of_it_is_forgotten_when_it_changes() {
         plan.sync(boxes, VIEWPORT);
         boxes.flush_rects(|_, _| {});
         boxes.flush_styles(|_, _| {});
-        FrameBackdrop::find(VIEWPORT, Rgba::WHITE, [(&plan, &place)].into_iter()).clear
+        FrameBackdrop::find(VIEWPORT, Rgba::WHITE, [Some((&plan, &place))].into_iter()).clear
     };
     assert_eq!(clear(&mut boxes), BLUE);
     boxes.set_rect(ids[1], square(100.0));

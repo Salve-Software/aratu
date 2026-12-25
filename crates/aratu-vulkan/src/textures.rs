@@ -6,11 +6,14 @@ use ash::vk;
 
 use crate::gpu::{Device, Error};
 use crate::memory::{Image, ImageHeap, WHOLE_IMAGE};
+use crate::pipelines::RenderPass;
+use crate::surface::Framebuffer;
 
 const SETS_PER_POOL: u64 = 64;
 const COPY_LAYOUT: vk::ImageLayout = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
 const COPYING: vk::PipelineStageFlags = vk::PipelineStageFlags::TRANSFER;
 const SAMPLING: vk::PipelineStageFlags = vk::PipelineStageFlags::FRAGMENT_SHADER;
+const DRAWING: vk::PipelineStageFlags = vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT;
 
 struct DescriptorSets {
     device: Arc<Device>,
@@ -57,15 +60,21 @@ impl Drop for DescriptorSets {
 }
 
 pub(crate) struct Texture {
+    framebuffer: Option<Framebuffer>,
     image: Image,
     set: Allocation<DescriptorSets>,
-    size: [u32; 2],
+    pub(crate) size: [u32; 2],
     filled: bool,
 }
 
 impl Texture {
     pub(crate) fn set(&self) -> vk::DescriptorSet {
         self.set.sets[self.set.start() as usize]
+    }
+
+    pub(crate) fn framebuffer(&self) -> vk::Framebuffer {
+        let framebuffer = self.framebuffer.as_ref();
+        framebuffer.map_or(vk::Framebuffer::null(), |made| made.handle)
     }
 }
 
@@ -99,12 +108,35 @@ impl Textures {
     }
 
     pub(crate) fn make(&mut self, size: [u32; 2], format: vk::Format) -> Result<Texture, Error> {
-        let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::TRANSFER_DST;
+        self.make_for(size, format, vk::ImageUsageFlags::TRANSFER_DST)
+    }
+
+    pub(crate) fn make_canvas(
+        &mut self,
+        size: [u32; 2],
+        format: vk::Format,
+        pass: &RenderPass,
+    ) -> Result<Texture, Error> {
+        let usage = vk::ImageUsageFlags::COLOR_ATTACHMENT;
+        let mut canvas = self.make_for(size, format, usage)?;
+        let view = canvas.image.create_view;
+        canvas.framebuffer = Some(Framebuffer::new(&self.device, pass, view, size)?);
+        Ok(canvas)
+    }
+
+    fn make_for(
+        &mut self,
+        size: [u32; 2],
+        format: vk::Format,
+        usage: vk::ImageUsageFlags,
+    ) -> Result<Texture, Error> {
+        let usage = vk::ImageUsageFlags::SAMPLED | usage;
         let image = Image::new(&self.device, &mut self.heap, size, format, usage)?;
         let (device, layout) = (&self.device, self.layout);
         let more = |_| Ok::<_, Error>((DescriptorSets::new(device, layout)?, SETS_PER_POOL));
         let set = self.sets.allocate(1, 1, |_| true, more)?;
         let texture = Texture {
+            framebuffer: None,
             image,
             set,
             size,
@@ -156,6 +188,31 @@ impl Textures {
         }
         self.record_layout_for_sampling(commands);
         self.waiting.clear();
+    }
+
+    // What was in it is read no more, by the frames before too.
+    pub(crate) fn record_canvas_for_drawing(&mut self, commands: vk::CommandBuffer) {
+        self.barriers.clear();
+        self.record_barriers(commands, SAMPLING, DRAWING);
+    }
+
+    pub(crate) fn record_canvas_for_sampling(
+        &mut self,
+        commands: vk::CommandBuffer,
+        canvas: &Texture,
+    ) {
+        let drawn = vk::ImageMemoryBarrier::default()
+            .image(canvas.image.handle)
+            .subresource_range(WHOLE_IMAGE)
+            .old_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+            .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+            .dst_access_mask(vk::AccessFlags::SHADER_READ)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED);
+        self.barriers.clear();
+        self.barriers.push(drawn);
+        self.record_barriers(commands, DRAWING, SAMPLING);
     }
 
     fn record_layout_for_copies(&mut self, commands: vk::CommandBuffer) {

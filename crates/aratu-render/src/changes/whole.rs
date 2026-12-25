@@ -27,6 +27,7 @@ impl SceneMirror {
             viewport: self.viewport,
             order: self.order.clone(),
             scroll_views: views.collect(),
+            masks: self.maskings(),
             ..SceneChanges::default()
         };
         let (mut runs, nothing) = (Vec::new(), LayerMirror::default());

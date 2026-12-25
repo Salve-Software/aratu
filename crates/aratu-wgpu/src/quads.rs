@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 
 use aratu_render::{
-    LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
+    Blend, LayerConstants, SceneRenderer, Shader, SyncStats, TexelFormat, Viewport, quad_indices,
 };
 use aratu_scene::{Rgba, Scene, TexelRegion};
 
@@ -13,6 +13,7 @@ const SHADERS: &str = concat!(
     include_str!("../../aratu-render/src/shaders/quad.wgsl"),
     include_str!("../../aratu-render/src/shaders/picture.wgsl"),
     include_str!("../../aratu-render/src/shaders/glyph.wgsl"),
+    include_str!("../../aratu-render/src/shaders/canvas.wgsl"),
 );
 
 struct Columns {
@@ -22,6 +23,7 @@ struct Columns {
 
 struct Texture {
     texture: wgpu::Texture,
+    view: wgpu::TextureView,
     each: u32,
     group: wgpu::BindGroup,
 }
@@ -30,6 +32,7 @@ struct WgpuApi {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipelines: [wgpu::RenderPipeline; Shader::ALL.len()],
+    format: wgpu::TextureFormat,
     index_buffer: wgpu::Buffer,
     sampler: wgpu::Sampler,
     image_layout: wgpu::BindGroupLayout,
@@ -95,25 +98,103 @@ impl WgpuApi {
             device,
             queue,
             pipelines,
+            format,
             index_buffer,
             sampler,
             image_layout,
             columns_layout,
         }
     }
+
+    fn make_texture(
+        &self,
+        [width, height]: [u32; 2],
+        (format, each): (wgpu::TextureFormat, u32),
+        usage: wgpu::TextureUsages,
+    ) -> Texture {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aratu image"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | usage,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("aratu image"),
+            layout: &self.image_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        Texture {
+            texture,
+            view,
+            each,
+            group,
+        }
+    }
+
+    fn encode(
+        &self,
+        into: &wgpu::TextureView,
+        clear: Rgba,
+        draw: impl FnOnce(&mut PassRecorder<'_>),
+    ) {
+        let label = Some("aratu frame");
+        let mut encoder =
+            (self.device).create_command_encoder(&wgpu::CommandEncoderDescriptor { label });
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: into,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(clear_color(clear)),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+        let pipelines = &self.pipelines;
+        draw(&mut PassRecorder { pass, pipelines });
+        self.queue.submit([encoder.finish()]);
+    }
 }
 
-const ERASE_BLEND: wgpu::BlendState = {
+const fn blend_state(blend: Blend) -> wgpu::BlendState {
+    let (src_factor, dst_factor) = match blend {
+        Blend::Over => (wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha),
+        Blend::Erase => (wgpu::BlendFactor::Zero, wgpu::BlendFactor::OneMinusSrcAlpha),
+        Blend::Keep => (wgpu::BlendFactor::Zero, wgpu::BlendFactor::SrcAlpha),
+    };
     let part = wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::Zero,
-        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        src_factor,
+        dst_factor,
         operation: wgpu::BlendOperation::Add,
     };
     wgpu::BlendState {
         color: part,
         alpha: part,
     }
-};
+}
 
 fn pipelines(
     device: &wgpu::Device,
@@ -125,18 +206,20 @@ fn pipelines(
         label: Some("aratu shaders"),
         source: wgpu::ShaderSource::Wgsl(SHADERS.into()),
     });
-    let layouts = [None, Some(image)].map(|image| {
+    let layout = |shader: Shader| {
+        let image = shader.uses_texture().then_some(image);
+        let columns = shader.uses_columns().then_some(columns);
         device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("aratu slots"),
-            bind_group_layouts: &[image, Some(columns)],
+            bind_group_layouts: &[image, columns],
             immediate_size: size_of::<LayerConstants>() as u32,
         })
-    });
+    };
     Shader::ALL.map(|shader| {
         let [vertex, fragment] = shader.entry_points();
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(vertex),
-            layout: Some(&layouts[usize::from(shader.uses_texture())]),
+            layout: Some(&layout(shader)),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some(vertex),
@@ -152,11 +235,7 @@ fn pipelines(
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(if shader.erases() {
-                        ERASE_BLEND
-                    } else {
-                        wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING
-                    }),
+                    blend: Some(blend_state(shader.blend())),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
             }),
@@ -214,50 +293,17 @@ impl aratu_render::Gpu for WgpuApi {
         Ok(())
     }
 
-    fn texture(
-        &mut self,
-        [width, height]: [u32; 2],
-        texels: TexelFormat,
-    ) -> Result<Texture, Infallible> {
+    fn texture(&mut self, size: [u32; 2], texels: TexelFormat) -> Result<Texture, Infallible> {
         let (format, each) = match texels {
             TexelFormat::Mask => (wgpu::TextureFormat::R8Unorm, 1),
             TexelFormat::Color => (wgpu::TextureFormat::Rgba8Unorm, 4),
         };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("aratu image"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("aratu image"),
-            layout: &self.image_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
-        });
-        Ok(Texture {
-            texture,
-            each,
-            group,
-        })
+        Ok(self.make_texture(size, (format, each), wgpu::TextureUsages::COPY_DST))
+    }
+
+    fn canvas(&mut self, size: [u32; 2]) -> Result<Texture, Infallible> {
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        Ok(self.make_texture(size, (self.format, 4), usage))
     }
 
     fn upload_texels(
@@ -301,32 +347,23 @@ impl aratu_render::Gpu for WgpuApi {
         self.upload_texels(texture, region, rows)
     }
 
+    fn draw_apart(
+        &mut self,
+        _: &wgpu::TextureView,
+        canvas: &Texture,
+        draw: impl FnOnce(&mut PassRecorder<'_>),
+    ) -> Result<(), Infallible> {
+        self.encode(&canvas.view, Rgba::TRANSPARENT, draw);
+        Ok(())
+    }
+
     fn render_pass(
         &mut self,
         target: &wgpu::TextureView,
         clear: Rgba,
         draw: impl FnOnce(&mut PassRecorder<'_>),
     ) -> Result<(), Infallible> {
-        let label = Some("aratu frame");
-        let mut encoder =
-            (self.device).create_command_encoder(&wgpu::CommandEncoderDescriptor { label });
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear_color(clear)),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-        let pipelines = &self.pipelines;
-        draw(&mut PassRecorder { pass, pipelines });
-        self.queue.submit([encoder.finish()]);
+        self.encode(target, clear, draw);
         Ok(())
     }
 }

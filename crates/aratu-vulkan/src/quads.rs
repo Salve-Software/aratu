@@ -124,6 +124,31 @@ impl aratu_render::Gpu for VulkanApi {
         self.upload_texels(texture, region, rows)
     }
 
+    fn canvas(&mut self, size: [u32; 2]) -> Result<Texture, Error> {
+        let pass = &self.pipelines.pass;
+        (self.textures).make_canvas(size, QuadRenderer::FORMAT, pass)
+    }
+
+    fn draw_apart(
+        &mut self,
+        _: &Frame,
+        canvas: &Texture,
+        draw: impl FnOnce(&mut PassRecorder<'_>),
+    ) -> Result<(), Error> {
+        let frame = Frame {
+            framebuffer: canvas.framebuffer(),
+            pass: self.pipelines.pass.handle,
+            size: canvas.size,
+            turn: Rotation::None,
+            ready: None,
+            drawn: None,
+        };
+        (self.textures).record_canvas_for_drawing(self.commands);
+        self.render_pass(&frame, Rgba::TRANSPARENT, draw)?;
+        (self.textures).record_canvas_for_sampling(self.commands, canvas);
+        Ok(())
+    }
+
     fn render_pass(
         &mut self,
         frame: &Frame,

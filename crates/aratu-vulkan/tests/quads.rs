@@ -82,6 +82,7 @@ mod upright {
     conformance_tests!(glyphs VulkanStage<0>);
     conformance_tests!(images VulkanStage<0>);
     conformance_tests!(clips VulkanStage<0>);
+    conformance_tests!(masks VulkanStage<0>);
     conformance_tests!(looks VulkanStage<0>);
     conformance_tests!(holes VulkanStage<0>);
 }
@@ -93,6 +94,7 @@ mod turned_a_quarter {
     conformance_tests!(glyphs VulkanStage<1>);
     conformance_tests!(images VulkanStage<1>);
     conformance_tests!(clips VulkanStage<1>);
+    conformance_tests!(masks VulkanStage<1>);
 }
 
 mod turned_a_half {
@@ -102,6 +104,7 @@ mod turned_a_half {
     conformance_tests!(glyphs VulkanStage<2>);
     conformance_tests!(images VulkanStage<2>);
     conformance_tests!(clips VulkanStage<2>);
+    conformance_tests!(masks VulkanStage<2>);
 }
 
 mod turned_three_quarters {
@@ -111,4 +114,5 @@ mod turned_three_quarters {
     conformance_tests!(glyphs VulkanStage<3>);
     conformance_tests!(images VulkanStage<3>);
     conformance_tests!(clips VulkanStage<3>);
+    conformance_tests!(masks VulkanStage<3>);
 }

@@ -7,8 +7,9 @@ use std::ops::Range;
 use std::time::Instant;
 
 use aratu_scene::{
-    Atlas, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, LazyStore, NativeViewFrame,
-    PictureRun, Placement, QuadStyle, Rect, Scene, ScrollView, SlotRun, Store, TexelRegion, Track,
+    Atlas, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, LazyStore, Masking,
+    NativeViewFrame, PictureRun, Placement, QuadStyle, Rect, Scene, ScrollView, SlotRun, Store,
+    TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -41,6 +42,7 @@ pub struct SceneChanges {
     viewport: Option<Viewport>,
     order: Vec<u32>,
     scroll_views: Vec<Option<ScrollView>>,
+    masks: Vec<Masking>,
     layers: Vec<LayerPart>,
     runs: Vec<RunPart>,
     cells: Vec<Cell>,
@@ -145,6 +147,9 @@ impl ChangeTracker {
         changes.viewport = Some(viewport);
         (changes.order).extend(scene.order().iter().map(|id| id.index() as u32));
         (changes.scroll_views).extend(scene.order().iter().map(|id| scene.scroll_view(*id)));
+        if scene.has_masks() {
+            (changes.masks).extend(scene.order().iter().map(|id| scene.masking(*id)));
+        }
 
         let removed = self.collect_removed_images(&scene.images, changes);
         for (slot, region) in scene.images.take_updates() {
@@ -211,6 +216,7 @@ impl ChangeTracker {
         }
         changes.order.clear();
         changes.scroll_views.clear();
+        changes.masks.clear();
         changes.runs.clear();
         changes.cells.clear();
         changes.shown.clear();
@@ -420,6 +426,11 @@ impl SceneChanges {
         &self.scroll_views
     }
 
+    /// Tells where each layer of `order` is among the masks. It is empty when there are none.
+    pub fn masks(&self) -> &[Masking] {
+        &self.masks
+    }
+
     /// Iterates over the changed layers and their indices.
     pub fn layers(&self) -> impl Iterator<Item = LayerChange<'_>> {
         self.layers.iter().map(|part| {
@@ -482,6 +493,7 @@ impl SceneChanges {
             viewport: None,
             order: cleared(old.order),
             scroll_views: cleared(old.scroll_views),
+            masks: cleared(old.masks),
             layers: cleared(old.layers),
             runs: cleared(old.runs),
             cells: cleared(old.cells),

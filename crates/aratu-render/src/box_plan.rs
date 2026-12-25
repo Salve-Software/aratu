@@ -209,13 +209,14 @@ pub struct FrameBackdrop {
 }
 
 impl FrameBackdrop {
-    /// Finds the topmost box that covers the viewport.
+    /// Finds the topmost box that covers the viewport. A layer that hides nothing is `None`.
     pub fn find<'a, L>(viewport: Viewport, clear: Rgba, layers: L) -> Self
     where
-        L: DoubleEndedIterator<Item = (&'a BoxPlan, &'a Placement)> + ExactSizeIterator,
+        L: DoubleEndedIterator<Item = Option<(&'a BoxPlan, &'a Placement)>> + ExactSizeIterator,
     {
         let mut layers = layers.enumerate().rev();
-        let found = layers.find_map(|(layer, (plan, place))| {
+        let found = layers.find_map(|(layer, shown)| {
+            let (plan, place) = shown?;
             let (slot, clear) = plan.backdrop(viewport, place)?;
             let slot = slot + 1;
             Some(Self { layer, slot, clear })

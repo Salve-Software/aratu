@@ -5,8 +5,8 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::{BoxShader, Viewport};
 
-/// The shaders of the renderer. All blend over the frame, but holes erase it. The ones for layers
-/// whose clip has round corners are named `InCorners`.
+/// The shaders of the renderer: `InCorners` for layers whose clip has round corners, `Canvas` to
+/// put a canvas over what is there, and `Cut` to leave of that as much as a canvas is opaque.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shader {
     Plain,
@@ -21,11 +21,23 @@ pub enum Shader {
     PictureInCorners,
     GlyphInCorners,
     HoleInCorners,
+    Canvas,
+    Cut,
+}
+
+/// How what a shader paints goes with what is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blend {
+    Over,
+    /// Leaves what is there where the color is clear.
+    Erase,
+    /// Leaves what is there where the color is opaque.
+    Keep,
 }
 
 impl Shader {
     /// Every shader, at the index of its number.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 14] = [
         Self::Plain,
         Self::Rich,
         Self::Whole,
@@ -38,6 +50,8 @@ impl Shader {
         Self::PictureInCorners,
         Self::GlyphInCorners,
         Self::HoleInCorners,
+        Self::Canvas,
+        Self::Cut,
     ];
 
     /// Returns the names of the vertex and the fragment entry points.
@@ -55,12 +69,16 @@ impl Shader {
             Self::PictureInCorners => ["vs_picture", "fs_picture_in_corners"],
             Self::GlyphInCorners => ["vs_glyph", "fs_glyph_in_corners"],
             Self::HoleInCorners => ["vs_hole", "fs_box_in_corners"],
+            Self::Canvas | Self::Cut => ["vs_canvas", "fs_canvas"],
         }
     }
 
-    /// Returns whether it erases the frame instead of painting it.
-    pub const fn erases(self) -> bool {
-        matches!(self, Self::Hole | Self::HoleInCorners)
+    pub const fn blend(self) -> Blend {
+        match self {
+            Self::Hole | Self::HoleInCorners => Blend::Erase,
+            Self::Cut => Blend::Keep,
+            _ => Blend::Over,
+        }
     }
 
     /// Returns whether it samples a texture.
@@ -68,7 +86,12 @@ impl Shader {
         matches!(
             self,
             Self::Picture | Self::Glyph | Self::PictureInCorners | Self::GlyphInCorners
-        )
+        ) || !self.uses_columns()
+    }
+
+    /// Returns whether it reads the slots of a store.
+    pub const fn uses_columns(self) -> bool {
+        !matches!(self, Self::Canvas | Self::Cut)
     }
 
     pub(crate) fn for_box(shader: BoxShader, ahead: u32) -> Self {
@@ -124,6 +147,14 @@ impl Arcs {
         arcs
     }
 
+    fn moved(self, [x, y]: [f32; 2]) -> Self {
+        Self {
+            x: self.x.map(|own| own + x),
+            y: self.y.map(|own| own + y),
+            ..self
+        }
+    }
+
     fn map(self, map: impl Fn([f32; 2]) -> [f32; 2]) -> Self {
         let mut mapped = Self::NONE;
         for (corner, radius) in self.radius.into_iter().enumerate() {
@@ -136,6 +167,25 @@ impl Arcs {
             mapped.radius[place] = radius;
         }
         mapped
+    }
+}
+
+// The pixels of the window that a pass draws, from the corner of something of this size on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Sight {
+    pub(crate) area: [u32; 4],
+    pub(crate) size: [u32; 2],
+}
+
+impl Sight {
+    pub(crate) fn whole(viewport: Viewport) -> Self {
+        let size = [viewport.width, viewport.height];
+        let area = [0, 0, viewport.width, viewport.height];
+        Self { area, size }
+    }
+
+    fn corner(&self) -> [f32; 2] {
+        [self.area[0], self.area[1]].map(|side| side as f32)
     }
 }
 
@@ -155,24 +205,30 @@ pub struct LayerConstants {
 }
 
 impl LayerConstants {
-    pub(crate) fn new(place: &Placement, viewport: Viewport) -> Self {
-        let clip = |side: u32| 2.0 * viewport.scale / side as f32;
-        let (width, height) = (clip(viewport.width), clip(viewport.height));
+    pub(crate) fn new(place: &Placement, density: f32, sight: &Sight) -> Self {
+        let to_clip = sight.size.map(|side| 2.0 / side as f32);
+        let [width, height] = to_clip.map(|side| side * density);
+        let [left, top] = sight.corner();
         let Transform {
             matrix: [a, b, c, d],
             translate: [x, y],
         } = place.transform;
-        let scale = viewport.scale * place.transform.scale();
+        let scale = density * place.transform.scale();
         let round = place.clip.filter(Clip::is_round);
         Self {
             across: [a * width, b * height],
             down: [c * width, d * height],
             offset: place.offset,
-            translate: [x * width - 1.0, y * height - 1.0],
+            translate: [
+                x * width - left * to_clip[0] - 1.0,
+                y * height - top * to_clip[1] - 1.0,
+            ],
             pixel: 1.0 / scale.max(f32::MIN_POSITIVE),
             opacity: place.opacity,
             stretch: place.stretch,
-            arcs: round.map_or(Arcs::NONE, |clip| Arcs::of(&clip, viewport.scale)),
+            arcs: round.map_or(Arcs::NONE, |clip| {
+                Arcs::of(&clip, density).moved([-left, -top])
+            }),
         }
     }
 
@@ -204,6 +260,16 @@ impl LayerConstants {
 pub enum TexelFormat {
     Mask,
     Color,
+}
+
+impl TexelFormat {
+    pub(crate) fn bytes(self, [width, height]: [u32; 2]) -> u64 {
+        let each = match self {
+            Self::Mask => 1,
+            Self::Color => 4,
+        };
+        each * u64::from(width) * u64::from(height)
+    }
 }
 
 /// A GPU API. Frames are numbered from 1, in submission order.
@@ -261,6 +327,18 @@ pub trait Gpu {
         texture: &mut Self::Texture,
         region: TexelRegion,
         rows: &[u8],
+    ) -> Result<(), Self::Error>;
+
+    /// Returns a texture that passes draw into, with the texels of a target.
+    fn canvas(&mut self, size: [u32; 2]) -> Result<Self::Texture, Self::Error>;
+
+    /// Runs a pass of the next frame that clears a canvas and draws into it. What it draws can be
+    /// sampled in the passes after it, and those before may have sampled what was there.
+    fn draw_apart(
+        &mut self,
+        target: &Self::Target,
+        canvas: &Self::Texture,
+        draw: impl FnOnce(&mut Self::Pass<'_>),
     ) -> Result<(), Self::Error>;
 
     /// Runs a render pass that clears the target, after the writes left for this frame.

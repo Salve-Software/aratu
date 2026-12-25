@@ -1,20 +1,23 @@
 //! Draws a scene from its changes, on any GPU API.
 
+mod masks;
 mod painter;
 
 use std::time::Instant;
 
 use aratu_scene::{
-    Image, NativeViewFrame, PictureRun, Placement, Rect, Rgba, Scene, TexelRegion, Track,
+    Image, Masking, NativeViewFrame, PictureRun, Placement, Rect, Rgba, Scene, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
 use crate::blocks::{Allocation, BlockAllocator};
+use crate::gpu::Sight;
 use crate::{
-    BoxPlan, ChangeTracker, FrameBackdrop, Gpu, SceneChanges, StoreChange, SyncStats, TexelFormat,
-    Viewport,
+    BoxPlan, ChangeTracker, FrameBackdrop, Gpu, SceneChanges, Shader, StoreChange, SyncStats,
+    TexelFormat, Viewport,
 };
-use painter::LayerPainter;
+use masks::{Canvases, Masked, Masks, Step};
+use painter::{Drawn, LayerPainter};
 
 const FIRST_BLOCK: u64 = 2_048;
 const LONGEST_BLOCK: u64 = 32_768;
@@ -124,13 +127,9 @@ impl<G: Gpu> GpuMemory<G> {
         size: [u32; 2],
         texels: TexelFormat,
     ) -> Result<HeldTexture<G::Texture>, G::Error> {
-        let each = match texels {
-            TexelFormat::Mask => 1,
-            TexelFormat::Color => 4,
-        };
         Ok(HeldTexture {
             texture: self.gpu.texture(size, texels)?,
-            bytes: each * u64::from(size[0]) * u64::from(size[1]),
+            bytes: texels.bytes(size),
             used: 0,
         })
     }
@@ -258,6 +257,14 @@ struct DrawnLayer<C> {
     native_view: Option<NativeViewFrame>,
     place: Placement,
     track: Option<Track>,
+    masking: Masking,
+}
+
+impl<C> DrawnLayer<C> {
+    fn paints(&self) -> bool {
+        let is_empty = self.quads.is_none() && self.pictures.is_none() && self.glyphs.is_none();
+        !is_empty && self.place.opacity > 0.0
+    }
 }
 
 impl<C> Default for DrawnLayer<C> {
@@ -271,6 +278,7 @@ impl<C> Default for DrawnLayer<C> {
             native_view: None,
             place: Placement::default(),
             track: None,
+            masking: Masking::default(),
         }
     }
 }
@@ -283,6 +291,8 @@ pub struct Renderer<G: Gpu> {
     textures: Textures<G::Texture>,
     viewport: Option<Viewport>,
     holes: Vec<u32>,
+    has_masks: bool,
+    canvases: Canvases<G::Texture>,
 }
 
 impl<G: Gpu> Renderer<G> {
@@ -301,6 +311,8 @@ impl<G: Gpu> Renderer<G> {
             },
             viewport: None,
             holes: Vec::new(),
+            has_masks: false,
+            canvases: Canvases::default(),
         }
     }
 
@@ -338,7 +350,8 @@ impl<G: Gpu> Renderer<G> {
 
     /// Returns the bytes of buffers and textures held.
     pub fn held_bytes(&self) -> u64 {
-        self.memory.blocks.capacity() * 2 * SLOT_BYTES + self.textures.bytes()
+        let columns = self.memory.blocks.capacity() * 2 * SLOT_BYTES;
+        columns + self.textures.bytes() + self.canvases.bytes()
     }
 
     /// Frees what only completed frames were using.
@@ -353,6 +366,7 @@ impl<G: Gpu> Renderer<G> {
         self.layers.clear();
         self.textures.atlas = None;
         self.textures.images.clear();
+        self.canvases.clear();
         self.memory.retired.clear();
         self.memory.blocks.free_empty();
     }
@@ -386,9 +400,21 @@ impl<G: Gpu> Renderer<G> {
                 layer.runs.extend_from_slice(shown);
             }
         }
+        self.take_masks(changes);
         self.textures.update(&mut self.memory, changes)?;
         changes.clear();
         Ok(())
+    }
+
+    fn take_masks(&mut self, changes: &SceneChanges) {
+        let had_masks = std::mem::replace(&mut self.has_masks, !changes.masks().is_empty());
+        if had_masks {
+            let layers = self.layers.iter_mut();
+            layers.for_each(|layer| layer.masking = Masking::default());
+        }
+        for (index, masking) in changes.order().iter().zip(changes.masks()) {
+            self.layers[*index as usize].masking = *masking;
+        }
     }
 
     fn advance_tracks(&mut self, now: Instant) {
@@ -416,22 +442,73 @@ impl<G: Gpu> Renderer<G> {
             return Ok(0);
         };
         let layers = self.order.iter().map(|index| &self.layers[*index as usize]);
-        let places = layers.map(|layer| (&layer.plan, &layer.place));
-        let start = FrameBackdrop::find(viewport, clear, places);
-        let now = self.memory.gpu.next_frame();
-        let (layers, textures, holes) = (&mut self.layers, &mut self.textures, &self.holes);
-        let mut draw_calls = 0;
+        let whole = layers.map(|layer| {
+            let is_masked = layer.masking.within.is_some();
+            (!is_masked).then_some((&layer.plan, &layer.place))
+        });
+        let start = FrameBackdrop::find(viewport, clear, whole);
+        let order = &self.order[start.layer..];
+        let mut masks = Masks::new(&self.layers, viewport);
+        let steps = self.has_masks.then(|| masks.steps_of(order, None));
+        let masks = masks.all;
+        let mut drawn = Drawn {
+            layers: &mut self.layers,
+            textures: &mut self.textures,
+            holes: &self.holes,
+            masked: Vec::new(),
+            frame: self.memory.gpu.next_frame(),
+            draw_calls: 0,
+        };
+        for masked in masks {
+            let (memory, canvases) = (&mut self.memory, &mut self.canvases);
+            draw_masked(memory, canvases, (target, viewport), masked, &mut drawn)?;
+        }
+        let first_slot = start.slot(start.layer);
         self.memory.gpu.render_pass(target, start.clear, |pass| {
-            let mut pen = LayerPainter::new(pass, viewport);
-            for (at, index) in self.order.iter().enumerate().skip(start.layer) {
-                let layer = &mut layers[*index as usize];
-                pen.draw_layer(layer, textures, start.slot(at), now);
-                pen.cut_hole(layer, holes);
+            let mut pen = LayerPainter::new(pass, viewport, Sight::whole(viewport));
+            if let Some(steps) = steps {
+                pen.draw(steps, &mut drawn, first_slot);
+            } else {
+                let steps = order.iter().copied().map(Step::Layer);
+                pen.draw(steps, &mut drawn, first_slot);
             }
-            draw_calls = pen.draw_calls;
+            drawn.draw_calls += pen.draw_calls;
         })?;
-        Ok(draw_calls)
+        for (_, canvas) in drawn.masked {
+            self.canvases.give_back(canvas);
+        }
+        self.canvases.drop_unused(&mut self.memory);
+        Ok(drawn.draw_calls)
     }
+}
+
+fn draw_masked<G: Gpu>(
+    memory: &mut GpuMemory<G>,
+    canvases: &mut Canvases<G::Texture>,
+    (target, viewport): (&G::Target, Viewport),
+    Masked {
+        area,
+        shape,
+        content,
+    }: Masked,
+    drawn: &mut Drawn<'_, G>,
+) -> Result<(), G::Error> {
+    let [cut, canvas] = [canvases.take(memory, area)?, canvases.take(memory, area)?];
+    let sight = |size: [u32; 2]| Sight { area, size };
+    memory.gpu.draw_apart(target, &cut.texture, |pass| {
+        let mut pen = LayerPainter::new(pass, viewport, sight(cut.size));
+        pen.draw(shape, drawn, 0);
+        drawn.draw_calls += pen.draw_calls;
+    })?;
+    memory.gpu.draw_apart(target, &canvas.texture, |pass| {
+        let mut pen = LayerPainter::new(pass, viewport, sight(canvas.size));
+        pen.draw(content, drawn, 0);
+        pen.draw_canvas(&cut.texture, area, Shader::Cut);
+        drawn.draw_calls += pen.draw_calls;
+    })?;
+    canvases.give_back(cut);
+    drawn.masked.push((area, canvas));
+    Ok(())
 }
 
 /// A renderer that runs on the same thread as the scene.

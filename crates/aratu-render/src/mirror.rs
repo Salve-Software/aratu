@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use aratu_scene::{
-    AtlasTexels, GlyphStyle, Image, ImageStyle, NativeViewFrame, Placement, QuadStyle, Rect,
-    ScrollView, Track,
+    AtlasTexels, GlyphStyle, Image, ImageStyle, MaskPart, Masking, NativeViewFrame, Placement,
+    QuadStyle, Rect, ScrollView, Track,
 };
 use bytemuck::Pod;
 
@@ -19,6 +19,7 @@ pub struct SceneMirror {
     pub(crate) layers: Vec<LayerMirror>,
     pub(crate) images: Vec<Option<Image>>,
     pub(crate) atlas: AtlasMirror,
+    has_masks: bool,
 }
 
 #[derive(Clone, Default)]
@@ -26,6 +27,7 @@ pub struct LayerMirror {
     pub place: Placement,
     pub track: Option<Track>,
     pub scroll_view: Option<ScrollView>,
+    pub masking: Masking,
     pub native_view: Option<NativeViewFrame>,
     pub quads: Arc<Columns<QuadStyle>>,
     pub pictures: Arc<Columns<ImageStyle>>,
@@ -130,6 +132,17 @@ impl<S: Pod + Default + PartialEq> Columns<S> {
     }
 }
 
+impl LayerMirror {
+    fn each_slot(&self, mut visit: impl FnMut((Rect, SlotStyle))) {
+        let quads = self.quads.rects.iter().zip(&self.quads.styles);
+        quads.for_each(|(rect, style)| visit((*rect, SlotStyle::Quad(*style))));
+        let pictures = self.pictures.rects.iter().zip(&self.pictures.styles);
+        pictures.for_each(|(rect, style)| visit((*rect, SlotStyle::Picture(*style))));
+        let glyphs = self.glyphs.rects.iter().zip(&self.glyphs.styles);
+        glyphs.for_each(|(rect, style)| visit((*rect, SlotStyle::Glyph(*style))));
+    }
+}
+
 impl AtlasMirror {
     pub fn size(&self) -> (u32, u32) {
         self.size
@@ -153,6 +166,21 @@ impl SceneMirror {
 
     pub fn layer(&self, index: u32) -> &LayerMirror {
         &self.layers[index as usize]
+    }
+
+    pub fn has_masks(&self) -> bool {
+        self.has_masks
+    }
+
+    /// Returns the part that a layer has in the outermost mask inside of `outer`.
+    pub fn mask_inside(&self, index: u32, outer: Option<MaskPart>) -> Option<MaskPart> {
+        let masking = |base: aratu_scene::LayerId| self.layers[base.index()].masking;
+        self.layer(index).masking.next_inside(outer, masking)
+    }
+
+    pub(crate) fn maskings(&self) -> Vec<Masking> {
+        let of_layers = self.order.iter().map(|index| self.layer(*index).masking);
+        of_layers.filter(|_| self.has_masks).collect()
     }
 
     /// Returns whether a layer still moves along a track.
@@ -203,12 +231,34 @@ impl SceneMirror {
         for (index, view) in message.order().iter().zip(message.scroll_views()) {
             self.layers[*index as usize].scroll_view = *view;
         }
+        self.apply_masks(message, &mut changed);
         self.apply_images(message, changed);
         if let Some(part) = message.atlas() {
             self.atlas = AtlasMirror {
                 size: part.size,
                 texels: part.texels.clone(),
             };
+        }
+    }
+
+    // A layer that goes in or out of a mask looks different all over.
+    fn apply_masks(&mut self, message: &SceneChanges, mut changed: impl FnMut(usize, SlotChange)) {
+        let had_masks = std::mem::replace(&mut self.has_masks, !message.masks().is_empty());
+        if !had_masks && !self.has_masks {
+            return;
+        }
+        let mut maskings = vec![Masking::default(); self.layers.len()];
+        for (index, masking) in message.order().iter().zip(message.masks()) {
+            maskings[*index as usize] = *masking;
+        }
+        for (index, masking) in maskings.into_iter().enumerate() {
+            let layer = &mut self.layers[index];
+            if std::mem::replace(&mut layer.masking, masking) != masking {
+                layer.each_slot(|slot| {
+                    let (was, is) = (None, Some(slot));
+                    changed(index, SlotChange { was, is });
+                });
+            }
         }
     }
 

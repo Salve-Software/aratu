@@ -1,5 +1,5 @@
 // What the shaders of quads, pictures and glyphs share. All the files make one module, in the order
-// layer, shapes, quad, picture and glyph.
+// layer, shapes, quad, picture, glyph and canvas.
 // Each of them draws a slot as four vertices, numbered after it: the first of slot 3 is 12.
 
 // Parts of a point that a radius, a border and a blur are kept in.

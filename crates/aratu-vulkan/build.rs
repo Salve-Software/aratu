@@ -15,7 +15,7 @@ fn main() {
         println!("cargo::rerun-if-changed={path}");
         fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"))
     };
-    let files = ["layer", "shapes", "quad", "picture", "glyph"];
+    let files = ["layer", "shapes", "quad", "picture", "glyph", "canvas"];
     let files = files.map(|name| read(&format!("../aratu-render/src/shaders/{name}.wgsl")));
     let source = files.concat();
     let bytes: Vec<u8> = compile(&source).flat_map(u32::to_ne_bytes).collect();

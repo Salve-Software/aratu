@@ -26,7 +26,7 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     let [source, air, library] =
         ["metal", "air", "metallib"].map(|end| out.join("shaders").with_extension(end));
-    let files = ["layer", "shapes", "quad", "picture", "glyph"].map(|name| {
+    let files = ["layer", "shapes", "quad", "picture", "glyph", "canvas"].map(|name| {
         let path = format!("../aratu-render/src/shaders/{name}.wgsl");
         println!("cargo::rerun-if-changed={path}");
         fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))

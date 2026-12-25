@@ -6,6 +6,7 @@ pub mod clips;
 pub mod glyphs;
 pub mod holes;
 pub mod layers;
+pub mod masks;
 pub mod pictures;
 pub mod random;
 pub mod tracks;
@@ -190,6 +191,23 @@ macro_rules! conformance_tests {
             corners_that_leave_along_a_track_are_cut_until_they_do
             a_round_clip_cuts_pictures
             a_round_clip_cuts_glyphs
+        );
+    };
+    (masks $stage:ty) => {
+        $crate::conformance_tests!(@cases $stage, masks;
+            what_a_shape_leaves_clear_is_not_seen
+            what_is_in_a_mask_shows_as_much_as_its_shape_is_opaque
+            what_is_covered_in_a_mask_does_not_show_through
+            a_mask_whose_shape_is_empty_shows_nothing
+            a_shape_fades_along_a_gradient
+            a_shape_that_fades_takes_all_along_at_once
+            a_shape_and_its_content_move_apart
+            a_mask_in_another_shows_what_both_do
+            a_mask_is_drawn_between_what_is_under_and_over_it
+            what_leaves_a_mask_is_seen_whole
+            a_mask_goes_along_the_tracks_of_its_layers
+            what_is_behind_letters_shows_through_them
+            a_picture_shows_through_another
         );
     };
     (looks $stage:ty) => {
