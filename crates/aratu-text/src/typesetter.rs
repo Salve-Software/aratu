@@ -38,13 +38,13 @@ impl Typesetter {
         content.tracking = own + style.letter_spacing_ems();
         content.style_runs.clear();
         if let Some(icon) = content.icon {
-            content.style_runs.push(StyleRun {
+            content.style_runs.make().push(StyleRun {
                 end: content.text.len(),
                 style: content.font_style,
                 icon: Some(self.fonts.icon_glyph(icon)),
             });
         }
-        for (end, span) in &content.spans {
+        for (end, span) in content.spans.iter() {
             let next = StyleRun {
                 end: *end,
                 style: self.font_style(span.apply_to(style)),
@@ -53,9 +53,10 @@ impl Typesetter {
             let continues = |last: &&mut StyleRun| {
                 last.style == next.style && last.icon.is_none() && next.icon.is_none()
             };
-            match content.style_runs.last_mut().filter(continues) {
+            let runs = content.style_runs.make();
+            match runs.last_mut().filter(continues) {
                 Some(last) => last.end = next.end,
-                None => content.style_runs.push(next),
+                None => runs.push(next),
             }
         }
     }
@@ -94,7 +95,7 @@ impl Typesetter {
 
     pub(crate) fn load_fallbacks(&mut self, content: &Content) {
         let mut from = 0;
-        for run in &content.style_runs {
+        for run in content.style_runs.iter() {
             self.load_fallbacks_for(&content.text[from..run.end], run.style);
             from = run.end;
         }

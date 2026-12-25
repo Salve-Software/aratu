@@ -1,5 +1,6 @@
 //! Breaks lines into rows, and tracks for which widths the rows stay the same.
 
+use std::num::NonZeroU32;
 use std::ops::Range;
 
 use super::shaped_row::clusters;
@@ -48,7 +49,7 @@ impl LimitRange {
 pub(super) struct Measurement {
     valid_limits: LimitRange,
     width: f32,
-    rows: u32,
+    rows: NonZeroU32,
 }
 
 impl Line {
@@ -165,7 +166,7 @@ impl Lines {
         }
         let mut measured = self.measured.iter().flatten();
         let known = measured.find(|known| known.valid_limits.contains(limit))?;
-        Some((known.width, known.rows as usize))
+        Some((known.width, known.rows.get() as usize))
     }
 
     pub(crate) fn measure_at(
@@ -176,13 +177,14 @@ impl Lines {
     ) -> (f32, usize) {
         scratch.clear();
         let valid_limits = self.break_lines(limit_for(width), shaper, scratch);
-        let measured = Measurement {
+        let width = widest(scratch);
+        let measured = NonZeroU32::new(scratch.len() as u32).map(|rows| Measurement {
             valid_limits,
-            width: widest(scratch),
-            rows: scratch.len() as u32,
-        };
-        self.measured = [Some(measured), self.measured[0]];
-        (measured.width, scratch.len())
+            width,
+            rows,
+        });
+        self.measured = [measured, self.measured[0]];
+        (width, scratch.len())
     }
 
     fn most_rows(&self) -> usize {

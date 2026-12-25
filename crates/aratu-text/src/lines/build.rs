@@ -230,9 +230,10 @@ impl Lines {
         }
         let from = bytes.start as u32;
         let to = bytes.end as u32;
-        match self.level_runs.last_mut() {
+        let runs = self.level_runs.make();
+        match runs.last_mut() {
             Some(last) if last.level == level && last.to == from => last.to = to,
-            _ => self.level_runs.push(LevelRun { from, to, level }),
+            _ => runs.push(LevelRun { from, to, level }),
         }
     }
 }

@@ -10,6 +10,7 @@ mod wrap;
 
 use std::ops::Range;
 
+use aratu_scene::RareVec;
 use smallvec::SmallVec;
 
 use crate::row_box::Reach;
@@ -121,7 +122,7 @@ impl Row {
 pub(crate) struct Lines {
     words: Vec<Word>,
     lines: SmallVec<[Line; 1]>,
-    level_runs: Vec<LevelRun>,
+    level_runs: RareVec<LevelRun>,
     rows: Rows,
     size: f32,
     space_width: f32,

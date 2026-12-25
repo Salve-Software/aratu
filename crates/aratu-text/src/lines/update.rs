@@ -108,7 +108,10 @@ impl Lines {
             row.word = more_words.apply_u32(row.word);
         }
         make_room(&mut self.words, fresh.words.len());
-        self.level_runs.splice(from..to, fresh.level_runs);
+        if from < to || !fresh.level_runs.is_empty() {
+            let runs = fresh.level_runs.iter().copied();
+            self.level_runs.make().splice(from..to, runs);
+        }
         self.words.splice(words, fresh.words);
         replace(&mut self.lines, lines, &fresh.lines);
         self.measured = [None; 2];

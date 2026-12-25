@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use aratu_scene::Rgba;
+use aratu_scene::{RareVec, Rgba};
 
 use crate::icons::Icon;
 use crate::lines::Lines;
@@ -32,10 +32,10 @@ pub(crate) struct Content {
     pub(crate) text: Cow<'static, str>,
     pub(crate) style: TextStyle,
     pub(crate) icon: Option<Icon>,
-    pub(crate) spans: Vec<(usize, Span)>,
+    pub(crate) spans: RareVec<(usize, Span)>,
     pub(crate) font_style: u16,
     pub(crate) tracking: f32,
-    pub(crate) style_runs: Vec<StyleRun>,
+    pub(crate) style_runs: RareVec<StyleRun>,
 }
 
 /// A text already laid out, which can be measured and emitted without laying it out again.
@@ -77,10 +77,10 @@ impl Paragraph {
                 text: Cow::Borrowed(""),
                 style,
                 icon: None,
-                spans: Vec::new(),
+                spans: RareVec::default(),
                 font_style: 0,
                 tracking: 0.0,
-                style_runs: Vec::new(),
+                style_runs: RareVec::default(),
             },
             width: None,
             lines: Lines::default(),

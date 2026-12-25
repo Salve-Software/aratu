@@ -101,7 +101,7 @@ impl TextSystem {
     ) {
         paragraph.content.text = Cow::Owned(text.into());
         paragraph.content.icon = None;
-        paragraph.content.spans = spans;
+        paragraph.content.spans = spans.into();
         self.restyle(paragraph, style);
     }
 

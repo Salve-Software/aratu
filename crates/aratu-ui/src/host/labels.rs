@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use aratu_layout::{AvailableWidth, Measure, round_height_up};
-use aratu_scene::{GlyphStyle, ImageStyle, LayerId, Rect, Rgba, Scene};
+use aratu_scene::{GlyphStyle, ImageStyle, LayerId, RareVec, Rect, Rgba, Scene};
 use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 
 use super::Host;
@@ -93,7 +93,7 @@ pub(super) struct Label {
     pub(super) width: f32,
     pub(super) paragraph: Paragraph,
     pub(super) glyphs: Vec<Instance<GlyphStyle>>,
-    pub(super) pictures: Vec<Instance<ImageStyle>>,
+    pub(super) pictures: RareVec<Instance<ImageStyle>>,
     pub(super) rows: Range<usize>,
     pub(super) shown_for: Option<(Option<f32>, f32)>,
     pub(super) drawn_at: [f32; 2],
@@ -133,7 +133,7 @@ impl Label {
             written,
             width: 0.0,
             glyphs: Vec::new(),
-            pictures: Vec::new(),
+            pictures: RareVec::default(),
             rows: 0..0,
             shown_for: None,
             drawn_at: [0.0, 0.0],

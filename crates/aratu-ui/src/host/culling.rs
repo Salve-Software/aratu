@@ -97,8 +97,14 @@ impl Pane {
 
 impl Label {
     pub(super) fn remove_glyphs(&mut self, layer: &mut Layer) {
-        retain_rows(&mut layer.glyphs, &mut self.glyphs, &(0..0));
-        retain_rows(&mut layer.pictures, &mut self.pictures, &(0..0));
+        self.keep_glyphs(layer, &(0..0));
+    }
+
+    fn keep_glyphs(&mut self, layer: &mut Layer, rows: &Range<usize>) {
+        retain_rows(&mut layer.glyphs, &mut self.glyphs, rows);
+        if !self.pictures.is_empty() {
+            retain_rows(&mut layer.pictures, self.pictures.make(), rows);
+        }
     }
 
     fn show_glyphs(
@@ -113,15 +119,12 @@ impl Label {
             Some(rows) => [places(&self.glyphs, rows), places(&self.pictures, rows)],
             None => every,
         };
-        let (masks, colors) = (masks(emitted), colors(emitted));
+        let (masks, mut colors) = (masks(emitted), colors(emitted).peekable());
         replace_instances(&mut layer.glyphs, &mut self.glyphs, glyphs, masks, at);
-        replace_instances(
-            &mut layer.pictures,
-            &mut self.pictures,
-            pictures,
-            colors,
-            at,
-        );
+        if !self.pictures.is_empty() || colors.peek().is_some() {
+            let shown = self.pictures.make();
+            replace_instances(&mut layer.pictures, shown, pictures, colors, at);
+        }
     }
 
     pub(super) fn byte_size(&self) -> usize {
@@ -384,8 +387,7 @@ impl Host {
         } else {
             let shown = &mut scene[layer];
             if label.rows != rows {
-                retain_rows(&mut shown.glyphs, &mut label.glyphs, &stay);
-                retain_rows(&mut shown.pictures, &mut label.pictures, &stay);
+                label.keep_glyphs(shown, &stay);
             }
             if label.drawn_at != at {
                 move_instances(&mut shown.glyphs, &label.glyphs, at);
