@@ -58,7 +58,7 @@ fn is_at_an_edge([x, y, w, h]: &[i64; 4], at: [i64; 2]) -> bool {
     sides.iter().all(is_near) && sides.iter().any(is_at_end)
 }
 
-// Without the boxes that show nothing, and the color of borders that are not there.
+// Without the boxes that show nothing.
 fn seen_marks(scene: &Scene) -> [Marks; 2] {
     let (marks, parts) = marks(scene, true);
     let is_seen =
@@ -68,11 +68,6 @@ fn seen_marks(scene: &Scene) -> [Marks; 2] {
         .zip(parts)
         .filter(|(mark, _)| is_seen(mark));
     let (mut marks, parts): (Vec<_>, Vec<_>) = seen.unzip();
-    for mark in &mut marks {
-        if (mark[0], mark[8]) == (0, 0) {
-            mark[6] = 0;
-        }
-    }
     let mut on_top = topmost(&marks, &parts);
     on_top.retain(|[_, x, y, ..]| !parts.iter().any(|part| is_at_an_edge(part, [*x, *y])));
     marks.sort_unstable();

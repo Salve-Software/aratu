@@ -181,9 +181,11 @@ impl QuadStyle {
     /// Sets a border inside the edge; gradients and shadows have none.
     pub const fn border(self, width: f32, color: Rgba) -> Self {
         assert!(self.kind == 0, "only a box has a border");
+        let extent = parts(width);
+        let border_color = if extent > 0 { color } else { Rgba::TRANSPARENT };
         Self {
-            border_color: color,
-            extent: parts(width),
+            border_color,
+            extent,
             ..self
         }
     }
@@ -364,6 +366,7 @@ mod tests {
         let clear = QuadStyle::fill(Rgba::TRANSPARENT);
         assert!(clear.is_transparent() && !QuadStyle::fill(RED).is_transparent());
         assert!(!clear.border(1.0, BLUE).is_transparent());
+        assert_eq!(clear.border(0.0, BLUE), clear, "a border with no width");
         assert!(!QuadStyle::gradient(Rgba::TRANSPARENT, BLUE, 0.0).is_transparent());
         assert!(QuadStyle::shadow(Rgba::TRANSPARENT, 8.0).is_transparent());
     }

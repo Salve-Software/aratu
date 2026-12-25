@@ -1,6 +1,6 @@
 //! The quads of an element: its box, its shadow and its edges.
 
-use aratu_scene::{LayerId, LazyStore, QuadId, QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{LayerId, LazyStore, QuadId, QuadKind, QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::Insets;
 use rustc_hash::FxHashMap;
 
@@ -484,8 +484,13 @@ impl Host {
     }
 
     pub(super) fn set_border(&mut self, node: usize, color: Rgba) {
-        if !self.set_outer_border(node, color) && self.boxes.styles[node].border_color != color {
-            self.boxes.styles[node].border_color = color;
+        let before = self.boxes.styles[node];
+        if self.set_outer_border(node, color) || before.kind() != QuadKind::Box {
+            return;
+        }
+        let style = before.border(before.border_width(), color);
+        if style != before {
+            self.boxes.styles[node] = style;
             self.boxes.changed_styles.push(node);
         }
     }

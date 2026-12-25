@@ -3,7 +3,7 @@ use aratu_scene::{Rect, Scene};
 use super::dynamic::framed;
 use super::{BLUE, GREEN, RED, quad_at, settle};
 use crate::host::{environment, flush, mounting};
-use crate::{Insets, column, row, safe_area, signal};
+use crate::{Gradient, Insets, column, row, safe_area, signal};
 
 #[test]
 fn an_offset_moves_a_subtree_without_placing_a_node() {
@@ -322,6 +322,25 @@ fn a_reactive_background_restyles_its_quad_when_the_signal_changes() {
         .quads
         .flush_rects(|_, _| rects_touched += 1);
     assert_eq!(rects_touched, 0, "a color change moves nothing");
+}
+
+#[test]
+fn a_border_with_no_width_leaves_a_gradient_as_it_is() {
+    let mut scene = Scene::new();
+    let color = signal(BLUE);
+    let gradient = Gradient {
+        from: RED,
+        to: GREEN,
+        radians: 0.0,
+    };
+    let band = row().size(24.0, 24.0).gradient(gradient);
+    let band = band.border(0.0, move || color.get());
+    mounting::mount(&mut scene, column().child(band));
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    let (_, before) = quad_at(&scene, 1.0, 12.0);
+    color.set(RED);
+    flush::flush(&mut scene, 100.0, 100.0, 1.0);
+    assert_eq!(quad_at(&scene, 1.0, 12.0).1, before);
 }
 
 #[test]
