@@ -101,6 +101,14 @@ impl Way {
         }
     }
 
+    pub(super) fn renew_elastic(&mut self, is_elastic: bool) {
+        if is_elastic {
+            self.elastic.get_or_insert_default();
+        } else {
+            self.elastic = None;
+        }
+    }
+
     pub(super) fn overscroll(&self) -> f64 {
         self.elastic.as_ref().map_or(0.0, Elastic::offset)
     }

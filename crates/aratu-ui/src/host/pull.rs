@@ -12,8 +12,9 @@ pub(super) struct Pull {
 }
 
 impl Pull {
-    pub(super) fn new(told: Signal<f32>) -> Self {
-        Self { told, by: 0.0 }
+    pub(super) fn new(told: Signal<f32>, before: Option<&Self>) -> Self {
+        let by = before.map_or(0.0, |before| before.by);
+        Self { told, by }
     }
 }
 

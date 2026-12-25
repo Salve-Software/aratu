@@ -411,8 +411,9 @@ impl Host {
             self.renew_indicators(scene, pane, [None; 2]);
         }
         if has_turned {
-            self.panes[pane].way.scrolled = self.panes[pane].way.travel.least;
-            self.panes[pane].across = None;
+            let pane = &mut self.panes[pane];
+            pane.way.scrolled = pane.way.travel.least;
+            (pane.way.elastic, pane.pull, pane.across) = (None, None, None);
         }
         let lag = self.panes[pane].lag.take();
         if let Some(lag) = lag.filter(|_| !has_turned) {

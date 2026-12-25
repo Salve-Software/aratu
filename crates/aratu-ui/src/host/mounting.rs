@@ -6,7 +6,6 @@ use aratu_scene::Scene;
 use super::bindings::{Binding, Motion, bind, scaling};
 use super::drafts::DraftState;
 use super::dynamic::{KeyedChildren, ShowRegion};
-use super::elastic::Elastic;
 use super::nodes::ROOT;
 use super::panes::{BoxTransform, Seal};
 use super::pull::Pull;
@@ -240,7 +239,7 @@ impl Host {
         if spec.goes_both_ways {
             let new = || Box::new(Way::new(spec.axis.other()));
             let across = inside.across.get_or_insert_with(new);
-            across.elastic = spec.elastic.then(Elastic::default);
+            across.renew_elastic(spec.elastic);
             across.paged = spec.paged;
             across.position = spec.position_across;
         } else {
@@ -248,8 +247,8 @@ impl Host {
         }
         inside.only_clips = spec.only_clips;
         inside.culls &= spec.rows.is_none();
-        inside.way.elastic = spec.elastic.then(Elastic::default);
-        inside.pull = spec.pull.map(Pull::new);
+        inside.way.renew_elastic(spec.elastic);
+        inside.pull = spec.pull.map(|told| Pull::new(told, inside.pull.as_ref()));
         inside.way.paged = spec.paged;
         inside.end = spec.sticks_to_end.then(Box::default);
         inside.keyboard_dismiss = spec.keyboard_dismiss;

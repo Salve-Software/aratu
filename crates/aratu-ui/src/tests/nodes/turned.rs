@@ -62,3 +62,29 @@ fn an_end_on_its_way_nearer_gets_there_though_the_element_is_described_again() {
         assert_eq!(painted(boxes[1]), end, "case {at}");
     }
 }
+
+#[test]
+fn what_a_finger_pulls_goes_on_though_the_element_is_described_again() {
+    for is_elastic in [true, false] {
+        let pulled = signal(0.0);
+        let look = move || {
+            let list = scroll().size(100.0, 100.0).overscroll(is_elastic);
+            list.pull(pulled)
+        };
+        let list = Node::new(look());
+        let boxes = boxes_in(list);
+        let mut app = Headless::new(300.0, 300.0, 1.0, move || column().node(list));
+        app.press([50.0, 10.0]);
+        app.move_finger([50.0, 90.0], 0.2);
+        let before = (painted(boxes[0]), pulled.get());
+        assert!(before.1 > 20.0, "{before:?}");
+        list.describe(look());
+        app.advance(0.05);
+        assert_eq!((painted(boxes[0]), pulled.get()), before);
+        app.move_finger([50.0, 95.0], 0.1);
+        assert!(pulled.get() > before.1, "{} of {before:?}", pulled.get());
+        app.lift();
+        app.settle();
+        assert_eq!((painted(boxes[0]), pulled.get()), ([0.0, 0.0], 0.0));
+    }
+}
