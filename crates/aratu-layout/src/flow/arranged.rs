@@ -181,7 +181,7 @@ impl<'a> Flow<'a> {
         let first = self.arranged.kids.len();
         let mut next = self.nodes[node].first;
         while next != NONE {
-            if !self.styles.common(next as usize).hidden {
+            if !(self.styles.common(next as usize).hidden || self.nodes[next as usize].covers) {
                 let kid = Kid {
                     node: next,
                     is_placed: false,
@@ -352,7 +352,7 @@ impl<'a> Flow<'a> {
             rules.place(room, points, children);
             children.collapse_unplaced();
         });
-        self.collapse_hidden(node);
+        self.place_untold(node, size);
         self.nodes[node].unplaced = false;
     }
 
@@ -361,13 +361,17 @@ impl<'a> Flow<'a> {
         placed.is_some_and(|placed| self.holds_in(node, &placed, room))
     }
 
-    fn collapse_hidden(&mut self, node: usize) {
+    // The children that rules do not get to know of.
+    fn place_untold(&mut self, node: usize, size: [f32; 2]) {
         let mut next = self.nodes[node].first;
         while next != NONE {
-            if self.styles.common(next as usize).hidden {
-                self.collapse(next as usize);
+            let child = next as usize;
+            if self.styles.common(child).hidden {
+                self.collapse(child);
+            } else if self.nodes[child].covers {
+                self.place_node(child, [0.0; 2], size, true);
             }
-            next = self.nodes[next as usize].next;
+            next = self.nodes[child].next;
         }
     }
 

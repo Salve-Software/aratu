@@ -83,3 +83,31 @@ fn a_child_is_as_large_as_it_says_wherever_rules_put_it() {
         }
     }
 }
+
+#[test]
+fn rules_do_not_get_to_know_of_what_covers_the_element() {
+    let mut tree = Tree::default();
+    let [root, cover, child] = [0, 1, 2];
+    let mut over = Style::new(Axis::Vertical);
+    over.absolute = true;
+    for side in [Side::Left, Side::Top, Side::Right, Side::Bottom] {
+        over.set(side, Length::Points(0.0));
+    }
+    let mut small = Style::new(Axis::Vertical);
+    small.set(Side::Width, Length::Points(40.0));
+    small.set(Side::Height, Length::Points(30.0));
+    let column = Style::new(Axis::Vertical);
+    for (node, style) in [(root, column), (cover, over), (child, small)] {
+        tree.insert(node, style, false);
+    }
+    tree.cover(cover);
+    tree.link(cover, child);
+    tree.adopt(root, [cover, child]);
+    for rules in [None, Some(Rc::new(Alone) as Rc<dyn Arrange>)] {
+        tree.arrange(root, rules);
+        tree.compute(root, WINDOW, 1.0, &mut ());
+        let [_, _, width, height] = tree.rect(root);
+        assert_eq!(tree.rect(cover), [0.0, 0.0, width, height]);
+        assert_eq!(tree.rect(child), [0.0, 0.0, 40.0, 30.0]);
+    }
+}

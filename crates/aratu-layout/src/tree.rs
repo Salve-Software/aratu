@@ -49,6 +49,7 @@ pub(crate) struct Node {
     pub place: [f32; 4],
     pub answers: MeasureCache,
     pub measured: bool,
+    pub covers: bool,
     pub has_rules: bool,
     pub looks: bool,
     pub definite: bool,
@@ -67,6 +68,7 @@ impl Node {
         place: [0.0; 4],
         answers: MeasureCache::NONE,
         measured: false,
+        covers: false,
         has_rules: false,
         looks: false,
         definite: false,
@@ -115,6 +117,12 @@ impl Tree {
             self.nodes.push(new);
         }
         self.styles.insert(node, &style);
+    }
+
+    /// Has an absolute node with no insets cover its parent also where that has rules, which do not
+    /// get to know of it.
+    pub fn cover(&mut self, node: usize) {
+        self.nodes[node].covers = true;
     }
 
     // Makes room for so many slots, if there is less.
