@@ -161,11 +161,10 @@ impl Raster {
                     }
                 }
             });
-            for rect in painted_in(layer.pictures.rects(), &sight) {
-                glance.add(&touched_by(mapping.stretched(*rect)));
-            }
-            for rect in painted_in(layer.glyphs.rects(), &sight) {
-                glance.add(&touched_by(*rect));
+            for rects in [layer.pictures.rects(), layer.glyphs.rects()] {
+                for rect in painted_in(rects, &sight) {
+                    glance.add(&touched_by(mapping.stretched(*rect)));
+                }
             }
         }
         glance

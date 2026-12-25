@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Placement, QuadStyle, Rect, Rgba, Scene, Track};
+use aratu_scene::{Atlas, GlyphStyle, Placement, QuadStyle, Rect, Rgba, Scene, Track};
 
 use super::{BLUE, COMPOSITOR_SLACK, GREEN, RED, TestBackend, WHITE, expect_near};
 
@@ -170,14 +170,26 @@ fn fill_layer(scene: &mut Scene, stretch: [f32; 2], is_stretched: bool) {
         Rect::new(10.0, 80.0, 50.0, 14.0),
         Rect::new(90.0, 80.0, 40.0, 0.0),
     ];
-    for (rect, style) in rects.into_iter().zip(styles) {
+    let drawn = |rect: Rect| {
         let (w, h) = (rect.w + wider, rect.h + taller);
-        let rect = if is_stretched {
+        if is_stretched {
             rect
         } else {
             Rect { w, h, ..rect }
-        };
-        scene[layer].quads.insert(rect, style);
+        }
+    };
+    for (rect, style) in rects.into_iter().zip(styles) {
+        scene[layer].quads.insert(drawn(rect), style);
+    }
+    scene.atlas = Atlas::new(32, 32);
+    let region = scene.atlas.allocate(16, 8).expect("room in the atlas");
+    let slope: Vec<u8> = (0..16 * 8).map(|texel| (texel * 2) as u8).collect();
+    scene.atlas.write(region, &slope);
+    let [x, y, w, h] = region;
+    for left in [70.0, 86.0] {
+        let place = Rect::new(left, 60.0, 16.0, 8.0);
+        let mask = GlyphStyle::new(x, y, w, h, GREEN);
+        scene[layer].glyphs.insert(drawn(place), mask);
     }
     if is_stretched {
         scene[layer].set_stretch(stretch);
@@ -229,6 +241,11 @@ pub fn a_box_stretches_along_the_track_of_its_layer<S: TestBackend>() {
     (scene[layer].quads).insert(Rect::new(0.0, 20.0, 20.0, 20.0), shadow);
     (scene[layer].quads).insert(Rect::new(0.0, 0.0, 20.0, 16.0), QuadStyle::fill(BLUE));
     (scene[layer].quads).insert(Rect::new(0.0, 0.0, 0.0, 10.0), QuadStyle::fill(RED));
+    scene.atlas = Atlas::new(16, 16);
+    let [x, y, w, h] = scene.atlas.allocate(8, 8).expect("room in the atlas");
+    scene.atlas.write([x, y, w, h], &[255; 64]);
+    let mask = GlyphStyle::new(x, y, w, h, GREEN);
+    (scene[layer].glyphs).insert(Rect::new(40.0, 0.0, 20.0, 16.0), mask);
     scene.play_track(layer, track);
     stage.sync(&mut scene);
     let shot = stage.screenshot(WHITE);
@@ -239,6 +256,8 @@ pub fn a_box_stretches_along_the_track_of_its_layer<S: TestBackend>() {
     assert_eq!(shot.at(13, 5), BLUE);
     expect_near(&shot, (26, 30), GREEN, "the shadow as well");
     expect_near(&shot, (35, 30), WHITE, "past the shadow");
+    expect_near(&shot, (67, 8), GREEN, "what a glyph covers");
+    assert_eq!(shot.at(73, 8), WHITE, "past it");
     let hit = scene.hit_test(27.0, 13.0);
     assert_eq!(hit.map(|hit| hit.layer), Some(layer), "touched where it is");
     assert!(scene.hit_test(33.0, 13.0).is_none());
@@ -249,4 +268,5 @@ pub fn a_box_stretches_along_the_track_of_its_layer<S: TestBackend>() {
     assert_eq!(shot.at(18, 13), BLUE);
     assert_eq!(shot.at(22, 13), WHITE, "off the track");
     assert_eq!(shot.at(3, 5), BLUE, "nothing again");
+    assert_eq!([shot.at(58, 8), shot.at(62, 8)], [GREEN, WHITE]);
 }

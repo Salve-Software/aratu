@@ -2,7 +2,7 @@
 //! a container with a node for each thing in it.
 
 use aratu_render::SyncStats;
-use aratu_scene::{Images, Layer, Placement, QuadStyle, Rect};
+use aratu_scene::{Atlas, Images, Layer, Placement, QuadStyle, Rect};
 use objc2_quartz_core::CALayer;
 
 use super::box_nodes::is_gradient;
@@ -11,7 +11,7 @@ use super::images::ImageSurfaces;
 use super::layer_nodes::{LayerNodes, Resources};
 use super::nodes::{Node, new_node, stretched};
 use crate::boxes;
-use crate::pages::Pages;
+use crate::pages::{NewText, Pages};
 use crate::runs::Runs;
 
 pub(super) struct Shown {
@@ -82,11 +82,13 @@ impl Shown {
             Content::Nodes(nodes) => nodes.sync(layer, &change, resources, stats),
         }
         if track_changed && let Some(along) = self.holder.follow_stretch(layer, resources.scale) {
-            match &self.content {
+            match &mut self.content {
                 Content::Box(node) => {
                     node.animate_stretch(first_rect(layer), along, boxes::animate_size);
                 }
-                Content::Nodes(nodes) => nodes.animate_stretch(layer, along, resources.surfaces),
+                Content::Nodes(nodes) => {
+                    nodes.animate_stretch(layer, along, resources.surfaces);
+                }
             }
         }
     }
@@ -107,6 +109,19 @@ impl Shown {
         match &mut self.content {
             Content::Box(_) => None,
             Content::Nodes(nodes) => Some(&mut nodes.runs),
+        }
+    }
+
+    pub(super) fn show_runs(
+        &mut self,
+        layer: &Layer,
+        from: (&Atlas, f32),
+        pages: &mut Pages,
+        new: &mut NewText,
+        stats: &mut SyncStats,
+    ) {
+        if let Content::Nodes(nodes) = &mut self.content {
+            nodes.show_runs(layer, from, pages, new, stats);
         }
     }
 

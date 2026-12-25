@@ -16,7 +16,7 @@ use super::placement::{NodePlacement, play_track, to_affine_transform, to_point}
 use crate::slide;
 use crate::tracks::{self, Timing};
 
-pub(super) type Along<'a> = Option<(&'a Track, Timing)>;
+pub(crate) type Along<'a> = Option<(&'a Track, Timing)>;
 
 pub(super) struct Holder {
     clipper: Option<Retained<CALayer>>,
@@ -36,6 +36,14 @@ pub(super) struct Holder {
 pub(super) struct PlaceChange {
     pub(super) is_stretched: bool,
     pub(super) lift: f32,
+}
+
+pub(super) fn stretch_along(layer: &Layer, scale: f32) -> Along<'_> {
+    let track = layer.track().filter(|track| {
+        let stretches = |pair: &[Placement]| pair[0].stretch != pair[1].stretch;
+        Instant::now() < track.end() && track.places().windows(2).any(stretches)
+    });
+    track.map(|track| (track, Timing::of(track, scale)))
 }
 
 fn around_content<'a>(
@@ -179,15 +187,10 @@ impl Holder {
         }
     }
 
-    // The way of a track that changes the size of what is inside; `None` if there was none before
-    // either.
+    // Returns `None` if there is no such way, and there was none before either.
     pub(super) fn follow_stretch<'a>(&mut self, layer: &'a Layer, scale: f32) -> Option<Along<'a>> {
-        let track = layer.track().filter(|track| {
-            let stretches = |pair: &[Placement]| pair[0].stretch != pair[1].stretch;
-            Instant::now() < track.end() && track.places().windows(2).any(stretches)
-        });
-        let was_stretching = std::mem::replace(&mut self.is_stretching, track.is_some());
-        let along = track.map(|track| (track, Timing::of(track, scale)));
+        let along = stretch_along(layer, scale);
+        let was_stretching = std::mem::replace(&mut self.is_stretching, along.is_some());
         (along.is_some() || was_stretching).then_some(along)
     }
 

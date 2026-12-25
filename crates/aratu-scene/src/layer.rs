@@ -140,7 +140,7 @@ impl Layer {
         self.placement.stretch
     }
 
-    /// Makes every quad and picture in the layer this much larger.
+    /// Makes each quad, picture and glyph in the layer this much larger.
     pub fn set_stretch(&mut self, stretch: [f32; 2]) {
         if self.placement.stretch != stretch {
             self.placement.stretch = stretch;

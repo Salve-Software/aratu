@@ -49,7 +49,7 @@ fn set_position(node: &CALayer, rect: Rect) {
     });
 }
 
-pub(super) fn stretched(rect: Rect, [wider, taller]: [f32; 2]) -> Rect {
+pub(crate) fn stretched(rect: Rect, [wider, taller]: [f32; 2]) -> Rect {
     if rect.w <= 0.0 && rect.h <= 0.0 {
         return rect;
     }
@@ -374,7 +374,7 @@ impl<S> Nodes<S> {
         }
     }
 
-    pub(super) fn animate_stretch(
+    pub(crate) fn animate_stretch(
         &self,
         rects: &[Rect],
         along: Along<'_>,

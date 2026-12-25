@@ -3,7 +3,7 @@
 mod backend;
 mod box_nodes;
 pub(crate) mod corners;
-mod holder;
+pub(crate) mod holder;
 mod images;
 mod layer_nodes;
 pub(crate) mod need;
@@ -225,8 +225,8 @@ impl LayerTree {
     ) {
         let pages = &mut self.pages;
         for (shown, layer) in self.layers.iter_mut().zip(layers) {
-            if let Some(runs) = shown.shown.as_mut().and_then(Shown::runs) {
-                runs.show(&layer.glyphs, atlas, pages, scale, &mut new_text, stats);
+            if let Some(shown) = &mut shown.shown {
+                shown.show_runs(layer, (atlas, scale), pages, &mut new_text, stats);
             }
         }
         if let Some(closed) = pages.end_sync(atlas) {

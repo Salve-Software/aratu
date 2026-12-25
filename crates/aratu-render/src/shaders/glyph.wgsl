@@ -8,7 +8,7 @@ struct Glyph {
 
 @vertex
 fn vs_glyph(@builtin(vertex_index) vertex: u32) -> Glyph {
-    let rect = rects[vertex / 4u];
+    let rect = rect_of(vertex / 4u);
     let style = styles[vertex / 4u];
     var out: Glyph;
     if rect.z <= 0.0 || rect.w <= 0.0 {

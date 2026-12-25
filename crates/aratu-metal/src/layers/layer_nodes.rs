@@ -1,15 +1,16 @@
 //! The nodes of one layer of the scene.
 
 use aratu_render::SyncStats;
-use aratu_scene::{ImageStyle, Images, Layer, QuadStyle, Rect};
+use aratu_scene::{Atlas, ImageStyle, Images, Layer, QuadStyle, Rect};
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
-use super::holder::{Along, PlaceChange};
+use super::holder::{Along, PlaceChange, stretch_along};
 use super::images::ImageSurfaces;
 use super::nodes::{Node, Nodes};
 use super::sight::{Screen, holds};
 use crate::boxes::{self, ColorCache};
+use crate::pages::{NewText, Pages};
 use crate::runs::Runs;
 
 // In screens on each side of what is in sight: made at once, made in the frames that follow, and
@@ -36,6 +37,8 @@ pub(super) struct LayerNodes {
     pictures: Nodes<ImageStyle>,
     pub(super) runs: Runs,
     is_ahead_of: Option<Rect>,
+    is_stretching: bool,
+    awaits_new_runs: bool,
 }
 
 impl LayerNodes {
@@ -45,6 +48,8 @@ impl LayerNodes {
             pictures: Nodes::new(container, PICTURES),
             runs: Runs::new(container, TEXT),
             is_ahead_of: None,
+            is_stretching: false,
+            awaits_new_runs: false,
         }
     }
 
@@ -184,12 +189,29 @@ impl LayerNodes {
         });
     }
 
+    pub(super) fn show_runs(
+        &mut self,
+        layer: &Layer,
+        from: (&Atlas, f32),
+        pages: &mut Pages,
+        new: &mut NewText,
+        stats: &mut SyncStats,
+    ) {
+        let has_new = self.runs.show(&layer.glyphs, from, pages, new, stats);
+        let was_awaiting = std::mem::take(&mut self.awaits_new_runs);
+        if was_awaiting || has_new && self.is_stretching {
+            let along = stretch_along(layer, from.1);
+            self.runs.animate_stretch(&layer.glyphs, along);
+        }
+    }
+
     pub(super) fn animate_stretch(
-        &self,
+        &mut self,
         layer: &Layer,
         along: Along<'_>,
         surfaces: &ImageSurfaces,
     ) {
+        (self.is_stretching, self.awaits_new_runs) = (along.is_some(), true);
         (self.quads).animate_stretch(layer.quads.rects(), along, boxes::animate_size);
         (self.pictures).animate_stretch(
             layer.pictures.rects(),

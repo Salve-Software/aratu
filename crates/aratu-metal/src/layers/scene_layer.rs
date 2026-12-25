@@ -67,7 +67,8 @@ impl SceneLayer {
         shown.sync(layer, &before, changed, resources, stats);
         let runs = shown.runs();
         runs.map_or_else(NewText::default, |runs| {
-            runs.plan(&mut layer.glyphs, pages, resources.scale)
+            let stretch = layer.stretch();
+            runs.plan(&mut layer.glyphs, stretch, pages, resources.scale)
         })
     }
 

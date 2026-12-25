@@ -57,6 +57,7 @@ pub(crate) fn paint_glyph(
     style: &GlyphStyle,
     atlas: Texels<'_>,
 ) {
+    let rect = mapping.stretched(rect);
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }

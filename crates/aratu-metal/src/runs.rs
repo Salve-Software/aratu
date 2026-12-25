@@ -5,7 +5,8 @@ use aratu_scene::{Atlas, GlyphStyle, LazyStore, PAGE_SLOTS, Rect, Store};
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
-use crate::layers::nodes::Nodes;
+use crate::layers::holder::Along;
+use crate::layers::nodes::{Nodes, stretched};
 use crate::pages::{MAX_RUN_WIDTH, NewText, Pages, RunContent, RunGlyph};
 
 // In heights of the tallest glyph so far: about a space.
@@ -37,31 +38,33 @@ fn is_next_to(run: Rect, next: Rect) -> bool {
     level && gap <= MAX_GAP * reach && gap > -reach && next.x >= run.x
 }
 
-fn split_runs(store: &Store<GlyphStyle>, scale: f32, runs: &mut Vec<Run>) {
+// What is stretched is a run for each glyph, since each of them gets that much larger.
+fn split_runs(store: &Store<GlyphStyle>, scale: f32, stretch: [f32; 2], runs: &mut Vec<Run>) {
     runs.clear();
     let (rects, styles) = (store.rects(), store.styles());
     let mut open: Option<Run> = None;
     for (slot, (rect, style)) in rects.iter().zip(styles).enumerate() {
+        let rect = stretched(*rect, stretch);
         if rect.w <= 0.0 || rect.h <= 0.0 {
             runs.extend(open.take());
             continue;
         }
-        let exact = is_unscaled(*rect, style, scale);
+        let exact = stretch == [0.0; 2] && is_unscaled(rect, style, scale);
         if let Some(run) = &mut open
             && exact
             && styles[run.first].color == style.color
-            && is_next_to(run.rect, *rect)
+            && is_next_to(run.rect, rect)
             && (rect.x + rect.w - run.rect.x) * scale <= MAX_RUN_WIDTH as f32
         {
             run.count += 1;
-            run.rect = run.rect.union(*rect);
+            run.rect = run.rect.union(rect);
             continue;
         }
         runs.extend(open.take());
         let run = Run {
             first: slot,
             count: 1,
-            rect: *rect,
+            rect,
             node: None,
             stale: true,
         };
@@ -84,6 +87,7 @@ pub(crate) struct Runs {
     dirty_pages: Vec<bool>,
     glyphs: Vec<RunGlyph>,
     slots: usize,
+    stretch: [f32; 2],
     planned: bool,
 }
 
@@ -103,6 +107,7 @@ impl Runs {
             dirty_pages: Vec::new(),
             glyphs: Vec::new(),
             slots: 0,
+            stretch: [0.0, 0.0],
             planned: false,
         }
     }
@@ -110,11 +115,13 @@ impl Runs {
     pub(crate) fn plan(
         &mut self,
         store: &mut LazyStore<GlyphStyle>,
+        stretch: [f32; 2],
         pages: &mut Pages,
         scale: f32,
     ) -> NewText {
         let mut new = NewText::default();
-        if !store.is_dirty() && store.slots() == self.slots {
+        let was_stretched = std::mem::replace(&mut self.stretch, stretch);
+        if !store.is_dirty() && store.slots() == self.slots && was_stretched == stretch {
             return new;
         }
         self.planned = true;
@@ -130,7 +137,7 @@ impl Runs {
         store.flush_styles(|first, styles| touch(first, styles.len()));
 
         std::mem::swap(&mut self.runs, &mut self.previous);
-        split_runs(store, scale, &mut self.runs);
+        split_runs(store, scale, stretch, &mut self.runs);
         let mut old = 0;
         for at in 0..self.runs.len() {
             let run = self.runs[at];
@@ -148,7 +155,8 @@ impl Runs {
                 let touched =
                     self.dirty_pages[first / PAGE_SLOTS] || self.dirty_pages[last / PAGE_SLOTS];
                 self.runs[at].node = same.node;
-                self.runs[at].stale = touched || same.rect != run.rect || same.stale;
+                let is_other = (same.count, same.rect) != (run.count, run.rect);
+                self.runs[at].stale = touched || is_other || same.stale;
                 old += 1;
             }
             if self.runs[at].stale {
@@ -161,17 +169,17 @@ impl Runs {
         new
     }
 
+    // Returns whether there was anything new to show.
     pub(crate) fn show(
         &mut self,
         store: &Store<GlyphStyle>,
-        atlas: &Atlas,
+        (atlas, scale): (&Atlas, f32),
         pages: &mut Pages,
-        scale: f32,
         new: &mut NewText,
         stats: &mut SyncStats,
-    ) {
+    ) -> bool {
         if !std::mem::take(&mut self.planned) {
-            return;
+            return false;
         }
         for at in 0..self.runs.len() {
             let run = self.runs[at];
@@ -218,6 +226,18 @@ impl Runs {
             }
         }
         self.nodes.attach_new();
+        true
+    }
+
+    pub(crate) fn animate_stretch(&self, store: &Store<GlyphStyle>, along: Along<'_>) {
+        let mut rects = vec![Rect::default(); self.nodes.len()];
+        for run in &self.runs {
+            if let Some(node) = run.node {
+                rects[node] = store.rects()[run.first];
+            }
+        }
+        self.nodes
+            .animate_stretch(&rects, along, |_, _, _, _, _| ());
     }
 
     pub(crate) fn release_all(&mut self, pages: &mut Pages) {
@@ -339,7 +359,7 @@ mod tests {
 
     fn spans(store: &Store<GlyphStyle>) -> Vec<(usize, usize)> {
         let mut runs = Vec::new();
-        split_runs(store, 1.0, &mut runs);
+        split_runs(store, 1.0, [0.0; 2], &mut runs);
         runs.iter().map(|run| (run.first, run.count)).collect()
     }
 
@@ -388,5 +408,20 @@ mod tests {
         store.insert(Rect::new(26.0, 40.0, 8.0, 10.0), style);
 
         assert_eq!(spans(&store), [(0, 1), (1, 1), (2, 1), (3, 1)]);
+    }
+
+    #[test]
+    fn each_glyph_of_a_stretched_layer_is_a_run_as_large_as_it_gets() {
+        let mut store = Store::default();
+        for x in [0.0, 9.0] {
+            letter(&mut store, x, Rgba::BLACK);
+        }
+        let mut runs = Vec::new();
+        split_runs(&store, 1.0, [4.0, -2.0], &mut runs);
+        let rects: Vec<Rect> = runs.iter().map(|run| run.rect).collect();
+        let larger = |x| Rect::new(x, 0.0, 12.0, 8.0);
+        assert_eq!(rects, [larger(0.0), larger(9.0)]);
+        split_runs(&store, 1.0, [0.0, -10.0], &mut runs);
+        assert!(runs.is_empty(), "nothing is left of them");
     }
 }

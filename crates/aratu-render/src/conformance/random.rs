@@ -181,7 +181,7 @@ fn rebuild(scene: &Scene) -> Scene {
             to.pictures.insert(stretched(rect), *style);
         }
         for (rect, style) in from.glyphs.rects().iter().zip(from.glyphs.styles()) {
-            to.glyphs.insert(*rect, *style);
+            to.glyphs.insert(stretched(rect), *style);
         }
     }
     copy
