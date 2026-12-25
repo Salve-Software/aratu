@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23, amended 2026-12-25
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -73,12 +73,21 @@ that comes or a button that is pressed, is drawn once, in the larger of the two,
 with its edges on whole pixels all the way. Back in its own size, or at rest in another, it is drawn
 in that. What an app scales frame by frame, with two fingers, is drawn in each frame.
 
-**At rest there is less.** Between frames the tile about to come in sight is drawn, and what changed
-out of sight in one that shows (version 1.3). After a second
-without a frame the layers that stopped go back together, and every buffer that is not on the screen
-is freed, except one where the last change was. A clock that ticks each second needs it. After a
-frame that drew much, the memory that the allocator keeps goes back to the system once there is a
-pause of 100 ms (version 1.2).
+**Another thread draws the tiles that are about to come in sight** (version 1.6), and what changed
+out of sight in one that shows. It is lent one tile at a time, with a snapshot of the scene that
+shares what is in the layers until it changes. It makes the buffer, draws in it and gives it back to
+the system, which took up to 38 ms of the thread that shows the frames. A frame waits for a tile
+that is lent only if it is in sight by then. One tile past each edge of the window is kept drawn.
+
+**Rows are there as far as tiles are drawn** (version 1.6). A list had two rows past the window, so
+a tile was drawn in pieces, as its rows came, and one behind again as they left. The shell tells the
+app how far that is, half a window, and lists and texts go as far. The frame that opens a scroll
+view does without, and rows come four at a time in the frames after it.
+
+**At rest there is less.** After a second without a frame the layers that stopped go back together,
+and every buffer that is not on the screen is freed, except one where the last change was. A clock
+that ticks each second needs it. After a frame that drew much, the memory that the allocator keeps
+goes back to the system once there is a pause of 100 ms (version 1.2).
 
 **A tile with nothing in the crop of its group is hidden.** SurfaceFlinger shows all of a surface
 whose crop does not meet the one of its parent, also the pixels that nobody drew: a row that closed
@@ -93,10 +102,16 @@ surfaces, when four frames in a row took 4 ms or more to draw, when there is a n
 hole is cut by a shader, and when the system reads the pixels of the window, as its loupe does. The
 time to get buffers does not count, and a frame that draws in a new one, which has to be all of it,
 counts for a quarter (version 1.3): an app that opens had Vulkan started for an animation that takes
-0.2 ms a frame once each buffer was drawn. Its first frame is drawn in the window, under the
-surfaces, and only then do they go. After two seconds of calm the surfaces cover the window again
-and Vulkan goes away with its memory. A screen that needs it again within 20 seconds keeps it for
-twice as long, up to a minute.
+0.2 ms a frame once each buffer was drawn. What the other thread draws ahead counts on its own
+(version 1.6): it may take a sixteenth of the time, about what Vulkan takes of the processor for as
+many frames, and 48 ms more, about what pages that open need. A list that is thrown for long goes to
+Vulkan where a tile takes 6 ms, and stays with the surfaces where it takes 3.
+
+The thread that starts Vulkan also draws its first frame in the window, under the surfaces, as the
+GPU takes long for it (version 1.6). By the time it takes over it has the scene of a copy, and gets
+only what is other since. The surfaces go once its frame is ready. After two seconds of calm they
+cover the window again and Vulkan goes away with its memory. A screen that needs it again within 20
+seconds keeps it for twice as long, up to a minute.
 
 **The window has a blank buffer.** Without one it gets no touches and no screen reader sees it. A
 smaller one scales the surfaces over it. So it is as large as the window, in the format with the
@@ -118,6 +133,8 @@ surface cannot be placed inside of another, and Vulkan draws everything too.
   small app would load the driver again, and a tile would wait for the GPU.
 - **Vulkan always ready, freed at rest.** It has to start for the first frame, which is when a small
   app is measured, and when it is waited for.
+- **Tiles that show as they are ready**, blank until then, as in a browser. No frame would wait for
+  one, and a quick throw would show holes.
 - **Finding the scroll views from the clips and from what moves together**, as before version 1.5.
   At rest a list looks like the page under it, a button over a list like a row, and a row that
   touches the edge of the list like something that scrolls. Each of those was drawn again once the
@@ -148,6 +165,14 @@ surfaces of an hour before, with 3 repetitions:
 - **A list whose rows have layers of their own**, `list-scroll L` of xplat-benchmarks, thrown 5
   times down and 5 up at 60 Hz, counted in memory: 2 groups instead of up to 19, no frame that draws
   instead of 198 of 290, and 10 µs instead of 46 to work out a frame (medians, on a Mac M4).
+- **The same list thrown without a pause**, 5,000 points a second every 0.55 s, at 60 Hz: 56 frames
+  a second and 5 missed, with 86 ms of processor time a second, from 43, 17 and 268 before version
+  1.5 (medians of 4 times 5 s, taking turns). It goes to Vulkan in the first second. Vulkan alone
+  shows 54, misses 7 and takes 59. The memory goes from 18 to 32 MB: the driver of the emulator
+  keeps 4 for each thread that used it. The inbox stays with the surfaces, at 7 ms a second and 15.5
+  MB.
+- **Going to Vulkan** holds the thread that draws for 25 to 52 ms on the emulator, from 26 to 80
+  before version 1.6 (5 traces of each). Its GPU tells about a frame later that one is ready.
 - **A page that opens or closes** draws 3.0 million pixels in one frame, a window and a sixth.
   Before version 1.1 it drew 13.5 to 15.8 million in six frames or more.
 - **Sixty shuffled cards**, `--suite cards` of the same script, 5 repetitions: 20 ms of processor
