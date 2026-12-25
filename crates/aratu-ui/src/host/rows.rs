@@ -34,6 +34,7 @@ pub(super) struct Rows {
     pub(super) settled: bool,
     pub(super) gap: f32,
     pub(super) measured_across: Option<f32>,
+    pub(super) widened_for: Option<f32>,
     pub(super) trim: bool,
     pub(super) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(super) spacer: usize,
@@ -128,7 +129,7 @@ impl Host {
         let gap = self.nodes.tree.style(node).gaps[axis as usize].max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
         bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
-        if matches!(heights, Heights::Measured(_)) {
+        if matches!(heights, Heights::Measured(_)) || self.panes[pane].across.is_some() {
             self.panes.measured.push(pane);
         }
         let extent = heights.extent(gap) as f32;
@@ -147,6 +148,7 @@ impl Host {
             settled: false,
             gap,
             measured_across: None,
+            widened_for: None,
             trim: false,
             build: spec.build,
             spacer,
@@ -210,9 +212,14 @@ impl Host {
         let (lift, height) = rows.heights.place(shows, rows.gap, base, scale);
         let is_measured = matches!(rows.heights, Heights::Measured(_));
         let height = (!is_measured).then_some(height);
+        let goes_both_ways = self.panes[pane].across.is_some();
         self.restyle_draft(node, |style| {
             make_absolute(style, axis);
-            style.max_content = is_measured && axis == Axis::Horizontal;
+            style.max_content = goes_both_ways || is_measured && axis == Axis::Horizontal;
+            if goes_both_ways {
+                style.set(Side::Right, Length::Auto);
+                style.set(Side::MinWidth, Length::Fraction(1.0));
+            }
             match (height, style.length(length_along(axis))) {
                 (Some(height), _) => give_length(style, axis, height),
                 (None, Length::Fraction(_)) => style.set(length_along(axis), Length::Auto),
@@ -259,7 +266,7 @@ impl Host {
             }
             live.resize(count);
         } else {
-            if matches!(heights, Heights::Measured(_)) {
+            if matches!(heights, Heights::Measured(_)) && !self.panes.measured.contains(&pane) {
                 self.panes.measured.push(pane);
             }
             rows.heights = heights;
@@ -290,6 +297,7 @@ impl Host {
             if let Some(rows) = &mut pane.rows {
                 rows.window = (0, 0);
                 rows.pinned_for = None;
+                rows.widened_for = None;
             }
         }
     }

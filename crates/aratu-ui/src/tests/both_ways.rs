@@ -1,5 +1,6 @@
 //! Content that scrolls down and sideways at once.
 
+mod rows;
 mod shown;
 
 use std::time::Instant;

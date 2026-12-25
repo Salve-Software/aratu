@@ -1,4 +1,6 @@
-use aratu_layout::Axis;
+//! What the rows of a list say of its size once they are laid out.
+
+use aratu_layout::{Length, Side};
 
 use super::Host;
 use crate::heights::Heights;
@@ -7,48 +9,83 @@ impl Host {
     pub(super) fn measure_rows(&mut self) {
         for at in 0..self.panes.measured.len() {
             let index = self.panes.measured[at];
-            let pane = &mut self.panes[index];
-            let (depth, axis) = (pane.anchor_depth(), pane.way.axis);
-            let Some(rows) = &mut pane.rows else {
-                continue;
-            };
-            let Heights::Measured(heights) = &mut rows.heights else {
-                continue;
-            };
-            let [left, top, width, height] = self.nodes.tree.rect(rows.spacer);
-            let (above, across) = match axis {
-                Axis::Horizontal => (left, height),
-                Axis::Vertical => (top, width),
-            };
-            if across <= 0.0 {
-                continue;
+            if self.panes[index].across.is_some() {
+                self.widen_to_rows(index);
             }
-            let anchor = pane.way.scrolled - f64::from(above) + depth;
-            let anchored_row = heights.row_at(anchor, rows.gap);
-            let old_offset = heights.offset(anchored_row, rows.gap);
-            let measured = rows.measured_across.replace(across);
-            let mut changed = measured.is_some_and(|before| before != across);
-            if changed {
-                heights.clear();
-            }
-            for row in &rows.mounted {
-                if row.shown_index < heights.count() {
-                    let [right, bottom] = self.nodes.tree.end(row.node);
-                    let end = axis.component(right, bottom);
-                    if end.is_finite() {
-                        changed |= heights.set(row.shown_index, end.max(1.0));
-                    }
+            self.measure_heights(index);
+        }
+    }
+
+    fn measure_heights(&mut self, index: usize) {
+        let Some(across) = self.breadth_of_rows(index) else {
+            return;
+        };
+        let pane = &mut self.panes[index];
+        let (depth, axis) = (pane.anchor_depth(), pane.way.axis);
+        let Some(rows) = &mut pane.rows else {
+            return;
+        };
+        let measured = rows.measured_across.replace(across);
+        let mut changed = measured.is_some_and(|before| before != across);
+        let Heights::Measured(heights) = &mut rows.heights else {
+            return;
+        };
+        let [left, top, ..] = self.nodes.tree.rect(rows.spacer);
+        let above = axis.component(left, top);
+        let anchor = pane.way.scrolled - f64::from(above) + depth;
+        let anchored_row = heights.row_at(anchor, rows.gap);
+        let old_offset = heights.offset(anchored_row, rows.gap);
+        if changed {
+            heights.clear();
+        }
+        for row in &rows.mounted {
+            if row.shown_index < heights.count() {
+                let [right, bottom] = self.nodes.tree.end(row.node);
+                let end = axis.component(right, bottom);
+                if end.is_finite() {
+                    changed |= heights.set(row.shown_index, end.max(1.0));
                 }
-            }
-            if changed {
-                if anchor >= 0.0 && anchored_row < heights.count() {
-                    let new_offset = heights.offset(anchored_row, rows.gap);
-                    let pitch = heights.offset(anchored_row + 1, rows.gap) - new_offset;
-                    pane.shift_scroll(new_offset + (anchor - old_offset).min(pitch) - anchor);
-                }
-                self.resize_spacer(index);
             }
         }
+        if changed {
+            if anchor >= 0.0 && anchored_row < heights.count() {
+                let new_offset = heights.offset(anchored_row, rows.gap);
+                let pitch = heights.offset(anchored_row + 1, rows.gap) - new_offset;
+                pane.shift_scroll(new_offset + (anchor - old_offset).min(pitch) - anchor);
+            }
+            self.resize_spacer(index);
+        }
+    }
+
+    // What the heights of the rows depend on. That of the list, if its rows may be wider.
+    fn breadth_of_rows(&self, index: usize) -> Option<f32> {
+        let pane = &self.panes[index];
+        let list = pane.node.filter(|_| pane.across.is_some());
+        let around = list.or(pane.rows.as_ref().map(|rows| rows.spacer))?;
+        let [.., width, height] = self.nodes.tree.rect(around);
+        let breadth = pane.way.axis.component(height, width);
+        (breadth > 0.0).then_some(breadth)
+    }
+
+    // All rows are as wide as the widest that was in sight since the list has its width.
+    fn widen_to_rows(&mut self, index: usize) {
+        let breadth = self.breadth_of_rows(index);
+        let Some(rows) = &mut self.panes[index].rows else {
+            return;
+        };
+        let is_new = rows.widened_for != breadth || rows.mounted.is_empty();
+        rows.widened_for = breadth;
+        let spacer = rows.spacer;
+        let [.., width, _] = self.nodes.tree.rect(spacer);
+        let ends = (rows.mounted.iter()).map(|row| self.nodes.tree.end(row.node)[0]);
+        let widest = ends.fold(0.0, f32::max);
+        let mut style = self.nodes.tree.style(spacer);
+        if is_new && style.length(Side::MinWidth) != Length::Auto {
+            style.set(Side::MinWidth, Length::Auto);
+        } else if widest > width {
+            style.set(Side::MinWidth, Length::Points(widest));
+        }
+        self.set_layout_style(spacer, style);
     }
 
     pub(super) fn measured_overflow(&self, pane: usize, node: usize) -> Option<f64> {
