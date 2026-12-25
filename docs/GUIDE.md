@@ -290,6 +290,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
 | draw a chart, a ring or a shape of your own         | `canvas`, `measure`                                  | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |
+| recognize a gesture of your own in a list           | `on_touch_within`                                    |                |
 | show a long list, or one with sections              | `list`, `measured_list`, `section_list`              | `list`, `mail` |
 | show a conversation, over the keyboard              | `stick_to_end`, `keyboard_dismiss`                   | `chat`         |
 | scroll through rows of several kinds                | `kinds`                                              |                |
