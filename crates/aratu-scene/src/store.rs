@@ -18,6 +18,13 @@ pub type GlyphId = SlotId<GlyphStyle>;
 
 pub type PictureId = SlotId<ImageStyle>;
 
+impl<S> SlotId<S> {
+    /// Returns the slot, which a later item may take once this one is removed.
+    pub fn index(self) -> usize {
+        self.slot as usize
+    }
+}
+
 impl<S> Clone for SlotId<S> {
     fn clone(&self) -> Self {
         *self

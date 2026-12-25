@@ -52,6 +52,7 @@ impl Host {
         truncate(&mut self.nodes.reach, end);
         truncate(&mut self.boxes.styles, end);
         truncate(&mut self.boxes.quads, end);
+        self.boxes.by_quad.give_back();
         truncate(&mut self.labels.of_node, end);
         truncate(&mut self.pictures.of_node, end);
         truncate(&mut self.panes.of_node, end);

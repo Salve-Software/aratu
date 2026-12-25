@@ -54,6 +54,7 @@ pub(crate) mod pictures;
 pub(crate) mod pinches;
 mod pinned;
 mod pull;
+pub(crate) mod quad_owners;
 #[cfg(test)]
 mod retention;
 mod reveal;

@@ -12,7 +12,7 @@ impl Host {
         let scroller = over_hit.find_map(|layer| self.scroller_from(scene, *layer, [x, y]));
         scroller.or_else(|| {
             let hit = hit?;
-            self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied()
+            self.boxes.by_quad.get((hit.layer, hit.quad))
         })
     }
 

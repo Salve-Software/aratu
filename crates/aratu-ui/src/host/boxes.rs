@@ -9,6 +9,7 @@ use super::Host;
 use super::bindings::{Binding, ColorOf};
 use super::flush::snap_from;
 use super::panes::Seal;
+use super::quad_owners::QuadOwners;
 use super::shadows::Cast;
 use crate::element::Element;
 use crate::element::decoration::DecorationSpec;
@@ -141,7 +142,7 @@ impl BoxLook {
 pub(super) struct Boxes {
     pub(super) styles: Vec<QuadStyle>,
     pub(super) quads: Vec<Option<(LayerId, QuadId)>>,
-    pub(super) by_quad: FxHashMap<(LayerId, QuadId), usize>,
+    pub(super) by_quad: QuadOwners,
     pub(super) decorations: FxHashMap<usize, Decoration>,
     pub(super) changed_styles: Vec<usize>,
     pub(super) changed_decorations: Vec<usize>,
@@ -260,7 +261,7 @@ impl Host {
             return trim;
         };
         scene[layer].quads.remove(quad);
-        self.boxes.by_quad.remove(&(layer, quad));
+        self.boxes.by_quad.remove((layer, quad));
         Some(layer)
     }
 
@@ -276,7 +277,7 @@ impl Host {
         let before = before.or(own.map(|(from, _)| from))?;
         let mut take = |quad: QuadId| {
             let looks = scene[before].quads.remove(quad).unwrap_or_default();
-            (looks, self.boxes.by_quad.remove(&(before, quad)))
+            (looks, self.boxes.by_quad.remove((before, quad)))
         };
         let own = own.map(|(_, quad)| take(quad));
         let trim = trim.map(|mut trim| {
@@ -449,7 +450,7 @@ impl Host {
         let edges = trim.edges.iter().flat_map(|edge| edge.sides).flatten();
         for quad in shadows.chain(border).chain(edges) {
             scene[trim.layer].quads.remove(quad);
-            self.boxes.by_quad.remove(&(trim.layer, quad));
+            self.boxes.by_quad.remove((trim.layer, quad));
         }
     }
 

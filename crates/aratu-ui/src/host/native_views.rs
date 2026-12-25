@@ -140,7 +140,7 @@ impl Host {
         };
         let (_, style) = scene[from].quads.remove(quad)?;
         scene[from].set_native_view(None);
-        self.boxes.by_quad.remove(&(from, quad));
+        self.boxes.by_quad.remove((from, quad));
         let layer = self.layer_for(scene, pane);
         let quad = self.insert_quad(scene, layer, node, style);
         scene[layer].set_native_view(Some((number, quad)));
@@ -171,7 +171,7 @@ impl Host {
         let Some(view) = self.native_views.unmount(node) else {
             return;
         };
-        self.boxes.by_quad.remove(&(view.layer, view.quad));
+        self.boxes.by_quad.remove((view.layer, view.quad));
         let layer = &mut scene[view.layer];
         if layer.quads.remove(view.quad).is_some() {
             layer.set_native_view(None);
@@ -195,8 +195,8 @@ impl Host {
 
     pub(super) fn native_view_at(&self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
         let hit = scene.hit_test(x, y)?;
-        let node = self.boxes.by_quad.get(&(hit.layer, hit.quad))?;
-        let view = self.native_views.by_node.get(node);
+        let node = self.boxes.by_quad.get((hit.layer, hit.quad))?;
+        let view = self.native_views.by_node.get(&node);
         let view = view.filter(|view| view.quad == hit.quad && !view.is_material)?;
         let pane = self.pane_at_rest(scene, view)?;
         let ([x, y], corner) = (self.to_content(pane, [x, y])?, self.panes.corner(pane));

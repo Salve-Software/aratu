@@ -1,15 +1,15 @@
 use std::ops::Range;
 
 use aratu_reactive::Signal;
-use aratu_scene::{LayerId, QuadId, Rgba, Scene};
+use aratu_scene::{LayerId, Rgba, Scene};
 use aratu_shell::{EditState, Keyboard};
 use aratu_text::Position;
-use rustc_hash::FxHashMap;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::caret::TextMarks;
 use crate::editing::Editing;
 use crate::element::fields::{FieldSpec, Submit};
+use crate::host::quad_owners::QuadOwners;
 
 const MASK_CHARACTER: &str = "\u{2022}";
 
@@ -80,11 +80,7 @@ impl Field {
         }
     }
 
-    pub(crate) fn without_marks(
-        mut self,
-        scene: &mut Scene,
-        nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
-    ) -> Self {
+    pub(crate) fn without_marks(mut self, scene: &mut Scene, nodes: &mut QuadOwners) -> Self {
         for marks in [&mut self.selection, &mut self.mark, &mut self.caret] {
             marks.take().remove(scene, nodes, self.layer);
         }

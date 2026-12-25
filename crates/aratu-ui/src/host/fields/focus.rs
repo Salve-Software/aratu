@@ -10,7 +10,7 @@ use crate::host::Host;
 impl Host {
     pub(crate) fn field_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
         let hit = scene.hit_test(x, y)?;
-        let node = self.boxes.by_quad.get(&(hit.layer, hit.quad)).copied();
+        let node = self.boxes.by_quad.get((hit.layer, hit.quad));
         let mut nodes = self.ancestors(node);
         nodes.find(|node| self.fields.by_node.contains_key(node))
     }

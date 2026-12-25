@@ -4,12 +4,12 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{LayerId, QuadId, QuadStyle, Rect, Rgba, Scene};
 use aratu_text::Position;
-use rustc_hash::FxHashMap;
 
 use crate::clock;
 use crate::host::Host;
 use crate::host::boxes::paint_over;
 use crate::host::flush::{intersection, snap_from};
+use crate::host::quad_owners::QuadOwners;
 
 const BLINK: Duration = Duration::from_millis(530);
 pub(crate) const CARET_WIDTH: f32 = 2.0;
@@ -46,7 +46,7 @@ impl TextMarks {
     fn place(
         &mut self,
         scene: &mut Scene,
-        nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
+        nodes: &mut QuadOwners,
         TextSpot {
             layer,
             words,
@@ -79,15 +79,10 @@ impl TextMarks {
         }
     }
 
-    pub(crate) fn remove(
-        self,
-        scene: &mut Scene,
-        nodes: &mut FxHashMap<(LayerId, QuadId), usize>,
-        layer: LayerId,
-    ) {
+    pub(crate) fn remove(self, scene: &mut Scene, nodes: &mut QuadOwners, layer: LayerId) {
         for quad in self.quads {
             scene[layer].quads.remove(quad);
-            nodes.remove(&(layer, quad));
+            nodes.remove((layer, quad));
         }
     }
 }
