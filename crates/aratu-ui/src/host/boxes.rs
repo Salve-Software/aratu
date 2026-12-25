@@ -225,11 +225,11 @@ impl Boxes {
 
     #[inline]
     pub(super) fn shown_style(&self, scene: &mut Scene, node: usize) -> QuadStyle {
-        let style = self.styles[node];
+        let style = &self.styles[node];
         if style.is_ramp() {
-            self.ramp_style(scene, node, style)
+            self.ramp_style(scene, node, *style)
         } else {
-            style
+            *style
         }
     }
 
