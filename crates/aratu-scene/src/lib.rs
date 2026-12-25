@@ -58,10 +58,19 @@ pub struct Hit {
     pub quad: QuadId,
 }
 
+/// A scroll view, which takes along what is in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScrollView {
+    /// A layer with the place and the clip of its content.
+    pub base: LayerId,
+    pub is_sideways: bool,
+}
+
 /// The layers of the screen and their paint order.
 #[derive(Default)]
 pub struct Scene {
     layers: Vec<Layer>,
+    scroll_views: Vec<Option<ScrollView>>,
     order: Vec<LayerId>,
     free: Vec<u32>,
     reordered: bool,
@@ -107,6 +116,7 @@ impl Scene {
         };
         self.order.remove(at);
         self.layers[id.index()] = Layer::default();
+        self.scroll_views[id.index()] = None;
         self.free.push(id.0);
         self.reordered = true;
     }
@@ -158,8 +168,18 @@ impl Scene {
             LayerId(slot)
         } else {
             self.layers.push(Layer::default());
+            self.scroll_views.push(None);
             LayerId(self.layers.len() as u32 - 1)
         }
+    }
+
+    /// Tells which scroll view takes a layer along, for the backends that move them together.
+    pub fn set_scroll_view(&mut self, layer: LayerId, view: Option<ScrollView>) {
+        self.scroll_views[layer.index()] = view;
+    }
+
+    pub fn scroll_view(&self, layer: LayerId) -> Option<ScrollView> {
+        self.scroll_views[layer.index()]
     }
 
     /// Returns the layers in paint order, back to front.
@@ -439,12 +459,18 @@ mod tests {
         let above = scene[top].quads.insert(rect, style);
         assert_eq!(scene.hit_test(5.0, 5.0).map(|hit| hit.quad), Some(above));
 
+        let view = ScrollView {
+            base: bottom,
+            is_sideways: false,
+        };
+        scene.set_scroll_view(top, Some(view));
         scene.remove_layer(top);
         assert_eq!(scene.order(), [bottom, middle]);
         assert_eq!(scene.hit_test(5.0, 5.0).map(|hit| hit.quad), Some(covered));
 
         let under = scene.insert_layer(None);
         assert_eq!(under, top, "the freed id is given out again");
+        assert_eq!(scene.scroll_view(under), None);
         assert_eq!(scene.order(), [under, bottom, middle]);
         assert!(scene[under].quads.is_empty());
     }

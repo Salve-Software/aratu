@@ -1,7 +1,8 @@
 //! A copy of a scene, for a thread that only gets its messages.
 
 use aratu_scene::{
-    AtlasTexels, GlyphStyle, Image, ImageStyle, NativeViewFrame, Placement, QuadStyle, Rect, Track,
+    AtlasTexels, GlyphStyle, Image, ImageStyle, NativeViewFrame, Placement, QuadStyle, Rect,
+    ScrollView, Track,
 };
 use bytemuck::Pod;
 
@@ -22,6 +23,7 @@ pub struct SceneMirror {
 pub struct LayerMirror {
     pub place: Placement,
     pub track: Option<Track>,
+    pub scroll_view: Option<ScrollView>,
     pub native_view: Option<NativeViewFrame>,
     pub quads: Columns<QuadStyle>,
     pub pictures: Columns<ImageStyle>,
@@ -191,6 +193,9 @@ impl SceneMirror {
             (layer.glyphs).apply(&change.glyphs, |was, is| {
                 changed(index, SlotChange::new(was, is, SlotStyle::Glyph));
             });
+        }
+        for (index, view) in message.order().iter().zip(message.scroll_views()) {
+            self.layers[*index as usize].scroll_view = *view;
         }
         self.apply_images(message, changed);
         if let Some(part) = message.atlas() {

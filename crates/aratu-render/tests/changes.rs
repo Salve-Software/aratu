@@ -2,10 +2,10 @@
 
 use std::time::{Duration, Instant};
 
-use aratu_render::{ChangeTracker, SceneChanges, StoreChange, SyncStats, Viewport};
+use aratu_render::{ChangeTracker, SceneChanges, SceneMirror, StoreChange, SyncStats, Viewport};
 use aratu_scene::{
     Atlas, GlyphStyle, Image, ImageStyle, Layer, LayerId, LazyStore, NativeViewFrame, PAGE_SLOTS,
-    PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, TexelRegion, Track,
+    PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, ScrollView, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -453,4 +453,30 @@ fn a_renderer_that_lost_everything_is_told_everything() {
     ChangeTracker::default().collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
     mirror.take(&mut changes);
     mirror.check(&scene, "sent again");
+}
+
+#[test]
+fn each_message_tells_which_scroll_view_takes_a_layer_along() {
+    let mut scene = Scene::new();
+    let (base, row) = (scene.push_layer(), scene.push_layer());
+    let view = Some(ScrollView {
+        base,
+        is_sideways: true,
+    });
+    scene.set_scroll_view(row, view);
+    let mut tracker = ChangeTracker::default();
+    let (mut changes, mut mirror) = (SceneChanges::default(), SceneMirror::default());
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
+    mirror.apply(&changes, |_, _| ());
+    let views = |mirror: &SceneMirror| [0, 1].map(|index| mirror.layer(index).scroll_view);
+    assert_eq!(views(&mirror), [None, view]);
+    let mut late = SceneMirror::default();
+    late.apply(&mirror.whole(), |_, _| ());
+    assert_eq!(views(&late), [None, view]);
+
+    changes.clear();
+    scene.set_scroll_view(row, None);
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
+    mirror.apply(&changes, |_, _| ());
+    assert_eq!(views(&mirror), [None, None]);
 }

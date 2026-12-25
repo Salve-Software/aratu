@@ -10,9 +10,14 @@ impl SceneMirror {
     /// Returns a message with everything, for a renderer that has nothing. The messages after it go
     /// to both.
     pub fn whole(&self) -> SceneChanges {
+        let views = self
+            .order
+            .iter()
+            .map(|index| self.layer(*index).scroll_view);
         let mut message = SceneChanges {
             viewport: self.viewport,
             order: self.order.clone(),
+            scroll_views: views.collect(),
             ..SceneChanges::default()
         };
         let mut runs = Vec::new();

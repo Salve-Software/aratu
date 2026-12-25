@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use aratu_scene::{
     Atlas, AtlasTexels, GlyphStyle, Image, ImageStyle, Images, Layer, LazyStore, NativeViewFrame,
-    PictureRun, Placement, QuadStyle, Rect, Scene, SlotRun, Store, TexelRegion, Track,
+    PictureRun, Placement, QuadStyle, Rect, Scene, ScrollView, SlotRun, Store, TexelRegion, Track,
 };
 use bytemuck::Pod;
 
@@ -40,6 +40,7 @@ struct TrackedLayer {
 pub struct SceneChanges {
     viewport: Option<Viewport>,
     order: Vec<u32>,
+    scroll_views: Vec<Option<ScrollView>>,
     layers: Vec<LayerPart>,
     runs: Vec<RunPart>,
     cells: Vec<Cell>,
@@ -143,6 +144,7 @@ impl ChangeTracker {
         scene.take_reorder();
         changes.viewport = Some(viewport);
         (changes.order).extend(scene.order().iter().map(|id| id.index() as u32));
+        (changes.scroll_views).extend(scene.order().iter().map(|id| scene.scroll_view(*id)));
 
         let removed = self.collect_removed_images(&scene.images, changes);
         for (slot, region) in scene.images.take_updates() {
@@ -208,6 +210,7 @@ impl ChangeTracker {
             }
         }
         changes.order.clear();
+        changes.scroll_views.clear();
         changes.runs.clear();
         changes.cells.clear();
         changes.shown.clear();
@@ -412,6 +415,11 @@ impl SceneChanges {
         &self.order
     }
 
+    /// Returns the scroll view that takes each layer of `order` along.
+    pub fn scroll_views(&self) -> &[Option<ScrollView>] {
+        &self.scroll_views
+    }
+
     /// Iterates over the changed layers and their indices.
     pub fn layers(&self) -> impl Iterator<Item = LayerChange<'_>> {
         self.layers.iter().map(|part| {
@@ -473,6 +481,7 @@ impl SceneChanges {
         *self = Self {
             viewport: None,
             order: cleared(old.order),
+            scroll_views: cleared(old.scroll_views),
             layers: cleared(old.layers),
             runs: cleared(old.runs),
             cells: cleared(old.cells),
