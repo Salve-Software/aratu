@@ -7,6 +7,7 @@ use aratu_image::Fit;
 use aratu_layout::Axis;
 use aratu_scene::{Image, Rgba};
 use aratu_shell::NativeView;
+use aratu_text::Weight;
 
 use super::props::{Fixed, IntoProp, Prop, PropBox, copied};
 use super::{Element, flex};
@@ -21,7 +22,7 @@ pub enum ImageSource {
     File(PathBuf),
     Url(Arc<str>),
     /// An icon of the system, by its name in SF Symbols. Only Apple's systems have them.
-    System(Arc<str>),
+    System(Arc<str>, Weight),
     /// What was drawn on a `canvas`.
     Drawing(Sketch),
 }
@@ -34,7 +35,15 @@ impl ImageSource {
 
     /// An icon of the system, in black or in the color of its `tint`.
     pub fn system(name: impl Into<Arc<str>>) -> Self {
-        Self::System(name.into())
+        Self::System(name.into(), Weight::REGULAR)
+    }
+
+    /// Makes the lines of an icon of the system as heavy as those of a text. Others stay as they are.
+    pub fn weight(self, weight: Weight) -> Self {
+        match self {
+            Self::System(name, _) => Self::System(name, weight),
+            other => other,
+        }
     }
 }
 

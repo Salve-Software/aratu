@@ -11,6 +11,7 @@ use aratu_image::{Coverage, Decoder, Fit, Form, Frame, Made, Request, Size, Sour
 use aratu_net::{RequestHandle, Response};
 use aratu_scene::{Corners, Image, ImageId, Rect, Scene};
 use aratu_shell::Waker;
+use aratu_text::Weight;
 use rustc_hash::FxHashMap;
 
 use super::ShownImage;
@@ -27,7 +28,7 @@ enum Origin {
     Memory(usize, usize),
     File(PathBuf),
     Url(Arc<str>),
-    System(Arc<str>),
+    System(Arc<str>, Weight),
     Canvas(u64, u32),
 }
 
@@ -117,7 +118,7 @@ impl ImageKey {
             ImageSource::Bytes(bytes) => memory(bytes),
             ImageSource::File(path) => Origin::File(path.clone()),
             ImageSource::Url(url) => Origin::Url(Arc::clone(url)),
-            ImageSource::System(name) => Origin::System(Arc::clone(name)),
+            ImageSource::System(name, weight) => Origin::System(Arc::clone(name), *weight),
             ImageSource::Drawing(sketch) => {
                 Origin::Canvas(sketch.id, scale_in(frame, scale).to_bits())
             }
@@ -337,7 +338,7 @@ impl Host {
             (ImageSource::Pixels(image), Form::Colors(_)) => {
                 LoadState::Ready(Texels::Image(scene.images.insert(image)))
             }
-            (ImageSource::System(_), _) => LoadState::Failed,
+            (ImageSource::System(..), _) => LoadState::Failed,
             (ImageSource::Drawing(sketch), _) => {
                 let painted = match key.origin {
                     Origin::Canvas(_, scale) => {

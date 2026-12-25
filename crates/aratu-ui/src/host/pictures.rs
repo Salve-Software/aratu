@@ -67,7 +67,7 @@ impl Mark {
 impl ShownImage {
     fn is_shape(&self) -> bool {
         match self.source {
-            ImageSource::System(_) => true,
+            ImageSource::System(..) => true,
             ImageSource::Drawing(_) => false,
             _ => self.tint.is_some(),
         }

@@ -39,7 +39,7 @@ pub(super) fn is_quick(source: &ImageSource) -> bool {
         ImageSource::Pixels(image) => image.byte_len() <= QUICK_BYTES,
         ImageSource::Static(bytes) => is_quick_to_cover(bytes),
         ImageSource::Bytes(bytes) => is_quick_to_cover(bytes),
-        ImageSource::System(_) => true,
+        ImageSource::System(..) => true,
         ImageSource::File(_) | ImageSource::Url(_) | ImageSource::Drawing(_) => false,
     }
 }
@@ -49,16 +49,16 @@ pub(super) fn cover_now(source: &ImageSource, frame: &Frame) -> Option<Coverage>
         ImageSource::Pixels(image) => Some(Coverage::of_image(image, frame)),
         ImageSource::Static(bytes) => cover(bytes, frame, None).ok(),
         ImageSource::Bytes(bytes) => cover(bytes, frame, None).ok(),
-        ImageSource::System(name) => cover_symbol(name, frame),
+        ImageSource::System(name, weight) => cover_symbol(name, *weight, frame),
         ImageSource::File(_) | ImageSource::Url(_) | ImageSource::Drawing(_) => None,
     }
 }
 
-fn cover_symbol(name: &str, frame: &Frame) -> Option<Coverage> {
+fn cover_symbol(name: &str, weight: Weight, frame: &Frame) -> Option<Coverage> {
     let draw = aratu_shell::text_platform().draw_symbol?;
     let size = (frame.longest_side() as f32).min(LARGEST_SYMBOL);
     let mut symbol_size = [1.0; 2];
-    let texels = draw(name, Weight::REGULAR.0, size, &mut |symbol| {
+    let texels = draw(name, weight.0, size, &mut |symbol| {
         symbol_size = symbol;
         let spot = frame.spot_of(symbol);
         (spot.size, spot.ends)

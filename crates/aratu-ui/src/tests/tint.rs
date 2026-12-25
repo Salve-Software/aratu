@@ -9,8 +9,8 @@ use aratu_scene::{AtlasChange, GlyphStyle, Image, Rect, Scene};
 use super::{BLUE, GREEN, RED};
 use crate::host::flush;
 use crate::{
-    Corners, Element, Fit, Headless, ImageSource, Node, Rgba, Spring, Template, animation, column,
-    image, mount, row, signal, text_input,
+    Corners, Element, Fit, Headless, ImageSource, Node, Rgba, Spring, Template, Weight, animation,
+    column, image, mount, row, signal, text_input,
 };
 
 const DISC: &[u8] = b"<svg viewBox='0 0 4 4'><circle cx='2' cy='2' r='2' fill='#f00'/></svg>";
@@ -267,6 +267,22 @@ fn an_icon_of_the_system_fits_in_its_box_in_black_or_in_its_tint() {
     let scene = open(bar().tint(GREEN));
     let (rect, style) = glyphs(&scene)[0];
     assert_eq!((rect.w, style.color), (40.0, GREEN));
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn an_icon_of_the_system_has_lines_as_heavy_as_asked() {
+    let ink = |weight| {
+        let icon = ImageSource::system("heart").weight(weight);
+        let scene = open(image(icon).size(40.0, 40.0));
+        let texels = coverage(&scene, &glyphs(&scene)[0].1);
+        texels.iter().map(|texel| u32::from(*texel)).sum::<u32>()
+    };
+    let [light, regular, bold] = [Weight::LIGHT, Weight::REGULAR, Weight::BOLD].map(ink);
+    assert!(
+        light < regular && regular < bold,
+        "{light} {regular} {bold}"
+    );
 }
 
 #[test]
