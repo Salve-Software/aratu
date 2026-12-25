@@ -4,21 +4,24 @@
 //! ```
 //! use std::rc::Rc;
 //!
-//! use aratu_ui::arrange::{Arrange, Children, Room};
+//! use aratu_ui::arrange::{Arrange, Children, Room, Size};
 //! use aratu_ui::{Element, column};
 //!
 //! struct Stairs;
 //!
 //! impl Arrange for Stairs {
-//!     fn size(&self, _: Room, children: &mut Children<'_>) -> [f32; 2] {
-//!         let sizes = (0..children.len()).map(|child| children.size(child, Room::FREE));
-//!         sizes.fold([0.0; 2], |[x, y], [width, height]| [x + width, y + height])
+//!     fn size(&self, _: Room, children: &mut Children<'_>) -> Size {
+//!         let all = children.all().into_iter();
+//!         let sizes = all.map(|child| children.size(child, Room::FREE));
+//!         sizes.fold(Size::default(), |all, step| {
+//!             Size::new(all.width + step.width, all.height + step.height)
+//!         })
 //!     }
 //!
-//!     fn place(&self, _: Room, _: [f32; 2], children: &mut Children<'_>) {
+//!     fn place(&self, _: Room, _: Size, children: &mut Children<'_>) {
 //!         let [mut x, mut y] = [0.0; 2];
-//!         for child in 0..children.len() {
-//!             let [width, height] = children.size(child, Room::FREE);
+//!         for child in children.all() {
+//!             let Size { width, height } = children.size(child, Room::FREE);
 //!             children.place(child, [x, y, width, height]);
 //!             (x, y) = (x + width, y + height);
 //!         }
@@ -30,4 +33,4 @@
 //! }
 //! ```
 
-pub use aratu_layout::{Arrange, Axis, Children, Extent, Inside, Room, StyleRef};
+pub use aratu_layout::{Arrange, Axis, Child, Children, Extent, Inside, Room, Size, StyleRef};

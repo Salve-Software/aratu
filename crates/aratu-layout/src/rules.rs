@@ -70,8 +70,8 @@ impl Rules {
         self.of_node[node].place as usize
     }
 
-    pub(crate) fn of(&self, node: usize) -> &dyn Arrange {
-        let rules = self.all[self.place(node)].as_deref();
+    pub(crate) fn at(&self, place: usize) -> &dyn Arrange {
+        let rules = self.all[place].as_deref();
         rules.expect("a node that has rules has a place among them")
     }
 
@@ -94,6 +94,10 @@ impl Rules {
         }
         let of_node = |node: &usize| self.of_node.get(*node).unwrap_or(&OfNode::NONE);
         nodes.iter().map(|node| of_node(node).facts).collect()
+    }
+
+    pub(crate) fn places(&self) -> usize {
+        self.all.len()
     }
 
     fn note(&mut self, at: usize, facts: &[Facts]) {

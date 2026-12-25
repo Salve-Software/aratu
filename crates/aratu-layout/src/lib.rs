@@ -13,7 +13,7 @@ mod styles;
 mod tests;
 mod tree;
 
-pub use arrange::{Arrange, Children, Extent, Inside, Room};
+pub use arrange::{Arrange, Child, Children, Extent, Inside, Room, Size};
 pub use cutting::Cutting;
 pub use flow::{AvailableWidth, Measure};
 pub use grid::round_height_up;

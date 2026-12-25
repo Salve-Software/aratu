@@ -1,11 +1,17 @@
 //! Rules for rows and columns, whose places are the ones of flexbox for all that they know of:
 //! padding, gaps, alignment across, and children that grow. They place no absolute children.
 
-use crate::{Align, Arrange, Axis, Children, Extent, Inside, Room, StyleRef};
+use crate::{Align, Arrange, Axis, Child, Children, Extent, Inside, Room, Size, StyleRef};
 
-pub(super) struct Line;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Line {
+    pub(crate) is_at_once: bool,
+}
+
+pub(crate) const BOTH: [Line; 2] = [Line { is_at_once: false }, Line { is_at_once: true }];
 
 struct Space {
+    rules: Line,
     axis: Axis,
     edges: [f32; 2],
     inner: [Extent; 2],
@@ -17,11 +23,7 @@ fn room(axis: Axis, main: Extent, cross: Extent) -> Room {
         Axis::Horizontal => (main, cross),
         Axis::Vertical => (cross, main),
     };
-    Room {
-        width,
-        height,
-        whole: [f32::NAN; 2],
-    }
+    Room::new(width, height)
 }
 
 fn edges_of(style: StyleRef<'_>) -> [f32; 2] {
@@ -29,16 +31,21 @@ fn edges_of(style: StyleRef<'_>) -> [f32; 2] {
     [left + right, top + bottom]
 }
 
+fn inside(room: Room, edges: [f32; 2]) -> [Extent; 2] {
+    let sides = [(room.width(), edges[0]), (room.height(), edges[1])];
+    sides.map(|(side, edges)| match side {
+        Extent::Exact(size) => Extent::Exact((size - edges).max(0.0)),
+        Extent::AtMost(size) => Extent::AtMost((size - edges).max(0.0)),
+        side => side,
+    })
+}
+
 impl Space {
-    fn new(own: StyleRef<'_>, room: Room) -> Self {
+    fn new(rules: Line, own: StyleRef<'_>, room: Room) -> Self {
         let edges = edges_of(own);
-        let sides = [(room.width, edges[0]), (room.height, edges[1])];
-        let inner = sides.map(|(side, edges)| match side {
-            Extent::Exact(size) => Extent::Exact((size - edges).max(0.0)),
-            Extent::AtMost(size) => Extent::AtMost((size - edges).max(0.0)),
-            side => side,
-        });
+        let inner = inside(room, edges);
         Self {
+            rules,
             axis: own.direction(),
             edges,
             inner,
@@ -80,33 +87,52 @@ impl Space {
         }
     }
 
-    fn measure(
+    fn room_for(
         &self,
-        children: &mut Children<'_>,
-        child: usize,
+        children: &Children<'_>,
+        child: Child,
         main: Option<f32>,
         line: Extent,
-    ) -> [f32; 2] {
+    ) -> Room {
         let (own, style) = (children.own_style(), children.style(child));
         let main = main.or_else(|| self.says(style, self.main()));
         let across = self.across(own, style, line);
-        let room = room(self.axis, main.map_or(Extent::Free, Extent::Exact), across);
-        let size = children.content_size(child, room);
-        let least = edges_of(style);
-        [size[0].max(least[0]), size[1].max(least[1])]
+        room(self.axis, main.map_or(Extent::Free, Extent::Exact), across)
     }
 
-    fn in_line(children: &Children<'_>) -> impl Iterator<Item = usize> + use<> {
-        let is_apart: Vec<bool> = (0..children.len())
-            .map(|child| children.style(child).is_absolute())
-            .collect();
-        (0..children.len()).filter(move |child| !is_apart[*child])
+    fn measure(
+        &self,
+        children: &mut Children<'_>,
+        child: Child,
+        main: Option<f32>,
+        line: Extent,
+    ) -> [f32; 2] {
+        let room = self.room_for(children, child, main, line);
+        let edges = edges_of(children.style(child));
+        let Size { width, height } = if !self.rules.is_at_once {
+            children.content_size(child, room)
+        } else if children.has_content(child) {
+            let [width, height] = inside(room, edges);
+            let content = children.measure(child, Room::new(width, height));
+            Size::new(content.width + edges[0], content.height + edges[1])
+        } else {
+            children.lay_out(child, room)
+        };
+        [width.max(edges[0]), height.max(edges[1])]
+    }
+
+    fn in_line(children: &Children<'_>) -> Vec<Child> {
+        let mut all = children.all();
+        all.retain(|child| !children.style(*child).is_absolute());
+        all
     }
 
     fn widest(&self, children: &mut Children<'_>, line: Extent) -> f32 {
-        Self::in_line(children).fold(0.0, |widest, child| {
-            widest.max(self.measure(children, child, None, line)[self.cross()])
-        })
+        Self::in_line(children)
+            .into_iter()
+            .fold(0.0, |widest, child| {
+                widest.max(self.measure(children, child, None, line)[self.cross()])
+            })
     }
 
     // Notes the size of each child, and returns the size of all.
@@ -117,7 +143,7 @@ impl Space {
             other if self.axis == Axis::Vertical => Extent::Exact(self.widest(children, other)),
             _ => Extent::Free,
         };
-        let count = Self::in_line(children).count();
+        let count = Self::in_line(children).len();
         let gaps = children.own_style().gaps()[main] * count.saturating_sub(1) as f32;
         let (mut total, mut growth) = (gaps, 0.0);
         for child in Self::in_line(children) {
@@ -150,14 +176,15 @@ impl Space {
 }
 
 impl Arrange for Line {
-    fn size(&self, room: Room, children: &mut Children<'_>) -> [f32; 2] {
-        let space = Space::new(children.own_style(), room);
+    fn size(&self, room: Room, children: &mut Children<'_>) -> Size {
+        let space = Space::new(*self, children.own_style(), room);
         let taken = space.solve(children);
-        let sides = [room.width, room.height];
-        std::array::from_fn(|axis| match sides[axis] {
+        let sides = [room.width(), room.height()];
+        let size: [f32; 2] = std::array::from_fn(|axis| match sides[axis] {
             Extent::Exact(size) => size,
             _ => taken[axis] + space.edges[axis],
-        })
+        });
+        size.into()
     }
 
     fn wraps_content(&self) -> bool {
@@ -168,9 +195,10 @@ impl Arrange for Line {
         !inside.has_fractions
     }
 
-    fn place(&self, room: Room, size: [f32; 2], children: &mut Children<'_>) {
+    fn place(&self, room: Room, size: Size, children: &mut Children<'_>) {
+        let size = <[f32; 2]>::from(size);
         let own = children.own_style();
-        let space = Space::new(own, room);
+        let space = Space::new(*self, own, room);
         let (main, cross) = (space.main(), space.cross());
         let [left, top, ..] = own.padding();
         let line = (size[cross] - space.edges[cross]).max(0.0);
@@ -192,21 +220,23 @@ impl Arrange for Line {
             at[cross] = [left, top][cross] + aside;
             let is_grown = space.axis == Axis::Vertical
                 && style.grow() > 0.0
-                && matches!(room.height, Extent::Exact(_));
+                && matches!(room.height(), Extent::Exact(_));
             let is_given = is_grown
                 || space.says(style, 1).is_some()
                 || space.axis == Axis::Horizontal && is_stretched;
-            let room = Room {
-                width: Extent::Exact(size[0]),
-                height: if is_given {
-                    Extent::Exact(size[1])
-                } else {
-                    Extent::Free
-                },
-                whole: [f32::NAN; 2],
+            let height = if is_given {
+                Extent::Exact(size[1])
+            } else {
+                Extent::Free
             };
+            let room = Room::new(Extent::Exact(size[0]), height);
             children.place_in(child, room, [at[0], at[1], size[0], size[1]]);
             along += size[main] + own.gaps()[main];
+        }
+        for child in children.all() {
+            if children.style(child).is_absolute() {
+                children.leave_out(child);
+            }
         }
     }
 }

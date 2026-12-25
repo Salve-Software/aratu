@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::RED;
-use crate::arrange::{Arrange, Children, Extent, Room};
+use crate::arrange::{Arrange, Children, Extent, Room, Size};
 use crate::{Headless, Node, Template, column, element_ref, row};
 
 const TALL: [f32; 5] = [60.0, 20.0, 30.0, 40.0, 10.0];
@@ -31,8 +31,8 @@ impl Masonry {
     fn frames(&self, width: f32, children: &mut Children<'_>) -> (Vec<[f32; 4]>, f32) {
         let wide = width / self.columns as f32;
         let mut ends = vec![0.0; self.columns];
-        let frames = (0..children.len()).map(|child| {
-            let [_, tall] = children.size(child, Room::of_width(wide));
+        let frames = children.all().into_iter().map(|child| {
+            let tall = children.size(child, Room::of_width(wide)).height;
             let shortest = ends.iter().copied().fold(f32::INFINITY, f32::min);
             let at = ends.iter().position(|end| *end == shortest);
             let at = at.expect("the shortest is one of them");
@@ -44,18 +44,18 @@ impl Masonry {
 }
 
 impl Arrange for Masonry {
-    fn size(&self, room: Room, children: &mut Children<'_>) -> [f32; 2] {
+    fn size(&self, room: Room, children: &mut Children<'_>) -> Size {
         self.asked.set(self.asked.get() + 1);
-        let width = match room.width {
+        let width = match room.width() {
             Extent::Exact(width) | Extent::AtMost(width) => width,
             Extent::Least | Extent::Free => 200.0,
         };
-        [width, self.frames(width, children).1]
+        Size::new(width, self.frames(width, children).1)
     }
 
-    fn place(&self, _: Room, size: [f32; 2], children: &mut Children<'_>) {
-        let frames = self.frames(size[0], children).0;
-        for (child, frame) in frames.into_iter().enumerate() {
+    fn place(&self, _: Room, size: Size, children: &mut Children<'_>) {
+        let frames = self.frames(size.width, children).0;
+        for (child, frame) in children.all().into_iter().zip(frames) {
             children.place(child, frame);
         }
     }

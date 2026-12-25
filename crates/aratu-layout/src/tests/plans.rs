@@ -4,7 +4,7 @@ use std::fmt::Write;
 use std::rc::Rc;
 
 use super::LiveTree;
-use super::arranged::rules;
+use super::arranged::line::Line;
 use crate::{Align, Arrange, Axis, Justify, Length, Side, Style};
 
 const SIDES: [Side; 15] = [
@@ -31,7 +31,7 @@ pub(super) struct Plan {
     pub(super) words: Vec<f32>,
     pub(super) children: Vec<Plan>,
     pub(super) node: usize,
-    pub(super) arranged: bool,
+    pub(super) rules: Option<Line>,
 }
 
 pub(super) struct Random(u32);
@@ -167,7 +167,9 @@ impl Grower {
         if self.has("scroll", 8) {
             style.scrolls = Some(style.direction);
         }
-        plan.arranged = self.has("rules", 2);
+        plan.rules = self.has("rules", 2).then(|| Line {
+            is_at_once: self.random.one_in(2),
+        });
         let style = &mut plan.style;
         style.absolute = self.has("apart", 6);
         if style.absolute || self.has("moved", 8) {
@@ -244,13 +246,11 @@ impl Grower {
                 live.tree.mark_dirty(node);
             }
             2 => {
-                let Plan {
-                    style, arranged, ..
-                } = self.grow(0);
+                let Plan { style, rules, .. } = self.grow(0);
                 it.style = style;
                 live.tree.restyle(node, it.style);
-                if it.arranged != arranged && it.words.is_empty() {
-                    it.arranged = arranged;
+                if it.rules != rules && it.words.is_empty() {
+                    it.rules = rules;
                     live.tree.arrange(node, rules_of(it));
                 }
             }
@@ -285,8 +285,8 @@ impl Grower {
 }
 
 pub(super) fn rules_of(plan: &Plan) -> Option<Rc<dyn Arrange>> {
-    let has_rules = plan.arranged && plan.words.is_empty();
-    has_rules.then(rules)
+    let rules = plan.rules.filter(|_| plan.words.is_empty())?;
+    Some(Rc::new(rules))
 }
 
 fn with_node(plan: &mut Plan, node: usize) -> &mut Plan {
@@ -387,9 +387,9 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     out += &lengths.concat();
     let _ = writeln!(
         out,
-        " arranged={} reversed={} padding={:?} gaps={:?} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
+        " rules={:?} reversed={} padding={:?} gaps={:?} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
          absolute={} max_content={} hidden={} {:?}",
-        plan.arranged,
+        plan.rules,
         style.reversed,
         style.padding,
         style.gaps,

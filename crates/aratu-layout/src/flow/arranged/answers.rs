@@ -1,39 +1,34 @@
 //! What rules said of a node, and in which other rooms that is true as well.
 
-use crate::arrange::{Extent, Room};
+use super::Intent;
+use crate::arrange::{Extent, Room, Size};
 use crate::flow::Flow;
 use crate::style::Axis;
 use crate::tree::MeasureCache;
 
-pub(super) const ANSWERS: usize = 2;
 const NEAR: f32 = 1.0 / 1024.0;
 
 #[derive(Default)]
 pub(crate) struct Arranged {
     answers: Vec<Answers>,
-    pub(crate) kids: Vec<Kid>,
     pub(crate) notes: Vec<[f32; 4]>,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Kid {
-    pub(crate) node: u32,
-    pub(crate) is_placed: bool,
-}
-
-// The last one comes first, and the notes on the children are of it.
+// The notes on the children are of the last answer. `placed` is the one for the room that the node is
+// in, which may have got another size than that.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Answers {
-    pub(super) last: [Option<Answer>; ANSWERS],
+struct Answers {
+    last: Option<Answer>,
+    before: Option<Answer>,
+    placed: Option<Answer>,
     has_lost: bool,
-    pub(super) placed: Option<Answer>,
     relies_on: Claims,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Answer {
     pub(super) room: Room,
-    pub(super) size: [f32; 2],
+    pub(super) size: Size,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -45,7 +40,7 @@ impl Claims {
     }
 
     fn wraps_content(axis: Axis) -> Self {
-        Self(4 << axis as u8)
+        Self(1 << (2 + axis as u8))
     }
 
     fn and(self, other: Self) -> Self {
@@ -57,18 +52,14 @@ impl Claims {
     }
 }
 
-fn same(one: f32, other: f32) -> bool {
-    one == other || one.is_nan() && other.is_nan()
-}
-
 fn near(one: f32, other: f32) -> bool {
     (one - other).abs() < NEAR
 }
 
 impl Answer {
     fn claims_along(&self, axis: Axis, asked: Extent) -> Option<Claims> {
-        let known = [self.room.width, self.room.height][axis as usize];
-        let size = self.size[axis as usize];
+        let known = [self.room.width(), self.room.height()][axis as usize];
+        let size = self.size.along(axis);
         match (known, asked) {
             _ if known == asked => Some(Claims::default()),
             (Extent::AtMost(known), Extent::AtMost(room)) => {
@@ -87,30 +78,39 @@ impl Answer {
     }
 
     fn claims_in(&self, room: Room) -> Option<Claims> {
-        let across = self.claims_along(Axis::Horizontal, room.width)?;
-        let down = self.claims_along(Axis::Vertical, room.height)?;
-        let mut whole = self.room.whole.iter().zip(room.whole);
-        let is_whole_same = whole.all(|(one, other)| same(*one, other));
-        is_whole_same.then(|| across.and(down))
-    }
-}
-
-impl Answers {
-    pub(super) fn keep(&mut self, answer: Answer) {
-        self.has_lost |= self.last[ANSWERS - 1].is_some();
-        self.last.rotate_right(1);
-        self.last[0] = Some(answer);
+        if self.room == room {
+            return Some(Claims::default());
+        }
+        let across = self.claims_along(Axis::Horizontal, room.width())?;
+        let down = self.claims_along(Axis::Vertical, room.height())?;
+        Some(across.and(down))
     }
 }
 
 impl Arranged {
-    pub(crate) fn reach(&mut self, nodes: usize) {
+    pub(crate) fn reach(&mut self, nodes: usize, places: usize) {
         self.notes.resize(nodes, [0.0; 4]);
+        self.answers.resize(places, Answers::default());
     }
 
     pub(crate) fn truncate(&mut self, nodes: usize) {
         self.notes.truncate(nodes);
         self.notes.shrink_to_fit();
+    }
+
+    pub(super) fn keep(&mut self, place: usize, answer: Answer) {
+        let answers = &mut self.answers[place];
+        answers.has_lost |= answers.before.is_some();
+        answers.before = answers.last;
+        answers.last = Some(answer);
+    }
+
+    pub(super) fn placed(&self, place: usize) -> Option<Answer> {
+        self.answers[place].placed
+    }
+
+    pub(super) fn note_placed(&mut self, place: usize, answer: Answer) {
+        self.answers[place].placed = Some(answer);
     }
 
     pub(crate) fn forget(&mut self, place: usize) {
@@ -123,16 +123,8 @@ impl Arranged {
         self.answers.fill(Answers::default());
     }
 
-    pub(super) fn at(&mut self, place: usize) -> &mut Answers {
-        if place >= self.answers.len() {
-            self.answers.resize(place + 1, Answers::default());
-        }
-        &mut self.answers[place]
-    }
-
     pub(crate) fn bytes(&self) -> usize {
         self.answers.capacity() * size_of::<Answers>()
-            + self.kids.capacity() * size_of::<Kid>()
             + self.notes.capacity() * size_of::<[f32; 4]>()
     }
 }
@@ -160,14 +152,14 @@ const fn keeps_answers() -> bool {
 }
 
 impl Flow<'_> {
-    fn are_true(&self, node: usize, claims: Claims) -> bool {
+    fn are_true(&self, node: usize, place: usize, claims: Claims) -> bool {
         if claims == Claims::default() {
             return true;
         }
-        let (rules, inside) = (self.rules.of(node), self.rules.inside(node));
+        let (rules, own) = (self.rules.at(place), self.styles.said_by(node));
+        let inside = self.rules.inside(node);
         let is_same_if_given = |axis| {
-            !claims.has(Claims::is_same_if_given(axis))
-                || rules.is_same_if_given(axis, self.styles.said_by(node), inside)
+            !claims.has(Claims::is_same_if_given(axis)) || rules.is_same_if_given(axis, own, inside)
         };
         let wraps_content = |axis| {
             let has_most = axis == Axis::Horizontal && inside.has_most_in_flexbox;
@@ -178,41 +170,62 @@ impl Flow<'_> {
             .all(|axis| is_same_if_given(axis) && wraps_content(axis))
     }
 
-    pub(super) fn holds_in(&mut self, node: usize, answer: &Answer, room: Room) -> bool {
-        let claims = answer.claims_in(room).filter(|_| keeps_answers());
-        let claims = claims.filter(|claims| self.are_true(node, *claims));
-        if let Some(claims) = claims {
-            let answers = self.arranged.at(self.rules.place(node));
+    fn relies_on(&mut self, node: usize, place: usize, claims: Claims) -> bool {
+        let are_true = keeps_answers() && self.are_true(node, place, claims);
+        if are_true {
+            let answers = &mut self.arranged.answers[place];
             answers.relies_on = answers.relies_on.and(claims);
         }
-        claims.is_some()
+        are_true
     }
 
-    pub(super) fn known_size(
+    pub(super) fn holds_in(
         &mut self,
         node: usize,
+        place: usize,
+        answer: Answer,
         room: Room,
-        newest: usize,
-    ) -> Option<[f32; 2]> {
-        let known = self.arranged.at(self.rules.place(node)).last;
-        let mut known = known[..newest].iter().flatten();
-        let answer = known.find(|answer| self.holds_in(node, answer, room));
-        answer.map(|answer| answer.size)
+    ) -> bool {
+        let claims = answer.claims_in(room);
+        claims.is_some_and(|claims| self.relies_on(node, place, claims))
+    }
+
+    pub(super) fn noted_size(&mut self, node: usize, place: usize, room: Room) -> Option<Size> {
+        let last = self.arranged.answers[place].last?;
+        self.holds_in(node, place, last, room).then_some(last.size)
+    }
+
+    pub(super) fn known_size(&mut self, node: usize, place: usize, room: Room) -> Option<Size> {
+        self.noted_size(node, place, room).or_else(|| {
+            let before = self.arranged.answers[place].before?;
+            let holds = self.holds_in(node, place, before, room);
+            holds.then_some(before.size)
+        })
     }
 
     // What was said last is asked last again, for the children are most often placed by it.
     pub(crate) fn is_arranged_the_same(&mut self, node: usize) -> bool {
         let place = self.rules.place(node);
-        let known = std::mem::take(self.arranged.at(place));
+        let known = std::mem::take(&mut self.arranged.answers[place]);
         self.nodes[node].answers = MeasureCache::NONE;
         let is_hidden = self.styles.common(node).hidden;
-        if known.has_lost || is_hidden || !self.are_true(node, known.relies_on) {
+        if known.has_lost || is_hidden || !self.are_true(node, place, known.relies_on) {
             return false;
         }
-        let answers = self.arranged.at(place);
-        answers.placed = known.placed;
-        answers.relies_on = known.relies_on;
-        let mut answers = known.last.iter().rev().flatten();
-        answers.all(|answer| self.arranged_size(node, answer.room) == answer.size)
+        self.arranged.answers[place] = Answers {
+            placed: known.placed,
+            relies_on: known.relies_on,
+            ..Answers::default()
+        };
+        let mut answers = [known.before, known.last].into_iter().flatten();
+        answers.all(|answer| {
+            let is_in_it = (known.placed).is_some_and(|placed| placed.room == answer.room);
+            let intent = if is_in_it {
+                Intent::LayOut
+            } else {
+                Intent::Measure
+            };
+            self.arranged_size(node, answer.room, intent) == answer.size
+        })
     }
 }

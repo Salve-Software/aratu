@@ -2,26 +2,19 @@
 
 mod alone;
 mod changes;
-mod line;
-
-use std::rc::Rc;
+pub(super) mod line;
 
 use super::plans::{FEATURES, Grower, format_plan, shrink};
 use super::{LiveTree, Plan, are_near, places, seeds};
 use crate::flow::arranged::answers::KEEPS_ANSWERS;
 use crate::grid::Grid;
-use crate::{Arrange, Length, Side};
-use line::Line;
-
-pub(super) fn rules() -> Rc<dyn Arrange> {
-    Rc::new(Line)
-}
+use crate::{Length, Side};
 
 const KNOWN: [&str; 4] = ["align", "rules", "hidden", "grow"];
 
 fn with_flexbox(plan: &Plan) -> Plan {
     let mut plan = plan.clone();
-    plan.arranged = false;
+    plan.rules = None;
     plan.children = plan.children.iter().map(with_flexbox).collect();
     plan
 }

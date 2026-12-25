@@ -1,6 +1,6 @@
 //! The style of an element, for the rules that lay it out.
 
-use crate::arrange::{Extent, Room};
+use crate::arrange::{Extent, Room, Size};
 use crate::style::{Align, Axis, Justify, Length, Side, or_if_nan};
 use crate::styles::{Common, Rare, Styles};
 
@@ -116,12 +116,16 @@ impl StyleRef<'_> {
     }
 
     // Leaves a side alone that is given, or not known.
-    pub(crate) fn clamp(&self, size: [f32; 2], room: Room) -> [f32; 2] {
-        let [least, most] = [self.least(room.whole), self.most(room.whole)];
+    pub(crate) fn clamp(&self, size: Size, room: Room, whole: [f32; 2]) -> Size {
+        self.clamped(size.into(), room, whole).into()
+    }
+
+    fn clamped(&self, size: [f32; 2], room: Room, whole: [f32; 2]) -> [f32; 2] {
+        let [least, most] = [self.least(whole), self.most(whole)];
         let (least, most) = (self.by_ratio(least), self.by_ratio(most));
         let [left, top, right, bottom] = self.padding();
         let edges = [left + right, top + bottom];
-        let sides = [room.width, room.height];
+        let sides = [room.width(), room.height()];
         std::array::from_fn(|axis| match sides[axis] {
             Extent::Exact(_) => size[axis],
             _ if size[axis].is_nan() => size[axis],
@@ -132,26 +136,23 @@ impl StyleRef<'_> {
     }
 
     // Makes of a room for the element the one that it leaves to its content.
-    pub(crate) fn narrow(&self, room: Room) -> Room {
-        let given = [room.width, room.height].map(|side| match side {
+    pub(crate) fn narrow(&self, room: Room, whole: [f32; 2]) -> Room {
+        let given = [room.width(), room.height()].map(|side| match side {
             Extent::Exact(size) => size,
             _ => f32::NAN,
         });
-        let own = self.size(room.whole);
+        let own = self.size(whole);
         let own = [0, 1].map(|axis| or_if_nan(given[axis], own[axis]));
-        let own = self.clamp(self.by_ratio(self.clamp(own, room)), room);
-        let most = self.by_ratio(self.most(room.whole));
+        let own = self.by_ratio(self.clamped(own, room, whole));
+        let own = self.clamped(own, room, whole);
+        let most = self.by_ratio(self.most(whole));
         let along = |axis: usize, side| match side {
             _ if !own[axis].is_nan() => Extent::Exact(own[axis]),
             Extent::AtMost(room) => Extent::AtMost(room.min(most[axis])),
             Extent::Free if !most[axis].is_nan() => Extent::AtMost(most[axis]),
             side => side,
         };
-        Room {
-            width: along(0, room.width),
-            height: along(1, room.height),
-            ..room
-        }
+        Room::new(along(0, room.width()), along(1, room.height()))
     }
 
     /// Whether it says any length but its size.

@@ -1,13 +1,28 @@
 //! Nodes that lay out their children by rules of their own.
 
 pub(crate) mod answers;
+mod contents;
 
 use super::{AvailableWidth, Flow};
-use crate::arrange::{Arrange, Children, Extent, Room};
+use crate::arrange::{Arrange, Children, Extent, Room, Size};
 use crate::laid::Laid;
 use crate::style_ref::StyleRef;
 use crate::tree::{NONE, Node};
-use answers::{ANSWERS, Answer, Kid, most_of};
+use answers::{Answer, most_of};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Intent {
+    Measure,
+    LayOut,
+}
+
+fn pixels(size: Size, scale: f32) -> [f32; 2] {
+    [size.width * scale, size.height * scale]
+}
+
+fn is_rounded_from(whole: Size, [width, height]: [f32; 2]) -> bool {
+    (width - whole.width).abs() < 1.0 && (height - whole.height).abs() < 1.0
+}
 
 impl<'a> Flow<'a> {
     fn again(&mut self) -> Flow<'_> {
@@ -26,66 +41,49 @@ impl<'a> Flow<'a> {
     fn ask<Said>(
         &mut self,
         node: usize,
+        place: usize,
+        intent: Intent,
         question: impl FnOnce(&'a dyn Arrange, &mut Children<'_>) -> Said,
     ) -> Said {
-        let first = self.arranged.kids.len();
-        let mut next = self.nodes[node].first;
-        while next != NONE {
-            if !(self.styles.common(next as usize).hidden || self.nodes[next as usize].covers) {
-                let kid = Kid {
-                    node: next,
-                    is_placed: false,
-                };
-                self.arranged.kids.push(kid);
-            }
-            next = self.nodes[next as usize].next;
-        }
-        let count = self.arranged.kids.len() - first;
-        let rules = self.rules.of(node);
-        let flow = self.again();
+        let rules = self.rules.at(place);
         let mut children = Children {
-            flow,
+            flow: self.again(),
             node,
-            first,
-            count,
+            intent,
         };
-        let said = question(rules, &mut children);
-        self.arranged.kids.truncate(first);
-        said
+        question(rules, &mut children)
     }
 
-    fn arranged_size(&mut self, node: usize, room: Room) -> [f32; 2] {
-        let known = self.known_size(node, room, ANSWERS);
-        known.unwrap_or_else(|| self.solve(node, room))
-    }
-
-    fn solve(&mut self, node: usize, room: Room) -> [f32; 2] {
-        let size = self.ask(node, |rules, children| rules.size(room, children));
+    fn arranged_size(&mut self, node: usize, room: Room, intent: Intent) -> Size {
         let place = self.rules.place(node);
-        self.arranged.at(place).keep(Answer { room, size });
+        let known = self.known_size(node, place, room);
+        known.unwrap_or_else(|| self.solve(node, place, room, intent))
+    }
+
+    fn solve(&mut self, node: usize, place: usize, room: Room, intent: Intent) -> Size {
+        let size = self.ask(node, place, intent, |rules, children| match intent {
+            Intent::Measure => rules.size(room, children),
+            Intent::LayOut => rules.lay_out(room, children),
+        });
+        let answer = Answer { room, size };
+        self.arranged.keep(place, answer);
+        if intent == Intent::LayOut {
+            let laid_in = pixels(size, self.styles.grid.scale());
+            self.note_inside(node, place, answer, laid_in);
+        }
         self.nodes[node].answers.lost = true;
         size
     }
 
-    pub(super) fn placed_in(&mut self, node: usize) -> Room {
+    pub(super) fn placed_in(&self, node: usize) -> Room {
         let Node {
             place, definite, ..
         } = self.nodes[node];
-        let placed = self.arranged.at(self.rules.place(node)).placed;
+        let placed = self.arranged.placed(self.rules.place(node));
         placed.map_or_else(
             || self.room_of([place[2], place[3]], definite),
             |placed| placed.room,
         )
-    }
-
-    fn has_notes_for(&mut self, node: usize, room: Room) -> bool {
-        self.known_size(node, room, 1).is_some()
-    }
-
-    fn note_for(&mut self, node: usize, room: Room) {
-        if !self.has_notes_for(node, room) {
-            self.solve(node, room);
-        }
     }
 
     pub(super) fn arranged_width(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
@@ -100,66 +98,84 @@ impl<'a> Flow<'a> {
         } else {
             Extent::Exact(grid.points(height))
         };
-        let room = Room {
-            width,
-            height,
-            ..Room::FREE
-        };
-        grid.round_up(self.arranged_size(node, room)[0])
+        let room = Room::new(width, height);
+        grid.round_up(self.arranged_size(node, room, Intent::Measure).width)
     }
 
     pub(super) fn arranged_height(&mut self, node: usize, width: f32) -> f32 {
         let grid = self.styles.grid;
         let room = Room::of_width(grid.points(width));
-        grid.round_up(self.arranged_size(node, room)[1])
+        grid.round_up(self.arranged_size(node, room, Intent::Measure).height)
     }
 
     pub(super) fn room_of(&self, [width, height]: [f32; 2], definite: bool) -> Room {
         let grid = self.styles.grid;
-        Room {
-            width: Extent::Exact(grid.points(width)),
-            height: if definite {
-                Extent::Exact(grid.points(height))
-            } else {
-                Extent::Free
-            },
-            ..Room::FREE
-        }
+        let height = if definite {
+            Extent::Exact(grid.points(height))
+        } else {
+            Extent::Free
+        };
+        Room::new(Extent::Exact(grid.points(width)), height)
     }
 
     pub(super) fn place_arranged(&mut self, node: usize, at: [f32; 2], size: [f32; 2], room: Room) {
-        let points = size.map(|side| self.styles.grid.points(side));
-        let place = self.rules.place(node);
-        let it = &mut self.nodes[node];
-        let is_same = it.laid_in == size;
-        it.place = [at[0], at[1], size[0], size[1]];
-        it.definite = matches!(room.height, Extent::Exact(_));
-        if it.first == NONE {
-            (it.fresh, it.laid_in) = (false, size);
-            self.arranged.at(place).placed = Some(Answer { room, size: points });
-            return;
-        }
-        if is_same && self.is_placed_in(node, room) {
-            return;
-        }
-        let it = &mut self.nodes[node];
-        (it.fresh, it.laid_in) = (false, Node::NO_SIZE);
-        self.note_for(node, room);
-        let answers = self.arranged.at(place);
-        answers.placed = answers.last[0].map(|last| Answer { room, ..last });
-        self.ask(node, |rules, children| {
-            rules.place(room, points, children);
-            children.collapse_unplaced();
-        });
-        if self.rules.has_untold(node) {
-            self.place_untold(node, size);
-        }
-        (self.nodes[node].laid_in, self.nodes[node].laid) = (size, Laid::Given);
+        self.note_place(node, at, size, room);
+        self.place_inside_arranged(node, size.into(), room);
     }
 
-    fn is_placed_in(&mut self, node: usize, room: Room) -> bool {
-        let placed = self.arranged.at(self.rules.place(node)).placed;
-        placed.is_some_and(|placed| self.holds_in(node, &placed, room))
+    fn note_place(&mut self, node: usize, at: [f32; 2], size: [f32; 2], room: Room) {
+        let it = &mut self.nodes[node];
+        it.place = [at[0], at[1], size[0], size[1]];
+        it.definite = room.has_given_height();
+        it.fresh = false;
+    }
+
+    // The size is in whole pixels, which depend on where the node is.
+    fn place_inside_arranged(&mut self, node: usize, size: Size, room: Room) {
+        let place = self.rules.place(node);
+        let Node { first, laid_in, .. } = self.nodes[node];
+        if first == NONE {
+            let size = Node::NO_SIZE.into();
+            self.arranged.note_placed(place, Answer { room, size });
+            return;
+        }
+        let placed = self.arranged.placed(place);
+        let placed = placed.filter(|_| is_rounded_from(size, laid_in));
+        if !placed.is_some_and(|placed| self.holds_in(node, place, placed, room)) {
+            self.lay_out_inside(node, place, size, room);
+        }
+        if self.rules.has_untold(node) {
+            self.place_untold(node, size.into());
+        }
+    }
+
+    fn lay_out_inside(&mut self, node: usize, place: usize, size: Size, room: Room) {
+        let grid = self.styles.grid;
+        let noted = self.noted_size(node, place, room);
+        let taken = noted.unwrap_or_else(|| self.solve(node, place, room, Intent::LayOut));
+        let answer = Answer { room, size: taken };
+        let in_pixels = pixels(taken, grid.scale());
+        let is_taken = is_rounded_from(size, in_pixels);
+        if noted.is_none() && is_taken {
+            return;
+        }
+        let (given, laid_in) = if is_taken {
+            (taken, in_pixels)
+        } else {
+            let given = Size::new(grid.points(size.width), grid.points(size.height));
+            (given, size.into())
+        };
+        self.ask(node, place, Intent::LayOut, |rules, children| {
+            rules.place(room, given, children);
+        });
+        self.note_inside(node, place, answer, laid_in);
+    }
+
+    fn note_inside(&mut self, node: usize, place: usize, answer: Answer, laid_in: [f32; 2]) {
+        self.arranged.note_placed(place, answer);
+        let it = &mut self.nodes[node];
+        it.laid_in = laid_in;
+        it.laid = Laid::Given;
     }
 
     // The children that rules do not get to know of.
@@ -185,7 +201,7 @@ impl<'a> Flow<'a> {
         let room = self.room_of(size, definite);
         let grid = self.styles.grid;
         let points = size.map(|side| grid.points(side));
-        let baseline = self.baseline_in(node, room, points);
+        let baseline = self.baseline_in(node, room, points.into());
         baseline.map_or(size[1], |baseline| grid.round_half_up(baseline))
     }
 
@@ -198,64 +214,71 @@ impl<'a> Flow<'a> {
         })
     }
 
-    pub(crate) fn size_in(&mut self, node: usize, room: Room) -> [f32; 2] {
-        if self.nodes[node].has_rules {
-            return self.arranged_size(node, room);
+    pub(crate) fn size_in(&mut self, node: usize, room: Room, intent: Intent) -> Size {
+        let it = &self.nodes[node];
+        if it.has_rules {
+            return self.arranged_size(node, room, intent);
         }
         let grid = self.styles.grid;
-        let known_height = match room.height {
+        let known_height = match room.height() {
             Extent::Exact(height) => grid.snap(height),
             _ => f32::NAN,
         };
-        let available = match room.width {
+        let available = match room.width() {
             Extent::Exact(_) => None,
             Extent::AtMost(width) => Some(AvailableWidth::Definite(grid.snap(width))),
             Extent::Least => Some(AvailableWidth::MinContent),
             Extent::Free => Some(AvailableWidth::MaxContent),
         };
-        let width = available.map_or(most_of(room.width), |available| {
+        let width = available.map_or(most_of(room.width()), |available| {
             grid.points(self.content_width(node, available, known_height))
         });
-        if let Extent::Exact(height) = room.height {
-            return [width, height];
+        if let Extent::Exact(height) = room.height() {
+            return Size { width, height };
         }
-        let height = grid.points(self.content_height(node, grid.snap(width)));
-        [width, height.min(most_of(room.height))]
+        let is_final = intent == Intent::LayOut;
+        let height = grid.points(self.height_of_content(node, grid.snap(width), is_final));
+        Size::new(width, height.min(most_of(room.height())))
     }
 
-    pub(crate) fn baseline_in(&mut self, node: usize, room: Room, size: [f32; 2]) -> Option<f32> {
+    pub(crate) fn baseline_in(&mut self, node: usize, room: Room, size: Size) -> Option<f32> {
         if self.nodes[node].has_rules {
-            self.note_for(node, room);
-            return self.ask(node, |rules, children| rules.baseline(room, size, children));
+            let place = self.rules.place(node);
+            if self.noted_size(node, place, room).is_none() {
+                self.solve(node, place, room, Intent::Measure);
+            }
+            return self.ask(node, place, Intent::Measure, |rules, children| {
+                rules.baseline(room, size, children)
+            });
         }
         let grid = self.styles.grid;
-        let is_definite = matches!(room.height, Extent::Exact(_));
-        let pixels = size.map(|side| grid.round_half_up(side));
+        let is_definite = room.has_given_height();
+        let pixels = <[f32; 2]>::from(size).map(|side| grid.round_half_up(side));
         Some(grid.points(self.baseline_of(node, pixels, is_definite)))
     }
 
-    pub(crate) fn place_in(&mut self, node: usize, room: Room, frame: [f32; 4]) {
+    pub(crate) fn leave_out(&mut self, node: usize) {
+        self.collapse(node);
+    }
+
+    #[expect(clippy::inline_always, reason = "a frame goes in registers then")]
+    #[inline(always)]
+    pub(crate) fn place_in(
+        &mut self,
+        node: usize,
+        room: Room,
+        [x, y]: [f32; 2],
+        [width, height]: [f32; 2],
+    ) {
         let grid = self.styles.grid;
-        let [x, y, width, height] = frame;
         let at = [x, y].map(|start| grid.round_half_up(start));
         let end = [x + width, y + height].map(|end| grid.round_half_up(end));
         let size = [end[0] - at[0], end[1] - at[1]];
+        self.note_place(node, at, size, room);
         if self.nodes[node].has_rules {
-            self.place_arranged(node, at, size, room);
-        } else {
-            let is_definite = matches!(room.height, Extent::Exact(_));
-            self.place_node(node, at, size, is_definite);
-        }
-    }
-}
-
-impl Children<'_> {
-    fn collapse_unplaced(&mut self) {
-        for at in self.first..self.first + self.count {
-            let kid = self.flow.arranged.kids[at];
-            if !kid.is_placed {
-                self.flow.collapse(kid.node as usize);
-            }
+            self.place_inside_arranged(node, size.into(), room);
+        } else if self.nodes[node].first != NONE {
+            self.place_node(node, at, size, room.has_given_height());
         }
     }
 }

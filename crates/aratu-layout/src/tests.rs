@@ -209,9 +209,11 @@ fn width_of_a_box_that_was_only_measured(rules: Option<&Rc<dyn Arrange>>) -> f32
 
 #[test]
 fn a_box_that_was_only_measured_is_measured_again_once_it_changes() {
-    let rules = arranged::rules();
     assert_eq!(width_of_a_box_that_was_only_measured(None), 20.0);
-    assert_eq!(width_of_a_box_that_was_only_measured(Some(&rules)), 20.0);
+    for rules in arranged::line::BOTH {
+        let rules: Rc<dyn Arrange> = Rc::new(rules);
+        assert_eq!(width_of_a_box_that_was_only_measured(Some(&rules)), 20.0);
+    }
 }
 
 #[test]

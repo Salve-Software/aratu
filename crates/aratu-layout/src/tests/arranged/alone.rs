@@ -5,7 +5,7 @@ use std::rc::Rc;
 use crate::grid::Grid;
 use crate::tests::plans::{Grower, format_plan, shrink};
 use crate::tests::{LiveTree, Plan, seeds};
-use crate::{Align, Arrange, Axis, Children, Extent, Length, Room, Side, Style, Tree};
+use crate::{Align, Arrange, Axis, Children, Extent, Length, Room, Side, Size, Style, Tree};
 
 const WINDOW: [f32; 2] = [300.0, 400.0];
 const KNOWN: [&str; 7] = [
@@ -15,18 +15,15 @@ const KNOWN: [&str; 7] = [
 struct Alone;
 
 impl Arrange for Alone {
-    fn size(&self, _: Room, _: &mut Children<'_>) -> [f32; 2] {
-        WINDOW
+    fn size(&self, _: Room, _: &mut Children<'_>) -> Size {
+        WINDOW.into()
     }
 
-    fn place(&self, _: Room, size: [f32; 2], children: &mut Children<'_>) {
-        let room = Room {
-            width: Extent::AtMost(size[0]),
-            height: Extent::Free,
-            whole: size,
-        };
-        let [width, height] = children.size(0, room);
-        children.place(0, [0.0, 0.0, width, height]);
+    fn place(&self, _: Room, size: Size, children: &mut Children<'_>) {
+        let room = Room::new(Extent::AtMost(size.width), Extent::Free);
+        let child = children.first().expect("a child");
+        let Size { width, height } = children.size_in(child, room, size.into());
+        children.place(child, [0.0, 0.0, width, height]);
     }
 }
 

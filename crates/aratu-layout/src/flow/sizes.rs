@@ -5,7 +5,12 @@ use crate::style::{Axis, or_if_nan};
 use crate::tree::{NONE, Node};
 
 impl Flow<'_> {
-    fn cached_width(&self, node: usize, room: AvailableWidth, height: f32) -> Option<f32> {
+    pub(super) fn cached_width(
+        &self,
+        node: usize,
+        room: AvailableWidth,
+        height: f32,
+    ) -> Option<f32> {
         let Node { answers, looks, .. } = &self.nodes[node];
         let (width, under) = match room {
             AvailableWidth::MaxContent => (answers.widest[0], answers.widest[1]),
@@ -20,7 +25,13 @@ impl Flow<'_> {
         is_known.then_some(width)
     }
 
-    fn cache_width(&mut self, node: usize, room: AvailableWidth, height: f32, width: f32) {
+    pub(super) fn cache_width(
+        &mut self,
+        node: usize,
+        room: AvailableWidth,
+        height: f32,
+        width: f32,
+    ) {
         let answers = &mut self.nodes[node].answers;
         let lost = match room {
             AvailableWidth::MaxContent => {

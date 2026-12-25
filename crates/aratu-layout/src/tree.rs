@@ -403,7 +403,7 @@ impl Tree {
             self.start_again(grid);
         }
         if !self.rules.is_empty() {
-            self.arranged.reach(self.nodes.len());
+            self.arranged.reach(self.nodes.len(), self.rules.places());
         }
         let mut changed = std::mem::take(&mut self.changed);
         let mut climbing = std::mem::take(&mut self.climbing);
