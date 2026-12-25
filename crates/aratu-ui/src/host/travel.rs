@@ -48,10 +48,13 @@ impl ScrollSpec {
         !self.only_clips && (axis == self.axis || self.goes_both_ways)
     }
 
+    pub(super) fn insets_along(&self, axis: Axis) -> [f32; 2] {
+        insets_along(axis, self.content_insets.fixed().unwrap_or_default())
+    }
+
     pub(super) fn starts_at(&self) -> [f64; 2] {
-        let insets = self.content_insets.fixed().unwrap_or_default();
         BOTH_AXES.map(|axis| {
-            let [before, _] = insets_along(axis, insets);
+            let [before, _] = self.insets_along(axis);
             f64::from(if self.goes_along(axis) { -before } else { 0.0 })
         })
     }
@@ -84,7 +87,7 @@ impl Host {
 
     fn renew_travel(&mut self, index: usize, node: usize) {
         let pane = &self.panes[index];
-        let travel = |way: &Way| self.travel_now(index, node, way);
+        let travel = |way: &Way| self.travel_with(index, node, way, way.content_insets);
         let (travel, across) = (travel(&pane.way), pane.across.as_deref().map(travel));
         let pane = &mut self.panes[index];
         pane.way.travel = travel;
@@ -93,7 +96,13 @@ impl Host {
         }
     }
 
-    pub(super) fn travel_now(&self, index: usize, node: usize, way: &Way) -> Travel {
+    pub(super) fn travel_with(
+        &self,
+        index: usize,
+        node: usize,
+        way: &Way,
+        insets: [f32; 2],
+    ) -> Travel {
         let pane = &self.panes[index];
         if pane.only_clips {
             return Travel::default();
@@ -102,7 +111,7 @@ impl Host {
         let measured = is_along_rows.then(|| self.measured_overflow(index, node));
         let overflow = measured.flatten();
         let overflow = overflow.unwrap_or_else(|| self.overflow(node, way.axis));
-        let [before, after] = way.content_insets.map(f64::from);
+        let [before, after] = insets.map(f64::from);
         Travel {
             least: -before,
             most: (overflow + after).max(-before),

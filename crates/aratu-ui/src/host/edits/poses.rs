@@ -142,17 +142,19 @@ impl Host {
         Some(BOTH_AXES.map(|axis| {
             let way = pane.way_along(axis).filter(goes_on);
             way.map_or(at_first.unwrap_or_default()[axis as usize], |way| {
-                let scrolled = self.scrolled_after_layout(own, node, way);
+                let insets = spec.map_or(way.content_insets, |spec| spec.insets_along(axis));
+                let scrolled = self.scrolled_after_layout(own, node, way, insets);
                 shift[axis as usize] + scrolled - way.scrolled
             })
         }))
     }
 
-    fn scrolled_after_layout(&self, pane: usize, node: usize, way: &Way) -> f64 {
-        if !self.pending.layout || way.scrolled <= way.travel.least {
+    fn scrolled_after_layout(&self, pane: usize, node: usize, way: &Way, insets: [f32; 2]) -> f64 {
+        let is_settled = !self.pending.layout && insets == way.content_insets;
+        if is_settled || way.scrolled <= way.travel.least {
             return way.scrolled;
         }
-        let travel = self.travel_now(pane, node, way);
+        let travel = self.travel_with(pane, node, way, insets);
         travel.clamp(way.scrolled)
     }
 

@@ -77,6 +77,29 @@ fn it_shows_its_start_and_stays_there_once_it_only_clips() {
 }
 
 #[test]
+fn it_knows_at_once_how_far_new_bars_let_it_go() {
+    let (mut app, all) = screen();
+    let (rows, line) = (Node::new(scroll().height(100.0)), card(300.0));
+    rows.append(line);
+    all.append(rows);
+    app.settle();
+    app.drag([50.0, 90.0], [50.0, -400.0], 0.5);
+    app.settle();
+    assert_eq!(top(line), -200.0, "at its end");
+    let bars = Insets {
+        top: 10.0,
+        bottom: 30.0,
+        ..Insets::default()
+    };
+    for (height, at) in [(200.0, -130.0), (400.0, 10.0)] {
+        rows.describe(scroll().height(height).content_insets(bars));
+        assert_eq!(top(line), at);
+        app.settle();
+        assert_eq!(top(line), at);
+    }
+}
+
+#[test]
 fn a_mask_stays_where_it_is_while_what_it_shows_scrolls() {
     let (mut app, all) = screen();
     let (rows, line) = (Node::new(scroll().height(100.0)), card(300.0));
