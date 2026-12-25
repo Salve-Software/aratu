@@ -6,8 +6,8 @@ use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role};
 
 use crate::host::{access, flush, testing, text_input};
 use crate::{
-    Headless, column, horizontal_scroll, image, list, mount, row, scroll, signal, text, text_area,
-    text_input,
+    Headless, column, horizontal_scroll, image, list, mount, row, scroll, show, signal, text,
+    text_area, text_input,
 };
 
 fn read(scene: &mut Scene) -> Vec<(Role, String, String)> {
@@ -678,4 +678,37 @@ fn a_list_says_how_many_it_has_and_where_each_row_is() {
     assert_eq!(scroll.rows, Some(500));
     assert_eq!(find("Row 0").index, Some(0));
     assert_eq!(find("Row 7").index, Some(7));
+}
+
+#[test]
+fn what_sticks_out_of_an_element_without_a_size_is_read_and_can_be_tapped() {
+    let taps = signal(0);
+    let button = move || {
+        let button = row().absolute().right(10.0).bottom(10.0).size(40.0, 40.0);
+        let button = button.on_tap(move || taps.update(|taps| *taps += 1));
+        button.accessibility_label("Up").child(text("arrow"))
+    };
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let page = column().flex(1.0).child(text("Page"));
+        column().fill().child(page).child(show(|| true, button))
+    });
+    assert_eq!(app.read(), ["Page", "Up"]);
+    app.tap("Up");
+    assert_eq!(taps.get(), 1);
+}
+
+#[test]
+fn what_a_scroll_view_cuts_is_not_read() {
+    let line = |name: &str| text(name).height(100.0).shrink(0.0);
+    let flag = row().absolute().top(-90.0).size(40.0, 40.0).on_tap(|| ());
+    let flagged = column()
+        .child(line("Third"))
+        .child(flag.accessibility_label("Flag"));
+    let page = scroll()
+        .height(150.0)
+        .child(line("First"))
+        .child(line("Second"))
+        .child(flagged);
+    let app = Headless::new(300.0, 400.0, 1.0, || column().fill().child(page));
+    assert_eq!(app.read(), ["First", "Second", "Flag"]);
 }

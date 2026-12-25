@@ -140,10 +140,9 @@ impl Host {
             }
             context = self.context_in(pane, context);
         }
-        let Some(visible) = context.part_to_read(self.nodes.frames[node]) else {
-            return;
-        };
-        if let Some(role) = self.role_of(node)
+        let visible = context.part_to_read(self.nodes.frames[node]);
+        if let Some(visible) = visible
+            && let Some(role) = self.role_of(node)
             && (!context.is_in_control || is_control(role))
         {
             elements.extend(self.labeled_element(node, role, visible, context));
@@ -155,9 +154,14 @@ impl Host {
         }
         if let Some(index) = self.panes.of_node[node] {
             let pane = &self.panes[index];
+            let cuts = pane.node.is_some();
+            if cuts && visible.is_none() {
+                return;
+            }
             let moves = pane.extent > 0.0 || pane.pull.is_some();
-            let scroller = (pane.node.is_some() && moves).then_some(elements.len());
-            if scroller.is_some() {
+            let mut scroller = None;
+            if let Some(visible) = visible.filter(|_| cuts && moves) {
+                scroller = Some(elements.len());
                 elements.push(Access {
                     scroll: Some(scroll_state(pane)),
                     ..self.element(node, Role::Scroll, visible, context)
