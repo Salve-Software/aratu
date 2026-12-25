@@ -133,7 +133,6 @@ impl LayerTree {
         self.reload_images(layers, images, &updates);
 
         let mut resources = Resources {
-            root: &self.root,
             images,
             surfaces: &mut self.images,
             colors: &mut self.colors,

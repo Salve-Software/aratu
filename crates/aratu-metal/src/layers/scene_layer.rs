@@ -2,7 +2,6 @@
 
 use aratu_render::SyncStats;
 use aratu_scene::{Images, Layer, Placement, Rect};
-use objc2_quartz_core::CALayer;
 
 use super::holder::Holder;
 use super::images::ImageSurfaces;
@@ -43,7 +42,7 @@ impl SceneLayer {
             self.content = content_of(layer);
         }
         if was_blank && let Some(shown) = &mut self.shown {
-            shown.holder.put(&layer.placement(), resources.root);
+            shown.holder.put(&layer.placement());
             self.renew(layer);
         }
         self.follow_sight(layer, resources, pages);
@@ -86,7 +85,7 @@ impl SceneLayer {
         let screen = &resources.screen;
         if self.shown.is_none() {
             if self.is_within(NEAR, layer, screen) {
-                self.make(layer, resources.root);
+                self.make(layer);
             }
         } else if !self.is_kept(layer, screen)
             && let Some(shown) = self.shown.take()
@@ -106,9 +105,9 @@ impl SceneLayer {
             && !is_transparent(layer, screen.now)
     }
 
-    fn make(&mut self, layer: &mut Layer, root: &CALayer) {
+    fn make(&mut self, layer: &mut Layer) {
         let place = self.placed.unwrap_or(layer.placement());
-        self.shown = Some(Shown::new(layer, &place, root));
+        self.shown = Some(Shown::new(layer, &place));
         self.renew(layer);
     }
 
@@ -133,7 +132,7 @@ impl SceneLayer {
                 return (false, new_text);
             }
             *groups_left -= 1;
-            self.make(layer, resources.root);
+            self.make(layer);
             new_text = self.sync_shown(layer, resources, pages, stats);
         }
         let Some(shown) = &mut self.shown else {

@@ -24,7 +24,6 @@ const TEXT: f64 = 2e6;
 const MAX_GROUPS_AHEAD: usize = 128;
 
 pub(super) struct Resources<'a> {
-    pub(super) root: &'a CALayer,
     pub(super) images: &'a Images,
     pub(super) surfaces: &'a mut ImageSurfaces,
     pub(super) colors: &'a mut ColorCache,

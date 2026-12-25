@@ -87,8 +87,8 @@ impl Holder {
     }
 
     // Goes there at once, also while what is around slides with the keyboard.
-    pub(super) fn put(&mut self, place: &Placement, root: &CALayer) {
-        self.clip_to(place.clip, root);
+    pub(super) fn put(&mut self, place: &Placement) {
+        self.clip_to(place.clip);
         if let Some(clipper) = &self.clipper {
             let clips = [place.clip.unwrap_or_default()];
             let insert = around_content(clipper, &self.container);
@@ -97,11 +97,7 @@ impl Holder {
         self.move_to(place);
     }
 
-    pub(super) fn insert_container(
-        &mut self,
-        place: &Placement,
-        root: &CALayer,
-    ) -> Retained<CALayer> {
+    pub(super) fn insert_container(&mut self, place: &Placement) -> Retained<CALayer> {
         let inner = std::mem::replace(&mut self.container, new_node());
         let container = &self.container;
         tracks::stop_moves(&inner);
@@ -111,7 +107,7 @@ impl Holder {
         } else {
             container.setOpacity(self.opacity);
             inner.setOpacity(1.0);
-            self.take_place(root, &inner, container);
+            self.take_place(&inner, container);
         }
         inner.setAffineTransform(to_affine_transform(NodePlacement::ORIGIN.transform));
         inner.setPosition(to_point(self.corner));
@@ -152,7 +148,7 @@ impl Holder {
         let is_clipped = layer.take_clip_change();
         let has_new_corner = std::mem::replace(&mut self.corner, corner) != corner;
         let lift = if is_clipped {
-            self.sync_clip(layer, resources.root)
+            self.sync_clip(layer)
         } else {
             0.0
         };
@@ -198,20 +194,20 @@ impl Holder {
         self.clipper.as_deref().unwrap_or(&self.container)
     }
 
-    fn take_place(&self, root: &CALayer, old: &CALayer, new: &CALayer) {
+    fn take_place(&self, old: &CALayer, new: &CALayer) {
         if self.level > 0 {
             new.setZPosition(self.level as f64);
             old.setZPosition(0.0);
         }
-        if self.place_in_stack.is_some() {
+        if let Some(around) = old.superlayer() {
             // SAFETY: the old one is in this layer, and the new one in none.
-            unsafe { root.replaceSublayer_with(old, new) };
+            unsafe { around.replaceSublayer_with(old, new) };
         }
     }
 
-    fn sync_clip(&mut self, layer: &Layer, root: &CALayer) -> f32 {
+    fn sync_clip(&mut self, layer: &Layer) -> f32 {
         let clip = layer.placement().clip;
-        let before = self.clip_to(clip, root);
+        let before = self.clip_to(clip);
         let Some(clipper) = &self.clipper else {
             return 0.0;
         };
@@ -221,12 +217,12 @@ impl Holder {
         slide::lift_between(before, self.clip)
     }
 
-    fn clip_to(&mut self, clip: Option<Clip>, root: &CALayer) -> Rect {
+    fn clip_to(&mut self, clip: Option<Clip>) -> Rect {
         if clip.is_none() && self.clipper.is_none() {
             return Rect::default();
         }
         if self.clipper.is_none() {
-            self.clipper = Some(self.insert_clipper(root));
+            self.clipper = Some(self.insert_clipper());
         }
         let now = clip.unwrap_or_default().rect;
         if let Some(clipper) = &self.clipper {
@@ -236,10 +232,10 @@ impl Holder {
         std::mem::replace(&mut self.clip, now)
     }
 
-    fn insert_clipper(&self, root: &CALayer) -> Retained<CALayer> {
+    fn insert_clipper(&self) -> Retained<CALayer> {
         let clipper = new_node();
         let container = &self.container;
-        self.take_place(root, container, &clipper);
+        self.take_place(container, &clipper);
         clipper.setOpacity(container.opacity());
         container.setOpacity(1.0);
         clipper.addSublayer(container);

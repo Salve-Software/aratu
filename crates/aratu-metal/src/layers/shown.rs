@@ -3,7 +3,6 @@
 
 use aratu_render::SyncStats;
 use aratu_scene::{Atlas, Images, Layer, Placement, QuadStyle, Rect};
-use objc2_quartz_core::CALayer;
 
 use super::box_nodes::is_gradient;
 use super::holder::{Holder, PlaceChange};
@@ -34,7 +33,7 @@ fn first_rect(layer: &Layer) -> Rect {
 }
 
 impl Shown {
-    pub(super) fn new(layer: &Layer, place: &Placement, root: &CALayer) -> Self {
+    pub(super) fn new(layer: &Layer, place: &Placement) -> Self {
         let (container, content) = if is_one_box(layer) {
             let node = Node::hidden();
             (node.layer.clone(), Content::Box(node))
@@ -44,7 +43,7 @@ impl Shown {
             (container, Content::Nodes(Box::new(nodes)))
         };
         let mut holder = Holder::new(container);
-        holder.put(place, root);
+        holder.put(place);
         Self { holder, content }
     }
 
@@ -57,7 +56,7 @@ impl Shown {
         stats: &mut SyncStats,
     ) {
         if has_new_content && matches!(self.content, Content::Box(_)) && !is_one_box(layer) {
-            self.make_room(before, resources.root);
+            self.make_room(before);
             track_changed |= layer.track().is_some();
         }
         let corner = match &self.content {
@@ -94,8 +93,8 @@ impl Shown {
     }
 
     // The box is the first of the nodes from now on, in a container that takes its place.
-    fn make_room(&mut self, place: &Placement, root: &CALayer) {
-        let container = self.holder.insert_container(place, root);
+    fn make_room(&mut self, place: &Placement) {
+        let container = self.holder.insert_container(place);
         let nodes = Content::Nodes(Box::new(LayerNodes::new(&container)));
         if let (Content::Box(node), Content::Nodes(nodes)) = (
             std::mem::replace(&mut self.content, nodes),
