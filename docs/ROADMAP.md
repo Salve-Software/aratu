@@ -206,7 +206,8 @@ The goals beyond the phases:
 - [ ] A list that is dragged placed by the render thread, also while the app is busy
 - [ ] The way of a finger one refresh ahead, for apps that ask for it
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
-- [x] The system's light or dark appearance, on every platform (ADR-0050)
+- [x] The system's light or dark appearance, on every platform, or the one that the app chooses, with
+  the bars and the menus over it (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)
 - [x] Links the system opens the app with, on both phones and macOS
 - [x] A macOS window of our own on AppKit (ADR-0055)

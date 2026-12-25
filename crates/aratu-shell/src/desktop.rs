@@ -18,7 +18,7 @@ use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::{
     App, AppState, Appearance, Backend, Config, Error, Input, Insets, Key, Modifiers, Pointer,
-    View, Waker,
+    View, Waker, chosen_appearance,
 };
 
 const WHEEL_LINE: f32 = 40.0;
@@ -43,6 +43,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         cursor: (0.0, 0.0),
         modifiers: Modifiers::default(),
         wake_at: None,
+        chosen_appearance: None,
         failure: None,
     };
     event_loop.run_app(&mut runner)?;
@@ -102,6 +103,7 @@ struct Runner<A> {
     cursor: (f32, f32),
     modifiers: Modifiers,
     wake_at: Option<Instant>,
+    chosen_appearance: Option<Appearance>,
     failure: Option<Error>,
 }
 
@@ -175,6 +177,21 @@ impl<A: App> Runner<A> {
             self.schedule();
         }
         self.apply_requests();
+    }
+
+    fn follow_choice_of_appearance(&mut self) {
+        let choice = chosen_appearance();
+        if std::mem::replace(&mut self.chosen_appearance, choice) == choice {
+            return;
+        }
+        if let Some(gfx) = &self.gfx {
+            gfx.window.set_theme(choice.map(|choice| match choice {
+                Appearance::Light => Theme::Light,
+                Appearance::Dark => Theme::Dark,
+            }));
+            gfx.window.request_redraw();
+        }
+        self.dispatch(Input::Resize);
     }
 
     fn update_app_state(&mut self) {
@@ -272,6 +289,7 @@ impl<A: App> ApplicationHandler<WakeEvent> for Runner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.follow_choice_of_appearance();
         event_loop.set_control_flow(match self.wake_at {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,

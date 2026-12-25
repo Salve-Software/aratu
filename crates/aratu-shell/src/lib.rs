@@ -4,6 +4,7 @@
 mod access_ids;
 #[cfg(target_os = "android")]
 mod android;
+mod appearance;
 #[cfg(target_vendor = "apple")]
 mod apple;
 #[cfg(any(target_os = "android", test))]
@@ -46,6 +47,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
+pub use appearance::{Appearance, chosen_appearance, set_appearance};
 #[cfg(target_os = "android")]
 pub use aratu_android::AndroidApp;
 pub use aratu_fonts::FontFamily;
@@ -141,10 +143,12 @@ impl Config {
     }
 
     pub(crate) fn appearance_in(&self, system: Appearance) -> Appearance {
-        match self.dark_background {
-            Some(_) => system,
-            None => Appearance::Light,
-        }
+        self.forced_appearance().unwrap_or(system)
+    }
+
+    pub(crate) fn forced_appearance(&self) -> Option<Appearance> {
+        let only_one = self.dark_background.is_none().then_some(Appearance::Light);
+        chosen_appearance().or(only_one)
     }
 }
 
@@ -234,13 +238,6 @@ pub enum AppState {
     Active,
     Inactive,
     Hidden,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Appearance {
-    #[default]
-    Light,
-    Dark,
 }
 
 /// The window. `safe_area` includes the keyboard, and `bottom_bar` is its bottom without it. The

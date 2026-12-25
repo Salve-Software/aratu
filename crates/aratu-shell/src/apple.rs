@@ -312,8 +312,9 @@ fn to_role(access: &Access) -> AccessRole {
 }
 
 impl<A: App> Host for State<A> {
-    fn supports_dark_mode(&self) -> bool {
-        self.session.config().dark_background.is_some()
+    fn forced_dark(&self) -> Option<bool> {
+        let forced = self.session.config().forced_appearance();
+        forced.map(|forced| forced == Appearance::Dark)
     }
 
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry) {

@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 
 use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
-use aratu_shell::{Access, AccessAction, Appearance, Key, Modifiers, Pointer, Role};
+use aratu_shell::{
+    Access, AccessAction, Appearance, Key, Modifiers, Pointer, Role, chosen_appearance,
+    set_appearance,
+};
 
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{
@@ -31,6 +34,7 @@ pub struct Headless {
     size: (f32, f32, f32),
     clock: f64,
     epoch: Instant,
+    appearance: Appearance,
     background: Rgba,
     raster: Raster,
     finger: [f32; 2],
@@ -44,6 +48,7 @@ impl Headless {
         }
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
+        set_appearance(None);
         mounting::reset();
         animation::reset();
         environment::set_window_size([width, height]);
@@ -58,6 +63,7 @@ impl Headless {
             size: (width, height, scale),
             clock: 0.0,
             epoch,
+            appearance: Appearance::Light,
             background: Rgba::WHITE,
             raster: Raster::default(),
             finger: [0.0; 2],
@@ -103,7 +109,7 @@ impl Headless {
 
     /// Changes the system to light or dark mode.
     pub fn set_appearance(&mut self, appearance: Appearance) {
-        environment::set_appearance(appearance);
+        self.appearance = appearance;
         self.flush();
     }
 
@@ -327,6 +333,7 @@ impl Headless {
 
     fn flush(&mut self) {
         task::run_ready();
+        environment::set_appearance(chosen_appearance().unwrap_or(self.appearance));
         let (width, height, scale) = self.size;
         flush::flush(&mut self.scene, width, height, scale);
     }

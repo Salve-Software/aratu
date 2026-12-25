@@ -5,8 +5,8 @@ use aratu_scene::Scene;
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{access, environment, flush, mounting};
 use crate::{
-    AppState, Appearance, Element, Headless, Signal, app_state, column, display_scale, light_dark,
-    mount, row, signal, text, text_area, text_scale,
+    AppState, Appearance, Element, Headless, Signal, app_state, appearance, column, display_scale,
+    light_dark, mount, row, set_appearance, signal, text, text_area, text_scale,
 };
 
 #[test]
@@ -26,6 +26,27 @@ fn colors_follow_the_appearance_from_the_first_frame() {
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
     let style = quad_at(&scene, 50.0, 50.0).1;
     assert_eq!((style.fill, style.border_color), (GREEN, RED));
+}
+
+#[test]
+fn an_app_is_light_or_dark_as_it_chose_or_as_the_system_is() {
+    let mut app = Headless::new(100.0, 100.0, 1.0, || {
+        text(move || format!("{:?}", appearance()))
+    });
+    let mut look = |system, choice| {
+        app.set_appearance(system);
+        set_appearance(choice);
+        app.settle();
+        app.read().concat()
+    };
+    assert_eq!(look(Appearance::Dark, None), "Dark");
+    assert_eq!(look(Appearance::Dark, Some(Appearance::Light)), "Light");
+    assert_eq!(look(Appearance::Light, Some(Appearance::Light)), "Light");
+    assert_eq!(look(Appearance::Light, Some(Appearance::Dark)), "Dark");
+    assert_eq!(look(Appearance::Light, None), "Light");
+    set_appearance(Some(Appearance::Dark));
+    let app = Headless::new(100.0, 100.0, 1.0, || text(format!("{:?}", appearance())));
+    assert_eq!(app.read(), ["Light"], "another app chose nothing yet");
 }
 
 fn heights() -> Vec<f32> {

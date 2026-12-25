@@ -29,8 +29,8 @@ use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 use crate::clock::instant;
 use crate::gpu::Error;
 use crate::host::{
-    AppState, FieldText, Geometry, Host, KeyPress, Touch, TouchPhase, ask_host, notify_host,
-    set_host, with_host,
+    AppState, FieldText, Geometry, Host, KeyPress, Touch, TouchPhase, after_host, ask_host,
+    notify_host, set_host, with_host,
 };
 
 pub use access::{access_changed, announce_changes, announce_screen, is_screen_reader_on};
@@ -555,6 +555,25 @@ fn is_dark(appearance: &NSAppearance) -> bool {
     best.is_some_and(|best| &*best == dark)
 }
 
+fn dress(mtm: MainThreadMarker) {
+    let mut forced = None;
+    with_host(|host| forced = host.forced_dark());
+    // SAFETY: AppKit's constants, there for as long as the process runs.
+    let (light, dark) = unsafe { (NSAppearanceNameAqua, NSAppearanceNameDarkAqua) };
+    let name = forced.map(|is_dark| if is_dark { dark } else { light });
+    let appearance = name.and_then(NSAppearance::appearanceNamed);
+    NSApplication::sharedApplication(mtm).setAppearance(appearance.as_deref());
+}
+
+/// Asks the host again whether it is light or dark.
+pub fn update_appearance() {
+    after_host(|| {
+        if let Some(mtm) = MainThreadMarker::new().filter(|_| VIEW.with_borrow(Option::is_some)) {
+            dress(mtm);
+        }
+    });
+}
+
 struct DelegateState {
     options: WindowOptions,
     window: RefCell<Option<Retained<NSWindow>>>,
@@ -677,13 +696,7 @@ impl Delegate {
         };
         window.setTitle(&NSString::from_str(&opening.title));
         window.setRestorable(false);
-        let mut has_dark = false;
-        with_host(|host| has_dark = host.supports_dark_mode());
-        if !has_dark {
-            // SAFETY: AppKit's constant, there for as long as the process runs.
-            let light = NSAppearance::appearanceNamed(unsafe { NSAppearanceNameAqua });
-            window.setAppearance(light.as_deref());
-        }
+        dress(mtm);
         let view = AratuView::new(frame, mtm);
         window.setContentView(Some(&view));
         window.makeFirstResponder(Some(&view));

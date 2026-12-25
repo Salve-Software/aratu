@@ -30,7 +30,9 @@ use crate::native::NativeViewChange;
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::surroundings::SurroundingsOfViews;
-use crate::{App, AppState, Appearance, Config, Error, Input, Insets, View, Waker};
+use crate::{
+    App, AppState, Appearance, Config, Error, Input, Insets, View, Waker, chosen_appearance,
+};
 use keyboard::MovingKeyboard;
 use native_views::to_native_placements;
 use painter::{Painter, drawn_ahead};
@@ -107,6 +109,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         views_to_change: Vec::new(),
         failure: None,
         text_scale: 1.0,
+        chosen_appearance: chosen_appearance(),
     };
     runner.update_appearance();
     runner.text_scale = runner
@@ -127,6 +130,7 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         if runner.is_due() {
             runner.run_due();
         }
+        runner.follow_choice_of_appearance();
         runner.begin_frame_if_due();
         runner.send_access_changes();
     }
@@ -177,6 +181,7 @@ struct Runner<A> {
     views_to_change: Vec<NativeViewChange>,
     failure: Option<Error>,
     text_scale: f32,
+    chosen_appearance: Option<Appearance>,
 }
 
 impl<A: App> Runner<A> {
@@ -241,6 +246,14 @@ impl<A: App> Runner<A> {
         let background = self.session.config().background_in(appearance);
         if let Some(bridge) = &self.bridge {
             bridge.set_appearance(appearance == Appearance::Dark, is_light(background));
+        }
+    }
+
+    fn follow_choice_of_appearance(&mut self) {
+        let choice = chosen_appearance();
+        if std::mem::replace(&mut self.chosen_appearance, choice) != choice {
+            self.update_appearance();
+            self.resize();
         }
     }
 

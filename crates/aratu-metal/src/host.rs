@@ -114,9 +114,9 @@ pub struct AccessItem {
 pub trait Host {
     /// Called once the view has a size.
     fn attached(&mut self, view: RawWindowHandle, geometry: Geometry);
-    /// Returns whether the app supports dark mode; if not, the window stays light.
-    fn supports_dark_mode(&self) -> bool {
-        false
+    /// Returns whether the app is dark whatever the system is, or `None` if it follows it.
+    fn forced_dark(&self) -> Option<bool> {
+        Some(false)
     }
     fn resized(&mut self, geometry: Geometry);
     /// Called on every vsync while the clock runs.

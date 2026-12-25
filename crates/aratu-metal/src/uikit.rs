@@ -1,6 +1,7 @@
 //! The iOS host: one full-screen view.
 
 mod access;
+mod appearance;
 mod drags;
 mod editor;
 pub mod haptics;
@@ -23,6 +24,7 @@ use crate::host::with_host;
 use view::AratuView;
 
 pub use access::{access_changed, announce_changes, announce_screen, is_screen_reader_on};
+pub use appearance::update_appearance;
 pub use editor::{edit, stop_editing};
 pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};

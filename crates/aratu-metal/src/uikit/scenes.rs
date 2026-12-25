@@ -11,13 +11,13 @@ use objc2::{MainThreadMarker, MainThreadOnly, class, define_class, extern_protoc
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSString};
 
+use super::appearance::dress;
 use super::drags::recognize_drags;
 use super::keyboard::observe_keyboard;
 use super::view::AratuView;
 use super::{Responder, VIEW};
 use crate::host::{AppState, Host, ask_host, notify_host, set_host, with_host};
 
-const LIGHT: isize = 1;
 const STATE_KEY: &str = "dev.aratu.state";
 
 extern_protocol!(
@@ -130,11 +130,7 @@ define_class!(
             unsafe {
                 let window: Allocated<AnyObject> = msg_send![class!(UIWindow), alloc];
                 let window: Retained<AnyObject> = msg_send![window, initWithWindowScene: scene];
-                let mut has_dark = false;
-                with_host(|host| has_dark = host.supports_dark_mode());
-                if !has_dark {
-                    let _: () = msg_send![&*window, setOverrideUserInterfaceStyle: LIGHT];
-                }
+                dress(&window);
                 let bounds: CGRect = msg_send![&*window, bounds];
                 let view: Option<Retained<AratuView>> =
                     msg_send![AratuView::alloc(mtm), initWithFrame: bounds];

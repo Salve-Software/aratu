@@ -319,6 +319,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
 | show a web page                                     | feature `web`                                        | `browser`      |
+| have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
 | change elements by hand, from a tree of your own    | `Node`                                               |                |
 | make many copies of an element by hand              | `Template`                                           |                |
