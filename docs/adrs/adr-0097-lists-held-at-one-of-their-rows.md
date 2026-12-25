@@ -1,6 +1,6 @@
 # ADR-0097: Lists held at one of their rows
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 **Version:** 1.0
 

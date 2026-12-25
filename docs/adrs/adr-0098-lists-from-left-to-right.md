@@ -1,6 +1,6 @@
 # ADR-0098: Lists from left to right
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 **Version:** 1.0
 
