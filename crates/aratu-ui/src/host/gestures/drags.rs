@@ -15,7 +15,8 @@ use crate::host::nodes::NodeRef;
 
 pub(crate) const SLOP: f32 = 10.0;
 pub(crate) const VELOCITY_WINDOW: f64 = 0.1;
-const MIN_FLING_SPEED: f32 = 50.0;
+// That of `ViewConfiguration` on Android, and the one measured in a `UIScrollView` of iOS 27.
+const MIN_FLING_SPEED: f32 = if cfg!(target_os = "ios") { 250.0 } else { 50.0 };
 const MIN_PAGE_FLING_SPEED: f32 = 300.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
