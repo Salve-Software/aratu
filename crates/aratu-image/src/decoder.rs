@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 
 use aratu_scene::Image;
 
-use crate::{Error, Size, System, decode};
+use crate::{Coverage, Error, Frame, Size, System, cover, decode};
 
 /// Where the encoded bytes come from.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -18,18 +18,32 @@ pub enum Source {
     File(PathBuf),
 }
 
+/// What to make of an image: its pixels, or how much of each pixel of a box it covers.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Form {
+    Colors(Size),
+    Coverage(Frame),
+}
+
 /// An image to decode, identified by an `id` that the caller chooses.
 #[derive(Clone, Debug)]
 pub struct Request {
     pub id: u64,
     pub source: Source,
-    pub size: Size,
+    pub form: Form,
+}
+
+/// What was made of an image, in the form that was asked for.
+#[derive(Debug)]
+pub enum Made {
+    Colors(Image),
+    Coverage(Coverage),
 }
 
 #[derive(Debug)]
 pub struct Decoded {
     pub id: u64,
-    pub image: Result<Image, Error>,
+    pub made: Result<Made, Error>,
 }
 
 /// Sends requests to a decoder from any thread.
@@ -143,21 +157,22 @@ fn work(
         {
             continue;
         }
-        let made = |bytes: &[u8]| decode(bytes, request.size, system);
-        let image = match &request.source {
-            Source::Static(bytes) => made(bytes),
-            Source::Bytes(bytes) => made(bytes),
+        let make = |bytes: &[u8]| match &request.form {
+            Form::Colors(size) => {
+                let image = decode(bytes, *size, system)?;
+                Ok(Made::Colors(place(image)))
+            }
+            Form::Coverage(frame) => cover(bytes, frame, system).map(Made::Coverage),
+        };
+        let made = match &request.source {
+            Source::Static(bytes) => make(bytes),
+            Source::Bytes(bytes) => make(bytes),
             Source::File(path) => std::fs::read(path)
                 .map_err(Error::from)
-                .and_then(|bytes| made(&bytes)),
+                .and_then(|bytes| make(&bytes)),
         };
-        if report
-            .send(Decoded {
-                id: request.id,
-                image: image.map(place),
-            })
-            .is_err()
-        {
+        let id = request.id;
+        if report.send(Decoded { id, made }).is_err() {
             return;
         }
         done();
@@ -176,7 +191,7 @@ mod tests {
         Request {
             id,
             source: Source::Static(JPEG),
-            size: Size::Whole,
+            form: Form::Colors(Size::Whole),
         }
     }
 

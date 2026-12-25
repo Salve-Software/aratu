@@ -1,6 +1,7 @@
-//! Decodes images into premultiplied RGBA at the size they are shown, off the main thread, and
-//! encodes them as PNG.
+//! Decodes images into premultiplied RGBA at the size they are shown, off the main thread, or into
+//! how much of each pixel they cover, and encodes them as PNG.
 
+mod coverage;
 mod decoder;
 mod jpeg;
 mod resize;
@@ -10,7 +11,8 @@ use std::io::Cursor;
 
 use aratu_scene::Image;
 
-pub use decoder::{Decoded, Decoder, Request, Source, Submitter};
+pub use coverage::{Coverage, Fit, Frame, Spot, cover, is_quick_to_cover};
+pub use decoder::{Decoded, Decoder, Form, Made, Request, Source, Submitter};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -346,17 +348,19 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
         });
         let bytes: Arc<[u8]> = Arc::from(JPEG);
-        for id in 0..3 {
+        let colors = Form::Colors(Size::Covering(16, 8));
+        let coverage = Form::Coverage(Frame::new([12.0, 8.0], Fit::Cover));
+        for (id, form) in (0..).zip([&colors, &colors, &coverage]) {
             decoder.submit(Request {
                 id,
                 source: Source::Bytes(Arc::clone(&bytes)),
-                size: Size::Covering(16, 8),
+                form: form.clone(),
             });
         }
         decoder.submit(Request {
             id: 9,
             source: Source::File("/nonexistent/aratu.png".into()),
-            size: Size::Whole,
+            form: colors,
         });
 
         let mut results = Vec::new();
@@ -367,12 +371,13 @@ mod tests {
         drop(decoder);
 
         results.sort_by_key(|result| result.id);
-        let sizes: Vec<_> = results[..3]
-            .iter()
-            .map(|result| result.image.as_ref().map(aratu_scene::Image::width).ok())
-            .collect();
-        assert_eq!(sizes, [Some(16), Some(16), Some(16)]);
-        assert!(matches!(results[3].image, Err(Error::Io(_))));
+        let widths = results.iter().map(|result| match &result.made {
+            Ok(Made::Colors(image)) => Some(image.width()),
+            Ok(Made::Coverage(coverage)) => Some(coverage.size[0]),
+            Err(_) => None,
+        });
+        assert!(widths.eq([Some(16), Some(16), Some(12), None]));
+        assert!(matches!(results[3].made, Err(Error::Io(_))));
         assert_eq!(woken.load(Ordering::SeqCst), 4);
     }
 }

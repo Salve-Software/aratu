@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use aratu_image::{Decoder, Request, Size, Source};
+use aratu_image::{Decoder, Form, Made, Request, Size, Source};
 use aratu_net::{RequestHandle, Response};
 use aratu_scene::{Image, ImageId, Rect, Scene};
 use aratu_shell::Waker;
@@ -30,7 +30,7 @@ enum Origin {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ImageKey {
     origin: Origin,
-    size: Size,
+    form: Form,
 }
 
 enum LoadState {
@@ -80,7 +80,8 @@ impl ImageKey {
                 Origin::Canvas(sketch.id, scale_in(frame, scale).to_bits())
             }
         };
-        Self { origin, size }
+        let form = Form::Colors(size);
+        Self { origin, form }
     }
 
     pub(super) fn has_origin_of(&self, other: &Self) -> bool {
@@ -140,18 +141,18 @@ impl DecodedImages {
 
     fn request(&mut self, key: &ImageKey, source: Source, waker: Option<&Waker>) -> LoadState {
         let id = self.track_request(key);
-        let size = key.size;
-        (self.decoder(waker)).submit(Request { id, source, size });
+        let form = key.form.clone();
+        (self.decoder(waker)).submit(Request { id, source, form });
         LoadState::Decoding(id)
     }
 
-    fn fetch(&mut self, id: u64, url: &str, size: Size, waker: Option<&Waker>) -> RequestHandle {
+    fn fetch(&mut self, id: u64, url: &str, form: Form, waker: Option<&Waker>) -> RequestHandle {
         let decoder = self.decoder(waker).submitter();
         let callback = move |result: aratu_net::Result<Response>| {
             let response = result.ok().filter(Response::is_ok);
             let bytes = response.map_or_else(Vec::new, |response| response.body);
             let source = Source::Bytes(bytes.into());
-            decoder.submit(Request { id, source, size });
+            decoder.submit(Request { id, source, form });
         };
         let receiver = aratu_net::collect(Box::new(callback));
         crate::net::send(aratu_net::Request::get(url), receiver)
@@ -305,7 +306,7 @@ impl Host {
             ImageSource::File(path) => decoded.request(key, Source::File(path), waker.as_ref()),
             ImageSource::Url(url) => {
                 let id = decoded.track_request(key);
-                asked = Some(decoded.fetch(id, &url, key.size, waker.as_ref()));
+                asked = Some(decoded.fetch(id, &url, key.form.clone(), waker.as_ref()));
                 LoadState::Decoding(id)
             }
         };
@@ -347,8 +348,8 @@ impl Host {
                 continue;
             };
             entry.asked = None;
-            entry.state = match decoded.image {
-                Ok(image) => {
+            entry.state = match decoded.made {
+                Ok(Made::Colors(image)) => {
                     let bytes = image.byte_len();
                     let id = scene.images.insert(image);
                     if entry.users == 0 {
@@ -356,7 +357,7 @@ impl Host {
                     }
                     LoadState::Ready(id)
                 }
-                Err(_) => LoadState::Failed,
+                Ok(Made::Coverage(_)) | Err(_) => LoadState::Failed,
             };
             for node in std::mem::take(&mut entry.waiting) {
                 self.show_picture(scene, node, scale);

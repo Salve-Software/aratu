@@ -1,0 +1,370 @@
+//! How much of each pixel of a box an image covers, which is all it takes to show it in one color.
+
+use aratu_scene::{Corners, Image};
+
+use crate::{Error, PNG, Size, System, decode, svg};
+
+// What takes no longer than laying out a line of text.
+const QUICK_TEXT: usize = 16 << 10;
+const QUICK_PIXELS: u64 = 1 << 16;
+const PARTS: f32 = 64.0;
+
+/// How an image is fitted to its box: cropped, letterboxed or stretched.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Fit {
+    #[default]
+    Cover,
+    Contain,
+    Fill,
+}
+
+/// The box that an image is shown in, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Frame {
+    room: [u32; 2],
+    fit: Fit,
+    radius: u32,
+    corners: Corners,
+}
+
+/// Where an image goes in what shows of it: how many pixels there are, and the two corners that all
+/// of the image is between, which may be past them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub size: [u32; 2],
+    pub ends: [[f32; 2]; 2],
+}
+
+/// How much of each pixel is covered, in rows from the top, and how large the image was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coverage {
+    pub size: [u32; 2],
+    pub texels: Vec<u8>,
+    pub image_size: [f32; 2],
+}
+
+impl Frame {
+    pub fn new(room: [f32; 2], fit: Fit) -> Self {
+        Self {
+            room: room.map(whole),
+            fit,
+            radius: 0,
+            corners: Corners::ALL,
+        }
+    }
+
+    /// Rounds these corners of what shows of the image.
+    pub fn rounded(self, radius: f32, corners: Corners) -> Self {
+        let radius = (radius * PARTS).round() as u32;
+        Self {
+            radius,
+            corners,
+            ..self
+        }
+    }
+
+    /// Returns where an image of a size goes.
+    pub fn spot_of(&self, image: [f32; 2]) -> Spot {
+        let room = self.room.map(|side| side as f32);
+        let shares = [room[0] / image[0], room[1] / image[1]];
+        match self.fit {
+            Fit::Fill => Spot {
+                size: self.room,
+                ends: [[0.0; 2], room],
+            },
+            Fit::Contain => {
+                let by = shares[0].min(shares[1]);
+                let size = image.map(|side| whole(side * by));
+                let end = size.map(|side| side as f32);
+                Spot {
+                    size,
+                    ends: [[0.0; 2], end],
+                }
+            }
+            Fit::Cover => {
+                let by = shares[0].max(shares[1]);
+                let past = [0, 1].map(|side| (image[side] * by - room[side]) / 2.0);
+                let start = past.map(|past| -past);
+                let end = [0, 1].map(|side| room[side] + past[side]);
+                Spot {
+                    size: self.room,
+                    ends: [start, end],
+                }
+            }
+        }
+    }
+
+    fn size_to_decode(&self) -> Size {
+        let [across, down] = self.room;
+        match self.fit {
+            Fit::Contain => Size::Within(across, down),
+            Fit::Cover | Fit::Fill => Size::Covering(across, down),
+        }
+    }
+
+    pub(crate) fn coverage(
+        &self,
+        image_size: [f32; 2],
+        cover: impl FnOnce(&Spot) -> Vec<u8>,
+    ) -> Coverage {
+        let spot = self.spot_of(image_size);
+        let mut texels = cover(&spot);
+        self.round(spot.size, &mut texels);
+        Coverage {
+            size: spot.size,
+            texels,
+            image_size,
+        }
+    }
+
+    fn round(&self, [width, height]: [u32; 2], texels: &mut [u8]) {
+        let radius = (self.radius as f32 / PARTS).min(width.min(height) as f32 / 2.0);
+        if radius <= 0.0 {
+            return;
+        }
+        let reach = radius.ceil() as u32;
+        for corner in [
+            Corners::TOP_LEFT,
+            Corners::TOP_RIGHT,
+            Corners::BOTTOM_LEFT,
+            Corners::BOTTOM_RIGHT,
+        ] {
+            if !self.corners.contains(corner) {
+                continue;
+            }
+            let is_right = Corners::RIGHT.contains(corner);
+            let is_bottom = Corners::BOTTOM.contains(corner);
+            for (y, x) in (0..reach).flat_map(|y| (0..reach).map(move |x| (y, x))) {
+                let away = [x, y].map(|side| radius - side as f32 - 0.5);
+                let kept = (radius + 0.5 - away[0].hypot(away[1])).clamp(0.0, 1.0);
+                let column = if is_right { width - 1 - x } else { x };
+                let row = if is_bottom { height - 1 - y } else { y };
+                let texel = &mut texels[(row * width + column) as usize];
+                *texel = (f32::from(*texel) * kept + 0.5) as u8;
+            }
+        }
+    }
+}
+
+impl Coverage {
+    /// Returns how much of each pixel an image covers, by its alpha.
+    pub fn of_image(image: &Image, frame: &Frame) -> Self {
+        let size = [image.width(), image.height()];
+        let pixels = image.pixels();
+        let alphas: Vec<u8> = pixels.chunks_exact(4).map(|texel| texel[3]).collect();
+        frame.coverage(size.map(|side| side as f32), |spot| {
+            resample(&alphas, size, spot)
+        })
+    }
+}
+
+/// Decodes an image that is shown in one color.
+pub fn cover(bytes: &[u8], frame: &Frame, system: Option<System>) -> Result<Coverage, Error> {
+    if svg::is_svg(bytes) {
+        return svg::cover(bytes, frame);
+    }
+    let size = if bytes.starts_with(PNG) {
+        Size::Whole
+    } else {
+        frame.size_to_decode()
+    };
+    Ok(Coverage::of_image(&decode(bytes, size, system)?, frame))
+}
+
+/// Returns whether `cover` takes too little for another thread to be worth it.
+pub fn is_quick_to_cover(bytes: &[u8]) -> bool {
+    if svg::is_svg(bytes) {
+        return bytes.len() <= QUICK_TEXT;
+    }
+    let side = |at: usize| {
+        let side = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(u64::from(u32::from_be_bytes(side)))
+    };
+    let pixels = side(16).zip(side(20)).map(|(width, height)| width * height);
+    bytes.starts_with(PNG) && pixels.is_some_and(|pixels| pixels <= QUICK_PIXELS)
+}
+
+fn whole(side: f32) -> u32 {
+    (side.round() as u32).max(1)
+}
+
+// The texels that show in each pixel along a side, and how much of the pixel each of them is.
+struct Shares {
+    first: Vec<usize>,
+    ends: Vec<usize>,
+    all: Vec<f32>,
+}
+
+impl Shares {
+    fn new(texels: u32, [low, high]: [f32; 2], pixels: u32) -> Self {
+        let (texels, last) = (texels as f32, texels as usize - 1);
+        let step = texels / (high - low);
+        let mut shares = Self {
+            first: Vec::with_capacity(pixels as usize),
+            ends: Vec::with_capacity(pixels as usize),
+            all: Vec::new(),
+        };
+        for pixel in 0..pixels {
+            let start = (pixel as f32 - low) * step;
+            if step > 1.0 {
+                let (start, end) = (start.max(0.0), (start + step).min(texels));
+                let first = (start as usize).min(last);
+                let past = (end.ceil() as usize).clamp(first + 1, last + 1);
+                let share = |texel: usize| {
+                    let inside = end.min(texel as f32 + 1.0) - start.max(texel as f32);
+                    inside.max(0.0) / (end - start)
+                };
+                shares.first.push(first);
+                shares.all.extend((first..past).map(share));
+            } else {
+                let from = (start + step / 2.0 - 0.5).clamp(0.0, last as f32);
+                let (first, part) = (from as usize, from.fract());
+                shares.first.push(first);
+                shares.all.push(1.0 - part);
+                shares.all.extend((first < last).then_some(part));
+            }
+            shares.ends.push(shares.all.len());
+        }
+        shares
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (usize, &[f32])> {
+        let starts = [0].into_iter().chain(self.ends.iter().copied());
+        let parts = starts
+            .zip(&self.ends)
+            .map(|(start, end)| &self.all[start..*end]);
+        self.first.iter().copied().zip(parts)
+    }
+}
+
+fn resample(alphas: &[u8], [width, height]: [u32; 2], spot: &Spot) -> Vec<u8> {
+    let [low, high] = spot.ends;
+    if spot.size == [width, height] && low == [0.0; 2] {
+        return alphas.to_vec();
+    }
+    let across = Shares::new(width, [low[0], high[0]], spot.size[0]);
+    let down = Shares::new(height, [low[1], high[1]], spot.size[1]);
+    let rows: Vec<&[u8]> = alphas.chunks_exact(width as usize).collect();
+    let mut sums = vec![0.0; width as usize];
+    let mut texels = Vec::with_capacity(spot.size[0] as usize * spot.size[1] as usize);
+    for (first, parts) in down.iter() {
+        sums.fill(0.0);
+        for (row, part) in rows[first..].iter().zip(parts) {
+            for (sum, alpha) in sums.iter_mut().zip(*row) {
+                *sum += f32::from(*alpha) * part;
+            }
+        }
+        texels.extend(across.iter().map(|(first, parts)| {
+            let row = sums[first..].iter().zip(parts);
+            (row.map(|(sum, part)| sum * part).sum::<f32>() + 0.5) as u8
+        }));
+    }
+    texels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encode_png;
+
+    fn image(width: u32, height: u32, alpha: impl Fn(u32, u32) -> u8) -> Image {
+        let texels = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let texels = texels.flat_map(|(x, y)| [0, 0, 0, alpha(x, y)]);
+        Image::new(width, height, texels.collect::<Vec<u8>>()).expect("a valid size")
+    }
+
+    fn covered(image: &Image, room: [f32; 2], fit: Fit) -> Coverage {
+        Coverage::of_image(image, &Frame::new(room, fit))
+    }
+
+    #[test]
+    fn an_image_as_large_as_its_box_keeps_each_alpha() {
+        let slope = image(8, 4, |x, y| (x * 30 + y) as u8);
+        for fit in [Fit::Cover, Fit::Contain, Fit::Fill] {
+            let same = covered(&slope, [8.0, 4.0], fit);
+            assert_eq!((same.size, same.image_size), ([8, 4], [8.0, 4.0]));
+            let alphas = slope.pixels();
+            let alphas = alphas.chunks_exact(4).map(|texel| texel[3]);
+            assert!(same.texels.into_iter().eq(alphas));
+        }
+    }
+
+    #[test]
+    fn a_wide_image_is_cut_letterboxed_or_stretched() {
+        let halves = image(8, 4, |x, _| if x < 4 { 0 } else { 255 });
+        let cut = covered(&halves, [4.0, 4.0], Fit::Cover);
+        assert_eq!(
+            (cut.size, &cut.texels[..4]),
+            ([4, 4], &[0, 0, 255, 255][..])
+        );
+        let whole = covered(&halves, [4.0, 4.0], Fit::Contain);
+        assert_eq!(
+            (whole.size, &whole.texels[..4]),
+            ([4, 2], &[0, 0, 255, 255][..])
+        );
+        let taller = covered(&halves, [4.0, 4.0], Fit::Fill);
+        assert_eq!(
+            (taller.size, taller.texels),
+            ([4, 4], [0, 0, 255, 255].repeat(4))
+        );
+    }
+
+    #[test]
+    fn a_smaller_image_is_smooth_in_a_larger_box() {
+        let halves = image(2, 1, |x, _| if x == 0 { 0 } else { 200 });
+        let larger = covered(&halves, [8.0, 4.0], Fit::Cover);
+        assert_eq!(larger.texels[..8], [0, 0, 25, 75, 125, 175, 200, 200]);
+    }
+
+    #[test]
+    fn what_covers_all_covers_all_at_any_size() {
+        let (one, many) = (image(1, 1, |_, _| 255), image(61, 47, |_, _| 255));
+        for room in [[1.0, 1.0], [7.0, 3.0], [61.0, 46.0], [100.0, 90.0]] {
+            for fit in [Fit::Cover, Fit::Contain, Fit::Fill] {
+                for image in [&one, &many] {
+                    let Coverage { size, texels, .. } = covered(image, room, fit);
+                    assert_eq!(texels, vec![255; (size[0] * size[1]) as usize]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_radius_cuts_the_corners_that_it_is_for() {
+        let all = image(1, 1, |_, _| 255);
+        let frame = Frame::new([16.0; 2], Fit::Cover).rounded(4.0, Corners::TOP);
+        let Coverage { texels, .. } = Coverage::of_image(&all, &frame);
+        let at = |x: usize, y: usize| texels[y * 16 + x];
+        assert_eq!([at(0, 0), at(15, 0)], [0; 2]);
+        assert_eq!([at(8, 0), at(8, 8), at(0, 15), at(15, 15)], [255; 4]);
+        assert!((1..255).contains(&at(1, 1)), "{}", at(1, 1));
+    }
+
+    #[test]
+    fn a_file_covers_as_much_as_it_would_paint() {
+        const DISC: &[u8] = b"<svg viewBox='0 0 4 4'><circle cx='2' cy='2' r='2'/></svg>";
+        let frame = Frame::new([32.0, 48.0], Fit::Contain);
+        let drawn = cover(DISC, &frame, None).expect("a drawing");
+        assert_eq!((drawn.size, drawn.image_size), ([32, 32], [4.0, 4.0]));
+        let painted = decode(DISC, Size::Within(32, 48), None).expect("a drawing");
+        let painted = Coverage::of_image(&painted, &frame);
+        let mut pairs = drawn.texels.iter().zip(&painted.texels);
+        assert!(pairs.all(|(one, other)| one.abs_diff(*other) <= 1));
+        let file = encode_png(&image(8, 4, |x, _| if x < 4 { 0 } else { 255 }));
+        let read = cover(&file, &Frame::new([4.0, 4.0], Fit::Cover), None);
+        assert_eq!(read.expect("a PNG").texels[..4], [0, 0, 255, 255]);
+        assert!(cover(b"nothing", &frame, None).is_err());
+    }
+
+    #[test]
+    fn small_files_are_quick_and_photos_are_not() {
+        let small = encode_png(&image(200, 200, |_, _| 9));
+        let large = encode_png(&image(300, 300, |_, _| 9));
+        assert!(is_quick_to_cover(&small) && !is_quick_to_cover(&large));
+        assert!(is_quick_to_cover(b"<svg/>"));
+        let long = "<svg/>".to_owned() + &" ".repeat(20_000);
+        assert!(!is_quick_to_cover(long.as_bytes()));
+        assert!(!is_quick_to_cover(b"\xff\xd8\xff"), "a JPEG");
+        assert!(!is_quick_to_cover(PNG), "cut short");
+    }
+}
