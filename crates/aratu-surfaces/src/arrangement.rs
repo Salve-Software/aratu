@@ -1,5 +1,7 @@
 //! Which layers go together in a group, and where each group goes.
 
+mod masked;
+
 use std::ops::Range;
 
 use aratu_raster::Area;
@@ -55,17 +57,43 @@ impl Arrangement {
     pub(crate) fn update(&mut self, view: &View<'_>, changes: &Changes) {
         self.begin_frame(changes);
         self.start_group(Lead::Still { over: None }, view);
-        let shows = |place: &Placement| place.opacity > 0.0 && place.transform.scale() > 0.0;
-        for (index, place) in view.raster.layers().filter(|(_, place)| shows(place)) {
-            let Some(lead) = self.lead_of((index, &place), view) else {
-                continue;
+        let scene = view.raster.scene();
+        if scene.has_masks() {
+            let layers: Vec<_> = view.raster.layers().collect();
+            let mask_of = |(index, _): &(u32, Placement)| {
+                let part = scene.mask_inside(*index, None);
+                part.map(|part| part.base)
             };
-            if self.groups.last().is_none_or(|last| last.lead != lead) {
-                self.start_group(lead, view);
+            for run in layers.chunk_by(|one, other| mask_of(one) == mask_of(other)) {
+                match mask_of(&run[0]) {
+                    Some(base) => self.add_masked(base, run, view),
+                    None => run.iter().for_each(|layer| self.add_layer(layer, view)),
+                }
             }
-            self.join_last_group(index, view);
+        } else {
+            (view.raster.layers()).for_each(|layer| self.add_layer(&layer, view));
         }
         self.scrolls.retain(|(_, motion)| motion.is_seen);
+    }
+
+    fn add_layer(&mut self, (index, place): &(u32, Placement), view: &View<'_>) {
+        if place.opacity <= 0.0 || place.transform.scale() <= 0.0 {
+            return;
+        }
+        let Some(bounds) = self.bounds_of(*index, view) else {
+            return;
+        };
+        let area_changed = self.content(*index).area_changed;
+        let extent = Extent::of_layer(bounds, area_changed, place, view);
+        if let Some(lead) = self.lead_of((*index, place), (bounds, &extent), view) {
+            self.start_group_unless_last(lead, view);
+            self.join_last_group(*index, view);
+        }
+    }
+
+    fn bounds_of(&mut self, index: u32, view: &View<'_>) -> Option<Rect> {
+        let known = &mut self.content(index).known_bounds;
+        *known.get_or_insert_with(|| view.raster.bounds(index))
     }
 
     fn begin_frame(&mut self, changes: &Changes) {
@@ -84,10 +112,12 @@ impl Arrangement {
 
     // A layer that comes to rest in sight counts from the start of its track, so that it is drawn
     // together with what it moves along with.
-    fn lead_of(&mut self, (index, place): (u32, &Placement), view: &View<'_>) -> Option<Lead> {
-        let content = self.content(index);
-        let bounds = *(content.known_bounds).get_or_insert_with(|| view.raster.bounds(index));
-        let (bounds, area_changed) = (bounds?, content.area_changed);
+    fn lead_of(
+        &mut self,
+        (index, place): (u32, &Placement),
+        (bounds, extent): (Rect, &Extent),
+        view: &View<'_>,
+    ) -> Option<Lead> {
         let ahead = view.ahead(index);
         let end = ahead.map_or(*place, |[.., end]| end);
         let is_in_sight = [place, &end]
@@ -101,8 +131,7 @@ impl Arrangement {
         if !(is_in_sight || is_ahead || own.rode_with(leader)) {
             return None;
         }
-        let extent = Extent::of_layer(bounds, area_changed, place, view);
-        own.follow((place, ahead), &extent, view);
+        own.follow((place, ahead), extent, view);
         let own = &self.motions[index as usize];
         let rides =
             |leader: &Leader| own.rides_with(*leader, self.motion_of(*leader), scroll.is_some());
@@ -193,6 +222,12 @@ impl Arrangement {
                 let scroll = self.scrolls.iter().find(|(other, _)| *other == base);
                 &scroll.expect("a scroll view that was followed").1
             }
+        }
+    }
+
+    fn start_group_unless_last(&mut self, lead: Lead, view: &View<'_>) {
+        if self.groups.last().is_none_or(|last| last.lead != lead) {
+            self.start_group(lead, view);
         }
     }
 

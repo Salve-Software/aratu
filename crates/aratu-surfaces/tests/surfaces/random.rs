@@ -1,10 +1,11 @@
 //! A screen of an app that is used at random: a list whose rows are used again and that has a card
 //! with round corners, badges in layers of their own on its rows, a round strip to scroll to the
-//! side, a thumb that follows, and things that fade and slide over them.
+//! side, a thumb that follows, and things that fade and slide over them. At times the list is seen
+//! through a mask that fades its ends, and so is its card through one that goes along.
 
 use aratu_scene::{
-    Clip, Corners, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, ScrollView, Track,
-    Transform,
+    Clip, Corners, LayerId, MaskPart, Masking, Placement, QuadId, QuadStyle, Rect, Rgba, Scene,
+    ScrollView, Track, Transform,
 };
 
 use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, row};
@@ -40,6 +41,8 @@ struct App {
     list: LayerId,
     badges: Vec<Badge>,
     card: LayerId,
+    ends: LayerId,
+    disc: LayerId,
     rows: Vec<QuadId>,
     scrolled: f32,
     strip: LayerId,
@@ -83,6 +86,27 @@ impl Badge {
     }
 }
 
+// Right under the list, from its top to its foot.
+fn add_fading_ends(scene: &mut Scene, (list, clip): (LayerId, Clip)) -> LayerId {
+    let layer = scene.insert_layer_under(list);
+    let Rect { x, y, w, h } = clip.rect;
+    let clear = Rgba::new(0, 0, 0, 0);
+    let ends = [
+        (y, 50.0, QuadStyle::gradient(Rgba::BLACK, clear, 0.0)),
+        (y + 50.0, h - 100.0, QuadStyle::fill(Rgba::BLACK)),
+        (
+            y + h - 50.0,
+            50.0,
+            QuadStyle::gradient(clear, Rgba::BLACK, 0.0),
+        ),
+    ];
+    for (y, h, style) in ends {
+        scene[layer].quads.insert(Rect::new(x, y, w, h), style);
+    }
+    scene[layer].set_clip(Some(clip));
+    layer
+}
+
 impl App {
     fn new(radius_of_list: f32) -> Self {
         let mut window = Window::new();
@@ -94,6 +118,10 @@ impl App {
         window.scene[list].set_clip(Some(clip));
         let badges = (0..ROWS_MADE).map(|at| Badge::new(&mut window.scene, at));
         let badges = badges.collect();
+        let ends = add_fading_ends(&mut window.scene, (list, clip));
+        let disc = window.scene.push_layer();
+        let round = QuadStyle::gradient(Rgba::BLACK, Rgba::new(0, 0, 0, 90), 1.0).radius(55.0);
+        (window.scene[disc].quads).insert(Rect::new(60.0, HEADER, 200.0, 110.0), round);
         let [card, strip] = [(); 2].map(|()| window.scene.push_layer());
         let wide = Rect::new(0.0, HEADER - 10.0, 320.0, 140.0);
         let spot = Rect::new(250.0, HEADER - 30.0, 80.0, 80.0);
@@ -137,6 +165,8 @@ impl App {
             list,
             badges,
             card,
+            ends,
+            disc,
             rows,
             scrolled: 0.0,
             strip,
@@ -146,13 +176,43 @@ impl App {
             dot,
             panel: (panel, parts),
         };
+        app.mask([false; 2]);
         app.scroll(0.0);
         app
     }
 
+    fn mask(&mut self, [has_fading_ends, has_disc]: [bool; 2]) {
+        let content = |base: LayerId, is_there: bool| {
+            let is_shape = false;
+            is_there.then_some(MaskPart { base, is_shape })
+        };
+        let in_ends = content(self.ends, has_fading_ends);
+        let in_disc = content(self.disc, has_disc);
+        let as_shape = |part: MaskPart| MaskPart {
+            is_shape: true,
+            ..part
+        };
+        let of_list = self.badges.iter().map(|badge| badge.layer);
+        let inside = of_list.chain([self.list]).map(|layer| (layer, in_ends));
+        let masked = inside.chain([
+            (self.ends, in_ends.map(as_shape)),
+            (self.card, in_disc.or(in_ends)),
+        ]);
+        for (layer, within) in masked {
+            let around = None;
+            (self.window.scene).set_masking(layer, Masking { within, around });
+        }
+        let within = in_disc.map(as_shape).or(in_ends);
+        let around = in_ends.filter(|_| has_disc);
+        (self.window.scene).set_masking(self.disc, Masking { within, around });
+        for (layer, is_there) in [(self.ends, has_fading_ends), (self.disc, has_disc)] {
+            self.window.scene[layer].set_opacity(if is_there { 1.0 } else { 0.0 });
+        }
+    }
+
     fn tell_scroll_views(&mut self) {
         let of_list = self.badges.iter().map(|badge| badge.layer);
-        let of_list = of_list.chain([self.list, self.card]);
+        let of_list = of_list.chain([self.list, self.disc, self.card]);
         for layer in of_list.chain([self.strip]) {
             let is_sideways = layer == self.strip;
             let base = if is_sideways { layer } else { self.list };
@@ -176,11 +236,15 @@ impl App {
         let down = nearest + 210.0 - self.scrolled;
         let around = scene[self.list].placement().clip.expect("a list is cut");
         let own = Clip::rounded(CARD.at(CARD.x, CARD.y + down), 16.0, Corners::ALL);
-        scene[self.card].place(Placement {
-            offset: [0.0, down],
-            clip: Some(own.within(&around)),
-            ..Placement::default()
-        });
+        for layer in [self.disc, self.card] {
+            let opacity = scene[layer].placement().opacity;
+            scene[layer].place(Placement {
+                offset: [0.0, down],
+                clip: Some(own.within(&around)),
+                opacity,
+                ..Placement::default()
+            });
+        }
     }
 
     fn move_cover_by_whole_pixels(&mut self, random: &mut Random) {
@@ -258,7 +322,8 @@ impl App {
 
     fn act(&mut self, random: &mut Random) {
         let scene = &mut self.window.scene;
-        match random.below(18) {
+        match random.below(20) {
+            18 | 19 => self.mask([(); 2].map(|()| random.below(2) == 0)),
             0..5 => {
                 let by = random.below(220) as f32 - 70.0;
                 self.scroll(by);
@@ -300,7 +365,7 @@ impl App {
 
 #[test]
 fn an_app_used_at_random_looks_as_if_drawn_whole() {
-    for seed in 1..=4 {
+    for seed in 1..=6 {
         let mut random = Random(seed);
         let mut app = App::new([0.0, 18.0][seed as usize / 2 % 2]);
         if seed % 4 != 1 {
