@@ -37,14 +37,15 @@ impl Random {
         self.pick(&[Radii::NONE, Radii::NONE, Radii::all(3.0), top, each, long])
     }
 
-    fn style(&mut self, scene: &mut Scene) -> QuadStyle {
+    fn style(&mut self, scene: &mut Scene, still: ImageId) -> QuadStyle {
         let (color, end) = (self.color(), self.color());
-        let style = match self.below(8) {
+        let style = match self.below(9) {
             0 => QuadStyle::fill(color).border(2.0, end),
             1 => QuadStyle::gradient(color, end, 1.0),
             2 => QuadStyle::shadow(color, 4.0),
             4 => QuadStyle::inner_shadow(color, 5.0, [3.0, -2.0], 1.5),
             3 => scene.gradient_style(&Gradient::new([color, end, self.color()]).angle(2.0)),
+            8 => scene.images.show_in_quads(still),
             _ => QuadStyle::fill(color),
         };
         style.with_radii(self.radii())
@@ -116,7 +117,7 @@ fn change_at_random(
     scene: &mut Scene,
     layers: &mut Vec<(LayerId, HeldTexture)>,
     letters: &mut Vec<GlyphStyle>,
-    image: ImageId,
+    [image, still]: [ImageId; 2],
     random: &mut Random,
 ) {
     let act = random.below(22);
@@ -160,7 +161,7 @@ fn change_at_random(
         }
         7 if !held.quads.is_empty() => {
             let at = held.quads[drop(held.quads.len(), random)];
-            let style = random.style(scene);
+            let style = random.style(scene, still);
             let quads = &mut scene[*id].quads;
             quads.set_style(at, style);
             quads.set_position(at, x, y);
@@ -168,7 +169,7 @@ fn change_at_random(
         8 | 9 => {
             let size = [0; 2].map(|_| 4.0 + random.below(40) as f32);
             let rect = Rect::new(x, y, size[0], size[1]);
-            let style = random.style(scene);
+            let style = random.style(scene, still);
             held.quads.push(scene[*id].quads.insert(rect, style));
         }
         10 | 11 if !held.glyphs.is_empty() => {
@@ -227,8 +228,11 @@ fn rebuild(scene: &Scene) -> Scene {
     let all = copy.atlas.allocate(width, height).expect("as large");
     let texels = scene.atlas.texels().rows(all.into()).flatten();
     copy.atlas.write(all, &texels.copied().collect::<Vec<_>>());
-    let (_, image) = scene.images.slot(0).expect("the image");
-    copy.images.insert(image.clone());
+    for slot in 0..2 {
+        let (_, image) = scene.images.slot(slot).expect("the image");
+        let copied = copy.images.insert(image.clone());
+        copy.images.show_in_quads(copied);
+    }
     let layers: Vec<LayerId> = scene.order().iter().map(|_| copy.push_layer()).collect();
     let in_copy = |part: Option<MaskPart>| {
         part.map(|part| {
@@ -296,10 +300,11 @@ pub fn random_changes_look_as_if_drawn_anew<S: TestBackend>() {
         } else {
             scene.images.insert(quadrant_image(255))
         };
-        let mut layers = Vec::new();
+        let still = scene.images.insert(quadrant_image(180));
+        let (mut layers, images) = (Vec::new(), [image, still]);
         for round in 0..60 {
             for _ in 0..=random.below(6) {
-                change_at_random(&mut scene, &mut layers, &mut letters, image, &mut random);
+                change_at_random(&mut scene, &mut layers, &mut letters, images, &mut random);
             }
             if random.below(3) == 0 {
                 let region = TexelRegion::from([random.below(4) as u16, 2, 4, 3]);

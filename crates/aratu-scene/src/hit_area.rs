@@ -41,7 +41,7 @@ impl Scene {
             let places = layer.placements_from(now);
             let boxes = layer.quads.rects().iter().zip(layer.quads.styles());
             for (over, style) in boxes.skip(if above == 0 { slot + 1 } else { 0 }) {
-                if style.is_shadow() {
+                if style.lets_taps_through() {
                     continue;
                 }
                 let goes = places

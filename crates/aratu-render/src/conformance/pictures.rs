@@ -1,13 +1,13 @@
 use aratu_scene::{
-    Atlas, Corners, Image, ImageId, ImageStyle, Placement, QuadStyle, Radii, Rect, Rgba, Scene,
-    TexelRegion,
+    Atlas, Corners, Gradient, Image, ImageId, ImageStyle, Placement, QuadStyle, Radii, Rect, Rgba,
+    Scene, TexelRegion,
 };
 
 use super::glyphs::solid_glyph;
 use super::tracks::slow_track;
 use super::{
     BLUE, GREEN, RECT_BYTES, RED, STYLE_BYTES, TestBackend, WHITE, expect_bytes, expect_draw_calls,
-    expect_upload,
+    expect_near, expect_upload,
 };
 use crate::SyncStats;
 
@@ -119,6 +119,77 @@ pub fn only_the_corners_asked_for_of_a_picture_are_round<S: TestBackend>() {
     assert_eq!(shot.at(38, 9), Rgba::BLACK, "top right");
     assert_eq!(shot.at(9, 38), BLUE, "bottom left");
     assert_eq!(shot.at(38, 38), WHITE, "bottom right");
+}
+
+pub fn a_box_that_shows_an_image_looks_as_a_picture_of_it<S: TestBackend>() {
+    let shown = |in_a_box: bool, radius: f32| {
+        let mut stage = S::open(80, 80, 2.0)?;
+        let mut scene = Scene::new();
+        let image = insert_image::<S>(&mut scene, 200);
+        let style = scene.images.show_in_quads(image);
+        let layer = scene.push_layer();
+        let (rect, place) = (Rect::new(6.0, 4.0, 22.0, 30.0), &mut scene[layer]);
+        if in_a_box {
+            place.quads.insert(rect, style.radius(radius));
+        } else {
+            place.pictures.insert(rect, whole(image).radius(radius));
+        }
+        place.set_offset([3.0, 5.0]);
+        place.set_stretch([9.0, 0.0]);
+        place.set_opacity(0.8);
+        stage.sync(&mut scene);
+        Some(stage.screenshot(Rgba::BLACK))
+    };
+    for radius in [0.0, 8.0] {
+        let (Some(picture), Some(image)) = (shown(false, radius), shown(true, radius)) else {
+            return;
+        };
+        for (x, y) in (0..80).flat_map(|y| (0..80).map(move |x| (x, y))) {
+            let (Rgba(one), Rgba(other)) = (picture.at(x, y), image.at(x, y));
+            let mut channels = one.iter().zip(other);
+            let is_same = channels.all(|(one, other)| one.abs_diff(other) <= 1);
+            assert!(is_same, "({x}, {y}): {one:?} and {other:?}");
+        }
+    }
+}
+
+pub fn a_box_that_shows_an_image_is_painted_in_the_order_of_the_boxes<S: TestBackend>() {
+    let Some(mut stage) = S::open(48, 48, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let [first, second] = [(); 2].map(|()| {
+        let image = insert_image::<S>(&mut scene, 255);
+        scene.images.show_in_quads(image)
+    });
+    let fading = Gradient::new([BLUE, BLUE, BLUE]);
+    let fading = scene.gradient_style(&fading);
+    let layer = scene.push_layer();
+    let boxes = &mut scene[layer].quads;
+    let at = |side: f32| Rect::new(side, side, 32.0, 32.0);
+    boxes.insert(at(0.0), QuadStyle::fill(BLUE));
+    let changing = boxes.insert(at(4.0), first);
+    boxes.insert(Rect::new(20.0, 4.0, 12.0, 12.0), fading);
+    boxes.insert(at(16.0), second);
+    boxes.insert(Rect::new(30.0, 30.0, 4.0, 4.0), QuadStyle::fill(GREEN));
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(Rgba::BLACK);
+    expect_draw_calls::<S>(&shot, 5);
+    let shown = [(1, 1), (8, 8), (24, 8), (22, 22), (42, 22), (32, 32)];
+    for (at, (color, expected)) in shown
+        .into_iter()
+        .zip([BLUE, RED, BLUE, RED, GREEN, GREEN])
+        .enumerate()
+    {
+        expect_near(&shot, color, expected, &format!("place {at}"));
+    }
+
+    scene[layer]
+        .quads
+        .set_style(changing, QuadStyle::fill(WHITE));
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(Rgba::BLACK);
+    assert_eq!([shot.at(8, 8), shot.at(22, 22)], [WHITE, RED]);
 }
 
 pub fn pictures_paint_above_quads_and_under_glyphs<S: TestBackend>() {

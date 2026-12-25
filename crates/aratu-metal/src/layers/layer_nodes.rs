@@ -38,6 +38,7 @@ impl Resources<'_> {
         Paints {
             colors: self.colors,
             ramps: self.ramps,
+            images: (self.images, self.surfaces),
             scale: self.scale,
         }
     }
@@ -164,6 +165,7 @@ impl LayerNodes {
             let paints = &mut Paints {
                 colors: resources.colors,
                 ramps: resources.ramps,
+                images: (resources.images, resources.surfaces),
                 scale: resources.scale,
             };
             let (quads, stretch) = (&layer.quads, layer.stretch());

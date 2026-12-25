@@ -311,12 +311,12 @@ impl<S: Copy + Default + PartialEq> Store<S> {
 }
 
 impl Store<QuadStyle> {
-    /// Returns the topmost quad at a point, ignoring shadows; `stretch` enlarges every quad.
+    /// Returns the topmost quad that takes a tap at a point; `stretch` enlarges every quad.
     pub fn quad_at(&self, x: f32, y: f32, stretch: [f32; 2]) -> Option<QuadId> {
         let [wider, taller] = stretch;
         let slot = (self.rects.iter().zip(&self.styles)).rposition(|(rect, style)| {
             let (w, h) = (rect.w + wider, rect.h + taller);
-            Rect { w, h, ..*rect }.contains(x, y) && !style.is_shadow()
+            Rect { w, h, ..*rect }.contains(x, y) && !style.lets_taps_through()
         })?;
         Some(self.id(slot))
     }

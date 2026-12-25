@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::TexelRegion;
+use crate::{QuadStyle, TexelRegion};
 
 /// The pixels of an image in memory that the system's compositor or the GPU reads in place.
 pub trait SharedPixels: Any + Send + Sync {
@@ -172,6 +172,10 @@ impl ImageId {
     pub fn slot(self) -> u32 {
         self.slot
     }
+
+    pub(crate) fn generation(self) -> u32 {
+        self.generation
+    }
 }
 
 /// The images of a scene, by slot.
@@ -182,6 +186,7 @@ pub struct Images {
     free: Vec<u32>,
     removals: u64,
     updates: Vec<(u32, TexelRegion)>,
+    in_quads: Vec<u32>,
     bytes: usize,
 }
 
@@ -205,6 +210,7 @@ impl Images {
     pub fn remove(&mut self, id: ImageId) -> Option<Image> {
         self.get(id)?;
         self.updates.retain(|(slot, _)| *slot != id.slot);
+        self.in_quads.retain(|slot| *slot != id.slot);
         let slot = id.slot as usize;
         let image = self.slots[slot].take()?;
         self.bytes -= image.byte_len();
@@ -212,6 +218,20 @@ impl Images {
         self.free.push(id.slot);
         self.removals += 1;
         Some(image)
+    }
+
+    /// Returns the style of a quad that shows all of an image, stretched into it. The quad takes no
+    /// taps, and the image may not be updated.
+    pub fn show_in_quads(&mut self, id: ImageId) -> QuadStyle {
+        if self.get(id).is_some() && !self.in_quads.contains(&id.slot) {
+            self.in_quads.push(id.slot);
+        }
+        QuadStyle::image(id)
+    }
+
+    /// Returns the slots of the images that quads may show.
+    pub fn in_quads(&self) -> &[u32] {
+        &self.in_quads
     }
 
     /// Replaces the rows of a region of an image. The backends get only that part again. Returns

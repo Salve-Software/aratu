@@ -166,6 +166,9 @@ impl ChangeTracker {
         if let Some(slot) = changes.ramps {
             self.collect_new_image(&scene.images, slot, changes, &mut stats);
         }
+        for slot in scene.images.in_quads() {
+            self.collect_new_image(&scene.images, *slot, changes, &mut stats);
+        }
         let (layers, _, images, _) = scene.split_mut();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {

@@ -184,6 +184,8 @@ macro_rules! conformance_tests {
             a_picture_shows_only_its_source
             a_rounded_picture_leaves_its_corners_clear
             only_the_corners_asked_for_of_a_picture_are_round
+            a_box_that_shows_an_image_looks_as_a_picture_of_it
+            a_box_that_shows_an_image_is_painted_in_the_order_of_the_boxes
             pictures_paint_above_quads_and_under_glyphs
             a_translucent_image_blends_with_what_is_below
             an_image_is_uploaded_once_and_a_move_is_one_rect

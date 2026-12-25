@@ -73,6 +73,7 @@ impl<'a> Look<'a> {
                 let ramp = Ramp::new(row, [rect.w, rect.h], mapping)?;
                 (Paint::Ramp(ramp), end)
             }
+            QuadKind::Image { .. } => return None,
             QuadKind::Shadow { blur } => {
                 let deviation = deviation_of(blur);
                 (Paint::Shadow { deviation }, fill)

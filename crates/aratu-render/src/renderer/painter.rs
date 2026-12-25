@@ -153,14 +153,20 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
             let sight = self.viewport.visible_rect(clip, &layer.place);
             (layer.plan).runs(from, sight, &layer.place, |shader, ahead, slots| {
                 self.bind(Shader::for_box(shader, ahead));
-                if shader == BoxShader::Ramp {
-                    let Some(ramps) = textures.ramps() else {
-                        return;
-                    };
-                    ramps.used = now;
-                    self.sample(&ramps.texture);
+                if shader != BoxShader::Ramp {
+                    return self.draw_slots(quads, slots, ahead);
                 }
-                self.draw_slots(quads, slots, ahead);
+                for (image, slots) in layer.plan.sampled(slots) {
+                    let texture = match image {
+                        Some(image) => textures.image(image),
+                        None => textures.ramps(),
+                    };
+                    if let Some(held) = texture {
+                        held.used = now;
+                        self.sample(&held.texture);
+                        self.draw_slots(quads, slots, 0);
+                    }
+                }
             });
         }
         if let Some(pictures) = &mut layer.pictures {

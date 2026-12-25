@@ -41,7 +41,7 @@ pub(crate) fn changed_parts(change: SlotChange) -> Parts {
 fn near_moved_edges(from: Rect, to: Rect, style: &QuadStyle) -> Option<Parts> {
     let around = style.shadow_margin();
     let inside = match style.kind() {
-        QuadKind::Gradient { .. } | QuadKind::Ramp { .. } => return None,
+        QuadKind::Gradient { .. } | QuadKind::Ramp { .. } | QuadKind::Image { .. } => return None,
         QuadKind::Box => style.radii().largest().max(style.border_width()),
         QuadKind::Shadow { .. } => style.radii().largest() + around,
         QuadKind::InnerShadow {

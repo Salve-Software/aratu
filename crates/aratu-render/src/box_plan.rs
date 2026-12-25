@@ -2,12 +2,12 @@
 
 use std::ops::Range;
 
-use aratu_scene::{PAGE_SLOTS, Placement, QuadStyle, Rect, Rgba, Store};
+use aratu_scene::{PAGE_SLOTS, Placement, QuadKind, QuadStyle, Rect, Rgba, Store};
 
 use crate::Viewport;
 
 /// The shaders for boxes. Each one can also draw what the previous ones do, but for `Ramp`, which
-/// samples the image of the gradients and draws nothing else.
+/// samples the image of the gradients, or one that a box shows, and draws nothing else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BoxShader {
     #[default]
@@ -27,7 +27,7 @@ impl BoxShader {
     fn for_box(rect: &Rect, style: &QuadStyle) -> Self {
         if style.is_plain() {
             Self::Plain
-        } else if style.is_ramp() {
+        } else if style.samples_an_image() {
             Self::Ramp
         } else if style.is_shadow() || style.has_long_arc([rect.w, rect.h]) {
             Self::Whole
@@ -60,6 +60,7 @@ const EDGE_TOLERANCE: f32 = 0.01;
 pub struct BoxPlan {
     pages: Vec<PagePlan>,
     covers: Vec<(u32, Rect, Rgba)>,
+    images: Vec<(u32, u32)>,
     slots: usize,
 }
 
@@ -86,6 +87,7 @@ impl BoxPlan {
         self.pages
             .resize(slots.div_ceil(PAGE_SLOTS), PagePlan::EMPTY);
         self.covers.retain(|(slot, ..)| (*slot as usize) < slots);
+        self.images.retain(|(slot, _)| (*slot as usize) < slots);
     }
 
     /// Updates whole pages with their current content, starting at slot `first`.
@@ -101,7 +103,48 @@ impl BoxPlan {
             let sketch = PageSummary::new(rects, styles);
             self.pages[page] = PagePlan::new(&sketch, rects, styles, viewport);
             self.find_backdrops(page, &sketch, rects, styles, viewport);
+            if sketch.has_others || !self.images.is_empty() {
+                self.find_images(page, styles);
+            }
         }
+    }
+
+    fn find_images(&mut self, page: usize, styles: &[QuadStyle]) {
+        let first = (page * PAGE_SLOTS) as u32;
+        let from = self.images.partition_point(|(slot, _)| *slot < first);
+        let to = self
+            .images
+            .partition_point(|(slot, _)| *slot < first + PAGE_SLOTS as u32);
+        let images = (first..)
+            .zip(styles)
+            .filter_map(|(slot, style)| match style.kind() {
+                QuadKind::Image { slot: image } => Some((slot, image.into())),
+                _ => None,
+            });
+        self.images.splice(from..to, images);
+    }
+
+    /// Takes a run of `BoxShader::Ramp` apart: into the slots that show an image, each with that
+    /// one, and into runs of gradients between them.
+    pub fn sampled(&self, slots: Range<u32>) -> impl Iterator<Item = (Option<u32>, Range<u32>)> {
+        let first = self.images.partition_point(|(slot, _)| *slot < slots.start);
+        let mut images = self.images[first..]
+            .iter()
+            .take_while(move |(slot, _)| *slot < slots.end);
+        let (mut from, mut next) = (slots.start, images.next());
+        std::iter::from_fn(move || {
+            let (image, end) = match next {
+                Some((slot, image)) if *slot == from => {
+                    next = images.next();
+                    (Some(*image), from + 1)
+                }
+                Some((slot, _)) => (None, *slot),
+                None => (None, slots.end),
+            };
+            let run = from..end;
+            from = end;
+            (!run.is_empty()).then_some((image, run))
+        })
     }
 
     fn find_backdrops(

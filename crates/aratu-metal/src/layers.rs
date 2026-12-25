@@ -4,7 +4,7 @@ mod backend;
 mod box_nodes;
 pub(crate) mod corners;
 pub(crate) mod holder;
-mod images;
+pub(crate) mod images;
 mod layer_nodes;
 pub(crate) mod need;
 pub(crate) mod nodes;

@@ -5,12 +5,13 @@ mod inner_shadow;
 
 use std::collections::HashMap;
 
-use aratu_scene::{QuadKind, QuadStyle, Ramps, Rect, Rgba};
+use aratu_scene::{Images, QuadKind, QuadStyle, Ramps, Rect, Rgba};
 use objc2::rc::Retained;
 use objc2_core_foundation::{CFRetained, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
 use objc2_quartz_core::{CALayer, CAShapeLayer, kCAFillRuleEvenOdd};
 
+use crate::layers::images::ImageSurfaces;
 use crate::rounding::{
     self, Rounding, animate_corners, mask_with_outline, outline, outline_inside, ring,
     set_corner_radius,
@@ -46,6 +47,7 @@ enum Way {
     Gradient { is_masked: bool },
     Shadow,
     InnerShadow,
+    Image,
 }
 
 impl Way {
@@ -54,6 +56,7 @@ impl Way {
         match style.kind() {
             QuadKind::Shadow { .. } => Self::Shadow,
             QuadKind::InnerShadow { .. } => Self::InnerShadow,
+            QuadKind::Image { .. } => Self::Image,
             QuadKind::Gradient { .. } | QuadKind::Ramp { .. } => Self::Gradient {
                 is_masked: is_outlined,
             },
@@ -82,6 +85,12 @@ impl Way {
                 node.setShadowPath(None);
             }
             Self::InnerShadow => inner_shadow::leave(node),
+            Self::Image => {
+                // SAFETY: a layer may have no contents.
+                unsafe { node.setContents(None) };
+                rounding::set_mask(node, None);
+                node.setMasksToBounds(false);
+            }
         }
     }
 }
@@ -89,6 +98,7 @@ impl Way {
 pub(crate) struct Paints<'a> {
     pub(crate) colors: &'a mut ColorCache,
     pub(crate) ramps: &'a Ramps,
+    pub(crate) images: (&'a Images, &'a mut ImageSurfaces),
     pub(crate) scale: f32,
 }
 
@@ -127,6 +137,14 @@ pub(crate) fn show(
         Way::InnerShadow => {
             let (rounds, is_known) = ([was_round, is_round], [is_new, is_same_style]);
             inner_shadow::show(node, (style, rect), rounds, is_known, paints);
+        }
+        Way::Image => {
+            rounding::cut_corners(node, was_round, is_round, rect, paints.scale);
+            node.setMasksToBounds(true);
+            if let (QuadKind::Image { slot }, false) = (style.kind(), is_same_style) {
+                let (images, surfaces) = &mut paints.images;
+                surfaces.show(node, slot.into(), images);
+            }
         }
     }
 }

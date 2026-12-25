@@ -3,7 +3,7 @@ use std::f32::consts::TAU;
 use bytemuck::{Pod, Zeroable};
 
 use crate::radii::Rounding;
-use crate::{Corners, Gradient, Radii, Rect, Rgba};
+use crate::{Corners, Gradient, ImageId, Radii, Rect, Rgba};
 
 const SUBUNITS: f32 = 64.0;
 const ANGLE_STEPS: f32 = 65_536.0;
@@ -40,6 +40,10 @@ pub enum QuadKind {
     /// A gradient that is not in the style, but among the `Ramps` of the scene.
     Ramp {
         number: u16,
+    },
+    /// All of an image, by its slot. `Images::show_in_quads` gives the style.
+    Image {
+        slot: u16,
     },
 }
 
@@ -104,6 +108,13 @@ impl QuadStyle {
         Self::new(RAMP, number, gradient.strongest(), version)
     }
 
+    pub(crate) fn image(id: ImageId) -> Self {
+        let slot = u16::try_from(id.slot()).expect("too many images at once");
+        let [low, middle, high, _] = id.generation().to_le_bytes();
+        let version = Rgba::new(low, middle, high, u8::MAX);
+        Self::new(RAMP, slot, Rgba::TRANSPARENT, version)
+    }
+
     /// Creates a shadow, blurred by `blur` points on each side of the edge.
     pub const fn shadow(color: Rgba, blur: f32) -> Self {
         Self::new(SHADOW, parts(blur), color, Rgba::TRANSPARENT)
@@ -160,6 +171,7 @@ impl QuadStyle {
             SHADOW => QuadKind::Shadow {
                 blur: points(extent),
             },
+            RAMP if self.is_image() => QuadKind::Image { slot: extent },
             RAMP => QuadKind::Ramp { number: extent },
             _ => QuadKind::Box,
         }
@@ -190,7 +202,22 @@ impl QuadStyle {
 
     /// Returns whether it is a gradient among the `Ramps` of the scene.
     pub fn is_ramp(&self) -> bool {
+        self.samples_an_image() && !self.is_image()
+    }
+
+    /// Returns whether it shows an image of the scene. No gradient that shows has a clear fill.
+    pub fn is_image(&self) -> bool {
+        self.samples_an_image() && self.fill == Rgba::TRANSPARENT
+    }
+
+    /// Returns whether it is a gradient among the `Ramps`, which are an image too, or an image.
+    pub fn samples_an_image(&self) -> bool {
         self.rounding.flags() == RAMP
+    }
+
+    /// Returns whether a tap goes through it to what is under it.
+    pub fn lets_taps_through(&self) -> bool {
+        self.is_shadow() || self.is_image()
     }
 
     fn is_fill(&self) -> bool {
@@ -362,6 +389,24 @@ mod tests {
         let most = ([127.875, -127.875], 63.875);
         assert_eq!(told([1e9, -1e9], 1e9), most, "as much as fits");
         assert_eq!(told([0.0, 0.0], -1e9), ([0.0, 0.0], -63.875));
+    }
+
+    #[test]
+    fn a_quad_that_shows_an_image_tells_it_from_the_one_before_in_its_slot() {
+        let mut images = crate::Images::default();
+        let image = crate::Image::new(1, 1, vec![9; 4]).expect("a texel");
+        let first = images.insert(image.clone());
+        images.remove(first);
+        let second = images.insert(image);
+        assert_eq!(first.slot(), second.slot());
+        let [before, now] = [first, second].map(QuadStyle::image);
+        assert_eq!(
+            [before, now].map(|style| style.kind()),
+            [QuadKind::Image { slot: 0 }; 2]
+        );
+        assert_ne!(before, now);
+        assert!(now.lets_taps_through() && !now.is_ramp() && !now.is_transparent());
+        assert_eq!(now.opaque_rect(Rect::new(0.0, 0.0, 9.0, 9.0)), None);
     }
 
     #[test]

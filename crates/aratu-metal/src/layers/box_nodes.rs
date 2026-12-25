@@ -196,7 +196,7 @@ impl Nodes<ImageStyle> {
             if node.content == Some(*style) {
                 continue;
             }
-            surfaces.show(&node.layer, style, images);
+            surfaces.show(&node.layer, style.image(), images);
             surfaces.cut(&node.layer, style, node.rect, stretch);
             let [was, is] = [node.content.unwrap_or_default(), *style]
                 .map(|style| Rounding::new(style.radii(), node.rect));
@@ -209,7 +209,7 @@ impl Nodes<ImageStyle> {
     pub(super) fn reload(&self, stretch: [f32; 2], images: &Images, surfaces: &mut ImageSurfaces) {
         for (_, node) in self.iter() {
             if let Some(style) = &node.content {
-                surfaces.show(&node.layer, style, images);
+                surfaces.show(&node.layer, style.image(), images);
                 surfaces.cut(&node.layer, style, node.rect, stretch);
             }
         }

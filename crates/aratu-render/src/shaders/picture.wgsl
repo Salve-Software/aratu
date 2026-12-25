@@ -1,5 +1,6 @@
 // Each picture samples part of an image, with rounded corners. So does a box with a gradient that a
-// style has no room for: it is a row of the image, by the number that is in the style.
+// style has no room for: it is a row of the image, by the number that is in the style. A box with no
+// color of its own shows all of an image.
 
 struct Picture {
     @builtin(position) clip: vec4<f32>,
@@ -88,14 +89,19 @@ fn vs_picture(@builtin(vertex_index) vertex: u32) -> Picture {
         out.clip = NOWHERE;
         return out;
     }
-    if (style.w & KIND) == RAMP {
+    let is_box = (style.w & KIND) == RAMP;
+    if is_box && style.x != 0u {
         return ramp_of(rect, style, corner_of(vertex));
     }
 
     let corner = corner_of(vertex);
-    let texel = 1.0 / vec2<f32>(textureDimensions(sheet));
-    let source = vec4<f32>(vec4<u32>(halves(style.x), halves(style.y)));
-    let shown = source_in(rect.zw, source.xy, source.zw, style.w);
+    let whole = vec2<f32>(textureDimensions(sheet));
+    let texel = 1.0 / whole;
+    var shown = vec4<f32>(vec2<f32>(0.0), whole);
+    if !is_box {
+        let source = vec4<f32>(vec4<u32>(halves(style.x), halves(style.y)));
+        shown = source_in(rect.zw, source.xy, source.zw, style.w);
+    }
     let first = shown.xy;
     let size = shown.zw;
     let low = first + 0.5;

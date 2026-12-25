@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use aratu_render::{BoxPlan, BoxShader, FrameBackdrop, Viewport};
 use aratu_scene::{
-    Clip, Gradient, PAGE_SLOTS, Placement, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, Store,
-    Transform,
+    Clip, Gradient, Image, Images, PAGE_SLOTS, Placement, QuadId, QuadStyle, Radii, Rect, Rgba,
+    Scene, Store, Transform,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -197,13 +197,48 @@ fn runs_go_over_every_box_in_order_with_a_shader_that_draws_it() {
             let found = around.find(|(.., slots)| slots.contains(&(slot as u32)));
             let is_drawn = found.is_some_and(|(shader, ..)| match shader {
                 BoxShader::Plain => style.is_plain(),
-                BoxShader::Rich => !style.is_shadow() && !style.is_ramp(),
-                BoxShader::Whole => !style.is_ramp(),
-                BoxShader::Ramp => style.is_ramp(),
+                BoxShader::Rich => !style.is_shadow() && !style.samples_an_image(),
+                BoxShader::Whole => !style.samples_an_image(),
+                BoxShader::Ramp => style.samples_an_image(),
             });
             assert!(is_drawn, "seed {seed}: {style:?} in {found:?}");
         }
     }
+}
+
+#[test]
+fn a_run_of_what_is_sampled_is_taken_apart_by_its_images() {
+    let mut images = Images::default();
+    let texel = Image::new(1, 1, vec![9; 4]).expect("a texel");
+    let [first, second] = [(); 2].map(|()| {
+        let image = images.insert(texel.clone());
+        images.show_in_quads(image)
+    });
+    let mut boxes = Store::default();
+    let styles = [ramp(), first, second, second, ramp(), ramp(), first];
+    let ids: Vec<QuadId> = styles.map(|style| boxes.insert(square(9.0), style)).into();
+    let mut plan = BoxPlan::default();
+    plan.sync(&boxes, VIEWPORT);
+    assert_eq!(runs(&plan, EVERYTHING), [(BoxShader::Ramp, 0..7)]);
+    let taken_apart = |plan: &BoxPlan, slots| plan.sampled(slots).collect::<Vec<_>>();
+    let (zero, one) = (Some(0), Some(1));
+    let expected = [
+        (None, 0..1),
+        (zero, 1..2),
+        (one, 2..3),
+        (one, 3..4),
+        (None, 4..6),
+        (zero, 6..7),
+    ];
+    assert_eq!(taken_apart(&plan, 0..7), expected);
+    assert_eq!(taken_apart(&plan, 3..5), [(one, 3..4), (None, 4..5)]);
+
+    boxes.set_style(ids[2], first);
+    boxes.set_style(ids[3], ramp());
+    plan.sync(&boxes, VIEWPORT);
+    assert_eq!(taken_apart(&plan, 2..5), [(zero, 2..3), (None, 3..5)]);
+    plan.resize(2);
+    assert_eq!(taken_apart(&plan, 0..2), [(None, 0..1), (zero, 1..2)]);
 }
 
 #[test]

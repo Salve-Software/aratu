@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use aratu_render::{BoxPlan, Columns, LayerMirror, SceneMirror};
-use aratu_scene::{Placement, QuadStyle};
+use aratu_scene::{ImageStyle, Placement, QuadKind, QuadStyle, Radii, Rect};
 
 use crate::boxes::{self, Look};
 use crate::canvas::{Area, Bitmap, Canvas, Surface};
@@ -119,6 +119,10 @@ impl Pen<'_> {
         let (rects, styles, ramps) = (quads.rects(), quads.styles(), self.images.ramps());
         for slot in slots.start as usize..slots.end as usize {
             let (rect, style) = (rects[slot], &styles[slot]);
+            if let QuadKind::Image { slot } = style.kind() {
+                self.draw_image((rect, style.radii()), slot.into(), clip, mapping);
+                continue;
+            }
             let look =
                 painted_by_box(rect, style).and_then(|_| Look::new(rect, style, mapping, ramps));
             let Some(look) = look else { continue };
@@ -128,6 +132,24 @@ impl Pen<'_> {
                 Area::EMPTY
             };
             look.paint(&mut self.canvas, clip, mapping, hidden, self.masks);
+        }
+    }
+
+    fn draw_image(
+        &mut self,
+        (rect, radii): (Rect, Radii),
+        slot: u32,
+        clip: &Area,
+        mapping: Mapping,
+    ) {
+        let Some(image) = self.images.image(slot) else {
+            return;
+        };
+        let size = [image.width(), image.height()];
+        let whole = [0, 0, size[0] as u16, size[1] as u16];
+        let style = ImageStyle::new(slot, whole).with_radii(radii);
+        if let Some(picture) = Picture::new(rect, &style, mapping, (&*image.pixels(), size)) {
+            picture.paint(&mut self.canvas, clip, mapping);
         }
     }
 

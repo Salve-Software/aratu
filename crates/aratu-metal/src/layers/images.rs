@@ -12,7 +12,7 @@ use crate::shared_image::{surface_of, surface_with};
 use crate::tracks::{self, Timing};
 
 #[derive(Default)]
-pub(super) struct ImageSurfaces(Vec<Option<ImageSurface>>);
+pub(crate) struct ImageSurfaces(Vec<Option<ImageSurface>>);
 
 struct ImageSurface {
     generation: u32,
@@ -21,8 +21,8 @@ struct ImageSurface {
 }
 
 impl ImageSurfaces {
-    pub(super) fn show(&mut self, node: &CALayer, style: &ImageStyle, images: &Images) {
-        let surface = self.surface(style.image(), images);
+    pub(crate) fn show(&mut self, node: &CALayer, image: u32, images: &Images) {
+        let surface = self.surface(image, images);
         let contents = surface.map(|surface| &*surface.contents);
         // SAFETY: the contents are a surface or an image, which a layer accepts, or nothing.
         unsafe { node.setContents(contents) };
