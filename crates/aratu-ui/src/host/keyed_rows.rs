@@ -304,7 +304,7 @@ impl Host {
         ) {
             (Some(row), _) => in_place(row),
             (None, Some(row)) if sticks_to_end => in_place(row),
-            (None, Some(row)) => now(row) + before.above_rows,
+            (None, Some(row)) => now(row) + before.above_rows.min(from),
             (None, None) => from,
         }
     }

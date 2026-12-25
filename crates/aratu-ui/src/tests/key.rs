@@ -379,6 +379,27 @@ fn a_change_asks_for_the_keys_near_what_shows_and_no_others() {
 }
 
 #[test]
+fn rows_under_a_padding_that_shows_stay_as_one_comes_above_and_close_the_gap_of_the_first() {
+    let items = signal((1..=100).collect::<Vec<u32>>());
+    let position = signal(10.0);
+    let list = tiles(items).fill().padding(60.0);
+    let mut scene = open(list.position(position));
+    assert_eq!(at(&scene, 1), Some((50.0, 1.0)));
+    items.update(|items| items.insert(0, 300));
+    flush(&mut scene);
+    assert_eq!(at(&scene, 1), Some((50.0, 1.0)));
+    pass(&mut scene, 5.0);
+    assert_eq!((at(&scene, 1), position.get()), (Some((50.0, 1.0)), 60.0));
+
+    position.set(10.0);
+    flush(&mut scene);
+    take_out(items, 0);
+    flush(&mut scene);
+    pass(&mut scene, 5.0);
+    assert_eq!((at(&scene, 1), position.get()), (Some((50.0, 1.0)), 10.0));
+}
+
+#[test]
 fn measured_rows_take_their_heights_along() {
     let items = signal((1..=200).collect::<Vec<u32>>());
     let position = signal(0.0);
