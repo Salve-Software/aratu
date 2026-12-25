@@ -166,7 +166,7 @@ The goals beyond the phases:
 - [ ] The same on the Metal path
 - [x] A subtree moved by its layer offset, and a signal animated per frame (ADR-0012)
 - [x] Retargetable damped springs and cancellation (ADR-0021)
-- [x] Scale and rotation of a subtree through its layers' transform (ADR-0028)
+- [x] Scale and rotation of a subtree through its layers' transform, also by axis (ADR-0028)
 - [x] Animations of layout, and content that comes and leaves (ADR-0042)
 - [x] Animations of sizes, and of a page whose end comes nearer (ADR-0042)
 - [x] Rows of a list that spring, come and leave, told apart by keys (ADR-0064)
