@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{
-    Access, AccessAction, Appearance, Key, Modifiers, Pointer, Role, chosen_appearance,
+    Access, AccessAction, Appearance, Insets, Key, Modifiers, Pointer, Role, chosen_appearance,
     set_appearance,
 };
 
@@ -56,6 +56,8 @@ impl Headless {
         environment::set_text_scale(1.0);
         environment::set_display_scale(scale);
         environment::set_window_colors(Rgba::WHITE, Rgba::WHITE);
+        environment::set_safe_area(Insets::default());
+        environment::set_bottom_bar(0.0);
         let mut scene = Scene::new();
         MOUNTED.set(Some((epoch, Root::mount(&mut scene, root))));
         let mut app = Self {
@@ -116,6 +118,13 @@ impl Headless {
     /// Changes the text scale the user chose in the system.
     pub fn set_text_scale(&mut self, scale: f32) {
         environment::set_text_scale(scale);
+        self.flush();
+    }
+
+    /// Changes how much of each side the bars of the system cover, which is nothing at first.
+    pub fn set_safe_area(&mut self, bars: Insets) {
+        environment::set_safe_area(bars);
+        environment::set_bottom_bar(bars.bottom);
         self.flush();
     }
 

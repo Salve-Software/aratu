@@ -5,8 +5,9 @@ use aratu_scene::Scene;
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{access, environment, flush, mounting};
 use crate::{
-    AppState, Appearance, Element, Headless, Signal, app_state, appearance, column, display_scale,
-    light_dark, mount, row, set_appearance, signal, text, text_area, text_scale,
+    AppState, Appearance, Element, Headless, Insets, Signal, app_state, appearance, column,
+    display_scale, light_dark, mount, row, safe_area, set_appearance, signal, system_bars, text,
+    text_area, text_scale,
 };
 
 #[test]
@@ -47,6 +48,29 @@ fn an_app_is_light_or_dark_as_it_chose_or_as_the_system_is() {
     set_appearance(Some(Appearance::Dark));
     let app = Headless::new(100.0, 100.0, 1.0, || text(format!("{:?}", appearance())));
     assert_eq!(app.read(), ["Light"], "another app chose nothing yet");
+}
+
+#[test]
+fn an_app_without_a_window_has_the_bars_that_it_is_given() {
+    let page = || {
+        let top = row().height(10.0).background(RED);
+        column().fill().padding_edges(safe_area).child(top)
+    };
+    let bars = Insets {
+        top: 59.0,
+        bottom: 34.0,
+        ..Insets::default()
+    };
+    let mut app = Headless::new(100.0, 200.0, 1.0, page);
+    let top = |app: &Headless| {
+        let mut rows = (0..200).map(|y| app.scene().hit_test(50.0, y as f32 + 0.5));
+        rows.position(|hit| hit.is_some())
+    };
+    assert_eq!(top(&app), Some(0));
+    app.set_safe_area(bars);
+    assert_eq!((top(&app), system_bars()), (Some(59), bars));
+    let next = Headless::new(100.0, 200.0, 1.0, page);
+    assert_eq!((top(&next), system_bars()), (Some(0), Insets::default()));
 }
 
 fn heights() -> Vec<f32> {
