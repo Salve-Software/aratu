@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -34,7 +34,8 @@ the backends have theirs (ADR-0008). They run on macOS and in the iOS simulator 
 Android in an app, `crates/aratu-android/examples/in_app`, as nothing else there has the system's
 connections. They hold both to the same: redirects are followed, also from one scheme to another, a
 POST that is sent elsewhere becomes a GET where browsers have it be, bodies come unpacked, cookies
-are neither kept nor sent, and a time limit is on silence, not on the whole.
+are neither kept nor sent, and a time limit is on silence, not on the whole. A response has the
+address that it came from.
 
 **`fetch` is a future**, of an address or a `Request`. Nothing goes before it is awaited. It ends
 with the scope it was spawned in, and so does the request.
@@ -45,7 +46,8 @@ to the decoder from the thread it comes on, and the UI hears of it as pixels. On
 asked for again the next time somebody shows it.
 
 **Tests ask nobody.** `net::respond_with` answers for the servers, and in a headless app without it
-nobody is there.
+nobody is there. A test that is about the servers calls `net::reach_servers` (version 1.2). The app
+then asks as it does on the device, and `Headless::settle` waits for the answers.
 
 ## Alternatives Considered
 

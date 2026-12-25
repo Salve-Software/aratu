@@ -236,8 +236,12 @@ fn what_is_bought_can_be_hidden() {
 It finds elements by what a screen reader would say, so an app that is tested this way is also one
 that can be used with VoiceOver and TalkBack.
 
-`app.needs_frames()` tells whether something that moves needs the app in each frame. What only moves,
-fades or turns does not: the compositor plays it, also while the app is busy.
+`net::respond_with` answers for the servers, and `net::reach_servers` lets a test ask real ones.
+`Headless::open_link` opens the app with a link. Measure time with `now()`, not with
+`Instant::now()`: in a test it goes on with `app.advance(seconds)`.
+
+`app.needs_frames()` tells whether something that moves needs the app in each frame. What only
+moves, fades or turns does not: the compositor plays it, also while the app is busy.
 
 `app.assert_looks_like("tests/home.png")` compares the whole screen with a picture kept beside the
 tests. `ARATU_WRITE_PICTURES=1 cargo test` makes the picture, and makes it again after a change that
