@@ -272,6 +272,17 @@ export ARATU_PROVISIONING_PROFILE=$PWD/shopping.mobileprovision
 aratu build ios --store
 ```
 
+An app that is in the stores already keeps the identifier that it has in each. The App Store takes
+dashes in them and Google Play underscores, so there may be two, in `Cargo.toml`:
+
+```toml
+[package.metadata.aratu.ios]
+identifier = "com.example.my-notes"
+
+[package.metadata.aratu.android]
+identifier = "com.example.my_notes"
+```
+
 A build for release does not have the names of its functions, which would make it larger. They are
 left beside it, in `shopping.symbols`. Keep them for each version that you publish: they put the
 names back in the report of a crash, and the bundle has them for the reports of Google Play.
