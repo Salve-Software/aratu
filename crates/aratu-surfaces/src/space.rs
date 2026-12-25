@@ -99,15 +99,15 @@ impl Space {
         growth_between(self.matrix, lead.transform.matrix)
     }
 
-    pub(crate) fn fit(&self, lead: &Placement, bounds: Option<Rect>, view: &View<'_>) -> Fit {
+    pub(crate) fn fit(&self, lead: &Placement, bounds: Rect, view: &View<'_>) -> Fit {
         let at = position(lead).map(|side| side * view.scale());
         let (growth, from) = (self.growth(lead), self.leader_at);
-        let Some(bounds) = bounds.filter(|_| growth != [1.0; 2]) else {
+        if growth == [1.0; 2] {
             return Fit {
                 position: [0, 1].map(|axis| (at[axis] - from[axis]).round() as i32),
                 scale: [1.0; 2],
             };
-        };
+        }
         let own = self.place_beside(lead, lead, view.scale());
         let Area { across, down } = view.reached(bounds, &own);
         let sides = [(0, across), (1, down)].map(|(axis, side)| {

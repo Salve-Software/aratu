@@ -1,12 +1,14 @@
-//! What each layer did in the last frames, which tells what to expect of it in the next.
+//! What each layer and scroll view did in the last frames, which tells what to expect of it in the
+//! next.
 
 use std::ops::Range;
 
-use aratu_scene::{Clip, Placement, Rect, Track};
+use aratu_scene::{Clip, Placement, Rect, ScrollView};
 
+use crate::arrangement::Leader;
 use crate::buffers::pixels_in;
 use crate::space::{Space, differs_in_size_only, growth_between};
-use crate::view::View;
+use crate::view::{Ahead, View};
 
 const SMALLEST_LARGE_PART: u64 = 16;
 const SCROLL_SLACK: i32 = 2;
@@ -16,20 +18,27 @@ const SAME_EDGE: f32 = 0.01;
 
 #[derive(Clone, Default)]
 pub(crate) struct Motion {
-    pub(crate) bounds: Option<Option<Rect>>,
-    area_changed: f32,
     pub(crate) place: Placement,
     before: Placement,
-    ahead: Option<[Placement; 3]>,
+    ahead: Ahead,
+    pub(crate) bounds: Rect,
     pub(crate) space: Space,
-    pub(crate) rides: Option<u32>,
+    pub(crate) rides: Option<Leader>,
     pub(crate) leads: bool,
     pub(crate) scrolls: [bool; 2],
     pub(crate) moves: bool,
+    pub(crate) is_seen: bool,
+    was_seen: bool,
     may_scale: bool,
     has_moved: bool,
-    is_seen: bool,
-    was_seen: bool,
+}
+
+// What a layer or a scroll view has to show, in its own points.
+pub(crate) struct Extent {
+    bounds: Rect,
+    scrolls: [bool; 2],
+    is_large: bool,
+    is_drawn_again: bool,
 }
 
 pub(crate) fn position(place: &Placement) -> [f32; 2] {
@@ -67,15 +76,40 @@ fn is_past(shown: &Range<i32>, whole: &Range<i32>) -> bool {
     whole.start < shown.start - SCROLL_SLACK || whole.end > shown.end + SCROLL_SLACK
 }
 
+impl Extent {
+    pub(crate) fn of_layer(
+        bounds: Rect,
+        area_changed: f32,
+        place: &Placement,
+        view: &View<'_>,
+    ) -> Self {
+        let (shown, reached) = (view.shown(bounds, place), view.reached(bounds, place));
+        Self {
+            bounds,
+            scrolls: [
+                is_past(&shown.across, &reached.across),
+                is_past(&shown.down, &reached.down),
+            ],
+            is_large: pixels_in(&shown) * SMALLEST_LARGE_PART >= pixels_in(&view.window),
+            is_drawn_again: area_changed * 2.0 >= bounds.w * bounds.h,
+        }
+    }
+
+    pub(crate) fn of_scroll_view(scroll_view: ScrollView, clip: Rect, place: &Placement) -> Self {
+        let ([x, y], shown) = (place.offset, place.transform.bounds_before(clip));
+        let shown = shown.unwrap_or_default();
+        Self {
+            bounds: shown.at(shown.x - x, shown.y - y),
+            scrolls: [scroll_view.is_sideways, !scroll_view.is_sideways],
+            is_large: true,
+            is_drawn_again: false,
+        }
+    }
+}
+
 impl Motion {
     pub(crate) fn begin_frame(&mut self) {
         self.was_seen = std::mem::take(&mut self.is_seen);
-        self.area_changed = 0.0;
-    }
-
-    pub(crate) fn content_changed(&mut self, area: f32) {
-        self.bounds = None;
-        self.area_changed += area;
     }
 
     pub(crate) fn is_scroller(&self) -> bool {
@@ -91,38 +125,21 @@ impl Motion {
         (self.has_moved, self.leads) = (false, false);
     }
 
-    // A layer that comes to rest in sight counts from the start of its track, so that it is drawn
-    // together with what it moves along with.
-    pub(crate) fn is_seen(
+    pub(crate) fn rode_with(&self, leader: Option<Leader>) -> bool {
+        self.was_seen && self.rides.is_some() && self.rides == leader
+    }
+
+    pub(crate) fn follow(
         &mut self,
+        (place, ahead): (&Placement, Ahead),
+        extent: &Extent,
         view: &View<'_>,
-        (index, place): (u32, &Placement),
-        leader: Option<u32>,
-    ) -> bool {
-        let bounds = *(self.bounds).get_or_insert_with(|| view.raster.bounds(index));
-        let Some(bounds) = bounds else { return false };
-        let track = view.raster.scene().layer(index).track.as_ref();
-        let end = track.map_or(*place, Track::last);
-        let shown = view.shown(bounds, place);
-        let goes_on_riding = self.was_seen && self.rides.is_some() && self.rides == leader;
-        let is_in_sight = goes_on_riding
-            || view.has_in_sight(&shown)
-            || view.has_in_sight(&view.shown(bounds, &end));
-        if !is_in_sight {
-            return false;
-        }
+    ) {
         self.is_seen = true;
-        let reached = view.reached(bounds, place);
-        self.scrolls = [
-            is_past(&shown.across, &reached.across),
-            is_past(&shown.down, &reached.down),
-        ];
-        let is_large = pixels_in(&shown) * SMALLEST_LARGE_PART >= pixels_in(&view.window);
-        let ahead = |track: &Track| [track.at(view.next_frame_at), track.at(view.soon), end];
-        self.ahead = track.map(ahead);
-        self.follow(place, is_large, view.can_scale);
-        self.choose_space(&end, bounds, view);
-        true
+        (self.ahead, self.bounds, self.scrolls) = (ahead, extent.bounds, extent.scrolls);
+        self.go_on(place, extent, view.can_scale);
+        let end = ahead.map_or(*place, |[.., end]| end);
+        self.choose_space(&end, extent.bounds, view);
     }
 
     fn choose_space(&mut self, end: &Placement, bounds: Rect, view: &View<'_>) {
@@ -146,20 +163,15 @@ impl Motion {
         }
     }
 
-    fn is_drawn_again(&self) -> bool {
-        let whole = (self.bounds.flatten()).map_or(0.0, |bounds| bounds.w * bounds.h);
-        self.area_changed * 2.0 >= whole
-    }
-
-    fn follow(&mut self, place: &Placement, is_large: bool, can_scale: bool) {
+    fn go_on(&mut self, place: &Placement, extent: &Extent, can_scale: bool) {
         let was = std::mem::replace(&mut self.place, *place);
         self.before = if self.was_seen { was } else { *place };
         let ahead = || self.ahead.iter().flatten();
         let is_leaving = ahead().any(|later| looks(later) != looks(place));
         let has_moved = is_leaving || looks(place) != looks(&self.before);
-        let is_drawn_again = self.was_seen && self.is_drawn_again();
-        let lasts = is_large || self.has_moved;
-        let fades_in = !self.was_seen && is_large && place.opacity < 1.0;
+        let is_drawn_again = self.was_seen && extent.is_drawn_again;
+        let lasts = extent.is_large || self.has_moved;
+        let fades_in = !self.was_seen && extent.is_large && place.opacity < 1.0;
         let starts = is_leaving || has_moved && lasts && !is_drawn_again;
         let goes_on = self.moves && self.was_seen;
         let others = || ahead().chain([&self.before]);
@@ -170,11 +182,20 @@ impl Motion {
         self.has_moved = has_moved;
     }
 
-    pub(crate) fn rides_with(&self, leader: u32, lead: &Self) -> bool {
-        let steps = lead.steps();
-        let is_see_through = (steps.iter().flatten()).any(|place| !is_whole(place.opacity));
-        let is_cut = !is_inside(self.place.clip, lead.place.clip);
-        if self.is_scroller() || self.leads && self.was_seen || is_see_through || is_cut {
+    // What is in a scroll view goes with it, unless it is seen to move on its own.
+    pub(crate) fn rides_with(&self, leader: Leader, lead: &Self, is_in_it: bool) -> bool {
+        let mut places = lead.ahead.iter().flatten().chain([&lead.place]);
+        let is_see_through = places.any(|place| !is_whole(place.opacity));
+        let is_out = !is_inside(self.place.clip, lead.place.clip);
+        let is_beside = !is_in_it && (self.is_scroller() || matches!(leader, Leader::Scroll(_)));
+        if is_see_through || is_out || is_beside {
+            return false;
+        }
+        let is_same_place = (&self.place, &self.ahead) == (&lead.place, &lead.ahead);
+        if is_same_place && (is_in_it || !self.was_seen) {
+            return true;
+        }
+        if self.leads && self.was_seen {
             return false;
         }
         let is_on_a_track = self.ahead.is_some() || lead.ahead.is_some();

@@ -21,6 +21,7 @@ const TILES_DOWN_THE_WINDOW: u32 = 4;
 const TILE_STEP: u32 = 64;
 const TILES_AHEAD: i32 = 1;
 const TILES_KEPT: i32 = 2;
+const TILES_NEAR: i32 = 3;
 
 /// Shows a scene through a compositor. Each frame costs what its message changed: what only moves is
 /// not drawn again.
@@ -176,7 +177,7 @@ impl<C: Compositor> SurfaceTree<C> {
         }
         let largest = tile_size([viewport.width, viewport.height]);
         self.spare.make_room(TILES_DOWN_THE_WINDOW, largest);
-        self.arrange(Area::new([0, 0], [viewport.width, viewport.height]));
+        self.arrange(viewport);
         self.frame += 1;
         let mut first_uses = 0;
         for at in 0..self.groups.len() {
@@ -191,10 +192,17 @@ impl<C: Compositor> SurfaceTree<C> {
         })
     }
 
-    fn arrange(&mut self, window: Area) {
+    fn arrange(&mut self, viewport: Viewport) {
+        let window = Area::new([0, 0], [viewport.width, viewport.height]);
+        let [width, height] = cell_size(viewport).map(|side| side * TILES_NEAR);
+        let near = Area {
+            across: window.across.start - width..window.across.end + width,
+            down: window.down.start - height..window.down.end + height,
+        };
         let view = View {
             raster: &self.raster,
             window,
+            near,
             next_frame_at: self.now + NEXT_FRAME,
             soon: self.now + SOON,
             can_scale: self.compositor.can_scale(),

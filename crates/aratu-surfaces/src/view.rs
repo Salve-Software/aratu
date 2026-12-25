@@ -5,9 +5,13 @@ use std::time::Instant;
 use aratu_raster::{Area, Raster};
 use aratu_scene::{Placement, Rect};
 
+// Where a track takes a layer: with the next frame, soon after it and at its end.
+pub(crate) type Ahead = Option<[Placement; 3]>;
+
 pub(crate) struct View<'a> {
     pub(crate) raster: &'a Raster,
     pub(crate) window: Area,
+    pub(crate) near: Area,
     pub(crate) next_frame_at: Instant,
     pub(crate) soon: Instant,
     pub(crate) can_scale: bool,
@@ -39,5 +43,14 @@ impl View<'_> {
 
     pub(crate) fn has_in_sight(&self, area: &Area) -> bool {
         !area.within(&self.window).is_empty()
+    }
+
+    pub(crate) fn ahead(&self, index: u32) -> Ahead {
+        let track = self.raster.scene().layer(index).track.as_ref()?;
+        Some([
+            track.at(self.next_frame_at),
+            track.at(self.soon),
+            track.last(),
+        ])
     }
 }

@@ -1,9 +1,10 @@
 //! A screen of an app that is used at random: a list whose rows are used again and that has a card
-//! with round corners, a round strip to scroll to the side, a thumb that follows, and things that
-//! fade and slide over them.
+//! with round corners, badges in layers of their own on its rows, a round strip to scroll to the
+//! side, a thumb that follows, and things that fade and slide over them.
 
 use aratu_scene::{
-    Clip, Corners, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track, Transform,
+    Clip, Corners, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, ScrollView, Track,
+    Transform,
 };
 
 use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, row};
@@ -28,9 +29,16 @@ impl Random {
     }
 }
 
+struct Badge {
+    layer: LayerId,
+    quad: QuadId,
+    aside: f32,
+}
+
 struct App {
     window: Window,
     list: LayerId,
+    badges: Vec<Badge>,
     card: LayerId,
     rows: Vec<QuadId>,
     scrolled: f32,
@@ -42,6 +50,39 @@ struct App {
     panel: (LayerId, [QuadId; 2]),
 }
 
+impl Badge {
+    fn new(scene: &mut Scene, at: u32) -> Self {
+        let color = Rgba::new(
+            15 * at as u8,
+            200,
+            90,
+            if at.is_multiple_of(3) { 130 } else { 255 },
+        );
+        let layer = scene.push_layer();
+        let look = QuadStyle::fill(color).radius(8.0);
+        Self {
+            layer,
+            quad: scene[layer].quads.insert(Rect::default(), look),
+            aside: 0.0,
+        }
+    }
+
+    fn follow(&self, scene: &mut Scene, (list, at): (LayerId, u32)) {
+        let layer = &mut scene[self.layer];
+        let Rect { x, y, .. } = row(at);
+        let spot = Rect::new(x + 200.0, y + 6.0, 60.0, 26.0);
+        layer.quads.set_rect(self.quad, spot);
+        let opacity = layer.placement().opacity;
+        let of_list = scene[list].placement();
+        let offset = [self.aside, of_list.offset[1]];
+        scene[self.layer].place(Placement {
+            offset,
+            opacity,
+            ..of_list
+        });
+    }
+}
+
 impl App {
     fn new(radius_of_list: f32) -> Self {
         let mut window = Window::new();
@@ -51,6 +92,8 @@ impl App {
         let below = place.clip_rect().expect("a list is cut");
         let clip = Clip::rounded(below, radius_of_list, Corners::ALL);
         window.scene[list].set_clip(Some(clip));
+        let badges = (0..ROWS_MADE).map(|at| Badge::new(&mut window.scene, at));
+        let badges = badges.collect();
         let [card, strip] = [(); 2].map(|()| window.scene.push_layer());
         let wide = Rect::new(0.0, HEADER - 10.0, 320.0, 140.0);
         let spot = Rect::new(250.0, HEADER - 30.0, 80.0, 80.0);
@@ -92,6 +135,7 @@ impl App {
         let mut app = Self {
             window,
             list,
+            badges,
             card,
             rows,
             scrolled: 0.0,
@@ -106,6 +150,17 @@ impl App {
         app
     }
 
+    fn tell_scroll_views(&mut self) {
+        let of_list = self.badges.iter().map(|badge| badge.layer);
+        let of_list = of_list.chain([self.list, self.card]);
+        for layer in of_list.chain([self.strip]) {
+            let is_sideways = layer == self.strip;
+            let base = if is_sideways { layer } else { self.list };
+            let view = ScrollView { base, is_sideways };
+            self.window.scene.set_scroll_view(layer, Some(view));
+        }
+    }
+
     fn scroll(&mut self, by: f32) {
         self.scrolled = (self.scrolled + by).clamp(0.0, 30_000.0);
         let scene = &mut self.window.scene;
@@ -113,8 +168,9 @@ impl App {
         scene[self.thumb].set_offset([0.0, (self.scrolled / 100.0).round()]);
         let first = (self.scrolled / 40.0) as u32;
         for at in first..first + ROWS_MADE {
-            let slot = self.rows[(at % ROWS_MADE) as usize];
-            scene[self.list].quads.set_rect(slot, row(at));
+            let slot = (at % ROWS_MADE) as usize;
+            scene[self.list].quads.set_rect(self.rows[slot], row(at));
+            self.badges[slot].follow(scene, (self.list, at));
         }
         let nearest = (self.scrolled / BETWEEN_CARDS).round() * BETWEEN_CARDS;
         let down = nearest + 210.0 - self.scrolled;
@@ -185,7 +241,7 @@ impl App {
 
     fn act(&mut self, random: &mut Random) {
         let scene = &mut self.window.scene;
-        match random.below(16) {
+        match random.below(18) {
             0..5 => {
                 let by = random.below(220) as f32 - 70.0;
                 self.scroll(by);
@@ -209,6 +265,13 @@ impl App {
             11 => drop(self.window.draw_without_showing()),
             12 => self.grow_dot(random),
             13 | 14 => self.resize_panel(random),
+            15 | 16 => {
+                let badge = &mut self.badges[random.below(ROWS_MADE) as usize];
+                badge.aside = [0.0, 0.0, 0.0, -30.0][random.below(4) as usize];
+                let opacity = [1.0, 1.0, 0.5, 0.0][random.below(4) as usize];
+                scene[badge.layer].set_opacity(opacity);
+                self.scroll(0.0);
+            }
             _ => {
                 self.window.frame();
                 let Ok(()) = self.window.tree.rest();
@@ -223,6 +286,9 @@ fn an_app_used_at_random_looks_as_if_drawn_whole() {
     for seed in 1..=4 {
         let mut random = Random(seed);
         let mut app = App::new([0.0, 18.0][seed as usize / 2 % 2]);
+        if seed % 4 != 1 {
+            app.tell_scroll_views();
+        }
         let compositor = app.window.tree.compositor_mut();
         compositor.frames_held = seed as usize % 3;
         compositor.can_scale = seed % 2 == 0;
