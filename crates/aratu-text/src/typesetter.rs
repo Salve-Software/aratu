@@ -41,14 +41,18 @@ impl Typesetter {
             content.style_runs.make().push(StyleRun {
                 end: content.text.len(),
                 style: content.font_style,
-                icon: Some(self.fonts.icon_glyph(icon)),
+                icon: Some(self.fonts.icon_glyph(icon, style.weight)),
             });
         }
         for (end, span) in content.spans.iter() {
+            let own = span.apply_to(style);
+            let icon = span
+                .icon
+                .map(|icon| self.fonts.icon_glyph(icon, own.weight));
             let next = StyleRun {
                 end: *end,
-                style: self.font_style(span.apply_to(style)),
-                icon: span.icon.map(|icon| self.fonts.icon_glyph(icon)),
+                style: self.font_style(own),
+                icon,
             };
             let continues = |last: &&mut StyleRun| {
                 last.style == next.style && last.icon.is_none() && next.icon.is_none()

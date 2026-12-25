@@ -1,7 +1,8 @@
+use aratu_fonts::{Platform, Symbol};
 use aratu_scene::{Rect, Scene};
 
 use super::{STYLE, emitted};
-use crate::{Icon, Paragraph, TextStyle, TextSystem};
+use crate::{Icon, Paragraph, TextStyle, TextSystem, Weight};
 
 const HALF: Icon = Icon::new(
     "<svg viewBox='0 0 20 20'><path d='M0 0h10v20H0z'/><path d='M0 10h20' stroke='red'
@@ -73,4 +74,37 @@ fn an_icon_that_is_no_svg_shows_nothing() {
     let none = icon(&mut system, Icon::new("a word"), 20.0);
     assert_eq!(none.extent(), (20.0, 20.0));
     assert!(emitted(&mut system, &none, &mut Scene::new()).is_empty());
+}
+
+fn draw_house(name: &str, weight: u16, side: f32) -> Option<Symbol> {
+    let shade = u8::try_from(weight / 4).expect("a weight");
+    (name == "house").then(|| Symbol {
+        coverage: vec![shade; 4 * side as usize],
+        size: [4, side as u32],
+        offset: [3, side as i32],
+    })
+}
+
+#[test]
+fn an_icon_of_the_system_is_as_heavy_as_its_text() {
+    let mut system = TextSystem::new().with_platform(Platform {
+        draw_symbol: Some(draw_house),
+        ..Platform::default()
+    });
+    let mut scene = Scene::new();
+    let mut drawn = |name: &str, weight| {
+        let icon = Icon::system(name.to_owned().leak());
+        let mut paragraph = Paragraph::new(STYLE);
+        let style = TextStyle { weight, ..STYLE };
+        system.set_icon(&mut paragraph, icon, style);
+        assert_eq!(paragraph.extent(), (16.0, 16.0));
+        emitted(&mut system, &paragraph, &mut scene)
+    };
+    let regular = drawn("house", Weight::REGULAR);
+    let bold = drawn("house", Weight::BOLD);
+    assert_eq!(regular[0].0, Rect::new(1.5, 0.0, 2.0, 16.0), "at 2x");
+    assert_eq!(bold[0].0, regular[0].0);
+    assert_ne!(bold[0].1.atlas, regular[0].1.atlas);
+    assert_eq!(drawn("house", Weight::BOLD), bold, "the same name");
+    assert_eq!(drawn("no such icon", Weight::BOLD), []);
 }

@@ -32,6 +32,7 @@ mod slide;
 #[cfg(stills)]
 mod stills;
 mod surface;
+mod symbols;
 pub mod trace;
 mod tracks;
 #[cfg(target_os = "ios")]

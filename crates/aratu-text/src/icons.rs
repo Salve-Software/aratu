@@ -1,43 +1,73 @@
-//! SVG icons, handled as the glyphs of a made-up font.
+//! Icons, handled as the glyphs of a made-up font.
 
+use aratu_fonts::DrawSymbol;
 use aratu_scene::Atlas;
 use aratu_vector::{Drawing, Mask, Rasterizer};
 use rustc_hash::FxHashMap;
 
-/// An SVG icon, drawn at the size and in the color of the text around it.
+use crate::Weight;
+
+/// An icon, drawn at the size and in the color of the text around it.
 #[derive(Clone, Copy, Debug)]
-pub struct Icon {
-    pub svg: &'static str,
+pub struct Icon(Source);
+
+#[derive(Clone, Copy, Debug)]
+enum Source {
+    Svg(&'static str),
+    System(&'static str),
 }
 
 impl Icon {
+    /// An icon from the text of an SVG file.
     pub const fn new(svg: &'static str) -> Self {
-        Self { svg }
+        Self(Source::Svg(svg))
     }
 
-    fn address(self) -> (usize, usize) {
-        (self.svg.as_ptr().addr(), self.svg.len())
+    /// An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only
+    /// Apple's systems have them: on others nothing is drawn.
+    pub const fn system(name: &'static str) -> Self {
+        Self(Source::System(name))
+    }
+
+    fn key(self, weight: Weight) -> IconKey {
+        match self.0 {
+            Source::Svg(svg) => IconKey::Svg(svg.as_ptr().addr(), svg.len()),
+            Source::System(name) => IconKey::System(name, weight),
+        }
     }
 }
 
 impl PartialEq for Icon {
     fn eq(&self, other: &Self) -> bool {
-        self.address() == other.address()
+        self.key(Weight::REGULAR) == other.key(Weight::REGULAR)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum IconKey {
+    Svg(usize, usize),
+    System(&'static str, Weight),
+}
+
+enum Look {
+    Drawing(Drawing),
+    System(&'static str, Weight),
 }
 
 #[derive(Default)]
 pub(crate) struct Icons {
-    known: FxHashMap<(usize, usize), u16>,
-    drawings: Vec<Drawing>,
+    known: FxHashMap<IconKey, u16>,
+    looks: Vec<Look>,
 }
 
 impl Icons {
-    pub(crate) fn index_of(&mut self, icon: Icon) -> u16 {
-        *self.known.entry(icon.address()).or_insert_with(|| {
-            self.drawings
-                .push(Drawing::parse(icon.svg).unwrap_or_default());
-            u16::try_from(self.drawings.len() - 1).expect("fewer than 65,536 icons")
+    pub(crate) fn index_of(&mut self, icon: Icon, weight: Weight) -> u16 {
+        *self.known.entry(icon.key(weight)).or_insert_with(|| {
+            self.looks.push(match icon.0 {
+                Source::Svg(svg) => Look::Drawing(Drawing::parse(svg).unwrap_or_default()),
+                Source::System(name) => Look::System(name, weight),
+            });
+            u16::try_from(self.looks.len() - 1).expect("fewer than 65,536 icons")
         })
     }
 
@@ -46,8 +76,23 @@ impl Icons {
         number: u16,
         size: f32,
         rasterizer: &'a mut Rasterizer,
+        (draw, coverage): (Option<DrawSymbol>, &'a mut Vec<u8>),
     ) -> Option<Mask<'a>> {
-        let drawing = &self.drawings[usize::from(number)];
-        drawing.cover([0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)
+        match &self.looks[usize::from(number)] {
+            Look::Drawing(drawing) => {
+                drawing.cover([0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)
+            }
+            Look::System(name, weight) => {
+                let symbol = draw?(name, weight.0, size)?;
+                *coverage = symbol.coverage;
+                Some(Mask {
+                    left: symbol.offset[0],
+                    top: -symbol.offset[1],
+                    width: symbol.size[0],
+                    height: symbol.size[1],
+                    texels: coverage,
+                })
+            }
+        }
     }
 }

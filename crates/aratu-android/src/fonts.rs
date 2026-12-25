@@ -16,6 +16,7 @@ pub const PLATFORM: Platform = Platform {
     find_fallback: Some(find_fallback),
     outline: None,
     paint: None,
+    draw_symbol: None,
     emoji_metrics: None,
     find_design: Some(find_design),
     weight_axis: None,

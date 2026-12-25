@@ -57,6 +57,19 @@ pub type FindDesign = fn(Design, u16, bool, Option<f32>) -> Option<FontSource>;
 /// Returns the byte offsets at which a text may be divided, in order.
 pub type FindBreaks = fn(&str) -> Vec<usize>;
 
+/// Draws an icon of the system by its name, as heavy as a font of a weight, in a square of as many
+/// pixels a side over the pen.
+pub type DrawSymbol = fn(&str, u16, f32) -> Option<Symbol>;
+
+/// An icon that the system drew: how much of each pixel it covers, in rows from the top, and where its
+/// top left corner is from the pen, with y up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Symbol {
+    pub coverage: Vec<u8>,
+    pub size: [u32; 2],
+    pub offset: [i32; 2],
+}
+
 /// The text functions of a platform; each one is optional.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Platform {
@@ -64,6 +77,7 @@ pub struct Platform {
     pub find_fallback: Option<FindFallback>,
     pub outline: Option<Outline>,
     pub paint: Option<Paint>,
+    pub draw_symbol: Option<DrawSymbol>,
     pub emoji_metrics: Option<EmojiMetrics>,
     pub find_design: Option<FindDesign>,
     pub installed_fonts: Option<fn() -> Vec<PathBuf>>,

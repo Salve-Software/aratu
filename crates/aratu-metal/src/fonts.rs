@@ -21,11 +21,12 @@ use objc2_core_graphics::{
 };
 
 use crate::breaks::{line_breaks, word_breaks};
+use crate::symbols::draw_symbol;
 
 const SYSTEM_FONT: u32 = 2;
 const DEFAULT_ORIENTATION: u32 = 0;
 const ITALIC_TRAIT: i32 = 1;
-const TRAIT_WEIGHTS: [f64; 9] = [-0.8, -0.6, -0.4, 0.0, 0.23, 0.3, 0.4, 0.56, 0.62];
+pub(crate) const TRAIT_WEIGHTS: [f64; 9] = [-0.8, -0.6, -0.4, 0.0, 0.23, 0.3, 0.4, 0.56, 0.62];
 // Measured from the weight axis Core Text sets on San Francisco.
 const AXIS_WEIGHTS: [f32; 9] = [
     30.925, 110.725, 274.315, 400.0, 510.0, 590.0, 700.0, 860.0, 1_000.0,
@@ -39,6 +40,7 @@ pub const PLATFORM: Platform = Platform {
     find_fallback: Some(find_fallback),
     outline: Some(glyph_outline),
     paint: Some(paint_glyph),
+    draw_symbol: Some(draw_symbol),
     emoji_metrics: Some(emoji_metrics),
     find_design: Some(find_design),
     weight_axis: Some(weight_axis),

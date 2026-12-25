@@ -17,6 +17,7 @@ use rustc_hash::FxHashSet;
 
 use crate::icons::{Icon, Icons};
 use crate::row_box::Reach;
+use crate::style::Weight;
 use advances::Advances;
 use fallback::FallbackFont;
 use instances::Face;
@@ -89,13 +90,13 @@ impl Fonts {
         self.icon_font == Some(cut)
     }
 
-    pub(crate) fn icon_glyph(&mut self, icon: Icon) -> (u16, u16) {
+    pub(crate) fn icon_glyph(&mut self, icon: Icon, weight: Weight) -> (u16, u16) {
         let cut = self.icon_font.unwrap_or_else(|| {
             let cut = self.empty_font(FontRequest::default());
             self.instances[usize::from(cut)].reach = Reach::EM_BOX;
             cut
         });
         self.icon_font = Some(cut);
-        (cut, self.icons.index_of(icon))
+        (cut, self.icons.index_of(icon, weight))
     }
 }

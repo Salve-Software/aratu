@@ -93,6 +93,7 @@ pub(crate) struct AtlasFull(pub [u32; 2]);
 
 pub(crate) struct GlyphCache {
     rasterizer: Rasterizer,
+    coverage: Vec<u8>,
     known: FxHashMap<GlyphKey, Option<CachedGlyph>>,
     pub decode: Option<PictureDecoder>,
     color_bytes: usize,
@@ -103,6 +104,7 @@ impl GlyphCache {
     pub(crate) fn new() -> Self {
         Self {
             rasterizer: Rasterizer::default(),
+            coverage: Vec::new(),
             known: FxHashMap::default(),
             decode: None,
             color_bytes: 0,
@@ -158,8 +160,9 @@ impl GlyphCache {
         let cached = if let Some(known) = self.find(&on_pixel) {
             *known
         } else {
-            let mask = (fonts.icons).cover(key.glyph, key.size(), &mut self.rasterizer);
-            store_mask(mask, atlas)?
+            let of_system = (fonts.platform.draw_symbol, &mut self.coverage);
+            let (icons, drawn) = (&fonts.icons, &mut self.rasterizer);
+            store_mask(icons.cover(key.glyph, key.size(), drawn, of_system), atlas)?
         };
         self.known.insert(on_pixel, cached);
         self.known.insert(key, cached);

@@ -372,3 +372,31 @@ fn an_emoji_is_as_large_and_as_low_as_the_system_draws_it() {
         }
     }
 }
+
+#[test]
+fn an_icon_of_the_system_fills_its_square_and_is_heavier_in_bold() {
+    let draw = PLATFORM.draw_symbol.expect("SF Symbols");
+    let ink = |name, weight| {
+        let symbol = draw(name, weight, 60.0).expect("an icon");
+        assert_eq!((symbol.size, symbol.offset), ([60, 60], [0, 60]));
+        let rows = symbol.coverage.chunks_exact(60);
+        let has_ink = |row: &&[u8]| row.iter().any(|covered| *covered > 100);
+        let (all, inked) = (symbol.coverage.iter(), rows.clone().filter(has_ink).count());
+        let top = rows.take(30).flatten().map(|covered| u64::from(*covered));
+        let top: u64 = top.sum();
+        let all: u64 = all.map(|covered| u64::from(*covered)).sum();
+        (all, inked, top)
+    };
+    for name in ["house", "safari", "star.fill", "gearshape"] {
+        let (regular, rows, _) = ink(name, 400);
+        assert!(
+            regular > 0 && (40..=60).contains(&rows),
+            "{name}: {rows} rows"
+        );
+        let (black, ..) = ink(name, 900);
+        assert!(black >= regular, "{name}: {black} and {regular}");
+    }
+    let (all, _, top) = ink("arrowtriangle.up.fill", 400);
+    assert!(top * 2 < all, "it stands on its base: {top} of {all}");
+    assert_eq!(draw("no.such.icon", 400, 60.0), None);
+}
