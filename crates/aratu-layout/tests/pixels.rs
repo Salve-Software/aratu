@@ -24,7 +24,7 @@ impl Measure for Texts {
         TEXT[1]
     }
 
-    fn baseline(&mut self, _: usize, _: f32) -> f32 {
+    fn baseline(&mut self, _: usize) -> f32 {
         15.0
     }
 }
@@ -166,7 +166,7 @@ impl Measure for Rows {
         node as f32 * self.0
     }
 
-    fn baseline(&mut self, _: usize, _: f32) -> f32 {
+    fn baseline(&mut self, _: usize) -> f32 {
         15.0
     }
 }

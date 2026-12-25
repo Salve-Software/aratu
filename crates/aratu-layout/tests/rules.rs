@@ -33,7 +33,7 @@ impl Measure for Letters {
         LINE * self.of[node].div_ceil(self.in_a_line(node, width)) as f32
     }
 
-    fn baseline(&mut self, _: usize, _: f32) -> f32 {
+    fn baseline(&mut self, _: usize) -> f32 {
         LINE * 0.75
     }
 }

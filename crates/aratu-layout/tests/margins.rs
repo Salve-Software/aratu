@@ -17,7 +17,7 @@ impl Measure for Letters {
         20.0 * (400.0 / width.max(10.0)).ceil()
     }
 
-    fn baseline(&mut self, _: usize, _: f32) -> f32 {
+    fn baseline(&mut self, _: usize) -> f32 {
         15.0
     }
 }

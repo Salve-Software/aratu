@@ -83,7 +83,7 @@ impl Measure for TextMeasurer<'_> {
         })
     }
 
-    fn baseline(&mut self, node: usize, _: f32) -> f32 {
+    fn baseline(&mut self, node: usize) -> f32 {
         self.measure(node, |_, paragraph| paragraph.baseline())
     }
 }
