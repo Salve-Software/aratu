@@ -7,7 +7,7 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 7] = [
+    let cases: [(&str, fn()); 9] = [
         (
             "a_native_view_is_over_its_layer_and_under_the_next",
             mac::a_native_view_is_over_its_layer_and_under_the_next,
@@ -36,6 +36,14 @@ fn main() {
             "a_native_view_that_leaves_shows_what_was_under_it",
             mac::a_native_view_that_leaves_shows_what_was_under_it,
         ),
+        (
+            "a_material_is_as_large_and_as_round_as_its_box",
+            mac::a_material_is_as_large_and_as_round_as_its_box,
+        ),
+        (
+            "a_material_becomes_another_in_its_view_if_that_can_show_it",
+            mac::a_material_becomes_another_in_its_view_if_that_can_show_it,
+        ),
     ];
     for (name, case) in cases {
         case();
@@ -48,8 +56,11 @@ mod mac {
     use std::rc::Rc;
 
     use aratu_metal::{LayerOffscreen, LayerTree, NativeView, SceneView};
-    use aratu_scene::{Clip, Corners, LayerId, QuadId, QuadStyle, Rect, Rgba, Scene, Transform};
+    use aratu_scene::{
+        Clip, Corners, LayerId, Material, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
+    };
     use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
     use objc2_app_kit::NSView;
     use objc2_core_graphics::CGColor;
@@ -213,5 +224,72 @@ mod mac {
         assert!(set.stage.native_view(5).is_none());
         set.stage.set_native_view(6, Some(NativeView::default()));
         assert!(set.stage.native_view(6).is_none(), "nothing to show");
+    }
+
+    fn material_view(set: &Set) -> Retained<NSView> {
+        let mounted = set.stage.native_view(5).expect("a view");
+        mounted
+            .around()
+            .subviews()
+            .firstObject()
+            .expect("one in it")
+    }
+
+    fn class_of(view: &NSView) -> &str {
+        view.class().name().to_str().expect("a name")
+    }
+
+    fn has_glass() -> bool {
+        AnyClass::get(c"NSGlassEffectView").is_some()
+    }
+
+    pub(crate) fn a_material_is_as_large_and_as_round_as_its_box() {
+        for material in [Material::GLASS, Material::BAR] {
+            let mut set = Set::new();
+            let glass = Some(NativeView::of_material(material));
+            set.stage.set_native_view(5, glass);
+            let (layer, place) = (set.middle, set.place);
+            let round = QuadStyle::default().radius(6.0);
+            set.scene[layer].quads.set_style(place, round);
+            set.tree.sync(&mut set.scene, 1.0);
+            let view = material_view(&set);
+            assert_eq!(view.frame().size, NSSize::new(20.0, 20.0));
+            // SAFETY: both have a radius, the view that is glass or the layer of the other.
+            let radius: f64 = unsafe {
+                if class_of(&view) == "NSGlassEffectView" {
+                    msg_send![&*view, cornerRadius]
+                } else {
+                    let layer: Retained<CALayer> = msg_send![&*view, layer];
+                    assert!(layer.masksToBounds());
+                    layer.cornerRadius()
+                }
+            };
+            assert_eq!(radius, 6.0, "{material:?}");
+        }
+    }
+
+    pub(crate) fn a_material_becomes_another_in_its_view_if_that_can_show_it() {
+        let set = Set::new();
+        let show = |material| {
+            let view = Some(NativeView::of_material(material));
+            set.stage.set_native_view(5, view);
+            material_view(&set)
+        };
+        let glass = show(Material::GLASS);
+        let green = show(Material::GLASS.tint(GREEN));
+        assert_eq!(glass, green, "the same view");
+        if has_glass() {
+            // SAFETY: a glass view tells its tint, a color.
+            let tint: Option<Retained<AnyObject>> = unsafe { msg_send![&*green, tintColor] };
+            assert!(tint.is_some());
+        }
+        let bar = show(Material::BAR);
+        assert_eq!(bar != green, has_glass(), "a blur is not glass");
+        assert_eq!(class_of(&bar), "NSVisualEffectView");
+        assert_eq!(bar.subviews().len(), 0);
+        let green = show(Material::BAR.tint(GREEN));
+        assert_eq!((green.clone(), green.subviews().len()), (bar.clone(), 1));
+        assert_eq!(show(Material::THIN), bar);
+        assert_ne!(show(Material::GLASS), bar);
     }
 }

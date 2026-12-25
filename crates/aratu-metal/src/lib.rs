@@ -20,6 +20,7 @@ mod layer_offscreen;
 mod layers;
 pub mod locale;
 mod locked;
+mod materials;
 mod native_views;
 pub mod net;
 mod offscreen;

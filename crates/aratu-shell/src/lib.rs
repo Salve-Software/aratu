@@ -56,7 +56,7 @@ pub use input::{
     BackPreview, EditState, Input, Key, Keyboard, Modifiers, Pointer, TextInput, TracePoint,
 };
 pub use locale::{LocalTime, Locale, local_time, locale};
-pub use native::NativeView;
+pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use stats::{FrameSample, Report};
 
 /// Sets the activity to run in. An Android entry point calls it before `run`.

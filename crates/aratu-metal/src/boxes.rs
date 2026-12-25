@@ -34,7 +34,7 @@ impl ColorCache {
     }
 }
 
-fn clamp_radius(radius: f32, rect: Rect) -> f64 {
+pub(crate) fn clamp_radius(radius: f32, rect: Rect) -> f64 {
     f64::from(radius.min(rect.w.min(rect.h) * 0.5))
 }
 

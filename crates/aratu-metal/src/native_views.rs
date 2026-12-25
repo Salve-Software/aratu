@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use aratu_scene::{Layer, NativeViewFrame, Placement, QuadStyle, Rect};
+use aratu_scene::{Layer, Material, NativeViewFrame, Placement, QuadStyle, Rect};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, Message, msg_send};
@@ -16,16 +16,17 @@ use crate::boxes::{self, Rounding};
 use crate::gpu::Error;
 use crate::layers::corners::{CornerLayers, Window};
 use crate::layers::placement::{NodePlacement, play_track, to_affine_transform, to_point};
+use crate::materials::MaterialView;
 use crate::slide;
 
 use system::View;
 
 // The same bits in `UIViewAutoresizing` and `NSAutoresizingMaskOptions`: flexible width and height.
-const FLEXIBLE_SIZE: usize = 1 << 1 | 1 << 4;
+pub(crate) const FLEXIBLE_SIZE: usize = 1 << 1 | 1 << 4;
 const FIXED_SIZE: usize = 0;
 
 #[cfg(target_os = "ios")]
-mod system {
+pub(crate) mod system {
     use objc2::class;
 
     use super::{
@@ -35,7 +36,7 @@ mod system {
 
     pub(crate) use crate::uikit::View;
 
-    pub(super) fn plain_view(main: MainThreadMarker) -> Retained<View> {
+    pub(crate) fn plain_view(main: MainThreadMarker) -> Retained<View> {
         let _ = main;
         // SAFETY: a plain view, created on the main thread.
         let view: Retained<View> = unsafe { msg_send![class!(UIView), new] };
@@ -67,7 +68,7 @@ mod system {
 }
 
 #[cfg(target_os = "macos")]
-mod system {
+pub(crate) mod system {
     use objc2::{MainThreadOnly, define_class};
     use objc2_app_kit::{NSResponder, NSViewLayerContentsRedrawPolicy};
     use objc2_foundation::NSObject;
@@ -99,7 +100,7 @@ mod system {
         }
     );
 
-    pub(super) fn plain_view(main: MainThreadMarker) -> Retained<View> {
+    pub(crate) fn plain_view(main: MainThreadMarker) -> Retained<View> {
         // SAFETY: `init` is inherited from `NSView`, which has it.
         let view: Retained<Wrapper> = unsafe { msg_send![Wrapper::alloc(main), init] };
         view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::Never);
@@ -126,7 +127,7 @@ mod system {
     }
 }
 
-fn layer_of(view: &View) -> Retained<CALayer> {
+pub(crate) fn layer_of(view: &View) -> Retained<CALayer> {
     // SAFETY: a `UIView` always has a layer, and an `NSView` that wants one does.
     unsafe { msg_send![view, layer] }
 }
@@ -141,7 +142,7 @@ impl Window for Retained<View> {
     }
 }
 
-fn add_subview(to: &View, view: &View, autoresizing: usize) {
+pub(crate) fn add_subview(to: &View, view: &View, autoresizing: usize) {
     // SAFETY: `UIView` and `NSView` have both, and this is the main thread, where views are.
     unsafe {
         let _: () = msg_send![view, setAutoresizingMask: autoresizing];
@@ -163,14 +164,25 @@ fn bounds_of(view: &View) -> CGRect {
 
 type CreateView = Box<dyn FnOnce(MainThreadMarker) -> Option<Retained<View>>>;
 
+#[derive(Default)]
+enum Shows {
+    #[default]
+    Nothing,
+    View(CreateView),
+    Material(Material),
+}
+
 /// A `UIView` or `NSView` provided by the app, created when it is first shown. The default shows
 /// nothing.
 #[derive(Default)]
-pub struct NativeView(Option<CreateView>);
+pub struct NativeView(Shows);
 
 impl std::fmt::Debug for NativeView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("NativeView")
+        match &self.0 {
+            Shows::Material(material) => write!(f, "{material:?}"),
+            _ => f.write_str("NativeView"),
+        }
     }
 }
 
@@ -180,18 +192,23 @@ impl NativeView {
     where
         Retained<V>: Into<Retained<AnyObject>>,
     {
-        Self(Some(Box::new(move |main| {
+        Self(Shows::View(Box::new(move |main| {
             let created: Retained<AnyObject> = create(main).into();
             created.downcast().ok()
         })))
     }
 
+    /// A material of the system. It takes no touches, and one shown under the same number becomes it.
+    pub fn of_material(material: Material) -> Self {
+        Self(Shows::Material(material))
+    }
+
     /// Runs the creation inside `around`, which must call its argument once.
     pub fn within(self, around: impl FnOnce(&mut dyn FnMut()) + 'static) -> Self {
-        let Some(create) = self.0 else {
+        let Shows::View(create) = self.0 else {
             return self;
         };
-        Self(Some(Box::new(move |main| {
+        Self(Shows::View(Box::new(move |main| {
             let (mut create, mut view) = (Some(create), None);
             around(&mut || view = create.take().and_then(|create| create(main)));
             view
@@ -217,10 +234,18 @@ struct Mount {
     clipper: Retained<View>,
     corners: RefCell<CornerLayers<Retained<View>>>,
     holder: Retained<View>,
+    material: Option<MaterialView>,
     pose: Cell<Option<Pose>>,
 }
 
 impl Mount {
+    fn of_material(material: Material, main: MainThreadMarker) -> Self {
+        let material = MaterialView::new(material, main);
+        let mut mount = Self::new(material.view(), main);
+        mount.material = Some(material);
+        mount
+    }
+
     fn new(view: &View, main: MainThreadMarker) -> Self {
         let (clipper, holder) = (system::plain_view(main), system::plain_view(main));
         let nothing = CGSize {
@@ -234,6 +259,7 @@ impl Mount {
             clipper,
             corners: RefCell::default(),
             holder,
+            material: None,
             pose: Cell::new(None),
         }
     }
@@ -276,8 +302,13 @@ impl Mount {
         };
         let square = rounding(QuadStyle::default(), rect);
         let was_round = before.map_or(square, |before| rounding(before.style, before.rect));
-        boxes::set_rounding(&holder, was_round, rounding(pose.style, rect));
-        holder.setMasksToBounds(pose.style.corner_radius() > 0.0);
+        let is_round = rounding(pose.style, rect);
+        if let Some(material) = &self.material {
+            material.round(was_round, is_round);
+        } else {
+            boxes::set_rounding(&holder, was_round, is_round);
+            holder.setMasksToBounds(is_round.radius > 0.0);
+        }
         if let Some(before) = before {
             let clip_before = before.placement.clip_rect().unwrap_or_default();
             slide::rect_changed(&clipper, clip_before, clip);
@@ -338,8 +369,12 @@ impl SceneView {
 
     /// Sets or removes the native view with this number.
     pub fn set_native_view(&self, number: u32, view: Option<NativeView>) {
-        let created = view.and_then(|view| (view.0?)(self.main));
-        let mount = created.map(|view| Mount::new(&view, self.main));
+        let mount = match view.unwrap_or_default().0 {
+            Shows::Nothing => None,
+            Shows::View(create) => create(self.main).map(|view| Mount::new(&view, self.main)),
+            Shows::Material(material) if self.show_in_place(number, material) => return,
+            Shows::Material(material) => Some(Mount::of_material(material, self.main)),
+        };
         if let Some(mount) = &mount {
             add_subview(&self.view, &mount.clipper, FIXED_SIZE);
         }
@@ -348,6 +383,14 @@ impl SceneView {
             None => self.mounts.borrow_mut().remove(&number),
         };
         drop(before);
+    }
+
+    fn show_in_place(&self, number: u32, material: Material) -> bool {
+        let mounts = self.mounts.borrow();
+        let shown = mounts
+            .get(&number)
+            .and_then(|mount| mount.material.as_ref());
+        shown.is_some_and(|shown| shown.try_show(material))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -406,6 +449,12 @@ pub struct MountedView(Retained<View>);
 
 impl MountedView {
     pub(crate) fn view(&self) -> &View {
+        &self.0
+    }
+
+    /// Returns the view that it is in, which is as large as its box.
+    #[cfg(target_os = "macos")]
+    pub fn around(&self) -> &objc2_app_kit::NSView {
         &self.0
     }
 
