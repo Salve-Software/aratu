@@ -321,6 +321,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | recognize a gesture of your own in a list           | `on_touch_within`                                    |                |
 | show a long list, or one with sections              | `list`, `measured_list`, `section_list`              | `list`, `mail` |
 | show a conversation, over the keyboard              | `stick_to_end`, `keyboard_dismiss`                   | `chat`         |
+| put a panel of your own in place of the keyboard    | `hide_keyboard`, `show_keyboard`                     | `chat`         |
 | open a list at a row, and keep it in place          | `anchored`, `keys`                                   |                |
 | show a shelf of cards, from left to right           | `horizontal`, `paged`                                |                |
 | show a table or a map that scrolls both ways        | `both_ways`, `position_across`                       |                |

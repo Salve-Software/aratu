@@ -229,6 +229,7 @@ The goals beyond the phases:
 - [x] Autocorrection and compositions on iOS (ADR-0026)
 - [x] The screen and the keyboard in the same frames, on both phones (ADR-0044)
 - [x] A keyboard that is dragged away with the content, and that the back gesture moves (ADR-0044)
+- [x] A keyboard that the app hides, and a field that keeps the focus (ADR-0044)
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] What is selected in a field, written by the app too (ADR-0103)
 - [x] Multi-line text input, and scrolling that follows the caret (ADR-0026)

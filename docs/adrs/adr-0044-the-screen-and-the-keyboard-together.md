@@ -1,8 +1,8 @@
 # ADR-0044: The screen and the keyboard go together
 
 **Status:** Accepted
-**Date:** 2026-12-21
-**Version:** 2.0, the keyboard moved by a finger and by the back gesture
+**Date:** 2026-12-21, amended 2026-12-25
+**Version:** 2.1, a keyboard that the app hides
 
 ---
 
@@ -86,8 +86,25 @@ and leaves its progress to the window, which gets the touches. The app's own que
 them from the window, so the progress stayed at 0, here and in a `Stack` (ADR-0032). It is now
 worked out from the touches, which no longer go to the elements while the gesture lasts.
 
+**An app hides the keyboard and the field stays as it is** (version 2.1), with `hide_keyboard()`,
+for a panel of its own or to show more of the screen. The focus, the caret and what is selected
+stay, and what a physical keyboard types still gets to the field. A touch in the field brings the
+keyboard back, and so do the focus given to a field and `show_keyboard()`. The screen goes along as
+in any other slide. A keyboard that is not on the screen is left alone.
+
+- **Android.** The activity takes the keyboard away by the same slide. The view that has the focus
+  of the input method keeps it.
+- **iOS.** UIKit slides the keyboard away only as the field that it is for is left. So the native
+  field lets go of the focus, with no word to the app. Once the keyboard is gone it takes the focus
+  again, with an empty `inputView` in place of a keyboard until it is asked for. One that is hidden
+  before it is on the screen, as when a field gets the focus, never comes.
+
 ## Alternatives Considered
 
+- **An empty `inputView` at once**, for the native field to keep the focus all along. UIKit takes
+  the keyboard off the screen in one frame, and the content came down alone in the next 20.
+- **Leaving the native field without the focus** after that. What is typed on a physical keyboard
+  that comes later would get to nobody.
 - **A layout per frame, drawn ahead by a guess** of how long a frame takes. Right on average and
   wrong in most frames: 54 to 324 pixels away. Kept only for what the system moves, where the time
   is known.
@@ -162,6 +179,13 @@ frames, and in 11 of 110 of UIKit's. Another process shows the keyboard, and a f
 between the two. The messages stayed within a pixel of the bar in all of them.
 `crates/aratu-metal/tests/keyboard_drag.m` checks the layout after each touch.
 
+Hidden and shown by the app three times each (version 2.1), on the same simulator: the field and the
+keyboard were both on their way in 93 frames, at the same part of it but for 1.6 of 2,622 pixels.
+On the Android 17 emulator at 60 Hz, drawn by the processor, they were in 50, as far from each other
+as at rest within 4 pixels. No frame had one of them alone. What an input method composes ends as
+the keyboard leaves, and for the 0.4 s that it takes on iOS the native field gets nothing from a
+physical one.
+
 ## References
 
 - [ADR-0026](adr-0026-text-input.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
@@ -169,7 +193,8 @@ between the two. The messages stayed within a pixel of the bar in all of them.
   [ADR-0043](adr-0043-a-frame-at-once-after-a-rest.md)
 - [ADR-0082](adr-0082-lists-that-start-at-their-end.md)
 - `crates/aratu-metal/src/slide.rs`, `crates/aratu-metal/src/uikit/keyboard.rs`,
-  `crates/aratu-metal/src/uikit/keyboard_drag.rs`
+  `crates/aratu-metal/src/uikit/keyboard_drag.rs`,
+  `crates/aratu-metal/src/uikit/hidden_keyboard.rs`
 - `crates/aratu-android/java/dev/aratu/InsetsController.java`,
   `crates/aratu-shell/src/android/keyboard.rs`, `crates/aratu-shell/src/android/keyboard_drag.rs`,
   `crates/aratu-shell/src/android/back_swipe.rs`
