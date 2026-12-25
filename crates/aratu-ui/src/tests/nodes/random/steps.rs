@@ -87,6 +87,7 @@ impl Random {
             is_cut: self.below(6) == 0,
             is_tapped: self.below(8) == 0,
             is_loud: self.below(4) == 0,
+            is_whole: self.below(3) == 0,
             spring: match self.below(10) {
                 0 | 1 if self.has_springs => Some(Way::Own),
                 2 if self.has_springs => Some(Way::Shared(0)),

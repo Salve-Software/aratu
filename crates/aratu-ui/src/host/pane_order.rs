@@ -147,10 +147,11 @@ impl Host {
 
     pub(super) fn lowest_layer(&mut self, scene: &mut Scene, pane: usize) -> LayerId {
         let first = self.first_layer(scene, pane);
-        let under_all = self.panes[pane].stretched_layer();
+        let under_all = self.panes[pane].stretched_layers();
         let is_inside = |layer: &LayerId| {
             let owner = self.panes.of_layer.get(*layer);
-            owner.is_some_and(|owner| self.is_inside(owner, pane)) && under_all != Some(*layer)
+            let is_inside = owner.is_some_and(|owner| self.is_inside(owner, pane));
+            is_inside && !under_all.contains(&Some(*layer))
         };
         let lowest = scene.order().iter().position(is_inside).unwrap_or(0);
         let on = lowest.checked_sub(1).map(|under| scene.order()[under]);

@@ -224,6 +224,114 @@ fn an_image_grows_with_its_box() {
     assert!(widths[0] > 41.0 && widths[0] < 119.0, "{}", widths[0]);
 }
 
+// Of the one photo that shows: its box and its image.
+fn photo(scene: &Scene) -> [Rect; 2] {
+    let mut shown = [Vec::new(), Vec::new()];
+    for layer in scene.layers().iter().filter(|layer| layer.opacity() > 0.0) {
+        let ([x, y], [wider, taller]) = (layer.offset(), layer.stretch());
+        let drawn = [layer.quads.rects(), layer.pictures.rects()];
+        for (shown, rects) in shown.iter_mut().zip(drawn) {
+            let rects = rects.iter().filter(|rect| rect.w > 0.0);
+            let drawn = |it: &Rect| Rect::new(it.x + x, it.y + y, it.w + wider, it.h + taller);
+            shown.extend(rects.map(drawn));
+        }
+    }
+    shown.map(|shown| {
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        shown[0]
+    })
+}
+
+fn expect_whole([frame, picture]: [Rect; 2]) {
+    let ratio = (frame.w / 160.0).min(frame.h / 100.0);
+    let (w, h) = (160.0 * ratio, 100.0 * ratio);
+    let wanted = [
+        (frame.w - w) / 2.0 + frame.x,
+        (frame.h - h) / 2.0 + frame.y,
+        w,
+        h,
+    ];
+    let shown = [picture.x, picture.y, picture.w, picture.h];
+    let mut sides = shown.iter().zip(wanted);
+    let is_there = sides.all(|(shown, wanted)| (shown - wanted).abs() <= 1.01);
+    assert!(is_there, "{shown:?} and not {wanted:?} in {frame:?}");
+}
+
+#[test]
+fn an_image_is_whole_all_the_way_in_a_box_of_its_own_color() {
+    let texels = vec![255; 160 * 100 * 4];
+    let shown = aratu_scene::Image::new(160, 100, texels).expect("an image");
+    let is_large = signal(false);
+    let side = move |large: f32| move || if is_large.get() { large } else { 100.0 };
+    let element = image(shown)
+        .fit(crate::Fit::Contain)
+        .shrink(0.0)
+        .width(side(280.0))
+        .height(side(240.0))
+        .background(BOX)
+        .animate_layout(model());
+    let mut scene = open(column().fill().align(crate::Align::Start).child(element));
+    for (wanted, last) in [(true, [280.0, 240.0]), (false, [100.0, 100.0])] {
+        is_large.set(wanted);
+        flush(&mut scene);
+        while animation::needs_frames() {
+            expect_whole(photo(&scene));
+            pass(&mut scene, 0.05);
+        }
+        let there = Rect::new(0.0, 0.0, last[0], last[1]);
+        assert_eq!(photo(&scene)[0], there);
+        expect_whole(photo(&scene));
+    }
+    is_large.set(true);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    let places_of = |is_it: fn(&aratu_scene::Layer) -> bool| {
+        let layer = scene.layers().iter().find(|layer| is_it(layer));
+        let track = layer.and_then(|layer| layer.track());
+        track.expect("on a track").places().to_vec()
+    };
+    let of_box = places_of(|layer| !layer.quads.is_empty());
+    let of_picture = places_of(|layer| !layer.pictures.is_empty());
+    assert_eq!(of_box.len(), of_picture.len());
+    for (frame, place) in of_box.iter().zip(&of_picture) {
+        let frame = Rect::new(0.0, 0.0, 280.0 + frame.stretch[0], 240.0 + frame.stretch[1]);
+        let ([x, y], [wider, taller]) = (place.offset, place.stretch);
+        let shown = Rect::new(x, 32.5 + y, 280.0 + wider, 175.0 + taller);
+        expect_whole([frame, shown]);
+    }
+}
+
+#[test]
+fn an_image_is_whole_all_the_way_from_one_box_to_another() {
+    let texels = vec![255; 160 * 100 * 4];
+    let shown = aratu_scene::Image::new(160, 100, texels).expect("an image");
+    let shared = move |place: Rect| {
+        let element = image(shown.clone())
+            .fit(crate::Fit::Contain)
+            .background(BOX);
+        let element = element.absolute().left(place.x).top(place.y);
+        let element = element.size(place.w, place.h);
+        element.shared_element(|| "photo", model())
+    };
+    let is_open = signal(false);
+    let small = Rect::new(0.0, 300.0, 80.0, 80.0);
+    let large = Rect::new(10.0, 10.0, 280.0, 240.0);
+    let thumbnail = shared(small);
+    let view = show(move || is_open.get(), move || shared(large));
+    let mut scene = open(column().fill().child(thumbnail).child(view));
+    for (wanted, last) in [(true, large), (false, small)] {
+        is_open.set(wanted);
+        flush(&mut scene);
+        assert!(animation::needs_frames());
+        while animation::needs_frames() {
+            expect_whole(photo(&scene));
+            pass(&mut scene, 0.05);
+        }
+        assert_eq!(photo(&scene)[0], last);
+        expect_whole(photo(&scene));
+    }
+}
+
 #[test]
 fn a_text_alone_is_as_large_as_it_is_at_once() {
     let words = signal(String::from("one"));

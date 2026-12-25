@@ -38,7 +38,7 @@ impl Host {
             } else {
                 let place = pane.placement(corner);
                 (pane.layers.iter()).for_each(|layer| scene[layer].place(place));
-                if let Some((layer, place)) = pane.box_placement(corner) {
+                for (layer, place) in pane.stretched_placements(corner).into_iter().flatten() {
                     scene[layer].place(place);
                 }
             }

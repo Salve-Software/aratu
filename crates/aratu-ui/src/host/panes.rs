@@ -518,9 +518,9 @@ impl Host {
             self.remove_layer(scene, thumb.layer);
         }
         let layers = std::mem::take(&mut self.panes[pane].layers);
-        let stretch = self.panes[pane].stretch.take();
-        let stretched = stretch.map(|stretch| stretch.layer);
-        for layer in layers.iter().chain(stretched) {
+        let stretched = self.panes[pane].stretched_layers();
+        self.panes[pane].stretch = None;
+        for layer in layers.iter().chain(stretched.into_iter().flatten()) {
             self.remove_layer(scene, layer);
         }
         self.panes.order.retain(|listed| *listed != pane);

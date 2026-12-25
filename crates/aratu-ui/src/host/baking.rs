@@ -29,7 +29,7 @@ struct PanePath {
     pane: usize,
     is_seen: bool,
     placements: Vec<Placement>,
-    stretched: Vec<Placement>,
+    stretched: [Vec<Placement>; 2],
     indicator: Vec<Placement>,
 }
 
@@ -87,7 +87,7 @@ impl Host {
                     pane,
                     is_seen: true,
                     placements: Vec::new(),
-                    stretched: Vec::new(),
+                    stretched: Default::default(),
                     indicator: Vec::new(),
                 });
             }
@@ -112,8 +112,10 @@ impl Host {
             let viewport = self.resolve_pane(path.pane, scale, at_rest);
             let (pane, corner) = (&self.panes[path.pane], self.panes.corner(path.pane));
             path.placements.push(pane.placement(corner));
-            path.stretched
-                .extend(pane.box_placement(corner).map(|(_, place)| place));
+            let stretched = pane.stretched_placements(corner);
+            for (all, place) in path.stretched.iter_mut().zip(stretched) {
+                all.extend(place.map(|(_, place)| place));
+            }
             if let (Some(indicator), Some(viewport)) = (&pane.indicator, viewport) {
                 indicator.follow(pane, now);
                 path.indicator
@@ -180,8 +182,10 @@ impl Host {
             for layer in pane.layers.iter() {
                 send(layer, &path.placements, path.is_seen);
             }
-            if let Some(stretch) = &pane.stretch {
-                send(stretch.layer, &path.stretched, path.is_seen);
+            for (layer, places) in pane.stretched_layers().into_iter().zip(&path.stretched) {
+                if let Some(layer) = layer {
+                    send(layer, places, path.is_seen);
+                }
             }
             if let Some(indicator) = &pane.indicator {
                 send(indicator.layer, &path.indicator, path.is_seen);

@@ -272,6 +272,7 @@ impl Host {
             turn.get_or_insert(BoxTransform::AT_REST);
             bindings.push(Binding::Motions(own, moving.into()));
         }
+        self.separate_picture(scene, node);
         if !bindings.is_empty() {
             work.push(DeferredWork::Bind(self.own_scope(node), bindings));
         }

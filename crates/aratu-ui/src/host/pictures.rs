@@ -120,7 +120,10 @@ impl Host {
                 first
             }
         };
-        let stretched = self.stretched_layer_of(node);
+        let own = self.panes.moved[node];
+        let stretched = own.map_or([None, None], |own| self.panes[own].stretched_layers());
+        let [of_box, of_picture] = stretched;
+        let stretched = of_picture.or(of_box);
         let layer = stretched.unwrap_or_else(|| self.layer_for(scene, pane));
         let shown = ShownImage {
             source,
@@ -355,6 +358,18 @@ impl Host {
             |shown: &&ShownImage| shown.fit == Fit::Contain && self.boxes.quads[node].is_none();
         let size = shown.filter(is_bare).and_then(|shown| shown.image_size);
         size.map_or(frame, |size| contained(frame, size))
+    }
+
+    pub(super) fn is_whole_in_a_box(&self, node: usize) -> bool {
+        let shown = self.pictures.of_node[node];
+        let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
+        let is_whole = shown.is_some_and(|shown| shown.fit == Fit::Contain);
+        is_whole && self.boxes.quads[node].is_some()
+    }
+
+    pub(super) fn size_of_picture(&self, node: usize) -> Option<[f32; 2]> {
+        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_ref();
+        shown?.image_size
     }
 
     fn other_size_of(&self, key: &ImageKey, scene: &Scene) -> Option<ImageKey> {
@@ -603,7 +618,7 @@ fn key_of(source: &ImageSource, fit: Fit, frame: Rect, scale: f32) -> ImageKey {
     ImageKey { origin, size }
 }
 
-fn contained(frame: Rect, [across, down]: [f32; 2]) -> Rect {
+pub(super) fn contained(frame: Rect, [across, down]: [f32; 2]) -> Rect {
     let ratio = f32::min(frame.w / across, frame.h / down);
     let (w, h) = (across * ratio, down * ratio);
     let x = frame.x + (frame.w - w) / 2.0;

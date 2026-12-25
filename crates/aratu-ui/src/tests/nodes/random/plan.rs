@@ -7,7 +7,7 @@ use aratu_layout::{Align, Length, Side};
 use aratu_scene::{Image, Rect};
 
 use crate::{
-    Corners, Element, Gradient, ImageSource, Insets, NativeView, Rgba, Shadow, Spring, column,
+    Corners, Element, Fit, Gradient, ImageSource, Insets, NativeView, Rgba, Shadow, Spring, column,
     image, list, native, row, scroll, show, signal, text, text_input,
 };
 
@@ -58,6 +58,7 @@ pub(super) struct Look {
     pub(super) is_cut: bool,
     pub(super) is_tapped: bool,
     pub(super) is_loud: bool,
+    pub(super) is_whole: bool,
     pub(super) spring: Option<Way>,
 }
 
@@ -105,6 +106,7 @@ impl fmt::Debug for Look {
             (self.is_cut, " cut"),
             (self.is_tapped, " tapped"),
             (self.is_loud, " loud"),
+            (self.is_whole, " whole"),
         ];
         let mut marks = marks.iter().filter(|(is_on, _)| *is_on);
         marks.try_for_each(|(_, mark)| to.write_str(mark))
@@ -207,8 +209,10 @@ impl Plan {
             Kind::Column => column(),
             Kind::Scroll => scroll().height(60.0),
             Kind::Picture => {
-                let picture = PICTURE.with(Image::clone);
-                image(ImageSource::Pixels(picture)).size(60.0, 50.0)
+                let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
+                let is_whole = self.look.is_whole;
+                let fit = if is_whole { Fit::Contain } else { Fit::Cover };
+                picture.fit(fit).size(60.0, 50.0)
             }
             Kind::Text => text(WORDS[self.look.words]).color(COLORS[self.look.ink]),
             Kind::List => list(9, 14.0, |row| {

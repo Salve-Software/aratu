@@ -1,10 +1,12 @@
-//! The boxes of elements whose size is animated.
+//! The boxes of elements whose size is animated, and an image that is whole in one, which is as large
+//! as what shows of the box lets it be.
 
 use aratu_scene::{Clip, LayerId, Placement, Rect, Scene};
 
 use super::Host;
 use super::flush::{intersection, snap};
 use super::panes::Pane;
+use super::pictures::contained;
 
 pub(super) struct BoxStretch {
     node: usize,
@@ -12,21 +14,48 @@ pub(super) struct BoxStretch {
     by: [f32; 2],
     drawn: [f32; 2],
     clip: Option<Clip>,
+    picture: Option<PictureStretch>,
+}
+
+#[derive(Clone, Copy)]
+struct PictureStretch {
+    layer: LayerId,
+    shift: [f32; 2],
+    by: [f32; 2],
 }
 
 impl Pane {
-    pub(super) fn stretched_layer(&self) -> Option<LayerId> {
-        self.stretch.as_ref().map(|stretch| stretch.layer)
+    pub(super) fn stretched_layers(&self) -> [Option<LayerId>; 2] {
+        let stretch = self.stretch.as_ref();
+        let picture = stretch.and_then(|stretch| stretch.picture);
+        [
+            stretch.map(|stretch| stretch.layer),
+            picture.map(|picture| picture.layer),
+        ]
     }
 
-    pub(super) fn box_placement(&self, corner: [f32; 2]) -> Option<(LayerId, Placement)> {
-        let stretch = self.stretch.as_ref()?;
+    pub(super) fn stretched_placements(
+        &self,
+        corner: [f32; 2],
+    ) -> [Option<(LayerId, Placement)>; 2] {
+        let Some(stretch) = &self.stretch else {
+            return [None, None];
+        };
         let place = Placement {
             stretch: stretch.drawn,
             clip: stretch.clip,
             ..self.placement(corner)
         };
-        Some((stretch.layer, place))
+        let of_picture = stretch.picture.map(|picture| {
+            let ([x, y], [across, down]) = (place.offset, picture.shift);
+            let place = Placement {
+                offset: [x + across, y + down],
+                stretch: picture.by,
+                ..place
+            };
+            (picture.layer, place)
+        });
+        [Some((stretch.layer, place)), of_picture]
     }
 
     pub(super) fn layer_placements(
@@ -35,7 +64,8 @@ impl Pane {
     ) -> impl Iterator<Item = (LayerId, Placement)> + '_ {
         let place = self.placement(corner);
         let rest = self.layers.iter().map(move |layer| (layer, place));
-        self.box_placement(corner).into_iter().chain(rest)
+        let stretched = self.stretched_placements(corner);
+        stretched.into_iter().flatten().chain(rest)
     }
 }
 
@@ -48,7 +78,8 @@ impl Host {
     }
 
     pub(super) fn stretched_layer_of(&self, node: usize) -> Option<LayerId> {
-        self.panes[self.panes.moved[node]?].stretched_layer()
+        let [of_box, _] = self.panes[self.panes.moved[node]?].stretched_layers();
+        of_box
     }
 
     pub(super) fn set_layout_shift(&mut self, pane: usize, [x, y, w, h]: [f32; 4]) {
@@ -77,7 +108,7 @@ impl Host {
             return;
         };
         if self.panes[own].stretch.is_some() {
-            return;
+            return self.separate_picture(scene, node);
         }
         let lowest = self.lowest_layer(scene, own);
         let layer = scene.insert_layer_under(lowest);
@@ -90,7 +121,32 @@ impl Host {
             by: [0.0, 0.0],
             drawn: [0.0, 0.0],
             clip: None,
+            picture: None,
         }));
+        self.pending.scroll = true;
+        self.separate_picture(scene, node);
+    }
+
+    pub(super) fn separate_picture(&mut self, scene: &mut Scene, node: usize) {
+        let Some(own) = self.panes.moved[node] else {
+            return;
+        };
+        let [Some(of_box), None] = self.panes[own].stretched_layers() else {
+            return;
+        };
+        if !self.is_whole_in_a_box(node) {
+            return;
+        }
+        let layer = scene.insert_layer(Some(of_box));
+        self.panes.of_layer.insert(layer, own);
+        self.move_picture(scene, node, layer);
+        if let Some(stretch) = &mut self.panes[own].stretch {
+            stretch.picture = Some(PictureStretch {
+                layer,
+                shift: [0.0, 0.0],
+                by: stretch.drawn,
+            });
+        }
         self.pending.scroll = true;
     }
 
@@ -103,6 +159,19 @@ impl Host {
             h: (frame.h + taller).max(0.0),
             ..frame
         }
+    }
+
+    fn fitted_picture(&self, node: usize, drawn: Rect, scale: f32) -> ([f32; 2], [f32; 2]) {
+        let frame = snap(self.painted_frame(node), scale);
+        let size = self.size_of_picture(node);
+        let Some(size) = size.filter(|_| self.is_whole_in_a_box(node)) else {
+            return ([0.0, 0.0], [drawn.w - frame.w, drawn.h - frame.h]);
+        };
+        let [rest, now] = [frame, drawn].map(|frame| contained(frame, size));
+        (
+            [now.x - rest.x, now.y - rest.y],
+            [now.w - rest.w, now.h - rest.h],
+        )
     }
 
     pub(super) fn resolve_stretch(
@@ -119,14 +188,23 @@ impl Host {
         let node = stretch.node;
         let gone = self.nodes.frames[node].h * pane.closed;
         let [wider, taller] = [stretch.by[0] + flown[0], stretch.by[1] + flown[1] - gone];
-        stretch.drawn = [wider, taller].map(|by| {
+        let edge = |by: f32| {
             if at_rest {
                 (by * scale).round() / scale
             } else {
                 by
             }
-        });
-        let ends = self.to_window_rect(index, self.stretched_box(node, scale));
+        };
+        stretch.drawn = [wider, taller].map(edge);
+        let (has_picture, drawn) = (stretch.picture.is_some(), self.stretched_box(node, scale));
+        if has_picture {
+            let (shift, by) = self.fitted_picture(node, drawn, scale);
+            let stretch = self.panes[index].stretch.as_mut();
+            if let Some(picture) = stretch.and_then(|stretch| stretch.picture.as_mut()) {
+                (picture.shift, picture.by) = (shift.map(edge), by.map(edge));
+            }
+        }
+        let ends = self.to_window_rect(index, drawn);
         let (width, height, _) = self.view;
         let pane = &mut self.panes[index];
         let whole = pane.clip;
