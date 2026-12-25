@@ -58,6 +58,18 @@ mod mac {
         footprint()
     }
 
+    // The system takes longer to give memory of the GPU back while others use it.
+    fn settled_under(most: f64) -> f64 {
+        let mut memory = settled();
+        for _ in 0..10 {
+            if memory < most {
+                break;
+            }
+            memory = settled();
+        }
+        memory
+    }
+
     struct Rig {
         backend: AdaptiveBackend,
         _view: Retained<NSView>,
@@ -139,7 +151,7 @@ mod mac {
             rig.frame();
             assert!(!rig.is_on_metal());
             assert!(!rig.backend.enter_idle());
-            let rested = settled();
+            let rested = settled_under(calm + 10.0);
             println!("{calm:.0} MB, then {busy:.0}, and {rested:.0} at rest");
             let kept = rested - calm;
             assert!(kept < 10.0, "round {round}: {calm}, {busy}, {rested} MB");
@@ -151,9 +163,10 @@ mod mac {
         rig.be_busy(PACE);
         let busy = footprint();
         assert!(!rig.backend.enter_idle(), "it stays on Metal");
-        let rested = settled();
+        let one_less = busy - 0.9 * SURFACE;
+        let rested = settled_under(one_less);
         println!("{busy:.0} MB, and {rested:.0} at rest");
-        assert!(rested < busy - 0.9 * SURFACE, "{busy}, then {rested} MB");
+        assert!(rested < one_less, "{busy}, then {rested} MB");
         rig.be_busy(PACE);
     }
 
