@@ -1,6 +1,5 @@
 //! Elements that hear of the fingers in them, whoever has those, and that may take them.
 
-use aratu_scene::Scene;
 use aratu_shell::Pointer;
 
 use super::handlers::{GestureEvents, call, dispatch};
@@ -40,12 +39,12 @@ pub(super) fn place_heard(pointer: Pointer, at: [f32; 2]) -> bool {
 }
 
 impl Host {
-    pub(super) fn listeners_at(&self, scene: &Scene, [x, y]: [f32; 2]) -> Vec<NodeRef> {
+    pub(super) fn listeners_around(&self, hit: Option<usize>) -> Vec<NodeRef> {
         let listeners = &self.handlers.listeners;
         if listeners.is_empty() {
             return Vec::new();
         }
-        let around = self.ancestors(self.node_at(scene, x, y));
+        let around = self.ancestors(hit);
         let around = around.filter(|node| listeners.contains_key(node));
         around.map(|node| self.node_ref(node)).collect()
     }
@@ -90,16 +89,15 @@ impl Host {
         finger.selects || finger.drag_target().is_some() || self.pinches_with(finger.pointer)
     }
 
-    // What had it is told that it was cancelled. A listener keeps the one that it has.
+    // What had it is told that it was cancelled. A listener keeps the one that it has, and a list
+    // the one that stopped it.
     fn give_finger(&mut self, pointer: Pointer, target: NodeRef, now: f64) -> GestureEvents {
         let mut fingers = self.pointers.fingers.iter();
         let Some(index) = fingers.position(|finger| finger.pointer == pointer) else {
             return GestureEvents::default();
         };
-        if matches!(
-            self.pointers.fingers[index].holder,
-            Some(Holder::Listener(_))
-        ) {
+        let had = &self.pointers.fingers[index];
+        if had.has_stopped_a_scroll() || matches!(had.holder, Some(Holder::Listener(_))) {
             return GestureEvents::default();
         }
         let pinched = self.pinch_ended(pointer, now);

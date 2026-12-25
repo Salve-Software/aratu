@@ -113,7 +113,7 @@ impl Host {
     }
 
     fn is_dragging_inside(&self, finger: &Finger, target: usize) -> bool {
-        let moved = match finger.drag_target() {
+        let moved = match finger.decided_target() {
             None => return true,
             Some(DragTarget::Pan(moved)) => Some(moved.element.node),
             Some(DragTarget::Pane(pane)) => {

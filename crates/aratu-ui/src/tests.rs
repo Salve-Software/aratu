@@ -4,6 +4,7 @@ mod baking;
 mod box_stretch;
 mod boxes;
 mod canvas;
+mod caught;
 mod drafts;
 mod dynamic;
 mod edge_watch;

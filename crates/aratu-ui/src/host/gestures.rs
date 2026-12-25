@@ -78,6 +78,14 @@ impl Finger {
     pub(super) fn drag_target(&self) -> Option<DragTarget> {
         self.drag.as_ref()?.target
     }
+
+    pub(super) fn decided_target(&self) -> Option<DragTarget> {
+        self.drag.as_ref()?.decided_target()
+    }
+
+    fn has_stopped_a_scroll(&self) -> bool {
+        self.drag.as_ref().is_some_and(Drag::has_stopped_a_scroll)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -285,7 +293,9 @@ impl Host {
         self.pointers.fingers.retain(is_another);
         finger.selects = finger.pointer != Pointer::Mouse && self.grab_handle(finger.at);
         if !finger.selects {
-            finger.listeners = self.listeners_at(scene, finger.at);
+            finger.hit = self.node_at(scene, finger.at[0], finger.at[1]);
+            finger.listeners = self.listeners_around(finger.hit);
+            finger.drag = self.stop_scroll_under(&finger);
         }
         let grabs_handle = finger.selects;
         self.pointers.fingers.push(finger);
@@ -300,7 +310,15 @@ impl Host {
     ) -> Option<(bool, GestureEvents, Option<NodeRef>)> {
         let mut finger = self.take_finger(pointer)?;
         let (at, touch) = (finger.at, pointer != Pointer::Mouse);
-        finger.hit = self.node_at(scene, at[0], at[1]);
+        if finger.has_stopped_a_scroll() {
+            finger.aim.start = at;
+            self.pointers.fingers.push(finger);
+            self.start_pinch();
+            return None;
+        }
+        if finger.is_heard() {
+            finger.hit = self.node_at(scene, at[0], at[1]);
+        }
         if let Some(target) = self.who_takes_touch(finger.hit) {
             finger.holder = Some(Holder::Touched(target));
             let began = self.touched(TouchPhase::Began, &finger, now);
@@ -315,13 +333,12 @@ impl Host {
         if !touch {
             self.fields.selecting = self.fields.focused.filter(|_| finger.selects);
         }
-        let (drag, caught) = self.start_drag(finger.hit, at, touch, now);
-        finger.drag = drag;
-        finger.aim = match finger.hit.filter(|_| !caught) {
+        finger.drag = self.start_drag(finger.hit, at, touch, now);
+        finger.aim = match finger.hit {
             Some(hit) => self.press_targets(scene, hit, at, touch, now),
             None => PressTargets {
                 start: at,
-                touch: touch && !caught,
+                touch,
                 ..PressTargets::default()
             },
         };
@@ -432,7 +449,6 @@ impl Host {
             return;
         };
         let Finger { hit, at, .. } = self.pointers.fingers[index];
-        let (drag, _) = self.start_drag(hit, at, true, now);
-        self.pointers.fingers[index].drag = drag;
+        self.pointers.fingers[index].drag = self.start_drag(hit, at, true, now);
     }
 }

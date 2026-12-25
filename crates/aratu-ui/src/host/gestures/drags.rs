@@ -31,8 +31,35 @@ pub(crate) struct Drag {
     pub(crate) origin: [f32; 2],
     pub(crate) last: [f32; 2],
     pub(crate) target: Option<DragTarget>,
+    is_past_slop: bool,
+    stopped: Option<usize>,
     takers: Option<Rc<[NodeRef]>>,
     pub(crate) trail: Vec<(f64, [f32; 2])>,
+}
+
+impl Drag {
+    fn new(hit: Option<usize>, pane: Option<usize>, at: [f32; 2], now: f64) -> Self {
+        Self {
+            hit,
+            pane,
+            down: at,
+            origin: at,
+            last: at,
+            target: None,
+            is_past_slop: false,
+            stopped: None,
+            takers: None,
+            trail: vec![(now, at)],
+        }
+    }
+
+    pub(super) fn has_stopped_a_scroll(&self) -> bool {
+        self.stopped.is_some()
+    }
+
+    pub(super) fn decided_target(&self) -> Option<DragTarget> {
+        self.target.filter(|_| self.is_past_slop)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -78,24 +105,41 @@ impl Host {
         }
     }
 
-    fn stop_scrolling(&mut self, mut pane: usize) -> bool {
-        let mut caught = false;
+    // Returns the innermost pane that still moved by itself, of this one and those around it.
+    fn stop_scrolling(&mut self, mut pane: usize) -> Option<usize> {
+        let mut stopped = None;
         while pane != 0 {
+            let is_dragged = self.is_dragged(pane);
             let current = &mut self.panes[pane];
-            caught |= current.momentum.stop();
-            caught |= current.elastic.as_ref().is_some_and(|e| e.offset() != 0.0);
+            let elastic = current.elastic.as_ref();
+            let returns = !is_dragged && elastic.is_some_and(|edge| edge.offset() != 0.0);
+            if current.momentum.stop() || returns {
+                stopped = stopped.or(Some(pane));
+            }
             pane = current.parent;
         }
-        caught
+        stopped
+    }
+
+    pub(crate) fn stop_scroll_under(&mut self, finger: &Finger) -> Option<Drag> {
+        let is_touch = finger.pointer != Pointer::Mouse;
+        let pane = self.pane_around(finger.hit).filter(|_| is_touch);
+        let stopped = self.stop_scrolling(pane?)?;
+        Some(Drag {
+            target: Some(DragTarget::Pane(stopped)),
+            stopped: Some(stopped),
+            takers: self.takers_around(stopped),
+            ..Drag::new(finger.hit, pane, finger.at, finger.down_at)
+        })
     }
 
     pub(crate) fn start_drag(
-        &mut self,
+        &self,
         hit: Option<usize>,
         at: [f32; 2],
         touch: bool,
         now: f64,
-    ) -> (Option<Drag>, bool) {
+    ) -> Option<Drag> {
         let pane = touch.then(|| self.pane_around(hit)).flatten();
         let GestureHandlers {
             pans, held_pans, ..
@@ -103,17 +147,7 @@ impl Host {
         let is_dragged =
             |node: usize| pans.contains_key(&node) || (!touch && held_pans.contains_key(&node));
         let pans = self.ancestors(hit).any(is_dragged);
-        let drag = (pane.is_some() || pans).then(|| Drag {
-            hit,
-            pane,
-            down: at,
-            origin: at,
-            last: at,
-            target: None,
-            takers: None,
-            trail: vec![(now, at)],
-        });
-        (drag, pane.is_some_and(|pane| self.stop_scrolling(pane)))
+        (pane.is_some() || pans).then(|| Drag::new(hit, pane, at, now))
     }
 
     fn can_scroll(&self, pane: usize, travel: f32) -> bool {
@@ -125,15 +159,18 @@ impl Host {
         }
     }
 
+    fn travel_in(&self, pane: usize, travel: [f32; 2]) -> [f32; 2] {
+        let (from, to) = (self.to_pane(pane, [0.0; 2]), self.to_pane(pane, travel));
+        [to[0] - from[0], to[1] - from[1]]
+    }
+
     pub(crate) fn target_of_travel(
         &self,
         hit: Option<usize>,
         pane: Option<usize>,
         travel: [f32; 2],
     ) -> Option<DragTarget> {
-        let space = pane.unwrap_or(0);
-        let (from, to) = (self.to_pane(space, [0.0; 2]), self.to_pane(space, travel));
-        let travel = [to[0] - from[0], to[1] - from[1]];
+        let travel = self.travel_in(pane.unwrap_or(0), travel);
         let axis = Axis::dominant(travel[0], travel[1]);
         let way = axis.component(travel[0], travel[1]);
         let mut at_its_end = None;
@@ -195,26 +232,19 @@ impl Host {
         let Some(mut drag) = finger.drag.take() else {
             return DragOutcome::Nothing;
         };
-        if drag.target.is_none() {
-            if !is_past_slop(drag.origin, to) {
-                finger.drag = Some(drag);
-                return DragOutcome::Nothing;
-            }
-            let follower = self.free_drag_target(&drag, to);
-            let follower = follower.or_else(|| self.held_target(finger));
-            let Some(follower) = follower else {
+        if !drag.is_past_slop && is_past_slop(drag.origin, to) {
+            drag.is_past_slop = true;
+            self.choose_target(&mut drag, finger, now);
+            if drag.target.is_none() {
                 return match drag.pane {
                     Some(_) => DragOutcome::Dragged,
                     None => DragOutcome::Nothing,
                 };
-            };
-            (drag.target, drag.origin, drag.last) = (Some(follower), to, to);
-            if let DragTarget::Pane(pane) = follower {
-                drag.takers = self.takers_around(pane);
-                if self.keyboard_dismiss(pane) == KeyboardDismiss::OnDrag {
-                    self.leave_field();
-                }
             }
+        }
+        if drag.target.is_none() {
+            finger.drag = Some(drag);
+            return DragOutcome::Nothing;
         }
         let before = std::mem::replace(&mut drag.last, to);
         drag.trail.retain(|(then, _)| now - then <= VELOCITY_WINDOW);
@@ -242,6 +272,35 @@ impl Host {
         };
         finger.drag = Some(drag);
         moved
+    }
+
+    fn choose_target(&mut self, drag: &mut Drag, finger: &Finger, now: f64) {
+        let to = finger.at;
+        if !self.keeps_what_it_stopped(drag, to) {
+            let target = self.free_drag_target(drag, to);
+            let target = target.or_else(|| self.held_target(finger));
+            if let Some(stopped) = drag.stopped.filter(|_| target.is_some()) {
+                self.release_at(stopped, 0.0, now);
+            }
+            if target.is_some() || drag.stopped.is_none() {
+                (drag.target, drag.origin, drag.last) = (target, to, to);
+            }
+        }
+        if let Some(DragTarget::Pane(pane)) = drag.target {
+            drag.takers = self.takers_around(pane);
+            if self.keyboard_dismiss(pane) == KeyboardDismiss::OnDrag {
+                self.leave_field();
+            }
+        }
+    }
+
+    fn keeps_what_it_stopped(&self, drag: &Drag, to: [f32; 2]) -> bool {
+        let Some(stopped) = drag.stopped else {
+            return false;
+        };
+        let travel = [to[0] - drag.origin[0], to[1] - drag.origin[1]];
+        let [across, down] = self.travel_in(stopped, travel);
+        drag.takers.is_some() || Axis::dominant(across, down) == self.panes[stopped].axis
     }
 
     fn shared(&self, pane: usize, drag: &Drag, step: SharedStep) -> Option<SharedDrag> {
@@ -277,14 +336,9 @@ impl Host {
             was_held: true,
         };
         let drag = Drag {
-            hit: finger.hit,
-            pane: None,
-            down: finger.at,
-            origin: finger.at,
-            last: finger.at,
             target: Some(DragTarget::Pan(target)),
-            takers: None,
-            trail: vec![(now, finger.at)],
+            is_past_slop: true,
+            ..Drag::new(finger.hit, None, finger.at, now)
         };
         let began = self.pan(PanPhase::Moved, element, &drag, now);
         finger.drag = Some(drag);

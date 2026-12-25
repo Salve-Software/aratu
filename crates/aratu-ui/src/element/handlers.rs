@@ -63,8 +63,8 @@ impl Element {
         self
     }
 
-    /// Called for each finger that goes down in the element, with each of its moves, and before it
-    /// scrolls, pans or taps. If it returns `true` the finger is the element's, and does none of that.
+    /// Called for each finger in the element, as it goes down and moves, before it scrolls or taps.
+    /// `true` takes the finger for the element, except one that stopped a list: it is the list's.
     pub fn on_touch_within(mut self, handler: impl FnMut(Touch) -> bool + 'static) -> Self {
         self.handlers.get_or_insert_default().listener = Some(Box::new(handler));
         self
