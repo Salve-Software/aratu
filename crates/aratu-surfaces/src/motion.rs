@@ -7,7 +7,7 @@ use aratu_scene::{Clip, Placement, Rect, ScrollView};
 
 use crate::arrangement::Leader;
 use crate::scaled::ScaledByApp;
-use crate::space::{Space, differs_in_size_only, growth_between};
+use crate::space::{Space, as_large_as_both, differs_in_size_only, growth_between};
 use crate::view::{Ahead, View};
 
 const SMALLEST_LARGE_PART: u64 = 16;
@@ -175,15 +175,15 @@ impl Motion {
     }
 
     fn choose_space(&mut self, end: &Placement, bounds: Rect, view: &View<'_>) {
-        let (now, size) = (&self.place, |place: &Placement| place.transform.scale());
+        let now = &self.place;
         if self.moves && self.may_scale && !has_same_shape(now, end) {
-            let larger = if size(end) > size(now) { end } else { now };
+            let larger = as_large_as_both(now, end);
             if !self.was_seen {
                 self.space = Space::default();
             }
-            let is_drawn = self.was_seen && self.leads && self.space.has_room_for(larger);
+            let is_drawn = self.was_seen && self.leads && self.space.has_room_for(&larger);
             if !is_drawn {
-                self.space.make_room_for(larger, bounds, view);
+                self.space.make_room_for(&larger, bounds, view);
             }
             return;
         }

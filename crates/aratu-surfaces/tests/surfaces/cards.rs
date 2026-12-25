@@ -261,6 +261,25 @@ fn the_edges_of_a_card_that_grows_stay_on_the_nearest_pixels() {
 }
 
 #[test]
+fn a_card_that_gets_flatter_and_taller_is_never_shown_larger_than_drawn() {
+    let (mut window, cards) = window_that_scales(9);
+    window.frame();
+    let center = slot(8).map(|side| side + SIDE / 2.0);
+    let [wide, tall] = [[1.0, 0.5], [0.5, 1.0]].map(|by| Placement {
+        transform: Transform::around_axes(center, by, 0.0),
+        ..sized(8, 1.0, 1.0)
+    });
+    let track = Track::new(window.now + REFRESH, REFRESH * 30, [wide, tall]);
+    window.scene.play_track(cards[8].layer, track);
+    for _ in 0..30 {
+        window.frame();
+        let places = window.tree.compositor().places();
+        let largest = places.flat_map(|place| place.scale).fold(0.0, f32::max);
+        assert!(largest <= 1.0, "{largest}");
+    }
+}
+
+#[test]
 fn what_is_in_a_card_grows_with_it() {
     let (mut window, cards) = window_that_scales(9);
     let badge = window.scene.push_layer();

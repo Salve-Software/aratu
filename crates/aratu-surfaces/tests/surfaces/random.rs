@@ -12,7 +12,7 @@ use aratu_scene::{
 use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, add_soft_ends, row};
 
 const ROWS_MADE: u32 = 14;
-const SIZES: [f32; 4] = [0.4, 1.0, 1.0, 1.6];
+const SIZES: [[f32; 2]; 5] = [[0.4; 2], [1.0; 2], [1.0; 2], [1.6; 2], [1.6, 0.4]];
 const STEPS_BY_HAND: [f32; 7] = [0.97, 0.98, 0.99, 1.01, 1.02, 0.7, 1.4];
 const WHOLE_IN_EVERY_SIZE: f32 = 5.0;
 const CARD: Rect = Rect::new(20.0, HEADER, 280.0, 110.0);
@@ -53,7 +53,7 @@ struct App {
     aside: f32,
     thumb: LayerId,
     cover: [LayerId; 2],
-    size_of_cover: f32,
+    size_of_cover: [f32; 2],
     dot: LayerId,
     panel: (LayerId, [QuadId; 3]),
 }
@@ -162,7 +162,7 @@ impl App {
             aside: 0.0,
             thumb,
             cover: [cover, on_cover],
-            size_of_cover: 1.0,
+            size_of_cover: [1.0, 1.0],
             dot,
             panel: (panel, parts),
         };
@@ -247,7 +247,7 @@ impl App {
     fn move_cover_by_whole_pixels(&mut self, random: &mut Random) {
         let from = self.window.scene[self.cover[0]].placement();
         let to = Placement {
-            offset: [random.below(5) as f32 * 80.0 / self.size_of_cover, 0.0],
+            offset: [random.below(5) as f32 * 80.0 / self.size_of_cover[0], 0.0],
             opacity: random.below(5) as f32 / 4.0,
             ..from
         };
@@ -273,19 +273,19 @@ impl App {
     // As two fingers do, a few frames in a row.
     fn scale_cover_by_hand(&mut self, random: &mut Random) {
         let by = STEPS_BY_HAND[random.below(7) as usize];
+        let by = [[by, by], [by, by], [by, 1.0], [by, 1.0 / by]][random.below(4) as usize];
         for _ in 0..=random.below(5) {
             let is_back = random.below(9) == 0;
-            let size = if is_back {
-                1.0
+            self.size_of_cover = if is_back {
+                [1.0, 1.0]
             } else {
-                self.size_of_cover * by
+                [0, 1].map(|axis| (self.size_of_cover[axis] * by[axis]).clamp(0.4, 2.6))
             };
-            self.size_of_cover = size.clamp(0.4, 2.6);
             for layer in self.cover {
                 let place = self.window.scene[layer].placement();
                 self.window.scene[layer].place(Placement {
                     offset: [0.0, 0.0],
-                    transform: Transform::around([160.0, 200.0], self.size_of_cover, 0.0),
+                    transform: Transform::around_axes([160.0, 200.0], self.size_of_cover, 0.0),
                     opacity: place.opacity.max(0.5),
                     ..place
                 });
@@ -296,10 +296,10 @@ impl App {
 
     fn grow_dot(&mut self, random: &mut Random) {
         let from = self.window.scene[self.dot].placement();
-        let to = SIZES[random.below(4) as usize];
+        let to = SIZES[random.below(5) as usize];
         let center = [from.offset[0] + 109.0, 99.0];
-        let places = [from.transform.scale(), to].map(|scale| Placement {
-            transform: Transform::around(center, scale, 0.0),
+        let places = [from.transform.scale_axes(), to].map(|scale| Placement {
+            transform: Transform::around_axes(center, scale, 0.0),
             opacity: random.below(4) as f32 / 3.0,
             ..from
         });

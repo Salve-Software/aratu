@@ -45,6 +45,21 @@ pub(crate) fn differs_in_size_only(one: &Placement, other: &Placement) -> bool {
     one.stretch == other.stretch && is_upright(one) && is_upright(other)
 }
 
+fn is_as_large(one: [f32; 4], other: [f32; 4]) -> bool {
+    one[0] >= other[0] && one[3] >= other[3]
+}
+
+pub(crate) fn has_shrunk(from: &Placement, to: &Placement) -> bool {
+    !is_as_large(to.transform.matrix, from.transform.matrix)
+}
+
+pub(crate) fn as_large_as_both(now: &Placement, end: &Placement) -> Placement {
+    let mut larger = if has_shrunk(now, end) { *now } else { *end };
+    let [one, other] = [now, end].map(|place| place.transform.matrix);
+    larger.transform.matrix = std::array::from_fn(|at| one[at].max(other[at]));
+    larger
+}
+
 pub(crate) fn growth_between(from: [f32; 4], to: [f32; 4]) -> [f32; 2] {
     if from == to {
         [1.0; 2]
@@ -109,8 +124,7 @@ impl Space {
     }
 
     pub(crate) fn has_room_for(&self, lead: &Placement) -> bool {
-        let size = |matrix: [f32; 4]| matrix[0].max(matrix[3]);
-        size(lead.transform.matrix) <= size(self.matrix)
+        is_as_large(self.matrix, lead.transform.matrix)
     }
 
     pub(crate) fn make_room_for(&mut self, lead: &Placement, bounds: Rect, view: &View<'_>) {

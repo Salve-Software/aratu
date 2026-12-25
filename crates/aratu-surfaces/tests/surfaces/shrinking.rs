@@ -15,27 +15,27 @@ const PAUSE: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy)]
 struct Look {
-    scale: f32,
+    scale: [f32; 2],
     offset: [f32; 2],
     radius: f32,
 }
 
 const AT_REST: Look = Look {
-    scale: 1.0,
+    scale: [1.0, 1.0],
     offset: [0.0, 0.0],
     radius: 0.0,
 };
 
 fn zoomed(part: f32) -> Look {
     Look {
-        scale: 1.0 + 2.0 * part,
+        scale: [1.0 + 2.0 * part; 2],
         ..AT_REST
     }
 }
 
 fn shrunk(part: f32) -> Look {
     Look {
-        scale: 1.0 - 0.12 * part,
+        scale: [1.0 - 0.12 * part; 2],
         offset: [18.0, 25.0].map(|by: f32| (by * part).round()),
         radius: RADIUS * part,
     }
@@ -45,9 +45,10 @@ impl Stack {
     fn look_as(&mut self, look: Look) {
         let [x, y] = look.offset;
         let center = [WIDTH as f32 / 2.0 + x, HEIGHT as f32 / 2.0 + y];
-        let transform = Transform::around(center, look.scale, 0.0);
+        let transform = Transform::around_axes(center, look.scale, 0.0);
         let shown = |rect: Rect| transform.bounds(rect.at(rect.x + x, rect.y + y));
-        let page = Clip::rounded(shown(whole()), Radii::all(look.radius * look.scale));
+        let radius = look.radius * look.scale[0].min(look.scale[1]);
+        let page = Clip::rounded(shown(whole()), Radii::all(radius));
         let list = Clip::from(shown(list_clip(0.0))).within(&page);
         let clips = [Some(page).filter(|_| look.radius > 0.0), Some(list)];
         for (layer, clip) in self.above.into_iter().zip(clips) {
@@ -157,6 +158,24 @@ fn what_is_zoomed_is_never_shown_much_larger_than_drawn() {
     assert!(*most <= WINDOW * 11 / 10, "{drawn:?}");
     let count = drawn.iter().filter(|pixels| **pixels > WINDOW / 4).count();
     assert!(count <= 16, "drawn {count} times: {drawn:?}");
+}
+
+#[test]
+fn what_comes_in_sight_of_a_page_that_gets_wider_and_flatter_is_drawn() {
+    let mut stack = at_rest();
+    for step in 0..=6 {
+        let part = step as f32 / 20.0;
+        stack.look_as(Look {
+            scale: [1.0 + part, 3.0 - 2.0 * part],
+            ..AT_REST
+        });
+        stack.window.frame();
+        let shown = stack.window.tree.compositor().picture([WIDTH, HEIGHT]);
+        let last_column = (shown.chunks_exact(4)).skip(WIDTH as usize - 1);
+        for (y, color) in last_column.step_by(WIDTH as usize).enumerate() {
+            assert_eq!(color, [250, 240, 230, 255], "at {y} in step {step}");
+        }
+    }
 }
 
 #[test]

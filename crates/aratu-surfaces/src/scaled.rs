@@ -8,7 +8,7 @@ use aratu_raster::Area;
 use aratu_scene::{Placement, Rect};
 
 use crate::motion::is_past;
-use crate::space::Space;
+use crate::space::{Space, has_shrunk};
 use crate::view::{View, pixels_of};
 
 const STILL_AFTER: Duration = Duration::from_millis(100);
@@ -89,7 +89,7 @@ impl ScaledByApp {
         ([before, now], bounds): ([&Placement; 2], Rect),
         view: &View<'_>,
     ) -> bool {
-        if now.transform.scale() >= before.transform.scale() {
+        if !has_shrunk(before, now) {
             return false;
         }
         let (sight, drawn) = (in_sight(space, now, bounds, view), &self.drawn);
