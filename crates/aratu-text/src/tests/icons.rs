@@ -1,4 +1,4 @@
-use aratu_fonts::{Platform, Symbol};
+use aratu_fonts::{PlaceSymbol, Platform};
 use aratu_scene::{Rect, Scene};
 
 use super::{STYLE, emitted};
@@ -76,12 +76,16 @@ fn an_icon_that_is_no_svg_shows_nothing() {
     assert!(emitted(&mut system, &none, &mut Scene::new()).is_empty());
 }
 
-fn draw_house(name: &str, weight: u16, side: f32) -> Option<Symbol> {
+fn draw_house(name: &str, weight: u16, size: f32, place: PlaceSymbol<'_>) -> Option<Vec<u8>> {
     let shade = u8::try_from(weight / 4).expect("a weight");
-    (name == "house").then(|| Symbol {
-        coverage: vec![shade; 4 * side as usize],
-        size: [4, side as u32],
-        offset: [3, side as i32],
+    (name == "house").then(|| {
+        let ([width, height], ends) = place([size, 2.0 * size]);
+        assert_eq!(
+            ends,
+            [[size / 4.0, 0.0], [size * 0.75, size]],
+            "whole, in the middle"
+        );
+        vec![shade; (width * height) as usize]
     })
 }
 
@@ -102,7 +106,7 @@ fn an_icon_of_the_system_is_as_heavy_as_its_text() {
     };
     let regular = drawn("house", Weight::REGULAR);
     let bold = drawn("house", Weight::BOLD);
-    assert_eq!(regular[0].0, Rect::new(1.5, 0.0, 2.0, 16.0), "at 2x");
+    assert_eq!(regular[0].0, Rect::new(0.0, 0.0, 16.0, 16.0));
     assert_eq!(bold[0].0, regular[0].0);
     assert_ne!(bold[0].1.atlas, regular[0].1.atlas);
     assert_eq!(drawn("house", Weight::BOLD), bold, "the same name");

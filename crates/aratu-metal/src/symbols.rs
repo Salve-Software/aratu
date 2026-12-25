@@ -1,6 +1,6 @@
 //! The icons of the system, SF Symbols, which UIKit and AppKit draw.
 
-use aratu_fonts::Symbol;
+use aratu_fonts::PlaceSymbol;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
@@ -13,36 +13,43 @@ use objc2_foundation::NSString;
 
 const MAX_SIDE: f32 = 1024.0;
 
-pub(crate) fn draw_symbol(name: &str, weight: u16, side: f32) -> Option<Symbol> {
-    if !(1.0..=MAX_SIDE).contains(&side) {
+pub(crate) fn draw_symbol(
+    name: &str,
+    weight: u16,
+    font_size: f32,
+    place: PlaceSymbol<'_>,
+) -> Option<Vec<u8>> {
+    if !(1.0..=MAX_SIDE).contains(&font_size) {
         return None;
     }
-    let image = find_symbol(name, weight, side)?;
+    let image = find_symbol(name, weight, font_size)?;
     // SAFETY: both kinds of image tell their size, in points.
     let size: CGSize = unsafe { msg_send![&*image, size] };
-    let across = f64::from(side);
-    let fit = across / size.width.max(size.height).max(1.0);
-    let size = CGSize {
-        width: size.width * fit,
-        height: size.height * fit,
-    };
-    let origin = CGPoint {
-        x: (across - size.width) / 2.0,
-        y: (across - size.height) / 2.0,
-    };
-    let pixels = side.ceil() as usize;
-    let mut texels = vec![0_u8; pixels * pixels * 4];
-    let context = context_over(&mut texels, pixels)?;
-    draw_image(&image, CGRect { origin, size }, &context);
+    let (room, ends) = place([size.width, size.height].map(|side| side.max(1.0) as f32));
+    let room = room.map(|side| side as usize);
+    let mut texels = vec![0_u8; room[0] * room[1] * 4];
+    let context = context_over(&mut texels, room)?;
+    draw_image(&image, from_below(ends, room[1]), &context);
     drop(context);
-    Some(Symbol {
-        coverage: texels.chunks_exact(4).map(|texel| texel[3]).collect(),
-        size: [pixels as u32; 2],
-        offset: [0, pixels as i32],
-    })
+    Some(texels.chunks_exact(4).map(|texel| texel[3]).collect())
 }
 
-fn context_over(texels: &mut [u8], pixels: usize) -> Option<CFRetained<CGContext>> {
+// The rows of a context go up.
+fn from_below(ends: [[f32; 2]; 2], rows: usize) -> CGRect {
+    let [low, high] = ends.map(|corner| corner.map(f64::from));
+    CGRect {
+        origin: CGPoint {
+            x: low[0],
+            y: rows as f64 - high[1],
+        },
+        size: CGSize {
+            width: high[0] - low[0],
+            height: high[1] - low[1],
+        },
+    }
+}
+
+fn context_over(texels: &mut [u8], [width, height]: [usize; 2]) -> Option<CFRetained<CGContext>> {
     // SAFETY: the name is a Core Graphics constant.
     let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
     let layout = CGImageAlphaInfo::PremultipliedLast.0 | CGImageByteOrderInfo::Order32Big.0;
@@ -50,10 +57,10 @@ fn context_over(texels: &mut [u8], pixels: usize) -> Option<CFRetained<CGContext
     unsafe {
         CGBitmapContextCreate(
             texels.as_mut_ptr().cast(),
-            pixels,
-            pixels,
+            width,
+            height,
             8,
-            pixels * 4,
+            width * 4,
             Some(&space),
             layout,
         )

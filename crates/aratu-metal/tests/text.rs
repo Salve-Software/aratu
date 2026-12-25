@@ -376,12 +376,16 @@ fn an_emoji_is_as_large_and_as_low_as_the_system_draws_it() {
 #[test]
 fn an_icon_of_the_system_fills_its_square_and_is_heavier_in_bold() {
     let draw = PLATFORM.draw_symbol.expect("SF Symbols");
+    let whole = |icon: [f32; 2]| {
+        let past = icon.map(|side| 30.0 * (1.0 - side / icon[0].max(icon[1])));
+        ([60, 60], [past, past.map(|past| 60.0 - past)])
+    };
     let ink = |name, weight| {
-        let symbol = draw(name, weight, 60.0).expect("an icon");
-        assert_eq!((symbol.size, symbol.offset), ([60, 60], [0, 60]));
-        let rows = symbol.coverage.chunks_exact(60);
+        let coverage = draw(name, weight, 60.0, &mut { whole }).expect("an icon");
+        assert_eq!(coverage.len(), 60 * 60);
+        let rows = coverage.chunks_exact(60);
         let has_ink = |row: &&[u8]| row.iter().any(|covered| *covered > 100);
-        let (all, inked) = (symbol.coverage.iter(), rows.clone().filter(has_ink).count());
+        let (all, inked) = (coverage.iter(), rows.clone().filter(has_ink).count());
         let top = rows.take(30).flatten().map(|covered| u64::from(*covered));
         let top: u64 = top.sum();
         let all: u64 = all.map(|covered| u64::from(*covered)).sum();
@@ -398,5 +402,16 @@ fn an_icon_of_the_system_fills_its_square_and_is_heavier_in_bold() {
     }
     let (all, _, top) = ink("arrowtriangle.up.fill", 400);
     assert!(top * 2 < all, "it stands on its base: {top} of {all}");
-    assert_eq!(draw("no.such.icon", 400, 60.0), None);
+    assert_eq!(draw("no.such.icon", 400, 60.0, &mut { whole }), None);
+}
+
+#[test]
+fn an_icon_of_the_system_is_stretched_and_cut_where_it_is_put() {
+    let draw = PLATFORM.draw_symbol.expect("SF Symbols");
+    let mut below = |_: [f32; 2]| ([80, 40], [[-40.0, 20.0], [40.0, 60.0]]);
+    let square = draw("square.fill", 400, 40.0, &mut below).expect("an icon");
+    assert_eq!(square.len(), 80 * 40);
+    let at = |x: usize, y: usize| square[y * 80 + x];
+    assert_eq!([at(0, 39), at(20, 34)], [255; 2]);
+    assert_eq!([at(0, 15), at(50, 39), at(79, 0)], [0; 3]);
 }

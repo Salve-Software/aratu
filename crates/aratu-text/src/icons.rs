@@ -83,16 +83,24 @@ impl Icons {
                 drawing.cover([0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)
             }
             Look::System(name, weight) => {
-                let symbol = draw?(name, weight.0, size)?;
-                *coverage = symbol.coverage;
+                let side = size.ceil();
+                let room = [side as u32; 2];
+                *coverage = draw?(name, weight.0, size, &mut |icon| (room, inside(size, icon)))?;
                 Some(Mask {
-                    left: symbol.offset[0],
-                    top: -symbol.offset[1],
-                    width: symbol.size[0],
-                    height: symbol.size[1],
+                    left: 0,
+                    top: -(side as i32),
+                    width: room[0],
+                    height: room[1],
                     texels: coverage,
                 })
             }
         }
     }
+}
+
+// The corners of an icon as large as it fits in a square, in the middle of it.
+fn inside(side: f32, icon: [f32; 2]) -> [[f32; 2]; 2] {
+    let by = side / icon[0].max(icon[1]);
+    let start = icon.map(|length| (side - length * by) / 2.0);
+    [start, start.map(|start| side - start)]
 }

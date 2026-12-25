@@ -57,18 +57,12 @@ pub type FindDesign = fn(Design, u16, bool, Option<f32>) -> Option<FontSource>;
 /// Returns the byte offsets at which a text may be divided, in order.
 pub type FindBreaks = fn(&str) -> Vec<usize>;
 
-/// Draws an icon of the system by its name, as heavy as a font of a weight, in a square of as many
-/// pixels a side over the pen.
-pub type DrawSymbol = fn(&str, u16, f32) -> Option<Symbol>;
+/// Draws an icon of the system by its name, as heavy as a font of a weight and size, where a
+/// function puts it. Returns how much of each pixel it covers, in rows from the top.
+pub type DrawSymbol = fn(&str, u16, f32, PlaceSymbol<'_>) -> Option<Vec<u8>>;
 
-/// An icon that the system drew: how much of each pixel it covers, in rows from the top, and where its
-/// top left corner is from the pen, with y up.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Symbol {
-    pub coverage: Vec<u8>,
-    pub size: [u32; 2],
-    pub offset: [i32; 2],
-}
+/// Returns how many pixels to draw an icon in, from its size, and the two corners it goes between.
+pub type PlaceSymbol<'a> = &'a mut dyn FnMut([f32; 2]) -> ([u32; 2], [[f32; 2]; 2]);
 
 /// The text functions of a platform; each one is optional.
 #[derive(Clone, Copy, Debug, Default)]
