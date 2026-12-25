@@ -9,6 +9,7 @@ use aratu_scene::{FreeSlots, QuadStyle, Rect};
 use rustc_hash::FxHashMap;
 
 use super::Host;
+use super::columns::{ROOM_AT_FIRST, lengthen};
 use super::drafts::DraftState;
 use super::rows::give_length;
 use crate::element::source::Source;
@@ -164,20 +165,23 @@ impl Host {
 
     #[cold]
     fn grow(&mut self, len: usize) {
-        self.nodes.frames.resize(len, Rect::default());
-        self.nodes.lifts.resize(len, [0.0; 2]);
-        self.nodes.noted.resize(len, false);
-        self.nodes.touched.resize(len, Touched::No);
-        self.nodes.reach.resize(len, Reach::Unplaced);
-        self.boxes.styles.resize(len, QuadStyle::default());
-        self.boxes.quads.resize(len, None);
+        if self.nodes.frames.is_empty() {
+            self.nodes.tree.reserve(ROOM_AT_FIRST);
+        }
+        lengthen(&mut self.nodes.frames, len, Rect::default());
+        lengthen(&mut self.nodes.lifts, len, [0.0; 2]);
+        lengthen(&mut self.nodes.noted, len, false);
+        lengthen(&mut self.nodes.touched, len, Touched::No);
+        lengthen(&mut self.nodes.reach, len, Reach::Unplaced);
+        lengthen(&mut self.boxes.styles, len, QuadStyle::default());
+        lengthen(&mut self.boxes.quads, len, None);
         self.labels.of_node.grow(len);
         self.pictures.of_node.grow(len);
         self.panes.of_node.grow(len);
         self.panes.moved.grow(len);
-        self.nodes.generations.resize(len, self.nodes.floor);
-        self.nodes.sources.resize(len, Source::default());
-        self.drafts.states.resize(len, DraftState::default());
+        lengthen(&mut self.nodes.generations, len, self.nodes.floor);
+        lengthen(&mut self.nodes.sources, len, Source::default());
+        lengthen(&mut self.drafts.states, len, DraftState::default());
     }
 
     pub(super) fn hide(&mut self, node: usize, hidden: bool) {

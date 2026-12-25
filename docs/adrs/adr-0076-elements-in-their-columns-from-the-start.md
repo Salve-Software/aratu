@@ -39,7 +39,9 @@ for each element, and only for apps that have any. To find one is to read a numb
 there costs nothing to ask for.
 
 **The columns grow 64 slots at a time** (version 1.1), since there are sixteen of them. Those that
-tell where the text, the image or the pane of an element is take 4 bytes too, and took 16.
+tell where the text, the image or the pane of an element is take 4 bytes too, and took 16. They have
+room for 1,024 elements from the start (version 1.2), which most screens never go past. A column
+that doubles as it grows is copied, and leaves behind memory that was written.
 
 **A description stays in a box** (version 1.2). It has 352 bytes, and each property that is set took
 it and gave it back: a copy, that read as a whole what had just been written in parts, for which the
@@ -90,6 +92,10 @@ With the boxes, 1,000 rows that a parent takes one by one, in nanoseconds a row 
 | The same by hand (ADR-0088) | 983 | 953 |
 
 The program that measures it is 16 KB smaller, for a property that is set writes in one place.
+
+With the room, the first screen of an app with 60 rows of four boxes takes 466 ns a row, where it
+took 500, and one of 200 rows 420 and not 446. An app with 200 rows of texts takes 190 KB less, and
+one with 20 as much as before.
 
 - Elements that wait for their parent, as in a `Vec`, are a box each: 1,000 rows of them take 3 %
   more to mount than before, and 15 % less to describe.

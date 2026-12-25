@@ -141,6 +141,10 @@ impl Styles {
         self.common.push(Common::of(style, rare));
     }
 
+    pub(crate) fn reserve(&mut self, nodes: usize) {
+        self.common.reserve(nodes);
+    }
+
     pub(crate) fn reach(&mut self, len: usize) {
         if len > self.common.len() {
             let plain = Common::of(&Style::DEFAULT, NONE);

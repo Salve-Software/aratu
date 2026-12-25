@@ -8,6 +8,7 @@ mod boxes;
 pub(crate) mod by_node;
 mod carrying;
 mod clips;
+mod columns;
 pub(crate) mod compact;
 pub(crate) mod coordinates;
 mod culling;

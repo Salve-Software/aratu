@@ -118,6 +118,12 @@ impl Tree {
         Self::default()
     }
 
+    /// Makes room for so many more nodes at once.
+    pub fn reserve(&mut self, nodes: usize) {
+        self.nodes.reserve(nodes);
+        self.styles.reserve(nodes);
+    }
+
     /// Adds a node without parent or children; `measured` means it has content of its own.
     pub fn insert(&mut self, node: usize, style: Style, measured: bool) {
         let new = Node {

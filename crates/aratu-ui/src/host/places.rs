@@ -1,5 +1,7 @@
 //! Where what an element has is among all that others have, in a column by the slot of the element.
 
+use super::columns::lengthen;
+
 const NOWHERE: u32 = u32::MAX;
 
 #[derive(Default)]
@@ -40,7 +42,7 @@ impl Places {
     }
 
     pub(crate) fn grow(&mut self, len: usize) {
-        self.0.resize(len, NOWHERE);
+        lengthen(&mut self.0, len, NOWHERE);
     }
 
     pub(crate) fn truncate(&mut self, len: usize) {
