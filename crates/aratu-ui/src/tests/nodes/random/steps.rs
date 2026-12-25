@@ -18,6 +18,7 @@ pub(super) enum Step {
     Pose(u32, Stance),
     Write(u32, [usize; 2]),
     Fill(u32, Option<usize>),
+    Tint(u32, Option<usize>),
     Line(u32, (f32, usize)),
     Round(u32, f32),
     Pad(u32, f32),
@@ -79,6 +80,7 @@ impl Random {
             place: (self.below(5) == 0).then_some(place),
             words: self.below(WORDS.len()),
             ink: self.color(),
+            tint: (self.below(3) == 0).then(|| self.color()),
             background: (self.below(2) == 0).then(|| self.color()),
             border: (self.pick(&[0.0, 0.0, 1.0, 4.0]), self.color()),
             radius: self.pick(&[0.0, 0.0, 6.0]),
@@ -170,6 +172,7 @@ impl Random {
             }
             5 | 6 if id > 0 => Step::Pose(id, self.stance()),
             7 | 8 if it.kind == Kind::Text => Step::Write(id, [new.words, new.ink]),
+            7 | 8 if it.kind == Kind::Picture => Step::Tint(id, new.tint),
             9 | 10 => Step::Fill(id, new.background),
             11 => Step::Line(id, new.border),
             12 => Step::Round(id, new.radius),
@@ -253,6 +256,7 @@ impl Plan {
             Step::Pose(id, _)
             | Step::Write(id, _)
             | Step::Fill(id, _)
+            | Step::Tint(id, _)
             | Step::Line(id, _)
             | Step::Round(id, _)
             | Step::Pad(id, _)
@@ -274,6 +278,7 @@ impl Plan {
             }
             Step::Write(_, [words, ink]) => (look.words, look.ink) = (*words, *ink),
             Step::Fill(_, color) => (look.background, look.is_shaded) = (*color, false),
+            Step::Tint(_, color) => look.tint = *color,
             Step::Line(_, border) => look.border = *border,
             Step::Round(_, radius) => look.radius = *radius,
             Step::Pad(_, padding) => look.padding = *padding,
@@ -423,6 +428,7 @@ impl Live {
                 let color = color.map(|color| COLORS[color]);
                 self.nodes[id].set_background(color.unwrap_or(Rgba::TRANSPARENT));
             }
+            Step::Tint(id, color) => self.nodes[id].set_tint(color.map(|color| COLORS[color])),
             Step::Line(id, (width, color)) => self.nodes[id].set_border(*width, COLORS[*color]),
             Step::Round(id, radius) => self.nodes[id].set_radius(*radius),
             Step::Pad(id, by) => self.nodes[id].set_layout(|layout| layout.padding(*by)),

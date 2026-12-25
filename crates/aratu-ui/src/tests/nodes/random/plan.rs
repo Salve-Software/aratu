@@ -50,6 +50,7 @@ pub(super) struct Look {
     pub(super) place: Option<[f32; 2]>,
     pub(super) words: usize,
     pub(super) ink: usize,
+    pub(super) tint: Option<usize>,
     pub(super) background: Option<usize>,
     pub(super) border: (f32, usize),
     pub(super) radius: f32,
@@ -96,7 +97,7 @@ impl fmt::Debug for Look {
         write!(to, " apart {:?}", self.margin)?;
         write!(to, " {:?} at {:?}", self.align, self.place)?;
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
-        write!(to, " round {}", self.radius)?;
+        write!(to, " round {} tint {:?}", self.radius, self.tint)?;
         if let Some(way) = self.spring {
             write!(to, " springs {way:?}")?;
         }
@@ -214,7 +215,11 @@ impl Plan {
                 let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
                 let is_whole = self.look.is_whole;
                 let fit = if is_whole { Fit::Contain } else { Fit::Cover };
-                picture.fit(fit).size(60.0, 50.0)
+                let picture = picture.fit(fit).size(60.0, 50.0);
+                match self.look.tint {
+                    Some(color) => picture.tint(COLORS[color]),
+                    None => picture,
+                }
             }
             Kind::Text => text(WORDS[self.look.words]).color(COLORS[self.look.ink]),
             Kind::List => list(9, 14.0, |row| {
