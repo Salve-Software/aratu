@@ -55,6 +55,24 @@ fn a_shadow_is_under_its_element_moved_and_spread() {
 }
 
 #[test]
+fn a_shadow_has_the_radius_of_each_corner_of_its_element() {
+    let mut scene = Scene::new();
+    let shadow = Shadow {
+        color: SHADE,
+        spread: 2.0,
+        ..Shadow::default()
+    };
+    let bubble = row().size(100.0, 60.0).background(RED).radius(18.0);
+    let bubble = bubble.corner_radius(Corners::BOTTOM_RIGHT, 4.0);
+    let bubble = bubble.corner_radius(Corners::TOP_LEFT, 0.0);
+    let root = column().fill().child(bubble.shadow(shadow));
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+    let radii = quads(&scene).into_iter().map(|(_, style)| style.radii());
+    let radii: Vec<_> = radii.map(Radii::to_array).collect();
+    assert_eq!(radii, [[0.0, 20.0, 20.0, 6.0], [0.0, 18.0, 18.0, 4.0]]);
+}
+
+#[test]
 fn a_shadow_follows_its_signal_and_the_size_of_its_element() {
     let mut scene = Scene::new();
     let (raised, height) = (signal(1.0), signal(40.0));

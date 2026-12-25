@@ -9,7 +9,7 @@ use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
 use crate::host::look_ahead;
-use crate::{Element, Node, Rgba, Signal, Template, column, show, signal};
+use crate::{Corners, Element, Node, Rgba, Signal, Template, column, show, signal};
 
 #[derive(Clone, Debug)]
 pub(super) enum Step {
@@ -24,6 +24,7 @@ pub(super) enum Step {
     Tint(u32, Option<usize>),
     Line(u32, (f32, usize)),
     Round(u32, f32),
+    RoundLast(u32, f32),
     Pad(u32, f32),
     LayOut(u32, Look),
     Describe(u32, Kind, Look, Option<Stance>),
@@ -90,6 +91,7 @@ impl Random {
             background: (self.below(2) == 0).then(|| self.color()),
             border: (self.pick(&[0.0, 0.0, 1.0, 4.0]), self.color()),
             radius: self.pick(&[0.0, 0.0, 6.0]),
+            last_corner: None,
             is_raised: self.below(6) == 0,
             is_shaded: self.below(8) == 0,
             is_cut: self.below(6) == 0,
@@ -200,6 +202,7 @@ impl Random {
             7 | 8 if it.kind == Kind::Picture => Step::Tint(id, new.tint),
             9 | 10 => Step::Fill(id, new.background),
             11 => Step::Line(id, new.border),
+            12 if new.is_reversed || new.is_loud => Step::RoundLast(id, new.radius / 2.0),
             12 => Step::Round(id, new.radius),
             13 => Step::Pad(id, new.padding),
             14..=17 if id > 0 => {
@@ -303,6 +306,7 @@ impl Plan {
             | Step::Tint(id, _)
             | Step::Line(id, _)
             | Step::Round(id, _)
+            | Step::RoundLast(id, _)
             | Step::Pad(id, _)
             | Step::Describe(id, ..)
             | Step::Open(id, _)
@@ -325,7 +329,11 @@ impl Plan {
             Step::Fill(_, color) => (look.background, look.is_shaded) = (*color, false),
             Step::Tint(_, color) => look.tint = *color,
             Step::Line(_, border) => look.border = *border,
-            Step::Round(_, radius) => look.radius = *radius,
+            Step::Round(_, radius) => {
+                look.radius = *radius;
+                look.last_corner = look.last_corner.map(|_| *radius);
+            }
+            Step::RoundLast(_, radius) => look.last_corner = Some(*radius),
             Step::Pad(_, padding) => look.padding = *padding,
             Step::LayOut(_, new) => *look = look.laid_out_as(new),
             Step::Describe(_, kind, new, stance) => {
@@ -502,6 +510,9 @@ impl Live {
             Step::Tint(id, color) => self.nodes[id].set_tint(color.map(|color| COLORS[color])),
             Step::Line(id, (width, color)) => self.nodes[id].set_border(*width, COLORS[*color]),
             Step::Round(id, radius) => self.nodes[id].set_radius(*radius),
+            Step::RoundLast(id, radius) => {
+                self.nodes[id].set_corner_radius(Corners::BOTTOM_RIGHT, *radius);
+            }
             Step::Pad(id, by) => self.nodes[id].set_layout(|layout| layout.padding(*by)),
             Step::LayOut(id, _) => {
                 let it = plan.with_id(*id).expect("one that is there");

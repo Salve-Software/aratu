@@ -60,6 +60,7 @@ pub(super) struct Look {
     pub(super) background: Option<usize>,
     pub(super) border: (f32, usize),
     pub(super) radius: f32,
+    pub(super) last_corner: Option<f32>,
     pub(super) is_raised: bool,
     pub(super) is_shaded: bool,
     pub(super) is_cut: bool,
@@ -106,7 +107,8 @@ impl fmt::Debug for Look {
         write!(to, " apart {:?}", self.margin)?;
         write!(to, " {:?} at {:?}", self.align, self.place)?;
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
-        write!(to, " round {} tint {:?}", self.radius, self.tint)?;
+        write!(to, " round {} {:?}", self.radius, self.last_corner)?;
+        write!(to, " tint {:?}", self.tint)?;
         write!(to, " bars {}", self.bars)?;
         if let Some(way) = self.spring {
             write!(to, " springs {way:?}")?;
@@ -292,6 +294,7 @@ impl Plan {
             background,
             border: (width, color),
             radius,
+            last_corner,
             is_raised,
             is_shaded,
             is_cut,
@@ -343,7 +346,10 @@ impl Plan {
         if is_glass && !matches!(self.kind, Kind::Picture | Kind::Hosted) {
             element = element.material(Material::GLASS);
         }
-        let element = element.radius(radius);
+        let mut element = element.radius(radius);
+        if let Some(radius) = last_corner {
+            element = element.corner_radius(Corners::BOTTOM_RIGHT, radius);
+        }
         let element = match spring {
             Some(Way::Own) => element.animate_layout(Spring::default()),
             Some(Way::Shared(key)) => element.shared_element(move || key, Spring::default()),

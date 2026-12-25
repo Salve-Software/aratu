@@ -79,6 +79,12 @@ impl Element {
         self
     }
 
+    /// Gives some corners another radius than the one `radius` gave to all of them before.
+    pub fn corner_radius(mut self, corners: Corners, radius: f32) -> Self {
+        self.radii = self.radii.with(corners, radius);
+        self
+    }
+
     pub fn border<Kind>(mut self, width: f32, color: impl IntoProp<Rgba, Kind>) -> Self {
         self.border = (width, color.into_prop().0);
         self

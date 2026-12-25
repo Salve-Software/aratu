@@ -1,6 +1,6 @@
 //! Elements that are changed by hand, for a layer that has a tree of its own.
 
-use aratu_scene::{Rect, Rgba};
+use aratu_scene::{Corners, Rect, Rgba};
 
 use crate::Element;
 use crate::host::edits;
@@ -73,6 +73,11 @@ impl Node {
 
     pub fn set_radius(self, radius: f32) {
         edits::round(self.0, |radii| radii.radius(radius));
+    }
+
+    /// Gives some corners another radius than the others have.
+    pub fn set_corner_radius(self, corners: Corners, radius: f32) {
+        edits::round(self.0, |radii| radii.with(corners, radius));
     }
 
     /// Changes the layout: `change` gets an element with the current one, and may return it with

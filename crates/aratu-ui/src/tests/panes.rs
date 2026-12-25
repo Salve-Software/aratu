@@ -2,7 +2,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at, settle};
 use crate::host::{flush, mounting, scrolling, testing};
-use crate::{Element, Headless, Insets, column, row, scroll, show, signal, text};
+use crate::{Corners, Element, Headless, Insets, column, row, scroll, show, signal, text};
 
 fn framed_list() -> Element {
     column()
@@ -90,6 +90,23 @@ fn a_clipped_element_hides_what_is_outside_and_never_scrolls() {
     app.settle();
     assert!(app.scene().hit_test(50.0, 20.0).is_none());
     assert_eq!(quad_at(app.scene(), 50.0, 35.0).1.fill, RED);
+}
+
+#[test]
+fn an_element_clips_each_corner_as_round_as_it_is() {
+    let app = Headless::new(100.0, 100.0, 2.0, || {
+        let card = column().clip().size(80.0, 60.0).radius(20.0);
+        let card = card.corner_radius(Corners::TOP_RIGHT, 0.0);
+        let card = card.corner_radius(Corners::BOTTOM_RIGHT, 6.0);
+        column().child(card.child(row().fill().background(RED)))
+    });
+    let is_red = |x: f32, y: f32| app.scene().hit_test(x, y).is_some();
+    let along = [2.0, 4.0, 8.0];
+    let left = along.map(|by| [is_red(by, by), is_red(by, 60.0 - by)]);
+    assert_eq!(left, [[false; 2], [false; 2], [true; 2]]);
+    let right = along.map(|by| [is_red(80.0 - by, by), is_red(80.0 - by, 60.0 - by)]);
+    assert_eq!(right, [[true; 2]; 3]);
+    assert!(!is_red(79.0, 59.0) && is_red(79.5, 0.5));
 }
 
 #[test]

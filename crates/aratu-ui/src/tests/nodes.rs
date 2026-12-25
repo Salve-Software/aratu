@@ -16,8 +16,8 @@ use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::memory::nodes_in_use;
 use crate::host::{flush, testing};
 use crate::{
-    Element, Headless, ImageSource, NativeView, Node, column, effect, element_ref, image, list,
-    memo, mount, native, on_cleanup, row, scroll, show, signal, text, text_input,
+    Corners, Element, Headless, ImageSource, NativeView, Node, column, effect, element_ref, image,
+    list, memo, mount, native, on_cleanup, row, scroll, show, signal, text, text_input,
 };
 
 const VIEW: (f32, f32) = (400.0, 800.0);
@@ -356,6 +356,28 @@ fn a_picture_and_a_hosted_view_are_rounded_late() {
         pictures.chain(layer.native_view().map(|view| view.style.radii().largest()))
     });
     assert_eq!(radii.collect::<Vec<_>>(), [6.0, 7.0]);
+}
+
+#[test]
+fn a_corner_is_rounded_by_hand_apart_from_the_others() {
+    let (mut app, all) = screen();
+    let bubble = Node::new(
+        row()
+            .size(60.0, 40.0)
+            .background(RED)
+            .corners(Corners::LEFT),
+    );
+    all.append(bubble);
+    let mut radii = |change: &dyn Fn()| {
+        change();
+        app.settle();
+        quad_at(app.scene(), 30.0, 20.0).1.radii().to_array()
+    };
+    let bottom = Corners::BOTTOM;
+    assert_eq!(radii(&|| bubble.set_radius(9.0)), [9.0, 0.0, 9.0, 0.0]);
+    let other = radii(&|| bubble.set_corner_radius(bottom, 3.0));
+    assert_eq!(other, [9.0, 0.0, 3.0, 3.0]);
+    assert_eq!(radii(&|| bubble.set_radius(5.0)), [5.0, 0.0, 5.0, 5.0]);
 }
 
 #[test]
