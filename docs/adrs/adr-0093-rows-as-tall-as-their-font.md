@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -35,6 +35,11 @@ between rows is left out, as UIKit and Android do.
 **All rows of a text are as tall, and their letters stand at the same place in them.** Both come
 from the fonts asked for and not from the letters of the row, so that a row does not move as it is
 typed in.
+
+**The room that a `line_height` adds is around the letters**, as on Android and on the web. UIKit
+puts it all above them, and so does `line_align(TextAlign::End)`. In an element that is taller than
+its rows they start at the top, as in a `TextView`. `text_align_vertical` puts them in the middle,
+as in a `UILabel`, or at the end.
 
 `display_scale()` tells an app how many pixels a point has, for what it wants to round by itself.
 
