@@ -11,7 +11,8 @@ use std::time::Instant;
 
 use aratu_scene::{Image, ImageStyle, Rect, Scene};
 
-use super::{BLUE, GREEN, RED, marks, quad_at};
+use super::marks::marks;
+use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::memory::nodes_in_use;
 use crate::host::{flush, testing};
 use crate::{
@@ -284,8 +285,8 @@ fn a_selection_goes_along_with_its_text() {
     app.settle();
     app.hold("the crab goes");
     let seen = |app: &Headless| {
-        let marks = marks(app.scene(), true).0.into_iter();
-        let mut marks: Vec<_> = marks.map(|mark| mark[..6].to_vec()).collect();
+        let marks = marks(app.scene(), true).into_iter();
+        let mut marks: Vec<_> = marks.map(|mark| mark.look[..6].to_vec()).collect();
         marks.sort_unstable();
         (app.selected(), marks)
     };
@@ -575,7 +576,7 @@ fn what_goes_into_a_hidden_element_goes_out_of_sight() {
         app.settle();
         let is_in_sight = side == Some(400.0);
         assert_eq!(app.read().len(), usize::from(is_in_sight), "{when}, read");
-        let boxes = marks(app.scene(), false).0;
+        let boxes = marks(app.scene(), false);
         assert_eq!(boxes.is_empty(), !is_in_sight, "{when}, shown");
     };
     place.append(content);

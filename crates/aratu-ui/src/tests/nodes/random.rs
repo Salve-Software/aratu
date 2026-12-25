@@ -12,13 +12,14 @@ use aratu_scene::{Rect, Scene};
 
 use self::plan::{Kind, Look, Plan, Stance};
 use self::steps::{Live, Random, Step};
-use super::super::{marks, seeds, topmost};
+use super::super::marks::{Look as Mark, marks, topmost};
+use super::super::seeds;
 use super::{VIEW, flush};
 use crate::host::memory::nodes_in_use;
 use crate::host::{look_ahead, testing};
 use crate::{Node, animation, element_ref, mount};
 
-type Marks = Vec<[i64; 11]>;
+type Marks = Vec<Mark>;
 
 // Mounts plans in a thread of its own, since an app lives in one.
 struct Reference {
@@ -60,18 +61,17 @@ fn is_at_an_edge([x, y, w, h]: &[i64; 4], at: [i64; 2]) -> bool {
 
 // Without the boxes that show nothing.
 fn seen_marks(scene: &Scene) -> [Marks; 2] {
-    let (marks, parts) = marks(scene, true);
-    let is_seen =
-        |[kind, _, _, _, _, fill, _, _, line, ..]: &[i64; 11]| (*kind, *fill, *line) != (0, 0, 0);
-    let seen = marks
-        .into_iter()
-        .zip(parts)
-        .filter(|(mark, _)| is_seen(mark));
-    let (mut marks, parts): (Vec<_>, Vec<_>) = seen.unzip();
-    let mut on_top = topmost(&marks, &parts);
-    on_top.retain(|[_, x, y, ..]| !parts.iter().any(|part| is_at_an_edge(part, [*x, *y])));
-    marks.sort_unstable();
-    [marks, on_top]
+    let mut marks = marks(scene, true);
+    marks.retain(|mark| {
+        let [kind, _, _, _, _, fill, _, _, line, ..] = mark.look;
+        (kind, fill, line) != (0, 0, 0)
+    });
+    let mut on_top = topmost(&marks);
+    let is_at_an_edge = |at: [i64; 2]| marks.iter().any(|mark| is_at_an_edge(&mark.part, at));
+    on_top.retain(|[_, x, y, ..]| !is_at_an_edge([*x, *y]));
+    let mut looks: Marks = marks.iter().map(|mark| mark.look).collect();
+    looks.sort_unstable();
+    [looks, on_top]
 }
 
 fn compare(what: &str, here: &Marks, anew: &Marks) -> Result<(), String> {

@@ -9,7 +9,8 @@ use aratu_shell::{Key, Modifiers};
 
 use self::pad::Painted;
 use self::screen::{Item, Live, Page, say, screen};
-use super::{seeds, shown};
+use super::marks::shown;
+use super::seeds;
 use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
 use crate::{Signal, Spring, animation, batch, fling, mount, signal, spring};
 

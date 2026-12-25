@@ -1,0 +1,140 @@
+//! What a scene shows, as numbers that are the same for two that look alike.
+
+use aratu_scene::{Atlas, Clip, Corners, QuadKind, Rect, RoundCorner, Scene};
+
+pub(super) type Look = [i64; 11];
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Mark {
+    pub(super) look: Look,
+    pub(super) part: [i64; 4],
+}
+
+pub(super) fn shown(scene: &Scene) -> Vec<Look> {
+    let marks = marks(scene, false);
+    let on_top = topmost(&marks);
+    let mut looks: Vec<_> = marks.into_iter().map(|mark| mark.look).collect();
+    looks.extend(on_top);
+    looks.sort_unstable();
+    looks
+}
+
+fn round(value: f32) -> i64 {
+    (f64::from(value) * 32.0).round() as i64
+}
+
+fn folded(sum: i64, side: i64) -> i64 {
+    sum.wrapping_mul(1_000_003).wrapping_add(side)
+}
+
+// A corner that the window cuts too, along with two boxes, is that of any of the two.
+fn is_round_in(window: Rect, round: &RoundCorner) -> bool {
+    let RoundCorner {
+        corner,
+        center: [x, y],
+        radius,
+    } = *round;
+    let end = |side: f32, is_after: bool| {
+        if is_after {
+            side + radius
+        } else {
+            side - radius
+        }
+    };
+    let x = end(x, Corners::RIGHT.contains(corner));
+    let y = end(y, Corners::BOTTOM.contains(corner));
+    let is_within = |at: f32, end: f32| (-0.1..=end + 0.1).contains(&at);
+    is_within(x, window.w) && is_within(y, window.h)
+}
+
+// Without what scrolls and is turned: its clip is the box around it, and what is out of sight of the
+// element but not of that box may be drawn or not. A picture of a canvas may be larger than its ink.
+// The window is no clip, for what is out of it may be drawn or not too.
+pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
+    let mut marks = Vec::new();
+    let (width, height, _) = crate::host::testing::view();
+    let window = Rect::new(0.0, 0.0, width, height);
+    let is_cut = |clip: &Clip| clip.is_round() || clip.rect.union(window) != clip.rect;
+    for id in scene.order() {
+        let layer = &scene[*id];
+        let place = layer.placement();
+        let own_clip = place.clip.filter(is_cut);
+        let own_clip = own_clip.map(|clip| clip.within(&Clip::from(window)));
+        let is_cut_loosely = own_clip.is_some() && place.transform.matrix[1] != 0.0;
+        let mut mark = |rect: Rect, kind: i64, style: [f32; 4]| {
+            if rect.w <= 0.0 || rect.h <= 0.0 || place.opacity <= 0.0 {
+                return;
+            }
+            let [x, y] = place.offset;
+            let own = rect.at(rect.x + x, rect.y + y);
+            let there = place.transform.bounds(own);
+            let nowhere_cut = Clip::from(Rect::new(-1e6, -1e6, 2e6, 2e6));
+            let whole = own_clip.unwrap_or(nowhere_cut);
+            let clip = whole.rect;
+            let in_sight = place.transform.bounds_before(clip);
+            let is_seen = in_sight.is_some_and(|sight| sight.intersection(own).is_some());
+            let part = (window.intersection(there)).and_then(|there| there.intersection(clip));
+            let Some(part) = part.filter(|_| is_seen && !is_cut_loosely) else {
+                return;
+            };
+            let [a, b, c, d] = style.map(round);
+            let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
+            let round_corners = whole.round_corners().filter(|it| is_round_in(window, it));
+            let sides = round_corners.flat_map(|it| [f32::from(it.corner.bits()), it.radius]);
+            let sides = [clip.x, clip.y, clip.w, clip.h].into_iter().chain(sides);
+            let cut = sides.map(round).fold(0, folded);
+            marks.push(Mark {
+                look: [kind, x, y, w, h, a, b, c, d, round(place.opacity), cut],
+                part: [part.x, part.y, part.w, part.h].map(round),
+            });
+        };
+        for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
+            let color = u32::from_le_bytes(style.fill.0) as f32;
+            let other = u32::from_le_bytes(style.border_color.0) as f32;
+            let round = style.corner_radius() + f32::from(style.rounded().bits()) / 32.0;
+            let extent = match style.kind() {
+                QuadKind::Box => style.border_width(),
+                QuadKind::Gradient { radians } => 1_000.0 + radians,
+                QuadKind::Shadow { blur } => 2_000.0 + blur,
+            };
+            mark(*rect, 0, [color, other, round, extent]);
+        }
+        let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
+        for (rect, style) in pictures.filter(|_| has_pictures) {
+            mark(*rect, 3, [style.corner_radius(), 0.0, 0.0, 0.0]);
+        }
+        for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
+            let color = u32::from_le_bytes(style.color.0) as f32;
+            let ink = ink(&scene.atlas, style.atlas) as f32;
+            mark(*rect, 1, [color, ink, 0.0, 0.0]);
+        }
+        if let Some(view) = layer.native_view() {
+            mark(view.rect, 2, [view.style.corner_radius(), 0.0, 0.0, 0.0]);
+        }
+    }
+    marks
+}
+
+pub(super) fn topmost(marks: &[Mark]) -> Vec<Look> {
+    let at = |[x, y]: [i64; 2]| {
+        let is_on_top = |mark: &&Mark| {
+            let ([kind, .., fill, _, _, _, _, _], [left, top, w, h]) = (mark.look, mark.part);
+            let holds = (left..left + w).contains(&x) && (top..top + h).contains(&y);
+            holds && (kind != 0 || fill != 0)
+        };
+        let [kind, _, _, _, _, fill, look, corners, ..] = marks.iter().rfind(is_on_top)?.look;
+        let is_letter = kind == 1;
+        let look = if is_letter { 0 } else { look };
+        Some([100 + kind, x, y, fill, look, corners, 0, 0, 0, 0, 0])
+    };
+    let down = (0..40).map(|row| 340 * row + 100);
+    let points = down.flat_map(|y| (0..26).map(move |column| [320 * column + 100, y]));
+    points.filter_map(at).collect()
+}
+
+fn ink(atlas: &Atlas, region: [u16; 4]) -> u16 {
+    let texels = atlas.texels().rows(region.into()).flatten();
+    texels.fold(0, |sum: u16, texel| {
+        sum.rotate_left(3).wrapping_add(u16::from(*texel))
+    })
+}

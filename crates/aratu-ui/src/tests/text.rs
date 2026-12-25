@@ -3,7 +3,7 @@ mod timings;
 
 use aratu_scene::{Rect, Scene};
 
-use super::shown;
+use super::marks::shown;
 use crate::host::{environment, flush, mounting};
 use crate::{Headless, Rgba, TextAlign, column, row, scroll, signal, text};
 

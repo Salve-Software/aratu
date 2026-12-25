@@ -2,7 +2,8 @@ use std::time::Instant;
 
 use aratu_scene::{Image, Scene};
 
-use super::{BLUE, GREEN, RED, marks};
+use super::marks::marks;
+use super::{BLUE, GREEN, RED};
 use crate::host::memory::memory_use;
 use crate::host::{environment, flush, testing};
 use crate::{
