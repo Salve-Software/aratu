@@ -62,6 +62,18 @@ impl Space {
         }
     }
 
+    pub(crate) fn with_room_around(lead: &Placement, enlarged: f32, view: &View<'_>) -> Self {
+        let around = Self::around(lead, view.scale());
+        let room = |side: u32| (side as f32 * (1.0 - 1.0 / enlarged) / 2.0).round();
+        let [beside, above] = view.window.size().map(room);
+        let [x, y] = around.leader_at.map(|side| side / enlarged);
+        Self {
+            matrix: around.matrix.map(|part| part / enlarged),
+            leader_at: [x + beside, y + above],
+            ..around
+        }
+    }
+
     fn from_corner(lead: &Placement, bounds: Rect, view: &View<'_>) -> Self {
         let around = Self::around(lead, view.scale());
         let corner = view.reached(bounds, lead).origin();
@@ -69,6 +81,14 @@ impl Space {
             leader_at: [0, 1].map(|axis| around.leader_at[axis] - corner[axis] as f32),
             is_from_corner: true,
             ..around
+        }
+    }
+
+    pub(crate) fn of_member(&self, there: &Placement, scale: f32) -> Self {
+        Self {
+            matrix: there.transform.matrix,
+            leader_at: there.transform.translate.map(|side| side * scale),
+            ..*self
         }
     }
 
@@ -88,14 +108,18 @@ impl Space {
         self.leader_at = [at[0] - moved[0], at[1] - moved[1]];
     }
 
-    pub(crate) fn make_room_for(&mut self, lead: &Placement, bounds: Rect, view: &View<'_>) {
+    pub(crate) fn has_room_for(&self, lead: &Placement) -> bool {
         let size = |matrix: [f32; 4]| matrix[0].max(matrix[3]);
-        if !self.is_from_corner || size(lead.transform.matrix) > size(self.matrix) {
+        size(lead.transform.matrix) <= size(self.matrix)
+    }
+
+    pub(crate) fn make_room_for(&mut self, lead: &Placement, bounds: Rect, view: &View<'_>) {
+        if !self.is_from_corner || !self.has_room_for(lead) {
             *self = Self::from_corner(lead, bounds, view);
         }
     }
 
-    fn growth(&self, lead: &Placement) -> [f32; 2] {
+    pub(crate) fn growth(&self, lead: &Placement) -> [f32; 2] {
         growth_between(self.matrix, lead.transform.matrix)
     }
 

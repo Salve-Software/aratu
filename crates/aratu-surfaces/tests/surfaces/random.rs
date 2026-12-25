@@ -13,6 +13,7 @@ use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, add_soft_ends, row};
 
 const ROWS_MADE: u32 = 14;
 const SIZES: [f32; 4] = [0.4, 1.0, 1.0, 1.6];
+const STEPS_BY_HAND: [f32; 7] = [0.97, 0.98, 0.99, 1.01, 1.02, 0.7, 1.4];
 const WHOLE_IN_EVERY_SIZE: f32 = 5.0;
 const CARD: Rect = Rect::new(20.0, HEADER, 280.0, 110.0);
 const BETWEEN_CARDS: f32 = 560.0;
@@ -52,6 +53,7 @@ struct App {
     aside: f32,
     thumb: LayerId,
     cover: [LayerId; 2],
+    size_of_cover: f32,
     dot: LayerId,
     panel: (LayerId, [QuadId; 3]),
 }
@@ -160,6 +162,7 @@ impl App {
             aside: 0.0,
             thumb,
             cover: [cover, on_cover],
+            size_of_cover: 1.0,
             dot,
             panel: (panel, parts),
         };
@@ -244,7 +247,7 @@ impl App {
     fn move_cover_by_whole_pixels(&mut self, random: &mut Random) {
         let from = self.window.scene[self.cover[0]].placement();
         let to = Placement {
-            offset: [random.below(5) as f32 * 80.0, 0.0],
+            offset: [random.below(5) as f32 * 80.0 / self.size_of_cover, 0.0],
             opacity: random.below(5) as f32 / 4.0,
             ..from
         };
@@ -264,6 +267,30 @@ impl App {
             } else {
                 self.window.scene.play_track(layer, track.clone());
             }
+        }
+    }
+
+    // As two fingers do, a few frames in a row.
+    fn scale_cover_by_hand(&mut self, random: &mut Random) {
+        let by = STEPS_BY_HAND[random.below(7) as usize];
+        for _ in 0..=random.below(5) {
+            let is_back = random.below(9) == 0;
+            let size = if is_back {
+                1.0
+            } else {
+                self.size_of_cover * by
+            };
+            self.size_of_cover = size.clamp(0.4, 2.6);
+            for layer in self.cover {
+                let place = self.window.scene[layer].placement();
+                self.window.scene[layer].place(Placement {
+                    offset: [0.0, 0.0],
+                    transform: Transform::around([160.0, 200.0], self.size_of_cover, 0.0),
+                    opacity: place.opacity.max(0.5),
+                    ..place
+                });
+            }
+            self.window.frame();
         }
     }
 
@@ -316,7 +343,8 @@ impl App {
 
     fn act(&mut self, random: &mut Random) {
         let scene = &mut self.window.scene;
-        match random.below(20) {
+        match random.below(22) {
+            20 | 21 => self.scale_cover_by_hand(random),
             18 | 19 => self.mask([(); 2].map(|()| random.below(2) == 0)),
             0..5 => {
                 let by = random.below(220) as f32 - 70.0;
@@ -355,8 +383,7 @@ impl App {
             }
             _ => {
                 self.window.frame();
-                self.window.tree.rest().unwrap();
-                self.window.expect_the_scene_unless_scaled();
+                self.window.rest_as_the_shell_does();
             }
         }
     }

@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 
 use aratu_raster::{Area, Content, areas_cut_by};
-use aratu_scene::{LayerId, Placement, Rgba};
+use aratu_scene::{Clip, LayerId, Placement, Rgba};
 
 use crate::arrangement::masked::Cover;
 use crate::arrangement::{Arrangement, Lead, Span};
@@ -12,6 +12,8 @@ use crate::changes::{Changes, Damage};
 use crate::compositor::{Compositor, GroupPlace};
 use crate::tiles::Tile;
 use crate::view::View;
+
+const SAME_CORNER: f32 = 0.125;
 
 type Member = (u32, Placement);
 
@@ -41,6 +43,17 @@ fn cells_in(area: &Area, [width, height]: [i32; 2]) -> impl Iterator<Item = Area
         .map(move |(x, y)| Area {
             across: x * width..(x + 1) * width,
             down: y * height..(y + 1) * height,
+        })
+}
+
+fn cut_alike(one: &Clip, other: &Clip, scale: f32) -> bool {
+    let [one, other] = [one, other].map(|clip| clip.in_pixels(scale));
+    let is_same = |one: f32, other: f32| (one - other).abs() < SAME_CORNER;
+    one.rect == other.rect
+        && one.corners() == other.corners()
+        && (one.round_corners().zip(other.round_corners())).all(|(one, other)| {
+            let ([x, y], [other_x, other_y]) = (one.center, other.center);
+            is_same(one.radius, other.radius) && is_same(x, other_x) && is_same(y, other_y)
         })
 }
 
@@ -96,6 +109,17 @@ impl<C: Compositor> Group<C> {
         let has_content = !self.content.within(&cell).is_empty();
         if has_content && !self.tiles.iter().any(|tile| tile.cell == cell) {
             self.tiles.push(Tile::new(cell));
+        }
+    }
+
+    // In a group that is shown in another size, the same corners come out a little other in each
+    // frame.
+    pub(crate) fn keep_corners(&self, members: &mut [Member], scale: f32) {
+        for ((known, before), (index, now)) in self.members.iter().zip(members) {
+            let clips = before.clip.zip(now.clip).filter(|_| known == index);
+            if clips.is_some_and(|(before, now)| cut_alike(&before, &now, scale)) {
+                now.clip = before.clip;
+            }
         }
     }
 

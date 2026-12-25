@@ -59,6 +59,17 @@ impl Window {
         }
     }
 
+    pub(crate) fn rest_as_the_shell_does(&mut self) {
+        if let Some(at) = self.tree.sharpens_at() {
+            self.tree.sharpen(at).unwrap();
+        }
+        self.tree.rest().unwrap();
+        let mut layers = self.scene.layers().iter();
+        if layers.all(|layer| layer.placements_from(self.now).len() == 1) {
+            self.expect_the_scene();
+        }
+    }
+
     fn is_scaling(&self) -> bool {
         let mut layers = self.scene.layers().iter();
         let is_scaled = |layer: &Layer| {
@@ -107,10 +118,13 @@ impl Window {
             area: Area::new([0, 0], [WIDTH, HEIGHT]),
         };
         raster.draw_parts([(&mut expected, &whole)]);
+        let mut layers = self.scene.layers().iter();
+        let is_between_pixels = |layer: &Layer| !layer.placement().transform.is_identity();
+        let rounding = 3 + u8::from(layers.any(is_between_pixels));
         let shown = self.tree.compositor().picture([WIDTH, HEIGHT]);
         let expected = expected.as_bytes().chunks_exact(4);
         for (at, (shown, expected)) in shown.chunks_exact(4).zip(expected).enumerate() {
-            let is_same = shown.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 3);
+            let is_same = (shown.iter().zip(expected)).all(|(a, b)| a.abs_diff(*b) <= rounding);
             let (x, y) = (at % WIDTH as usize, at / WIDTH as usize);
             assert!(is_same, "{shown:?} for {expected:?} at ({x}, {y})");
         }

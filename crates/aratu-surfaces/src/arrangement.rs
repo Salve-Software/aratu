@@ -3,6 +3,7 @@
 pub(crate) mod masked;
 
 use std::ops::Range;
+use std::time::Instant;
 
 use aratu_raster::Area;
 use aratu_scene::{LayerId, Placement, Rect};
@@ -10,6 +11,7 @@ use aratu_scene::{LayerId, Placement, Rect};
 use crate::changes::Changes;
 use crate::compositor::GroupPlace;
 use crate::motion::{Extent, Motion};
+use crate::scaled::ScaledByApp;
 use crate::space::{ClipOfLeader, Space};
 use crate::view::{View, pixels_of};
 use masked::Cover;
@@ -183,6 +185,12 @@ impl Arrangement {
         (self.motions.iter_mut().chain(scrolls)).for_each(Motion::settle);
     }
 
+    pub(crate) fn sharpens_at(&self) -> Option<Instant> {
+        let leaders = self.groups.iter().filter_map(|group| group.lead.leader());
+        let scaled = leaders.filter_map(|leader| self.motion_of(leader).shown_in_another_size());
+        scaled.map(ScaledByApp::sharpens_at).min()
+    }
+
     pub(crate) fn has_settled(&self) -> bool {
         !self.motions.iter().any(Motion::may_settle)
     }
@@ -279,10 +287,11 @@ impl Arrangement {
     }
 
     fn join_last_group(&mut self, index: u32, fade: Fade, view: &View<'_>) {
-        let leader = self.last_leader().map(|leader| self.motion_of(leader));
-        let (mut lead, space) = leader.map_or_else(
-            || (Placement::default(), Space::default()),
-            |motion| (motion.place, motion.space),
+        let leader = self.last_leader();
+        let motion = leader.map(|leader| self.motion_of(leader));
+        let (mut lead, space, scaled) = motion.map_or_else(
+            || (Placement::default(), Space::default(), None),
+            |motion| (motion.place, motion.space, motion.scaled_by_app.clone()),
         );
         if fade == Fade::ByItself {
             lead.opacity = 1.0;
@@ -298,6 +307,10 @@ impl Arrangement {
             space.clip_beside(&clip, (&lead, of_leader), view.scale())
         });
         place.clip = clip;
+        if leader.is_some_and(|leader| leader != Leader::Layer(index)) {
+            let own = &mut self.motions[index as usize];
+            own.ride_in((&space, scaled), &place, view.scale());
+        }
         if let Some(bounds) = bounds.flatten() {
             group.content = group.content.around(&view.reached(bounds, &place));
         }

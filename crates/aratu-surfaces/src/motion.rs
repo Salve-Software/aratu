@@ -6,6 +6,7 @@ use std::ops::Range;
 use aratu_scene::{Clip, Placement, Rect, ScrollView};
 
 use crate::arrangement::Leader;
+use crate::scaled::ScaledByApp;
 use crate::space::{Space, differs_in_size_only, growth_between};
 use crate::view::{Ahead, View};
 
@@ -30,6 +31,7 @@ pub(crate) struct Motion {
     was_seen: bool,
     may_scale: bool,
     has_moved: bool,
+    pub(crate) scaled_by_app: Option<ScaledByApp>,
 }
 
 // What a layer or a scroll view has to show, in its own points.
@@ -71,7 +73,7 @@ fn is_inside(clip: Option<Clip>, of: Option<Clip>) -> bool {
     })
 }
 
-fn is_past(shown: &Range<i32>, whole: &Range<i32>) -> bool {
+pub(crate) fn is_past(shown: &Range<i32>, whole: &Range<i32>) -> bool {
     whole.start < shown.start - SCROLL_SLACK || whole.end > shown.end + SCROLL_SLACK
 }
 
@@ -135,10 +137,41 @@ impl Motion {
         view: &View<'_>,
     ) {
         self.is_seen = true;
-        (self.ahead, self.bounds, self.scrolls) = (ahead, extent.bounds, extent.scrolls);
+        let was_on_a_track = std::mem::replace(&mut self.ahead, ahead).is_some();
+        (self.bounds, self.scrolls) = (extent.bounds, extent.scrolls);
         self.go_on(place, extent, view.can_scale);
+        let is_on_a_track = was_on_a_track || ahead.is_some();
+        if self.moves && self.may_scale && !is_on_a_track {
+            self.note_scale(view);
+        }
         let end = ahead.map_or(*place, |[.., end]| end);
         self.choose_space(&end, extent.bounds, view);
+    }
+
+    fn note_scale(&mut self, view: &View<'_>) {
+        if has_same_shape(&self.place, &self.before) {
+            return;
+        }
+        if let Some(scaled) = &mut self.scaled_by_app {
+            scaled.go_on(view.now);
+        } else {
+            let new = ScaledByApp::new(&self.space, &self.before, self.bounds, view);
+            self.scaled_by_app = Some(new);
+        }
+    }
+
+    pub(crate) fn ride_in(
+        &mut self,
+        (space, scaled): (&Space, Option<ScaledByApp>),
+        there: &Placement,
+        scale: f32,
+    ) {
+        (self.space, self.scaled_by_app) = (space.of_member(there, scale), scaled);
+    }
+
+    pub(crate) fn shown_in_another_size(&self) -> Option<&ScaledByApp> {
+        let is_scaled = self.ahead.is_none() && !self.space.has_size_of(&self.place);
+        self.scaled_by_app.as_ref().filter(|_| is_scaled)
     }
 
     fn choose_space(&mut self, end: &Placement, bounds: Rect, view: &View<'_>) {
@@ -148,14 +181,26 @@ impl Motion {
             if !self.was_seen {
                 self.space = Space::default();
             }
-            return self.space.make_room_for(larger, bounds, view);
+            let is_drawn = self.was_seen && self.leads && self.space.has_room_for(larger);
+            if !is_drawn {
+                self.space.make_room_for(larger, bounds, view);
+            }
+            return;
         }
+        let scaled = self.shown_in_another_size();
+        let is_still = scaled.is_some_and(|scaled| scaled.is_still(view.now));
         if !self.was_seen {
             self.space = Space::around(end, view.scale());
-        } else if !self.moves {
+        } else if !self.moves || is_still {
             self.space = Space::around(now, view.scale());
         } else if !self.may_scale || now.transform.is_identity() {
             self.space.take_size_of(now, view.scale());
+        } else if let Some(scaled) = &mut self.scaled_by_app {
+            let step = [&self.before, now];
+            self.space = scaled.space_for(self.space, (step, bounds), view);
+        }
+        if !self.moves || now.transform.is_identity() || is_still {
+            self.scaled_by_app = None;
         }
         if !self.has_moved && self.space.has_size_of(now) {
             self.space.move_whole_pixels_from(now, view.scale());
@@ -174,8 +219,7 @@ impl Motion {
         let starts = is_leaving || has_moved && lasts && !is_drawn_again;
         let goes_on = self.moves && self.was_seen;
         let others = || ahead().chain([&self.before]);
-        let may_scale = can_scale && (self.ahead.is_some() || self.moves);
-        self.may_scale = may_scale && others().all(|other| differs_in_size_only(place, other));
+        self.may_scale = can_scale && others().all(|other| differs_in_size_only(place, other));
         let keeps_shape = self.may_scale || others().all(|other| has_same_shape(place, other));
         self.moves = self.is_scroller() || keeps_shape && (fades_in || starts || goes_on);
         self.has_moved = has_moved;

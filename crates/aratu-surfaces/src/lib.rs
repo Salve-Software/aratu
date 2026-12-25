@@ -9,6 +9,7 @@ mod compositor;
 mod errand;
 mod group;
 mod motion;
+mod scaled;
 mod space;
 mod tiles;
 mod tree;

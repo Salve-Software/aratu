@@ -10,7 +10,7 @@ use aratu_scene::Rgba;
 
 use ahead::TILES_AHEAD;
 
-use crate::arrangement::Arrangement;
+use crate::arrangement::{Arrangement, Span};
 use crate::backdrop::Backdrop;
 use crate::buffers::SpareBuffers;
 use crate::changes::{Changes, Damage};
@@ -194,6 +194,7 @@ impl<C: Compositor> SurfaceTree<C> {
             raster: &self.raster,
             window,
             near,
+            now: self.now,
             next_frame_at: self.now + NEXT_FRAME,
             soon: self.now + SOON,
             can_scale: self.compositor.can_scale(),
@@ -207,7 +208,14 @@ impl<C: Compositor> SurfaceTree<C> {
             let context = (&view, &self.arrangement);
             self.groups = regroup(before, context, compositor, &mut self.spare);
         }
-        for (group, span) in self.groups.iter_mut().zip(spans) {
+        let is_scaled = |span: &Span| span.place.scale != [1.0; 2];
+        let (spans, members) = (&self.arrangement.groups, &mut self.arrangement.members);
+        for (group, span) in self.groups.iter().zip(spans) {
+            if is_scaled(span) {
+                group.keep_corners(&mut members[span.members.clone()], view.scale());
+            }
+        }
+        for (group, span) in self.groups.iter_mut().zip(&self.arrangement.groups) {
             group.update(
                 (&view, &self.arrangement),
                 (span, &self.changes),
@@ -287,6 +295,20 @@ impl<C: Compositor> SurfaceTree<C> {
         }
         drop(parts);
         Ok((pixels, began.elapsed()))
+    }
+
+    /// Returns when something that the app no longer scales is to be drawn in its own size.
+    pub fn sharpens_at(&self) -> Option<Instant> {
+        self.arrangement.sharpens_at()
+    }
+
+    /// Draws in its own size what the app no longer scales, if it is time.
+    pub fn sharpen(&mut self, now: Instant) -> Result<FrameWork, C::Error> {
+        self.now = now;
+        self.changes.clear();
+        let work = self.draw_scene()?;
+        self.show()?;
+        Ok(work)
     }
 
     /// Frees the buffers that only frames in a row need, except where the next change is likely, and
