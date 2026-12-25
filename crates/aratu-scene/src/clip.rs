@@ -200,6 +200,15 @@ impl Clip {
         }
     }
 
+    /// Returns it in pixels, with each side between two of them.
+    pub fn in_pixels(&self, scale: f32) -> Self {
+        let edge = |side: f32| (side * scale).round();
+        let Rect { x, y, w, h } = self.rect;
+        let (left, top) = (edge(x), edge(y));
+        let rect = Rect::new(left, top, edge(x + w) - left, edge(y + h) - top);
+        self.over(rect, scale)
+    }
+
     pub(crate) fn between(&self, next: &Self, part: f32) -> Self {
         let mix = |from: f32, to: f32| from + (to - from) * part;
         let (from, to) = (self.rect, next.rect);
@@ -218,15 +227,14 @@ impl Clip {
 }
 
 impl RoundCorner {
-    /// Returns how far a point is past the arc; zero or less when it is not cut.
+    /// Returns how far a point is past the arc, which is less than zero when it is not cut.
     pub fn past(&self, [x, y]: [f32; 2]) -> f32 {
-        let toward =
-            |from: f32, to: f32, is_after: bool| if is_after { to - from } else { from - to };
+        let toward = |from: f32, to: f32, is_after: bool| {
+            let away = if is_after { to - from } else { from - to };
+            away.max(0.0)
+        };
         let across = toward(self.center[0], x, Corners::RIGHT.contains(self.corner));
         let down = toward(self.center[1], y, Corners::BOTTOM.contains(self.corner));
-        if across <= 0.0 || down <= 0.0 {
-            return 0.0;
-        }
         across.hypot(down) - self.radius
     }
 

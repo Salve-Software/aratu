@@ -48,4 +48,5 @@ impl TestBackend for RasterStage {
 conformance_tests!(RasterStage);
 conformance_tests!(glyphs RasterStage);
 conformance_tests!(images RasterStage);
+conformance_tests!(clips RasterStage);
 conformance_tests!(holes RasterStage);

@@ -2,6 +2,7 @@
 
 pub mod blends;
 pub mod boxes;
+pub mod clips;
 pub mod glyphs;
 pub mod holes;
 pub mod layers;
@@ -178,6 +179,17 @@ macro_rules! conformance_tests {
             random_changes_look_as_if_drawn_anew
         );
     };
+    (clips $stage:ty) => {
+        $crate::conformance_tests!(@cases $stage, clips;
+            a_round_clip_cuts_as_a_round_box_ends
+            a_corner_in_part_out_of_sight_is_cut_where_it_was
+            a_round_clip_cuts_boxes_of_every_kind
+            what_is_cut_and_fades_shows_what_is_below
+            a_round_clip_goes_along_the_track_of_its_layer
+            a_round_clip_cuts_pictures
+            a_round_clip_cuts_glyphs
+        );
+    };
     (looks $stage:ty) => {
         $crate::conformance_tests!(@cases $stage, boxes;
             what_is_hidden_or_out_of_sight_costs_no_draw_call
@@ -188,6 +200,9 @@ macro_rules! conformance_tests {
             a_native_view_shows_through_a_hole_as_round_as_its_box
             what_is_over_a_native_view_covers_its_hole
             a_hole_fades_moves_and_is_cut_with_its_layer
+        );
+        $crate::conformance_tests!(@cases $stage, clips;
+            a_hole_is_cut_along_a_round_clip
         );
     };
     (@cases $stage:ty, $about:ident; $($case:ident)*) => {

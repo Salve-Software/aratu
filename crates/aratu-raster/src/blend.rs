@@ -108,6 +108,11 @@ pub(crate) fn put(pixel: &mut u32, color: Color, coverage: f32) {
     *pixel = pack(blended);
 }
 
+pub(crate) fn mixed(from: u32, to: u32, part: f32) -> u32 {
+    let part = (part * 255.0).round() as u32;
+    scaled(from, 255 - part) + scaled(to, part)
+}
+
 pub(crate) fn erase(pixel: &mut u32, coverage: f32) {
     *pixel = pack(unpacked(*pixel).map(|channel| channel * (1.0 - coverage)));
 }

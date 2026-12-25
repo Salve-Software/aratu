@@ -107,3 +107,4 @@ impl TestBackend for PartStage {
 conformance_tests!(PartStage);
 conformance_tests!(glyphs PartStage);
 conformance_tests!(images PartStage);
+conformance_tests!(clips PartStage);

@@ -1,10 +1,11 @@
 //! Some layers of a scene: drawn into a surface, or looked at without drawing.
 
-use aratu_scene::{Placement, QuadKind, QuadStyle, Rect, Rgba};
+use aratu_scene::{Clip, Placement, QuadKind, QuadStyle, Rect, Rgba};
 
 use crate::blend::{pack, premultiplied};
 use crate::boxes;
 use crate::canvas::{Area, Canvas};
+use crate::corners::{Kept, areas_cut_by};
 use crate::mapping::Mapping;
 use crate::pen::Pen;
 use crate::raster::{Raster, is_empty, painted_by_box, painted_by_texture};
@@ -82,6 +83,11 @@ fn clip_of(place: &Placement, scale: f32, area: &Area) -> Option<Area> {
     (place.opacity > 0.0 && !clip.is_empty()).then_some(clip)
 }
 
+fn has_round_corner_in(place: &Placement, scale: f32, area: &Area) -> bool {
+    let clip = place.clip.filter(Clip::is_round);
+    clip.is_some_and(|clip| areas_cut_by(&clip, scale).any(|cut| !cut.within(area).is_empty()))
+}
+
 pub(crate) fn sight_through(clip: &Area, place: &Placement, scale: f32) -> Rect {
     let ([x, y], [width, height]) = (clip.origin(), clip.size());
     let [x, y] = [x, y].map(|side| (side as f32 - 1.0) / scale);
@@ -124,6 +130,7 @@ impl Raster {
             let Some(clip) = clip_of(place, scale, area).filter(|_| !is_empty(layer)) else {
                 continue;
             };
+            let is_cut_round = has_round_corner_in(place, scale, &clip);
             let mapping = Mapping::new(place, scale, [0, 0]);
             let sight = sight_through(&clip, place, scale);
             let touched_by = |rect: Rect| mapping.area_touched(rect).within(&clip);
@@ -136,12 +143,17 @@ impl Raster {
                     };
                     let touched = touched_by(mapping.stretched(painted));
                     let color = is_one_color(style).then_some(style.fill);
-                    let hidden = boxes::pixels_hidden_by(rect, style, mapping).within(&clip);
+                    let hidden = if is_cut_round {
+                        Area::EMPTY
+                    } else {
+                        boxes::pixels_hidden_by(rect, style, mapping).within(&clip)
+                    };
                     if !touched.is_empty() && hidden.has(&touched) && hidden.has(&glance.painted) {
                         glance.start_at((at, slot), touched, color);
                         continue;
                     }
                     let is_alone = glance.painted.is_empty()
+                        && !is_cut_round
                         && boxes::pixels_filled_if_square(rect, style, mapping).has(&touched);
                     glance.add(&touched);
                     if is_alone {
@@ -233,16 +245,22 @@ impl Raster {
         };
         let layers = part.layers.iter().enumerate().skip(first_layer);
         for (at, (index, place)) in layers {
+            let Some(clip) = clip_of(place, pen.scale, &part.area) else {
+                continue;
+            };
             let (layer, plan) = (self.scene.layer(*index), &self.plans[*index as usize]);
             let from = if at == first_layer { first_slot } else { 0 };
+            let there = (part.corner, &clip);
+            let corners = Kept::from(&mut pen.canvas, place.clip, pen.scale, there);
             if let Some(area) = self.area_to_draw((*index, place), &part.area) {
                 pen.draw_layer((layer, plan), place, &area, from);
             }
             let hole = layer.native_view;
-            let hole = hole.filter(|view| self.holes.contains(&view.number));
-            let clip = clip_of(place, pen.scale, &part.area);
-            if let (Some(view), Some(clip)) = (hole, clip) {
+            if let Some(view) = hole.filter(|view| self.holes.contains(&view.number)) {
                 pen.cut_hole(&layer.quads, place, &clip, view.slot as usize);
+            }
+            if let Some(corners) = corners {
+                corners.put_back(&mut pen.canvas, part.corner);
             }
         }
     }

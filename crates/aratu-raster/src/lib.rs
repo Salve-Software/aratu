@@ -5,6 +5,7 @@ mod blend;
 mod boxes;
 mod canvas;
 mod changed;
+mod corners;
 mod mapping;
 mod part;
 mod pen;
@@ -14,5 +15,6 @@ mod shadows;
 mod textures;
 
 pub use canvas::{Area, Bitmap, Surface};
+pub use corners::areas_cut_by;
 pub use part::{Content, Part};
 pub use raster::Raster;
