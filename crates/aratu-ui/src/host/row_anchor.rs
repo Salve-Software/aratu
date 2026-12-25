@@ -61,7 +61,6 @@ impl Rows {
 
     fn take_anchor(&mut self, key: Option<u64>) -> bool {
         let Some(Anchor { row, at }) = self.anchor.asked else {
-            self.anchor = RowAnchor::default();
             return false;
         };
         let name = key.map_or(RowName::Index(row), RowName::Key);
@@ -86,9 +85,12 @@ impl Host {
         let Some(rows) = &mut self.panes[index].rows else {
             return;
         };
-        let is_none = anchor.is_none() && rows.anchor.asked.is_none();
-        rows.anchor.asked = anchor;
-        if !is_none && !self.lists.anchored.contains(&index) {
+        let Some(asked) = anchor else {
+            rows.anchor = RowAnchor::default();
+            return;
+        };
+        rows.anchor.asked = Some(asked);
+        if !self.lists.anchored.contains(&index) {
             self.lists.anchored.push(index);
             self.pending.scroll = true;
         }
@@ -173,7 +175,7 @@ pub(super) fn take_anchors() {
     for pane in with(|host| std::mem::take(&mut host.lists.anchored)) {
         let key = match with(|host| host.asked_row(pane)) {
             Asked::Row(keys, row) => keys.map(|keys| untrack(|| keys(row))),
-            Asked::Nothing => None,
+            Asked::Nothing => continue,
             Asked::Later => {
                 with(|host| host.lists.anchored.push(pane));
                 continue;

@@ -250,6 +250,19 @@ fn an_item_is_held_in_the_frame_that_changes_what_an_animation_does() {
 }
 
 #[test]
+fn a_list_goes_back_to_a_row_that_is_asked_for_again_after_none() {
+    let list = List::new(100, at(50, 0.0));
+    let mut app = list.open();
+    turn_wheel(&app, 300.0);
+    app.settle();
+    assert_eq!(top_of(&app, 50), None);
+    list.anchor.set(None);
+    list.anchor.set(Some(at(50, 0.0)));
+    app.settle();
+    assert_eq!(top_of(&app, 50), Some(0.0));
+}
+
+#[test]
 fn an_anchor_waits_for_its_row() {
     let list = List::new(0, at(30, 0.0));
     let mut app = list.open();
