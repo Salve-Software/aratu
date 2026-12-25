@@ -51,9 +51,9 @@ impl LayoutShift {
 
 impl MotionSpec {
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
-        let is_animated = self.layout_animation.is_some() || self.transition.is_some();
-        if is_animated || self.screen.is_some() || self.shared.is_some() {
-            return Err("what is animated by itself");
+        let is_shared = self.shared.is_some();
+        if is_shared || self.transition.is_some() || self.screen.is_some() {
+            return Err("a transition, a screen or a shared element");
         }
         Ok(Self {
             offset: copied(self.offset.as_ref())?,
@@ -61,6 +61,7 @@ impl MotionSpec {
             scale: copied(self.scale.as_ref())?,
             rotation: copied(self.rotation.as_ref())?,
             slide: copied(self.slide.as_ref())?,
+            layout_animation: self.layout_animation,
             ..Self::default()
         })
     }

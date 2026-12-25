@@ -6,8 +6,8 @@ use super::{BLUE, GREEN, RED, marks};
 use crate::host::memory::memory_use;
 use crate::host::{environment, flush, testing};
 use crate::{
-    Align, Corners, Element, Gradient, Headless, ImageSource, Insets, Node, Shadow, Template,
-    column, element_ref, image, list, mount, row, signal, text,
+    Align, Corners, Element, Gradient, Headless, ImageSource, Insets, Node, Shadow, Spring,
+    Template, column, element_ref, image, list, mount, row, signal, text,
 };
 
 const VIEW: (f32, f32) = (400.0, 800.0);
@@ -149,6 +149,24 @@ fn a_copy_has_letters_as_large_as_the_user_asks_by_then() {
     assert!(after > 1.5 * before);
     assert_eq!(described.frame().expect("it is there").h, after);
     environment::set_text_scale(1.0);
+}
+
+#[test]
+fn copies_spring_to_where_layout_puts_them() {
+    let (mut app, list) = screen();
+    let line = row().height(50.0).animate_layout(Spring::default());
+    let mold = Template::new(line);
+    let [one, other] = [mold.copy(), mold.copy()];
+    list.append(one);
+    list.append(other);
+    app.settle();
+    let top = |node: Node| node.frame().expect("it is there").y;
+    assert_eq!(top(other), 50.0);
+    one.set_layout(|it| it.height(150.0));
+    app.advance(0.05);
+    assert!(top(other) > 51.0 && top(other) < 149.0, "on its way");
+    app.settle();
+    assert_eq!(top(other), 150.0);
 }
 
 #[test]
