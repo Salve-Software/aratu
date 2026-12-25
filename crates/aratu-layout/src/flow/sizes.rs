@@ -1,4 +1,5 @@
 use super::lines::{Item, total_gap};
+use super::placing::Placing;
 use super::{AvailableWidth, Flow, VERTICAL, clamp_size};
 use crate::style::{Axis, or_if_nan};
 use crate::tree::{NONE, Node};
@@ -179,6 +180,11 @@ impl Flow<'_> {
     }
 
     pub(super) fn content_height(&mut self, node: usize, width: f32) -> f32 {
+        self.height_of_content(node, width, false)
+    }
+
+    // Also places the children, if this is most likely the size that the node gets.
+    pub(super) fn height_of_content(&mut self, node: usize, width: f32, is_final: bool) -> f32 {
         if self.nodes[node].has_rules {
             return self.arranged_height(node, width);
         }
@@ -196,16 +202,38 @@ impl Flow<'_> {
         } else if it.first == NONE {
             0.0
         } else {
-            let from = self.items.len();
-            self.push_flow_items(node, [inside, f32::NAN], false);
-            let height = match style.direction {
-                Axis::Horizontal => self.break_lines(from, style, inside),
+            let (from, lines) = (self.items.len(), self.lines.len());
+            let found = self.push_flow_items(node, [inside, f32::NAN], false);
+            let mut is_final = is_final && !found.minds_if_known;
+            let (height, taken) = match style.direction {
+                Axis::Horizontal => {
+                    let height = self.push_lines(from, style, inside);
+                    is_final &= !self.is_any_wide_by_height(from);
+                    (height, height)
+                }
                 Axis::Vertical => {
                     let mains = self.items[from..].iter().map(Item::outer_main);
-                    mains.sum::<f32>() + total_gap(self.items.len() - from, style.main_gap())
+                    let gaps = total_gap(self.items.len() - from, style.main_gap());
+                    let height = mains.sum::<f32>() + gaps;
+                    let taken = is_final.then(|| self.push_lines(from, style, f32::NAN));
+                    (height, taken.unwrap_or_default())
                 }
             };
+            if is_final {
+                let placing = Placing {
+                    first_item: from,
+                    first_line: lines,
+                    taken,
+                    size: [width, height + pads[1]],
+                    is_given: false,
+                };
+                self.place_inside(node, style, placing, found);
+                if !self.nodes[node].fresh {
+                    self.to_check.push(node as u32);
+                }
+            }
             self.items.truncate(from);
+            self.lines.truncate(lines);
             height
         };
         let height = height + pads[1];

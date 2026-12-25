@@ -1,6 +1,7 @@
 //! Compares random trees with taffy, and a tree after random changes with one built from scratch.
 
 mod arranged;
+mod laid_once;
 mod plans;
 mod taffy;
 

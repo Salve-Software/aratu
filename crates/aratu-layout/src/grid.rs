@@ -185,6 +185,16 @@ impl<'a> PixelStyle<'a> {
         [left + right, top + bottom]
     }
 
+    pub(crate) fn has_basis(self) -> bool {
+        let at = Side::Basis as usize - Side::MinWidth as usize;
+        self.rare().is_some_and(|rare| !rare.lengths[at].is_nan())
+    }
+
+    pub(crate) fn may_follow_height_around(self) -> bool {
+        let is_part = |rare: &Rare| rare.fractions != 0 || rare.ratio > 0.0;
+        self.common.size_fractions & 2 != 0 || self.rare().is_some_and(is_part)
+    }
+
     pub(crate) fn ratio(self) -> f32 {
         self.rare().map_or(0.0, |rare| rare.ratio)
     }
@@ -200,6 +210,11 @@ impl<'a> PixelStyle<'a> {
     pub(crate) fn padding_size(self) -> [f32; 2] {
         let [left, top, right, bottom] = self.pads();
         [left + right, top + bottom]
+    }
+
+    pub(crate) fn inside_of(self, [width, height]: [f32; 2]) -> [f32; 2] {
+        let [across, down] = self.padding_size();
+        [(width - across).max(0.0), (height - down).max(0.0)]
     }
 
     pub(crate) fn main_gap(self) -> f32 {

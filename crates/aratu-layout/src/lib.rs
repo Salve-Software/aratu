@@ -4,6 +4,7 @@ mod arrange;
 mod cutting;
 mod flow;
 mod grid;
+mod laid;
 mod rules;
 mod style;
 mod style_ref;

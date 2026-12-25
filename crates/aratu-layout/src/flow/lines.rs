@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use super::placing::Inside;
 use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::style::{Align, Axis, Justify, or_if_nan};
@@ -81,16 +82,21 @@ pub(super) fn total_gap(items: usize, gap: f32) -> f32 {
     gap * items.saturating_sub(1) as f32
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ITEMS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Flow<'_> {
     pub(super) fn push_flow_items(
         &mut self,
         node: usize,
         inside: [f32; 2],
         definite: bool,
-    ) -> bool {
+    ) -> Inside {
         let style = self.style(node);
         let whole = [inside[0], if definite { inside[1] } else { f32::NAN }];
-        let mut has_others = false;
+        let mut found = Inside::default();
         let mut next = self.nodes[node].first;
         while next != NONE {
             let child = next as usize;
@@ -101,12 +107,23 @@ impl Flow<'_> {
                     Axis::Horizontal => self.row_item(child, style, inside, whole),
                     Axis::Vertical => self.column_item(child, style, inside, whole),
                 };
+                #[cfg(test)]
+                ITEMS.set(ITEMS.get() + 1);
                 self.items.push(item);
+                found.minds_height |= asks.may_follow_height_around();
+                found.minds_if_known |= asks.has_basis();
             } else {
-                has_others = true;
+                found.has_others = true;
             }
         }
-        has_others
+        found.minds_if_known |= style.wraps;
+        found.minds_if_known &= style.direction == Axis::Vertical;
+        found
+    }
+
+    pub(super) fn is_any_wide_by_height(&self, from: usize) -> bool {
+        let looks = |item: &Item| self.nodes[item.node as usize].looks;
+        self.styles.has_ratios && self.items[from..].iter().any(looks)
     }
 
     fn row_item(
@@ -213,7 +230,8 @@ impl Flow<'_> {
         }
         let is_definite = !base.is_nan();
         if base.is_nan() {
-            base = self.content_height(child, wide);
+            let is_rigid = asks.grow == 0.0 && asks.shrink == 0.0;
+            base = self.height_of_content(child, wide, is_rigid || inside[1].is_nan());
         }
         let mut floor = limits[0][1];
         if floor.is_nan() && asks.scrolls == Some(Axis::Vertical) {
@@ -266,23 +284,18 @@ impl Flow<'_> {
         }
     }
 
-    pub(super) fn break_lines(&mut self, from: usize, style: PixelStyle<'_>, width: f32) -> f32 {
-        let to = self.items.len();
-        let (mut start, mut height, mut count) = (from, 0.0, 0);
+    pub(super) fn push_lines(&mut self, from: usize, style: PixelStyle<'_>, room: f32) -> f32 {
+        let (first, to) = (self.lines.len(), self.items.len());
+        let (mut start, mut taken) = (from, 0.0);
         while start < to {
-            let line = self.next_line(start, to, style, width);
-            (start, height, count) = (line.end, height + line.cross, count + 1);
+            let line = self.next_line(start, to, style, room);
+            self.lines.push(line);
+            (start, taken) = (line.end, taken + line.cross);
         }
-        height + style.cross_gap() * (count.max(1) - 1) as f32
+        taken + total_gap(self.lines.len() - first, style.cross_gap())
     }
 
-    pub(super) fn next_line(
-        &mut self,
-        from: usize,
-        to: usize,
-        style: PixelStyle<'_>,
-        room: f32,
-    ) -> Line {
+    fn next_line(&mut self, from: usize, to: usize, style: PixelStyle<'_>, room: f32) -> Line {
         let end = self.last_that_fits(from, to, style, room);
         self.flex_items(from, end, style, room);
         let is_row = style.direction == Axis::Horizontal;
@@ -293,7 +306,7 @@ impl Flow<'_> {
                 let height = if item.by_ratio {
                     self.style(item.node as usize).height_by_ratio(item.main)
                 } else {
-                    self.content_height(item.node as usize, item.main)
+                    self.height_of_content(item.node as usize, item.main, !item.stretched)
                 };
                 self.items[at].cross = clamp_size(height, item.cross_least, item.cross_most);
             }

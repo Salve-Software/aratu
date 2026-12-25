@@ -128,6 +128,7 @@ pub(crate) struct Styles {
     rare: Vec<Rare>,
     vacant: Vec<u32>,
     pub(crate) grid: Grid,
+    pub(crate) has_ratios: bool,
 }
 
 impl Styles {
@@ -172,6 +173,7 @@ impl Styles {
     }
 
     fn keep(&mut self, before: u32, rare: Rare) -> u32 {
+        self.has_ratios |= rare.ratio > 0.0;
         let place = if before == NONE {
             self.vacant.pop()
         } else {

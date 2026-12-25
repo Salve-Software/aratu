@@ -1,8 +1,9 @@
 use super::lines::{EPSILON, Line, justify_offsets, total_gap};
 use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
+use crate::laid::Laid;
 use crate::style::{Align, Axis, Justify, or_if_nan};
-use crate::tree::{MeasureCache, NONE};
+use crate::tree::NONE;
 
 struct InsetArea {
     ends: [f32; 2],
@@ -114,6 +115,24 @@ impl InsetArea {
     }
 }
 
+// Whether the children of a node would be placed in another way with the same height, if it was not
+// that of their content, or if it was known before them.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Inside {
+    pub(super) has_others: bool,
+    pub(super) minds_height: bool,
+    pub(super) minds_if_known: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Placing {
+    pub(super) first_item: usize,
+    pub(super) first_line: usize,
+    pub(super) taken: f32,
+    pub(super) size: [f32; 2],
+    pub(super) is_given: bool,
+}
+
 impl Flow<'_> {
     pub(super) fn place_node(&mut self, node: usize, at: [f32; 2], size: [f32; 2], definite: bool) {
         if self.nodes[node].has_rules {
@@ -121,52 +140,93 @@ impl Flow<'_> {
             return self.place_arranged(node, at, size, room);
         }
         let it = &mut self.nodes[node];
-        let is_same = it.place[2..] == size && it.definite == definite && !it.fresh;
         it.place = [at[0], at[1], size[0], size[1]];
-        if is_same && !it.unplaced {
-            return;
-        }
-        (it.definite, it.fresh, it.unplaced) = (definite, false, it.first != NONE);
-        if it.first == NONE {
+        (it.definite, it.fresh) = (definite, false);
+        if it.first == NONE || it.laid_in == size && it.laid.holds_if(definite) {
             return;
         }
         let style = self.style(node);
-        let pads = style.padding_size();
-        let inside = [(size[0] - pads[0]).max(0.0), (size[1] - pads[1]).max(0.0)];
+        let inside = style.inside_of(size);
         let (from, lines) = (self.items.len(), self.lines.len());
-        let has_others = self.push_flow_items(node, inside, definite);
-        if from < self.items.len() {
-            self.place_children(from, lines, style, inside);
-        }
+        let found = self.push_flow_items(node, inside, definite);
+        let placing = Placing {
+            first_item: from,
+            first_line: lines,
+            taken: self.push_lines(from, style, inside[style.direction as usize]),
+            size,
+            is_given: definite,
+        };
+        self.place_inside(node, style, placing, found);
         self.items.truncate(from);
         self.lines.truncate(lines);
-        if has_others {
-            self.place_absolute_children(node, style, size);
-        }
-        self.nodes[node].unplaced = false;
     }
 
-    fn place_children(
+    pub(super) fn place_inside(
         &mut self,
-        from: usize,
-        lines: usize,
+        node: usize,
         style: PixelStyle<'_>,
-        inside: [f32; 2],
+        placing: Placing,
+        found: Inside,
     ) {
-        let main = style.direction as usize;
-        let cross = 1 - main;
-        let to = self.items.len();
-        let (mut start, mut taken) = (from, 0.0);
-        while start < to {
-            let line = self.next_line(start, to, style, inside[main]);
-            self.lines.push(line);
-            (start, taken) = (line.end, taken + line.cross);
+        self.place_lines(style, placing);
+        if found.has_others {
+            self.place_absolute_children(node, style, placing.size);
         }
+        let minds_height = found.minds_height
+            || self.is_any_wide_by_height(placing.first_item)
+            || self.is_height_told_on(node);
+        let it = &mut self.nodes[node];
+        it.laid_in = placing.size;
+        it.laid = Laid::new(placing.is_given, minds_height);
+        if minds_height {
+            self.tell_those_around(node);
+        }
+    }
+
+    // A column whose height is given gives one to its children, and any of them may mind.
+    fn is_height_told_on(&self, node: usize) -> bool {
+        if self.styles.common(node).direction == Axis::Horizontal {
+            return false;
+        }
+        let mut next = self.nodes[node].first;
+        while next != NONE {
+            let child = &self.nodes[next as usize];
+            if child.has_rules || child.laid.minds_height() {
+                return true;
+            }
+            next = child.next;
+        }
+        false
+    }
+
+    fn tell_those_around(&mut self, node: usize) {
+        let mut above = self.nodes[node].parent;
+        while above != NONE && self.styles.common(above as usize).direction == Axis::Vertical {
+            let it = &mut self.nodes[above as usize];
+            let Some(laid) = it.laid.once_something_inside_minds() else {
+                return;
+            };
+            it.laid = laid;
+            if !(it.fresh || laid.holds_if(it.definite)) {
+                self.to_check.push(above);
+            }
+            above = self.nodes[above as usize].parent;
+        }
+    }
+
+    fn place_lines(&mut self, style: PixelStyle<'_>, placing: Placing) {
+        let Placing {
+            first_item: from,
+            first_line: lines,
+            ..
+        } = placing;
+        let inside = style.inside_of(placing.size);
+        let cross = 1 - style.direction as usize;
         let count = self.lines.len() - lines;
         let gap = style.cross_gap();
-        let free = inside[cross] - taken - gap * (count - 1) as f32;
+        let free = inside[cross] - placing.taken;
         let mut across = style.pads()[cross];
-        start = from;
+        let mut start = from;
         for at in lines..lines + count {
             let line = self.lines[at];
             let room = if style.wraps {
@@ -312,7 +372,11 @@ impl Flow<'_> {
             size[0] = clamp_size(self.content_width(child, room, size[1]), least[0], most[0]);
         }
         if size[1].is_nan() {
-            size[1] = clamp_size(self.content_height(child, size[0]), least[1], most[1]);
+            size[1] = clamp_size(
+                self.height_of_content(child, size[0], true),
+                least[1],
+                most[1],
+            );
         }
         let at = [0, 1].map(|axis| spots[axis].place(size[axis]).round());
         self.place_node(child, at, size, definite);
@@ -338,14 +402,13 @@ impl Flow<'_> {
 
     pub(super) fn collapse(&mut self, node: usize) {
         let it = &mut self.nodes[node];
-        if it.has_nothing_to_forget() {
+        if it.has_nothing_to_forget() && !it.has_places_inside() {
             return;
         }
         if it.has_rules {
             self.arranged.forget(self.rules.place(node));
         }
-        (it.fresh, it.unplaced, it.looks) = (true, true, false);
-        (it.place, it.answers) = ([0.0; 4], MeasureCache::NONE);
+        it.forget_places();
         let mut next = it.first;
         while next != NONE {
             self.collapse(next as usize);

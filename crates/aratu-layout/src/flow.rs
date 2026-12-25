@@ -40,6 +40,7 @@ pub(crate) struct Flow<'a> {
     pub arranged: &'a mut Arranged,
     pub items: &'a mut Vec<Item>,
     pub lines: &'a mut Vec<Line>,
+    pub to_check: &'a mut Vec<u32>,
     pub contents: &'a mut dyn Measure,
 }
 
@@ -81,7 +82,7 @@ impl<'a> Flow<'a> {
         let height = if definite {
             height
         } else {
-            clamp_size(self.content_height(root, width), least[1], most[1])
+            clamp_size(self.height_of_content(root, width, true), least[1], most[1])
         };
         let [across, down] = style.relative_offset(window);
         let at = [margins[0] + across, margins[1] + down];
@@ -90,14 +91,15 @@ impl<'a> Flow<'a> {
 
     pub(crate) fn relayout(&mut self, node: usize) {
         let it = &self.nodes[node];
-        if it.unplaced && !it.fresh {
-            let [x, y, width, height] = it.place;
-            if it.has_rules {
-                let room = self.placed_in(node);
-                return self.place_arranged(node, [x, y], [width, height], room);
-            }
-            self.place_node(node, [x, y], [width, height], it.definite);
+        if it.fresh {
+            return;
         }
+        let [x, y, width, height] = it.place;
+        if it.has_rules {
+            let room = self.placed_in(node);
+            return self.place_arranged(node, [x, y], [width, height], room);
+        }
+        self.place_node(node, [x, y], [width, height], it.definite);
     }
 
     pub(crate) fn is_same_size(&mut self, node: usize) -> bool {
@@ -107,6 +109,7 @@ impl<'a> Flow<'a> {
         let it = &mut self.nodes[node];
         let old = std::mem::replace(&mut it.answers, MeasureCache::NONE);
         let looked = std::mem::take(&mut it.looks);
+        let is_its_own = !it.definite;
         if old.lost || self.styles.common(node).hidden {
             return false;
         }
@@ -122,7 +125,7 @@ impl<'a> Flow<'a> {
         is_same
             && (looked || !self.nodes[node].looks)
             && (old.heights.iter()).all(|[width, height]| {
-                width.is_nan() || self.content_height(node, *width) == *height
+                width.is_nan() || self.height_of_content(node, *width, is_its_own) == *height
             })
     }
 }

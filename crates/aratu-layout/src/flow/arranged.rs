@@ -2,6 +2,7 @@
 
 use super::{AvailableWidth, Flow};
 use crate::arrange::{Arrange, Children, Extent, Room};
+use crate::laid::Laid;
 use crate::style::Axis;
 use crate::style_ref::StyleRef;
 use crate::tree::{MeasureCache, NONE, Node};
@@ -169,6 +170,7 @@ impl<'a> Flow<'a> {
             arranged: self.arranged,
             items: self.items,
             lines: self.lines,
+            to_check: self.to_check,
             contents: self.contents,
         }
     }
@@ -332,11 +334,11 @@ impl<'a> Flow<'a> {
         let points = size.map(|side| self.styles.grid.points(side));
         let place = self.rules.place(node);
         let it = &mut self.nodes[node];
-        let is_same = it.place[2..] == size && !it.fresh && !it.unplaced;
+        let is_same = it.laid_in == size;
         it.place = [at[0], at[1], size[0], size[1]];
         it.definite = matches!(room.height, Extent::Exact(_));
         if it.first == NONE {
-            (it.fresh, it.unplaced) = (false, false);
+            (it.fresh, it.laid_in) = (false, size);
             self.arranged.at(place).placed = Some(Answer { room, size: points });
             return;
         }
@@ -344,7 +346,7 @@ impl<'a> Flow<'a> {
             return;
         }
         let it = &mut self.nodes[node];
-        (it.fresh, it.unplaced) = (false, true);
+        (it.fresh, it.laid_in) = (false, Node::NO_SIZE);
         self.note_for(node, room);
         let answers = self.arranged.at(place);
         answers.placed = answers.last[0].map(|last| Answer { room, ..last });
@@ -353,7 +355,7 @@ impl<'a> Flow<'a> {
             children.collapse_unplaced();
         });
         self.place_untold(node, size);
-        self.nodes[node].unplaced = false;
+        (self.nodes[node].laid_in, self.nodes[node].laid) = (size, Laid::Given);
     }
 
     fn is_placed_in(&mut self, node: usize, room: Room) -> bool {

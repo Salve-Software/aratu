@@ -4,6 +4,7 @@ use crate::flow::arranged::Arranged;
 use crate::flow::lines::{Item, Line};
 use crate::flow::{AvailableWidth, Flow, Measure};
 use crate::grid::Grid;
+use crate::laid::Laid;
 use crate::rules::Rules;
 use crate::style::Style;
 use crate::styles::Styles;
@@ -47,6 +48,7 @@ pub(crate) struct Node {
     pub previous: u32,
     pub next: u32,
     pub place: [f32; 4],
+    pub laid_in: [f32; 2],
     pub answers: MeasureCache,
     pub measured: bool,
     pub covers: bool,
@@ -54,7 +56,7 @@ pub(crate) struct Node {
     pub looks: bool,
     pub definite: bool,
     pub fresh: bool,
-    pub unplaced: bool,
+    pub laid: Laid,
     pub queued: bool,
 }
 
@@ -66,6 +68,7 @@ impl Node {
         previous: NONE,
         next: NONE,
         place: [0.0; 4],
+        laid_in: Self::NO_SIZE,
         answers: MeasureCache::NONE,
         measured: false,
         covers: false,
@@ -73,13 +76,25 @@ impl Node {
         looks: false,
         definite: false,
         fresh: true,
-        unplaced: true,
+        laid: Laid::Never,
         queued: false,
     };
+
+    pub(crate) const NO_SIZE: [f32; 2] = [f32::NAN; 2];
 
     // One may be measured, for the box that it is in, and not placed.
     pub(crate) fn has_nothing_to_forget(&self) -> bool {
         self.fresh && self.answers.is_empty()
+    }
+
+    pub(crate) fn has_places_inside(&self) -> bool {
+        self.laid != Laid::Never
+    }
+
+    pub(crate) fn forget_places(&mut self) {
+        (self.place, self.answers) = ([0.0; 4], MeasureCache::NONE);
+        (self.laid_in, self.laid) = (Self::NO_SIZE, Laid::Never);
+        (self.fresh, self.looks) = (true, false);
     }
 }
 
@@ -95,7 +110,7 @@ pub struct Tree {
     changed: Vec<u32>,
     strays: Vec<u32>,
     climbing: BinaryHeap<(u32, u32)>,
-    settled: Vec<u32>,
+    to_check: Vec<u32>,
 }
 
 impl Tree {
@@ -140,7 +155,7 @@ impl Tree {
         self.nodes.shrink_to_fit();
         self.styles.truncate(len);
         self.changed.shrink_to_fit();
-        (self.items, self.lines, self.settled) = (Vec::new(), Vec::new(), Vec::new());
+        (self.items, self.lines, self.to_check) = (Vec::new(), Vec::new(), Vec::new());
         self.rules.truncate(len);
         self.arranged.truncate(len);
         self.climbing = BinaryHeap::new();
@@ -371,8 +386,7 @@ impl Tree {
     fn start_again(&mut self, grid: Grid) {
         self.styles.grid = grid;
         for node in &mut self.nodes {
-            (node.place, node.answers) = ([0.0; 4], MeasureCache::NONE);
-            (node.fresh, node.unplaced, node.looks) = (true, true, false);
+            node.forget_places();
         }
         self.arranged.forget_all();
     }
@@ -392,7 +406,6 @@ impl Tree {
         }
         let mut changed = std::mem::take(&mut self.changed);
         let mut climbing = std::mem::take(&mut self.climbing);
-        let mut settled = std::mem::take(&mut self.settled);
         for node in changed.drain(..) {
             let is_live = self.nodes.get(node as usize).is_some_and(|it| it.queued);
             if is_live {
@@ -406,6 +419,7 @@ impl Tree {
             arranged: &mut self.arranged,
             items: &mut self.items,
             lines: &mut self.lines,
+            to_check: &mut self.to_check,
             contents,
         };
         while let Some((depth, node)) = climbing.pop() {
@@ -413,10 +427,10 @@ impl Tree {
             if !std::mem::take(&mut it.queued) {
                 continue;
             }
-            it.unplaced = true;
+            it.laid_in = Node::NO_SIZE;
             let parent = it.parent;
             if flow.is_same_size(node as usize) || parent == NONE {
-                settled.push(node);
+                flow.to_check.push(node);
                 continue;
             }
             let above = &mut flow.nodes[parent as usize];
@@ -426,11 +440,11 @@ impl Tree {
             }
         }
         flow.layout_root(root, window.map(|side| grid.pixels(side)));
-        while let Some(node) = settled.pop() {
+        while let Some(node) = flow.to_check.pop() {
             flow.relayout(node as usize);
         }
         (self.strays).retain(|stray| flow.is_still_a_stray(*stray, root));
-        (self.changed, self.climbing, self.settled) = (changed, climbing, settled);
+        (self.changed, self.climbing) = (changed, climbing);
     }
 }
 
