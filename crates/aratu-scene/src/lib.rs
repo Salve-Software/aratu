@@ -10,6 +10,7 @@ mod hit_area;
 mod images;
 mod layer;
 mod lazy_store;
+mod mask;
 mod material;
 mod picture;
 mod quad;
@@ -24,6 +25,8 @@ mod transform;
 use std::ops::{Index, IndexMut};
 use std::time::Instant;
 
+use mask::Masks;
+
 pub use atlas::{Atlas, AtlasChange, RegionMoves};
 pub use clip::{Clip, RoundCorner};
 pub use color::Rgba;
@@ -34,6 +37,7 @@ pub use hit_area::HitArea;
 pub use images::{Image, ImageId, Images, SharedPixels};
 pub use layer::{Layer, NativeViewFrame};
 pub use lazy_store::LazyStore;
+pub use mask::{MaskPart, Masking};
 pub use material::{Material, MaterialKind};
 pub use picture::{ImageStyle, PictureRun};
 pub use quad::{Corners, QuadKind, QuadStyle};
@@ -73,6 +77,7 @@ pub struct ScrollView {
 pub struct Scene {
     layers: Vec<Layer>,
     scroll_views: Vec<Option<ScrollView>>,
+    masks: Masks,
     order: Vec<LayerId>,
     free: Vec<u32>,
     reordered: bool,
@@ -119,6 +124,7 @@ impl Scene {
         self.order.remove(at);
         self.layers[id.index()] = Layer::default();
         self.scroll_views[id.index()] = None;
+        self.masks.set(id, Masking::default());
         self.free.push(id.0);
         self.reordered = true;
     }
@@ -182,6 +188,31 @@ impl Scene {
 
     pub fn scroll_view(&self, layer: LayerId) -> Option<ScrollView> {
         self.scroll_views[layer.index()]
+    }
+
+    /// Tells where a layer is among the masks. Those of one mask follow each other in the paint order,
+    /// but for the shape and the content, which may alternate.
+    pub fn set_masking(&mut self, layer: LayerId, masking: Masking) {
+        self.reordered |= self.masks.set(layer, masking);
+    }
+
+    pub fn masking(&self, layer: LayerId) -> Masking {
+        self.masks.get(layer)
+    }
+
+    pub fn has_masks(&self) -> bool {
+        !self.masks.is_empty()
+    }
+
+    fn is_hidden_by_its_mask(&self, layer: LayerId, now: Instant) -> bool {
+        let mut masking = self.masks.get(layer);
+        while let Some(MaskPart { base, is_shape }) = masking.within {
+            if is_shape || self[base].placement_at(now).opacity <= 0.0 {
+                return true;
+            }
+            masking.within = self.masks.get(base).around;
+        }
+        false
     }
 
     /// Returns the layers in paint order, back to front.
@@ -268,7 +299,8 @@ impl Scene {
             let layer = &self.layers[id.index()];
             let place = layer.placement_at(now);
             let cut = place.clip.is_some_and(|clip| !clip.contains(x, y));
-            if !layer.hit_testable() || place.opacity <= 0.0 || cut {
+            let is_hidden = place.opacity <= 0.0 || self.is_hidden_by_its_mask(*id, now);
+            if !layer.hit_testable() || is_hidden || cut {
                 return None;
             }
             let [x, y] = place.transform.invert([x, y])?;
