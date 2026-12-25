@@ -53,6 +53,7 @@ pub struct SceneChanges {
     images: Vec<(u32, Image)>,
     patches: Vec<ImagePatch>,
     texels: Vec<u8>,
+    ramps: Option<u32>,
     atlas: Option<AtlasPart>,
 }
 
@@ -157,11 +158,15 @@ impl ChangeTracker {
             }
         }
 
+        changes.ramps = scene.paint_ramps();
         let removed = self.collect_removed_images(&scene.images, changes);
         for (slot, region) in scene.images.take_updates() {
             self.collect_updated_image(&scene.images, (slot, region), changes, &mut stats);
         }
-        let (layers, _, images) = scene.split_mut();
+        if let Some(slot) = changes.ramps {
+            self.collect_new_image(&scene.images, slot, changes, &mut stats);
+        }
+        let (layers, _, images, _) = scene.split_mut();
         for (index, layer) in layers.iter_mut().enumerate() {
             if index == self.layers.len() {
                 self.layers.push(TrackedLayer::default());
@@ -189,7 +194,9 @@ impl ChangeTracker {
                 part.shown = Some(first..changes.shown.len());
             }
             if listed || removed {
-                self.collect_new_images(images, changes, &mut stats);
+                for at in 0..self.runs.len() {
+                    self.collect_new_image(images, self.runs[at].image, changes, &mut stats);
+                }
             }
         }
         self.collect_atlas(&mut scene.atlas, changes, &mut stats);
@@ -291,25 +298,24 @@ impl ChangeTracker {
         });
     }
 
-    fn collect_new_images(
+    fn collect_new_image(
         &mut self,
         images: &Images,
+        slot: u32,
         changes: &mut SceneChanges,
         stats: &mut SyncStats,
     ) {
-        for slot in self.runs.iter().map(|run| run.image) {
-            let Some((generation, image)) = images.slot(slot) else {
-                continue;
-            };
-            let at = slot as usize;
-            if at >= self.images.len() {
-                self.images.resize(at + 1, None);
-            }
-            if self.images[at].is_none() {
-                self.images[at] = Some(generation);
-                stats.add(image.byte_len() as u64);
-                changes.images.push((slot, image.clone()));
-            }
+        let Some((generation, image)) = images.slot(slot) else {
+            return;
+        };
+        let at = slot as usize;
+        if at >= self.images.len() {
+            self.images.resize(at + 1, None);
+        }
+        if self.images[at].is_none() {
+            self.images[at] = Some(generation);
+            stats.add(image.byte_len() as u64);
+            changes.images.push((slot, image.clone()));
         }
     }
 
@@ -504,6 +510,11 @@ impl SceneChanges {
         })
     }
 
+    /// Returns the slot of the image that has the gradients of the scene, each in a row.
+    pub fn ramps(&self) -> Option<u32> {
+        self.ramps
+    }
+
     pub fn atlas(&self) -> Option<AtlasChange<'_>> {
         self.atlas.as_ref().map(|part| AtlasChange {
             size: part.size,
@@ -530,6 +541,7 @@ impl SceneChanges {
             images: cleared(old.images),
             patches: cleared(old.patches),
             texels: cleared(old.texels),
+            ramps: None,
             atlas: None,
         };
     }

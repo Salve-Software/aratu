@@ -1,4 +1,5 @@
-// Each picture samples part of an image, with rounded corners.
+// Each picture samples part of an image, with rounded corners. So does a box with a gradient that a
+// style has no room for: it is a row of the image, by the number that is in the style.
 
 struct Picture {
     @builtin(position) clip: vec4<f32>,
@@ -12,6 +13,9 @@ struct Picture {
 
 // A bit of the last word of a style: what is stretched is cut anew, not distorted.
 const KEEPS_PROPORTIONS: u32 = 1u;
+// A kind of box. In its row are the colors first, and then the numbers of the line they are along.
+const RAMP: u32 = 3u;
+const RAMP_COLORS: f32 = 1016.0;
 
 // The texels a picture shows, their corner and their size: once stretched, as many as fill its box.
 fn source_in(box: vec2<f32>, first: vec2<f32>, size: vec2<f32>, word: u32) -> vec4<f32> {
@@ -24,6 +28,57 @@ fn source_in(box: vec2<f32>, first: vec2<f32>, size: vec2<f32>, word: u32) -> ve
     return vec4<f32>(max(min(corner, image - part), vec2<f32>(0.0)), part);
 }
 
+fn numbers_in(row: u32, first: u32) -> vec4<f32> {
+    let x = u32(RAMP_COLORS) + first;
+    return vec4<f32>(
+        bitcast<f32>(pack4x8unorm(textureLoad(sheet, vec2<u32>(x, row), 0))),
+        bitcast<f32>(pack4x8unorm(textureLoad(sheet, vec2<u32>(x + 1u, row), 0))),
+        bitcast<f32>(pack4x8unorm(textureLoad(sheet, vec2<u32>(x + 2u, row), 0))),
+        bitcast<f32>(pack4x8unorm(textureLoad(sheet, vec2<u32>(x + 3u, row), 0))),
+    );
+}
+
+// How far along the gradient of a row a point is, in parts of a box of this size. The line goes
+// through the point `line.xy` in the way `line.zw`: from corner to corner, at right angles in the
+// box, or at right angles before it is stretched.
+fn along(row: u32, size: vec2<f32>, at: vec2<f32>) -> f32 {
+    let line = numbers_in(row, 0u);
+    let start_and_kind = numbers_in(row, 4u).xy;
+    let scaled = line.zw * size;
+    var change = line.zw;
+    var length = dot(line.zw, line.zw);
+    if start_and_kind.y == 0.0 {
+        change = scaled;
+        length = abs(scaled.x) + abs(scaled.y);
+    } else if start_and_kind.y == 1.0 {
+        change = scaled * size;
+        length = dot(scaled, scaled);
+    }
+    if length <= 0.0 {
+        return 1.0;
+    }
+    return start_and_kind.x + dot(at - line.xy, change / length);
+}
+
+// Its edges are those of a box, which go a little past it.
+fn ramp_of(rect: vec4<f32>, style: vec4<u32>, corner: vec2<f32>) -> Picture {
+    let row = style.w >> 16u;
+    let box = rect.zw * 0.5 / layer.pixel;
+    let local = (corner * 2.0 - 1.0) * (box + REACH);
+    let at = 0.5 + local * layer.pixel / rect.zw;
+    let texel = 1.0 / vec2<f32>(textureDimensions(sheet));
+    let y = (f32(row) + 0.5) * texel.y;
+    var out: Picture;
+    out.clip = clip_of(rect.xy + rect.zw * 0.5 + local * layer.pixel);
+    out.uv = vec2<f32>((along(row, rect.zw, at) * (RAMP_COLORS - 1.0) + 0.5) * texel.x, y);
+    out.local = local;
+    out.bounds = vec4<f32>(0.5 * texel.x, y, (RAMP_COLORS - 0.5) * texel.x, y);
+    out.half_size = box;
+    out.radii = packed(box, max(radii_in(rect.zw, style.zw) / layer.pixel, vec4<f32>(0.5)));
+    out.opacity = layer.opacity;
+    return out;
+}
+
 @vertex
 fn vs_picture(@builtin(vertex_index) vertex: u32) -> Picture {
     let rect = rect_of(vertex / 4u);
@@ -32,6 +87,9 @@ fn vs_picture(@builtin(vertex_index) vertex: u32) -> Picture {
     if rect.z <= 0.0 || rect.w <= 0.0 {
         out.clip = NOWHERE;
         return out;
+    }
+    if (style.w & KIND) == RAMP {
+        return ramp_of(rect, style, corner_of(vertex));
     }
 
     let corner = corner_of(vertex);

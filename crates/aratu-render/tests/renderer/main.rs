@@ -9,9 +9,9 @@ use aratu_render::{
     Arcs, ChangeTracker, LayerConstants, Renderer, SceneChanges, SceneMirror, Viewport,
 };
 use aratu_scene::{
-    Atlas, AtlasChange, Clip, Corners, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId,
-    PictureId, PictureRun, Placement, QuadStyle, Radii, Rect, Rgba, Scene, Store, TexelRegion,
-    Transform,
+    Atlas, AtlasChange, Clip, Corners, GlyphStyle, Gradient, Image, ImageId, ImageStyle, Layer,
+    LayerId, PictureId, PictureRun, Placement, QuadKind, QuadStyle, Radii, Rect, Rgba, Scene,
+    Store, TexelRegion, Transform,
 };
 
 use fake::{Fake, LATE, Thing, changed_layer};
@@ -33,7 +33,7 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
     for id in scene.order() {
         let layer = &scene[*id];
         let first = shown.len();
-        shown.extend(boxes(layer));
+        shown.extend(boxes(scene, layer));
         let mut runs: Vec<PictureRun> = Vec::new();
         layer.pictures.runs(&mut runs);
         for run in runs {
@@ -100,8 +100,28 @@ fn seen<S: Copy + Default + PartialEq>(
     slots.enumerate().filter(|(_, (rect, _))| rect.w > 0.0)
 }
 
-fn boxes(layer: &Layer) -> impl Iterator<Item = Thing> + '_ {
-    seen(&layer.quads).map(|(_, (rect, style))| Thing::Box(rect, style))
+fn boxes<'a>(scene: &'a Scene, layer: &'a Layer) -> impl Iterator<Item = Thing> + 'a {
+    seen(&layer.quads).map(|(_, (rect, style))| match style.kind() {
+        QuadKind::Ramp { number } => {
+            let gradient = scene.ramps.get(number).expect("one that is shown");
+            Thing::Ramp(rect, style, row_of(gradient))
+        }
+        _ => Thing::Box(rect, style),
+    })
+}
+
+fn row_of(gradient: &Gradient) -> Vec<u8> {
+    let mut scene = Scene::new();
+    scene.gradient_style(gradient);
+    let slot = scene.paint_ramps().expect("its image");
+    let (_, image) = scene.images.slot(slot).expect("its image");
+    let first = TexelRegion::from([0, 0, 1024, 1]);
+    image
+        .rows(first)
+        .expect("its own pixels")
+        .flatten()
+        .copied()
+        .collect()
 }
 
 struct Random(u32);
@@ -163,6 +183,21 @@ impl Screen {
         let row = [self.random.color(), self.random.color()].map(|color| color.0);
         let row = &row.as_flattened()[..region.width as usize * 4];
         assert!(self.scene.images.update(image, region, [row; 2]));
+    }
+
+    fn show_gradients(&mut self, layer: LayerId) {
+        for _ in 0..=self.random.below(6) {
+            let colors = [0, 1, 2].map(|_| [Rgba::BLACK, Rgba::WHITE][self.random.below(2)]);
+            let places = [0.0, self.random.below(9) as f32 / 9.0, 1.0];
+            let gradient = Gradient::new(places.into_iter().zip(colors));
+            let style = self.scene.gradient_style(&gradient);
+            let (rect, is_new) = (self.random.rect(), self.random.below(2) == 0);
+            let quads = &mut self.scene[layer].quads;
+            match quads.hit_test(rect.x, rect.y) {
+                Some(id) if !is_new => drop(quads.set_style(id, style)),
+                _ => drop(quads.insert(rect, style)),
+            }
+        }
     }
 
     fn change(&mut self) {
@@ -253,6 +288,7 @@ impl Screen {
                 self.layers.retain(|id| *id != layer);
                 self.layers.push(self.scene.push_layer());
             }
+            15 => self.show_gradients(layer),
             16 | 17 if !self.images.is_empty() => self.change_an_image(),
             _ => {
                 let cut = self.random.below(4) as f32 / 4.0;

@@ -5,7 +5,7 @@
 // along round corners has a shader for boxes of every kind.
 
 const TURN: f32 = 6.2831853 / 65536.0;
-// The kinds of a style, in the lowest bits of its last word.
+// The kinds of a style, in the lowest bits of its last word. A ramp is a gradient too.
 const KIND: u32 = 3u;
 const GRADIENT: u32 = 1u;
 const SHADOW: u32 = 2u;
@@ -124,7 +124,7 @@ fn vs_box(@builtin(vertex_index) vertex: u32) -> Box {
 // The ends of what nothing shows through of a box, without those its round corners are at.
 fn opaque_part(rect: vec4<f32>, style: vec4<u32>) -> vec4<f32> {
     let kind = style.w & KIND;
-    let alphas = select(style.x, style.x & style.y, kind == GRADIENT) >> 24u;
+    let alphas = select(style.x, style.x & style.y, (kind & GRADIENT) != 0u) >> 24u;
     if kind == SHADOW || alphas != 255u {
         return vec4<f32>(0.0);
     }

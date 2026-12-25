@@ -116,10 +116,11 @@ impl Pen<'_> {
         slots: Range<u32>,
         ahead: usize,
     ) {
-        let (rects, styles) = (quads.rects(), quads.styles());
+        let (rects, styles, ramps) = (quads.rects(), quads.styles(), self.images.ramps());
         for slot in slots.start as usize..slots.end as usize {
             let (rect, style) = (rects[slot], &styles[slot]);
-            let look = painted_by_box(rect, style).and_then(|_| Look::new(rect, style, mapping));
+            let look =
+                painted_by_box(rect, style).and_then(|_| Look::new(rect, style, mapping, ramps));
             let Some(look) = look else { continue };
             let hidden = if ahead > 0 {
                 boxes::pixels_hidden_by(rects[slot + ahead], &styles[slot + ahead], mapping)

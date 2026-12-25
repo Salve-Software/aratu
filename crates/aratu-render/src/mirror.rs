@@ -18,6 +18,7 @@ pub struct SceneMirror {
     pub(crate) order: Vec<u32>,
     pub(crate) layers: Vec<LayerMirror>,
     pub(crate) images: Vec<Option<Image>>,
+    pub(crate) ramps: Option<u32>,
     pub(crate) atlas: AtlasMirror,
     has_masks: bool,
 }
@@ -191,6 +192,11 @@ impl SceneMirror {
         self.images.get(slot as usize)?.as_ref()
     }
 
+    /// Returns the image that has the gradients of the scene, each in the row of its number.
+    pub fn ramps(&self) -> Option<&Image> {
+        self.image(self.ramps?)
+    }
+
     pub fn atlas(&self) -> &AtlasMirror {
         &self.atlas
     }
@@ -228,6 +234,7 @@ impl SceneMirror {
         }
         self.apply_masks(message, &mut changed);
         self.apply_images(message, changed);
+        self.ramps = message.ramps();
         if let Some(part) = message.atlas() {
             self.atlas = AtlasMirror {
                 size: part.size,

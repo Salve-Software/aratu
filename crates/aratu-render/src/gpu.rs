@@ -101,6 +101,7 @@ impl Shader {
             (BoxShader::Plain, _) => Self::Plain,
             (BoxShader::Rich, 0) => Self::Rich,
             (BoxShader::Whole, 0) => Self::Whole,
+            (BoxShader::Ramp, _) => Self::Picture,
         }
     }
 

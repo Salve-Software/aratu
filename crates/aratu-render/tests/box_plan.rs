@@ -1,7 +1,10 @@
 use std::ops::Range;
 
 use aratu_render::{BoxPlan, BoxShader, FrameBackdrop, Viewport};
-use aratu_scene::{PAGE_SLOTS, Placement, QuadId, QuadStyle, Rect, Rgba, Store, Transform};
+use aratu_scene::{
+    Clip, Gradient, PAGE_SLOTS, Placement, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, Store,
+    Transform,
+};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -16,6 +19,10 @@ const PLAIN: QuadStyle = QuadStyle::fill(RED);
 const GLASS: QuadStyle = QuadStyle::fill(Rgba::new(255, 0, 0, 128));
 const RICH: QuadStyle = PLAIN.border(1.0, Rgba::BLACK);
 const SHADOW: QuadStyle = QuadStyle::shadow(RED, 4.0);
+
+fn ramp() -> QuadStyle {
+    Scene::new().gradient_style(&Gradient::new([RED, BLUE, RED]))
+}
 
 fn runs(plan: &BoxPlan, sight: Rect) -> Vec<(BoxShader, Range<u32>)> {
     let faded = Placement {
@@ -58,10 +65,11 @@ impl Random {
     }
 
     fn style(&mut self) -> QuadStyle {
-        match self.below(8) {
+        match self.below(9) {
             0 => RICH,
             1 => SHADOW,
             2 => QuadStyle::fill(Rgba::TRANSPARENT),
+            3 => ramp(),
             _ => PLAIN,
         }
     }
@@ -189,12 +197,38 @@ fn runs_go_over_every_box_in_order_with_a_shader_that_draws_it() {
             let found = around.find(|(.., slots)| slots.contains(&(slot as u32)));
             let is_drawn = found.is_some_and(|(shader, ..)| match shader {
                 BoxShader::Plain => style.is_plain(),
-                BoxShader::Rich => !style.is_shadow(),
-                BoxShader::Whole => true,
+                BoxShader::Rich => !style.is_shadow() && !style.is_ramp(),
+                BoxShader::Whole => !style.is_ramp(),
+                BoxShader::Ramp => style.is_ramp(),
             });
             assert!(is_drawn, "seed {seed}: {style:?} in {found:?}");
         }
     }
+}
+
+#[test]
+fn a_gradient_with_a_row_in_the_image_is_drawn_from_it_also_along_round_corners() {
+    let mut boxes = Store::default();
+    let small = |at: u32| Rect::new(at as f32 * 20.0, 0.0, 10.0, 10.0);
+    for (at, style) in (0..).zip([PLAIN, ramp(), ramp().radius(4.0), RICH, ramp()]) {
+        boxes.insert(small(at), style);
+    }
+    let apart = |around: BoxShader, last: BoxShader| {
+        let ramps = |slots| (BoxShader::Ramp, slots);
+        [(around, 0..1), ramps(1..3), (last, 3..4), ramps(4..5)]
+    };
+    assert_eq!(runs_of(&boxes), apart(BoxShader::Plain, BoxShader::Rich));
+    let mut plan = BoxPlan::default();
+    plan.sync(&boxes, VIEWPORT);
+    let round = Placement {
+        clip: Some(Clip::rounded(square(90.0), Radii::all(9.0))),
+        ..Placement::default()
+    };
+    let mut cut = Vec::new();
+    plan.runs(0, EVERYTHING, &round, |shader, _, slots| {
+        cut.push((shader, slots));
+    });
+    assert_eq!(cut, apart(BoxShader::Whole, BoxShader::Whole));
 }
 
 #[test]

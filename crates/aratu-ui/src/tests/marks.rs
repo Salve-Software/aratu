@@ -1,6 +1,8 @@
 //! What a scene shows, as numbers that are the same for two that look alike.
 
-use aratu_scene::{Atlas, Clip, Corners, LayerId, QuadKind, Radii, Rect, RoundCorner, Scene};
+use aratu_scene::{
+    Atlas, Clip, Corners, Gradient, LayerId, QuadKind, Radii, Rect, Rgba, RoundCorner, Scene,
+};
 
 pub(super) type Look = [i64; 11];
 
@@ -31,6 +33,14 @@ fn folded(sum: i64, side: i64) -> i64 {
 fn told(radii: Radii) -> f32 {
     let [top_left, top_right, bottom_left, bottom_right] = radii.to_array();
     top_left + 3.0 * top_right + 5.0 * bottom_left + 7.0 * bottom_right
+}
+
+fn told_apart_from_its_number(gradient: &Gradient, size: [f32; 2]) -> (f32, f32) {
+    let numbers = |(place, color): (f32, Rgba)| [place, u32::from_le_bytes(color.0) as f32];
+    let colors = gradient.stops().flat_map(numbers).map(round);
+    let along = gradient.along(size);
+    let line = 3_000.0 + 3.0 * along.corner + 5.0 * along.across + 7.0 * along.down;
+    ((colors.fold(0, folded) % 1_000_003) as f32, line)
 }
 
 // A corner that the window cuts too, along with two boxes, is that of any of the two.
@@ -134,10 +144,14 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
             let color = u32::from_le_bytes(style.fill.0) as f32;
             let other = u32::from_le_bytes(style.border_color.0) as f32;
-            let extent = match style.kind() {
-                QuadKind::Box => style.border_width(),
-                QuadKind::Gradient { radians } => 1_000.0 + radians,
-                QuadKind::Shadow { blur } => 2_000.0 + blur,
+            let (other, extent) = match style.kind() {
+                QuadKind::Box => (other, style.border_width()),
+                QuadKind::Gradient { radians } => (other, 1_000.0 + radians),
+                QuadKind::Shadow { blur } => (other, 2_000.0 + blur),
+                QuadKind::Ramp { number } => {
+                    let gradient = scene.ramps.get(number).expect("one that is shown");
+                    told_apart_from_its_number(gradient, [rect.w, rect.h])
+                }
             };
             mark(*rect, 0, [color, other, told(style.radii()), extent]);
         }

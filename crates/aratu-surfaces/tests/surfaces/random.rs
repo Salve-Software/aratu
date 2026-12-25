@@ -4,8 +4,8 @@
 //! through a mask that fades its ends, and so is its card through one that goes along.
 
 use aratu_scene::{
-    Clip, LayerId, MaskPart, Masking, Placement, QuadId, QuadStyle, Radii, Rect, Rgba, Scene,
-    ScrollView, Track, Transform,
+    Clip, Gradient, LayerId, MaskPart, Masking, Placement, QuadId, QuadStyle, Radii, Rect, Rgba,
+    Scene, ScrollView, Track, Transform,
 };
 
 use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, add_soft_ends, row};
@@ -99,7 +99,9 @@ impl App {
         let badges = badges.collect();
         let ends = add_soft_ends(&mut window.scene, (list, clip));
         let disc = window.scene.push_layer();
-        let round = QuadStyle::gradient(Rgba::BLACK, Rgba::new(0, 0, 0, 90), 1.0).radius(55.0);
+        let faint = Rgba::new(0, 0, 0, 90);
+        let round = Gradient::new([(0.0, faint), (0.4, Rgba::BLACK), (1.0, faint)]);
+        let round = window.scene.gradient_style(&round.angle(1.0)).radius(55.0);
         (window.scene[disc].quads).insert(Rect::new(60.0, HEADER, 200.0, 110.0), round);
         let [card, strip] = [(); 2].map(|()| window.scene.push_layer());
         let wide = Rect::new(0.0, HEADER - 10.0, 320.0, 140.0);
@@ -313,8 +315,13 @@ impl App {
             }
             6 => {
                 let row = self.rows[random.below(ROWS_MADE) as usize];
-                let style = QuadStyle::fill(random.color()).radius(6.0);
-                scene[self.list].quads.set_style(row, style);
+                let colors = [(); 3].map(|()| random.color());
+                let style = if random.below(2) == 0 {
+                    scene.gradient_style(&Gradient::new(colors).angle(1.2))
+                } else {
+                    QuadStyle::fill(colors[0])
+                };
+                scene[self.list].quads.set_style(row, style.radius(6.0));
             }
             7 | 8 => self.move_cover_by_whole_pixels(random),
             9 => {

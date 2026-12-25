@@ -1,8 +1,9 @@
 //! Random changes compared with the same scene drawn from scratch.
 
 use aratu_scene::{
-    Atlas, Clip, Corners, GlyphId, GlyphStyle, ImageId, LayerId, MaskPart, Masking, PictureId,
-    Placement, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, TexelRegion, Transform,
+    Atlas, Clip, Corners, GlyphId, GlyphStyle, Gradient, ImageId, LayerId, MaskPart, Masking,
+    PictureId, Placement, QuadId, QuadKind, QuadStyle, Radii, Rect, Rgba, Scene, TexelRegion,
+    Transform,
 };
 
 use super::pictures::{insert_image, quadrant_image, whole};
@@ -36,12 +37,13 @@ impl Random {
         self.pick(&[Radii::NONE, Radii::NONE, Radii::all(3.0), top, each, long])
     }
 
-    fn style(&mut self) -> QuadStyle {
+    fn style(&mut self, scene: &mut Scene) -> QuadStyle {
         let (color, end) = (self.color(), self.color());
-        let style = match self.below(6) {
+        let style = match self.below(7) {
             0 => QuadStyle::fill(color).border(2.0, end),
             1 => QuadStyle::gradient(color, end, 1.0),
             2 => QuadStyle::shadow(color, 4.0),
+            3 => scene.gradient_style(&Gradient::new([color, end, self.color()]).angle(2.0)),
             _ => QuadStyle::fill(color),
         };
         style.with_radii(self.radii())
@@ -157,13 +159,16 @@ fn change_at_random(
         }
         7 if !held.quads.is_empty() => {
             let at = held.quads[drop(held.quads.len(), random)];
-            layer.quads.set_style(at, random.style());
-            layer.quads.set_position(at, x, y);
+            let style = random.style(scene);
+            let quads = &mut scene[*id].quads;
+            quads.set_style(at, style);
+            quads.set_position(at, x, y);
         }
         8 | 9 => {
             let size = [0; 2].map(|_| 4.0 + random.below(40) as f32);
             let rect = Rect::new(x, y, size[0], size[1]);
-            held.quads.push(layer.quads.insert(rect, random.style()));
+            let style = random.style(scene);
+            held.quads.push(scene[*id].quads.insert(rect, style));
         }
         10 | 11 if !held.glyphs.is_empty() => {
             let at = drop(held.glyphs.len(), random);
@@ -236,6 +241,14 @@ fn rebuild(scene: &Scene) -> Scene {
         let [within, around] = [within, around].map(in_copy);
         copy.set_masking(*to, Masking { within, around });
         let from = &scene[*id];
+        let styles = from.quads.styles().iter().map(|style| match style.kind() {
+            QuadKind::Ramp { number } => {
+                let gradient = scene.ramps.get(number).expect("one that is shown");
+                copy.gradient_style(gradient).with_radii(style.radii())
+            }
+            _ => *style,
+        });
+        let styles: Vec<QuadStyle> = styles.collect();
         let to = &mut copy[*to];
         let place = from.placement();
         let [wider, taller] = place.stretch;
@@ -248,8 +261,8 @@ fn rebuild(scene: &Scene) -> Scene {
         };
         let stretch = [0.0; 2];
         to.place(Placement { stretch, ..place });
-        for (rect, style) in from.quads.rects().iter().zip(from.quads.styles()) {
-            to.quads.insert(stretched(rect), *style);
+        for (rect, style) in from.quads.rects().iter().zip(styles) {
+            to.quads.insert(stretched(rect), style);
         }
         for (rect, style) in from.pictures.rects().iter().zip(from.pictures.styles()) {
             to.pictures.insert(stretched(rect), *style);

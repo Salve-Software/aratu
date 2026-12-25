@@ -71,12 +71,12 @@ impl TurnedRow {
     }
 }
 
-impl Look {
+impl Look<'_> {
     pub(super) fn paint_turned(&self, canvas: &mut Canvas<'_>, clip: &Area, mapping: Mapping) {
         let border = match self.paint {
             Paint::Fill => Some(0.0),
             Paint::Border { width } => Some(width),
-            Paint::Gradient { .. } | Paint::Shadow { .. } => None,
+            Paint::Gradient { .. } | Paint::Ramp(_) | Paint::Shadow { .. } => None,
         };
         let core = border.map(|border| {
             let inset = 0.5 + border + CORNER_LOSS * (self.arcs.largest - border).max(0.0);

@@ -3,7 +3,7 @@ use std::f32::consts::TAU;
 use bytemuck::{Pod, Zeroable};
 
 use crate::radii::Rounding;
-use crate::{Corners, Radii, Rect, Rgba};
+use crate::{Corners, Gradient, Radii, Rect, Rgba};
 
 const SUBUNITS: f32 = 64.0;
 const ANGLE_STEPS: f32 = 65_536.0;
@@ -11,6 +11,7 @@ const ANGLE_STEPS: f32 = 65_536.0;
 const BOX: u16 = 0;
 const GRADIENT: u16 = 1;
 const SHADOW: u16 = 2;
+const RAMP: u16 = 3;
 
 const fn parts(points: f32) -> u16 {
     (points * SUBUNITS + 0.5) as u16
@@ -23,8 +24,16 @@ fn points(parts: u16) -> f32 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum QuadKind {
     Box,
-    Gradient { radians: f32 },
-    Shadow { blur: f32 },
+    Gradient {
+        radians: f32,
+    },
+    Shadow {
+        blur: f32,
+    },
+    /// A gradient that is not in the style, but among the `Ramps` of the scene.
+    Ramp {
+        number: u16,
+    },
 }
 
 /// How a quad is painted: a fill with a border, a gradient or a shadow, with rounded corners.
@@ -37,7 +46,8 @@ pub struct QuadStyle {
 }
 
 impl QuadStyle {
-    // The extent is the width of a border, the turn of a gradient or the blur of a shadow.
+    // The extent is the width of a border, the turn of a gradient, the blur of a shadow or the
+    // number of a ramp.
     const fn new(kind: u16, extent: u16, fill: Rgba, border_color: Rgba) -> Self {
         Self {
             fill,
@@ -55,6 +65,15 @@ impl QuadStyle {
         let turns = (radians / TAU).rem_euclid(1.0);
         let extent = (turns * ANGLE_STEPS).round() as u32 as u16;
         Self::new(GRADIENT, extent, from, to)
+    }
+
+    // The second color of a ramp is opaque if all of them are. The rest of it is a version, for the
+    // style to be another when the number is of another gradient.
+    pub(crate) fn ramp(number: u16, version: u32, gradient: &Gradient) -> Self {
+        let [low, middle, high, _] = version.to_le_bytes();
+        let alpha = if gradient.is_opaque() { u8::MAX } else { 0 };
+        let version = Rgba::new(low, middle, high, alpha);
+        Self::new(RAMP, number, gradient.strongest(), version)
     }
 
     /// Creates a shadow, blurred by `blur` points on each side of the edge.
@@ -99,6 +118,7 @@ impl QuadStyle {
             SHADOW => QuadKind::Shadow {
                 blur: points(extent),
             },
+            RAMP => QuadKind::Ramp { number: extent },
             _ => QuadKind::Box,
         }
     }
@@ -120,6 +140,11 @@ impl QuadStyle {
 
     pub fn is_shadow(&self) -> bool {
         self.rounding.flags() == SHADOW
+    }
+
+    /// Returns whether it is a gradient among the `Ramps` of the scene.
+    pub fn is_ramp(&self) -> bool {
+        self.rounding.flags() == RAMP
     }
 
     fn is_fill(&self) -> bool {
@@ -153,7 +178,7 @@ impl QuadStyle {
         let [fill, end] = [self.fill, self.border_color].map(|color| color.0[3] == u8::MAX);
         let is_opaque = match self.rounding.flags() {
             SHADOW => false,
-            GRADIENT => fill && end,
+            GRADIENT | RAMP => fill && end,
             _ => fill,
         };
         let Rect { x, y, w, h } = rect;

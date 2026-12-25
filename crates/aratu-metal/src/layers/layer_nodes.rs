@@ -1,7 +1,7 @@
 //! The nodes of one layer of the scene.
 
 use aratu_render::SyncStats;
-use aratu_scene::{Atlas, ImageStyle, Images, Layer, QuadStyle, Rect};
+use aratu_scene::{Atlas, ImageStyle, Images, Layer, QuadStyle, Ramps, Rect};
 use objc2::rc::Retained;
 use objc2_quartz_core::CALayer;
 
@@ -26,6 +26,7 @@ const MAX_GROUPS_AHEAD: usize = 128;
 
 pub(super) struct Resources<'a> {
     pub(super) images: &'a Images,
+    pub(super) ramps: &'a Ramps,
     pub(super) surfaces: &'a mut ImageSurfaces,
     pub(super) colors: &'a mut ColorCache,
     pub(super) screen: Screen,
@@ -36,6 +37,7 @@ impl Resources<'_> {
     pub(super) fn paints(&mut self) -> Paints<'_> {
         Paints {
             colors: self.colors,
+            ramps: self.ramps,
             scale: self.scale,
         }
     }
@@ -161,6 +163,7 @@ impl LayerNodes {
         for area in areas.into_iter().flatten() {
             let paints = &mut Paints {
                 colors: resources.colors,
+                ramps: resources.ramps,
                 scale: resources.scale,
             };
             let (quads, stretch) = (&layer.quads, layer.stretch());

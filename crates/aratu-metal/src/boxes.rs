@@ -1,14 +1,14 @@
 //! Shows quads with layers: fills, borders, gradients and shadows.
 
+pub(crate) mod gradients;
+
 use std::collections::HashMap;
 
-use aratu_scene::{QuadKind, QuadStyle, Rect, Rgba};
+use aratu_scene::{QuadKind, QuadStyle, Ramps, Rect, Rgba};
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
-use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGSize};
+use objc2_core_foundation::{CFRetained, CGSize};
 use objc2_core_graphics::{CGColor, CGPath};
-use objc2_foundation::NSArray;
-use objc2_quartz_core::{CAGradientLayer, CALayer, CAShapeLayer, kCAFillRuleEvenOdd};
+use objc2_quartz_core::{CALayer, CAShapeLayer, kCAFillRuleEvenOdd};
 
 use crate::rounding::{
     self, Rounding, animate_corners, mask_with_outline, outline, outline_inside, ring,
@@ -51,7 +51,7 @@ impl Way {
         let is_outlined = round.takes_an_outline();
         match style.kind() {
             QuadKind::Shadow { .. } => Self::Shadow,
-            QuadKind::Gradient { .. } => Self::Gradient {
+            QuadKind::Gradient { .. } | QuadKind::Ramp { .. } => Self::Gradient {
                 is_masked: is_outlined,
             },
             QuadKind::Box if is_outlined => Self::Outline,
@@ -72,10 +72,7 @@ impl Way {
             }
             Self::Gradient { .. } => {
                 rounding::set_mask(node, None);
-                if let Some(node) = node.downcast_ref::<CAGradientLayer>() {
-                    // SAFETY: a gradient with no colors is a plain layer.
-                    unsafe { node.setColors(None) };
-                }
+                gradients::clear(node);
             }
             Self::Shadow => {
                 node.setShadowOpacity(0.0);
@@ -87,6 +84,7 @@ impl Way {
 
 pub(crate) struct Paints<'a> {
     pub(crate) colors: &'a mut ColorCache,
+    pub(crate) ramps: &'a Ramps,
     pub(crate) scale: f32,
 }
 
@@ -111,12 +109,7 @@ pub(crate) fn show(
         Way::Fill => show_fill(node, (!is_new).then_some(before), style, paints.colors),
         Way::Outline => show_outline(node, (style, rect), is_round, is_new, paints),
         Way::Gradient { is_masked } => {
-            if !is_same_style {
-                set_gradient_colors(node, style, paints.colors);
-            }
-            if let QuadKind::Gradient { radians } = style.kind() {
-                set_gradient_ends(node, radians, rect);
-            }
+            gradients::show(node, (style, rect), is_same_style, paints);
             if is_masked {
                 mask_with_outline(node, is_round, rect, paints.scale);
             }
@@ -175,7 +168,7 @@ fn show_outline(
     (style, rect): (&QuadStyle, Rect),
     round: Rounding,
     is_new: bool,
-    Paints { colors, scale }: &mut Paints<'_>,
+    Paints { colors, scale, .. }: &mut Paints<'_>,
 ) {
     if is_new {
         for _ in 0..2 {
@@ -195,22 +188,6 @@ fn show_outline(
         line.setFillRule(unsafe { kCAFillRuleEvenOdd });
         line.setFillColor(Some(colors.get(style.border_color)));
         line.setPath(Some(&ring(round.radii(), rect, width)));
-    }
-}
-
-fn set_gradient_colors(node: &CALayer, style: &QuadStyle, colors: &mut ColorCache) {
-    let ends = [style.fill, style.border_color].map(|color| {
-        let color: CFRetained<CGColor> = colors.get(color).into();
-        color
-    });
-    let ends = ends.each_ref().map(|color| {
-        let color: &CFType = color;
-        let color: &AnyObject = color.as_ref();
-        color
-    });
-    if let Some(node) = node.downcast_ref::<CAGradientLayer>() {
-        // SAFETY: the colors of a gradient are an array of `CGColor`s.
-        unsafe { node.setColors(Some(&NSArray::from_slice(&ends))) };
     }
 }
 
@@ -256,72 +233,5 @@ pub(crate) fn stop_sizes(node: &CALayer) {
     }
     for shape in shapes_in(node) {
         tracks::stop_sizes(&shape);
-    }
-}
-
-pub(crate) fn gradient_layer() -> Retained<CALayer> {
-    CAGradientLayer::new().into_super()
-}
-
-fn gradient_ends(radians: f32, rect: Rect) -> [CGPoint; 2] {
-    let (across, down) = (radians.sin(), -radians.cos());
-    let line = (rect.w * across).abs() + (rect.h * down).abs();
-    let [x, y] = [rect.w * across, rect.h * down].map(|part| f64::from(part / line.max(1e-6)));
-    let square = (x * x + y * y).max(1e-12) * 2.0;
-    let [x, y] = [x / square, y / square];
-    [
-        CGPoint {
-            x: 0.5 - x,
-            y: 0.5 - y,
-        },
-        CGPoint {
-            x: 0.5 + x,
-            y: 0.5 + y,
-        },
-    ]
-}
-
-fn set_gradient_ends(node: &CALayer, radians: f32, rect: Rect) {
-    if let Some(node) = node.downcast_ref::<CAGradientLayer>() {
-        let [start, end] = gradient_ends(radians, rect);
-        node.setStartPoint(start);
-        node.setEndPoint(end);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
-
-    use super::*;
-
-    fn close(a: CGPoint, [x, y]: [f64; 2]) -> bool {
-        (a.x - x).abs() < 1e-6 && (a.y - y).abs() < 1e-6
-    }
-
-    #[test]
-    fn a_gradient_goes_from_edge_to_edge_or_from_corner_to_corner() {
-        let rect = Rect::new(0.0, 0.0, 200.0, 50.0);
-        let [start, end] = gradient_ends(PI, rect);
-        assert!(close(start, [0.5, 0.0]) && close(end, [0.5, 1.0]), "down");
-        let [start, end] = gradient_ends(FRAC_PI_2, rect);
-        assert!(close(start, [0.0, 0.5]) && close(end, [1.0, 0.5]), "across");
-        let square = Rect::new(0.0, 0.0, 80.0, 80.0);
-        let [start, end] = gradient_ends(3.0 * FRAC_PI_4, square);
-        assert!(close(start, [0.0, 0.0]) && close(end, [1.0, 1.0]), "both");
-    }
-
-    #[test]
-    fn the_corners_of_a_wide_box_are_the_ends_of_a_slanted_gradient() {
-        let rect = Rect::new(0.0, 0.0, 200.0, 50.0);
-        let [start, end] = gradient_ends(3.0 * FRAC_PI_4, rect);
-        let way = [end.x - start.x, end.y - start.y];
-        let along = |x: f64, y: f64| {
-            let from = [x - start.x, y - start.y];
-            (from[0] * way[0] + from[1] * way[1]) / (way[0] * way[0] + way[1] * way[1])
-        };
-        assert!(along(0.0, 0.0).abs() < 1e-6, "{}", along(0.0, 0.0));
-        assert!((along(1.0, 1.0) - 1.0).abs() < 1e-6);
-        assert!((along(1.0, 0.0) - 0.8).abs() < 1e-6, "as far as 45 degrees");
     }
 }

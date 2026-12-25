@@ -1,17 +1,14 @@
 //! The nodes that show boxes and pictures.
 
 use aratu_render::SyncStats;
-use aratu_scene::{ImageStyle, Images, QuadKind, QuadStyle, Rect, Store};
+use aratu_scene::{ImageStyle, Images, QuadStyle, Rect, Store};
 
 use super::images::ImageSurfaces;
 use super::nodes::{Node, Nodes, ORIGIN, is_empty, set_rect, stretched};
 use super::sight::{overlap, widened};
+use crate::boxes::gradients::{gradient_layer, is_gradient};
 use crate::boxes::{self, Paints};
 use crate::rounding::{self, Rounding};
-
-pub(super) fn is_gradient(style: &QuadStyle) -> bool {
-    matches!(style.kind(), QuadKind::Gradient { .. })
-}
 
 impl Nodes<QuadStyle> {
     pub(super) fn make_in(
@@ -146,7 +143,7 @@ impl Node<QuadStyle> {
     }
 
     fn become_gradient(&mut self) {
-        let gradient = boxes::gradient_layer();
+        let gradient = gradient_layer();
         gradient.setAnchorPoint(ORIGIN);
         set_rect(&gradient, self.rect);
         gradient.setHidden(self.is_hidden);

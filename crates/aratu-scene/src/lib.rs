@@ -7,6 +7,7 @@ mod corners;
 mod dirty;
 mod free_slots;
 mod glyph;
+mod gradient;
 mod hit_area;
 mod images;
 mod layer;
@@ -16,6 +17,7 @@ mod material;
 mod picture;
 mod quad;
 mod radii;
+mod ramps;
 mod rare_vec;
 mod rect;
 mod shelves;
@@ -36,6 +38,7 @@ pub use corners::Corners;
 pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
 pub use free_slots::FreeSlots;
 pub use glyph::GlyphStyle;
+pub use gradient::{Along, ColorStop, Gradient};
 pub use hit_area::HitArea;
 pub use images::{Image, ImageId, Images, SharedPixels};
 pub use layer::{Layer, NativeViewFrame};
@@ -45,6 +48,7 @@ pub use material::{Material, MaterialKind};
 pub use picture::{ImageStyle, PictureRun};
 pub use quad::{QuadKind, QuadStyle};
 pub use radii::Radii;
+pub use ramps::{RampRow, Ramps};
 pub use rare_vec::RareVec;
 pub use rect::Rect;
 pub use shelves::Shelves;
@@ -88,6 +92,7 @@ pub struct Scene {
     moving_until: Option<Instant>,
     pub atlas: Atlas,
     pub images: Images,
+    pub ramps: Ramps,
 }
 
 impl Scene {
@@ -237,9 +242,32 @@ impl Scene {
         &mut self.layers
     }
 
-    /// Borrows the layers mutably and the atlas and images immutably.
-    pub fn split_mut(&mut self) -> (&mut [Layer], &Atlas, &Images) {
-        (&mut self.layers, &self.atlas, &self.images)
+    /// Borrows the layers mutably, and what they refer to.
+    pub fn split_mut(&mut self) -> (&mut [Layer], &Atlas, &Images, &Ramps) {
+        (&mut self.layers, &self.atlas, &self.images, &self.ramps)
+    }
+
+    /// Returns the style of a quad that shows a gradient. The quad has to be in the scene before
+    /// this is asked for another one.
+    pub fn gradient_style(&mut self, gradient: &Gradient) -> QuadStyle {
+        let style = gradient.style();
+        if !style.is_ramp() {
+            return style;
+        }
+        let style = self.ramps.find(gradient).or_else(|| {
+            if self.ramps.is_full() {
+                let layers = self.layers.iter();
+                (self.ramps).keep_those_in(layers.flat_map(|layer| layer.quads.styles()));
+            }
+            self.ramps.add(gradient)
+        });
+        style.unwrap_or_else(|| gradient.closest_in_two_colors())
+    }
+
+    /// Paints the gradients that are new, and returns the slot of the image that has them, each in
+    /// the row of its number.
+    pub fn paint_ramps(&mut self) -> Option<u32> {
+        self.ramps.paint(&mut self.images)
     }
 
     /// Makes room in the atlas for a region of `need`, keeping what is drawn or `pinned`.

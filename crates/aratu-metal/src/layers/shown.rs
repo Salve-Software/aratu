@@ -4,12 +4,12 @@
 use aratu_render::SyncStats;
 use aratu_scene::{Atlas, Images, Layer, Placement, QuadStyle, Rect};
 
-use super::box_nodes::is_gradient;
 use super::holder::{Holder, PlaceChange};
 use super::images::ImageSurfaces;
 use super::layer_nodes::{LayerNodes, Resources};
 use super::nodes::{Node, new_node, stretched};
 use crate::boxes;
+use crate::boxes::gradients::is_gradient;
 use crate::pages::{NewText, Pages};
 use crate::runs::Runs;
 

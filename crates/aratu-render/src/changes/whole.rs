@@ -27,6 +27,7 @@ impl SceneMirror {
             viewport: self.viewport,
             order: self.order.clone(),
             scroll_views: views.collect(),
+            ramps: self.ramps,
             ..SceneChanges::default()
         };
         for index in self.order.iter().filter(|_| self.has_masks()) {

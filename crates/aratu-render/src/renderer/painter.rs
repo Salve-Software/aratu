@@ -7,7 +7,7 @@ use aratu_scene::{NativeViewFrame, Placement};
 use super::masks::{Area, Canvas, CanvasPart, Step, within};
 use super::{DrawnLayer, StoreSpan, Textures};
 use crate::gpu::Sight;
-use crate::{Gpu, LayerConstants, Pass, Shader, Viewport, draw_calls};
+use crate::{BoxShader, Gpu, LayerConstants, Pass, Shader, Viewport, draw_calls};
 
 pub(super) struct Drawn<'a, G: Gpu> {
     pub(super) layers: &'a mut [DrawnLayer<G::Columns>],
@@ -153,6 +153,13 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
             let sight = self.viewport.visible_rect(clip, &layer.place);
             (layer.plan).runs(from, sight, &layer.place, |shader, ahead, slots| {
                 self.bind(Shader::for_box(shader, ahead));
+                if shader == BoxShader::Ramp {
+                    let Some(ramps) = textures.ramps() else {
+                        return;
+                    };
+                    ramps.used = now;
+                    self.sample(&ramps.texture);
+                }
                 self.draw_slots(quads, slots, ahead);
             });
         }

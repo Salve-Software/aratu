@@ -84,7 +84,7 @@ fn a_box_painted_the_quick_way_has_the_color_of_each_pixel() {
         let clip = random
             .pick(&[&whole, &Area::new([13, 9], [50, 41])])
             .clone();
-        let Some(look) = Look::new(rect, &style, mapping) else {
+        let Some(look) = Look::new(rect, &style, mapping, None) else {
             continue;
         };
         let [mut quick, mut slow] = [(); 2].map(|()| Bitmap::new(WIDTH, HEIGHT));
@@ -123,7 +123,7 @@ fn what_a_later_box_hides_is_left_as_it_was() {
     let style = QuadStyle::fill(Rgba::BLACK);
     let hidden = pixels_hidden_by(upper, &style, mapping);
     assert_eq!(hidden, Area::new([11, 12], [29, 20]), "as large as it is");
-    let look = Look::new(lower, &style.radius(4.0), mapping).expect("it paints");
+    let look = Look::new(lower, &style.radius(4.0), mapping, None).expect("it paints");
     let mut bitmap = Bitmap::new(WIDTH, HEIGHT);
     let whole = Area::new([0, 0], [WIDTH, HEIGHT]);
     let masks = &mut ShadowMasks::default();

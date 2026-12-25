@@ -95,14 +95,14 @@ impl RowColors {
     }
 }
 
-impl Look {
+impl Look<'_> {
     pub(super) fn is_made_of_whole_pixels(&self, place: &Upright) -> bool {
         let is_whole = |side: f32| (side - side.round()).abs() < WHOLE_PIXEL_SLACK;
         let is_square = self.arcs.largest <= SQUARE_RADIUS;
         let has_whole_lines = match self.paint {
             Paint::Fill => true,
             Paint::Border { width } => is_whole(width),
-            Paint::Gradient { .. } | Paint::Shadow { .. } => false,
+            Paint::Gradient { .. } | Paint::Ramp(_) | Paint::Shadow { .. } => false,
         };
         is_square
             && has_whole_lines
@@ -146,7 +146,11 @@ impl Look {
             row.paint(canvas, y, place);
             if let Some(change) = self.change_across() {
                 let first = [row.middle.start as f32 + 0.5 - place.center[0], below];
-                self.blend_change(canvas.row(y, &row.middle), first, change);
+                let pixels = canvas.row(y, &row.middle);
+                match self.paint {
+                    Paint::Ramp(ramp) => ramp.blend_row(pixels, first, self.coverage(first)),
+                    _ => self.blend_change(pixels, first, change),
+                }
             }
         }
     }
@@ -179,7 +183,7 @@ impl Look {
         let border = match self.paint {
             Paint::Fill => 0.0,
             Paint::Border { width } => width,
-            Paint::Gradient { .. } | Paint::Shadow { .. } => return false,
+            Paint::Gradient { .. } | Paint::Ramp(_) | Paint::Shadow { .. } => return false,
         };
         let [_, tall] = self.arcs.half_size;
         below.abs() <= tall - self.arcs.largest.max(border + 0.5)
@@ -190,9 +194,9 @@ impl Look {
         let radius = self.arcs.largest;
         let border = match self.paint {
             Paint::Shadow { deviation } => return wide - radius - shadows::reach(deviation),
-            Paint::Gradient { .. } if below > tall => return 0.0,
+            Paint::Gradient { .. } | Paint::Ramp(_) if below > tall => return 0.0,
             Paint::Border { width } => width,
-            Paint::Fill | Paint::Gradient { .. } => 0.0,
+            Paint::Fill | Paint::Gradient { .. } | Paint::Ramp(_) => 0.0,
         };
         if below > tall - radius {
             wide - radius
@@ -202,13 +206,14 @@ impl Look {
     }
 
     fn change_across(&self) -> Option<f32> {
-        let Paint::Gradient {
-            change_per_pixel: [change, _],
-        } = self.paint
-        else {
-            return None;
+        let (change, least) = match self.paint {
+            Paint::Gradient {
+                change_per_pixel: [change, _],
+            } => (change, LEAST_VISIBLE_CHANGE),
+            Paint::Ramp(ramp) => (ramp.change_per_pixel[0], 0.5),
+            _ => return None,
         };
-        let is_visible = (change * self.arcs.half_size[0]).abs() > LEAST_VISIBLE_CHANGE;
+        let is_visible = (change * self.arcs.half_size[0]).abs() > least;
         is_visible.then_some(change)
     }
 

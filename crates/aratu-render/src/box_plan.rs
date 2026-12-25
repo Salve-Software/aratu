@@ -6,21 +6,29 @@ use aratu_scene::{PAGE_SLOTS, Placement, QuadStyle, Rect, Rgba, Store};
 
 use crate::Viewport;
 
-/// The shaders for boxes; each one can also draw what the previous ones do.
+/// The shaders for boxes. Each one can also draw what the previous ones do, but for `Ramp`, which
+/// samples the image of the gradients and draws nothing else.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BoxShader {
     #[default]
     Plain,
     Rich,
     Whole,
+    Ramp,
 }
 
 impl BoxShader {
-    pub const ALL: [Self; 3] = [Self::Plain, Self::Rich, Self::Whole];
+    pub const ALL: [Self; 4] = [Self::Plain, Self::Rich, Self::Whole, Self::Ramp];
+
+    fn draws(self, other: Self) -> bool {
+        self == other || (self != Self::Ramp && other < self)
+    }
 
     fn for_box(rect: &Rect, style: &QuadStyle) -> Self {
         if style.is_plain() {
             Self::Plain
+        } else if style.is_ramp() {
+            Self::Ramp
         } else if style.is_shadow() || style.has_long_arc([rect.w, rect.h]) {
             Self::Whole
         } else {
@@ -30,18 +38,20 @@ impl BoxShader {
 }
 
 // Relative cost per pixel: 1, 1.3 and 4.7 on SwiftShader; 1, 1.9 and 1.6 on an Apple M4.
-const PIXEL_COST: [f32; 3] = [1.0, 1.5, 4.0];
+const PIXEL_COST: [f32; 4] = [1.0, 1.5, 4.0, 2.0];
 // Cost of a pipeline change in pixels of the first shader: 13,000 on SwiftShader, 21,000 on an M4.
 const SWITCH_COST: f32 = 16_000.0;
 const SPLIT_COST: f32 = 1_000.0;
 const MAX_LOOKAHEAD: usize = 8;
-const VARIANTS: [(BoxShader, bool); 5] = [
+const VARIANTS: [(BoxShader, bool); 6] = [
     (BoxShader::Plain, false),
     (BoxShader::Rich, false),
     (BoxShader::Whole, false),
+    (BoxShader::Ramp, false),
     (BoxShader::Rich, true),
     (BoxShader::Whole, true),
 ];
+const UNCUT_VARIANTS: usize = 4;
 
 const EDGE_TOLERANCE: f32 = 0.01;
 
@@ -175,7 +185,8 @@ impl BoxPlan {
                 let most = if is_cut { count.min(reaches) } else { count };
                 let end = (slot + length).min(most);
                 let slots = (first + slot) as u32..(first + end) as u32;
-                let way = if is_cut_round || may_have_long_arcs {
+                let needs_all = is_cut_round || may_have_long_arcs;
+                let way = if needs_all && shader != BoxShader::Ramp {
                     (BoxShader::Whole, 0)
                 } else {
                     (shader, if is_cut { ahead as u32 } else { 0 })
@@ -257,7 +268,7 @@ struct BoxCost {
 impl BoxCost {
     fn cost(&self, way: usize) -> f32 {
         let (shader, is_cut) = VARIANTS[way];
-        if shader < self.shader {
+        if !shader.draws(self.shader) {
             return f32::INFINITY;
         }
         match is_cut && self.pixels > 0.0 {
@@ -320,18 +331,23 @@ impl PagePlan {
         if largest > SWITCH_COST {
             self.ahead = find_occluders(rects, styles, density, &mut boxes);
         }
-        if most == least && self.ahead == 0 {
+        if most == least && self.ahead == 0 && most != BoxShader::Ramp {
             match most {
-                BoxShader::Plain => {}
                 BoxShader::Rich => self.rich = u64::MAX,
                 BoxShader::Whole => self.whole = u64::MAX,
+                BoxShader::Plain | BoxShader::Ramp => {}
             }
         } else if most > BoxShader::Plain || self.ahead > 0 {
-            let ways = if self.ahead > 0 { VARIANTS.len() } else { 3 };
+            let ways = if self.ahead > 0 {
+                VARIANTS.len()
+            } else {
+                UNCUT_VARIANTS
+            };
             for (slot, way) in cheapest_variants(&boxes, ways).into_iter().enumerate() {
                 let (shader, is_cut) = VARIANTS[way];
-                self.rich |= u64::from(shader == BoxShader::Rich) << slot;
-                self.whole |= u64::from(shader == BoxShader::Whole) << slot;
+                let is_ramp = shader == BoxShader::Ramp;
+                self.rich |= u64::from(is_ramp || shader == BoxShader::Rich) << slot;
+                self.whole |= u64::from(is_ramp || shader == BoxShader::Whole) << slot;
                 self.cut |= u64::from(is_cut) << slot;
             }
         }
@@ -343,9 +359,10 @@ impl PagePlan {
         let [is_rich, is_whole, is_cut] = masks.map(|mask| mask & 1 == 1);
         let alike = masks.map(|mask| if mask & 1 == 1 { mask } else { !mask });
         let shader = match (is_rich, is_whole) {
-            (true, _) => BoxShader::Rich,
-            (_, true) => BoxShader::Whole,
-            _ => BoxShader::Plain,
+            (true, true) => BoxShader::Ramp,
+            (true, false) => BoxShader::Rich,
+            (false, true) => BoxShader::Whole,
+            (false, false) => BoxShader::Plain,
         };
         let length = (alike[0] & alike[1] & alike[2]).trailing_ones();
         (shader, is_cut, length as usize)
@@ -494,12 +511,12 @@ mod tests {
             (seed >> 16) % end
         };
         for round in 0..300 {
-            let ways = [3, VARIANTS.len()][round % 2];
+            let ways = [UNCUT_VARIANTS, VARIANTS.len()][round % 2];
             let mut boxes = [BoxCost::default(); PAGE_SLOTS];
             for need in &mut boxes[..BOXES] {
                 let pixels = below(40_000) as f32;
                 *need = BoxCost {
-                    shader: BoxShader::ALL[below(3) as usize],
+                    shader: BoxShader::ALL[below(4) as usize],
                     pixels,
                     hidden: pixels * below(3) as f32 / 2.0,
                     is_beyond: below(5) == 0,

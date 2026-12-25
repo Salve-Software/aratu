@@ -130,11 +130,12 @@ impl LayerTree {
         self.begin_text(&mut scene.atlas);
         let reordered = self.stack.takes_another_order(scene);
         let updates = scene.images.take_updates();
-        let (layers, atlas, images) = scene.split_mut();
+        let (layers, atlas, images, ramps) = scene.split_mut();
         self.reload_images(layers, images, &updates);
 
         let mut resources = Resources {
             images,
+            ramps,
             surfaces: &mut self.images,
             colors: &mut self.colors,
             screen: Screen::of(&self.root),

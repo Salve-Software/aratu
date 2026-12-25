@@ -115,14 +115,19 @@ macro_rules! conformance_tests {
             a_corner_as_large_as_its_box_is_a_quarter_of_a_circle
             an_arc_gets_long_as_its_layer_gets_narrower
         );
-        $crate::conformance_tests!(@cases $stage, gradients;
-            a_gradient_goes_from_one_color_to_the_other
-            a_gradient_follows_its_angle_and_its_box
-        );
         $crate::conformance_tests!(@cases $stage, blends;
             a_shadow_fades_over_its_blur
             a_shadow_has_the_corners_of_its_box
             a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient
+        );
+        $crate::conformance_tests!(@cases $stage, gradients;
+            a_gradient_goes_from_one_color_to_the_other
+            a_gradient_follows_its_angle_and_its_box
+            a_gradient_that_fades_keeps_its_color
+            a_gradient_goes_through_all_its_colors
+            a_line_between_two_points_is_straight_or_stretched_with_its_box
+            a_gradient_looks_the_same_wherever_its_colors_are_kept
+            a_gradient_that_changes_in_each_frame_looks_as_it_is_now
         );
         $crate::conformance_tests!(@cases $stage, uploads;
             moving_one_quad_uploads_one_page

@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use aratu_render::{Arcs, Gpu, LayerConstants, Pass, Shader, TexelFormat};
-use aratu_scene::{GlyphStyle, ImageStyle, QuadStyle, Rect, Rgba, TexelRegion};
+use aratu_scene::{GlyphStyle, ImageStyle, QuadKind, QuadStyle, Rect, Rgba, TexelRegion};
 
 use crate::VIEWPORT;
 
@@ -35,6 +35,7 @@ impl Sheet {
 pub(crate) enum Thing {
     Layer(LayerConstants, [u32; 4]),
     Box(Rect, QuadStyle),
+    Ramp(Rect, QuadStyle, Vec<u8>),
     Picture(Rect, ImageStyle, Vec<u8>),
     Glyph(Rect, GlyphStyle, Vec<u8>),
 }
@@ -72,8 +73,14 @@ impl Draw {
             let rows = |region: [usize; 4]| self.sheet.as_ref().expect("a texture").rows(region);
             shown.push(match self.shader {
                 Shader::Picture | Shader::PictureInCorners => {
-                    let style: ImageStyle = bytemuck::pod_read_unaligned(cell(half));
-                    Thing::Picture(rect, style, rows([0, 0, 2, 2]))
+                    let style: QuadStyle = bytemuck::pod_read_unaligned(cell(half));
+                    if let QuadKind::Ramp { number } = style.kind() {
+                        let row = rows([0, number.into(), 1024, 1]);
+                        Thing::Ramp(rect, style, row)
+                    } else {
+                        let style: ImageStyle = bytemuck::pod_read_unaligned(cell(half));
+                        Thing::Picture(rect, style, rows([0, 0, 2, 2]))
+                    }
                 }
                 Shader::Glyph | Shader::GlyphInCorners => {
                     let style: GlyphStyle = bytemuck::pod_read_unaligned(cell(half));

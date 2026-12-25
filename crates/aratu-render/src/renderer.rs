@@ -167,6 +167,7 @@ impl<G: Gpu> GpuMemory<G> {
 struct Textures<T> {
     atlas: Option<HeldTexture<T>>,
     images: Vec<Option<HeldTexture<T>>>,
+    ramps: Option<u32>,
 }
 
 impl<T> Textures<T> {
@@ -196,6 +197,7 @@ impl<T> Textures<T> {
                 memory.refill(held, change.region, change.rows)?;
             }
         }
+        self.ramps = changes.ramps();
         let Some(part) = changes.atlas() else {
             return Ok(());
         };
@@ -240,6 +242,10 @@ impl<T> Textures<T> {
 
     fn image(&mut self, slot: u32) -> Option<&mut HeldTexture<T>> {
         self.images.get_mut(slot as usize)?.as_mut()
+    }
+
+    fn ramps(&mut self) -> Option<&mut HeldTexture<T>> {
+        self.image(self.ramps?)
     }
 
     fn bytes(&self) -> u64 {
@@ -310,6 +316,7 @@ impl<G: Gpu> Renderer<G> {
             textures: Textures {
                 atlas: None,
                 images: Vec::new(),
+                ramps: None,
             },
             viewport: None,
             holes: Vec::new(),
