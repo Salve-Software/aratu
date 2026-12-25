@@ -58,6 +58,7 @@ pub fn every_method_is_sent(send: Sender) {
         Method::Put,
         Method::Patch,
         Method::Delete,
+        Method::Options,
     ];
     for method in methods {
         let request = Request::new(method, server.url("/hello"));
