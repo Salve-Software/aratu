@@ -151,7 +151,9 @@ impl<'a> Flow<'a> {
             rules.place(room, points, children);
             children.collapse_unplaced();
         });
-        self.place_untold(node, size);
+        if self.rules.has_untold(node) {
+            self.place_untold(node, size);
+        }
         (self.nodes[node].laid_in, self.nodes[node].laid) = (size, Laid::Given);
     }
 

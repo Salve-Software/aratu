@@ -17,18 +17,48 @@ pub(crate) struct Rules {
 #[derive(Clone, Copy)]
 struct OfNode {
     place: u32,
-    inside: Inside,
+    facts: Facts,
 }
 
 impl OfNode {
     const NONE: Self = Self {
         place: NONE,
-        inside: Inside {
-            has_fractions: false,
-            has_flexible: [false; 2],
-            has_most_in_flexbox: false,
-        },
+        facts: Facts(0),
     };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Facts(u8);
+
+impl Facts {
+    const FRACTIONS: Self = Self(1);
+    const FLEXIBLE: [Self; 2] = [Self(1 << 1), Self(1 << 2)];
+    const MOST_IN_FLEXBOX: Self = Self(1 << 3);
+    const UNTOLD_CHILD: Self = Self(1 << 4);
+
+    fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    fn and_if(self, is_true: bool, other: Self) -> Self {
+        if is_true { self.and(other) } else { self }
+    }
+
+    fn has(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    fn for_those_around(self) -> Self {
+        Self(self.0 & !Self::UNTOLD_CHILD.0)
+    }
+
+    fn inside(self) -> Inside {
+        Inside {
+            has_fractions: self.has(Self::FRACTIONS),
+            has_flexible: Self::FLEXIBLE.map(|axis| self.has(axis)),
+            has_most_in_flexbox: self.has(Self::MOST_IN_FLEXBOX),
+        }
+    }
 }
 
 impl Rules {
@@ -51,15 +81,33 @@ impl Rules {
     }
 
     pub(crate) fn inside(&self, node: usize) -> Inside {
-        self.of_node[node].inside
+        self.of_node[node].facts.inside()
     }
 
-    pub(crate) fn insides(&self, nodes: &[usize]) -> Vec<Inside> {
+    pub(crate) fn has_untold(&self, node: usize) -> bool {
+        self.of_node[node].facts.has(Facts::UNTOLD_CHILD)
+    }
+
+    pub(crate) fn facts(&self, nodes: &[usize]) -> Vec<Facts> {
         if self.is_empty() {
             return Vec::new();
         }
         let of_node = |node: &usize| self.of_node.get(*node).unwrap_or(&OfNode::NONE);
-        nodes.iter().map(|node| of_node(node).inside).collect()
+        nodes.iter().map(|node| of_node(node).facts).collect()
+    }
+
+    fn note(&mut self, at: usize, facts: &[Facts]) {
+        let of_nodes = facts.iter().map(|facts| OfNode {
+            facts: *facts,
+            ..OfNode::NONE
+        });
+        if at == self.of_node.len() {
+            self.of_node.extend(of_nodes);
+            return;
+        }
+        for (node, of_node) in (at..).zip(of_nodes) {
+            *self.of_node(node) = of_node;
+        }
     }
 
     fn of_node(&mut self, node: usize) -> &mut OfNode {
@@ -70,11 +118,13 @@ impl Rules {
     }
 
     fn keep(&mut self, node: usize, rules: Rc<dyn Arrange>) {
-        let place = self.vacant.pop().unwrap_or_else(|| {
-            self.all.push(None);
+        let place = if let Some(place) = self.vacant.pop() {
+            self.all[place as usize] = Some(rules);
+            place
+        } else {
+            self.all.push(Some(rules));
             self.all.len() as u32 - 1
-        });
-        self.all[place as usize] = Some(rules);
+        };
         self.of_node(node).place = place;
     }
 
@@ -123,17 +173,12 @@ impl Tree {
     pub(crate) fn plant_rules(
         &mut self,
         rules: &[(usize, Rc<dyn Arrange>)],
-        insides: &[Inside],
+        facts: &[Facts],
         at: usize,
     ) {
-        for (place, inside) in insides.iter().copied().enumerate() {
-            *self.rules.of_node(at + place) = OfNode {
-                inside,
-                ..OfNode::NONE
-            };
-        }
+        self.rules.note(at, facts);
         for (place, rules) in rules {
-            self.rules.keep(at + place, rules.clone());
+            self.rules.keep(at + place, Rc::clone(rules));
             self.nodes[at + place].has_rules = true;
         }
     }
@@ -162,10 +207,11 @@ impl Tree {
     }
 
     pub(crate) fn note_turn(&mut self, node: usize) {
-        if let Some(OfNode { inside, .. }) = self.rules.of_node.get_mut(node)
-            && inside.has_flexible != [false; 2]
+        let [row, column] = Facts::FLEXIBLE;
+        if let Some(OfNode { facts, .. }) = self.rules.of_node.get_mut(node)
+            && facts.has(row.and(column))
         {
-            inside.has_flexible = [true; 2];
+            *facts = facts.and(row).and(column);
         }
     }
 
@@ -194,18 +240,15 @@ impl Tree {
         if above == NONE {
             return;
         }
-        let mut inside = self.rules.of_node(node).inside;
-        inside.has_fractions |= self.styles.has_parts(node);
-        let is_in_flexbox = !self.nodes[above as usize].has_rules;
-        inside.has_most_in_flexbox |= is_in_flexbox && self.styles.has_most(node);
-        if self.styles.is_flexible(node) {
-            let axis = self.styles.common(above as usize).direction;
-            inside.has_flexible[axis as usize] = true;
+        if self.nodes[node].covers || self.styles.common(node).hidden {
+            let around = &mut self.rules.of_node(above as usize).facts;
+            *around = around.and(Facts::UNTOLD_CHILD);
         }
-        while above != NONE && inside != Inside::default() {
-            let around = &mut self.rules.of_node(above as usize).inside;
+        let facts = self.facts_for(above as usize, node);
+        while above != NONE && facts != Facts(0) {
+            let around = &mut self.rules.of_node(above as usize).facts;
             let before = *around;
-            around.add(inside);
+            *around = before.and(facts);
             if *around == before {
                 return;
             }
@@ -217,5 +260,15 @@ impl Tree {
             }
             above = parent;
         }
+    }
+
+    fn facts_for(&mut self, parent: usize, node: usize) -> Facts {
+        let facts = self.rules.of_node(node).facts.for_those_around();
+        let has_most = self.styles.has_most(node) && !self.nodes[parent].has_rules;
+        let axis = self.styles.common(parent).direction as usize;
+        facts
+            .and_if(self.styles.has_parts(node), Facts::FRACTIONS)
+            .and_if(self.styles.is_flexible(node), Facts::FLEXIBLE[axis])
+            .and_if(has_most, Facts::MOST_IN_FLEXBOX)
     }
 }

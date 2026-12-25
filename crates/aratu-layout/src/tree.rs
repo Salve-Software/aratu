@@ -138,6 +138,7 @@ impl Tree {
     /// get to know of it.
     pub fn cover(&mut self, node: usize) {
         self.nodes[node].covers = true;
+        self.note_parts(node);
     }
 
     // Makes room for so many slots, if there is less.

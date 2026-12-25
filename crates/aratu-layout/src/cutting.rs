@@ -2,16 +2,17 @@
 
 use std::rc::Rc;
 
+use crate::rules::Facts;
 use crate::styles::{Common, Rare};
 use crate::tree::{NONE, Node};
-use crate::{Arrange, Inside, Tree};
+use crate::{Arrange, Tree};
 
 /// Nodes with their links, their styles and their rules, each before those that are in it, to be
 /// planted in a tree as many times as wanted.
 pub struct Cutting {
     cuts: Vec<Cut>,
     rules: Vec<(usize, Rc<dyn Arrange>)>,
-    insides: Vec<Inside>,
+    facts: Vec<Facts>,
 }
 
 struct Cut {
@@ -80,7 +81,7 @@ impl Tree {
         Cutting {
             cuts: cuts.collect(),
             rules: rules.collect(),
-            insides: self.rules.insides(order),
+            facts: self.rules.facts(order),
         }
     }
 
@@ -91,13 +92,13 @@ impl Tree {
             self.nodes[at + place] = cut.node.with_links(|link| link + at as u32);
             self.styles.copy(at + place, cut.common, cut.rare);
         }
-        if self.rules.is_empty() || cutting.insides.is_empty() {
+        if self.rules.is_empty() || cutting.facts.is_empty() {
             for (place, rules) in &cutting.rules {
                 self.arrange(at + place, Some(rules.clone()));
             }
             (at..at + cutting.len()).for_each(|node| self.note_parts(node));
         } else {
-            self.plant_rules(&cutting.rules, &cutting.insides, at);
+            self.plant_rules(&cutting.rules, &cutting.facts, at);
         }
     }
 }

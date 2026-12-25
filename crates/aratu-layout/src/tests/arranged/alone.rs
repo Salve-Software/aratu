@@ -100,11 +100,14 @@ fn rules_do_not_get_to_know_of_what_covers_the_element() {
     for (node, style) in [(root, column), (cover, over), (child, small)] {
         tree.insert(node, style, false);
     }
-    tree.cover(cover);
     tree.link(cover, child);
     tree.adopt(root, [cover, child]);
-    for rules in [None, Some(Rc::new(Alone) as Rc<dyn Arrange>)] {
-        tree.arrange(root, rules);
+    tree.arrange(root, Some(Rc::new(Alone)));
+    tree.cover(cover);
+    for has_rules in [true, false] {
+        if !has_rules {
+            tree.arrange(root, None);
+        }
         tree.compute(root, WINDOW, 1.0, &mut ());
         let [_, _, width, height] = tree.rect(root);
         assert_eq!(tree.rect(cover), [0.0, 0.0, width, height]);

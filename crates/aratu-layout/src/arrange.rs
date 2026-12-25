@@ -83,15 +83,6 @@ pub struct Inside {
     pub(crate) has_most_in_flexbox: bool,
 }
 
-impl Inside {
-    pub(crate) fn add(&mut self, other: Self) {
-        self.has_fractions |= other.has_fractions;
-        self.has_flexible[0] |= other.has_flexible[0];
-        self.has_flexible[1] |= other.has_flexible[1];
-        self.has_most_in_flexbox |= other.has_most_in_flexbox;
-    }
-}
-
 /// The children of an element, without the hidden ones, by their place among them.
 pub struct Children<'a> {
     pub(crate) flow: Flow<'a>,
