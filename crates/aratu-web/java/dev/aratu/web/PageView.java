@@ -17,6 +17,7 @@ import android.view.WindowInsetsAnimation;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -43,6 +44,7 @@ final class PageView extends FrameLayout {
     private FullScreen fullScreen;
     private int keyboardInset;
     private boolean isKeyboardMoving;
+    private boolean isScrollFollowed;
 
     PageView(Context context, long id) {
         super(context);
@@ -56,6 +58,10 @@ final class PageView extends FrameLayout {
             boolean canGoBack, boolean canGoForward);
 
     private static native void pageEnded(long id);
+
+    private static native void loadFailed(long id, String url, String message, int code);
+
+    private static native void pageScrolled(long id, float across, float down);
 
     private static native void scriptFinished(long id, long scriptId, String result);
 
@@ -102,6 +108,9 @@ final class PageView extends FrameLayout {
             }
         });
         addView(webView);
+        if (isScrollFollowed) {
+            followScroll();
+        }
     }
 
     private void chooseFiles(
@@ -142,6 +151,18 @@ final class PageView extends FrameLayout {
 
     void stop() {
         webView.stopLoading();
+    }
+
+    void followScroll() {
+        isScrollFollowed = true;
+        webView.setOnScrollChangeListener(
+                (view, across, down, fromAcross, fromDown) -> reportScroll(across, down));
+        reportScroll(webView.getScrollX(), webView.getScrollY());
+    }
+
+    private void reportScroll(int across, int down) {
+        float density = getResources().getDisplayMetrics().density;
+        pageScrolled(id, across / density, down / density);
     }
 
     void evaluate(String script, long scriptId) {
@@ -211,6 +232,15 @@ final class PageView extends FrameLayout {
         @Override
         public void onPageFinished(WebView view, String url) {
             reportState();
+        }
+
+        @Override
+        public void onReceivedError(
+                WebView view, WebResourceRequest request, WebResourceError error) {
+            if (request.isForMainFrame()) {
+                loadFailed(id, request.getUrl().toString(), error.getDescription().toString(),
+                        error.getErrorCode());
+            }
         }
 
         @Override

@@ -9,14 +9,16 @@ use aratu_android::ViewHandle;
 use aratu_ui::{NativeView, ReplySender, Sender, on_cleanup};
 use jni::objects::{JClass, JObject, JString, JValue};
 use jni::strings::JNIStr;
-use jni::sys::{jboolean, jint, jlong};
+use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::{Command, Controller, Error, Execute, PageEvent, PageState, Source, parse_result};
+use crate::{
+    Command, Controller, Error, Execute, LoadError, PageEvent, PageState, Source, parse_result,
+};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
 
-const NATIVES: [NativeMethod; 3] = [
+const NATIVES: [NativeMethod; 5] = [
     native_method! {
         static fn state_changed(
             id: jlong,
@@ -29,6 +31,12 @@ const NATIVES: [NativeMethod; 3] = [
     },
     native_method! {
         static fn page_ended(id: jlong),
+    },
+    native_method! {
+        static fn load_failed(id: jlong, url: JString, message: JString, code: jint),
+    },
+    native_method! {
+        static fn page_scrolled(id: jlong, across: jfloat, down: jfloat),
     },
     native_method! {
         static fn script_finished(id: jlong, script_id: jlong, result: JString),
@@ -129,6 +137,7 @@ impl Execute for WebView {
             Command::Forward => self.call(jni_str!("goForward")),
             Command::Reload => self.call(jni_str!("reload")),
             Command::Stop => self.call(jni_str!("stop")),
+            Command::FollowScroll => self.call(jni_str!("followScroll")),
             Command::Evaluate(script, reply) => self.evaluate(script, reply),
         }
     }
@@ -167,9 +176,7 @@ fn state_changed<'local>(
         can_go_back,
         can_go_forward,
     };
-    if let Some(client) = clients().iter().find(|client| client.id == id) {
-        client.events.send(PageEvent::Changed(state));
-    }
+    send(id, PageEvent::Changed(state));
     Ok(())
 }
 
@@ -187,6 +194,44 @@ fn page_ended<'local>(
         client.events.send(PageEvent::ProcessEnded);
     }
     Ok(())
+}
+
+fn load_failed<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    url: JString<'local>,
+    message: JString<'local>,
+    code: jint,
+) -> errors::Result<()> {
+    let error = LoadError {
+        url: to_string(env, &url)?,
+        message: to_string(env, &message)?,
+        code,
+    };
+    send(id, PageEvent::Failed(error));
+    Ok(())
+}
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "`native_method!` only takes functions that return a `Result`"
+)]
+fn page_scrolled<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    across: jfloat,
+    down: jfloat,
+) -> errors::Result<()> {
+    send(id, PageEvent::Scrolled([across, down]));
+    Ok(())
+}
+
+fn send(id: jlong, event: PageEvent) {
+    if let Some(client) = clients().iter().find(|client| client.id == id) {
+        client.events.send(event);
+    }
 }
 
 fn script_finished<'local>(

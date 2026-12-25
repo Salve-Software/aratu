@@ -4,6 +4,9 @@ mod delegate;
 mod dialog;
 #[cfg(target_os = "macos")]
 mod files;
+#[cfg_attr(target_os = "macos", path = "apple/scrolling_macos.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "apple/scrolling_ios.rs")]
+mod scrolling;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -17,7 +20,9 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::{Command, Controller, Error, Execute, PageEvent, PageState, Source, parse_result};
+use crate::{
+    Command, Controller, Error, Execute, LoadError, PageEvent, PageState, Source, parse_result,
+};
 use delegate::Delegate;
 
 #[link(name = "WebKit", kind = "framework")]
@@ -31,6 +36,7 @@ const OBSERVED_KEYS: [&str; 6] = [
     "canGoBack",
     "canGoForward",
 ];
+const BAD_ADDRESS: i32 = -1000;
 
 pub(crate) fn native_view(
     controller: Rc<RefCell<Controller>>,
@@ -57,13 +63,24 @@ define_class!(
         #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
         fn value_changed(
             &self,
-            _key: Option<&NSString>,
+            key: Option<&NSString>,
             web_view: Option<&AnyObject>,
             _change: Option<&AnyObject>,
             _context: *mut c_void,
         ) {
-            if let Some(web_view) = web_view {
-                self.ivars().send(PageEvent::Changed(state_of(web_view)));
+            let (Some(key), Some(web_view)) = (key, web_view) else {
+                return;
+            };
+            let event = scrolling::event_of(key, web_view);
+            let event = event.unwrap_or_else(|| PageEvent::Changed(state_of(web_view)));
+            self.ivars().send(event);
+        }
+
+        #[cfg(target_os = "macos")]
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn told_by_the_page(&self, _controller: &AnyObject, message: &AnyObject) {
+            if let Some(event) = scrolling::event_in(message) {
+                self.ivars().send(event);
             }
         }
     }
@@ -90,6 +107,7 @@ fn state_of(web_view: &AnyObject) -> PageState {
 pub(crate) struct WebView {
     view: Retained<AnyObject>,
     observer: Retained<Observer>,
+    follows_scroll: Cell<bool>,
     _delegate: Retained<Delegate>,
 }
 
@@ -130,12 +148,18 @@ impl WebView {
         Self {
             view,
             observer,
+            follows_scroll: Cell::new(false),
             _delegate: delegate,
         }
     }
 
     fn load(&self, url: &str) {
         let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+            self.observer.ivars().send(PageEvent::Failed(LoadError {
+                url: url.to_owned(),
+                message: "it is not an address".into(),
+                code: BAD_ADDRESS,
+            }));
             return;
         };
         // SAFETY: the view is a `WKWebView`, on the main thread.
@@ -200,6 +224,11 @@ impl Execute for WebView {
             Command::Forward => self.navigate(Navigation::Forward),
             Command::Reload => self.navigate(Navigation::Reload),
             Command::Stop => self.stop(),
+            Command::FollowScroll => {
+                if !self.follows_scroll.replace(true) {
+                    scrolling::follow(&self.view, &self.observer);
+                }
+            }
         }
     }
 }
@@ -221,6 +250,9 @@ impl Drop for WebView {
                     forKeyPath: &*NSString::from_str(key)
                 ];
             }
+        }
+        if self.follows_scroll.get() {
+            scrolling::leave(&self.view, &self.observer);
         }
         self.stop();
     }

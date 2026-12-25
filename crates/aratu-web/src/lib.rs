@@ -36,6 +36,15 @@ pub enum Error {
     Script(String),
 }
 
+/// Why a page did not load, as the system says it. Each system has numbers of its own.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{url} did not load: {message}")]
+pub struct LoadError {
+    pub url: String,
+    pub message: String,
+    pub code: i32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Source {
     Url(String),
@@ -49,6 +58,7 @@ enum Command {
     Forward,
     Reload,
     Stop,
+    FollowScroll,
     Evaluate(String, ReplySender<Result<String, Error>>),
 }
 
@@ -65,6 +75,8 @@ struct PageState {
 #[derive(Debug)]
 enum PageEvent {
     Changed(PageState),
+    Failed(LoadError),
+    Scrolled([f32; 2]),
     ProcessEnded,
 }
 
@@ -80,6 +92,7 @@ struct Controller<V = platform::WebView> {
     source: Option<Source>,
     restored_at: Option<Instant>,
     is_lost: bool,
+    follows_scroll: bool,
 }
 
 impl<V> Default for Controller<V> {
@@ -90,6 +103,7 @@ impl<V> Default for Controller<V> {
             source: None,
             restored_at: None,
             is_lost: false,
+            follows_scroll: false,
         }
     }
 }
@@ -116,6 +130,9 @@ impl<V: Execute> Controller<V> {
         expect(dead_code, reason = "this platform has no web view")
     )]
     fn attach(&mut self, web_view: V) {
+        if self.follows_scroll {
+            web_view.execute(Command::FollowScroll);
+        }
         let has_load = self
             .queue
             .iter()
@@ -146,6 +163,13 @@ impl<V: Execute> Controller<V> {
         }
     }
 
+    fn follow_scroll(&mut self) {
+        let was_followed = std::mem::replace(&mut self.follows_scroll, true);
+        if let Some(web_view) = self.web_view.as_ref().filter(|_| !was_followed) {
+            web_view.execute(Command::FollowScroll);
+        }
+    }
+
     fn follow(&mut self, url: &str) {
         if url.contains("://") {
             self.source = Some(Source::Url(url.to_owned()));
@@ -162,6 +186,8 @@ pub struct Page {
     is_loading: Signal<bool>,
     can_go_back: Signal<bool>,
     can_go_forward: Signal<bool>,
+    scroll_offset: Signal<[f32; 2]>,
+    load_error: Signal<Option<LoadError>>,
     controller: Signal<Rc<RefCell<Controller>>>,
 }
 
@@ -181,6 +207,8 @@ impl Page {
             is_loading: signal(false),
             can_go_back: signal(false),
             can_go_forward: signal(false),
+            scroll_offset: signal([0.0; 2]),
+            load_error: signal(None),
             controller: signal(Rc::default()),
         }
     }
@@ -196,6 +224,8 @@ impl Page {
     pub fn element(self) -> Element {
         let events = listen(move |event| match event {
             PageEvent::Changed(state) => self.update(state),
+            PageEvent::Failed(error) => self.load_error.set(Some(error)),
+            PageEvent::Scrolled(offset) => self.scroll_offset.set(offset),
             PageEvent::ProcessEnded => self.controller().borrow_mut().restore(Instant::now()),
         });
         native(platform::native_view(self.controller(), events))
@@ -260,6 +290,17 @@ impl Page {
         self.can_go_forward.get()
     }
 
+    /// Returns how far the page is scrolled, across and down. It is followed from the first call on.
+    pub fn scroll_offset(self) -> [f32; 2] {
+        self.controller().borrow_mut().follow_scroll();
+        self.scroll_offset.get()
+    }
+
+    /// Returns why the page did not load, until it starts to load again or another one does.
+    pub fn load_error(self) -> Option<LoadError> {
+        self.load_error.get()
+    }
+
     fn controller(self) -> Rc<RefCell<Controller>> {
         untrack(|| self.controller.get())
     }
@@ -270,6 +311,9 @@ impl Page {
 
     fn update(self, state: PageState) {
         self.controller().borrow_mut().follow(&state.url);
+        if state.is_loading && !self.is_loading.get_untracked() {
+            self.load_error.set(None);
+        }
         self.url.set(state.url);
         self.title.set(state.title);
         self.progress.set(state.progress);
@@ -397,6 +441,42 @@ mod tests {
         assert_eq!(view.0.take(), ["Reload"]);
         controller.restore(start + Duration::from_mins(1));
         assert_eq!(view.0.take(), ["<h1>Tides</h1>"]);
+    }
+
+    #[test]
+    fn a_page_is_asked_how_far_it_is_scrolled_only_if_someone_wants_to_know() {
+        let mut controller = Controller::default();
+        controller.execute(url("https://a.example"));
+        assert_eq!(Recorded::shown_by(&mut controller), ["https://a.example"]);
+        controller.detach();
+        controller.follow_scroll();
+        controller.follow_scroll();
+        let told = Recorded::shown_by(&mut controller);
+        assert_eq!(told, ["FollowScroll", "https://a.example"]);
+        let view = Recorded::default();
+        controller.attach(view.clone());
+        assert_eq!(view.0.take().len(), 2, "each view is asked");
+        controller.follow_scroll();
+        assert!(view.0.take().is_empty(), "and only once");
+    }
+
+    #[test]
+    fn why_a_page_did_not_load_is_told_until_it_loads_again() {
+        let page = Page::new();
+        let error = LoadError {
+            url: "https://a.example".into(),
+            message: "no connection".into(),
+            code: -6,
+        };
+        page.load_error.set(Some(error.clone()));
+        let is_loading = |is_loading| PageState {
+            is_loading,
+            ..PageState::default()
+        };
+        page.update(is_loading(false));
+        assert_eq!(page.load_error(), Some(error));
+        page.update(is_loading(true));
+        assert_eq!(page.load_error(), None);
     }
 
     #[test]

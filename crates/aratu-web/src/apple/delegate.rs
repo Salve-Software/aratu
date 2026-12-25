@@ -5,10 +5,10 @@ use block2::DynBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send};
-use objc2_foundation::{NSString, NSURL};
+use objc2_foundation::{NSError, NSString, NSURL};
 
 use super::dialog::{Dialog, Kind, ask};
-use crate::PageEvent;
+use crate::{LoadError, PageEvent};
 
 const WEB_SCHEMES: [&str; 7] = [
     "http",
@@ -22,6 +22,8 @@ const WEB_SCHEMES: [&str; 7] = [
 const CANCEL: isize = 0;
 const ALLOW: isize = 1;
 const LINK_TAPPED: isize = 0;
+const CANCELLED: isize = -999;
+const LEFT_TO_ANOTHER_APP: isize = 102;
 
 define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `Delegate` has no `Drop`.
@@ -128,6 +130,16 @@ define_class!(
             decide.call((if is_for_page { ALLOW } else { CANCEL },));
         }
 
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn did_not_begin(&self, _page: &AnyObject, _load: Option<&AnyObject>, error: &NSError) {
+            self.tell_why(error);
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn did_not_finish(&self, _page: &AnyObject, _load: Option<&AnyObject>, error: &NSError) {
+            self.tell_why(error);
+        }
+
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         fn ended(&self, _page: &AnyObject) {
             self.ivars().send(PageEvent::ProcessEnded);
@@ -140,6 +152,25 @@ impl Delegate {
         let delegate = Self::alloc(main).set_ivars(events);
         // SAFETY: `init` is the initializer of `NSObject`.
         unsafe { msg_send![super(delegate), init] }
+    }
+
+    fn tell_why(&self, error: &NSError) {
+        if matches!(error.code(), CANCELLED | LEFT_TO_ANOTHER_APP) {
+            return;
+        }
+        let address = NSString::from_str("NSErrorFailingURLKey");
+        // SAFETY: the details of an error are a dictionary with text for its keys.
+        let url: Option<Retained<AnyObject>> = unsafe {
+            let details: Retained<AnyObject> = msg_send![error, userInfo];
+            msg_send![&*details, objectForKey: &*address]
+        };
+        let url = url.and_then(|url| url.downcast::<NSURL>().ok());
+        let url = url.and_then(|url| url.absoluteString());
+        self.ivars().send(PageEvent::Failed(LoadError {
+            url: url.map_or_else(String::new, |url| url.to_string()),
+            message: error.localizedDescription().to_string(),
+            code: error.code() as i32,
+        }));
     }
 }
 
