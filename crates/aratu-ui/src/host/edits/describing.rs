@@ -361,7 +361,7 @@ impl Host {
         if self.panes[pane].axis != spec.axis {
             self.panes[pane].scrolled = 0.0;
         }
-        self.set_scroll(pane, &spec, bindings);
+        self.set_scroll(pane, &mut spec, bindings);
         self.renew_indicator(scene, pane, spec.indicator);
         if let Some(rows) = spec.rows.take() {
             self.renew_rows(pane, rows, bindings);

@@ -4,7 +4,7 @@ use aratu_scene::{LayerId, Rect, Scene};
 
 use crate::clock;
 use crate::host::{flush, gestures, indicator, scrolling, testing};
-use crate::{Element, Rgba, Signal, horizontal_scroll, mount, row, scroll, show, signal};
+use crate::{Element, Headless, Rgba, Signal, horizontal_scroll, mount, row, scroll, show, signal};
 
 fn strip(position: Signal<f64>) -> Element {
     horizontal_scroll()
@@ -508,4 +508,78 @@ fn a_list_that_contains_its_drags_never_moves_the_one_around_it() {
     let mut lists = Lists::new(|list| row().shrink(0.0).contain_drags().child(list.width(100.0)));
     assert_eq!(lists.drag(55.0, 5.0), (40.0, 0.0), "or one inside of it");
     assert_eq!(lists.drag(55.0, 25.0), (40.0, 0.0));
+}
+
+struct Locked {
+    app: Headless,
+    is_locked: Signal<bool>,
+    inner: Signal<f64>,
+    outer: Signal<f64>,
+}
+
+impl Locked {
+    fn new(is_locked: bool) -> Self {
+        let (is_locked, inner, outer) = (signal(is_locked), signal(0.0), signal(0.0));
+        let app = Headless::new(200.0, 300.0, 1.0, move || {
+            let tall = || row().size(200.0, 9_000.0).shrink(0.0);
+            let list = scroll().height(250.0).shrink(0.0).child(tall());
+            let list = list.position(inner).scroll_locked(is_locked);
+            scroll().fill().position(outer).child(list).child(tall())
+        });
+        Self {
+            app,
+            is_locked,
+            inner,
+            outer,
+        }
+    }
+
+    fn places(&self) -> (f64, f64) {
+        (self.inner.get(), self.outer.get())
+    }
+}
+
+#[test]
+fn a_locked_element_leaves_its_drags_to_what_is_around_it() {
+    let mut screen = Locked::new(true);
+    screen.app.press([100.0, 150.0]);
+    screen.app.move_finger([100.0, 90.0], 1.0);
+    let (inner, outer) = screen.places();
+    assert!(inner == 0.0 && outer > 40.0, "{outer}");
+    screen.app.advance(0.2);
+    screen.app.lift();
+
+    screen.outer.set(0.0);
+    screen.inner.set(70.0);
+    screen.app.advance(0.1);
+    assert_eq!(screen.places(), (70.0, 0.0), "the app still moves it");
+
+    screen.is_locked.set(false);
+    screen.app.press([100.0, 150.0]);
+    screen.app.move_finger([100.0, 90.0], 1.0);
+    let (inner, outer) = screen.places();
+    assert!(inner > 110.0 && outer == 0.0, "{inner}");
+}
+
+#[test]
+fn an_element_stops_when_it_is_locked() {
+    let mut screen = Locked::new(false);
+    screen.app.drag([100.0, 200.0], [100.0, 100.0], 0.05);
+    screen.app.advance(0.05);
+    screen.is_locked.set(true);
+    screen.app.advance(0.0);
+    let glided = screen.places();
+    screen.app.advance(0.5);
+    assert_eq!(screen.places(), glided, "it does not go on by itself");
+
+    screen.is_locked.set(false);
+    screen.app.press([100.0, 150.0]);
+    screen.app.move_finger([100.0, 100.0], 0.5);
+    assert!(screen.inner.get() > glided.0 + 30.0);
+    screen.is_locked.set(true);
+    let held = screen.places();
+    screen.app.move_finger([100.0, 50.0], 0.5);
+    screen.app.lift();
+    screen.app.advance(0.5);
+    assert_eq!(screen.places(), held, "nor with the finger that had it");
 }

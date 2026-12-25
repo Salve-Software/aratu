@@ -105,6 +105,14 @@ impl Host {
         }
     }
 
+    pub(crate) fn let_go_of(&mut self, pane: usize) {
+        let mut fingers = self.pointers.fingers.iter_mut();
+        let follows = |finger: &&mut Finger| finger.scrolled_pane() == Some(pane);
+        if let Some(finger) = fingers.find(follows) {
+            finger.drag = None;
+        }
+    }
+
     // Returns the innermost pane that still moved by itself, of this one and those around it.
     fn stop_scrolling(&mut self, mut pane: usize) -> Option<usize> {
         let mut stopped = None;

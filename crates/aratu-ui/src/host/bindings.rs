@@ -35,6 +35,7 @@ pub(super) enum Binding {
     Shadow(usize, Box<dyn Fn() -> Shadow>),
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
+    Locked(usize, Box<dyn Fn() -> bool>),
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
     Motions(usize, Rc<[Motion]>),
@@ -116,6 +117,7 @@ impl Binding {
         match self {
             Self::Rows(pane, ..)
             | Self::Position(pane, _)
+            | Self::Locked(pane, _)
             | Self::Shown(pane, _)
             | Self::Each(pane, _)
             | Self::Motions(pane, _) => Some(*pane),
@@ -232,6 +234,10 @@ fn bind_one(binding: Binding) {
                 with(|host| host.panes[pane].position_effect = Some(tie));
                 tie
             }
+            Binding::Locked(pane, when) => effect(move || {
+                let is_locked = when();
+                with(|host| host.lock_scroll(pane, is_locked));
+            }),
             Binding::Shown(pane, when) => effect(move || {
                 let wanted = when();
                 with(|host| host.set_shown(pane, wanted));

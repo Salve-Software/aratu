@@ -87,6 +87,16 @@ impl Host {
         self.pending.scroll = true;
     }
 
+    pub(super) fn lock_scroll(&mut self, index: usize, is_locked: bool) {
+        self.panes[index].is_locked = is_locked;
+        if is_locked {
+            self.let_go_of(index);
+            self.end_glide(index);
+            self.panes[index].momentum.stop();
+            self.release_edge(index, 0.0);
+        }
+    }
+
     fn changed_positions(&mut self) -> Vec<(Signal<f64>, f64)> {
         let glides = &self.motions.glides;
         let moved = |index: usize| {

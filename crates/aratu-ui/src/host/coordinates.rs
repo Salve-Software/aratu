@@ -195,7 +195,7 @@ impl Host {
     pub(super) fn takes_drags(&self, index: usize) -> bool {
         let pane = &self.panes[index];
         let takes_keyboard = self.keyboard_dismiss(index) != KeyboardDismiss::Never;
-        pane.extent > 0.0 || pane.pull.is_some() || takes_keyboard
+        !pane.is_locked && (pane.extent > 0.0 || pane.pull.is_some() || takes_keyboard)
     }
 
     pub(super) fn scrollable_along(&self, mut pane: usize, axis: Axis) -> Option<usize> {

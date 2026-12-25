@@ -176,7 +176,7 @@ impl Host {
         &mut self,
         scene: &mut Scene,
         (pane, node): (usize, usize),
-        (scroll, region, keyed): DynamicParts,
+        (mut scroll, region, keyed): DynamicParts,
         bindings: &mut Vec<Binding>,
     ) {
         let mut inside = pane;
@@ -190,7 +190,7 @@ impl Host {
         if scroll.as_ref().is_some_and(|scroll| !scroll.only_clips) {
             self.first_layer(scene, inside);
         }
-        if let Some(scroll) = &scroll {
+        if let Some(scroll) = &mut scroll {
             self.set_scroll(inside, scroll, bindings);
         } else if let Some(region) = region {
             self.panes[inside].region = Some(Box::new(ShowRegion::new(node, region.build)));
@@ -217,9 +217,13 @@ impl Host {
     pub(super) fn set_scroll(
         &mut self,
         pane: usize,
-        spec: &ScrollSpec,
+        spec: &mut ScrollSpec,
         bindings: &mut Vec<Binding>,
     ) {
+        let locked = std::mem::replace(&mut spec.locked, Prop::Fixed(false));
+        let (is_locked, read) = locked.split(self.panes[pane].is_locked);
+        self.lock_scroll(pane, is_locked);
+        bindings.extend(read.map(|read| Binding::Locked(pane, read)));
         let inside = &mut self.panes[pane];
         inside.axis = spec.axis;
         inside.only_clips = spec.only_clips;

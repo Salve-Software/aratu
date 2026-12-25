@@ -30,6 +30,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) only_clips: bool,
     pub(crate) elastic: bool,
     pub(crate) paged: bool,
+    pub(crate) locked: Prop<bool>,
     pub(crate) sticks_to_end: bool,
     pub(crate) keyboard_dismiss: KeyboardDismiss,
     pub(crate) indicator: Option<Rgba>,
@@ -54,6 +55,7 @@ impl ScrollSpec {
             only_clips: false,
             elastic: cfg!(target_os = "ios"),
             paged: false,
+            locked: Prop::Fixed(false),
             sticks_to_end: false,
             keyboard_dismiss: KeyboardDismiss::Never,
             indicator: None,
@@ -254,6 +256,15 @@ impl Element {
     pub fn paged(mut self) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.paged = true;
+        }
+        self
+    }
+
+    /// Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to
+    /// what is around it, and the app can still scroll it.
+    pub fn scroll_locked<Kind>(mut self, when: impl IntoProp<bool, Kind>) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.locked = when.into_prop().0;
         }
         self
     }
