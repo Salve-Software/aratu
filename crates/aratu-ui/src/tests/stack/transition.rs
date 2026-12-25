@@ -229,9 +229,10 @@ fn a_screen_that_is_thrown_goes_on_with_a_spring() {
             None => settle(&mut scene),
         }
         testing::pointer_down(&mut scene, 200.0, 400.0, true, 0.0);
-        testing::pointer_move(100.0, 400.0, 0.1);
-        testing::pointer_move(190.0, 400.0, 0.12);
-        testing::pointer_up(&scene, 190.0, 400.0, 0.13);
+        testing::pointer_move(150.0, 400.0, 0.1);
+        testing::pointer_move(50.0, 400.0, 0.2);
+        testing::pointer_move(149.0, 400.0, 0.21);
+        testing::pointer_up(&scene, 149.0, 400.0, 0.22);
         assert_eq!(nav.depth(), 1);
         let mut way = Vec::new();
         while animation::needs_frames() {
@@ -245,6 +246,32 @@ fn a_screen_that_is_thrown_goes_on_with_a_spring() {
     assert_eq!(thrown(timed, None), thrown(fade, None), "from its place");
     let steps = thrown(timed, Some(50.0)).len();
     assert!(steps > 10, "and from half way, after {steps} steps");
+}
+
+#[test]
+fn the_first_screen_stays_when_the_one_over_it_is_thrown_away() {
+    for transition in [StackTransition::slide(), StackTransition::fade()] {
+        let covered = if transition == StackTransition::slide() {
+            -0.3 * WIDTH
+        } else {
+            0.0
+        };
+        let nav = Stack::new(0).swipe_back(true).transition(transition);
+        let mut scene = start(nav);
+        nav.push(1);
+        settle(&mut scene);
+        testing::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
+        testing::pointer_move(40.0, 400.0, 0.01);
+        testing::pointer_move(390.0, 400.0, 0.02);
+        testing::pointer_up(&scene, 390.0, 400.0, 0.03);
+        while animation::needs_frames() {
+            pass(&mut scene, 8.0);
+            let first = looks(&scene)[0];
+            assert_eq!((first.color, first.opacity), (0, 1.0));
+            assert!((covered..=0.0).contains(&first.left), "{first:?}");
+        }
+        assert_eq!(looks(&scene), [look(0, 1.0)]);
+    }
 }
 
 #[test]
@@ -321,6 +348,34 @@ fn the_spring_of_a_change_is_the_one_it_was_given() {
     let quick = StackTransition::fade().spring(Spring::new(8.0, 1.0));
     assert!(after(quick) > after(StackTransition::fade()));
     assert_eq!(StackTransition::default(), StackTransition::slide());
+}
+
+#[test]
+fn the_times_of_both_sides_are_given_in_any_order() {
+    let fade = StackTransition::fade();
+    let enter_first = fade.enter(0.5, DECELERATE).exit(0.4, ACCELERATE);
+    let exit_first = fade.exit(0.4, ACCELERATE).enter(0.5, DECELERATE);
+    assert_eq!(enter_first, exit_first);
+    let with_one = fade.enter(0.5, DECELERATE);
+    assert_eq!(with_one, with_one.exit(0.5, DECELERATE));
+    assert_eq!(with_one, fade.exit(0.5, DECELERATE));
+}
+
+#[test]
+fn a_screen_comes_back_in_front_with_a_spring_too() {
+    let nav = Stack::new(0).transition(as_in_fragments().spring(Spring::new(3.0, 1.0)));
+    let mut scene = start(nav);
+    nav.push(1);
+    settle(&mut scene);
+    nav.pop();
+    pass(&mut scene, 100.0);
+    let [behind, in_front] = looks(&scene)[..] else {
+        panic!("{:?}", looks(&scene));
+    };
+    assert_eq!((behind.color, in_front.color), (1, 0));
+    assert!((behind.opacity + in_front.opacity - 1.0).abs() < 0.001);
+    settle(&mut scene);
+    assert_eq!(looks(&scene), [look(0, 1.0)]);
 }
 
 fn with_a_button(nav: Stack<usize>, taps: Signal<Vec<usize>>) -> Element {

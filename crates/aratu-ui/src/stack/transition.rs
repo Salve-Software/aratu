@@ -9,17 +9,17 @@ pub struct StackTransition {
     pub(super) covered: Transition,
     pub(super) shade: f32,
     pub(super) enters_in_front: bool,
-    pace: Pace,
+    pub(super) pace: Pace,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Pace {
+pub(super) enum Pace {
     Spring(Spring),
     Timed { enter: Timing, exit: Timing },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Timing {
+pub(super) struct Timing {
     seconds: f32,
     curve: Curve,
 }
@@ -48,6 +48,41 @@ impl Timing {
             return part;
         }
         self.curve.at(part * longest / self.seconds)
+    }
+}
+
+impl Pace {
+    pub(super) fn seconds(&self) -> Option<f32> {
+        match *self {
+            Self::Timed { enter, exit } => Some(enter.seconds.max(exit.seconds)),
+            Self::Spring(_) => None,
+        }
+    }
+
+    pub(super) fn spring(&self) -> Spring {
+        match *self {
+            Self::Spring(model) => model,
+            Self::Timed { .. } => DEFAULT_SPRING,
+        }
+    }
+
+    // For both, `part` is of the way from the screen below to the one above.
+    pub(super) fn part_arrived(&self, way: Way, part: f32) -> f32 {
+        let longest = self.seconds().unwrap_or_default();
+        match (*self, way) {
+            (Self::Timed { enter, .. }, Way::Opening) => enter.done(part, longest),
+            (Self::Timed { exit, .. }, Way::Closing) => 1.0 - exit.done(1.0 - part, longest),
+            _ => part,
+        }
+    }
+
+    pub(super) fn part_covered(&self, way: Way, part: f32) -> f32 {
+        let longest = self.seconds().unwrap_or_default();
+        match (*self, way) {
+            (Self::Timed { exit, .. }, Way::Opening) => exit.done(part, longest),
+            (Self::Timed { enter, .. }, Way::Closing) => 1.0 - enter.done(1.0 - part, longest),
+            _ => part,
+        }
     }
 }
 
@@ -127,38 +162,5 @@ impl StackTransition {
 
     pub(super) fn depends_on_way(&self) -> bool {
         self.enters_in_front || matches!(self.pace, Pace::Timed { .. })
-    }
-
-    pub(super) fn seconds(&self) -> Option<f32> {
-        match self.pace {
-            Pace::Timed { enter, exit } => Some(enter.seconds.max(exit.seconds)),
-            Pace::Spring(_) => None,
-        }
-    }
-
-    pub(super) fn spring_model(&self) -> Spring {
-        match self.pace {
-            Pace::Spring(model) => model,
-            Pace::Timed { .. } => DEFAULT_SPRING,
-        }
-    }
-
-    // For both, `part` is of the way from the screen below to the one above.
-    pub(super) fn part_arrived(&self, way: Way, part: f32) -> f32 {
-        let longest = self.seconds().unwrap_or_default();
-        match (self.pace, way) {
-            (Pace::Timed { enter, .. }, Way::Opening) => enter.done(part, longest),
-            (Pace::Timed { exit, .. }, Way::Closing) => 1.0 - exit.done(1.0 - part, longest),
-            _ => part,
-        }
-    }
-
-    pub(super) fn part_covered(&self, way: Way, part: f32) -> f32 {
-        let longest = self.seconds().unwrap_or_default();
-        match (self.pace, way) {
-            (Pace::Timed { exit, .. }, Way::Opening) => exit.done(part, longest),
-            (Pace::Timed { enter, .. }, Way::Closing) => 1.0 - enter.done(1.0 - part, longest),
-            _ => part,
-        }
     }
 }

@@ -1,6 +1,7 @@
 //! Navigation between screens.
 
 mod page;
+mod screens;
 pub(crate) mod transition;
 
 use aratu_reactive::{Signal, batch, signal};
@@ -12,25 +13,16 @@ use crate::animation::{move_steadily_then, spring_then};
 use crate::back::on_back_previewed;
 use crate::host::{access, text_input};
 use crate::{Element, Pan, PanAxis, PanPhase, column, saved, stop_animation};
+use screens::{Change, Screens};
 use transition::{StackTransition, Way};
 
 const PROJECTION_SECONDS: f32 = 0.2;
-
-struct Entry<T> {
-    id: u32,
-    screen: T,
-}
-
-struct Screens<T> {
-    entries: Vec<Entry<T>>,
-    next: u32,
-}
 
 /// The open screens of a navigation stack. `T` identifies a screen, usually an enum.
 pub struct Stack<T: 'static> {
     screens: Signal<Screens<T>>,
     depth: Signal<usize>,
-    shown: Signal<usize>,
+    shown: Signal<Option<u32>>,
     position: Signal<f32>,
     grabbed: Signal<Option<f32>>,
     swipe_back: Signal<bool>,
@@ -49,7 +41,12 @@ impl<T> Copy for Stack<T> {}
 
 impl<T: 'static> Stack<T> {
     pub fn new(root: T) -> Self {
-        Self::open(vec![root])
+        Self::with_screens(root, [])
+    }
+
+    /// Creates a stack that starts with other screens over the first one.
+    pub fn with_screens(root: T, others: impl IntoIterator<Item = T>) -> Self {
+        Self::open(Screens::new(std::iter::once(root).chain(others)))
     }
 
     /// Creates a stack whose open screens are restored like the value of a `saved` signal.
@@ -58,14 +55,14 @@ impl<T: 'static> Stack<T> {
         T: Serialize + DeserializeOwned,
     {
         let restored = saved::take_restored(key).filter(|screens: &Vec<T>| !screens.is_empty());
-        let stack = Self::open(restored.unwrap_or_else(|| vec![root]));
+        let stack = Self::open(Screens::new(restored.unwrap_or_else(|| vec![root])));
         saved::keep(
             key,
             move || stack.screens.is_alive(),
             move || {
                 let depth = stack.depth.get_untracked();
                 stack.screens.with_untracked(|screens| {
-                    let open = screens.entries.iter().take(depth);
+                    let open = screens.iter().take(depth);
                     saved::to_json(&open.map(|entry| &entry.screen).collect::<Vec<_>>())
                 })
             },
@@ -73,19 +70,12 @@ impl<T: 'static> Stack<T> {
         stack
     }
 
-    fn open(screens: Vec<T>) -> Self {
-        let entries: Vec<Entry<T>> = (0..)
-            .zip(screens)
-            .map(|(id, screen)| Entry { id, screen })
-            .collect();
-        let depth = entries.len();
+    fn open(screens: Screens<T>) -> Self {
+        let depth = screens.count();
         Self {
-            screens: signal(Screens {
-                entries,
-                next: depth as u32,
-            }),
+            shown: signal(screens.top(depth)),
+            screens: signal(screens),
             depth: signal(depth),
-            shown: signal(depth),
             position: signal((depth - 1) as f32),
             grabbed: signal(None),
             swipe_back: signal(cfg!(target_os = "ios")),
@@ -124,10 +114,8 @@ impl<T: 'static> Stack<T> {
         batch(|| {
             let depth = self.depth.get_untracked();
             self.screens.update(|screens| {
-                screens.entries.truncate(depth);
-                let id = screens.next;
-                screens.next += 1;
-                screens.entries.push(Entry { id, screen });
+                screens.drop_closed(depth);
+                screens.add(screen);
             });
             let below = (depth - 1) as f32;
             if self.position.get_untracked() > below {
@@ -161,10 +149,8 @@ impl<T: 'static> Stack<T> {
         }
         text_input::leave_field();
         batch(|| {
-            self.screens.update(|screens| {
-                screens.entries.truncate(depth);
-                screens.entries.drain(1..depth - 1);
-            });
+            self.screens
+                .update(|screens| screens.drop_all_between(depth));
             let skipped = (depth - 2) as f32;
             let position = (self.position.get_untracked() - skipped).max(0.0);
             self.position.set(position);
@@ -174,18 +160,50 @@ impl<T: 'static> Stack<T> {
         true
     }
 
+    /// Opens these screens in place of those that are open, of which it keeps the ones that it
+    /// finds again. Another one at the end comes in, or back if it was open, with one animation.
+    pub fn set(self, screens: impl IntoIterator<Item = T>)
+    where
+        T: PartialEq,
+    {
+        let screens: Vec<T> = screens.into_iter().collect();
+        let Some(top) = screens.len().checked_sub(1) else {
+            return;
+        };
+        batch(|| {
+            let depth = self.depth.get_untracked();
+            let missing = (self.position.get_untracked() - (depth - 1) as f32).min(0.0);
+            let mut change = Change::BelowTheTop;
+            self.screens
+                .update(|open| change = open.replace(screens, depth));
+            let from = match change {
+                Change::BelowTheTop => top as f32,
+                Change::Opens => top as f32 - 1.0,
+                Change::Closes => top as f32 + 1.0,
+            };
+            if change != Change::BelowTheTop {
+                text_input::leave_field();
+            }
+            stop_animation(self.position);
+            self.grabbed.set(None);
+            self.depth.set(top + 1);
+            self.position.set((from + missing).max(-1.0));
+            self.animate_to(top as f32, None);
+        });
+    }
+
     fn drop_closed(self) {
         let depth = self.depth.get_untracked();
-        let mounted = |screens: &Screens<T>| screens.entries.len();
-        if self.screens.with_untracked(mounted) > depth {
-            self.screens
-                .update(|screens| screens.entries.truncate(depth));
+        let is_settled = |screens: &Screens<T>| screens.count() == depth && !screens.has_moved();
+        if !self.screens.with_untracked(is_settled) {
+            self.screens.update(|screens| screens.drop_closed(depth));
         }
     }
 
     fn animate_to(self, to: f32, speed: Option<f32>) {
         let from = self.position.get_untracked();
-        if speed.is_none() && is_at_rest(from) {
+        let transition = self.transition.get_untracked();
+        if speed.is_none() && transition.depends_on_way() && is_at_rest(from) {
             let way = if to > from {
                 Way::Opening
             } else {
@@ -196,19 +214,20 @@ impl<T: 'static> Stack<T> {
         let done = move || {
             self.drop_closed();
             let depth = self.depth.get_untracked();
-            if self.shown.get_untracked() != depth {
-                self.shown.set(depth);
+            let top = self.screens.with_untracked(|screens| screens.top(depth));
+            if self.shown.get_untracked() != top {
+                self.shown.set(top);
                 access::announce_screen();
             }
         };
-        let transition = self.transition.get_untracked();
+        let pace = transition.pace;
         let is_dragged = speed.is_some() || self.way.get_untracked() == Way::Dragged;
-        match transition.seconds().filter(|_| !is_dragged) {
+        match pace.seconds().filter(|_| !is_dragged) {
             Some(seconds) => {
                 let left = (to - from).abs().min(1.0);
                 move_steadily_then(self.position, to, seconds * left, done);
             }
-            None => spring_then(self.position, to, speed, transition.spring_model(), done),
+            None => spring_then(self.position, to, speed, pace.spring(), done),
         }
     }
 
@@ -272,22 +291,23 @@ impl<T: 'static> Stack<T> {
         self.animate_to(if leaves { below } else { above }, Some(-speed));
     }
 
-    // From the lowest up.
-    fn painted(self, enters_in_front: bool) -> Vec<(u32, T)>
+    fn in_paint_order(self, enters_in_front: bool) -> Vec<(u32, T)>
     where
         T: Clone,
     {
-        let mut painted: Vec<(u32, T)> = self.screens.with(|screens| {
-            let entries = screens.entries.iter();
-            entries
-                .map(|entry| (entry.id, entry.screen.clone()))
-                .collect()
-        });
-        if enters_in_front && self.way.get() == Way::Closing {
-            let entering = self.depth.get() - 1;
-            painted[entering..].rotate_left(1);
-        }
-        painted
+        let is_in_front = enters_in_front && self.way.get() == Way::Closing;
+        let depth = is_in_front.then(|| self.depth.get());
+        self.screens.with(|screens| {
+            let in_front = depth.and_then(|depth| screens.top(depth));
+            let height = |id| match screens.place(id) {
+                Some(place) if Some(id) != in_front => place.at,
+                _ => f32::INFINITY,
+            };
+            let all = screens.iter();
+            let mut all: Vec<_> = all.map(|one| (one.id, one.screen.clone())).collect();
+            all.sort_by(|(one, _), (other, _)| height(*one).total_cmp(&height(*other)));
+            all
+        })
     }
 }
 
@@ -313,7 +333,7 @@ pub fn stack<T: Clone + 'static>(
         .fill()
         .on_pan(PanAxis::Horizontal, move |pan| stack.follow(pan))
         .each(
-            move || stack.painted(enters_in_front),
+            move || stack.in_paint_order(enters_in_front),
             |(id, _)| *id,
             move |(id, value)| page::page(stack, id, || screen(value)),
         )

@@ -100,8 +100,15 @@ fn read<T: Copy>(prop: Option<&Prop<T>>, none: T) -> T {
     }
 }
 
-fn moved(by: [f32; 2], to: [f32; 2], away: f32) -> [f32; 2] {
-    [by[0] + to[0] * away, by[1] + to[1] * away]
+fn moved<const LOOKS: usize>(
+    from: [f32; 2],
+    to: [[f32; 2]; LOOKS],
+    parts: [f32; LOOKS],
+) -> [f32; 2] {
+    let ways = to.into_iter().zip(parts);
+    ways.fold(from, |[x, y], ([across, down], part)| {
+        [x + across * part, y + down * part]
+    })
 }
 
 impl Element {
@@ -114,7 +121,7 @@ impl Element {
         let away = signal(0.0_f32);
         let height = transition.height;
         let closes = height != 1.0;
-        let mut element = self.look_away(transition, move || away.get());
+        let mut element = self.look_like([transition], move || [away.get()]);
         let motion = element.motion.get_or_insert_default();
         if closes {
             motion.closed = Some(Box::new(move || (1.0 - height) * away.get()));
@@ -127,43 +134,43 @@ impl Element {
         element
     }
 
-    // Adds to how it looks: nothing where `away` is 0, and all of `transition` where it is 1.
-    pub(crate) fn look_away(
+    // Each part goes from 0, where its look adds nothing, to 1, where it is all there.
+    pub(crate) fn look_like<const LOOKS: usize>(
         mut self,
-        transition: Transition,
-        away: impl Fn() -> f32 + Copy + 'static,
+        looks: [Transition; LOOKS],
+        parts: impl Fn() -> [f32; LOOKS] + Copy + 'static,
     ) -> Self {
-        let Transition {
-            opacity,
-            scale,
-            offset,
-            slide,
-            ..
-        } = transition;
         let motion = self.motion.get_or_insert_default();
-        if opacity != 1.0 {
+        let opacities = looks.map(|look| look.opacity);
+        if opacities != [1.0; LOOKS] {
             let own = motion.opacity.take();
             motion.opacity = Some(Prop::Reactive(Box::new(move || {
-                let faded = 1.0 - (1.0 - opacity) * away();
-                read(own.as_ref(), 1.0) * faded.clamp(0.0, 1.0)
+                let faded = opacities.into_iter().zip(parts());
+                let faded = faded.map(|(to, part)| (1.0 - (1.0 - to) * part).clamp(0.0, 1.0));
+                read(own.as_ref(), 1.0) * faded.product::<f32>()
             })));
         }
-        if scale != 1.0 {
+        let scales = looks.map(|look| look.scale);
+        if scales != [1.0; LOOKS] {
             let own = motion.scale.take();
             motion.scale = Some(Prop::Reactive(Box::new(move || {
-                read(own.as_ref(), 1.0) * (1.0 + (scale - 1.0) * away()).max(0.0)
+                let grown = scales.into_iter().zip(parts());
+                let grown = grown.map(|(to, part)| (1.0 + (to - 1.0) * part).max(0.0));
+                read(own.as_ref(), 1.0) * grown.product::<f32>()
             })));
         }
-        if offset != [0.0, 0.0] {
+        let offsets = looks.map(|look| look.offset);
+        if offsets != [[0.0; 2]; LOOKS] {
             let own = motion.offset.take();
             motion.offset = Some(Prop::Reactive(Box::new(move || {
-                moved(read(own.as_ref(), [0.0, 0.0]), offset, away())
+                moved(read(own.as_ref(), [0.0; 2]), offsets, parts())
             })));
         }
-        if slide != [0.0, 0.0] {
+        let slides = looks.map(|look| look.slide);
+        if slides != [[0.0; 2]; LOOKS] {
             let own = motion.slide.take();
             motion.slide = Some(Prop::Reactive(Box::new(move || {
-                moved(read(own.as_ref(), [0.0, 0.0]), slide, away())
+                moved(read(own.as_ref(), [0.0; 2]), slides, parts())
             })));
         }
         self
