@@ -456,6 +456,41 @@ fn a_renderer_that_lost_everything_is_told_everything() {
 }
 
 #[test]
+fn what_stayed_since_a_copy_is_not_told_again() {
+    let mut scene = Scene::new();
+    let image = Image::new(8, 8, vec![9; 256]).expect("a valid size");
+    let image = scene.images.insert(image);
+    let (still, changing) = (scene.push_layer(), scene.push_layer());
+    let box_of = |at: f32| Rect::new(at, 0.0, 8.0, 8.0);
+    let picture = ImageStyle::new(image.slot(), [0, 0, 8, 8]);
+    scene[still].pictures.insert(box_of(0.0), picture);
+    scene[still].quads.insert(box_of(10.0), RED);
+    let quad = scene[changing].quads.insert(box_of(20.0), RED);
+    scene.atlas = Atlas::new(64, 64);
+    let letter = scene.atlas.allocate(4, 4).expect("room");
+    scene.atlas.write(letter, &[255; 16]);
+
+    let mut tracker = ChangeTracker::default();
+    let (mut changes, mut mirror) = (SceneChanges::default(), SceneMirror::default());
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
+    mirror.apply(&changes, |_, _| ());
+    let copy = mirror.clone();
+    changes.clear();
+    scene[changing].quads.set_style(quad, BLUE);
+    scene[still].set_offset([0.0, 5.0]);
+    tracker.collect(&mut scene, VIEWPORT, Instant::now(), &mut changes);
+    mirror.apply(&changes, |_, _| ());
+
+    let message = mirror.changes_since(&copy);
+    assert!(message.images().is_empty() && message.atlas().is_none());
+    let told: Vec<_> = message.layers().collect();
+    assert_eq!(told[0].place.offset, [0.0, 5.0]);
+    assert!(told[0].quads.is_nothing(1) && told[0].pictures.is_nothing(1));
+    assert!(told[0].shown.is_none());
+    assert_eq!(told[1].quads.runs().count(), 1);
+}
+
+#[test]
 fn each_message_tells_which_scroll_view_takes_a_layer_along() {
     let mut scene = Scene::new();
     let (base, row) = (scene.push_layer(), scene.push_layer());

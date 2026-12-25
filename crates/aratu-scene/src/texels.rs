@@ -1,6 +1,7 @@
 //! The coverage of the letters, in bands of rows that a copy shares.
 
 use std::iter::repeat_n;
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::Atlas;
@@ -93,6 +94,21 @@ impl AtlasTexels {
         (y..y + height).map(move |y| self.row([x, y], width))
     }
 
+    /// Returns the rows that may be other than in `before`, an earlier copy.
+    pub fn rows_since(&self, before: &Self) -> Range<u32> {
+        let is_other = |band: &usize| {
+            let bands = self.bands.get(*band).zip(before.bands.get(*band));
+            !bands.is_some_and(|(now, then)| Arc::ptr_eq(now, then))
+        };
+        let bands = 0..self.bands.len().max(before.bands.len());
+        let mut others = bands.filter(is_other).map(|band| band as u32 * BAND_ROWS);
+        let first = others.next();
+        let last = others.next_back().or(first);
+        first
+            .zip(last)
+            .map_or(0..0, |(first, last)| first..last + BAND_ROWS)
+    }
+
     pub(crate) fn row_mut(&mut self, [x, y]: [u32; 2], width: u32) -> &mut [u8] {
         let band = (y / BAND_ROWS) as usize;
         let texels = (self.width * BAND_ROWS) as usize;
@@ -121,6 +137,20 @@ mod tests {
         assert_eq!(copy.row([0, BAND_ROWS], 8), [2; 8], "as it was copied");
         let is_shared = |band: usize| Arc::ptr_eq(&texels.bands[band], &copy.bands[band]);
         assert_eq!([0, 1].map(is_shared), [true, false]);
+    }
+
+    #[test]
+    fn the_rows_since_a_copy_are_those_from_the_first_written_to_the_last() {
+        let mut texels = AtlasTexels::new(8);
+        texels.row_mut([0, 3 * BAND_ROWS], 8).fill(1);
+        let copy = texels.clone();
+        assert!(texels.rows_since(&copy).is_empty());
+        texels.row_mut([0, BAND_ROWS + 5], 8).fill(2);
+        assert_eq!(texels.rows_since(&copy), BAND_ROWS..2 * BAND_ROWS);
+        texels.row_mut([0, 4 * BAND_ROWS], 8).fill(3);
+        assert_eq!(texels.rows_since(&copy), BAND_ROWS..5 * BAND_ROWS);
+        assert_eq!(copy.rows_since(&texels), BAND_ROWS..5 * BAND_ROWS);
+        assert_eq!(copy.rows_since(&AtlasTexels::new(8)), 0..4 * BAND_ROWS);
     }
 
     #[test]

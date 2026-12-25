@@ -601,7 +601,7 @@ fn another_renderer_goes_on_from_a_copy_of_the_scene() {
         let mut renderer = Renderer::new(Fake::default());
         let (mut tracker, mut changes) = (ChangeTracker::default(), SceneChanges::default());
         let mut copy = SceneMirror::default();
-        let mut expected = Vec::new();
+        let (mut expected, mut next) = (Vec::new(), None);
         for _ in 0..60 {
             for _ in 0..screen.random.below(4) {
                 screen.change();
@@ -609,10 +609,14 @@ fn another_renderer_goes_on_from_a_copy_of_the_scene() {
             tracker.collect(&mut screen.scene, VIEWPORT, Instant::now(), &mut changes);
             copy.apply(&changes, |_, _| ());
             if screen.random.below(8) == 0 {
+                let mut other = Renderer::new(Fake::default());
+                assert!(other.draw(&(), Rgba::WHITE, &mut copy.whole()).is_ok());
+                next = Some((other, vec![wanted(&screen.scene)], copy.clone()));
+            }
+            let is_time = screen.random.below(4) == 0;
+            if let Some((other, drawn, before)) = next.take_if(|_| is_time) {
                 expect_frames(renderer.gpu_mut(), &expected, seed);
-                expected.clear();
-                renderer = Renderer::new(Fake::default());
-                changes = copy.whole();
+                (renderer, expected, changes) = (other, drawn, copy.changes_since(&before));
             }
             expected.push(wanted(&screen.scene));
             assert!(renderer.draw(&(), Rgba::WHITE, &mut changes).is_ok());
