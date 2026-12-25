@@ -17,7 +17,7 @@ use crate::host::{
     access, baking, environment, flush, gestures, look_ahead, mounting, scrolling, text_input,
 };
 use crate::root::Root;
-use crate::{Element, animation, back, background, clock, task, timer};
+use crate::{Element, animation, back, background, clock, link, task, timer};
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
 const HOLD_SECONDS: f64 = 0.6;
@@ -77,6 +77,12 @@ impl Headless {
     /// Returns whether this thread has an app without a window.
     pub fn is_running() -> bool {
         clock::is_overridden()
+    }
+
+    /// Opens the app of this thread with a link, as the system does. Before `new`, the app starts
+    /// with it.
+    pub fn open_link(link: &str) {
+        link::open(link);
     }
 
     /// Mounts `root` again with the values that `saved` signals and stacks had, as when the system
@@ -403,8 +409,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        Role, Signal, after, animate, column, list, listen, now, row, signal, text, text_input,
-        work_guard,
+        Role, Signal, after, animate, column, list, listen, now, on_link, row, signal, text,
+        text_input, work_guard,
     };
 
     #[test]
@@ -575,6 +581,20 @@ mod tests {
         app.advance(4.0);
         let taken = taken.get().expect("three seconds passed").as_secs_f32();
         assert!((3.0..3.02).contains(&taken), "{taken}");
+    }
+
+    #[test]
+    fn a_link_opens_the_app_or_comes_while_it_runs() {
+        let opened = signal(Vec::new());
+        let app = move || {
+            on_link(move |link| opened.update(|links| links.push(link.to_owned())));
+            column()
+        };
+        Headless::open_link("mail:1");
+        let _app = Headless::new(400.0, 800.0, 1.0, app);
+        assert_eq!(opened.get(), ["mail:1"]);
+        Headless::open_link("mail:2");
+        assert_eq!(opened.get(), ["mail:1", "mail:2"]);
     }
 
     #[test]
