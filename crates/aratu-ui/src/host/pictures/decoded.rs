@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use aratu_image::{Coverage, Decoder, Fit, Form, Frame, Made, Middle, Request, Size, Source};
+use aratu_image::{
+    Coverage, Decoder, Fit, Form, Made, Middle, Request, Shade, Shading, Size, Source,
+};
 use aratu_net::{RequestHandle, Response};
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene};
 use aratu_shell::Waker;
@@ -36,6 +38,7 @@ enum Origin {
 pub(super) struct ImageKey {
     origin: Origin,
     form: Form,
+    shading: Option<Arc<Shading>>,
 }
 
 #[derive(Clone)]
@@ -54,6 +57,7 @@ struct CachedImage {
     state: LoadState,
     part: Option<Rect>,
     points: Option<[f32; 2]>,
+    shades: Vec<Rc<Shade>>,
     asked: Option<RequestHandle>,
     users: usize,
     waiting: Vec<usize>,
@@ -101,12 +105,10 @@ impl Texels {
 }
 
 impl ImageKey {
-    pub(super) fn new(shown: &ShownImage, frame: Rect, radii: Radii) -> Self {
+    pub(super) fn new(shown: &ShownImage, frame: Rect, radii: Radii, blurs: &[f32]) -> Self {
         let (source, scale) = (&shown.source, shown.density);
         let form = if shown.is_shape() {
-            let room = [frame.w * scale, frame.h * scale];
-            let frame = Frame::new(room, shown.fit).with_own_size(shown.own_size());
-            Form::Coverage(frame.rounded(radii.map(|radius| radius * scale)))
+            Form::Coverage(shown.frame_in(frame, radii))
         } else {
             colors_of(shown, frame)
         };
@@ -122,7 +124,15 @@ impl ImageKey {
                 Origin::Canvas(sketch.id, scale_in(frame, scale).to_bits())
             }
         };
-        Self { origin, form }
+        let shading = (!blurs.is_empty()).then(|| {
+            let deviations = blurs.iter().map(|blur| blur / 2.0 * scale);
+            Arc::new(Shading::new(shown.frame_in(frame, radii), deviations))
+        });
+        Self {
+            origin,
+            form,
+            shading,
+        }
     }
 
     pub(super) fn has_origin_of(&self, other: &Self) -> bool {
@@ -148,6 +158,10 @@ impl DecodedImages {
 
     pub(super) fn points(&self, key: &ImageKey) -> Option<[f32; 2]> {
         self.entries.get(key)?.points
+    }
+
+    pub(super) fn shades(&self, key: &ImageKey) -> &[Rc<Shade>] {
+        self.entries.get(key).map_or(&[], |entry| &entry.shades)
     }
 
     pub(super) fn other_size_of(&self, key: &ImageKey, scene: &Scene) -> Option<ImageKey> {
@@ -185,18 +199,33 @@ impl DecodedImages {
 
     fn request(&mut self, key: &ImageKey, source: Source, waker: Option<&Waker>) -> LoadState {
         let id = self.track_request(key);
-        let form = key.form.clone();
-        (self.decoder(waker)).submit(Request { id, source, form });
+        (self.decoder(waker)).submit(Request {
+            id,
+            source,
+            form: key.form.clone(),
+            shading: key.shading.clone(),
+        });
         LoadState::Decoding(id)
     }
 
-    fn fetch(&mut self, id: u64, url: &str, form: Form, waker: Option<&Waker>) -> RequestHandle {
+    fn fetch(
+        &mut self,
+        id: u64,
+        url: &str,
+        key: &ImageKey,
+        waker: Option<&Waker>,
+    ) -> RequestHandle {
         let decoder = self.decoder(waker).submitter();
+        let (form, shading) = (key.form.clone(), key.shading.clone());
         let callback = move |result: aratu_net::Result<Response>| {
             let response = result.ok().filter(Response::is_ok);
             let bytes = response.map_or_else(Vec::new, |response| response.body);
-            let source = Source::Bytes(bytes.into());
-            decoder.submit(Request { id, source, form });
+            decoder.submit(Request {
+                id,
+                source: Source::Bytes(bytes.into()),
+                form,
+                shading,
+            });
         };
         let receiver = aratu_net::collect(Box::new(callback));
         crate::net::send(aratu_net::Request::get(url), receiver)
@@ -255,6 +284,27 @@ impl DecodedImages {
     }
 }
 
+fn shades_made_here(scene: &Scene, key: &ImageKey, state: &LoadState) -> Vec<Rc<Shade>> {
+    let (Some(shading), LoadState::Ready(texels)) = (&key.shading, state) else {
+        return Vec::new();
+    };
+    let shades = match texels {
+        Texels::Shape(shape) => shading.of(&shape.coverage),
+        Texels::Image(id) => {
+            let is_of_canvas = matches!(key.origin, Origin::Canvas(..));
+            let make = |image: &Image| {
+                if is_of_canvas {
+                    shading.of_pixels(image)
+                } else {
+                    shading.of_image(image, None)
+                }
+            };
+            scene.images.get(*id).map(make).unwrap_or_default()
+        }
+    };
+    shades.into_iter().map(Rc::new).collect()
+}
+
 impl Host {
     // Whether the image of a canvas could change along with it, which nothing else may show.
     pub(super) fn repaint(
@@ -276,6 +326,9 @@ impl Host {
         else {
             return false;
         };
+        if wanted.shading.is_some() {
+            return false;
+        }
         let (sketch, key) = (sketch.clone(), key.clone());
         let (Origin::Canvas(_, before), Origin::Canvas(_, scale)) = (&key.origin, &wanted.origin)
         else {
@@ -333,14 +386,15 @@ impl Host {
         let waker = self.pictures.waker.clone();
         let decoded = &mut self.pictures.decoded;
         let mut ask = |source: Source| decoded.request(key, source, waker.as_ref());
+        let is_quick = is_quick(&source);
         let state = match (source, &key.form) {
-            (source, Form::Coverage(frame)) if is_quick(&source) => {
+            (source, Form::Coverage(frame)) if is_quick => {
                 cover_now(&source, frame).map_or(LoadState::Failed, LoadState::from)
             }
-            (ImageSource::Pixels(image), Form::Coverage(_)) => ask(Source::Pixels(image)),
-            (ImageSource::Pixels(image), _) => {
+            (ImageSource::Pixels(image), Form::Colors(_)) if is_quick || key.shading.is_none() => {
                 LoadState::Ready(Texels::Image(scene.images.insert(image)))
             }
+            (ImageSource::Pixels(image), _) => ask(Source::Pixels(image)),
             (ImageSource::System(..), _) => LoadState::Failed,
             (ImageSource::Drawing(sketch), _) => {
                 let painted = match key.origin {
@@ -359,7 +413,7 @@ impl Host {
             (ImageSource::File(path), _) => ask(Source::File(path)),
             (ImageSource::Url(url), _) => {
                 let id = decoded.track_request(key);
-                asked = Some(decoded.fetch(id, &url, key.form.clone(), waker.as_ref()));
+                asked = Some(decoded.fetch(id, &url, key, waker.as_ref()));
                 LoadState::Decoding(id)
             }
         };
@@ -367,12 +421,14 @@ impl Host {
             LoadState::Decoding(_) => vec![node],
             LoadState::Ready(_) | LoadState::Failed => Vec::new(),
         };
+        let shades = shades_made_here(scene, key, &state);
         self.pictures.decoded.entries.insert(
             key.clone(),
             CachedImage {
                 state,
                 part,
                 points: None,
+                shades,
                 asked,
                 users: 1,
                 waiting,
@@ -402,6 +458,7 @@ impl Host {
                 continue;
             };
             entry.asked = None;
+            entry.shades = decoded.shades.into_iter().map(Rc::new).collect();
             entry.state = match decoded.made {
                 Ok(Made::Colors(image)) => {
                     LoadState::Ready(Texels::Image(scene.images.insert(image)))

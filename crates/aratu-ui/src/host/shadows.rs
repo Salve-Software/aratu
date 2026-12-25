@@ -1,16 +1,16 @@
-//! The shadows of an element. Those outside are painted under its box, and those inside over it.
+//! The shadows of an element. Each is a quad of its own, in the order that they are painted in.
 
-use aratu_scene::{LayerId, QuadId, QuadStyle, Radii, Rect, Scene};
+use aratu_scene::{QuadId, QuadStyle, Radii, Rect};
+use smallvec::SmallVec;
 
 use super::Host;
-use super::bindings::Binding;
-use crate::element::decoration::Shadow;
+use crate::element::decoration::{CastBy, Shadow};
 use crate::element::props::Prop;
 
 pub(super) struct Cast {
     pub(super) quad: QuadId,
-    pub(super) is_inside: bool,
-    shadow: Shadow,
+    pub(super) by: CastBy,
+    pub(super) shadow: Shadow,
 }
 
 impl Cast {
@@ -21,7 +21,7 @@ impl Cast {
             offset,
             spread,
         } = self.shadow;
-        if self.is_inside {
+        if self.by == CastBy::Hole {
             let style = QuadStyle::inner_shadow(color, blur, offset, spread);
             return (rect, style.with_radii(radii));
         }
@@ -46,43 +46,49 @@ fn cast_outside(rect: Rect, [x, y]: [f32; 2], spread: f32) -> Rect {
     }
 }
 
-impl Host {
-    // The first one goes over the others, as in CSS.
-    pub(super) fn add_shadows(
-        &mut self,
-        scene: &mut Scene,
-        (layer, node): (LayerId, usize),
-        (shadows, is_inside): (impl DoubleEndedIterator<Item = Prop<Shadow>>, bool),
-        bindings: &mut Vec<Binding>,
-    ) {
-        for shadow in shadows.rev() {
-            let (shadow, read) = shadow.split(Shadow::default());
-            let quad = self.paint_quad(scene, layer, node, (Rect::default(), QuadStyle::default()));
-            let Some(trim) = self.boxes.decorations.get_mut(&node) else {
-                return;
-            };
-            let at = trim.shadows.len();
-            bindings.extend(read.map(|read| Binding::Shadow((node, at), read)));
-            trim.shadows.push(Cast {
-                quad,
-                is_inside,
-                shadow,
-            });
-        }
+// Of those by the same, the first one goes over the others, as in CSS.
+pub(super) fn sort_as_painted(shadows: &mut SmallVec<[(CastBy, Prop<Shadow>); 1]>) {
+    if shadows.len() > 1 {
+        shadows.reverse();
+        shadows.sort_by_key(|(by, _)| *by);
     }
+}
 
-    pub(super) fn has_shadow_outside(&self, node: usize) -> bool {
+impl Host {
+    pub(super) fn has_shadow_around(&self, node: usize) -> bool {
         let trim = self.boxes.decorations.get(&node);
-        trim.is_some_and(|trim| trim.shadows.iter().any(|cast| !cast.is_inside))
+        trim.is_some_and(|trim| trim.casts.iter().any(|cast| cast.by != CastBy::Hole))
     }
 
     pub(super) fn set_shadow(&mut self, (node, at): (usize, usize), shadow: Shadow) {
         let trim = self.boxes.decorations.get_mut(&node);
-        if let Some(cast) = trim.and_then(|trim| trim.shadows.get_mut(at))
+        if let Some(cast) = trim.and_then(|trim| trim.casts.get_mut(at))
             && cast.shadow != shadow
         {
             cast.shadow = shadow;
-            self.boxes.changed_decorations.push(node);
+            let changed = match cast.by {
+                CastBy::Shape => &mut self.pictures.changed,
+                CastBy::Box | CastBy::Hole => &mut self.boxes.changed_decorations,
+            };
+            changed.push(node);
         }
+    }
+
+    fn shadows_of_shape(&self, node: usize) -> impl Iterator<Item = &Shadow> {
+        let trim = self.nodes.noted[node].then(|| self.boxes.decorations.get(&node));
+        let casts = trim.flatten().map_or(&[][..], |trim| trim.casts_by_shape());
+        casts.iter().map(|cast| &cast.shadow)
+    }
+
+    pub(super) fn blurs_of_shape(&self, node: usize) -> Vec<f32> {
+        let shadows = self.shadows_of_shape(node);
+        shadows.map(|shadow| shadow.blur.max(0.0)).collect()
+    }
+
+    pub(super) fn reach_of_shape(&self, node: usize) -> f32 {
+        let shadows = self.shadows_of_shape(node);
+        let reach = shadows
+            .map(|Shadow { blur, offset, .. }| 1.5 * blur + offset[0].abs().max(offset[1].abs()));
+        reach.fold(0.0, f32::max)
     }
 }

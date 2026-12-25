@@ -78,6 +78,10 @@ fn covers(outer: Rect, inner: Rect) -> bool {
     from && inner.x + inner.w <= outer.x + outer.w && inner.y + inner.h <= outer.y + outer.h
 }
 
+fn widened(Rect { x, y, w, h }: Rect, by: f32) -> Rect {
+    Rect::new(x - by, y - by, w + 2.0 * by, h + 2.0 * by)
+}
+
 fn stretched(rect: Rect, axis: Axis, back: f32, on: f32) -> Rect {
     match axis {
         Axis::Horizontal => Rect::new(rect.x - back, rect.y, rect.w + back + on, rect.h),
@@ -314,7 +318,8 @@ impl Host {
                 let near_sight = (pane.axis.component(area.w, area.h) - ahead).max(0.0);
                 let margin = IMAGE_MARGIN * near_sight;
                 let area = stretched(area, pane.axis, margin, margin);
-                overlap(self.nodes.frames[node], area)
+                let reach = self.reach_of_shape(node);
+                overlap(widened(self.nodes.frames[node], reach), area)
             }
         }
     }

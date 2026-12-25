@@ -164,17 +164,29 @@ impl Frame {
 impl Coverage {
     /// Returns how much of each pixel an image covers, by its alpha.
     pub fn of_image(image: &Image, frame: &Frame) -> Self {
-        Self::of_a_copy(image, [image.width(), image.height()], frame)
+        Self::of_points(image, None, frame)
     }
 
-    fn of_a_copy(image: &Image, original: [u32; 2], frame: &Frame) -> Self {
+    pub(crate) fn of_points(image: &Image, points: Option<[f32; 2]>, frame: &Frame) -> Self {
         let size = [image.width(), image.height()];
-        let pixels = image.pixels();
-        let alphas: Vec<u8> = pixels.chunks_exact(4).map(|texel| texel[3]).collect();
-        frame.coverage(frame.own.points(original), |spot| {
-            resample(&alphas, size, spot)
-        })
+        let points = points.unwrap_or_else(|| frame.own.points(size));
+        let alphas = alphas_of(image);
+        frame.coverage(points, |spot| resample(&alphas, size, spot))
     }
+
+    pub(crate) fn of_all(image: &Image) -> Self {
+        let size = [image.width(), image.height()];
+        Self {
+            size,
+            texels: alphas_of(image),
+            image_size: size.map(|side| side as f32),
+        }
+    }
+}
+
+fn alphas_of(image: &Image) -> Vec<u8> {
+    let pixels = image.pixels();
+    pixels.chunks_exact(4).map(|texel| texel[3]).collect()
 }
 
 /// Decodes an image that is shown in one color.
@@ -189,7 +201,8 @@ pub fn cover(bytes: &[u8], frame: &Frame, system: Option<System>) -> Result<Cove
     };
     let size = |width, height| size.of(width, height);
     let (image, original) = read(bytes, &size, system)?;
-    Ok(Coverage::of_a_copy(&image, original, frame))
+    let points = frame.own.points(original);
+    Ok(Coverage::of_points(&image, Some(points), frame))
 }
 
 /// Returns whether `cover` takes less than sending an image to another thread is worth.

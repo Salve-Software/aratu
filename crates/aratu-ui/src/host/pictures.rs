@@ -2,14 +2,15 @@
 
 pub(crate) mod decoded;
 mod fitting;
+mod shades;
 mod shapes;
 
 use std::rc::Rc;
 
-use aratu_image::{Fit, OwnSize};
+use aratu_image::{Fit, Frame, OwnSize};
 use aratu_reactive::untrack;
 use aratu_scene::{
-    GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Rect, Rgba, Scene,
+    GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Radii, Rect, Rgba, Scene,
 };
 use aratu_shell::Waker;
 use aratu_vector::Rasterizer;
@@ -23,6 +24,7 @@ use crate::element::media::{ImageSource, ImageSpec};
 use crate::element::props::Prop;
 use decoded::{DecodedImages, ImageKey, Texels};
 use fitting::{fitted, may_leave_room, painted_in};
+use shades::Shades;
 use shapes::Shape;
 
 const LONGEST_SHAPE: f32 = 2_048.0;
@@ -38,6 +40,7 @@ pub(super) struct ShownImage {
     last: Option<ImageKey>,
     density: f32,
     mark: Option<Mark>,
+    shades: Option<Box<Shades>>,
     image: Option<ImageId>,
     image_size: Option<[f32; 2]>,
 }
@@ -78,6 +81,12 @@ impl ShownImage {
 
     fn own_size(&self) -> OwnSize {
         OwnSize::new(self.density, self.pixels_per_point)
+    }
+
+    fn frame_in(&self, frame: Rect, radii: Radii) -> Frame {
+        let room = [frame.w * self.density, frame.h * self.density];
+        let frame = Frame::new(room, self.fit).with_own_size(self.own_size());
+        frame.rounded(radii.map(|radius| radius * self.density))
     }
 
     fn put(&mut self, layer: &mut Layer, placed: Option<(Rect, Look)>, is_other: bool) {
@@ -156,6 +165,7 @@ impl Host {
             last: None,
             density: 1.0,
             mark: None,
+            shades: None,
             image: None,
             image_size: None,
         };
@@ -254,6 +264,7 @@ impl Host {
         let frame = self.nodes.frames[node];
         let look = &self.boxes.styles[node];
         let radii = look.radii();
+        let blurs = self.blurs_of_shape(node);
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let mut density = scale * detail;
         if shown.is_shape() {
@@ -261,7 +272,7 @@ impl Host {
         }
         shown.density = density;
         let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
-        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii));
+        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
@@ -307,6 +318,9 @@ impl Host {
         }
         let key = if is_exact { &shown.key } else { &shown.last };
         let ready = key.as_ref().and_then(|key| pictures.decoded.ready(key));
+        let casts_shape = shown.shades.is_some() || self.nodes.noted[node];
+        let shades = key.as_ref().filter(|_| casts_shape);
+        let shades = shades.map(|key| pictures.decoded.shades(key).to_vec());
         let (image, placed) = match ready.cloned() {
             None => (None, None),
             Some(Texels::Image(image)) => {
@@ -323,6 +337,10 @@ impl Host {
         }
         let frame = self.nodes.frames[node];
         let placed = placed.filter(|_| frame.w > 0.0 && frame.h > 0.0);
+        if casts_shape {
+            let under = placed.as_ref().map(|(_, rect, _)| *rect);
+            self.show_shades(scene, node, (under, shades.unwrap_or_default()));
+        }
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let is_other = std::mem::replace(&mut shown.image, image) != image;
         let layer = &mut scene[shown.layer];
@@ -416,6 +434,7 @@ impl Host {
     }
 
     pub(super) fn remove_picture(&mut self, scene: &mut Scene, node: usize) {
+        self.forget_shades(scene, node);
         let Some(index) = self.pictures.of_node[node].take() else {
             return;
         };

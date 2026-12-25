@@ -257,6 +257,16 @@ impl Plan {
                 let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
                 let fit = [Fit::Cover, Fit::Contain, Fit::Center][self.look.fit];
                 let picture = picture.fit(fit).size(60.0, 50.0);
+                let shadow = Shadow {
+                    color: COLORS[self.look.ink],
+                    blur: 6.0,
+                    ..Shadow::default()
+                };
+                let picture = match self.look.words % 3 {
+                    0 => picture.drop_shadow(shadow).drop_shadow(shadow),
+                    1 => picture.drop_shadow(shadow),
+                    _ => picture,
+                };
                 match self.look.tint {
                     Some(color) => picture.tint(COLORS[color]),
                     None => picture,

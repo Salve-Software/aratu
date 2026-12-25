@@ -150,6 +150,7 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
                 QuadKind::Shadow { blur } | QuadKind::InnerShadow { blur, .. } => {
                     (other, 2_000.0 + blur)
                 }
+                QuadKind::Image { .. } => (0.0, 3_000.0),
                 QuadKind::Ramp { number } => {
                     let gradient = scene.ramps.get(number).expect("one that is shown");
                     told_apart_from_its_number(gradient, [rect.w, rect.h])

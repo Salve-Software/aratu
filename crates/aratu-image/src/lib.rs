@@ -6,6 +6,7 @@ mod decoder;
 mod jpeg;
 mod own_size;
 mod resize;
+mod shade;
 mod svg;
 
 use std::cell::Cell;
@@ -16,6 +17,7 @@ use aratu_scene::Image;
 pub use coverage::{Coverage, Fit, Frame, Spot, cover, is_quick_to_cover};
 pub use decoder::{Decoded, Decoder, Form, Made, Request, Source, Submitter};
 pub use own_size::{Middle, OwnSize};
+pub use shade::{Shade, Shading};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -366,19 +368,22 @@ mod tests {
         });
         let bytes: Arc<[u8]> = Arc::from(JPEG);
         let colors = Form::Colors(Size::Covering(16, 8));
-        let coverage = Form::Coverage(Frame::new([12.0, 8.0], Fit::Cover));
+        let box_of_12 = Frame::new([12.0, 8.0], Fit::Cover);
+        let coverage = Form::Coverage(box_of_12);
         let middle = Form::Middle(Middle::new(OwnSize::new(1.0, 2.0), [9.0; 2]));
         for (id, form) in (0..).zip([&colors, &middle, &coverage]) {
             decoder.submit(Request {
                 id,
                 source: Source::Bytes(Arc::clone(&bytes)),
                 form: form.clone(),
+                shading: Some(Arc::new(Shading::new(box_of_12, [4.0]))),
             });
         }
         decoder.submit(Request {
             id: 9,
             source: Source::File("/nonexistent/aratu.png".into()),
             form: colors,
+            shading: None,
         });
 
         let mut results = Vec::new();
@@ -396,6 +401,12 @@ mod tests {
             Err(_) => None,
         });
         assert!(widths.eq([Some(16), Some(16), Some(12), None]));
+        assert!(
+            results[..3]
+                .iter()
+                .all(|result| result.shades == results[0].shades)
+        );
+        assert_eq!((results[0].shades.len(), results[3].shades.len()), (1, 0));
         assert!(matches!(results[3].made, Err(Error::Io(_))));
         assert_eq!(woken.load(Ordering::SeqCst), 4);
     }

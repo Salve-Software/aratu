@@ -16,11 +16,18 @@ pub struct Shadow {
     pub spread: f32,
 }
 
+// In the order that they are painted in: under the box, inside of it, and under the image in it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum CastBy {
+    Box,
+    Hole,
+    Shape,
+}
+
 #[derive(Default)]
 pub(crate) struct DecorationSpec {
     pub(crate) gradient: Option<Prop<Gradient>>,
-    pub(crate) shadows: SmallVec<[Prop<Shadow>; 1]>,
-    pub(crate) inner_shadows: Vec<Prop<Shadow>>,
+    pub(crate) shadows: SmallVec<[(CastBy, Prop<Shadow>); 1]>,
     pub(crate) edges: Vec<(Insets, Prop<Rgba>)>,
 }
 
@@ -28,14 +35,11 @@ impl DecorationSpec {
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         let edges = self.edges.iter();
         let edges = edges.map(|(widths, color)| Ok((*widths, color.copied()?)));
-        let all = |shadows: &[Prop<Shadow>]| {
-            let copies = shadows.iter().map(Prop::copied);
-            copies.collect::<Result<SmallVec<_>, _>>()
-        };
+        let shadows = self.shadows.iter();
+        let shadows = shadows.map(|(by, shadow)| Ok((*by, shadow.copied()?)));
         Ok(Self {
             gradient: copied(self.gradient.as_ref())?,
-            shadows: all(&self.shadows)?,
-            inner_shadows: all(&self.inner_shadows)?.into_vec(),
+            shadows: shadows.collect::<Result<_, _>>()?,
             edges: edges.collect::<Result<_, _>>()?,
         })
     }
@@ -54,17 +58,19 @@ impl Element {
     }
 
     /// Adds a shadow under the element, and under those that it has. It does not receive taps.
-    pub fn shadow<Kind>(mut self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
-        let shadows = &mut self.decoration.get_or_insert_default().shadows;
-        shadows.push(shadow.into_prop().0);
-        self
+    pub fn shadow<Kind>(self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
+        self.casting(CastBy::Box, shadow.into_prop().0)
     }
 
     /// Adds a shadow inside of the border, over the background and under what is in the element,
     /// as an `inset` one of CSS.
-    pub fn inner_shadow<Kind>(mut self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
-        let shadows = &mut self.decoration.get_or_insert_default().inner_shadows;
-        shadows.push(shadow.into_prop().0);
+    pub fn inner_shadow<Kind>(self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
+        self.casting(CastBy::Hole, shadow.into_prop().0)
+    }
+
+    pub(crate) fn casting(mut self, by: CastBy, shadow: Prop<Shadow>) -> Self {
+        let decoration = self.decoration.get_or_insert_default();
+        decoration.shadows.push((by, shadow));
         self
     }
 

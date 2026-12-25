@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 
 use aratu_scene::Image;
 
-use crate::{Coverage, Error, Frame, Middle, Size, System, cover, decode};
+use crate::{Coverage, Error, Frame, Middle, Shade, Shading, Size, System, cover, decode};
 
 /// Where an image comes from: encoded, in memory or in a file, or as pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +34,7 @@ pub struct Request {
     pub id: u64,
     pub source: Source,
     pub form: Form,
+    pub shading: Option<Arc<Shading>>,
 }
 
 /// What was made of an image, in the form that was asked for.
@@ -45,10 +46,30 @@ pub enum Made {
     Coverage(Coverage),
 }
 
+impl Made {
+    fn placed(self, place: fn(Image) -> Image) -> Self {
+        match self {
+            Self::Colors(image) => Self::Colors(place(image)),
+            Self::Middle(image, points) => Self::Middle(place(image), points),
+            Self::Coverage(coverage) => Self::Coverage(coverage),
+        }
+    }
+
+    fn shades(&self, shading: &Shading) -> Vec<Shade> {
+        match self {
+            Self::Colors(image) => shading.of_image(image, None),
+            Self::Middle(image, points) => shading.of_image(image, Some(*points)),
+            Self::Coverage(coverage) => shading.of(coverage),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Decoded {
     pub id: u64,
     pub made: Result<Made, Error>,
+    /// The shadows that were asked for along with it.
+    pub shades: Vec<Shade>,
 }
 
 /// Sends requests to a decoder from any thread.
@@ -163,13 +184,10 @@ fn work(
             continue;
         }
         let make = |bytes: &[u8]| match &request.form {
-            Form::Colors(size) => {
-                let image = decode(bytes, *size, system)?;
-                Ok(Made::Colors(place(image)))
-            }
+            Form::Colors(size) => decode(bytes, *size, system).map(Made::Colors),
             Form::Middle(middle) => {
                 let (image, points) = middle.decode(bytes, system)?;
-                Ok(Made::Middle(place(image), points))
+                Ok(Made::Middle(image, points))
             }
             Form::Coverage(frame) => cover(bytes, frame, system).map(Made::Coverage),
         };
@@ -179,17 +197,23 @@ fn work(
             (Source::File(path), _) => std::fs::read(path)
                 .map_err(Error::from)
                 .and_then(|bytes| make(&bytes)),
-            (Source::Pixels(image), Form::Colors(_)) => Ok(Made::Colors(place(image))),
+            (Source::Pixels(image), Form::Colors(_)) => Ok(Made::Colors(image)),
             (Source::Pixels(image), Form::Middle(middle)) => {
                 let (image, points) = middle.of_image(image);
-                Ok(Made::Middle(place(image), points))
+                Ok(Made::Middle(image, points))
             }
             (Source::Pixels(image), Form::Coverage(frame)) => {
                 Ok(Made::Coverage(Coverage::of_image(&image, frame)))
             }
         };
-        let id = request.id;
-        if report.send(Decoded { id, made }).is_err() {
+        let shading = made.as_ref().ok().zip(request.shading);
+        let shades = shading.map(|(made, shading)| made.shades(&shading));
+        let decoded = Decoded {
+            id: request.id,
+            made: made.map(|made| made.placed(place)),
+            shades: shades.unwrap_or_default(),
+        };
+        if report.send(decoded).is_err() {
             return;
         }
         done();
@@ -209,6 +233,7 @@ mod tests {
             id,
             source: Source::Static(JPEG),
             form: Form::Colors(Size::Whole),
+            shading: None,
         }
     }
 

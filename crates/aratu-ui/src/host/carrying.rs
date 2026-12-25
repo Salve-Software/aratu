@@ -130,7 +130,7 @@ impl Host {
     fn carry_own(&mut self, scene: &mut Scene, node: usize, to: usize) {
         let mut left: [Option<LayerId>; 3] = [None; 3];
         if self.layer_of_quads(node).is_some() {
-            let seal = if self.has_shadow_outside(node) {
+            let seal = if self.has_shadow_around(node) {
                 Seal::UnlessItSpreads
             } else {
                 Seal::Closed

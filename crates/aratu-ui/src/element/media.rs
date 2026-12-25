@@ -11,6 +11,7 @@ use aratu_shell::{HAS_MATERIALS, NativeView};
 use aratu_text::Weight;
 use rustc_hash::FxHashMap;
 
+use super::decoration::{CastBy, Shadow};
 use super::props::{Fixed, IntoProp, Prop, PropBox, copied};
 use super::{Element, flex};
 use crate::canvas::Sketch;
@@ -215,6 +216,15 @@ impl Element {
             picture.pixels_per_point = pixels;
         }
         self
+    }
+
+    /// Adds a shadow with the shape of what shows of an image, and not of its box as `shadow` does.
+    /// The first one goes over the others. What it spreads does not count.
+    pub fn drop_shadow<Kind>(self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
+        match self.media.as_deref() {
+            Some(Media::Image(_)) => self.casting(CastBy::Shape, shadow.into_prop().0),
+            _ => self,
+        }
     }
 
     /// Paints all that shows of an image in one color. In a field, it is the color of the caret, the

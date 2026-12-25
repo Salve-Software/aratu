@@ -1,4 +1,5 @@
 mod own_size;
+mod shadows;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

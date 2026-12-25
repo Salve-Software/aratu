@@ -147,7 +147,7 @@ fn it_stays_in_the_middle_of_a_box_that_springs() {
     assert!(sides.iter().any(|side| (50.0..150.0).contains(side)));
 }
 
-fn halves(width: u32, height: u32) -> Image {
+pub(super) fn halves(width: u32, height: u32) -> Image {
     let texel = |at: u32| [0, 0, 0, if at % width < width / 2 { 0 } else { 255 }];
     let texels: Vec<u8> = (0..width * height).flat_map(texel).collect();
     Image::new(width, height, texels).expect("a valid size")
