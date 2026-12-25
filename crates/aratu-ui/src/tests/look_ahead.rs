@@ -153,6 +153,7 @@ fn a_page_that_opens_waits_with_what_is_past_the_window() {
         (0, 12),
         "the frame that opens it has enough to do"
     );
+    assert!(look_ahead::is_behind(), "and another is asked for");
     app.settle();
     assert_eq!(span_of_rows(), (0, 20));
 }
@@ -161,7 +162,10 @@ fn a_page_that_opens_waits_with_what_is_past_the_window() {
 fn a_scroll_view_in_a_row_does_not_make_the_list_wait() {
     let position = signal(4_000.0);
     let shelf = || horizontal_scroll().child(row().size(300.0, 10.0));
-    let row_of = move |_| row().height(ROW as f32).child(shelf());
+    let row_of = move |index: Signal<usize>| {
+        let name = text(move || format!("Row {}", index.get()));
+        row().height(ROW as f32).child(name).child(shelf())
+    };
     let list = move || {
         let list = measured_list(1_000, ROW as f32, row_of).kinds(|index| index as u64);
         list.position(position).fill()
@@ -169,11 +173,15 @@ fn a_scroll_view_in_a_row_does_not_make_the_list_wait() {
     let mut app = Headless::new(100.0, VIEW, 2.0, list);
     app.set_drawn_ahead([0.0, AHEAD]);
     app.settle();
-    for step in 1..=20 {
-        position.set(4_000.0 + 15.0 * f64::from(step));
+    let at_rest = letters(&app);
+    for step in 1..=60 {
+        position.set(4_000.0 + 25.0 * f64::from(step));
         app.advance(FRAME);
-        let top = (position.get() / ROW).floor() as usize;
-        assert!(testing::mounted_rows().contains(&(top + 18)), "{step}");
+        let now = letters(&app);
+        assert!(
+            now * 10 >= at_rest * 9,
+            "at step {step}: {now} of {at_rest}"
+        );
     }
 }
 
