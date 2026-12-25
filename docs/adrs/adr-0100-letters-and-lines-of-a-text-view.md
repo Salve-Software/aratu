@@ -1,6 +1,6 @@
 # ADR-0100: Letters and Lines of a TextView
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 **Version:** 1.0
 

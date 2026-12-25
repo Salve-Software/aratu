@@ -85,6 +85,7 @@ The goals beyond the phases:
 - [ ] Such a text written in
 - [x] The system's monospaced, serif and rounded fonts, by what they are (ADR-0059)
 - [x] Bold where a font has none, as Android makes it (ADR-0059)
+- [x] Letters and lines where a `TextView` puts them, for who asks (ADR-0100)
 - [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
 - [x] Only the text and the images near sight in the scene (ADR-0040)
 - [x] Benchmark: a long text, read and written in, against `NSTextView` and labels
@@ -102,6 +103,7 @@ The goals beyond the phases:
   (`aratu-layout`, ADR-0054)
 - [x] Alignment, shares, and sizes with limits or as a part of the parent's (ADR-0054)
 - [x] Shadows, gradients, corners apart and borders on some sides (ADR-0053)
+- [x] A radius for each corner (ADR-0101)
 - [x] Futures on the UI's thread, for as long as the scope they are asked in, and work on other
   threads (ADR-0061)
 - [x] Reactive property: background color bound to a signal
