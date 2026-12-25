@@ -1,20 +1,27 @@
-//! What is seen through masks: words full of color, a picture in the shape of an icon, lines that
-//! wait for their words, and a list that fades out at its ends.
+//! What is seen through masks: words full of color, a picture in the shape of an icon and with the
+//! shadow of that shape, lines that wait for their words, and a list that fades out at its ends.
 
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
 use aratu::{
-    Align, Config, Element, Error, Gradient, Icon, ImageSource, Insets, Rgba, Role, Signal, Spring,
-    column, icon, image, light_dark, list, repeat, row, safe_area, show, signal, spring, text,
+    Align, Config, Element, Error, Gradient, Icon, ImageSource, Insets, Rgba, Role, Shadow, Signal,
+    Spring, column, icon, image, light_dark, list, repeat, row, safe_area, show, signal, spring,
+    text,
 };
 use support::{Arguments, script};
 
-const SHAPES: [Icon; 3] = [
-    Icon::new(include_str!("../icons/drop.svg")),
-    Icon::new(include_str!("../icons/star.svg")),
-    Icon::new(include_str!("../icons/heart.svg")),
+const SHAPES: [&str; 3] = [
+    include_str!("../icons/drop.svg"),
+    include_str!("../icons/star.svg"),
+    include_str!("../icons/heart.svg"),
 ];
+const LIFTED: Shadow = Shadow {
+    color: Rgba::new(15, 23, 42, 110),
+    blur: 24.0,
+    offset: [0.0, 10.0],
+    spread: 0.0,
+};
 const SCENE: &str = "<svg viewBox='0 0 160 160'>\
     <defs><linearGradient id='sky' x1='0' y1='0' x2='0' y2='1'>\
     <stop offset='0' stop-color='#1e3a5f'/><stop offset='1' stop-color='#f2a65a'/>\
@@ -106,10 +113,21 @@ fn colorful(words: &str) -> Element {
 
 fn picture(shape: Shape) -> Element {
     let shown = move || SHAPES[shape.shown.get()];
-    let through = icon(shown).font_size(PICTURE_SIDE).scale(shape.size);
-    image(ImageSource::Bytes(SCENE.as_bytes().into()))
+    let through = icon(move || Icon::new(shown())).font_size(PICTURE_SIDE);
+    let through = through.scale(shape.size);
+    let lifted = image(move || ImageSource::Static(shown().as_bytes()))
+        .fill()
+        .tint(Rgba::hex(0x2a2745))
+        .drop_shadow(LIFTED)
+        .scale(shape.size);
+    let scene = image(SCENE.as_bytes())
+        .absolute()
+        .inset(0.0)
+        .mask(column().fill().center().child(through));
+    column()
         .size(PICTURE_SIDE, PICTURE_SIDE)
-        .mask(column().fill().center().child(through))
+        .child(lifted)
+        .child(scene)
         .on_tap(move || shape.show_next())
         .accessibility_role(Role::Button)
         .accessibility_label("The next shape")
