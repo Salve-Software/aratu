@@ -20,7 +20,7 @@ impl Weight {
     pub const BLACK: Self = Self(900);
 }
 
-/// Horizontal alignment, in the direction of the text.
+/// Where a text stands in the room it has: across in the direction of the text, and down from the top.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
     #[default]
@@ -29,8 +29,18 @@ pub enum Align {
     End,
 }
 
-/// The style of a text. Without a `family`, the default one of the `TextSystem` is used, and without
-/// a `line_height`, rows are as tall as the font asks for.
+impl Align {
+    pub(crate) fn part_before(self) -> f32 {
+        match self {
+            Self::Start => 0.0,
+            Self::Center => 0.5,
+            Self::End => 1.0,
+        }
+    }
+}
+
+/// The style of a text. `family` and `line_height` are otherwise the default font and its own height.
+/// `line_align` places letters in a taller row, and `vertical_align` rows in a taller box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub family: Option<&'static FontFamily>,
@@ -40,6 +50,8 @@ pub struct TextStyle {
     pub weight: Weight,
     pub italic: bool,
     pub align: Align,
+    pub line_align: Align,
+    pub vertical_align: Align,
     pub max_lines: Option<u32>,
     pub letter_spacing: f32,
     pub tabular: bool,
@@ -55,6 +67,8 @@ impl TextStyle {
             weight: Weight::REGULAR,
             italic: false,
             align: Align::Start,
+            line_align: Align::Center,
+            vertical_align: Align::Start,
             max_lines: None,
             letter_spacing: 0.0,
             tabular: false,

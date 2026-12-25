@@ -27,7 +27,7 @@ pub enum AvailableWidth {
 pub trait Measure {
     fn width(&mut self, node: usize, room: AvailableWidth) -> f32;
     fn height(&mut self, node: usize, width: f32) -> f32;
-    fn baseline(&mut self, node: usize) -> f32;
+    fn baseline(&mut self, node: usize, height: f32) -> f32;
 }
 
 pub(crate) struct Flow<'a, C> {

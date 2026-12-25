@@ -31,6 +31,8 @@ pub(crate) struct TypefaceSpec {
     pub(crate) font: Option<&'static FontFamily>,
     pub(crate) letter_spacing: f32,
     pub(crate) tabular: bool,
+    pub(crate) line_align: Option<TextAlign>,
+    pub(crate) vertical_align: TextAlign,
     pub(crate) tint: Option<Rgba>,
 }
 
@@ -38,12 +40,15 @@ impl TextSpec {
     // With the sizes as written, before the scale that the user chose.
     pub(crate) fn style(&self) -> TextStyle {
         let face = self.typeface.as_deref();
+        let line_align = face.and_then(|face| face.line_align);
         TextStyle {
             family: face.and_then(|face| face.font),
             line_height: self.line_height,
             weight: self.weight,
             italic: self.italic,
             align: self.align,
+            line_align: line_align.unwrap_or(TextAlign::Center),
+            vertical_align: face.map_or(TextAlign::Start, |face| face.vertical_align),
             max_lines: self.max_lines,
             letter_spacing: face.map_or(0.0, |face| face.letter_spacing),
             tabular: face.is_some_and(|face| face.tabular),
@@ -150,6 +155,17 @@ impl Element {
             text.align = align;
         }
         self
+    }
+
+    /// Places the lines in an element that is taller than them. By default they start at its top.
+    pub fn text_align_vertical(self, align: TextAlign) -> Self {
+        self.update_typeface(|face| face.vertical_align = align)
+    }
+
+    /// Places the letters in lines that a `line_height` makes taller than their font. By default they
+    /// are in the middle.
+    pub fn line_align(self, align: TextAlign) -> Self {
+        self.update_typeface(|face| face.line_align = Some(align))
     }
 
     /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.

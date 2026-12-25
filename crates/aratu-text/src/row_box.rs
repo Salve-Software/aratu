@@ -38,7 +38,7 @@ impl RowBox {
     fn new(reach: Reach, style: &TextStyle) -> Self {
         let [ascent, descent] = [reach.ascent, reach.descent].map(|side| side * style.size);
         let height = style.line_height.unwrap_or(ascent + descent);
-        Self::around([ascent, descent], height)
+        Self::around([ascent, descent], height, style)
     }
 
     fn in_whole_pixels(reach: Reach, style: &TextStyle, scale: f32) -> Self {
@@ -47,13 +47,14 @@ impl RowBox {
             || sides.map(|side| (side * scale).round()).iter().sum(),
             |height| (height * scale * LESS_ROUNDING_ERROR).ceil(),
         );
-        Self::around(sides, pixels / scale)
+        Self::around(sides, pixels / scale, style)
     }
 
-    fn around([ascent, descent]: [f32; 2], height: f32) -> Self {
+    fn around([ascent, descent]: [f32; 2], height: f32, style: &TextStyle) -> Self {
+        let extra = height - ascent - descent;
         Self {
             height,
-            baseline: (height - ascent - descent) / 2.0 + ascent,
+            baseline: extra * style.line_align.part_before() + ascent,
         }
     }
 }

@@ -83,8 +83,10 @@ impl Measure for TextMeasurer<'_> {
         })
     }
 
-    fn baseline(&mut self, node: usize) -> f32 {
-        self.measure(node, |_, paragraph| paragraph.baseline())
+    fn baseline(&mut self, node: usize, height: f32) -> f32 {
+        self.measure(node, |_, paragraph| {
+            paragraph.top_in(height) + paragraph.baseline()
+        })
     }
 }
 
@@ -374,7 +376,6 @@ impl Host {
 
     pub(super) fn place_label(&mut self, index: usize, frame: Rect, scale: f32) {
         let label = self.labels.all[index].as_mut().expect("mounted label");
-        label.origin = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
         if let Some(text) = &mut self.labels.system
             && frame.w > 0.0
             && frame.h > 0.0
@@ -382,6 +383,8 @@ impl Host {
             text.set_width(&mut label.paragraph, Some(frame.w));
             label.width = frame.w;
         }
+        let top = frame.y + label.paragraph.top_in(frame.h);
+        label.origin = [frame.x, top].map(|side| (side * scale).round() / scale);
         self.labels.spots[index].bounds = label.bounds_in(frame);
     }
 }

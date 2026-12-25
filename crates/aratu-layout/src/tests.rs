@@ -51,7 +51,7 @@ impl Measure for Words {
         LINE * wrap_words(&self.of[node], width).1 as f32
     }
 
-    fn baseline(&mut self, _: usize) -> f32 {
+    fn baseline(&mut self, _: usize, _: f32) -> f32 {
         LINE * 0.75
     }
 }

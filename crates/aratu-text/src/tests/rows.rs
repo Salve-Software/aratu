@@ -5,7 +5,7 @@ use aratu_scene::{Rgba, Scene};
 
 use super::families::georgia;
 use super::{STYLE, inks_at, with_every_font};
-use crate::{Span, TextStyle, TextSystem};
+use crate::{Align, Span, TextStyle, TextSystem};
 
 const PHONE_SCALE: f32 = 2.625;
 
@@ -125,4 +125,43 @@ fn an_edit_that_brings_a_taller_font_changes_every_row() {
     assert_eq!(paragraph.take_change(), crate::Change::All);
     system.set_text(&mut paragraph, text.as_str());
     assert_eq!(paragraph.line_height(), before);
+}
+
+#[test]
+fn letters_stand_where_they_are_asked_to_in_a_taller_row() {
+    let mut system = with_every_font();
+    let natural = system.paragraph("Tide", natural(14.0));
+    let mut baseline = |line_align| {
+        let style = TextStyle {
+            line_height: Some(20.0),
+            line_align,
+            ..natural.style()
+        };
+        system.paragraph("Tide", style).baseline()
+    };
+    let extra = 20.0 - natural.line_height();
+    let parts = [(Align::Start, 0.0), (Align::Center, 0.5), (Align::End, 1.0)];
+    for (align, part) in parts {
+        let wanted = natural.baseline() + part * extra;
+        assert!(close_to(baseline(align), wanted), "{align:?}");
+    }
+}
+
+#[test]
+fn rows_stand_where_they_are_asked_to_in_a_taller_box() {
+    let mut system = with_every_font();
+    let parts = [
+        (Align::Start, 0.0),
+        (Align::Center, 15.0),
+        (Align::End, 30.0),
+    ];
+    for (vertical_align, top) in parts {
+        let style = TextStyle {
+            vertical_align,
+            ..STYLE
+        };
+        let paragraph = system.paragraph("Low\ntide", style);
+        assert_eq!(paragraph.top_in(70.0), top);
+        assert_eq!(paragraph.top_in(30.0), 0.0, "it has no room");
+    }
 }

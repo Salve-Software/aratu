@@ -34,6 +34,8 @@ const STYLE: TextStyle = TextStyle {
     weight: Weight::REGULAR,
     italic: false,
     align: Align::Start,
+    line_align: Align::Center,
+    vertical_align: Align::Start,
     max_lines: None,
     letter_spacing: 0.0,
     tabular: false,

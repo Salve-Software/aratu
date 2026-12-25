@@ -149,6 +149,12 @@ impl Paragraph {
         self.row_box.baseline
     }
 
+    /// Returns the distance from the top of a box of this height to the first row in it.
+    pub fn top_in(&self, height: f32) -> f32 {
+        let (_, own) = self.extent();
+        (height - own).max(0.0) * self.content.style.vertical_align.part_before()
+    }
+
     /// Returns the number of rows.
     pub fn rows(&self) -> usize {
         self.lines.rows()

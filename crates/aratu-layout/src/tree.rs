@@ -392,7 +392,7 @@ impl Measure for () {
         0.0
     }
 
-    fn baseline(&mut self, _: usize) -> f32 {
+    fn baseline(&mut self, _: usize, _: f32) -> f32 {
         0.0
     }
 }

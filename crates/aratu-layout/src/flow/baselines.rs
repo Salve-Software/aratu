@@ -8,7 +8,10 @@ impl<C: Measure> Flow<'_, C> {
         let style = self.style(node);
         self.nodes[node].answers.lost = true;
         let rise = if self.nodes[node].measured {
-            let rise = self.contents.baseline(node);
+            let height = (size[1] - style.padding_size()[1]).max(0.0);
+            let rise = self
+                .contents
+                .baseline(node, self.styles.grid.points(height));
             style.pads()[1] + self.styles.grid.pixels(rise)
         } else {
             self.first_child_baseline(node, size, definite)

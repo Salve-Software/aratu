@@ -1,6 +1,6 @@
 //! Texts as tall as their font, and what has room for a number of their rows.
 
-use crate::{Element, Headless, column, signal, text, text_area};
+use crate::{Align, Element, Headless, TextAlign, column, row, signal, text, text_area};
 
 fn heights(app: &Headless) -> Vec<f32> {
     let elements = app.elements();
@@ -50,4 +50,47 @@ fn an_area_has_room_for_whole_rows_of_its_font() {
             assert_eq!([least, most], [text; 2], "{rows} rows at {user_scale}");
         }
     }
+}
+
+fn tops_of_letters(root: impl FnOnce() -> Element) -> Vec<f32> {
+    let app = Headless::new(200.0, 200.0, 2.0, root);
+    let layers = app.scene().layers().iter();
+    let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
+    letters
+        .filter(|rect| rect.w > 0.0)
+        .map(|rect| rect.y)
+        .collect()
+}
+
+fn letter(align: TextAlign) -> Element {
+    let letter = text("H").font_size(16.0).line_height(20.0);
+    letter.text_align_vertical(align)
+}
+
+#[test]
+fn a_text_stands_where_it_is_asked_to_in_a_taller_element() {
+    let top = |align, height: Option<f32>| {
+        let own = match height {
+            Some(height) => letter(align).height(height),
+            None => letter(align),
+        };
+        let line = row().height(60.0).child(own);
+        tops_of_letters(|| column().fill().child(line))[0]
+    };
+    let start = top(TextAlign::Start, None);
+    assert_eq!(top(TextAlign::Center, None), start + 20.0, "stretched");
+    assert_eq!(top(TextAlign::End, None), start + 40.0);
+    assert_eq!(top(TextAlign::Center, Some(31.0)), start + 5.5);
+    assert_eq!(top(TextAlign::Center, Some(12.0)), start, "it has no room");
+}
+
+#[test]
+fn letters_in_the_middle_of_an_element_stay_on_the_baseline_of_their_row() {
+    let line = || {
+        let tall = letter(TextAlign::Center).height(60.0);
+        let line = row().align(Align::Baseline).child(tall);
+        column().fill().child(line.child(letter(TextAlign::Start)))
+    };
+    let tops = tops_of_letters(line);
+    assert_eq!(tops, [tops[0]; 2]);
 }
