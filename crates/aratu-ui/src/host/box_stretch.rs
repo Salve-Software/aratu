@@ -1,12 +1,11 @@
-//! The boxes of elements whose size is animated, and an image that is whole in one, which is as large
-//! as what shows of the box lets it be.
+//! The boxes of elements whose size is animated, and an image that has room around it in one, which
+//! is as large as what shows of the box lets it be.
 
 use aratu_scene::{Clip, LayerId, Placement, Rect, Scene};
 
 use super::Host;
 use super::flush::{intersection, snap};
 use super::panes::Pane;
-use super::pictures::contained;
 
 pub(super) struct BoxStretch {
     node: usize,
@@ -134,7 +133,7 @@ impl Host {
         let [Some(of_box), None] = self.panes[own].stretched_layers() else {
             return;
         };
-        if !self.is_whole_in_a_box(node) {
+        if !self.is_apart_from_its_box(node) {
             return;
         }
         let layer = scene.insert_layer(Some(of_box));
@@ -163,11 +162,11 @@ impl Host {
 
     fn fitted_picture(&self, node: usize, drawn: Rect, scale: f32) -> ([f32; 2], [f32; 2]) {
         let frame = snap(self.painted_frame(node), scale);
-        let size = self.size_of_picture(node);
-        let Some(size) = size.filter(|_| self.is_whole_in_a_box(node)) else {
+        let is_apart = self.is_apart_from_its_box(node);
+        let place = |frame: Rect| self.picture_in(node, frame).filter(|_| is_apart);
+        let Some((rest, now)) = place(frame).zip(place(drawn)) else {
             return ([0.0, 0.0], [drawn.w - frame.w, drawn.h - frame.h]);
         };
-        let [rest, now] = [frame, drawn].map(|frame| contained(frame, size));
         (
             [now.x - rest.x, now.y - rest.y],
             [now.w - rest.w, now.h - rest.h],

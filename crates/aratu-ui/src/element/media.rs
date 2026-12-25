@@ -145,6 +145,7 @@ pub(crate) enum Media {
 pub(crate) struct ImageSpec {
     pub(crate) source: Prop<ImageSource>,
     pub(crate) fit: Fit,
+    pub(crate) pixels_per_point: f32,
     pub(crate) tint: Option<Prop<Rgba>>,
 }
 
@@ -159,10 +160,10 @@ impl Media {
 
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         match self {
-            Self::Image(ImageSpec { source, fit, tint }) => Ok(Self::Image(ImageSpec {
-                source: source.copied()?,
-                fit: *fit,
-                tint: copied(tint.as_ref())?,
+            Self::Image(picture) => Ok(Self::Image(ImageSpec {
+                source: picture.source.copied()?,
+                tint: copied(picture.tint.as_ref())?,
+                ..*picture
             })),
             Self::NativeView(_) => Err("a view of the system"),
             Self::Material(material) => Ok(Self::Material(material.copied()?)),
@@ -177,6 +178,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     element.media = Some(Box::new(Media::Image(ImageSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,
+        pixels_per_point: 1.0,
         tint: None,
     })));
     element
@@ -202,6 +204,15 @@ impl Element {
     pub fn fit(mut self, fit: Fit) -> Self {
         if let Some(Media::Image(picture)) = self.media.as_deref_mut() {
             picture.fit = fit;
+        }
+        self
+    }
+
+    /// Sets how many pixels of an image go in a point with `Fit::Center`: 3 for one that was made for
+    /// screens with as many. It is 1 by default. Drawings and icons have their size in points.
+    pub fn pixels_per_point(mut self, pixels: f32) -> Self {
+        if let Some(Media::Image(picture)) = self.media.as_deref_mut() {
+            picture.pixels_per_point = pixels;
         }
         self
     }

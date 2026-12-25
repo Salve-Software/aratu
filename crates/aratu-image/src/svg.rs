@@ -28,6 +28,13 @@ pub(crate) fn decode(bytes: &[u8], size: Size) -> Result<Image, Error> {
     Image::new(width, height, drawing.paint([width, height])).ok_or(Error::Empty)
 }
 
+pub(crate) fn decode_at(bytes: &[u8], scale: f32) -> Result<(Image, [f32; 2]), Error> {
+    let drawing = read(bytes)?;
+    let [width, height] = scaled(drawing.size, scale);
+    let image = Image::new(width, height, drawing.paint([width, height]));
+    Ok((image.ok_or(Error::Empty)?, drawing.size))
+}
+
 fn rendered_size([width, height]: [f32; 2], size: Size) -> [u32; 2] {
     let part = |across: u32, down: u32| [across as f32 / width, down as f32 / height];
     let scale = match size {
@@ -35,8 +42,12 @@ fn rendered_size([width, height]: [f32; 2], size: Size) -> [u32; 2] {
         Size::Covering(across, down) => part(across, down).into_iter().fold(0.0, f32::max),
         Size::Within(across, down) => part(across, down).into_iter().fold(f32::MAX, f32::min),
     };
-    let scale = scale.min(LARGEST as f32 / width.max(height));
-    [width, height].map(|side| ((side * scale).round() as u32).clamp(1, LARGEST))
+    scaled([width, height], scale)
+}
+
+fn scaled(size: [f32; 2], scale: f32) -> [u32; 2] {
+    let scale = scale.min(LARGEST as f32 / size[0].max(size[1]));
+    size.map(|side| ((side * scale).round() as u32).clamp(1, LARGEST))
 }
 
 #[cfg(test)]

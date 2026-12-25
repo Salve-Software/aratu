@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use aratu_image::{Coverage, Decoder, Fit, Form, Frame, Made, Request, Size, Source};
+use aratu_image::{Coverage, Decoder, Fit, Form, Frame, Made, Middle, Request, Size, Source};
 use aratu_net::{RequestHandle, Response};
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene};
 use aratu_shell::Waker;
@@ -53,6 +53,7 @@ enum LoadState {
 struct CachedImage {
     state: LoadState,
     part: Option<Rect>,
+    points: Option<[f32; 2]>,
     asked: Option<RequestHandle>,
     users: usize,
     waiting: Vec<usize>,
@@ -68,17 +69,20 @@ pub(super) struct DecodedImages {
     decoder: Option<Decoder>,
 }
 
-fn size_of(source: &ImageSource, fit: Fit, frame: Rect, scale: f32) -> Size {
+fn colors_of(shown: &ShownImage, frame: Rect) -> Form {
     let pixels = |length: f32| {
-        let least = (length * scale).ceil() as u32;
+        let least = (length * shown.density).ceil() as u32;
         least.next_multiple_of(SIZE_STEP).max(1)
     };
     let (across, down) = (pixels(frame.w), pixels(frame.h));
-    match (source, fit) {
+    Form::Colors(match (&shown.source, shown.fit) {
         (ImageSource::Pixels(_) | ImageSource::Drawing(_), _) => Size::Whole,
         (_, Fit::Contain) => Size::Within(across, down),
         (_, Fit::Cover | Fit::Fill) => Size::Covering(across, down),
-    }
+        (_, Fit::Center) => {
+            return Form::Middle(Middle::new(shown.own_size(), [frame.w, frame.h]));
+        }
+    })
 }
 
 impl From<Coverage> for LoadState {
@@ -97,14 +101,14 @@ impl Texels {
 }
 
 impl ImageKey {
-    pub(super) fn new(shown: &ShownImage, frame: Rect, radii: Radii, scale: f32) -> Self {
-        let source = &shown.source;
+    pub(super) fn new(shown: &ShownImage, frame: Rect, radii: Radii) -> Self {
+        let (source, scale) = (&shown.source, shown.density);
         let form = if shown.is_shape() {
             let room = [frame.w * scale, frame.h * scale];
-            let frame = Frame::new(room, shown.fit);
+            let frame = Frame::new(room, shown.fit).with_own_size(shown.own_size());
             Form::Coverage(frame.rounded(radii.map(|radius| radius * scale)))
         } else {
-            Form::Colors(size_of(source, shown.fit, frame, scale))
+            colors_of(shown, frame)
         };
         let memory = |bytes: &[u8]| Origin::Memory(bytes.as_ptr() as usize, bytes.len());
         let origin = match source {
@@ -140,6 +144,10 @@ impl DecodedImages {
 
     pub(super) fn part(&self, key: &ImageKey) -> Option<Rect> {
         self.entries.get(key)?.part
+    }
+
+    pub(super) fn points(&self, key: &ImageKey) -> Option<[f32; 2]> {
+        self.entries.get(key)?.points
     }
 
     pub(super) fn other_size_of(&self, key: &ImageKey, scene: &Scene) -> Option<ImageKey> {
@@ -330,7 +338,7 @@ impl Host {
                 cover_now(&source, frame).map_or(LoadState::Failed, LoadState::from)
             }
             (ImageSource::Pixels(image), Form::Coverage(_)) => ask(Source::Pixels(image)),
-            (ImageSource::Pixels(image), Form::Colors(_)) => {
+            (ImageSource::Pixels(image), _) => {
                 LoadState::Ready(Texels::Image(scene.images.insert(image)))
             }
             (ImageSource::System(..), _) => LoadState::Failed,
@@ -364,6 +372,7 @@ impl Host {
             CachedImage {
                 state,
                 part,
+                points: None,
                 asked,
                 users: 1,
                 waiting,
@@ -395,6 +404,10 @@ impl Host {
             entry.asked = None;
             entry.state = match decoded.made {
                 Ok(Made::Colors(image)) => {
+                    LoadState::Ready(Texels::Image(scene.images.insert(image)))
+                }
+                Ok(Made::Middle(image, points)) => {
+                    entry.points = Some(points);
                     LoadState::Ready(Texels::Image(scene.images.insert(image)))
                 }
                 Ok(Made::Coverage(coverage)) => coverage.into(),

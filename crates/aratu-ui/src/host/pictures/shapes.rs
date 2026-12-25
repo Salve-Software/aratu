@@ -12,6 +12,8 @@ use crate::host::Host;
 
 const QUICK_BYTES: usize = 256 * 256 * 4;
 const LARGEST_SYMBOL: f32 = 1024.0;
+// The text that the system has its icons beside, where nothing says another size.
+const TEXT_BESIDE: f32 = 17.0;
 
 pub(super) struct Shape {
     pub(super) coverage: Coverage,
@@ -56,11 +58,12 @@ pub(super) fn cover_now(source: &ImageSource, frame: &Frame) -> Option<Coverage>
 
 fn cover_symbol(name: &str, weight: Weight, frame: &Frame) -> Option<Coverage> {
     let draw = aratu_shell::text_platform().draw_symbol?;
-    let size = (frame.longest_side() as f32).min(LARGEST_SYMBOL);
+    let density = frame.density_at_own_size();
+    let size = density.map_or(frame.longest_side() as f32, |by| TEXT_BESIDE * by);
     let mut symbol_size = [1.0; 2];
-    let texels = draw(name, weight.0, size, &mut |symbol| {
-        symbol_size = symbol;
-        let spot = frame.spot_of(symbol);
+    let texels = draw(name, weight.0, size.min(LARGEST_SYMBOL), &mut |symbol| {
+        symbol_size = symbol.map(|side| side / density.unwrap_or(1.0));
+        let spot = frame.spot_of(symbol_size);
         (spot.size, spot.ends)
     });
     let texels = texels?;

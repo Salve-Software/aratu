@@ -1,3 +1,5 @@
+mod own_size;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -100,11 +102,11 @@ fn contain_shows_all_of_the_image_centered_in_the_box() {
     assert_eq!(shown[0].1.source, [0, 0, 40, 20]);
 }
 
-fn clip_inside(picture: Element) -> Option<Rect> {
+fn clip_around(picture: Element) -> Option<Rect> {
     let mut scene = Scene::new();
     let red = Rgba::rgb(255, 0, 0);
     let mark = row().size(100.0, 100.0).background(red);
-    let picture = picture.size(40.0, 40.0).fit(Fit::Contain).clip();
+    let picture = picture.size(40.0, 40.0).clip();
     let root = scroll().fill().child(picture.child(mark));
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
     let mut layers = scene.order().iter().map(|layer| &scene[*layer]);
@@ -115,6 +117,7 @@ fn clip_inside(picture: Element) -> Option<Rect> {
 
 #[test]
 fn what_is_in_a_whole_picture_is_clipped_along_it_from_the_first_frame() {
+    let clip_inside = |picture: Element| clip_around(picture.fit(Fit::Contain));
     let whole = Some(Rect::new(0.0, 10.0, 40.0, 20.0));
     assert_eq!(clip_inside(image(solid(40, 20))), whole);
     let tapped = image(solid(40, 20)).on_tap(|| {});

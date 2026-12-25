@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 
 use aratu_scene::Image;
 
-use crate::{Coverage, Error, Frame, Size, System, cover, decode};
+use crate::{Coverage, Error, Frame, Middle, Size, System, cover, decode};
 
 /// Where an image comes from: encoded, in memory or in a file, or as pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,10 +19,12 @@ pub enum Source {
     Pixels(Image),
 }
 
-/// What to make of an image: its pixels, or how much of each pixel of a box it covers.
+/// What to make of an image: its pixels, those in its middle, or how much of each pixel of a box it
+/// covers.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Form {
     Colors(Size),
+    Middle(Middle),
     Coverage(Frame),
 }
 
@@ -38,6 +40,8 @@ pub struct Request {
 #[derive(Debug)]
 pub enum Made {
     Colors(Image),
+    /// The pixels in the middle, and how many points they take.
+    Middle(Image, [f32; 2]),
     Coverage(Coverage),
 }
 
@@ -163,6 +167,10 @@ fn work(
                 let image = decode(bytes, *size, system)?;
                 Ok(Made::Colors(place(image)))
             }
+            Form::Middle(middle) => {
+                let (image, points) = middle.decode(bytes, system)?;
+                Ok(Made::Middle(place(image), points))
+            }
             Form::Coverage(frame) => cover(bytes, frame, system).map(Made::Coverage),
         };
         let made = match (request.source, &request.form) {
@@ -172,6 +180,10 @@ fn work(
                 .map_err(Error::from)
                 .and_then(|bytes| make(&bytes)),
             (Source::Pixels(image), Form::Colors(_)) => Ok(Made::Colors(place(image))),
+            (Source::Pixels(image), Form::Middle(middle)) => {
+                let (image, points) = middle.of_image(image);
+                Ok(Made::Middle(place(image), points))
+            }
             (Source::Pixels(image), Form::Coverage(frame)) => {
                 Ok(Made::Coverage(Coverage::of_image(&image, frame)))
             }

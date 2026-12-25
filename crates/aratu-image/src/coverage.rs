@@ -2,19 +2,21 @@
 
 use aratu_scene::{Image, Radii};
 
-use crate::{Error, PNG, Size, System, decode, svg};
+use crate::{Error, OwnSize, PNG, Size, System, read, svg};
 
 // What takes no longer than laying out a line of text.
 const QUICK_TEXT: usize = 16 << 10;
 const QUICK_PIXELS: u64 = 1 << 16;
 
-/// How an image is fitted to its box: cropped, letterboxed or stretched.
+/// How an image is fitted to its box: cropped, letterboxed, stretched, or at its own size in the
+/// middle and cropped where it is larger.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Fit {
     #[default]
     Cover,
     Contain,
     Fill,
+    Center,
 }
 
 /// The box that an image is shown in, in pixels.
@@ -22,6 +24,7 @@ pub enum Fit {
 pub struct Frame {
     room: [u32; 2],
     fit: Fit,
+    own: OwnSize,
     radii: Radii,
 }
 
@@ -33,7 +36,7 @@ pub struct Spot {
     pub ends: [[f32; 2]; 2],
 }
 
-/// How much of each pixel is covered, in rows from the top, and how large the image was.
+/// How much of each pixel is covered, in rows from the top, and how large the image was in points.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Coverage {
     pub size: [u32; 2],
@@ -46,8 +49,14 @@ impl Frame {
         Self {
             room: room.map(whole),
             fit,
+            own: OwnSize::default(),
             radii: Radii::NONE,
         }
+    }
+
+    /// Tells how large an image is with `Fit::Center`.
+    pub fn with_own_size(self, own: OwnSize) -> Self {
+        Self { own, ..self }
     }
 
     /// Rounds the corners of what shows of the image.
@@ -55,7 +64,8 @@ impl Frame {
         Self { radii, ..self }
     }
 
-    /// Returns where an image of a size goes.
+    /// Returns where an image goes. Its size is in points for `Fit::Center`, and otherwise in what
+    /// it is in.
     pub fn spot_of(&self, image: [f32; 2]) -> Spot {
         let room = self.room.map(|side| side as f32);
         let shares = [room[0] / image[0], room[1] / image[1]];
@@ -83,6 +93,15 @@ impl Frame {
                     ends: [start, end],
                 }
             }
+            Fit::Center => {
+                let own = image.map(|side| side * self.own.density());
+                let size = [0, 1].map(|side| whole(own[side]).min(self.room[side]));
+                let start = [0, 1].map(|side| (size[side] as f32 - own[side]) / 2.0);
+                Spot {
+                    size,
+                    ends: [start, [start[0] + own[0], start[1] + own[1]]],
+                }
+            }
         }
     }
 
@@ -91,7 +110,13 @@ impl Frame {
         match self.fit {
             Fit::Contain => Size::Within(across, down),
             Fit::Cover | Fit::Fill => Size::Covering(across, down),
+            Fit::Center => Size::Whole,
         }
+    }
+
+    /// Returns how many pixels a point has, with `Fit::Center`.
+    pub fn density_at_own_size(&self) -> Option<f32> {
+        (self.fit == Fit::Center).then(|| self.own.density())
     }
 
     /// Returns the longest side of the box.
@@ -111,13 +136,21 @@ impl Frame {
         }
     }
 
-    fn round(&self, [width, height]: [u32; 2], texels: &mut [u8]) {
-        let radii = self.radii.within([width as f32, height as f32]);
+    fn round(&self, size: [u32; 2], texels: &mut [u8]) {
+        let around = if self.fit == Fit::Center {
+            self.room
+        } else {
+            size
+        };
+        let inset = [0, 1].map(|side| (around[side] - size[side]) as f32 / 2.0);
+        let radii = self.radii.within(around.map(|side| side as f32));
+        let [width, height] = size;
         for (corner, radius) in radii.into_iter().enumerate() {
             let (is_right, is_bottom) = (corner % 2 == 1, corner >= 2);
-            let reach = radius.ceil() as u32;
-            for (y, x) in (0..reach).flat_map(|y| (0..reach).map(move |x| (y, x))) {
-                let away = [x, y].map(|side| radius - side as f32 - 0.5);
+            let into = inset.map(|inset| radius - inset);
+            let reach = [0, 1].map(|side| (into[side].ceil().max(0.0) as u32).min(size[side]));
+            for (y, x) in (0..reach[1]).flat_map(|y| (0..reach[0]).map(move |x| (y, x))) {
+                let away = [into[0] - x as f32 - 0.5, into[1] - y as f32 - 0.5];
                 let kept = (radius + 0.5 - away[0].hypot(away[1])).clamp(0.0, 1.0);
                 let column = if is_right { width - 1 - x } else { x };
                 let row = if is_bottom { height - 1 - y } else { y };
@@ -131,10 +164,14 @@ impl Frame {
 impl Coverage {
     /// Returns how much of each pixel an image covers, by its alpha.
     pub fn of_image(image: &Image, frame: &Frame) -> Self {
+        Self::of_a_copy(image, [image.width(), image.height()], frame)
+    }
+
+    fn of_a_copy(image: &Image, original: [u32; 2], frame: &Frame) -> Self {
         let size = [image.width(), image.height()];
         let pixels = image.pixels();
         let alphas: Vec<u8> = pixels.chunks_exact(4).map(|texel| texel[3]).collect();
-        frame.coverage(size.map(|side| side as f32), |spot| {
+        frame.coverage(frame.own.points(original), |spot| {
             resample(&alphas, size, spot)
         })
     }
@@ -150,7 +187,9 @@ pub fn cover(bytes: &[u8], frame: &Frame, system: Option<System>) -> Result<Cove
     } else {
         frame.size_to_decode()
     };
-    Ok(Coverage::of_image(&decode(bytes, size, system)?, frame))
+    let size = |width, height| size.of(width, height);
+    let (image, original) = read(bytes, &size, system)?;
+    Ok(Coverage::of_a_copy(&image, original, frame))
 }
 
 /// Returns whether `cover` takes less than sending an image to another thread is worth.
@@ -249,7 +288,7 @@ mod tests {
     use aratu_scene::Corners;
 
     use super::*;
-    use crate::encode_png;
+    use crate::{decode, encode_png};
 
     fn image(width: u32, height: u32, alpha: impl Fn(u32, u32) -> u8) -> Image {
         let texels = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
@@ -264,7 +303,7 @@ mod tests {
     #[test]
     fn an_image_as_large_as_its_box_keeps_each_alpha() {
         let slope = image(8, 4, |x, y| (x * 30 + y) as u8);
-        for fit in [Fit::Cover, Fit::Contain, Fit::Fill] {
+        for fit in [Fit::Cover, Fit::Contain, Fit::Fill, Fit::Center] {
             let same = covered(&slope, [8.0, 4.0], fit);
             assert_eq!((same.size, same.image_size), ([8, 4], [8.0, 4.0]));
             let alphas = slope.pixels();
@@ -291,6 +330,49 @@ mod tests {
             (taller.size, taller.texels),
             ([4, 4], [0, 0, 255, 255].repeat(4))
         );
+    }
+
+    #[test]
+    fn an_image_at_its_own_size_is_in_the_middle_and_cut_where_it_is_larger() {
+        let steps = image(6, 2, |x, y| (x * 40 + y) as u8);
+        let small = covered(&steps, [10.0, 7.0], Fit::Center);
+        assert_eq!((small.size, small.image_size), ([6, 2], [6.0, 2.0]));
+        assert_eq!(small.texels[..6], [0, 40, 80, 120, 160, 200]);
+        let cut = covered(&steps, [2.0, 7.0], Fit::Center);
+        assert_eq!(
+            (cut.size, &cut.texels[..]),
+            ([2, 2], &[80, 120, 81, 121][..])
+        );
+
+        let dense = |density: f32, pixels_per_point: f32| {
+            let own = OwnSize::new(density, pixels_per_point);
+            let frame = Frame::new([30.0; 2], Fit::Center).with_own_size(own);
+            let Coverage {
+                size, image_size, ..
+            } = Coverage::of_image(&steps, &frame);
+            (size, image_size)
+        };
+        assert_eq!(dense(3.0, 1.0), ([18, 6], [6.0, 2.0]), "of points");
+        assert_eq!(dense(3.0, 2.0), ([9, 3], [3.0, 1.0]));
+        assert_eq!(dense(1.0, 2.0), ([3, 1], [3.0, 1.0]));
+    }
+
+    #[test]
+    fn what_is_in_the_middle_of_a_box_is_only_cut_by_the_corners_it_reaches() {
+        let cut = |side: u32, radius: f32| {
+            let all = image(side, side, |_, _| 255);
+            let frame = Frame::new([16.0; 2], Fit::Center).rounded(Radii::all(radius));
+            let texels = Coverage::of_image(&all, &frame).texels;
+            let same = covered(&all, [16.0; 2], Fit::Center).texels;
+            texels
+                .iter()
+                .zip(&same)
+                .filter(|(one, other)| one != other)
+                .count()
+        };
+        assert_eq!([cut(8, 8.0), cut(12, 4.0)], [0, 0]);
+        assert_eq!(cut(14, 8.0) % 4, 0);
+        assert!(0 < cut(14, 8.0) && cut(14, 8.0) < cut(16, 8.0));
     }
 
     #[test]

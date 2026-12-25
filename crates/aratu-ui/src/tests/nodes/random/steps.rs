@@ -97,7 +97,7 @@ impl Random {
             is_cut: self.below(6) == 0,
             is_tapped: self.below(8) == 0,
             is_loud: self.below(4) == 0,
-            is_whole: self.below(3) == 0,
+            fit: self.below(6).saturating_sub(3),
             bars: self.pick(&[0.0, 0.0, 9.0]),
             is_glass: self.below(8) == 0,
             clips: self.below(6) == 0,

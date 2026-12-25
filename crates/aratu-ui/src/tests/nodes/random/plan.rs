@@ -66,7 +66,7 @@ pub(super) struct Look {
     pub(super) is_cut: bool,
     pub(super) is_tapped: bool,
     pub(super) is_loud: bool,
-    pub(super) is_whole: bool,
+    pub(super) fit: usize,
     pub(super) bars: f32,
     pub(super) is_glass: bool,
     pub(super) clips: bool,
@@ -122,7 +122,7 @@ impl fmt::Debug for Look {
             (self.is_cut, " cut"),
             (self.is_tapped, " tapped"),
             (self.is_loud, " loud"),
-            (self.is_whole, " whole"),
+            (self.fit > 0, " with room around it"),
             (self.is_glass, " glass"),
             (self.clips, " clips"),
         ];
@@ -255,8 +255,7 @@ impl Plan {
             }
             Kind::Picture => {
                 let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
-                let is_whole = self.look.is_whole;
-                let fit = if is_whole { Fit::Contain } else { Fit::Cover };
+                let fit = [Fit::Cover, Fit::Contain, Fit::Center][self.look.fit];
                 let picture = picture.fit(fit).size(60.0, 50.0);
                 match self.look.tint {
                     Some(color) => picture.tint(COLORS[color]),

@@ -4,15 +4,18 @@
 mod coverage;
 mod decoder;
 mod jpeg;
+mod own_size;
 mod resize;
 mod svg;
 
+use std::cell::Cell;
 use std::io::Cursor;
 
 use aratu_scene::Image;
 
 pub use coverage::{Coverage, Fit, Frame, Spot, cover, is_quick_to_cover};
 pub use decoder::{Decoded, Decoder, Form, Made, Request, Source, Submitter};
+pub use own_size::{Middle, OwnSize};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -68,22 +71,36 @@ pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image,
     if svg::is_svg(bytes) {
         return svg::decode(bytes, size);
     }
+    let (image, _) = read(bytes, &|width, height| size.of(width, height), system)?;
+    Ok(image)
+}
+
+fn read(
+    bytes: &[u8],
+    size: &dyn Fn(u32, u32) -> (u32, u32),
+    system: Option<System>,
+) -> Result<(Image, [u32; 2]), Error> {
     let (width, height, mut rgba) = match system {
         _ if bytes.starts_with(PNG) => decode_png(bytes)?,
         Some(system) => {
-            let made = system(bytes, &|width, height| size.of(width, height));
-            return made.ok_or(Error::Unknown);
+            let original = Cell::new([0; 2]);
+            let made = system(bytes, &|width, height| {
+                original.set([width, height]);
+                size(width, height)
+            });
+            return Ok((made.ok_or(Error::Unknown)?, original.get()));
         }
         None => jpeg::decode(bytes)?,
     };
     premultiply(&mut rgba);
-    let (to_width, to_height) = size.of(width, height);
+    let (to_width, to_height) = size(width, height);
     let pixels = if (to_width, to_height) == (width, height) {
         rgba
     } else {
         resize::shrink(&rgba, width, height, to_width, to_height)
     };
-    Image::new(to_width, to_height, pixels).ok_or(Error::Empty)
+    let image = Image::new(to_width, to_height, pixels).ok_or(Error::Empty)?;
+    Ok((image, [width, height]))
 }
 
 /// Encodes an image as a PNG file.
@@ -350,7 +367,8 @@ mod tests {
         let bytes: Arc<[u8]> = Arc::from(JPEG);
         let colors = Form::Colors(Size::Covering(16, 8));
         let coverage = Form::Coverage(Frame::new([12.0, 8.0], Fit::Cover));
-        for (id, form) in (0..).zip([&colors, &colors, &coverage]) {
+        let middle = Form::Middle(Middle::new(OwnSize::new(1.0, 2.0), [9.0; 2]));
+        for (id, form) in (0..).zip([&colors, &middle, &coverage]) {
             decoder.submit(Request {
                 id,
                 source: Source::Bytes(Arc::clone(&bytes)),
@@ -373,6 +391,7 @@ mod tests {
         results.sort_by_key(|result| result.id);
         let widths = results.iter().map(|result| match &result.made {
             Ok(Made::Colors(image)) => Some(image.width()),
+            Ok(Made::Middle(_, points)) => Some(points[0] as u32),
             Ok(Made::Coverage(coverage)) => Some(coverage.size[0]),
             Err(_) => None,
         });

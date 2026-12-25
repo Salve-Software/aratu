@@ -1,14 +1,15 @@
 //! The elements that show an image, and where each of them does.
 
 pub(crate) mod decoded;
+mod fitting;
 mod shapes;
 
 use std::rc::Rc;
 
-use aratu_image::Fit;
+use aratu_image::{Fit, OwnSize};
 use aratu_reactive::untrack;
 use aratu_scene::{
-    GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Radii, Rect, Rgba, Scene,
+    GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Rect, Rgba, Scene,
 };
 use aratu_shell::Waker;
 use aratu_vector::Rasterizer;
@@ -21,6 +22,7 @@ use super::{Host, with};
 use crate::element::media::{ImageSource, ImageSpec};
 use crate::element::props::Prop;
 use decoded::{DecodedImages, ImageKey, Texels};
+use fitting::{fitted, may_leave_room, painted_in};
 use shapes::Shape;
 
 const LONGEST_SHAPE: f32 = 2_048.0;
@@ -28,12 +30,13 @@ const LONGEST_SHAPE: f32 = 2_048.0;
 pub(super) struct ShownImage {
     source: ImageSource,
     fit: Fit,
+    pixels_per_point: f32,
     tint: Option<Rgba>,
     layer: LayerId,
     pane: usize,
     key: Option<ImageKey>,
     last: Option<ImageKey>,
-    pixels_per_point: f32,
+    density: f32,
     mark: Option<Mark>,
     image: Option<ImageId>,
     image_size: Option<[f32; 2]>,
@@ -71,6 +74,10 @@ impl ShownImage {
             ImageSource::Drawing(_) => false,
             _ => self.tint.is_some(),
         }
+    }
+
+    fn own_size(&self) -> OwnSize {
+        OwnSize::new(self.density, self.pixels_per_point)
     }
 
     fn put(&mut self, layer: &mut Layer, placed: Option<(Rect, Look)>, is_other: bool) {
@@ -141,12 +148,13 @@ impl Host {
         let shown = ShownImage {
             source,
             fit: spec.fit,
+            pixels_per_point: spec.pixels_per_point,
             tint: first_tint(node, spec.tint, bindings),
             layer,
             pane,
             key: None,
             last: None,
-            pixels_per_point: 1.0,
+            density: 1.0,
             mark: None,
             image: None,
             image_size: None,
@@ -177,6 +185,7 @@ impl Host {
         let shown = self.pictures.of_node[node].and_then(|at| self.pictures.shown[at].as_mut());
         if let Some(shown) = shown {
             (shown.fit, shown.tint) = (spec.fit, tint);
+            shown.pixels_per_point = spec.pixels_per_point;
             self.pictures.changed.push(node);
         }
     }
@@ -250,9 +259,9 @@ impl Host {
         if shown.is_shape() {
             density = density.min(LONGEST_SHAPE / frame.w.max(frame.h).max(1.0));
         }
-        shown.pixels_per_point = density;
+        shown.density = density;
         let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
-        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, density));
+        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii));
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
@@ -328,17 +337,26 @@ impl Host {
         scale: f32,
     ) -> Option<([f32; 2], Rect, Look)> {
         let image = scene.images.get(id)?;
-        let size = [image.width(), image.height()];
+        let texels = [image.width(), image.height()];
         let shown = self.pictures.shown[index].as_ref()?;
-        let part = shown.key.as_ref();
-        let part = part.and_then(|key| self.pictures.decoded.part(key));
+        let decoded = &self.pictures.decoded;
+        let part = shown.key.as_ref().and_then(|key| decoded.part(key));
         let (frame, look) = (self.nodes.frames[node], &self.boxes.styles[node]);
         let radii = look.radii();
         let radii = part.map_or(radii, |part| radii_in(frame, part, radii));
+        let fit = part.map_or(shown.fit, |_| Fit::Fill);
         let frame = part.map_or(frame, |part| part_of(frame, part));
-        let (rect, style) = fitted(frame, size, shown.fit, radii, id);
+        let size = match fit {
+            Fit::Center => {
+                let key = shown.last.as_ref().or(shown.key.as_ref());
+                let points = key.and_then(|key| decoded.points(key));
+                points.unwrap_or_else(|| shown.own_size().points(texels))
+            }
+            Fit::Cover | Fit::Contain | Fit::Fill => texels.map(|side| side as f32),
+        };
+        let (rect, style) = fitted(frame, (id, texels), size, fit, radii);
         let rect = snap_from(self.panes.corner_of(shown.layer), rect, scale);
-        Some((size.map(|side| side as f32), rect, Look::Picture(style)))
+        Some((size, rect, Look::Picture(style)))
     }
 
     // Texels go to pixels one by one, which a side rounded apart from the other could spoil.
@@ -352,13 +370,10 @@ impl Host {
         let [x, y, width, height] = self.region_of(scene, shape)?;
         let shown = self.pictures.shown[index].as_ref()?;
         let (frame, size) = (self.nodes.frames[node], shape.coverage.image_size);
-        let whole = match shown.fit {
-            Fit::Contain => contained(frame, size),
-            Fit::Cover | Fit::Fill => frame,
-        };
+        let whole = painted_in(frame, size, shown.fit);
         let mut rect = snap_from(self.panes.corner_of(shown.layer), whole, scale);
         if is_exact {
-            [rect.w, rect.h] = [width, height].map(|side| f32::from(side) / shown.pixels_per_point);
+            [rect.w, rect.h] = [width, height].map(|side| f32::from(side) / shown.density);
         }
         let color = shown.tint.unwrap_or(Rgba::BLACK);
         let style = GlyphStyle::new(x, y, width, height, color);
@@ -372,32 +387,32 @@ impl Host {
             return;
         };
         let is_other = shown.image_size.replace(size) != Some(size);
-        self.pictures.reframed |= is_other && clips && shown.fit == Fit::Contain;
+        self.pictures.reframed |= is_other && clips && may_leave_room(shown.fit);
     }
 
     pub(super) fn painted_frame(&self, node: usize) -> Rect {
         let frame = self.nodes.frames[node];
         let shown = self.pictures.of_node[node];
         let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
-        let is_bare = |shown: &&ShownImage| shown.fit == Fit::Contain && !self.paints_box(node);
-        let size = shown.filter(is_bare).and_then(|shown| shown.image_size);
-        size.map_or(frame, |size| contained(frame, size))
+        let shown = shown.filter(|_| !self.paints_box(node));
+        let size = shown.and_then(|shown| Some((shown.image_size?, shown.fit)));
+        size.map_or(frame, |(size, fit)| painted_in(frame, size, fit))
     }
 
-    pub(super) fn is_whole_in_a_box(&self, node: usize) -> bool {
+    pub(super) fn is_apart_from_its_box(&self, node: usize) -> bool {
         let shown = self.pictures.of_node[node];
         let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
-        let is_whole = shown.is_some_and(|shown| shown.fit == Fit::Contain);
-        is_whole && self.paints_box(node)
+        let is_apart = shown.is_some_and(|shown| may_leave_room(shown.fit));
+        is_apart && self.paints_box(node)
     }
 
     fn paints_box(&self, node: usize) -> bool {
         self.boxes.quads[node].is_some() && !self.boxes.styles[node].is_transparent()
     }
 
-    pub(super) fn size_of_picture(&self, node: usize) -> Option<[f32; 2]> {
-        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_ref();
-        shown?.image_size
+    pub(super) fn picture_in(&self, node: usize, frame: Rect) -> Option<Rect> {
+        let shown = self.pictures.shown[self.pictures.of_node[node]?].as_ref()?;
+        Some(painted_in(frame, shown.image_size?, shown.fit))
     }
 
     pub(super) fn remove_picture(&mut self, scene: &mut Scene, node: usize) {
@@ -415,44 +430,6 @@ impl Host {
         }
         self.pictures.free.push(index);
         self.leave_layer(scene, shown.layer);
-    }
-}
-
-pub(super) fn contained(frame: Rect, [across, down]: [f32; 2]) -> Rect {
-    let ratio = f32::min(frame.w / across, frame.h / down);
-    let (w, h) = (across * ratio, down * ratio);
-    let x = frame.x + (frame.w - w) / 2.0;
-    let y = frame.y + (frame.h - h) / 2.0;
-    Rect::new(x, y, w, h)
-}
-
-fn fitted(
-    frame: Rect,
-    [width, height]: [u32; 2],
-    fit: Fit,
-    radii: Radii,
-    image: ImageId,
-) -> (Rect, ImageStyle) {
-    let (across, down) = (width as f32, height as f32);
-    let whole = [0, 0, width as u16, height as u16];
-    let (rect, source) = match fit {
-        Fit::Fill => (frame, whole),
-        Fit::Contain => (contained(frame, [across, down]), whole),
-        Fit::Cover => {
-            let ratio = f32::max(frame.w / across, frame.h / down);
-            let (w, h) = (
-                (frame.w / ratio).round().clamp(1.0, across),
-                (frame.h / ratio).round().clamp(1.0, down),
-            );
-            let x = ((across - w) / 2.0).round();
-            let y = ((down - h) / 2.0).round();
-            (frame, [x as u16, y as u16, w as u16, h as u16])
-        }
-    };
-    let style = ImageStyle::new(image.slot(), source).with_radii(radii);
-    match fit {
-        Fit::Fill => (rect, style),
-        Fit::Contain | Fit::Cover => (rect, style.keeps_proportions()),
     }
 }
 
