@@ -3,6 +3,7 @@
 pub mod blends;
 pub mod boxes;
 pub mod clips;
+pub mod corners;
 pub mod glyphs;
 pub mod holes;
 pub mod layers;
@@ -108,6 +109,11 @@ macro_rules! conformance_tests {
             a_translucent_fill_blends_with_what_is_below
             a_translucent_border_shows_the_fill_beneath_it
         );
+        $crate::conformance_tests!(@cases $stage, corners;
+            each_corner_of_a_box_looks_as_if_all_had_its_radius
+            a_corner_as_large_as_its_box_is_a_quarter_of_a_circle
+            an_arc_gets_long_as_its_layer_gets_narrower
+        );
         $crate::conformance_tests!(@cases $stage, blends;
             a_gradient_goes_from_one_color_to_the_other
             a_gradient_follows_its_angle_and_its_box
@@ -175,6 +181,9 @@ macro_rules! conformance_tests {
             a_picture_is_cut_along_the_track_of_its_layer
             a_layer_fades_and_clips_its_pictures
             a_removed_layer_takes_its_pictures_along
+        );
+        $crate::conformance_tests!(@cases $stage, corners;
+            each_corner_of_a_picture_looks_as_if_all_had_its_radius
         );
         $crate::conformance_tests!(@cases $stage, random;
             random_changes_look_as_if_drawn_anew

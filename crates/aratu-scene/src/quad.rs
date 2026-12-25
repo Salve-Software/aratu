@@ -2,11 +2,13 @@ use std::f32::consts::TAU;
 
 use bytemuck::{Pod, Zeroable};
 
-use crate::{Corners, Rect, Rgba};
+use crate::radii::Rounding;
+use crate::{Corners, Radii, Rect, Rgba};
 
 const SUBUNITS: f32 = 64.0;
 const ANGLE_STEPS: f32 = 65_536.0;
 
+const BOX: u16 = 0;
 const GRADIENT: u16 = 1;
 const SHADOW: u16 = 2;
 
@@ -16,53 +18,6 @@ const fn parts(points: f32) -> u16 {
 
 fn points(parts: u16) -> f32 {
     f32::from(parts) / SUBUNITS
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
-pub(crate) struct Rounding {
-    radius: u16,
-    square: u16,
-}
-
-impl Rounding {
-    pub(crate) const NONE: Self = Self {
-        radius: 0,
-        square: 0,
-    };
-
-    pub(crate) const fn radius(self, radius: f32) -> Self {
-        Self {
-            radius: parts(radius),
-            ..self
-        }
-    }
-
-    pub(crate) const fn corners(self, corners: Corners) -> Self {
-        Self {
-            square: self.square & !(Corners::ALL.0 as u16) | (Corners::ALL.0 & !corners.0) as u16,
-            ..self
-        }
-    }
-
-    pub(crate) const fn with_flag(self, flag: u16) -> Self {
-        Self {
-            square: self.square | flag,
-            ..self
-        }
-    }
-
-    pub(crate) const fn has_flag(self, flag: u16) -> bool {
-        self.square & flag != 0
-    }
-
-    pub(crate) fn corner_radius(self) -> f32 {
-        points(self.radius)
-    }
-
-    pub(crate) fn rounded(self) -> Corners {
-        Corners(Corners::ALL.0 & !(self.square as u8))
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,91 +34,78 @@ pub struct QuadStyle {
     pub fill: Rgba,
     pub border_color: Rgba,
     rounding: Rounding,
-    kind: u16,
-    extent: u16,
 }
 
 impl QuadStyle {
-    pub const fn fill(fill: Rgba) -> Self {
+    // The extent is the width of a border, the turn of a gradient or the blur of a shadow.
+    const fn new(kind: u16, extent: u16, fill: Rgba, border_color: Rgba) -> Self {
         Self {
             fill,
-            border_color: Rgba::TRANSPARENT,
-            rounding: Rounding::NONE,
-            kind: 0,
-            extent: 0,
+            border_color,
+            rounding: Rounding::new(kind, extent),
         }
+    }
+
+    pub const fn fill(fill: Rgba) -> Self {
+        Self::new(BOX, 0, fill, Rgba::TRANSPARENT)
     }
 
     /// Creates a gradient along a line at `radians` clockwise from the top.
     pub fn gradient(from: Rgba, to: Rgba, radians: f32) -> Self {
         let turns = (radians / TAU).rem_euclid(1.0);
-        Self {
-            border_color: to,
-            kind: GRADIENT,
-            extent: (turns * ANGLE_STEPS).round() as u32 as u16,
-            ..Self::fill(from)
-        }
+        let extent = (turns * ANGLE_STEPS).round() as u32 as u16;
+        Self::new(GRADIENT, extent, from, to)
     }
 
     /// Creates a shadow, blurred by `blur` points on each side of the edge.
     pub const fn shadow(color: Rgba, blur: f32) -> Self {
+        Self::new(SHADOW, parts(blur), color, Rgba::TRANSPARENT)
+    }
+
+    pub const fn with_radii(self, radii: Radii) -> Self {
         Self {
-            kind: SHADOW,
-            extent: parts(blur),
-            ..Self::fill(color)
+            rounding: self.rounding.with_radii(radii),
+            ..self
         }
     }
 
     pub const fn radius(self, radius: f32) -> Self {
-        Self {
-            rounding: self.rounding.radius(radius),
-            ..self
-        }
+        self.with_radii(self.radii().radius(radius))
     }
 
     /// Rounds only these corners.
     pub const fn corners(self, corners: Corners) -> Self {
-        Self {
-            rounding: self.rounding.corners(corners),
-            ..self
-        }
+        self.with_radii(self.radii().only(corners))
+    }
+
+    pub const fn radii(&self) -> Radii {
+        self.rounding.radii()
     }
 
     /// Sets a border inside the edge; gradients and shadows have none.
     pub const fn border(self, width: f32, color: Rgba) -> Self {
-        assert!(self.kind == 0, "only a box has a border");
+        assert!(self.rounding.flags() == BOX, "only a box has a border");
         let extent = parts(width);
         let border_color = if extent > 0 { color } else { Rgba::TRANSPARENT };
-        Self {
-            border_color,
-            extent,
-            ..self
-        }
+        Self::new(BOX, extent, self.fill, border_color).with_radii(self.radii())
     }
 
     pub fn kind(&self) -> QuadKind {
-        match self.kind {
+        let extent = self.rounding.number();
+        match self.rounding.flags() {
             GRADIENT => QuadKind::Gradient {
-                radians: f32::from(self.extent) / ANGLE_STEPS * TAU,
+                radians: f32::from(extent) / ANGLE_STEPS * TAU,
             },
             SHADOW => QuadKind::Shadow {
-                blur: points(self.extent),
+                blur: points(extent),
             },
             _ => QuadKind::Box,
         }
     }
 
-    pub fn corner_radius(&self) -> f32 {
-        self.rounding.corner_radius()
-    }
-
-    pub fn rounded(&self) -> Corners {
-        self.rounding.rounded()
-    }
-
     pub fn border_width(&self) -> f32 {
-        match self.kind {
-            0 => points(self.extent),
+        match self.rounding.flags() {
+            BOX => points(self.rounding.number()),
             _ => 0.0,
         }
     }
@@ -177,36 +119,50 @@ impl QuadStyle {
     }
 
     pub fn is_shadow(&self) -> bool {
-        self.kind == SHADOW
+        self.rounding.flags() == SHADOW
+    }
+
+    fn is_fill(&self) -> bool {
+        self.rounding.flags() == BOX && self.rounding.number() == 0
     }
 
     /// Returns whether it is a plain fill, with all its corners equal.
     pub fn is_plain(&self) -> bool {
-        let alike = self.rounding.radius == 0 || self.rounding.square == 0;
-        self.kind == 0 && self.extent == 0 && alike
+        self.is_fill() && self.radii().alike().is_some()
+    }
+
+    /// Returns whether the arc of a corner goes past the middle of a side, in a box of this size.
+    pub fn has_long_arc(&self, size: [f32; 2]) -> bool {
+        let radii = self.radii();
+        let shorter_side = size[0].min(size[1]);
+        let may_be_long = radii.alike().is_none() && radii.largest() > shorter_side / 2.0;
+        may_be_long
+            && radii
+                .within(size)
+                .into_iter()
+                .any(|it| it > shorter_side / 2.0)
     }
 
     /// Returns whether it hides everything under it, corners included.
     pub fn is_opaque(&self) -> bool {
-        let square = self.rounding.radius == 0 || self.rounding.square == Corners::ALL.0 as u16;
-        self.kind == 0 && self.extent == 0 && square && self.fill.0[3] == u8::MAX
+        self.is_fill() && self.fill.0[3] == u8::MAX && self.radii().are_none()
     }
 
     /// Returns the part of `rect` that hides what is under it.
     pub fn opaque_rect(&self, rect: Rect) -> Option<Rect> {
         let [fill, end] = [self.fill, self.border_color].map(|color| color.0[3] == u8::MAX);
-        let is_opaque = match self.kind {
+        let is_opaque = match self.rounding.flags() {
             SHADOW => false,
             GRADIENT => fill && end,
             _ => fill,
         };
         let Rect { x, y, w, h } = rect;
-        let radius = self.corner_radius().min(w.min(h) / 2.0);
         is_opaque.then(|| {
+            let radius = self.radii().within([w, h]).into_iter().fold(0.0, f32::max);
             if h > w {
-                Rect::new(x, y + radius, w, h - 2.0 * radius)
+                Rect::new(x, y + radius, w, (h - 2.0 * radius).max(0.0))
             } else {
-                Rect::new(x + radius, y, w - 2.0 * radius, h)
+                Rect::new(x + radius, y, (w - 2.0 * radius).max(0.0), h)
             }
         })
     }
@@ -230,16 +186,16 @@ mod tests {
         let none = QuadStyle::default();
         assert_eq!(none, QuadStyle::fill(Rgba::TRANSPARENT));
         assert_eq!(none.kind(), QuadKind::Box);
-        assert_eq!(none.rounded(), Corners::ALL);
+        assert_eq!(none.radii(), Radii::NONE);
     }
 
     #[test]
     fn lengths_are_kept_to_a_sixty_fourth_of_a_point() {
         let style = QuadStyle::fill(RED).radius(12.5).border(1.0 / 3.0, BLUE);
-        assert_eq!(style.corner_radius(), 12.5);
+        assert_eq!(style.radii(), Radii::all(12.5));
         assert!((style.border_width() - 1.0 / 3.0).abs() < 0.5 / 64.0);
         let huge = QuadStyle::fill(RED).radius(1e9).border(-3.0, BLUE);
-        assert!(huge.corner_radius() > 1_023.0, "as much as fits");
+        assert!(huge.radii().largest() > 4_000.0, "as much as fits");
         assert_eq!(huge.border_width(), 0.0);
     }
 
@@ -261,7 +217,7 @@ mod tests {
     #[test]
     fn a_box_rounds_the_corners_it_is_told_to() {
         let style = QuadStyle::fill(RED).radius(4.0).corners(Corners::BOTTOM);
-        assert_eq!(style.rounded(), Corners::BOTTOM);
+        assert_eq!(style.radii().to_array(), [0.0, 0.0, 4.0, 4.0]);
     }
 
     #[test]
@@ -300,6 +256,12 @@ mod tests {
         assert_eq!(part(whole.radius(8.0), upright), Some(tall));
         let pill = part(whole.radius(80.0), rect);
         assert_eq!(pill, Some(Rect::new(35.0, 20.0, 50.0, 50.0)));
+        let radii = Radii::all(6.0).with(Corners::BOTTOM_LEFT, 12.0);
+        let uneven = Rect::new(22.0, 20.0, 76.0, 50.0);
+        assert_eq!(part(whole.with_radii(radii), rect), Some(uneven));
+        let quarter = whole.with_radii(Radii::NONE.with(Corners::TOP_LEFT, 40.0));
+        let nothing = part(quarter, Rect::new(0.0, 0.0, 50.0, 40.0));
+        assert!(nothing.is_some_and(|part| part.w == 0.0), "{nothing:?}");
 
         let glass = Rgba::new(255, 0, 0, 254);
         assert_eq!(part(QuadStyle::fill(glass).border(1.0, BLUE), rect), None);
@@ -323,6 +285,7 @@ mod tests {
         assert_eq!(QuadStyle::gradient(RED, BLUE, 3.0).border_width(), 0.0);
         let shadow = QuadStyle::shadow(Rgba::BLACK, 6.0).radius(12.0);
         assert_eq!(shadow.kind(), QuadKind::Shadow { blur: 6.0 });
-        assert_eq!((shadow.corner_radius(), shadow.border_width()), (12.0, 0.0));
+        assert_eq!(shadow.radii(), Radii::all(12.0));
+        assert_eq!(shadow.border_width(), 0.0);
     }
 }

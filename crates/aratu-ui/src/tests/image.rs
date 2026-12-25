@@ -132,7 +132,7 @@ fn the_element_radius_rounds_the_picture() {
 
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
 
-    assert_eq!(pictures(&scene)[0].1.corner_radius(), 20.0);
+    assert_eq!(pictures(&scene)[0].1.radii().alike(), Some(20.0));
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn an_encoded_image_shows_once_decoded_at_the_size_of_its_box() {
     assert_eq!(shown[0].0, Rect::new(0.0, 0.0, 32.0, 16.0));
     let image = scene
         .images
-        .slot(shown[0].1.image)
+        .slot(shown[0].1.image())
         .expect("the decoded image")
         .1;
     assert_eq!(
@@ -173,7 +173,7 @@ fn an_image_shown_whole_is_made_no_larger_than_it_shows() {
 
     let shown = pictures(&scene);
     assert_eq!(shown[0].0, Rect::new(0.0, 8.0, 32.0, 16.0));
-    let image = scene.images.slot(shown[0].1.image).expect("the image").1;
+    let image = scene.images.slot(shown[0].1.image()).expect("the image").1;
     assert_eq!((image.width(), image.height()), (64, 32), "not 128 by 64");
 }
 
@@ -195,7 +195,7 @@ fn an_image_whose_box_grows_shows_at_its_last_size_until_the_next_is_made() {
     settle(&mut scene, 200.0, 200.0, 1.0);
     let made = |scene: &Scene| {
         let shown = pictures(scene);
-        let image = scene.images.slot(shown[0].1.image).expect("the image").1;
+        let image = scene.images.slot(shown[0].1.image()).expect("the image").1;
         (shown[0].0.w, image.width())
     };
     assert_eq!(made(&scene), (16.0, 16));
@@ -236,7 +236,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
             let shown = pictures(scene);
             width = scene
                 .images
-                .slot(shown[0].1.image)
+                .slot(shown[0].1.image())
                 .expect("the image")
                 .1
                 .width();
@@ -246,7 +246,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
                 let shown = pictures(scene);
                 return scene
                     .images
-                    .slot(shown[0].1.image)
+                    .slot(shown[0].1.image())
                     .expect("the image")
                     .1
                     .width();
@@ -292,7 +292,7 @@ fn a_photo_from_a_file_is_read_by_the_system_where_there_is_one() {
 
     let shown = pictures(&scene);
     assert_eq!(shown.len(), 1, "shown");
-    let image = scene.images.slot(shown[0].1.image).expect("the image").1;
+    let image = scene.images.slot(shown[0].1.image()).expect("the image").1;
     assert_eq!((image.width(), image.height()), (16, 32), "upright");
 }
 
@@ -335,7 +335,7 @@ fn a_wide_image_in_a_tall_box_grows_finer_as_far_as_its_own_width_allows() {
         let shown = pictures(&scene);
         width = shown
             .first()
-            .and_then(|(_, style)| scene.images.slot(style.image))
+            .and_then(|(_, style)| scene.images.slot(style.image()))
             .map_or(0, |(_, image)| image.width());
         std::thread::sleep(Duration::from_millis(2));
     }
@@ -390,7 +390,7 @@ fn a_reactive_source_switches_the_picture_to_the_other_image() {
     let after = pictures(&scene)[0].1;
     assert_eq!(before.source, [0, 0, 2, 2]);
     assert_eq!(after.source, [0, 0, 3, 3]);
-    assert_ne!(after.image, before.image);
+    assert_ne!(after.image(), before.image());
 }
 
 #[test]
@@ -510,7 +510,7 @@ fn an_image_shows_in_a_size_it_has_until_its_own_is_decoded() {
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
     let images = |scene: &Scene| -> Vec<u32> {
         let shown = pictures(scene).into_iter();
-        shown.map(|(_, style)| style.image).collect()
+        shown.map(|(_, style)| style.image()).collect()
     };
     let [first, second] = images(&scene)[..] else {
         panic!("both show at once: {:?}", images(&scene));

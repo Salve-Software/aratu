@@ -11,7 +11,7 @@ use objc2_core_graphics::CGPath;
 use objc2_foundation::{NSArray, NSNumber, NSString, NSValue};
 use objc2_quartz_core::{
     CACurrentMediaTime, CAFrameRateRange, CAKeyframeAnimation, CALayer, CAMediaTiming,
-    CAMediaTimingFunction, CATransform3D,
+    CAMediaTimingFunction, CAShapeLayer, CATransform3D,
 };
 
 const POSITION: &str = "position";
@@ -20,6 +20,7 @@ const TRANSFORM: &str = "transform";
 const OPACITY: &str = "opacity";
 const RADIUS: &str = "cornerRadius";
 const SHADOW: &str = "shadowPath";
+const PATH: &str = "path";
 const CONTENTS_RECT: &str = "contentsRect";
 const RATE: CAFrameRateRange = CAFrameRateRange {
     minimum: 60.0,
@@ -266,6 +267,25 @@ pub(crate) fn play_shadows(
     path: impl Fn(Rect) -> CFRetained<CGPath>,
     timing: Timing,
 ) {
+    play_paths(node, SHADOW, sizes, path, timing);
+}
+
+pub(crate) fn play_outlines(
+    shape: &CAShapeLayer,
+    sizes: &[Rect],
+    path: impl Fn(Rect) -> CFRetained<CGPath>,
+    timing: Timing,
+) {
+    play_paths(shape, PATH, sizes, path, timing);
+}
+
+fn play_paths(
+    node: &CALayer,
+    property: &str,
+    sizes: &[Rect],
+    path: impl Fn(Rect) -> CFRetained<CGPath>,
+    timing: Timing,
+) {
     let numbers = |size: Rect| [size.w, size.h].map(f64::from);
     let boxed = |size: Rect| {
         let path = path(size);
@@ -274,7 +294,7 @@ pub(crate) fn play_shadows(
         path.retain()
     };
     let tolerance = [timing.tolerance(); 2];
-    play(node, SHADOW, sizes, numbers, tolerance, boxed, timing);
+    play(node, property, sizes, numbers, tolerance, boxed, timing);
 }
 
 pub(crate) fn stop(node: &CALayer) {
@@ -287,7 +307,7 @@ pub(crate) fn stop_moves(node: &CALayer) {
 }
 
 pub(crate) fn stop_sizes(node: &CALayer) {
-    remove(node, &[BOUNDS, RADIUS, SHADOW, CONTENTS_RECT]);
+    remove(node, &[BOUNDS, RADIUS, SHADOW, PATH, CONTENTS_RECT]);
 }
 
 fn remove(node: &CALayer, properties: &[&str]) {

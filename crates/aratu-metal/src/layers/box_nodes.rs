@@ -6,7 +6,8 @@ use aratu_scene::{ImageStyle, Images, QuadKind, QuadStyle, Rect, Store};
 use super::images::ImageSurfaces;
 use super::nodes::{Node, Nodes, ORIGIN, is_empty, set_rect, stretched};
 use super::sight::{overlap, widened};
-use crate::boxes::{self, ColorCache, Rounding};
+use crate::boxes::{self, Paints};
+use crate::rounding::{self, Rounding};
 
 pub(super) fn is_gradient(style: &QuadStyle) -> bool {
     matches!(style.kind(), QuadKind::Gradient { .. })
@@ -19,7 +20,7 @@ impl Nodes<QuadStyle> {
         most: usize,
         quads: &Store<QuadStyle>,
         stretch: [f32; 2],
-        colors: &mut ColorCache,
+        paints: &mut Paints<'_>,
         stats: &mut SyncStats,
     ) -> usize {
         let mut made = 0;
@@ -34,8 +35,9 @@ impl Nodes<QuadStyle> {
             self.make_group(group);
             let slots = self.slots_of(group);
             let slots = slots.start..slots.end.min(quads.slots());
-            self.place(slots.start, &quads.rects()[slots.clone()], stretch, stats);
-            self.set_styles(slots.start, &quads.styles()[slots], colors, stats);
+            let rects = &quads.rects()[slots.clone()];
+            self.place(slots.start, rects, stretch, paints, stats);
+            self.set_styles(slots.start, &quads.styles()[slots], paints, stats);
         }
         made
     }
@@ -67,6 +69,7 @@ impl Nodes<QuadStyle> {
         first: usize,
         rects: &[Rect],
         stretch: [f32; 2],
+        paints: &mut Paints<'_>,
         stats: &mut SyncStats,
     ) {
         let lift = self.lift;
@@ -77,7 +80,7 @@ impl Nodes<QuadStyle> {
             };
             let before = node.rect;
             node.set_rect(stretched(*rect, stretch), lift, stats);
-            node.follow_size(before);
+            node.follow_size(before, paints);
         }
     }
 
@@ -85,36 +88,47 @@ impl Nodes<QuadStyle> {
         &mut self,
         first: usize,
         styles: &[QuadStyle],
-        colors: &mut ColorCache,
+        paints: &mut Paints<'_>,
         stats: &mut SyncStats,
     ) {
         for (slot, style) in (first..).zip(styles) {
             if let Some(node) = self.get_mut(slot) {
-                node.set_style(style, colors, stats);
+                node.set_style(style, paints, stats);
             }
         }
     }
 }
 
 impl Node<QuadStyle> {
-    pub(super) fn set_size(&mut self, rect: Rect, lift: f32, stats: &mut SyncStats) {
+    pub(super) fn set_size(
+        &mut self,
+        rect: Rect,
+        lift: f32,
+        paints: &mut Paints<'_>,
+        stats: &mut SyncStats,
+    ) {
         let before = self.rect;
         self.show_without_moving(rect, lift, stats);
-        self.follow_size(before);
+        self.follow_size(before, paints);
     }
 
-    fn follow_size(&self, before: Rect) {
+    fn follow_size(&self, before: Rect, paints: &mut Paints<'_>) {
         if let Some(style) = &self.content
             && [before.w, before.h] != [self.rect.w, self.rect.h]
         {
-            boxes::update_size(&self.layer, style, before, self.rect);
+            boxes::show(
+                &self.layer,
+                Some((*style, before)),
+                (style, self.rect),
+                paints,
+            );
         }
     }
 
     pub(super) fn set_style(
         &mut self,
         style: &QuadStyle,
-        colors: &mut ColorCache,
+        paints: &mut Paints<'_>,
         stats: &mut SyncStats,
     ) {
         let mut before = self.content;
@@ -125,7 +139,8 @@ impl Node<QuadStyle> {
             self.become_gradient();
             before = None;
         }
-        boxes::apply_style(&self.layer, before, style, self.rect, colors);
+        let before = before.map(|before| (before, self.rect));
+        boxes::show(&self.layer, before, (style, self.rect), paints);
         self.content = Some(*style);
         stats.add(0);
     }
@@ -149,7 +164,7 @@ impl Nodes<ImageStyle> {
         first: usize,
         rects: &[Rect],
         stretch: [f32; 2],
-        surfaces: &ImageSurfaces,
+        (surfaces, scale): (&ImageSurfaces, f32),
         stats: &mut SyncStats,
     ) {
         let lift = self.lift;
@@ -162,7 +177,8 @@ impl Nodes<ImageStyle> {
             if let Some(style) = node.content
                 && [before.w, before.h] != [node.rect.w, node.rect.h]
             {
-                boxes::update_radius(&node.layer, style.corner_radius(), before, node.rect);
+                let [was, is] = [before, node.rect].map(|of| Rounding::new(style.radii(), of));
+                rounding::cut_corners(&node.layer, was, is, node.rect, scale);
                 surfaces.cut(&node.layer, &style, node.rect, stretch);
             }
         }
@@ -173,7 +189,7 @@ impl Nodes<ImageStyle> {
         first: usize,
         styles: &[ImageStyle],
         stretch: [f32; 2],
-        (images, surfaces): (&Images, &mut ImageSurfaces),
+        (images, surfaces, scale): (&Images, &mut ImageSurfaces, f32),
         stats: &mut SyncStats,
     ) {
         for (slot, style) in (first..).zip(styles) {
@@ -185,13 +201,9 @@ impl Nodes<ImageStyle> {
             }
             surfaces.show(&node.layer, style, images);
             surfaces.cut(&node.layer, style, node.rect, stretch);
-            let [before, now] = [node.content.unwrap_or_default(), *style].map(|style| Rounding {
-                radius: style.corner_radius(),
-                corners: style.rounded(),
-                of: node.rect,
-            });
-            boxes::set_rounding(&node.layer, before, now);
-            node.layer.setMasksToBounds(style.corner_radius() > 0.0);
+            let [was, is] = [node.content.unwrap_or_default(), *style]
+                .map(|style| Rounding::new(style.radii(), node.rect));
+            rounding::cut_corners(&node.layer, was, is, node.rect, scale);
             node.content = Some(*style);
             stats.add(0);
         }

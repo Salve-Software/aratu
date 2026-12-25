@@ -27,6 +27,7 @@ mod offscreen;
 mod pages;
 pub mod pasteboard;
 mod quads;
+mod rounding;
 mod runs;
 mod shared_image;
 mod slide;

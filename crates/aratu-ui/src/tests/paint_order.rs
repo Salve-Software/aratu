@@ -28,7 +28,7 @@ fn painted_at(scene: &Scene, x: f32, y: f32) -> Painted {
         }
         if let Some(picture) = layer.pictures.hit_test(x, y) {
             let style = layer.pictures.style(picture).expect("a picture");
-            let (_, image) = scene.images.slot(style.image).expect("its image");
+            let (_, image) = scene.images.slot(style.image()).expect("its image");
             let texel = std::array::from_fn(|at| image.pixels()[at]);
             return Painted::Picture(Rgba(texel));
         }

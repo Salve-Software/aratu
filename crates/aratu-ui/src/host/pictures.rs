@@ -8,7 +8,7 @@ use std::rc::Rc;
 use aratu_image::Fit;
 use aratu_reactive::untrack;
 use aratu_scene::{
-    Corners, GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Rect, Rgba, Scene,
+    GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Radii, Rect, Rgba, Scene,
 };
 use aratu_shell::Waker;
 use aratu_vector::Rasterizer;
@@ -16,7 +16,7 @@ use aratu_vector::Rasterizer;
 use super::bindings::{Binding, first_tint};
 use super::culling::CulledItem;
 use super::flush::snap_from;
-use super::sketches::{LastSketch, corners_in, part_of};
+use super::sketches::{LastSketch, part_of, radii_in};
 use super::{Host, with};
 use crate::element::media::{ImageSource, ImageSpec};
 use crate::element::props::Prop;
@@ -244,7 +244,7 @@ impl Host {
         };
         let frame = self.nodes.frames[node];
         let look = &self.boxes.styles[node];
-        let rounding = (look.corner_radius(), look.rounded());
+        let radii = look.radii();
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let mut density = scale * detail;
         if shown.is_shape() {
@@ -252,7 +252,7 @@ impl Host {
         }
         shown.pixels_per_point = density;
         let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
-        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, rounding, density));
+        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, density));
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
@@ -333,10 +333,10 @@ impl Host {
         let part = shown.key.as_ref();
         let part = part.and_then(|key| self.pictures.decoded.part(key));
         let (frame, look) = (self.nodes.frames[node], &self.boxes.styles[node]);
-        let (radius, corners) = (look.corner_radius(), look.rounded());
-        let corners = part.map_or(corners, |part| corners_in(frame, part, corners));
+        let radii = look.radii();
+        let radii = part.map_or(radii, |part| radii_in(frame, part, radii));
         let frame = part.map_or(frame, |part| part_of(frame, part));
-        let (rect, style) = fitted(frame, size, shown.fit, (radius, corners), id);
+        let (rect, style) = fitted(frame, size, shown.fit, radii, id);
         let rect = snap_from(self.panes.corner_of(shown.layer), rect, scale);
         Some((size.map(|side| side as f32), rect, Look::Picture(style)))
     }
@@ -430,7 +430,7 @@ fn fitted(
     frame: Rect,
     [width, height]: [u32; 2],
     fit: Fit,
-    (radius, corners): (f32, Corners),
+    radii: Radii,
     image: ImageId,
 ) -> (Rect, ImageStyle) {
     let (across, down) = (width as f32, height as f32);
@@ -449,8 +449,7 @@ fn fitted(
             (frame, [x as u16, y as u16, w as u16, h as u16])
         }
     };
-    let style = ImageStyle::new(image.slot(), source).radius(radius);
-    let style = style.corners(corners);
+    let style = ImageStyle::new(image.slot(), source).with_radii(radii);
     match fit {
         Fit::Fill => (rect, style),
         Fit::Contain | Fit::Cover => (rect, style.keeps_proportions()),

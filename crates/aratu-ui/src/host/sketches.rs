@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Corners, Image, ImageId, Rect, Scene, TexelRegion};
+use aratu_scene::{Image, ImageId, Radii, Rect, Scene, TexelRegion};
 use aratu_vector::Painted;
 
 use super::{Host, with};
@@ -20,19 +20,15 @@ pub(super) fn part_of(frame: Rect, part: Rect) -> Rect {
     part.at(frame.x + part.x, frame.y + part.y)
 }
 
-pub(super) fn corners_in(frame: Rect, part: Rect, corners: Corners) -> Corners {
+pub(super) fn radii_in(frame: Rect, part: Rect, radii: Radii) -> Radii {
     let (left, top) = (part.x <= 0.0, part.y <= 0.0);
     let right = part.x + part.w >= frame.w;
     let bottom = part.y + part.h >= frame.h;
-    let touched = [
-        (Corners::TOP_LEFT, top && left),
-        (Corners::TOP_RIGHT, top && right),
-        (Corners::BOTTOM_LEFT, bottom && left),
-        (Corners::BOTTOM_RIGHT, bottom && right),
-    ];
-    let kept = touched.into_iter();
-    let kept = kept.filter(|(corner, is_touched)| *is_touched && corners.contains(*corner));
-    kept.fold(Corners::NONE, |kept, (corner, _)| kept | corner)
+    let touched = [top && left, top && right, bottom && left, bottom && right];
+    let radii = radii.to_array();
+    Radii::each(std::array::from_fn(|corner| {
+        if touched[corner] { radii[corner] } else { 0.0 }
+    }))
 }
 
 pub(super) struct LastSketch {

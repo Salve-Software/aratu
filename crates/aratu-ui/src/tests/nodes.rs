@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
-use aratu_scene::{Image, ImageStyle, Rect, Scene};
+use aratu_scene::{Image, Rect, Scene};
 
 use super::marks::marks;
 use super::{BLUE, GREEN, RED, quad_at};
@@ -352,8 +352,8 @@ fn a_picture_and_a_hosted_view_are_rounded_late() {
             .pictures
             .styles()
             .iter()
-            .map(ImageStyle::corner_radius);
-        pictures.chain(layer.native_view().map(|view| view.style.corner_radius()))
+            .map(|style| style.radii().largest());
+        pictures.chain(layer.native_view().map(|view| view.style.radii().largest()))
     });
     assert_eq!(radii.collect::<Vec<_>>(), [6.0, 7.0]);
 }

@@ -168,7 +168,7 @@ fn color_glyphs_no_layer_shows_leave_past_their_budget() {
     let Ink::Color(crab) = kept[0].1 else {
         panic!("a color glyph")
     };
-    assert!(scene.images.slot(crab.image).is_some());
+    assert!(scene.images.slot(crab.image()).is_some());
     assert_eq!(system.glyphs.color_bytes(), scene.images.bytes());
 }
 
@@ -266,7 +266,7 @@ fn an_emoji_is_a_picture_in_its_own_colors() {
     };
     assert_eq!(inks[2].1, inks[1].1, "one image for both");
     assert_eq!(scene.images.len(), 1);
-    let (_, image) = scene.images.slot(party.image).expect("the emoji's image");
+    let (_, image) = scene.images.slot(party.image()).expect("the emoji's image");
     assert_eq!([image.width(), image.height()], [40, 40], "20 points at 2x");
     assert_eq!(
         [rect.w, rect.h],

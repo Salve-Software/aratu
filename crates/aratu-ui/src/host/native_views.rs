@@ -161,10 +161,10 @@ impl Host {
         }
         let shown = snap_from(self.panes.corner_of(view.layer), frame, scale);
         let look = &self.boxes.styles[node];
-        let style = QuadStyle::default().radius(look.corner_radius());
+        let style = QuadStyle::default().with_radii(look.radii());
         let quads = &mut scene[view.layer].quads;
         quads.set_rect(view.quad, shown);
-        quads.set_style(view.quad, style.corners(look.rounded()));
+        quads.set_style(view.quad, style);
     }
 
     pub(super) fn remove_native_view(&mut self, scene: &mut Scene, node: usize) {

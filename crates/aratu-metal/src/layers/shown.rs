@@ -71,9 +71,10 @@ impl Shown {
         let PlaceChange { is_stretched, lift } = change;
         match &mut self.content {
             Content::Box(node) if has_new_content || is_stretched || layer.quads.is_empty() => {
-                node.set_size(stretched(first_rect(layer), layer.stretch()), lift, stats);
+                let (rect, mut paints) = (first_rect(layer), resources.paints());
+                node.set_size(stretched(rect, layer.stretch()), lift, &mut paints, stats);
                 if let Some(style) = layer.quads.styles().first() {
-                    node.set_style(style, resources.colors, stats);
+                    node.set_style(style, &mut paints, stats);
                 }
                 layer.forget_changes();
             }

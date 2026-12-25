@@ -6,9 +6,10 @@ mod tests;
 
 use std::ops::Range;
 
-use aratu_scene::{Corners, ImageStyle, Rect};
+use aratu_scene::{ImageStyle, Rect};
 
 use self::rows::{Rows, Sample};
+use crate::arcs::Arcs;
 use crate::blend::{Color, fill_texels, put, scaled, texel_over};
 use crate::canvas::{Area, Canvas};
 use crate::mapping::Mapping;
@@ -19,9 +20,7 @@ pub(crate) struct Picture<'a> {
     rgba: &'a [u8],
     size: [u32; 2],
     source: [f32; 4],
-    half_size: [f32; 2],
-    radius: f32,
-    rounded: Corners,
+    arcs: Arcs,
     opacity: f32,
 }
 
@@ -36,16 +35,15 @@ impl<'a> Picture<'a> {
         if rect.w <= 0.0 || rect.h <= 0.0 {
             return None;
         }
-        let half_size = [rect.w, rect.h].map(|side| side / 2.0 / mapping.points_per_pixel);
-        let radius = style.corner_radius() / mapping.points_per_pixel;
+        let in_pixels = |points: f32| points / mapping.points_per_pixel;
+        let half_size = [rect.w, rect.h].map(|side| in_pixels(side / 2.0));
+        let radii = style.radii().within([rect.w, rect.h]).map(in_pixels);
         Some(Self {
             rect,
             rgba,
             size,
             source: style.source_in([rect.w, rect.h], mapping.stretch, size),
-            half_size,
-            radius: radius.min(half_size[0].min(half_size[1])),
-            rounded: style.rounded(),
+            arcs: Arcs::new(half_size, radii),
             opacity: mapping.opacity,
         })
     }
@@ -64,15 +62,14 @@ impl<'a> Picture<'a> {
     }
 
     fn coverage(&self, part_of_rect: [f32; 2]) -> f32 {
-        let from_middle = part_of_rect.map(|part| part * 2.0 - 1.0);
-        if self.radius <= 0.0 || !is_near_round_corner(self.rounded, from_middle) {
+        let at = [0, 1].map(|axis| {
+            let from_middle = part_of_rect[axis] * 2.0 - 1.0;
+            from_middle * self.arcs.half_size[axis]
+        });
+        if self.arcs.is_square_near(at) {
             return 1.0;
         }
-        let past = [0, 1].map(|axis| {
-            let from_middle = (from_middle[axis] * self.half_size[axis]).abs();
-            (from_middle - self.half_size[axis] + self.radius).max(0.0)
-        });
-        (self.radius + 0.5 - past[0].hypot(past[1])).clamp(0.0, 1.0)
+        (0.5 - self.arcs.distance_past(at)).clamp(0.0, 1.0)
     }
 
     fn paint_each_pixel(&self, canvas: &mut Canvas<'_>, clip: &Area, mapping: Mapping) {
@@ -108,7 +105,7 @@ impl<'a> Picture<'a> {
     // Only the ends of a row are not covered whole.
     fn blend_row(&self, pixels: &mut [u32], colors: &[u32], coverage: impl Fn(usize) -> f32) {
         let level = |coverage: f32| (coverage * self.opacity.min(1.0) * 255.0 + 0.5) as u32;
-        let is_whole = |at: &usize| self.radius <= 0.0 || coverage(*at) >= 1.0;
+        let is_whole = |at: &usize| self.arcs.largest <= 0.0 || coverage(*at) >= 1.0;
         let first = (0..pixels.len()).find(is_whole).unwrap_or(pixels.len());
         let end = (first..pixels.len())
             .rfind(is_whole)
@@ -148,13 +145,4 @@ impl Parts {
         let area = Area::new([left, top], [across.len() as u32, down.len() as u32]);
         (!area.is_empty()).then_some(Self { area, across, down })
     }
-}
-
-fn is_near_round_corner(rounded: Corners, [x, y]: [f32; 2]) -> bool {
-    rounded.contains(match (x < 0.0, y < 0.0) {
-        (true, true) => Corners::TOP_LEFT,
-        (false, true) => Corners::TOP_RIGHT,
-        (true, false) => Corners::BOTTOM_LEFT,
-        (false, false) => Corners::BOTTOM_RIGHT,
-    })
 }

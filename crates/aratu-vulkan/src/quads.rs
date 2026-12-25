@@ -545,7 +545,7 @@ mod tests {
             scene[quads].quads.insert(square, QuadStyle::fill(color));
         }
 
-        let gone = scene[pictures].pictures.styles()[0].image;
+        let gone = scene[pictures].pictures.styles()[0].image();
         let image = Image::new(8, 8, color.0.repeat(64)).expect("four bytes a texel");
         let fresh = scene.images.insert(image);
         let styles = scene[pictures].pictures.styles().len();

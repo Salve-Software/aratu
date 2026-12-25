@@ -91,7 +91,7 @@ pub(super) fn painted(scene: &Scene, scale: f32) -> Painted {
             (clip.x..clip.x + clip.w).contains(&x) && (clip.y..clip.y + clip.h).contains(&y)
         };
         for (rect, style) in layer.pictures.rects().iter().zip(layer.pictures.styles()) {
-            let image = scene.images.slot(style.image).map(|(_, image)| image);
+            let image = scene.images.slot(style.image()).map(|(_, image)| image);
             let Some(image) = image.filter(|_| rect.w > 0.0 && place.opacity > 0.0) else {
                 continue;
             };

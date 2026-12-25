@@ -1,8 +1,6 @@
 //! What has a layer of its own in a list goes along as the list scrolls, and is drawn once.
 
-use aratu_scene::{
-    Clip, Corners, LayerId, Placement, QuadStyle, Rect, Rgba, ScrollView, Transform,
-};
+use aratu_scene::{Clip, LayerId, Placement, QuadStyle, Radii, Rect, Rgba, ScrollView, Transform};
 use aratu_surfaces::FrameWork;
 
 use crate::window::{HEADER, HEIGHT, WIDTH, Window, row};
@@ -170,7 +168,7 @@ fn a_row_that_a_finger_moves_aside_leaves_the_others_as_they_are() {
 fn cards_with_round_corners_go_with_the_list() {
     let mut list = List::new(|at, scrolled| {
         let own = row(at);
-        let own = Clip::rounded(own.at(own.x, own.y + scrolled), 12.0, Corners::ALL);
+        let own = Clip::rounded(own.at(own.x, own.y + scrolled), Radii::all(12.0));
         Placement {
             offset: [0.0, scrolled],
             clip: Some(own.within(&LIST.into())),

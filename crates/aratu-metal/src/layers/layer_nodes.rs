@@ -9,8 +9,9 @@ use super::holder::{Along, PlaceChange, stretch_along};
 use super::images::ImageSurfaces;
 use super::nodes::{Node, Nodes};
 use super::sight::{Screen, holds};
-use crate::boxes::{self, ColorCache};
+use crate::boxes::{self, ColorCache, Paints};
 use crate::pages::{NewText, Pages};
+use crate::rounding;
 use crate::runs::Runs;
 
 // In screens on each side of what is in sight: made at once, made in the frames that follow, and
@@ -29,6 +30,15 @@ pub(super) struct Resources<'a> {
     pub(super) colors: &'a mut ColorCache,
     pub(super) screen: Screen,
     pub(super) scale: f32,
+}
+
+impl Resources<'_> {
+    pub(super) fn paints(&mut self) -> Paints<'_> {
+        Paints {
+            colors: self.colors,
+            scale: self.scale,
+        }
+    }
 }
 
 pub(super) struct LayerNodes {
@@ -106,12 +116,15 @@ impl LayerNodes {
     ) {
         let (quads, stretch) = (&mut self.quads, layer.stretch());
         quads.resize(layer.quads.slots());
+        let mut paints = resources.paints();
         if is_stretched {
-            quads.place(0, layer.quads.rects(), stretch, stats);
+            quads.place(0, layer.quads.rects(), stretch, &mut paints, stats);
         }
-        (layer.quads).flush_rects(|first, rects| quads.place(first, rects, stretch, stats));
+        layer.quads.flush_rects(|first, rects| {
+            quads.place(first, rects, stretch, &mut paints, stats);
+        });
         layer.quads.flush_styles(|first, styles| {
-            quads.set_styles(first, styles, resources.colors, stats);
+            quads.set_styles(first, styles, &mut paints, stats);
         });
         if quads.has_all_made() {
             return;
@@ -123,8 +136,8 @@ impl LayerNodes {
             return;
         }
         if let Some(near) = resources.screen.part_of(layer, NEAR) {
-            let colors = &mut *resources.colors;
-            quads.make_in(near, usize::MAX, &layer.quads, stretch, colors, stats);
+            let paints = &mut resources.paints();
+            quads.make_in(near, usize::MAX, &layer.quads, stretch, paints, stats);
             quads.made_around = Some(near);
             self.is_ahead_of = None;
         }
@@ -146,9 +159,12 @@ impl LayerNodes {
         }
         let areas = AHEAD.map(|screens| screen.part_of(layer, screens));
         for area in areas.into_iter().flatten() {
-            let colors = &mut *resources.colors;
+            let paints = &mut Paints {
+                colors: resources.colors,
+                scale: resources.scale,
+            };
             let (quads, stretch) = (&layer.quads, layer.stretch());
-            let made = (self.quads).make_in(area, *groups_left, quads, stretch, colors, stats);
+            let made = (self.quads).make_in(area, *groups_left, quads, stretch, paints, stats);
             self.quads.attach_new();
             *groups_left -= made;
             if self.quads.groups_made() >= MAX_GROUPS_AHEAD {
@@ -174,17 +190,26 @@ impl LayerNodes {
     ) {
         let (pictures, stretch) = (&mut self.pictures, layer.stretch());
         let Resources {
-            images, surfaces, ..
+            images,
+            surfaces,
+            scale,
+            ..
         } = resources;
         pictures.resize(layer.pictures.slots());
         if is_stretched {
-            pictures.place(0, layer.pictures.rects(), stretch, surfaces, stats);
+            pictures.place(
+                0,
+                layer.pictures.rects(),
+                stretch,
+                (surfaces, *scale),
+                stats,
+            );
         }
         layer.pictures.flush_rects(|first, rects| {
-            pictures.place(first, rects, stretch, surfaces, stats);
+            pictures.place(first, rects, stretch, (surfaces, *scale), stats);
         });
         layer.pictures.flush_styles(|first, styles| {
-            pictures.set_styles(first, styles, stretch, (images, surfaces), stats);
+            pictures.set_styles(first, styles, stretch, (images, surfaces, *scale), stats);
         });
     }
 
@@ -216,7 +241,7 @@ impl LayerNodes {
             layer.pictures.rects(),
             along,
             |node, style, laid_out, sizes, timing| {
-                boxes::animate_radius(node, style.corner_radius(), sizes, timing);
+                rounding::animate_corners(node, style.radii(), sizes, timing);
                 surfaces.animate_cut(node, style, laid_out, sizes, timing);
             },
         );

@@ -4,8 +4,9 @@
 mod turned;
 mod upright;
 
-use aratu_scene::{Corners, QuadKind, QuadStyle, Rect, Rgba};
+use aratu_scene::{QuadKind, QuadStyle, Rect, Rgba};
 
+use crate::arcs::Arcs;
 use crate::blend::{self, Color, mix, pack, premultiplied, unpacked};
 use crate::canvas::{Area, Canvas};
 use crate::mapping::{Mapping, whole_pixels_between};
@@ -21,9 +22,7 @@ const SQUARE_RADIUS: f32 = 0.5;
 #[derive(Clone, Copy)]
 pub(crate) struct Look {
     center_in_layer: [f32; 2],
-    pub(crate) half_size: [f32; 2],
-    pub(crate) radius: f32,
-    pub(crate) rounded: Corners,
+    pub(crate) arcs: Arcs,
     paint: Paint,
     fill: Color,
     end: Color,
@@ -45,7 +44,8 @@ impl Look {
         }
         let in_pixels = |points: f32| points / mapping.points_per_pixel;
         let half_size = [rect.w, rect.h].map(|side| in_pixels(side / 2.0));
-        let round = in_pixels(style.corner_radius());
+        let radii = style.radii().within([rect.w, rect.h]);
+        let radii = radii.map(|radius| in_pixels(radius).max(SQUARE_RADIUS));
         let shown = |color: Rgba| unpacked(pack(premultiplied(color, mapping.opacity)));
         let (fill, end) = (shown(style.fill), shown(style.border_color));
         let border = in_pixels(style.border_width());
@@ -69,17 +69,18 @@ impl Look {
         };
         Some(Self {
             center_in_layer: [rect.x + rect.w / 2.0, rect.y + rect.h / 2.0],
-            half_size,
-            radius: round.min(half_size[0].min(half_size[1])).max(SQUARE_RADIUS),
-            rounded: style.rounded(),
+            arcs: Arcs::new(half_size, radii),
             paint,
             fill,
             end,
         })
     }
 
-    pub(crate) fn with_corners(&self, rounded: Corners) -> Self {
-        Self { rounded, ..*self }
+    pub(crate) fn with_radius(&self, radius: f32) -> Self {
+        Self {
+            arcs: Arcs::new(self.arcs.half_size, [radius; 4]),
+            ..*self
+        }
     }
 
     fn reach(&self) -> [f32; 2] {
@@ -87,36 +88,14 @@ impl Look {
             Paint::Shadow { deviation } => REACH_PAST_EDGE + shadows::reach(deviation),
             _ => REACH_PAST_EDGE,
         };
-        self.half_size.map(|side| side + past)
-    }
-
-    fn radius_near(&self, [x, y]: [f32; 2]) -> f32 {
-        let corner = match (x < 0.0, y < 0.0) {
-            (true, true) => Corners::TOP_LEFT,
-            (false, true) => Corners::TOP_RIGHT,
-            (true, false) => Corners::BOTTOM_LEFT,
-            (false, false) => Corners::BOTTOM_RIGHT,
-        };
-        if self.rounded.contains(corner) {
-            self.radius
-        } else {
-            SQUARE_RADIUS
-        }
-    }
-
-    fn distance_outside(&self, [x, y]: [f32; 2]) -> f32 {
-        let radius = self.radius_near([x, y]);
-        let [wide, tall] = self.half_size;
-        let past = [x.abs() - wide + radius, y.abs() - tall + radius];
-        let around_corner = past[0].max(0.0).hypot(past[1].max(0.0));
-        around_corner + past[0].max(past[1]).min(0.0) - radius
+        self.arcs.half_size.map(|side| side + past)
     }
 
     fn color_and_coverage(&self, at: [f32; 2]) -> (Color, f32) {
         if let Paint::Shadow { deviation } = self.paint {
             return (self.fill, shadows::shade(self, deviation, at));
         }
-        let distance = self.distance_outside(at);
+        let distance = self.arcs.distance_past(at);
         let color = match self.paint {
             Paint::Border { width } => {
                 let inside = (0.5 - distance - width).clamp(0.0, 1.0);
@@ -162,8 +141,7 @@ pub(crate) fn pixels_hidden_by(rect: Rect, style: &QuadStyle, mapping: Mapping) 
 }
 
 pub(crate) fn pixels_filled_if_square(rect: Rect, style: &QuadStyle, mapping: Mapping) -> Area {
-    let is_square = style.corner_radius() <= 0.0 || style.rounded() == Corners::NONE;
-    if is_square {
+    if style.radii().are_none() {
         pixels_inside(mapping.stretched(rect), mapping)
     } else {
         Area::EMPTY
@@ -189,14 +167,14 @@ pub(crate) fn erase(
     rect: Rect,
     style: &QuadStyle,
 ) {
-    let whole = QuadStyle::fill(Rgba::BLACK).radius(style.corner_radius());
-    let Some(hole) = Look::new(rect, &whole.corners(style.rounded()), mapping) else {
+    let whole = QuadStyle::fill(Rgba::BLACK).with_radii(style.radii());
+    let Some(hole) = Look::new(rect, &whole, mapping) else {
         return;
     };
     each_turned_row(&hole, clip, mapping, |row| {
         let points = row.across.clone().map(|x| row.point_at(x));
         for (pixel, at) in canvas.row(row.y, &row.across).iter_mut().zip(points) {
-            let coverage = (0.5 - hole.distance_outside(at)).clamp(0.0, 1.0);
+            let coverage = (0.5 - hole.arcs.distance_past(at)).clamp(0.0, 1.0);
             blend::erase(pixel, coverage * mapping.opacity);
         }
     });

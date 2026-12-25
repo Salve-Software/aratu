@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use aratu_scene::{Layer, Material, NativeViewFrame, Placement, QuadStyle, Rect};
+use aratu_scene::{Clip, Layer, Material, NativeViewFrame, Placement, QuadStyle, Radii, Rect};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, Message, msg_send};
@@ -12,11 +12,11 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
 use raw_window_handle::RawWindowHandle;
 
-use crate::boxes::{self, Rounding};
 use crate::gpu::Error;
 use crate::layers::corners::{CornerLayers, Window};
 use crate::layers::placement::{NodePlacement, play_track, to_affine_transform, to_point};
 use crate::materials::MaterialView;
+use crate::rounding::{self, Rounding};
 use crate::slide;
 
 use system::View;
@@ -162,6 +162,13 @@ fn bounds_of(view: &View) -> CGRect {
     unsafe { msg_send![view, bounds] }
 }
 
+fn size_of(rect: Rect) -> CGSize {
+    CGSize {
+        width: f64::from(rect.w),
+        height: f64::from(rect.h),
+    }
+}
+
 type CreateView = Box<dyn FnOnce(MainThreadMarker) -> Option<Retained<View>>>;
 
 #[derive(Default)]
@@ -234,8 +241,18 @@ struct Mount {
     clipper: Retained<View>,
     corners: RefCell<CornerLayers<Retained<View>>>,
     holder: Retained<View>,
+    own_corners: RefCell<OwnCorners>,
+    view: Retained<View>,
     material: Option<MaterialView>,
     pose: Cell<Option<Pose>>,
+}
+
+// Windows in the holder, for corners that no layer rounds by itself: under a mask the system would
+// not blur what is behind a view.
+#[derive(Default)]
+struct OwnCorners {
+    windows: CornerLayers<Retained<View>>,
+    innermost: Option<Retained<View>>,
 }
 
 impl Mount {
@@ -259,6 +276,8 @@ impl Mount {
             clipper,
             corners: RefCell::default(),
             holder,
+            own_corners: RefCell::default(),
+            view: view.retain(),
             material: None,
             pose: Cell::new(None),
         }
@@ -273,42 +292,63 @@ impl Mount {
         });
     }
 
-    fn set_pose(&self, pose: Pose) -> bool {
+    fn cut_own_corners(&self, radii: Radii, rect: Rect, main: MainThreadMarker) {
+        let mut own = self.own_corners.borrow_mut();
+        let OwnCorners { windows, innermost } = &mut *own;
+        let size = size_of(rect);
+        let content = innermost.get_or_insert_with(|| {
+            let content = system::plain_view(main);
+            system::set_frame(&content, to_point([0.0, 0.0]), size);
+            add_subview(&self.holder, &content, FIXED_SIZE);
+            add_subview(&content, &self.view, FLEXIBLE_SIZE);
+            content
+        });
+        system::set_frame(content, to_point([0.0, 0.0]), size);
+        let clip = Clip::rounded(rect.at(0.0, 0.0), radii);
+        windows.cut(&[clip], None, |around| {
+            let window = system::plain_view(main);
+            add_subview(around.unwrap_or(&self.holder), &window, FIXED_SIZE);
+            add_subview(&window, content, FIXED_SIZE);
+            window
+        });
+    }
+
+    fn round(&self, before: Option<Pose>, now: &Pose, main: MainThreadMarker) {
+        let rounding = |pose: &Pose| Rounding::new(pose.style.radii(), pose.rect);
+        let was_round = before.as_ref().map(rounding).unwrap_or_default();
+        let is_round = rounding(now);
+        let is_done = if let Some(material) = &self.material {
+            material.has_rounded(was_round, is_round)
+        } else {
+            rounding::cut_simple_corners(&layer_of(&self.holder), was_round, is_round);
+            !is_round.takes_an_outline()
+        };
+        if !is_done {
+            self.cut_own_corners(now.style.radii(), now.rect, main);
+        } else if self.own_corners.borrow().innermost.is_some() {
+            self.cut_own_corners(Radii::NONE, now.rect, main);
+        }
+    }
+
+    fn set_pose(&self, pose: Pose, main: MainThreadMarker) -> bool {
         let before = self.pose.replace(Some(pose));
         if before == Some(pose) {
             return false;
         }
-        let size = |rect: Rect| CGSize {
-            width: f64::from(rect.w),
-            height: f64::from(rect.h),
-        };
         let (clipper, holder) = (layer_of(&self.clipper), layer_of(&self.holder));
         let Pose {
             placement, rect, ..
         } = pose;
         let clip = placement.clip_rect().unwrap_or_default();
-        system::set_frame(&self.clipper, to_point([clip.x, clip.y]), size(clip));
+        system::set_frame(&self.clipper, to_point([clip.x, clip.y]), size_of(clip));
         clipper.setMasksToBounds(placement.clip.is_some());
         clipper.setOpacity(placement.opacity);
         clipper.setZPosition(pose.level as f64);
 
         let node = pose.node();
-        system::set_frame(&self.holder, to_point(node.position), size(rect));
+        system::set_frame(&self.holder, to_point(node.position), size_of(rect));
         holder.setAffineTransform(to_affine_transform(node.transform));
-        let rounding = |style: QuadStyle, of: Rect| Rounding {
-            radius: style.corner_radius(),
-            corners: style.rounded(),
-            of,
-        };
-        let square = rounding(QuadStyle::default(), rect);
-        let was_round = before.map_or(square, |before| rounding(before.style, before.rect));
-        let is_round = rounding(pose.style, rect);
-        if let Some(material) = &self.material {
-            material.round(was_round, is_round);
-        } else {
-            boxes::set_rounding(&holder, was_round, is_round);
-            holder.setMasksToBounds(is_round.radius > 0.0);
-        }
+        self.round(before, &pose, main);
         if let Some(before) = before {
             let clip_before = before.placement.clip_rect().unwrap_or_default();
             slide::rect_changed(&clipper, clip_before, clip);
@@ -411,12 +451,13 @@ impl SceneView {
         };
         let NativeViewFrame { rect, style, .. } = *view;
         let place = layer.placement();
-        let is_moved = mount.set_pose(Pose {
+        let pose = Pose {
             placement: place,
             rect,
             style,
             level,
-        });
+        };
+        let is_moved = mount.set_pose(pose, self.main);
         let is_cut = place.clip.is_some_and(|clip| clip.is_empty());
         mount.set_hidden(layer.track().is_none() && (is_cut || place.opacity <= 0.0));
         if tracked {

@@ -265,7 +265,7 @@ fn change_at_random(
                 pictures.retain(|id| {
                     let shows = store
                         .style(*id)
-                        .is_some_and(|style| style.image == gone.slot());
+                        .is_some_and(|style| style.image() == gone.slot());
                     shows.then(|| store.remove(*id)).is_none()
                 });
             }

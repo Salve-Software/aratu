@@ -1,6 +1,6 @@
 //! The box of an element that is changed by hand, also when the element had none.
 
-use aratu_scene::{LayerId, QuadKind, QuadStyle, Rgba, Scene};
+use aratu_scene::{LayerId, QuadKind, QuadStyle, Radii, Rgba, Scene};
 
 use crate::element::content::Content;
 use crate::host::Host;
@@ -31,7 +31,7 @@ impl Host {
             .map(|line| std::mem::replace(line, nothing));
         let line = line.unwrap_or(nothing);
         let plain = QuadStyle::fill(color).border(line.border_width(), line.border_color);
-        let plain = plain.radius(style.corner_radius()).corners(style.rounded());
+        let plain = plain.with_radii(style.radii());
         self.paint(target, |_| plain);
     }
 
@@ -52,7 +52,7 @@ impl Host {
             return self.paint(target, |style| style.border(width, color));
         }
         let next = QuadStyle::fill(Rgba::TRANSPARENT).border(width, color);
-        let next = next.radius(style.corner_radius()).corners(style.rounded());
+        let next = next.with_radii(style.radii());
         if let Some(line) = self.outer_line(node) {
             *line = next;
         } else if self.drafts.is_waiting(node) {
@@ -63,11 +63,11 @@ impl Host {
         self.corners_or_border_changed(node);
     }
 
-    pub(super) fn round(&mut self, target: NodeRef, radius: f32) {
-        self.paint(target, |style| style.radius(radius));
+    pub(super) fn round(&mut self, target: NodeRef, change: impl Fn(Radii) -> Radii) {
+        self.paint(target, |style| style.with_radii(change(style.radii())));
         let node = self.live(target);
         if let Some(line) = node.and_then(|node| self.outer_line(node)) {
-            *line = line.radius(radius);
+            *line = line.with_radii(change(line.radii()));
         }
     }
 

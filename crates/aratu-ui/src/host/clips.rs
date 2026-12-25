@@ -1,6 +1,6 @@
 //! What is seen of what is in an element that clips: all inside of its border, along its corners.
 
-use aratu_scene::{Clip, Rect, Transform};
+use aratu_scene::{Clip, Radii, Rect, Transform};
 use aratu_shell::Insets;
 
 use super::Host;
@@ -25,12 +25,15 @@ impl Host {
             (shown.h - top - bottom).max(0.0),
         );
         let seen = transform.bounds(inside);
-        let radius = style.corner_radius() - left.min(top).min(right).min(bottom);
         let is_turned = transform.matrix[1] != 0.0;
-        if radius <= 0.0 || is_turned {
+        if style.radii().are_none() || is_turned {
             return seen.into();
         }
-        Clip::rounded(seen, radius * transform.scale(), style.rounded())
+        let line = left.min(top).min(right).min(bottom);
+        let scale = transform.scale();
+        let radii = style.radii().within([shown.w, shown.h]);
+        let inside = radii.map(|radius| (radius - line).max(0.0) * scale);
+        Clip::rounded(seen, Radii::each(inside))
     }
 
     fn border_widths(&self, node: usize) -> Insets {

@@ -57,7 +57,7 @@ mod mac {
 
     use aratu_metal::{LayerOffscreen, LayerTree, NativeView, SceneView};
     use aratu_scene::{
-        Clip, Corners, LayerId, Material, QuadId, QuadStyle, Rect, Rgba, Scene, Transform,
+        Clip, LayerId, Material, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, Transform,
     };
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
@@ -177,7 +177,7 @@ mod mac {
     pub(crate) fn a_native_view_is_cut_along_round_corners() {
         let mut set = Set::new();
         let card = Rect::new(12.0, 12.0, 16.0, 16.0);
-        let round = Clip::rounded(card, 8.0, Corners::ALL);
+        let round = Clip::rounded(card, Radii::all(8.0));
         set.scene[set.middle].set_clip(Some(round));
         let shown = set.colors([[13, 13], [20, 13], [20, 20], [26, 13], [11, 20]]);
         assert_eq!(shown, [RED, GREEN, GREEN, RED, RED]);

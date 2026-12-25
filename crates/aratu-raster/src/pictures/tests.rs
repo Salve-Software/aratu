@@ -1,6 +1,6 @@
 //! Pictures painted a row at a time, against the color of each of their pixels.
 
-use aratu_scene::{Placement, Transform};
+use aratu_scene::{Corners, Placement, Radii, Transform};
 
 use super::*;
 use crate::canvas::{Bitmap, Surface};
@@ -36,8 +36,13 @@ impl Random {
         let part = [left, top, right, bottom].map(|side| side as u16);
         let whole = [0, 0, width as u16, height as u16];
         let style = ImageStyle::new(0, self.pick(&[whole, part]));
-        let style = style.radius(self.pick(&[0.0, 0.0, 3.0, 7.5, 40.0]));
-        let style = style.corners(self.pick(&[Corners::ALL, Corners::TOP, Corners::LEFT]));
+        let corners = self.pick(&[Corners::ALL, Corners::TOP, Corners::LEFT]);
+        let radii = Radii::all(self.pick(&[0.0, 0.0, 3.0, 7.5, 40.0])).only(corners);
+        let other = self.pick(&[0.0, 5.0, 60.0]);
+        let style = style.with_radii(match self.below(3) {
+            0 => radii.with(Corners::BOTTOM_RIGHT, other),
+            _ => radii,
+        });
         self.pick(&[style, style.keeps_proportions()])
     }
 

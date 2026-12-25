@@ -1,6 +1,6 @@
 //! What a scene shows, as numbers that are the same for two that look alike.
 
-use aratu_scene::{Atlas, Clip, Corners, LayerId, QuadKind, Rect, RoundCorner, Scene};
+use aratu_scene::{Atlas, Clip, Corners, LayerId, QuadKind, Radii, Rect, RoundCorner, Scene};
 
 pub(super) type Look = [i64; 11];
 
@@ -26,6 +26,11 @@ fn round(value: f32) -> i64 {
 
 fn folded(sum: i64, side: i64) -> i64 {
     sum.wrapping_mul(1_000_003).wrapping_add(side)
+}
+
+fn told(radii: Radii) -> f32 {
+    let [top_left, top_right, bottom_left, bottom_right] = radii.to_array();
+    top_left + 3.0 * top_right + 5.0 * bottom_left + 7.0 * bottom_right
 }
 
 // A corner that the window cuts too, along with two boxes, is that of any of the two.
@@ -129,17 +134,16 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
             let color = u32::from_le_bytes(style.fill.0) as f32;
             let other = u32::from_le_bytes(style.border_color.0) as f32;
-            let round = style.corner_radius() + f32::from(style.rounded().bits()) / 32.0;
             let extent = match style.kind() {
                 QuadKind::Box => style.border_width(),
                 QuadKind::Gradient { radians } => 1_000.0 + radians,
                 QuadKind::Shadow { blur } => 2_000.0 + blur,
             };
-            mark(*rect, 0, [color, other, round, extent]);
+            mark(*rect, 0, [color, other, told(style.radii()), extent]);
         }
         let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
         for (rect, style) in pictures.filter(|_| has_pictures) {
-            mark(*rect, 3, [style.corner_radius(), 0.0, 0.0, 0.0]);
+            mark(*rect, 3, [told(style.radii()), 0.0, 0.0, 0.0]);
         }
         for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
             let color = u32::from_le_bytes(style.color.0) as f32;
@@ -147,7 +151,7 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
             mark(*rect, 1, [color, ink, 0.0, 0.0]);
         }
         if let Some(view) = layer.native_view() {
-            mark(view.rect, 2, [view.style.corner_radius(), 0.0, 0.0, 0.0]);
+            mark(view.rect, 2, [told(view.style.radii()), 0.0, 0.0, 0.0]);
         }
     }
     marks

@@ -79,8 +79,8 @@ impl Look {
             Paint::Gradient { .. } | Paint::Shadow { .. } => None,
         };
         let core = border.map(|border| {
-            let inset = 0.5 + border + CORNER_LOSS * (self.radius - border).max(0.0);
-            self.half_size.map(|side| side - inset)
+            let inset = 0.5 + border + CORNER_LOSS * (self.arcs.largest - border).max(0.0);
+            self.arcs.half_size.map(|side| side - inset)
         });
         let fill = pack(self.fill);
         each_turned_row(self, clip, mapping, |row| {

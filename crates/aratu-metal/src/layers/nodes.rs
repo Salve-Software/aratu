@@ -7,6 +7,7 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_quartz_core::CALayer;
 
 use super::holder::Along;
+use crate::boxes;
 use crate::slide;
 use crate::tracks::{self, Timing};
 
@@ -131,7 +132,7 @@ impl<S> Node<S> {
         let (Some((track, timing)), Some(content), true) =
             (along, &self.content, rect.w.max(rect.h) > 0.0)
         else {
-            tracks::stop_sizes(&self.layer);
+            boxes::stop_sizes(&self.layer);
             self.layer.setHidden(self.is_hidden);
             return;
         };

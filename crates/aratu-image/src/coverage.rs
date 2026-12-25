@@ -1,13 +1,12 @@
 //! How much of each pixel of a box an image covers, which is all it takes to show it in one color.
 
-use aratu_scene::{Corners, Image};
+use aratu_scene::{Image, Radii};
 
 use crate::{Error, PNG, Size, System, decode, svg};
 
 // What takes no longer than laying out a line of text.
 const QUICK_TEXT: usize = 16 << 10;
 const QUICK_PIXELS: u64 = 1 << 16;
-const PARTS: f32 = 64.0;
 
 /// How an image is fitted to its box: cropped, letterboxed or stretched.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -23,8 +22,7 @@ pub enum Fit {
 pub struct Frame {
     room: [u32; 2],
     fit: Fit,
-    radius: u32,
-    corners: Corners,
+    radii: Radii,
 }
 
 /// Where an image goes in what shows of it: how many pixels there are, and the two corners that all
@@ -48,19 +46,13 @@ impl Frame {
         Self {
             room: room.map(whole),
             fit,
-            radius: 0,
-            corners: Corners::ALL,
+            radii: Radii::NONE,
         }
     }
 
-    /// Rounds these corners of what shows of the image.
-    pub fn rounded(self, radius: f32, corners: Corners) -> Self {
-        let radius = (radius * PARTS).round() as u32;
-        Self {
-            radius,
-            corners,
-            ..self
-        }
+    /// Rounds the corners of what shows of the image.
+    pub fn rounded(self, radii: Radii) -> Self {
+        Self { radii, ..self }
     }
 
     /// Returns where an image of a size goes.
@@ -120,22 +112,10 @@ impl Frame {
     }
 
     fn round(&self, [width, height]: [u32; 2], texels: &mut [u8]) {
-        let radius = (self.radius as f32 / PARTS).min(width.min(height) as f32 / 2.0);
-        if radius <= 0.0 {
-            return;
-        }
-        let reach = radius.ceil() as u32;
-        for corner in [
-            Corners::TOP_LEFT,
-            Corners::TOP_RIGHT,
-            Corners::BOTTOM_LEFT,
-            Corners::BOTTOM_RIGHT,
-        ] {
-            if !self.corners.contains(corner) {
-                continue;
-            }
-            let is_right = Corners::RIGHT.contains(corner);
-            let is_bottom = Corners::BOTTOM.contains(corner);
+        let radii = self.radii.within([width as f32, height as f32]);
+        for (corner, radius) in radii.into_iter().enumerate() {
+            let (is_right, is_bottom) = (corner % 2 == 1, corner >= 2);
+            let reach = radius.ceil() as u32;
             for (y, x) in (0..reach).flat_map(|y| (0..reach).map(move |x| (y, x))) {
                 let away = [x, y].map(|side| radius - side as f32 - 0.5);
                 let kept = (radius + 0.5 - away[0].hypot(away[1])).clamp(0.0, 1.0);
@@ -266,6 +246,8 @@ fn resample(alphas: &[u8], [width, height]: [u32; 2], spot: &Spot) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    use aratu_scene::Corners;
+
     use super::*;
     use crate::encode_png;
 
@@ -334,7 +316,7 @@ mod tests {
     #[test]
     fn a_radius_cuts_the_corners_that_it_is_for() {
         let all = image(1, 1, |_, _| 255);
-        let frame = Frame::new([16.0; 2], Fit::Cover).rounded(4.0, Corners::TOP);
+        let frame = Frame::new([16.0; 2], Fit::Cover).rounded(Radii::all(4.0).only(Corners::TOP));
         let Coverage { texels, .. } = Coverage::of_image(&all, &frame);
         let at = |x: usize, y: usize| texels[y * 16 + x];
         assert_eq!([at(0, 0), at(15, 0)], [0; 2]);

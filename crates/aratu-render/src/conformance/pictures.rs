@@ -1,5 +1,5 @@
 use aratu_scene::{
-    Atlas, Corners, Image, ImageId, ImageStyle, Placement, QuadStyle, Rect, Rgba, Scene,
+    Atlas, Corners, Image, ImageId, ImageStyle, Placement, QuadStyle, Radii, Rect, Rgba, Scene,
     TexelRegion,
 };
 
@@ -107,7 +107,7 @@ pub fn only_the_corners_asked_for_of_a_picture_are_round<S: TestBackend>() {
     let mut scene = Scene::new();
     let image = insert_image::<S>(&mut scene, 255);
     let layer = scene.push_layer();
-    let top = whole(image).radius(12.0).corners(Corners::TOP);
+    let top = whole(image).with_radii(Radii::all(12.0).only(Corners::TOP));
     scene[layer]
         .pictures
         .insert(Rect::new(8.0, 8.0, 32.0, 32.0), top);

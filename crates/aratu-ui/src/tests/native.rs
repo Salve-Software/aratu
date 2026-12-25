@@ -61,7 +61,7 @@ fn a_view_has_the_box_of_its_element_without_the_padding() {
         panic!("one native view");
     };
     assert_eq!(view.rect, Rect::new(10.0, 30.0, 80.0, 40.0));
-    assert_eq!(view.style.corner_radius(), 8.0);
+    assert_eq!(view.style.radii().alike(), Some(8.0));
     assert_eq!(view_changes(), (vec![view.number], vec![]));
     assert_eq!(view_changes(), (vec![], vec![]), "reported once");
 }

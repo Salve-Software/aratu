@@ -69,7 +69,7 @@ impl Upright {
             Corners::LEFT.contains(corner),
             Corners::TOP.contains(corner),
         );
-        let [wide, tall] = look.half_size;
+        let [wide, tall] = look.arcs.half_size;
         [
             from_center(0, across, is_left) - wide,
             from_center(1, down, is_top) - tall,
@@ -98,7 +98,7 @@ impl RowColors {
 impl Look {
     pub(super) fn is_made_of_whole_pixels(&self, place: &Upright) -> bool {
         let is_whole = |side: f32| (side - side.round()).abs() < WHOLE_PIXEL_SLACK;
-        let is_square = self.radius <= SQUARE_RADIUS || self.rounded == Corners::NONE;
+        let is_square = self.arcs.largest <= SQUARE_RADIUS;
         let has_whole_lines = match self.paint {
             Paint::Fill => true,
             Paint::Border { width } => is_whole(width),
@@ -106,7 +106,7 @@ impl Look {
         };
         is_square
             && has_whole_lines
-            && (place.center.iter().zip(self.half_size))
+            && (place.center.iter().zip(self.arcs.half_size))
                 .all(|(center, side)| is_whole(center - side) && is_whole(2.0 * side))
     }
 
@@ -174,20 +174,21 @@ impl Look {
             Paint::Border { width } => width,
             Paint::Gradient { .. } | Paint::Shadow { .. } => return false,
         };
-        let [_, tall] = self.half_size;
-        below.abs() <= tall - self.radius.max(border + 0.5)
+        let [_, tall] = self.arcs.half_size;
+        below.abs() <= tall - self.arcs.largest.max(border + 0.5)
     }
 
     fn half_width_alike(&self, below: f32) -> f32 {
-        let ([wide, tall], below) = (self.half_size, below.abs());
+        let ([wide, tall], below) = (self.arcs.half_size, below.abs());
+        let radius = self.arcs.largest;
         let border = match self.paint {
-            Paint::Shadow { deviation } => return wide - self.radius - shadows::reach(deviation),
+            Paint::Shadow { deviation } => return wide - radius - shadows::reach(deviation),
             Paint::Gradient { .. } if below > tall => return 0.0,
             Paint::Border { width } => width,
             Paint::Fill | Paint::Gradient { .. } => 0.0,
         };
-        if below > tall - self.radius {
-            wide - self.radius
+        if below > tall - radius {
+            wide - radius
         } else {
             (wide - border - 0.5).max(wide - tall + below)
         }
@@ -200,7 +201,7 @@ impl Look {
         else {
             return None;
         };
-        let is_visible = (change * self.half_size[0]).abs() > LEAST_VISIBLE_CHANGE;
+        let is_visible = (change * self.arcs.half_size[0]).abs() > LEAST_VISIBLE_CHANGE;
         is_visible.then_some(change)
     }
 
@@ -231,12 +232,20 @@ impl Look {
     ) {
         let Upright { reached, shown, .. } = place;
         let ink = pack(self.fill);
-        let mut mask_of = |corner: Corners| {
+        let [top_left, top_right, bottom_left, bottom_right] = self.arcs.radii;
+        let mut mask_of = |(corner, radius): (Corners, f32)| {
             let past = place.reached_past(self, corner);
-            masks.corner(self, self.rounded.contains(corner), deviation, past)
+            masks.corner(self, radius, deviation, past)
         };
-        let upper = [Corners::TOP_LEFT, Corners::TOP_RIGHT].map(&mut mask_of);
-        let lower = [Corners::BOTTOM_LEFT, Corners::BOTTOM_RIGHT].map(&mut mask_of);
+        let upper = [
+            (Corners::TOP_LEFT, top_left),
+            (Corners::TOP_RIGHT, top_right),
+        ];
+        let lower = [
+            (Corners::BOTTOM_LEFT, bottom_left),
+            (Corners::BOTTOM_RIGHT, bottom_right),
+        ];
+        let [upper, lower] = [upper, lower].map(|corners| corners.map(&mut mask_of));
         for y in shown.down.clone() {
             let (from_top, from_bottom) = (y - reached.down.start, reached.down.end - 1 - y);
             let masks = if from_top < from_bottom {

@@ -2,7 +2,7 @@
 
 use aratu_scene::{
     Atlas, Clip, Corners, GlyphId, GlyphStyle, ImageId, LayerId, MaskPart, Masking, PictureId,
-    Placement, QuadId, QuadStyle, Rect, Rgba, Scene, TexelRegion, Transform,
+    Placement, QuadId, QuadStyle, Radii, Rect, Rgba, Scene, TexelRegion, Transform,
 };
 
 use super::pictures::{insert_image, quadrant_image, whole};
@@ -27,6 +27,24 @@ impl Random {
 
     fn at(&mut self) -> [f32; 2] {
         [self.below(180) as f32, self.below(140) as f32]
+    }
+
+    fn radii(&mut self) -> Radii {
+        let top = Radii::all(5.0).only(Corners::TOP);
+        let each = Radii::each([2.0, 9.0, 5.0, 0.0]);
+        let long = Radii::each([40.0, 0.0, 0.0, 4.0]);
+        self.pick(&[Radii::NONE, Radii::NONE, Radii::all(3.0), top, each, long])
+    }
+
+    fn style(&mut self) -> QuadStyle {
+        let (color, end) = (self.color(), self.color());
+        let style = match self.below(6) {
+            0 => QuadStyle::fill(color).border(2.0, end),
+            1 => QuadStyle::gradient(color, end, 1.0),
+            2 => QuadStyle::shadow(color, 4.0),
+            _ => QuadStyle::fill(color),
+        };
+        style.with_radii(self.radii())
     }
 }
 
@@ -125,7 +143,7 @@ fn change_at_random(
         3 => layer.set_opacity(random.pick(&[0.0, 0.5, 1.0])),
         4 => {
             let (area, radius) = (Rect::new(x, y, 70.0, 50.0), random.pick(&[0.0, 9.0]));
-            let clip = Clip::rounded(area, radius, Corners::ALL);
+            let clip = Clip::rounded(area, Radii::all(radius));
             layer.set_clip((random.below(2) == 0).then_some(clip));
         }
         5 => layer.set_transform(match random.below(3) {
@@ -139,14 +157,13 @@ fn change_at_random(
         }
         7 if !held.quads.is_empty() => {
             let at = held.quads[drop(held.quads.len(), random)];
-            layer.quads.set_style(at, QuadStyle::fill(random.color()));
+            layer.quads.set_style(at, random.style());
             layer.quads.set_position(at, x, y);
         }
         8 | 9 => {
             let size = [0; 2].map(|_| 4.0 + random.below(40) as f32);
-            let style = QuadStyle::fill(random.color()).radius(random.pick(&[0.0, 3.0]));
             let rect = Rect::new(x, y, size[0], size[1]);
-            held.quads.push(layer.quads.insert(rect, style));
+            held.quads.push(layer.quads.insert(rect, random.style()));
         }
         10 | 11 if !held.glyphs.is_empty() => {
             let at = drop(held.glyphs.len(), random);
@@ -165,8 +182,8 @@ fn change_at_random(
         }
         13 => {
             let rect = Rect::new(x, y, 24.0, 16.0);
-            held.pictures
-                .push(layer.pictures.insert(rect, whole(image)));
+            let style = whole(image).with_radii(random.radii());
+            held.pictures.push(layer.pictures.insert(rect, style));
         }
         14 if !held.pictures.is_empty() => {
             let at = drop(held.pictures.len(), random);

@@ -4,7 +4,7 @@
 //! through a mask that fades its ends, and so is its card through one that goes along.
 
 use aratu_scene::{
-    Clip, Corners, LayerId, MaskPart, Masking, Placement, QuadId, QuadStyle, Rect, Rgba, Scene,
+    Clip, LayerId, MaskPart, Masking, Placement, QuadId, QuadStyle, Radii, Rect, Rgba, Scene,
     ScrollView, Track, Transform,
 };
 
@@ -93,7 +93,7 @@ impl App {
         let (list, rows) = window.add_list(ROWS_MADE);
         let place = window.scene[list].placement();
         let below = place.clip_rect().expect("a list is cut");
-        let clip = Clip::rounded(below, radius_of_list, Corners::ALL);
+        let clip = Clip::rounded(below, Radii::all(radius_of_list));
         window.scene[list].set_clip(Some(clip));
         let badges = (0..ROWS_MADE).map(|at| Badge::new(&mut window.scene, at));
         let badges = badges.collect();
@@ -115,7 +115,7 @@ impl App {
             window.scene[strip].quads.insert(card, style);
         }
         let across = Rect::new(0.0, 10.0, WIDTH as f32, 100.0);
-        let round = Clip::rounded(across, 14.0, Corners::ALL);
+        let round = Clip::rounded(across, Radii::all(14.0));
         window.scene[strip].set_clip(Some(round));
         let [thumb, cover, on_cover, dot] = [(); 4].map(|()| window.scene.push_layer());
         let bar = Rect::new(312.0, 130.0, 4.0, 60.0);
@@ -214,7 +214,7 @@ impl App {
         let nearest = (self.scrolled / BETWEEN_CARDS).round() * BETWEEN_CARDS;
         let down = nearest + 210.0 - self.scrolled;
         let around = scene[self.list].placement().clip.expect("a list is cut");
-        let own = Clip::rounded(CARD.at(CARD.x, CARD.y + down), 16.0, Corners::ALL);
+        let own = Clip::rounded(CARD.at(CARD.x, CARD.y + down), Radii::all(16.0));
         for layer in [self.disc, self.card] {
             let opacity = scene[layer].placement().opacity;
             scene[layer].place(Placement {

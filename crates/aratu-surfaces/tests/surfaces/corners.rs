@@ -1,7 +1,7 @@
 //! Round corners: a card takes its own along as its list scrolls, and those of a list stay where they
 //! are in the window.
 
-use aratu_scene::{Clip, Corners, LayerId, Placement, QuadStyle, Rect, Rgba};
+use aratu_scene::{Clip, LayerId, Placement, QuadStyle, Radii, Rect, Rgba};
 
 use crate::window::{HEADER, HEIGHT, WIDTH, Window};
 
@@ -16,7 +16,7 @@ fn add_list(window: &mut Window, radius: f32) -> LayerId {
         let row = Rect::new(LIST.x, LIST.y + 40.0 * at as f32, LIST.w, 38.0);
         quads.insert(row, QuadStyle::fill(Rgba::rgb(0, 0, 160)).radius(6.0));
     }
-    let clip = Clip::rounded(LIST, radius, Corners::ALL);
+    let clip = Clip::rounded(LIST, Radii::all(radius));
     window.scene[list].set_clip(Some(clip));
     list
 }
@@ -33,7 +33,7 @@ fn pixels_drawn_as_a_card_scrolls(radius: f32) -> u64 {
     for frame in 0..14 {
         let up = -2.0 * frame as f32;
         window.scene[list].set_offset([0.0, up]);
-        let own = Clip::rounded(CARD.at(CARD.x, CARD.y + up), radius, Corners::ALL);
+        let own = Clip::rounded(CARD.at(CARD.x, CARD.y + up), Radii::all(radius));
         window.scene[card].place(Placement {
             offset: [0.0, up],
             clip: Some(own.within(&LIST.into())),
@@ -76,7 +76,7 @@ fn the_corners_of_a_list_stay_while_it_scrolls_by_half_pixels() {
     let tall = Rect::new(0.0, 0.0, WIDTH as f32, 4_000.0);
     let ink = QuadStyle::fill(Rgba::BLACK);
     window.scene[list].quads.insert(tall, ink);
-    let clip = Clip::rounded(LIST, RADIUS, Corners::ALL);
+    let clip = Clip::rounded(LIST, Radii::all(RADIUS));
     window.scene[list].set_clip(Some(clip));
     let mut first = None;
     for frame in 0..30 {

@@ -1,5 +1,5 @@
 use crate::host::testing;
-use aratu_scene::{QuadStyle, Rect, Scene};
+use aratu_scene::{QuadStyle, Radii, Rect, Scene};
 
 use crate::host::flush;
 use crate::{Corners, Gradient, Insets, Rgba, Shadow, column, mount, row, show, signal};
@@ -39,12 +39,13 @@ fn a_shadow_is_under_its_element_moved_and_spread() {
     let card = card.corners(Corners::TOP).shadow(shadow);
     mount(&mut scene, column().fill().child(card), 200.0, 200.0, 1.0);
 
-    let cast = QuadStyle::shadow(SHADE, 6.0).radius(10.0);
+    let cast = QuadStyle::shadow(SHADE, 6.0);
+    let cast = cast.with_radii(Radii::each([10.0, 10.0, 0.0, 0.0]));
     let filled = QuadStyle::fill(RED).radius(8.0);
     assert_eq!(
         quads(&scene),
         [
-            (Rect::new(1.0, 3.0, 104.0, 44.0), cast.corners(Corners::TOP)),
+            (Rect::new(1.0, 3.0, 104.0, 44.0), cast),
             (
                 Rect::new(0.0, 0.0, 100.0, 40.0),
                 filled.corners(Corners::TOP)

@@ -261,7 +261,7 @@ impl GlyphCache {
             .iter()
             .flat_map(|layer| layer.pictures.rects().iter().zip(layer.pictures.styles()))
             .filter(|(rect, _)| rect.w > 0.0)
-            .map(|(_, style)| style.image)
+            .map(|(_, style)| style.image())
             .collect();
         self.known.retain(|_, cached| match cached {
             Some(CachedGlyph {

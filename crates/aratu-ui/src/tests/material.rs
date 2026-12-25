@@ -54,8 +54,7 @@ fn a_material_fills_the_element_and_is_under_what_is_in_it() {
         panic!("one material");
     };
     assert_eq!(view.rect, Rect::new(0.0, 0.0, 120.0, 40.0));
-    let rounding = (view.style.corner_radius(), view.style.rounded());
-    assert_eq!(rounding, (16.0, Corners::TOP));
+    assert_eq!(view.style.radii().to_array(), [16.0, 16.0, 0.0, 0.0]);
     assert_eq!(changes(), [shows(view.number, Material::BAR)]);
     let layers = || scene.order().iter().map(|id| &scene[*id]);
     let place = |is_it: &dyn Fn(&Layer) -> bool| layers().position(is_it);

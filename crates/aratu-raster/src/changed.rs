@@ -42,8 +42,8 @@ fn near_moved_edges(from: Rect, to: Rect, style: &QuadStyle) -> Option<Parts> {
     let around = style.shadow_margin();
     let inside = match style.kind() {
         QuadKind::Gradient { .. } => return None,
-        QuadKind::Box => style.corner_radius().max(style.border_width()),
-        QuadKind::Shadow { .. } => style.corner_radius() + around,
+        QuadKind::Box => style.radii().largest().max(style.border_width()),
+        QuadKind::Shadow { .. } => style.radii().largest() + around,
     };
     let is_large = |rect: Rect| rect.w.min(rect.h) >= 2.0 * inside;
     if !(is_large(from) && is_large(to)) {

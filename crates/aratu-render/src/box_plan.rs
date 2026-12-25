@@ -18,11 +18,13 @@ pub enum BoxShader {
 impl BoxShader {
     pub const ALL: [Self; 3] = [Self::Plain, Self::Rich, Self::Whole];
 
-    fn for_style(style: &QuadStyle) -> Self {
-        match style {
-            style if style.is_plain() => Self::Plain,
-            style if style.is_shadow() => Self::Whole,
-            _ => Self::Rich,
+    fn for_box(rect: &Rect, style: &QuadStyle) -> Self {
+        if style.is_plain() {
+            Self::Plain
+        } else if style.is_shadow() || style.has_long_arc([rect.w, rect.h]) {
+            Self::Whole
+        } else {
+            Self::Rich
         }
     }
 }
@@ -147,6 +149,7 @@ impl BoxPlan {
     ) {
         let hides = keeps_occlusion(place);
         let is_cut_round = place.has_round_clip();
+        let gets_smaller = place.stretch.iter().any(|by| *by < 0.0);
         let [wider, taller] = place.stretch.map(|by| by.max(0.0));
         let sight = Rect {
             x: sight.x - wider,
@@ -162,6 +165,7 @@ impl BoxPlan {
             }
             let first = at * PAGE_SLOTS;
             let count = PAGE_SLOTS.min(self.slots - first);
+            let may_have_long_arcs = gets_smaller && page.has_uneven_corners;
             let ahead = usize::from(page.ahead);
             let reaches = self.slots.saturating_sub(first + ahead);
             let mut slot = from.saturating_sub(first);
@@ -171,7 +175,7 @@ impl BoxPlan {
                 let most = if is_cut { count.min(reaches) } else { count };
                 let end = (slot + length).min(most);
                 let slots = (first + slot) as u32..(first + end) as u32;
-                let way = if is_cut_round {
+                let way = if is_cut_round || may_have_long_arcs {
                     (BoxShader::Whole, 0)
                 } else {
                     (shader, if is_cut { ahead as u32 } else { 0 })
@@ -237,6 +241,7 @@ struct PagePlan {
     whole: u64,
     cut: u64,
     ahead: u8,
+    has_uneven_corners: bool,
     low: [f32; 2],
     high: [f32; 2],
 }
@@ -269,6 +274,7 @@ impl PagePlan {
         whole: 0,
         cut: 0,
         ahead: 0,
+        has_uneven_corners: false,
         low: [f32::INFINITY; 2],
         high: [f32::NEG_INFINITY; 2],
     };
@@ -296,7 +302,8 @@ impl PagePlan {
                 continue;
             }
             let [low, high] = painted_bounds(rect, style);
-            let shader = BoxShader::for_style(style);
+            let shader = BoxShader::for_box(rect, style);
+            self.has_uneven_corners |= style.radii().alike().is_none();
             for side in 0..2 {
                 self.low[side] = self.low[side].min(low[side]);
                 self.high[side] = self.high[side].max(high[side]);

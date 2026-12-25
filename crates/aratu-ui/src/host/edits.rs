@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use aratu_layout::{Arrange, Style};
 use aratu_reactive::{Scope, scope, unowned};
-use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
+use aratu_scene::{QuadStyle, Radii, Rect, Rgba, Scene};
 use rustc_hash::FxHashMap;
 
 use super::bindings::{Binding, Pose, bind};
@@ -382,8 +382,8 @@ pub(crate) fn border(node: NodeRef, width: f32, color: Rgba) {
     with_shown(node, |host, node| host.border(node, width, color));
 }
 
-pub(crate) fn round(node: NodeRef, radius: f32) {
-    with_shown(node, |host, node| host.round(node, radius));
+pub(crate) fn round(node: NodeRef, change: impl Fn(Radii) -> Radii) {
+    with_shown(node, |host, node| host.round(node, change));
 }
 
 pub(crate) fn tint(node: NodeRef, color: Option<Rgba>) {

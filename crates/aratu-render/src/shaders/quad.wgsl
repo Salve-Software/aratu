@@ -5,10 +5,10 @@
 // along round corners has a shader for boxes of every kind.
 
 const TURN: f32 = 6.2831853 / 65536.0;
+// The kinds of a style, in the lowest bits of its last word.
+const KIND: u32 = 3u;
 const GRADIENT: u32 = 1u;
 const SHADOW: u32 = 2u;
-// Set for a shadow, above the bits that say which corners are square.
-const BLURRED: u32 = 16u;
 // How far from an edge the center of a pixel can be and still be painted.
 const REACH: f32 = 0.499;
 // How far inside a box the center of a pixel has to be for nothing to show through it.
@@ -40,8 +40,7 @@ fn vs_plain(@builtin(vertex_index) vertex: u32) -> Plain {
 
     let half_size = rect.zw * 0.5;
     let box = half_size / layer.pixel;
-    let round = f32(halves(style.z).x) / PARTS / layer.pixel;
-    let radius = max(min(round, min(box.x, box.y)), 0.5);
+    let radius = max(radii_in(rect.zw, style.zw).x / layer.pixel, 0.5);
     let local = (corner_of(vertex) * 2.0 - 1.0) * (box + REACH);
     out.clip = clip_of(rect.xy + half_size + local * layer.pixel);
     out.local = local;
@@ -58,17 +57,18 @@ fn fs_plain(in: Plain) -> @location(0) vec4<f32> {
 }
 
 // `extent` is the width of a border or the deviation of a blur. Along a gradient, the part of the
-// fill goes from `start` at the center by `way` for each pixel; what is left is of the edge.
+// fill goes from `start` at the center by `way` for each pixel; what is left is of the edge. In a
+// shadow, `way` is how far its corners are from the center.
 struct Box {
     @builtin(position) clip: vec4<f32>,
     @location(0) local: vec2<f32>,
     @location(1) @interpolate(flat) fill: u32,
     @location(2) @interpolate(flat) edge: u32,
-    @location(3) @interpolate(flat) inner: vec2<f32>,
+    @location(3) @interpolate(flat) half_size: vec2<f32>,
     @location(4) @interpolate(flat) way: vec2<f32>,
-    @location(5) @interpolate(flat) radius: f32,
+    @location(5) @interpolate(flat) radii: vec2<u32>,
     @location(6) @interpolate(flat) extent: f32,
-    @location(7) @interpolate(flat) looks: u32,
+    @location(7) @interpolate(flat) kind: u32,
 }
 
 // All of a box but where its vertices are: `local` is how far from its center it paints.
@@ -76,19 +76,20 @@ fn box_of(rect: vec4<f32>, style: vec4<u32>) -> Box {
     var out: Box;
     let half_size = rect.zw * 0.5;
     let box = half_size / layer.pixel;
-    let shape = vec4<u32>(halves(style.z), halves(style.w));
+    let extent = style.w >> 16u;
     let fill = premultiplied(unpack4x8unorm(style.x)) * layer.opacity;
     let end = premultiplied(unpack4x8unorm(style.y));
     var outset = REACH;
     var edge = fill;
-    out.extent = f32(shape.w) / PARTS / layer.pixel;
-    out.looks = shape.y;
-    if shape.z == SHADOW {
+    out.extent = f32(extent) / PARTS / layer.pixel;
+    let radii = max(radii_in(rect.zw, style.zw) / layer.pixel, vec4<f32>(0.5));
+    out.kind = style.w & KIND;
+    if out.kind == SHADOW {
         out.extent = max(out.extent * 0.5, 0.25);
-        out.looks |= BLURRED;
+        out.way = box - largest_of(radii);
         outset += 3.0 * out.extent;
-    } else if shape.z == GRADIENT {
-        let turn = f32(shape.w) * TURN;
+    } else if out.kind == GRADIENT {
+        let turn = f32(extent) * TURN;
         let way = vec2<f32>(sin(turn), -cos(turn));
         edge = end * layer.opacity;
         out.way = way * -0.5 / dot(box, abs(way));
@@ -99,11 +100,9 @@ fn box_of(rect: vec4<f32>, style: vec4<u32>) -> Box {
     out.fill = pack4x8unorm(fill);
     out.edge = pack4x8unorm(edge);
 
-    let round = f32(shape.x) / PARTS / layer.pixel;
-    let radius = max(min(round, min(box.x, box.y)), 0.5);
     out.local = box + outset;
-    out.inner = box - radius;
-    out.radius = radius;
+    out.half_size = box;
+    out.radii = packed(box, radii);
     return out;
 }
 
@@ -124,12 +123,12 @@ fn vs_box(@builtin(vertex_index) vertex: u32) -> Box {
 
 // The ends of what nothing shows through of a box, without those its round corners are at.
 fn opaque_part(rect: vec4<f32>, style: vec4<u32>) -> vec4<f32> {
-    let kind = halves(style.w).x;
+    let kind = style.w & KIND;
     let alphas = select(style.x, style.x & style.y, kind == GRADIENT) >> 24u;
     if kind == SHADOW || alphas != 255u {
         return vec4<f32>(0.0);
     }
-    let radius = min(f32(halves(style.z).x) / PARTS, min(rect.z, rect.w) * 0.5);
+    let radius = largest_of(radii_in(rect.zw, style.zw));
     let ends = select(vec2<f32>(radius, 0.0), vec2<f32>(0.0, radius), rect.w > rect.z);
     return vec4<f32>(rect.xy + ends, rect.xy + rect.zw - ends);
 }
@@ -178,11 +177,7 @@ fn vs_cut(@builtin(vertex_index) vertex: u32, @builtin(instance_index) ahead: u3
     return out;
 }
 
-fn painted(in: Box) -> vec4<f32> {
-    let radius = select(in.radius, 0.5, is_square(in.looks, in.local));
-    let past = abs(in.local) - in.inner + (radius - in.radius);
-    let outside = length(max(past, vec2<f32>(0.0)));
-    let distance = outside + min(max(past.x, past.y), 0.0) - radius;
+fn painted(in: Box, distance: f32) -> vec4<f32> {
     let inside_border = clamp(0.5 - distance - in.extent, 0.0, 1.0);
     let part = clamp(select(1.0, 0.5, in.extent < 0.0) + dot(in.local, in.way), 0.0, 1.0);
     let color = mix(unpack4x8unorm(in.edge), unpack4x8unorm(in.fill), inside_border * part);
@@ -191,20 +186,21 @@ fn painted(in: Box) -> vec4<f32> {
 
 @fragment
 fn fs_rich(in: Box) -> @location(0) vec4<f32> {
-    return painted(in);
+    let radius = abs(radius_near(in.radii, in.local));
+    return painted(in, distance_past(in.half_size, radius, in.local));
 }
 
 // The box of a view, for what was painted there to be taken away by as much as it covers.
 @vertex
 fn vs_hole(@builtin(vertex_index) vertex: u32) -> Box {
     let rect = rect_of(vertex / 4u);
-    let round = styles[vertex / 4u].z;
+    let round = styles[vertex / 4u].zw & vec2<u32>(0xffffffffu, 0xfffcu);
     var out: Box;
     if rect.z <= 0.0 || rect.w <= 0.0 {
         out.clip = NOWHERE;
         return out;
     }
-    out = box_of(rect, vec4<u32>(0xff000000u, 0u, round, 0u));
+    out = box_of(rect, vec4<u32>(0xff000000u, 0u, round));
     out.local *= corner_of(vertex) * 2.0 - 1.0;
     out.clip = clip_of(rect.xy + rect.zw * 0.5 + out.local * layer.pixel);
     return out;
@@ -218,21 +214,33 @@ fn below(x: vec4<f32>) -> vec4<f32> {
     return 0.5 + 0.5 * sign(x) * (1.0 - 1.0 / (squared * squared));
 }
 
+// How much shorter a box is at some rows, by how far from the side of a corner they are.
+fn cut_by(radius: vec4<f32>, depth: vec4<f32>) -> vec4<f32> {
+    let into = max(radius - depth, vec4<f32>(0.0));
+    return radius - sqrt(max(radius * radius - into * into, vec4<f32>(0.0)));
+}
+
 // The box blurred, at a point: exact but at its corners, which four rows of it stand for.
-fn blurred(half_size: vec2<f32>, radii: vec4<f32>, sigma: f32, at: vec2<f32>) -> f32 {
+fn blurred(in: Box, sigma: f32) -> f32 {
+    let half_size = in.half_size;
+    let at = in.local;
     let reach = at.y + vec2<f32>(-3.0, 3.0) * sigma;
     let ends = clamp(reach, vec2<f32>(-half_size.y), vec2<f32>(half_size.y));
     let y = mix(vec4<f32>(ends.x), vec4<f32>(ends.y), vec4<f32>(0.125, 0.375, 0.625, 0.875));
     let upper = y < vec4<f32>(0.0);
-    let left = select(vec4<f32>(radii.z), vec4<f32>(radii.x), upper);
-    let right = select(vec4<f32>(radii.w), vec4<f32>(radii.y), upper);
-    let past = abs(y) - half_size.y;
-    let zero = vec4<f32>(0.0);
-    let into_left = max(past + left, zero);
-    let into_right = max(past + right, zero);
-    let start = half_size.x - left + sqrt(max(left * left - into_left * into_left, zero));
-    let end = half_size.x - right + sqrt(max(right * right - into_right * into_right, zero));
-    let across = below((at.x + start) / sigma) - below((at.x - end) / sigma);
+    let radii = unpacked(in.radii);
+    var left = cut_by(select(radii.zzzz, radii.xxxx, upper), half_size.y - abs(y));
+    var right = left;
+    if any(radii != radii.xxxx) {
+        right = cut_by(select(radii.wwww, radii.yyyy, upper), half_size.y - abs(y));
+        if radius_near(in.radii, at) < 0.0 {
+            left = max(left, cut_by(select(radii.xxxx, radii.zzzz, upper), half_size.y + abs(y)));
+            right = max(right, cut_by(select(radii.yyyy, radii.wwww, upper), half_size.y + abs(y)));
+        }
+    }
+    let start = (at.x + half_size.x - left) / sigma;
+    let end = (at.x - half_size.x + right) / sigma;
+    let across = below(start) - below(end);
     let away = (y - at.y) / sigma;
     let weights = exp(-0.5 * away * away);
     let down = below(vec4<f32>(ends - at.y, 0.0, 0.0) / sigma);
@@ -243,8 +251,8 @@ fn blurred(half_size: vec2<f32>, radii: vec4<f32>, sigma: f32, at: vec2<f32>) ->
 // How dark a shadow is at a pixel: whole well inside it, and simple away from its corners.
 fn shade(in: Box) -> f32 {
     let sigma = in.extent;
-    let half_size = in.inner + in.radius;
-    let is_away = abs(in.local) - in.inner < vec2<f32>(-3.0 * sigma);
+    let half_size = in.half_size;
+    let is_away = abs(in.local) - in.way < vec2<f32>(-3.0 * sigma);
     if all(is_away) {
         return 1.0;
     }
@@ -253,16 +261,18 @@ fn shade(in: Box) -> f32 {
         let parts = below(sides / sigma);
         return (parts.x - parts.z) * (parts.y - parts.w);
     }
-    let square = (vec4<u32>(in.looks) & vec4<u32>(1u, 2u, 4u, 8u)) != vec4<u32>(0u);
-    let radii = select(vec4<f32>(in.radius), vec4<f32>(0.0), square);
-    return blurred(half_size, radii, sigma, in.local);
+    return blurred(in, sigma);
 }
 
 fn whole(in: Box) -> vec4<f32> {
-    if (in.looks & BLURRED) != 0u {
+    if in.kind == SHADOW {
         return unpack4x8unorm(in.fill) * shade(in);
     }
-    return painted(in);
+    let radius = radius_near(in.radii, in.local);
+    if radius < 0.0 {
+        return painted(in, distance_past_all(in.half_size, in.radii, in.local));
+    }
+    return painted(in, distance_past(in.half_size, radius, in.local));
 }
 
 @fragment

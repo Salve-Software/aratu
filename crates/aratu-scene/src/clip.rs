@@ -1,4 +1,4 @@
-use crate::{Corners, Rect};
+use crate::{Corners, Radii, Rect};
 
 const SUBUNITS: f32 = 64.0;
 const WHOLE: f32 = 255.0;
@@ -94,17 +94,15 @@ impl From<Rect> for Clip {
 }
 
 impl Clip {
-    /// Rounds the corners of a box as those of a quad with that radius are.
-    pub fn rounded(rect: Rect, radius: f32, corners: Corners) -> Self {
-        let radius = radius.min(rect.w / 2.0).min(rect.h / 2.0);
-        let bend = Bend {
+    /// Rounds the corners of a box as those of a quad with these radii are.
+    pub fn rounded(rect: Rect, radii: Radii) -> Self {
+        let bend = |radius: f32| Bend {
             radius: (radius * SUBUNITS).round() as u16,
             past: [0, 0],
         };
-        let is_round = |corner| bend.radius > 0 && corners.contains(corner);
         Self {
             rect,
-            bends: CORNERS.map(|corner| if is_round(corner) { bend } else { Bend::NONE }),
+            bends: radii.within([rect.w, rect.h]).map(bend),
         }
     }
 
@@ -262,20 +260,20 @@ mod tests {
 
     #[test]
     fn a_box_with_a_radius_is_cut_at_its_corners() {
-        let clip = Clip::rounded(BOX, 8.0, Corners::ALL);
+        let clip = Clip::rounded(BOX, Radii::all(8.0));
         assert!(clip.contains(10.0, 40.0) && clip.contains(18.0, 28.0));
         assert!(!clip.contains(11.0, 21.0) && !clip.contains(109.5, 79.5));
         assert!(!clip.contains(9.0, 40.0));
-        let top = Clip::rounded(BOX, 8.0, Corners::TOP);
+        let top = Clip::rounded(BOX, Radii::all(8.0).only(Corners::TOP));
         assert!(!top.contains(11.0, 21.0) && top.contains(109.5, 79.5));
-        let pill = Clip::rounded(BOX, 500.0, Corners::RIGHT);
+        let pill = Clip::rounded(BOX, Radii::all(500.0).only(Corners::RIGHT));
         assert_eq!(corners(&pill)[0], (Corners::TOP_RIGHT, [80.0, 50.0], 30.0));
-        assert!(!Clip::rounded(BOX, 0.0, Corners::ALL).is_round());
+        assert!(!Clip::rounded(BOX, Radii::all(0.0)).is_round());
     }
 
     #[test]
     fn a_corner_that_goes_out_of_sight_is_cut_where_it_was() {
-        let card = Clip::rounded(BOX, 8.0, Corners::ALL);
+        let card = Clip::rounded(BOX, Radii::all(8.0));
         let view = Clip::from(Rect::new(0.0, 0.0, 200.0, 76.0));
         let seen = card.within(&view);
         assert_eq!(seen.rect, Rect::new(10.0, 20.0, 100.0, 56.0));
@@ -295,8 +293,11 @@ mod tests {
 
     #[test]
     fn each_corner_is_of_the_box_that_cuts_more_there() {
-        let sheet = Clip::rounded(Rect::new(0.0, 0.0, 100.0, 400.0), 16.0, Corners::TOP);
-        let card = Clip::rounded(Rect::new(0.0, -30.0, 100.0, 80.0), 6.0, Corners::ALL);
+        let sheet = Clip::rounded(
+            Rect::new(0.0, 0.0, 100.0, 400.0),
+            Radii::all(16.0).only(Corners::TOP),
+        );
+        let card = Clip::rounded(Rect::new(0.0, -30.0, 100.0, 80.0), Radii::all(6.0));
         let seen = card.within(&sheet);
         assert_eq!(seen.rect, Rect::new(0.0, 0.0, 100.0, 50.0));
         let radii: Vec<_> = corners(&seen)

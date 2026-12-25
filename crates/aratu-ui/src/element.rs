@@ -14,7 +14,7 @@ pub(crate) mod source;
 pub(crate) mod texts;
 
 use aratu_layout::{Axis, Style};
-use aratu_scene::{Corners, Rgba};
+use aratu_scene::{Radii, Rgba};
 
 use access::AccessSpec;
 use content::Content;
@@ -36,7 +36,7 @@ pub struct Element {
     pub(crate) layout: Style,
     pub(crate) rare_layout: Option<Box<RareLayout>>,
     pub(crate) background: Option<Prop<Rgba>>,
-    pub(crate) rounding: (f32, Corners),
+    pub(crate) radii: Radii,
     pub(crate) border: (f32, Prop<Rgba>),
     pub(crate) text: Option<TextSpec>,
     pub(crate) floats: bool,
@@ -62,7 +62,7 @@ fn flex(direction: Axis) -> Element {
         layout: Style::new(direction),
         rare_layout: None,
         background: None,
-        rounding: (0.0, Corners::ALL),
+        radii: Radii::NONE,
         border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
         text: None,
         floats: false,

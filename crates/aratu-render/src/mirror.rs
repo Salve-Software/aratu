@@ -293,7 +293,7 @@ impl SceneMirror {
         for (index, layer) in self.layers.iter().enumerate() {
             let Columns { rects, styles, .. } = &*layer.pictures;
             for (rect, style) in rects.iter().zip(styles) {
-                if style.image == image {
+                if style.image() == image {
                     visit(index, *rect, *style);
                 }
             }

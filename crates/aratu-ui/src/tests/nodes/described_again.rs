@@ -252,7 +252,7 @@ fn a_hosted_view_stays_the_one_it_was() {
     let layers = app.scene().order().iter().map(|layer| &app.scene()[*layer]);
     let views: Vec<_> = layers.filter_map(Layer::native_view).collect();
     assert_eq!(
-        (views[0].rect.w, views[0].style.corner_radius()),
+        (views[0].rect.w, views[0].style.radii().largest()),
         (60.0, 5.0)
     );
     hosted.describe(row().size(60.0, 40.0));

@@ -4,14 +4,14 @@
 
 use std::time::Instant;
 
-use aratu_scene::{Clip, Corners, Layer, Placement, Rect, RoundCorner};
+use aratu_scene::{Clip, Corners, Layer, Placement, Radii, Rect, RoundCorner};
 use objc2::rc::Retained;
 use objc2_core_foundation::CGRect;
 use objc2_quartz_core::CALayer;
 
 use super::nodes::bounds_of;
 use super::placement::to_point;
-use crate::boxes::{self, Rounding};
+use crate::rounding::{self, Rounding};
 use crate::slide;
 use crate::tracks::{self, Timing};
 
@@ -135,14 +135,12 @@ fn window_of(rect: Rect) -> CGRect {
 impl<W: Window> Rounder<W> {
     fn round(&mut self, corners: Corners, now: RoundBox) {
         let before = std::mem::replace(&mut self.shown, now);
-        let rounding = |corners: Corners, it: RoundBox| Rounding {
-            radius: it.radius,
-            corners,
-            of: it.rect,
+        let rounding = |corners: Corners, it: RoundBox| {
+            Rounding::new(Radii::all(it.radius).only(corners), it.rect)
         };
         let layer = self.window.layer();
         let was = rounding(self.corners, before);
-        boxes::set_rounding(&layer, was, rounding(corners, now));
+        rounding::set_corner_radius(&layer, was, rounding(corners, now));
         self.corners = corners;
         if (before.radius > 0.0) != (now.radius > 0.0) {
             layer.setMasksToBounds(now.radius > 0.0);
@@ -253,7 +251,7 @@ mod tests {
     const CARD: Rect = Rect::new(10.0, 20.0, 100.0, 60.0);
 
     fn card() -> Clip {
-        Clip::rounded(CARD, 8.0, Corners::ALL)
+        Clip::rounded(CARD, Radii::all(8.0))
     }
 
     fn whole_box_of(clip: &Clip) -> Rect {
@@ -275,7 +273,10 @@ mod tests {
         let view = Clip::from(Rect::new(0.0, 23.0, 104.0, 500.0));
         let clips = [card(), card().within(&view)];
         assert_eq!(way_to_split(&clips), [Corners::ALL]);
-        let sheet = Clip::rounded(Rect::new(10.0, 30.0, 100.0, 400.0), 16.0, Corners::TOP);
+        let sheet = Clip::rounded(
+            Rect::new(10.0, 30.0, 100.0, 400.0),
+            Radii::all(16.0).only(Corners::TOP),
+        );
         let split = way_to_split(&[card().within(&sheet)]);
         assert_eq!(split, [Corners::TOP, Corners::BOTTOM]);
     }

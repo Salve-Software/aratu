@@ -72,7 +72,7 @@ impl Node {
     }
 
     pub fn set_radius(self, radius: f32) {
-        edits::round(self.0, radius);
+        edits::round(self.0, |radii| radii.radius(radius));
     }
 
     /// Changes the layout: `change` gets an element with the current one, and may return it with

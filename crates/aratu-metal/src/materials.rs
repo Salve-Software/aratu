@@ -7,9 +7,9 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_core_graphics::CGColor;
 
-use crate::boxes::Rounding;
 use crate::native_views::system::{View, plain_view};
 use crate::native_views::{FLEXIBLE_SIZE, add_subview, layer_of};
+use crate::rounding::{self, Rounding};
 
 fn is_glass(kind: MaterialKind) -> bool {
     matches!(kind, MaterialKind::Glass | MaterialKind::ClearGlass) && system::has_glass()
@@ -68,12 +68,13 @@ impl MaterialView {
         }
     }
 
-    pub(crate) fn round(&self, before: Rounding, now: Rounding) {
+    pub(crate) fn has_rounded(&self, before: Rounding, now: Rounding) -> bool {
         if is_glass(self.shown.get().kind) {
             system::round_glass(&self.view, now);
-        } else {
-            system::round_blur(&self.view, before, now);
+            return true;
         }
+        rounding::cut_simple_corners(&layer_of(&self.view), before, now);
+        !now.takes_an_outline()
     }
 }
 
@@ -83,15 +84,11 @@ fn channels(Rgba(color): Rgba) -> [f64; 4] {
 
 #[cfg(target_os = "ios")]
 mod system {
-    use aratu_scene::Corners;
     use objc2::rc::Allocated;
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{class, msg_send};
 
-    use super::{
-        MainThreadMarker, Material, MaterialKind, Retained, Rgba, Rounding, View, layer_of,
-    };
-    use crate::boxes::{clamp_radius, set_rounding};
+    use super::{MainThreadMarker, Material, MaterialKind, Retained, Rgba, Rounding, View};
 
     fn glass_class() -> Option<&'static AnyClass> {
         AnyClass::get(c"UIGlassEffect")
@@ -165,18 +162,9 @@ mod system {
         ) else {
             return;
         };
-        let side = clamp_radius(now.radius, now.of);
-        let of = |corner: Corners| {
-            let is_round = now.corners.contains(corner);
-            is_round.then(|| fixed_radius(radius, side))
-        };
-        let radii = [
-            Corners::TOP_LEFT,
-            Corners::TOP_RIGHT,
-            Corners::BOTTOM_LEFT,
-            Corners::BOTTOM_RIGHT,
-        ];
-        let [top_left, top_right, bottom_left, bottom_right] = radii.map(of);
+        let [top_left, top_right, bottom_left, bottom_right] = now
+            .radii()
+            .map(|side| (side > 0.0).then(|| fixed_radius(radius, side.into())));
         // SAFETY: the class was found, and has this constructor, and views have the setter with it.
         unsafe {
             let look: Retained<AnyObject> = msg_send![
@@ -189,12 +177,6 @@ mod system {
             let _: () = msg_send![view, setCornerConfiguration: &*look];
         }
     }
-
-    pub(super) fn round_blur(view: &View, before: Rounding, now: Rounding) {
-        let layer = layer_of(view);
-        set_rounding(&layer, before, now);
-        layer.setMasksToBounds(now.radius > 0.0);
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -203,10 +185,7 @@ mod system {
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2::{Message, class, msg_send};
 
-    use super::{
-        MainThreadMarker, Material, MaterialKind, Retained, Rgba, Rounding, View, layer_of,
-    };
-    use crate::boxes::{clamp_radius, set_rounding};
+    use super::{MainThreadMarker, Material, MaterialKind, Retained, Rgba, Rounding, View};
 
     // Blurs what is in the window, and not what is behind it.
     const WITHIN_WINDOW: isize = 1;
@@ -269,14 +248,8 @@ mod system {
     }
 
     pub(super) fn round_glass(view: &View, now: Rounding) {
-        let radius = clamp_radius(now.radius, now.of);
+        let radius = f64::from(now.largest());
         // SAFETY: the view is an `NSGlassEffectView`, which has it.
         let _: () = unsafe { msg_send![view, setCornerRadius: radius] };
-    }
-
-    pub(super) fn round_blur(view: &View, before: Rounding, now: Rounding) {
-        let layer = layer_of(view);
-        set_rounding(&layer, before, now);
-        layer.setMasksToBounds(now.radius > 0.0);
     }
 }

@@ -1,5 +1,6 @@
 //! Draws a scene with the processor, from its changes, as the backends draw it with a GPU (ADR-0077).
 
+mod arcs;
 mod bands;
 mod blend;
 mod boxes;

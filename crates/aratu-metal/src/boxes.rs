@@ -2,14 +2,18 @@
 
 use std::collections::HashMap;
 
-use aratu_scene::{Corners, QuadKind, QuadStyle, Rect, Rgba};
+use aratu_scene::{QuadKind, QuadStyle, Rect, Rgba};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{CGColor, CGMutablePath, CGPath};
+use objc2_core_foundation::{CFRetained, CFType, CGPoint, CGSize};
+use objc2_core_graphics::{CGColor, CGPath};
 use objc2_foundation::NSArray;
-use objc2_quartz_core::{CACornerMask, CAGradientLayer, CALayer, kCACornerCurveCircular};
+use objc2_quartz_core::{CAGradientLayer, CALayer, CAShapeLayer, kCAFillRuleEvenOdd};
 
+use crate::rounding::{
+    self, Rounding, animate_corners, mask_with_outline, outline, outline_inside, ring,
+    set_corner_radius,
+};
 use crate::tracks::{self, Timing};
 
 const MAX_COLORS: usize = 1024;
@@ -34,47 +38,193 @@ impl ColorCache {
     }
 }
 
-pub(crate) fn clamp_radius(radius: f32, rect: Rect) -> f64 {
-    f64::from(radius.min(rect.w.min(rect.h) * 0.5))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    Fill,
+    Outline,
+    Gradient { is_masked: bool },
+    Shadow,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Rounding {
-    pub(crate) radius: f32,
-    pub(crate) corners: Corners,
-    pub(crate) of: Rect,
-}
-
-// A new layer has square corners. Circles, as the other backends draw them: the default of the
-// system changed in iOS 27.
-pub(crate) fn set_rounding(node: &CALayer, before: Rounding, now: Rounding) {
-    let radius = clamp_radius(now.radius, now.of);
-    if clamp_radius(before.radius, before.of) != radius {
-        node.setCornerRadius(radius);
+impl Way {
+    fn of(style: &QuadStyle, round: Rounding) -> Self {
+        let is_outlined = round.takes_an_outline();
+        match style.kind() {
+            QuadKind::Shadow { .. } => Self::Shadow,
+            QuadKind::Gradient { .. } => Self::Gradient {
+                is_masked: is_outlined,
+            },
+            QuadKind::Box if is_outlined => Self::Outline,
+            QuadKind::Box => Self::Fill,
+        }
     }
-    if before.radius <= 0.0 && now.radius > 0.0 {
+
+    fn leave(self, node: &CALayer) {
+        match self {
+            Self::Fill => {
+                node.setBackgroundColor(None);
+                node.setBorderWidth(0.0);
+            }
+            Self::Outline => {
+                for shape in shapes_in(node) {
+                    shape.removeFromSuperlayer();
+                }
+            }
+            Self::Gradient { .. } => {
+                rounding::set_mask(node, None);
+                if let Some(node) = node.downcast_ref::<CAGradientLayer>() {
+                    // SAFETY: a gradient with no colors is a plain layer.
+                    unsafe { node.setColors(None) };
+                }
+            }
+            Self::Shadow => {
+                node.setShadowOpacity(0.0);
+                node.setShadowPath(None);
+            }
+        }
+    }
+}
+
+pub(crate) struct Paints<'a> {
+    pub(crate) colors: &'a mut ColorCache,
+    pub(crate) scale: f32,
+}
+
+pub(crate) fn show(
+    node: &CALayer,
+    was: Option<(QuadStyle, Rect)>,
+    (style, rect): (&QuadStyle, Rect),
+    paints: &mut Paints<'_>,
+) {
+    let (before, of) = was.unwrap_or_default();
+    let [was_round, is_round] =
+        [(before.radii(), of), (style.radii(), rect)].map(|(radii, of)| Rounding::new(radii, of));
+    let (was_made, is_made) = (Way::of(&before, was_round), Way::of(style, is_round));
+    let is_new = was_made != is_made;
+    if is_new {
+        was_made.leave(node);
+    }
+    set_corner_radius(node, was_round, is_round);
+    let is_same_style = !is_new && before == *style;
+    match is_made {
+        Way::Fill if is_same_style => {}
+        Way::Fill => show_fill(node, (!is_new).then_some(before), style, paints.colors),
+        Way::Outline => show_outline(node, (style, rect), is_round, is_new, paints),
+        Way::Gradient { is_masked } => {
+            if !is_same_style {
+                set_gradient_colors(node, style, paints.colors);
+            }
+            if let QuadKind::Gradient { radians } = style.kind() {
+                set_gradient_ends(node, radians, rect);
+            }
+            if is_masked {
+                mask_with_outline(node, is_round, rect, paints.scale);
+            }
+        }
+        Way::Shadow => {
+            if !is_same_style {
+                set_shadow(node, style, paints.colors);
+            }
+            node.setShadowPath(Some(&outline(is_round.radii(), rect)));
+        }
+    }
+}
+
+fn show_fill(
+    node: &CALayer,
+    before: Option<QuadStyle>,
+    style: &QuadStyle,
+    colors: &mut ColorCache,
+) {
+    if before.is_none_or(|before| before.fill != style.fill) {
+        node.setBackgroundColor(Some(colors.get(style.fill)));
+    }
+    let width = style.border_width();
+    if before.is_none_or(|before| before.border_width() != width) {
+        node.setBorderWidth(f64::from(width));
+    }
+    let had_line = before.is_some_and(|before| {
+        before.border_width() > 0.0 && before.border_color == style.border_color
+    });
+    if width > 0.0 && !had_line {
+        node.setBorderColor(Some(colors.get(style.border_color)));
+    }
+}
+
+fn shapes_in(node: &CALayer) -> Vec<Retained<CAShapeLayer>> {
+    // SAFETY: the layers are only read here, on the thread that has them.
+    let inside = unsafe { node.sublayers() };
+    let inside = inside.into_iter().flat_map(|inside| inside.to_vec());
+    let shapes = inside.filter_map(|layer| layer.downcast::<CAShapeLayer>().ok());
+    shapes.collect()
+}
+
+// Under a line that hides it, the fill ends in the middle, and does not show past the edge.
+fn fill_path(style: &QuadStyle, radii: [f32; 4], of: Rect) -> CFRetained<CGPath> {
+    let is_hidden = style.border_color.0[3] == u8::MAX;
+    let inset = if is_hidden {
+        style.border_width() / 2.0
+    } else {
+        0.0
+    };
+    outline_inside(radii, of, inset)
+}
+
+fn show_outline(
+    node: &CALayer,
+    (style, rect): (&QuadStyle, Rect),
+    round: Rounding,
+    is_new: bool,
+    Paints { colors, scale }: &mut Paints<'_>,
+) {
+    if is_new {
+        for _ in 0..2 {
+            node.addSublayer(&rounding::shape(*scale));
+        }
+    }
+    let shapes = shapes_in(node);
+    let [fill, line] = &shapes[..] else {
+        return;
+    };
+    let width = style.border_width();
+    fill.setFillColor(Some(colors.get(style.fill)));
+    fill.setPath(Some(&fill_path(style, round.radii(), rect)));
+    line.setHidden(width <= 0.0);
+    if width > 0.0 {
         // SAFETY: a constant string of QuartzCore.
-        node.setCornerCurve(unsafe { kCACornerCurveCircular });
-    }
-    if before.corners != now.corners {
-        node.setMaskedCorners(CACornerMask(usize::from(now.corners.bits())));
-    }
-}
-
-pub(crate) fn update_radius(node: &CALayer, radius: f32, before: Rect, now: Rect) {
-    let now = clamp_radius(radius, now);
-    if clamp_radius(radius, before) != now {
-        node.setCornerRadius(now);
+        line.setFillRule(unsafe { kCAFillRuleEvenOdd });
+        line.setFillColor(Some(colors.get(style.border_color)));
+        line.setPath(Some(&ring(round.radii(), rect, width)));
     }
 }
 
-pub(crate) fn update_size(node: &CALayer, style: &QuadStyle, before: Rect, now: Rect) {
-    update_radius(node, style.corner_radius(), before, now);
-    match style.kind() {
-        QuadKind::Box => {}
-        QuadKind::Gradient { radians } => set_gradient_ends(node, radians, now),
-        QuadKind::Shadow { .. } => set_shadow_path(node, style, now),
+fn set_gradient_colors(node: &CALayer, style: &QuadStyle, colors: &mut ColorCache) {
+    let ends = [style.fill, style.border_color].map(|color| {
+        let color: CFRetained<CGColor> = colors.get(color).into();
+        color
+    });
+    let ends = ends.each_ref().map(|color| {
+        let color: &CFType = color;
+        let color: &AnyObject = color.as_ref();
+        color
+    });
+    if let Some(node) = node.downcast_ref::<CAGradientLayer>() {
+        // SAFETY: the colors of a gradient are an array of `CGColor`s.
+        unsafe { node.setColors(Some(&NSArray::from_slice(&ends))) };
     }
+}
+
+fn set_shadow(node: &CALayer, style: &QuadStyle, colors: &mut ColorCache) {
+    let QuadKind::Shadow { blur } = style.kind() else {
+        return;
+    };
+    node.setShadowColor(Some(colors.get(style.fill)));
+    node.setShadowOpacity(1.0);
+    node.setShadowOffset(CGSize {
+        width: 0.0,
+        height: 0.0,
+    });
+    node.setShadowRadius(f64::from(blur) / 2.0);
 }
 
 pub(crate) fn animate_size(
@@ -84,94 +234,28 @@ pub(crate) fn animate_size(
     sizes: &[Rect],
     timing: Timing,
 ) {
-    let radius = style.corner_radius();
+    let radii = style.radii();
+    let edge = |of: Rect| outline(radii.within([of.w, of.h]), of);
     if style.is_shadow() {
-        let edge = |rect| outline(radius, style.rounded(), rect);
         return tracks::play_shadows(node, sizes, edge, timing);
     }
-    animate_radius(node, radius, sizes, timing);
+    if let [fill, line] = &shapes_in(node)[..] {
+        let width = style.border_width();
+        let between = |of: Rect| ring(radii.within([of.w, of.h]), of, width);
+        let inside = |of: Rect| fill_path(style, radii.within([of.w, of.h]), of);
+        tracks::play_outlines(fill, sizes, inside, timing);
+        return tracks::play_outlines(line, sizes, between, timing);
+    }
+    animate_corners(node, radii, sizes, timing);
 }
 
-pub(crate) fn animate_radius(node: &CALayer, radius: f32, sizes: &[Rect], timing: Timing) {
-    let radii: Vec<f64> = sizes
-        .iter()
-        .map(|size| clamp_radius(radius, *size))
-        .collect();
-    tracks::play_radii(node, &radii, timing);
-}
-
-pub(crate) fn apply_style(
-    node: &CALayer,
-    was: Option<QuadStyle>,
-    style: &QuadStyle,
-    rect: Rect,
-    colors: &mut ColorCache,
-) {
-    let before = was.unwrap_or_default();
-    let [was_round, is_round] = [&before, style].map(|style| Rounding {
-        radius: style.corner_radius(),
-        corners: style.rounded(),
-        of: rect,
-    });
-    set_rounding(node, was_round, is_round);
-    let kind = style.kind();
-    if before.is_shadow() && !style.is_shadow() {
-        node.setShadowOpacity(0.0);
-        node.setShadowPath(None);
+pub(crate) fn stop_sizes(node: &CALayer) {
+    tracks::stop_sizes(node);
+    if let Some(mask) = node.mask() {
+        tracks::stop_sizes(&mask);
     }
-    if matches!(before.kind(), QuadKind::Gradient { .. })
-        && !matches!(kind, QuadKind::Gradient { .. })
-        && let Some(node) = node.downcast_ref::<CAGradientLayer>()
-    {
-        // SAFETY: a gradient with no colors is a plain layer.
-        unsafe { node.setColors(None) };
-    }
-    match kind {
-        QuadKind::Box => {
-            let was_box = matches!(before.kind(), QuadKind::Box);
-            if !was_box || before.fill != style.fill {
-                node.setBackgroundColor(Some(colors.get(style.fill)));
-            }
-            let width = style.border_width();
-            if !was_box || before.border_width() != width {
-                node.setBorderWidth(f64::from(width));
-            }
-            let has_line = width > 0.0;
-            let had_line = was_box && before.border_width() > 0.0;
-            if has_line && !(had_line && before.border_color == style.border_color) {
-                node.setBorderColor(Some(colors.get(style.border_color)));
-            }
-        }
-        QuadKind::Gradient { radians } => {
-            node.setBackgroundColor(None);
-            node.setBorderWidth(0.0);
-            let ends = [style.fill, style.border_color].map(|color| {
-                let color: CFRetained<CGColor> = colors.get(color).into();
-                color
-            });
-            let ends = ends.each_ref().map(|color| {
-                let color: &CFType = color;
-                let color: &AnyObject = color.as_ref();
-                color
-            });
-            if let Some(node) = node.downcast_ref::<CAGradientLayer>() {
-                // SAFETY: the colors of a gradient are an array of `CGColor`s.
-                unsafe { node.setColors(Some(&NSArray::from_slice(&ends))) };
-            }
-            set_gradient_ends(node, radians, rect);
-        }
-        QuadKind::Shadow { blur } => {
-            node.setBackgroundColor(None);
-            node.setBorderWidth(0.0);
-            node.setShadowColor(Some(colors.get(style.fill)));
-            node.setShadowOpacity(1.0);
-            node.setShadowOffset(CGSize {
-                width: 0.0,
-                height: 0.0,
-            });
-            node.setShadowRadius(f64::from(blur) / 2.0);
-            set_shadow_path(node, style, rect);
-        }
+    for shape in shapes_in(node) {
+        tracks::stop_sizes(&shape);
     }
 }
 
@@ -203,54 +287,6 @@ fn set_gradient_ends(node: &CALayer, radians: f32, rect: Rect) {
         node.setStartPoint(start);
         node.setEndPoint(end);
     }
-}
-
-fn set_shadow_path(node: &CALayer, style: &QuadStyle, rect: Rect) {
-    let path = outline(style.corner_radius(), style.rounded(), rect);
-    node.setShadowPath(Some(&path));
-}
-
-fn outline(radius: f32, rounded: Corners, rect: Rect) -> CFRetained<CGPath> {
-    let (width, height) = (f64::from(rect.w), f64::from(rect.h));
-    let radius = clamp_radius(radius, rect);
-    if radius == 0.0 {
-        let whole = CGRect {
-            origin: CGPoint { x: 0.0, y: 0.0 },
-            size: CGSize { width, height },
-        };
-        // SAFETY: a null transform is allowed.
-        return unsafe { CGPath::with_rect(whole, std::ptr::null()) };
-    }
-    let path = CGMutablePath::new();
-    let corners = [
-        (Corners::TOP_RIGHT, [width, 0.0], [width, height]),
-        (Corners::BOTTOM_RIGHT, [width, height], [0.0, height]),
-        (Corners::BOTTOM_LEFT, [0.0, height], [0.0, 0.0]),
-        (Corners::TOP_LEFT, [0.0, 0.0], [width, 0.0]),
-    ];
-    // SAFETY: null transforms are allowed, and every corner starts from a current point.
-    unsafe {
-        CGMutablePath::move_to_point(Some(&path), std::ptr::null(), width / 2.0, 0.0);
-        for (corner, [x, y], [next_x, next_y]) in corners {
-            let radius = if rounded.contains(corner) {
-                radius
-            } else {
-                0.0
-            };
-            CGMutablePath::add_arc_to_point(
-                Some(&path),
-                std::ptr::null(),
-                x,
-                y,
-                next_x,
-                next_y,
-                radius,
-            );
-        }
-    }
-    CGMutablePath::close_subpath(Some(&path));
-    let path: &CGPath = &path;
-    path.into()
 }
 
 #[cfg(test)]

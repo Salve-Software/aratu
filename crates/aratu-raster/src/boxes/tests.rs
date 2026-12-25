@@ -1,6 +1,6 @@
 //! The quick ways to paint a box, against the color of each of its pixels.
 
-use aratu_scene::{Placement, Transform};
+use aratu_scene::{Corners, Placement, Radii, Transform};
 
 use super::*;
 use crate::canvas::{Bitmap, Surface};
@@ -8,6 +8,12 @@ use crate::canvas::{Bitmap, Surface};
 const WIDTH: u32 = 90;
 const HEIGHT: u32 = 70;
 const OPACITIES: [f32; 3] = [1.0, 1.0, 0.6];
+const CORNERS: [Corners; 4] = [
+    Corners::TOP_LEFT,
+    Corners::BOTTOM_RIGHT,
+    Corners::BOTTOM,
+    Corners::RIGHT,
+];
 
 struct Random(u32);
 
@@ -41,8 +47,11 @@ impl Random {
             _ => QuadStyle::shadow(color, 1.0 + self.below(9) as f32),
         };
         let corners = self.pick(&[Corners::ALL, Corners::ALL, Corners::TOP, Corners::LEFT]);
-        let radius = self.pick(&[0.0, 0.0, 3.0, 7.5, 40.0]);
-        style.radius(radius).corners(corners)
+        let radii = Radii::all(self.pick(&[0.0, 0.0, 3.0, 7.5, 40.0])).only(corners);
+        style.with_radii(match self.below(3) {
+            0 => radii.with(self.pick(&CORNERS), self.pick(&[0.0, 5.0, 16.5, 60.0])),
+            _ => radii,
+        })
     }
 
     fn mapping(&mut self) -> Mapping {

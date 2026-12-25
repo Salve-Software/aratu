@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use aratu_image::{Coverage, Decoder, Fit, Form, Frame, Made, Request, Size, Source};
 use aratu_net::{RequestHandle, Response};
-use aratu_scene::{Corners, Image, ImageId, Rect, Scene};
+use aratu_scene::{Image, ImageId, Radii, Rect, Scene};
 use aratu_shell::Waker;
 use aratu_text::Weight;
 use rustc_hash::FxHashMap;
@@ -97,17 +97,12 @@ impl Texels {
 }
 
 impl ImageKey {
-    pub(super) fn new(
-        shown: &ShownImage,
-        frame: Rect,
-        (radius, corners): (f32, Corners),
-        scale: f32,
-    ) -> Self {
+    pub(super) fn new(shown: &ShownImage, frame: Rect, radii: Radii, scale: f32) -> Self {
         let source = &shown.source;
         let form = if shown.is_shape() {
             let room = [frame.w * scale, frame.h * scale];
             let frame = Frame::new(room, shown.fit);
-            Form::Coverage(frame.rounded(radius * scale, corners))
+            Form::Coverage(frame.rounded(radii.map(|radius| radius * scale)))
         } else {
             Form::Colors(size_of(source, shown.fit, frame, scale))
         };

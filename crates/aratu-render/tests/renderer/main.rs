@@ -10,7 +10,8 @@ use aratu_render::{
 };
 use aratu_scene::{
     Atlas, AtlasChange, Clip, Corners, GlyphStyle, Image, ImageId, ImageStyle, Layer, LayerId,
-    PictureId, PictureRun, Placement, QuadStyle, Rect, Rgba, Scene, Store, TexelRegion, Transform,
+    PictureId, PictureRun, Placement, QuadStyle, Radii, Rect, Rgba, Scene, Store, TexelRegion,
+    Transform,
 };
 
 use fake::{Fake, LATE, Thing, changed_layer};
@@ -215,7 +216,7 @@ impl Screen {
                 self.scene.images.remove(gone);
                 for (layer, picture) in &self.pictures {
                     let pictures = &mut self.scene[*layer].pictures;
-                    let shows = pictures.style(*picture).map(|style| style.image);
+                    let shows = pictures.style(*picture).map(|style| style.image());
                     if shows == Some(gone.slot()) {
                         pictures.remove(*picture);
                     }
@@ -257,7 +258,10 @@ impl Screen {
                 let cut = self.random.below(4) as f32 / 4.0;
                 let clip = Rect::new(0.0, 0.0, SIDE, SIDE - 1.0 + cut);
                 let radius = [0.0, RADIUS][self.random.below(2)];
-                self.scene[layer].set_clip(Some(Clip::rounded(clip, radius, Corners::TOP)));
+                self.scene[layer].set_clip(Some(Clip::rounded(
+                    clip,
+                    Radii::all(radius).only(Corners::TOP),
+                )));
                 self.scene[layer].set_opacity(0.25 + self.random.below(3) as f32 / 4.0);
             }
         }

@@ -95,7 +95,7 @@ impl Pen<'_> {
         });
         let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
         for (rect, style) in pictures.filter(|(rect, _)| paints_in(rect, &sight)) {
-            if let Some(image) = self.images.image(style.image) {
+            if let Some(image) = self.images.image(style.image()) {
                 let texels = (&*image.pixels(), [image.width(), image.height()]);
                 if let Some(picture) = Picture::new(*rect, style, mapping, texels) {
                     picture.paint(&mut self.canvas, &clip, mapping);

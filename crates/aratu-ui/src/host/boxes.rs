@@ -77,12 +77,14 @@ pub(super) fn gradient_style(gradient: Gradient) -> QuadStyle {
 }
 
 fn shadow_style(shadow: Shadow, of: &QuadStyle) -> QuadStyle {
-    let radius = match of.corner_radius() {
-        0.0 => 0.0,
-        radius => (radius + shadow.spread).max(0.0),
+    let wider = |radius: f32| {
+        if radius > 0.0 {
+            (radius + shadow.spread).max(0.0)
+        } else {
+            0.0
+        }
     };
-    let style = QuadStyle::shadow(shadow.color, shadow.blur);
-    style.radius(radius).corners(of.rounded())
+    QuadStyle::shadow(shadow.color, shadow.blur).with_radii(of.radii().map(wider))
 }
 
 fn shadow_rect(shadow: Shadow, rect: Rect) -> Rect {
@@ -128,8 +130,8 @@ impl BoxLook {
         let (width, border) = std::mem::replace(&mut element.border, nothing);
         let has_box = is_hit || gradient.is_some() || fill.is_some() || width > 0.0;
         let (border, borders) = border.split(Rgba::TRANSPARENT);
-        let (radius, corners) = element.rounding;
-        let round = |style: QuadStyle| style.radius(radius).corners(corners);
+        let radii = element.radii;
+        let round = |style: QuadStyle| style.with_radii(radii);
         let line = QuadStyle::fill(Rgba::TRANSPARENT).border(width, border);
         let has_line = gradient.is_some() && width > 0.0;
         let (style, gradients, fills) = if let Some(gradient) = gradient {
@@ -440,7 +442,7 @@ impl Host {
     pub(super) fn set_gradient(&mut self, node: usize, gradient: Gradient) {
         let style = &mut self.boxes.styles[node];
         let next = gradient_style(gradient);
-        let next = next.radius(style.corner_radius()).corners(style.rounded());
+        let next = next.with_radii(style.radii());
         if *style != next {
             *style = next;
             self.boxes.changed_styles.push(node);

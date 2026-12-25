@@ -22,7 +22,7 @@ struct ImageSurface {
 
 impl ImageSurfaces {
     pub(super) fn show(&mut self, node: &CALayer, style: &ImageStyle, images: &Images) {
-        let surface = self.surface(style.image, images);
+        let surface = self.surface(style.image(), images);
         let contents = surface.map(|surface| &*surface.contents);
         // SAFETY: the contents are a surface or an image, which a layer accepts, or nothing.
         unsafe { node.setContents(contents) };
@@ -50,7 +50,7 @@ impl ImageSurfaces {
     }
 
     fn part_in(&self, style: &ImageStyle, drawn: Rect, stretch: [f32; 2]) -> Option<CGRect> {
-        let size = self.0.get(style.image as usize)?.as_ref()?.size;
+        let size = self.0.get(style.image() as usize)?.as_ref()?.size;
         let source = style.source_in([drawn.w, drawn.h], stretch, size);
         let [x, y, width, height] = source.map(f64::from);
         let [across, down] = size.map(f64::from);

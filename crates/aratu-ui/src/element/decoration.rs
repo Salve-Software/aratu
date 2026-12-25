@@ -69,13 +69,13 @@ impl Element {
     }
 
     pub fn radius(mut self, radius: f32) -> Self {
-        self.rounding.0 = radius;
+        self.radii = self.radii.radius(radius);
         self
     }
 
     /// Sets which corners `radius` rounds.
     pub fn corners(mut self, corners: Corners) -> Self {
-        self.rounding.1 = corners;
+        self.radii = self.radii.only(corners);
         self
     }
 
