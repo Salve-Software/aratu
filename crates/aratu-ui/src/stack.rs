@@ -254,10 +254,10 @@ impl<T: 'static> Stack<T> {
         }
         let (above, below) = (top as f32, (top - 1) as f32);
         match step {
-            BackPreview::Began => {
+            BackPreview::Began(_) => {
                 self.grab();
             }
-            BackPreview::Moved(progress) => {
+            BackPreview::Moved { progress, .. } => {
                 let from = self.grab();
                 self.position.set((from - progress).clamp(below, above));
             }

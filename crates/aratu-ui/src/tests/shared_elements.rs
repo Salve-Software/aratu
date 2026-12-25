@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use aratu_scene::{Layer, Rect, Scene};
-use aratu_shell::BackPreview;
+use aratu_shell::{BackEdge, BackPreview};
 
 use crate::back::preview;
 use crate::host::{baking, flush, testing};
@@ -316,8 +316,11 @@ fn an_element_goes_between_two_screens_as_far_as_the_finger_goes() {
     settle(&mut scene);
     assert_eq!(mark(&scene), LARGE, "it was let go");
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.75));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(BackPreview::Moved {
+        progress: 0.75,
+        by: 0.0,
+    });
     flush(&mut scene);
     assert!(is_near(mark(&scene), between(SMALL, LARGE, 0.25)));
     assert!(nav.pop());

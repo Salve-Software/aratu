@@ -4,6 +4,7 @@ use aratu_android::{AccessAction as NativeAction, Event};
 use aratu_scene::Rgba;
 
 use super::Runner;
+use super::back_swipe::back_edge;
 use crate::access_ids::AccessIds;
 use crate::back_swipe::BackTarget;
 use crate::{AccessAction, App, BackPreview, EditState, Input, Key, Modifiers};
@@ -65,17 +66,20 @@ impl<A: App> Runner<A> {
                 self.mirror.menu_closed();
                 Some(Input::MenuClosed)
             }
-            Event::BackStarted => {
+            Event::BackStarted { edge, y } => {
                 self.start_back_swipe(BackTarget::Screen);
-                Some(Input::BackPreview(BackPreview::Began))
+                if let Some(swipe) = &mut self.back_swipe {
+                    swipe.began_at(y);
+                }
+                Some(Input::BackPreview(BackPreview::Began(back_edge(edge))))
             }
             Event::KeyboardBackStarted => {
                 self.start_back_swipe(BackTarget::Keyboard);
                 None
             }
-            Event::BackProgressed(progress) => {
+            Event::BackProgressed { progress, y } => {
                 if let Some(swipe) = &mut self.back_swipe {
-                    swipe.told(progress);
+                    swipe.told(progress, y);
                 }
                 self.show_back_progress();
                 None

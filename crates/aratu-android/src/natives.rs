@@ -50,7 +50,7 @@ const NATIVES: [NativeMethod; 21] = [
         static fn menu_closed(),
     },
     native_method! {
-        static fn back_started(),
+        static fn back_started(edge: jint, y: jfloat),
     },
     native_method! {
         static fn keyboard_back_started(),
@@ -59,7 +59,7 @@ const NATIVES: [NativeMethod; 21] = [
         static fn keyboard_back_ended(),
     },
     native_method! {
-        static fn back_progressed(progress: jfloat),
+        static fn back_progressed(progress: jfloat, y: jfloat),
     },
     native_method! {
         static fn back_cancelled(),
@@ -195,8 +195,13 @@ fn menu_closed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::e
     Ok(())
 }
 
-fn back_started<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    events::push(Event::BackStarted);
+fn back_started<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    edge: jint,
+    y: jfloat,
+) -> jni::errors::Result<()> {
+    events::push(Event::BackStarted { edge, y });
     Ok(())
 }
 
@@ -220,8 +225,9 @@ fn back_progressed<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
     progress: jfloat,
+    y: jfloat,
 ) -> jni::errors::Result<()> {
-    events::push(Event::BackProgressed(progress));
+    events::push(Event::BackProgressed { progress, y });
     Ok(())
 }
 

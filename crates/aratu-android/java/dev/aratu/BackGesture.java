@@ -64,7 +64,7 @@ final class BackGesture {
 
         @Override
         public void onBackProgressed(BackEvent event) {
-            Native.backProgressed(event.getProgress());
+            Native.backProgressed(event.getProgress(), event.getTouchY());
         }
 
         @Override
@@ -83,12 +83,12 @@ final class BackGesture {
     private static final class PreviewCallback implements OnBackAnimationCallback {
         @Override
         public void onBackStarted(BackEvent event) {
-            Native.backStarted();
+            Native.backStarted(event.getSwipeEdge(), event.getTouchY());
         }
 
         @Override
         public void onBackProgressed(BackEvent event) {
-            Native.backProgressed(event.getProgress());
+            Native.backProgressed(event.getProgress(), event.getTouchY());
         }
 
         @Override

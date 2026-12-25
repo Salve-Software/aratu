@@ -19,13 +19,13 @@ final class Native {
 
     static native void menuClosed();
 
-    static native void backStarted();
+    static native void backStarted(int edge, float y);
 
     static native void keyboardBackStarted();
 
     static native void keyboardBackEnded();
 
-    static native void backProgressed(float progress);
+    static native void backProgressed(float progress, float y);
 
     static native void backCancelled();
 

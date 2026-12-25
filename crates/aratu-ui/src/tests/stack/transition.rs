@@ -1,9 +1,9 @@
 //! Screens that change in another way than sliding.
 
 use aratu_scene::Scene;
-use aratu_shell::BackPreview;
+use aratu_shell::{BackEdge, BackPreview};
 
-use super::{COLORS, WIDTH, flush, screen, settle, start};
+use super::{COLORS, WIDTH, flush, moved, screen, settle, start};
 use crate::back::{go_back, preview};
 use crate::host::{baking, testing};
 use crate::{
@@ -196,8 +196,8 @@ fn a_finger_moves_a_timed_change_as_far_as_it_goes() {
     settle(&mut scene);
     assert_eq!((nav.depth(), looks(&scene)), (2, vec![look(1, 1.0)]));
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.4));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(moved(0.4));
     flush(&mut scene);
     assert_looks(&scene, &[look(0, 1.0), look(1, 0.6)]);
     preview(BackPreview::Cancelled);
@@ -211,8 +211,8 @@ fn a_finger_moves_a_timed_change_as_far_as_it_goes() {
     settle(&mut scene);
     assert_eq!((nav.depth(), looks(&scene)), (2, vec![look(1, 1.0)]));
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.5));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(moved(0.5));
     assert!(go_back());
     settle(&mut scene);
     assert_eq!((nav.depth(), looks(&scene)), (1, vec![look(0, 1.0)]));
@@ -283,15 +283,15 @@ fn a_stack_may_wait_for_the_end_of_the_systems_gesture() {
     nav.push(1);
     settle(&mut scene);
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.8));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(moved(0.8));
     flush(&mut scene);
     assert_looks(&scene, &[look(1, 1.0)]);
     preview(BackPreview::Cancelled);
     assert!(!animation::needs_frames());
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.8));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(moved(0.8));
     assert!(go_back());
     pass(&mut scene, 200.0);
     assert_looks(&scene, &[look(1, left(200.0)), look(0, entered(200.0))]);

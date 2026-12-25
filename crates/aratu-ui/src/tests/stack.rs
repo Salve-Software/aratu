@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_scene::Scene;
-use aratu_shell::BackPreview;
+use aratu_shell::{BackEdge, BackPreview};
 
 use crate::back::{can_go_back, go_back, preview};
 use crate::host::{access, flush, gestures};
@@ -42,6 +42,10 @@ fn shown(scene: &Scene) -> Vec<(usize, f32)> {
 
 fn screen(color: usize) -> Element {
     column().fill().background(COLORS[color])
+}
+
+fn moved(progress: f32) -> BackPreview {
+    BackPreview::Moved { progress, by: 0.0 }
 }
 
 fn flush(scene: &mut Scene) -> usize {
@@ -197,8 +201,8 @@ fn the_systems_back_gesture_slides_the_screen_as_far_as_it_went() {
     nav.push(1);
     settle(&mut scene);
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.25));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(moved(0.25));
     flush(&mut scene);
     assert_eq!(
         shown(&scene),
@@ -213,8 +217,8 @@ fn the_systems_back_gesture_slides_the_screen_as_far_as_it_went() {
         "back where it was"
     );
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.6));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(moved(0.6));
     flush(&mut scene);
     assert_eq!(shown(&scene), [(0, -48.0), (1, 240.0)], "more than half");
     assert!(go_back());
@@ -222,8 +226,8 @@ fn the_systems_back_gesture_slides_the_screen_as_far_as_it_went() {
     settle(&mut scene);
     assert_eq!(shown(&scene), [(0, 0.0)], "gone the rest of the way");
 
-    preview(BackPreview::Began);
-    preview(BackPreview::Moved(0.5));
+    preview(BackPreview::Began(Some(BackEdge::Left)));
+    preview(moved(0.5));
     flush(&mut scene);
     assert_eq!(shown(&scene), [(0, 0.0)], "nothing below the first screen");
 }

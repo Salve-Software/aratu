@@ -53,7 +53,8 @@ pub use aratu_android::AndroidApp;
 pub use aratu_fonts::FontFamily;
 pub use haptic::{Haptic, haptic};
 pub use input::{
-    BackPreview, EditState, Input, Key, Keyboard, Modifiers, Pointer, TextInput, TracePoint,
+    BackEdge, BackPreview, EditState, Input, Key, Keyboard, Modifiers, Pointer, TextInput,
+    TracePoint,
 };
 pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};

@@ -44,11 +44,19 @@ pub struct Modifiers {
     pub command: bool,
 }
 
-/// The progress of the system's back gesture, from 0 to 1.
+/// The side of the screen from which the system's back gesture came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackEdge {
+    Left,
+    Right,
+}
+
+/// The system's back gesture before it ends: its progress, from 0 to 1, and how far down the finger
+/// went, in points. One that a button began has no edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BackPreview {
-    Began,
-    Moved(f32),
+    Began(Option<BackEdge>),
+    Moved { progress: f32, by: f32 },
     Cancelled,
 }
 
