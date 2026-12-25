@@ -9,7 +9,7 @@ use crate::{
     section_list, show, signal, span, text, text_area, variable_list,
 };
 
-pub(super) const SCROLLERS: usize = 12;
+pub(super) const SCROLLERS: usize = 14;
 
 const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 0, 0),
@@ -362,6 +362,25 @@ fn table(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
         .position_across(across)
 }
 
+fn columns(page: Signal<Page>, [across, down]: [Signal<f64>; 2]) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let one = move |index: Signal<usize>| {
+        let cells = (0..5).map(move |cell| {
+            let said = text(move || format!("{cell} in {}", entry(index.get())));
+            said.font_size(9.0).height(25.0).shrink(0.0)
+        });
+        column()
+            .background(move || COLORS[entry(index.get()) as usize % 4])
+            .children(cells)
+    };
+    list(move || page.with(|page| page.entries.len()), 45.0, one)
+        .horizontal()
+        .both_ways()
+        .height(60.0)
+        .position(across)
+        .position_across(down)
+}
+
 fn viewer(page: Signal<Page>) -> Element {
     let viewed = move || page.with(|page| page.viewed.unwrap_or(0));
     let content = move || {
@@ -454,7 +473,12 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
                 .child(map(page, [scrolled[6], scrolled[7]]).flex(1.0))
                 .child(board(page, [scrolled[10], scrolled[11]]).flex(1.0)),
         )
-        .child(table(page, [scrolled[8], scrolled[9]]))
+        .child(
+            row()
+                .shrink(0.0)
+                .child(table(page, [scrolled[8], scrolled[9]]).flex(1.0))
+                .child(columns(page, [scrolled[12], scrolled[13]]).flex(1.0)),
+        )
         .child(column().shrink(0.0).each(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             |shape| *shape,

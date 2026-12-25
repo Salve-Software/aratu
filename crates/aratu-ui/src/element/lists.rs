@@ -248,7 +248,6 @@ impl Element {
         let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
         if let Some(scroll) = scroll {
             scroll.axis = Axis::Horizontal;
-            scroll.goes_both_ways &= scroll.rows.is_none();
             let scrolls = if scroll.goes_both_ways {
                 Scrolls::BothWays
             } else {
@@ -261,11 +260,10 @@ impl Element {
     }
 
     /// Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall
-    /// as the tallest if it is `horizontal`. It does nothing on a horizontal list.
+    /// as the tallest if it is `horizontal`.
     pub fn both_ways(mut self) -> Self {
         let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
-        let may = |scroll: &ScrollSpec| scroll.axis == Axis::Vertical || scroll.rows.is_none();
-        if let Some(scroll) = scroll.filter(|scroll| may(scroll)) {
+        if let Some(scroll) = scroll {
             scroll.goes_both_ways = true;
             self.layout.scrolls = Scrolls::BothWays;
         }

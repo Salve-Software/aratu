@@ -215,10 +215,14 @@ impl Host {
         let goes_both_ways = self.panes[pane].across.is_some();
         self.restyle_draft(node, |style| {
             make_absolute(style, axis);
-            style.max_content = goes_both_ways || is_measured && axis == Axis::Horizontal;
+            style.max_content = match axis {
+                Axis::Horizontal => is_measured,
+                Axis::Vertical => goes_both_ways,
+            };
             if goes_both_ways {
-                style.set(Side::Right, Length::Auto);
-                style.set(Side::MinWidth, Length::Fraction(1.0));
+                let (end, least) = sides_across(axis);
+                style.set(end, Length::Auto);
+                style.set(least, Length::Fraction(1.0));
             }
             match (height, style.length(length_along(axis))) {
                 (Some(height), _) => give_length(style, axis, height),
@@ -519,14 +523,19 @@ fn along(axis: Axis, lift: f32) -> [f32; 2] {
 
 pub(super) fn make_absolute(layout: &mut Style, axis: Axis) {
     layout.absolute = true;
-    let (across, end) = match axis {
-        Axis::Horizontal => (Side::Bottom, Side::Right),
-        Axis::Vertical => (Side::Right, Side::Bottom),
-    };
+    let [(across, _), (end, _)] = [axis, axis.other()].map(sides_across);
     for side in [Side::Left, Side::Top, across] {
         layout.set(side, Length::Points(0.0));
     }
     layout.set(end, Length::Auto);
+}
+
+// The end of a row across the list, and the least that it takes there.
+pub(super) fn sides_across(axis: Axis) -> (Side, Side) {
+    match axis {
+        Axis::Horizontal => (Side::Bottom, Side::MinHeight),
+        Axis::Vertical => (Side::Right, Side::MinWidth),
+    }
 }
 
 fn length_along(axis: Axis) -> Side {

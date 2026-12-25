@@ -1,8 +1,9 @@
 //! What the rows of a list say of its size once they are laid out.
 
-use aratu_layout::{Length, Side};
+use aratu_layout::Length;
 
 use super::Host;
+use super::rows::sides_across;
 use crate::heights::Heights;
 
 impl Host {
@@ -67,23 +68,29 @@ impl Host {
         (breadth > 0.0).then_some(breadth)
     }
 
-    // All rows are as wide as the widest that was in sight since the list has its width.
+    // All rows are as wide as the widest that was in sight since the list has its width, or as tall as
+    // the tallest if they are side by side.
     fn widen_to_rows(&mut self, index: usize) {
         let breadth = self.breadth_of_rows(index);
+        let across = self.panes[index].way.axis.other();
         let Some(rows) = &mut self.panes[index].rows else {
             return;
         };
         let is_new = rows.widened_for != breadth || rows.mounted.is_empty();
         rows.widened_for = breadth;
-        let spacer = rows.spacer;
-        let [.., width, _] = self.nodes.tree.rect(spacer);
-        let ends = (rows.mounted.iter()).map(|row| self.nodes.tree.end(row.node)[0]);
+        let (spacer, tree) = (rows.spacer, &self.nodes.tree);
+        let [.., width, height] = tree.rect(spacer);
+        let ends = rows.mounted.iter().map(|row| {
+            let [right, bottom] = tree.end(row.node);
+            across.component(right, bottom)
+        });
         let widest = ends.fold(0.0, f32::max);
-        let mut style = self.nodes.tree.style(spacer);
-        if is_new && style.length(Side::MinWidth) != Length::Auto {
-            style.set(Side::MinWidth, Length::Auto);
-        } else if widest > width {
-            style.set(Side::MinWidth, Length::Points(widest));
+        let (_, least) = sides_across(across.other());
+        let mut style = tree.style(spacer);
+        if is_new && style.length(least) != Length::Auto {
+            style.set(least, Length::Auto);
+        } else if widest > across.component(width, height) {
+            style.set(least, Length::Points(widest));
         }
         self.set_layout_style(spacer, style);
     }
