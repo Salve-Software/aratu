@@ -3,12 +3,12 @@
 use aratu_shell::Role;
 
 use super::Element;
-use super::props::IntoProp;
+use super::props::{IntoProp, Prop, copied};
 use crate::host::gestures::handlers::NamedAction;
 
 #[derive(Default)]
 pub(crate) struct AccessSpec {
-    pub(crate) label: Option<String>,
+    pub(crate) label: Option<Prop<String>>,
     pub(crate) role: Option<Role>,
     pub(crate) hidden: bool,
     pub(crate) is_modal: bool,
@@ -25,7 +25,7 @@ impl AccessSpec {
             return Err("what tells its state to screen readers");
         }
         Ok(Self {
-            label: self.label.clone(),
+            label: copied(self.label.as_ref())?,
             role: self.role,
             hidden: self.hidden,
             is_modal: self.is_modal,
@@ -36,8 +36,8 @@ impl AccessSpec {
 
 impl Element {
     /// Sets the name read by assistive technologies, instead of what is inside the element.
-    pub fn accessibility_label(mut self, label: impl Into<String>) -> Self {
-        self.access.get_or_insert_default().label = Some(label.into());
+    pub fn accessibility_label<Kind>(mut self, label: impl IntoProp<String, Kind>) -> Self {
+        self.access.get_or_insert_default().label = Some(label.into_prop().0);
         self
     }
 

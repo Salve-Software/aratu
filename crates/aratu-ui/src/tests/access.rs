@@ -156,6 +156,19 @@ fn a_button_is_named_by_what_is_read_inside_of_it() {
 }
 
 #[test]
+fn a_name_may_follow_a_signal() {
+    let mut scene = Scene::new();
+    let is_playing = signal(false);
+    let name = move || if is_playing.get() { "Pause" } else { "Play" };
+    let button = row().size(40.0, 40.0).on_tap(|| {});
+    let button = button.accessibility_label(move || name().to_owned());
+    mount(&mut scene, button, 300.0, 400.0, 1.0);
+    assert_eq!(read(&mut scene), [named(Role::Button, "Play")]);
+    is_playing.set(true);
+    assert_eq!(read(&mut scene), [named(Role::Button, "Pause")]);
+}
+
+#[test]
 fn a_name_is_enough_for_an_element_to_be_read() {
     let mut scene = Scene::new();
     let pixels = Image::new(1, 1, vec![255; 4]).expect("one texel");

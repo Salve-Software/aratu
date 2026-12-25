@@ -217,7 +217,7 @@ pub fn icon_button(
         .background(move || theme::text().with_opacity(press.get() * 0.1))
         .on_press(move |is_down| show_press(press, is_down))
         .on_tap(on_tap)
-        .accessibility_label(label)
+        .accessibility_label(label.into())
         .child(icon(image).font_size(24.0).color(theme::text))
 }
 

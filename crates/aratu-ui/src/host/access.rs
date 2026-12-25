@@ -15,6 +15,7 @@ use super::rows::Rows;
 use super::text_input::apply_outcome;
 use super::{Host, with};
 use crate::element::access::AccessSpec;
+use crate::element::props::Prop;
 use crate::rich::OBJECT;
 
 #[derive(Clone, Copy)]
@@ -379,7 +380,11 @@ impl Host {
     }
 
     fn given_name(&self, node: usize) -> Option<String> {
-        self.accessibility.specs.get(&node)?.label.clone()
+        let label = self.accessibility.specs.get(&node)?.label.as_ref()?;
+        Some(match label {
+            Prop::Fixed(label) => label.clone(),
+            Prop::Reactive(read) => untrack(read),
+        })
     }
 
     fn is_read(&self, node: usize) -> bool {
