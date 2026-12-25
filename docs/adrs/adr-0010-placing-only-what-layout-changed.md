@@ -44,7 +44,8 @@ proportion to the number of tiles, which had nothing to do with the change.
   version 1.3). One that first moves or fades gets a pane of its own (ADR-0088), and all that is in
   it is written again, but nothing around it has another place. From the root, the walk looks at
   each child of what it goes through. Of 1,000 rows of 7 elements, one that first fades takes 2.2 µs
-  where it took 11.3 (MacBook M4, `--release`, medians of 300), and as much with 4,000 rows.
+  where it took 11.3 (MacBook M4, `--release`, medians of 300), and no row more is visited when
+  there are more of them.
 - **taffy's rounding is turned off** (`disable_rounding`). `place` rounds the edges of the
   accumulated box, only for the nodes it visits, to the physical pixel (`snap`): half a point is one
   pixel on a 2x screen.

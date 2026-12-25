@@ -174,6 +174,8 @@ The goals beyond the phases:
 - [ ] Corners and written content that change on the way of a shared element
 - [x] Animations worked out ahead and played by Core Animation (ADR-0034)
 - [x] The same tracks played by a render thread on Android (ADR-0037)
+- [x] The same for elements changed by hand, and animations that can be held and that tell their end
+  (ADR-0107)
 - [ ] And on the Metal path
 - [ ] Layout and shaping on workers
 

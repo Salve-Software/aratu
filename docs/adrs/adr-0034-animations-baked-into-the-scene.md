@@ -1,8 +1,8 @@
 # ADR-0034: Animations baked into the scene
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-24
-**Version:** 1.3
+**Date:** 2026-12-21, amended 2026-12-25
+**Version:** 1.4
 
 ---
 
@@ -40,7 +40,8 @@ placement is already the last. Pointers find a layer where its track has it at t
 (`Signal::readers`). Those read by the `offset`, `opacity`, `scale`, `rotation` or `slide` of
 mounted elements, and by nothing else, are baked together. If a text, a layout property, a memo or
 an effect of the app reads one, or if one moves and paints, everything stays on frames, as before.
-So do animations over five seconds or of more than 64 panes.
+So do animations of more than 64 panes. One over five seconds is played in pieces, until version 1.4
+on frames (ADR-0107).
 
 **What only paints goes on beside the tracks** (version 1.3). A row that was tapped lights up and
 fades for a while, and until then the page that it opened was moved in frames too. The effects of

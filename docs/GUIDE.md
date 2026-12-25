@@ -297,6 +297,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | --------------------------------------------------- | ---------------------------------------------------- | -------------- |
 | pick from the ready-made controls                   | feature `components`                                 | `components`   |
 | animate                                             | `spring`, `animate`, `Transition`, `animate_layout`  | `cards`        |
+| hear the end of an animation, or pause or stop it   | `animate_by`, `Animation`                            |                |
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
 | fade one screen into another, or move it your way   | `Stack::transition`, `StackTransition`, `Curve`      |                |
 | start with several screens, or replace them         | `Stack::with_screens`, `Stack::set`                  |                |
@@ -340,5 +341,6 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
 | change elements by hand, from a tree of your own    | `Node`                                               |                |
+| animate an element that is changed by hand          | `Node::set_scale` and others, `animate_by`           |                |
 | make many copies of an element by hand              | `Template`                                           |                |
 | know why something works as it does                 | [`docs/adrs`](adrs)                                  |                |
