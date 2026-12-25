@@ -326,6 +326,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
 | show a web page                                     | feature `web`                                        | `browser`      |
 | fade a list out at its ends, or shape a picture     | `mask`                                               | `masks`        |
+| fill with colors that follow each other             | `gradient`, `Gradient::between`                      | `masks`        |
 | round one corner more than another                  | `corner_radius`                                      |                |
 | have a text in the lines a `TextView` would give it | `snap_letters`, `optimal_line_breaks`                |                |
 | lay children out by rules of your own               | `arrange`                                            |                |
