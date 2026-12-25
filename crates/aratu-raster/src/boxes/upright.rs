@@ -8,7 +8,7 @@ use super::{Look, Paint, SQUARE_RADIUS};
 use crate::blend::{self, over, pack, scaled};
 use crate::canvas::{Area, Canvas, cut};
 use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK, pixels_between};
-use crate::shadows::{self, ShadowMasks};
+use crate::shadows::{self, ShadeRow, ShadowMasks};
 
 const LEAST_VISIBLE_CHANGE: f32 = 1.0 / 1024.0;
 const FIXED_ONE: f32 = 65_536.0;
@@ -152,8 +152,15 @@ impl Look {
     }
 
     fn colors_of_row(&self, place: &Upright, below: f32) -> RowColors {
+        let shades = match self.paint {
+            Paint::Shadow { deviation } => Some(ShadeRow::new(self, deviation, below)),
+            _ => None,
+        };
         let color_at = |beside: f32| {
-            let (color, coverage) = self.color_and_coverage([beside, below]);
+            let (color, coverage) = match &shades {
+                Some(shades) => (self.fill, shades.at(beside)),
+                None => self.color_and_coverage([beside, below]),
+            };
             pack(color.map(|channel| channel * coverage))
         };
         let color_of = |x: i32| color_at(x as f32 + 0.5 - place.center[0]);

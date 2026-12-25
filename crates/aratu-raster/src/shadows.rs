@@ -1,4 +1,5 @@
-//! How dark a shadow is at a point: the integral of a normal distribution over its box.
+//! How dark a shadow is at a point: the integral of a normal distribution over its box. Near the
+//! corners, four slices of the box stand for all of its rows.
 
 use std::sync::Arc;
 
@@ -26,33 +27,83 @@ pub(crate) fn reach(deviation: f32) -> f32 {
 }
 
 pub(crate) fn shade(look: &Look, deviation: f32, [x, y]: [f32; 2]) -> f32 {
-    let [wide, tall] = look.arcs.half_size;
-    let near = |side: f32| side - look.arcs.largest - reach(deviation);
-    match [x.abs() < near(wide), y.abs() < near(tall)] {
-        [true, true] => 1.0,
-        [false, false] => shade_at_corner(look, deviation, [x, y]),
-        _ => {
-            let across = normal_between((x - wide) / deviation, (x + wide) / deviation);
-            across * normal_between((y - tall) / deviation, (y + tall) / deviation)
+    ShadeRow::new(look, deviation, y).at(x)
+}
+
+fn shade_between(sides: f32, deviation: f32, at: f32) -> f32 {
+    normal_between((at - sides) / deviation, (at + sides) / deviation)
+}
+
+pub(crate) struct ShadeRow {
+    deviation: f32,
+    wide: f32,
+    half_way_between_corners: f32,
+    shade_between_corners: f32,
+    slices: Option<[Slice; 4]>,
+}
+
+#[derive(Clone, Copy)]
+struct Slice {
+    share: f32,
+    start: f32,
+    end: f32,
+}
+
+impl ShadeRow {
+    pub(crate) fn new(look: &Look, deviation: f32, y: f32) -> Self {
+        let [wide, tall] = look.arcs.half_size;
+        let corner = look.arcs.largest + reach(deviation);
+        let is_past_corners = y.abs() < tall - corner;
+        Self {
+            deviation,
+            wide,
+            half_way_between_corners: wide - corner,
+            shade_between_corners: if is_past_corners {
+                1.0
+            } else {
+                shade_between(tall, deviation, y)
+            },
+            slices: (!is_past_corners).then(|| Slice::near(look, deviation, y)),
         }
+    }
+
+    pub(crate) fn at(&self, x: f32) -> f32 {
+        if x.abs() < self.half_way_between_corners {
+            return self.shade_between_corners;
+        }
+        let Some(slices) = &self.slices else {
+            return shade_between(self.wide, self.deviation, x);
+        };
+        let shades = slices.iter().map(|slice| {
+            let [start, end] = [slice.start, slice.end].map(|edge| (x - edge) / self.deviation);
+            slice.share * normal_between(end, start)
+        });
+        shades.sum()
     }
 }
 
-fn shade_at_corner(look: &Look, deviation: f32, [x, y]: [f32; 2]) -> f32 {
-    let [wide, tall] = look.arcs.half_size;
-    let [start, end] = [-reach(deviation), reach(deviation)].map(|by| (y + by).clamp(-tall, tall));
-    let (mut sum, mut weights) = (0.0, 0.0);
-    for part in ROWS_AT_A_CORNER {
-        let row = start + (end - start) * part;
-        let cut = look.arcs.cut_from_left_and_right_at(row);
-        let [left, right] = cut.map(|cut| wide - cut);
-        let away = (row - y) / deviation;
-        let weight = (-0.5 * away * away).exp();
-        sum += weight * normal_between((x - right) / deviation, (x + left) / deviation);
-        weights += weight;
+impl Slice {
+    fn near(look: &Look, deviation: f32, y: f32) -> [Self; 4] {
+        let [wide, tall] = look.arcs.half_size;
+        let ends = [-reach(deviation), reach(deviation)];
+        let [first, last] = ends.map(|by| (y + by).clamp(-tall, tall));
+        let mut slices = ROWS_AT_A_CORNER.map(|part| {
+            let row = first + (last - first) * part;
+            let [left, right] = look.arcs.cut_from_left_and_right_at(row);
+            let away = (row - y) / deviation;
+            Self {
+                share: (-0.5 * away * away).exp(),
+                start: left - wide,
+                end: wide - right,
+            }
+        });
+        let weights: f32 = slices.iter().map(|slice| slice.share).sum();
+        let down = normal_between((first - y) / deviation, (last - y) / deviation);
+        for slice in &mut slices {
+            slice.share *= down / weights.max(1e-30);
+        }
+        slices
     }
-    let down = normal_between((start - y) / deviation, (end - y) / deviation);
-    sum / weights.max(1e-30) * down
 }
 
 pub(crate) fn has_mask(look: &Look, deviation: f32) -> bool {
@@ -87,15 +138,13 @@ impl Mask {
         let from_center = |axis: usize, pixel: usize| {
             pixel as f32 + 0.5 - reached_past[axis] - look.arcs.half_size[axis]
         };
-        let level = |down: usize, across: usize| {
-            let at = [from_center(0, across), from_center(1, down)];
-            (shade(&corner, deviation, at) * 255.0 + 0.5) as u8
-        };
-        let levels = (0..side).flat_map(|down| (0..side).map(move |across| (down, across)));
-        Self {
-            side,
-            levels: levels.map(|(down, across)| level(down, across)).collect(),
+        let mut levels = Vec::with_capacity(side * side);
+        for down in 0..side {
+            let row = ShadeRow::new(&corner, deviation, from_center(1, down));
+            let shades = (0..side).map(|across| row.at(from_center(0, across)));
+            levels.extend(shades.map(|shade| (shade * 255.0 + 0.5) as u8));
         }
+        Self { side, levels }
     }
 
     pub(crate) fn row(&self, from_edge: usize) -> &[u8] {
