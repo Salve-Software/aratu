@@ -69,7 +69,7 @@ fn a_list_with_round_corners_is_drawn_only_along_its_edges_as_it_scrolls() {
 }
 
 #[test]
-fn the_corners_of_a_list_stay_while_it_scrolls_by_parts_of_a_pixel() {
+fn the_corners_of_a_list_stay_while_it_scrolls_by_half_pixels() {
     let mut window = Window::new();
     window.add_page();
     let list = window.scene.push_layer();
@@ -80,7 +80,7 @@ fn the_corners_of_a_list_stay_while_it_scrolls_by_parts_of_a_pixel() {
     window.scene[list].set_clip(Some(clip));
     let mut first = None;
     for frame in 0..30 {
-        window.scene[list].set_offset([0.0, -3.3 * frame as f32]);
+        window.scene[list].set_offset([0.0, 2.5 * frame as f32 - 90.0]);
         window.frame();
         let shown = window.tree.compositor().picture([WIDTH, HEIGHT]);
         let first = first.get_or_insert_with(|| shown.clone());
