@@ -145,8 +145,7 @@ impl Flow<'_> {
             return;
         }
         let style = self.style(node);
-        let mut inside = style.inside_of(size);
-        inside[0] = self.width_inside(node, style, inside[0]);
+        let inside = self.room_inside(node, style, size);
         let (from, lines) = (self.items.len(), self.lines.len());
         let found = self.push_flow_items(node, inside, definite);
         let placing = Placing {

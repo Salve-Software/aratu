@@ -200,6 +200,31 @@ impl Flow<'_> {
         room
     }
 
+    pub(super) fn room_inside(
+        &mut self,
+        node: usize,
+        style: PixelStyle<'_>,
+        size: [f32; 2],
+    ) -> [f32; 2] {
+        let [width, height] = style.inside_of(size);
+        let width = self.width_inside(node, style, width);
+        let goes_both_ways = style.scrolls == Scrolls::BothWays;
+        if goes_both_ways && style.direction == Axis::Horizontal {
+            let tallest = self.height_of_lines(node, style, width);
+            return [width, height.max(tallest)];
+        }
+        [width, height]
+    }
+
+    fn height_of_lines(&mut self, node: usize, style: PixelStyle<'_>, width: f32) -> f32 {
+        let (from, lines) = (self.items.len(), self.lines.len());
+        self.push_flow_items(node, [width, f32::NAN], false);
+        let height = self.push_lines(from, style, width);
+        self.items.truncate(from);
+        self.lines.truncate(lines);
+        height
+    }
+
     pub(super) fn content_height(&mut self, node: usize, width: f32) -> f32 {
         self.height_of_content(node, width, false)
     }

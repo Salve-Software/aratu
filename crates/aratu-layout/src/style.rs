@@ -72,8 +72,8 @@ impl Side {
     ];
 }
 
-/// Which ways a box scrolls what is in it. A column that goes both ways has as much room inside, from
-/// side to side, as the widest of its children takes.
+/// Which ways a box scrolls what is in it. One that goes both ways has as much room inside as its
+/// children take: a column as the widest of them, and a row as the tallest.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Scrolls {
