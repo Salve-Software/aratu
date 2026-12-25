@@ -5,6 +5,7 @@ mod described_again;
 mod following;
 mod overlays;
 mod random;
+mod turned;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

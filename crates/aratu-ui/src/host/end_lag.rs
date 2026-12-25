@@ -11,6 +11,7 @@ use crate::Spring;
 pub(super) struct EndLag {
     signal: Signal<f32>,
     by: f32,
+    model: Spring,
 }
 
 pub(super) struct SpringingContent {
@@ -64,19 +65,29 @@ impl Host {
         let moves = self.is_dragging() || self.has_inertia(pane);
         let mut sprung = self.exits.sprung.iter_mut();
         if let Some(sprung) = sprung.find(|sprung| sprung.pane == pane && !moves) {
-            sprung.nearer = by as f32;
+            sprung.nearer += by as f32;
         }
+    }
+
+    // The signal of the one before went with what described the element.
+    pub(super) fn go_on_lagging(&mut self, pane: usize, before: &EndLag) {
+        self.note_spring_in(pane, before.model);
+        self.start_lag(pane, f64::from(before.by));
+        self.pending.scroll = true;
     }
 }
 
 pub(super) fn laggards() -> Vec<SpringStart> {
     let sprung = with(|host| std::mem::take(&mut host.exits.sprung));
     let lags = sprung.into_iter().filter(|sprung| sprung.nearer > 0.0);
-    lags.map(|sprung| (lag_of(sprung.pane), sprung.nearer, sprung.model))
-        .collect()
+    lags.map(|sprung| {
+        let signal = lag_of(sprung.pane, sprung.model);
+        (signal, sprung.nearer, sprung.model)
+    })
+    .collect()
 }
 
-fn lag_of(pane: usize) -> Signal<f32> {
+fn lag_of(pane: usize, model: Spring) -> Signal<f32> {
     let (known, owner) = with(|host| {
         let pane = &host.panes[pane];
         (pane.lag.as_ref().map(|lag| lag.signal), pane.owner)
@@ -93,6 +104,11 @@ fn lag_of(pane: usize) -> Signal<f32> {
         Some(owner) => owner.run(make),
         None => unowned(make),
     };
-    with(|host| host.panes[pane].lag = Some(EndLag { signal, by: 0.0 }));
+    let lag = EndLag {
+        signal,
+        by: 0.0,
+        model,
+    };
+    with(|host| host.panes[pane].lag = Some(lag));
     signal
 }

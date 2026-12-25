@@ -414,6 +414,10 @@ impl Host {
             self.panes[pane].way.scrolled = self.panes[pane].way.travel.least;
             self.panes[pane].across = None;
         }
+        let lag = self.panes[pane].lag.take();
+        if let Some(lag) = lag.filter(|_| !has_turned) {
+            self.go_on_lagging(pane, &lag);
+        }
         self.set_scroll(pane, &mut spec, bindings);
         self.renew_indicators(scene, pane, [spec.indicator, spec.indicator_across]);
         if let Some(rows) = spec.rows.take() {
