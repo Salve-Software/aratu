@@ -35,6 +35,7 @@ impl Reference {
                 let mut scene = Scene::new();
                 mount(&mut scene, plan.element(), VIEW.0, VIEW.1, 2.0);
                 flush(&mut scene);
+                testing::sharpen_now(&mut scene);
                 let layers = tells.then(|| testing::layers_of(&scene, |_| "?".into()));
                 let layers = layers.unwrap_or_default();
                 if mounts.send((seen_marks(&scene), layers)).is_err() {
@@ -150,6 +151,7 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
             told.clear();
             continue;
         }
+        testing::sharpen_now(&mut scene);
         let id_of = |node: Node| live.nodes.iter().find(|(_, other)| **other == node);
         let name = |node: Node| id_of(node).map_or("?".into(), |(id, _)| id.to_string());
         let there =
