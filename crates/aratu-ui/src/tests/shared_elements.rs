@@ -6,8 +6,8 @@ use aratu_shell::BackPreview;
 use crate::back::preview;
 use crate::host::{baking, flush, testing};
 use crate::{
-    Element, Rgba, Signal, Spring, Stack, Transition, animation, clock, column, mount, row, scroll,
-    show, signal, stack,
+    Curve, Element, Rgba, Signal, Spring, Stack, StackTransition, Transition, animation, clock,
+    column, mount, row, scroll, show, signal, stack,
 };
 
 const MARK: Rgba = Rgba::rgb(255, 0, 0);
@@ -325,6 +325,39 @@ fn an_element_goes_between_two_screens_as_far_as_the_finger_goes() {
     flush(&mut scene);
     assert_eq!(mark(&scene), SMALL);
     assert!(!animation::needs_frames());
+}
+
+#[test]
+fn an_element_goes_whole_from_a_screen_to_another_that_fades() {
+    let fades = StackTransition::new(Transition::fade(), Transition::fade())
+        .enter(0.5, Curve::LINEAR)
+        .exit(0.4, Curve::LINEAR);
+    for (transition, back) in [(fades, 0.4), (fades.enters_in_front(), 0.5)] {
+        let nav = Stack::new(0).transition(transition);
+        let mut scene = open(screens(nav));
+        for _ in 0..2 {
+            nav.push(1);
+            flush(&mut scene);
+            assert_eq!(mark(&scene), SMALL);
+            pass(&mut scene, 0.2);
+            assert!(is_near(mark(&scene), between(SMALL, LARGE, 0.4)));
+            settle(&mut scene);
+            assert_eq!(mark(&scene), LARGE);
+
+            nav.pop();
+            flush(&mut scene);
+            assert_eq!(mark(&scene), LARGE);
+            pass(&mut scene, 0.1);
+            let on_its_way = mark(&scene);
+            let expected = between(LARGE, SMALL, 0.1 / back);
+            assert!(
+                is_near(on_its_way, expected),
+                "{on_its_way:?}, {expected:?}"
+            );
+            settle(&mut scene);
+            assert_eq!(mark(&scene), SMALL);
+        }
+    }
 }
 
 #[test]

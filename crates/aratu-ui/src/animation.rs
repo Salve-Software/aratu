@@ -13,6 +13,7 @@ const REST_FRACTION: f64 = 1.0 / 4096.0;
 
 #[derive(Clone, Copy)]
 enum Motion {
+    Steady { seconds: f32 },
     Ease { seconds: f32 },
     Loop { seconds: f32 },
     Spring { model: Spring, velocity: f64 },
@@ -48,6 +49,11 @@ impl Trajectory {
     fn sample_with(&self, elapsed: f64, respond: impl FnOnce(Spring) -> Response) -> Sample {
         let distance = f64::from(self.from) - f64::from(self.to);
         let (left, velocity, over) = match self.motion {
+            Motion::Steady { seconds } if elapsed < f64::from(seconds) => {
+                let seconds = f64::from(seconds);
+                let left = 1.0 - elapsed / seconds;
+                (distance * left, -distance / seconds, false)
+            }
             Motion::Ease { seconds } if elapsed < f64::from(seconds) => {
                 let left = 1.0 - elapsed / f64::from(seconds);
                 (
@@ -56,7 +62,7 @@ impl Trajectory {
                     false,
                 )
             }
-            Motion::Ease { .. } => (0.0, 0.0, true),
+            Motion::Steady { .. } | Motion::Ease { .. } => (0.0, 0.0, true),
             Motion::Loop { seconds } => {
                 let turns = elapsed / f64::from(seconds);
                 let left = 1.0 - turns.fract();
@@ -110,7 +116,7 @@ impl Animation {
             elapsed: 0.0,
             velocity: match motion {
                 Motion::Spring { velocity, .. } => velocity,
-                Motion::Ease { .. } | Motion::Loop { .. } => velocity,
+                Motion::Steady { .. } | Motion::Ease { .. } | Motion::Loop { .. } => velocity,
             },
             baked: None,
             on_rest: None,
@@ -167,6 +173,16 @@ pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
 pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
     let velocity = f64::from(speed);
     start(signal, to, |_| Motion::Spring { model, velocity }, None);
+}
+
+pub(crate) fn move_steadily_then(
+    signal: Signal<f32>,
+    to: f32,
+    seconds: f32,
+    done: impl FnOnce() + 'static,
+) {
+    let motion = |_| Motion::Steady { seconds };
+    start(signal, to, motion, Some(Box::new(done)));
 }
 
 pub(crate) fn spring_then(

@@ -1,22 +1,19 @@
 //! Navigation between screens.
 
+pub(crate) mod transition;
+
 use aratu_reactive::{Signal, batch, context, memo, provide, signal};
 use aratu_shell::BackPreview;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::animation::spring_then;
+use crate::animation::{move_steadily_then, spring_then};
 use crate::back::{Visibility, on_back_previewed};
 use crate::host::{access, text_input};
-use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Spring, column, row, saved, stop_animation};
+use crate::{Element, Pan, PanAxis, PanPhase, Rgba, column, row, saved, stop_animation};
+use transition::{StackTransition, Way};
 
-const COVERED_SHIFT: f32 = 0.3;
-const COVERED_SHADE: f32 = 0.12;
 const PROJECTION_SECONDS: f32 = 0.2;
-
-fn motion() -> Spring {
-    Spring::new(3.0, 1.0)
-}
 
 struct Entry<T> {
     id: u32,
@@ -36,6 +33,9 @@ pub struct Stack<T: 'static> {
     position: Signal<f32>,
     grabbed: Signal<Option<f32>>,
     swipe_back: Signal<bool>,
+    back_preview: Signal<bool>,
+    transition: Signal<StackTransition>,
+    way: Signal<Way>,
 }
 
 impl<T> Clone for Stack<T> {
@@ -88,12 +88,27 @@ impl<T: 'static> Stack<T> {
             position: signal((depth - 1) as f32),
             grabbed: signal(None),
             swipe_back: signal(cfg!(target_os = "ios")),
+            back_preview: signal(true),
+            transition: signal(StackTransition::default()),
+            way: signal(Way::Opening),
         }
     }
 
     /// Enables going back by dragging the screen to the right. It is on by default on iOS.
     pub fn swipe_back(self, enabled: bool) -> Self {
         self.swipe_back.set(enabled);
+        self
+    }
+
+    /// Moves the screen along with the system's back gesture, before it ends. It is on by default.
+    pub fn back_preview(self, enabled: bool) -> Self {
+        self.back_preview.set(enabled);
+        self
+    }
+
+    /// Sets how screens change, for those that are not mounted yet. They slide by default.
+    pub fn transition(self, transition: StackTransition) -> Self {
+        self.transition.set(transition);
         self
     }
 
@@ -129,9 +144,11 @@ impl<T: 'static> Stack<T> {
             return false;
         }
         text_input::leave_field();
-        self.grabbed.set(None);
-        self.depth.set(depth - 1);
-        self.animate_to((depth - 2) as f32, None);
+        batch(|| {
+            self.grabbed.set(None);
+            self.depth.set(depth - 1);
+            self.animate_to((depth - 2) as f32, None);
+        });
         true
     }
 
@@ -165,15 +182,33 @@ impl<T: 'static> Stack<T> {
         }
     }
 
-    fn animate_to(self, position: f32, speed: Option<f32>) {
-        spring_then(self.position, position, speed, motion(), move || {
+    fn animate_to(self, to: f32, speed: Option<f32>) {
+        let from = self.position.get_untracked();
+        if speed.is_none() && is_at_rest(from) {
+            let way = if to > from {
+                Way::Opening
+            } else {
+                Way::Closing
+            };
+            self.way.set(way);
+        }
+        let done = move || {
             self.drop_closed();
             let depth = self.depth.get_untracked();
             if self.shown.get_untracked() != depth {
                 self.shown.set(depth);
                 access::announce_screen();
             }
-        });
+        };
+        let transition = self.transition.get_untracked();
+        let is_dragged = speed.is_some() || self.way.get_untracked() == Way::Dragged;
+        match transition.seconds().filter(|_| !is_dragged) {
+            Some(seconds) => {
+                let left = (to - from).abs().min(1.0);
+                move_steadily_then(self.position, to, seconds * left, done);
+            }
+            None => spring_then(self.position, to, speed, transition.spring_model(), done),
+        }
     }
 
     fn grab(self) -> f32 {
@@ -184,6 +219,9 @@ impl<T: 'static> Stack<T> {
             stop_animation(self.position);
             self.drop_closed();
             let from = self.position.get_untracked();
+            if is_at_rest(from) {
+                self.way.set(Way::Dragged);
+            }
             self.grabbed.set(Some(from));
             from
         }
@@ -191,7 +229,7 @@ impl<T: 'static> Stack<T> {
 
     fn preview(self, step: BackPreview) {
         let top = self.depth.get_untracked() - 1;
-        if top == 0 {
+        if top == 0 || !self.back_preview.get_untracked() {
             return;
         }
         let (above, below) = (top as f32, (top - 1) as f32);
@@ -232,6 +270,28 @@ impl<T: 'static> Stack<T> {
         }
         self.animate_to(if leaves { below } else { above }, Some(-speed));
     }
+
+    // From the lowest up.
+    fn painted(self, enters_in_front: bool) -> Vec<(u32, T)>
+    where
+        T: Clone,
+    {
+        let mut painted: Vec<(u32, T)> = self.screens.with(|screens| {
+            let entries = screens.entries.iter();
+            entries
+                .map(|entry| (entry.id, entry.screen.clone()))
+                .collect()
+        });
+        if enters_in_front && self.way.get() == Way::Closing {
+            let entering = self.depth.get() - 1;
+            painted[entering..].rotate_left(1);
+        }
+        painted
+    }
+}
+
+fn is_at_rest(position: f32) -> bool {
+    position.fract() == 0.0
 }
 
 /// Shows the screens of a `Stack`. Each stays mounted while it is open.
@@ -247,19 +307,12 @@ pub fn stack<T: Clone + 'static>(
         },
         move |step| stack.preview(step),
     );
-    let open = move || {
-        stack.screens.with(|screens| {
-            let entries = screens.entries.iter();
-            entries
-                .map(|entry| (entry.id, entry.screen.clone()))
-                .collect()
-        })
-    };
+    let enters_in_front = stack.transition.get_untracked().enters_in_front;
     column()
         .fill()
         .on_pan(PanAxis::Horizontal, move |pan| stack.follow(pan))
         .each(
-            open,
+            move || stack.painted(enters_in_front),
             |(id, _)| *id,
             move |(id, value)| page(stack, id, || screen(value)),
         )
@@ -272,12 +325,28 @@ fn page<T: 'static>(stack: Stack<T>, id: u32, content: impl FnOnce() -> Element)
             entries.position(|entry| entry.id == id)
         })
     });
-    let at = move || place.get().unwrap_or(usize::MAX);
-    let shown = move || match at() {
-        0 => 1.0,
-        at => (stack.position.get() - (at as f32 - 1.0)).clamp(0.0, 1.0),
+    let transition = stack.transition.get_untracked();
+    let way = move || {
+        if transition.depends_on_way() {
+            stack.way.get()
+        } else {
+            Way::Dragged
+        }
     };
-    let covered = move || (stack.position.get() - at() as f32).clamp(0.0, 1.0);
+    let at = move || place.get().unwrap_or(usize::MAX);
+    let part = move |from: f32| (stack.position.get() - from).clamp(0.0, 1.0);
+    let arrived = move || match at() {
+        0 => 1.0,
+        at => transition.part_arrived(way(), part(at as f32 - 1.0)),
+    };
+    let covered = move || transition.part_covered(way(), part(at() as f32));
+    let presence = move || {
+        if transition.enters_in_front && way() == Way::Closing {
+            1.0 - covered()
+        } else {
+            arrived()
+        }
+    };
 
     let around = context::<Visibility>();
     provide(Visibility(Box::new(move || {
@@ -285,28 +354,32 @@ fn page<T: 'static>(stack: Stack<T>, id: u32, content: impl FnOnce() -> Element)
         on_top && around.as_ref().is_none_or(|around| (around.0)())
     })));
 
-    let shade = move || match shown() {
-        shown if shown < 1.0 => COVERED_SHADE * shown,
+    let screen = column()
+        .absolute()
+        .inset(0.0)
+        .look_away(transition.ahead, move || 1.0 - arrived())
+        .look_away(transition.covered, covered)
+        .fade_too(move || if covered() < 1.0 { 1.0 } else { 0.0 })
+        .screen(presence)
+        .child(content());
+    let page = column().absolute().inset(0.0);
+    let page = if id == 0 && !transition.enters_in_front {
+        page
+    } else {
+        page.child(ground(transition.shade, presence))
+    };
+    page.child(screen)
+}
+
+// It keeps touches from the screen below, which may still be seen.
+fn ground(shade: f32, presence: impl Fn() -> f32 + 'static) -> Element {
+    let ground = row().absolute().inset(0.0);
+    if shade == 0.0 {
+        return ground.background(Rgba::TRANSPARENT);
+    }
+    let shade = move || match presence() {
+        presence if presence < 1.0 => shade * presence,
         _ => 0.0,
     };
-    let page = column().absolute().inset(0.0);
-    let page = match id {
-        0 => page,
-        _ => page.child(
-            row()
-                .absolute()
-                .inset(0.0)
-                .background(Rgba::BLACK)
-                .opacity(shade),
-        ),
-    };
-    page.child(
-        column()
-            .absolute()
-            .inset(0.0)
-            .slide(move || [1.0 - shown() - COVERED_SHIFT * covered(), 0.0])
-            .opacity(move || if covered() < 1.0 { 1.0 } else { 0.0 })
-            .screen(shown)
-            .child(content()),
-    )
+    ground.background(Rgba::BLACK).opacity(shade)
 }

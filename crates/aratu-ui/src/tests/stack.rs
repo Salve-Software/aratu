@@ -1,3 +1,5 @@
+mod transition;
+
 use crate::host::testing;
 use std::cell::RefCell;
 use std::rc::Rc;

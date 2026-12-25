@@ -110,51 +110,62 @@ impl Element {
     }
 
     /// Animates the element as it enters and leaves a `show`, an `each` or a list with keys.
-    pub fn transition(mut self, transition: Transition) -> Self {
-        let Transition {
-            opacity,
-            scale,
-            offset,
-            slide,
-            height,
-            spring: model,
-        } = transition;
+    pub fn transition(self, transition: Transition) -> Self {
         let away = signal(0.0_f32);
-        let motion = self.motion.get_or_insert_default();
-        if opacity != 1.0 {
-            let own = motion.opacity.take();
-            motion.opacity = Some(Prop::Reactive(Box::new(move || {
-                let faded = 1.0 - (1.0 - opacity) * away.get();
-                read(own.as_ref(), 1.0) * faded.clamp(0.0, 1.0)
-            })));
-        }
-        if scale != 1.0 {
-            let own = motion.scale.take();
-            motion.scale = Some(Prop::Reactive(Box::new(move || {
-                read(own.as_ref(), 1.0) * (1.0 + (scale - 1.0) * away.get()).max(0.0)
-            })));
-        }
-        if offset != [0.0, 0.0] {
-            let own = motion.offset.take();
-            motion.offset = Some(Prop::Reactive(Box::new(move || {
-                moved(read(own.as_ref(), [0.0, 0.0]), offset, away.get())
-            })));
-        }
-        if slide != [0.0, 0.0] {
-            let own = motion.slide.take();
-            motion.slide = Some(Prop::Reactive(Box::new(move || {
-                moved(read(own.as_ref(), [0.0, 0.0]), slide, away.get())
-            })));
-        }
+        let height = transition.height;
         let closes = height != 1.0;
+        let mut element = self.look_away(transition, move || away.get());
+        let motion = element.motion.get_or_insert_default();
         if closes {
             motion.closed = Some(Box::new(move || (1.0 - height) * away.get()));
         }
         motion.transition = Some(TransitionState {
             away,
             closes,
-            spring: model,
+            spring: transition.spring,
         });
+        element
+    }
+
+    // Adds to how it looks: nothing where `away` is 0, and all of `transition` where it is 1.
+    pub(crate) fn look_away(
+        mut self,
+        transition: Transition,
+        away: impl Fn() -> f32 + Copy + 'static,
+    ) -> Self {
+        let Transition {
+            opacity,
+            scale,
+            offset,
+            slide,
+            ..
+        } = transition;
+        let motion = self.motion.get_or_insert_default();
+        if opacity != 1.0 {
+            let own = motion.opacity.take();
+            motion.opacity = Some(Prop::Reactive(Box::new(move || {
+                let faded = 1.0 - (1.0 - opacity) * away();
+                read(own.as_ref(), 1.0) * faded.clamp(0.0, 1.0)
+            })));
+        }
+        if scale != 1.0 {
+            let own = motion.scale.take();
+            motion.scale = Some(Prop::Reactive(Box::new(move || {
+                read(own.as_ref(), 1.0) * (1.0 + (scale - 1.0) * away()).max(0.0)
+            })));
+        }
+        if offset != [0.0, 0.0] {
+            let own = motion.offset.take();
+            motion.offset = Some(Prop::Reactive(Box::new(move || {
+                moved(read(own.as_ref(), [0.0, 0.0]), offset, away())
+            })));
+        }
+        if slide != [0.0, 0.0] {
+            let own = motion.slide.take();
+            motion.slide = Some(Prop::Reactive(Box::new(move || {
+                moved(read(own.as_ref(), [0.0, 0.0]), slide, away())
+            })));
+        }
         self
     }
 }
