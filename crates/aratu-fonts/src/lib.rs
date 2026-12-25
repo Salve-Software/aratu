@@ -195,11 +195,22 @@ const DESKTOP_NAMES: [[&str; 2]; 7] = [
     ["LiberationSans-Regular.ttf", "LiberationSans-Italic.ttf"],
 ];
 
+// An app in the simulator sees the files of the Mac, and has those of the phone in a folder.
+fn in_simulated_phone(file: &str) -> PathBuf {
+    let root = std::env::var_os("SIMULATOR_ROOT").filter(|_| cfg!(target_abi = "sim"));
+    match root {
+        Some(root) => Path::new(&root).join(file.trim_start_matches('/')),
+        None => PathBuf::from(file),
+    }
+}
+
 /// Returns the upright and the italic interface font, or any installed font when neither is found.
 pub fn interface() -> Option<[PathBuf; 2]> {
-    let known = INTERFACE_PATHS.map(|files| files.map(Path::new));
-    if let Some(files) = known.iter().find(|[upright, _]| upright.exists()) {
-        return Some(files.map(Path::to_path_buf));
+    let mut known = INTERFACE_PATHS
+        .iter()
+        .map(|files| files.map(in_simulated_phone));
+    if let Some(files) = known.find(|[upright, _]| upright.exists()) {
+        return Some(files);
     }
     if cfg!(any(target_vendor = "apple", target_os = "android")) {
         return None;
