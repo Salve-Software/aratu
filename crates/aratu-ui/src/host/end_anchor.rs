@@ -23,6 +23,12 @@ impl Default for EndAnchor {
     }
 }
 
+impl EndAnchor {
+    fn is_reached_at(&self, scrolled: f64) -> bool {
+        scrolled >= self.extent - SUBPIXEL_TOLERANCE
+    }
+}
+
 impl Pane {
     // Content that comes above what is in sight moves the offset, and is not a scroll.
     pub(super) fn shift_scroll(&mut self, by: f64) {
@@ -40,13 +46,16 @@ impl Pane {
 }
 
 impl Host {
+    fn room_to_the_end(&self, index: usize, node: usize) -> f32 {
+        let [_, _, right, bottom] = self.nodes.tree.padding(node);
+        self.open_view(index) - self.panes[index].axis.component(right, bottom)
+    }
+
     pub(super) fn follow_end(&mut self, index: usize, node: usize) {
         if self.panes[index].end.is_none() {
             return;
         }
-        let axis = self.panes[index].axis;
-        let [_, _, right, bottom] = self.nodes.tree.padding(node);
-        let room = self.open_view(index) - axis.component(right, bottom);
+        let room = self.room_to_the_end(index, node);
         let is_dragged = self.is_dragged(index);
         let pane = &mut self.panes[index];
         let Some(end) = &mut pane.end else {
@@ -55,7 +64,7 @@ impl Host {
         if pane.scrolled < end.scrolled {
             end.is_at_end = false;
         } else if pane.scrolled > end.scrolled {
-            end.is_at_end = pane.scrolled >= end.extent - SUBPIXEL_TOLERANCE;
+            end.is_at_end = end.is_reached_at(pane.scrolled);
         }
         let wider = end.room.map_or(0.0, |before| f64::from(room - before));
         let followed = if end.is_at_end {

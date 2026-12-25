@@ -249,6 +249,10 @@ pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
     Rect { x, y, w, h }
 }
 
+fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+    with(|host| host.flush(scene, width, height, scale))
+}
+
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     set_display_scale(scale);
     with(|host| host.look.begin_frame());
@@ -267,7 +271,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
                 }
             });
         }
-        placed += with(|host| host.flush(scene, width, height, scale));
+        placed += flush_host(scene, width, height, scale);
         refresh_kinds();
         if !recycle(scene) {
             break;
@@ -292,17 +296,17 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         animate_out(leaving);
     }
     if animates || with(|host| host.pending.lifted) {
-        placed += with(|host| host.flush(scene, width, height, scale));
+        placed += flush_host(scene, width, height, scale);
     }
     if start_flights(scene) {
-        placed += with(|host| host.flush(scene, width, height, scale));
+        placed += flush_host(scene, width, height, scale);
     }
     if with(|host| std::mem::take(&mut host.motions.may_retry)) {
         unbake();
-        placed += with(|host| host.flush(scene, width, height, scale));
+        placed += flush_host(scene, width, height, scale);
     }
     if publish_signals() {
-        placed += with(|host| host.flush(scene, width, height, scale));
+        placed += flush_host(scene, width, height, scale);
     }
     with(|host| {
         host.fade_indicators(scene, clock::now());

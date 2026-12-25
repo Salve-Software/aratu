@@ -326,10 +326,8 @@ fn expect_the_same(here: &Seen, anew: &Seen, when: &str, page: &Page) {
     );
 }
 
-fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>) -> [usize; 5] {
-    let mut random = Random(seed);
-    let mut ids = 5;
-    let mut now = Page {
+fn first_page(random: &mut Random, ids: u32, has_soft_ends: bool) -> Page {
+    Page {
         size: (260.0, 420.0, 2.0),
         padding: 6.0,
         gap: 4.0,
@@ -346,8 +344,14 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         tint: 0.3,
         bars: [0.0; 2],
         scrolled: [0.0; 5],
-        has_soft_ends: seed.is_multiple_of(3),
-    };
+        has_soft_ends,
+    }
+}
+
+fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>) -> [usize; 5] {
+    let mut random = Random(seed);
+    let mut ids = 5;
+    let mut now = first_page(&mut random, ids, seed.is_multiple_of(3));
     mounting::reset();
     let page = signal(now.clone());
     let live = Live::of(&now);

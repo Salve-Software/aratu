@@ -26,6 +26,15 @@ pub(crate) struct WheelRun {
     last: Instant,
 }
 
+impl Pane {
+    pub(super) fn stop(&mut self) {
+        self.momentum.stop();
+        if let Some(elastic) = &mut self.elastic {
+            elastic.reset();
+        }
+    }
+}
+
 impl Host {
     fn pane_of_run(&self, axis: Axis, pointer: [f32; 2], now: Instant) -> Option<usize> {
         let run = self.pointers.wheel?;
@@ -75,10 +84,7 @@ impl Host {
         if to == pane.scrolled {
             return;
         }
-        pane.momentum.stop();
-        if let Some(elastic) = &mut pane.elastic {
-            elastic.reset();
-        }
+        pane.stop();
         let start = pane.travel.least;
         pane.scrolled = if to.is_nan() {
             start
