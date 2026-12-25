@@ -3,8 +3,9 @@
 mod alone;
 mod changes;
 pub(super) mod line;
+mod widths;
 
-use super::plans::{FEATURES, Grower, format_plan, shrink};
+use super::plans::{FEATURES, Grower, NOT_IN_TAFFY, format_plan, shrink};
 use super::{LiveTree, Plan, are_near, places, seeds};
 use crate::flow::arranged::answers::KEEPS_ANSWERS;
 use crate::grid::Grid;
@@ -108,8 +109,9 @@ fn what_changes_among_rules_is_laid_out_as_a_new_tree() {
 
 #[test]
 fn rules_go_with_everything_that_flexbox_has() {
+    let all = [&FEATURES[..], &NOT_IN_TAFFY].concat();
     for seed in seeds(8_000) {
-        let (grower, plan) = random_plan(seed, &FEATURES);
+        let (grower, plan) = random_plan(seed, &all);
         change_and_compare(seed, grower, plan);
     }
 }

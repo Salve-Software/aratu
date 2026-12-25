@@ -122,6 +122,13 @@ impl Room {
         Self { width, height }
     }
 
+    pub(crate) fn with_endless_height(self) -> Self {
+        Self {
+            height: f32::INFINITY,
+            ..self
+        }
+    }
+
     pub(crate) fn has_given_height(self) -> bool {
         self.height.is_sign_positive()
     }
@@ -163,6 +170,13 @@ pub trait Arrange {
         false
     }
 
+    /// Whether an element with a style is as wide whatever its height, so that its width can be asked
+    /// for alone. It is given a height without end then.
+    fn is_as_wide_at_any_height(&self, own: StyleRef<'_>) -> bool {
+        let _ = own;
+        false
+    }
+
     /// Places the children of the element, which has the size that it took in that room, or leaves them
     /// out. The notes on them are the ones of `size` there.
     fn place(&self, room: Room, size: Size, children: &mut Children<'_>);
@@ -188,6 +202,8 @@ pub struct Inside {
     pub has_fractions: bool,
     /// Something that grows, shrinks or has a basis, in a row and in a column.
     pub has_flexible: [bool; 2],
+    /// Something with rules by which it is wider or narrower for the height that it gets.
+    pub has_width_by_height: bool,
     pub(crate) has_most_in_flexbox: bool,
 }
 
@@ -296,6 +312,11 @@ impl<'a> Children<'a> {
     /// that is left for that.
     pub fn measure(&mut self, child: Child, room: Room) -> Size {
         self.flow.measure(child.node(), room)
+    }
+
+    /// Returns how wide a child is, as `content_size` does, for rules that do not need its height.
+    pub fn content_width(&mut self, child: Child, room: Room) -> f32 {
+        self.flow.width_in(child.node(), room)
     }
 
     /// Returns the size of a child as `content_size` does, for a child that is likely to be placed in

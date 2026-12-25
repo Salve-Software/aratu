@@ -32,9 +32,12 @@ pub(super) struct Answer {
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
-struct Claims(u8);
+pub(super) struct Claims(u8);
 
 impl Claims {
+    pub(super) const IS_AS_WIDE_AT_ANY_HEIGHT: Self = Self(1 << 4);
+    const IS_SAME_IF_LOWER: Self = Self(1 << 5);
+
     fn is_same_if_given(axis: Axis) -> Self {
         Self(1 << axis as u8)
     }
@@ -64,7 +67,10 @@ impl Answer {
             _ if known == asked => Some(Claims::default()),
             (Extent::AtMost(known), Extent::AtMost(room)) => {
                 let is_less = room <= known && size <= room + NEAR;
-                is_less.then(Claims::default)
+                is_less.then_some(match axis {
+                    Axis::Horizontal => Claims::default(),
+                    Axis::Vertical => Claims::IS_SAME_IF_LOWER,
+                })
             }
             (Extent::Free, Extent::AtMost(room)) => {
                 (size <= room + NEAR).then(|| Claims::wraps_content(axis))
@@ -162,15 +168,23 @@ impl Flow<'_> {
             !claims.has(Claims::is_same_if_given(axis)) || rules.is_same_if_given(axis, own, inside)
         };
         let wraps_content = |axis| {
-            let has_most = axis == Axis::Horizontal && inside.has_most_in_flexbox;
-            !claims.has(Claims::wraps_content(axis)) || rules.wraps_content() && !has_most
+            let has_other = match axis {
+                Axis::Horizontal => inside.has_most_in_flexbox,
+                Axis::Vertical => inside.has_width_by_height,
+            };
+            !claims.has(Claims::wraps_content(axis)) || rules.wraps_content() && !has_other
         };
-        [Axis::Horizontal, Axis::Vertical]
-            .into_iter()
-            .all(|axis| is_same_if_given(axis) && wraps_content(axis))
+        let is_as_wide = || {
+            !(inside.has_fractions || inside.has_width_by_height)
+                && rules.is_as_wide_at_any_height(own)
+        };
+        let mut axes = [Axis::Horizontal, Axis::Vertical].into_iter();
+        axes.all(|axis| is_same_if_given(axis) && wraps_content(axis))
+            && (!claims.has(Claims::IS_SAME_IF_LOWER) || !inside.has_width_by_height)
+            && (!claims.has(Claims::IS_AS_WIDE_AT_ANY_HEIGHT) || is_as_wide())
     }
 
-    fn relies_on(&mut self, node: usize, place: usize, claims: Claims) -> bool {
+    pub(super) fn relies_on(&mut self, node: usize, place: usize, claims: Claims) -> bool {
         let are_true = keeps_answers() && self.are_true(node, place, claims);
         if are_true {
             let answers = &mut self.arranged.answers[place];

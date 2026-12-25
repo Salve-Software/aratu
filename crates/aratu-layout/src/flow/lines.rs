@@ -123,7 +123,8 @@ impl Flow<'_> {
 
     pub(super) fn is_any_wide_by_height(&self, from: usize) -> bool {
         let looks = |item: &Item| self.nodes[item.node as usize].looks;
-        self.styles.has_ratios && self.items[from..].iter().any(looks)
+        let may_any_look = self.styles.has_ratios || !self.rules.is_empty();
+        may_any_look && self.items[from..].iter().any(looks)
     }
 
     fn row_item(

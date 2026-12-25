@@ -8,7 +8,7 @@ use crate::arrange::{Arrange, Children, Extent, Room, Size};
 use crate::laid::Laid;
 use crate::style_ref::StyleRef;
 use crate::tree::{NONE, Node};
-use answers::{Answer, most_of};
+use answers::{Answer, Claims, most_of};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Intent {
@@ -98,6 +98,9 @@ impl<'a> Flow<'a> {
         } else {
             Extent::Exact(grid.points(height))
         };
+        let place = self.rules.place(node);
+        let is_as_wide = self.relies_on(node, place, Claims::IS_AS_WIDE_AT_ANY_HEIGHT);
+        self.nodes[node].looks = !is_as_wide;
         let room = Room::new(width, height);
         grid.round_up(self.arranged_size(node, room, Intent::Measure).width)
     }
@@ -212,6 +215,17 @@ impl<'a> Flow<'a> {
             next = self.nodes[child].next;
             Some(self.styles.said_by(child))
         })
+    }
+
+    pub(crate) fn width_in(&mut self, node: usize, room: Room) -> f32 {
+        if self.nodes[node].has_rules {
+            let place = self.rules.place(node);
+            if self.relies_on(node, place, Claims::IS_AS_WIDE_AT_ANY_HEIGHT) {
+                let room = room.with_endless_height();
+                return self.arranged_size(node, room, Intent::Measure).width;
+            }
+        }
+        self.size_in(node, room, Intent::Measure).width
     }
 
     pub(crate) fn size_in(&mut self, node: usize, room: Room, intent: Intent) -> Size {

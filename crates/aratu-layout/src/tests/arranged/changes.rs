@@ -265,4 +265,8 @@ fn an_element_knows_what_was_put_in_it() {
     story.append(&[0], half);
     inside.has_fractions = true;
     assert_eq!(known(&story), inside);
+    let other = plan(Axis::Vertical, Vec::new());
+    story.append(&[0], other.by(BOTH[0]));
+    inside.has_width_by_height = true;
+    assert_eq!(known(&story), inside);
 }

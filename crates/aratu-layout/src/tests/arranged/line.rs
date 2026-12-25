@@ -121,6 +121,15 @@ impl Space {
         [width.max(edges[0]), height.max(edges[1])]
     }
 
+    fn width_of(&self, children: &mut Children<'_>, child: Child, line: Extent) -> f32 {
+        if !self.rules.is_at_once {
+            return self.measure(children, child, None, line)[0];
+        }
+        let room = self.room_for(children, child, None, line);
+        let least = edges_of(children.style(child))[0];
+        children.content_width(child, room).max(least)
+    }
+
     fn in_line(children: &Children<'_>) -> Vec<Child> {
         let mut all = children.all();
         all.retain(|child| !children.style(*child).is_absolute());
@@ -131,7 +140,7 @@ impl Space {
         Self::in_line(children)
             .into_iter()
             .fold(0.0, |widest, child| {
-                widest.max(self.measure(children, child, None, line)[self.cross()])
+                widest.max(self.width_of(children, child, line))
             })
     }
 
@@ -193,6 +202,10 @@ impl Arrange for Line {
 
     fn is_same_if_given(&self, _: Axis, _: StyleRef<'_>, inside: Inside) -> bool {
         !inside.has_fractions
+    }
+
+    fn is_as_wide_at_any_height(&self, _: StyleRef<'_>) -> bool {
+        self.is_at_once
     }
 
     fn place(&self, room: Room, size: Size, children: &mut Children<'_>) {

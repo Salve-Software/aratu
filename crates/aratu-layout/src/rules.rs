@@ -34,7 +34,8 @@ impl Facts {
     const FRACTIONS: Self = Self(1);
     const FLEXIBLE: [Self; 2] = [Self(1 << 1), Self(1 << 2)];
     const MOST_IN_FLEXBOX: Self = Self(1 << 3);
-    const UNTOLD_CHILD: Self = Self(1 << 4);
+    const WIDTH_BY_HEIGHT: Self = Self(1 << 4);
+    const UNTOLD_CHILD: Self = Self(1 << 5);
 
     fn and(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -57,6 +58,7 @@ impl Facts {
             has_fractions: self.has(Self::FRACTIONS),
             has_flexible: Self::FLEXIBLE.map(|axis| self.has(axis)),
             has_most_in_flexbox: self.has(Self::MOST_IN_FLEXBOX),
+            has_width_by_height: self.has(Self::WIDTH_BY_HEIGHT),
         }
     }
 }
@@ -165,7 +167,7 @@ impl Tree {
         let not_noted: Vec<usize> = if is_first {
             (0..self.nodes.len()).collect()
         } else {
-            self.children(node).collect()
+            self.children(node).chain([node]).collect()
         };
         for node in not_noted {
             self.note_parts(node);
@@ -274,5 +276,12 @@ impl Tree {
             .and_if(self.styles.has_parts(node), Facts::FRACTIONS)
             .and_if(self.styles.is_flexible(node), Facts::FLEXIBLE[axis])
             .and_if(has_most, Facts::MOST_IN_FLEXBOX)
+            .and_if(self.has_width_by_height(node), Facts::WIDTH_BY_HEIGHT)
+    }
+
+    fn has_width_by_height(&self, node: usize) -> bool {
+        let own = self.styles.said_by(node);
+        self.rules(node)
+            .is_some_and(|rules| !rules.is_as_wide_at_any_height(own))
     }
 }
