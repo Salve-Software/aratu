@@ -130,14 +130,10 @@ impl Host {
     }
 
     fn collect_access(&self, node: usize, mut context: AccessContext, elements: &mut Vec<Access>) {
-        let spec = self.accessibility.specs.get(&node);
-        if spec.is_some_and(|spec| spec.hidden) {
+        if !self.is_read(node) {
             return;
         }
         if let Some(pane) = self.panes.moved[node] {
-            if self.panes[pane].total_opacity <= 0.0 {
-                return;
-            }
             context = self.context_in(pane, context);
         }
         let visible = context.part_to_read(self.nodes.frames[node]);
@@ -223,7 +219,7 @@ impl Host {
         context: AccessContext,
     ) -> Option<Access> {
         let spec = self.accessibility.specs.get(&node);
-        let label = spec.and_then(|spec| spec.label.clone());
+        let label = self.given_name(node);
         let field = self.fields.by_node.get(&node);
         let field = field.filter(|field| field.is_editable());
         let (label, value) = match field.filter(|_| role == Role::TextField) {
@@ -382,17 +378,33 @@ impl Host {
         }
     }
 
+    fn given_name(&self, node: usize) -> Option<String> {
+        self.accessibility.specs.get(&node)?.label.clone()
+    }
+
+    fn is_read(&self, node: usize) -> bool {
+        let spec = self.accessibility.specs.get(&node);
+        let is_hidden = spec.is_some_and(|spec| spec.hidden);
+        let own = self.panes.moved[node];
+        !is_hidden && own.is_none_or(|own| self.panes[own].total_opacity > 0.0)
+    }
+
     fn inner_text(&self, node: usize) -> String {
         let mut texts = Vec::new();
         let mut pending = vec![node];
         while let Some(at) = pending.pop() {
-            if at != node && self.role_of(at).is_some_and(is_control) {
-                continue;
+            if at != node {
+                if !self.is_read(at) || self.role_of(at).is_some_and(is_control) {
+                    continue;
+                }
+                if let Some(name) = self.given_name(at) {
+                    texts.push(name);
+                    continue;
+                }
             }
-            if let Some(label) =
-                self.labels.of_node[at].and_then(|label| self.labels.all[label].as_ref())
-                && !label.paragraph.text().is_empty()
-            {
+            let shown = self.nodes.frames[at];
+            let label = self.labels.of_node[at].and_then(|label| self.labels.all[label].as_ref());
+            if let Some(label) = label.filter(|_| shown.w > 0.0 && shown.h > 0.0) {
                 let words = label.paragraph.text();
                 texts.push(if label.paragraph.has_spans() {
                     words.replace(OBJECT, "")
@@ -404,6 +416,7 @@ impl Host {
             pending.extend(self.nodes.tree.children(at));
             pending[first..].reverse();
         }
+        texts.retain(|text| !text.is_empty());
         texts.join(", ")
     }
 

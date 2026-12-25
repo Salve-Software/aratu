@@ -140,6 +140,22 @@ fn a_given_name_and_role_take_the_place_of_the_natural_ones() {
 }
 
 #[test]
+fn a_button_is_named_by_what_is_read_inside_of_it() {
+    let mut scene = Scene::new();
+    let pixels = Image::new(1, 1, vec![255; 4]).expect("one texel");
+    let cart = image(pixels).size(20.0, 20.0).accessibility_label("Cart");
+    let button = row().on_tap(|| {}).child(cart).child(text("Buy"));
+    let button = button
+        .child(text("decoration").accessibility_hidden())
+        .child(row().opacity(0.0).child(text("faded")))
+        .child(row().hidden(true).child(text("gone")))
+        .child(text(""))
+        .child(text("now"));
+    mount(&mut scene, button, 300.0, 400.0, 1.0);
+    assert_eq!(read(&mut scene), [named(Role::Button, "Cart, Buy, now")]);
+}
+
+#[test]
 fn a_name_is_enough_for_an_element_to_be_read() {
     let mut scene = Scene::new();
     let pixels = Image::new(1, 1, vec![255; 4]).expect("one texel");

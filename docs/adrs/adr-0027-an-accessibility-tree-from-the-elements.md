@@ -1,8 +1,8 @@
 # ADR-0027: An accessibility tree from the elements
 
 **Status:** Accepted
-**Date:** 2026-12-20, amended 2026-12-24
-**Version:** 1.9
+**Date:** 2026-12-20, amended 2026-12-25
+**Version:** 1.10
 
 ---
 
@@ -30,12 +30,13 @@ tells of it only when it differs from the last: a caret that blinks says nothing
 waits for the screen to rest sees it rest.
 
 **UI.** The host walks the element tree in order. A text is read by its content. An element with
-`on_tap` is a button named by the texts inside it, joined with commas, which are not read again. A
-field is named by its placeholder and valued by its text. `accessibility_label`,
-`accessibility_role` and `accessibility_hidden` change or drop what an element exposes; an image is
-read only when named. Frames add the shift of each pane on the way down and are cut by it, and an
-element with no size, or out of sight, is left out. Activating a button runs its tap; activating a
-field focuses it; a page is 85% of what shows.
+`on_tap` is a button named by the texts inside it, joined with commas, which are not read again.
+What has a name of its own gives that, and what would not be read by itself gives nothing, as one
+that is hidden or not seen (version 1.10). A field is named by its placeholder and valued by its
+text. `accessibility_label`, `accessibility_role` and `accessibility_hidden` change or drop what an
+element exposes; an image is read only when named. Frames add the shift of each pane on the way down
+and are cut by it, and an element with no size, or out of sight, is left out. Activating a button
+runs its tap; activating a field focuses it; a page is 85% of what shows.
 
 **Lists.** The elements of a list show one row after another. They are read in the order of the rows
 and not of the tree, and an `Access` carries a number of the row besides the id, so that a reader's
