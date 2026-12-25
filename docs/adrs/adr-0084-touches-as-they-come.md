@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -53,6 +53,12 @@ Frames that take over three quarters of a refresh begin with it, so that the two
 two of them. So do those that Vulkan draws, unless they draw after a finger, and all that follow no
 finger (ADR-0043).
 
+**A frame says which refresh it is for.** Android 13 numbers the times at which it collects frames.
+It only counts the frames that carry such a number, and tells one that came late from the app from
+one that the compositor held. A frame carries that of the next collection. The compositor then holds
+it until its refresh, so a frame that is ready before the first numbered collection goes without,
+and is seen a refresh sooner. Those of Vulkan go without too, for a swapchain takes no number.
+
 **What changes out of sight waits.** Rows come into the scene an eighth of the window before they
 show, in tiles of a quarter (ADR-0078). The frame that brought them drew all of that tile again, in
 3 to 5 ms. Now it is drawn between two frames, unless it comes in sight first.
@@ -99,6 +105,10 @@ three rounds in turns:
   could not be measured: it takes 21 to 24 ms of processor time for a second of writing at 118 Hz,
   and took 22 to 26. All threads together take 134 to 150 ms, from 260 to 324, since less is drawn
   (ADR-0085).
+- **The system counts our frames.** `dumpsys SurfaceFlinger --timestats` told of no frame that was
+  for a refresh in 5.5 s of a list thrown at 120 Hz, and now of 904 and 907 in two runs. It has 71
+  and 74 of them as late, all by the compositor. A touch shows as soon as before: after 14.3 to 16.0
+  ms in four rounds with the numbers, and 14.6 to 15.0 without.
 - **With Vulkan the thread that draws waits for the GPU** after each frame that follows closely, to
   learn when it was ready.
 - **A frame that takes longer than the ones before it is late**, by one refresh.
