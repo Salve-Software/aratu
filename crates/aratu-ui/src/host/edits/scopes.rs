@@ -38,7 +38,7 @@ impl Host {
         binding.node().unwrap_or_else(of_pane)
     }
 
-    fn new_scope(&self) -> Scope {
+    pub(crate) fn new_scope(&self) -> Scope {
         let make = || scope(|| ()).0;
         let app = self.edits.app;
         app.map_or_else(|| unowned(make), |app| app.run(make))

@@ -1,8 +1,6 @@
 //! Mounts and unmounts elements.
 
-use std::rc::Rc;
-
-use aratu_reactive::{Signal, owner};
+use aratu_reactive::owner;
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, Motion, bind};
@@ -120,9 +118,7 @@ impl Host {
         }
         let (around, seal) = (pane, self.panes[pane].seal);
         if let Some(mut motion) = rare.motion {
-            if let Some(shift) = motion.take_layout_animation() {
-                self.add_layout_animation(node, shift);
-            }
+            self.animate_layout_of(node, &mut motion);
             pane = self.add_motion(scene, pane, node, *motion, bindings);
         }
         if let Some(content) = rare.floating {
@@ -256,7 +252,8 @@ impl Host {
             self.exits.transitions.insert(node, passage);
         }
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
-        let stays = !turned && spec.offset.is_none() && spec.opacity.is_none();
+        let is_shifted = spec.offset.is_some() || spec.layout_shift.is_some();
+        let stays = !turned && !is_shifted && spec.opacity.is_none();
         if stays && spec.transition.is_none() {
             return pane;
         }
@@ -293,17 +290,10 @@ impl Host {
             Some(Prop::Reactive(by)) => motions.push(Motion::Slide(by)),
             None => {}
         }
-        if let Some(by) = spec.stretch {
-            motions.push(Motion::Stretch(Box::new(move || by.map(Signal::get))));
-        }
+        motions.extend(spec.layout_shift.map(Motion::Layout));
         motions.extend(spec.closed.map(Motion::Closed));
         if let Some(shared) = spec.shared {
-            let (away, follows) = (shared.away, shared.follows);
-            motions.push(Motion::Progress(Box::new(move || {
-                let there = |all: &Rc<[Presence]>| all.iter().map(Presence::read).product::<f32>();
-                (1.0 - away.get()) * follows.with(there)
-            })));
-            self.add_shared_element(node, shared, bindings);
+            motions.push(self.share_element(node, shared, bindings));
         }
         if !motions.is_empty() {
             bindings.push(Binding::Motions(own, motions.into()));
@@ -442,7 +432,7 @@ impl Host {
         self.remove_native_view(scene, node);
         self.accessibility.specs.remove(&node);
         self.remove_handlers(node);
-        self.exits.layout_animations.remove(&node);
+        self.end_layout_animation(node);
         self.exits.transitions.remove(&node);
     }
 }

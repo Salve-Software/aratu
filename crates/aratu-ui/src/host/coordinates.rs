@@ -94,7 +94,8 @@ impl Host {
         let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
             [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
         });
-        let by = [pane.offset[0] + wide, pane.offset[1] + tall];
+        let [x, y] = pane.shift();
+        let by = [x + wide, y + tall];
         pane.widen_stride([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
         let edge = |value: f64| to_edge(value, scale, at_rest);
         let [across, down] = by.map(|by| edge(f64::from(by)));

@@ -68,6 +68,10 @@ impl Host {
         self.edits.overlays.remove(&node);
     }
 
+    pub(super) fn end_scope(&mut self, scope: Scope) {
+        self.edits.ended.push(scope);
+    }
+
     // The text that a field shows until the new one that it was described with does.
     pub(super) fn words_to_leave(&self, node: usize) -> Option<usize> {
         let words = self.edits.renewals.get(&node)?.words()?;

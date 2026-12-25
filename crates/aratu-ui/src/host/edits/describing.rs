@@ -91,7 +91,7 @@ impl Host {
             .motion
             .take()
             .map_or_else(MotionSpec::default, |motion| *motion);
-        let moving = self.renew_motion(target, node, motion);
+        let moving = self.renew_motion(target, node, motion, &mut bindings);
         let renewal = Renewal {
             has_box: state.has_box,
             rare,
@@ -190,19 +190,19 @@ impl Host {
         };
     }
 
-    fn renew_motion(&mut self, target: NodeRef, node: usize, mut spec: MotionSpec) -> Vec<Motion> {
+    fn renew_motion(
+        &mut self,
+        target: NodeRef,
+        node: usize,
+        mut spec: MotionSpec,
+        bindings: &mut Vec<Binding>,
+    ) -> Vec<Motion> {
         if let Some(own) = self.panes.moved[node]
             && let Some(before) = self.motions.by_pane.get_mut(own)
         {
             *before = None;
         }
-        let shift = spec.layout_animation.take();
-        spec.layout_animation = shift.map(|shift| self.keep_layout_animation(node, shift));
-        if let Some(shift) = spec.take_layout_animation() {
-            self.follow_layout_animation(node, shift);
-        } else {
-            self.exits.layout_animations.remove(&node);
-        }
+        self.animate_layout_of(node, &mut spec);
         let mut moving = Vec::new();
         let nowhere = [0.0, 0.0];
         let mut renew = |pose: Result<Pose, Motion>| match pose {
@@ -229,10 +229,13 @@ impl Host {
             Prop::Fixed(by) => Ok(Pose::Slide(by)),
             Prop::Reactive(by) => Err(Motion::Slide(by)),
         });
-        if let Some(by) = spec.stretch {
-            moving.push(Motion::Stretch(Box::new(move || {
-                by.map(aratu_reactive::Signal::get)
-            })));
+        renew(match spec.layout_shift {
+            None => Ok(Pose::Layout([0.0; 4])),
+            Some(shift) => Err(Motion::Layout(shift)),
+        });
+        match spec.shared {
+            Some(shared) => moving.push(self.share_element(node, shared, bindings)),
+            None => self.stop_sharing(node),
         }
         moving
     }

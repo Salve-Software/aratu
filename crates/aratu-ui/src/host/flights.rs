@@ -83,7 +83,7 @@ impl Host {
     fn shift_in_parent(&self, index: usize) -> [f32; 2] {
         let pane = &self.panes[index];
         if pane.flight.is_some() {
-            return pane.offset;
+            return pane.shift();
         }
         let outer = self.panes[pane.parent].origin;
         [pane.origin[0] - outer[0], pane.origin[1] - outer[1]]

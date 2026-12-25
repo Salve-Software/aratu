@@ -11,6 +11,7 @@ use crate::element::decoration::{Gradient, Shadow};
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{KeyedList, Keys};
 use crate::element::media::ImageSource;
+use crate::element::motion::LayoutShift;
 use crate::heights::Heights;
 use crate::rich::Span;
 
@@ -52,7 +53,7 @@ pub(super) enum Motion {
     Scale(Box<dyn Fn() -> f32>),
     Rotation(Box<dyn Fn() -> f32>),
     Slide(Box<dyn Fn() -> [f32; 2]>),
-    Stretch(Box<dyn Fn() -> [f32; 2]>),
+    Layout(LayoutShift),
     Closed(Box<dyn Fn() -> f32>),
     Lag(Signal<f32>),
     Progress(Box<dyn Fn() -> f32>),
@@ -65,7 +66,7 @@ pub(super) enum Pose {
     Scale(f32),
     Rotation(f32),
     Slide([f32; 2]),
-    Stretch([f32; 2]),
+    Layout([f32; 4]),
     Closed(f32),
     Lag(f32),
     Progress(f32),
@@ -74,7 +75,8 @@ pub(super) enum Pose {
 impl Pose {
     pub(super) fn is_at_rest(self) -> bool {
         match self {
-            Self::Offset(by) | Self::Slide(by) | Self::Stretch(by) => by == [0.0, 0.0],
+            Self::Offset(by) | Self::Slide(by) => by == [0.0, 0.0],
+            Self::Layout(by) => by == [0.0; 4],
             Self::Opacity(part) | Self::Scale(part) | Self::Progress(part) => part == 1.0,
             Self::Rotation(by) | Self::Closed(by) | Self::Lag(by) => by == 0.0,
         }
@@ -130,7 +132,7 @@ impl Motion {
             Self::Scale(by) => Pose::Scale(by()),
             Self::Rotation(radians) => Pose::Rotation(radians()),
             Self::Slide(by) => Pose::Slide(by()),
-            Self::Stretch(by) => Pose::Stretch(by()),
+            Self::Layout(shift) => Pose::Layout(shift.signals().map(Signal::get)),
             Self::Closed(part) => Pose::Closed(part()),
             Self::Lag(by) => Pose::Lag(by.get()),
             Self::Progress(progress) => Pose::Progress(progress()),

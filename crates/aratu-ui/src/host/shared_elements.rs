@@ -3,11 +3,11 @@
 
 use std::rc::Rc;
 
-use aratu_reactive::{Signal, untrack};
+use aratu_reactive::{Scope, Signal, signal, untrack};
 use aratu_scene::{Rect, Scene};
 use rustc_hash::FxHashMap;
 
-use super::bindings::Binding;
+use super::bindings::{Binding, Motion};
 use super::flights::{Flight, Origin};
 use super::nodes::{NodeRef, ROOT};
 use super::{Host, with};
@@ -23,6 +23,7 @@ struct SharedElement {
     away: Signal<f32>,
     follows: Signal<Rc<[Presence]>>,
     spring: Spring,
+    scope: Scope,
 }
 
 struct Departure {
@@ -61,21 +62,53 @@ struct Course {
     spring: Option<Spring>,
 }
 
+impl SharedElement {
+    fn progress(&self) -> Motion {
+        let (away, follows) = (self.away, self.follows);
+        Motion::Progress(Box::new(move || {
+            let there = |all: &Rc<[Presence]>| all.iter().map(Presence::read).product::<f32>();
+            (1.0 - away.get()) * follows.with(there)
+        }))
+    }
+}
+
 impl Host {
-    pub(super) fn add_shared_element(
+    // One that is in flight goes on, with the new key and the new spring.
+    pub(super) fn share_element(
         &mut self,
         node: usize,
         spec: SharedSpec,
         bindings: &mut Vec<Binding>,
-    ) {
+    ) -> Motion {
+        bindings.push(Binding::SharedKey(node, spec.key));
+        if let Some(element) = self.shared.elements.get_mut(&node) {
+            element.spring = spec.spring;
+            return element.progress();
+        }
+        let scope = self.new_scope();
+        let (away, follows) = scope.run(|| (signal(0.0), signal(Rc::from([]))));
         let element = SharedElement {
             key: None,
-            away: spec.away,
-            follows: spec.follows,
+            away,
+            follows,
             spring: spec.spring,
+            scope,
         };
+        let progress = element.progress();
         self.shared.elements.insert(node, element);
-        bindings.push(Binding::SharedKey(node, spec.key));
+        progress
+    }
+
+    pub(super) fn stop_sharing(&mut self, node: usize) {
+        if !self.shared.elements.contains_key(&node) {
+            return;
+        }
+        self.leave_shared_element(node);
+        self.set_replaced(node, false);
+        if let Some(own) = self.panes.moved[node] {
+            self.panes[own].flight = None;
+            self.pending.scroll = true;
+        }
     }
 
     pub(super) fn set_shared_key(&mut self, node: usize, key: u64) {
@@ -110,8 +143,11 @@ impl Host {
     }
 
     fn leave_shared_element(&mut self, node: usize) {
-        let element = self.shared.elements.remove(&node);
-        let Some(key) = element.and_then(|element| element.key) else {
+        let Some(element) = self.shared.elements.remove(&node) else {
+            return;
+        };
+        self.end_scope(element.scope);
+        let Some(key) = element.key else {
             return;
         };
         let Some(mut sharing) = self.shared.by_key.remove(&key) else {

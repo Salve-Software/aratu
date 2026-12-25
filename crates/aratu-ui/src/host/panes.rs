@@ -44,6 +44,7 @@ pub(super) struct Pane {
     pub(super) region: Option<Box<ShowRegion>>,
     pub(super) keyed: Option<Box<KeyedChildren>>,
     pub(super) offset: [f32; 2],
+    pub(super) layout_shift: [f32; 2],
     pub(super) opacity: f32,
     pub(super) total_opacity: f32,
     pub(super) owner: Option<Scope>,
@@ -140,6 +141,11 @@ impl Pane {
         is_dynamic && self.node.is_none() && self.carried.is_none()
     }
 
+    pub(super) fn shift(&self) -> [f32; 2] {
+        let ([x, y], [across, down]) = (self.offset, self.layout_shift);
+        [x + across, y + down]
+    }
+
     pub(super) fn shown_opacity(&self) -> f32 {
         if self.is_replaced { 0.0 } else { self.opacity }
     }
@@ -176,6 +182,7 @@ impl Pane {
             region: None,
             keyed: None,
             offset: [0.0, 0.0],
+            layout_shift: [0.0, 0.0],
             opacity: 1.0,
             total_opacity: 1.0,
             owner: None,

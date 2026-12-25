@@ -51,13 +51,12 @@ impl Host {
         self.panes[self.panes.moved[node]?].stretched_layer()
     }
 
-    pub(super) fn set_stretch(&mut self, pane: usize, by: [f32; 2]) {
-        if let Some(stretch) = &mut self.panes[pane].stretch
-            && stretch.by != by
-        {
-            stretch.by = by;
-            self.pending.scroll = true;
-        }
+    pub(super) fn set_layout_shift(&mut self, pane: usize, [x, y, w, h]: [f32; 4]) {
+        let pane = &mut self.panes[pane];
+        let shifted = std::mem::replace(&mut pane.layout_shift, [x, y]) != [x, y];
+        let stretched = (pane.stretch.as_mut())
+            .is_some_and(|stretch| std::mem::replace(&mut stretch.by, [w, h]) != [w, h]);
+        self.pending.scroll |= shifted || stretched;
     }
 
     pub(super) fn set_closed(&mut self, pane: usize, part: f32) {

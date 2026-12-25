@@ -51,7 +51,7 @@ impl Host {
             Pose::Scale(by) => self.set_scale(pane, by),
             Pose::Rotation(radians) => self.set_rotation(pane, radians),
             Pose::Slide(by) => self.set_slide(pane, by),
-            Pose::Stretch(by) => self.set_stretch(pane, by),
+            Pose::Layout(by) => self.set_layout_shift(pane, by),
             Pose::Closed(part) => self.set_closed(pane, part),
             Pose::Lag(by) => self.set_lag(pane, by),
             Pose::Progress(progress) => self.set_progress(pane, progress),

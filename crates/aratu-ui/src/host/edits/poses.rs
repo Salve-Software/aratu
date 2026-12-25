@@ -95,7 +95,7 @@ impl Host {
             offset: if is_stuck {
                 [pane.origin[0] - outer[0], pane.origin[1] - outer[1]]
             } else {
-                pane.offset
+                pane.shift()
             },
             opacity: pane.opacity,
             turn: pane.transform_values,

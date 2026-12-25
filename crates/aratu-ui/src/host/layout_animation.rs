@@ -1,22 +1,24 @@
 //! `animate_layout`: springs an element from its old position and size to the new ones.
 
-use aratu_reactive::Signal;
+use aratu_reactive::{Scope, Signal};
 use aratu_scene::{Rect, Scene};
 
 use super::Host;
 use super::flush::intersection;
 use super::nodes::NodeRef;
 use crate::Spring;
-use crate::element::motion::LayoutAnimation;
+use crate::element::motion::{LayoutShift, MotionSpec};
 
 pub(super) struct AnimatedLayout {
-    shift: LayoutAnimation,
+    shift: LayoutShift,
+    spring: Spring,
     place: Option<[f32; 2]>,
+    scope: Scope,
 }
 
 impl AnimatedLayout {
     pub(super) fn model(&self) -> Spring {
-        self.shift.spring
+        self.spring
     }
 
     pub(super) fn current_offset(&self) -> f32 {
@@ -24,47 +26,45 @@ impl AnimatedLayout {
     }
 
     pub(super) fn start_from(&self, by: f32) -> SpringStart {
-        (self.shift.offset[1], by, self.shift.spring)
+        (self.shift.offset[1], by, self.spring)
     }
 }
 
 pub(crate) type SpringStart = (Signal<f32>, f32, Spring);
 
 impl Host {
-    pub(super) fn add_layout_animation(&mut self, node: usize, shift: LayoutAnimation) {
-        self.exits
-            .layout_animations
-            .insert(node, AnimatedLayout { shift, place: None });
-    }
-
     // One that is going on goes on, with the new spring.
-    pub(super) fn keep_layout_animation(
-        &self,
-        node: usize,
-        next: LayoutAnimation,
-    ) -> LayoutAnimation {
-        let before = self.exits.layout_animations.get(&node);
-        before.map_or(next, |before| LayoutAnimation {
-            spring: next.spring,
-            ..before.shift
-        })
+    pub(super) fn animate_layout_of(&mut self, node: usize, motion: &mut MotionSpec) {
+        let Some(spring) = motion.layout_animation.take() else {
+            return self.end_layout_animation(node);
+        };
+        if let Some(animated) = self.exits.layout_animations.get_mut(&node) {
+            animated.spring = spring;
+            motion.layout_shift = Some(animated.shift);
+            return;
+        }
+        let scope = self.new_scope();
+        let shift = scope.run(LayoutShift::none);
+        motion.layout_shift = Some(shift);
+        let animated = AnimatedLayout {
+            shift,
+            spring,
+            place: None,
+            scope,
+        };
+        self.exits.layout_animations.insert(node, animated);
     }
 
-    pub(super) fn follow_layout_animation(&mut self, node: usize, shift: LayoutAnimation) {
-        match self.exits.layout_animations.get_mut(&node) {
-            Some(before) => before.shift = shift,
-            None => self.add_layout_animation(node, shift),
+    pub(super) fn end_layout_animation(&mut self, node: usize) {
+        if let Some(animated) = self.exits.layout_animations.remove(&node) {
+            self.end_scope(animated.scope);
         }
     }
 
     pub(super) fn layout_shifts(&self, of: NodeRef) -> Option<[Signal<f32>; 4]> {
         let animated = self.exits.layout_animations.get(&of.node);
-        let LayoutAnimation {
-            offset: [across, down],
-            stretch: [wide, tall],
-            ..
-        } = animated.filter(|_| self.is_alive(of))?.shift;
-        Some([across, down, wide, tall])
+        let animated = animated.filter(|_| self.is_alive(of))?;
+        Some(animated.shift.signals())
     }
 
     pub(super) fn reset_layout_animation(&mut self, node: usize) {
@@ -83,7 +83,7 @@ impl Host {
         let Some(shifting) = self.exits.layout_animations.get_mut(&node) else {
             return;
         };
-        let shift = shifting.shift;
+        let (shift, spring) = (shifting.shift, shifting.spring);
         let place_now = (frame.w.max(frame.h) > 0.0).then_some(place);
         let before = std::mem::replace(&mut shifting.place, place_now);
         let Some((before, _)) = before.zip(place_now).filter(|_| !self.exits.still) else {
@@ -102,7 +102,7 @@ impl Host {
         let [x, y] = shift.offset.map(Signal::get_untracked);
         let was = was.at(frame.x - moved[0] + x, frame.y - moved[1] + y);
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
-            self.note_spring(node, shift.spring);
+            self.note_spring(node, spring);
             if grown != [0.0; 2] {
                 self.separate_box(scene, node);
             }
@@ -111,7 +111,7 @@ impl Host {
             let ways = ways.filter(|(_, by)| *by != 0.0);
             self.exits
                 .moved
-                .extend(ways.map(|(aside, by)| (aside, -by, shift.spring)));
+                .extend(ways.map(|(aside, by)| (aside, -by, spring)));
         }
     }
 

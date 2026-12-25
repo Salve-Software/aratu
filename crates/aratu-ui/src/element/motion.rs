@@ -9,7 +9,7 @@ use rustc_hash::FxHasher;
 use super::Element;
 use super::props::{IntoProp, Prop, copied};
 use crate::Spring;
-use crate::transition::{Presence, TransitionState};
+use crate::transition::TransitionState;
 
 #[derive(Default)]
 pub(crate) struct MotionSpec {
@@ -18,9 +18,9 @@ pub(crate) struct MotionSpec {
     pub(crate) scale: Option<Prop<f32>>,
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
-    pub(crate) stretch: Option<[Signal<f32>; 2]>,
     pub(crate) closed: Option<Box<dyn Fn() -> f32>>,
-    pub(crate) layout_animation: Option<LayoutAnimation>,
+    pub(crate) layout_animation: Option<Spring>,
+    pub(crate) layout_shift: Option<LayoutShift>,
     pub(crate) transition: Option<TransitionState>,
     pub(crate) screen: Option<Rc<dyn Fn() -> f32>>,
     pub(crate) shared: Option<SharedSpec>,
@@ -28,23 +28,31 @@ pub(crate) struct MotionSpec {
 
 pub(crate) struct SharedSpec {
     pub(crate) key: Box<dyn Fn() -> u64>,
-    pub(crate) away: Signal<f32>,
-    pub(crate) follows: Signal<Rc<[Presence]>>,
     pub(crate) spring: Spring,
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct LayoutAnimation {
+pub(crate) struct LayoutShift {
     pub(crate) offset: [Signal<f32>; 2],
     pub(crate) stretch: [Signal<f32>; 2],
-    pub(crate) spring: Spring,
+}
+
+impl LayoutShift {
+    pub(crate) fn none() -> Self {
+        let [offset, stretch] = [(); 2].map(|()| [signal(0.0), signal(0.0)]);
+        Self { offset, stretch }
+    }
+
+    pub(crate) fn signals(&self) -> [Signal<f32>; 4] {
+        let ([across, down], [wide, tall]) = (self.offset, self.stretch);
+        [across, down, wide, tall]
+    }
 }
 
 impl MotionSpec {
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         let is_animated = self.layout_animation.is_some() || self.transition.is_some();
-        let follows_others = self.screen.is_some() || self.shared.is_some();
-        if is_animated || follows_others || self.stretch.is_some() || self.closed.is_some() {
+        if is_animated || self.screen.is_some() || self.shared.is_some() {
             return Err("what is animated by itself");
         }
         Ok(Self {
@@ -61,24 +69,6 @@ impl MotionSpec {
         let is_shifted = self.offset.is_some() || self.slide.is_some();
         let is_turned = self.scale.is_some() || self.rotation.is_some();
         is_shifted || is_turned || self.layout_animation.is_some() || self.transition.is_some()
-    }
-}
-
-impl MotionSpec {
-    pub(crate) fn take_layout_animation(&mut self) -> Option<LayoutAnimation> {
-        let shift = self.layout_animation.take()?;
-        self.stretch = Some(shift.stretch);
-        let offset = self.offset.take();
-        let [across, down] = shift.offset;
-        self.offset = Some(Prop::Reactive(Box::new(move || {
-            let [x, y] = match &offset {
-                Some(Prop::Fixed(by)) => *by,
-                Some(Prop::Reactive(by)) => by(),
-                None => [0.0, 0.0],
-            };
-            [x + across.get(), y + down.get()]
-        })));
-        Some(shift)
     }
 }
 
@@ -115,12 +105,7 @@ impl Element {
 
     /// Animates the element to its new position and size whenever layout changes them.
     pub fn animate_layout(mut self, model: Spring) -> Self {
-        let [aside, stretch] = [(); 2].map(|()| [signal(0.0), signal(0.0)]);
-        self.motion.get_or_insert_default().layout_animation = Some(LayoutAnimation {
-            offset: aside,
-            stretch,
-            spring: model,
-        });
+        self.motion.get_or_insert_default().layout_animation = Some(model);
         self
     }
 
@@ -154,8 +139,6 @@ impl Element {
                 key().hash(&mut hasher);
                 hasher.finish()
             }),
-            away: signal(0.0),
-            follows: signal(Rc::new([])),
             spring: model,
         });
         element
