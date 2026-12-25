@@ -1,6 +1,6 @@
 //! Colors that follow each other along a line.
 
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
@@ -137,6 +137,17 @@ impl From<Way> for Line {
     }
 }
 
+// Of a line from one side of the box to the one across it, which is at right angles to both.
+fn angle_across(start: [f32; 2], end: [f32; 2]) -> Option<f32> {
+    match (start, end) {
+        ([from, 0.0], [to, 1.0]) if from == to => Some(PI),
+        ([from, 1.0], [to, 0.0]) if from == to => Some(0.0),
+        ([0.0, from], [1.0, to]) if from == to => Some(FRAC_PI_2),
+        ([1.0, from], [0.0, to]) if from == to => Some(3.0 * FRAC_PI_2),
+        _ => None,
+    }
+}
+
 // As in CSS: none is before the one that it follows.
 fn placed(stops: &[ColorStop]) -> Vec<(f32, Rgba)> {
     let mut placed: Vec<_> = stops.iter().map(|stop| (0.0, stop.color)).collect();
@@ -198,13 +209,20 @@ impl Gradient {
     /// Goes from one point of the box to another. `[0.0, 0.0]` is its top left corner, and
     /// `[1.0, 1.0]` its bottom right one.
     pub fn between(self, start: [f32; 2], end: [f32; 2]) -> Self {
-        self.along_a(Way::Between([start, end]))
+        self.along_a_line(start, end, Way::Between)
     }
 
     /// Goes from one point to another in a square, which is then stretched into the box, as in a
     /// `CAGradientLayer`.
     pub fn stretched_between(self, start: [f32; 2], end: [f32; 2]) -> Self {
-        self.along_a(Way::StretchedBetween([start, end]))
+        self.along_a_line(start, end, Way::StretchedBetween)
+    }
+
+    fn along_a_line(self, start: [f32; 2], end: [f32; 2], way: fn([[f32; 2]; 2]) -> Way) -> Self {
+        match angle_across(start, end) {
+            Some(radians) => self.angle(radians),
+            None => self.along_a(way([start, end])),
+        }
     }
 
     fn along_a(self, way: Way) -> Self {
@@ -334,6 +352,28 @@ mod tests {
 
         let clear = Gradient::new([Rgba::new(9, 9, 9, 0); 3]).style();
         assert_eq!(clear, QuadStyle::fill(Rgba::TRANSPARENT));
+    }
+
+    #[test]
+    fn a_line_from_one_side_to_the_one_across_it_is_an_angle() {
+        let lines = [
+            ([0.5, 0.0], [0.5, 1.0]),
+            ([0.2, 1.0], [0.2, 0.0]),
+            ([0.0, 0.5], [1.0, 0.5]),
+            ([1.0, 0.0], [0.0, 0.0]),
+        ];
+        for stops in [vec![RED, BLUE], vec![RED, GREEN, BLUE]] {
+            let colors = Gradient::new(stops);
+            for (start, end) in lines {
+                let straight = colors.clone().between(start, end);
+                assert_eq!(straight, colors.clone().stretched_between(start, end));
+                let ends = [(start, 0.0), (end, 1.0), ([0.5, 0.5], 0.5)];
+                assert_along(&straight, [200.0, 50.0], &ends);
+                assert_eq!(straight.style().is_ramp(), colors.style().is_ramp());
+            }
+        }
+        let slanted = Gradient::new([RED, BLUE]).between([0.2, 0.0], [0.3, 1.0]);
+        assert!(slanted.style().is_ramp());
     }
 
     #[test]
