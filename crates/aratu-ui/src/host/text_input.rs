@@ -62,10 +62,6 @@ pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
     with(|host| (host.caret_area(), host.next_blink(clock::now())))
 }
 
-pub(crate) fn take_keyboard_request() -> bool {
-    with(|host| std::mem::take(&mut host.fields.summons))
-}
-
 pub(crate) fn fields_revision() -> u64 {
     with(|host| host.fields.revision)
 }

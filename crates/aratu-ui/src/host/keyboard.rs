@@ -1,4 +1,4 @@
-//! Scroll elements that put the soft keyboard away as they are dragged.
+//! The soft keyboard: what asks for it, and scroll elements that put it away as they are dragged.
 
 use aratu_layout::Axis;
 use aratu_shell::Pointer;
@@ -10,7 +10,27 @@ use crate::element::lists::KeyboardDismiss;
 // UIKit asks as a recognizer of its own begins, a moment before the drag does.
 const LIKELY_DRAG: f32 = SLOP / 2.0;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum KeyboardRequest {
+    Show,
+    Hide,
+}
+
+/// Hides the soft keyboard, and the field keeps the focus. A touch in it brings the keyboard back.
+pub fn hide_keyboard() {
+    with(|host| host.request_keyboard(KeyboardRequest::Hide));
+}
+
+/// Shows the soft keyboard again for the field that has the focus.
+pub fn show_keyboard() {
+    with(|host| host.request_keyboard(KeyboardRequest::Show));
+}
+
 impl Host {
+    pub(super) fn request_keyboard(&mut self, request: KeyboardRequest) {
+        self.fields.keyboard_request = self.editing_field().map(|_| request);
+    }
+
     pub(super) fn keyboard_dismiss(&self, pane: usize) -> KeyboardDismiss {
         let is_editing = self.editing_field().is_some();
         let dismiss = is_editing.then(|| self.panes[pane].keyboard_dismiss);
@@ -37,6 +57,10 @@ impl Host {
         let keyboard_top = self.view.1 - self.fields.keyboard_height;
         Some((keyboard_top - shown.y - shown.h).max(0.0))
     }
+}
+
+pub(crate) fn take_request() -> Option<KeyboardRequest> {
+    with(|host| host.fields.keyboard_request.take())
 }
 
 pub(crate) fn keyboard_reach(pointer: Pointer, to: [f32; 2]) -> Option<f32> {

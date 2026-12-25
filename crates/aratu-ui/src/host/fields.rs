@@ -17,6 +17,7 @@ use super::Host;
 use super::bindings::{Binding, first_tint};
 use super::edits::describing::Words;
 use super::handles::Handles;
+use super::keyboard::KeyboardRequest;
 use super::labels::Label;
 use crate::clock;
 use crate::element::fields::FieldSpec;
@@ -30,7 +31,7 @@ pub(super) struct Fields {
     pub(super) focused: Option<usize>,
     pub(super) reported: Option<Option<usize>>,
     pub(super) abandoned: Option<Signal<bool>>,
-    pub(super) summons: bool,
+    pub(super) keyboard_request: Option<KeyboardRequest>,
     pub(super) blink_from: Instant,
     pub(super) stale: bool,
     pub(super) revision: u64,
@@ -48,7 +49,7 @@ impl Default for Fields {
             focused: None,
             reported: Some(None),
             abandoned: None,
-            summons: false,
+            keyboard_request: None,
             blink_from: clock::now(),
             stale: false,
             revision: 0,

@@ -4,6 +4,7 @@ use aratu_scene::{HitArea, Rgba, Scene};
 use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Tick, TracePoint};
 use aratu_text::FontFamily;
 
+use crate::host::keyboard::KeyboardRequest;
 use crate::host::{
     access, baking, compact, detail, environment, flush, gestures, glide, indicator, keyboard,
     look_ahead, native_views, pictures, pinches, scrolling, sketches, text_input,
@@ -76,8 +77,10 @@ impl<F> ScreenApp<F> {
                 None => cx.remove_native_view(number),
             }
         }
-        if text_input::take_keyboard_request() {
-            cx.show_keyboard();
+        match keyboard::take_request() {
+            Some(KeyboardRequest::Show) => cx.show_keyboard(),
+            Some(KeyboardRequest::Hide) => cx.hide_keyboard(),
+            None => {}
         }
         if access::take_screen_change() {
             cx.screen_changed();

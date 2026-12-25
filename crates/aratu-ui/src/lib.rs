@@ -90,6 +90,7 @@ pub use host::gestures::touches::{Touch, TouchHolder, TouchPhase};
 #[doc(hidden)]
 #[cfg(feature = "inspector")]
 pub use host::inspector::{Inspected, inspect};
+pub use host::keyboard::{hide_keyboard, show_keyboard};
 pub use host::pinches::Pinch;
 pub use host::scrolling::fling;
 pub use link::on_link;

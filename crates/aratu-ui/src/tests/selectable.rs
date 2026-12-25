@@ -2,8 +2,10 @@ use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
 
 use crate::host::handles::HandleStyle;
-use crate::host::{access, flush, gestures, testing, text_input};
-use crate::{Element, Icon, Signal, Span, column, mount, rich, signal, span, text, text_area};
+use crate::host::{access, flush, gestures, keyboard, testing, text_input};
+use crate::{
+    Element, Icon, Signal, Span, column, hide_keyboard, mount, rich, signal, span, text, text_area,
+};
 
 const TEXT: &str = "The crabs climb the roots when the tide comes in, and come down to eat \
                     when it leaves the mud to the sun and to them.";
@@ -99,7 +101,8 @@ fn a_finger_that_stays_selects_a_word_and_brings_no_keyboard() {
         assert_eq!(selected(), (start, end), "{manner:?}");
         assert!(text_input::menu().is_some(), "copy, for {manner:?}");
         assert!(text_input::text_input().is_some_and(|input| input.read_only));
-        assert!(!text_input::take_keyboard_request());
+        hide_keyboard();
+        assert_eq!(keyboard::take_request(), None);
         assert_eq!(text_input::caret().1, None, "nothing blinks");
     }
 }

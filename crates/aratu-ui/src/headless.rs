@@ -12,9 +12,11 @@ use aratu_shell::{
     chosen_appearance, set_appearance,
 };
 
+use crate::host::keyboard::KeyboardRequest;
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{
-    access, baking, environment, flush, gestures, look_ahead, mounting, scrolling, text_input,
+    access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, scrolling,
+    text_input,
 };
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, link, task, timer};
@@ -38,6 +40,7 @@ pub struct Headless {
     background: Rgba,
     raster: Raster,
     finger: [f32; 2],
+    is_keyboard_shown: bool,
 }
 
 impl Headless {
@@ -69,6 +72,7 @@ impl Headless {
             background: Rgba::WHITE,
             raster: Raster::default(),
             finger: [0.0; 2],
+            is_keyboard_shown: false,
         };
         app.flush();
         app
@@ -181,8 +185,8 @@ impl Headless {
         gestures::finger_down(&mut self.scene, TOUCH, [x, y], self.clock);
         self.flush();
         self.advance(0.05);
-        gestures::finger_up(&self.scene, TOUCH, [x, y], self.clock);
-        self.flush();
+        self.finger = [x, y];
+        self.lift();
     }
 
     /// Does what the element with this label offers by a name to assistive technologies.
@@ -243,7 +247,8 @@ impl Headless {
 
     /// Lifts the finger that is down.
     pub fn lift(&mut self) {
-        gestures::finger_up(&self.scene, TOUCH, self.finger, self.clock);
+        let lifted = gestures::finger_up(&self.scene, TOUCH, self.finger, self.clock);
+        self.is_keyboard_shown |= lifted.focuses_field;
         self.flush();
     }
 
@@ -279,6 +284,11 @@ impl Headless {
         let ends = [state.anchor, state.cursor];
         let [from, to] = [ends[0].min(ends[1]), ends[0].max(ends[1])];
         Some(state.text.get(from..to)?.to_owned())
+    }
+
+    /// Returns whether a phone would show its soft keyboard now.
+    pub fn is_keyboard_shown(&self) -> bool {
+        self.is_keyboard_shown
     }
 
     /// Writes `text` in the focused field as the input method of a phone, which may still change it
@@ -384,6 +394,11 @@ impl Headless {
         task::run_ready();
         environment::set_appearance(chosen_appearance().unwrap_or(self.appearance));
         self.lay_out();
+        if let Some(request) = keyboard::take_request() {
+            self.is_keyboard_shown = request == KeyboardRequest::Show;
+        }
+        let is_editing = || text_input::text_input().is_some_and(|input| !input.read_only);
+        self.is_keyboard_shown = self.is_keyboard_shown && is_editing();
     }
 
     fn lay_out(&mut self) {
@@ -409,8 +424,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        Role, Signal, after, animate, column, list, listen, now, on_link, row, signal, text,
-        text_input, work_guard,
+        Role, Signal, after, animate, column, hide_keyboard, list, listen, now, on_link, row,
+        signal, text, text_input, work_guard,
     };
 
     #[test]
@@ -439,6 +454,30 @@ mod tests {
         assert!(app.needs_frames(), "a text is written again in each one");
         app.settle();
         assert!(!app.needs_frames());
+    }
+
+    #[test]
+    fn the_keyboard_shows_for_a_field_until_it_is_hidden_or_left() {
+        let is_focused = signal(false);
+        let mut app = Headless::new(400.0, 100.0, 1.0, move || {
+            let field = text_input(signal(String::new())).focused(is_focused);
+            let hide = row().size(60.0, 30.0).on_tap(hide_keyboard);
+            let field = field.placeholder("Name").size(200.0, 40.0);
+            column().child(field).child(hide.child(text("Hide")))
+        });
+        assert!(!app.is_keyboard_shown());
+        app.tap("Name");
+        assert!(app.is_keyboard_shown());
+        app.tap("Hide");
+        assert!(!app.is_keyboard_shown() && is_focused.get());
+        app.tap("Name");
+        assert!(app.is_keyboard_shown());
+        is_focused.set(false);
+        app.settle();
+        assert!(!app.is_keyboard_shown());
+        is_focused.set(true);
+        app.settle();
+        assert!(app.is_keyboard_shown());
     }
 
     #[test]

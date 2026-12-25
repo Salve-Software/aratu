@@ -6,6 +6,7 @@ use aratu_text::Position;
 
 use super::selection::Tie;
 use crate::host::Host;
+use crate::host::keyboard::KeyboardRequest;
 
 impl Host {
     pub(crate) fn field_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
@@ -121,7 +122,8 @@ impl Host {
             let end = field.editing.text.len();
             field.editing.place(end, false);
         }
-        (self.fields.summons, self.fields.focused) = (field.is_editable(), Some(node));
+        self.fields.focused = Some(node);
+        self.request_keyboard(KeyboardRequest::Show);
         self.show_edit(node);
     }
 
