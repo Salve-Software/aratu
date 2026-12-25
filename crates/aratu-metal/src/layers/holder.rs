@@ -13,6 +13,7 @@ use super::corners::CornerLayers;
 use super::layer_nodes::Resources;
 use super::nodes::{new_node, set_rect};
 use super::placement::{NodePlacement, play_track, to_affine_transform, to_point};
+use super::stack::Place;
 use crate::slide;
 use crate::tracks::{self, Timing};
 
@@ -24,7 +25,7 @@ pub(super) struct Holder {
     clip: Rect,
     container: Retained<CALayer>,
     corner: [f32; 2],
-    place_in_stack: Option<usize>,
+    place_in_stack: Option<Place>,
     level: usize,
     opacity: f32,
     stretch: [f32; 2],
@@ -117,11 +118,11 @@ impl Holder {
         self.container.clone()
     }
 
-    pub(super) fn place_in_stack(&self) -> Option<usize> {
+    pub(super) fn place_in_stack(&self) -> Option<Place> {
         self.place_in_stack
     }
 
-    pub(super) fn set_place_in_stack(&mut self, place: Option<usize>) {
+    pub(super) fn set_place_in_stack(&mut self, place: Option<Place>) {
         self.place_in_stack = place;
     }
 

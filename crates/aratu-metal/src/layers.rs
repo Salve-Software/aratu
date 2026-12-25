@@ -12,12 +12,12 @@ pub(crate) mod placement;
 mod scene_layer;
 mod shown;
 mod sight;
+mod stack;
 
 use std::rc::Rc;
 
 use aratu_render::SyncStats;
 use aratu_scene::{Atlas, Images, Layer, Rgba, Scene, TexelRegion};
-use objc2::Message;
 use objc2::rc::Retained;
 use objc2_core_foundation::CGRect;
 use objc2_quartz_core::{CALayer, CATransaction};
@@ -31,6 +31,7 @@ use nodes::ORIGIN;
 use scene_layer::SceneLayer;
 use shown::Shown;
 use sight::Screen;
+use stack::Stack;
 
 pub use backend::LayerBackend;
 
@@ -44,7 +45,7 @@ pub struct LayerTree {
     root: Retained<CALayer>,
     view: Option<Rc<SceneView>>,
     layers: Vec<SceneLayer>,
-    order: Vec<usize>,
+    stack: Stack,
     colors: ColorCache,
     pages: Pages,
     images: ImageSurfaces,
@@ -81,7 +82,7 @@ impl LayerTree {
             root,
             view,
             layers: Vec::new(),
-            order: Vec::new(),
+            stack: Stack::default(),
             colors: ColorCache::default(),
             pages,
             images: ImageSurfaces::default(),
@@ -127,7 +128,7 @@ impl LayerTree {
             self.root.setHidden(false);
         }
         self.begin_text(&mut scene.atlas);
-        let reordered = self.sync_order(scene);
+        let reordered = self.stack.takes_another_order(scene);
         let updates = scene.images.take_updates();
         let (layers, atlas, images) = scene.split_mut();
         self.reload_images(layers, images, &updates);
@@ -158,7 +159,9 @@ impl LayerTree {
             new_text.add(more);
         }
         self.show_text(layers, atlas, scale, new_text, &mut stats);
-        self.stack(reordered);
+        if reordered || self.layers.iter().any(SceneLayer::is_to_be_stacked) {
+            self.stack.arrange(&self.root, &mut self.layers);
+        }
         self.place_native_views(layers, scale);
         CATransaction::commit();
         stats
@@ -188,17 +191,6 @@ impl LayerTree {
             self.atlas_generation = atlas.generation();
             self.pages.forget_glyphs();
         }
-    }
-
-    fn sync_order(&mut self, scene: &mut Scene) -> bool {
-        scene.take_reorder();
-        let order = scene.order().iter().map(|id| id.index());
-        let reordered = !order.clone().eq(self.order.iter().copied());
-        if reordered {
-            self.order.clear();
-            self.order.extend(order);
-        }
-        reordered
     }
 
     fn reload_images(&mut self, layers: &[Layer], images: &Images, updates: &[(u32, TexelRegion)]) {
@@ -236,52 +228,18 @@ impl LayerTree {
         }
     }
 
-    // A layer with a `zPosition` takes 2.4 times as much to commit when it moves, so the order of
-    // the scene is that of the sublayers.
-    fn stack(&mut self, reordered: bool) {
-        let is_new = |layer: &SceneLayer| {
-            let shown = layer.shown.as_ref().filter(|_| !layer.is_blank());
-            shown.is_some_and(|shown| shown.holder.place_in_stack().is_none())
-        };
-        if !reordered && !self.layers.iter().any(is_new) {
-            return;
-        }
-        for blank in self.layers.iter_mut().filter(|layer| layer.is_blank()) {
-            if let Some(holder) = blank.holder_mut() {
-                holder.set_place_in_stack(None);
-            }
-        }
-        let mut below: Option<Retained<CALayer>> = None;
-        let mut highest = None;
-        for (place, &index) in self.order.iter().enumerate() {
-            let layer = Some(&mut self.layers[index]).filter(|layer| !layer.is_blank());
-            let Some(holder) = layer.and_then(SceneLayer::holder_mut) else {
-                continue;
-            };
-            let before = holder.place_in_stack();
-            if before.is_some() && before > highest {
-                highest = before;
-            } else if let Some(below) = &below {
-                (self.root).insertSublayer_above(holder.outermost(), Some(below));
-            } else {
-                self.root.insertSublayer_atIndex(holder.outermost(), 0);
-            }
-            holder.set_place_in_stack(Some(place));
-            below = Some(holder.outermost().retain());
-        }
-    }
-
     fn place_native_views(&mut self, layers: &[Layer], scale: f32) {
         let view = self.view.as_ref().filter(|view| !view.is_empty());
         if view.is_none() && !self.has_levels {
             return;
         }
         let mut level = 0;
-        for &index in &self.order {
+        for (place, &index) in self.stack.order().iter().enumerate() {
             let shown = &mut self.layers[index];
             if let Some(holder) = shown.holder_mut() {
                 holder.set_level(level);
             }
+            self.stack.set_level_of_mask(place, level);
             if let Some((view, frame)) = view.zip(layers[index].native_view()) {
                 view.place(
                     &frame,

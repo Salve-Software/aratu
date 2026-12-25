@@ -146,6 +146,11 @@ impl SceneLayer {
         self.is_blank
     }
 
+    pub(super) fn is_to_be_stacked(&self) -> bool {
+        let shown = self.shown.as_ref().filter(|_| !self.is_blank);
+        shown.is_some_and(|shown| shown.holder.place_in_stack().is_none())
+    }
+
     pub(super) fn holder_mut(&mut self) -> Option<&mut Holder> {
         self.shown.as_mut().map(|shown| &mut shown.holder)
     }

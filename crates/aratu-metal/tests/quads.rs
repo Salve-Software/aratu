@@ -215,6 +215,7 @@ mod layers {
     conformance_tests!(glyphs LayerStage);
     conformance_tests!(images LayerStage);
     conformance_tests!(clips LayerStage);
+    conformance_tests!(masks LayerStage);
 }
 
 #[cfg(target_os = "macos")]
