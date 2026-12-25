@@ -329,6 +329,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | fill with colors that follow each other             | `gradient`, `Gradient::between`                      | `masks`        |
 | round one corner more than another                  | `corner_radius`                                      |                |
 | lift a card, or make a hollow in the screen         | `shadow`, `inner_shadow`                             | `drawing`      |
+| select text in a field, or keep the caret of a mask  | `selection`                                          |                |
 | have a text in the lines a `TextView` would give it | `snap_letters`, `optimal_line_breaks`                |                |
 | lay children out by rules of your own               | `arrange`                                            |                |
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |

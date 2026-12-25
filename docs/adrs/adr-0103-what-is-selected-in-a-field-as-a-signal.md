@@ -1,6 +1,6 @@
 # ADR-0103: What Is Selected in a Field, as a Signal
 
-**Status:** Proposed
+**Status:** Accepted
 **Date:** 2026-12-25
 **Version:** 1.0
 
