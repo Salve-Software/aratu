@@ -4,7 +4,7 @@
     android:versionCode="{build}"
     android:versionName="{version}">
     <uses-sdk android:minSdkVersion="{min_sdk}" android:targetSdkVersion="{target_sdk}" />
-{permissions}    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
+{permissions}{queries}    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="true" />
     <application
         android:name="dev.aratu.AratuApplication"
         android:label="{name}"{icon}

@@ -24,6 +24,7 @@ struct Settings {
     identifier: Option<String>,
     icon: Option<PathBuf>,
     links: BTreeSet<String>,
+    opens: BTreeSet<String>,
     android: AndroidSettings,
     ios: IosSettings,
 }
@@ -81,6 +82,7 @@ pub(crate) struct Project {
     pub(crate) version: cargo_metadata::semver::Version,
     pub(crate) icon: Option<PathBuf>,
     pub(crate) links: BTreeSet<String>,
+    pub(crate) opens: BTreeSet<String>,
     pub(crate) target_directory: PathBuf,
     pub(crate) dependencies: BTreeSet<String>,
     pub(crate) sources: Vec<PathBuf>,
@@ -108,6 +110,7 @@ impl Project {
             version: app.version.clone(),
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             links: settings.links,
+            opens: BTreeSet::new(),
             target_directory: metadata.target_directory.clone().into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
@@ -133,6 +136,7 @@ impl Project {
         self.dependencies.insert(package.name.to_string());
         self.folders_of_packages
             .extend(directory.parent().map(Into::into));
+        self.opens.extend(settings.opens);
         self.permissions.extend(settings.android.permissions);
         self.ios_info.extend(settings.ios.info);
         let java = settings.android.java.map(|java| directory.join(java));
@@ -327,6 +331,7 @@ pub(crate) mod tests {
             version: cargo_metadata::semver::Version::new(1, 2, 3),
             icon: None,
             links: BTreeSet::new(),
+            opens: BTreeSet::new(),
             target_directory: "target".into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),

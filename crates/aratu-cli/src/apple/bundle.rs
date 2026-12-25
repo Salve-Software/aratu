@@ -1,5 +1,6 @@
 //! The bundle of an app: its executable and the `Info.plist`.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -64,6 +65,10 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
     }
     if is_ios {
         info.insert("MinimumOSVersion".into(), OLDEST_IOS.into());
+        if !project.opens.is_empty() {
+            let schemes = strings(&project.opens);
+            info.insert("LSApplicationQueriesSchemes".into(), schemes);
+        }
         for (key, value) in &project.ios_info {
             info.insert(key.clone(), plist::to_value(value)?);
         }
@@ -71,12 +76,15 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
     Ok(info)
 }
 
+fn strings(all: &BTreeSet<String>) -> Value {
+    Value::Array(all.iter().cloned().map(Value::String).collect())
+}
+
 fn url_types(project: &Project) -> Value {
-    let schemes = project.links.iter().cloned().map(Value::String);
     let mut links = Dictionary::new();
     let name = project.identifiers.apple.clone();
     links.insert("CFBundleURLName".into(), name.into());
-    links.insert("CFBundleURLSchemes".into(), Value::Array(schemes.collect()));
+    links.insert("CFBundleURLSchemes".into(), strings(&project.links));
     Value::Array(vec![Value::Dictionary(links)])
 }
 
@@ -94,6 +102,7 @@ mod tests {
             .insert("NSCameraUsageDescription".into(), scan);
 
         project.links.insert("shopping".into());
+        project.opens.insert("maps".into());
         let info = information(&project, "shopping-list", System::Simulator).expect("valid values");
         let text = |key: &str| info.get(key).and_then(Value::as_string);
         assert_eq!(text("CFBundleName"), Some("Shopping List"));
@@ -101,5 +110,7 @@ mod tests {
         assert_eq!(text("NSCameraUsageDescription"), Some("To scan a code"));
         assert_eq!(text("CFBundlePackageType"), Some("APPL"), "of the template");
         assert!(format!("{:?}", info.get("CFBundleURLTypes")).contains("shopping"));
+        let opens = info.get("LSApplicationQueriesSchemes");
+        assert!(format!("{opens:?}").contains("maps"));
     }
 }

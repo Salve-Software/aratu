@@ -23,6 +23,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{min_sdk}", &MIN_SDK.to_string())
         .replace("{target_sdk}", &TARGET_SDK.to_string())
         .replace("{permissions}", &permission_elements(&permissions))
+        .replace("{queries}", &queries(&project.opens))
         .replace("{links}", &link_filters(&project.links))
         .replace("{name}", &escaped(&project.name))
         .replace("{debuggable}", &is_debuggable.to_string())
@@ -44,6 +45,21 @@ fn permission_elements(permissions: &BTreeSet<String>) -> String {
         )
     };
     permissions.iter().map(element).collect()
+}
+
+fn queries(schemes: &BTreeSet<String>) -> String {
+    let query = |scheme: &String| {
+        format!(
+            "        <intent>\n            <action android:name=\"android.intent.action.VIEW\" />\n            \
+             <data android:scheme=\"{}\" />\n        </intent>\n",
+            escaped(scheme)
+        )
+    };
+    let queries: String = schemes.iter().map(query).collect();
+    if queries.is_empty() {
+        return queries;
+    }
+    format!("    <queries>\n{queries}    </queries>\n")
 }
 
 fn link_filters(schemes: &BTreeSet<String>) -> String {
@@ -98,6 +114,17 @@ mod tests {
         let application = manifest.split("</activity>").nth(1).expect("an activity");
         let element = "<provider android:authorities=\"com.example.shoppinglist.shared\" />";
         assert!(application.contains(element));
+    }
+
+    #[test]
+    fn the_manifest_asks_for_the_schemes_that_the_app_opens() {
+        let mut project = project("shopping-list");
+        assert!(!render(&project, false).contains("queries"));
+        project.opens = BTreeSet::from(["maps".into(), "tel".into()]);
+        let manifest = render(&project, false);
+        let queries = manifest.split("queries>").nth(1).expect("the element");
+        assert_eq!(queries.matches("android.intent.action.VIEW").count(), 2);
+        assert!(queries.contains("<data android:scheme=\"tel\" />"));
     }
 
     #[test]
