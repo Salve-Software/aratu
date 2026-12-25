@@ -54,6 +54,8 @@ pub struct TextStyle {
     pub vertical_align: Align,
     /// Keeps rows whole pixels above the last one, as `UILabel` does, not each at its nearest pixel.
     pub snaps_to_last_line: bool,
+    /// Has letters start at whole pixels and be as wide as some, as a `TextView` does.
+    pub snaps_letters: bool,
     pub max_lines: Option<u32>,
     pub letter_spacing: f32,
     pub tabular: bool,
@@ -72,6 +74,7 @@ impl TextStyle {
             line_align: Align::Center,
             vertical_align: Align::Start,
             snaps_to_last_line: false,
+            snaps_letters: false,
             max_lines: None,
             letter_spacing: 0.0,
             tabular: false,
@@ -88,6 +91,7 @@ pub(crate) struct FontStyle {
     pub(crate) request: FontRequest,
     pub(crate) is_spaced: bool,
     pub(crate) is_tabular: bool,
+    pub(crate) snaps_letters: bool,
     pub(crate) fonts: Vec<u16>,
     pub(crate) reach: Reach,
     pub(crate) features: Vec<Feature>,
@@ -114,6 +118,7 @@ impl FontStyle {
             request,
             is_spaced,
             is_tabular,
+            snaps_letters: style.snaps_letters,
             fonts,
             reach,
             features: features

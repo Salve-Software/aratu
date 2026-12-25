@@ -7,6 +7,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::wrap::LimitRange;
 use super::{LevelRun, Line, Lines, MAX_WORD_BYTES, Word};
+use crate::TextStyle;
 use crate::breaks::{self, Segment};
 use crate::row_box::Reach;
 use crate::words::Shaper;
@@ -15,15 +16,17 @@ const SPACES_PER_TAB: f32 = 8.0;
 const FIRST_RTL_BYTE: u8 = 0xd6;
 
 impl Lines {
-    pub(crate) fn build(&mut self, shaper: &mut Shaper, max_lines: Option<u32>) {
+    pub(crate) fn build(&mut self, shaper: &mut Shaper, style: &TextStyle, scale: f32) {
         self.words.clear();
         self.lines.clear();
         self.level_runs.clear();
         self.rows.clear();
         self.measured = [None; 2];
         self.size = shaper.size;
-        self.max_lines = max_lines;
-        self.ellipsis_width = max_lines.map_or(0.0, |_| shaper.measure_ellipsis());
+        self.scale = scale;
+        self.snaps_letters = style.snaps_letters;
+        self.max_lines = style.max_lines;
+        self.ellipsis_width = (style.max_lines).map_or(0.0, |_| shaper.measure_ellipsis());
         self.has_plain_endings = !shaper.text.contains('\r');
         if self.has_plain_endings {
             self.add_lines(0..shaper.text.len(), shaper);

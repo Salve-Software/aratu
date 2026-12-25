@@ -133,14 +133,15 @@ impl Lines {
 
     pub(crate) fn keeps_rows_at(&mut self, width: Option<f32>) -> bool {
         self.limit = limit_for(width);
-        self.holds_at(self.limit)
+        self.holds_at(self.widened(self.limit))
     }
 
     pub(crate) fn wrap(&mut self, shaper: &mut Shaper) {
         let mut rows = std::mem::take(&mut self.rows);
         rows.clear();
         if self.max_lines.is_some() {
-            self.valid_limits = self.break_lines(self.limit, shaper, &mut rows);
+            let limit = self.widened(self.limit);
+            self.valid_limits = self.break_lines(limit, shaper, &mut rows);
         } else {
             self.rebreak(0..self.lines.len(), shaper, &mut rows);
         }
@@ -148,15 +149,16 @@ impl Lines {
     }
 
     pub(super) fn rebreak(&mut self, lines: Range<usize>, shaper: &mut Shaper, rows: &mut Rows) {
+        let limit = self.widened(self.limit);
         for line in lines {
-            self.lines[line].valid_limits = self.break_line(line, self.limit, shaper, rows);
+            self.lines[line].valid_limits = self.break_line(line, limit, shaper, rows);
         }
         let valid_limits = self.lines.iter().map(|line| line.valid_limits);
         self.valid_limits = valid_limits.fold(LimitRange::default(), LimitRange::intersect);
     }
 
     pub(crate) fn known_size_at(&self, width: Option<f32>) -> Option<(f32, usize)> {
-        let limit = limit_for(width);
+        let limit = self.widened(limit_for(width));
         let is_cut = (self.max_lines).is_some_and(|most| self.lines.len() > most.max(1) as usize);
         if self.unwrapped_width <= limit && !is_cut {
             return Some((self.unwrapped_width, self.lines.len()));
@@ -176,7 +178,8 @@ impl Lines {
         scratch: &mut Rows,
     ) -> (f32, usize) {
         scratch.clear();
-        let valid_limits = self.break_lines(limit_for(width), shaper, scratch);
+        let limit = self.widened(limit_for(width));
+        let valid_limits = self.break_lines(limit, shaper, scratch);
         let width = widest(scratch);
         let measured = NonZeroU32::new(scratch.len() as u32).map(|rows| Measurement {
             valid_limits,

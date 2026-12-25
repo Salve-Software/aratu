@@ -11,6 +11,7 @@ use read_fonts::model::Font;
 use read_fonts::model::attribute::Style;
 use read_fonts::model::glyph::bitmap::BitmapSource;
 use read_fonts::model::name::Encoded;
+use read_fonts::tables::head::{Flags, Head};
 use read_fonts::types::{NameId, Tag};
 
 use super::advances::Advances;
@@ -31,6 +32,7 @@ pub(super) struct Face {
     font: Font,
     colors: ColorFormat,
     is_apple_emoji: bool,
+    has_whole_sizes: bool,
     has_italic: bool,
     optical_sizes: Option<[f32; 2]>,
     pub(super) tracking: Vec<[f32; 2]>,
@@ -49,11 +51,14 @@ impl Face {
         let is_italic = font.default_attributes().style != Style::Normal;
         let fake_italic = is_italic || font.axes().get_by_tag(ITALIC).is_some();
         let sizes = font.axes().get_by_tag(OPTICAL_SIZE);
+        let tables = font.tables();
+        let asks_for_whole = |head: Head| head.flags().contains(Flags::FORCE_INTEGER_PPEM);
         Self {
             file,
             index,
             colors,
             is_apple_emoji: pictures == Some(BitmapSource::Sbix),
+            has_whole_sizes: tables.glyf().is_ok() && tables.head().is_ok_and(asks_for_whole),
             has_italic: fake_italic,
             optical_sizes: sizes.map(|axis| [axis.min_value(), axis.max_value()]),
             tracking: read_tracking(&font).unwrap_or_default(),
@@ -207,6 +212,7 @@ impl Fonts {
                 source: FontSource { axes, ..source },
                 colors: face.colors,
                 is_apple_emoji: face.is_apple_emoji,
+                has_whole_sizes: face.has_whole_sizes,
                 fake_italic,
                 fake_bold,
                 reach: Reach { ascent, descent },

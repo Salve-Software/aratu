@@ -14,10 +14,31 @@ use crate::{Ink, PictureDecoder, bitmap, color};
 
 // The tangent of 14 degrees.
 const SLANT: f32 = 0.249_328;
-// On screens of 400 dpi and more, half a pixel is precise enough.
 const HALF_PIXEL_SCALE: f32 = 2.5;
 const SOLID_WIDTH: u16 = 64;
 const COLOR_BUDGET: usize = 4 << 20;
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Subpixels {
+    places: f32,
+    quarters: i32,
+}
+
+impl Subpixels {
+    pub(crate) const NONE: Self = Self {
+        places: 1.0,
+        quarters: 4,
+    };
+
+    // On screens of 400 dpi and more, half a pixel is precise enough.
+    pub(crate) fn at_scale(scale: f32) -> Self {
+        let quarters = if scale >= HALF_PIXEL_SCALE { 2 } else { 1 };
+        Self {
+            places: 4.0 / quarters as f32,
+            quarters,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GlyphKey {
@@ -28,12 +49,8 @@ pub(crate) struct GlyphKey {
 }
 
 impl GlyphKey {
-    pub(crate) fn new(glyph: &Glyph, size: f32, x: f32, scale: f32) -> (Self, i32) {
-        let subpixel = if scale >= HALF_PIXEL_SCALE {
-            (x * 2.0).round() as i32 * 2
-        } else {
-            (x * 4.0).round() as i32
-        };
+    pub(crate) fn new(glyph: &Glyph, size: f32, x: f32, within: Subpixels) -> (Self, i32) {
+        let subpixel = (x * within.places).round() as i32 * within.quarters;
         let key = Self {
             font: glyph.font,
             glyph: glyph.id,

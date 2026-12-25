@@ -6,6 +6,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::fonts::{FontRequest, Fonts};
 use crate::lines::shaped_row::ShapedRow;
 use crate::paragraph::Content;
+use crate::pixel_grid::PixelGrid;
 use crate::row_box::Reach;
 use crate::style::{FontStyle, TextStyle};
 use crate::words::{Shaper, StyleRun, WordCache};
@@ -81,7 +82,7 @@ impl Typesetter {
         let is_same = |known: &FontStyle| {
             let same = (known.request, known.is_spaced, known.is_tabular)
                 == (request, is_spaced, style.tabular);
-            same && known.family == family
+            same && known.snaps_letters == style.snaps_letters && known.family == family
         };
         let known = self.styles.iter().position(is_same);
         let index = known.unwrap_or_else(|| {
@@ -125,6 +126,7 @@ impl Typesetter {
         &'a mut self,
         content: &'a Content,
     ) -> (Shaper<'a>, &'a mut ShapedRow) {
+        let style = &content.style;
         let shaper = Shaper {
             text: &content.text,
             tracking: content.tracking,
@@ -134,8 +136,9 @@ impl Typesetter {
             style_runs: &content.style_runs,
             base_style: content.font_style,
             style_index: content.font_style,
-            size: content.style.size,
-            letter_spacing: content.style.letter_spacing_ems(),
+            size: style.size,
+            grid: PixelGrid::new(style.size, self.scale, style.snaps_letters),
+            letter_spacing: style.letter_spacing_ems(),
             space: None,
             misses_glyphs: false,
             reach_of_fallbacks: Reach::default(),

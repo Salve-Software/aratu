@@ -6,7 +6,8 @@ use super::shaped_row::ShapedRow;
 use super::{Lines, Row};
 use crate::Align;
 use crate::fonts::Fonts;
-use crate::glyph_cache::GlyphKey;
+use crate::glyph_cache::{GlyphKey, Subpixels};
+use crate::pixel_grid;
 use crate::row_box::RowBox;
 use crate::spans::{Decoration, Span};
 
@@ -60,6 +61,12 @@ impl Lines {
         let size = self.size;
         let row = &self.rows[index];
         let baseline = row_box.baseline_in_pixels(index, self.rows.len(), scale);
+        let snaps = self.snaps_letters && scale == self.scale;
+        let subpixels = if snaps {
+            Subpixels::NONE
+        } else {
+            Subpixels::at_scale(scale)
+        };
         let mut x = self.row_left(row, across);
         for run in &shaped.runs {
             let glyphs = &shaped.glyphs[run.glyphs.clone()];
@@ -76,8 +83,13 @@ impl Lines {
                 let bytes = usize::from(glyph.bytes);
                 byte -= if is_rtl { bytes } else { 0 };
                 let [right, up] = glyph.offset();
-                let drawn = fonts.drawn_size(glyph.font, size) * scale;
-                let (key, left) = GlyphKey::new(glyph, drawn, (x + size * right) * scale, scale);
+                let mut drawn = fonts.drawn_size(glyph.font, size) * scale;
+                let mut left = (x + size * right) * scale;
+                if snaps {
+                    drawn = fonts.snapped_size(glyph.font, drawn);
+                    left = pixel_grid::nearest(left);
+                }
+                let (key, left) = GlyphKey::new(glyph, drawn, left, subpixels);
                 let from = x;
                 x += size * glyph.advance;
                 place(PlacedGlyph {
@@ -96,14 +108,16 @@ impl Lines {
     }
 
     pub(super) fn row_left(&self, row: &Row, RowAlignment { align, width }: RowAlignment) -> f32 {
-        let left = || {
-            let width = width.map_or_else(|| self.width(), |width| width.max(0.0));
-            (width - row.width).max(0.0)
+        let is_centered = match (align, row.rtl) {
+            (Align::Start, false) | (Align::End, true) => return 0.0,
+            (Align::Center, _) => true,
+            (Align::Start, true) | (Align::End, false) => false,
         };
-        match (align, row.rtl) {
-            (Align::Start, false) | (Align::End, true) => 0.0,
-            (Align::Center, _) => left() / 2.0,
-            (Align::Start, true) | (Align::End, false) => left(),
+        let room = width.map_or_else(|| self.width(), |width| width.max(0.0));
+        if self.snaps_letters {
+            return self.grid().row_start(room, row.width, is_centered);
         }
+        let left = (room - row.width).max(0.0);
+        if is_centered { left / 2.0 } else { left }
     }
 }

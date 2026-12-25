@@ -34,6 +34,7 @@ pub(crate) struct TypefaceSpec {
     pub(crate) line_align: Option<TextAlign>,
     pub(crate) vertical_align: TextAlign,
     pub(crate) snaps_to_last_line: bool,
+    pub(crate) snaps_letters: bool,
     pub(crate) tint: Option<Prop<Rgba>>,
 }
 
@@ -51,6 +52,7 @@ impl TextSpec {
             line_align: line_align.unwrap_or(TextAlign::Center),
             vertical_align: face.map_or(TextAlign::Start, |face| face.vertical_align),
             snaps_to_last_line: face.is_some_and(|face| face.snaps_to_last_line),
+            snaps_letters: face.is_some_and(|face| face.snaps_letters),
             max_lines: self.max_lines,
             letter_spacing: face.map_or(0.0, |face| face.letter_spacing),
             tabular: face.is_some_and(|face| face.tabular),
@@ -174,6 +176,12 @@ impl Element {
     /// its nearest pixel, and stays there as others come after it.
     pub fn snap_lines_to_last(self) -> Self {
         self.update_typeface(|face| face.snaps_to_last_line = true)
+    }
+
+    /// Starts each letter at a whole pixel, as a `TextView` does. By default letters stand between
+    /// pixels too, closer to where their font has them.
+    pub fn snap_letters(self) -> Self {
+        self.update_typeface(|face| face.snaps_letters = true)
     }
 
     /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.

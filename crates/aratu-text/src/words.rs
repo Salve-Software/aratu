@@ -10,17 +10,19 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::fonts::Fonts;
 use crate::fonts::fallback::{is_invisible, script_of};
 use crate::fonts::shaping::{ShapedGlyph, ShapingRun};
+use crate::pixel_grid::PixelGrid;
 use crate::row_box::Reach;
 use crate::style::FontStyle;
 
 const WORDS_PER_GENERATION: usize = 2048;
-const OFFSET_UNITS: f32 = 4096.0;
+pub(crate) const OFFSET_UNITS: f32 = 4096.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Glyph {
     pub id: u16,
     pub font: u16,
     pub advance: f32,
+    kerning_apart: i16,
     offset_units: [i16; 2],
     pub bytes: u16,
 }
@@ -31,6 +33,7 @@ impl Glyph {
             id,
             font,
             advance: 1.0,
+            kerning_apart: 0,
             offset_units: [0; 2],
             bytes: u16::try_from(bytes).unwrap_or(u16::MAX),
         }
@@ -49,19 +52,28 @@ impl Glyph {
         }
     }
 
+    fn width_in_pixels(&self, grid: &PixelGrid, letter_spacing: f32) -> f32 {
+        let width = grid.letter_width(self.advance) + grid.kerning(self.kerning_apart);
+        if self.advance > 0.0 {
+            width + letter_spacing * grid.font_size()
+        } else {
+            width
+        }
+    }
+
     fn positioned(self, fonts: &Fonts, size: f32) -> Self {
         let [advance, right, up] =
             fonts.position_glyph(self.font, self.advance, self.offset(), size);
         Self {
             advance,
-            offset_units: to_offset_units([right, up]),
+            offset_units: [right, up].map(to_offset_units),
             ..self
         }
     }
 }
 
-fn to_offset_units(offset: [f32; 2]) -> [i16; 2] {
-    offset.map(|by| (by * OFFSET_UNITS).round() as i16)
+fn to_offset_units(ems: f32) -> i16 {
+    (ems * OFFSET_UNITS).round() as i16
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +95,7 @@ pub(crate) struct Shaper<'a> {
     pub base_style: u16,
     pub style_index: u16,
     pub size: f32,
+    pub grid: PixelGrid,
     pub tracking: f32,
     pub letter_spacing: f32,
     pub space: Option<Glyph>,
@@ -193,8 +206,11 @@ impl<'a> Shaper<'a> {
 
     fn measure_word(&mut self, word: &str, rtl: bool) -> f32 {
         let cached = self.find_word(word, rtl);
-        if cached.uses_first_font {
+        if cached.is_proportional {
             return self.size * (cached.advance + cached.spaced * self.tracking);
+        }
+        if cached.uses_first_font {
+            return self.measure_whole_pixels(cached);
         }
         let (mut width, mut reach) = (0.0, self.reach_of_fallbacks);
         for glyph in self.words.young.glyphs(cached) {
@@ -205,11 +221,22 @@ impl<'a> Shaper<'a> {
         width
     }
 
+    #[inline(never)]
+    fn measure_whole_pixels(&self, cached: CachedWord) -> f32 {
+        let tracking = self.tracking - self.letter_spacing;
+        let glyphs = self.words.young.glyphs(cached).iter();
+        let widths = glyphs.map(|glyph| {
+            let glyph = glyph.with_spacing(tracking);
+            glyph.width_in_pixels(&self.grid, self.letter_spacing)
+        });
+        self.grid.to_points(widths.sum())
+    }
+
     fn shape_word(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) {
         let cached = self.find_word(word, rtl);
         let glyphs = self.words.young.glyphs(cached).iter();
         let tracking = self.tracking;
-        if cached.uses_first_font {
+        if cached.is_proportional {
             out.extend(glyphs.map(|glyph| glyph.with_spacing(tracking)));
         } else {
             out.extend(glyphs.map(|glyph| self.spaced(glyph)));
@@ -217,7 +244,18 @@ impl<'a> Shaper<'a> {
     }
 
     fn spaced(&self, glyph: &Glyph) -> Glyph {
-        if glyph.font == self.style().fonts[0] {
+        let is_own = glyph.font == self.style().fonts[0];
+        if self.grid.snaps_letters() {
+            let glyph = if is_own {
+                glyph.with_spacing(self.tracking - self.letter_spacing)
+            } else {
+                glyph.positioned(self.fonts, self.size)
+            };
+            let width = glyph.width_in_pixels(&self.grid, self.letter_spacing);
+            let advance = self.grid.to_ems(width);
+            return Glyph { advance, ..glyph };
+        }
+        if is_own {
             return glyph.with_spacing(self.tracking);
         }
         let placed = glyph.positioned(self.fonts, self.size);
@@ -234,29 +272,49 @@ impl<'a> Shaper<'a> {
         let mut shaped = std::mem::take(&mut self.words.shaped);
         shaped.clear();
         let misses_glyphs = self.shape_anew(word, rtl, &mut shaped);
-        let own = self.style().fonts[0];
+        let FontStyle {
+            ref fonts,
+            snaps_letters,
+            ..
+        } = *self.style();
+        let own = fonts[0];
         let is_spaced = |glyph: &&ShapedGlyph| glyph.advance > 0.0;
+        let uses_first_font = shaped.iter().all(|glyph| glyph.font == own);
         let cached = CachedWord {
             advance: shaped.iter().map(|glyph| glyph.advance).sum(),
             spaced: shaped.iter().filter(is_spaced).count() as f32,
             misses_glyphs,
-            uses_first_font: shaped.iter().all(|glyph| glyph.font == own),
+            uses_first_font,
+            is_proportional: uses_first_font && !snaps_letters,
             ..CachedWord::default()
         };
         let cached = self.words.young.insert(key, word, cached, |glyphs| {
             let mut from = 0;
             glyphs.extend(shaped.iter().enumerate().map(|(at, glyph)| {
-                let next = shaped.get(at + 1).map_or(word.len(), |next| next.start);
-                let held = if next == glyph.start { 0 } else { next - from };
+                let next = shaped.get(at + 1);
+                let next = next.map_or(word.len(), |next| next.start as usize);
+                let held = if next == glyph.start as usize {
+                    0
+                } else {
+                    next - from
+                };
                 from += held;
                 Glyph {
                     id: glyph.id,
                     font: glyph.font,
                     advance: glyph.advance,
-                    offset_units: to_offset_units(glyph.offset),
+                    kerning_apart: 0,
+                    offset_units: glyph.offset.map(to_offset_units),
                     bytes: u16::try_from(held).unwrap_or(u16::MAX),
                 }
             }));
+            if snaps_letters {
+                let first = glyphs.len() - shaped.len();
+                for (glyph, shaped) in glyphs[first..].iter_mut().zip(&shaped) {
+                    glyph.advance -= shaped.kerning;
+                    glyph.kerning_apart = to_offset_units(shaped.kerning);
+                }
+            }
         });
         self.words.shaped = shaped;
         cached
@@ -265,11 +323,13 @@ impl<'a> Shaper<'a> {
     fn shape_anew(&mut self, word: &str, rtl: bool, shaped: &mut Vec<ShapedGlyph>) -> bool {
         let style = self.style();
         let features = &style.features;
+        let tells_kerning = style.snaps_letters;
         if let Some(script) = single_script(word) {
             let whole = ShapingRun {
                 bytes: 0..word.len(),
                 font: style.fonts[0],
                 script,
+                tells_kerning,
             };
             if !self.fonts.shape(word, &whole, rtl, features, shaped) {
                 return false;
@@ -302,6 +362,7 @@ impl<'a> Shaper<'a> {
                     bytes: at..end,
                     font,
                     script,
+                    tells_kerning: self.style().snaps_letters,
                 }),
             }
         }
@@ -385,6 +446,7 @@ struct CachedWord {
     spaced: f32,
     misses_glyphs: bool,
     uses_first_font: bool,
+    is_proportional: bool,
 }
 
 #[derive(Default)]

@@ -12,6 +12,7 @@ use read_fonts::types::GlyphId;
 use super::outline::OutlinePen;
 use super::plain::PlainWords;
 use super::{FontInstance, Fonts, Plan};
+use crate::pixel_grid;
 
 // In ems, as on Android.
 const FAKE_BOLD_WIDTH: f32 = 1.0 / 34.0;
@@ -27,14 +28,16 @@ pub(crate) struct ShapingRun {
     pub bytes: Range<usize>,
     pub font: u16,
     pub script: Option<Script>,
+    pub tells_kerning: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ShapedGlyph {
     pub id: u16,
     pub font: u16,
-    pub start: usize,
+    pub start: u32,
     pub advance: f32,
+    pub kerning: f32,
     pub offset: [f32; 2],
 }
 
@@ -55,6 +58,14 @@ impl Fonts {
     pub(crate) fn drawn_size(&self, cut: u16, size: f32) -> f32 {
         self.emoji_metrics(cut, size)
             .map_or(size, |[drawn, _]| drawn)
+    }
+
+    pub(crate) fn snapped_size(&self, cut: u16, pixels: f32) -> f32 {
+        if self.instance(cut).has_whole_sizes {
+            pixel_grid::nearest(pixels)
+        } else {
+            pixels
+        }
     }
 
     fn emoji_metrics(&self, cut: u16, size: f32) -> Option<[f32; 2]> {
@@ -132,16 +143,21 @@ impl Fonts {
         buffer.set_script(run.script);
         let options = ShapeOptions::new().plan(Some(shaping)).features(features);
         let advances = advances.as_ref().map(|all| all as &dyn FontFuncs);
-        let shaped = ShaperFont::new(font).with_font_funcs(advances);
-        if harfrust::shape(&shaped, buffer, options).is_err() {
+        let shaper = ShaperFont::new(font).with_font_funcs(advances);
+        if harfrust::shape(&shaper, buffer, options).is_err() {
             return true;
         }
         let free = self.faces[usize::from(*face)].free_letters(features);
         free.count(text);
         if !rtl && free.are_known() {
-            plain_words.learn(text, buffer, &shaped, free);
+            plain_words.learn(text, buffer, &shaper, free);
         }
         let ems = |units: i32| units as f32 / em;
+        let kerning = |glyph: u32, advance: i32| match advance {
+            0 => 0,
+            _ if run.tells_kerning => advance - shaper.glyph_h_advance(glyph.into()),
+            _ => 0,
+        };
         let glyphs = buffer.glyph_infos().iter().zip(buffer.glyph_positions());
         let mut misses = false;
         let shaped = glyphs.map(|(glyph, at)| {
@@ -150,8 +166,9 @@ impl Fonts {
             ShapedGlyph {
                 id,
                 font: run.font,
-                start: run.bytes.start + glyph.cluster as usize,
+                start: run.bytes.start as u32 + glyph.cluster,
                 advance: ems(at.x_advance),
+                kerning: ems(kerning(glyph.glyph_id, at.x_advance)),
                 offset: [ems(at.x_offset), ems(at.y_offset)],
             }
         });

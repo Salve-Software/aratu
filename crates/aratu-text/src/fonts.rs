@@ -49,6 +49,7 @@ pub(crate) struct FontInstance {
     pub fake_italic: bool,
     fake_bold: bool,
     pub is_apple_emoji: bool,
+    has_whole_sizes: bool,
     pub reach: Reach,
     face: u16,
     plans: Vec<Plan>,

@@ -13,6 +13,7 @@ use std::ops::Range;
 use aratu_scene::RareVec;
 use smallvec::SmallVec;
 
+use crate::pixel_grid::{self, PixelGrid};
 use crate::row_box::Reach;
 use wrap::{LimitRange, Measurement};
 
@@ -125,6 +126,7 @@ pub(crate) struct Lines {
     level_runs: RareVec<LevelRun>,
     rows: Rows,
     size: f32,
+    scale: f32,
     space_width: f32,
     max_lines: Option<u32>,
     ellipsis_width: f32,
@@ -133,6 +135,7 @@ pub(crate) struct Lines {
     unwrapped_width: f32,
     widest_word: f32,
     has_plain_endings: bool,
+    snaps_letters: bool,
     measured: [Option<Measurement>; 2],
 }
 
@@ -187,6 +190,18 @@ impl Lines {
 
     pub(crate) fn width(&self) -> f32 {
         wrap::widest(&self.rows)
+    }
+
+    fn grid(&self) -> PixelGrid {
+        PixelGrid::new(self.size, self.scale, self.snaps_letters)
+    }
+
+    fn widened(&self, limit: f32) -> f32 {
+        if self.snaps_letters {
+            pixel_grid::widen(limit)
+        } else {
+            limit
+        }
     }
 
     pub(crate) fn reach_of_fallbacks(&self) -> Reach {

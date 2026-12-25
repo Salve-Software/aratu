@@ -43,6 +43,8 @@ impl Lines {
         let grown = Shift::between(old.len(), text.len());
         let mut fresh = Self {
             size: self.size,
+            scale: self.scale,
+            snaps_letters: self.snaps_letters,
             ..Self::default()
         };
         fresh.add_lines(bytes.start..grown.apply(bytes.end), shaper);

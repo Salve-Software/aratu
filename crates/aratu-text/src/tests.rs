@@ -12,6 +12,7 @@ mod spans;
 mod style;
 mod timings;
 mod ways;
+mod whole_pixels;
 mod wrap;
 
 use aratu_fonts::Platform;
@@ -37,9 +38,15 @@ const STYLE: TextStyle = TextStyle {
     line_align: Align::Center,
     vertical_align: Align::Start,
     snaps_to_last_line: false,
+    snaps_letters: false,
     max_lines: None,
     letter_spacing: 0.0,
     tabular: false,
+};
+
+const SNAPPED: TextStyle = TextStyle {
+    snaps_letters: true,
+    ..STYLE
 };
 
 fn inks(system: &mut TextSystem, paragraph: &Paragraph, scene: &mut Scene) -> Vec<(Rect, Ink)> {

@@ -55,11 +55,12 @@ impl TextSystem {
     }
 
     /// Sets how many pixels a point has, for what is laid out from now on. Returns whether what was
-    /// laid out before has other heights than it would have now.
+    /// laid out before has another size than it would have now.
     pub fn set_scale(&mut self, scale: f32) -> bool {
         let typesetter = self.typesetter.get_mut();
         let before = std::mem::replace(&mut typesetter.scale, scale);
-        before != scale && typesetter.fonts.platform.has_whole_pixel_rows
+        let snaps_letters = || typesetter.styles.iter().any(|style| style.snaps_letters);
+        before != scale && (typesetter.fonts.platform.has_whole_pixel_rows || snaps_letters())
     }
 
     /// Returns the height of a row of a text in this style, in points.
@@ -151,8 +152,9 @@ impl TextSystem {
         let content = &paragraph.content;
         let lines = &mut paragraph.lines;
         let mut misses_glyphs = |typesetter: &mut Typesetter| {
+            let scale = typesetter.scale;
             let (mut shaper, _) = typesetter.shaper(content);
-            lines.build(&mut shaper, content.style.max_lines);
+            lines.build(&mut shaper, &content.style, scale);
             shaper.misses_glyphs
         };
         if misses_glyphs(typesetter) {

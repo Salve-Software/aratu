@@ -62,6 +62,7 @@ impl Typist {
             bytes: 0..word.len(),
             font: self.cut,
             script,
+            tells_kerning: true,
         }
     }
 

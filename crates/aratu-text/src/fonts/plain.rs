@@ -127,11 +127,19 @@ impl PlainWords {
             out.push(ShapedGlyph {
                 id: letter.glyph.get(),
                 font: run.font,
-                start: run.bytes.start + at,
+                start: (run.bytes.start + at) as u32,
                 advance: letter.advance as f32 / em,
+                kerning: 0.0,
                 offset: [0.0; 2],
             });
             before = Some(letter);
+        }
+        if run.tells_kerning {
+            for (glyph, letter) in out[from..].iter_mut().zip(word.chars()) {
+                let own = tables.letter(letter).map_or(0, |letter| letter.advance);
+                let whole = (glyph.advance * em).round() as i32;
+                glyph.kerning = (whole - own) as f32 / em;
+            }
         }
         true
     }

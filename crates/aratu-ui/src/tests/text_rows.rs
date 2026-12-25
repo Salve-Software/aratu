@@ -1,6 +1,9 @@
 //! Texts as tall as their font, and what has room for a number of their rows.
 
-use crate::{Align, Element, Headless, TextAlign, column, row, signal, text, text_area};
+use aratu_scene::Scene;
+
+use crate::host::flush;
+use crate::{Align, Element, Headless, TextAlign, column, mount, row, signal, text, text_area};
 
 fn heights(app: &Headless) -> Vec<f32> {
     let elements = app.elements();
@@ -94,6 +97,31 @@ fn lines_that_snap_to_the_last_one_are_whole_pixels_apart_from_it() {
     let whole = (0..9).map(|line| (line as f32 * 40.6).floor() / 2.0);
     assert!(above.eq(whole), "{snapped:?}");
     assert_ne!(snapped, plain);
+}
+
+#[test]
+fn letters_that_snap_are_whole_pixels_apart_at_each_scale() {
+    let letters = text("nnnnnnnn").font_size(15.3).snap_letters();
+    let mut scene = Scene::new();
+    mount(
+        &mut scene,
+        column().fill().child(letters),
+        300.0,
+        200.0,
+        2.0,
+    );
+    for scale in [2.0, 2.625, 3.0, 2.0] {
+        flush::flush(&mut scene, 300.0, 200.0, scale);
+        let layers = scene.layers().iter();
+        let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
+        let shown = letters.filter(|rect| rect.w > 0.0);
+        let starts: Vec<f32> = shown.map(|rect| rect.x * scale).collect();
+        let apart = starts.windows(2).map(|pair| (pair[1] - pair[0]).round());
+        let apart: Vec<f32> = apart.collect();
+        assert_eq!(apart, [apart[0]; 7], "at {scale}");
+        let off = starts.iter().map(|start| (start - start.round()).abs());
+        assert!(off.fold(0.0, f32::max) < 0.01, "{starts:?} at {scale}");
+    }
 }
 
 #[test]
