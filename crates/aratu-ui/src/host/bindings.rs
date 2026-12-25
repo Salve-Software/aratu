@@ -1,13 +1,12 @@
 //! The effects that update nodes when the signals of their properties change.
 
-use std::rc::Rc;
-
 use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
 
 use super::fields::typing::EditOutcome;
 use super::gestures::touched::HitTest;
+use super::moving::{Mover, Moving, Part};
 use super::{Host, keyed_rows, row_kinds, text_input, with};
 use crate::Insets;
 use crate::element::decoration::Shadow;
@@ -44,7 +43,7 @@ pub(super) enum Binding {
     ContentInsets(usize, Box<dyn Fn() -> Insets>),
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
-    Motions(usize, Rc<[Motion]>),
+    Motions(usize, Vec<Motion>),
     SharedKey(usize, Box<dyn Fn() -> u64>),
     HitTest(usize, Box<dyn Fn() -> HitTest>),
 }
@@ -90,6 +89,20 @@ pub(super) enum Pose {
 }
 
 impl Pose {
+    pub(super) fn part(self) -> Part {
+        match self {
+            Self::Offset(_) => Part::Offset,
+            Self::Opacity(_) => Part::Opacity,
+            Self::Scale(_) => Part::Scale,
+            Self::Rotation(_) => Part::Rotation,
+            Self::Slide(_) => Part::Slide,
+            Self::Layout(_) => Part::Layout,
+            Self::Closed(_) => Part::Closed,
+            Self::Lag(_) => Part::Lag,
+            Self::Progress(_) => Part::Progress,
+        }
+    }
+
     pub(super) fn is_at_rest(self) -> bool {
         match self {
             Self::Offset(by) | Self::Slide(by) => by == [0.0, 0.0],
@@ -145,6 +158,20 @@ impl Binding {
 }
 
 impl Motion {
+    pub(super) fn part(&self) -> Part {
+        match self {
+            Self::Offset(_) => Part::Offset,
+            Self::Opacity(_) => Part::Opacity,
+            Self::Scale(_) => Part::Scale,
+            Self::Rotation(_) => Part::Rotation,
+            Self::Slide(_) => Part::Slide,
+            Self::Layout(_) => Part::Layout,
+            Self::Closed(_) => Part::Closed,
+            Self::Lag(_) => Part::Lag,
+            Self::Progress(_) => Part::Progress,
+        }
+    }
+
     pub(super) fn read(&self) -> Pose {
         match self {
             Self::Offset(by) => Pose::Offset(by()),
@@ -191,14 +218,20 @@ pub(super) fn first_tint(
 pub(super) fn bind(bindings: Vec<Binding>) {
     for binding in bindings {
         match with(|host| host.scope_by_hand(&binding)) {
-            Some(own) => own.run(|| bind_one(binding)),
-            None => bind_one(binding),
+            Some(own) => {
+                let painted = binding.paints();
+                let effect = own.run(|| bind_one(binding));
+                with(|host| host.keep_described_paint(painted, effect));
+            }
+            None => {
+                bind_one(binding);
+            }
         }
     }
 }
 
-fn bind_one(binding: Binding) {
-    let _: Effect = {
+fn bind_one(binding: Binding) -> Effect {
+    {
         match binding {
             Binding::Layout(node, restyle) => effect(move || {
                 let mut style = with(|host| host.nodes.tree.style(node));
@@ -292,7 +325,7 @@ fn bind_one(binding: Binding) {
                 with(|host| host.set_hit_test(node, finds));
             }),
         }
-    };
+    }
 }
 
 fn bind_selection(node: usize, selection: Signal<Selection>) -> Effect {
@@ -327,7 +360,7 @@ fn bind_position(pane: usize, position: Signal<f64>) -> Effect {
     tie
 }
 
-fn paint(f: impl FnMut() + 'static) -> Effect {
+pub(super) fn paint(f: impl FnMut() + 'static) -> Effect {
     let effect = effect(f);
     effect.set_mark(PAINTS);
     effect
@@ -338,14 +371,11 @@ pub(super) fn only_paints(signal: Signal<f32>) -> bool {
     !readers.is_empty() && readers.iter().all(|reader| reader.mark() == PAINTS)
 }
 
-fn bind_motions(pane: usize, motions: Rc<[Motion]>) -> Effect {
-    let moving = Rc::clone(&motions);
-    let effect = effect(move || {
-        for motion in &*moving {
-            let pose = motion.read();
-            with(|host| host.pose(pane, pose));
-        }
+fn bind_motions(pane: usize, motions: Vec<Motion>) -> Effect {
+    let mover = Mover::new(Moving::new(motions), move |pose| {
+        with(|host| host.pose(pane, pose));
     });
-    with(|host| host.set_motions(pane, effect, motions));
+    let effect = mover.effect;
+    with(|host| host.add_mover(pane, mover));
     effect
 }

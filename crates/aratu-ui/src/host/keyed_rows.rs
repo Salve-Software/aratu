@@ -188,8 +188,7 @@ impl Host {
                         .moved
                         .get(row.node)
                         .filter(|_| self.exits.transitions.contains_key(&row.node));
-                    let motion = own.and_then(|own| self.motions.by_pane.get(own)?.as_ref());
-                    let matched = motion.map(|(effect, _)| *effect);
+                    let matched = own.and_then(|own| self.motions.first_effect(own));
                     update.ended_scopes.push((row.scope, matched));
                     changed.removed.push(row);
                     continue;

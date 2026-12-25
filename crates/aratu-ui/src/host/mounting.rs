@@ -313,8 +313,9 @@ impl Host {
             motions.push(self.share_element(node, shared, bindings));
         }
         if !motions.is_empty() {
-            bindings.push(Binding::Motions(own, motions.into()));
+            bindings.push(Binding::Motions(own, motions));
         }
+        self.follow_in_pane(node, own);
         own
     }
 

@@ -3,6 +3,7 @@
 
 mod aside;
 pub(super) mod describing;
+pub(super) mod following;
 mod looks;
 mod masking;
 mod overlays;
@@ -17,14 +18,17 @@ use aratu_reactive::{Scope, scope, unowned};
 use aratu_scene::{QuadStyle, Radii, Rect, Rgba, Scene};
 use rustc_hash::FxHashMap;
 
-use super::bindings::{Binding, Pose, bind};
+use super::baking::pose_as_shown;
+use super::bindings::{Binding, Motion, Pose, bind};
 use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
 use super::templates::Mold;
 use super::{Host, with};
+use crate::element::props::Prop;
 use crate::element::{Element, blank};
 use aside::Aside;
 use describing::Renewal;
+use following::{Following, Painted, paint_part};
 use poses::Stance;
 
 #[derive(Default)]
@@ -48,6 +52,7 @@ pub(super) struct Edits {
     pub(super) scopes: FxHashMap<usize, Scope>,
     own_scopes: FxHashMap<usize, Scope>,
     ended: Vec<Scope>,
+    following: Following,
 }
 
 impl Edits {
@@ -62,12 +67,17 @@ impl Edits {
 
 impl Host {
     pub(super) fn forget_edits(&mut self, node: usize) {
-        if !self.edits.has_nodes {
-            return;
+        if self.edits.has_nodes {
+            self.forget_edits_of(node);
         }
+    }
+
+    #[inline(never)]
+    fn forget_edits_of(&mut self, node: usize) {
         let scopes = [&mut self.edits.scopes, &mut self.edits.own_scopes];
         let ended = scopes.into_iter().filter_map(|scopes| scopes.remove(&node));
         self.edits.ended.extend(ended);
+        self.forget_what_it_follows(node);
         self.edits.stances.remove(&node);
         self.edits.renewals.remove(&node);
         self.edits.aside.forget(node);
@@ -377,16 +387,42 @@ pub(crate) fn mask(node: NodeRef, mask: Option<NodeRef>) {
     with_shown(node, |host, node| host.mask(node, mask));
 }
 
-pub(crate) fn fill(node: NodeRef, color: Rgba) {
-    with_shown(node, |host, node| host.fill(node, color));
+#[inline]
+pub(crate) fn fill(node: NodeRef, color: Prop<Rgba>) {
+    paint_part(node, Painted::Fill, color, Host::fill);
 }
 
-pub(crate) fn border(node: NodeRef, width: f32, color: Rgba) {
-    with_shown(node, |host, node| host.border(node, width, color));
+#[inline]
+pub(crate) fn border(node: NodeRef, width: Prop<f32>, color: Prop<Rgba>) {
+    let line = both(width, color);
+    paint_part(node, Painted::Border, line, |host, node, (width, color)| {
+        host.border(node, width, color);
+    });
+}
+
+fn both<A: Clone + 'static, B: Clone + 'static>(one: Prop<A>, other: Prop<B>) -> Prop<(A, B)> {
+    match (one, other) {
+        (Prop::Fixed(one), Prop::Fixed(other)) => Prop::Fixed((one, other)),
+        (one, other) => {
+            let (one, other) = (one.reader(), other.reader());
+            Prop::Reactive(Box::new(move || (one(), other())))
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn radius(node: NodeRef, radius: Prop<f32>) {
+    paint_part(node, Painted::Radius, radius, |host, node, radius| {
+        host.round(node, |radii| radii.radius(radius));
+    });
 }
 
 pub(crate) fn round(node: NodeRef, change: impl Fn(Radii) -> Radii) {
-    with_shown(node, |host, node| host.round(node, change));
+    with_shown(node, |host, node| {
+        if let Some(node) = host.live(node) {
+            host.round(node, change);
+        }
+    });
 }
 
 pub(crate) fn tint(node: NodeRef, color: Option<Rgba>) {
@@ -401,12 +437,9 @@ pub(crate) fn write(node: NodeRef, content: String) {
     });
 }
 
-pub(crate) fn ink(node: NodeRef, color: Rgba) {
-    with(|host| {
-        if let Some(node) = host.live(node) {
-            host.set_text_color(node, color);
-        }
-    });
+#[inline]
+pub(crate) fn ink(node: NodeRef, color: Prop<Rgba>) {
+    paint_part(node, Painted::Ink, color, Host::set_text_color);
 }
 
 pub(crate) fn with_layout_of(node: NodeRef) -> Option<Element> {
@@ -420,27 +453,28 @@ pub(crate) fn set_layout(node: NodeRef, mut from: Element) {
     });
 }
 
-fn pose(node: NodeRef, pose: Pose) {
-    with_shown(node, |host, node| host.pose_by_hand(node, pose));
+#[inline]
+pub(crate) fn offset(node: NodeRef, by: Prop<[f32; 2]>) {
+    following::pose(node, by, Pose::Offset, Motion::Offset);
 }
 
-pub(crate) fn offset(node: NodeRef, by: [f32; 2]) {
-    pose(node, Pose::Offset(by));
+#[inline]
+pub(crate) fn opacity(node: NodeRef, opacity: Prop<f32>) {
+    following::pose(node, opacity, Pose::Opacity, Motion::Opacity);
 }
 
-pub(crate) fn opacity(node: NodeRef, opacity: f32) {
-    pose(node, Pose::Opacity(opacity));
+#[inline]
+pub(crate) fn scale(node: NodeRef, by: Prop<f32>) {
+    following::pose(node, by, Pose::Scale, Motion::Scale);
 }
 
-pub(crate) fn scale(node: NodeRef, by: f32) {
-    pose(node, Pose::Scale(by));
-}
-
-pub(crate) fn rotation(node: NodeRef, radians: f32) {
-    pose(node, Pose::Rotation(radians));
+#[inline]
+pub(crate) fn rotation(node: NodeRef, radians: Prop<f32>) {
+    following::pose(node, radians, Pose::Rotation, Motion::Rotation);
 }
 
 pub(crate) fn frame_at_once(node: NodeRef) -> Option<Rect> {
+    pose_as_shown();
     for (scope, bindings) in with(Host::take_sizes) {
         scope.run(|| bind(bindings));
     }

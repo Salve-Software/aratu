@@ -42,30 +42,44 @@ impl Stance {
 }
 
 impl Host {
-    pub(super) fn pose_by_hand(&mut self, target: NodeRef, pose: Pose) {
-        let Some(node) = self.live(target) else {
-            return;
-        };
+    // Returns whether it was, as one that has a pane and follows nothing.
+    #[inline]
+    pub(super) fn pose_at_once(&mut self, target: NodeRef, pose: Pose) -> bool {
+        let node = target.node;
+        let is_alone = |host: &Self| host.is_alive(target) && !host.drafts.follows(node);
+        let own = self.panes.moved.get(node).filter(|_| is_alone(self));
+        if let Some(own) = own {
+            self.pose_in_pane(node, own, pose);
+        }
+        own.is_some()
+    }
+
+    pub(super) fn pose_by_hand(&mut self, node: usize, pose: Pose) {
         if self.drafts.is_waiting(node) {
             return self.drafts.pose(node, pose);
         }
         if let Some(own) = self.panes.moved.get(node) {
-            if !matches!(pose, Pose::Opacity(_)) {
-                self.moves_in_float(node);
-            }
-            let turns = matches!(pose, Pose::Scale(_) | Pose::Rotation(_) | Pose::Slide(_));
-            if turns && !pose.is_at_rest() {
-                let turn = &mut self.panes[own].transform_values;
-                turn.get_or_insert(BoxTransform::AT_REST);
-            }
-            return self.pose(own, pose);
+            return self.pose_in_pane(node, own, pose);
         }
         let is_new = !self.edits.stances.contains_key(&node);
         if is_new && pose.is_at_rest() {
             return;
         }
-        self.edits.posed.extend(is_new.then_some(target));
+        self.edits.posed.extend(is_new.then(|| self.node_ref(node)));
         self.edits.stances.entry(node).or_default().change(pose);
+    }
+
+    #[inline]
+    fn pose_in_pane(&mut self, node: usize, own: usize, pose: Pose) {
+        if !matches!(pose, Pose::Opacity(_)) {
+            self.moves_in_float(node);
+        }
+        let turns = matches!(pose, Pose::Scale(_) | Pose::Rotation(_) | Pose::Slide(_));
+        if turns && !pose.is_at_rest() {
+            let turn = &mut self.panes[own].transform_values;
+            turn.get_or_insert(BoxTransform::AT_REST);
+        }
+        self.pose(own, pose);
     }
 
     pub(super) fn pose_late(&mut self, scene: &mut Scene, target: NodeRef) {
@@ -80,6 +94,7 @@ impl Host {
         (pane.offset, pane.opacity) = (stance.offset, stance.opacity);
         pane.transform_values = stance.turn;
         self.pending.scroll = true;
+        self.follow_in_pane(node, own);
     }
 
     fn stance(&self, node: usize) -> Stance {

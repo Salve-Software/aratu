@@ -59,6 +59,7 @@ impl Host {
         }
         let new = self.new_scope();
         self.edits.own_scopes.insert(node, new);
+        self.edits.has_nodes = true;
         new
     }
 

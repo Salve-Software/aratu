@@ -14,13 +14,13 @@ enum Around {
 }
 
 impl Host {
-    pub(super) fn fill(&mut self, target: NodeRef, color: Rgba) {
-        let Some(node) = self.live(target).filter(|node| !self.shows_material(*node)) else {
+    pub(super) fn fill(&mut self, node: usize, color: Rgba) {
+        if self.shows_material(node) {
             return;
-        };
+        }
         let style = self.boxes.styles[node];
         if style.kind() == QuadKind::Box {
-            return self.paint(target, |mut style| {
+            return self.paint(node, |mut style| {
                 style.fill = color;
                 style
             });
@@ -32,7 +32,7 @@ impl Host {
         let line = line.unwrap_or(nothing);
         let plain = QuadStyle::fill(color).border(line.border_width(), line.border_color);
         let plain = plain.with_radii(style.radii());
-        self.paint(target, |_| plain);
+        self.paint(node, |_| plain);
     }
 
     fn shows_material(&self, node: usize) -> bool {
@@ -43,13 +43,10 @@ impl Host {
         }
     }
 
-    pub(super) fn border(&mut self, target: NodeRef, width: f32, color: Rgba) {
-        let Some(node) = self.live(target) else {
-            return;
-        };
+    pub(super) fn border(&mut self, node: usize, width: f32, color: Rgba) {
         let style = self.boxes.styles[node];
         if style.kind() == QuadKind::Box {
-            return self.paint(target, |style| style.border(width, color));
+            return self.paint(node, |style| style.border(width, color));
         }
         let next = QuadStyle::fill(Rgba::TRANSPARENT).border(width, color);
         let next = next.with_radii(style.radii());
@@ -58,15 +55,14 @@ impl Host {
         } else if self.drafts.is_waiting(node) {
             self.drafts.set_outer_line(node, next);
         } else {
-            self.edits.lined.push((target, next));
+            self.edits.lined.push((self.node_ref(node), next));
         }
         self.corners_or_border_changed(node);
     }
 
-    pub(super) fn round(&mut self, target: NodeRef, change: impl Fn(Radii) -> Radii) {
-        self.paint(target, |style| style.with_radii(change(style.radii())));
-        let node = self.live(target);
-        if let Some(line) = node.and_then(|node| self.outer_line(node)) {
+    pub(super) fn round(&mut self, node: usize, change: impl Fn(Radii) -> Radii) {
+        self.paint(node, |style| style.with_radii(change(style.radii())));
+        if let Some(line) = self.outer_line(node) {
             *line = line.with_radii(change(line.radii()));
         }
     }
@@ -113,10 +109,7 @@ impl Host {
         self.raise_inside(scene, node, layer);
     }
 
-    fn paint(&mut self, target: NodeRef, change: impl FnOnce(QuadStyle) -> QuadStyle) {
-        let Some(node) = self.live(target) else {
-            return;
-        };
+    fn paint(&mut self, node: usize, change: impl FnOnce(QuadStyle) -> QuadStyle) {
         let before = self.boxes.styles[node];
         let style = change(before);
         self.boxes.styles[node] = style;
@@ -134,7 +127,7 @@ impl Host {
         if self.boxes.quads[node].is_some() {
             self.boxes.changed_styles.push(node);
         } else if is_seen {
-            self.edits.unboxed.push(target);
+            self.edits.unboxed.push(self.node_ref(node));
         }
         if self.pictures.of_node.get(node).is_some() {
             self.pictures.changed.push(node);

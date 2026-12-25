@@ -1,7 +1,5 @@
 //! Animates a scroll element when its content shrinks past the scroll offset.
 
-use std::rc::Rc;
-
 use aratu_reactive::{Signal, signal, unowned};
 
 use super::bindings::{Binding, Motion, bind};
@@ -90,7 +88,7 @@ fn lag_of(pane: usize) -> Signal<f32> {
     }
     let make = || {
         let lag = signal(0.0);
-        bind(vec![Binding::Motions(pane, Rc::new([Motion::Lag(lag)]))]);
+        bind(vec![Binding::Motions(pane, vec![Motion::Lag(lag)])]);
         lag
     };
     let signal = match owner {

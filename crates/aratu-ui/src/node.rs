@@ -2,12 +2,12 @@
 
 use aratu_scene::{Corners, Rect, Rgba};
 
-use crate::Element;
 use crate::host::edits;
 use crate::host::nodes::NodeRef;
+use crate::{Element, IntoProp};
 
-/// An element that is put, changed and taken out by hand, and not by what it reads. It lasts until
-/// `remove`, and is a number that does nothing from then on.
+/// An element that is put, changed and taken out by hand, and is but a number after `remove`. How it
+/// looks and moves takes a value, or a signal or a closure that is followed until the next one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Node(pub(crate) NodeRef);
 
@@ -52,8 +52,8 @@ impl Node {
         edits::write(self.0, text.into());
     }
 
-    pub fn set_color(self, color: Rgba) {
-        edits::ink(self.0, color);
+    pub fn set_color<Kind>(self, color: impl IntoProp<Rgba, Kind>) {
+        edits::ink(self.0, color.into_prop().0);
     }
 
     /// Paints an image in one color, or in its own again. In a field, it is the color of the caret.
@@ -63,16 +63,20 @@ impl Node {
 
     /// Sets the background, also of an element that had none, or a gradient. A transparent one is as
     /// good as none.
-    pub fn set_background(self, color: Rgba) {
-        edits::fill(self.0, color);
+    pub fn set_background<Kind>(self, color: impl IntoProp<Rgba, Kind>) {
+        edits::fill(self.0, color.into_prop().0);
     }
 
-    pub fn set_border(self, width: f32, color: Rgba) {
-        edits::border(self.0, width, color);
+    pub fn set_border<WidthKind, ColorKind>(
+        self,
+        width: impl IntoProp<f32, WidthKind>,
+        color: impl IntoProp<Rgba, ColorKind>,
+    ) {
+        edits::border(self.0, width.into_prop().0, color.into_prop().0);
     }
 
-    pub fn set_radius(self, radius: f32) {
-        edits::round(self.0, |radii| radii.radius(radius));
+    pub fn set_radius<Kind>(self, radius: impl IntoProp<f32, Kind>) {
+        edits::radius(self.0, radius.into_prop().0);
     }
 
     /// Gives some corners another radius than the others have.
@@ -96,23 +100,23 @@ impl Node {
 
     /// Moves the element by points, without affecting layout. One that first moves, fades or turns
     /// once it is there is painted over the elements after it from then on.
-    pub fn set_offset(self, by: [f32; 2]) {
-        edits::offset(self.0, by);
+    pub fn set_offset<Kind>(self, by: impl IntoProp<[f32; 2], Kind>) {
+        edits::offset(self.0, by.into_prop().0);
     }
 
     /// Sets the opacity of the element and of what is in it, from 0 to 1.
-    pub fn set_opacity(self, opacity: f32) {
-        edits::opacity(self.0, opacity);
+    pub fn set_opacity<Kind>(self, opacity: impl IntoProp<f32, Kind>) {
+        edits::opacity(self.0, opacity.into_prop().0);
     }
 
     /// Scales the element and what is in it about its center.
-    pub fn set_scale(self, by: f32) {
-        edits::scale(self.0, by);
+    pub fn set_scale<Kind>(self, by: impl IntoProp<f32, Kind>) {
+        edits::scale(self.0, by.into_prop().0);
     }
 
     /// Rotates the element and what is in it clockwise about its center.
-    pub fn set_rotation(self, radians: f32) {
-        edits::rotation(self.0, radians);
+    pub fn set_rotation<Kind>(self, radians: impl IntoProp<f32, Kind>) {
+        edits::rotation(self.0, radians.into_prop().0);
     }
 
     /// Returns where the element is in the window, in points. What changed is laid out first, so it

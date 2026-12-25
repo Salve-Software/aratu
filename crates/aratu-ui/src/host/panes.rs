@@ -562,9 +562,7 @@ impl Host {
         self.motions.glides.retain(|glide| glide.pane != pane);
         self.panes.measured.retain(|listed| *listed != pane);
         self.panes[pane] = Pane::new(None, 0);
-        if let Some(motion) = self.motions.by_pane.get_mut(pane) {
-            *motion = None;
-        }
+        self.motions.forget(pane);
         self.panes.free.push(pane);
         self.cancel_drags_in(pane);
     }

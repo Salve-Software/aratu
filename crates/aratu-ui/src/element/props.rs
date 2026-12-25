@@ -16,6 +16,15 @@ impl<T> Prop<T> {
     }
 }
 
+impl<T: Clone + 'static> Prop<T> {
+    pub(crate) fn reader(self) -> Box<dyn Fn() -> T> {
+        match self {
+            Self::Fixed(value) => Box::new(move || value.clone()),
+            Self::Reactive(read) => read,
+        }
+    }
+}
+
 impl<T: Clone> Prop<T> {
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         match self {
@@ -54,10 +63,7 @@ pub trait IntoProp<T, Kind>: Sized {
     where
         T: Clone + 'static,
     {
-        match self.into_prop().0 {
-            Prop::Fixed(value) => Box::new(move || value.clone()),
-            Prop::Reactive(read) => read,
-        }
+        self.into_prop().0.reader()
     }
 }
 

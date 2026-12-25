@@ -46,6 +46,7 @@ mod measure;
 pub(crate) mod memory;
 mod momentum;
 pub(crate) mod mounting;
+mod moving;
 pub(crate) mod native_views;
 pub(crate) mod nodes;
 mod overlays;

@@ -6,10 +6,11 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Effect, Signal, untrack};
 use aratu_scene::{LayerId, Placement, Rect, Scene, Track};
 
-use super::bindings::{Motion, Pose, only_paints};
+use super::bindings::{Pose, only_paints};
 use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
+use super::moving::{Mover, Movers, Moving, Part, end_part};
 use super::{Host, with};
 use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
@@ -22,7 +23,7 @@ const UNSEEN_LOOP_SPAN: Duration = Duration::from_hours(1);
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
 
-type MovingPane = (usize, Rc<[Motion]>);
+type MovingPane = (usize, Rc<Moving>);
 type Course = (Signal<f32>, Trajectory, f64);
 
 struct PanePath {
@@ -35,7 +36,7 @@ struct PanePath {
 
 #[derive(Default)]
 pub(super) struct Motions {
-    pub(super) by_pane: Vec<Option<(Effect, Rc<[Motion]>)>>,
+    by_pane: Vec<Movers>,
     pub(super) baked: Vec<MovingPane>,
     pub(super) glides: Vec<Glide>,
     pub(super) may_retry: bool,
@@ -43,7 +44,35 @@ pub(super) struct Motions {
     pub(super) sharpen_at: Option<Instant>,
 }
 
+impl Motions {
+    pub(super) fn first_effect(&self, pane: usize) -> Option<Effect> {
+        Some(self.by_pane.get(pane)?.first()?.effect)
+    }
+
+    pub(super) fn forget(&mut self, pane: usize) {
+        if let Some(movers) = self.by_pane.get_mut(pane) {
+            movers.clear();
+        }
+    }
+
+    pub(super) fn end(&mut self, pane: usize, part: Part, idle: &mut Vec<Effect>) {
+        if let Some(movers) = self.by_pane.get_mut(pane) {
+            end_part(movers, part, idle);
+        }
+    }
+
+    // What tracks play, but for what has ended since.
+    fn played(&self) -> Vec<MovingPane> {
+        let still_moves = |(pane, moving): &&MovingPane| {
+            let mut movers = self.by_pane.get(*pane).into_iter().flatten();
+            movers.any(|mover| Rc::ptr_eq(&mover.moving, moving))
+        };
+        self.baked.iter().filter(still_moves).cloned().collect()
+    }
+}
+
 impl Host {
+    #[inline]
     pub(super) fn pose(&mut self, pane: usize, pose: Pose) {
         match pose {
             Pose::Offset(by) => self.set_offset(pane, by),
@@ -58,18 +87,21 @@ impl Host {
         }
     }
 
-    pub(super) fn set_motions(&mut self, pane: usize, effect: Effect, motions: Rc<[Motion]>) {
+    pub(super) fn add_mover(&mut self, pane: usize, mover: Mover) {
         if self.motions.by_pane.len() <= pane {
-            self.motions.by_pane.resize_with(pane + 1, || None);
+            self.motions.by_pane.resize_with(pane + 1, Movers::new);
         }
-        self.motions.by_pane[pane] = Some((effect, motions));
+        self.motions.by_pane[pane].push(mover);
+        if let Some(node) = self.panes[pane].carried {
+            self.drafts.expect_to_follow(node);
+        }
     }
 
     fn moving_pane(&self, reader: Effect) -> Option<MovingPane> {
-        let mut motions = self.motions.by_pane.iter().enumerate();
-        motions.find_map(|(pane, kept)| {
-            let (effect, motions) = kept.as_ref()?;
-            (*effect == reader).then(|| (pane, Rc::clone(motions)))
+        let mut movers = self.motions.by_pane.iter().enumerate();
+        movers.find_map(|(pane, movers)| {
+            let mover = movers.iter().find(|mover| mover.effect == reader)?;
+            Some((pane, Rc::clone(&mover.moving)))
         })
     }
 
@@ -217,9 +249,9 @@ fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPan
     }
     let mut moving: Vec<MovingPane> = Vec::new();
     for reader in readers {
-        let pane_motion = with(|host| host.moving_pane(reader))?;
-        if moving.iter().all(|(pane, _)| *pane != pane_motion.0) {
-            moving.push(pane_motion);
+        let found = with(|host| host.moving_pane(reader))?;
+        if !moving.iter().any(|(_, known)| Rc::ptr_eq(known, &found.1)) {
+            moving.push(found);
         }
     }
     Some(moving)
@@ -229,7 +261,7 @@ fn read_poses(moving: &[MovingPane], poses: &mut Vec<(usize, Pose)>) {
     poses.clear();
     untrack(|| {
         for (pane, motions) in moving {
-            poses.extend(motions.iter().map(|motion| (*pane, motion.read())));
+            poses.extend(motions.poses().map(|pose| (*pane, pose)));
         }
     });
 }
@@ -363,6 +395,23 @@ pub(crate) fn update_signals(now: Instant) {
     }
 }
 
+// The panes that tracks move are where their last step has them. This has them where they show.
+pub(crate) fn pose_as_shown() {
+    if !is_baked() {
+        return;
+    }
+    update_signals(clock::now());
+    let mut poses = Vec::new();
+    read_poses(&with(|host| host.motions.played()), &mut poses);
+    with(|host| {
+        let has_moved = host.pending.scroll;
+        for (pane, pose) in poses {
+            host.pose(pane, pose);
+        }
+        host.pending.scroll = has_moved;
+    });
+}
+
 pub(crate) fn unbake() {
     unbake_at(clock::now());
 }
@@ -375,17 +424,17 @@ pub(crate) fn unbake_at(now: Instant) {
     for (position, scrolled) in with(|host| host.unbake_glides(now)) {
         position.set_untracked(scrolled);
     }
+    let moving = with(|host| {
+        let moving = host.motions.played();
+        host.motions.baked.clear();
+        host.pending.scroll |= !moving.is_empty();
+        moving
+    });
     let mut poses = Vec::new();
-    read_poses(
-        &with(|host| std::mem::take(&mut host.motions.baked)),
-        &mut poses,
-    );
+    read_poses(&moving, &mut poses);
     with(|host| {
         for (pane, pose) in poses {
-            if host.motions.by_pane.get(pane).is_some_and(Option::is_some) {
-                host.pose(pane, pose);
-                host.pending.scroll = true;
-            }
+            host.pose(pane, pose);
         }
     });
     with(Host::place_shared_elements_now);

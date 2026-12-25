@@ -77,15 +77,17 @@ impl Host {
         self.edits.has_new_sizes = true;
         let words = element.children.take_ends().map(|[first, _]| first);
         if self.drafts.is_waiting(node) {
+            self.forget_what_it_follows(node);
             self.describe_draft(node, element, field, words);
-            return None;
+            return self.edits.own_scopes.remove(&node);
         }
+        self.forget_what_it_follows(node);
         self.edits.lined.retain(|(lined, _)| *lined != target);
         let words = words.map(|new| self.swap_words(node, new));
         let rules = element.take_rules();
         self.set_node_layout(target, element.layout, rules);
         let (label, is_noted) = (self.labels.of_node.take(node), self.nodes.noted[node]);
-        let state = self.read_own(node, element, field);
+        let has_box = self.read_own(node, element, field);
         self.nodes.noted[node] |= is_noted;
         if let Some(label) = label {
             self.rewrite_label(node, label);
@@ -104,9 +106,9 @@ impl Host {
             .motion
             .take()
             .map_or_else(MotionSpec::default, |motion| *motion);
-        let moving = self.renew_motion(target, node, motion, &mut bindings);
+        let moving = self.renew_motion(node, motion, &mut bindings);
         let renewal = Renewal {
-            has_box: state.has_box,
+            has_box,
             rare,
             bindings,
             moving,
@@ -207,8 +209,8 @@ impl Host {
             }
             self.nodes.tree.append(node, words);
         }
-        let state = self.read_own(node, element, field);
-        self.drafts.describe_again(node, state);
+        let has_box = self.read_own(node, element, field);
+        self.drafts.wait(node, has_box);
         if was_picture != self.drafts.is_picture(node) {
             self.float_children_or_not(node);
         }
@@ -229,21 +231,18 @@ impl Host {
 
     fn renew_motion(
         &mut self,
-        target: NodeRef,
         node: usize,
         mut spec: MotionSpec,
         bindings: &mut Vec<Binding>,
     ) -> Vec<Motion> {
-        if let Some(own) = self.panes.moved.get(node)
-            && let Some(before) = self.motions.by_pane.get_mut(own)
-        {
-            *before = None;
+        if let Some(own) = self.panes.moved.get(node) {
+            self.motions.forget(own);
         }
         self.animate_layout_of(node, &mut spec);
         let mut moving = Vec::new();
         let nowhere = [0.0, 0.0];
         let mut renew = |pose: Result<Pose, Motion>| match pose {
-            Ok(pose) => self.pose_by_hand(target, pose),
+            Ok(pose) => self.pose_by_hand(node, pose),
             Err(motion) => moving.push(motion),
         };
         renew(match spec.offset.unwrap_or(Prop::Fixed(nowhere)) {
@@ -307,7 +306,7 @@ impl Host {
             self.moves_in_float(node);
             let turn = &mut self.panes[own].transform_values;
             turn.get_or_insert(BoxTransform::AT_REST);
-            bindings.push(Binding::Motions(own, moving.into()));
+            bindings.push(Binding::Motions(own, moving));
         }
         self.separate_picture(scene, node);
         if !bindings.is_empty() {

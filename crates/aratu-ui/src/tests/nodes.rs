@@ -2,6 +2,7 @@ mod animated;
 mod aside;
 mod content;
 mod described_again;
+mod following;
 mod overlays;
 mod random;
 

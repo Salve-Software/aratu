@@ -10,7 +10,9 @@ use aratu_scene::{FreeSlots, QuadStyle, Rgba};
 use super::bindings::{Binding, ColorOf, Pose};
 use super::boxes::BoxLook;
 use super::by_node::ByNode;
+use super::edits::following::Painted;
 use super::edits::poses::Stance;
+use super::moving::Moving;
 use super::nodes::NodeRef;
 use super::panes::BoxTransform;
 use super::{HOST, Host, with};
@@ -121,6 +123,7 @@ pub(super) struct DraftState {
     is_waiting: bool,
     pub(super) has_box: bool,
     is_by_hand: bool,
+    follows: bool,
 }
 
 #[derive(Default)]
@@ -235,6 +238,14 @@ impl Drafts {
         self.states[node].is_by_hand
     }
 
+    pub(super) fn follows(&self, node: usize) -> bool {
+        self.states[node].follows
+    }
+
+    pub(super) fn expect_to_follow(&mut self, node: usize) {
+        self.states[node].follows = true;
+    }
+
     pub(super) fn hold_by_hand(&mut self, node: usize) {
         self.states[node].is_by_hand = true;
     }
@@ -293,6 +304,24 @@ impl Drafts {
             Pose::Rotation(by) => motion.rotation = Some(Prop::Fixed(by)),
             _ => {}
         }
+    }
+
+    // Has the element in a pane of its own from the start, for what will move it.
+    pub(super) fn expect_to_move(&mut self, node: usize, moving: &Moving) {
+        let motion = self.rare_mut(node).motion.get_or_insert_default();
+        if moving.turns() {
+            motion.scale.get_or_insert(Prop::Fixed(1.0));
+        }
+        motion.offset.get_or_insert(Prop::Fixed([0.0, 0.0]));
+    }
+
+    pub(super) fn take_painting(&mut self, node: usize, part: Painted) -> Vec<(usize, Binding)> {
+        if !self.is_waiting(node) {
+            return Vec::new();
+        }
+        let paints_it =
+            |(_, binding): &mut (usize, Binding)| binding.paints() == Some((node, part));
+        self.bindings.extract_if(.., paints_it).collect()
     }
 
     pub(super) fn stance(&self, node: usize) -> Stance {
@@ -363,15 +392,22 @@ impl Drafts {
     pub(super) fn bind(&mut self, node: usize, binding: Option<Binding>) {
         if let Some(binding) = binding {
             self.bindings.push((node, binding));
+            self.expect_to_follow(node);
         }
+    }
+
+    pub(super) fn wait(&mut self, node: usize, has_box: bool) {
+        let state = &mut self.states[node];
+        (state.is_waiting, state.has_box) = (true, has_box);
     }
 
     // Those with rare parts have them taken after this.
     pub(super) fn take(&mut self, node: usize) -> DraftState {
         let state = self.states[node];
         self.states[node] = DraftState {
-            is_by_hand: state.is_by_hand,
-            ..DraftState::default()
+            is_waiting: false,
+            has_box: false,
+            ..state
         };
         state
     }
@@ -403,13 +439,6 @@ impl Drafts {
     pub(super) fn take_bindings_of(&mut self, node: usize) -> Vec<Binding> {
         let own = self.bindings.extract_if(.., |(bound, _)| *bound == node);
         own.map(|(_, binding)| binding).collect()
-    }
-
-    pub(super) fn describe_again(&mut self, node: usize, state: DraftState) {
-        self.states[node] = DraftState {
-            is_by_hand: true,
-            ..state
-        };
     }
 
     pub(super) fn swap_bindings(
@@ -473,17 +502,18 @@ impl Host {
             tree.adopt(node, ends);
             (self.drafts.promised).retain(|promised| tree.parent(*promised).is_none());
         }
-        self.drafts.states[node] = self.read_own(node, element, field);
+        let has_box = self.read_own(node, element, field);
+        self.drafts.wait(node, has_box);
     }
 
     // What an element says of itself, apart from its layout and its children. What few of them say
-    // is put among the rare parts.
+    // is put among the rare parts. Returns whether it has a box.
     pub(super) fn read_own(
         &mut self,
         node: usize,
         element: &mut Element,
         field: Option<Box<FieldSpec>>,
-    ) -> DraftState {
+    ) -> bool {
         let is_hit = field.is_some() || element.needs_hit_area();
         let floats = element.floats && !element.is_over_app;
         let floating = floats.then(|| element.content());
@@ -532,11 +562,7 @@ impl Host {
             };
             self.drafts.rare.insert(node, rare);
         }
-        DraftState {
-            is_waiting: true,
-            has_box: look.has_box,
-            is_by_hand: false,
-        }
+        look.has_box
     }
 
     pub(super) fn restyle_draft(&mut self, node: usize, change: impl FnOnce(&mut Style)) {
