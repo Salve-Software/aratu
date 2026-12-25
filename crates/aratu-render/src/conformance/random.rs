@@ -1,8 +1,8 @@
 //! Random changes compared with the same scene drawn from scratch.
 
 use aratu_scene::{
-    Atlas, Clip, Corners, GlyphId, GlyphStyle, ImageId, LayerId, PictureId, Placement, QuadId,
-    QuadStyle, Rect, Rgba, Scene, TexelRegion, Transform,
+    Atlas, Clip, Corners, GlyphId, GlyphStyle, ImageId, LayerId, MaskPart, Masking, PictureId,
+    Placement, QuadId, QuadStyle, Rect, Rgba, Scene, TexelRegion, Transform,
 };
 
 use super::pictures::{insert_image, quadrant_image, whole};
@@ -49,6 +49,48 @@ fn rasterize_letters(scene: &mut Scene) -> Vec<GlyphStyle> {
     (0..9).map(letter).collect()
 }
 
+fn clear_masks(scene: &mut Scene) {
+    for layer in scene.order().to_vec() {
+        scene.set_masking(layer, Masking::default());
+    }
+}
+
+// Puts layers that follow each other in a mask, the first as its base, and some of them in another
+// one inside of it.
+fn mask_at_random(scene: &mut Scene, random: &mut Random) {
+    clear_masks(scene);
+    let mut layers = scene.order().to_vec();
+    let mut around = None;
+    while layers.len() > 1 {
+        let first = random.below(layers.len() as u32 - 1) as usize;
+        let count = 2 + random.below((layers.len() - first - 1) as u32) as usize;
+        layers = layers[first..first + count].to_vec();
+        let base = layers[0];
+        for layer in &layers {
+            let is_shape = *layer == base || random.below(3) == 0;
+            let within = Some(MaskPart { base, is_shape });
+            let masking = Masking {
+                within,
+                around: None,
+            };
+            scene.set_masking(*layer, masking);
+        }
+        let within = Some(MaskPart {
+            base,
+            is_shape: true,
+        });
+        scene.set_masking(base, Masking { within, around });
+        around = Some(MaskPart {
+            base,
+            is_shape: random.below(2) == 0,
+        });
+        layers.remove(0);
+        if random.below(2) == 0 {
+            return;
+        }
+    }
+}
+
 fn change_at_random(
     scene: &mut Scene,
     layers: &mut Vec<(LayerId, HeldTexture)>,
@@ -56,8 +98,9 @@ fn change_at_random(
     image: ImageId,
     random: &mut Random,
 ) {
-    let act = random.below(20);
+    let act = random.below(22);
     if layers.is_empty() || (act == 0 && layers.len() < 6) {
+        clear_masks(scene);
         let below = random.below(layers.len() as u32 + 1) as usize;
         let above = below.checked_sub(1).map(|at| layers[at].0);
         let id = scene.insert_layer(above);
@@ -72,6 +115,7 @@ fn change_at_random(
     match act {
         1 => {
             let (id, _) = layers.remove(which);
+            clear_masks(scene);
             scene.remove_layer(id);
         }
         2 => {
@@ -128,6 +172,8 @@ fn change_at_random(
             let at = drop(held.pictures.len(), random);
             layer.pictures.remove(held.pictures.swap_remove(at));
         }
+        20 => mask_at_random(scene, random),
+        21 => clear_masks(scene),
         15 if random.below(6) == 0 => {
             scene.make_room([40, 40], []).expect("room");
             *letters = rasterize_letters(scene);
@@ -160,9 +206,20 @@ fn rebuild(scene: &Scene) -> Scene {
     copy.atlas.write(all, &texels.copied().collect::<Vec<_>>());
     let (_, image) = scene.images.slot(0).expect("the image");
     copy.images.insert(image.clone());
-    for id in scene.order() {
-        let (from, to) = (&scene[*id], copy.push_layer());
-        let to = &mut copy[to];
+    let layers: Vec<LayerId> = scene.order().iter().map(|_| copy.push_layer()).collect();
+    let in_copy = |part: Option<MaskPart>| {
+        part.map(|part| {
+            let at = scene.order().iter().position(|id| *id == part.base);
+            let base = layers[at.expect("the base is in the scene")];
+            MaskPart { base, ..part }
+        })
+    };
+    for (id, to) in scene.order().iter().zip(&layers) {
+        let Masking { within, around } = scene.masking(*id);
+        let [within, around] = [within, around].map(in_copy);
+        copy.set_masking(*to, Masking { within, around });
+        let from = &scene[*id];
+        let to = &mut copy[*to];
         let place = from.placement();
         let [wider, taller] = place.stretch;
         let stretched = |rect: &Rect| {
