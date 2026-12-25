@@ -154,3 +154,47 @@ fn a_new_scale_lays_everything_out_again() {
     tree.compute(0, WINDOW, 1.0, &mut Texts);
     assert_eq!(tree.rect(1), [0.0, 0.0, 66.0, 66.0]);
 }
+
+struct Rows(f32);
+
+impl Measure for Rows {
+    fn width(&mut self, _: usize, _: AvailableWidth) -> f32 {
+        TEXT[0]
+    }
+
+    fn height(&mut self, node: usize, _: f32) -> f32 {
+        node as f32 * self.0
+    }
+
+    fn baseline(&mut self, _: usize, _: f32) -> f32 {
+        15.0
+    }
+}
+
+#[test]
+fn a_text_has_room_for_the_least_part_of_a_pixel_and_no_more() {
+    const COUNT: usize = 40;
+    for (row, scale) in [(11.933_594, 3.0), (20.287_11, 3.0), (53.0 / SCALE, SCALE)] {
+        let mut tree = Tree::new();
+        tree.insert(0, sized(Style::new(Axis::Vertical), WINDOW), false);
+        for node in 1..=COUNT {
+            let mut text = Style::new(Axis::Horizontal);
+            text.align_self = Some(Align::Start);
+            tree.insert(node, text, true);
+            tree.append(0, node);
+        }
+        tree.compute(0, WINDOW, scale, &mut Rows(row));
+        for node in 1..=COUNT {
+            let exact = f64::from(row) * f64::from(scale) * node as f64;
+            let is_whole = (exact - exact.round()).abs() < 1e-4;
+            let wanted = if is_whole {
+                exact.round()
+            } else {
+                exact.ceil()
+            };
+            let [.., height] = tree.rect(node);
+            let height = f64::from((height * scale).round());
+            assert_eq!(height, wanted, "{node} rows of {row}");
+        }
+    }
+}

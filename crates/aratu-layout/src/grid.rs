@@ -7,7 +7,7 @@ use crate::style::{Side, or_if_nan};
 use crate::styles::{Common, Rare, Styles};
 
 // Texts give their height as so many lines, a product that may be a little over a whole number.
-const HEIGHT_SLACK: f32 = 1.0 / 256.0;
+const LESS_ROUNDING_ERROR: f32 = 1.0 - 1.0 / 1_048_576.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Grid {
@@ -49,7 +49,7 @@ impl Grid {
     }
 
     pub(crate) fn pixels_that_fit_height(self, points: f32) -> f32 {
-        (points * self.scale - HEIGHT_SLACK).ceil()
+        (points * self.scale * LESS_ROUNDING_ERROR).ceil()
     }
 }
 
