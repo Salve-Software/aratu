@@ -225,7 +225,7 @@ impl Flow<'_> {
         let count = self.lines.len() - lines;
         let gap = style.cross_gap();
         let free = inside[cross] - placing.taken;
-        let mut across = style.pads()[cross];
+        let mut across = style.pad_before(cross);
         let mut start = from;
         for at in lines..lines + count {
             let line = self.lines[at];

@@ -15,7 +15,7 @@ impl Flow<'_> {
             let rise = self
                 .contents
                 .baseline(node, self.styles.grid.points(height));
-            style.pads()[1] + self.styles.grid.pixels(rise)
+            style.pad_before(VERTICAL) + self.styles.grid.pixels(rise)
         } else {
             self.first_child_baseline(node, size, definite)
         };
