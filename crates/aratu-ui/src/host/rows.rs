@@ -235,7 +235,7 @@ impl Host {
         let Some(rows) = &mut pane.rows else {
             return;
         };
-        pane.needs_extent = true;
+        pane.needs_travel = true;
         self.pending.scroll = true;
         rows.window = (0, 0);
         rows.pinned_for = None;
@@ -289,13 +289,14 @@ impl Host {
         }
         let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
         let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
+        let bar = f64::from(pane.content_insets[0]);
         let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
         let Range { start, end } = self.rows_within(index, 0.0)?;
         let last = (end.saturating_add(OVERSCAN_ROWS)).min(rows.heights.count());
         Some(RowsNearSight {
             first: start.saturating_sub(OVERSCAN_ROWS).min(last),
             last,
-            topmost: (at_top(least - above), at_top(most - above)),
+            topmost: (at_top(least - above), at_top(most - above + bar)),
         })
     }
 

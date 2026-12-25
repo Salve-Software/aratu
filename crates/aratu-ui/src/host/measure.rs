@@ -45,7 +45,7 @@ impl Host {
         }
     }
 
-    pub(super) fn measured_extent(&self, pane: usize, node: usize) -> Option<f64> {
+    pub(super) fn measured_overflow(&self, pane: usize, node: usize) -> Option<f64> {
         let rows = self.panes[pane].rows.as_ref()?;
         if !matches!(rows.heights, Heights::Measured(_)) {
             return None;
@@ -53,6 +53,6 @@ impl Host {
         let [_, above, ..] = self.nodes.tree.rect(rows.spacer);
         let [.., height] = self.nodes.tree.rect(node);
         let insets = f64::from(above) + f64::from(self.nodes.tree.padding(node)[3]);
-        Some((insets + rows.heights.extent(rows.gap) - f64::from(height)).max(0.0))
+        Some(insets + rows.heights.extent(rows.gap) - f64::from(height))
     }
 }

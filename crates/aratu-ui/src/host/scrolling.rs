@@ -38,7 +38,7 @@ impl Host {
 
     pub(super) fn scroll(&mut self, pane: usize, by: f32) -> bool {
         let pane = &mut self.panes[pane];
-        let scrolled = (pane.scrolled + f64::from(by)).clamp(0.0, pane.extent);
+        let scrolled = pane.travel.clamp(pane.scrolled + f64::from(by));
         let reset = pane.elastic.as_mut().is_some_and(Elastic::reset);
         let moved = reset || scrolled != pane.scrolled;
         pane.scrolled = scrolled;
@@ -62,7 +62,7 @@ impl Host {
         let pane = &mut self.panes[index];
         let elastic = pane.elastic.as_mut().expect("elastic scroll pane");
         let before = elastic.offset();
-        let scrolled = elastic.drag(pane.scrolled, by, pane.extent, viewport);
+        let scrolled = elastic.drag(pane.scrolled, by, pane.travel, viewport);
         let moved = scrolled != pane.scrolled || elastic.offset() != before;
         pane.scrolled = scrolled;
         self.pending.scroll |= moved;
@@ -79,12 +79,20 @@ impl Host {
         if let Some(elastic) = &mut pane.elastic {
             elastic.reset();
         }
+        let start = pane.travel.least;
         pane.scrolled = if to.is_nan() {
-            0.0
+            start
         } else {
-            to.clamp(0.0, FARTHEST)
+            to.clamp(start, FARTHEST)
         };
         self.pending.scroll = true;
+    }
+
+    // A position of zero at first is the start of the content, wherever that is.
+    pub(super) fn open_at(&mut self, pane: usize, to: f64) {
+        let start = self.panes[pane].travel.least;
+        self.scroll_to(pane, if to == 0.0 { start } else { to });
+        self.panes[pane].published_offset = to;
     }
 
     pub(super) fn lock_scroll(&mut self, index: usize, is_locked: bool) {

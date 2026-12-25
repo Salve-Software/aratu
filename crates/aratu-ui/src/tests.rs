@@ -5,6 +5,7 @@ mod box_stretch;
 mod boxes;
 mod canvas;
 mod caught;
+mod content_insets;
 mod drafts;
 mod dynamic;
 mod edge_watch;

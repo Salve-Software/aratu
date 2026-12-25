@@ -42,7 +42,7 @@ impl Host {
         }
         let above = f64::from(self.nodes.frames[rows.spacer].y - self.nodes.frames[node].y);
         let pulled = list.overscroll();
-        let top = list.scrolled + pulled - above;
+        let top = list.scrolled + pulled - above + f64::from(list.content_insets[0]);
         let stuck = (top - stick.top).clamp(0.0, stick.room);
         let from = self.panes[list.parent].origin[1];
         Some((

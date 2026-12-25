@@ -18,7 +18,7 @@ impl Host {
     pub(super) fn reveal_rect(&mut self, pane: usize, mut part_shown: Rect) {
         let mut index = pane;
         while index != 0 {
-            self.refresh_extent(index);
+            self.refresh_travel(index);
             let outer = self.panes[index].parent;
             let covered = self.view.1 - self.fields.keyboard_height - self.panes[outer].origin[1];
             let pane = &mut self.panes[index];
@@ -30,6 +30,8 @@ impl Host {
                     Axis::Vertical => (rect.y, rect.h),
                 };
                 let ((from, length), (start, room)) = (part(part_shown), part(view));
+                let [before, after] = pane.content_insets;
+                let (start, room) = (start + before, room - before - after);
                 let end = match axis {
                     Axis::Horizontal => start + room,
                     Axis::Vertical => (start + room).min(covered).max(start + length),
@@ -40,7 +42,7 @@ impl Host {
                 let least = from + f64::from(length + margin - end);
                 let most = from - f64::from(start + margin);
                 let scrolled = pane.scrolled.max(least).min(most.max(least));
-                let scrolled = scrolled.clamp(0.0, pane.extent);
+                let scrolled = pane.travel.clamp(scrolled);
                 if scrolled != pane.scrolled {
                     pane.scrolled = scrolled;
                     pane.momentum.stop();

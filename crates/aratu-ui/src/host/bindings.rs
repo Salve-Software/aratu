@@ -7,6 +7,7 @@ use aratu_scene::Rgba;
 use aratu_text::Icon;
 
 use super::{Host, keyed_rows, row_kinds, with};
+use crate::Insets;
 use crate::element::decoration::{Gradient, Shadow};
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{KeyedList, Keys};
@@ -34,6 +35,7 @@ pub(super) enum Binding {
     Focus(usize, Signal<bool>),
     Position(usize, Signal<f64>),
     Locked(usize, Box<dyn Fn() -> bool>),
+    ContentInsets(usize, Box<dyn Fn() -> Insets>),
     Shown(usize, Box<dyn Fn() -> bool>),
     Each(usize, Box<dyn FnMut() -> KeyedList>),
     Motions(usize, Rc<[Motion]>),
@@ -122,6 +124,7 @@ impl Binding {
             Self::Rows(pane, ..)
             | Self::Position(pane, _)
             | Self::Locked(pane, _)
+            | Self::ContentInsets(pane, _)
             | Self::Shown(pane, _)
             | Self::Each(pane, _)
             | Self::Motions(pane, _) => Some(*pane),
@@ -243,11 +246,16 @@ fn bind_one(binding: Binding) {
                 }
             }),
             Binding::Position(pane, position) => {
+                let mut is_open = false;
                 let tie = effect(move || {
                     let to = position.get();
                     with(|host| {
                         host.end_glide(pane);
-                        host.scroll_to(pane, to);
+                        if std::mem::replace(&mut is_open, true) {
+                            host.scroll_to(pane, to);
+                        } else {
+                            host.open_at(pane, to);
+                        }
                     });
                 });
                 with(|host| host.panes[pane].position_effect = Some(tie));
@@ -256,6 +264,10 @@ fn bind_one(binding: Binding) {
             Binding::Locked(pane, when) => effect(move || {
                 let is_locked = when();
                 with(|host| host.lock_scroll(pane, is_locked));
+            }),
+            Binding::ContentInsets(pane, read) => effect(move || {
+                let insets = read();
+                with(|host| host.set_content_insets(pane, insets));
             }),
             Binding::Shown(pane, when) => effect(move || {
                 let wanted = when();

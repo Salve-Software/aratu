@@ -54,7 +54,19 @@ struct Page {
     note: String,
     ink: Ink,
     tint: f32,
+    bars: [f32; 2],
     scrolled: [f64; 5],
+}
+
+impl Page {
+    fn insets(&self) -> Insets {
+        let [top, bottom] = self.bars;
+        Insets {
+            top,
+            bottom,
+            ..Insets::default()
+        }
+    }
 }
 
 // The marks on the screen, where each list is, whether their ends are near, and what was drawn.
@@ -221,6 +233,7 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
         .kinds(move |index| entry(index) % 3)
         .height(80.0)
         .shrink(0.0)
+        .content_insets(move || page.with(Page::insets))
         .position(position)
 }
 
@@ -243,6 +256,7 @@ fn talk(page: Signal<Page>, position: Signal<f64>, near: [Signal<bool>; 2]) -> E
         .stick_to_end()
         .height(move || 40.0 + page.get().padding * 4.0)
         .padding_edges(move || Insets::bottom(page.get().gap))
+        .content_insets(move || page.with(Page::insets))
         .shrink(0.0)
         .position(position)
         .near_start(30.0, near[0])
@@ -307,6 +321,7 @@ fn screen(page: Signal<Page>, live: Live) -> Element {
             scroll()
                 .grow(1.0)
                 .scroll_indicator(COLORS[3])
+                .content_insets(move || page.with(Page::insets))
                 .position(scrolled[0])
                 .near_start(0.0, near[2])
                 .near_end(200.0, near[3])
@@ -357,11 +372,13 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
         mounting::reset();
         let live = Live::of(&page);
         let (width, height, scale) = page.size;
-        let from_the_end = page.scrolled[4];
+        let scrolled = page.scrolled;
         let page = signal(page);
         let mut scene = Scene::new();
         mount(&mut scene, screen(page, live), width, height, scale);
-        live.scrolled[4].set(from_the_end);
+        for (at, to) in live.scrolled.iter().zip(scrolled) {
+            at.set(to);
+        }
         testing::show_thumbs();
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
@@ -379,7 +396,11 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(32) {
+    match random.below(33) {
+        32 => {
+            page.bars = random.pick(&[[0.0, 0.0], [12.0, 0.0], [7.5, 20.0]]);
+            "bars"
+        }
         31 => {
             page.tint = random.pick(&[0.0, 0.3, 1.0]);
             "tint"
@@ -643,6 +664,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         note: String::new(),
         ink: vec![[4.0, 4.0], [60.0, 20.0]],
         tint: 0.3,
+        bars: [0.0; 2],
         scrolled: [0.0; 5],
     };
     mounting::reset();

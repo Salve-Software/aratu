@@ -66,6 +66,7 @@ pub(crate) mod templates;
 #[cfg(test)]
 pub(crate) mod testing;
 pub(crate) mod text_input;
+mod travel;
 
 use std::cell::RefCell;
 

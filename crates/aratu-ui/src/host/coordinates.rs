@@ -9,18 +9,6 @@ use super::{Host, with};
 use crate::element::lists::KeyboardDismiss;
 
 impl Host {
-    fn extent(&self, node: usize, axis: Axis) -> f64 {
-        let end = |child| {
-            let [across, down] = self.nodes.tree.end(child);
-            axis.component(across, down)
-        };
-        let end = self.nodes.tree.children(node).map(end).fold(0.0, f32::max);
-        let [_, _, width, height] = self.nodes.tree.rect(node);
-        let [_, _, right, bottom] = self.nodes.tree.padding(node);
-        let (padding, size) = (axis.component(right, bottom), axis.component(width, height));
-        f64::from((end + padding - size).max(0.0))
-    }
-
     pub(super) fn apply_panes(&mut self, scene: &mut Scene, scale: f32) {
         let has_tracks = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
         for at in 0..self.panes.order.len() {
@@ -57,7 +45,7 @@ impl Host {
     fn scroll_view_around(&self, mut pane: usize) -> Option<ScrollView> {
         while pane != 0 {
             let current = &self.panes[pane];
-            let scrolls = current.node.is_some() && !current.only_clips && current.extent > 0.0;
+            let scrolls = current.node.is_some() && !current.only_clips && current.travel.is_any();
             if let Some(base) = current.layers.first.filter(|_| scrolls) {
                 return Some(ScrollView {
                     base,
@@ -140,9 +128,11 @@ impl Host {
         let outer = &self.panes[self.panes[index].parent];
         let (shift, clip, transform) = (outer.origin, outer.clip, outer.transform);
         let opacity = outer.total_opacity;
-        let before = self.panes[index].scrolled.min(self.panes[index].extent);
-        self.refresh_extent(index);
-        let past = before - self.panes[index].extent;
+        let before = self.panes[index]
+            .scrolled
+            .min(self.panes[index].travel.most);
+        self.refresh_travel(index);
+        let past = before - self.panes[index].travel.most;
         if past > 0.0 {
             self.start_lag(index, past);
         }
@@ -153,12 +143,13 @@ impl Host {
 
         let pane = &mut self.panes[index];
         pane.total_opacity = opacity * pane.shown_opacity();
-        pane.scrolled = pane.scrolled.clamp(0.0, pane.extent);
+        let travel = pane.travel;
+        pane.scrolled = travel.clamp(pane.scrolled);
         if let Some(elastic) = &mut pane.elastic {
             let by = elastic.offset();
-            if (by < 0.0 && pane.scrolled > 0.0)
-                || (by > 0.0 && pane.scrolled < pane.extent)
-                || (by != 0.0 && pane.extent == 0.0)
+            if (by < 0.0 && pane.scrolled > travel.least)
+                || (by > 0.0 && pane.scrolled < travel.most)
+                || (by != 0.0 && !travel.is_any())
             {
                 elastic.reset();
             }
@@ -172,20 +163,6 @@ impl Host {
         pane.clip = Some(clip.map_or(own, |outer| own.within(&outer)));
         pane.transform = transform;
         shown
-    }
-
-    pub(super) fn refresh_extent(&mut self, index: usize) {
-        if let Some(node) = self.panes[index].node
-            && std::mem::take(&mut self.panes[index].needs_extent)
-            && !self.panes[index].only_clips
-        {
-            self.panes[index].extent = self.extent_now(index, node);
-        }
-    }
-
-    pub(super) fn extent_now(&self, pane: usize, node: usize) -> f64 {
-        let measured = self.measured_extent(pane, node);
-        measured.unwrap_or_else(|| self.extent(node, self.panes[pane].axis))
     }
 
     pub(super) fn to_window_rect(&self, pane: usize, rect: Rect) -> Rect {
@@ -216,7 +193,7 @@ impl Host {
     pub(super) fn takes_drags(&self, index: usize) -> bool {
         let pane = &self.panes[index];
         let takes_keyboard = self.keyboard_dismiss(index) != KeyboardDismiss::Never;
-        !pane.is_locked && (pane.extent > 0.0 || pane.pull.is_some() || takes_keyboard)
+        !pane.is_locked && (pane.travel.is_any() || pane.pull.is_some() || takes_keyboard)
     }
 
     pub(super) fn scrollable_along(&self, mut pane: usize, axis: Axis) -> Option<usize> {

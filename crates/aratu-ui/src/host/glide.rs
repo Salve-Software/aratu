@@ -107,9 +107,9 @@ impl Host {
         let returning = self.release_edge(index, step.velocity);
         let pane = &mut self.panes[index];
         let edge = if step.distance > 0.0 {
-            pane.extent
+            pane.travel.most
         } else {
-            0.0
+            pane.travel.least
         };
         let at_edge = pane.elastic.is_none() && pane.scrolled == edge;
         if returning || !moved || at_edge {

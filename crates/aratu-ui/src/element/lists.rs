@@ -10,6 +10,7 @@ use rustc_hash::{FxBuildHasher, FxHashSet};
 
 use super::props::{IntoProp, Prop};
 use super::{Element, flex};
+use crate::Insets;
 use crate::element_ref::ElementRef;
 use crate::heights::Heights;
 use crate::host::edge_watch::{Edge, EdgeWatch};
@@ -31,6 +32,7 @@ pub(crate) struct ScrollSpec {
     pub(crate) elastic: bool,
     pub(crate) paged: bool,
     pub(crate) locked: Prop<bool>,
+    pub(crate) content_insets: Prop<Insets>,
     pub(crate) sticks_to_end: bool,
     pub(crate) keyboard_dismiss: KeyboardDismiss,
     pub(crate) indicator: Option<Rgba>,
@@ -56,6 +58,7 @@ impl ScrollSpec {
             elastic: cfg!(target_os = "ios"),
             paged: false,
             locked: Prop::Fixed(false),
+            content_insets: Prop::Fixed(Insets::default()),
             sticks_to_end: false,
             keyboard_dismiss: KeyboardDismiss::Never,
             indicator: None,
@@ -76,6 +79,7 @@ impl ScrollSpec {
         }
         Ok(Self {
             locked: self.locked.copied()?,
+            content_insets: self.content_insets.copied()?,
             watches: Vec::new(),
             rows: None,
             ..*self
@@ -281,6 +285,15 @@ impl Element {
     pub fn scroll_locked<Kind>(mut self, when: impl IntoProp<bool, Kind>) -> Self {
         if let Some(scroll) = &mut self.scroll {
             scroll.locked = when.into_prop().0;
+        }
+        self
+    }
+
+    /// Has the content rest this far inside of the edges that it scrolls to, and go on under what
+    /// covers them, as a header or a tab bar. At its start the position is under zero by the first.
+    pub fn content_insets<Kind>(mut self, insets: impl IntoProp<Insets, Kind>) -> Self {
+        if let Some(scroll) = &mut self.scroll {
+            scroll.content_insets = insets.into_prop().0;
         }
         self
     }

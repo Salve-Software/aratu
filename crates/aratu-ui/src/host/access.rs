@@ -84,8 +84,8 @@ fn scroll_state(pane: &Pane) -> AccessScroll {
     let rows = pane.rows.as_ref();
     AccessScroll {
         horizontal: pane.axis == Axis::Horizontal,
-        scrolled: pane.scrolled.clamp(0.0, pane.extent),
-        extent: pane.extent,
+        scrolled: pane.travel.clamp(pane.scrolled) - pane.travel.least,
+        extent: pane.travel.length(),
         can_be_pulled: pane.pull.is_some(),
         rows: rows.map(|rows| u32::try_from(rows.heights.count()).unwrap_or(u32::MAX)),
     }
@@ -158,7 +158,7 @@ impl Host {
             if cuts && visible.is_none() {
                 return;
             }
-            let moves = pane.extent > 0.0 || pane.pull.is_some();
+            let moves = pane.travel.is_any() || pane.pull.is_some();
             let mut scroller = None;
             if let Some(visible) = visible.filter(|_| cuts && moves) {
                 scroller = Some(elements.len());
@@ -279,18 +279,16 @@ impl Host {
         let Some(index) = self.scroller_of(target) else {
             return;
         };
-        let frame = self.nodes.frames[target.node];
-        let pane = &self.panes[index];
-        let page = f64::from(pane.axis.component(frame.w, frame.h) * PAGE_FRACTION);
+        let page = f64::from(self.open_view(index) * PAGE_FRACTION);
         let by = if on { page } else { -page };
-        self.scroll_element_to(target, pane.scrolled + by);
+        self.scroll_element_to(target, self.panes[index].scrolled + by);
     }
 
     fn scroll_element_to(&mut self, target: NodeRef, place: f64) {
         if let Some(index) = self.scroller_of(target) {
             let pane = &mut self.panes[index];
             pane.momentum.stop();
-            pane.scrolled = place.clamp(0.0, pane.extent);
+            pane.scrolled = pane.travel.clamp(place);
             self.pending.scroll = true;
         }
     }

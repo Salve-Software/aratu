@@ -25,8 +25,9 @@ impl Host {
             return by;
         };
         let to = pane.scrolled - pull.by + f64::from(by);
-        pull.by = (-to).max(0.0);
-        (to.max(0.0) - pane.scrolled) as f32
+        let start = pane.travel.least;
+        pull.by = (start - to).max(0.0);
+        (to.max(start) - pane.scrolled) as f32
     }
 
     pub(super) fn end_pull(&mut self, index: usize) {
@@ -40,7 +41,7 @@ impl Host {
         let pane = &self.panes[index];
         let told = pane.pull.as_ref()?.told;
         let whole_view = f64::from(self.viewport_axis(index));
-        let can_pull = pane.scrolled <= 0.0 && told.is_alive();
+        let can_pull = pane.scrolled <= pane.travel.least && told.is_alive();
         can_pull.then(|| (told, compress(whole_view, whole_view) as f32))
     }
 

@@ -9,8 +9,8 @@ use super::super::{BLUE, GREEN, RED, quad_at};
 use super::{card, screen};
 use crate::host::native_views;
 use crate::{
-    Headless, ImageSource, NativeView, Node, Shadow, Signal, column, image, list, memo, native,
-    on_cleanup, row, scroll, show, signal, text, text_input,
+    Headless, ImageSource, Insets, NativeView, Node, Shadow, Signal, column, image, list, memo,
+    native, on_cleanup, row, scroll, show, signal, text, text_input,
 };
 
 fn fill(app: &Headless, y: f32) -> crate::Rgba {
@@ -49,6 +49,31 @@ fn it_keeps_its_children_and_how_far_it_scrolled() {
     app.settle();
     assert_eq!(top(lines[0]), 0.0);
     assert!(app.scene().hit_test(50.0, 115.0).is_none());
+}
+
+#[test]
+fn it_shows_its_start_and_stays_there_once_it_only_clips() {
+    for bars in [0.0, 9.0] {
+        let (mut app, all) = screen();
+        let bars = Insets {
+            top: bars,
+            ..Insets::default()
+        };
+        let rows = Node::new(scroll().height(100.0).content_insets(bars));
+        let line = card(300.0);
+        rows.append(line);
+        all.append(rows);
+        app.settle();
+        app.drag([50.0, 90.0], [50.0, 40.0], 0.5);
+        app.settle();
+        assert!(top(line) < -30.0);
+        rows.describe(column().height(100.0).clip());
+        assert_eq!(top(line), 0.0);
+        app.settle();
+        app.drag([50.0, 90.0], [50.0, 40.0], 0.5);
+        app.settle();
+        assert_eq!(top(line), 0.0);
+    }
 }
 
 #[test]

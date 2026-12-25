@@ -198,7 +198,7 @@ impl Host {
                 self.place_item(scene, CulledItem::Image(node), scale);
             }
             if let Some(pane) = self.panes.of_node[node] {
-                self.panes[pane].needs_extent = true;
+                self.panes[pane].needs_travel = true;
             }
             if let Some(pane) = self.panes.moved[node]
                 && self.panes[pane].transform_values.is_some()

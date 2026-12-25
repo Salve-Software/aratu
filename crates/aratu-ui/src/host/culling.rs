@@ -254,7 +254,7 @@ impl Host {
         if is_empty(visible) {
             return (pane.drawn_area != Some(Rect::default())).then(Rect::default);
         }
-        let (ahead, margin) = if pane.extent > 0.0 {
+        let (ahead, margin) = if pane.travel.is_any() {
             let length = pane.axis.component(from.w, from.h);
             (self.look.along(pane.axis), CULL_MARGIN * length)
         } else {

@@ -161,9 +161,9 @@ impl Host {
     fn can_scroll(&self, pane: usize, travel: f32) -> bool {
         let pane = &self.panes[pane];
         if travel > 0.0 {
-            pane.scrolled > 0.0
+            pane.scrolled > pane.travel.least
         } else {
-            pane.scrolled < pane.extent
+            pane.scrolled < pane.travel.most
         }
     }
 
@@ -367,8 +367,9 @@ impl Host {
         let goes_on = match current.paged && page > 0.0 {
             _ if returns => true,
             true => {
-                let to = page_after(current.scrolled / page, speed) * page;
-                let way = to.clamp(0.0, current.extent) - current.scrolled;
+                let start = current.travel.least;
+                let to = page_after((current.scrolled - start) / page, speed) * page + start;
+                let way = current.travel.clamp(to) - current.scrolled;
                 current.momentum.toward(way as f32, speed)
             }
             false => speed.abs() >= MIN_FLING_SPEED && current.momentum.start(speed),

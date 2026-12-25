@@ -45,7 +45,7 @@ impl Indicator {
 
     pub(super) fn follow(&self, pane: &Pane, now: Instant) {
         let scrolled = Some(pane.scrolled + pane.overscroll());
-        if pane.extent > 0.0 && self.scrolled.get() != scrolled {
+        if pane.travel.is_any() && self.scrolled.get() != scrolled {
             let first = self.scrolled.replace(scrolled).is_none();
             let stay = if first {
                 INITIAL_DURATION
@@ -76,14 +76,14 @@ impl Indicator {
         if layer.track().is_none() || layer.placement() != place {
             layer.place(place);
         }
-        let rect = thumb_rect(pane.axis, viewport, pane.scrolled, pane.extent);
+        let rect = thumb_of(pane, viewport);
         layer
             .quads
             .set_rect(self.quad, snap(rect.at(0.0, 0.0), scale));
     }
 
     pub(super) fn placement(&self, pane: &Pane, viewport: Rect, scale: f32) -> Placement {
-        let rect = thumb_rect(pane.axis, viewport, pane.scrolled, pane.extent);
+        let rect = thumb_of(pane, viewport);
         let edge = |value: f32| (value * scale).round() / scale;
         let place = pane.placement([0.0, 0.0]);
         Placement {
@@ -133,6 +133,22 @@ impl Host {
         self.indicators().for_each(|thumb| thumb.scrolled.set(None));
         self.pending.scroll = true;
     }
+}
+
+fn thumb_of(pane: &Pane, viewport: Rect) -> Rect {
+    let [before, after] = pane.content_insets;
+    let Rect { x, y, w, h } = viewport;
+    let open = match pane.axis {
+        Axis::Horizontal => Rect::new(x + before, y, w - before - after, h),
+        Axis::Vertical => Rect::new(x, y + before, w, h - before - after),
+    };
+    let travel = pane.travel;
+    thumb_rect(
+        pane.axis,
+        open,
+        pane.scrolled - travel.least,
+        travel.length(),
+    )
 }
 
 fn thumb_rect(axis: Axis, viewport: Rect, position: f64, extent: f64) -> Rect {

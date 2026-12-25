@@ -1,8 +1,8 @@
 # ADR-0012: Scrolling as a Layer Offset
 
 **Status:** Accepted
-**Date:** 2026-12-20
-**Version:** 1.11
+**Date:** 2026-12-20, amended 2026-12-25
+**Version:** 1.12
 
 ---
 
@@ -93,6 +93,23 @@ under Android's `SwipeRefreshLayout`. What can be pulled keeps such a drag from 
 around it, also if its content all fits. A throw that comes to the start is not a pull, nor is the
 wheel; a page back asked by VoiceOver at the start is one. `refreshable`, in `aratu-components`, is
 made of this signal.
+
+### Content under a header and a tab bar (version 1.12)
+
+`content_insets(insets)` has the content rest that far inside of the edges it scrolls to, and go on
+under what covers them, as `contentInset` does in UIKit and `clipToPadding` in Android. The position
+is still the point of the content that is at the edge of the element, so it starts at less than
+zero, by the first inset, and ends past the last of the content by the other. Both ends are one
+`Travel` in the pane, and all that asks how far it goes asks that: fingers, the elastic effect,
+throws, pages, the thumb, the signals near an end, a screen reader, content that sticks to its end,
+and headers, which stay right under the bar.
+
+Padding looks the same at rest, and is part of the layout: a header that gets smaller as the page
+scrolls would lay the page out and place all of it in each frame. A change of the insets places no
+node. It moves the content only if that was at its start, or past an end.
+
+A position of zero that the app gives as the element opens is the start, since that is what a new
+signal has. Later zero is zero, under the header.
 
 ### One axis per pane (version 1.4)
 

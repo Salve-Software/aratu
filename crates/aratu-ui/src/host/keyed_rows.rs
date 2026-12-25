@@ -248,7 +248,8 @@ impl Host {
             };
             let before = *changed.view.get_or_insert(now);
             let removed = std::mem::take(&mut changed.removed);
-            let to = self.anchored_offset(pane, before).max(0.0);
+            let start = self.panes[pane].travel.least;
+            let to = self.anchored_offset(pane, before).max(start);
             if to != now.scrolled {
                 self.panes[pane].shift_scroll(to - now.scrolled);
                 self.shift_exiting_from(spacer, to - now.scrolled);
@@ -278,7 +279,7 @@ impl Host {
         let spacer = self.nodes.frames[list.rows.as_ref()?.spacer];
         Some(ListView {
             scrolled: list.scrolled,
-            extent: list.extent,
+            extent: list.travel.most,
             above_rows: f64::from(spacer.y - self.nodes.frames[list.node?].y),
         })
     }
@@ -287,7 +288,8 @@ impl Host {
         let list = &self.panes[pane];
         let sticks_to_end = list.end.is_some();
         let from = before.scrolled;
-        let Some(rows) = list.rows.as_ref().filter(|_| from > 0.0 || sticks_to_end) else {
+        let is_past_start = from > list.travel.least;
+        let Some(rows) = (list.rows.as_ref()).filter(|_| is_past_start || sticks_to_end) else {
             return list.scrolled;
         };
         let anchor = before.top() + list.anchor_depth();

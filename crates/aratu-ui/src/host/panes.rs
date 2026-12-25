@@ -19,6 +19,7 @@ use super::pane_order::WaitingPanes;
 use super::pinned::StickyRange;
 use super::pull::Pull;
 use super::rows::Rows;
+use super::travel::Travel;
 use super::{Host, culling};
 use crate::element::lists::KeyboardDismiss;
 use crate::transition::Presence;
@@ -39,7 +40,8 @@ pub(super) struct Pane {
     pub(super) lag: Option<EndLag>,
     pub(super) end: Option<Box<EndAnchor>>,
     pub(super) scrolled: f64,
-    pub(super) extent: f64,
+    pub(super) travel: Travel,
+    pub(super) content_insets: [f32; 2],
     pub(super) base: f64,
     pub(super) rows: Option<Box<Rows>>,
     pub(super) region: Option<Box<ShowRegion>>,
@@ -52,7 +54,7 @@ pub(super) struct Pane {
     pub(super) origin: [f32; 2],
     corner: [f32; 2],
     pub(super) clip: Option<Clip>,
-    pub(super) needs_extent: bool,
+    pub(super) needs_travel: bool,
     pub(super) is_exiting: bool,
     pub(super) is_replaced: bool,
     pub(super) presence: Option<Presence>,
@@ -178,7 +180,8 @@ impl Pane {
             lag: None,
             end: None,
             scrolled: 0.0,
-            extent: 0.0,
+            travel: Travel::default(),
+            content_insets: [0.0, 0.0],
             base: 0.0,
             rows: None,
             region: None,
@@ -191,7 +194,7 @@ impl Pane {
             origin: [0.0, 0.0],
             corner: [0.0, 0.0],
             clip: None,
-            needs_extent: true,
+            needs_travel: true,
             is_exiting: false,
             is_replaced: false,
             presence: None,
@@ -317,7 +320,7 @@ impl Host {
                 self.add_layer(layer, pane);
                 let pane = &mut self.panes[pane];
                 pane.seal = Seal::Open;
-                pane.needs_extent = true;
+                pane.needs_travel = true;
                 layer
             }
         };

@@ -274,6 +274,10 @@ impl Drafts {
         stance
     }
 
+    pub(super) fn scroll(&self, node: usize) -> Option<&ScrollSpec> {
+        self.rare(node)?.scroll.as_deref()
+    }
+
     pub(super) fn content(&self, node: usize, is_text: bool) -> Content {
         let has_box = self.states[node].has_box;
         let Some(rare) = self.rare(node) else {

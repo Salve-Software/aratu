@@ -46,7 +46,7 @@ impl Host {
         }
         let axis = self.panes[index].axis;
         let [_, _, right, bottom] = self.nodes.tree.padding(node);
-        let room = self.viewport_axis(index) - axis.component(right, bottom);
+        let room = self.open_view(index) - axis.component(right, bottom);
         let is_dragged = self.is_dragged(index);
         let pane = &mut self.panes[index];
         let Some(end) = &mut pane.end else {
@@ -59,15 +59,15 @@ impl Host {
         }
         let wider = end.room.map_or(0.0, |before| f64::from(room - before));
         let followed = if end.is_at_end {
-            pane.extent
+            pane.travel.most
         } else {
             pane.scrolled - wider
         };
         if !is_dragged {
-            pane.scrolled = followed.clamp(0.0, pane.extent);
+            pane.scrolled = pane.travel.clamp(followed);
         }
         end.scrolled = pane.scrolled;
-        end.extent = pane.extent;
+        end.extent = pane.travel.most;
         end.room = Some(room);
     }
 }

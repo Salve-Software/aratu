@@ -44,6 +44,10 @@ impl Renewal {
         self.words
     }
 
+    pub(super) fn scroll(&self) -> Option<&ScrollSpec> {
+        self.rare.scroll.as_deref()
+    }
+
     pub(super) fn take_sizes(&mut self) -> impl Iterator<Item = Binding> {
         (self.bindings).extract_if(.., |binding| binding.decides_size())
     }
@@ -377,14 +381,14 @@ impl Host {
             return;
         };
         if self.panes[pane].axis != spec.axis {
-            self.panes[pane].scrolled = 0.0;
+            self.panes[pane].scrolled = self.panes[pane].travel.least;
         }
         self.set_scroll(pane, &mut spec, bindings);
         self.renew_indicator(scene, pane, spec.indicator);
         if let Some(rows) = spec.rows.take() {
             self.renew_rows(pane, rows, bindings);
         }
-        self.panes[pane].needs_extent = true;
+        self.panes[pane].needs_travel = true;
         self.touch_inside(node);
         self.pending.layout = true;
     }

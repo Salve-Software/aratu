@@ -61,6 +61,7 @@ pub(super) struct Look {
     pub(super) is_tapped: bool,
     pub(super) is_loud: bool,
     pub(super) is_whole: bool,
+    pub(super) bars: f32,
     pub(super) clips: bool,
     pub(super) spring: Option<Way>,
 }
@@ -99,6 +100,7 @@ impl fmt::Debug for Look {
         write!(to, " {:?} at {:?}", self.align, self.place)?;
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
         write!(to, " round {} tint {:?}", self.radius, self.tint)?;
+        write!(to, " bars {}", self.bars)?;
         if let Some(way) = self.spring {
             write!(to, " springs {way:?}")?;
         }
@@ -212,10 +214,15 @@ pub(super) fn notch(color: impl Fn() -> Rgba + 'static) -> Element {
 
 impl Plan {
     pub(super) fn bare(&self) -> Element {
+        let bars = Insets {
+            top: self.look.bars,
+            bottom: self.look.bars / 2.0,
+            ..Insets::default()
+        };
         match self.kind {
             Kind::Row => row(),
             Kind::Column => column(),
-            Kind::Scroll => scroll().height(60.0),
+            Kind::Scroll => scroll().height(60.0).content_insets(bars),
             Kind::Picture => {
                 let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
                 let is_whole = self.look.is_whole;
@@ -231,7 +238,8 @@ impl Plan {
                 let words = move || format!("row {}", row.get());
                 text(words).font_size(9.0).background(COLORS[1])
             })
-            .size(50.0, 40.0),
+            .size(50.0, 40.0)
+            .content_insets(bars),
             Kind::Field => text_input(signal("a field".into())).width(80.0),
             Kind::Hosted => native(NativeView::default()).size(12.0, 10.0),
             Kind::Gate => show(|| false, row),

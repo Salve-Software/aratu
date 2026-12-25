@@ -11,6 +11,7 @@ use super::nodes::ROOT;
 use super::panes::{BoxTransform, Seal};
 use super::pull::Pull;
 use super::{Host, with};
+use crate::Insets;
 use crate::element::Element;
 use crate::element::handlers::Handlers;
 use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
@@ -238,6 +239,10 @@ impl Host {
         inside.keyboard_dismiss = spec.keyboard_dismiss;
         inside.position = spec.position;
         inside.watches = spec.watches.as_slice().into();
+        let insets = std::mem::replace(&mut spec.content_insets, Prop::Fixed(Insets::default()));
+        let (insets, read) = insets.split(Insets::default());
+        self.set_content_insets(pane, insets);
+        bindings.extend(read.map(|read| Binding::ContentInsets(pane, read)));
         let position = spec.position.map(|to| Binding::Position(pane, to));
         bindings.extend(position);
     }

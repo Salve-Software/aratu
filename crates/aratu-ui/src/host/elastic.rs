@@ -1,5 +1,6 @@
 //! The elastic overscroll of iOS and its spring.
 
+use super::travel::Travel;
 use crate::Spring;
 
 const RESISTANCE: f64 = 0.55;
@@ -33,7 +34,7 @@ impl Elastic {
         moved
     }
 
-    pub(super) fn drag(&mut self, position: f64, delta: f32, extent: f64, viewport: f32) -> f64 {
+    pub(super) fn drag(&mut self, position: f64, delta: f32, travel: Travel, viewport: f32) -> f64 {
         let delta = if delta.is_finite() {
             f64::from(delta)
         } else {
@@ -41,11 +42,11 @@ impl Elastic {
         };
         if !viewport.is_finite() || viewport <= 0.0 {
             self.reset();
-            return (position + delta).clamp(0.0, extent);
+            return travel.clamp(position + delta);
         }
 
         let desired = position + self.pull + delta;
-        let clamped = desired.clamp(0.0, extent);
+        let clamped = travel.clamp(desired);
         self.pull = desired - clamped;
         self.viewport = f64::from(viewport);
         self.offset = compress(self.pull, self.viewport);
@@ -110,33 +111,38 @@ fn expand(offset: f64, viewport: f64) -> f64 {
 mod tests {
     use super::*;
 
+    const TRAVEL: Travel = Travel {
+        least: 0.0,
+        most: 200.0,
+    };
+
     #[test]
     fn pulling_farther_gives_diminishing_displacement() {
         let mut elastic = Elastic::default();
-        assert_eq!(elastic.drag(0.0, -40.0, 200.0, 100.0), 0.0);
+        assert_eq!(elastic.drag(0.0, -40.0, TRAVEL, 100.0), 0.0);
         let first = elastic.offset();
-        assert_eq!(elastic.drag(0.0, -40.0, 200.0, 100.0), 0.0);
+        assert_eq!(elastic.drag(0.0, -40.0, TRAVEL, 100.0), 0.0);
         let second = elastic.offset() - first;
         assert!(second.abs() < first.abs());
-        elastic.drag(0.0, -1.0e6, 200.0, 100.0);
+        elastic.drag(0.0, -1.0e6, TRAVEL, 100.0);
         assert!(elastic.offset() > -100.0);
     }
 
     #[test]
     fn reversing_the_finger_distance_recovers_the_bound() {
         let mut elastic = Elastic::default();
-        assert_eq!(elastic.drag(190.0, 50.0, 200.0, 100.0), 200.0);
+        assert_eq!(elastic.drag(190.0, 50.0, TRAVEL, 100.0), 200.0);
         assert!(elastic.offset() > 0.0);
-        assert_eq!(elastic.drag(200.0, -40.0, 200.0, 100.0), 200.0);
+        assert_eq!(elastic.drag(200.0, -40.0, TRAVEL, 100.0), 200.0);
         assert_eq!(elastic.offset(), 0.0);
-        assert_eq!(elastic.drag(200.0, -10.0, 200.0, 100.0), 190.0);
+        assert_eq!(elastic.drag(200.0, -10.0, TRAVEL, 100.0), 190.0);
     }
 
     #[test]
     fn the_return_settles_without_crossing_the_bound() {
         for speed in [-8_000.0, 0.0, 8_000.0] {
             let mut elastic = Elastic::default();
-            elastic.drag(0.0, -60.0, 200.0, 100.0);
+            elastic.drag(0.0, -60.0, TRAVEL, 100.0);
             assert!(elastic.release(speed, 100.0));
             for _ in 0..120 {
                 if !elastic.advance(1.0 / 120.0) {
@@ -151,10 +157,10 @@ mod tests {
     #[test]
     fn a_shrinking_viewport_keeps_the_pull_finite() {
         let mut elastic = Elastic::default();
-        elastic.drag(0.0, -120.0, 200.0, 100.0);
-        assert_eq!(elastic.drag(0.0, 0.0, 200.0, 12.0), 0.0);
+        elastic.drag(0.0, -120.0, TRAVEL, 100.0);
+        assert_eq!(elastic.drag(0.0, 0.0, TRAVEL, 12.0), 0.0);
         assert!((-12.0..0.0).contains(&elastic.offset()));
-        assert_eq!(elastic.drag(0.0, 5.0, 200.0, 0.0), 5.0);
+        assert_eq!(elastic.drag(0.0, 5.0, TRAVEL, 0.0), 5.0);
         assert_eq!(elastic.offset(), 0.0);
     }
 }
