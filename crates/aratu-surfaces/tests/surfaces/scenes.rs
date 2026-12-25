@@ -58,3 +58,4 @@ conformance_tests!(glyphs SurfaceStage);
 conformance_tests!(images SurfaceStage);
 conformance_tests!(clips SurfaceStage);
 conformance_tests!(masks SurfaceStage);
+conformance_tests!(uneven SurfaceStage);

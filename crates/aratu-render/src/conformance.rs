@@ -149,6 +149,8 @@ macro_rules! conformance_tests {
             a_layer_fades_everything_in_it
             a_layer_faded_out_costs_no_draw_call
             a_scaled_layer_grows_around_its_pivot
+            a_layer_may_grow_by_more_across_than_down
+            a_mirrored_layer_shows_its_quads_the_other_way_round
             a_turned_layer_turns_its_quads
         );
         $crate::conformance_tests!(@cases $stage, tracks;
@@ -234,6 +236,17 @@ macro_rules! conformance_tests {
             a_mask_goes_along_the_tracks_of_its_layers
             what_is_behind_letters_shows_through_them
             a_picture_shows_through_another
+        );
+    };
+    (uneven $stage:ty) => {
+        $crate::conformance_tests!(@cases $stage, layers;
+            a_box_scaled_by_axis_looks_as_one_of_its_size
+        );
+        $crate::conformance_tests!(@cases $stage, gradients;
+            a_gradient_is_scaled_by_axis_with_its_box
+        );
+        $crate::conformance_tests!(@cases $stage, pictures;
+            a_picture_scaled_by_axis_has_the_corners_of_one_of_its_size
         );
     };
     (looks $stage:ty) => {

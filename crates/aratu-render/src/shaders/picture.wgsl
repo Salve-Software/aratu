@@ -64,13 +64,14 @@ fn along(row: u32, size: vec2<f32>, at: vec2<f32>) -> f32 {
 // Its edges are those of a box, which go a little past it.
 fn ramp_of(rect: vec4<f32>, style: vec4<u32>, corner: vec2<f32>) -> Picture {
     let row = style.w >> 16u;
-    let box = rect.zw * 0.5 / layer.pixel;
+    let box = evened(rect.zw * 0.5) / layer.pixel;
     let local = (corner * 2.0 - 1.0) * (box + REACH);
-    let at = 0.5 + local * layer.pixel / rect.zw;
+    let from_middle = unevened(local * layer.pixel);
+    let at = 0.5 + from_middle / rect.zw;
     let texel = 1.0 / vec2<f32>(textureDimensions(sheet));
     let y = (f32(row) + 0.5) * texel.y;
     var out: Picture;
-    out.clip = clip_of(rect.xy + rect.zw * 0.5 + local * layer.pixel);
+    out.clip = clip_of(rect.xy + rect.zw * 0.5 + from_middle);
     out.uv = vec2<f32>((along(row, rect.zw, at) * (RAMP_COLORS - 1.0) + 0.5) * texel.x, y);
     out.local = local;
     out.bounds = vec4<f32>(0.5 * texel.x, y, (RAMP_COLORS - 0.5) * texel.x, y);
@@ -106,7 +107,7 @@ fn vs_picture(@builtin(vertex_index) vertex: u32) -> Picture {
     let size = shown.zw;
     let low = first + 0.5;
     let high = max(low, first + size - 0.5);
-    let box = rect.zw * 0.5 / layer.pixel;
+    let box = evened(rect.zw * 0.5) / layer.pixel;
 
     out.clip = clip_of(rect.xy + corner * rect.zw);
     out.uv = (first + corner * size) * texel;

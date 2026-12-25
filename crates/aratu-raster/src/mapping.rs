@@ -9,6 +9,8 @@ use crate::canvas::Area;
 const LEAST_VISIBLE_PART: f32 = 1.0 / 512.0;
 pub(crate) const WHOLE_PIXEL_SLACK: f32 = 0.02;
 
+// A layer may be scaled by more across than down. Its corners, lines and blurs grow by the smaller of
+// both, as `points_per_pixel` has it, and `evened` lengths by what is left of the other.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Mapping {
     pixels_right: [f32; 2],
@@ -16,6 +18,7 @@ pub(crate) struct Mapping {
     origin: [f64; 2],
     pub(crate) stretch: [f32; 2],
     pub(crate) points_per_pixel: f32,
+    even: [f32; 2],
     pub(crate) opacity: f32,
 }
 
@@ -26,12 +29,14 @@ impl Mapping {
         } = place;
         let [a, b, c, d] = transform.matrix.map(|side| side * scale);
         let from = transform.translate.map(|side| side * scale);
+        let (least, even) = transform.least_scale();
         let mut mapping = Self {
             pixels_right: [a, b],
             pixels_down: [c, d],
             origin: [0, 1].map(|axis| f64::from(from[axis]) - f64::from(surface_corner[axis])),
             stretch: place.stretch,
-            points_per_pixel: 1.0 / (scale * transform.scale()).max(f32::MIN_POSITIVE),
+            points_per_pixel: 1.0 / (scale * least),
+            even,
             opacity: place.opacity,
         };
         mapping.origin = mapping.to_exact_pixels(*offset);
@@ -41,6 +46,14 @@ impl Mapping {
     pub(crate) fn is_upright(self) -> bool {
         let ([right, slant], [lean, down]) = (self.pixels_right, self.pixels_down);
         slant == 0.0 && lean == 0.0 && right > 0.0 && down > 0.0
+    }
+
+    pub(crate) fn evened(self, [across, down]: [f32; 2]) -> [f32; 2] {
+        [across * self.even[0], down * self.even[1]]
+    }
+
+    pub(crate) fn unevened(self, [across, down]: [f32; 2]) -> [f32; 2] {
+        [across / self.even[0], down / self.even[1]]
     }
 
     pub(crate) fn stretched(self, rect: Rect) -> Rect {

@@ -41,10 +41,10 @@ fn vs_plain(@builtin(vertex_index) vertex: u32) -> Plain {
     }
 
     let half_size = rect.zw * 0.5;
-    let box = half_size / layer.pixel;
+    let box = evened(half_size) / layer.pixel;
     let radius = max(radii_in(rect.zw, style.zw).x / layer.pixel, 0.5);
     let local = (corner_of(vertex) * 2.0 - 1.0) * (box + REACH);
-    out.clip = clip_of(rect.xy + half_size + local * layer.pixel);
+    out.clip = clip_of(rect.xy + half_size + unevened(local * layer.pixel));
     out.local = local;
     out.fill = pack4x8unorm(premultiplied(unpack4x8unorm(style.x)) * layer.opacity);
     out.inner = box - radius;
@@ -83,8 +83,7 @@ fn hole_of(word: u32) -> vec3<f32> {
 // All of a box but where its vertices are: `local` is how far from its center it paints.
 fn box_of(rect: vec4<f32>, style: vec4<u32>) -> Box {
     var out: Box;
-    let half_size = rect.zw * 0.5;
-    let box = half_size / layer.pixel;
+    let box = evened(rect.zw * 0.5) / layer.pixel;
     let extent = style.w >> 16u;
     let fill = premultiplied(unpack4x8unorm(style.x)) * layer.opacity;
     let end = premultiplied(unpack4x8unorm(style.y));
@@ -97,7 +96,7 @@ fn box_of(rect: vec4<f32>, style: vec4<u32>) -> Box {
     if out.kind == SHADOW && style.y != 0u {
         let hole = hole_of(style.y) / layer.pixel;
         out.extent = max(out.extent * 0.5, 0.25);
-        out.way = hole.xy;
+        out.way = evened(hole.xy);
         out.kind = INNER_SHADOW;
         spread = hole.z;
     } else if out.kind == SHADOW {
@@ -106,7 +105,7 @@ fn box_of(rect: vec4<f32>, style: vec4<u32>) -> Box {
         outset += 3.0 * out.extent;
     } else if out.kind == GRADIENT {
         let turn = f32(extent) * TURN;
-        let way = vec2<f32>(sin(turn), -cos(turn));
+        let way = unevened(vec2<f32>(sin(turn), -cos(turn)));
         edge = end * layer.opacity;
         out.way = way * -0.5 / dot(box, abs(way));
         out.extent = -1.0;
@@ -133,7 +132,7 @@ fn vs_box(@builtin(vertex_index) vertex: u32) -> Box {
     }
     out = box_of(rect, style);
     out.local *= corner_of(vertex) * 2.0 - 1.0;
-    out.clip = clip_of(rect.xy + rect.zw * 0.5 + out.local * layer.pixel);
+    out.clip = clip_of(rect.xy + rect.zw * 0.5 + unevened(out.local * layer.pixel));
     return out;
 }
 
@@ -164,8 +163,8 @@ fn vs_cut(@builtin(vertex_index) vertex: u32, @builtin(instance_index) ahead: u3
     let reach = out.local;
     let center = rect.xy + rect.zw * 0.5;
     let hidden = opaque_part(rect_of(slot + ahead), styles[slot + ahead]);
-    var low = clamp((hidden.xy - center) / layer.pixel + INSIDE, -reach, reach);
-    var high = clamp((hidden.zw - center) / layer.pixel - INSIDE, -reach, reach);
+    var low = clamp(evened(hidden.xy - center) / layer.pixel + INSIDE, -reach, reach);
+    var high = clamp(evened(hidden.zw - center) / layer.pixel - INSIDE, -reach, reach);
     if any(high <= low) {
         low = reach;
         high = reach;
@@ -189,7 +188,7 @@ fn vs_cut(@builtin(vertex_index) vertex: u32, @builtin(instance_index) ahead: u3
         }
     }
     out.local = select(start, end, corner_of(vertex) > vec2<f32>(0.5));
-    out.clip = clip_of(center + out.local * layer.pixel);
+    out.clip = clip_of(center + unevened(out.local * layer.pixel));
     return out;
 }
 
@@ -218,7 +217,7 @@ fn vs_hole(@builtin(vertex_index) vertex: u32) -> Box {
     }
     out = box_of(rect, vec4<u32>(0xff000000u, 0u, round));
     out.local *= corner_of(vertex) * 2.0 - 1.0;
-    out.clip = clip_of(rect.xy + rect.zw * 0.5 + out.local * layer.pixel);
+    out.clip = clip_of(rect.xy + rect.zw * 0.5 + unevened(out.local * layer.pixel));
     return out;
 }
 

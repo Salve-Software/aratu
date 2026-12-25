@@ -53,7 +53,8 @@ impl<'a> Look<'a> {
             return None;
         }
         let in_pixels = |points: f32| points / mapping.points_per_pixel;
-        let half_size = [rect.w, rect.h].map(|side| in_pixels(side / 2.0));
+        let half_size = mapping.evened([rect.w, rect.h]);
+        let half_size = half_size.map(|side| in_pixels(side / 2.0));
         let radii = style.radii().within([rect.w, rect.h]);
         let radii = radii.map(|radius| in_pixels(radius).max(SQUARE_RADIUS));
         let arcs = Arcs::new(half_size, radii);
@@ -63,7 +64,7 @@ impl<'a> Look<'a> {
         let border = in_pixels(style.border_width());
         let (paint, end) = match style.kind() {
             QuadKind::Gradient { radians } => {
-                let way = [radians.sin(), -radians.cos()];
+                let way = mapping.unevened([radians.sin(), -radians.cos()]);
                 let length = half_size[0] * way[0].abs() + half_size[1] * way[1].abs();
                 let change_per_pixel = way.map(|side| side * -0.5 / length);
                 (Paint::Gradient { change_per_pixel }, end)
@@ -83,7 +84,8 @@ impl<'a> Look<'a> {
                 offset,
                 spread,
             } => {
-                let (middle, spread) = (offset.map(in_pixels), in_pixels(spread));
+                let middle = mapping.evened(offset).map(in_pixels);
+                let spread = in_pixels(spread);
                 let hole = Hole::new(&arcs, middle, spread, deviation_of(blur));
                 (Paint::InnerShadow(hole), fill)
             }

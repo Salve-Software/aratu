@@ -36,7 +36,8 @@ impl<'a> Picture<'a> {
             return None;
         }
         let in_pixels = |points: f32| points / mapping.points_per_pixel;
-        let half_size = [rect.w, rect.h].map(|side| in_pixels(side / 2.0));
+        let half_size = mapping.evened([rect.w, rect.h]);
+        let half_size = half_size.map(|side| in_pixels(side / 2.0));
         let radii = style.radii().within([rect.w, rect.h]).map(in_pixels);
         Some(Self {
             rect,

@@ -26,8 +26,12 @@ pub(super) fn each_turned_row(
     let Some(steps) = mapping.points_per_step() else {
         return;
     };
-    let in_pixels = |points: [f32; 2]| points.map(|side| side / mapping.points_per_pixel);
+    let in_pixels = |points: [f32; 2]| {
+        let points = mapping.evened(points);
+        points.map(|side| side / mapping.points_per_pixel)
+    };
     let reach = look.reach().map(|side| side * mapping.points_per_pixel);
+    let reach = mapping.unevened(reach);
     let Area { across, down } = mapping
         .pixels_centered_in(look.center_in_layer, reach)
         .within(clip);

@@ -78,6 +78,8 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
                 opacity,
                 stretch,
                 arcs,
+                even: [1.0, 1.0],
+                padding: [0.0, 0.0],
             };
             let whole = [0, 0, VIEWPORT.width, VIEWPORT.height];
             let layer = Thing::Layer(constants, clip.unwrap_or(whole));

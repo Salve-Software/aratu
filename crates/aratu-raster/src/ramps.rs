@@ -23,14 +23,15 @@ impl<'a> Ramp<'a> {
         let colors: &[u32] = bytemuck::try_cast_slice(row.colors()).ok()?;
         let along = row.along(size);
         let last = colors.len() as f32 - 1.0;
+        let [width, height] = mapping.evened(size);
         let in_a_pixel = |change: f32, side: f32| change * last / side * mapping.points_per_pixel;
         let opacity = mapping.opacity.clamp(0.0, 1.0);
         Some(Self {
             colors,
             middle: along.at([0.5, 0.5]) * last,
             change_per_pixel: [
-                in_a_pixel(along.across, size[0]),
-                in_a_pixel(along.down, size[1]),
+                in_a_pixel(along.across, width),
+                in_a_pixel(along.down, height),
             ],
             opacity: (opacity * 255.0 + 0.5) as u32,
             is_opaque: opacity >= 1.0 && row.is_opaque(),

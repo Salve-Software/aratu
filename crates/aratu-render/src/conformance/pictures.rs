@@ -1,6 +1,6 @@
 use aratu_scene::{
     Atlas, Corners, Gradient, Image, ImageId, ImageStyle, Placement, QuadStyle, Radii, Rect, Rgba,
-    Scene, TexelRegion,
+    Scene, TexelRegion, Transform,
 };
 
 use super::glyphs::solid_glyph;
@@ -98,6 +98,28 @@ pub fn a_rounded_picture_leaves_its_corners_clear<S: TestBackend>() {
     assert_eq!(shot.at(38, 38), Rgba::BLACK, "outside the circle");
     assert_eq!(shot.at(14, 18), RED, "inside it");
     assert_eq!(shot.at(33, 33), WHITE, "inside it");
+}
+
+pub fn a_picture_scaled_by_axis_has_the_corners_of_one_of_its_size<S: TestBackend>() {
+    let drawn = |width: f32, by: f32| {
+        let mut stage = S::open(48, 48, 1.0)?;
+        let mut scene = Scene::new();
+        let image = insert_image::<S>(&mut scene, 255);
+        let layer = scene.push_layer();
+        let rect = Rect::new(24.0 - width / 2.0, 8.0, width, 32.0);
+        let round = whole(image).radius(4.0);
+        scene[layer].pictures.insert(rect, round);
+        let wider = Transform::around_axes([24.0, 24.0], [by, 1.0], 0.0);
+        scene[layer].set_transform(wider);
+        stage.sync(&mut scene);
+        Some(stage.screenshot(Rgba::BLACK))
+    };
+    let Some((scaled, even)) = drawn(10.0, 4.0).zip(drawn(40.0, 1.0)) else {
+        return;
+    };
+    for (x, y) in (0..48).flat_map(|y| (0..48).map(move |x| (x, y))) {
+        expect_near(&scaled, (x, y), even.at(x, y), "scaled across");
+    }
 }
 
 pub fn only_the_corners_asked_for_of_a_picture_are_round<S: TestBackend>() {

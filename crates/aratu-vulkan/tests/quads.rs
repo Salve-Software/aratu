@@ -83,6 +83,7 @@ mod upright {
     conformance_tests!(images VulkanStage<0>);
     conformance_tests!(clips VulkanStage<0>);
     conformance_tests!(masks VulkanStage<0>);
+    conformance_tests!(uneven VulkanStage<0>);
     conformance_tests!(looks VulkanStage<0>);
     conformance_tests!(holes VulkanStage<0>);
 }

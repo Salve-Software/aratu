@@ -2,7 +2,7 @@
 
 use std::f32::consts::PI;
 
-use aratu_scene::{Clip, Gradient, QuadStyle, Radii, Rect, Rgba, Scene};
+use aratu_scene::{Clip, Gradient, QuadStyle, Radii, Rect, Rgba, Scene, Transform};
 
 use super::corners::is_alike;
 use super::{BLUE, GREEN, RED, TestBackend, WHITE, expect_bytes, expect_draw_calls, expect_near};
@@ -148,6 +148,33 @@ pub fn a_gradient_goes_through_all_its_colors<S: TestBackend>() {
     for at in [0, 15, 29, 45, 59] {
         let expected = color_at(&even, (at as f32 + 0.5) / 60.0, WHITE);
         expect_near(&shot, (50 + at, 30), expected, "with other colors");
+    }
+}
+
+pub fn a_gradient_is_scaled_by_axis_with_its_box<S: TestBackend>() {
+    let Some(mut stage) = S::open(100, 60, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let radians = 135.0_f32.to_radians();
+    let colors = Gradient::new([RED, GREEN, BLUE]).angle(radians);
+    let ramp = scene.gradient_style(&colors);
+    let of_two = QuadStyle::gradient(RED, BLUE, radians);
+    let [upper, lower] = [(ramp, 5.0), (of_two, 31.0)].map(|(style, top)| {
+        let square = Rect::new(30.0, 2.0 * top, 40.0, 40.0);
+        scene[layer].quads.insert(square, style);
+        top as u32
+    });
+    let by_axis = Transform::around_axes([50.0, 0.0], [2.0, 0.5], 0.0);
+    scene[layer].set_transform(by_axis);
+    stage.sync(&mut scene);
+    let shot = stage.screenshot(WHITE);
+    for (x, y) in [(0, 0), (79, 0), (0, 19), (79, 19), (30, 12), (60, 5)] {
+        let along = f32::midpoint((x as f32 + 0.5) / 80.0, (y as f32 + 0.5) / 20.0);
+        let there = |top: u32| (10 + x, top + y);
+        expect_near(&shot, there(upper), color_at(&colors, along, WHITE), "ramp");
+        expect_near(&shot, there(lower), RED.mix(BLUE, along), "of two colors");
     }
 }
 

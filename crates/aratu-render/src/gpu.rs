@@ -192,8 +192,8 @@ impl Sight {
     }
 }
 
-/// The constants of a layer: its transform to clip space, its opacity, its stretch and the arcs it
-/// is cut along.
+/// The constants of a layer: its transform to clip space, its opacity, its stretch, the arcs it is
+/// cut along, and by how much more than its corners each axis grows.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct LayerConstants {
@@ -205,6 +205,8 @@ pub struct LayerConstants {
     pub opacity: f32,
     pub stretch: [f32; 2],
     pub arcs: Arcs,
+    pub even: [f32; 2],
+    pub padding: [f32; 2],
 }
 
 impl LayerConstants {
@@ -216,7 +218,7 @@ impl LayerConstants {
             matrix: [a, b, c, d],
             translate: [x, y],
         } = place.transform;
-        let scale = density * place.transform.scale();
+        let (least, even) = place.transform.least_scale();
         let round = place.clip.filter(Clip::is_round);
         Self {
             across: [a * width, b * height],
@@ -226,12 +228,14 @@ impl LayerConstants {
                 x * width - left * to_clip[0] - 1.0,
                 y * height - top * to_clip[1] - 1.0,
             ],
-            pixel: 1.0 / scale.max(f32::MIN_POSITIVE),
+            pixel: 1.0 / (density * least),
             opacity: place.opacity,
             stretch: place.stretch,
             arcs: round.map_or(Arcs::NONE, |clip| {
                 Arcs::of(&clip, density).moved([-left, -top])
             }),
+            even,
+            padding: [0.0, 0.0],
         }
     }
 

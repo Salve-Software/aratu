@@ -11,6 +11,7 @@ struct Layer {
     arcs_x: vec4<f32>,
     arcs_y: vec4<f32>,
     radii: vec4<f32>,
+    even: vec2<f32>,
 }
 
 var<immediate> layer: Layer;
@@ -24,6 +25,16 @@ fn rect_of(slot: u32) -> vec4<f32> {
     let rect = rects[slot];
     let is_free = all(rect.zw <= vec2<f32>(0.0));
     return vec4<f32>(rect.xy, select(rect.zw + layer.stretch, vec2<f32>(0.0), is_free));
+}
+
+// A layer may be scaled by more across than down. Its corners, lines and blurs grow by the smaller of
+// both, as `pixel` has it, and `evened` lengths by what is left of the other.
+fn evened(points: vec2<f32>) -> vec2<f32> {
+    return points * layer.even;
+}
+
+fn unevened(points: vec2<f32>) -> vec2<f32> {
+    return points / layer.even;
 }
 
 fn clip_of(point: vec2<f32>) -> vec4<f32> {

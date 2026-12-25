@@ -66,6 +66,7 @@ conformance_tests!(glyphs MetalStage);
 conformance_tests!(images MetalStage);
 conformance_tests!(clips MetalStage);
 conformance_tests!(masks MetalStage);
+conformance_tests!(uneven MetalStage);
 conformance_tests!(looks MetalStage);
 conformance_tests!(holes MetalStage);
 
