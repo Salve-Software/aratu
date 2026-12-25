@@ -308,6 +308,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | show a long list, or one with sections              | `list`, `measured_list`, `section_list`              | `list`, `mail` |
 | show a conversation, over the keyboard              | `stick_to_end`, `keyboard_dismiss`                   | `chat`         |
 | open a list at a row, and keep it in place          | `anchored`, `keys`                                   |                |
+| show a shelf of cards, from left to right           | `horizontal`, `paged`                                |                |
 | scroll through rows of several kinds                | `kinds`                                              |                |
 | scroll something only from the app, or not now      | `scroll_locked`, `position`                          |                |
 | scroll under a header or a tab bar                  | `content_insets`                                     | `gallery`      |

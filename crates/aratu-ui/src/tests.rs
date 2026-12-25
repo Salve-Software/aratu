@@ -19,6 +19,7 @@ mod focus_ring;
 mod gesture;
 mod glide;
 mod handle;
+mod horizontal_list;
 mod icon;
 mod image;
 mod inner_drags;

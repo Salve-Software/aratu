@@ -132,10 +132,7 @@ pub fn scroll() -> Element {
 /// A row that scrolls horizontally.
 #[track_caller]
 pub fn horizontal_scroll() -> Element {
-    let mut element = flex(Axis::Horizontal);
-    (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Horizontal), 1.0);
-    element.scroll = Some(Box::new(ScrollSpec::new(Axis::Horizontal)));
-    element
+    scroll().horizontal()
 }
 
 /// Mounts `child` while `when` is true.
@@ -238,6 +235,18 @@ pub(crate) fn virtualized<T: 'static>(
 }
 
 impl Element {
+    /// Lays the content of a scroll element out from left to right, and scrolls it that way. The heights
+    /// of a list are widths then, and its rows are as tall as the list.
+    pub fn horizontal(mut self) -> Self {
+        let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
+        if let Some(scroll) = scroll {
+            scroll.axis = Axis::Horizontal;
+            self.layout.direction = Axis::Horizontal;
+            self.layout.scrolls = Some(Axis::Horizontal);
+        }
+        self
+    }
+
     /// Keeps the header of the current section at the top of a `section_list`.
     pub fn sticky_headers(mut self) -> Self {
         if let Some(rows) = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {

@@ -151,14 +151,17 @@ impl Host {
             element.is_over_app == self.is_over_app(node),
             "an overlay stays an overlay"
         );
-        let has_rows = element
-            .scroll
-            .as_ref()
-            .is_some_and(|scroll| scroll.rows.is_some());
-        let shows_its_own = has_rows || element.show.is_some() || element.each.is_some();
+        let scroll = element.scroll.as_ref();
+        let list = scroll.filter(|scroll| scroll.rows.is_some());
+        let shows_its_own = list.is_some() || element.show.is_some() || element.each.is_some();
         assert!(
             is_field || is_waiting || self.has_children_of_its_own(node) == shows_its_own,
             "a list stays a list, and so do `show` and `each`"
+        );
+        let shown = self.panes.of_node[node].map(|pane| self.panes[pane].axis);
+        assert!(
+            shown.is_none_or(|axis| list.is_none_or(|list| list.axis == axis)),
+            "a list goes on scrolling the way it did"
         );
         assert!(
             !self.hides_when_empty(node) || self.is_to_clip(node) == element.scroll.is_some(),

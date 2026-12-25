@@ -9,6 +9,8 @@ use crate::{
     show, signal, span, text, text_area, variable_list,
 };
 
+pub(super) const SCROLLERS: usize = 6;
+
 const COLORS: [Rgba; 4] = [
     Rgba::rgb(255, 0, 0),
     Rgba::rgb(0, 160, 0),
@@ -48,7 +50,7 @@ pub(super) struct Page {
     pub(super) ink: Ink,
     pub(super) tint: f32,
     pub(super) bars: [f32; 2],
-    pub(super) scrolled: [f64; 5],
+    pub(super) scrolled: [f64; SCROLLERS],
     pub(super) held: Option<(u32, f32)>,
     pub(super) has_soft_ends: bool,
 }
@@ -73,7 +75,7 @@ impl Page {
 #[derive(Clone, Copy)]
 pub(super) struct Live {
     pub(super) near: [Signal<bool>; 4],
-    pub(super) scrolled: [Signal<f64>; 5],
+    pub(super) scrolled: [Signal<f64>; SCROLLERS],
     pub(super) note: Signal<String>,
     pub(super) ink: Signal<Ink>,
     pub(super) tint: Signal<f32>,
@@ -231,6 +233,29 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
     }
 }
 
+fn shelf(page: Signal<Page>, position: Signal<f64>) -> Element {
+    let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
+    let widths = move || {
+        let wide = |entry: &u32| 18.0 + (entry % 5) as f32 * 9.5;
+        page.with(|page| page.entries.iter().map(wide).collect::<Vec<_>>())
+    };
+    let card = move |index: Signal<usize>| {
+        let shown = move || entry(index.get());
+        column()
+            .background(move || COLORS[shown() as usize % 4])
+            .animate_layout(Spring::default())
+            .transition(Transition::fade().slide([0.0, 0.5]))
+            .child(text(move || shown().to_string()).font_size(9.0))
+    };
+    variable_list(widths, card)
+        .horizontal()
+        .keys(entry)
+        .height(22.0)
+        .shrink(0.0)
+        .gap(move || page.get().gap)
+        .position(position)
+}
+
 fn talk(page: Signal<Page>, position: Signal<f64>, near: [Signal<bool>; 2]) -> Element {
     let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
     let heights = move || {
@@ -340,6 +365,7 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
         )
         .child(entries(page, scrolled[3]))
         .child(talk(page, scrolled[4], [near[0], near[1]]))
+        .child(shelf(page, scrolled[5]))
         .child(column().shrink(0.0).each(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
             |shape| *shape,

@@ -8,14 +8,14 @@ use aratu_scene::Scene;
 use aratu_shell::{Key, Modifiers};
 
 use self::pad::Painted;
-use self::screen::{Item, Live, Page, say, screen};
+use self::screen::{Item, Live, Page, SCROLLERS, say, screen};
 use super::marks::{shown, torn_mask};
 use super::seeds;
 use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
 use crate::{Signal, Spring, animation, batch, fling, mount, signal, spring};
 
 // The marks on the screen, where each list is, whether their ends are near, and what was drawn.
-type Seen = (Vec<[i64; 11]>, [f64; 5], [bool; 4], Painted);
+type Seen = (Vec<[i64; 11]>, [f64; SCROLLERS], [bool; 4], Painted);
 
 // The list whose rows may be held in place.
 const ENTRIES: usize = 3;
@@ -209,7 +209,7 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             "scroll"
         }
         14 | 15 => {
-            let list = random.pick(&[1, 2, 3, 4]);
+            let list = random.pick(&[1, 2, 3, 4, 5]);
             page.scrolled[list] += f64::from(random.below(4_000)) - 1_200.0;
             "scroll rows"
         }
@@ -236,13 +236,13 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
 
 fn glide(
     scene: &mut Scene,
-    scrolled: [Signal<f64>; 5],
+    scrolled: [Signal<f64>; SCROLLERS],
     page: &mut Page,
     random: &mut Random,
 ) -> &'static str {
     if random.below(2) == 0 {
         let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
-        let list = random.below(5) as usize;
+        let list = random.below(SCROLLERS as u32) as usize;
         if list == ENTRIES {
             page.held = None;
         }
@@ -363,7 +363,7 @@ fn first_page(random: &mut Random, ids: u32, has_soft_ends: bool) -> Page {
         ink: vec![[4.0, 4.0], [60.0, 20.0]],
         tint: 0.3,
         bars: [0.0; 2],
-        scrolled: [0.0; 5],
+        scrolled: [0.0; SCROLLERS],
         held: None,
         has_soft_ends,
     }
@@ -414,7 +414,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
                 if now.tint != tint {
                     spring(live.tint, now.tint, Spring::default());
                 }
-                for at in [0, 1, 3, 4] {
+                for at in [0, 1, 3, 4, 5] {
                     if now.scrolled[at] != before[at] {
                         scrolled[at].set(now.scrolled[at]);
                     }

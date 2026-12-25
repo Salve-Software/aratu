@@ -110,10 +110,18 @@ impl Host {
         bindings: &mut Vec<Binding>,
     ) {
         let axis = self.panes[pane].axis;
+        assert!(
+            axis == Axis::Vertical || !(spec.sticky && spec.headers.is_some()),
+            "the headers of a list that is horizontal are not sticky"
+        );
         if let Some(list) = spec.reordered {
             assert!(
                 spec.keys.is_some(),
                 "a list that is reorderable needs `keys`"
+            );
+            assert!(
+                axis == Axis::Vertical,
+                "a list that is reorderable is not horizontal"
             );
             list.set(self.node_ref(node));
         }
@@ -204,6 +212,7 @@ impl Host {
         let height = (!is_measured).then_some(height);
         self.restyle_draft(node, |style| {
             make_absolute(style, axis);
+            style.max_content = is_measured && axis == Axis::Horizontal;
             match (height, style.length(length_along(axis))) {
                 (Some(height), _) => give_length(style, axis, height),
                 (None, Length::Fraction(_)) => style.set(length_along(axis), Length::Auto),
