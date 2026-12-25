@@ -1,6 +1,6 @@
 mod stacked;
 
-use aratu_ui::{Headless, list, signal, text};
+use aratu_ui::{Headless, Node, element_ref, list, signal, text};
 
 use super::*;
 
@@ -54,6 +54,35 @@ fn a_short_drag_leaves_it_open() {
     app.settle();
     assert!(is_open.get());
     assert_eq!(app.read(), ["Options"]);
+}
+
+#[test]
+fn an_open_sheet_ends_with_the_nodes_around_it() {
+    let around = element_ref();
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || column().reference(around));
+    let around = around.node().expect("it is mounted");
+    let open_two = || {
+        [0.5, 1.0].map(|part| {
+            let sheet = Node::build(move || {
+                let content = || column().child(text("Options"));
+                let sheet = sheet(signal(true), content).look(SheetLook::FLOATING);
+                sheet.stops([part]).into()
+            });
+            around.append(sheet);
+            sheet
+        })
+    };
+    let [under, over] = open_two();
+    app.settle();
+    under.remove();
+    app.settle();
+    over.remove();
+    let sheets = open_two();
+    app.settle();
+    assert_eq!(app.read(), ["Options"]);
+    sheets.into_iter().for_each(Node::remove);
+    app.settle();
+    assert!(app.read().is_empty());
 }
 
 #[test]

@@ -133,6 +133,24 @@ fn a_cleanup_wakes_only_the_effects_that_stay() {
 }
 
 #[test]
+fn a_cleanup_computes_no_memo_that_only_ended_effects_read() {
+    let closed = signal(0);
+    let (computed, bump) = counter();
+    let (screen, ()) = scope(|| {
+        let double = memo(move || {
+            bump();
+            closed.get() * 2
+        });
+        effect(move || {
+            double.get();
+        });
+        on_cleanup(move || closed.update(|closed| *closed += 1));
+    });
+    screen.dispose();
+    assert_eq!(computed.get(), 1);
+}
+
+#[test]
 fn an_effect_does_not_depend_on_what_its_cleanup_reads() {
     let (trigger, other) = (signal(0), signal(0));
     let (runs, bump) = counter();

@@ -130,7 +130,9 @@ impl Runtime {
     fn stop_effect(&mut self, index: u32) {
         let node = &mut self.nodes[index as usize];
         if node.kind == Kind::Effect {
+            node.state = State::Clean;
             self.released.push((None, node.compute.take()));
+            self.unlink_sources(index);
         }
     }
 
