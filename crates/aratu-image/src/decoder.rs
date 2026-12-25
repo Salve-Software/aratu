@@ -10,12 +10,13 @@ use aratu_scene::Image;
 
 use crate::{Coverage, Error, Frame, Size, System, cover, decode};
 
-/// Where the encoded bytes come from.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+/// Where an image comes from: encoded, in memory or in a file, or as pixels.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     Static(&'static [u8]),
     Bytes(Arc<[u8]>),
     File(PathBuf),
+    Pixels(Image),
 }
 
 /// What to make of an image: its pixels, or how much of each pixel of a box it covers.
@@ -164,12 +165,16 @@ fn work(
             }
             Form::Coverage(frame) => cover(bytes, frame, system).map(Made::Coverage),
         };
-        let made = match &request.source {
-            Source::Static(bytes) => make(bytes),
-            Source::Bytes(bytes) => make(bytes),
-            Source::File(path) => std::fs::read(path)
+        let made = match (request.source, &request.form) {
+            (Source::Static(bytes), _) => make(bytes),
+            (Source::Bytes(bytes), _) => make(&bytes),
+            (Source::File(path), _) => std::fs::read(path)
                 .map_err(Error::from)
                 .and_then(|bytes| make(&bytes)),
+            (Source::Pixels(image), Form::Colors(_)) => Ok(Made::Colors(place(image))),
+            (Source::Pixels(image), Form::Coverage(frame)) => {
+                Ok(Made::Coverage(Coverage::of_image(&image, frame)))
+            }
         };
         let id = request.id;
         if report.send(Decoded { id, made }).is_err() {

@@ -102,11 +102,13 @@ impl Frame {
         }
     }
 
-    pub(crate) fn coverage(
-        &self,
-        image_size: [f32; 2],
-        cover: impl FnOnce(&Spot) -> Vec<u8>,
-    ) -> Coverage {
+    /// Returns the longest side of the box.
+    pub fn longest_side(&self) -> u32 {
+        self.room[0].max(self.room[1])
+    }
+
+    /// Returns what an image of a size covers, given a function that draws it where it goes.
+    pub fn coverage(&self, image_size: [f32; 2], cover: impl FnOnce(&Spot) -> Vec<u8>) -> Coverage {
         let spot = self.spot_of(image_size);
         let mut texels = cover(&spot);
         self.round(spot.size, &mut texels);
@@ -171,7 +173,7 @@ pub fn cover(bytes: &[u8], frame: &Frame, system: Option<System>) -> Result<Cove
     Ok(Coverage::of_image(&decode(bytes, size, system)?, frame))
 }
 
-/// Returns whether `cover` takes too little for another thread to be worth it.
+/// Returns whether `cover` takes less than sending an image to another thread is worth.
 pub fn is_quick_to_cover(bytes: &[u8]) -> bool {
     if svg::is_svg(bytes) {
         return bytes.len() <= QUICK_TEXT;
