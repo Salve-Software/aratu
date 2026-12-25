@@ -1,0 +1,48 @@
+package dev.aratu.tests;
+
+import android.os.Bundle;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
+
+/** Scrolls the page of the `browser` example, and opens one that does not load. */
+public final class PageTest extends AppTest {
+    private static final String WAY_UP = "Scroll to the top";
+    private static final String CLOSED_ADDRESS = "https://127.0.0.1:49151";
+
+    public PageTest() {
+        super("dev.aratu.browser");
+    }
+
+    @Override
+    protected void runTests() {
+        openApp();
+        AccessibilityNodeInfo page = waitFor("the page", this::page);
+        check("at the top there is no way up", findText(WAY_UP) == null);
+        check("the page scrolls",
+                page.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD));
+        waitFor("the way up", () -> findText(WAY_UP))
+                .performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        waitFor("the way up to go", () -> findText(WAY_UP) == null ? page() : null);
+
+        AccessibilityNodeInfo address = waitFor("the address", () -> field(false));
+        address.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        Bundle text = new Bundle();
+        text.putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, CLOSED_ADDRESS);
+        check("an address is written",
+                address.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text));
+        waitFor("the keyboard", () -> field(true))
+                .performAction(AccessibilityAction.ACTION_IME_ENTER.getId());
+        waitFor("the app to tell that it did not load", () -> findText("This page did not load"));
+        waitFor("why", () -> findText("net::ERR_CONNECTION_REFUSED"));
+    }
+
+    private AccessibilityNodeInfo page() {
+        return findFirst(node -> node.isScrollable()
+                && "android.webkit.WebView".contentEquals(node.getClassName()));
+    }
+
+    private AccessibilityNodeInfo field(boolean hasKeyboard) {
+        return findFirst(node -> node.isEditable() && node.isFocused() == hasKeyboard);
+    }
+}

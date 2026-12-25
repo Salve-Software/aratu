@@ -232,11 +232,47 @@ static void testLostProcess(void) {
     });
 }
 
+static void activate(NSString *label) {
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        [elementLabeled(label) accessibilityActivate];
+    });
+}
+
+static void testScroll(void) {
+    NSString *wayUp = @"Scroll to the top";
+    check(@"at the top there is no way up", ^BOOL { return elementLabeled(wayUp) == nil; });
+    waitUntil(@"the app follows how far the page is scrolled", ^BOOL {
+        webView().scrollView.contentOffset = CGPointMake(0, 500);
+        return elementLabeled(wayUp) != nil;
+    });
+    activate(wayUp);
+    waitUntil(@"the way up leads there and goes", ^BOOL {
+        return webView().scrollView.contentOffset.y < 1 && elementLabeled(wayUp) == nil;
+    });
+}
+
+static void testFailure(void) {
+    NSString *failure = @"This page did not load";
+    NSString *refused = @"Could not connect to the server.";
+    resultOf(@"location.href = 'https://127.0.0.1:49151/'; 0");
+    waitUntil(@"the app tells why a page did not load", ^BOOL {
+        return elementLabeled(failure) != nil && elementLabeled(refused) != nil;
+    });
+    activate(@"Try again");
+    waitUntil(@"and tells it again after another attempt", ^BOOL {
+        return !webView().isLoading && elementLabeled(refused) != nil;
+    });
+    dispatch_sync(dispatch_get_main_queue(), ^{ [webView() reload]; });
+    waitUntil(@"until something else loads", ^BOOL { return elementLabeled(failure) == nil; });
+}
+
 static void runTests(void) {
     testPage();
     testSheet();
+    testScroll();
     testDialogs();
     testFocus();
     testNewWindow();
     testLostProcess();
+    testFailure();
 }

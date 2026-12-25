@@ -5,8 +5,8 @@ use std::time::Duration;
 use aratu::web::Page;
 use aratu::{
     Config, Corners, Element, Error, Icon, Insets, Justify, Keyboard, Rgba, Shadow, Signal, Spring,
-    Transition, Weight, column, icon, light_dark, row, safe_area, show, signal, spawn, text,
-    text_input,
+    TextAlign, Transition, Weight, column, icon, light_dark, row, safe_area, show, signal, spawn,
+    text, text_input,
 };
 use support::{Arguments, script};
 
@@ -18,9 +18,12 @@ const FORWARD: Icon = Icon::new(include_str!("../icons/forward.svg"));
 const RELOAD: Icon = Icon::new(include_str!("../icons/reload.svg"));
 const STOP: Icon = Icon::new(include_str!("../icons/stop.svg"));
 const MORE: Icon = Icon::new(include_str!("../icons/more.svg"));
+const UP: Icon = Icon::new(include_str!("../icons/up.svg"));
 
 const HOME_PAGE: &str = include_str!("../pages/home.html");
 const COUNT_WORDS: &str = "document.body.innerText.trim().split(/\\s+/).length";
+const GO_UP: &str = "scrollTo({ top: 0, behavior: 'smooth' })";
+const FAR_DOWN: f32 = 400.0;
 
 const ACCENT: Rgba = Rgba::hex(0x0d9488);
 const DARK_BACKGROUND: Rgba = Rgba::hex(0x0f172a);
@@ -202,6 +205,75 @@ fn progress_bar(page: Page) -> Element {
         .child(loaded)
 }
 
+fn filled_button(label: &'static str, on_tap: impl Fn() + 'static) -> Element {
+    let label = text(label).font_size(17.0).weight(Weight::SEMIBOLD);
+    row()
+        .height(48.0)
+        .shrink(0.0)
+        .center()
+        .justify(Justify::Center)
+        .padding_edges(Insets::horizontal(24.0))
+        .radius(12.0)
+        .background(ACCENT)
+        .on_tap(on_tap)
+        .child(label.color(Rgba::WHITE))
+}
+
+fn failure(page: Page) -> Element {
+    let why = move || {
+        let error = page.load_error();
+        error.map_or_else(String::new, |error| error.message)
+    };
+    let load_again = move || {
+        if let Some(error) = page.load_error() {
+            page.load(error.url);
+        }
+    };
+    let title = text("This page did not load").font_size(22.0).bold();
+    let why = text(why).font_size(15.0).text_align(TextAlign::Center);
+    column()
+        .fill()
+        .center()
+        .justify(Justify::Center)
+        .gap(8.0)
+        .padding(32.0)
+        .background(light_dark(Rgba::WHITE, DARK_BACKGROUND))
+        .child(title.color(text_color()))
+        .child(why.color(muted_color()))
+        .child(row().height(8.0))
+        .child(filled_button("Try again", load_again))
+}
+
+fn way_up(page: Page) -> Element {
+    row()
+        .size(44.0, 44.0)
+        .center()
+        .justify(Justify::Center)
+        .radius(22.0)
+        .background(ACCENT)
+        .on_tap(move || drop(page.evaluate(GO_UP)))
+        .accessibility_label("Scroll to the top")
+        .transition(Transition::fade().scale(0.8))
+        .child(icon(|| UP).font_size(22.0).color(Rgba::WHITE))
+}
+
+fn page_with_what_is_over_it(page: Page) -> Element {
+    let is_far_down = move || page.scroll_offset()[1] > FAR_DOWN;
+    let way_up = show(is_far_down, move || way_up(page))
+        .absolute()
+        .right(16.0)
+        .bottom(move || safe_area().bottom + 16.0);
+    let has_failed = move || page.load_error().is_some();
+    let failure = show(has_failed, move || failure(page))
+        .absolute()
+        .inset(0.0);
+    column()
+        .flex(1.0)
+        .child(page.element().flex(1.0))
+        .child(way_up)
+        .child(failure)
+}
+
 fn sheet(browser: Browser) -> Element {
     let title = text(move || {
         let title = browser.page.title();
@@ -215,19 +287,7 @@ fn sheet(browser: Browser) -> Element {
         Some(count) => format!("{count} words"),
         None => "Counting its words".to_owned(),
     });
-    let done = row()
-        .height(48.0)
-        .center()
-        .justify(Justify::Center)
-        .radius(12.0)
-        .background(ACCENT)
-        .on_tap(move || browser.has_sheet.set(false))
-        .child(
-            text("Done")
-                .font_size(17.0)
-                .weight(Weight::SEMIBOLD)
-                .color(Rgba::WHITE),
-        );
+    let done = filled_button("Done", move || browser.has_sheet.set(false));
     column()
         .absolute()
         .left(0.0)
@@ -284,7 +344,7 @@ fn screen(browser: Browser) -> Element {
         .fill()
         .child(toolbar(browser))
         .child(progress_bar(browser.page))
-        .child(browser.page.element().flex(1.0))
+        .child(page_with_what_is_over_it(browser.page))
         .child(sheet.absolute().inset(0.0))
 }
 

@@ -8,6 +8,7 @@
         <package android:name="dev.aratu.mail" />
         <package android:name="dev.aratu.notes" />
         <package android:name="dev.aratu.views" />
+        <package android:name="dev.aratu.browser" />
     </queries>
     <application android:label="Aratu tests" />
     <instrumentation
@@ -18,5 +19,8 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".TouchTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".PageTest"
         android:targetPackage="dev.aratu.tests" />
 </manifest>
