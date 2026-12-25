@@ -1,0 +1,19 @@
+[package]
+name = "masks"
+description = "Words full of color, a picture in the shape of an icon and a list with soft ends."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu]
+name = "Aratu Masks"
+identifier = "dev.aratu.masks"
+icon = "../../crates/aratu-cli/templates/project/icon.svg"
+
+[dependencies]
+aratu.workspace = true
+support = { path = "../support" }
+
+[lints]
+workspace = true
