@@ -47,14 +47,20 @@ impl LookAhead {
 impl Host {
     pub(super) fn as_far_as_drawn(&self, index: usize, near: Range<usize>) -> Range<usize> {
         let distance = f64::from(self.look.along(self.panes[index].way.axis));
-        match self.rows_within(index, distance) {
-            Some(drawn) if distance > 0.0 => near.start.min(drawn.start)..near.end.max(drawn.end),
-            _ => near,
+        if distance == 0.0 {
+            return near;
         }
+        let drawn = self.rows_within(index, distance);
+        drawn.map_or(near.clone(), |drawn| {
+            near.start.min(drawn.start)..near.end.max(drawn.end)
+        })
     }
 
     pub(super) fn rows_ahead(&mut self, index: usize, near: Range<usize>) -> Range<usize> {
         let wanted = self.as_far_as_drawn(index, near.clone());
+        if wanted == near {
+            return near;
+        }
         let mounted = self.panes[index].rows.iter().flat_map(|rows| &rows.mounted);
         let there = mounted
             .map(|row| row.shown_index)
