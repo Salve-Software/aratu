@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use super::LiveTree;
 use super::arranged::line::Line;
-use crate::{Align, Arrange, Axis, Justify, Length, Side, Style};
+use crate::{Align, Arrange, Axis, Justify, Length, Scrolls, Side, Style};
 
 const SIDES: [Side; 15] = [
     Side::Width,
@@ -60,7 +60,7 @@ pub(super) const FEATURES: [&str; 14] = [
     "scroll", "baseline", "margins", "reversed",
 ];
 
-pub(super) const NOT_IN_TAFFY: [&str; 3] = ["ratio", "piles", "content"];
+pub(super) const NOT_IN_TAFFY: [&str; 4] = ["ratio", "piles", "content", "both ways"];
 
 pub(super) struct Grower {
     pub(super) random: Random,
@@ -84,6 +84,16 @@ impl Grower {
             Length::Fraction(self.random.pick(&[0.25, 0.5, 1.0]))
         } else {
             Length::Points(self.random.between(least, most))
+        }
+    }
+
+    fn scrolls(&mut self, direction: Axis) -> Scrolls {
+        if self.has("both ways", 6) {
+            Scrolls::BothWays
+        } else if self.has("scroll", 8) {
+            direction.into()
+        } else {
+            Scrolls::Nowhere
         }
     }
 
@@ -164,9 +174,7 @@ impl Grower {
             }
         }
         style.reversed = self.has("reversed", 6);
-        if self.has("scroll", 8) {
-            style.scrolls = Some(style.direction);
-        }
+        style.scrolls = self.scrolls(style.direction);
         plan.rules = self.has("rules", 2).then(|| Line {
             is_at_once: self.random.one_in(2),
         });
@@ -347,7 +355,7 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
         |style| style.justify = Justify::Start,
         |style| style.align = Align::Stretch,
         |style| style.align_self = None,
-        |style| style.scrolls = None,
+        |style| style.scrolls = Scrolls::Nowhere,
         |style| style.wraps = false,
         |style| style.absolute = false,
         |style| style.max_content = false,

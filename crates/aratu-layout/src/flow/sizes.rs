@@ -1,7 +1,8 @@
 use super::lines::{Item, total_gap};
 use super::placing::Placing;
 use super::{AvailableWidth, Flow, VERTICAL, clamp_size};
-use crate::style::{Axis, or_if_nan};
+use crate::grid::PixelStyle;
+use crate::style::{Axis, Scrolls, or_if_nan};
 use crate::tree::{NONE, Node};
 
 impl Flow<'_> {
@@ -66,8 +67,8 @@ impl Flow<'_> {
         let width = match (it.measured, style.direction, inside) {
             (true, ..) => self.text_width(node, inside),
             _ if it.first == NONE => 0.0,
+            (.., AvailableWidth::MinContent) if style.scrolls.goes_along(Axis::Horizontal) => 0.0,
             (_, Axis::Vertical, _) => self.widest_child(node, inside, under),
-            (_, _, AvailableWidth::MinContent) if style.scrolls == Some(Axis::Horizontal) => 0.0,
             (_, _, AvailableWidth::Definite(room)) => {
                 let most = self.content_width(node, AvailableWidth::MaxContent, height) - pads[0];
                 if most <= room {
@@ -190,6 +191,15 @@ impl Flow<'_> {
         widest
     }
 
+    pub(super) fn width_inside(&mut self, node: usize, style: PixelStyle<'_>, room: f32) -> f32 {
+        let goes_both_ways = style.scrolls == Scrolls::BothWays;
+        if goes_both_ways && style.direction == Axis::Vertical {
+            let widest = self.widest_child(node, AvailableWidth::MaxContent, f32::NAN);
+            return room.max(widest);
+        }
+        room
+    }
+
     pub(super) fn content_height(&mut self, node: usize, width: f32) -> f32 {
         self.height_of_content(node, width, false)
     }
@@ -205,7 +215,7 @@ impl Flow<'_> {
         }
         let style = self.style(node);
         let pads = style.padding_size();
-        let inside = (width - pads[0]).max(0.0);
+        let inside = self.width_inside(node, style, (width - pads[0]).max(0.0));
         let it = &self.nodes[node];
         let height = if it.measured {
             let height = self.contents.height(node, self.styles.grid.points(inside));
@@ -236,6 +246,7 @@ impl Flow<'_> {
                     first_line: lines,
                     taken,
                     size: [width, height + pads[1]],
+                    inside: [inside, height],
                     is_given: false,
                 };
                 self.place_inside(node, style, placing, found);

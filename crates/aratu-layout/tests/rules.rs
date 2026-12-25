@@ -1,4 +1,6 @@
-use aratu_layout::{Align, AvailableWidth, Axis, Justify, Length, Measure, Side, Style, Tree};
+use aratu_layout::{
+    Align, AvailableWidth, Axis, Justify, Length, Measure, Scrolls, Side, Style, Tree,
+};
 
 const WINDOW: [f32; 2] = [300.0, 400.0];
 const SCALE: f32 = 2.0;
@@ -177,7 +179,7 @@ fn a_row_that_scrolls_keeps_to_the_room_there_is() {
         ..column()
     });
     let style = Style {
-        scrolls: Some(Axis::Horizontal),
+        scrolls: Scrolls::Horizontally,
         shrink: 1.0,
         ..row()
     };
@@ -339,7 +341,7 @@ fn a_box_taken_out_keeps_the_place_it_had() {
 
 fn list(cards: usize) -> (Screen, Vec<usize>) {
     let mut screen = Screen::new(Style {
-        scrolls: Some(Axis::Vertical),
+        scrolls: Scrolls::Vertically,
         ..column()
     });
     let texts = (0..cards)

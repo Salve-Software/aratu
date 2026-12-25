@@ -12,7 +12,7 @@ use super::{LINE, longest_word, places, wrap_words};
 use crate::grid::Grid;
 use crate::styles::Common;
 use crate::tree::NONE;
-use crate::{Align, Axis, Justify, Length, Side, Style};
+use crate::{Align, Axis, Justify, Length, Scrolls, Side, Style};
 
 const PIXELS_TOO_SMALL_TO_MATTER: f32 = 1024.0;
 
@@ -37,15 +37,17 @@ fn taffy_style(style: &Style) -> taffy::Style {
         Align::Baseline => AlignItems::BASELINE,
     };
     let [left, top, right, bottom] = style.padding.map(LengthPercentage::length);
-    let mut overflow = taffy::Point {
-        x: Overflow::Visible,
-        y: Overflow::Visible,
+    let overflow = |axis: Axis| {
+        if style.scrolls.goes_along(axis) {
+            Overflow::Scroll
+        } else {
+            Overflow::Visible
+        }
     };
-    match style.scrolls {
-        Some(Axis::Horizontal) => overflow.x = Overflow::Scroll,
-        Some(Axis::Vertical) => overflow.y = Overflow::Scroll,
-        None => {}
-    }
+    let overflow = taffy::Point {
+        x: overflow(Axis::Horizontal),
+        y: overflow(Axis::Vertical),
+    };
     taffy::Style {
         display: if style.hidden {
             Display::None
@@ -254,9 +256,8 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
     let is_pulled = style.grow > 0.0 && margin < 0.0;
     let is_capped_outside = margin != 0.0 && is_set(along[2]);
     let is_padded_wrap = style.wraps && !known && padding_size(style)[0] > 0.0;
-    let is_padded_scroll =
-        above.bends && style.scrolls.is_some() && padding_size(style) != [0.0; 2];
-    let is_vague_scroll = is_padded_scroll || style.scrolls == Some(Axis::Horizontal) && !known;
+    let is_padded_scroll = above.bends && style.scrolls.is_any() && padding_size(style) != [0.0; 2];
+    let is_vague_scroll = is_padded_scroll || style.scrolls == Scrolls::Horizontally && !known;
     let below = ParentContext {
         style,
         known,

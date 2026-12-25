@@ -65,6 +65,37 @@ impl Side {
     ];
 }
 
+/// Which ways a box scrolls what is in it. A column that goes both ways has as much room inside, from
+/// side to side, as the widest of its children takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Scrolls {
+    #[default]
+    Nowhere,
+    Horizontally,
+    Vertically,
+    BothWays,
+}
+
+impl Scrolls {
+    pub fn is_any(self) -> bool {
+        self != Self::Nowhere
+    }
+
+    pub fn goes_along(self, axis: Axis) -> bool {
+        self as u8 & 1 << axis as u8 != 0
+    }
+}
+
+impl From<Axis> for Scrolls {
+    fn from(axis: Axis) -> Self {
+        match axis {
+            Axis::Horizontal => Self::Horizontally,
+            Axis::Vertical => Self::Vertically,
+        }
+    }
+}
+
 /// How children align on the cross axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Align {
@@ -146,7 +177,7 @@ pub struct Style {
     pub justify: Justify,
     pub align: Align,
     pub align_self: Option<Align>,
-    pub scrolls: Option<Axis>,
+    pub scrolls: Scrolls,
     pub wraps: bool,
     pub absolute: bool,
     pub max_content: bool,
@@ -174,7 +205,7 @@ impl Style {
         justify: Justify::Start,
         align: Align::Stretch,
         align_self: None,
-        scrolls: None,
+        scrolls: Scrolls::Nowhere,
         wraps: false,
         absolute: false,
         max_content: false,

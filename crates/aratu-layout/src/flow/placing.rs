@@ -84,10 +84,8 @@ impl InsetArea {
             past: match (floats, axis) {
                 ([true, true], HORIZONTAL) => Overflow::End,
                 ([false, false], VERTICAL) if is_held && own.is_some() => {
-                    Overflow::Within(match style.scrolls {
-                        Some(Axis::Vertical) => f32::INFINITY,
-                        _ => whole,
-                    })
+                    let is_endless = style.scrolls.goes_along(Axis::Vertical);
+                    Overflow::Within(if is_endless { f32::INFINITY } else { whole })
                 }
                 _ => Overflow::Any,
             },
@@ -130,6 +128,7 @@ pub(super) struct Placing {
     pub(super) first_line: usize,
     pub(super) taken: f32,
     pub(super) size: [f32; 2],
+    pub(super) inside: [f32; 2],
     pub(super) is_given: bool,
 }
 
@@ -146,7 +145,8 @@ impl Flow<'_> {
             return;
         }
         let style = self.style(node);
-        let inside = style.inside_of(size);
+        let mut inside = style.inside_of(size);
+        inside[0] = self.width_inside(node, style, inside[0]);
         let (from, lines) = (self.items.len(), self.lines.len());
         let found = self.push_flow_items(node, inside, definite);
         let placing = Placing {
@@ -154,6 +154,7 @@ impl Flow<'_> {
             first_line: lines,
             taken: self.push_lines(from, style, inside[style.direction as usize]),
             size,
+            inside,
             is_given: definite,
         };
         self.place_inside(node, style, placing, found);
@@ -218,9 +219,9 @@ impl Flow<'_> {
         let Placing {
             first_item: from,
             first_line: lines,
+            inside,
             ..
         } = placing;
-        let inside = style.inside_of(placing.size);
         let cross = 1 - style.direction as usize;
         let count = self.lines.len() - lines;
         let gap = style.cross_gap();

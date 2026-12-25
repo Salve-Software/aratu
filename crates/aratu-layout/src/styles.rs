@@ -2,7 +2,7 @@
 //! say any of it.
 
 use crate::grid::{Grid, PixelStyle};
-use crate::style::{Align, Axis, Justify, Lengths, Side, Style};
+use crate::style::{Align, Axis, Justify, Lengths, Scrolls, Side, Style};
 use crate::tree::NONE;
 
 const SIZES: usize = 2;
@@ -21,7 +21,7 @@ pub(crate) struct Common {
     pub(crate) justify: Justify,
     pub(crate) align: Align,
     pub(crate) align_self: Option<Align>,
-    pub(crate) scrolls: Option<Axis>,
+    pub(crate) scrolls: Scrolls,
     pub(crate) wraps: bool,
     pub(crate) absolute: bool,
     pub(crate) hidden: bool,

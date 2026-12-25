@@ -19,9 +19,10 @@ impl Flow<'_> {
         } else {
             self.first_child_baseline(node, size, definite)
         };
-        match style.scrolls {
-            Some(Axis::Vertical) => rise.clamp(0.0, size[1]),
-            _ => rise,
+        if style.scrolls.goes_along(Axis::Vertical) {
+            rise.clamp(0.0, size[1])
+        } else {
+            rise
         }
     }
 

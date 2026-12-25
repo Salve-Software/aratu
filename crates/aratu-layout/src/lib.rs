@@ -17,6 +17,6 @@ pub use arrange::{Arrange, Child, Children, Extent, Inside, Room, Size};
 pub use cutting::Cutting;
 pub use flow::{AvailableWidth, Measure};
 pub use grid::round_height_up;
-pub use style::{Align, Axis, Justify, Length, Lengths, Side, Style};
+pub use style::{Align, Axis, Justify, Length, Lengths, Scrolls, Side, Style};
 pub use style_ref::StyleRef;
 pub use tree::Tree;

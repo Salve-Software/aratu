@@ -1,7 +1,7 @@
 //! The style of an element, for the rules that lay it out.
 
 use crate::arrange::{Extent, Room, Size};
-use crate::style::{Align, Axis, Justify, Length, Side, or_if_nan};
+use crate::style::{Align, Axis, Justify, Length, Scrolls, Side, or_if_nan};
 use crate::styles::{Common, Rare, Styles};
 
 /// The style of an element that is laid out. Lengths are in points, and NaN where the element does not
@@ -237,7 +237,7 @@ impl StyleRef<'_> {
         self.common.align_self
     }
 
-    pub fn scrolls(&self) -> Option<Axis> {
+    pub fn scrolls(&self) -> Scrolls {
         self.common.scrolls
     }
 

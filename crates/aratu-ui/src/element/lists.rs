@@ -3,7 +3,7 @@
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
-use aratu_layout::{Axis, Justify};
+use aratu_layout::{Axis, Justify, Scrolls};
 use aratu_reactive::Signal;
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashSet};
@@ -124,7 +124,7 @@ pub(crate) struct RowSpec {
 #[track_caller]
 pub fn scroll() -> Element {
     let mut element = flex(Axis::Vertical);
-    (element.layout.scrolls, element.layout.shrink) = (Some(Axis::Vertical), 1.0);
+    (element.layout.scrolls, element.layout.shrink) = (Scrolls::Vertically, 1.0);
     element.scroll = Some(Box::new(ScrollSpec::new(Axis::Vertical)));
     element
 }
@@ -242,7 +242,7 @@ impl Element {
         if let Some(scroll) = scroll {
             scroll.axis = Axis::Horizontal;
             self.layout.direction = Axis::Horizontal;
-            self.layout.scrolls = Some(Axis::Horizontal);
+            self.layout.scrolls = Scrolls::Horizontally;
         }
         self
     }

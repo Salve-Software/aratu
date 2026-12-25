@@ -158,7 +158,7 @@ impl Flow<'_> {
         }
         let base = base.max(pads[0]);
         let mut floor = limits[0][0];
-        if floor.is_nan() && asks.scrolls == Some(Axis::Horizontal) {
+        if floor.is_nan() && asks.scrolls.goes_along(Axis::Horizontal) {
             floor = 0.0;
         }
         if floor.is_nan() && !basis.is_nan() {
@@ -235,7 +235,7 @@ impl Flow<'_> {
             base = self.height_of_content(child, wide, is_rigid || inside[1].is_nan());
         }
         let mut floor = limits[0][1];
-        if floor.is_nan() && asks.scrolls == Some(Axis::Vertical) {
+        if floor.is_nan() && asks.scrolls.goes_along(Axis::Vertical) {
             floor = 0.0;
         }
         if !basis.is_nan() {
