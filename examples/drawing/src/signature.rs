@@ -1,13 +1,20 @@
 //! A place to sign with a finger.
 
 use aratu::canvas::{Canvas, Path, Stroke};
-use aratu::{Element, Signal, Touch, TouchPhase, canvas, signal, text};
+use aratu::{Element, Rgba, Shadow, Signal, Touch, TouchPhase, canvas, light_dark, signal, text};
 use support::script;
 
 use crate::{ACCENT, SCRIPT_INTERVAL, line_color, text_color};
 
 const WIDTH: f32 = 3.0;
 const POINTS_WRITTEN: usize = 400;
+
+const HOLLOW: Shadow = Shadow {
+    color: Rgba::new(0, 0, 0, 46),
+    blur: 6.0,
+    offset: [0.0, 2.0],
+    spread: 0.0,
+};
 
 type Lines = Vec<Vec<[f32; 2]>>;
 
@@ -22,6 +29,9 @@ pub(crate) fn card(is_written: bool) -> Element {
     let clear = clear.on_tap(move || lines.set(Vec::new()));
     let pad = canvas(move |canvas| lines.with(|lines| draw(canvas, lines)))
         .height(150.0)
+        .radius(12.0)
+        .background(light_dark(Rgba::hex(0xf6f9f8), Rgba::hex(0x101615)))
+        .inner_shadow(HOLLOW)
         .on_touch(move |touch| lines.update(|lines| write(lines, touch)))
         .accessibility_label("Signature")
         .accessibility_value(move || lines.with(|lines| format!("{} lines", lines.len())));
