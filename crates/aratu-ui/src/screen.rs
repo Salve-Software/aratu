@@ -277,4 +277,5 @@ fn set_environment(cx: &Cx) {
     environment::set_safe_area(cx.view.safe_area);
     environment::set_appearance(cx.view.appearance);
     environment::set_text_scale(cx.view.text_scale);
+    environment::set_display_scale(cx.view.scale);
 }

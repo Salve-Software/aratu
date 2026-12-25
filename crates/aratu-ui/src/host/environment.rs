@@ -17,6 +17,7 @@ thread_local! {
     static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
     static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
+    static DISPLAY_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
 }
 
@@ -78,6 +79,11 @@ pub fn text_scale() -> f32 {
     TEXT_SCALE.with(|scale| scale.get())
 }
 
+/// Returns how many pixels a point has in the display that the window is in. Reactive.
+pub fn display_scale() -> f32 {
+    DISPLAY_SCALE.with(|scale| scale.get())
+}
+
 pub(crate) fn set_window_colors(light: Rgba, dark: Rgba) {
     WINDOW_COLORS.set([light, dark]);
 }
@@ -104,6 +110,14 @@ pub(crate) fn set_text_scale(now: f32) {
     TEXT_SCALE.with(|scale| {
         if untrack(|| scale.get()) != now {
             with(|host| host.rescale_text(now));
+            scale.set(now);
+        }
+    });
+}
+
+pub(crate) fn set_display_scale(now: f32) {
+    DISPLAY_SCALE.with(|scale| {
+        if untrack(|| scale.get()) != now {
             scale.set(now);
         }
     });

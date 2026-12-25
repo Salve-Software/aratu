@@ -47,6 +47,7 @@ impl Headless {
         environment::set_window_size([width, height]);
         environment::set_appearance(Appearance::Light);
         environment::set_text_scale(1.0);
+        environment::set_display_scale(scale);
         environment::set_window_colors(Rgba::WHITE, Rgba::WHITE);
         let mut scene = Scene::new();
         MOUNTED.set(Some((epoch, Root::mount(&mut scene, root))));

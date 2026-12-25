@@ -5,7 +5,8 @@ use aratu_scene::Scene;
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{access, environment, flush, mounting};
 use crate::{
-    AppState, Appearance, app_state, column, light_dark, signal, text, text_area, text_scale,
+    AppState, Appearance, Element, Headless, Signal, app_state, column, display_scale, light_dark,
+    mount, row, signal, text, text_area, text_scale,
 };
 
 #[test]
@@ -38,7 +39,8 @@ fn heights() -> Vec<f32> {
 fn texts_are_as_large_as_the_user_asks_from_the_first_frame() {
     let mut scene = Scene::new();
     let written = signal(String::new());
-    let root = column().child(text("Crab").font_size(20.0)).child(
+    let title = text("Crab").font_size(20.0).line_height(25.0);
+    let root = column().child(title).child(
         text_area(written)
             .line_height(20.0)
             .min_lines(3)
@@ -83,4 +85,31 @@ fn what_reads_where_the_app_stands_runs_again_when_it_moves() {
             AppState::Active
         ]
     );
+}
+
+fn hairline(told: Signal<Vec<f32>>) -> Element {
+    let thickness = move || {
+        let scale = display_scale();
+        told.update(|told| told.push(scale));
+        1.0 / scale
+    };
+    column().fill().child(row().height(thickness))
+}
+
+#[test]
+fn an_app_is_told_how_many_pixels_a_point_has() {
+    let told = signal(Vec::new());
+    let app = Headless::new(100.0, 100.0, 3.0, move || hairline(told));
+    assert_eq!(told.get(), [3.0], "from the start");
+    drop(app);
+}
+
+#[test]
+fn what_was_mounted_before_does_not_follow_the_display_of_the_next() {
+    let (one, next) = (signal(Vec::new()), signal(Vec::new()));
+    let mut scene = Scene::new();
+    mount(&mut scene, hairline(one), 200.0, 200.0, 1.0);
+    let mut scene = Scene::new();
+    mount(&mut scene, hairline(next), 200.0, 200.0, 2.0);
+    assert_eq!((one.get(), next.get()), (vec![1.0], vec![2.0]));
 }

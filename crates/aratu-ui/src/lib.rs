@@ -34,6 +34,9 @@ mod timer;
 mod transition;
 mod zoom;
 
+use std::cell::Cell;
+
+use aratu_reactive::{Scope, scope};
 use aratu_scene::Scene;
 
 use crate::host::{environment, flush, mounting};
@@ -66,8 +69,8 @@ pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
 pub use headless::Headless;
 pub use host::environment::{
-    app_state, appearance, light_dark, provide_safe_area, safe_area, system_bars, text_scale,
-    window_safe_area, window_size,
+    app_state, appearance, display_scale, light_dark, provide_safe_area, safe_area, system_bars,
+    text_scale, window_safe_area, window_size,
 };
 pub use host::gestures::inner_drags::InnerDrag;
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};
@@ -97,9 +100,19 @@ pub use template::Template;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 
-/// Mounts `root` in a scene with no window, already laid out; for tests and screenshots.
+thread_local! {
+    static LAST_MOUNTED: Cell<Option<Scope>> = const { Cell::new(None) };
+}
+
+/// Mounts `root` in a scene with no window, already laid out; for tests and screenshots. What was
+/// mounted in this way before stops following its signals.
 pub fn mount(scene: &mut Scene, root: Element, width: f32, height: f32, scale: f32) {
-    mounting::mount(scene, root);
+    if let Some(before) = LAST_MOUNTED.take() {
+        before.dispose();
+    }
+    environment::set_display_scale(scale);
+    let (mounted, ()) = scope(|| mounting::mount(scene, root));
+    LAST_MOUNTED.set(Some(mounted));
     flush::flush(scene, width, height, scale);
 }
 

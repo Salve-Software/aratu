@@ -7,6 +7,7 @@ use super::baking::{is_baked, unbake};
 use super::culling::CulledItem;
 use super::dynamic::run_deferred;
 use super::end_lag::laggards;
+use super::environment::set_display_scale;
 use super::exits::{animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
 use super::nodes::Reach;
@@ -238,6 +239,7 @@ pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
 }
 
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+    set_display_scale(scale);
     publish_signals();
     if is_baked() && with(|host| host.moves_panes(width, height, scale)) {
         unbake();
