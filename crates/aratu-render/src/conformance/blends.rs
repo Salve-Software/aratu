@@ -74,7 +74,11 @@ pub fn a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient<S: TestBackend>(
     let mut scene = Scene::new();
     let layer = scene.push_layer();
     let mut id = scene[layer].quads.insert(rect, plain);
-    for style in [shadow, plain, gradient, plain, gradient, shadow, gradient] {
+    let inside = QuadStyle::inner_shadow(BLUE, 8.0, [2.0; 2], 1.0).radius(4.0);
+    for style in [
+        shadow, plain, gradient, plain, gradient, shadow, inside, gradient, inside, shadow, inside,
+        plain,
+    ] {
         scene[layer].quads.remove(id);
         id = scene[layer].quads.insert(rect, style);
         stage.sync(&mut scene);

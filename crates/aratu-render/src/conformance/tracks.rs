@@ -162,6 +162,7 @@ fn fill_layer(scene: &mut Scene, stretch: [f32; 2], is_stretched: bool) {
         QuadStyle::gradient(RED, WHITE, 0.0),
         QuadStyle::fill(GREEN).radius(40.0),
         QuadStyle::fill(RED),
+        QuadStyle::inner_shadow(BLUE, 6.0, [2.0, 3.0], 1.0).radius(9.0),
     ];
     let rects = [
         Rect::new(10.0, 10.0, 60.0, 44.0),
@@ -169,6 +170,7 @@ fn fill_layer(scene: &mut Scene, stretch: [f32; 2], is_stretched: bool) {
         Rect::new(100.0, 10.0, 30.0, 30.0),
         Rect::new(10.0, 80.0, 50.0, 14.0),
         Rect::new(90.0, 80.0, 40.0, 0.0),
+        Rect::new(108.0, 40.0, 26.0, 20.0),
     ];
     let drawn = |rect: Rect| {
         let (w, h) = (rect.w + wider, rect.h + taller);

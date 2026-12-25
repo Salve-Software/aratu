@@ -141,23 +141,52 @@ pub(crate) fn outline(radii: [f32; 4], of: Rect) -> CFRetained<CGPath> {
 }
 
 pub(crate) fn outline_inside(radii: [f32; 4], of: Rect, inset: f32) -> CFRetained<CGPath> {
-    path_of(|path| add_outline(path, radii, of, inset))
+    path_of(|path| add_outline(path, radii, ([0.0; 2], of), inset))
 }
 
 pub(crate) fn ring(radii: [f32; 4], of: Rect, width: f32) -> CFRetained<CGPath> {
     path_of(|path| {
-        add_outline(path, radii, of, 0.0);
-        add_outline(path, radii, of, width);
+        add_outline(path, radii, ([0.0; 2], of), 0.0);
+        add_outline(path, radii, ([0.0; 2], of), width);
     })
 }
 
-fn add_outline(path: &CGMutablePath, radii: [f32; 4], of: Rect, inset: f32) {
-    let [left, top] = [f64::from(inset); 2];
-    let [right, bottom] = [of.w - inset, of.h - inset].map(f64::from);
+// The hole is the box moved and smaller by a spread. Its outline goes the other way around, so that
+// it stays empty.
+pub(crate) fn around_a_hole(
+    radii: [f32; 4],
+    of: Rect,
+    (offset, spread): ([f32; 2], f32),
+    reach: f32,
+) -> CFRetained<CGPath> {
+    let [start, right, bottom] = [-reach, of.w + reach, of.h + reach].map(f64::from);
+    path_of(|path| {
+        // SAFETY: null transforms are allowed.
+        unsafe {
+            CGMutablePath::move_to_point(Some(path), ptr::null(), start, start);
+            for [x, y] in [[start, bottom], [right, bottom], [right, start]] {
+                CGMutablePath::add_line_to_point(Some(path), ptr::null(), x, y);
+            }
+        }
+        CGMutablePath::close_subpath(Some(path));
+        add_outline(path, radii, (offset, of), spread);
+    })
+}
+
+fn add_outline(path: &CGMutablePath, radii: [f32; 4], ([x, y], of): ([f32; 2], Rect), inset: f32) {
+    let [left, top] = [x + inset, y + inset].map(f64::from);
+    let [right, bottom] = [x + of.w - inset, y + of.h - inset].map(f64::from);
     if right <= left || bottom <= top {
         return;
     }
-    let radii = radii.map(|radius| f64::from((radius - inset).max(0.0)));
+    let radii = radii.map(|radius| {
+        let is_round = radius > 0.0;
+        f64::from(if is_round {
+            (radius - inset).max(0.0)
+        } else {
+            0.0
+        })
+    });
     if radii == [0.0; 4] {
         let whole = CGRect {
             origin: CGPoint { x: left, y: top },

@@ -1,6 +1,7 @@
 //! Shows quads with layers: fills, borders, gradients and shadows.
 
 pub(crate) mod gradients;
+mod inner_shadow;
 
 use std::collections::HashMap;
 
@@ -44,6 +45,7 @@ enum Way {
     Outline,
     Gradient { is_masked: bool },
     Shadow,
+    InnerShadow,
 }
 
 impl Way {
@@ -51,6 +53,7 @@ impl Way {
         let is_outlined = round.takes_an_outline();
         match style.kind() {
             QuadKind::Shadow { .. } => Self::Shadow,
+            QuadKind::InnerShadow { .. } => Self::InnerShadow,
             QuadKind::Gradient { .. } | QuadKind::Ramp { .. } => Self::Gradient {
                 is_masked: is_outlined,
             },
@@ -78,6 +81,7 @@ impl Way {
                 node.setShadowOpacity(0.0);
                 node.setShadowPath(None);
             }
+            Self::InnerShadow => inner_shadow::leave(node),
         }
     }
 }
@@ -119,6 +123,10 @@ pub(crate) fn show(
                 set_shadow(node, style, paints.colors);
             }
             node.setShadowPath(Some(&outline(is_round.radii(), rect)));
+        }
+        Way::InnerShadow => {
+            let (rounds, is_known) = ([was_round, is_round], [is_new, is_same_style]);
+            inner_shadow::show(node, (style, rect), rounds, is_known, paints);
         }
     }
 }
@@ -213,8 +221,12 @@ pub(crate) fn animate_size(
 ) {
     let radii = style.radii();
     let edge = |of: Rect| outline(radii.within([of.w, of.h]), of);
-    if style.is_shadow() {
-        return tracks::play_shadows(node, sizes, edge, timing);
+    match style.kind() {
+        QuadKind::Shadow { .. } => return tracks::play_shadows(node, sizes, edge, timing),
+        QuadKind::InnerShadow { .. } => {
+            return inner_shadow::animate_size(node, style, sizes, timing);
+        }
+        _ => {}
     }
     if let [fill, line] = &shapes_in(node)[..] {
         let width = style.border_width();

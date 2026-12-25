@@ -76,7 +76,10 @@ impl Look<'_> {
         let border = match self.paint {
             Paint::Fill => Some(0.0),
             Paint::Border { width } => Some(width),
-            Paint::Gradient { .. } | Paint::Ramp(_) | Paint::Shadow { .. } => None,
+            Paint::Gradient { .. }
+            | Paint::Ramp(_)
+            | Paint::Shadow { .. }
+            | Paint::InnerShadow(_) => None,
         };
         let core = border.map(|border| {
             let inset = 0.5 + border + CORNER_LOSS * (self.arcs.largest - border).max(0.0);

@@ -1,6 +1,7 @@
 //! Boxes with a border, a gradient or round corners. As in the shaders, the edges come from how far
 //! a pixel is from them.
 
+mod hole;
 mod turned;
 mod upright;
 
@@ -12,6 +13,7 @@ use crate::canvas::{Area, Canvas};
 use crate::mapping::{Mapping, whole_pixels_between};
 use crate::ramps::Ramp;
 use crate::shadows::{self, ShadowMasks};
+use hole::Hole;
 use turned::each_turned_row;
 use upright::Upright;
 
@@ -36,6 +38,7 @@ enum Paint<'a> {
     Gradient { change_per_pixel: [f32; 2] },
     Ramp(Ramp<'a>),
     Shadow { deviation: f32 },
+    InnerShadow(Hole),
 }
 
 impl<'a> Look<'a> {
@@ -53,6 +56,8 @@ impl<'a> Look<'a> {
         let half_size = [rect.w, rect.h].map(|side| in_pixels(side / 2.0));
         let radii = style.radii().within([rect.w, rect.h]);
         let radii = radii.map(|radius| in_pixels(radius).max(SQUARE_RADIUS));
+        let arcs = Arcs::new(half_size, radii);
+        let deviation_of = |blur: f32| (in_pixels(blur) / 2.0).max(0.25);
         let shown = |color: Rgba| unpacked(pack(premultiplied(color, mapping.opacity)));
         let (fill, end) = (shown(style.fill), shown(style.border_color));
         let border = in_pixels(style.border_width());
@@ -69,8 +74,17 @@ impl<'a> Look<'a> {
                 (Paint::Ramp(ramp), end)
             }
             QuadKind::Shadow { blur } => {
-                let deviation = (in_pixels(blur) / 2.0).max(0.25);
+                let deviation = deviation_of(blur);
                 (Paint::Shadow { deviation }, fill)
+            }
+            QuadKind::InnerShadow {
+                blur,
+                offset,
+                spread,
+            } => {
+                let (middle, spread) = (offset.map(in_pixels), in_pixels(spread));
+                let hole = Hole::new(&arcs, middle, spread, deviation_of(blur));
+                (Paint::InnerShadow(hole), fill)
             }
             QuadKind::Box if border > 0.0 => {
                 let through = 1.0 - f32::from(style.border_color.0[3]) / 255.0;
@@ -81,7 +95,7 @@ impl<'a> Look<'a> {
         };
         Some(Self {
             center_in_layer: [rect.x + rect.w / 2.0, rect.y + rect.h / 2.0],
-            arcs: Arcs::new(half_size, radii),
+            arcs,
             paint,
             fill,
             end,
@@ -117,6 +131,10 @@ impl<'a> Look<'a> {
                 mix(self.end, self.fill, part.clamp(0.0, 1.0))
             }
             Paint::Ramp(ramp) => unpacked(ramp.color_at(at)),
+            Paint::InnerShadow(hole) => {
+                let shade = hole.row(at[1]).shade_at(at[0]);
+                self.fill.map(|channel| channel * shade)
+            }
             Paint::Fill | Paint::Shadow { .. } => self.fill,
         };
         (color, (0.5 - distance).clamp(0.0, 1.0))

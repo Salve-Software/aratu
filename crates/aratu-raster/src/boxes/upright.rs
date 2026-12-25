@@ -117,7 +117,10 @@ impl Look<'_> {
         let has_whole_lines = match self.paint {
             Paint::Fill => true,
             Paint::Border { width } => is_whole(width),
-            Paint::Gradient { .. } | Paint::Ramp(_) | Paint::Shadow { .. } => false,
+            Paint::Gradient { .. }
+            | Paint::Ramp(_)
+            | Paint::Shadow { .. }
+            | Paint::InnerShadow(_) => false,
         };
         is_square
             && has_whole_lines
@@ -176,6 +179,13 @@ impl Look<'_> {
                 let shades = ShadeRow::new(&self.arcs, deviation, below);
                 row.fill_with(place, |beside| (self.fill, shades.at(beside)));
             }
+            Paint::InnerShadow(hole) => {
+                let shades = hole.row(below);
+                row.fill_with(place, |beside| {
+                    let coverage = self.coverage([beside, below]);
+                    (self.fill, shades.shade_at(beside) * coverage)
+                });
+            }
             _ => row.fill_with(place, |beside| self.color_and_coverage([beside, below])),
         }
         if self.change_across().is_some() {
@@ -187,7 +197,11 @@ impl Look<'_> {
         let border = match self.paint {
             Paint::Fill => 0.0,
             Paint::Border { width } => width,
-            Paint::Gradient { .. } | Paint::Ramp(_) | Paint::Shadow { .. } => return false,
+            Paint::InnerShadow(hole) if below.abs() < hole.half_height_alike() => 0.0,
+            Paint::Gradient { .. }
+            | Paint::Ramp(_)
+            | Paint::Shadow { .. }
+            | Paint::InnerShadow(_) => return false,
         };
         let [_, tall] = self.arcs.half_size;
         below.abs() <= tall - self.arcs.largest.max(border + 0.5)
@@ -200,12 +214,16 @@ impl Look<'_> {
             Paint::Shadow { deviation } => return wide - radius - shadows::reach(deviation),
             Paint::Gradient { .. } | Paint::Ramp(_) if below > tall => return 0.0,
             Paint::Border { width } => width,
-            Paint::Fill | Paint::Gradient { .. } | Paint::Ramp(_) => 0.0,
+            _ => 0.0,
         };
-        if below > tall - radius {
+        let alike = if below > tall - radius {
             wide - radius
         } else {
             (wide - border - 0.5).max(wide - tall + below)
+        };
+        match self.paint {
+            Paint::InnerShadow(hole) => alike.min(hole.half_width_alike()),
+            _ => alike,
         }
     }
 

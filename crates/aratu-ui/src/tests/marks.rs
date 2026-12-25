@@ -147,7 +147,9 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
             let (other, extent) = match style.kind() {
                 QuadKind::Box => (other, style.border_width()),
                 QuadKind::Gradient { radians } => (other, 1_000.0 + radians),
-                QuadKind::Shadow { blur } => (other, 2_000.0 + blur),
+                QuadKind::Shadow { blur } | QuadKind::InnerShadow { blur, .. } => {
+                    (other, 2_000.0 + blur)
+                }
                 QuadKind::Ramp { number } => {
                     let gradient = scene.ramps.get(number).expect("one that is shown");
                     told_apart_from_its_number(gradient, [rect.w, rect.h])

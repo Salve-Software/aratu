@@ -50,7 +50,7 @@ struct App {
     thumb: LayerId,
     cover: [LayerId; 2],
     dot: LayerId,
-    panel: (LayerId, [QuadId; 2]),
+    panel: (LayerId, [QuadId; 3]),
 }
 
 impl Badge {
@@ -138,7 +138,8 @@ impl App {
         let panel = window.scene.push_layer();
         let shade = QuadStyle::shadow(Rgba::new(0, 0, 0, 70), 8.0).radius(10.0);
         let edged = QuadStyle::fill(Rgba::new(240, 240, 255, 235)).radius(10.0);
-        let looks = [shade, edged.border(2.0, Rgba::rgb(60, 60, 200))];
+        let dent = QuadStyle::inner_shadow(Rgba::BLACK, 7.0, [-3.0, 5.0], 1.0).radius(10.0);
+        let looks = [shade, edged.border(2.0, Rgba::rgb(60, 60, 200)), dent];
         let side = Rect::new(40.0, 300.0, 120.0, 90.0);
         let parts = looks.map(|look| window.scene[panel].quads.insert(side, look));
         let mut app = Self {

@@ -7,6 +7,7 @@ pub mod corners;
 pub mod glyphs;
 pub mod gradients;
 pub mod holes;
+pub mod inner_shadows;
 pub mod layers;
 pub mod masks;
 pub mod pictures;
@@ -119,6 +120,11 @@ macro_rules! conformance_tests {
             a_shadow_fades_over_its_blur
             a_shadow_has_the_corners_of_its_box
             a_slot_shows_whatever_comes_after_a_shadow_or_a_gradient
+        );
+        $crate::conformance_tests!(@cases $stage, inner_shadows;
+            an_inner_shadow_fades_from_the_edges_of_its_box
+            an_inner_shadow_is_of_all_around_a_hole
+            the_corners_of_an_inner_shadow_go_along_those_of_its_box
         );
         $crate::conformance_tests!(@cases $stage, gradients;
             a_gradient_goes_from_one_color_to_the_other

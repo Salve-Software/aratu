@@ -39,10 +39,11 @@ impl Random {
 
     fn style(&mut self, scene: &mut Scene) -> QuadStyle {
         let (color, end) = (self.color(), self.color());
-        let style = match self.below(7) {
+        let style = match self.below(8) {
             0 => QuadStyle::fill(color).border(2.0, end),
             1 => QuadStyle::gradient(color, end, 1.0),
             2 => QuadStyle::shadow(color, 4.0),
+            4 => QuadStyle::inner_shadow(color, 5.0, [3.0, -2.0], 1.5),
             3 => scene.gradient_style(&Gradient::new([color, end, self.color()]).angle(2.0)),
             _ => QuadStyle::fill(color),
         };

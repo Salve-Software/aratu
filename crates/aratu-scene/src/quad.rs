@@ -30,10 +30,38 @@ pub enum QuadKind {
     Shadow {
         blur: f32,
     },
+    /// What a box with a hole in it casts inside of the hole, which is the quad moved by `offset`
+    /// and smaller by `spread` on each side.
+    InnerShadow {
+        blur: f32,
+        offset: [f32; 2],
+        spread: f32,
+    },
     /// A gradient that is not in the style, but among the `Ramps` of the scene.
     Ramp {
         number: u16,
     },
+}
+
+// In 11 bits each, and in 10 the spread. None of them is all zeros, as the shadow outside is.
+const EIGHTHS: f32 = 8.0;
+const MOST_OFFSET: f32 = 1_023.0;
+const MOST_SPREAD: f32 = 511.0;
+
+fn packed_hole([x, y]: [f32; 2], spread: f32) -> Rgba {
+    let bits = |points: f32, most: f32| {
+        let steps = (points * EIGHTHS).round().clamp(-most, most);
+        (steps + most + 1.0) as u32
+    };
+    let offset = bits(x, MOST_OFFSET) | bits(y, MOST_OFFSET) << 11;
+    Rgba((offset | bits(spread, MOST_SPREAD) << 22).to_le_bytes())
+}
+
+fn hole_of(packed: Rgba) -> ([f32; 2], f32) {
+    let bits = u32::from_le_bytes(packed.0);
+    let points = |bits: u32, most: f32| (bits as f32 - most - 1.0) / EIGHTHS;
+    let offset = [bits & 0x7ff, bits >> 11 & 0x7ff].map(|bits| points(bits, MOST_OFFSET));
+    (offset, points(bits >> 22, MOST_SPREAD))
 }
 
 /// How a quad is painted: a fill with a border, a gradient or a shadow, with rounded corners.
@@ -81,6 +109,12 @@ impl QuadStyle {
         Self::new(SHADOW, parts(blur), color, Rgba::TRANSPARENT)
     }
 
+    /// Creates a shadow inside of the quad, as an `inset` one of CSS. Lengths are kept to an eighth
+    /// of a point: up to 127 for the offset, and to 63 for the spread.
+    pub fn inner_shadow(color: Rgba, blur: f32, offset: [f32; 2], spread: f32) -> Self {
+        Self::new(SHADOW, parts(blur), color, packed_hole(offset, spread))
+    }
+
     pub const fn with_radii(self, radii: Radii) -> Self {
         Self {
             rounding: self.rounding.with_radii(radii),
@@ -115,6 +149,14 @@ impl QuadStyle {
             GRADIENT => QuadKind::Gradient {
                 radians: f32::from(extent) / ANGLE_STEPS * TAU,
             },
+            SHADOW if self.is_inner_shadow() => {
+                let (offset, spread) = hole_of(self.border_color);
+                QuadKind::InnerShadow {
+                    blur: points(extent),
+                    offset,
+                    spread,
+                }
+            }
             SHADOW => QuadKind::Shadow {
                 blur: points(extent),
             },
@@ -130,7 +172,7 @@ impl QuadStyle {
         }
     }
 
-    /// Returns how far a shadow paints past its rectangle; zero for anything else.
+    /// Returns how far a shadow outside paints past its rectangle; zero for anything else.
     pub fn shadow_margin(&self) -> f32 {
         match self.kind() {
             QuadKind::Shadow { blur } => 1.5 * blur,
@@ -140,6 +182,10 @@ impl QuadStyle {
 
     pub fn is_shadow(&self) -> bool {
         self.rounding.flags() == SHADOW
+    }
+
+    fn is_inner_shadow(&self) -> bool {
+        self.is_shadow() && self.border_color != Rgba::TRANSPARENT
     }
 
     /// Returns whether it is a gradient among the `Ramps` of the scene.
@@ -194,7 +240,7 @@ impl QuadStyle {
 
     /// Returns whether it paints nothing.
     pub fn is_transparent(&self) -> bool {
-        self.fill.0[3] | self.border_color.0[3] == 0
+        self.fill.0[3] == 0 && (self.is_shadow() || self.border_color.0[3] == 0)
     }
 }
 
@@ -296,6 +342,29 @@ mod tests {
     }
 
     #[test]
+    fn an_inner_shadow_keeps_where_its_hole_is() {
+        let told = |offset, spread| {
+            let style = QuadStyle::inner_shadow(RED, 6.0, offset, spread).radius(9.0);
+            assert_eq!(style.radii(), Radii::all(9.0));
+            assert!(style.is_shadow() && style.shadow_margin() == 0.0);
+            match style.kind() {
+                QuadKind::InnerShadow {
+                    blur: 6.0,
+                    offset,
+                    spread,
+                } => (offset, spread),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(told([0.0, 0.0], 0.0), ([0.0, 0.0], 0.0));
+        assert_eq!(told([-3.5, 2.25], 1.0), ([-3.5, 2.25], 1.0));
+        assert_eq!(told([0.33, -40.0], -7.0), ([0.375, -40.0], -7.0));
+        let most = ([127.875, -127.875], 63.875);
+        assert_eq!(told([1e9, -1e9], 1e9), most, "as much as fits");
+        assert_eq!(told([0.0, 0.0], -1e9), ([0.0, 0.0], -63.875));
+    }
+
+    #[test]
     fn a_style_is_clear_when_no_color_of_it_shows() {
         let clear = QuadStyle::fill(Rgba::TRANSPARENT);
         assert!(clear.is_transparent() && !QuadStyle::fill(RED).is_transparent());
@@ -303,6 +372,8 @@ mod tests {
         assert_eq!(clear.border(0.0, BLUE), clear, "a border with no width");
         assert!(!QuadStyle::gradient(Rgba::TRANSPARENT, BLUE, 0.0).is_transparent());
         assert!(QuadStyle::shadow(Rgba::TRANSPARENT, 8.0).is_transparent());
+        let inside = |color| QuadStyle::inner_shadow(color, 8.0, [2.0; 2], 1.0);
+        assert!(inside(Rgba::TRANSPARENT).is_transparent() && !inside(RED).is_transparent());
     }
 
     #[test]

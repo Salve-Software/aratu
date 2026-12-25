@@ -59,7 +59,7 @@ fn gradient_of(style: &QuadStyle, ramps: &Ramps) -> Option<Gradient> {
             Some(Gradient::new([style.fill, style.border_color]).angle(radians))
         }
         QuadKind::Ramp { number } => ramps.get(number).cloned(),
-        QuadKind::Box | QuadKind::Shadow { .. } => None,
+        QuadKind::Box | QuadKind::Shadow { .. } | QuadKind::InnerShadow { .. } => None,
     }
 }
 
