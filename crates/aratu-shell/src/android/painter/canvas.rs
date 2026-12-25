@@ -387,6 +387,7 @@ impl Canvas {
             return self.come_back_when_calm();
         }
         self.start_vulkan_if_needed()?;
+        let sharpen_in = self.sharpen_if_due()?;
         let Some(tree) = &mut self.tree else {
             return Ok(None);
         };
@@ -400,7 +401,8 @@ impl Canvas {
         self.expects_a_change = false;
         let left = REST_AFTER.saturating_sub(self.drawn_at.elapsed());
         if !left.is_zero() {
-            return Ok(Some(self.release_memory_in_a_pause().unwrap_or(left)));
+            let next = self.release_memory_in_a_pause().unwrap_or(left);
+            return Ok(Some(sharpen_in.map_or(next, |sharpen| sharpen.min(next))));
         }
         if !std::mem::replace(&mut self.has_rested, true) {
             tree.rest()?;
@@ -409,6 +411,19 @@ impl Canvas {
             release_unused_memory();
         }
         Ok(None)
+    }
+
+    fn sharpen_if_due(&mut self) -> Result<Option<Duration>, Error> {
+        let Some(tree) = &mut self.tree else {
+            return Ok(None);
+        };
+        let left = (tree.sharpens_at()).map(|at| at.saturating_duration_since(Instant::now()));
+        if left.is_some_and(|left| left.is_zero()) {
+            in_span(c"sharpen", || tree.sharpen(Instant::now()))?;
+            lock(&self.shared.screen).show()?;
+            return Ok(None);
+        }
+        Ok(left)
     }
 
     fn release_memory_in_a_pause(&mut self) -> Option<Duration> {
