@@ -4,6 +4,7 @@ pub(crate) mod look;
 mod place;
 mod rise;
 mod shape;
+mod stack;
 #[cfg(test)]
 mod tests;
 
@@ -11,7 +12,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Corners, Element, Insets, IntoProp, Justify, Material, PanAxis, Rgba, Signal, column, memo,
-    on_back, overlay, provide_safe_area, row, window_safe_area,
+    on_back, overlay, provide_safe_area, row, show, window_safe_area,
 };
 
 use crate::theme;
@@ -142,7 +143,7 @@ fn open_sheet(
     is_padded: bool,
     content: &dyn Fn() -> Element,
 ) -> Element {
-    let (is_open, is_dismissible, hidden) = (rise.is_open, rise.is_dismissible, rise.hidden);
+    let (is_open, is_dismissible) = (rise.is_open, rise.is_dismissible);
     let look = dress.look;
     let dismiss = move || {
         if is_dismissible {
@@ -150,6 +151,7 @@ fn open_sheet(
         }
     };
     on_back(move || is_open.get(), dismiss);
+    rise.join_open_sheets();
     provide_safe_area(move || {
         if is_padded {
             Insets::default()
@@ -157,13 +159,17 @@ fn open_sheet(
             covered()
         }
     });
-    let scrim = row()
+    let scrim = {
+        let rise = Rc::clone(rise);
+        let scrim = row().absolute().inset(0.0).background(look.scrim);
+        scrim.opacity(move || rise.dims_app())
+    };
+    let outside = row()
         .absolute()
         .inset(0.0)
-        .background(look.scrim)
-        .opacity(move || (1.0 - hidden.get()).clamp(0.0, 1.0))
         .on_tap(dismiss)
-        .accessibility_hidden();
+        .accessibility_hidden()
+        .child(scrim);
     let has_stops = !rise.stops.is_empty();
     let handle = row().size(36.0, 5.0).radius(2.5).background(theme::border);
     let grip = row()
@@ -202,7 +208,7 @@ fn open_sheet(
         .absolute()
         .inset(0.0)
         .accessibility_modal()
-        .child(scrim)
+        .child(outside)
         .child(place)
 }
 
@@ -244,12 +250,13 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
         })
         .on_pan(PanAxis::Vertical, move |pan| dragged.pan(pan))
         .on_inner_drag(move |drag| dragged_inside.take_inner_drag(drag))
-        .child(inside);
+        .child(inside)
+        .children(look.recedes.then(|| shade(rise(), corners)));
     let panel = match look.shadow {
         Some(shadow) => panel.shadow(shadow),
         None => panel,
     };
-    let panel = if look.margin > 0.0 {
+    let panel = if look.margin > 0.0 || look.recedes {
         panel
             .offset(move || [0.0, lowered.lowered()])
             .scale(move || scaled.scale())
@@ -260,4 +267,18 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
         return panel;
     }
     panel.height(move || sized.height() + sized.sunken())
+}
+
+fn shade(rise: Rc<Rise>, corners: Corners) -> Element {
+    let is_shaded = {
+        let rise = Rc::clone(&rise);
+        memo(move || rise.is_shaded() > 0.0)
+    };
+    let shade = move || {
+        let rise = Rc::clone(&rise);
+        let shade = row().fill().background(stack::shade);
+        let shade = shade.radius(rise.look.radius).corners(corners);
+        shade.opacity(move || rise.is_shaded())
+    };
+    show(is_shaded, shade).absolute().inset(0.0)
 }

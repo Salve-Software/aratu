@@ -95,7 +95,8 @@ impl Rise {
     }
 
     pub(super) fn whole_height(&self) -> f32 {
-        window_size()[1] - window_safe_area().top - self.look.top_margin
+        let top = window_safe_area().top + self.look.top_margin;
+        window_size()[1] - top - self.starts_lower_by()
     }
 
     fn height_of(&self, part: f32) -> f32 {

@@ -12,6 +12,8 @@ pub struct SheetLook {
     /// How far under the bars of the system it begins at its whole height.
     pub top_margin: f32,
     pub has_handle: bool,
+    /// Whether it gets smaller under the next sheet, with its top in sight over it, as on iOS.
+    pub recedes: bool,
 }
 
 impl SheetLook {
@@ -23,6 +25,7 @@ impl SheetLook {
         margin: 8.0,
         top_margin: 0.0,
         has_handle: false,
+        recedes: true,
     };
 }
 
@@ -40,6 +43,7 @@ impl Default for SheetLook {
             margin: 0.0,
             top_margin: 12.0,
             has_handle: true,
+            recedes: false,
         }
     }
 }

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22, amended 2026-12-25
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -32,8 +32,8 @@ appearance of the system, so a change of either repaints what uses them and buil
 Each color is a function, to be given wherever an element takes one.
 
 **What covers the app has a layout root of its own.** `overlay` mounts its content above everything,
-with the size of the window, wherever in the tree it was asked for. Sheets, dialogs, menus and
-toasts use it, and take no space where they are written.
+with the size of the window, wherever in the tree it was asked for, and the last one to open is on
+top. Sheets, dialogs, menus and toasts use it, and take no space where they are written.
 
 **A sheet takes another look** (version 1.1). `SheetLook` is the color over the app, the shadow, the
 radius, the margins and whether there is a handle: a value that all the sheets of an app may share.
@@ -42,6 +42,14 @@ The color and the material of a sheet are apart from it, as they follow signals.
 from the bottom below its whole height, and goes to the edges on its way there. UIKit makes it
 smaller and not narrower, to 96% on a phone 402 points wide, and so does this one: a finger that
 takes it up moves and scales a layer, and only its height is laid out.
+
+**A sheet goes back under the next one** (version 1.2), if its look `recedes`, as `FLOATING` does.
+All of it was measured from UIKit on iOS 27. Both have to be at their whole height: the one behind
+gets 32 points narrower as the next stops floating, and its top stays, 10 points over that of the
+next. A third sheet hides the first one behind the second. The color over the app is there once, and
+a sheet under another one gets a black of 12%, or 29% in dark mode, at any height. The sheets that
+are open are in a signal of the crate, and each reads from the others how far they have come up.
+Nothing in it is laid out for that: its layer is moved and scaled.
 
 ## Alternatives Considered
 
