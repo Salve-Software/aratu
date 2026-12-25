@@ -8,7 +8,11 @@ use aratu_ui::{
     system_bars, untrack, window_safe_area, window_size,
 };
 
-const TOP_MARGIN: f32 = 12.0;
+use super::look::SheetLook;
+use super::shape::Shape;
+
+pub(super) const MAX_WIDTH: f32 = 560.0;
+const NEARLY_WHOLE: f32 = 12.0;
 const MOTION: Spring = Spring::new(3.2, 1.0);
 const PROJECTION_SECONDS: f32 = 0.2;
 const RESISTANCE: f32 = 0.08;
@@ -17,18 +21,15 @@ pub(super) struct Rise {
     pub(super) is_open: Signal<bool>,
     pub(super) is_dismissible: bool,
     pub(super) stops: Rc<[f32]>,
-    pub(super) stop: Signal<usize>,
     pub(super) hidden: Signal<f32>,
     pub(super) panel: Signal<[f32; 2]>,
+    look: SheetLook,
+    stop: Signal<usize>,
     part: Signal<f32>,
     opens_at_first: bool,
     aim: Cell<Option<usize>>,
     held: Cell<Option<f32>>,
     panned: Cell<f32>,
-}
-
-pub(super) fn whole_height() -> f32 {
-    window_size()[1] - window_safe_area().top - TOP_MARGIN
 }
 
 fn keyboard_height() -> f32 {
@@ -41,6 +42,7 @@ impl Rise {
         is_dismissible: bool,
         stops: Rc<[f32]>,
         stop: Option<Signal<usize>>,
+        look: SheetLook,
     ) -> Self {
         let is_there = is_open.get_untracked();
         let opens_at_first = stop.is_none();
@@ -49,9 +51,10 @@ impl Rise {
             is_open,
             is_dismissible,
             stops,
-            stop,
             hidden: signal(if is_there { 0.0 } else { 1.0 }),
             panel: signal([0.0; 2]),
+            look,
+            stop,
             part: signal(0.0),
             opens_at_first,
             aim: Cell::new(None),
@@ -91,34 +94,65 @@ impl Rise {
         });
     }
 
+    pub(super) fn whole_height(&self) -> f32 {
+        window_size()[1] - window_safe_area().top - self.look.top_margin
+    }
+
+    fn height_of(&self, part: f32) -> f32 {
+        let whole = self.whole_height();
+        (part * whole + keyboard_height()).min(whole)
+    }
+
     pub(super) fn height(&self) -> f32 {
-        let whole = whole_height();
-        (self.part.get() * whole + keyboard_height()).min(whole)
+        if self.stops.is_empty() {
+            self.panel.get()[1]
+        } else {
+            self.height_of(self.part.get())
+        }
     }
 
     fn height_at(&self, stop: usize) -> f32 {
         let part = self.stops.get(stop);
-        part.map_or_else(
-            || self.panel.get_untracked()[1],
-            |part| untrack(|| (part * whole_height() + keyboard_height()).min(whole_height())),
-        )
+        part.map_or_else(|| self.panel.get()[1], |part| self.height_of(*part))
+    }
+
+    fn highest_stop(&self) -> usize {
+        self.stops.len().saturating_sub(1)
+    }
+
+    pub(super) fn shape(&self) -> Shape {
+        let [window, _] = window_size();
+        let (width, margin) = (window.min(MAX_WIDTH), self.look.margin);
+        let too_wide = (width + 2.0 * margin - window).max(0.0);
+        let highest = self.height_at(self.highest_stop());
+        let below = self.highest_stop().checked_sub(1);
+        let below = below.map_or(highest, |stop| self.height_at(stop));
+        let is_whole = highest > self.whole_height() - NEARLY_WHOLE;
+        Shape {
+            margin,
+            shrinks_by: too_wide / width.max(1.0),
+            attaches_between: is_whole.then_some([below, highest]),
+        }
+    }
+
+    fn reach_at(&self, stop: usize) -> f32 {
+        self.shape().reach(self.height_at(stop))
     }
 
     fn lowest(&self) -> f32 {
-        self.height_at(0)
+        self.reach_at(0)
     }
 
     fn highest(&self) -> f32 {
-        self.height_at(self.stops.len().saturating_sub(1))
+        self.reach_at(self.highest_stop())
     }
 
+    // What is hidden slides down by its own height, and closes the margin under it.
     fn shown(&self) -> f32 {
-        let height = if self.stops.is_empty() {
-            self.lowest()
-        } else {
-            untrack(|| self.height())
-        };
-        height * (1.0 - self.hidden.get_untracked())
+        let (height, hidden) = (self.height(), self.hidden.get());
+        let shape = self.shape();
+        let margin = shape.margin * (1.0 - shape.wholeness(height));
+        shape.reach(height) - hidden * (height + margin)
     }
 
     fn held(&self) -> f32 {
@@ -142,68 +176,80 @@ impl Rise {
             held
         };
         if self.stops.is_empty() || shown < lowest {
+            let height = self.height_at(0);
+            let shape = self.shape();
+            let margin = shape.margin * (1.0 - shape.wholeness(height));
             self.part.set(self.stops.first().copied().unwrap_or(0.0));
-            self.hidden.set(1.0 - shown / lowest.max(1.0));
+            self.hidden
+                .set((lowest - shown) / (height + margin).max(1.0));
         } else {
-            let whole = untrack(whole_height).max(1.0);
-            self.part.set((shown - untrack(keyboard_height)) / whole);
+            let height = self.shape().height_for(shown);
+            let whole = self.whole_height().max(1.0);
+            self.part.set((height - keyboard_height()) / whole);
             self.hidden.set(0.0);
         }
     }
 
     pub(super) fn pan(&self, pan: Pan) {
-        let by = pan.by[1] - self.panned.replace(pan.by[1]);
-        self.hold(self.held() - by);
-        match pan.phase {
-            PanPhase::Moved => {}
-            PanPhase::Released => self.settle(-pan.speed[1]),
-            PanPhase::Cancelled => self.settle(0.0),
-        }
+        untrack(|| {
+            let by = pan.by[1] - self.panned.replace(pan.by[1]);
+            self.hold(self.held() - by);
+            match pan.phase {
+                PanPhase::Moved => {}
+                PanPhase::Released => self.settle(-pan.speed[1]),
+                PanPhase::Cancelled => self.settle(0.0),
+            }
+        });
     }
 
     pub(super) fn take_inner_drag(&self, drag: InnerDrag) -> f32 {
+        untrack(|| self.take(drag))
+    }
+
+    // A finger goes farther in what is in a sheet that is smaller than it was laid out.
+    fn take(&self, drag: InnerDrag) -> f32 {
+        let scale = self.shape().scale(self.height());
         match drag {
             InnerDrag::Before(by) if by > 0.0 && self.shown() < self.highest() => {
                 let held = self.held();
-                let to = (held + by).min(self.highest());
+                let to = (held + by * scale).min(self.highest());
                 self.hold(to);
-                to - held
+                (to - held) / scale
             }
             InnerDrag::Left(by) if by < 0.0 => {
-                self.hold(self.held() + by);
+                self.hold(self.held() + by * scale);
                 by
             }
             InnerDrag::Released(speed) if self.held.get().is_some() => {
                 let is_between = self.shown() < self.highest();
-                self.settle(speed);
+                self.settle(speed * scale);
                 if is_between { speed } else { 0.0 }
             }
             _ => 0.0,
         }
     }
 
-    // `speed` is in points per second, and positive on the way up.
-    fn settle(&self, speed: f32) {
+    fn settle(&self, speed_up: f32) {
         self.panned.set(0.0);
         self.held.set(None);
         let shown = self.shown();
-        let aim = shown + speed * PROJECTION_SECONDS;
-        let away = |stop: &usize| (self.height_at(*stop) - aim).abs();
+        let aim = shown + speed_up * PROJECTION_SECONDS;
+        let away = |stop: &usize| (self.reach_at(*stop) - aim).abs();
         let stops = 0..self.stops.len().max(1);
         let stop = stops.min_by(|one, other| away(one).total_cmp(&away(other)));
         let stop = stop.unwrap_or(0);
         let (height, lowest) = (shown.max(self.lowest()).max(1.0), self.lowest().max(1.0));
-        if self.is_dismissible && aim < self.height_at(stop) / 2.0 && stop == 0 {
-            spring_from(self.hidden, 1.0, -speed / height, MOTION);
+        if self.is_dismissible && aim < self.reach_at(stop) / 2.0 && stop == 0 {
+            spring_from(self.hidden, 1.0, -speed_up / height, MOTION);
             return self.is_open.set(false);
         }
-        let is_low = self.hidden.get_untracked() != 0.0;
+        let is_low = self.hidden.get() != 0.0;
         if is_low {
-            spring_from(self.hidden, 0.0, -speed / lowest, MOTION);
+            spring_from(self.hidden, 0.0, -speed_up / lowest, MOTION);
         }
         if let Some(part) = self.stops.get(stop) {
-            let speed = if is_low { 0.0 } else { speed };
-            spring_from(self.part, *part, speed / untrack(whole_height), MOTION);
+            let speed = if is_low { 0.0 } else { speed_up };
+            spring_from(self.part, *part, speed / self.whole_height(), MOTION);
         }
         self.aim.set(Some(stop));
         self.stop.set(stop);

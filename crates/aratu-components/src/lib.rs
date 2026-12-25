@@ -33,6 +33,7 @@ pub use menu::{Menu, menu};
 pub use navigation::{NavBar, TabView, nav_bar, tab_view};
 pub use progress::{progress_bar, spinner};
 pub use refresh::refreshable;
+pub use sheet::look::SheetLook;
 pub use sheet::{Sheet, sheet};
 pub use slider::{Slider, slider};
 pub use swipe::{SwipeAction, Swipeable, swipe_action, swipeable};

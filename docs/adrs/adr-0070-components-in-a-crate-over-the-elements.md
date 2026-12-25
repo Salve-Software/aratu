@@ -1,8 +1,8 @@
 # ADR-0070: Components in a crate over the elements
 
 **Status:** Accepted
-**Date:** 2026-12-22
-**Version:** 1.0
+**Date:** 2026-12-22, amended 2026-12-25
+**Version:** 1.1
 
 ---
 
@@ -35,6 +35,14 @@ Each color is a function, to be given wherever an element takes one.
 with the size of the window, wherever in the tree it was asked for. Sheets, dialogs, menus and
 toasts use it, and take no space where they are written.
 
+**A sheet takes another look** (version 1.1). `SheetLook` is the color over the app, the shadow, the
+radius, the margins and whether there is a handle: a value that all the sheets of an app may share.
+The color and the material of a sheet are apart from it, as they follow signals.
+`SheetLook::FLOATING` was measured from UIKit on iOS 27. Such a sheet is 8 points from the sides and
+from the bottom below its whole height, and goes to the edges on its way there. UIKit makes it
+smaller and not narrower, to 96% on a phone 402 points wide, and so does this one: a finger that
+takes it up moves and scales a layer, and only its height is laid out.
+
 ## Alternatives Considered
 
 - **The controls of the system.** They look right at once, but a mount costs what the benchmarks
@@ -52,8 +60,8 @@ toasts use it, and take no space where they are written.
 `components` in the examples has them all on both phones and macOS, in light and dark. The look is
 the same on every platform, which some apps will not want.
 
-A component that is not used is not in the binary. `libmail.so`, which uses none, grew by 6,904 bytes
-with the crate and with the overlays, tabs and repeated animations that came for it.
+A component that is not used is not in the binary. `libmail.so`, which uses none, grew by 6,904
+bytes with the crate and with the overlays, tabs and repeated animations that came for it.
 
 An option of an element cannot be mixed with those of a component, as in `button(..).width(80.0)`:
 it takes `Element::from(button(..)).width(80.0)`, or a parent.

@@ -318,6 +318,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | close the gap that a row leaves                     | `animate_layout`, `Transition::height_fraction`      | `notes`        |
 | close a menu when something else is pressed         | `on_press_outside`                                   |                |
 | open a sheet, half or whole, over a list            | `sheet`, `stops`, `on_inner_drag`                    | `components`   |
+| give a sheet another look, as that of iOS 26        | `SheetLook`, `material`                              | `components`   |
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |

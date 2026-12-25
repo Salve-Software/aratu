@@ -1,22 +1,26 @@
 //! A sheet that comes up from the bottom of the window.
 
+pub(crate) mod look;
 mod rise;
+mod shape;
 #[cfg(test)]
 mod tests;
 
 use std::rc::Rc;
 
 use aratu_ui::{
-    Corners, Element, Insets, Justify, PanAxis, Rgba, Shadow, Signal, column, memo, on_back,
-    overlay, provide_safe_area, row, window_safe_area,
+    Corners, Element, Insets, IntoProp, Justify, Material, PanAxis, Rgba, Signal, column, memo,
+    on_back, overlay, provide_safe_area, row, window_safe_area,
 };
 
 use crate::theme;
-use rise::{Rise, whole_height};
+use look::SheetLook;
+use rise::{MAX_WIDTH, Rise};
 
-const MAX_WIDTH: f32 = 560.0;
 pub(crate) const SCRIM: Rgba = Rgba::rgb(0, 0, 0);
 pub(crate) const SCRIM_OPACITY: f32 = 0.45;
+
+type Read<T> = Rc<dyn Fn() -> T>;
 
 /// A sheet that is being described. It becomes an element when it is given to a parent.
 #[must_use]
@@ -27,6 +31,14 @@ pub struct Sheet {
     is_padded: bool,
     stops: Rc<[f32]>,
     stop: Option<Signal<usize>>,
+    dress: Dress,
+}
+
+#[derive(Clone)]
+struct Dress {
+    look: SheetLook,
+    background: Read<Rgba>,
+    material: Option<Read<Material>>,
 }
 
 /// Content in a sheet over the app, while `is_open` is true. A drag, a tap outside and going back
@@ -39,6 +51,11 @@ pub fn sheet(is_open: Signal<bool>, content: impl Fn() -> Element + 'static) -> 
         is_padded: true,
         stops: Rc::new([]),
         stop: None,
+        dress: Dress {
+            look: SheetLook::default(),
+            background: Rc::new(theme::surface),
+            material: None,
+        },
     }
 }
 
@@ -72,6 +89,24 @@ impl Sheet {
         self.stop = Some(stop);
         self
     }
+
+    pub fn look(mut self, look: SheetLook) -> Self {
+        self.dress.look = look;
+        self
+    }
+
+    /// Sets its color, which is that of the surfaces of the theme if this is not called.
+    pub fn background<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        self.dress.background = color.into_reader().into();
+        self
+    }
+
+    /// Shows a material of the system behind it. Its color comes over that at its whole height, and
+    /// is what shows where the system has no material.
+    pub fn material<Kind>(mut self, material: impl IntoProp<Material, Kind>) -> Self {
+        self.dress.material = Some(material.into_reader().into());
+        self
+    }
 }
 
 impl From<Sheet> for Element {
@@ -84,12 +119,15 @@ impl From<Sheet> for Element {
             is_padded,
             stops,
             stop,
+            dress,
         } = sheet;
-        let rise = Rc::new(Rise::new(is_open, is_dismissible, stops, stop));
+        let rise = Rc::new(Rise::new(is_open, is_dismissible, stops, stop, dress.look));
         rise.follow_signals();
         let hidden = rise.hidden;
         let is_mounted = memo(move || is_open.get() || hidden.get() < 1.0);
-        overlay(is_mounted, move || open_sheet(&rise, is_padded, &*content))
+        overlay(is_mounted, move || {
+            open_sheet(&rise, &dress, is_padded, &*content)
+        })
     }
 }
 
@@ -97,26 +135,59 @@ fn covered() -> Insets {
     Insets::bottom(window_safe_area().bottom)
 }
 
-fn open_sheet(rise: &Rc<Rise>, is_padded: bool, content: &dyn Fn() -> Element) -> Element {
+impl Rise {
+    fn wholeness(&self) -> f32 {
+        self.shape().wholeness(self.height())
+    }
+
+    // At its whole height the corners at the bottom are out of the window.
+    fn sunken(&self, look: &SheetLook) -> f32 {
+        let has_corners = look.margin > 0.0 && !self.stops.is_empty();
+        if has_corners {
+            look.radius * self.wholeness()
+        } else {
+            0.0
+        }
+    }
+
+    // It gets smaller about its middle, and its top has to be where it is held.
+    fn lowered(&self, look: &SheetLook) -> f32 {
+        let (shape, height) = (self.shape(), self.height());
+        let margin = look.margin * (1.0 - shape.wholeness(height)) * (1.0 - self.hidden.get());
+        height * (1.0 - shape.scale(height)) / 2.0 - margin + self.sunken(look)
+    }
+}
+
+fn open_sheet(
+    rise: &Rc<Rise>,
+    dress: &Dress,
+    is_padded: bool,
+    content: &dyn Fn() -> Element,
+) -> Element {
     let (is_open, is_dismissible, hidden) = (rise.is_open, rise.is_dismissible, rise.hidden);
+    let look = dress.look;
     let dismiss = move || {
         if is_dismissible {
             is_open.set(false);
         }
     };
     on_back(move || is_open.get(), dismiss);
+    let sunken = {
+        let rise = Rc::clone(rise);
+        memo(move || Insets::bottom(rise.sunken(&look)))
+    };
     provide_safe_area(move || {
         if is_padded {
             Insets::default()
         } else {
-            covered()
+            covered() + sunken.get()
         }
     });
     let scrim = row()
         .absolute()
         .inset(0.0)
-        .background(SCRIM)
-        .opacity(move || (1.0 - hidden.get()).clamp(0.0, 1.0) * SCRIM_OPACITY)
+        .background(look.scrim)
+        .opacity(move || (1.0 - hidden.get()).clamp(0.0, 1.0))
         .on_tap(dismiss)
         .accessibility_hidden();
     let has_stops = !rise.stops.is_empty();
@@ -130,48 +201,84 @@ fn open_sheet(rise: &Rc<Rise>, is_padded: bool, content: &dyn Fn() -> Element) -
     if has_stops {
         content = content.flex(1.0);
     }
-    let (dragged, inside) = (Rc::clone(rise), Rc::clone(rise));
-    let mut panel = column()
+    let inside = column()
         .flex(1.0)
-        .max_width(MAX_WIDTH)
-        .max_height(whole_height)
-        .radius(24.0)
-        .corners(Corners::TOP)
-        .background(theme::surface)
-        .shadow(Shadow {
-            color: Rgba::new(0, 0, 0, 50),
-            blur: 28.0,
-            offset: [0.0, -2.0],
-            spread: 0.0,
-        })
         .padding_edges(move || {
             if is_padded {
-                Insets::horizontal(20.0) + Insets::bottom(20.0) + covered()
+                Insets::horizontal(20.0) + Insets::bottom(20.0) + covered() + sunken.get()
             } else {
                 Insets::default()
             }
         })
-        .measure(rise.panel)
-        .slide(move || [0.0, hidden.get()])
-        .on_pan(PanAxis::Vertical, move |pan| dragged.pan(pan))
-        .on_inner_drag(move |drag| inside.take_inner_drag(drag))
-        .child(grip)
+        .children(look.has_handle.then_some(grip))
         .child(content);
-    if has_stops {
-        let rise = Rc::clone(rise);
-        panel = panel.height(move || rise.height());
-    }
     let place = row()
         .absolute()
         .left(0.0)
         .right(0.0)
         .bottom(0.0)
         .justify(Justify::Center)
-        .child(panel);
+        .child(panel(rise, dress, inside));
     column()
         .absolute()
         .inset(0.0)
         .accessibility_modal()
         .child(scrim)
         .child(place)
+}
+
+fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
+    let look = dress.look;
+    let rise = || Rc::clone(rise);
+    let corners = if look.margin > 0.0 {
+        Corners::ALL
+    } else {
+        Corners::TOP
+    };
+    if look.margin > 0.0 {
+        inside = inside.radius(look.radius).corners(corners).clip();
+    }
+    let color = Rc::clone(&dress.background);
+    let mut panel = column();
+    if let Some(material) = &dress.material {
+        let (material, color, rise) = (Rc::clone(material), Rc::clone(&color), rise());
+        panel = panel.material(move || material());
+        inside = inside.background(move || {
+            let color = color();
+            let opacity = f32::from(color.0[3]) / 255.0;
+            color.with_opacity(opacity * rise.wholeness())
+        });
+    }
+    let (sized, limited, lowered) = (rise(), rise(), rise());
+    let (scaled, dragged, dragged_inside) = (rise(), rise(), rise());
+    let panel = panel
+        .flex(1.0)
+        .max_width(MAX_WIDTH)
+        .max_height(move || limited.whole_height() + limited.sunken(&look))
+        .radius(look.radius)
+        .corners(corners)
+        .background(move || color())
+        .measure(sized.panel)
+        .slide({
+            let hidden = sized.hidden;
+            move || [0.0, hidden.get()]
+        })
+        .on_pan(PanAxis::Vertical, move |pan| dragged.pan(pan))
+        .on_inner_drag(move |drag| dragged_inside.take_inner_drag(drag))
+        .child(inside);
+    let panel = match look.shadow {
+        Some(shadow) => panel.shadow(shadow),
+        None => panel,
+    };
+    let panel = if look.margin > 0.0 {
+        panel
+            .offset(move || [0.0, lowered.lowered(&look)])
+            .scale(move || scaled.shape().scale(scaled.height()))
+    } else {
+        panel
+    };
+    if sized.stops.is_empty() {
+        return panel;
+    }
+    panel.height(move || sized.height() + sized.sunken(&look))
 }

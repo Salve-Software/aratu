@@ -260,3 +260,151 @@ fn a_list_goes_on_to_the_edges_that_a_sheet_leaves_to_it() {
         assert!(is_near(last, bottom), "{last}");
     }
 }
+
+fn floating(stops: &'static [f32]) -> (Headless, Signal<usize>) {
+    let stop = signal(0);
+    let app = Headless::new(400.0, 800.0, 1.0, move || {
+        let content = || {
+            let first = row().height(40.0).accessibility_label("First");
+            let line = |_: Signal<usize>| row();
+            let lines = list(100, 40.0, line).flex(1.0);
+            let last = row().height(20.0).accessibility_label("Last");
+            column().child(first).child(lines).child(last)
+        };
+        let sheet = sheet(signal(true), content).edge_to_edge();
+        let sheet = sheet.stops(stops).at_stop(stop);
+        column().fill().child(sheet.look(SheetLook::FLOATING))
+    });
+    (app, stop)
+}
+
+fn ends(app: &Headless) -> [[f32; 2]; 2] {
+    let frame = |label| app.find(label).expect("a line").frame;
+    let ([left, top, width, _], [_, low, _, height]) = (frame("First"), frame("Last"));
+    [[left, left + width], [top, low + height]]
+}
+
+#[test]
+fn a_floating_sheet_is_smaller_below_its_whole_height_and_goes_to_the_edges_there() {
+    let (mut app, stop) = floating(&[0.5, 1.0]);
+    app.settle();
+    let [[left, right], [top, bottom]] = ends(&app);
+    assert!(
+        is_near(left, 8.0) && is_near(right, 392.0),
+        "{left} {right}"
+    );
+    let height = 400.0 * 384.0 / 400.0;
+    assert!(
+        is_near(bottom, 792.0) && is_near(top, 792.0 - height),
+        "{top} {bottom}"
+    );
+
+    stop.set(1);
+    app.settle();
+    let [[left, right], [top, _]] = ends(&app);
+    assert_eq!([left, right, top], [0.0, 400.0, 0.0]);
+}
+
+// Drags the sheet by its first line, or by the list in it, and tells its top at each place.
+fn follow(stop: usize, below_top: f32, places: &[f32]) {
+    let (mut app, stops) = floating(&[0.5, 1.0]);
+    stops.set(stop);
+    app.settle();
+    let [_, [top, _]] = ends(&app);
+    let slop = 10.0_f32.copysign(places[0]);
+    app.press([200.0, top + below_top]);
+    app.move_finger([200.0, top + below_top + slop], 0.02);
+    for by in places {
+        app.move_finger([200.0, top + below_top + slop + by], 0.1);
+        let [[left, right], [now, _]] = ends(&app);
+        let expected = (top + by).max(0.0);
+        assert!(is_near(now, expected), "{now} for {expected}, from {stop}");
+        assert!(is_near(left + right, 400.0) && (-0.1..8.1).contains(&left));
+    }
+    app.lift();
+}
+
+#[test]
+fn the_top_of_a_floating_sheet_stays_under_the_finger_all_the_way() {
+    follow(0, 20.0, &[-40.0, -120.0, -200.0, -380.0, 30.0, 250.0]);
+    follow(1, 20.0, &[40.0, 150.0, 400.0, 10.0, 600.0]);
+    follow(0, 200.0, &[-40.0, -120.0, -200.0, -380.0]);
+    follow(1, 200.0, &[40.0, 150.0, 400.0, 500.0]);
+}
+
+#[test]
+fn a_floating_sheet_that_closes_leaves_nothing_in_the_window() {
+    let is_open = signal(true);
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let content = || row().height(100.0).accessibility_label("Content");
+        let sheet = sheet(is_open, content).look(SheetLook::FLOATING);
+        column().fill().child(sheet)
+    });
+    app.settle();
+    let [_, _, _, height] = app.find("Content").expect("the content").frame;
+    assert!(is_near(height, 96.0), "{height}");
+    is_open.set(false);
+    let mut lowest = 0.0_f32;
+    while let Some(content) = app.find("Content") {
+        lowest = lowest.max(content.frame[1]);
+        app.advance(1.0 / 120.0);
+    }
+    assert!(lowest > 795.0, "{lowest}");
+}
+
+#[test]
+fn a_sheet_has_the_color_and_the_scrim_it_is_given() {
+    let color = signal(Rgba::rgb(10, 20, 30));
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let content = || row().height(100.0);
+        let look = SheetLook {
+            scrim: Rgba::new(1, 2, 3, 70),
+            ..SheetLook::default()
+        };
+        let sheet = sheet(signal(true), content).look(look).background(color);
+        column().fill().child(sheet)
+    });
+    let shown = |app: &mut Headless| {
+        app.settle();
+        let layers = app.scene().layers().iter();
+        let fills = layers.flat_map(|layer| layer.quads.styles().iter().map(|quad| quad.fill));
+        fills.collect::<Vec<_>>()
+    };
+    let fills = shown(&mut app);
+    assert!(fills.contains(&Rgba::rgb(10, 20, 30)) && fills.contains(&Rgba::new(1, 2, 3, 70)));
+    color.set(Rgba::rgb(40, 50, 60));
+    assert!(shown(&mut app).contains(&Rgba::rgb(40, 50, 60)));
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_sheet_of_glass_gets_its_color_at_its_whole_height() {
+    let stop = signal(0);
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let sheet = sheet(signal(true), || row().fill()).stops([0.5, 1.0]);
+        let sheet = sheet.look(SheetLook::FLOATING).at_stop(stop);
+        let sheet = sheet
+            .background(Rgba::rgb(10, 20, 30))
+            .material(Material::GLASS);
+        column().fill().child(sheet)
+    });
+    let opacity = |app: &mut Headless| {
+        app.settle();
+        let layers = app.scene().layers();
+        assert_eq!(
+            layers
+                .iter()
+                .filter(|layer| layer.native_view().is_some())
+                .count(),
+            1
+        );
+        let fills = layers
+            .iter()
+            .flat_map(|layer| layer.quads.styles().iter().map(|quad| quad.fill.0));
+        let own = fills.filter(|[red, green, blue, _]| [*red, *green, *blue] == [10, 20, 30]);
+        own.map(|[.., alpha]| alpha).max()
+    };
+    assert_eq!(opacity(&mut app), Some(0));
+    stop.set(1);
+    assert_eq!(opacity(&mut app), Some(255));
+}
