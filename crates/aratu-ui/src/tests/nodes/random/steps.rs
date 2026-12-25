@@ -7,7 +7,7 @@ use std::rc::Rc;
 use aratu_layout::{Align, Length};
 use aratu_scene::Rect;
 
-use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, notch};
+use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
 use crate::{Element, Node, Rgba, Signal, Template, column, show, signal};
 
 #[derive(Clone, Debug)]
@@ -25,15 +25,26 @@ pub(super) enum Step {
     Describe(u32, Kind, Look, Option<Stance>),
     Open(u32, bool),
     Ask,
+    Pass,
     Draw,
 }
 
-pub(super) struct Random(pub(super) u32);
+pub(super) struct Random {
+    state: u32,
+    has_springs: bool,
+}
 
 impl Random {
+    pub(super) fn new(seed: u32) -> Self {
+        Self {
+            state: seed,
+            has_springs: seed % 2 == 1,
+        }
+    }
+
     pub(super) fn below(&mut self, limit: usize) -> usize {
-        self.0 = self.0.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-        (self.0 >> 16) as usize % limit
+        self.state = self.state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (self.state >> 16) as usize % limit
     }
 
     fn pick<T: Copy>(&mut self, from: &[T]) -> T {
@@ -76,6 +87,12 @@ impl Random {
             is_cut: self.below(6) == 0,
             is_tapped: self.below(8) == 0,
             is_loud: self.below(4) == 0,
+            spring: match self.below(10) {
+                0 | 1 if self.has_springs => Some(Way::Own),
+                2 if self.has_springs => Some(Way::Shared(0)),
+                3 if self.has_springs => Some(Way::Shared(1)),
+                _ => None,
+            },
         }
     }
 
@@ -176,7 +193,8 @@ impl Random {
                 steps.push(step);
             }
             steps.extend((self.below(3) == 0).then_some(Step::Ask));
-            steps.push(Step::Draw);
+            let is_soon = self.below(3) == 0;
+            steps.push(if is_soon { Step::Pass } else { Step::Draw });
         }
         steps
     }
@@ -223,7 +241,7 @@ impl Plan {
                 self.insert(taken, *into, *at)
             }
             Step::TakeOut(id) => self.take(*id).is_some(),
-            Step::Ask | Step::Draw => true,
+            Step::Ask | Step::Pass | Step::Draw => true,
             Step::Pose(id, _)
             | Step::Write(id, _)
             | Step::Fill(id, _)
@@ -413,7 +431,7 @@ impl Live {
                 self.gates[id].is_open.set(*is_open);
                 self.awaits_content = true;
             }
-            Step::Draw => self.turn.update(|turn| *turn += 1),
+            Step::Pass | Step::Draw => self.turn.update(|turn| *turn += 1),
             Step::Ask => {}
         }
         for (id, gate) in &self.gates {

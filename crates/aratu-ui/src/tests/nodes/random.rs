@@ -16,7 +16,7 @@ use super::super::{marks, topmost};
 use super::{VIEW, flush};
 use crate::host::memory::nodes_in_use;
 use crate::host::testing;
-use crate::{Node, element_ref, mount};
+use crate::{Node, animation, element_ref, mount};
 
 type Marks = Vec<[i64; 11]>;
 
@@ -120,6 +120,7 @@ fn root_of(random: &mut Random) -> Plan {
 }
 
 fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, String> {
+    animation::reset();
     let (mut plan, mut scene) = (root.clone(), Scene::new());
     let shown = element_ref();
     let element = plan.alone().reference(shown);
@@ -130,8 +131,8 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
         live.follow(step, &mut plan);
         let awaits_content = live.awaits_content;
         match step {
-            Step::Ask if !awaits_content => told = live.frames(),
-            Step::Draw => {}
+            Step::Ask if !awaits_content && !plan.springs() => told = live.frames(),
+            Step::Pass | Step::Draw => {}
             _ => {
                 told.clear();
                 continue;
@@ -142,6 +143,16 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
         }
         live.awaits_content = false;
         flush(&mut scene);
+        let mut has_passed = false;
+        while animation::needs_frames() && !has_passed {
+            has_passed = matches!(step, Step::Pass);
+            animation::advance(if has_passed { 0.05 } else { 30.0 });
+            flush(&mut scene);
+        }
+        if animation::needs_frames() {
+            told.clear();
+            continue;
+        }
         let id_of = |node: Node| live.nodes.iter().find(|(_, other)| **other == node);
         let name = |node: Node| id_of(node).map_or("?".into(), |(id, _)| id.to_string());
         let there =
@@ -220,7 +231,7 @@ fn a_tree_changed_by_hand_looks_as_one_described_at_once() {
     let count = from_env("SEEDS").unwrap_or(60);
     let (reference, mut ordered) = (Reference::new(), 0);
     for seed in first..first + count {
-        let mut random = Random(seed);
+        let mut random = Random::new(seed);
         let root = root_of(&mut random);
         let story = random.story(root.clone(), 30);
         let told = AssertUnwindSafe(|| follow(&root, &story, &reference));

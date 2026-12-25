@@ -98,12 +98,18 @@ fn shown(scene: &Scene) -> Vec<[i64; 11]> {
 
 // Without what scrolls and is turned: its clip is the box around it, and what is out of sight of the
 // element but not of that box may be drawn or not. A picture of a canvas may be larger than its ink.
+// The window is no clip, for what is out of it may be drawn or not too.
 fn marks(scene: &Scene, has_pictures: bool) -> (Vec<[i64; 11]>, Vec<[i64; 4]>) {
     let (mut marks, mut parts) = (Vec::new(), Vec::new());
+    let (width, height, _) = crate::host::testing::view();
+    let window = Rect::new(0.0, 0.0, width, height);
+    let is_cut = |clip: &Clip| clip.is_round() || clip.rect.union(window) != clip.rect;
     for id in scene.order() {
         let layer = &scene[*id];
         let place = layer.placement();
-        let is_cut_loosely = place.clip.is_some() && place.transform.matrix[1] != 0.0;
+        let own_clip = place.clip.filter(is_cut);
+        let own_clip = own_clip.map(|clip| clip.within(&Clip::from(window)));
+        let is_cut_loosely = own_clip.is_some() && place.transform.matrix[1] != 0.0;
         let mut mark = |rect: Rect, kind: i64, style: [f32; 4]| {
             if rect.w <= 0.0 || rect.h <= 0.0 || place.opacity <= 0.0 {
                 return;
@@ -112,21 +118,19 @@ fn marks(scene: &Scene, has_pictures: bool) -> (Vec<[i64; 11]>, Vec<[i64; 4]>) {
             let own = rect.at(rect.x + x, rect.y + y);
             let there = place.transform.bounds(own);
             let nowhere_cut = Clip::from(Rect::new(-1e6, -1e6, 2e6, 2e6));
-            let whole = place.clip.unwrap_or(nowhere_cut);
+            let whole = own_clip.unwrap_or(nowhere_cut);
             let clip = whole.rect;
             let in_sight = place.transform.bounds_before(clip);
             let is_seen = in_sight.is_some_and(|sight| sight.intersection(own).is_some());
-            let Some(part) = clip
-                .intersection(there)
-                .filter(|_| is_seen && !is_cut_loosely)
-            else {
+            let part = (window.intersection(there)).and_then(|there| there.intersection(clip));
+            let Some(part) = part.filter(|_| is_seen && !is_cut_loosely) else {
                 return;
             };
             let round = |value: f32| (f64::from(value) * 32.0).round() as i64;
             let [a, b, c, d] = style.map(round);
             let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
             let round_corners = whole.round_corners();
-            let sides = round_corners.flat_map(|it| [it.center[0], it.center[1], it.radius]);
+            let sides = round_corners.flat_map(|it| [f32::from(it.corner.bits()), it.radius]);
             let sides = [clip.x, clip.y, clip.w, clip.h].into_iter().chain(sides);
             let cut = sides.fold(0_i64, |sum, side| {
                 sum.wrapping_mul(1_000_003).wrapping_add(round(side))

@@ -7,8 +7,8 @@ use aratu_layout::{Align, Length, Side};
 use aratu_scene::{Image, Rect};
 
 use crate::{
-    Corners, Element, Gradient, ImageSource, Insets, NativeView, Rgba, Shadow, column, image, list,
-    native, row, scroll, show, signal, text, text_input,
+    Corners, Element, Gradient, ImageSource, Insets, NativeView, Rgba, Shadow, Spring, column,
+    image, list, native, row, scroll, show, signal, text, text_input,
 };
 
 pub(super) const COLORS: [Rgba; 5] = [
@@ -58,6 +58,14 @@ pub(super) struct Look {
     pub(super) is_cut: bool,
     pub(super) is_tapped: bool,
     pub(super) is_loud: bool,
+    pub(super) spring: Option<Way>,
+}
+
+// What springs to where it goes: from its place before, or from that of another with its key.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Way {
+    Own,
+    Shared(u8),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -87,6 +95,9 @@ impl fmt::Debug for Look {
         write!(to, " {:?} at {:?}", self.align, self.place)?;
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
         write!(to, " round {}", self.radius)?;
+        if let Some(way) = self.spring {
+            write!(to, " springs {way:?}")?;
+        }
         let marks = [
             (self.is_reversed, " reversed"),
             (self.is_raised, " raised"),
@@ -233,6 +244,7 @@ impl Plan {
             is_cut,
             is_tapped,
             is_loud,
+            spring,
             ..
         } = self.look;
         let mut element = self.look.lay_out(bare);
@@ -271,6 +283,11 @@ impl Plan {
             element = element.font_size(21.0).max_lines(1);
         }
         let element = element.radius(radius);
+        let element = match spring {
+            Some(Way::Own) => element.animate_layout(Spring::default()),
+            Some(Way::Shared(key)) => element.shared_element(move || key, Spring::default()),
+            None => element,
+        };
         match self.stance {
             Some(stance) => stance.hold(element),
             None => element,
@@ -294,7 +311,14 @@ impl Plan {
     pub(super) fn may_be_copied(&self) -> bool {
         let kinds = [Kind::Row, Kind::Column, Kind::Picture, Kind::Text];
         let mut all = self.all().into_iter();
-        all.all(|it| kinds.contains(&it.kind) && !it.look.is_tapped)
+        all.all(|it| {
+            let is_shared = matches!(it.look.spring, Some(Way::Shared(_)));
+            kinds.contains(&it.kind) && !it.look.is_tapped && !is_shared
+        })
+    }
+
+    pub(super) fn springs(&self) -> bool {
+        self.all().iter().any(|it| it.look.spring.is_some())
     }
 
     pub(super) fn all(&self) -> Vec<&Self> {
