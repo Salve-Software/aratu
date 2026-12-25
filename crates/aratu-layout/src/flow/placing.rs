@@ -327,7 +327,7 @@ impl<C: Measure> Flow<'_, C> {
 
     pub(super) fn collapse(&mut self, node: usize) {
         let it = &mut self.nodes[node];
-        if it.fresh && it.answers.is_empty() {
+        if it.has_nothing_to_forget() {
             return;
         }
         (it.fresh, it.unplaced, it.looks) = (true, true, false);

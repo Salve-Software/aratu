@@ -5,7 +5,7 @@ mod taffy;
 
 use self::taffy::{are_near, both_places, differ};
 use crate::grid::Grid;
-use crate::{AvailableWidth, Measure, Tree};
+use crate::{AvailableWidth, Axis, Length, Measure, Side, Style, Tree};
 use plans::{FEATURES, Grower, NOT_IN_TAFFY, Plan, count, format_plan, nodes, shrink};
 
 const LINE: f32 = 10.0;
@@ -166,6 +166,38 @@ fn a_tree_that_changed_is_laid_out_as_a_new_one() {
             }
         }
     }
+}
+
+// The one that changes was measured for the box around it, which is in a tree apart, and not placed.
+#[test]
+fn a_box_that_was_only_measured_is_measured_again_once_it_changes() {
+    let row = Style::new(Axis::Horizontal);
+    let sized = |width: f32| {
+        let mut style = row;
+        style.set(Side::Width, Length::Points(width));
+        style
+    };
+    let mut tree = Tree::new();
+    let [root, around, inside, group, content, apart] = [0, 1, 2, 3, 4, 5];
+    for node in [root, around, inside, group, apart] {
+        tree.insert(node, row, false);
+    }
+    tree.insert(content, sized(100.0), false);
+    let compute = |tree: &mut Tree| tree.compute(root, [300.0, 400.0], 1.0, &mut ());
+    tree.append(root, around);
+    tree.append(around, inside);
+    compute(&mut tree);
+
+    tree.detach(around);
+    tree.append(apart, around);
+    tree.append(group, content);
+    tree.append(inside, group);
+    compute(&mut tree);
+    tree.restyle(content, sized(20.0));
+    tree.detach(group);
+    tree.append(root, group);
+    compute(&mut tree);
+    assert_eq!(tree.rect(group)[2], 20.0);
 }
 
 #[test]

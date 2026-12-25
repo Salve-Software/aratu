@@ -70,6 +70,11 @@ impl Node {
         unplaced: true,
         queued: false,
     };
+
+    // One may be measured, for the box that it is in, and not placed.
+    pub(crate) fn has_nothing_to_forget(&self) -> bool {
+        self.fresh && self.answers.is_empty()
+    }
 }
 
 /// A tree of nodes in columns, indexed by the caller's slots.
@@ -299,7 +304,7 @@ impl Tree {
     /// Marks the content of a node as changed.
     pub fn mark_dirty(&mut self, node: usize) {
         let it = &mut self.nodes[node];
-        if !(it.fresh || it.queued) {
+        if !(it.queued || it.has_nothing_to_forget()) {
             it.queued = true;
             self.changed.push(node as u32);
         }
@@ -381,7 +386,7 @@ impl Tree {
                 continue;
             }
             let above = &mut flow.nodes[parent as usize];
-            if !(above.fresh || above.queued) {
+            if !(above.queued || above.has_nothing_to_forget()) {
                 above.queued = true;
                 climbing.push((depth - 1, parent));
             }
