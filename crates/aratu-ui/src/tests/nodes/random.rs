@@ -12,7 +12,7 @@ use aratu_scene::{Rect, Scene};
 
 use self::plan::{Kind, Look, Plan, Stance};
 use self::steps::{Live, Random, Step};
-use super::super::marks::{Look as Mark, marks, topmost};
+use super::super::marks::{Look as Mark, marks, topmost, torn_mask};
 use super::super::seeds;
 use super::{VIEW, flush};
 use crate::host::memory::nodes_in_use;
@@ -111,6 +111,7 @@ fn root_of(random: &mut Random) -> Plan {
         look,
         stance: None,
         is_open: true,
+        mask: None,
         children: Vec::new(),
     }
 }
@@ -172,6 +173,9 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
         compare("marks", &here, &anew).map_err(beside)?;
         if let Some([inner, outer]) = testing::sunken_box(&scene).map(|pair| pair.map(name)) {
             return Err(there(format!("{inner} is under {outer}")));
+        }
+        if let Some(base) = torn_mask(&scene) {
+            return Err(there(format!("the mask of {base:?} is torn")));
         }
         if let Some(layer) = testing::layer_out_of_its_scroll_view(&scene) {
             return Err(there(format!("{layer:?} is out of its scroll view")));

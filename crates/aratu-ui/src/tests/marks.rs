@@ -1,6 +1,6 @@
 //! What a scene shows, as numbers that are the same for two that look alike.
 
-use aratu_scene::{Atlas, Clip, Corners, QuadKind, Rect, RoundCorner, Scene};
+use aratu_scene::{Atlas, Clip, Corners, LayerId, QuadKind, Rect, RoundCorner, Scene};
 
 pub(super) type Look = [i64; 11];
 
@@ -8,6 +8,7 @@ pub(super) type Look = [i64; 11];
 pub(super) struct Mark {
     pub(super) look: Look,
     pub(super) part: [i64; 4],
+    innermost_shape: i64,
 }
 
 pub(super) fn shown(scene: &Scene) -> Vec<Look> {
@@ -47,6 +48,41 @@ fn is_round_in(window: Rect, round: &RoundCorner) -> bool {
     is_within(x, window.w) && is_within(y, window.h)
 }
 
+fn masks_around(scene: &Scene, layer: LayerId, window: Rect) -> [i64; 2] {
+    let (masking, mut part) = (scene.masking(layer), None);
+    let (mut masks, mut innermost_shape) = (0, 0);
+    while let Some(next) = masking.next_inside(part, |base| scene.masking(base)) {
+        let clip = scene[next.base].clip().map(|clip| clip.rect);
+        let seen = clip.and_then(|clip| clip.intersection(window));
+        let Rect { x, y, w, h } = seen.unwrap_or_default();
+        masks = [x, y, w, h].map(round).into_iter().fold(masks, folded);
+        masks = folded(masks, 1 + i64::from(next.is_shape));
+        if next.is_shape {
+            innermost_shape = masks;
+        }
+        part = Some(next);
+    }
+    [masks, innermost_shape]
+}
+
+pub(super) fn torn_mask(scene: &Scene) -> Option<LayerId> {
+    let (mut open, mut closed) = (Vec::new(), Vec::new());
+    for layer in scene.order() {
+        let (masking, mut part, mut around) = (scene.masking(*layer), None, Vec::new());
+        while let Some(next) = masking.next_inside(part, |base| scene.masking(base)) {
+            around.push(next.base);
+            part = Some(next);
+        }
+        let is_torn = |base: &&LayerId| closed.contains(*base) || !scene.order().contains(base);
+        if let Some(torn) = around.iter().find(is_torn) {
+            return Some(*torn);
+        }
+        closed.extend(open.into_iter().filter(|base| !around.contains(base)));
+        open = around;
+    }
+    None
+}
+
 // Without what scrolls and is turned: its clip is the box around it, and what is out of sight of the
 // element but not of that box may be drawn or not. A picture of a canvas may be larger than its ink.
 // The window is no clip, for what is out of it may be drawn or not too.
@@ -61,6 +97,7 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
         let own_clip = place.clip.filter(is_cut);
         let own_clip = own_clip.map(|clip| clip.within(&Clip::from(window)));
         let is_cut_loosely = own_clip.is_some() && place.transform.matrix[1] != 0.0;
+        let [masks, innermost_shape] = masks_around(scene, *id, window);
         let mut mark = |rect: Rect, kind: i64, style: [f32; 4]| {
             if rect.w <= 0.0 || rect.h <= 0.0 || place.opacity <= 0.0 {
                 return;
@@ -82,10 +119,11 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
             let round_corners = whole.round_corners().filter(|it| is_round_in(window, it));
             let sides = round_corners.flat_map(|it| [f32::from(it.corner.bits()), it.radius]);
             let sides = [clip.x, clip.y, clip.w, clip.h].into_iter().chain(sides);
-            let cut = sides.map(round).fold(0, folded);
+            let cut = sides.map(round).fold(masks, folded);
             marks.push(Mark {
                 look: [kind, x, y, w, h, a, b, c, d, round(place.opacity), cut],
                 part: [part.x, part.y, part.w, part.h].map(round),
+                innermost_shape,
             });
         };
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
@@ -116,20 +154,26 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
 }
 
 pub(super) fn topmost(marks: &[Mark]) -> Vec<Look> {
-    let at = |[x, y]: [i64; 2]| {
+    let mut shapes: Vec<_> = marks.iter().map(|mark| mark.innermost_shape).collect();
+    shapes.sort_unstable();
+    shapes.dedup();
+    let at = |[x, y]: [i64; 2], shape: i64| {
         let is_on_top = |mark: &&Mark| {
             let ([kind, .., fill, _, _, _, _, _], [left, top, w, h]) = (mark.look, mark.part);
             let holds = (left..left + w).contains(&x) && (top..top + h).contains(&y);
-            holds && (kind != 0 || fill != 0)
+            mark.innermost_shape == shape && holds && (kind != 0 || fill != 0)
         };
         let [kind, _, _, _, _, fill, look, corners, ..] = marks.iter().rfind(is_on_top)?.look;
         let is_letter = kind == 1;
         let look = if is_letter { 0 } else { look };
-        Some([100 + kind, x, y, fill, look, corners, 0, 0, 0, 0, 0])
+        Some([100 + kind, x, y, fill, look, corners, shape, 0, 0, 0, 0])
     };
     let down = (0..40).map(|row| 340 * row + 100);
     let points = down.flat_map(|y| (0..26).map(move |column| [320 * column + 100, y]));
-    points.filter_map(at).collect()
+    let points = points.flat_map(|point| shapes.iter().map(move |shape| (point, *shape)));
+    points
+        .filter_map(|(point, shape)| at(point, shape))
+        .collect()
 }
 
 fn ink(atlas: &Atlas, region: [u16; 4]) -> u16 {

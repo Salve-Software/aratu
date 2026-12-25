@@ -16,6 +16,8 @@ pub(super) enum Step {
     Put { child: Plan, into: u32, at: usize },
     Move { child: u32, into: u32, at: usize },
     TakeOut(u32),
+    Mask(u32, Option<Plan>),
+    MaskWith { mask: u32, of: u32 },
     Pose(u32, Stance),
     Write(u32, [usize; 2]),
     Fill(u32, Option<usize>),
@@ -136,12 +138,14 @@ impl Random {
         } else {
             self.below(4)
         };
+        let is_masked = depth > 0 && kind.takes_a_mask() && self.below(10) == 0;
         Plan {
             id,
             kind,
             look: self.look(),
             stance: (self.below(8) == 0).then(|| self.stance()),
             is_open: self.below(3) > 0,
+            mask: is_masked.then(|| Box::new(self.plan(next, depth - 1))),
             children: (0..count).map(|_| self.plan(next, depth - 1)).collect(),
         }
     }
@@ -161,7 +165,7 @@ impl Random {
             return Step::Open(self.pick(&gates), self.below(2) == 0);
         }
         let it = every[self.below(every.len())];
-        let (id, new, what) = (it.id, self.look(), self.below(20));
+        let (id, new, what) = (it.id, self.look(), self.below(22));
         match what {
             0 | 1 => {
                 let child = self.plan(next, 2);
@@ -177,6 +181,21 @@ impl Random {
                 Step::Move { child, into, at }
             }
             5 | 6 if id > 0 => Step::Pose(id, self.stance()),
+            20 if it.kind.takes_a_mask() => {
+                let is_masked = it.mask.is_none() || self.below(2) == 0;
+                Step::Mask(id, is_masked.then(|| self.plan(next, 1)))
+            }
+            21 if id > 0 => {
+                let mut rest = all.clone();
+                rest.take(id);
+                let others = rest.all().into_iter();
+                let others: Vec<u32> = others
+                    .filter(|it| it.kind.takes_a_mask())
+                    .map(|it| it.id)
+                    .collect();
+                let (mask, of) = (id, self.pick(&others));
+                Step::MaskWith { mask, of }
+            }
             7 | 8 if it.kind == Kind::Text => Step::Write(id, [new.words, new.ink]),
             7 | 8 if it.kind == Kind::Picture => Step::Tint(id, new.tint),
             9 | 10 => Step::Fill(id, new.background),
@@ -263,9 +282,22 @@ impl Plan {
                 self.take(*child);
                 self.insert(taken, *into, *at)
             }
+            Step::MaskWith { mask, of } => {
+                let Some(taken) = self.with_id(*mask).cloned() else {
+                    return false;
+                };
+                if taken.ids().contains(of) || self.with_id(*of).is_none() {
+                    return false;
+                }
+                self.take(*mask);
+                let masked = self.with_id(*of).expect("it is not in what was taken");
+                masked.mask = Some(Box::new(taken));
+                true
+            }
             Step::TakeOut(id) => self.take(*id).is_some(),
             Step::DrawAhead(_) | Step::Ask | Step::Pass | Step::Draw => true,
-            Step::Pose(id, _)
+            Step::Mask(id, _)
+            | Step::Pose(id, _)
             | Step::Write(id, _)
             | Step::Fill(id, _)
             | Step::Tint(id, _)
@@ -284,6 +316,7 @@ impl Plan {
     fn change(&mut self, step: &Step) {
         let look = &mut self.look;
         match step {
+            Step::Mask(_, new) => self.mask = new.clone().map(Box::new),
             Step::Pose(_, new) => {
                 let is_new = self.stance.is_some() || *new != Stance::AT_REST;
                 self.stance = is_new.then_some(*new);
@@ -358,6 +391,7 @@ impl Live {
         let node = Node::build(|| plan.alone());
         self.nodes.insert(plan.id, node);
         self.awaits_content |= plan.kind == Kind::Region;
+        self.plant_mask(plan, node);
         let children = plan.children.iter();
         let children: Vec<_> = children.map(|child| self.plant(child)).collect();
         if plan.id.is_multiple_of(2) {
@@ -376,6 +410,12 @@ impl Live {
         node
     }
 
+    fn plant_mask(&mut self, plan: &Plan, node: Node) {
+        if let Some(mask) = &plan.mask {
+            node.set_mask(self.plant(mask));
+        }
+    }
+
     fn plant_gate(&mut self, plan: &Plan) -> Node {
         let children = plan.children.iter().map(|child| self.plant(child));
         let gate = Gate {
@@ -387,7 +427,22 @@ impl Live {
         self.gates.insert(plan.id, gate);
         self.nodes.insert(plan.id, node);
         self.awaits_content = true;
+        self.plant_mask(plan, node);
         node
+    }
+
+    fn note_move(&mut self, moved: u32, plan: &mut Plan) {
+        let it = plan.with_id(moved).expect("one that is there");
+        let shows = |it: &&Plan| matches!(it.kind, Kind::Gate | Kind::Region);
+        let was_seen = self.nodes[&moved].frame().is_some();
+        self.awaits_content |= !was_seen && it.all().iter().any(shows);
+    }
+
+    fn remove_what_left(&mut self, plan: &Plan) {
+        let left = plan.ids();
+        self.gates.retain(|id, _| left.contains(id));
+        let gone = self.nodes.extract_if(|id, _| !left.contains(id));
+        gone.for_each(|(_, node)| node.remove());
     }
 
     fn put(&self, into: u32, child: Node, before: Option<u32>) {
@@ -414,18 +469,22 @@ impl Live {
                 self.put(*into, planted, plan.after(child.id));
             }
             Step::Move { child, into, .. } => {
-                let moved = plan.with_id(*child).expect("one that is there");
-                let shows = |it: &&Plan| matches!(it.kind, Kind::Gate | Kind::Region);
-                let was_seen = self.nodes[child].frame().is_some();
-                self.awaits_content |= !was_seen && moved.all().iter().any(shows);
+                self.note_move(*child, plan);
                 self.put(*into, self.nodes[child], plan.after(*child));
             }
             Step::TakeOut(id) => {
                 self.nodes[id].remove();
-                let left = plan.ids();
-                self.gates.retain(|id, _| left.contains(id));
-                let gone = self.nodes.extract_if(|id, _| !left.contains(id));
-                gone.for_each(|(_, node)| node.remove());
+                self.remove_what_left(plan);
+            }
+            Step::Mask(id, mask) => {
+                let mask = mask.as_ref().map(|mask| self.plant(mask));
+                self.nodes[id].set_mask(mask);
+                self.remove_what_left(plan);
+            }
+            Step::MaskWith { mask, of } => {
+                self.note_move(*mask, plan);
+                self.nodes[of].set_mask(self.nodes[mask]);
+                self.remove_what_left(plan);
             }
             Step::Pose(id, new) => {
                 let was = before.all().into_iter().find(|it| it.id == *id);

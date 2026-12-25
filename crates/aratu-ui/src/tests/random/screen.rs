@@ -49,6 +49,7 @@ pub(super) struct Page {
     pub(super) tint: f32,
     pub(super) bars: [f32; 2],
     pub(super) scrolled: [f64; 5],
+    pub(super) has_soft_ends: bool,
 }
 
 impl Page {
@@ -121,7 +122,7 @@ fn item(first: Item, page: Signal<Page>) -> Element {
         mark.transition(aside)
     };
     let hosted = || native(NativeView::default()).size(12.0, 10.0).radius(2.0);
-    row()
+    let line = row()
         .animate_layout(Spring::default())
         .shrink(0.0)
         .height(of(&now, |item| item.height))
@@ -151,7 +152,14 @@ fn item(first: Item, page: Signal<Page>) -> Element {
             move || bubble(first_id),
         ))
         .child(text(of(&now, |item| say(item.words))).font_size(13.0))
-        .child(show(of(&now, |item| item.open), mark))
+        .child(show(of(&now, |item| item.open), mark));
+    if !first_id.is_multiple_of(4) {
+        return line;
+    }
+    let spot = row().height(9.0).opacity(of(&now, |item| item.faded));
+    let late = || row().size(20.0, 30.0).background(COLORS[1]);
+    let spots = column().child(spot.background(of(&now, |item| COLORS[item.color])));
+    line.mask(spots.child(show(of(&now, |item| item.open), late)))
 }
 
 fn sections((count, rows): (usize, usize), position: Signal<f64>) -> Element {
@@ -176,6 +184,17 @@ fn sections((count, rows): (usize, usize), position: Signal<f64>) -> Element {
         .position(position)
 }
 
+fn soft_ends(page: Signal<Page>) -> Element {
+    let fading = Gradient {
+        from: Rgba::BLACK,
+        to: Rgba::TRANSPARENT,
+        radians: 0.0,
+    };
+    let end = column().height(move || 6.0 + page.get().gap * 2.0);
+    let middle = column().grow(1.0).background(COLORS[3]);
+    column().fill().child(middle).child(end.gradient(fading))
+}
+
 fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
     let entry = move |index: usize| page.with(|page| page.entries.get(index).copied().unwrap_or(0));
     let heights = move || {
@@ -190,13 +209,18 @@ fn entries(page: Signal<Page>, position: Signal<f64>) -> Element {
             .transition(Transition::fade().scale(0.8))
             .child(text(move || format!("entry {}", shown())).font_size(10.0))
     };
-    variable_list(heights, row)
+    let list = variable_list(heights, row)
         .keys(entry)
         .kinds(move |index| entry(index) % 3)
         .height(80.0)
         .shrink(0.0)
         .content_insets(move || page.with(Page::insets))
-        .position(position)
+        .position(position);
+    if page.with(|page| page.has_soft_ends) {
+        list.mask(soft_ends(page))
+    } else {
+        list
+    }
 }
 
 fn talk(page: Signal<Page>, position: Signal<f64>, near: [Signal<bool>; 2]) -> Element {

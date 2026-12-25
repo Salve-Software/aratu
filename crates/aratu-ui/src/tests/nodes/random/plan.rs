@@ -94,6 +94,7 @@ pub(super) struct Plan {
     pub(super) look: Look,
     pub(super) stance: Option<Stance>,
     pub(super) is_open: bool,
+    pub(super) mask: Option<Box<Self>>,
     pub(super) children: Vec<Self>,
 }
 
@@ -144,10 +145,14 @@ impl fmt::Debug for Plan {
         if self.kind == Kind::Gate {
             write!(to, " open {}", self.is_open)?;
         }
-        self.children.iter().try_for_each(|child| {
-            let inside = format!("{child:?}").replace('\n', "\n  ");
-            write!(to, "\n  {inside}")
-        })
+        let mut write_inside = |name: &str, inside: &Self| {
+            let inside = format!("{inside:?}").replace('\n', "\n  ");
+            write!(to, "\n  {name}{inside}")
+        };
+        if let Some(mask) = &self.mask {
+            write_inside("mask ", mask)?;
+        }
+        (self.children.iter()).try_for_each(|child| write_inside("", child))
     }
 }
 
@@ -171,6 +176,10 @@ impl Kind {
             self,
             Self::Row | Self::Column | Self::Scroll | Self::Picture
         )
+    }
+
+    pub(super) fn takes_a_mask(self) -> bool {
+        !matches!(self, Self::Text | Self::Field)
     }
 }
 
@@ -352,12 +361,21 @@ impl Plan {
             let add = |all: Element, child: &Self| all.child(child.element());
             children.iter().fold(all, add)
         };
+        let masked = |element: Element| match &self.mask {
+            Some(mask) => element.mask(mask.element()),
+            None => element,
+        };
         if self.kind != Kind::Gate {
-            return fill(self.alone());
+            let is_masked_first = self.id.is_multiple_of(2);
+            return if is_masked_first {
+                fill(masked(self.alone()))
+            } else {
+                masked(fill(self.alone()))
+            };
         }
         let is_open = self.is_open;
         let content = move || fill(column().child(notch(|| COLORS[3])));
-        self.dress(show(move || is_open, content))
+        masked(self.dress(show(move || is_open, content)))
     }
 
     pub(super) fn may_be_copied(&self) -> bool {
@@ -371,7 +389,8 @@ impl Plan {
         let mut all = self.all().into_iter();
         all.all(|it| {
             let is_shared = matches!(it.look.spring, Some(Way::Shared(_)));
-            kinds.contains(&it.kind) && !it.look.is_tapped && !is_shared
+            let is_plain = !it.look.is_tapped && !is_shared && it.mask.is_none();
+            kinds.contains(&it.kind) && is_plain
         })
     }
 
@@ -380,15 +399,22 @@ impl Plan {
     }
 
     pub(super) fn all(&self) -> Vec<&Self> {
-        let inside = self.children.iter().flat_map(Self::all);
-        std::iter::once(self).chain(inside).collect()
+        let inside = self.mask.as_deref().into_iter().chain(&self.children);
+        std::iter::once(self)
+            .chain(inside.flat_map(Self::all))
+            .collect()
+    }
+
+    fn inside(&mut self) -> impl Iterator<Item = &mut Self> {
+        let mask = self.mask.as_deref_mut();
+        mask.into_iter().chain(&mut self.children)
     }
 
     pub(super) fn with_id(&mut self, id: u32) -> Option<&mut Self> {
         if self.id == id {
             return Some(self);
         }
-        self.children.iter_mut().find_map(|child| child.with_id(id))
+        self.inside().find_map(|it| it.with_id(id))
     }
 
     pub(super) fn after(&self, id: u32) -> Option<u32> {
@@ -403,7 +429,9 @@ impl Plan {
         if let Some(at) = at {
             return Some(self.children.remove(at));
         }
-        self.children.iter_mut().find_map(|child| child.take(id))
+        let mask = self.mask.take_if(|mask| mask.id == id);
+        let mask = mask.map(|mask| *mask);
+        mask.or_else(|| self.inside().find_map(|it| it.take(id)))
     }
 
     pub(super) fn ids(&self) -> Vec<u32> {
@@ -412,9 +440,7 @@ impl Plan {
 
     pub(super) fn for_each(&mut self, act: &mut impl FnMut(&mut Self)) {
         act(self);
-        self.children
-            .iter_mut()
-            .for_each(|child| child.for_each(act));
+        self.inside().for_each(|it| it.for_each(act));
     }
 
     fn has_box(&self) -> bool {
@@ -438,6 +464,9 @@ impl Plan {
         if self.stance.is_some_and(|stance| stance.radians != 0.0) {
             return None;
         }
+        if let Some(mask) = &self.mask {
+            mask.extent(frames)?;
+        }
         let mut whole = around(frames[&self.id]);
         let (mut beside, mut floating): (Vec<Rect>, _) = (Vec::new(), Vec::new());
         let is_shut = self.kind == Kind::Gate && !self.is_open;
@@ -460,7 +489,8 @@ impl Plan {
             beside.push(rect);
             whole = whole.union(rect);
         }
-        if self.stance.is_some() || self.kind == Kind::Scroll || self.look.clips {
+        let is_apart = self.stance.is_some() || self.mask.is_some();
+        if is_apart || self.kind == Kind::Scroll || self.look.clips {
             whole = floating.drain(..).fold(whole, Rect::union);
         }
         Some((whole, floating))

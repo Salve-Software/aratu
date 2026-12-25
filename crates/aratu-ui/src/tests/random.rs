@@ -9,7 +9,7 @@ use aratu_shell::{Key, Modifiers};
 
 use self::pad::Painted;
 use self::screen::{Item, Live, Page, say, screen};
-use super::marks::shown;
+use super::marks::{shown, torn_mask};
 use super::seeds;
 use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
 use crate::{Signal, Spring, animation, batch, fling, mount, signal, spring};
@@ -346,6 +346,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         tint: 0.3,
         bars: [0.0; 2],
         scrolled: [0.0; 5],
+        has_soft_ends: seed.is_multiple_of(3),
     };
     mounting::reset();
     let page = signal(now.clone());
@@ -415,7 +416,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         let when = format!("seed {seed}, round {round}, after {last:?}");
         expect_the_same(&here, &anew, &when, &now);
         let out = testing::layer_out_of_its_scroll_view(&scene);
-        assert_eq!(out, None, "{when}");
+        assert_eq!((out, torn_mask(&scene)), (None, None), "{when}");
     }
     let acts = [
         "glide",

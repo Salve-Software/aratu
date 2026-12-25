@@ -1,4 +1,4 @@
-use aratu_scene::{Clip, LayerId, Rect, Scene};
+use aratu_scene::{Clip, LayerId, MaskPart, Rect, Scene};
 use aratu_shell::{Key, Modifiers, Pointer};
 
 use super::gestures::drags::DragOutcome;
@@ -115,7 +115,8 @@ pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
             clips.into_iter().try_fold(both, Rect::intersection)
         };
         boxes.find_map(|(node, own)| {
-            let mut around = host.ancestors(host.nodes.tree.parent(node));
+            let around = host.ancestors(host.nodes.tree.parent(node));
+            let mut around = around.take_while(|at| !host.masks.holds(*at));
             let is_over = |around: &usize| host.boxes.quads[*around].map(place) > Some(own);
             let around = around.find(|at| is_over(at) && overlaps(*at, node).is_some())?;
             Some([node, around].map(|node| Node(host.node_ref(node))))
@@ -241,7 +242,14 @@ pub(crate) fn layers_of(scene: &Scene, name: impl Fn(Node) -> String) -> String 
                 let Rect { x, y, w, h } = clip.rect;
                 ([x, y, w, h], radii.collect::<Vec<_>>())
             });
-            format!("layer {at} {pane} clip {clip:?} boxes {boxes}")
+            let masking = scene.masking(*layer);
+            let part = |part: MaskPart| {
+                let name = if part.is_shape { "shape" } else { "content" };
+                format!(" {name} of mask {}", part.base.index())
+            };
+            let masks = [masking.within, masking.around].into_iter().flatten();
+            let masks: String = masks.map(part).collect();
+            format!("layer {at} {pane} clip {clip:?} boxes {boxes}{masks}")
         });
         let texts = host.labels.of_node.iter().enumerate();
         let texts = texts.filter_map(|(node, label)| {
