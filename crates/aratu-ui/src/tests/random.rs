@@ -11,14 +11,26 @@ use self::pad::Painted;
 use self::screen::{Item, Live, Page, SCROLLERS, say, screen};
 use super::marks::{shown, torn_mask};
 use super::seeds;
+use crate::editing::Editing;
+use crate::host::fields::selection::tell_selections;
 use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
-use crate::{Signal, Spring, animation, batch, fling, mount, signal, spring};
+use crate::{Selection, Signal, Spring, animation, batch, fling, mount, signal, spring};
 
-// The marks on the screen, where each list is, whether their ends are near, and what was drawn.
-type Seen = (Vec<[i64; 11]>, [f64; SCROLLERS], [bool; 4], Painted);
+// Where each list is, whether their ends are near, and what is selected in the note.
+type Told = ([f64; SCROLLERS], [bool; 4], Selection);
+
+// The marks on the screen, what the signals say, and what was drawn.
+type Seen = (Vec<[i64; 11]>, Told, Painted);
 
 // The list whose rows may be held in place.
 const ENTRIES: usize = 3;
+
+impl Live {
+    fn told(&self) -> Told {
+        let near = self.near.map(Signal::get);
+        (self.scrolled.map(Signal::get), near, self.picked.get())
+    }
+}
 
 struct Random(u32);
 
@@ -30,6 +42,14 @@ impl Random {
 
     fn pick<T: Copy>(&mut self, from: &[T]) -> T {
         from[self.below(from.len() as u32) as usize]
+    }
+
+    fn selection(&mut self) -> Selection {
+        Selection {
+            anchor: self.below(24) as usize,
+            caret: self.below(24) as usize,
+            composing: None,
+        }
     }
 
     fn item(&mut self, id: u32) -> Item {
@@ -67,10 +87,8 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
         testing::show_thumbs();
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
-        let at = live.scrolled.map(Signal::get);
-        let near = live.near.map(Signal::get);
         let painted = pad::painted(&scene, scale);
-        if shows.send((shown(&scene), at, near, painted)).is_err() {
+        if shows.send((shown(&scene), live.told(), painted)).is_err() {
             break;
         }
     }
@@ -81,7 +99,11 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(34) {
+    match random.below(36) {
+        34.. => {
+            page.picked = random.selection();
+            "picked"
+        }
         33 => {
             let entry = random.below(page.entries.len().max(1) as u32) as usize;
             let entry = page.entries.get(entry).copied();
@@ -151,6 +173,9 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
             let (lines, words) = random.pick(&[(4, 12), (30, 40)]);
             let lines = (0..random.below(lines)).map(|_| say(random.below(words) as usize));
             page.note = lines.collect::<Vec<_>>().join("\n");
+            if random.below(2) == 0 {
+                page.picked = random.selection();
+            }
             "note"
         }
         0 | 1 => {
@@ -324,10 +349,17 @@ fn flush(scene: &mut Scene) {
     flush::flush(scene, width, height, scale);
 }
 
+fn expect_the_nearest(told: &Selection, page: &Page) {
+    let note = Editing::new(page.note.clone());
+    let asked = [page.picked.anchor, page.picked.caret];
+    let nearest = asked.map(|at| note.nearest_limit(at));
+    assert_eq!([told.anchor, told.caret], nearest, "{:?}", page.note);
+}
+
 fn expect_the_same(here: &Seen, anew: &Seen, when: &str, page: &Page) {
-    let (marks, at, near, painted) = here;
-    let (marks_anew, at_anew, near_anew, painted_anew) = anew;
-    assert_eq!((at_anew, near_anew), (at, near), "{when}");
+    let (marks, told, painted) = here;
+    let (marks_anew, told_anew, painted_anew) = anew;
+    assert_eq!(told_anew, told, "{when}");
     if let Some(difference) = pad::first_difference(painted, painted_anew) {
         panic!("{when}: {difference}");
     }
@@ -360,6 +392,7 @@ fn first_page(random: &mut Random, ids: u32, has_soft_ends: bool) -> Page {
         sections: None,
         story: 0,
         note: String::new(),
+        picked: Selection::default(),
         ink: vec![[4.0, 4.0], [60.0, 20.0]],
         tint: 0.3,
         bars: [0.0; 2],
@@ -396,7 +429,9 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             story.push(pad::draw_with_finger(&mut scene, &mut random));
         }
         for more in (0..=random.below(3)).rev() {
+            tell_selections();
             now.note = live.note.get();
+            now.picked = live.picked.get();
             now.ink = live.ink.get();
             let before = scrolled.map(Signal::get);
             now.scrolled = before;
@@ -409,7 +444,14 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             }
             batch(|| {
                 page.set(now.clone());
+                let is_picked_first = random.below(2) == 0;
+                if is_picked_first {
+                    live.picked.set(now.picked.clone());
+                }
                 live.note.set(now.note.clone());
+                if !is_picked_first {
+                    live.picked.set(now.picked.clone());
+                }
                 live.ink.set(now.ink.clone());
                 if now.tint != tint {
                     spring(live.tint, now.tint, Spring::default());
@@ -425,6 +467,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
                 look_ahead::set_distance([0.0, height / 2.0]);
             }
             flush::flush(&mut scene, width, height, scale);
+            expect_the_nearest(&live.picked.get(), &now);
             if more > 0 {
                 story.push(animate(&mut scene, &mut random));
             }
@@ -435,12 +478,12 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
         now.scrolled = scrolled.map(Signal::get);
+        now.picked = live.picked.get();
 
         pages.send(now.clone()).expect("the other thread is there");
         let anew = shows.recv().expect("it mounted the page");
-        let near = live.near.map(Signal::get);
         let painted = pad::painted(&scene, now.size.2);
-        let here = (shown(&scene), now.scrolled, near, painted);
+        let here = (shown(&scene), live.told(), painted);
         let last = &story[story.len().saturating_sub(6)..];
         let when = format!("seed {seed}, round {round}, after {last:?}");
         expect_the_same(&here, &anew, &when, &now);

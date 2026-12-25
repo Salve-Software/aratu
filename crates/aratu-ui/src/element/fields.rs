@@ -12,6 +12,7 @@ use super::{Element, flex};
 use crate::host::fields::caret::CARET_WIDTH;
 use crate::host::fields::field::mask;
 use crate::host::labels::height_of_rows;
+use crate::selection::Selection;
 
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
@@ -19,6 +20,7 @@ pub(crate) struct FieldSpec {
     pub(crate) value: Prop<String>,
     pub(crate) target: Option<Signal<String>>,
     pub(crate) focused: Option<Signal<bool>>,
+    pub(crate) selection: Option<Signal<Selection>>,
     pub(crate) placeholder: String,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
@@ -37,6 +39,7 @@ impl FieldSpec {
             value: shows,
             target: writes,
             focused: None,
+            selection: None,
             placeholder: String::new(),
             on_submit: None,
             keyboard: Keyboard::Text,
@@ -149,6 +152,15 @@ impl Element {
     pub fn focused(mut self, focused: Signal<bool>) -> Self {
         if let Some(field) = &mut self.field {
             field.focused = Some(focused);
+        }
+        self
+    }
+
+    /// Binds what is selected in the field to a signal, both ways. A place that the text does not
+    /// have becomes the nearest one.
+    pub fn selection(mut self, selection: Signal<Selection>) -> Self {
+        if let Some(field) = &mut self.field {
+            field.selection = Some(selection);
         }
         self
     }

@@ -8,6 +8,7 @@ use aratu_scene::Scene;
 
 use super::baking::unbake;
 use super::elastic::Elastic;
+use super::fields::selection::tell_selections;
 use super::gestures::handlers::press_outside;
 use super::nodes::NodeRef;
 use super::panes::Pane;
@@ -164,7 +165,8 @@ pub(super) fn publish_signals() -> bool {
     for (signal, is) in &told {
         signal.set(*is);
     }
-    !(moved.is_empty() && pulled.is_empty() && sizes.is_empty() && told.is_empty())
+    let is_silent = moved.is_empty() && pulled.is_empty() && sizes.is_empty() && told.is_empty();
+    tell_selections() || !is_silent
 }
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {

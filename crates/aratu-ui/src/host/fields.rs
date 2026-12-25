@@ -3,6 +3,7 @@
 pub(crate) mod caret;
 pub(crate) mod field;
 mod focus;
+pub(crate) mod selection;
 pub(crate) mod typing;
 
 use std::ops::{Index, IndexMut};
@@ -21,9 +22,11 @@ use crate::clock;
 use crate::element::fields::FieldSpec;
 use crate::element::props::Prop;
 use field::Field;
+use selection::Tie;
 
 pub(super) struct Fields {
     pub(super) by_node: FxHashMap<usize, Field>,
+    ties: FxHashMap<usize, Tie>,
     pub(super) focused: Option<usize>,
     pub(super) reported: Option<Option<usize>>,
     pub(super) abandoned: Option<Signal<bool>>,
@@ -41,6 +44,7 @@ impl Default for Fields {
     fn default() -> Self {
         Self {
             by_node: FxHashMap::default(),
+            ties: FxHashMap::default(),
             focused: None,
             reported: Some(None),
             abandoned: None,
@@ -86,6 +90,9 @@ impl Host {
         let (text, read) = shows.split(String::new());
         let is_followed = read.is_some();
         bindings.extend(read.map(|read| Binding::Field(node, read)));
+        let selection = spec.selection.take();
+        bindings.extend(selection.map(|selection| Binding::Selection(node, selection)));
+        self.tie_selection(node, selection);
         bindings.extend(
             spec.reactive_color
                 .take()
@@ -161,6 +168,7 @@ impl Host {
         let Some(field) = self.fields.by_node.remove(&node) else {
             return;
         };
+        self.fields.ties.remove(&node);
         for marks in [field.selection, field.caret, field.mark] {
             marks.remove(scene, &mut self.boxes.by_quad, field.layer);
         }
@@ -192,8 +200,13 @@ impl Host {
             return;
         };
         if field.editing.text != text {
+            let tie = self.fields.ties.get(&node);
+            let kept = tie.map(|tie| tie.places_to_keep(field));
             field.editing.replace_text(text);
             field.end_composition();
+            if let Some(kept) = kept {
+                field.select_nearest(kept);
+            }
         }
         self.show_field(node);
     }

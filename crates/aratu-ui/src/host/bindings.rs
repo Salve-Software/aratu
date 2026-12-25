@@ -6,7 +6,8 @@ use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
 
-use super::{Host, keyed_rows, row_kinds, with};
+use super::fields::typing::EditOutcome;
+use super::{Host, keyed_rows, row_kinds, text_input, with};
 use crate::Insets;
 use crate::element::decoration::Shadow;
 use crate::element::layout::LayoutUpdate;
@@ -16,6 +17,7 @@ use crate::element::motion::LayoutShift;
 use crate::element::props::Prop;
 use crate::heights::Heights;
 use crate::rich::Span;
+use crate::selection::Selection;
 
 // Of the effects that change how something is painted, and neither its place nor its size.
 const PAINTS: u8 = 1;
@@ -29,6 +31,7 @@ pub(super) enum Binding {
     Spans(usize, Box<dyn Fn() -> Vec<Span>>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     Field(usize, Box<dyn Fn() -> String>),
+    Selection(usize, Signal<Selection>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
     Gradient(usize, Box<dyn Fn() -> Gradient>),
     Shadow((usize, usize), Box<dyn Fn() -> Shadow>),
@@ -105,6 +108,7 @@ impl Binding {
             | Self::Spans(node, _)
             | Self::Image(node, _)
             | Self::Field(node, _)
+            | Self::Selection(node, _)
             | Self::FieldInk(node, _)
             | Self::Gradient(node, _)
             | Self::Shadow((node, _), _)
@@ -222,6 +226,7 @@ fn bind_one(binding: Binding) {
                 let text = read();
                 with(|host| host.set_field_value(node, text));
             }),
+            Binding::Selection(node, selection) => bind_selection(node, selection),
             Binding::FieldInk(node, inks) => effect(move || {
                 let ink = inks();
                 with(|host| host.set_field_color(node, ink));
@@ -281,6 +286,21 @@ fn bind_one(binding: Binding) {
             }),
         }
     };
+}
+
+fn bind_selection(node: usize, selection: Signal<Selection>) -> Effect {
+    let mut is_new = true;
+    effect(move || {
+        let wanted = selection.get();
+        let is_new = std::mem::replace(&mut is_new, false);
+        let edited = with(|host| {
+            if is_new && host.has_read_selection(node, &wanted) {
+                return EditOutcome::default();
+            }
+            host.follow_selection(node, wanted)
+        });
+        text_input::apply_outcome(edited);
+    })
 }
 
 fn bind_position(pane: usize, position: Signal<f64>) -> Effect {

@@ -4,6 +4,7 @@ use aratu_reactive::Signal;
 use aratu_scene::Scene;
 use aratu_text::Position;
 
+use super::selection::Tie;
 use crate::host::Host;
 
 impl Host {
@@ -112,10 +113,14 @@ impl Host {
             return;
         }
         self.hide_handles();
+        let tie = self.fields.ties.get(&node);
+        let is_said = tie.is_some_and(Tie::says_something);
         let field = &mut self.fields[node];
         field.end_composition();
-        let end = field.editing.text.len();
-        field.editing.place(end, false);
+        if !is_said {
+            let end = field.editing.text.len();
+            field.editing.place(end, false);
+        }
         (self.fields.summons, self.fields.focused) = (field.is_editable(), Some(node));
         self.show_edit(node);
     }

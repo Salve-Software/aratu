@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use super::pad::{Ink, pad};
 use crate::{
-    Anchor, Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow,
-    Signal, Spring, Transition, column, list, native, overlay, rich, row, scroll, section_list,
-    show, signal, span, text, text_area, variable_list,
+    Anchor, Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Selection,
+    Shadow, Signal, Spring, Transition, column, list, native, overlay, rich, row, scroll,
+    section_list, show, signal, span, text, text_area, variable_list,
 };
 
 pub(super) const SCROLLERS: usize = 6;
@@ -47,6 +47,7 @@ pub(super) struct Page {
     pub(super) sections: Option<(usize, usize)>,
     pub(super) story: usize,
     pub(super) note: String,
+    pub(super) picked: Selection,
     pub(super) ink: Ink,
     pub(super) tint: f32,
     pub(super) bars: [f32; 2],
@@ -77,6 +78,7 @@ pub(super) struct Live {
     pub(super) near: [Signal<bool>; 4],
     pub(super) scrolled: [Signal<f64>; SCROLLERS],
     pub(super) note: Signal<String>,
+    pub(super) picked: Signal<Selection>,
     pub(super) ink: Signal<Ink>,
     pub(super) tint: Signal<f32>,
 }
@@ -86,6 +88,7 @@ impl Live {
         Self {
             scrolled: page.scrolled.map(signal),
             note: signal(page.note.clone()),
+            picked: signal(page.picked.clone()),
             ink: signal(page.ink.clone()),
             tint: signal(page.tint),
             near: std::array::from_fn(|_| signal(false)),
@@ -305,6 +308,7 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
     let Live {
         scrolled,
         note,
+        picked,
         ink,
         tint,
         near,
@@ -332,6 +336,7 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
         ))
         .child(
             text_area(note)
+                .selection(picked)
                 .placeholder("a note")
                 .max_lines(12)
                 .font_size(13.0)

@@ -2,8 +2,10 @@
 
 use std::time::Instant;
 
+use aratu_reactive::batch;
 use aratu_shell::{EditState, Key, Modifiers, TextInput};
 
+use super::fields::selection::tell_selections;
 use super::fields::typing::EditOutcome;
 use super::{Host, with};
 use crate::clock;
@@ -43,7 +45,10 @@ pub(super) fn apply_outcome(edited: EditOutcome) {
         aratu_shell::clipboard::write(&copied);
     }
     if let Some((value, text)) = edited.write {
-        value.set(text);
+        batch(|| {
+            value.set(text);
+            tell_selections();
+        });
     }
     if let Some(node) = edited.submit
         && let Some((mut handler, text)) = with(|host| host.take_submit(node))

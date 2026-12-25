@@ -21,7 +21,7 @@ pub(crate) struct EditOutcome {
 }
 
 impl EditOutcome {
-    fn writing(write: Option<(Signal<String>, String)>) -> Self {
+    pub(super) fn writing(write: Option<(Signal<String>, String)>) -> Self {
         Self {
             write,
             ..Self::default()

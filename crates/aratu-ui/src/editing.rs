@@ -164,6 +164,15 @@ impl Editing {
         }
     }
 
+    pub(crate) fn nearest_limit(&self, at: usize) -> usize {
+        let at = at.min(self.text.len());
+        let line = self.line_at(self.text.floor_char_boundary(at));
+        let letters = self.text[line.clone()].grapheme_indices(true);
+        let starts = letters.map(|(start, _)| line.start + start);
+        let limits = starts.chain([line.end]);
+        limits.min_by_key(|limit| limit.abs_diff(at)).unwrap_or(at)
+    }
+
     fn before(&self, at: usize, unit: Unit) -> usize {
         let head = &self.text[..at];
         match unit {
@@ -209,6 +218,21 @@ mod tests {
         editing.restore("a\u{1f980}b".to_owned(), 3, 99);
         assert_eq!((editing.anchor, editing.cursor), (1, 6));
         assert_eq!(editing.text, "a\u{1f980}b");
+    }
+
+    #[test]
+    fn a_place_goes_to_the_nearest_limit_of_a_letter() {
+        let editing = Editing::new("a\u{1f980}e\u{301}\nb".to_owned());
+        let nearest = |at| editing.nearest_limit(at);
+        assert_eq!([0, 1, 5, 8, 9, 10].map(nearest), [0, 1, 5, 8, 9, 10]);
+        assert_eq!([2, 3, 4].map(nearest), [1, 1, 5], "in the crab");
+        assert_eq!(
+            [6, 7].map(nearest),
+            [5, 8],
+            "between a letter and its accent"
+        );
+        assert_eq!([11, usize::MAX].map(nearest), [10, 10]);
+        assert_eq!(Editing::default().nearest_limit(3), 0);
     }
 
     fn at(text: &str, cursor: usize) -> Editing {
