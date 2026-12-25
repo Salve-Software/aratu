@@ -22,9 +22,9 @@ use crate::{
 
 const VIEW: (f32, f32) = (400.0, 800.0);
 
-fn flush(scene: &mut Scene) {
+fn flush(scene: &mut Scene) -> usize {
     let (_, _, scale) = testing::view();
-    flush::flush(scene, VIEW.0, VIEW.1, scale);
+    flush::flush(scene, VIEW.0, VIEW.1, scale)
 }
 
 fn screen() -> (Headless, Node) {
@@ -516,6 +516,24 @@ fn a_text_takes_no_node() {
 fn a_node_goes_before_one_of_the_same_parent() {
     let (one, other) = (card(9.0), card(9.0));
     one.insert_before(card(9.0), other);
+}
+
+#[test]
+fn one_that_first_fades_is_placed_without_those_around_it() {
+    let mut scene = Scene::new();
+    let all = element_ref();
+    let root = column().fill().reference(all);
+    mount(&mut scene, root, VIEW.0, VIEW.1, 1.0);
+    let all = all.node().expect("it is mounted");
+    let rows: Vec<Node> = (0..40).map(|_| card(10.0)).collect();
+    for row in &rows {
+        all.append(*row);
+    }
+    assert_eq!(flush(&mut scene), 41, "all of them, in a new place");
+    rows[7].set_opacity(0.5);
+    assert_eq!(flush(&mut scene), 1, "nothing else has another place");
+    rows[7].set_opacity(0.6);
+    assert_eq!(flush(&mut scene), 0);
 }
 
 #[test]

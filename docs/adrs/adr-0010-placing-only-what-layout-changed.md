@@ -1,8 +1,8 @@
 # ADR-0010: Placing Only What Layout Changed
 
 **Status:** Accepted, except for where lengths are rounded: ADR-0080
-**Date:** 2026-12-20
-**Version:** 1.2
+**Date:** 2026-12-20, amended 2026-12-25
+**Version:** 1.3
 
 ---
 
@@ -40,6 +40,11 @@ proportion to the number of tiles, which had nothing to do with the change.
 - **`place` skips a node's subtree** when the four conditions hold: the node is not marked, its box
   did not change, the parent did not change size and the scale is the same. The condition on the
   parent exists because percentage dimensions depend on its size.
+- **An element that is painted elsewhere from where it is begins the walk itself** (`in_place`,
+  version 1.3). One that first moves or fades gets a pane of its own (ADR-0088), and all that is in
+  it is written again, but nothing around it has another place. From the root, the walk looks at
+  each child of what it goes through. Of 1,000 rows of 7 elements, one that first fades takes 2.2 µs
+  where it took 11.3 (MacBook M4, `--release`, medians of 300), and as much with 4,000 rows.
 - **taffy's rounding is turned off** (`disable_rounding`). `place` rounds the edges of the
   accumulated box, only for the nodes it visits, to the physical pixel (`snap`): half a point is one
   pixel on a 2x screen.

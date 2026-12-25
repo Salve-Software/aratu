@@ -1,8 +1,8 @@
 # ADR-0088: Elements changed by hand
 
 **Status:** Accepted
-**Date:** 2026-12-24
-**Version:** 1.4
+**Date:** 2026-12-24, amended 2026-12-25
+**Version:** 1.5
 
 ---
 
@@ -106,8 +106,8 @@ The same 1,000 rows, medians of 15 in turns, no window, MacBook M4:
 | Two rows far apart swapped, ms | | | 0.027 |
 | One row described again, ms | | | 0.009 |
 
-The first time that a row of 7 fades, among 1,000, takes 0.012 ms, and the first time of all of them
-at once 2.5 ms. After that all of them take 0.02 ms. All of them described again at once take 0.28
+The first time that a row of 7 fades, among 1,000, takes 0.002 ms, and the first time of all of them
+at once 1.6 ms. After that all of them take 0.02 ms. All of them described again at once take 0.28
 ms.
 
 - **Siblings that cover each other** in the flow, as those that overflow do, are painted in the
@@ -127,9 +127,9 @@ ms.
   what is painted, and where nothing in the flow overlaps, also what covers what. When one fails it
   leaves steps out until it has the shortest story that does. It was run for over 100,000 stories of
   30 frames, and 18,000 more in which elements spring and fly, and are changed on their way. It
-  found nine bugs that had nothing to do with nodes, among them a text wrapped for another width when
-  it was measured out of sight, a text cut long before the end of its row, and content that opened
-  under another item of a list in a new order.
+  found nine bugs that had nothing to do with nodes, among them a text wrapped for another width
+  when it was measured out of sight, a text cut long before the end of its row, and content that
+  opened under another item of a list in a new order.
 
 ## References
 

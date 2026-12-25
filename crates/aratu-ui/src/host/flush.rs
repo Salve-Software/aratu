@@ -10,7 +10,7 @@ use super::end_lag::laggards;
 use super::environment::set_display_scale;
 use super::exits::{animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
-use super::nodes::Reach;
+use super::nodes::{ROOT, Reach, Touched};
 use super::row_anchor::take_anchors;
 use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
@@ -146,6 +146,10 @@ impl Host {
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
         let mut placed = 0;
         let mut pending = std::mem::take(&mut self.nodes.pending);
+        for target in std::mem::take(&mut self.nodes.in_place) {
+            let is_shown = self.is_alive(target) && self.is_walked(target.node);
+            pending.extend(is_shown.then_some(target.node));
+        }
         pending.extend(self.exiting_nodes());
         pending.extend(self.overlays.root_node());
         pending.push(0);
@@ -165,7 +169,8 @@ impl Host {
             let around = parent.map_or(Reach::Itself, |parent| self.nodes.reach[parent]);
             let is_new = self.nodes.reach[node] == Reach::Unplaced;
             let is_reached = is_new || around != Reach::Itself;
-            if !(everything || is_reached || self.nodes.touched[node] || frame != before) {
+            let is_touched = |host: &Host| host.nodes.touched[node] != Touched::No;
+            if !(everything || is_reached || is_touched(self) || frame != before) {
                 continue;
             }
             let first = pending.len();
@@ -173,7 +178,7 @@ impl Host {
             pending[first..].reverse();
             placed += 1;
             self.nodes.frames[node] = frame;
-            self.nodes.touched[node] = false;
+            self.nodes.touched[node] = Touched::No;
 
             let corner = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
             let has_moved = self.panes.set_corner(node, corner);
@@ -213,6 +218,12 @@ impl Host {
         self.nodes.pending = pending;
         self.lists.renewed.clear();
         placed
+    }
+
+    fn is_walked(&self, node: usize) -> bool {
+        let top = self.ancestors(Some(node)).last();
+        let mut tops = self.exiting_nodes().chain(self.overlays.root_node());
+        top == Some(ROOT) || tops.any(|walked| top == Some(walked))
     }
 
     fn place_item(&mut self, scene: &mut Scene, thing: CulledItem, scale: f32) {

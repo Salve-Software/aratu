@@ -6,7 +6,7 @@ use aratu_scene::{LayerId, Scene};
 
 use super::Host;
 use super::culling::CulledItem;
-use super::nodes::ROOT;
+use super::nodes::{ROOT, Touched};
 use super::panes::Seal;
 
 impl Host {
@@ -48,6 +48,10 @@ impl Host {
         let around = self.painted_in(node);
         let own = self.open_pane_of(scene, node, around);
         self.floats.give_pane(node, own);
+        if self.nodes.touched[node] == Touched::No {
+            self.nodes.touched[node] = Touched::InPlace;
+            self.nodes.in_place.push(self.node_ref(node));
+        }
         self.carry_inside(scene, node, own);
         own
     }
@@ -56,7 +60,7 @@ impl Host {
         if self.floats.overlay_of(node).is_some() {
             self.carry_float(scene, node, to);
         } else if let Some(own) = self.panes.moved.get(node) {
-            self.touch(node);
+            self.touch_in_place(node);
             self.adopt_pane(scene, own, to);
         } else {
             self.carry_inside(scene, node, to);
@@ -86,7 +90,7 @@ impl Host {
                 self.carry_own(scene, node, to);
                 self.carry_label(scene, node, to);
             }
-            self.touch(node);
+            self.touch_in_place(node);
             if let Some(inside) = self.panes.of_node.get(node) {
                 self.adopt_pane(scene, inside, to);
                 self.touch_inside(node);
@@ -99,7 +103,8 @@ impl Host {
             pending.extend(self.nodes.tree.children(node));
             pending[first..].reverse();
         }
-        self.pending.layout = true;
+        self.pending.lifted = true;
+        self.pending.scroll = true;
     }
 
     fn carry_floats_of_region(&mut self, scene: &mut Scene, region: usize, to: usize) {
@@ -120,7 +125,7 @@ impl Host {
     pub(super) fn touch_inside(&mut self, root: usize) {
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
-            self.touch(node);
+            self.touch_in_place(node);
             if node == root || !self.panes.has_corner(node) {
                 pending.extend(self.nodes.tree.children(node));
             }

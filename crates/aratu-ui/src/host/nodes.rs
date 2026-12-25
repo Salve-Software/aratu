@@ -54,6 +54,14 @@ pub(super) enum Reach {
     All,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Touched {
+    #[default]
+    No,
+    InPlace,
+    FromRoot,
+}
+
 #[derive(Default)]
 pub(super) struct Nodes {
     pub(super) tree: Tree,
@@ -62,7 +70,8 @@ pub(super) struct Nodes {
     pub(super) frames: Vec<Rect>,
     pub(super) lifts: Vec<[f32; 2]>,
     pub(super) noted: Vec<bool>,
-    pub(super) touched: Vec<bool>,
+    pub(super) touched: Vec<Touched>,
+    pub(super) in_place: Vec<NodeRef>,
     pub(super) reach: Vec<Reach>,
     pub(super) generations: Vec<u32>,
     pub(super) sources: Vec<Source>,
@@ -102,7 +111,7 @@ impl Host {
         self.nodes.generations[node] = self.nodes.generations[node].wrapping_add(1);
         self.nodes.tree.remove(node);
         self.nodes.lifts[node] = [0.0; 2];
-        self.nodes.touched[node] = false;
+        self.nodes.touched[node] = Touched::No;
         self.nodes.reach[node] = Reach::Unplaced;
         self.drafts.states[node] = DraftState::default();
         self.masks.forget(node);
@@ -158,7 +167,7 @@ impl Host {
         self.nodes.frames.resize(len, Rect::default());
         self.nodes.lifts.resize(len, [0.0; 2]);
         self.nodes.noted.resize(len, false);
-        self.nodes.touched.resize(len, false);
+        self.nodes.touched.resize(len, Touched::No);
         self.nodes.reach.resize(len, Reach::Unplaced);
         self.boxes.styles.resize(len, QuadStyle::default());
         self.boxes.quads.resize(len, None);
@@ -176,9 +185,17 @@ impl Host {
         self.set_layout_style(node, Style { hidden, ..style });
     }
 
-    pub(super) fn touch(&mut self, mut node: usize) {
-        while !self.nodes.touched[node] {
-            self.nodes.touched[node] = true;
+    pub(super) fn touch(&mut self, node: usize) {
+        self.touch_up(node, Touched::FromRoot);
+    }
+
+    pub(super) fn touch_in_place(&mut self, node: usize) {
+        self.touch_up(node, Touched::InPlace);
+    }
+
+    fn touch_up(&mut self, mut node: usize, how: Touched) {
+        while self.nodes.touched[node] < how {
+            self.nodes.touched[node] = how;
             match self.nodes.tree.parent(node) {
                 Some(parent) => node = parent,
                 None => break,
