@@ -57,6 +57,8 @@ pub use aratu_shell::{
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
+pub use animation::control::{Animation, End, animate_by};
+pub use animation::pace::Pace;
 pub use animation::{animate, repeat, spring, spring_from, stop_animation};
 pub use back::on_back;
 pub use background::{Background, WorkGuard, background, work_guard};

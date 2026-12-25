@@ -11,7 +11,7 @@ use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
 use super::{Host, with};
-use crate::animation::{self, Trajectory};
+use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
 
@@ -238,7 +238,7 @@ fn seconds_after(step: u32) -> f64 {
     f64::from(step) * BAKE_STEP.as_secs_f64()
 }
 
-fn steps_until_rest(courses: &[Course], is_scrolling: bool) -> Option<u32> {
+fn steps_to_play(courses: &[Course], is_scrolling: bool) -> u32 {
     let mut all = courses.iter().map(|(_, trajectory, _)| trajectory);
     let first = if all.clone().all(Trajectory::repeats) && !is_scrolling {
         MAX_BAKED_STEPS - 1
@@ -253,7 +253,8 @@ fn steps_until_rest(courses: &[Course], is_scrolling: bool) -> Option<u32> {
             trajectory.repeats() || trajectory.sample(later).is_over
         })
     };
-    (first..MAX_BAKED_STEPS).find(is_over)
+    let mut steps = first..MAX_BAKED_STEPS;
+    steps.find(is_over).unwrap_or(MAX_BAKED_STEPS - 1)
 }
 
 pub(crate) fn bake(scene: &mut Scene) -> bool {
@@ -278,15 +279,14 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     if !scrolling.is_empty() {
         mount_ahead(scene);
     }
-    let plan = steps_until_rest(&trajectories, !scrolling.is_empty())
-        .zip(moving_panes(&trajectories, &scrolling))
-        .and_then(|(rest, moving)| {
-            let moved = moving.iter().map(|(pane, _)| *pane);
-            let moved: Vec<usize> = moved.chain(scrolling).collect();
-            let paths = with(|host| host.moving_paths(scene, &moved));
-            Some((rest, paths?, moving))
-        });
-    let Some((rest, mut paths, moving)) = plan else {
+    let rest = steps_to_play(&trajectories, !scrolling.is_empty());
+    let plan = moving_panes(&trajectories, &scrolling).and_then(|moving| {
+        let moved = moving.iter().map(|(pane, _)| *pane);
+        let moved: Vec<usize> = moved.chain(scrolling).collect();
+        let paths = with(|host| host.moving_paths(scene, &moved));
+        Some((paths?, moving))
+    });
+    let Some((mut paths, moving)) = plan else {
         unbake();
         with(|host| host.motions.skip_frames = FRAMES_UNTIL_RETRY);
         return false;
@@ -294,17 +294,17 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     let glides = with(|host| std::mem::take(&mut host.motions.glides));
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
     let mut responses = Responses::default();
-    let mut durations = vec![last; trajectories.len()];
+    let mut ends = vec![None; trajectories.len()];
     for path in &mut paths {
         path.placements.reserve_exact(last as usize + 1);
     }
     let mut poses = Vec::new();
     for step in 0..=last {
-        for ((signal, trajectory, elapsed), durations) in trajectories.iter().zip(&mut durations) {
+        for ((signal, trajectory, elapsed), end) in trajectories.iter().zip(&mut ends) {
             let sample = trajectory.sample_shared(elapsed + seconds_after(step), &mut responses);
             signal.set_untracked(sample.value);
             if sample.is_over {
-                *durations = step.min(*durations);
+                end.get_or_insert(step);
             }
         }
         for (position, scrolled) in with(|host| host.place_glides(&glides, step)) {
@@ -329,15 +329,17 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         host.update_culling(scene, host.view.2);
         may_rest
     });
-    let durations = durations.into_iter().map(|steps| {
-        if may_rest {
+    let courses = trajectories.iter().zip(ends);
+    let courses = courses.map(|((signal, ..), end)| BakedCourse {
+        signal: *signal,
+        duration: if may_rest {
             UNSEEN_LOOP_SPAN
         } else {
-            BAKE_STEP * steps
-        }
+            BAKE_STEP * end.unwrap_or(last)
+        },
+        goes_on: end.is_none(),
     });
-    let baked = trajectories.iter().map(|(signal, ..)| *signal);
-    animation::set_baked(start, baked.zip(durations));
+    animation::set_baked(start, courses);
     with(|host| {
         host.place_handles(scene, host.view.2);
         host.place_focus_ring(scene, host.view.2);

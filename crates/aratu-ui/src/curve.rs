@@ -2,6 +2,7 @@
 
 const MAX_STEPS: u32 = 32;
 const UNSEEN: f64 = 1e-7;
+const LEAST_SLOPE: f64 = 1e-3;
 
 /// How much of a change is done as its time goes by: a cubic Bézier curve, as in CSS and in
 /// `CAMediaTimingFunction`.
@@ -44,6 +45,21 @@ impl Curve {
         }
         let along = Coordinate::new(x1, x2).solve(f64::from(part));
         Coordinate::new(y1, y2).at(along) as f32
+    }
+
+    // How much is done after a part of the time, and how much would be done in all of it at the speed
+    // of that moment.
+    pub(crate) fn place_and_speed(self, part: f64) -> [f64; 2] {
+        let ([x1, y1], [x2, y2]) = (self.first, self.second);
+        if x1 == y1 && x2 == y2 {
+            return [part, 1.0];
+        }
+        let (time, done) = (Coordinate::new(x1, x2), Coordinate::new(y1, y2));
+        let along = time.solve(part);
+        [
+            done.at(along),
+            done.slope(along) / time.slope(along).max(LEAST_SLOPE),
+        ]
     }
 }
 

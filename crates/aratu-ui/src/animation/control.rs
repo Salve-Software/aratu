@@ -1,0 +1,105 @@
+//! Animations that whoever began them can hold, and hears the end of.
+
+use aratu_reactive::Signal;
+
+use super::{Motion, RUNNING, Running, WhenOver, start};
+use crate::host::baking;
+use crate::{Pace, clock};
+
+/// An animation that `animate_by` began. It goes on when nobody holds this, which does nothing once
+/// it is over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Animation(pub(super) u64);
+
+/// How an animation ended: where it was going, or before that. Another one of the same signal
+/// interrupts it, and so does `stop`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Finished,
+    Interrupted,
+}
+
+/// Takes a signal to a value with a spring, or in so many seconds along a curve, as in
+/// `(0.3, Curve::EASE_OUT)`. Replaces its current animation, whose speed a spring goes on with.
+pub fn animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animation {
+    let pace = pace.into();
+    start(signal, to, |velocity| match pace {
+        Pace::Spring(model) => Motion::Spring { model, velocity },
+        Pace::Timed { seconds, curve } => Motion::Timed { seconds, curve },
+    })
+}
+
+impl Animation {
+    /// Calls `done` once, after the last value is in place. Set it right after `animate_by`.
+    pub fn on_end(self, done: impl FnOnce(End) + 'static) -> Self {
+        let done: WhenOver = Box::new(done);
+        let too_late = RUNNING.with_borrow_mut(|all| {
+            let Some(running) = all.iter_mut().find(|running| running.number == self.0) else {
+                return Some(done);
+            };
+            running.when_over = Some(match running.when_over.take() {
+                Some(before) => Box::new(move |end| {
+                    before(end);
+                    done(end);
+                }),
+                None => done,
+            });
+            None
+        });
+        if let Some(done) = too_late {
+            done(End::Interrupted);
+        }
+        self
+    }
+
+    /// Holds the signal where it is until `resume`.
+    pub fn pause(self) {
+        baking::unbake();
+        self.change(|running| running.is_paused = true);
+    }
+
+    pub fn resume(self) {
+        self.change(|running| {
+            if std::mem::take(&mut running.is_paused) {
+                running.updated_at = clock::now();
+            }
+        });
+    }
+
+    /// Ends it with the signal where it is.
+    pub fn stop(self) {
+        baking::unbake();
+        if let Some(running) = self.take() {
+            running.end(End::Interrupted);
+        }
+    }
+
+    /// Ends it with the signal where it was going.
+    pub fn finish(self) {
+        baking::unbake();
+        if let Some(running) = self.take() {
+            running.signal.set(running.course.to);
+            running.end(End::Finished);
+        }
+    }
+
+    /// Returns whether it is not over yet, also while it is paused.
+    pub fn is_running(self) -> bool {
+        RUNNING.with_borrow(|all| all.iter().any(|running| running.number == self.0))
+    }
+
+    fn change(self, change: impl FnOnce(&mut Running)) {
+        RUNNING.with_borrow_mut(|all| {
+            if let Some(running) = all.iter_mut().find(|running| running.number == self.0) {
+                change(running);
+            }
+        });
+    }
+
+    fn take(self) -> Option<Running> {
+        RUNNING.with_borrow_mut(|all| {
+            let own = all.iter().position(|running| running.number == self.0)?;
+            Some(all.remove(own))
+        })
+    }
+}
