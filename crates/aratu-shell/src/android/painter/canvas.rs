@@ -3,35 +3,33 @@
 //! starts beside the surfaces, and comes back once it is calm (ADR-0078).
 
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use aratu_android::{ForeignLooper, SharedBuffer, Window, release_unused_memory};
 use aratu_render::SceneChanges;
 use aratu_scene::Rgba;
 use aratu_surfaces::{SurfaceTree, tile_size};
-use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
+use aratu_vulkan::{Frame, QuadRenderer, RenderSurface};
 
 use super::compositor::WindowCompositor;
 use super::load::Load;
 use super::state::{KeyboardSync, Screen, Shared, ViewEvent, lock};
+use super::takeover::{Hole, Prepared, TakeOver, acquire, open_holes, start_vulkan};
 use crate::trace::{self, in_span};
 use crate::{Backend, Error};
 
-const ACQUIRE_ATTEMPTS: usize = 3;
 const BUFFERS_AHEAD: usize = 4;
 const REST_AFTER: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(100);
 const PIXELS_THAT_LEAVE_UNUSED_MEMORY: u64 = 300_000;
 const START_POLL: Duration = Duration::from_millis(2);
 
-type Started = Result<Box<QuadRenderer>, aratu_vulkan::Error>;
-
 #[derive(Default)]
 enum Vulkan {
     #[default]
     Off,
-    Starting(Receiver<Started>),
+    Starting(Receiver<Result<Prepared, Error>>),
     Drawing(Box<QuadRenderer>),
     Broken,
 }
@@ -44,7 +42,7 @@ pub(super) struct Canvas {
     buffers_ahead: Vec<SharedBuffer>,
     tree: Option<SurfaceTree<WindowCompositor>>,
     vulkan: Vulkan,
-    native_views: Vec<(u32, bool)>,
+    native_views: Vec<Hole>,
     is_window_read: bool,
     lacks_blank_buffer: bool,
     load: Load,
@@ -53,13 +51,6 @@ pub(super) struct Canvas {
     has_rested: bool,
     has_unused_memory: bool,
     expects_a_change: bool,
-}
-
-fn start_vulkan() -> Started {
-    in_span(c"prepare", || {
-        let quads = Gpu::new().and_then(|gpu| QuadRenderer::new(&gpu));
-        quads.map(Box::new)
-    })
 }
 
 pub(super) fn draws_surfaces(backend: Backend) -> bool {
@@ -108,7 +99,7 @@ impl Canvas {
         let compositor = tree.compositor_mut();
         lock(&self.shared.screen).surfaces = Some(compositor.transaction());
         if compositor.set_window(&window).is_err() {
-            return self.hand_over_to(start_vulkan()?);
+            return self.hand_over();
         }
         self.lacks_blank_buffer = true;
         Ok(())
@@ -147,7 +138,7 @@ impl Canvas {
             return Ok(());
         }
         let mut fresh = start_vulkan()?;
-        self.open_holes(&mut fresh);
+        open_holes(&mut fresh, &self.native_views);
         let swapchain = self.swapchain_of(&fresh)?;
         self.vulkan = Vulkan::Drawing(fresh);
         self.request_full_scene();
@@ -165,12 +156,6 @@ impl Canvas {
         let mut swapchain = made?;
         swapchain.set_translucent(!self.native_views.is_empty());
         Ok(swapchain)
-    }
-
-    fn open_holes(&self, quads: &mut QuadRenderer) {
-        for (number, is_drawn) in &self.native_views {
-            quads.set_hole(*number, *is_drawn);
-        }
     }
 
     pub(super) fn detach(&mut self) {
@@ -279,7 +264,7 @@ impl Canvas {
         }
         let shown = drawn.and_then(|work| tree.show().map(|()| work));
         let Ok(work) = shown else {
-            self.hand_over_to(start_vulkan()?)?;
+            self.hand_over()?;
             return Ok(with);
         };
         self.has_unused_memory |= work.pixels >= PIXELS_THAT_LEAVE_UNUSED_MEMORY;
@@ -307,15 +292,11 @@ impl Canvas {
         let may_start = lock(&self.shared.state).backend != Backend::Layers;
         match &self.vulkan {
             Vulkan::Off if may_start && self.needs_vulkan() => {
-                let (send, receive) = channel();
-                let thread = std::thread::Builder::new().name("aratu-vulkan".into());
-                let started = thread.spawn(move || {
-                    let _ = send.send(start_vulkan());
-                });
-                self.vulkan = started.map_or(Vulkan::Broken, |_| Vulkan::Starting(receive));
+                let coming = self.take_over().and_then(TakeOver::prepare_apart);
+                self.vulkan = coming.map_or(Vulkan::Broken, Vulkan::Starting);
             }
             Vulkan::Starting(coming) => match coming.try_recv() {
-                Ok(Ok(quads)) => self.hand_over_to(quads)?,
+                Ok(Ok(prepared)) => self.hand_over_to(prepared)?,
                 Ok(Err(_)) | Err(TryRecvError::Disconnected) => self.vulkan = Vulkan::Broken,
                 Err(TryRecvError::Empty) => {}
             },
@@ -324,25 +305,37 @@ impl Canvas {
         Ok(())
     }
 
-    // Vulkan draws in the window, under the surfaces. They go once its first frame is ready.
-    fn hand_over_to(&mut self, mut quads: Box<QuadRenderer>) -> Result<(), Error> {
+    fn take_over(&self) -> Option<TakeOver> {
+        let (window, size) = self.window.clone()?;
+        Some(TakeOver {
+            window,
+            size,
+            holes: self.native_views.clone(),
+            clear: self.clear,
+            scene: self.tree.as_ref()?.scene().clone(),
+        })
+    }
+
+    fn hand_over(&mut self) -> Result<(), Error> {
+        let take_over = self.take_over().ok_or(Error::Painter)?;
+        self.hand_over_to(take_over.prepare()?)
+    }
+
+    // The surfaces go once the frame that Vulkan drew under them is ready.
+    fn hand_over_to(&mut self, mut prepared: Prepared) -> Result<(), Error> {
         let _part = trace::span(c"to Vulkan");
         lock(&self.shared.screen).show()?;
-        self.open_holes(&mut quads);
-        let mut swapchain = self.swapchain_of(&quads)?;
-        let Some(tree) = &mut self.tree else {
+        let (Some(tree), Some((_, (width, height)))) = (&mut self.tree, &self.window) else {
             return Ok(());
         };
-        if let Some(frame) = acquire(&mut swapchain)? {
-            let mut scene = tree.scene().whole();
-            quads.render(&frame, self.clear, &mut scene, |_| false)?;
-            swapchain.present()?;
-            quads.last_frame().wait()?;
-        }
+        open_holes(&mut prepared.quads, &self.native_views);
+        prepared.swapchain.resize(*width, *height);
+        (prepared.swapchain).set_translucent(!self.native_views.is_empty());
+        prepared.show(tree.scene(), self.clear)?;
         tree.clear();
         tree.compositor_mut().helper.go_home();
-        lock(&self.shared.screen).swapchain = Some(swapchain);
-        self.vulkan = Vulkan::Drawing(quads);
+        lock(&self.shared.screen).swapchain = Some(prepared.swapchain);
+        self.vulkan = Vulkan::Drawing(prepared.quads);
         self.has_unused_memory = true;
         Ok(())
     }
@@ -394,13 +387,14 @@ impl Canvas {
             return self.come_back_when_calm();
         }
         self.start_vulkan_if_needed()?;
-        if matches!(self.vulkan, Vulkan::Starting(_)) {
-            return Ok(Some(START_POLL));
-        }
         let Some(tree) = &mut self.tree else {
             return Ok(None);
         };
-        if tree.prepare()? || self.expects_a_change && tree.stock_up()? {
+        let is_helped = tree.prepare()? || self.expects_a_change && tree.stock_up()?;
+        if matches!(self.vulkan, Vulkan::Starting(_)) {
+            return Ok(Some(START_POLL));
+        }
+        if is_helped {
             return Ok(None);
         }
         self.expects_a_change = false;
@@ -461,15 +455,4 @@ impl Canvas {
         }
         Ok(())
     }
-}
-
-fn acquire(surface: &mut RenderSurface) -> Result<Option<Frame>, aratu_vulkan::Error> {
-    for _ in 0..ACQUIRE_ATTEMPTS {
-        match surface.acquire()? {
-            Acquired::Frame(frame) => return Ok(Some(frame)),
-            Acquired::Retry => {}
-            Acquired::Skip => break,
-        }
-    }
-    Ok(None)
 }

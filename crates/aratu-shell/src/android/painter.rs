@@ -7,6 +7,7 @@ mod helper;
 mod load;
 mod render_thread;
 pub(super) mod state;
+mod takeover;
 
 use std::sync::{Arc, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
