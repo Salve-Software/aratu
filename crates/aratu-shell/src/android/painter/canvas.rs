@@ -294,7 +294,16 @@ impl Canvas {
         self.load.is_too_much() || !self.native_views.is_empty() || self.is_window_read
     }
 
+    fn count_what_was_drawn_ahead(&mut self) {
+        let tree = self.tree.as_mut();
+        let took = tree.map(|tree| tree.compositor_mut().helper.take_drawing_time());
+        if let Some(took) = took.filter(|took| !took.is_zero()) {
+            self.load.add_ahead(Instant::now(), took);
+        }
+    }
+
     fn start_vulkan_if_needed(&mut self) -> Result<(), Error> {
+        self.count_what_was_drawn_ahead();
         let may_start = lock(&self.shared.state).backend != Backend::Layers;
         match &self.vulkan {
             Vulkan::Off if may_start && self.needs_vulkan() => {

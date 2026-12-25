@@ -1,4 +1,5 @@
-//! Whether the processor keeps up with a screen, by how long its last frames took to draw.
+//! Whether the processor keeps up with a screen, by how long its last frames took to draw, and what
+//! another thread draws ahead of them.
 
 use std::time::{Duration, Instant};
 
@@ -8,6 +9,9 @@ const HEAVY_WEIGHT: u32 = 4;
 const HEAVY_WEIGHT_IN_NEW_BUFFERS: u32 = 1;
 const HEAVY_FRAMES_TOO_MANY: u32 = 4;
 const IN_A_ROW: Duration = Duration::from_millis(100);
+// About what Vulkan takes of the processor for as many frames, and what a page that opens needs.
+const SHARE_FOR_DRAWING_AHEAD: u32 = 16;
+const MOST_AHEAD_OF_ITS_SHARE: Duration = Duration::from_millis(48);
 const SHORTEST_REST: Duration = Duration::from_secs(2);
 const LONGEST_REST: Duration = Duration::from_mins(1);
 const SOON: Duration = Duration::from_secs(20);
@@ -15,6 +19,8 @@ const SOON: Duration = Duration::from_secs(20);
 pub(super) struct Load {
     weight: u32,
     last_frame: Option<Instant>,
+    drawn_ahead: Duration,
+    counted_at: Option<Instant>,
     rest_needed: Duration,
     came_back_at: Option<Instant>,
 }
@@ -24,6 +30,8 @@ impl Default for Load {
         Self {
             weight: 0,
             last_frame: None,
+            drawn_ahead: Duration::ZERO,
+            counted_at: None,
             rest_needed: SHORTEST_REST,
             came_back_at: None,
         }
@@ -45,6 +53,17 @@ impl Load {
         } else {
             HEAVY_WEIGHT
         };
+        self.rest_for_longer_if_soon();
+    }
+
+    pub(super) fn add_ahead(&mut self, now: Instant, took: Duration) {
+        let before = self.counted_at.replace(now).unwrap_or(now);
+        let share = now.duration_since(before) / SHARE_FOR_DRAWING_AHEAD;
+        self.drawn_ahead = self.drawn_ahead.saturating_sub(share) + took;
+        self.rest_for_longer_if_soon();
+    }
+
+    fn rest_for_longer_if_soon(&mut self) {
         if self.is_too_much() && self.came_back_at.take().is_some_and(is_soon) {
             self.rest_needed = (self.rest_needed * 2).min(LONGEST_REST);
         }
@@ -52,15 +71,15 @@ impl Load {
 
     pub(super) fn is_too_much(&self) -> bool {
         self.weight >= HEAVY_FRAMES_TOO_MANY * HEAVY_WEIGHT
+            || self.drawn_ahead > MOST_AHEAD_OF_ITS_SHARE
     }
 
-    // It doubles for a screen that was too much again soon after a rest.
     pub(super) fn rest_needed(&self) -> Duration {
         self.rest_needed
     }
 
     pub(super) fn came_back(&mut self) {
-        self.weight = 0;
+        (self.weight, self.drawn_ahead) = (0, Duration::ZERO);
         self.came_back_at = Some(Instant::now());
     }
 }
@@ -112,6 +131,36 @@ mod tests {
         assert!((13..30).any(|frame| add(frame, HEAVY, true)));
     }
 
+    fn is_too_much_to_draw_ahead(tiles: u32, took: Duration, apart: Duration) -> bool {
+        let (mut load, start) = (Load::default(), Instant::now());
+        (0..tiles).any(|tile| {
+            load.add_ahead(start + apart * tile, took);
+            load.is_too_much()
+        })
+    }
+
+    #[test]
+    fn a_list_that_is_thrown_is_too_much_if_its_tiles_take_long() {
+        let apart = Duration::from_millis(50);
+        let is_too_much =
+            |millis, tiles| is_too_much_to_draw_ahead(tiles, Duration::from_millis(millis), apart);
+        assert!(!is_too_much(3, 10_000));
+        assert!(is_too_much(6, 20));
+    }
+
+    #[test]
+    fn a_page_that_opens_now_and_then_draws_ahead_as_much_as_it_needs() {
+        let mut load = Load::default();
+        let start = Instant::now();
+        for page in 0..100 {
+            let opens = start + Duration::from_millis(700) * page;
+            for tile in 0..4 {
+                load.add_ahead(opens + REFRESH * tile, Duration::from_millis(10));
+                assert!(!load.is_too_much());
+            }
+        }
+    }
+
     #[test]
     fn screens_that_come_one_by_one_are_never_too_much() {
         let mut load = Load::default();
@@ -131,5 +180,9 @@ mod tests {
             load.came_back();
         }
         assert_eq!(rests, [2, 4, 8, 16, 32, 60, 60, 60]);
+        let mut load = Load::default();
+        load.came_back();
+        load.add_ahead(Instant::now(), MOST_AHEAD_OF_ITS_SHARE * 2);
+        assert_eq!(load.rest_needed().as_secs(), 4);
     }
 }

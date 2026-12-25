@@ -4,6 +4,7 @@
 use std::io;
 use std::sync::mpsc::{Receiver, SendError, Sender, TryRecvError, channel};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use aratu_android::{ForeignLooper, SharedBuffer};
 use aratu_surfaces::Errand;
@@ -13,22 +14,26 @@ use crate::trace::in_span;
 
 const STACK_BYTES: usize = 256 << 10;
 
-type Done = io::Result<Errand<SharedBuffer>>;
+type Done = io::Result<(Errand<SharedBuffer>, Duration)>;
 
 pub(super) struct Helper {
     looper: ForeignLooper,
     thread: Option<(Sender<Errand<SharedBuffer>>, Receiver<Done>)>,
     done_here: Option<Done>,
+    drawing: Duration,
 }
 
 fn do_errand(mut errand: Errand<SharedBuffer>) -> Done {
     let buffer = errand.buffer().take();
     let mut buffer = buffer.map_or_else(|| SharedBuffer::allocate(errand.size()), Ok)?;
+    let mut drawing = Duration::ZERO;
     if errand.has_drawing() {
+        let began = Instant::now();
         errand.draw(&mut Pixels(buffer.lock()?));
+        drawing = began.elapsed();
     }
     *errand.buffer() = Some(buffer);
-    Ok(errand)
+    Ok((errand, drawing))
 }
 
 impl Helper {
@@ -37,6 +42,7 @@ impl Helper {
             looper,
             thread: None,
             done_here: None,
+            drawing: Duration::ZERO,
         }
     }
 
@@ -68,7 +74,7 @@ impl Helper {
 
     pub(super) fn receive(&mut self, is_awaited: bool) -> io::Result<Option<Errand<SharedBuffer>>> {
         if let Some(done) = self.done_here.take() {
-            return done.map(Some);
+            return self.count(done);
         }
         let received = match &self.thread {
             Some((_, done)) if is_awaited => in_span(c"await", || done.recv().ok()),
@@ -82,7 +88,17 @@ impl Helper {
             self.thread = None;
             return Err(io::ErrorKind::BrokenPipe.into());
         };
-        done.map(Some)
+        self.count(done)
+    }
+
+    fn count(&mut self, done: Done) -> io::Result<Option<Errand<SharedBuffer>>> {
+        let (errand, drawing) = done?;
+        self.drawing += drawing;
+        Ok(Some(errand))
+    }
+
+    pub(super) fn take_drawing_time(&mut self) -> Duration {
+        std::mem::take(&mut self.drawing)
     }
 
     pub(super) fn go_home(&mut self) {
