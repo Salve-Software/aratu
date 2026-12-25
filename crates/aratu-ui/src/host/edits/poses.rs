@@ -174,7 +174,8 @@ impl Host {
             place = place.then(&Transform::around(center, turn.scale, turn.radians));
         }
         let parent = self.nodes.tree.parent(node);
-        if let Some(shift) = parent.and_then(|parent| self.scrolled_now(parent)) {
+        let holder = parent.filter(|_| !self.masks.holds(node));
+        if let Some(shift) = holder.and_then(|parent| self.scrolled_now(parent)) {
             let [across, down] = shift.map(|by| to_edge(by, self.view.2, true));
             place.translate[0] -= across;
             place.translate[1] -= down;

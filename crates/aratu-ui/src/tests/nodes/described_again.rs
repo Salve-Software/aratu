@@ -77,6 +77,22 @@ fn it_shows_its_start_and_stays_there_once_it_only_clips() {
 }
 
 #[test]
+fn a_mask_stays_where_it_is_while_what_it_shows_scrolls() {
+    let (mut app, all) = screen();
+    let (rows, line) = (Node::new(scroll().height(100.0)), card(300.0));
+    let (mask, mark) = (Node::new(column().fill()), card(20.0));
+    mask.append(mark);
+    rows.append(line);
+    rows.set_mask(mask);
+    all.append(rows);
+    app.settle();
+    app.drag([50.0, 90.0], [50.0, 40.0], 0.5);
+    app.settle();
+    assert!(top(line) < -30.0);
+    assert_eq!([top(mask), top(mark)], [0.0, 0.0]);
+}
+
+#[test]
 fn a_picture_that_it_gets_goes_under_what_it_clips() {
     let (mut app, all) = screen();
     let (frame, inside) = (Node::new(column().size(40.0, 40.0).clip()), card(40.0));
