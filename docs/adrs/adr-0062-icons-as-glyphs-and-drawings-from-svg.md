@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22, amended 2026-12-24
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -56,6 +56,12 @@ text element that shows one:
 - It grows with the text size the user asks for, and is drawn again when an element is enlarged.
 - All that is painted in the SVG is in the one color. Opacity stays.
 
+**An icon may be one of the system's.** `Icon::system("house")` is an SF Symbol, by its name. UIKit
+or AppKit draws it, fitted in the same square, with lines as heavy as the `weight` of the text, and
+from there it is a glyph as any other. There is no such set outside of Apple's systems, where it
+shows nothing: an app for all of them has its own icons, and may take these where it follows the
+system, as in a bar of tabs.
+
 **An SVG is also an image.** `image(...)` takes one as it takes a PNG, and paints it in its own
 colors on a worker thread, as large as its box in pixels. It is made anew for a larger box, where a
 PNG would be stretched.
@@ -82,7 +88,8 @@ tags and a million steps of a path or dashes are drawn at most, whatever names i
   are boxes and only 14 need a stencil.
 - **A canvas of coverage alone for icons with groups.** It takes a quarter of the memory for what is
   done once for each icon and size, and a second painter.
-- **The systems' own icons, as SF Symbols.** Their license keeps them on Apple's systems.
+- **Only the icons of the systems.** Their licenses keep SF Symbols on Apple's.
+- **The outlines of SF Symbols**, to draw them here. The systems tell them to nobody.
 
 ## Consequences
 
@@ -107,6 +114,10 @@ As icons, 628 of them differ from macOS by 0.13% at the median and 0.47% in nine
 Reading an icon takes 4.2 µs and drawing it 4.8 µs, at 48 pixels on a MacBook M4; one of lines, 7
 and 15 µs. A drawing in colors takes 6 and 17 µs at 96.
 
+An SF Symbol takes 0.13 to 0.37 ms on the same Mac, and 2.5 to 4.7 the first time that it is asked
+for. The first of all takes 48 ms, and 50 in the simulator of an iPhone, in which the system opens
+its icons.
+
 Glyphs come out as before, texel by texel, in the same 2.5 µs each.
 
 The library of `examples/mail`, which now has four icons, went from 2,649,896 to 2,707,352 bytes,
@@ -129,5 +140,6 @@ An icon as large as a screen is a mask in the atlas as large as that. Such a dra
   [ADR-0045](adr-0045-fingers-pinches-and-an-element-that-enlarges.md),
   [ADR-0058](adr-0058-glyphs-drawn-by-a-rasterizer-of-our-own.md),
   [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
-- `crates/aratu-vector/src`, `crates/aratu-text/src/icons.rs`, `crates/aratu-image/src/svg.rs`
+- `crates/aratu-vector/src`, `crates/aratu-text/src/icons.rs`, `crates/aratu-image/src/svg.rs`,
+  `crates/aratu-metal/src/symbols.rs`
 - [SVG 2](https://www.w3.org/TR/SVG2/)
