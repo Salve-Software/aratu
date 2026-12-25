@@ -6,6 +6,7 @@ mod back;
 mod background;
 pub mod canvas;
 mod clock;
+mod curve;
 mod editing;
 mod element;
 mod element_ref;
@@ -60,6 +61,7 @@ pub use animation::{animate, repeat, spring, spring_from, stop_animation};
 pub use back::on_back;
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use canvas::canvas;
+pub use curve::Curve;
 pub use element::decoration::Shadow;
 pub use element::fields::{text_area, text_input};
 pub use element::lists::{
