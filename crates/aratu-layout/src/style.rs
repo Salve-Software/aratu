@@ -131,8 +131,8 @@ pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
     if size.is_nan() { or } else { size }
 }
 
-/// The layout style of a node. The padding is left, top, right and bottom, the gaps are between
-/// columns and between rows, and an aspect ratio of zero means none.
+/// The layout style of a node. The padding is left, top, right and bottom, the gaps between columns and
+/// rows, a ratio of zero is none, and `max_content` lets an absolute node be wider than its parent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub lengths: Lengths,
@@ -149,6 +149,7 @@ pub struct Style {
     pub scrolls: Option<Axis>,
     pub wraps: bool,
     pub absolute: bool,
+    pub max_content: bool,
     pub hidden: bool,
 }
 
@@ -176,6 +177,7 @@ impl Style {
         scrolls: None,
         wraps: false,
         absolute: false,
+        max_content: false,
         hidden: false,
     };
 

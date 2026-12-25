@@ -66,6 +66,7 @@ pub(crate) struct Rare {
     pub(crate) fractions: u16,
     given: u16,
     pub(crate) ratio: f32,
+    pub(crate) max_content: bool,
 }
 
 impl Common {
@@ -116,6 +117,7 @@ impl Rare {
             fractions: style.lengths.fractions >> SIZES,
             given: style.lengths.given,
             ratio: style.ratio,
+            max_content: style.max_content,
         }
     }
 }
@@ -162,7 +164,7 @@ impl Styles {
     }
 
     fn keep_rare(&mut self, before: u32, style: &Style) -> u32 {
-        if style.has_rare_lengths() || style.ratio != 0.0 {
+        if style.has_rare_lengths() || style.ratio != 0.0 || style.max_content {
             return self.keep(before, Rare::of(style));
         }
         self.vacate(before);
@@ -257,6 +259,7 @@ impl Styles {
         Style {
             lengths,
             ratio: rare.map_or(0.0, |rare| rare.ratio),
+            max_content: rare.is_some_and(|rare| rare.max_content),
             padding: common.padding,
             gaps: common.gaps,
             grow: common.grow,

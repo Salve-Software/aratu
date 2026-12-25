@@ -60,7 +60,7 @@ pub(super) const FEATURES: [&str; 14] = [
     "scroll", "baseline", "margins", "reversed",
 ];
 
-pub(super) const NOT_IN_TAFFY: [&str; 2] = ["ratio", "piles"];
+pub(super) const NOT_IN_TAFFY: [&str; 3] = ["ratio", "piles", "content"];
 
 pub(super) struct Grower {
     pub(super) random: Random,
@@ -177,6 +177,7 @@ impl Grower {
                 }
             }
         }
+        style.max_content = self.has("content", 3);
         if depth == 0 || self.random.one_in(3) {
             let count = self.random.below(7);
             plan.words = (0..count).map(|_| self.random.between(5, 60)).collect();
@@ -336,7 +337,7 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
         style.set(side, plain.length(side));
         resets.push(style);
     }
-    let simpler: [fn(&mut Style); 13] = [
+    let simpler: [fn(&mut Style); 14] = [
         |style| style.padding = [0.0; 4],
         |style| style.gaps = [0.0; 2],
         |style| style.reversed = false,
@@ -349,6 +350,7 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
         |style| style.scrolls = None,
         |style| style.wraps = false,
         |style| style.absolute = false,
+        |style| style.max_content = false,
         |style| style.hidden = false,
     ];
     for simplify in simpler {
@@ -386,7 +388,7 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     let _ = writeln!(
         out,
         " arranged={} reversed={} padding={:?} gaps={:?} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
-         absolute={} hidden={} {:?}",
+         absolute={} max_content={} hidden={} {:?}",
         plan.arranged,
         style.reversed,
         style.padding,
@@ -400,6 +402,7 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
         style.scrolls,
         style.wraps,
         style.absolute,
+        style.max_content,
         style.hidden,
         plan.words
     );

@@ -189,6 +189,10 @@ impl<'a> PixelStyle<'a> {
         self.rare().map_or(0.0, |rare| rare.ratio)
     }
 
+    pub(crate) fn is_max_content(self) -> bool {
+        self.rare().is_some_and(|rare| rare.max_content)
+    }
+
     pub(crate) fn pads(self) -> [f32; 4] {
         self.common.padding.map(|side| self.grid().pixels(side))
     }

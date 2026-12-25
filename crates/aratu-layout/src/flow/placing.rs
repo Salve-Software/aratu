@@ -304,7 +304,11 @@ impl Flow<'_> {
         size = [0, 1].map(|axis| clamp_size(size[axis], least[axis], most[axis]));
         let definite = !size[1].is_nan();
         if size[0].is_nan() {
-            let room = AvailableWidth::Definite(clamp_size(spots[0].room, least[0], most[0]));
+            let room = if asks.is_max_content() {
+                AvailableWidth::MaxContent
+            } else {
+                AvailableWidth::Definite(clamp_size(spots[0].room, least[0], most[0]))
+            };
             size[0] = clamp_size(self.content_width(child, room, size[1]), least[0], most[0]);
         }
         if size[1].is_nan() {
