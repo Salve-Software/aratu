@@ -45,17 +45,55 @@ impl Drawing {
         rasterizer: &'a mut Rasterizer,
     ) -> Option<Mask<'a>> {
         let map = Affine::translate(corner).after(&fit_transform(self.origin, self.size, size));
-        rasterizer.begin(map);
-        if outline_items(&self.items, &map, EVERYWHERE, rasterizer) {
+        self.mask_in(EVERYWHERE, &map, longest, rasterizer)
+    }
+
+    /// Returns how much of each pixel of a room the drawing covers, stretched over the box between
+    /// two corners. It is cut where the room ends.
+    pub fn cover_box(
+        &self,
+        [low, high]: [Point; 2],
+        room: [u32; 2],
+        rasterizer: &mut Rasterizer,
+    ) -> Vec<u8> {
+        let [across, down] = [0, 1].map(|side| (high[side] - low[side]) / self.size[side]);
+        let [x, y] = self.origin;
+        let (left, top) = (low[0] - across * x, low[1] - down * y);
+        let map = Affine([across, 0.0, 0.0, down, left, top]);
+        let mut texels = vec![0; room[0] as usize * room[1] as usize];
+        let area = intersection(self.view(&map), [[0.0; 2], room.map(|side| side as f32)]);
+        let mask = area.and_then(|area| self.mask_in(area, &map, u32::MAX, rasterizer));
+        let Some(mask) = mask else {
+            return texels;
+        };
+        let (left, width) = (mask.left as usize, mask.width as usize);
+        let rows = texels.chunks_exact_mut(room[0] as usize);
+        let covers = mask.texels.chunks_exact(width);
+        for (row, covers) in rows.skip(mask.top as usize).zip(covers) {
+            row[left..left + width].copy_from_slice(covers);
+        }
+        texels
+    }
+
+    fn mask_in<'a>(
+        &self,
+        area: Bounds,
+        map: &Affine,
+        longest: u32,
+        rasterizer: &'a mut Rasterizer,
+    ) -> Option<Mask<'a>> {
+        rasterizer.begin(*map);
+        if outline_items(&self.items, map, area, rasterizer) {
             return rasterizer.mask(longest);
         }
-        let area = intersection(bounds_of(&self.items, &map)?, self.view(&map))?;
+        let shown = intersection(bounds_of(&self.items, map)?, self.view(map))?;
+        let area = intersection(shown, area)?;
         let [width, height] = Canvas::size(area);
         if width.max(height) > longest as usize {
             return None;
         }
         let mut canvas = Canvas::new(area);
-        self.paint_view(&map, &mut canvas, rasterizer);
+        self.paint_view(map, &mut canvas, rasterizer);
         Some(rasterizer.hold_mask(canvas.corner, width, canvas.alpha()))
     }
 
@@ -267,6 +305,38 @@ mod tests {
         assert_eq!(mask.texels, [128; 64]);
         let mask = drawing.cover([0.0; 2], [80.0; 2], 64, &mut rasterizer);
         assert_eq!(mask, None, "longer than the longest side");
+    }
+
+    #[test]
+    fn a_drawing_covers_a_box_as_much_as_it_paints_there() {
+        let shapes = "<rect x='-2' width='4' height='2' fill='#fff'/>
+            <circle cx='3' cy='3' r='1.5' fill='#f00' opacity='.5'/>";
+        let faded = format!("{shapes}<g opacity='.5'>{OVER}</g>");
+        for inside in [shapes, &faded] {
+            let svg = format!("<svg viewBox='0 0 4 4'>{inside}</svg>");
+            let drawing = Drawing::parse(&svg).expect("a drawing");
+            let mut rasterizer = Rasterizer::default();
+            let whole = [[0.0; 2], [8.0; 2]];
+            let covered = drawing.cover_box(whole, [8, 8], &mut rasterizer);
+            let is_near = |(one, other): (&u8, &u8)| one.abs_diff(*other) <= 1;
+            let painted = drawing.paint([8, 8]);
+            let alphas: Vec<u8> = painted.chunks_exact(4).map(|texel| texel[3]).collect();
+            assert!(covered.iter().zip(&alphas).all(is_near), "{covered:?}");
+            let cut = drawing.cover_box([[-3.0, 0.0], [5.0, 8.0]], [4, 8], &mut rasterizer);
+            let middle = covered.chunks_exact(8).flat_map(|row| &row[3..7]);
+            assert!(cut.iter().zip(middle).all(is_near), "{cut:?}");
+        }
+    }
+
+    #[test]
+    fn a_drawing_is_stretched_over_the_box_it_covers() {
+        let svg = "<svg viewBox='2 0 4 4'><path d='M2 0h2v4H2z'/></svg>";
+        let drawing = Drawing::parse(svg).expect("a drawing");
+        let mut rasterizer = Rasterizer::default();
+        let wide = drawing.cover_box([[0.0; 2], [8.0, 2.0]], [8, 2], &mut rasterizer);
+        assert_eq!(wide, [[255, 255, 255, 255, 0, 0, 0, 0]; 2].concat());
+        let away = drawing.cover_box([[9.0; 2], [12.0; 2]], [2, 2], &mut rasterizer);
+        assert_eq!(away, [0; 4]);
     }
 
     const ALL: &str = "<rect width='4' height='4' fill='#ff0000'/>
