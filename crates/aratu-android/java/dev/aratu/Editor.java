@@ -165,6 +165,12 @@ final class Editor extends View {
         }
     }
 
+    void hideKeyboard() {
+        if (active) {
+            insets.setKeyboardVisible(false);
+        }
+    }
+
     boolean canPerform(int actionId) {
         boolean hasSelection = active && selectionStart() < selectionEnd();
         if (actionId == android.R.id.copy) {

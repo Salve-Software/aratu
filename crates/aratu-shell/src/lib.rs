@@ -380,7 +380,7 @@ pub(crate) struct Requests {
     pub(crate) frame: bool,
     pub(crate) frame_at: Option<Instant>,
     pub(crate) text_input: Option<Option<TextInput>>,
-    pub(crate) keyboard: bool,
+    pub(crate) shows_keyboard: Option<bool>,
     pub(crate) access_changed: bool,
     pub(crate) screen: bool,
     pub(crate) back: Option<bool>,
@@ -431,7 +431,12 @@ impl Cx<'_> {
 
     /// Shows the soft keyboard for the focused field again.
     pub fn show_keyboard(&mut self) {
-        self.requests.keyboard = true;
+        self.requests.shows_keyboard = Some(true);
+    }
+
+    /// Hides the soft keyboard, and the focused field stays the one that is edited.
+    pub fn hide_keyboard(&mut self) {
+        self.requests.shows_keyboard = Some(false);
     }
 
     /// Sets whether going back is handled by the app. If not, the system leaves the app.

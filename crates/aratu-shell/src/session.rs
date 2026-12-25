@@ -161,11 +161,11 @@ impl<A: App> Session<A> {
     }
 
     #[cfg_attr(
-        not(target_os = "android"),
-        expect(dead_code, reason = "only Android lets the user put the keyboard away")
+        not(any(target_os = "android", target_os = "ios")),
+        expect(dead_code, reason = "a computer has no soft keyboard")
     )]
-    pub(crate) fn take_keyboard(&mut self) -> bool {
-        std::mem::take(&mut self.requests.keyboard)
+    pub(crate) fn take_shows_keyboard(&mut self) -> Option<bool> {
+        self.requests.shows_keyboard.take()
     }
 
     #[cfg_attr(

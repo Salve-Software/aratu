@@ -12,7 +12,7 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::NSString;
 
 use super::view::{AratuView, EdgeInsets};
-use super::{FieldTraits, Responder, ScrollView, VIEW, View, menu};
+use super::{FieldTraits, Responder, ScrollView, VIEW, View, hidden_keyboard, menu};
 use crate::host::{FieldText, notify_host};
 
 const RETURN: isize = 0x28;
@@ -64,6 +64,11 @@ macro_rules! hidden_field {
                 #[unsafe(method(canBecomeFirstResponder))]
                 fn can_become_first_responder(&self) -> bool {
                     is_current(self)
+                }
+
+                #[unsafe(method_id(inputView))]
+                fn input_view(&self) -> Option<Retained<AnyObject>> {
+                    hidden_keyboard::view_instead()
                 }
 
                 #[unsafe(method(pressesBegan:withEvent:))]
@@ -154,6 +159,24 @@ pub fn stop_editing() {
     if let Some(editor) = CURRENT.take() {
         editor.stop();
     }
+    hidden_keyboard::end();
+}
+
+pub(super) fn is_editing() -> bool {
+    CURRENT.with_borrow(Option::is_some)
+}
+
+pub(super) fn let_go_of_focus() {
+    if let Some(editor) = CURRENT.with_borrow(Clone::clone) {
+        // SAFETY: `UIResponder` has `resignFirstResponder`, which takes nothing.
+        let _: bool = unsafe { msg_send![&*editor.field, resignFirstResponder] };
+    }
+}
+
+pub(super) fn take_focus() {
+    if let Some(editor) = CURRENT.with_borrow(Clone::clone) {
+        editor.take_focus();
+    }
 }
 
 pub(super) fn field_and_menu(
@@ -183,7 +206,7 @@ pub(super) fn focus_left(view: &AratuView, field: &AnyObject) {
             window.and_then(|window| msg_send![&*window, rootViewController]);
         root.and_then(|root| msg_send![&*root, presentedViewController])
     };
-    if is_current(field) && shown_over.is_none() {
+    if is_current(field) && shown_over.is_none() && !hidden_keyboard::is_quiet() {
         notify_host(|host| host.focus_lost());
     }
 }
@@ -195,7 +218,7 @@ pub(super) fn report_changes() {
     // SAFETY: `UIResponder` has `isFirstResponder`, which takes nothing.
     let editing: bool = unsafe { msg_send![&*editor.field, isFirstResponder] };
     let now = editor.content();
-    if !editing || *editor.reported.borrow() == now {
+    if !editing || hidden_keyboard::is_quiet() || *editor.reported.borrow() == now {
         return;
     }
     editor.reported.replace(now.clone());
@@ -268,8 +291,21 @@ impl Editor {
             if now.text != field.text || now.selection != selection {
                 self.select(selection);
             }
-            let _: bool = msg_send![native, becomeFirstResponder];
+            if !hidden_keyboard::is_leaving() {
+                let _: bool = msg_send![native, becomeFirstResponder];
+            }
         }
+    }
+
+    // UIKit may put the caret at the end of the field that gets the focus.
+    fn take_focus(&self) {
+        let selection = self.reported.borrow().selection;
+        // SAFETY: `UIResponder` has both methods, which take nothing.
+        unsafe {
+            let _: bool = msg_send![&*self.field, becomeFirstResponder];
+            let _: () = msg_send![&*self.field, reloadInputViews];
+        }
+        self.select(selection);
     }
 
     fn set_traits(&self, kind: FieldTraits) {

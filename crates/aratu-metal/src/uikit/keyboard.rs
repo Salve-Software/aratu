@@ -5,7 +5,7 @@ use objc2_quartz_core::CAMediaTiming;
 use std::cell::RefCell;
 use std::ptr::NonNull;
 
-use block2::RcBlock;
+use block2::{Block, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
@@ -13,15 +13,16 @@ use objc2_core_foundation::{CGFloat, CGRect};
 use objc2_foundation::{NSArray, NSString};
 use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime, CALayer, CATransaction};
 
-use super::VIEW;
 use super::keyboard_drag::add_dragger;
 use super::view::AratuView;
+use super::{VIEW, hidden_keyboard};
 use crate::host::{after_host, with_host};
 use crate::slide;
 
 #[link(name = "UIKit", kind = "framework")]
 unsafe extern "C" {
     static UIKeyboardWillChangeFrameNotification: &'static NSString;
+    static UIKeyboardDidHideNotification: &'static NSString;
     static UIKeyboardAnimationDurationUserInfoKey: &'static NSString;
 }
 
@@ -52,16 +53,29 @@ pub(super) fn observe_keyboard() {
             }
         });
     });
+    let left = RcBlock::new(|_: NonNull<AnyObject>| after_host(hidden_keyboard::keyboard_left));
+    // SAFETY: UIKit has both names.
+    let [changes, leaves] = unsafe {
+        [
+            UIKeyboardWillChangeFrameNotification,
+            UIKeyboardDidHideNotification,
+        ]
+    };
+    observe(changes, &changed);
+    observe(leaves, &left);
+}
+
+fn observe(name: &NSString, heard: &Block<dyn Fn(NonNull<AnyObject>)>) {
     // SAFETY: `NSNotificationCenter` has this method, and the token is kept while the app runs.
     unsafe {
         let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
         let main: Retained<AnyObject> = msg_send![class!(NSOperationQueue), mainQueue];
         let token: Retained<AnyObject> = msg_send![
             &*center,
-            addObserverForName: UIKeyboardWillChangeFrameNotification,
+            addObserverForName: name,
             object: Option::<&AnyObject>::None,
             queue: &*main,
-            usingBlock: &*changed
+            usingBlock: heard
         ];
         OBSERVERS.with_borrow_mut(|observers| observers.push(token));
     }
@@ -152,6 +166,11 @@ impl AratuView {
             at => at,
         };
         moves.max_by(|one, other| begins(one).total_cmp(&begins(other)))
+    }
+
+    pub(super) fn is_keyboard_shown(&self) -> bool {
+        let covered = self.probe_heights().map(|[_, end]| end);
+        covered.is_some_and(|height| height > self.safe_area().bottom)
     }
 
     fn bottom_inset(&self) -> CGFloat {

@@ -110,6 +110,14 @@ pub(super) fn set_text_input(mirror: &mut EditorMirror, input: Option<TextInput>
     }
 }
 
+pub(super) fn set_keyboard_shown(is_shown: bool) {
+    after_host(if is_shown {
+        uikit::show_keyboard
+    } else {
+        uikit::hide_keyboard
+    });
+}
+
 pub(super) fn finish(outcome: Result<Report, Error>) {
     let code = match outcome {
         Ok(report) => {

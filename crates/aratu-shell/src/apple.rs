@@ -161,6 +161,10 @@ impl<A: App> State<A> {
         if let Some(input) = self.session.take_text_input() {
             system::set_text_input(&mut self.mirror, input);
         }
+        #[cfg(target_os = "ios")]
+        if let Some(is_shown) = self.session.take_shows_keyboard() {
+            system::set_keyboard_shown(is_shown);
+        }
         if let Some(inside) = self.session.take_back() {
             self.can_go_back = inside;
         }

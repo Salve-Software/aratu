@@ -96,6 +96,10 @@ impl Bridge {
         self.send(jni_str!("showKeyboard"), jni_sig!("()V"), &[]);
     }
 
+    pub fn hide_keyboard(&self) {
+        self.send(jni_str!("hideKeyboard"), jni_sig!("()V"), &[]);
+    }
+
     /// Asks for the keyboard, to move it with a finger. A `KeyboardMoving` tells when it is held.
     pub fn hold_keyboard(&self) {
         self.send(jni_str!("holdKeyboard"), jni_sig!("()V"), &[]);

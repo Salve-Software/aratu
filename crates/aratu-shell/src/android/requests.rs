@@ -56,7 +56,7 @@ impl<A: App> Runner<A> {
         let aids = input.as_ref();
         let aids = aids.map(|input| self.mirror.changed_overlays(input.as_ref()).collect());
         let aids: Vec<EditorOverlay> = aids.unwrap_or_default();
-        let keyboard = self.session.take_keyboard();
+        let shows_keyboard = self.session.take_shows_keyboard();
         let scale = self.scale();
         self.can_go_back = back.unwrap_or(self.can_go_back);
         let Some(bridge) = &self.bridge else { return };
@@ -94,8 +94,10 @@ impl<A: App> Runner<A> {
                 }
             }
         }
-        if keyboard {
-            bridge.show_keyboard();
+        match shows_keyboard {
+            Some(true) => bridge.show_keyboard(),
+            Some(false) => bridge.hide_keyboard(),
+            None => {}
         }
     }
 }
