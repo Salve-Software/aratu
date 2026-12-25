@@ -357,7 +357,7 @@ impl Host {
                 let pane = self.open_pane(scene, Some(node), self.painted_in(node));
                 self.panes.of_node[node] = Some(pane);
                 self.first_layer(scene, pane);
-                self.wait_for_scroll_view(pane);
+                self.look.wait_for_scroll_view();
                 for child in children {
                     self.carry(scene, child, pane);
                 }

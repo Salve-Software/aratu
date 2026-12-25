@@ -30,6 +30,11 @@ impl LookAhead {
         self.has_opened = false;
     }
 
+    pub(super) fn wait_for_scroll_view(&mut self) {
+        self.has_opened = true;
+        self.is_behind = self.distance != [0.0; 2];
+    }
+
     pub(super) fn along(&self, axis: Axis) -> f32 {
         if self.has_opened {
             0.0
@@ -40,17 +45,6 @@ impl LookAhead {
 }
 
 impl Host {
-    pub(super) fn wait_for_scroll_view(&mut self, pane: usize) {
-        let mut around = self.panes[pane].parent;
-        while around != 0 && self.panes[around].node.is_none() {
-            around = self.panes[around].parent;
-        }
-        if around == 0 {
-            self.look.has_opened = true;
-            self.look.is_behind = self.look.distance != [0.0; 2];
-        }
-    }
-
     pub(super) fn as_far_as_drawn(&self, index: usize, near: Range<usize>) -> Range<usize> {
         let distance = f64::from(self.look.along(Axis::Vertical));
         match self.rows_within(index, distance) {
