@@ -4,7 +4,7 @@ mod mailbox;
 mod stream;
 mod websocket;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -17,12 +17,13 @@ pub use aratu_net::{Error, Method, Request, Response, Result};
 pub use stream::ResponseStream;
 pub use websocket::{WebSocket, accept_sockets_with};
 
-use crate::{clock, reply};
+use crate::{WorkGuard, clock, reply, work_guard};
 
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
 
 thread_local! {
     static RESPONDER: RefCell<Option<Responder>> = const { RefCell::new(None) };
+    static REACHES_SERVERS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Answers the requests of this thread with `responder`, for tests. Without it, every server is
@@ -31,11 +32,45 @@ pub fn respond_with(responder: impl Fn(&Request) -> Result<Response> + 'static) 
     RESPONDER.set(Some(Rc::new(responder)));
 }
 
+/// Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for
+/// what they answer.
+pub fn reach_servers() {
+    REACHES_SERVERS.set(true);
+}
+
+fn is_offline() -> bool {
+    clock::is_overridden() && !REACHES_SERVERS.get()
+}
+
+struct Awaited {
+    receiver: Box<dyn Receive>,
+    guard: WorkGuard,
+}
+
+impl Receive for Awaited {
+    fn head(&mut self, response: Response) {
+        self.receiver.head(response);
+    }
+
+    fn data(&mut self, bytes: &[u8]) {
+        self.receiver.data(bytes);
+    }
+
+    fn end(self: Box<Self>, result: Result<()>) {
+        let Self { receiver, guard } = *self;
+        receiver.end(result);
+        drop(guard);
+    }
+}
+
 pub(crate) fn send(request: Request, mut receiver: Box<dyn Receive>) -> RequestHandle {
     let result = match RESPONDER.with_borrow(Clone::clone) {
         Some(responder) => responder(&request),
-        None if clock::is_overridden() => Err(Error::Unreachable),
-        None => return aratu_shell::http()(request, receiver),
+        None if is_offline() => Err(Error::Unreachable),
+        None => {
+            let guard = work_guard();
+            return aratu_shell::http()(request, Box::new(Awaited { receiver, guard }));
+        }
     };
     let end = result.map(|mut response| {
         let body = std::mem::take(&mut response.body);

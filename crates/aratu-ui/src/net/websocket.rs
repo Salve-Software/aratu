@@ -6,8 +6,9 @@ use aratu_net::websocket::{Listen, Message, Socket};
 use aratu_net::{Error, Request, Result};
 use aratu_reactive::unowned;
 
+use super::is_offline;
 use super::mailbox::Mailbox;
-use crate::clock;
+use crate::{WorkGuard, work_guard};
 
 #[derive(Default)]
 struct Inbox {
@@ -16,19 +17,23 @@ struct Inbox {
     end: Option<Result<()>>,
 }
 
-struct Listener(Mailbox<Inbox>);
+struct Listener {
+    inbox: Mailbox<Inbox>,
+    is_connecting: Option<WorkGuard>,
+}
 
 impl Listen for Listener {
     fn open(&mut self) {
-        self.0.update(|inbox| inbox.is_open = true);
+        self.inbox.update(|inbox| inbox.is_open = true);
+        self.is_connecting = None;
     }
 
     fn message(&mut self, message: Message) {
-        self.0.update(|inbox| inbox.messages.push_back(message));
+        self.inbox.update(|inbox| inbox.messages.push_back(message));
     }
 
     fn closed(self: Box<Self>, result: Result<()>) {
-        self.0.update(|inbox| inbox.end = Some(result));
+        self.inbox.update(|inbox| inbox.end = Some(result));
     }
 }
 
@@ -97,12 +102,16 @@ impl WebSocket {
             let [ours, theirs] = Self::pair();
             return unowned(|| accept(&request, theirs)).map(|()| ours);
         }
-        if clock::is_overridden() {
+        if is_offline() {
             return Err(Error::Unreachable);
         }
         let inbox = Mailbox::new(Inbox::default());
         let connect = aratu_shell::websocket();
-        let socket = connect(request, Box::new(Listener(inbox.clone())));
+        let listener = Listener {
+            inbox: inbox.clone(),
+            is_connecting: Some(work_guard()),
+        };
+        let socket = connect(request, Box::new(listener));
         let socket = Self::new(socket, inbox);
         let opened = socket.0.inbox.wait_for(|inbox| {
             let is_closed = || Err(Error::Other("the server closed it".into()));

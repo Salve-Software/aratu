@@ -1,5 +1,11 @@
 use std::cell::RefCell;
+#[cfg(target_vendor = "apple")]
+use std::io::{Read, Write};
+#[cfg(target_vendor = "apple")]
+use std::net::TcpListener;
 use std::rc::Rc;
+#[cfg(target_vendor = "apple")]
+use std::time::Duration;
 
 use aratu_image::encode_png;
 
@@ -79,6 +85,35 @@ fn answer<T: 'static>(ask: impl Future<Output = T> + 'static) -> T {
     app.settle();
     drop(app);
     answer.take().expect("an answer")
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_headless_app_reaches_a_server_once_it_may() {
+    let server = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
+    let url = format!("http://{}/today", server.local_addr().expect("its address"));
+    let ask = || {
+        let url = url.clone();
+        answer(async move { fetch(url).await })
+    };
+    assert_eq!(ask(), Err(Error::Unreachable));
+
+    let served = std::thread::spawn(move || {
+        let (mut client, _) = server.accept().expect("a client");
+        let first = client.read(&mut [0; 1_024]).expect("a request");
+        std::thread::sleep(Duration::from_millis(20));
+        let head = "HTTP/1.1 200 OK
+Content-Length: 10
+
+";
+        write!(client, "{head}low at six").expect("the client is there");
+        first
+    });
+    net::reach_servers();
+    let response = ask().expect("a response");
+    assert_eq!((response.status, &*response.url), (200, &*url));
+    assert_eq!(response.text().as_deref(), Ok("low at six"));
+    assert!(served.join().expect("the server") > 0);
 }
 
 fn respond_with_text(text: &'static str) {
