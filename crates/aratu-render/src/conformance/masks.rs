@@ -101,6 +101,39 @@ pub fn what_is_in_a_mask_shows_as_much_as_its_shape_is_opaque<S: TestBackend>() 
     }
 }
 
+pub fn a_shape_may_be_opaque_in_the_middle_and_clear_around<S: TestBackend>() {
+    for (from, first) in [(8.0, RED), (8.5, mix(BLUE, RED, 191))] {
+        let (mut scene, mask) = scene_with_a_mask();
+        let over = scene.push_layer();
+        put_in(&mut scene, over, part(mask.shape, false));
+        fill(&mut scene, over, Rect::new(30.0, 0.0, 4.0, 64.0), GREEN);
+        fill(&mut scene, mask.shape, WHOLE, Rgba::new(0, 0, 0, 128));
+        let middle = Rect::new(from, 16.0, 56.0 - from, 32.0);
+        fill(&mut scene, mask.shape, middle, Rgba::BLACK);
+        let Some(shot) = shown::<S>(&mut scene) else {
+            return;
+        };
+        let (soft_red, soft_green) = (mix(BLUE, RED, 128), mix(BLUE, GREEN, 128));
+        let expected = [
+            ((7, 30), soft_red),
+            ((8, 30), first),
+            ((9, 30), RED),
+            ((55, 30), RED),
+            ((56, 30), soft_red),
+            ((20, 15), soft_red),
+            ((20, 16), RED),
+            ((20, 47), RED),
+            ((20, 48), soft_red),
+            ((31, 5), soft_green),
+            ((31, 30), GREEN),
+            ((31, 60), soft_green),
+        ];
+        for (at, color) in expected {
+            expect_near(&shot, at, color, &format!("{at:?} from {from}"));
+        }
+    }
+}
+
 pub fn what_is_covered_in_a_mask_does_not_show_through<S: TestBackend>() {
     let (mut scene, mask) = scene_with_a_mask();
     let over = scene.push_layer();

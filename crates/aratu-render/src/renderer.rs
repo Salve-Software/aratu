@@ -16,7 +16,7 @@ use crate::{
     BoxPlan, ChangeTracker, FrameBackdrop, Gpu, SceneChanges, Shader, StoreChange, SyncStats,
     TexelFormat, Viewport,
 };
-use masks::{Canvases, Masked, Masks, Step};
+use masks::{CanvasPart, Canvases, Masked, Masks};
 use painter::{Drawn, LayerPainter};
 
 const FIRST_BLOCK: u64 = 2_048;
@@ -258,6 +258,7 @@ struct DrawnLayer<C> {
     place: Placement,
     track: Option<Track>,
     masking: Masking,
+    opaque: Option<Rect>,
 }
 
 impl<C> DrawnLayer<C> {
@@ -279,6 +280,7 @@ impl<C> Default for DrawnLayer<C> {
             place: Placement::default(),
             track: None,
             masking: Masking::default(),
+            opaque: None,
         }
     }
 }
@@ -409,11 +411,15 @@ impl<G: Gpu> Renderer<G> {
     fn take_masks(&mut self, changes: &SceneChanges) {
         let had_masks = std::mem::replace(&mut self.has_masks, !changes.masks().is_empty());
         if had_masks {
-            let layers = self.layers.iter_mut();
-            layers.for_each(|layer| layer.masking = Masking::default());
+            for layer in &mut self.layers {
+                (layer.masking, layer.opaque) = (Masking::default(), None);
+            }
         }
         for (index, masking) in changes.order().iter().zip(changes.masks()) {
             self.layers[*index as usize].masking = *masking;
+        }
+        for (index, opaque) in changes.opaque_shapes() {
+            self.layers[*index as usize].opaque = Some(*opaque);
         }
     }
 
@@ -467,10 +473,9 @@ impl<G: Gpu> Renderer<G> {
         self.memory.gpu.render_pass(target, start.clear, |pass| {
             let mut pen = LayerPainter::new(pass, viewport, Sight::whole(viewport));
             if let Some(steps) = steps {
-                pen.draw(steps, &mut drawn, first_slot);
+                pen.draw(&steps, &mut drawn, first_slot);
             } else {
-                let steps = order.iter().copied().map(Step::Layer);
-                pen.draw(steps, &mut drawn, first_slot);
+                pen.draw_layers(order, &mut drawn, first_slot);
             }
             drawn.draw_calls += pen.draw_calls;
         })?;
@@ -486,28 +491,39 @@ fn draw_masked<G: Gpu>(
     memory: &mut GpuMemory<G>,
     canvases: &mut Canvases<G::Texture>,
     (target, viewport): (&G::Target, Viewport),
-    Masked {
-        area,
-        shape,
-        content,
-    }: Masked,
+    masked: Masked,
     drawn: &mut Drawn<'_, G>,
 ) -> Result<(), G::Error> {
-    let [cut, canvas] = [canvases.take(memory, area)?, canvases.take(memory, area)?];
-    let sight = |size: [u32; 2]| Sight { area, size };
+    let size = masked.size();
+    let Masked {
+        parts,
+        shape,
+        content,
+    } = masked;
+    let [cut, canvas] = [canvases.take(memory, size)?, canvases.take(memory, size)?];
+    let sight = |part: &CanvasPart, size: [u32; 2]| {
+        let CanvasPart { area, at } = *part;
+        Sight { area, at, size }
+    };
     memory.gpu.draw_apart(target, &cut.texture, |pass| {
-        let mut pen = LayerPainter::new(pass, viewport, sight(cut.size));
-        pen.draw(shape, drawn, 0);
+        let mut pen = LayerPainter::new(pass, viewport, sight(&parts[0], cut.size));
+        for part in &parts {
+            pen.look_at(sight(part, cut.size));
+            pen.draw(&shape, drawn, 0);
+        }
         drawn.draw_calls += pen.draw_calls;
     })?;
     memory.gpu.draw_apart(target, &canvas.texture, |pass| {
-        let mut pen = LayerPainter::new(pass, viewport, sight(canvas.size));
-        pen.draw(content, drawn, 0);
-        pen.draw_canvas(&cut.texture, area, Shader::Cut);
+        let mut pen = LayerPainter::new(pass, viewport, sight(&parts[0], canvas.size));
+        for part in &parts {
+            pen.look_at(sight(part, canvas.size));
+            pen.draw(&content, drawn, 0);
+            pen.draw_canvas(&cut.texture, part, Shader::Cut);
+        }
         drawn.draw_calls += pen.draw_calls;
     })?;
     canvases.give_back(cut);
-    drawn.masked.push((area, canvas));
+    drawn.masked.push((parts, canvas));
     Ok(())
 }
 

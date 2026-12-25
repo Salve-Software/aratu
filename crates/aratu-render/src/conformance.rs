@@ -198,6 +198,7 @@ macro_rules! conformance_tests {
             what_a_shape_leaves_clear_is_not_seen
             what_is_in_a_mask_shows_as_much_as_its_shape_is_opaque
             what_is_covered_in_a_mask_does_not_show_through
+            a_shape_may_be_opaque_in_the_middle_and_clear_around
             a_mask_whose_shape_is_empty_shows_nothing
             a_shape_fades_along_a_gradient
             a_shape_that_fades_takes_all_along_at_once

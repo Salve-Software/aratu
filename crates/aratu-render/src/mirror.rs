@@ -178,11 +178,6 @@ impl SceneMirror {
         self.layer(index).masking.next_inside(outer, masking)
     }
 
-    pub(crate) fn maskings(&self) -> Vec<Masking> {
-        let of_layers = self.order.iter().map(|index| self.layer(*index).masking);
-        of_layers.filter(|_| self.has_masks).collect()
-    }
-
     /// Returns whether a layer still moves along a track.
     pub fn is_playing(&self) -> bool {
         self.layers.iter().any(|layer| layer.track.is_some())

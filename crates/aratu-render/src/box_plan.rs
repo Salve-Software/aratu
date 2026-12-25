@@ -194,7 +194,7 @@ impl BoxPlan {
     }
 }
 
-fn keeps_occlusion(place: &Placement) -> bool {
+pub(crate) fn keeps_occlusion(place: &Placement) -> bool {
     let [_, b, c, _] = place.transform.matrix;
     place.opacity >= 1.0 && [b, c] == [0.0; 2] && !place.has_round_clip()
 }

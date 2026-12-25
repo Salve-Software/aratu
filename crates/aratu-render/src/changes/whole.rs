@@ -27,9 +27,13 @@ impl SceneMirror {
             viewport: self.viewport,
             order: self.order.clone(),
             scroll_views: views.collect(),
-            masks: self.maskings(),
             ..SceneChanges::default()
         };
+        for index in self.order.iter().filter(|_| self.has_masks()) {
+            let layer = self.layer(*index);
+            let boxes = (layer.quads.rects(), layer.quads.styles());
+            message.push_masking(*index, layer.masking, boxes);
+        }
         let (mut runs, nothing) = (Vec::new(), LayerMirror::default());
         for (index, layer) in self.layers.iter().enumerate() {
             let old = before.layers.get(index).unwrap_or(&nothing);

@@ -19,6 +19,7 @@ type Cell = [u32; 4];
 
 const MIN_CAPACITY: u32 = 16;
 const MAX_KEPT_BYTES: usize = 64 << 10;
+const MOST_BOXES_OF_A_SHAPE: usize = 256;
 
 /// Remembers what a renderer already received from a scene.
 #[derive(Default)]
@@ -43,6 +44,7 @@ pub struct SceneChanges {
     order: Vec<u32>,
     scroll_views: Vec<Option<ScrollView>>,
     masks: Vec<Masking>,
+    opaque_shapes: Vec<(u32, Rect)>,
     layers: Vec<LayerPart>,
     runs: Vec<RunPart>,
     cells: Vec<Cell>,
@@ -148,7 +150,11 @@ impl ChangeTracker {
         (changes.order).extend(scene.order().iter().map(|id| id.index() as u32));
         (changes.scroll_views).extend(scene.order().iter().map(|id| scene.scroll_view(*id)));
         if scene.has_masks() {
-            (changes.masks).extend(scene.order().iter().map(|id| scene.masking(*id)));
+            for id in scene.order() {
+                let (masking, quads) = (scene.masking(*id), &scene[*id].quads);
+                let boxes = (quads.rects(), quads.styles());
+                changes.push_masking(id.index() as u32, masking, boxes);
+            }
         }
 
         let removed = self.collect_removed_images(&scene.images, changes);
@@ -217,6 +223,7 @@ impl ChangeTracker {
         changes.order.clear();
         changes.scroll_views.clear();
         changes.masks.clear();
+        changes.opaque_shapes.clear();
         changes.runs.clear();
         changes.cells.clear();
         changes.shown.clear();
@@ -336,6 +343,13 @@ fn is_emptied<S: Copy + Default + PartialEq>(room: u32, store: &Store<S>) -> boo
     room > 0 && store.slots() == 0
 }
 
+fn largest_opaque((rects, styles): (&[Rect], &[QuadStyle])) -> Option<Rect> {
+    let boxes = rects.iter().zip(styles).take(MOST_BOXES_OF_A_SHAPE);
+    let opaque = boxes.filter_map(|(rect, style)| style.opaque_rect(*rect));
+    let area = |rect: &Rect| rect.w * rect.h;
+    opaque.max_by(|one, other| area(one).total_cmp(&area(other)))
+}
+
 fn cleared<T>(mut column: Vec<T>) -> Vec<T> {
     column.clear();
     if column.capacity() * size_of::<T>() > MAX_KEPT_BYTES {
@@ -346,6 +360,14 @@ fn cleared<T>(mut column: Vec<T>) -> Vec<T> {
 }
 
 impl SceneChanges {
+    fn push_masking(&mut self, layer: u32, masking: Masking, boxes: (&[Rect], &[QuadStyle])) {
+        self.masks.push(masking);
+        if masking.within.is_some_and(|part| part.is_shape) {
+            let opaque = largest_opaque(boxes);
+            (self.opaque_shapes).extend(opaque.map(|opaque| (layer, opaque)));
+        }
+    }
+
     fn layer(
         &mut self,
         index: usize,
@@ -431,6 +453,11 @@ impl SceneChanges {
         &self.masks
     }
 
+    /// Returns the largest opaque box of each layer in the shape of a mask, if it has one.
+    pub fn opaque_shapes(&self) -> &[(u32, Rect)] {
+        &self.opaque_shapes
+    }
+
     /// Iterates over the changed layers and their indices.
     pub fn layers(&self) -> impl Iterator<Item = LayerChange<'_>> {
         self.layers.iter().map(|part| {
@@ -494,6 +521,7 @@ impl SceneChanges {
             order: cleared(old.order),
             scroll_views: cleared(old.scroll_views),
             masks: cleared(old.masks),
+            opaque_shapes: cleared(old.opaque_shapes),
             layers: cleared(old.layers),
             runs: cleared(old.runs),
             cells: cleared(old.cells),

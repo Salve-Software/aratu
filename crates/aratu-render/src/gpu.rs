@@ -170,10 +170,11 @@ impl Arcs {
     }
 }
 
-// The pixels of the window that a pass draws, from the corner of something of this size on.
+// The pixels of the window that a pass draws, and where they start in what it draws them in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Sight {
     pub(crate) area: [u32; 4],
+    pub(crate) at: [u32; 2],
     pub(crate) size: [u32; 2],
 }
 
@@ -181,11 +182,12 @@ impl Sight {
     pub(crate) fn whole(viewport: Viewport) -> Self {
         let size = [viewport.width, viewport.height];
         let area = [0, 0, viewport.width, viewport.height];
-        Self { area, size }
+        let at = [0, 0];
+        Self { area, at, size }
     }
 
     fn corner(&self) -> [f32; 2] {
-        [self.area[0], self.area[1]].map(|side| side as f32)
+        [0, 1].map(|axis| self.area[axis] as f32 - self.at[axis] as f32)
     }
 }
 

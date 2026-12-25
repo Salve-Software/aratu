@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use aratu_scene::{NativeViewFrame, Placement};
 
-use super::masks::{Canvas, Step};
+use super::masks::{Area, Canvas, CanvasPart, Step, within};
 use super::{DrawnLayer, StoreSpan, Textures};
 use crate::gpu::Sight;
 use crate::{Gpu, LayerConstants, Pass, Shader, Viewport, draw_calls};
@@ -13,7 +13,7 @@ pub(super) struct Drawn<'a, G: Gpu> {
     pub(super) layers: &'a mut [DrawnLayer<G::Columns>],
     pub(super) textures: &'a mut Textures<G::Texture>,
     pub(super) holes: &'a [u32],
-    pub(super) masked: Vec<([u32; 4], Canvas<G::Texture>)>,
+    pub(super) masked: Vec<(Vec<CanvasPart>, Canvas<G::Texture>)>,
     pub(super) frame: u64,
     pub(super) draw_calls: u32,
 }
@@ -22,19 +22,13 @@ pub(super) struct LayerPainter<'a, G: Gpu, P> {
     pass: &'a mut P,
     viewport: Viewport,
     sight: Sight,
-    clip: [u32; 4],
+    crop: Area,
+    clip: Area,
     in_corners: bool,
     shader: Option<Shader>,
     columns: *const G::Columns,
     texture: *const G::Texture,
     pub(super) draw_calls: u32,
-}
-
-fn within([x, y, width, height]: [u32; 4], other: [u32; 4]) -> Option<[u32; 4]> {
-    let [left, top] = [x.max(other[0]), y.max(other[1])];
-    let right = (x + width).min(other[0] + other[2]);
-    let bottom = (y + height).min(other[1] + other[3]);
-    (right > left && bottom > top).then(|| [left, top, right - left, bottom - top])
 }
 
 impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
@@ -43,6 +37,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         Self {
             pass,
             viewport,
+            crop: sight.area,
             sight,
             clip: [0, 0, width, height],
             in_corners: false,
@@ -53,47 +48,71 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         }
     }
 
-    pub(super) fn draw(
+    pub(super) fn look_at(&mut self, sight: Sight) {
+        (self.crop, self.sight) = (sight.area, sight);
+    }
+
+    pub(super) fn draw_layers(
         &mut self,
-        steps: impl IntoIterator<Item = Step>,
+        layers: &[u32],
         drawn: &mut Drawn<'_, G>,
         first_slot: u32,
     ) {
         let mut from = first_slot;
+        for index in layers {
+            self.draw_step(*index, drawn, std::mem::take(&mut from));
+        }
+    }
+
+    pub(super) fn draw(&mut self, steps: &[Step], drawn: &mut Drawn<'_, G>, first_slot: u32) {
+        let mut from = first_slot;
         for step in steps {
             match step {
-                Step::Layer(index) => {
-                    let layer = &mut drawn.layers[index as usize];
-                    let from = std::mem::take(&mut from);
-                    self.draw_layer(layer, drawn.textures, from, drawn.frame);
-                    self.cut_hole(layer, drawn.holes);
+                Step::Layer(index) => self.draw_step(*index, drawn, std::mem::take(&mut from)),
+                Step::Within(area, inside) => {
+                    let before = self.crop;
+                    if let Some(crop) = within(*area, before) {
+                        self.crop = crop;
+                        self.draw(inside, drawn, 0);
+                        self.crop = before;
+                    }
                 }
                 Step::Masked(at) => {
-                    let (area, canvas) = &drawn.masked[at];
-                    self.draw_canvas(&canvas.texture, *area, Shader::Canvas);
+                    let (parts, canvas) = &drawn.masked[*at];
+                    for part in parts {
+                        self.draw_canvas(&canvas.texture, part, Shader::Canvas);
+                    }
                 }
             }
         }
     }
 
-    fn clip_to(&mut self, clip: [u32; 4]) {
-        let [x, y, ..] = self.sight.area;
-        let clip = [clip[0] - x, clip[1] - y, clip[2], clip[3]];
+    fn draw_step(&mut self, index: u32, drawn: &mut Drawn<'_, G>, from: u32) {
+        let layer = &mut drawn.layers[index as usize];
+        self.draw_layer(layer, drawn.textures, from, drawn.frame);
+        self.cut_hole(layer, drawn.holes);
+    }
+
+    fn clip_to(&mut self, clip: Area) {
+        let ([x, y, ..], [left, top]) = (self.sight.area, self.sight.at);
+        let clip = [clip[0] - x + left, clip[1] - y + top, clip[2], clip[3]];
         if clip != self.clip {
             self.clip = clip;
             self.pass.clip(clip);
         }
     }
 
-    pub(super) fn draw_canvas(&mut self, canvas: &G::Texture, area: [u32; 4], shader: Shader) {
-        let Some(clip) = within(area, self.sight.area) else {
+    // The picture starts where the first pixel of the canvas would go, and only a part of it shows.
+    pub(super) fn draw_canvas(&mut self, canvas: &G::Texture, part: &CanvasPart, shader: Shader) {
+        let CanvasPart { area, at } = part;
+        let Some(clip) = within(*area, self.crop) else {
             return;
         };
         self.clip_to(clip);
-        let [x, y, width, height] = area.map(|side| side as f32 / self.viewport.scale);
+        let scale = self.viewport.scale;
         let place = Placement {
-            offset: [x, y],
-            stretch: [width, height],
+            offset: [0, 1].map(|axis| (area[axis] as f32 - at[axis] as f32) / scale),
+            stretch: [0, 1].map(|axis| (at[axis] + area[axis + 2]) as f32 / scale),
             ..Placement::default()
         };
         (self.pass).layer(&LayerConstants::new(
@@ -118,7 +137,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         if !layer.paints() {
             return;
         }
-        let whole = self.sight.area;
+        let whole = self.crop;
         let clip = layer.place.clip.map_or(Some(whole), |clip| {
             within(self.viewport.scissor(clip.rect)?, whole)
         });
@@ -167,7 +186,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
         let clip = layer.place.clip;
         let is_seen = clip.is_none_or(|clip| {
             let clip = self.viewport.scissor(clip.rect);
-            clip.is_some_and(|clip| within(clip, self.sight.area).is_some())
+            clip.is_some_and(|clip| within(clip, self.crop).is_some())
         });
         if is_seen && layer.place.opacity > 0.0 {
             self.in_corners = layer.place.has_round_clip();
