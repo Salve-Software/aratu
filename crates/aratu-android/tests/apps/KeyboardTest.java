@@ -27,10 +27,25 @@ public final class KeyboardTest extends AppTest {
 
         click(field());
         waitForKeyboard("it comes back as the field is pressed", true);
+        press("Emoji");
+        waitForKeyboard("it leaves as the app hides it", false);
+        check("the field has the focus", field().isFocused());
+        press("👍");
+        waitFor("the emoji", () -> textOf(field()).equals("👍") ? field() : null);
+        waitForKeyboard("an emoji gets to it, with no keyboard", false);
+
+        press("Keyboard");
+        waitForKeyboard("the app shows it", true);
+        press("Emoji");
+        waitForKeyboard("and hides it again", false);
     }
 
     private AccessibilityNodeInfo field() {
         return findFirst(AccessibilityNodeInfo::isEditable);
+    }
+
+    private void press(String button) {
+        click(waitFor(button, () -> findText(button)));
     }
 
     private static void click(AccessibilityNodeInfo node) {

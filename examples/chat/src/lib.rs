@@ -1,15 +1,16 @@
 //! A conversation. It shows its last message first, loads older ones as they are reached, and its
-//! keyboard goes down with the finger that drags the messages.
+//! keyboard goes down with the finger that drags the messages, or gives its place to a bar of emoji.
 
 mod conversation;
+mod emoji;
 #[cfg(test)]
 mod tests;
 
 use std::time::Duration;
 
 use aratu::{
-    Align, Config, Element, Error, Icon, Insets, KeyboardDismiss, Rgba, Role, Shadow, Signal,
-    Spring, Transition, batch, column, effect, icon, light_dark, measured_list, memo, row,
+    Align, Config, Element, Error, Icon, Insets, KeyboardDismiss, Rgba, Role, Selection, Shadow,
+    Signal, Spring, Transition, batch, column, effect, icon, light_dark, measured_list, memo, row,
     safe_area, show, signal, text, text_area,
 };
 use support::{Arguments, script};
@@ -19,6 +20,7 @@ use conversation::{Conversation, Message};
 const USAGE: &str = "\
   --count N        messages in the conversation (default 2000)";
 
+const SMILE: Icon = Icon::new(include_str!("../icons/smile.svg"));
 const SEND: Icon = Icon::new(include_str!("../icons/send.svg"));
 const DOWN: Icon = Icon::new(include_str!("../icons/down.svg"));
 
@@ -188,6 +190,8 @@ fn line(conversation: Conversation, index: Signal<usize>) -> Element {
 
 fn composer(conversation: Conversation, position: Signal<f64>) -> Element {
     let draft = signal(String::new());
+    let selection = signal(Selection::default());
+    let picks_emoji = signal(false);
     let is_empty = move || draft.with(|draft| draft.trim().is_empty());
     let send = move || {
         if is_empty() {
@@ -199,7 +203,22 @@ fn composer(conversation: Conversation, position: Signal<f64>) -> Element {
             position.set(f64::INFINITY);
         });
     };
+    let toggle = row()
+        .size(32.0, 38.0)
+        .center()
+        .accessibility_role(Role::Button)
+        .accessibility_label(move || {
+            let label = if picks_emoji.get() {
+                "Keyboard"
+            } else {
+                "Emoji"
+            };
+            label.to_owned()
+        })
+        .on_tap(move || emoji::toggle(picks_emoji))
+        .child(icon(SMILE).font_size(26.0).color(muted_color));
     let field = text_area(draft)
+        .selection(selection)
         .placeholder("Message")
         .font_size(16.0)
         .line_height(22.0)
@@ -221,13 +240,18 @@ fn composer(conversation: Conversation, position: Signal<f64>) -> Element {
         .accessibility_disabled(is_empty)
         .on_tap(send)
         .child(icon(SEND).font_size(20.0).color(Rgba::WHITE));
-    row()
+    let line = row()
         .align(Align::End)
         .gap(8.0)
-        .shrink(0.0)
         .padding(8.0)
+        .child(toggle)
         .child(field)
-        .child(button)
+        .child(button);
+    let picks = move || picks_emoji.get();
+    column()
+        .shrink(0.0)
+        .child(show(picks, move || emoji::bar(draft, selection)))
+        .child(line)
 }
 
 aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

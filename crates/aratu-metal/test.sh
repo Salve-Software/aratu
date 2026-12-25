@@ -34,4 +34,5 @@ run_inside views "$here/tests/native_drags.m"
 xcrun simctl spawn booted defaults write com.apple.keyboard.preferences \
     AutomaticMinimizationEnabled -bool false
 run_inside chat "$here/tests/keyboard_drag.m"
+run_inside chat "$here/tests/keyboard_hidden.m"
 run_inside drawing "$here/tests/pen.m"

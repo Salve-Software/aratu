@@ -1,4 +1,4 @@
-use aratu::Headless;
+use aratu::{Headless, Key, Modifiers};
 
 use super::{Conversation, screen};
 
@@ -77,7 +77,27 @@ fn a_message_is_deleted_by_holding_it() {
     let words = words(conversation, 0);
     app.hold(&words);
     app.settle();
-    assert_eq!(app.read(), ["Marina", "online", "Message", "Send"]);
+    assert_eq!(app.read(), ["Marina", "online", "Emoji", "Message", "Send"]);
+}
+
+#[test]
+fn an_emoji_goes_where_the_caret_is_and_the_writing_goes_on() {
+    let (mut app, conversation) = open(1);
+    app.tap("Message");
+    app.type_text("Hello Marina");
+    for _ in 0.." Marina".len() {
+        app.press_key(Key::Left, Modifiers::default());
+    }
+    assert!(app.is_keyboard_shown());
+    app.tap("Emoji");
+    app.tap("🎉");
+    app.type_text("!");
+    assert!(!app.is_keyboard_shown());
+    app.tap("Keyboard");
+    assert!(app.find("🎉").is_none(), "the bar is closed");
+    assert!(app.is_keyboard_shown());
+    app.tap("Send");
+    assert_eq!(words(conversation, 0), "Hello🎉! Marina");
 }
 
 #[test]
