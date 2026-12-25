@@ -135,7 +135,8 @@ impl Host {
         let Stance { offset, turn, .. } = self.stance(node);
         let [wide, tall] = turn.map_or([0.0, 0.0], |turn| [turn.slide[0] * w, turn.slide[1] * h]);
         let (across, down) = (edge(offset[0] + wide), edge(offset[1] + tall));
-        let translate = [left + across, top + self.nodes.lifts[node] + down];
+        let lift = self.nodes.lifts[node];
+        let translate = [left + lift[0] + across, top + lift[1] + down];
         let mut place = Transform {
             translate,
             ..Transform::IDENTITY

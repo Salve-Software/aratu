@@ -152,7 +152,8 @@ impl Host {
                 None => (self.nodes.tree.parent(node), [x, y]),
             };
             let origin = parent.map_or(Rect::default(), |parent| self.nodes.frames[parent]);
-            let frame = Rect::new(origin.x + x, origin.y + y + self.nodes.lifts[node], w, h);
+            let [across, down] = self.nodes.lifts[node];
+            let frame = Rect::new(origin.x + x + across, origin.y + y + down, w, h);
             if !self.exits.layout_animations.is_empty() {
                 self.animate_from_last(scene, node, [x, y], frame);
             }

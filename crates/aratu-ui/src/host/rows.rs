@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use aratu_layout::{Length, Side, Style};
+use aratu_layout::{Axis, Length, Side, Style};
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
@@ -13,6 +13,7 @@ use super::keyed_rows::{ListChange, RowOrigin};
 use super::pinned::PinnedHeader;
 use super::row_anchor::RowAnchor;
 use super::row_kinds::KnownKinds;
+use super::travel::start_and_length;
 use super::{Host, glide, with};
 use crate::element::lists::{Anchor, Keys, RowSpec};
 use crate::element::props::Prop;
@@ -32,7 +33,7 @@ pub(super) struct Rows {
     pub(super) changed: Option<ListChange>,
     pub(super) settled: bool,
     pub(super) gap: f32,
-    pub(super) measured_width: Option<f32>,
+    pub(super) measured_across: Option<f32>,
     pub(super) trim: bool,
     pub(super) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(super) spacer: usize,
@@ -61,11 +62,17 @@ pub(super) struct RowsNearSight {
     topmost: (usize, usize),
 }
 
+struct RowPlacement {
+    node: usize,
+    lift: [f32; 2],
+    length: Option<(Axis, f32)>,
+}
+
 #[derive(Default)]
 pub(super) struct RowScratch {
     covered: Vec<bool>,
     free: Vec<usize>,
-    placements: Vec<(usize, f32, Option<f32>)>,
+    placements: Vec<RowPlacement>,
     pub(super) deferred: Vec<DeferredWork>,
     pub(super) unpinned: Vec<usize>,
 }
@@ -102,6 +109,7 @@ impl Host {
         spec: RowSpec,
         bindings: &mut Vec<Binding>,
     ) {
+        let axis = self.panes[pane].axis;
         if let Some(list) = spec.reordered {
             assert!(
                 spec.keys.is_some(),
@@ -109,13 +117,17 @@ impl Host {
             );
             list.set(self.node_ref(node));
         }
-        let gap = self.nodes.tree.style(node).gaps[1].max(0.0);
+        let gap = self.nodes.tree.style(node).gaps[axis as usize].max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
         bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
         if matches!(heights, Heights::Measured(_)) {
             self.panes.measured.push(pane);
         }
-        let mut spacer = column().height(heights.extent(gap) as f32);
+        let extent = heights.extent(gap) as f32;
+        let mut spacer = match axis {
+            Axis::Horizontal => column().width(extent),
+            Axis::Vertical => column().height(extent),
+        };
         let spacer = self.add_draft(&mut spacer, None);
         self.attach(scene, pane, spacer, Some(node), bindings);
         self.panes[pane].rows = Some(Box::new(Rows {
@@ -126,7 +138,7 @@ impl Host {
             changed: None,
             settled: false,
             gap,
-            measured_width: None,
+            measured_across: None,
             trim: false,
             build: spec.build,
             spacer,
@@ -185,15 +197,16 @@ impl Host {
             return Vec::new();
         };
         let spacer = rows.spacer;
+        let axis = self.panes[pane].axis;
         let (base, scale) = (self.panes[pane].base, self.view.2);
         let (lift, height) = rows.heights.place(shows, rows.gap, base, scale);
         let is_measured = matches!(rows.heights, Heights::Measured(_));
         let height = (!is_measured).then_some(height);
         self.restyle_draft(node, |style| {
-            make_absolute(style);
-            match (height, style.length(Side::Height)) {
-                (Some(height), _) => give_height(style, height),
-                (None, Length::Fraction(_)) => style.set(Side::Height, Length::Auto),
+            make_absolute(style, axis);
+            match (height, style.length(length_along(axis))) {
+                (Some(height), _) => give_length(style, axis, height),
+                (None, Length::Fraction(_)) => style.set(length_along(axis), Length::Auto),
                 (None, _) => {}
             }
         });
@@ -201,7 +214,7 @@ impl Host {
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, node, Some(spacer));
         self.panes.mounting = None;
-        self.nodes.lifts[node] = lift;
+        self.nodes.lifts[node] = along(axis, lift);
         self.pending.layout = true;
         self.touch(node);
         if let Some(rows) = &mut self.panes[pane].rows {
@@ -258,9 +271,9 @@ impl Host {
         self.pending.scroll = true;
         rows.window = (0, 0);
         rows.pinned_for = None;
-        let spacer = rows.spacer;
-        let height = rows.heights.extent(rows.gap) as f32;
-        self.set_layout_height(spacer, height);
+        let (spacer, axis) = (rows.spacer, pane.axis);
+        let extent = rows.heights.extent(rows.gap) as f32;
+        self.set_length_along(spacer, axis, extent);
     }
 
     pub(super) fn place_rows_again(&mut self) {
@@ -302,12 +315,12 @@ impl Host {
 
     pub(super) fn rows_near_sight(&self, index: usize) -> Option<RowsNearSight> {
         let pane = &self.panes[index];
-        let (frame, rows) = (self.nodes.frames[pane.node?], pane.rows.as_ref()?);
-        if frame.h <= 0.0 || rows.heights.count() == 0 {
+        let rows = pane.rows.as_ref()?;
+        let [above, room] = self.start_and_room_of_rows(index)?;
+        if room <= 0.0 || rows.heights.count() == 0 {
             return None;
         }
         let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
-        let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
         let bar = f64::from(pane.content_insets[0]);
         let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
         let Range { start, end } = self.rows_within(index, 0.0)?;
@@ -320,13 +333,20 @@ impl Host {
     }
 
     pub(super) fn rows_within(&self, index: usize, distance: f64) -> Option<Range<usize>> {
-        let pane = &self.panes[index];
-        let (frame, rows) = (self.nodes.frames[pane.node?], pane.rows.as_ref()?);
+        let rows = self.panes[index].rows.as_ref()?;
+        let [above, room] = self.start_and_room_of_rows(index)?;
         let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
-        let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
-        let (top, bottom) = (least - above, most - above + f64::from(frame.h));
+        let (top, bottom) = (least - above, most - above + room);
         let (start, end) = (rows.heights).visible(top - distance, bottom + distance, rows.gap);
         Some(start..end)
+    }
+
+    pub(super) fn start_and_room_of_rows(&self, index: usize) -> Option<[f64; 2]> {
+        let pane = &self.panes[index];
+        let ends_of = |node: usize| start_and_length(pane.axis, self.nodes.frames[node]);
+        let [start, room] = ends_of(pane.node?);
+        let [first, _] = ends_of(pane.rows.as_ref()?.spacer);
+        Some([f64::from(first - start), f64::from(room)])
     }
 
     fn recycle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
@@ -402,17 +422,7 @@ impl Host {
                 }
             }
             strays.extend(rows.take_strays(first..last));
-            let (heights, gap, scale) = (&rows.heights, rows.gap, self.view.2);
-            for row in &mut rows.mounted {
-                let (lift, height) = heights.place(row.shown_index, gap, pane.base, scale);
-                let resize = row.height.and_then(|before| {
-                    row.height = Some(height);
-                    (height != before).then_some(height)
-                });
-                if self.nodes.lifts[row.node] != lift || resize.is_some() {
-                    scratch.placements.push((row.node, lift, resize));
-                }
-            }
+            self.place_rows_of(index);
         }
         self.place_moved_rows();
         let mut unpinned = std::mem::take(&mut self.lists.scratch.unpinned);
@@ -428,11 +438,33 @@ impl Host {
         wanted.splice(0..0, ended);
     }
 
+    fn place_rows_of(&mut self, index: usize) {
+        let (pane, scale) = (&mut self.panes.all[index], self.view.2);
+        let (axis, base) = (pane.axis, pane.base);
+        let Some(rows) = &mut pane.rows else {
+            return;
+        };
+        let (heights, gap) = (&rows.heights, rows.gap);
+        let placements = &mut self.lists.scratch.placements;
+        for row in &mut rows.mounted {
+            let (lift, height) = heights.place(row.shown_index, gap, base, scale);
+            let length = row.height.and_then(|before| {
+                row.height = Some(height);
+                (height != before).then_some((axis, height))
+            });
+            let (node, lift) = (row.node, along(axis, lift));
+            if self.nodes.lifts[node] != lift || length.is_some() {
+                placements.push(RowPlacement { node, lift, length });
+            }
+        }
+    }
+
     fn place_moved_rows(&mut self) {
         let mut placements = std::mem::take(&mut self.lists.scratch.placements);
-        for (node, lift, resize) in placements.drain(..) {
-            if let Some(height) = resize {
-                self.set_layout_height(node, height);
+        for placement in placements.drain(..) {
+            let RowPlacement { node, lift, length } = placement;
+            if let Some((axis, length)) = length {
+                self.set_length_along(node, axis, length);
             }
             if self.nodes.lifts[node] != lift {
                 self.nodes.lifts[node] = lift;
@@ -460,22 +492,44 @@ fn binding_of_rows(
     })
 }
 
-pub(super) fn make_absolute(layout: &mut Style) {
+fn along(axis: Axis, lift: f32) -> [f32; 2] {
+    match axis {
+        Axis::Horizontal => [lift, 0.0],
+        Axis::Vertical => [0.0, lift],
+    }
+}
+
+pub(super) fn make_absolute(layout: &mut Style, axis: Axis) {
     layout.absolute = true;
-    for side in [Side::Left, Side::Top, Side::Right] {
+    let (across, end) = match axis {
+        Axis::Horizontal => (Side::Bottom, Side::Right),
+        Axis::Vertical => (Side::Right, Side::Bottom),
+    };
+    for side in [Side::Left, Side::Top, across] {
         layout.set(side, Length::Points(0.0));
     }
-    layout.set(Side::Bottom, Length::Auto);
+    layout.set(end, Length::Auto);
+}
+
+fn length_along(axis: Axis) -> Side {
+    match axis {
+        Axis::Horizontal => Side::Width,
+        Axis::Vertical => Side::Height,
+    }
 }
 
 // What its margins leave of it, so that a row keeps to its place.
-pub(super) fn give_height(layout: &mut Style, height: f32) {
-    let margins = [Side::MarginTop, Side::MarginBottom].map(|side| match layout.length(side) {
+pub(super) fn give_length(layout: &mut Style, axis: Axis, length: f32) {
+    let margins = match axis {
+        Axis::Horizontal => [Side::MarginLeft, Side::MarginRight],
+        Axis::Vertical => [Side::MarginTop, Side::MarginBottom],
+    };
+    let [before, after] = margins.map(|side| match layout.length(side) {
         Length::Points(points) => points,
         _ => 0.0,
     });
-    let height = height - margins[0] - margins[1];
-    layout.set(Side::Height, Length::Points(height));
+    let length = length - before - after;
+    layout.set(length_along(axis), Length::Points(length));
 }
 
 pub(super) fn recycle(scene: &mut Scene) -> bool {

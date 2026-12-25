@@ -309,14 +309,12 @@ impl Host {
 
     fn has_rows_at(&self, index: usize, scrolled: f64) -> bool {
         let pane = &self.panes[index];
-        let (Some(rows), Some(node)) = (&pane.rows, pane.node) else {
+        let (Some(rows), Some([above, room])) = (&pane.rows, self.start_and_room_of_rows(index))
+        else {
             return true;
         };
-        let frame = self.nodes.frames[node];
-        let top = scrolled - f64::from(self.nodes.frames[rows.spacer].y - frame.y);
-        let (first, last) = rows
-            .heights
-            .visible(top, top + f64::from(frame.h), rows.gap);
+        let top = scrolled - above;
+        let (first, last) = rows.heights.visible(top, top + room, rows.gap);
         rows.window.0 <= first && last <= rows.window.1
     }
 }

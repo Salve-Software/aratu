@@ -152,13 +152,16 @@ impl Host {
     fn offset_for(&self, index: usize, node: usize, row: usize, at: f32) -> Option<f64> {
         let pane = &self.panes[index];
         let rows = pane.rows.as_ref()?;
-        let [_, before, _, after] = self.nodes.tree.padding(node);
+        let [left, top, right, bottom] = self.nodes.tree.padding(node);
+        let before = pane.axis.component(left, top);
+        let after = pane.axis.component(right, bottom);
         let room = self.open_view(index) - before - after;
         if room <= 0.0 || row >= rows.heights.count() {
             return None;
         }
-        let [_, above, ..] = self.nodes.tree.rect(rows.spacer);
-        let start = f64::from(above) + rows.heights.offset(row, rows.gap);
+        let [left, top, ..] = self.nodes.tree.rect(rows.spacer);
+        let above = f64::from(pane.axis.component(left, top));
+        let start = above + rows.heights.offset(row, rows.gap);
         let free = room - rows.heights.height(row);
         let covered = pane.content_insets[0] + before;
         Some(start - f64::from(covered + free * at))

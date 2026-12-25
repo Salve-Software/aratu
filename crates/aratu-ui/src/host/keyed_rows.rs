@@ -1,5 +1,6 @@
 //! Lists with keys: rows follow their items when the list changes.
 
+use aratu_layout::Axis;
 use aratu_reactive::{Effect, Scope, Signal, batch, untrack};
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
@@ -161,7 +162,7 @@ impl Host {
         found: &[Option<usize>],
     ) -> KeyUpdate {
         let mut update = KeyUpdate::default();
-        let base = self.panes[pane].base;
+        let (base, axis) = (self.panes[pane].base, self.panes[pane].axis);
         let sticks_to_end = self.panes[pane].end.is_some();
         let Some(rows) = &mut self.panes.all[pane].rows else {
             return update;
@@ -192,7 +193,7 @@ impl Host {
                 };
                 row.origin.get_or_insert(RowOrigin {
                     index: row.shown_index,
-                    offset: f64::from(self.nodes.lifts[row.node]) + base,
+                    offset: f64::from(self.nodes.lifts[row.node][axis as usize]) + base,
                 });
                 if row.shown_index != index {
                     update.moved.push((row.index_signal, index));
@@ -237,6 +238,7 @@ impl Host {
     pub(super) fn apply_list_changes(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
         for at in 0..self.lists.rekeyed.len() {
             let pane = self.lists.rekeyed[at];
+            let axis = self.panes[pane].axis;
             let Some(now) = self.list_view(pane) else {
                 continue;
             };
@@ -253,7 +255,7 @@ impl Host {
             let to = self.anchored_offset(pane, before).max(start);
             if to != now.scrolled {
                 self.panes[pane].shift_scroll(to - now.scrolled);
-                self.shift_exiting_from(spacer, to - now.scrolled);
+                self.shift_exiting_from(spacer, axis, to - now.scrolled);
                 self.pending.scroll = true;
             }
             let shifted = to - before.scrolled;
@@ -265,7 +267,7 @@ impl Host {
             }
             for row in removed {
                 self.remove_or_exit(scene, (row.node, row.scope), spacer, wanted);
-                self.shift_exiting(row.node, shifted);
+                self.shift_exiting(row.node, axis, shifted);
             }
             if let Some(rows) = &mut self.panes[pane].rows
                 && let Some(changed) = &mut rows.changed
@@ -277,11 +279,11 @@ impl Host {
 
     fn list_view(&self, pane: usize) -> Option<ListView> {
         let list = &self.panes[pane];
-        let spacer = self.nodes.frames[list.rows.as_ref()?.spacer];
+        let [above_rows, _] = self.start_and_room_of_rows(pane)?;
         Some(ListView {
             scrolled: list.scrolled,
             extent: list.travel.most,
-            above_rows: f64::from(spacer.y - self.nodes.frames[list.node?].y),
+            above_rows,
         })
     }
 
@@ -315,6 +317,7 @@ impl Host {
     pub(super) fn animate_rows(&mut self) {
         for pane in std::mem::take(&mut self.lists.rekeyed) {
             let matched = self.matched_rows(pane);
+            let axis = self.panes[pane].axis;
             let Some(now) = self.list_view(pane) else {
                 continue;
             };
@@ -339,11 +342,9 @@ impl Host {
             };
             let offsets: Vec<f32> = matched.iter().map(offset).collect();
             let anchors = longest_increasing(&matched);
-            let current = |row: &MatchedRow| {
-                self.exits
-                    .layout_animations
-                    .get(&row.node)
-                    .map_or(0.0, super::layout_animation::AnimatedLayout::current_offset)
+            let current = |node: usize| {
+                let animated = self.exits.layout_animations.get(&node);
+                animated.map_or(0.0, |animated| animated.current_offset(axis))
             };
             let along = |index: usize| {
                 let after = anchors.partition_point(|at| matched[*at].index < index);
@@ -359,7 +360,7 @@ impl Host {
                     }
                     _ => None,
                 };
-                next.map(|at| offsets[at] + current(&matched[at]))
+                next.map(|at| offsets[at] + current(matched[at].node))
             };
             let mut going = Vec::new();
             for row in &rows.mounted {
@@ -367,11 +368,7 @@ impl Host {
                 if let Some(offset) = own.map(|at| offsets[at]) {
                     going.push((row.node, Some(offset)));
                 } else {
-                    let own = self
-                        .exits
-                        .layout_animations
-                        .get(&row.node)
-                        .map_or(0.0, super::layout_animation::AnimatedLayout::current_offset);
+                    let own = current(row.node);
                     going.push((row.node, along(row.shown_index).map(|offset| offset - own)));
                 }
             }
@@ -379,15 +376,15 @@ impl Host {
                 row.origin = None;
             }
             for (node, offset) in going {
-                self.animate_row(node, offset);
+                self.animate_row(node, axis, offset);
             }
             if unshifted != 0.0 {
-                self.shift_exiting_from(spacer, unshifted);
+                self.shift_exiting_from(spacer, axis, unshifted);
             }
         }
     }
 
-    fn animate_row(&mut self, node: usize, offset: Option<f32>) {
+    fn animate_row(&mut self, node: usize, axis: Axis, offset: Option<f32>) {
         let frame = self.nodes.frames[node];
         let Some(offset) = offset else {
             let transition = self.exits.transitions.get(&node).copied();
@@ -404,9 +401,13 @@ impl Host {
         else {
             return;
         };
-        let was = frame.at(frame.x, frame.y + offset + shift.current_offset());
+        let from = offset + shift.current_offset(axis);
+        let was = match axis {
+            Axis::Horizontal => frame.at(frame.x + from, frame.y),
+            Axis::Vertical => frame.at(frame.x, frame.y + from),
+        };
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
-            let current = shift.start_from(offset);
+            let current = shift.start_from(axis, offset);
             self.exits.moved.push(current);
         }
     }

@@ -46,7 +46,7 @@ impl LookAhead {
 
 impl Host {
     pub(super) fn as_far_as_drawn(&self, index: usize, near: Range<usize>) -> Range<usize> {
-        let distance = f64::from(self.look.along(Axis::Vertical));
+        let distance = f64::from(self.look.along(self.panes[index].axis));
         match self.rows_within(index, distance) {
             Some(drawn) if distance > 0.0 => near.start.min(drawn.start)..near.end.max(drawn.end),
             _ => near,

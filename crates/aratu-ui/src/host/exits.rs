@@ -1,5 +1,6 @@
 //! Content that was removed and is still animating out.
 
+use aratu_layout::Axis;
 use aratu_reactive::Scope;
 use aratu_scene::Scene;
 use rustc_hash::FxHashMap;
@@ -49,7 +50,7 @@ impl Host {
         };
         let inside = self.nodes.frames[container];
         self.nodes.tree.detach(node);
-        self.nodes.lifts[node] = 0.0;
+        self.nodes.lifts[node] = [0.0; 2];
         self.reset_layout_animation(node);
         self.exits.departing.push(ExitingContent {
             node,
@@ -65,18 +66,18 @@ impl Host {
         self.exits.leaving.push((passage, node));
     }
 
-    pub(super) fn shift_exiting(&mut self, node: usize, by: f64) {
+    pub(super) fn shift_exiting(&mut self, node: usize, axis: Axis, by: f64) {
         let mut departing = self.exits.departing.iter_mut();
         if let Some(departing) = departing.find(|departing| departing.node == node) {
-            departing.place[1] += by as f32;
+            departing.place[axis as usize] += by as f32;
         }
     }
 
-    pub(super) fn shift_exiting_from(&mut self, container: usize, by: f64) {
+    pub(super) fn shift_exiting_from(&mut self, container: usize, axis: Axis, by: f64) {
         for at in 0..self.exits.departing.len() {
             let departing = &mut self.exits.departing[at];
             if departing.container.node == container {
-                departing.place[1] += by as f32;
+                departing.place[axis as usize] += by as f32;
                 let node = departing.node;
                 self.reset_layout_animation(node);
                 self.pending.lifted = true;

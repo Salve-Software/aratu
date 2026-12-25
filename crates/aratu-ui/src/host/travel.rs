@@ -2,6 +2,7 @@
 //! it starts at an offset under zero and ends past the last of the content.
 
 use aratu_layout::Axis;
+use aratu_scene::Rect;
 
 use super::Host;
 use crate::Insets;
@@ -31,6 +32,13 @@ fn insets_along(axis: Axis, insets: Insets) -> [f32; 2] {
     match axis {
         Axis::Horizontal => [insets.left, insets.right],
         Axis::Vertical => [insets.top, insets.bottom],
+    }
+}
+
+pub(super) fn start_and_length(axis: Axis, rect: Rect) -> [f32; 2] {
+    match axis {
+        Axis::Horizontal => [rect.x, rect.w],
+        Axis::Vertical => [rect.y, rect.h],
     }
 }
 

@@ -7,7 +7,7 @@ use aratu_scene::Scene;
 use super::Host;
 use super::bindings::Binding;
 use super::dynamic::DeferredWork;
-use super::rows::{give_height, make_absolute};
+use super::rows::{give_length, make_absolute};
 use crate::element::{Element, column};
 
 pub(super) struct PinnedHeader {
@@ -139,7 +139,8 @@ impl Host {
     }
 
     fn place_row(&mut self, node: usize, lift: f32, height: f32) {
-        self.set_layout_height(node, height);
+        self.set_length_along(node, Axis::Vertical, height);
+        let lift = [0.0, lift];
         if self.nodes.lifts[node] != lift {
             self.nodes.lifts[node] = lift;
             self.touch(node);
@@ -164,11 +165,11 @@ impl Host {
         let (_, height) = rows.heights.place(shows, rows.gap, base, scale);
         let spacer = rows.spacer;
         self.restyle_draft(node, |style| {
-            make_absolute(style);
-            give_height(style, height);
+            make_absolute(style, Axis::Vertical);
+            give_length(style, Axis::Vertical, height);
         });
         if let Some(head) = self.nodes.tree.first_child(node) {
-            self.restyle_draft(head, |style| give_height(style, height));
+            self.restyle_draft(head, |style| give_length(style, Axis::Vertical, height));
         }
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, node, Some(spacer));

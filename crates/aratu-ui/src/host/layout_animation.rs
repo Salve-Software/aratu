@@ -1,5 +1,6 @@
 //! `animate_layout`: springs an element from its old position and size to the new ones.
 
+use aratu_layout::Axis;
 use aratu_reactive::{Scope, Signal};
 use aratu_scene::{Rect, Scene};
 
@@ -21,12 +22,12 @@ impl AnimatedLayout {
         self.spring
     }
 
-    pub(super) fn current_offset(&self) -> f32 {
-        self.shift.offset[1].get_untracked()
+    pub(super) fn current_offset(&self, axis: Axis) -> f32 {
+        self.shift.offset[axis as usize].get_untracked()
     }
 
-    pub(super) fn start_from(&self, by: f32) -> SpringStart {
-        (self.shift.offset[1], by, self.spring)
+    pub(super) fn start_from(&self, axis: Axis, by: f32) -> SpringStart {
+        (self.shift.offset[axis as usize], by, self.spring)
     }
 }
 

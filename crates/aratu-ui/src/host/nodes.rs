@@ -3,14 +3,14 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use aratu_layout::{Arrange, Style, Tree};
+use aratu_layout::{Arrange, Axis, Style, Tree};
 use aratu_reactive::Signal;
 use aratu_scene::{FreeSlots, QuadStyle, Rect};
 use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::drafts::DraftState;
-use super::rows::give_height;
+use super::rows::give_length;
 use crate::element::source::Source;
 
 pub(super) const ROOT: usize = 0;
@@ -57,7 +57,7 @@ pub(super) struct Nodes {
     pub(super) tree: Tree,
     pub(super) pending: Vec<usize>,
     pub(super) frames: Vec<Rect>,
-    pub(super) lifts: Vec<f32>,
+    pub(super) lifts: Vec<[f32; 2]>,
     pub(super) noted: Vec<bool>,
     pub(super) touched: Vec<bool>,
     pub(super) reach: Vec<Reach>,
@@ -98,7 +98,7 @@ impl Host {
     pub(super) fn free(&mut self, node: usize) {
         self.nodes.generations[node] = self.nodes.generations[node].wrapping_add(1);
         self.nodes.tree.remove(node);
-        self.nodes.lifts[node] = 0.0;
+        self.nodes.lifts[node] = [0.0; 2];
         self.nodes.touched[node] = false;
         self.nodes.reach[node] = Reach::Unplaced;
         self.drafts.states[node] = DraftState::default();
@@ -145,7 +145,7 @@ impl Host {
         let first = self.nodes.frames.len();
         let len = first + count;
         self.nodes.frames.resize(len, Rect::default());
-        self.nodes.lifts.resize(len, 0.0);
+        self.nodes.lifts.resize(len, [0.0; 2]);
         self.nodes.noted.resize(len, false);
         self.nodes.touched.resize(len, false);
         self.nodes.reach.resize(len, Reach::Unplaced);
@@ -180,9 +180,9 @@ impl Host {
         if self.nodes.tree.style(node) != style {
             if let Some(pane) = self.panes.of_node[node]
                 && let Some(rows) = &mut self.panes[pane].rows
-                && rows.gap != style.gaps[1].max(0.0)
+                && rows.gap != style.gaps[style.direction as usize].max(0.0)
             {
-                rows.gap = style.gaps[1].max(0.0);
+                rows.gap = style.gaps[style.direction as usize].max(0.0);
                 self.resize_spacer(pane);
             }
             self.nodes.tree.restyle(node, style);
@@ -203,9 +203,9 @@ impl Host {
         }
     }
 
-    pub(super) fn set_layout_height(&mut self, node: usize, height: f32) {
+    pub(super) fn set_length_along(&mut self, node: usize, axis: Axis, length: f32) {
         let mut style = self.nodes.tree.style(node);
-        give_height(&mut style, height);
+        give_length(&mut style, axis, length);
         self.set_layout_style(node, style);
     }
 
