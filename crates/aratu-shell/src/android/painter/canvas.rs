@@ -324,7 +324,7 @@ impl Canvas {
     // The surfaces go once the frame that Vulkan drew under them is ready.
     fn hand_over_to(&mut self, mut prepared: Prepared) -> Result<(), Error> {
         let _part = trace::span(c"to Vulkan");
-        lock(&self.shared.screen).show()?;
+        self.shared.show()?;
         let (Some(tree), Some((_, (width, height)))) = (&mut self.tree, &self.window) else {
             return Ok(());
         };
@@ -407,7 +407,7 @@ impl Canvas {
         if !std::mem::replace(&mut self.has_rested, true) {
             tree.rest()?;
             tree.compositor_mut().helper.go_home();
-            lock(&self.shared.screen).show()?;
+            self.shared.show()?;
             release_unused_memory();
         }
         Ok(None)
@@ -420,7 +420,7 @@ impl Canvas {
         let left = (tree.sharpens_at()).map(|at| at.saturating_duration_since(Instant::now()));
         if left.is_some_and(|left| left.is_zero()) {
             in_span(c"sharpen", || tree.sharpen(Instant::now()))?;
-            lock(&self.shared.screen).show()?;
+            self.shared.show()?;
             return Ok(None);
         }
         Ok(left)
@@ -459,10 +459,8 @@ impl Canvas {
             return Ok(());
         };
         tree.render(&mut SceneChanges::default(), self.clear, Instant::now())?;
-        let mut screen = lock(&self.shared.screen);
-        screen.show()?;
-        screen.swapchain = None;
-        drop(screen);
+        self.shared.show()?;
+        lock(&self.shared.screen).swapchain = None;
         self.vulkan = Vulkan::Off;
         self.load.came_back();
         if let Some((window, _)) = &self.window {

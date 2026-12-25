@@ -97,7 +97,11 @@ impl PaintLoop {
             };
             let is_quiet = matches!(polled, Ok(Poll::Timeout) | Err(_));
             let late = waiting.is_some() && is_quiet;
-            let ticked = self.clock.take_refresh().is_some();
+            let refresh = self.clock.take_refresh();
+            if let Some(refresh) = &refresh {
+                self.shared.heard(refresh);
+            }
+            let ticked = refresh.is_some();
             let Some((brought, owed)) = self.take_requests() else {
                 return;
             };
@@ -257,7 +261,7 @@ impl PaintLoop {
         let moves = lock(&self.shared.placements).changed;
         if matches!(with, KeyboardSync::None) && !moves {
             self.queued = queued + 1;
-            lock(&self.shared.screen).show()?;
+            self.shared.show()?;
             if lock(&self.shared.state).on_first_frame.is_some() {
                 self.mark_sent(1);
             }

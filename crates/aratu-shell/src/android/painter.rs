@@ -13,7 +13,7 @@ use std::sync::{Arc, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use aratu_android::{ForeignLooper, Window};
+use aratu_android::{ForeignLooper, Refresh, Window};
 use aratu_render::{ChangeTracker, FrameStart, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
 
@@ -175,6 +175,10 @@ impl Painter {
             lock(&self.shared.content).keyboard = with;
             self.present();
         }
+    }
+
+    pub(super) fn heard(&self, refresh: &Refresh) {
+        self.shared.heard(refresh);
     }
 
     pub(super) fn is_behind(&self) -> bool {

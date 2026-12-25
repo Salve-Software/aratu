@@ -26,6 +26,8 @@ mod editor_mirror;
 mod finger_trails;
 #[cfg(any(target_os = "android", test))]
 mod frame_pacer;
+#[cfg(any(target_os = "android", test))]
+mod frame_timelines;
 mod haptic;
 mod input;
 #[cfg(any(target_os = "android", test))]

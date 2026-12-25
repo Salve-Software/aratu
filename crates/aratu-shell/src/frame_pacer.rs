@@ -49,7 +49,7 @@ pub(crate) struct Deadlines {
 }
 
 impl Deadlines {
-    fn first_after(self, time: Instant) -> Instant {
+    pub(crate) fn first_after(self, time: Instant) -> Instant {
         let periods = |time: Duration| {
             let count = time.as_nanos() / self.period.as_nanos().max(1);
             u32::try_from(count).unwrap_or(u32::MAX)

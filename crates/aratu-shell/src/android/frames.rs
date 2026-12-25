@@ -11,7 +11,7 @@ use crate::{App, Input, Pointer, TracePoint};
 // The loop waits for whole milliseconds, and a frame begins early rather than late.
 const SHORTEST_WAIT: Duration = Duration::from_millis(1);
 
-fn deadlines_of(refresh: &Refresh) -> Option<Deadlines> {
+pub(super) fn deadlines_of(refresh: &Refresh) -> Option<Deadlines> {
     let deadlines = refresh.deadlines?;
     Some(Deadlines {
         next: deadlines.next,
@@ -92,6 +92,7 @@ impl<A: App> Runner<A> {
         let refresh = self.clock.take_refresh();
         let now = Instant::now();
         if let Some(refresh) = &refresh {
+            self.painter.heard(refresh);
             self.pacer.set_deadlines(deadlines_of(refresh), now);
             self.begin_sooner_if_the_display_got_faster(now);
         }

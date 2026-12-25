@@ -3,12 +3,14 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use aratu_android::{Window, after_commit};
+use aratu_android::{Refresh, Window, after_commit};
 use aratu_render::SceneChanges;
 use aratu_scene::{NativeViewFrame, Placement, Rgba};
 use aratu_vulkan::{QuadRenderer, RenderSurface};
 
+use super::super::frames::deadlines_of;
 use super::compositor::SharedTransaction;
+use crate::frame_timelines::{Timeline, Timelines};
 use crate::view_placement::ViewPlacement;
 use crate::{Backend, Error};
 
@@ -98,16 +100,13 @@ impl Screen {
         (self.swapchain.as_ref()).map_or(0, RenderSurface::max_queued)
     }
 
-    pub(super) fn show(&mut self) -> Result<(), aratu_vulkan::Error> {
-        self.show_with(RenderSurface::present)
-    }
-
     fn show_with(
         &mut self,
+        timeline: Option<i64>,
         present: impl FnOnce(&mut RenderSurface) -> Result<(), aratu_vulkan::Error>,
     ) -> Result<(), aratu_vulkan::Error> {
         if let Some(surfaces) = &self.surfaces {
-            lock(surfaces).apply();
+            lock(surfaces).apply(timeline);
         }
         self.swapchain.as_mut().map_or(Ok(()), present)
     }
@@ -147,6 +146,7 @@ pub(super) struct FrameState {
     pub(super) failure: Option<Error>,
     pub(super) on_first_frame: Option<Box<dyn FnOnce() + Send>>,
     pub(super) window_reader: WindowReader,
+    timelines: Timelines,
 }
 
 #[derive(Default)]
@@ -173,13 +173,33 @@ pub(super) struct Shared {
 }
 
 impl Shared {
+    pub(super) fn heard(&self, refresh: &Refresh) {
+        let numbered = refresh.deadlines.iter().flat_map(|known| known.timelines);
+        let numbered = numbered.flatten().map(|known| Timeline {
+            number: known.number,
+            deadline: known.deadline,
+        });
+        if let Some(deadlines) = deadlines_of(refresh) {
+            lock(&self.state).timelines.heard(deadlines, numbered);
+        }
+    }
+
+    pub(super) fn show(&self) -> Result<(), aratu_vulkan::Error> {
+        let timeline = lock(&self.state).timelines.number_at(Instant::now());
+        lock(&self.screen).show_with(timeline, RenderSurface::present)
+    }
+
     pub(super) fn present_held(&self) {
         let mut screen = lock(&self.screen);
-        if lock(&self.state).held.take().is_none() {
-            return;
-        }
         let began = Instant::now();
-        let shown = screen.show_with(RenderSurface::present_awaited);
+        let timeline = {
+            let mut orders = lock(&self.state);
+            if orders.held.take().is_none() {
+                return;
+            }
+            orders.timelines.number_at(began)
+        };
+        let shown = screen.show_with(timeline, RenderSurface::present_awaited);
         lock(&self.placements).apply();
         let mut orders = lock(&self.state);
         orders.present_time = smoothed(orders.present_time, began.elapsed());

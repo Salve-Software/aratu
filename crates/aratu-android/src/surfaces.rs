@@ -25,6 +25,7 @@ type SetCallback = unsafe extern "C" fn(*mut RawTransaction, *mut c_void, Callba
 type SetPosition = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, i32, i32);
 type SetScale = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, f32, f32);
 type SetCrop = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, *const ARect);
+type SetTimeline = unsafe extern "C" fn(*mut RawTransaction, i64);
 
 unsafe extern "C" {
     fn ASurfaceControl_createFromWindow(
@@ -119,6 +120,15 @@ fn placing() -> Option<Placing> {
         }
     });
     *PLACING
+}
+
+fn timeline_setter() -> Option<SetTimeline> {
+    static SETTER: LazyLock<Option<SetTimeline>> = LazyLock::new(|| {
+        let function = find_function(c"ASurfaceTransaction_setFrameTimeline")?;
+        // SAFETY: the NDK declares this function with this signature.
+        Some(unsafe { std::mem::transmute::<*mut c_void, SetTimeline>(function.as_ptr()) })
+    });
+    *SETTER
 }
 
 // Before Android 12 there is no commit callback, and the one for the presented frame stands in.
@@ -302,9 +312,15 @@ impl SurfaceTransaction {
         }
     }
 
-    pub fn apply(&mut self) {
+    /// Shows the changes. With the number of a `Timeline` that is not before the frame that it is for,
+    /// and the system can tell whether it was late. Without one it is as soon as it can.
+    pub fn apply(&mut self, timeline: Option<i64>) {
         if !std::mem::take(&mut self.has_changes) {
             return;
+        }
+        if let Some((set_timeline, number)) = timeline_setter().zip(timeline) {
+            // SAFETY: the transaction is alive.
+            unsafe { set_timeline(self.raw.as_ptr(), number) };
         }
         if !self.replaced.is_empty() {
             let replaced = std::mem::take(&mut self.replaced);
