@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_layout::Axis;
 use aratu_reactive::Signal;
 use aratu_scene::Scene;
+use smallvec::SmallVec;
 
 use super::baking::unbake;
 use super::fields::selection::tell_selections;
@@ -92,8 +93,8 @@ impl Host {
         }
     }
 
-    fn changed_positions(&mut self) -> Vec<(Signal<f64>, f64)> {
-        let mut changed = Vec::new();
+    fn changed_positions(&mut self) -> SmallVec<[(Signal<f64>, f64); 2]> {
+        let mut changed = SmallVec::new();
         for index in &self.panes.scrollers {
             if self.motions.glides.iter().any(|glide| glide.pane == *index) {
                 continue;
