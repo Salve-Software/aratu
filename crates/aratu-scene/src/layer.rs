@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::{
-    GlyphStyle, ImageStyle, LazyStore, Placement, QuadId, QuadStyle, Rect, Track, Transform,
+    Clip, GlyphStyle, ImageStyle, LazyStore, Placement, QuadId, QuadStyle, Rect, Track, Transform,
 };
 
 /// A native view shown inside a layer, on top of the layer's own content.
@@ -21,7 +21,7 @@ pub struct Layer {
     pub glyphs: LazyStore<GlyphStyle>,
     placement: Placement,
     track: Option<Box<Track>>,
-    native_view: Option<(u32, QuadId)>,
+    native_view: Option<Box<(u32, QuadId)>>,
     dirty_offset: bool,
     dirty_clip: bool,
     dirty_track: bool,
@@ -66,7 +66,7 @@ impl Layer {
 
     /// Returns the native view in the layer, if any.
     pub fn native_view(&self) -> Option<NativeViewFrame> {
-        let (number, place) = self.native_view?;
+        let (number, place) = **self.native_view.as_ref()?;
         let slot = self.quads.slot(place)?;
         Some(NativeViewFrame {
             number,
@@ -78,8 +78,8 @@ impl Layer {
 
     /// Shows a native view, by number, in the place of a quad.
     pub fn set_native_view(&mut self, view: Option<(u32, QuadId)>) {
-        if self.native_view != view {
-            self.native_view = view;
+        if self.native_view.as_deref() != view.as_ref() {
+            self.native_view = view.map(Box::new);
             self.dirty_native_view = true;
         }
     }
@@ -173,11 +173,11 @@ impl Layer {
     }
 
     /// Returns the visible part of the view, which the offset does not move.
-    pub fn clip(&self) -> Option<Rect> {
+    pub fn clip(&self) -> Option<Clip> {
         self.placement.clip
     }
 
-    pub fn set_clip(&mut self, clip: Option<Rect>) {
+    pub fn set_clip(&mut self, clip: Option<Clip>) {
         if self.placement.clip != clip {
             self.placement.clip = clip;
             self.dirty_clip = true;

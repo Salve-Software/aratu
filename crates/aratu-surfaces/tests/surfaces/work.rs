@@ -278,13 +278,13 @@ fn a_field_that_the_layout_moves_with_its_text_stays_in_the_page() {
     let white = QuadStyle::fill(Rgba::WHITE).radius(8.0);
     let own = window.scene[page].quads.insert(box_at(420.0), white);
     let text = (window.scene[field].quads).insert(text_at(420.0), QuadStyle::fill(Rgba::BLACK));
-    window.scene[field].set_clip(Some(box_at(420.0)));
+    window.scene[field].set_clip(Some(box_at(420.0).into()));
     window.frame();
     for step in 1..=20 {
         let y = 420.0 - 9.0 * step as f32;
         window.scene[page].quads.set_rect(own, box_at(y));
         window.scene[field].quads.set_rect(text, text_at(y));
-        window.scene[field].set_clip(Some(box_at(y)));
+        window.scene[field].set_clip(Some(box_at(y).into()));
         let (work, _) = window.frame();
         assert_eq!(work.groups, 1, "nothing would be saved at step {step}");
     }

@@ -70,7 +70,8 @@ fn clip_of(place: &Placement, scale: f32, area: &Area) -> Option<Area> {
     let edge = |side: f32| (side * scale).round() as i32;
     let clip = place.clip.map_or_else(
         || area.clone(),
-        |Rect { x, y, w, h }| {
+        |clip| {
+            let Rect { x, y, w, h } = clip.rect;
             let clip = Area {
                 across: edge(x)..edge(x + w),
                 down: edge(y)..edge(y + h),

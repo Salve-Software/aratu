@@ -151,7 +151,7 @@ fn a_scroll_element_inside_a_scaled_one_cuts_to_where_it_shows() {
 
     let layer = scene.hit_test(50.0, 50.0).expect("the content").layer;
     assert_eq!(
-        scene[layer].clip(),
+        scene[layer].placement().clip_rect(),
         Some(aratu_scene::Rect::new(25.0, 25.0, 50.0, 50.0))
     );
     assert_eq!(fill_at(&scene, 50.0, 80.0), None, "cut below the box");

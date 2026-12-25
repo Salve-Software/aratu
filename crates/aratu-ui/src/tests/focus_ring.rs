@@ -47,7 +47,8 @@ fn a_line_goes_around_what_is_read_and_stays_with_it() {
     let (layer, rect) = line(&scene).expect("a line");
     assert_eq!((rect.y, rect.h), (130.0, 40.0));
     let shown = Rect::new(0.0, 50.0, 300.0, 200.0);
-    assert_eq!(layer.placement().clip, Some(shown), "cut with the page");
+    let clip = layer.placement().clip_rect();
+    assert_eq!(clip, Some(shown), "cut with the page");
 
     position.set(60.0);
     flush(&mut scene);

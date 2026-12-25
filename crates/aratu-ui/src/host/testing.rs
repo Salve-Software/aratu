@@ -96,7 +96,8 @@ pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
         let frame = |node: usize| {
             let pane = &host.panes[host.pane_of(node)];
             let ([x, y], own) = (pane.origin, host.nodes.frames[node]);
-            (own.at(own.x + x, own.y + y), pane.transform, pane.clip)
+            let clip = pane.clip.map(|clip| clip.rect);
+            (own.at(own.x + x, own.y + y), pane.transform, clip)
         };
         let overlaps = |one: usize, other: usize| {
             let ((one, by, clip), (other, by_other, inner)) = (frame(one), frame(other));

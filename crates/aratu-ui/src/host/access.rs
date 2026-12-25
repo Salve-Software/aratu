@@ -310,12 +310,12 @@ impl Host {
         let near = match pane.node {
             None => around.near,
             Some(_) => {
-                (pane.clip.filter(|_| scrolls)).map(|clip| with_a_page_around(clip, pane.axis))
+                (pane.clip.filter(|_| scrolls)).map(|clip| with_a_page_around(clip.rect, pane.axis))
             }
         };
         AccessContext {
             offset: pane.origin,
-            clip: pane.clip,
+            clip: pane.clip.map(|clip| clip.rect),
             near,
             transform: pane.transform,
             ..around

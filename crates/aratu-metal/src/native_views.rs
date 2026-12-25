@@ -227,7 +227,7 @@ impl Mount {
         let Pose {
             placement, rect, ..
         } = pose;
-        let clip = placement.clip.unwrap_or_default();
+        let clip = placement.clip_rect().unwrap_or_default();
         system::set_frame(&self.clipper, to_point([clip.x, clip.y]), size(clip));
         clipper.setMasksToBounds(placement.clip.is_some());
         clipper.setOpacity(placement.opacity);
@@ -246,7 +246,7 @@ impl Mount {
         boxes::set_rounding(&holder, was_round, rounding(pose.style, rect));
         holder.setMasksToBounds(pose.style.corner_radius() > 0.0);
         if let Some(before) = before {
-            let clip_before = before.placement.clip.unwrap_or_default();
+            let clip_before = before.placement.clip_rect().unwrap_or_default();
             slide::rect_changed(&clipper, clip_before, clip);
             slide::position_changed(&holder, before.node().position, node.position);
         }
@@ -340,7 +340,7 @@ impl SceneView {
             style,
             level,
         });
-        let is_cut = place.clip.is_some_and(|clip| clip.w.min(clip.h) <= 0.0);
+        let is_cut = place.clip.is_some_and(|clip| clip.is_empty());
         mount.set_hidden(layer.track().is_none() && (is_cut || place.opacity <= 0.0));
         if tracked {
             let (clipper, holder) = (layer_of(&mount.clipper), layer_of(&mount.holder));

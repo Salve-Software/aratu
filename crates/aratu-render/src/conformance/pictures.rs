@@ -298,7 +298,7 @@ pub fn a_layer_fades_and_clips_its_pictures<S: TestBackend>() {
         .pictures
         .insert(Rect::new(0.0, 0.0, 64.0, 64.0), whole(image));
     scene[layer].set_opacity(0.5);
-    scene[layer].set_clip(Some(Rect::new(0.0, 0.0, 16.0, 64.0)));
+    scene[layer].set_clip(Some(Rect::new(0.0, 0.0, 16.0, 64.0).into()));
 
     stage.sync(&mut scene);
     let shot = stage.screenshot(WHITE);

@@ -39,6 +39,7 @@ fn boxes(scene: &Scene, color: Rgba) -> Vec<(Rect, Option<Rect>)> {
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
             if style.fill == color && rect.w.max(rect.h) > 0.0 {
                 let (w, h) = (rect.w + wider, rect.h + taller);
+                let clip = clip.map(|clip| clip.rect);
                 drawn.push((Rect::new(rect.x + x, rect.y + y, w, h), clip));
             }
         }

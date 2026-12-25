@@ -468,7 +468,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
             return;
         }
         let clip = layer.place.clip;
-        let Some(clip) = clip.map_or(Some(whole), |clip| self.viewport.scissor(clip)) else {
+        let Some(clip) = clip.map_or(Some(whole), |clip| self.viewport.scissor(clip.rect)) else {
             return;
         };
         if clip != self.clip {
@@ -512,7 +512,7 @@ impl<'a, G: Gpu, P: Pass<G>> LayerPainter<'a, G, P> {
             return;
         };
         let clip = layer.place.clip;
-        let is_seen = clip.is_none_or(|clip| self.viewport.scissor(clip).is_some());
+        let is_seen = clip.is_none_or(|clip| self.viewport.scissor(clip.rect).is_some());
         if is_seen && layer.place.opacity > 0.0 {
             self.bind(Shader::Hole);
             self.draw_slots(quads, slot..slot + 1, 0);

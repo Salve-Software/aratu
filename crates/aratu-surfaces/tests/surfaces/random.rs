@@ -48,7 +48,7 @@ impl App {
             window.scene[strip].quads.insert(card, style);
         }
         let across = Rect::new(0.0, 10.0, WIDTH as f32, 100.0);
-        window.scene[strip].set_clip(Some(across));
+        window.scene[strip].set_clip(Some(across.into()));
         let [thumb, cover, on_cover, dot] = [(); 4].map(|()| window.scene.push_layer());
         let bar = Rect::new(312.0, 130.0, 4.0, 60.0);
         let gray = QuadStyle::fill(Rgba::new(90, 90, 90, 160)).radius(2.0);

@@ -330,7 +330,7 @@ fn a_frame_starts_after_the_last_box_over_all_of_it() {
         ..Default::default()
     };
     let cut = Placement {
-        clip: Some(Rect::new(0.0, 100.0, 1_000.0, 1_900.0)),
+        clip: Some(Rect::new(0.0, 100.0, 1_000.0, 1_900.0).into()),
         ..Default::default()
     };
     let turned = Placement {

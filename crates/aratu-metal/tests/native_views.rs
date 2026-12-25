@@ -144,7 +144,7 @@ mod mac {
 
     pub(crate) fn a_native_view_is_cut_with_its_layer() {
         let mut set = Set::new();
-        let clip = |x, y, w, h| Some(Rect::new(x, y, w, h));
+        let clip = |x, y, w, h| Some(Rect::new(x, y, w, h).into());
         set.scene[set.middle].set_clip(clip(0.0, 0.0, 40.0, 15.0));
         assert_eq!(set.colors([[12, 14], [12, 16]]), [GREEN, RED]);
         set.scene[set.middle].set_clip(clip(15.0, 12.0, 20.0, 5.0));

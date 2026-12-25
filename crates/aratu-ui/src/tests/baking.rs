@@ -30,8 +30,8 @@ fn near(a: &Placement, b: &Placement) -> bool {
         && close(a.transform.matrix[0] * 100.0, b.transform.matrix[0] * 100.0)
         && (a.opacity - b.opacity).abs() < 0.01
         && a.clip.is_some() == b.clip.is_some()
-        && a.clip
-            .zip(b.clip)
+        && a.clip_rect()
+            .zip(b.clip_rect())
             .is_none_or(|(a, b)| close(a.x, b.x) && close(a.w, b.w))
 }
 

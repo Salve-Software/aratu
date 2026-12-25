@@ -397,7 +397,7 @@ mod tests {
         let mut scene = Scene::new();
         let place = |scene: &mut Scene| {
             let layer = scene.push_layer();
-            scene[layer].set_clip(Some(Rect::new(0.0, 0.0, 100.0, 200.0)));
+            scene[layer].set_clip(Some(Rect::new(0.0, 0.0, 100.0, 200.0).into()));
             layer
         };
         let layers: Vec<_> = (0..count).map(|_| place(&mut scene)).collect();
@@ -539,7 +539,7 @@ mod tests {
                 }
                 3 => {
                     let clip = Rect::new(0.0, 0.0, 90.0, 150.0);
-                    scene[layers[at]].set_clip((below(2) == 0).then_some(clip));
+                    scene[layers[at]].set_clip((below(2) == 0).then_some(clip.into()));
                 }
                 _ => scene[layers[at]].set_offset([0.0, -50.0 * below(4) as f32]),
             }

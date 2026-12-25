@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::{Rect, Transform};
+use crate::{Clip, Rect, Transform};
 
 /// Where and how a layer is drawn. The clip does not move with the offset, and `stretch` enlarges
 /// every quad and picture in the layer.
@@ -13,7 +13,7 @@ pub struct Placement {
     pub stretch: [f32; 2],
     pub transform: Transform,
     pub opacity: f32,
-    pub clip: Option<Rect>,
+    pub clip: Option<Clip>,
 }
 
 impl Default for Placement {
@@ -29,12 +29,17 @@ impl Default for Placement {
 }
 
 impl Placement {
+    /// Returns the box of the clip, without its corners.
+    pub fn clip_rect(&self) -> Option<Rect> {
+        self.clip.map(|clip| clip.rect)
+    }
+
     /// Returns the bounds of what is seen of a box; `None` when nothing is.
     pub fn visible_bounds(&self, rect: Rect) -> Option<Rect> {
         let ([dx, dy], [wider, taller]) = (self.offset, self.stretch);
         let there = Rect::new(rect.x + dx, rect.y + dy, rect.w + wider, rect.h + taller);
         let there = self.transform.bounds(there);
-        let seen = there.intersection(self.clip.unwrap_or(there));
+        let seen = there.intersection(self.clip_rect().unwrap_or(there));
         seen.filter(|_| self.opacity > 0.0)
     }
 
@@ -51,12 +56,7 @@ impl Placement {
             },
             opacity: mix(self.opacity, next.opacity),
             clip: match (self.clip, next.clip) {
-                (Some(from), Some(to)) => Some(Rect::new(
-                    mix(from.x, to.x),
-                    mix(from.y, to.y),
-                    mix(from.w, to.w),
-                    mix(from.h, to.h),
-                )),
+                (Some(from), Some(to)) => Some(from.between(&to, by)),
                 _ => self.clip,
             },
         }
@@ -138,7 +138,7 @@ mod tests {
             offset: [x, 0.0],
             stretch: [0.0, 2.0 * x],
             opacity,
-            clip: Some(Rect::new(x, 0.0, 10.0, 10.0)),
+            clip: Some(Rect::new(x, 0.0, 10.0, 10.0).into()),
             ..Placement::default()
         }
     }
@@ -158,7 +158,7 @@ mod tests {
         assert!((between.offset[0] - 20.0).abs() < 0.001, "{between:?}");
         assert!((between.stretch[1] - 40.0).abs() < 0.001, "{between:?}");
         assert!((between.opacity - 0.75).abs() < 0.001, "{between:?}");
-        assert!((between.clip.unwrap().x - 20.0).abs() < 0.001);
+        assert!((between.clip.unwrap().rect.x - 20.0).abs() < 0.001);
         assert_eq!(track.at(start + STEP * 9), at(30.0, 1.0));
     }
 

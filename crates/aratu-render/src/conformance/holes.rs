@@ -79,7 +79,7 @@ pub fn a_hole_fades_moves_and_is_cut_with_its_layer<S: TestBackend>() {
 
     scene[middle].set_opacity(1.0);
     scene[middle].set_offset([5.0, -10.0]);
-    scene[middle].set_clip(Some(Rect::new(0.0, 0.0, 40.0, 8.0)));
+    scene[middle].set_clip(Some(Rect::new(0.0, 0.0, 40.0, 8.0).into()));
     stage.sync(&mut scene);
     let shot = stage.screenshot(WHITE);
     assert_eq!([shot.at(16, 2), shot.at(34, 7)], [CLEAR, CLEAR]);

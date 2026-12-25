@@ -1,6 +1,6 @@
 //! The boxes of elements whose size is animated.
 
-use aratu_scene::{LayerId, Placement, Rect, Scene};
+use aratu_scene::{Clip, LayerId, Placement, Rect, Scene};
 
 use super::Host;
 use super::flush::{intersection, snap};
@@ -11,7 +11,7 @@ pub(super) struct BoxStretch {
     pub(super) layer: LayerId,
     by: [f32; 2],
     drawn: [f32; 2],
-    clip: Option<Rect>,
+    clip: Option<Clip>,
 }
 
 impl Pane {
@@ -122,7 +122,8 @@ impl Host {
         let ends = self.to_window_rect(index, self.stretched_box(node, scale));
         let (width, height, _) = self.view;
         let pane = &mut self.panes[index];
-        let around = pane.clip.unwrap_or(Rect::new(0.0, 0.0, width, height));
+        let whole = pane.clip;
+        let around = whole.map_or(Rect::new(0.0, 0.0, width, height), |clip| clip.rect);
         let mut cut = intersection(around, ends);
         if wider == 0.0 {
             (cut.x, cut.w) = (around.x, around.w);
@@ -130,7 +131,8 @@ impl Host {
         if taller == 0.0 {
             (cut.y, cut.h) = (around.y, around.h);
         }
-        let whole = pane.clip.replace(cut);
+        let cut = Clip::from(cut);
+        pane.clip = Some(whole.map_or(cut, |whole| cut.within(&whole)));
         if let Some(stretch) = &mut pane.stretch {
             stretch.clip = whole;
         }

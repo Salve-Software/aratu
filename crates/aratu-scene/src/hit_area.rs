@@ -122,7 +122,7 @@ mod tests {
         let mut scene = Scene::new();
         let layer = scene.push_layer();
         let page = put(&mut scene, layer, Rect::new(0.0, 0.0, 100.0, 100.0));
-        scene[layer].set_clip(Some(Rect::new(0.0, 50.0, 80.0, 500.0)));
+        scene[layer].set_clip(Some(Rect::new(0.0, 50.0, 80.0, 500.0).into()));
         let open = scene.hit_area(page).expect("part of it");
         assert_eq!(open.rect, Rect::new(0.0, 50.0, 80.0, 50.0));
         scene[layer].set_offset([0.0, -60.0]);
@@ -202,7 +202,7 @@ mod tests {
                 scene[layer].set_offset([random.below(20) as f32, random.below(20) as f32]);
                 if random.below(3) == 0 {
                     let clip = random.rect();
-                    scene[layer].set_clip(Some(clip));
+                    scene[layer].set_clip(Some(clip.into()));
                 }
                 scene[layer].set_hit_testable(random.below(5) > 0);
                 if random.below(4) == 0 {

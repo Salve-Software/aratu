@@ -115,7 +115,7 @@ impl Host {
         let field = self.fields.by_node.get(&node)?;
         let pane = self.panes.of_layer.get(field.layer)?;
         let window = Rect::new(0.0, 0.0, self.view.0, self.view.1);
-        let clip = self.panes[pane].clip.unwrap_or(window);
+        let clip = self.panes[pane].clip.map_or(window, |clip| clip.rect);
         Some(match field.inside {
             Some(_) => clip,
             None => intersection(

@@ -1,9 +1,8 @@
 //! The position of the panes in the window, and conversions between their coordinates.
 
 use aratu_layout::Axis;
-use aratu_scene::{Rect, Scene, Transform};
+use aratu_scene::{Clip, Rect, Scene, Transform};
 
-use super::flush::intersection;
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::{Host, with};
@@ -147,8 +146,8 @@ impl Host {
             Axis::Horizontal => [shift[0] - distance, shift[1]],
             Axis::Vertical => [shift[0], shift[1] - distance],
         };
-        let seen = transform.bounds(shown);
-        pane.clip = Some(clip.map_or(seen, |outer| intersection(seen, outer)));
+        let seen = Clip::from(transform.bounds(shown));
+        pane.clip = Some(clip.map_or(seen, |outer| seen.within(&outer)));
         pane.transform = transform;
         shown
     }

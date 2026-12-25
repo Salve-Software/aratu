@@ -32,7 +32,7 @@ impl ViewPlacement {
         };
         let there = sides(there);
         let window = [0, 0, viewport.width as i32, viewport.height as i32];
-        let clip = place.clip.map_or(window, sides);
+        let clip = place.clip_rect().map_or(window, sides);
         let seen = [
             there[0].max(clip[0]).max(window[0]),
             there[1].max(clip[1]).max(window[1]),
@@ -98,7 +98,7 @@ mod tests {
         let view = view(Rect::new(0.0, 0.0, 100.0, 100.0));
         let place = Placement {
             offset: [-30.0, 40.0],
-            clip: Some(Rect::new(0.0, 60.0, 200.0, 50.0)),
+            clip: Some(Rect::new(0.0, 60.0, 200.0, 50.0).into()),
             ..Placement::default()
         };
         let placement = ViewPlacement::new(&view, &place, VIEWPORT);
@@ -111,7 +111,7 @@ mod tests {
         let view = view(Rect::new(50.0, 50.0, 50.0, 50.0));
         let place = Placement {
             transform: Transform::around([75.0, 75.0], 2.0, 0.0),
-            clip: Some(Rect::new(0.0, 0.0, 75.0, 400.0)),
+            clip: Some(Rect::new(0.0, 0.0, 75.0, 400.0).into()),
             ..Placement::default()
         };
         let placement = ViewPlacement::new(&view, &place, VIEWPORT);

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use aratu_scene::{Placement, Rect, Track};
+use aratu_scene::{Clip, Placement, Rect, Track};
 
 use crate::buffers::pixels_in;
 use crate::space::{Space, differs_in_size_only, growth_between};
@@ -44,7 +44,7 @@ pub(crate) fn is_whole(share: f32) -> bool {
     (share - 1.0).abs() < SAME_OPACITY
 }
 
-fn looks(place: &Placement) -> ([f32; 2], Option<Rect>, f32) {
+fn looks(place: &Placement) -> ([f32; 2], Option<Clip>, f32) {
     (position(place), place.clip, place.opacity)
 }
 
@@ -52,9 +52,10 @@ fn has_same_shape(one: &Placement, other: &Placement) -> bool {
     (one.transform.matrix, one.stretch) == (other.transform.matrix, other.stretch)
 }
 
-fn is_inside(clip: Option<Rect>, of: Option<Rect>) -> bool {
+fn is_inside(clip: Option<Clip>, of: Option<Clip>) -> bool {
     let Some(of) = of else { return true };
-    clip.is_some_and(|clip| {
+    let of = of.rect;
+    clip.is_some_and(|Clip { rect: clip, .. }| {
         clip.x >= of.x - SAME_EDGE
             && clip.y >= of.y - SAME_EDGE
             && clip.x + clip.w <= of.x + of.w + SAME_EDGE

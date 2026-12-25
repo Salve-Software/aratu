@@ -129,7 +129,7 @@ impl Host {
         let shown = around.transform.bounds(frame.at(frame.x + x, frame.y + y));
         let (width, height, _) = self.view;
         let window = Rect::new(0.0, 0.0, width, height);
-        let seen = intersection(shown, around.clip.unwrap_or(window));
+        let seen = intersection(shown, around.clip.map_or(window, |clip| clip.rect));
         seen.w > 0.0 && seen.h > 0.0
     }
 }

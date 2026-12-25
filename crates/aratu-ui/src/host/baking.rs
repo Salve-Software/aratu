@@ -146,7 +146,9 @@ impl Host {
         places.iter().any(|place| {
             let seen = match content {
                 Some(content) => place.visible_bounds(content),
-                None => place.clip.or(Some(window)).filter(|_| place.opacity > 0.0),
+                None => (place.clip_rect())
+                    .or(Some(window))
+                    .filter(|_| place.opacity > 0.0),
             };
             seen.is_some_and(|seen| overlap(seen, window))
         })

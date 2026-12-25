@@ -122,7 +122,8 @@ impl Arrangement {
                 let motion = &self.motions[leader as usize];
                 let place = &motion.place;
                 let fit = (motion.space).fit(place, motion.bounds.flatten(), view);
-                let clip = place.clip.map(|clip| pixels_of(clip, view.scale()));
+                let clip = place.clip_rect();
+                let clip = clip.map(|clip| pixels_of(clip, view.scale()));
                 let seen = clip.map_or(window.clone(), |clip| clip.within(window));
                 let place = GroupPlace {
                     order,

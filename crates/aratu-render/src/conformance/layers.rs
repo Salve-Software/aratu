@@ -13,7 +13,7 @@ pub fn a_clipped_layer_paints_only_inside_its_clip<S: TestBackend>() {
     let whole = Rect::new(0.0, 0.0, 32.0, 32.0);
     scene[below].quads.insert(whole, QuadStyle::fill(BLUE));
     scene[above].quads.insert(whole, QuadStyle::fill(RED));
-    scene[above].set_clip(Some(Rect::new(8.0, 8.0, 16.0, 16.0)));
+    scene[above].set_clip(Some(Rect::new(8.0, 8.0, 16.0, 16.0).into()));
     stage.sync(&mut scene);
 
     let shot = stage.screenshot(WHITE);
@@ -37,7 +37,7 @@ pub fn the_clip_stays_put_when_its_layer_moves<S: TestBackend>() {
     scene[layer]
         .quads
         .insert(Rect::new(0.0, 0.0, 16.0, 16.0), QuadStyle::fill(RED));
-    scene[layer].set_clip(Some(Rect::new(16.0, 16.0, 32.0, 32.0)));
+    scene[layer].set_clip(Some(Rect::new(16.0, 16.0, 32.0, 32.0).into()));
     scene[layer].set_offset([16.0, 16.0]);
     stage.sync(&mut scene);
     let shot = stage.screenshot(WHITE);

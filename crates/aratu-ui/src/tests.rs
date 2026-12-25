@@ -57,7 +57,7 @@ mod transition;
 mod trim;
 mod websocket;
 
-use aratu_scene::{Atlas, Layer, QuadKind, QuadStyle, Rect, Scene};
+use aratu_scene::{Atlas, Clip, Layer, QuadKind, QuadStyle, Rect, Scene};
 
 use crate::Rgba;
 
@@ -111,7 +111,9 @@ fn marks(scene: &Scene, has_pictures: bool) -> (Vec<[i64; 11]>, Vec<[i64; 4]>) {
             let [x, y] = place.offset;
             let own = rect.at(rect.x + x, rect.y + y);
             let there = place.transform.bounds(own);
-            let clip = place.clip.unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
+            let nowhere_cut = Clip::from(Rect::new(-1e6, -1e6, 2e6, 2e6));
+            let whole = place.clip.unwrap_or(nowhere_cut);
+            let clip = whole.rect;
             let in_sight = place.transform.bounds_before(clip);
             let is_seen = in_sight.is_some_and(|sight| sight.intersection(own).is_some());
             let Some(part) = clip
@@ -123,9 +125,11 @@ fn marks(scene: &Scene, has_pictures: bool) -> (Vec<[i64; 11]>, Vec<[i64; 4]>) {
             let round = |value: f32| (f64::from(value) * 32.0).round() as i64;
             let [a, b, c, d] = style.map(round);
             let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
-            let cut = [clip.x, clip.y, clip.w, clip.h].map(round);
-            let cut = cut.iter().fold(0_i64, |sum, side| {
-                sum.wrapping_mul(1_000_003).wrapping_add(*side)
+            let round_corners = whole.round_corners();
+            let sides = round_corners.flat_map(|it| [it.center[0], it.center[1], it.radius]);
+            let sides = [clip.x, clip.y, clip.w, clip.h].into_iter().chain(sides);
+            let cut = sides.fold(0_i64, |sum, side| {
+                sum.wrapping_mul(1_000_003).wrapping_add(round(side))
             });
             marks.push([kind, x, y, w, h, a, b, c, d, round(place.opacity), cut]);
             parts.push([part.x, part.y, part.w, part.h].map(round));

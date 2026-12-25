@@ -64,7 +64,7 @@ impl Holder {
 
     // Goes there at once, also while what is around slides with the keyboard.
     pub(super) fn put(&mut self, place: &Placement, root: &CALayer) {
-        self.clip_to(place.clip, root);
+        self.clip_to(place.clip_rect(), root);
         self.move_to(place);
     }
 
@@ -177,7 +177,7 @@ impl Holder {
     }
 
     fn sync_clip(&mut self, layer: &Layer, root: &CALayer) -> f32 {
-        let clip = layer.clip();
+        let clip = layer.placement().clip_rect();
         let before = self.clip_to(clip, root);
         let Some(clipper) = &self.clipper else {
             return 0.0;

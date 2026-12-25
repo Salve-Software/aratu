@@ -36,7 +36,7 @@ fn add_page_with_a_list(window: &mut Window, color: Rgba) -> [LayerId; 2] {
         let row = Rect::new(20.0, 70.0 + 40.0 * at as f32, 260.0, 30.0);
         window.scene[list].quads.insert(row, ink);
     }
-    window.scene[list].set_clip(Some(list_clip(0.0)));
+    window.scene[list].set_clip(Some(list_clip(0.0).into()));
     [page, list]
 }
 
@@ -48,7 +48,7 @@ fn list_clip(x: f32) -> Rect {
 fn moved(x: f32, clip: Option<Rect>) -> Placement {
     Placement {
         offset: [x, 0.0],
-        clip,
+        clip: clip.map(Rect::into),
         ..Placement::default()
     }
 }

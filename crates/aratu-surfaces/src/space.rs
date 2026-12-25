@@ -2,7 +2,7 @@
 //! shows them larger or smaller, without anything being drawn again.
 
 use aratu_raster::Area;
-use aratu_scene::{Placement, Rect, Transform};
+use aratu_scene::{Clip, Placement, Rect, Transform};
 
 use crate::motion::{is_same_edge, is_whole, position};
 use crate::view::View;
@@ -139,7 +139,9 @@ impl Space {
                 translate: [across(x), down(y)],
             },
             opacity: if is_whole(share) { 1.0 } else { share },
-            clip: (own.clip).and_then(|clip| clip_beside(clip, lead.clip, across, down)),
+            clip: (own.clip_rect())
+                .and_then(|clip| clip_beside(clip, lead.clip_rect(), across, down))
+                .map(Clip::from),
         }
     }
 }

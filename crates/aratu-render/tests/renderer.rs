@@ -338,7 +338,7 @@ fn wanted(scene: &Scene) -> Vec<Thing> {
                 transform,
                 opacity,
             } = layer.placement();
-            let clip = clip.and_then(|clip| VIEWPORT.scissor(clip));
+            let clip = clip.and_then(|clip| VIEWPORT.scissor(clip.rect));
             let Transform { matrix, translate } = transform;
             assert_eq!((matrix, translate), ([1.0, 0.0, 0.0, 1.0], [0.0; 2]));
             let points = 2.0 / SIDE;
@@ -529,7 +529,7 @@ impl Screen {
             _ => {
                 let cut = self.random.below(4) as f32 / 4.0;
                 let clip = Rect::new(0.0, 0.0, SIDE, SIDE - 1.0 + cut);
-                self.scene[layer].set_clip(Some(clip));
+                self.scene[layer].set_clip(Some(clip.into()));
                 self.scene[layer].set_opacity(0.25 + self.random.below(3) as f32 / 4.0);
             }
         }

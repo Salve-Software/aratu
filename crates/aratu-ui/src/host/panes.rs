@@ -2,7 +2,7 @@
 
 use aratu_layout::Axis;
 use aratu_reactive::{Effect, Scope, Signal};
-use aratu_scene::{LayerId, Placement, Rect, Scene, Transform};
+use aratu_scene::{Clip, LayerId, Placement, Rect, Scene, Transform};
 use rustc_hash::FxHashMap;
 
 use super::box_stretch::BoxStretch;
@@ -49,7 +49,7 @@ pub(super) struct Pane {
     pub(super) owner: Option<Scope>,
     pub(super) origin: [f32; 2],
     corner: [f32; 2],
-    pub(super) clip: Option<Rect>,
+    pub(super) clip: Option<Clip>,
     pub(super) needs_extent: bool,
     pub(super) is_exiting: bool,
     pub(super) is_replaced: bool,

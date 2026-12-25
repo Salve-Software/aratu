@@ -74,7 +74,8 @@ fn wheel_input_uses_the_matching_ancestor_and_intersects_clips() {
     assert_eq!((x.get(), y.get()), (30.0, 25.0));
     let layer = scene.hit_test(10.0, 10.0).unwrap().layer;
     assert_eq!(scene[layer].offset(), [-30.0, -25.0]);
-    assert_eq!(scene[layer].clip(), Some(Rect::new(0.0, 0.0, 100.0, 45.0)));
+    let clip = scene[layer].placement().clip_rect();
+    assert_eq!(clip, Some(Rect::new(0.0, 0.0, 100.0, 45.0)));
     assert!(!scrolling::scroll_at(&scene, 10.0, 50.0, 50.0, 0.0));
 }
 

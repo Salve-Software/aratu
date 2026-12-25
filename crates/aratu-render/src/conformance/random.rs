@@ -1,8 +1,8 @@
 //! Random changes compared with the same scene drawn from scratch.
 
 use aratu_scene::{
-    Atlas, GlyphId, GlyphStyle, ImageId, LayerId, PictureId, Placement, QuadId, QuadStyle, Rect,
-    Rgba, Scene, TexelRegion, Transform,
+    Atlas, Clip, Corners, GlyphId, GlyphStyle, ImageId, LayerId, PictureId, Placement, QuadId,
+    QuadStyle, Rect, Rgba, Scene, TexelRegion, Transform,
 };
 
 use super::pictures::{insert_image, quadrant_image, whole};
@@ -79,7 +79,11 @@ fn change_at_random(
             layer.set_offset([x - 90.0, y - 70.0 - screens_away * 160.0]);
         }
         3 => layer.set_opacity(random.pick(&[0.0, 0.5, 1.0])),
-        4 => layer.set_clip((random.below(2) == 0).then(|| Rect::new(x, y, 70.0, 50.0))),
+        4 => {
+            let (area, radius) = (Rect::new(x, y, 70.0, 50.0), random.pick(&[0.0, 9.0]));
+            let clip = Clip::rounded(area, radius, Corners::ALL);
+            layer.set_clip((random.below(2) == 0).then_some(clip));
+        }
         5 => layer.set_transform(match random.below(3) {
             0 => Transform::around([x, y], 0.5, 0.0),
             1 => Transform::around([x, y], 1.0, std::f32::consts::FRAC_PI_2),

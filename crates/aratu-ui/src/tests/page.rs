@@ -36,7 +36,8 @@ fn in_sight(scene: &Scene) -> Vec<Rect> {
     let mut shown = Vec::new();
     for layer in scene.order().iter().map(|id| &scene[*id]) {
         let place = layer.placement();
-        let clip = place.clip.unwrap_or(Rect::new(0.0, 0.0, VIEW.0, VIEW.1));
+        let window = Rect::new(0.0, 0.0, VIEW.0, VIEW.1);
+        let clip = place.clip_rect().unwrap_or(window);
         for rect in layer.glyphs.rects().iter().filter(|rect| rect.w > 0.0) {
             let [x, y] = [rect.x + place.offset[0], rect.y + place.offset[1]];
             let across = x < clip.x + clip.w && x + rect.w > clip.x;

@@ -22,7 +22,7 @@ impl NodePlacement {
     };
 
     pub(crate) fn new(place: &Placement, corner: [f32; 2]) -> Self {
-        let clip = place.clip.unwrap_or_default();
+        let clip = place.clip_rect().unwrap_or_default();
         let transform = place.transform;
         let [x, y] = [0, 1].map(|axis| place.offset[axis] + corner[axis]);
         let [x, y] = transform.apply([x, y]);
@@ -71,7 +71,7 @@ pub(crate) fn play_track(
     if let Some(clipper) = clipper {
         let clips: Vec<Rect> = places
             .iter()
-            .map(|place| place.clip.unwrap_or_default())
+            .map(|place| place.clip_rect().unwrap_or_default())
             .collect();
         let corners: Vec<CGPoint> = clips
             .iter()

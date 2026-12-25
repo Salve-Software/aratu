@@ -85,7 +85,7 @@ pub(super) fn painted(scene: &Scene, scale: f32) -> Painted {
     for id in scene.order() {
         let layer = &scene[*id];
         let place = layer.placement();
-        let clip = place.clip.unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
+        let clip = (place.clip_rect()).unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
         let is_seen = |[x, y]: [i32; 2]| {
             let [x, y] = [x, y].map(|side| (side as f32 + 0.5) / scale);
             (clip.x..clip.x + clip.w).contains(&x) && (clip.y..clip.y + clip.h).contains(&y)

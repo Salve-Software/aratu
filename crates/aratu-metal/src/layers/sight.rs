@@ -68,7 +68,7 @@ impl Screen {
     fn part_at(&self, place: &Placement, around: f32) -> Option<Rect> {
         let more = [around * self.rect.w, around * self.rect.h];
         let screen = widened(self.rect, more);
-        let through = match place.clip {
+        let through = match place.clip_rect() {
             Some(clip) => widened(clip, more).intersection(screen)?,
             None => screen,
         };
@@ -127,14 +127,14 @@ mod tests {
     fn a_layer_is_seen_through_its_clip_where_it_is() {
         let place = Placement {
             offset: [0.0, -300.0],
-            clip: Some(Rect::new(0.0, 50.0, 100.0, 500.0)),
+            clip: Some(Rect::new(0.0, 50.0, 100.0, 500.0).into()),
             ..Placement::default()
         };
         assert_eq!(seen(place, 0.0), Some(Rect::new(0.0, 350.0, 100.0, 150.0)));
         let transform = Transform::around([0.0, 0.0], 0.5, 0.0);
         let small = Placement { transform, ..place };
         assert_eq!(seen(small, 0.0), Some(Rect::new(0.0, 400.0, 200.0, 300.0)));
-        let clip = Some(Rect::new(0.0, 200.0, 100.0, 50.0));
+        let clip = Some(Rect::new(0.0, 200.0, 100.0, 50.0).into());
         assert_eq!(seen(Placement { clip, ..place }, 0.0), None);
     }
 
@@ -142,7 +142,7 @@ mod tests {
     fn a_page_beside_the_screen_is_within_a_screen_of_it() {
         let place = Placement {
             offset: [100.0, 0.0],
-            clip: Some(Rect::new(100.0, 0.0, 100.0, 200.0)),
+            clip: Some(Rect::new(100.0, 0.0, 100.0, 200.0).into()),
             ..Placement::default()
         };
         assert_eq!(seen(place, 0.0), None);

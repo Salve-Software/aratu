@@ -148,7 +148,7 @@ fn a_view_scrolls_and_is_cut_with_what_it_is_in() {
         .order()
         .iter()
         .find(|id| scene[**id].native_view().is_some());
-    let clip = scene[*id.expect("its layer")].clip();
+    let clip = scene[*id.expect("its layer")].placement().clip_rect();
     assert_eq!(clip, Some(Rect::new(0.0, 0.0, 200.0, 100.0)));
 }
 

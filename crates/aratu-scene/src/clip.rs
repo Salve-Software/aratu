@@ -1,0 +1,302 @@
+use crate::{Corners, Rect};
+
+const SUBUNITS: f32 = 64.0;
+const WHOLE: f32 = 255.0;
+
+const CORNERS: [Corners; 4] = [
+    Corners::TOP_LEFT,
+    Corners::TOP_RIGHT,
+    Corners::BOTTOM_LEFT,
+    Corners::BOTTOM_RIGHT,
+];
+
+// The arc of a corner. It may start outside of the box, `past` each of its sides, in parts of the
+// radius, where another box cut that one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Bend {
+    radius: u16,
+    past: [u8; 2],
+}
+
+/// The part of the view where a layer is seen: a box, with corners that may be round.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Clip {
+    pub rect: Rect,
+    bends: [Bend; 4],
+}
+
+/// A round corner of a clip. Of the points past `center` on the way to it, those farther than
+/// `radius` are cut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoundCorner {
+    pub corner: Corners,
+    pub center: [f32; 2],
+    pub radius: f32,
+}
+
+impl Bend {
+    const NONE: Self = Self {
+        radius: 0,
+        past: [0, 0],
+    };
+
+    fn radius(self) -> f32 {
+        f32::from(self.radius) / SUBUNITS
+    }
+
+    fn moved(self, by: [f32; 2]) -> Self {
+        let radius = self.radius();
+        if self == Self::NONE || by == [0.0, 0.0] {
+            return self;
+        }
+        let past = [0, 1].map(|axis| f32::from(self.past[axis]) / WHOLE + by[axis] / radius);
+        if past.iter().any(|past| *past >= 1.0) {
+            return Self::NONE;
+        }
+        Self {
+            past: past.map(|past| (past * WHOLE).round() as u8),
+            ..self
+        }
+    }
+
+    fn depth(self) -> f32 {
+        self.radius() * (WHOLE - f32::from(self.past[0].max(self.past[1])))
+    }
+
+    fn between(self, next: Self, part: f32) -> Self {
+        if self == Self::NONE || next == Self::NONE {
+            return if self == Self::NONE { next } else { self };
+        }
+        let mix = |from: f32, to: f32| (from + (to - from) * part).round();
+        let past = [0, 1].map(|axis| mix(self.past[axis].into(), next.past[axis].into()) as u8);
+        Self {
+            radius: mix(self.radius.into(), next.radius.into()) as u16,
+            past,
+        }
+    }
+}
+
+fn is_right(corner: usize) -> bool {
+    corner % 2 == 1
+}
+
+fn is_bottom(corner: usize) -> bool {
+    corner >= 2
+}
+
+impl From<Rect> for Clip {
+    fn from(rect: Rect) -> Self {
+        Self {
+            rect,
+            bends: [Bend::NONE; 4],
+        }
+    }
+}
+
+impl Clip {
+    /// Rounds the corners of a box as those of a quad with that radius are.
+    pub fn rounded(rect: Rect, radius: f32, corners: Corners) -> Self {
+        let radius = radius.min(rect.w / 2.0).min(rect.h / 2.0);
+        let bend = Bend {
+            radius: (radius * SUBUNITS).round() as u16,
+            past: [0, 0],
+        };
+        let is_round = |corner| bend.radius > 0 && corners.contains(corner);
+        Self {
+            rect,
+            bends: CORNERS.map(|corner| if is_round(corner) { bend } else { Bend::NONE }),
+        }
+    }
+
+    pub fn is_round(&self) -> bool {
+        self.bends != [Bend::NONE; 4]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rect.w <= 0.0 || self.rect.h <= 0.0
+    }
+
+    /// Returns the part that is in another too, which may be empty. A corner is that of the box that
+    /// cuts more there.
+    pub fn within(&self, other: &Self) -> Self {
+        let (a, b) = (self.rect, other.rect);
+        let (left, top) = (a.x.max(b.x), a.y.max(b.y));
+        let right = (a.x + a.w).min(b.x + b.w);
+        let bottom = (a.y + a.h).min(b.y + b.h);
+        let rect = Rect::new(left, top, (right - left).max(0.0), (bottom - top).max(0.0));
+        if !(self.is_round() || other.is_round()) || rect.w <= 0.0 || rect.h <= 0.0 {
+            return Self::from(rect);
+        }
+        Self {
+            rect,
+            bends: std::array::from_fn(|corner| {
+                let [own, of_other] = [self, other].map(|clip| clip.bend_in(corner, rect));
+                if own.depth() >= of_other.depth() {
+                    own
+                } else {
+                    of_other
+                }
+            }),
+        }
+    }
+
+    fn bend_in(&self, corner: usize, part: Rect) -> Bend {
+        let Rect { x, y, w, h } = self.rect;
+        let across = if is_right(corner) {
+            x + w - part.x - part.w
+        } else {
+            part.x - x
+        };
+        let down = if is_bottom(corner) {
+            y + h - part.y - part.h
+        } else {
+            part.y - y
+        };
+        self.bends[corner].moved([across, down])
+    }
+
+    /// Returns the corners that are round, and in sight at least in part.
+    pub fn round_corners(&self) -> impl Iterator<Item = RoundCorner> + '_ {
+        let bends = self.bends.iter().enumerate();
+        bends.filter_map(|(corner, bend)| {
+            let radius = bend.radius();
+            let [across, down] = bend
+                .past
+                .map(|past| radius * (1.0 - f32::from(past) / WHOLE));
+            let Rect { x, y, w, h } = self.rect;
+            let center = [
+                if is_right(corner) {
+                    x + w - across
+                } else {
+                    x + across
+                },
+                if is_bottom(corner) {
+                    y + h - down
+                } else {
+                    y + down
+                },
+            ];
+            (radius > 0.0).then_some(RoundCorner {
+                corner: CORNERS[corner],
+                center,
+                radius,
+            })
+        })
+    }
+
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        self.rect.contains(x, y) && !self.round_corners().any(|corner| corner.cuts([x, y]))
+    }
+
+    /// Returns it over another box, with corners as much larger as `growth` says.
+    pub fn over(&self, rect: Rect, growth: f32) -> Self {
+        let grown = |bend: Bend| Bend {
+            radius: (f32::from(bend.radius) * growth).round() as u16,
+            ..bend
+        };
+        Self {
+            rect,
+            bends: self.bends.map(grown),
+        }
+    }
+
+    pub(crate) fn between(&self, next: &Self, part: f32) -> Self {
+        let mix = |from: f32, to: f32| from + (to - from) * part;
+        let (from, to) = (self.rect, next.rect);
+        Self {
+            rect: Rect::new(
+                mix(from.x, to.x),
+                mix(from.y, to.y),
+                mix(from.w, to.w),
+                mix(from.h, to.h),
+            ),
+            bends: std::array::from_fn(|corner| {
+                self.bends[corner].between(next.bends[corner], part)
+            }),
+        }
+    }
+}
+
+impl RoundCorner {
+    /// Returns how far a point is past the arc; zero or less when it is not cut.
+    pub fn past(&self, [x, y]: [f32; 2]) -> f32 {
+        let toward =
+            |from: f32, to: f32, is_after: bool| if is_after { to - from } else { from - to };
+        let across = toward(self.center[0], x, Corners::RIGHT.contains(self.corner));
+        let down = toward(self.center[1], y, Corners::BOTTOM.contains(self.corner));
+        if across <= 0.0 || down <= 0.0 {
+            return 0.0;
+        }
+        across.hypot(down) - self.radius
+    }
+
+    fn cuts(&self, point: [f32; 2]) -> bool {
+        self.past(point) > 0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOX: Rect = Rect::new(10.0, 20.0, 100.0, 60.0);
+
+    fn corners(clip: &Clip) -> Vec<(Corners, [f32; 2], f32)> {
+        let all = clip.round_corners();
+        all.map(|it| (it.corner, it.center, it.radius)).collect()
+    }
+
+    #[test]
+    fn a_box_with_a_radius_is_cut_at_its_corners() {
+        let clip = Clip::rounded(BOX, 8.0, Corners::ALL);
+        assert!(clip.contains(10.0, 40.0) && clip.contains(18.0, 28.0));
+        assert!(!clip.contains(11.0, 21.0) && !clip.contains(109.5, 79.5));
+        assert!(!clip.contains(9.0, 40.0));
+        let top = Clip::rounded(BOX, 8.0, Corners::TOP);
+        assert!(!top.contains(11.0, 21.0) && top.contains(109.5, 79.5));
+        let pill = Clip::rounded(BOX, 500.0, Corners::RIGHT);
+        assert_eq!(corners(&pill)[0], (Corners::TOP_RIGHT, [80.0, 50.0], 30.0));
+        assert!(!Clip::rounded(BOX, 0.0, Corners::ALL).is_round());
+    }
+
+    #[test]
+    fn a_corner_that_goes_out_of_sight_is_cut_where_it_was() {
+        let card = Clip::rounded(BOX, 8.0, Corners::ALL);
+        let view = Clip::from(Rect::new(0.0, 0.0, 200.0, 76.0));
+        let seen = card.within(&view);
+        assert_eq!(seen.rect, Rect::new(10.0, 20.0, 100.0, 56.0));
+        let [.., left, right] = corners(&seen)[..] else {
+            panic!("four corners, some in part")
+        };
+        for (corner, center, x) in [(left, left.1, 18.0), (right, right.1, 102.0)] {
+            assert_eq!(corner.2, 8.0);
+            assert_eq!(center[0], x);
+            assert!((center[1] - 72.0).abs() < 0.02, "{center:?}");
+        }
+        assert!(!seen.contains(10.5, 75.9) && seen.contains(11.5, 75.9));
+        let higher = Clip::from(Rect::new(0.0, 0.0, 200.0, 72.0));
+        assert_eq!(corners(&card.within(&higher)).len(), 2, "the top ones");
+        assert_eq!(card.within(&card), card);
+    }
+
+    #[test]
+    fn each_corner_is_of_the_box_that_cuts_more_there() {
+        let sheet = Clip::rounded(Rect::new(0.0, 0.0, 100.0, 400.0), 16.0, Corners::TOP);
+        let card = Clip::rounded(Rect::new(0.0, -30.0, 100.0, 80.0), 6.0, Corners::ALL);
+        let seen = card.within(&sheet);
+        assert_eq!(seen.rect, Rect::new(0.0, 0.0, 100.0, 50.0));
+        let radii: Vec<_> = corners(&seen)
+            .iter()
+            .map(|(_, _, radius)| *radius)
+            .collect();
+        assert_eq!(radii, [16.0, 16.0, 6.0, 6.0]);
+        let apart = Clip::from(Rect::new(300.0, 0.0, 10.0, 10.0));
+        assert!(card.within(&apart).is_empty());
+        assert!(!card.within(&apart).is_round());
+    }
+
+    #[test]
+    fn it_takes_little_room() {
+        assert_eq!(size_of::<Clip>(), 32);
+    }
+}

@@ -42,7 +42,7 @@ pub fn a_layer_on_a_track_is_drawn_on_its_way<S: TestBackend>() {
 
 pub fn a_clip_goes_along_the_track_of_its_layer<S: TestBackend>() {
     let clipped = |x: f32| Placement {
-        clip: Some(Rect::new(x, 0.0, 10.0, 16.0)),
+        clip: Some(Rect::new(x, 0.0, 10.0, 16.0).into()),
         ..at(x)
     };
     let (Some(mut stage), Some(track)) = (

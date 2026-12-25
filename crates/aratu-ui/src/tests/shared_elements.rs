@@ -384,7 +384,7 @@ fn an_element_goes_between_scrolled_lists_and_is_not_cut_on_its_way() {
     is_right.set(true);
     flush(&mut scene);
     assert_eq!(mark(&scene), Rect::new(0.0, 40.0, 80.0, 40.0));
-    let cut = |scene: &Scene| boxes(scene, MARK)[0].0.placement().clip;
+    let cut = |scene: &Scene| boxes(scene, MARK)[0].0.placement().clip_rect();
     assert_eq!(cut(&scene), None, "it is over the other list");
     settle(&mut scene);
     assert_eq!(mark(&scene), Rect::new(150.0, 30.0, 80.0, 40.0));

@@ -113,10 +113,10 @@ impl BoxPlan {
 
     fn backdrop(&self, viewport: Viewport, place: &Placement) -> Option<(u32, Rgba)> {
         let whole = [0, 0, viewport.width, viewport.height];
-        let clip = place
+        let is_cut = place
             .clip
-            .map_or(Some(whole), |clip| viewport.scissor(clip));
-        if clip != Some(whole) || !keeps_occlusion(place) {
+            .is_some_and(|clip| clip.is_round() || viewport.scissor(clip.rect) != Some(whole));
+        if is_cut || !keeps_occlusion(place) {
             return None;
         }
         let ([width, height], slack) = (viewport.logical_size(), EDGE_TOLERANCE / viewport.scale);

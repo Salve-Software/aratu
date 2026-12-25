@@ -121,7 +121,7 @@ impl Window {
     pub(crate) fn add_list(&mut self, rows: u32) -> (LayerId, Vec<QuadId>) {
         let layer = self.scene.push_layer();
         let below = Rect::new(0.0, HEADER, WIDTH as f32, HEIGHT as f32 - HEADER);
-        self.scene[layer].set_clip(Some(below));
+        self.scene[layer].set_clip(Some(below.into()));
         let style = QuadStyle::fill(Rgba::BLACK).radius(6.0);
         let quads = &mut self.scene[layer].quads;
         let rows = (0..rows).map(|at| quads.insert(row(at), style));

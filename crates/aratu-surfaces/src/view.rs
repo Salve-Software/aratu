@@ -32,7 +32,8 @@ impl View<'_> {
 
     pub(crate) fn shown(&self, bounds: Rect, place: &Placement) -> Area {
         let reached = self.reached(bounds, place);
-        let clip = place.clip.map(|clip| pixels_of(clip, self.scale()));
+        let clip = place.clip_rect();
+        let clip = clip.map(|clip| pixels_of(clip, self.scale()));
         clip.map_or(reached.clone(), |clip| reached.within(&clip))
     }
 

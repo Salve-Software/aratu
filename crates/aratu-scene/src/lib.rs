@@ -1,6 +1,7 @@
 //! A retained scene in columns, which records what changed since the last frame.
 
 mod atlas;
+mod clip;
 mod color;
 mod dirty;
 mod free_slots;
@@ -22,6 +23,7 @@ use std::ops::{Index, IndexMut};
 use std::time::Instant;
 
 pub use atlas::{Atlas, AtlasChange, RegionMoves};
+pub use clip::{Clip, RoundCorner};
 pub use color::Rgba;
 pub use dirty::{DirtyPages, PAGE_SLOTS, SlotRun};
 pub use free_slots::FreeSlots;
@@ -407,7 +409,7 @@ mod tests {
         let (rect, style) = quad(0.0, 0.0);
         let under = scene[below].quads.insert(rect, style);
         let over = scene[above].quads.insert(rect, style);
-        scene[above].set_clip(Some(Rect::new(0.0, 0.0, 4.0, 4.0)));
+        scene[above].set_clip(Some(Rect::new(0.0, 0.0, 4.0, 4.0).into()));
 
         let inside = Hit {
             layer: above,
