@@ -3,6 +3,7 @@
 pub(crate) mod access;
 pub(crate) mod content;
 pub(crate) mod decoration;
+mod description;
 pub(crate) mod fields;
 pub(crate) mod handlers;
 pub(crate) mod layout;
@@ -13,74 +14,37 @@ pub(crate) mod props;
 pub(crate) mod source;
 pub(crate) mod texts;
 
-use aratu_layout::{Axis, Style};
-use aratu_scene::{Radii, Rgba};
+use std::ops::{Deref, DerefMut};
 
-use access::AccessSpec;
-use content::Content;
-use decoration::DecorationSpec;
-use fields::FieldSpec;
-use handlers::Handlers;
-use layout::RareLayout;
-use lists::{EachSpec, ScrollSpec, ShowSpec};
+use aratu_layout::Axis;
+
+use description::Description;
 use media::Media;
-use motion::MotionSpec;
-use props::Prop;
 use source::Source;
-use texts::{TextContent, TextSpec};
-
-use crate::host::drafts::Children;
+use texts::TextContent;
 
 /// The description of an element and its children, consumed when it is mounted.
-pub struct Element {
-    pub(crate) layout: Style,
-    pub(crate) rare_layout: Option<Box<RareLayout>>,
-    pub(crate) background: Option<Prop<Rgba>>,
-    pub(crate) radii: Radii,
-    pub(crate) border: (f32, Prop<Rgba>),
-    pub(crate) text: Option<TextSpec>,
-    pub(crate) floats: bool,
-    pub(crate) is_over_app: bool,
-    pub(crate) decoration: Option<Box<DecorationSpec>>,
-    pub(crate) handlers: Option<Box<Handlers>>,
-    pub(crate) motion: Option<Box<MotionSpec>>,
-    pub(crate) access: Option<Box<AccessSpec>>,
-    pub(crate) field: Option<Box<FieldSpec>>,
-    pub(crate) media: Option<Box<Media>>,
-    pub(crate) scroll: Option<Box<ScrollSpec>>,
-    pub(crate) show: Option<Box<ShowSpec>>,
-    pub(crate) each: Option<EachSpec>,
-    pub(crate) children: Children,
-    pub(crate) inside: Content,
-    pub(crate) has_restless_child: bool,
-    pub(crate) source: Source,
+pub struct Element(Box<Description>);
+
+#[doc(hidden)]
+impl Deref for Element {
+    type Target = Description;
+
+    fn deref(&self) -> &Description {
+        &self.0
+    }
+}
+
+#[doc(hidden)]
+impl DerefMut for Element {
+    fn deref_mut(&mut self) -> &mut Description {
+        &mut self.0
+    }
 }
 
 #[track_caller]
 fn flex(direction: Axis) -> Element {
-    Element {
-        layout: Style::new(direction),
-        rare_layout: None,
-        background: None,
-        radii: Radii::NONE,
-        border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),
-        text: None,
-        floats: false,
-        is_over_app: false,
-        decoration: None,
-        handlers: None,
-        motion: None,
-        access: None,
-        field: None,
-        media: None,
-        scroll: None,
-        show: None,
-        each: None,
-        children: Children::default(),
-        inside: Content::default(),
-        has_restless_child: false,
-        source: Source::of_caller(),
-    }
+    Element(Description::in_box(direction, Source::of_caller()))
 }
 
 #[track_caller]
@@ -99,6 +63,11 @@ pub fn column() -> Element {
 }
 
 impl Element {
+    // Of one that was read.
+    pub(crate) fn keep_spare(self) {
+        self.0.keep_spare();
+    }
+
     pub(crate) fn needs_hit_area(&self) -> bool {
         let handlers = self.handlers.as_ref();
         let text = self.text.as_ref();

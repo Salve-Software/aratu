@@ -471,7 +471,9 @@ impl Element {
 
     pub(crate) fn into_draft(mut self) -> usize {
         let field = self.extract_field();
-        with(|host| host.add_draft(&mut self, field))
+        let draft = with(|host| host.add_draft(&mut self, field));
+        self.keep_spare();
+        draft
     }
 }
 

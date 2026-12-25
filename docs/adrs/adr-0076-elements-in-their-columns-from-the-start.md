@@ -1,8 +1,8 @@
 # ADR-0076: Elements in their columns from the start
 
 **Status:** Accepted
-**Date:** 2026-12-23
-**Version:** 1.1
+**Date:** 2026-12-23, amended 2026-12-25
+**Version:** 1.2
 
 ---
 
@@ -41,11 +41,18 @@ there costs nothing to ask for.
 **The columns grow 64 slots at a time** (version 1.1), since there are sixteen of them. Those that
 tell where the text, the image or the pane of an element is take 4 bytes too, and took 16.
 
+**A description stays in a box** (version 1.2). It has 352 bytes, and each property that is set took
+it and gave it back: a copy, that read as a whole what had just been written in parts, for which the
+processor waits. An `Element` is the address of its description now. The box goes to the next
+element once `child` has read what is in it, with only its layout and a few numbers to set again,
+and 16 of them wait for a next one at most.
+
 Drafts can exist before the root does. The root still is node 0, which is kept for it.
 
 ## Alternatives Considered
 
-- **A pool of boxes for the elements.** The moves go away, and the 2.6 MB at once stay.
+- **A pool of boxes for the elements, and no drafts.** The moves go away, and the 2.6 MB at once
+  stay.
 - **Room for one child to begin with.** Half of the memory, and one more move per child.
 - **Columns of their own for the drafts**, copied at the mount. As much memory as the descriptions
   of a compact kind, and one more copy.
@@ -73,6 +80,19 @@ takes 12,565 instructions, and to take it out 2,956 (1,000 of them, MacBook M4, 
 15,323 and 3,499 before the lists, the blocks of columns and the children placed by the measure of a
 box (ADR-0054).
 
+With the boxes, 1,000 rows that a parent takes one by one, in nanoseconds a row (MacBook M4,
+`--release`; the first quartile of 60 mounts, medians of 5 runs in turns):
+
+| | Before | In boxes |
+| --- | ---: | ---: |
+| Four boxes | 458 | 423 |
+| Two boxes, a column and two texts | 958 | 916 |
+| The same by hand (ADR-0088) | 983 | 953 |
+
+The program that measures it is 16 KB smaller, for a property that is set writes in one place.
+
+- Elements that wait for their parent, as in a `Vec`, are a box each: 1,000 rows of them take 3 %
+  more to mount than before, and 15 % less to describe.
 - Building an element needs the host of the thread, which it did not.
 - Signals are bound children first. It was parents first, and nothing depended on it.
 - The nodes of a parent are numbered after those of its children.
@@ -82,5 +102,6 @@ box (ADR-0054).
 
 - [ADR-0054](adr-0054-a-layout-engine-in-columns.md),
   [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
-- `crates/aratu-ui/src/host/drafts.rs`, `crates/aratu-ui/src/host/mounting.rs`,
+- `crates/aratu-ui/src/element/description.rs`, `crates/aratu-ui/src/host/drafts.rs`,
+  `crates/aratu-ui/src/host/mounting.rs`,
   `crates/aratu-ui/src/host/by_node.rs`, `crates/aratu-ui/src/host/places.rs`

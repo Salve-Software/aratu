@@ -314,10 +314,8 @@ impl Host {
 
     fn element_with_layout_of(&self, target: NodeRef) -> Option<Element> {
         let node = self.live(target)?;
-        let element = Element {
-            layout: self.nodes.tree.style(node),
-            ..blank()
-        };
+        let mut element = blank();
+        element.layout = self.nodes.tree.style(node);
         Some(match self.nodes.tree.rules(node) {
             Some(rules) => element.arrange(rules.clone()),
             None => element,
@@ -327,16 +325,17 @@ impl Host {
 
 pub(crate) fn add(mut element: Element) -> NodeRef {
     let field = element.extract_field();
-    let is_over_app = element.is_over_app;
-    with(|host| {
+    let node = with(|host| {
         let mut node = host.add_draft(&mut element, field);
-        if is_over_app {
+        if element.is_over_app {
             node = host.hold_place_of(node);
         }
         host.drafts.hold_by_hand(node);
         host.edits.has_nodes = true;
         host.node_ref(node)
-    })
+    });
+    element.keep_spare();
+    node
 }
 
 fn with_shown<R>(node: NodeRef, act: impl FnOnce(&mut Host, NodeRef) -> R) -> R {

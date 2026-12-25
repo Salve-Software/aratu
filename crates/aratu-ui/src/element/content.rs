@@ -101,6 +101,7 @@ impl Element {
         self.has_restless_child |= !child.stays_in_place();
         let field = child.extract_field();
         self.children.push(&mut child, field);
+        child.keep_spare();
     }
 
     #[track_caller]

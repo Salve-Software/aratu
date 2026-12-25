@@ -191,7 +191,8 @@ impl Element {
 
     /// Allows a `text` or a `rich` to be selected and copied.
     pub fn selectable(mut self) -> Self {
-        let text = self.text.as_mut().filter(|_| self.field.is_none());
+        let is_plain = self.field.is_none();
+        let text = self.text.as_mut().filter(|_| is_plain);
         let nothing = Prop::Fixed(String::new());
         let (shows, shows_spans) = match text.map(|text| &mut text.content) {
             Some(TextContent::Text(words)) => (std::mem::replace(words, nothing), false),
