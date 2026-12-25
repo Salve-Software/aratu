@@ -326,6 +326,11 @@ impl Scene {
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
+        self.hit_test_where(x, y, |_| true)
+    }
+
+    /// Returns the topmost quad at a point among those that `is_found` accepts.
+    pub fn hit_test_where(&self, x: f32, y: f32, is_found: impl Fn(Hit) -> bool) -> Option<Hit> {
         let now = Instant::now();
         self.order.iter().rev().find_map(|id| {
             let layer = &self.layers[id.index()];
@@ -337,8 +342,9 @@ impl Scene {
             }
             let [x, y] = place.transform.invert([x, y])?;
             let [dx, dy] = place.offset;
-            let quad = layer.quads.quad_at(x - dx, y - dy, place.stretch)?;
-            Some(Hit { layer: *id, quad })
+            let quads = layer.quads.quads_at(x - dx, y - dy, place.stretch);
+            let mut hits = quads.map(|quad| Hit { layer: *id, quad });
+            hits.find(|hit| is_found(*hit))
         })
     }
 }

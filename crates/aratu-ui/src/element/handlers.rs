@@ -3,6 +3,7 @@
 use aratu_reactive::Signal;
 
 use super::Element;
+use super::props::{IntoProp, Prop, copied};
 use crate::element_ref::ElementRef;
 use crate::host::gestures::handlers::{
     NamedAction, PositionedTapHandler, PressHandler, StepHandler, TapHandler,
@@ -11,6 +12,7 @@ use crate::host::gestures::inner_drags::{InnerDrag, InnerDragHandler};
 use crate::host::gestures::listeners::TouchListener;
 use crate::host::gestures::pans::{Pan, PanAxis, PanHandler, PanSpec};
 use crate::host::gestures::targets::TapPosition;
+use crate::host::gestures::touched::HitTest;
 use crate::host::gestures::touches::{Touch, TouchHandler};
 use crate::host::pinches::{Pinch, PinchHandler};
 
@@ -29,12 +31,26 @@ pub(crate) struct Handlers {
     pub(crate) listener: Option<TouchListener>,
     pub(crate) step: Option<StepHandler>,
     pub(crate) named_actions: Vec<NamedAction>,
+    pub(crate) hit_test: Option<Prop<HitTest>>,
     pub(crate) reference: Option<ElementRef>,
     pub(crate) measured: Vec<Signal<[f32; 2]>>,
     pub(crate) contains_drags: bool,
 }
 
 impl Handlers {
+    pub(crate) fn copied(&self) -> Result<Self, &'static str> {
+        let is_acted_on = self.step.is_some() || !self.named_actions.is_empty();
+        let is_known_by_others = self.reference.is_some() || !self.measured.is_empty();
+        let shares_drags = self.inner_drag.is_some() || self.contains_drags;
+        if self.need_hit_area() || is_acted_on || is_known_by_others || shares_drags {
+            return Err("what hears gestures");
+        }
+        Ok(Self {
+            hit_test: copied(self.hit_test.as_ref())?,
+            ..Self::default()
+        })
+    }
+
     pub(crate) fn need_hit_area(&self) -> bool {
         self.tap.is_some()
             || self.press.is_some()
@@ -50,6 +66,13 @@ impl Handlers {
 }
 
 impl Element {
+    /// Sets what a finger finds in the element and in all that is inside: each box, which is the
+    /// default, only those that hear of fingers, as in the views of Android, or none.
+    pub fn hit_test<Kind>(mut self, finds: impl IntoProp<HitTest, Kind>) -> Self {
+        self.handlers.get_or_insert_default().hit_test = Some(finds.into_prop().0);
+        self
+    }
+
     /// Tells a signal the size that the layout gives the element, in points.
     pub fn measure(mut self, size: Signal<[f32; 2]>) -> Self {
         self.handlers.get_or_insert_default().measured.push(size);

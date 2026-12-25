@@ -194,7 +194,7 @@ impl Host {
     }
 
     pub(super) fn native_view_at(&self, scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {
-        let hit = scene.hit_test(x, y)?;
+        let hit = self.hit_at(scene, x, y)?;
         let node = self.boxes.by_quad.get((hit.layer, hit.quad))?;
         let view = self.native_views.by_node.get(&node);
         let view = view.filter(|view| view.quad == hit.quad && !view.is_material)?;
@@ -209,7 +209,7 @@ impl Host {
         let hit_area = |view: &MountedView| {
             self.pane_at_rest(scene, view)?;
             let (layer, quad) = (view.layer, view.quad);
-            Some((view.number, scene.hit_area(Hit { layer, quad })?))
+            Some((view.number, self.hit_area(scene, Hit { layer, quad })?))
         };
         let views = self.native_views.by_node.values();
         let views = views.filter(|view| !view.is_material);

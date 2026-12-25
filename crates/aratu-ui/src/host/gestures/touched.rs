@@ -1,12 +1,21 @@
 //! What is under a finger: a box, or a scroll element, which is touched also where it draws nothing.
 
-use aratu_scene::{LayerId, Scene};
+use aratu_scene::{Hit, HitArea, LayerId, Scene};
 
 use crate::host::Host;
 
+/// What a finger finds in an element and in all that is inside of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HitTest {
+    #[default]
+    Boxes,
+    Listeners,
+    Nothing,
+}
+
 impl Host {
     pub(crate) fn node_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
-        let hit = scene.hit_test(x, y);
+        let hit = self.hit_at(scene, x, y);
         let is_over_hit = |layer: &&LayerId| hit.is_none_or(|hit| hit.layer != **layer);
         let mut over_hit = scene.order().iter().rev().take_while(is_over_hit);
         let scroller = over_hit.find_map(|layer| self.scroller_from(scene, *layer, [x, y]));
@@ -16,11 +25,55 @@ impl Host {
         })
     }
 
+    pub(crate) fn hit_at(&self, scene: &Scene, x: f32, y: f32) -> Option<Hit> {
+        if self.handlers.hit_tests.is_empty() {
+            return scene.hit_test(x, y);
+        }
+        scene.hit_test_where(x, y, |hit| self.is_hit_found(hit))
+    }
+
+    pub(crate) fn hit_area(&self, scene: &Scene, of: Hit) -> Option<HitArea> {
+        if self.handlers.hit_tests.is_empty() {
+            return scene.hit_area(of);
+        }
+        let is_found = self.is_hit_found(of);
+        is_found.then(|| scene.hit_area_where(of, |over| self.is_hit_found(over)))?
+    }
+
     pub(crate) fn pane_around(&self, hit: Option<usize>) -> Option<usize> {
         let mut panes = self
             .ancestors(hit)
             .filter_map(|node| self.panes.of_node[node]);
         panes.find(|pane| self.takes_drags(*pane))
+    }
+
+    pub(crate) fn set_hit_test(&mut self, node: usize, finds: HitTest) {
+        self.handlers.hit_tests.insert(node, finds);
+    }
+
+    fn is_hit_found(&self, hit: Hit) -> bool {
+        let node = self.boxes.by_quad.get((hit.layer, hit.quad));
+        node.is_none_or(|node| self.is_found(node))
+    }
+
+    fn is_found(&self, node: usize) -> bool {
+        let around = std::iter::successors(Some(node), |node| self.outward(*node));
+        let asked = around.filter_map(|node| self.handlers.hit_tests.get(&node));
+        let mut nearest = None;
+        for finds in asked {
+            if *finds == HitTest::Nothing {
+                return false;
+            }
+            nearest = nearest.or(Some(*finds));
+        }
+        nearest != Some(HitTest::Listeners) || self.hears_fingers(node)
+    }
+
+    fn hears_fingers(&self, node: usize) -> bool {
+        self.handlers.hear_fingers(node)
+            || self.fields.by_node.contains_key(&node)
+            || self.native_views.number(node).is_some()
+            || self.panes.of_node[node].is_some()
     }
 
     fn scroller_from(&self, scene: &Scene, layer: LayerId, [x, y]: [f32; 2]) -> Option<usize> {
@@ -29,6 +82,6 @@ impl Host {
         let is_seen = pane.total_opacity > 0.0 && scene[layer].hit_testable();
         let is_lowest = pane.layers.first == Some(layer);
         let is_touched = is_there && is_seen && is_lowest && !pane.only_clips;
-        pane.node.filter(|_| is_touched)
+        pane.node.filter(|node| is_touched && self.is_found(*node))
     }
 }

@@ -296,7 +296,7 @@ impl<S: Copy + Default + PartialEq> Store<S> {
         }
     }
 
-    fn id(&self, slot: usize) -> SlotId<S> {
+    pub(crate) fn id(&self, slot: usize) -> SlotId<S> {
         SlotId {
             slot: slot as u32,
             generation: self.generations[slot],
@@ -311,14 +311,16 @@ impl<S: Copy + Default + PartialEq> Store<S> {
 }
 
 impl Store<QuadStyle> {
-    /// Returns the topmost quad that takes a tap at a point; `stretch` enlarges every quad.
-    pub fn quad_at(&self, x: f32, y: f32, stretch: [f32; 2]) -> Option<QuadId> {
+    /// Returns the quads that take a tap at a point, from the topmost one down; `stretch` enlarges
+    /// every quad.
+    pub fn quads_at(&self, x: f32, y: f32, stretch: [f32; 2]) -> impl Iterator<Item = QuadId> + '_ {
         let [wider, taller] = stretch;
-        let slot = (self.rects.iter().zip(&self.styles)).rposition(|(rect, style)| {
+        let quads = self.rects.iter().zip(&self.styles).enumerate().rev();
+        let at_the_point = quads.filter(move |(_, (rect, style))| {
             let (w, h) = (rect.w + wider, rect.h + taller);
-            Rect { w, h, ..*rect }.contains(x, y) && !style.lets_taps_through()
-        })?;
-        Some(self.id(slot))
+            Rect { w, h, ..**rect }.contains(x, y) && !style.lets_taps_through()
+        });
+        at_the_point.map(|(slot, _)| self.id(slot))
     }
 }
 
@@ -328,6 +330,10 @@ pub(crate) mod tests {
     use crate::{PictureRun, Rgba};
 
     const RED: QuadStyle = QuadStyle::fill(Rgba::rgb(255, 0, 0));
+
+    fn quad_at(store: &Store<QuadStyle>, x: f32, y: f32, stretch: [f32; 2]) -> Option<QuadId> {
+        store.quads_at(x, y, stretch).next()
+    }
 
     pub(crate) fn flushed_rect_runs(store: &mut Store<QuadStyle>) -> Vec<(usize, usize)> {
         let mut runs = Vec::new();
@@ -428,10 +434,10 @@ pub(crate) mod tests {
         let shadow = QuadStyle::shadow(Rgba::BLACK, 4.0);
         store.insert(Rect::new(5.0, 5.0, 10.0, 10.0), shadow);
         let as_it_is = [0.0, 0.0];
-        assert_eq!(store.quad_at(7.0, 7.0, as_it_is), Some(under));
-        assert_eq!(store.quad_at(12.0, 12.0, as_it_is), None);
-        assert_eq!(store.quad_at(12.0, 12.0, [3.0, 3.0]), Some(under));
-        assert_eq!(store.quad_at(7.0, 7.0, [0.0, -4.0]), None);
+        assert_eq!(quad_at(&store, 7.0, 7.0, as_it_is), Some(under));
+        assert_eq!(quad_at(&store, 12.0, 12.0, as_it_is), None);
+        assert_eq!(quad_at(&store, 12.0, 12.0, [3.0, 3.0]), Some(under));
+        assert_eq!(quad_at(&store, 7.0, 7.0, [0.0, -4.0]), None);
     }
 
     #[test]

@@ -139,7 +139,7 @@ impl Host {
             self.add_box(scene, pane, node);
         }
         if let Some(handlers) = rare.handlers {
-            self.add_handlers(node, *handlers);
+            self.add_handlers(node, *handlers, bindings);
         }
         if let Some(access) = rare.access {
             self.accessibility.specs.insert(node, *access);
@@ -322,7 +322,12 @@ impl Host {
         own
     }
 
-    pub(super) fn add_handlers(&mut self, node: usize, handlers: Handlers) {
+    pub(super) fn add_handlers(
+        &mut self,
+        node: usize,
+        handlers: Handlers,
+        bindings: &mut Vec<Binding>,
+    ) {
         if let Some(tap) = handlers.tap {
             self.handlers.taps.insert(node, tap);
         }
@@ -365,6 +370,11 @@ impl Host {
         }
         if handlers.contains_drags {
             self.handlers.drag_containers.insert(node);
+        }
+        match handlers.hit_test {
+            Some(Prop::Fixed(finds)) => self.set_hit_test(node, finds),
+            Some(Prop::Reactive(read)) => bindings.push(Binding::HitTest(node, read)),
+            None => {}
         }
         if let Some(reference) = handlers.reference {
             reference.set(self.node_ref(node));
@@ -447,6 +457,7 @@ impl Host {
         self.handlers.steps.remove(&node);
         self.handlers.named_actions.remove(&node);
         self.handlers.drag_containers.remove(&node);
+        self.handlers.hit_tests.remove(&node);
         self.nodes.measured.remove(&node);
     }
 

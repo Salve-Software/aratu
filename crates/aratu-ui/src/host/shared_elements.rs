@@ -361,7 +361,7 @@ impl Host {
         }
     }
 
-    fn outward(&self, node: usize) -> Option<usize> {
+    pub(crate) fn outward(&self, node: usize) -> Option<usize> {
         let owner = self.overlays.owner(node);
         owner.or_else(|| self.around(node))
     }

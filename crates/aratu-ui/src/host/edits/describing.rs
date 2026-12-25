@@ -94,7 +94,7 @@ impl Host {
         let mut bindings = self.drafts.take_bindings_of(node);
         self.remove_handlers(node);
         if let Some(handlers) = rare.handlers.take() {
-            self.add_handlers(node, *handlers);
+            self.add_handlers(node, *handlers, &mut bindings);
         }
         self.renew_access(node, rare.access.take());
         if let Some(spans) = rare.spans.take() {

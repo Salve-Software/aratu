@@ -7,6 +7,7 @@ use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
 
 use super::fields::typing::EditOutcome;
+use super::gestures::touched::HitTest;
 use super::{Host, keyed_rows, row_kinds, text_input, with};
 use crate::Insets;
 use crate::element::decoration::Shadow;
@@ -45,6 +46,7 @@ pub(super) enum Binding {
     Each(usize, Box<dyn FnMut() -> KeyedList>),
     Motions(usize, Rc<[Motion]>),
     SharedKey(usize, Box<dyn Fn() -> u64>),
+    HitTest(usize, Box<dyn Fn() -> HitTest>),
 }
 
 #[derive(Clone, Copy)]
@@ -114,7 +116,8 @@ impl Binding {
             | Self::Shadow((node, _), _)
             | Self::Material(node, _)
             | Self::Focus(node, _)
-            | Self::SharedKey(node, _) => Some(*node),
+            | Self::SharedKey(node, _)
+            | Self::HitTest(node, _) => Some(*node),
             _ => None,
         }
     }
@@ -283,6 +286,10 @@ fn bind_one(binding: Binding) {
             Binding::SharedKey(node, read) => effect(move || {
                 let key = read();
                 with(|host| host.set_shared_key(node, key));
+            }),
+            Binding::HitTest(node, read) => effect(move || {
+                let finds = read();
+                with(|host| host.set_hit_test(node, finds));
             }),
         }
     };

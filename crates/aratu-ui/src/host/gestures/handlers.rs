@@ -7,6 +7,7 @@ use super::inner_drags::{InnerDragHandler, SharedDrag, share};
 use super::listeners::TouchListener;
 use super::pans::{Pan, PanHandler, PanSpec, PanTarget};
 use super::targets::TapPosition;
+use super::touched::HitTest;
 use super::touches::{Touch, TouchHandler};
 use crate::host::links::Link;
 use crate::host::nodes::NodeRef;
@@ -69,6 +70,7 @@ pub(crate) struct GestureHandlers {
     pub(crate) touches: FxHashMap<usize, TouchHandler>,
     pub(crate) listeners: FxHashMap<usize, TouchListener>,
     pub(crate) drag_containers: FxHashSet<usize>,
+    pub(crate) hit_tests: FxHashMap<usize, HitTest>,
 }
 
 impl GestureHandlers {
@@ -92,6 +94,13 @@ impl GestureHandlers {
             || self.pans.contains_key(&node)
             || self.held_pans.contains_key(&node)
             || self.pinches.contains_key(&node)
+    }
+
+    pub(super) fn hear_fingers(&self, node: usize) -> bool {
+        self.takes_gestures(node)
+            || self.touches.contains_key(&node)
+            || self.listeners.contains_key(&node)
+            || self.links.contains_key(&node)
     }
 }
 

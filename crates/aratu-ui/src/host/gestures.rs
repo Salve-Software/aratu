@@ -6,7 +6,7 @@ pub(crate) mod inner_drags;
 pub(crate) mod listeners;
 pub(crate) mod pans;
 pub(crate) mod targets;
-mod touched;
+pub(crate) mod touched;
 pub(crate) mod touches;
 
 use aratu_reactive::batch;
