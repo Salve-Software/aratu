@@ -7,6 +7,7 @@ import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
 /** Scrolls the page of the `browser` example, and opens one that does not load. */
 public final class PageTest extends AppTest {
     private static final String WAY_UP = "Scroll to the top";
+    private static final String LAST_LINK = "Back to the top";
     private static final String CLOSED_ADDRESS = "https://127.0.0.1:49151";
 
     public PageTest() {
@@ -17,6 +18,7 @@ public final class PageTest extends AppTest {
     protected void runTests() {
         openApp();
         AccessibilityNodeInfo page = waitFor("the page", this::page);
+        waitFor("all of the page", () -> findText(LAST_LINK));
         check("at the top there is no way up", findText(WAY_UP) == null);
         check("the page scrolls",
                 page.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD));
