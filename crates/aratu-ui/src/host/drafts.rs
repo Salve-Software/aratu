@@ -2,8 +2,9 @@
 //! to be mounted with it, so that a screen is never in memory as a tree of descriptions.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
-use aratu_layout::Style;
+use aratu_layout::{Arrange, Style};
 use aratu_scene::{FreeSlots, QuadStyle, Rgba};
 use rustc_hash::FxHashMap;
 
@@ -392,6 +393,10 @@ impl Drafts {
 }
 
 impl Element {
+    pub(super) fn take_rules(&mut self) -> Option<Rc<dyn Arrange>> {
+        self.rare_layout.as_mut()?.rules.take()
+    }
+
     pub(crate) fn into_draft(mut self) -> usize {
         let field = self.extract_field();
         with(|host| host.add_draft(&mut self, field))
@@ -417,6 +422,9 @@ impl Host {
     ) {
         let is_text = element.text.is_some();
         self.nodes.tree.insert(node, element.layout, is_text);
+        if let Some(rules) = element.take_rules() {
+            self.nodes.tree.arrange(node, Some(rules));
+        }
         if !is_text && let Some(ends) = element.children.take_ends() {
             let tree = &mut self.nodes.tree;
             tree.adopt(node, ends);
@@ -457,8 +465,8 @@ impl Host {
             look.border
                 .map(|read| Binding::Color(node, ColorOf::Border, read)),
         );
-        let updates = element.layout_updates.take();
-        for update in updates.into_iter().flat_map(|updates| updates.0) {
+        let rare = element.rare_layout.take();
+        for update in rare.into_iter().flat_map(|rare| rare.updates) {
             drafts.bind(node, Some(Binding::Layout(node, update)));
         }
         let text = element.text.take();

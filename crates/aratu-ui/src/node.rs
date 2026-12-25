@@ -3,7 +3,6 @@
 use aratu_scene::{Rect, Rgba};
 
 use crate::Element;
-use crate::element::blank;
 use crate::host::edits;
 use crate::host::nodes::NodeRef;
 
@@ -79,9 +78,8 @@ impl Node {
     /// Changes the layout: `change` gets an element with the current one, and may return it with
     /// other properties, or another element whose layout takes its place.
     pub fn set_layout(self, change: impl FnOnce(Element) -> Element) {
-        if let Some(layout) = edits::layout(self.0) {
-            let before = Element { layout, ..blank() };
-            edits::set_layout(self.0, change(before).layout);
+        if let Some(before) = edits::with_layout_of(self.0) {
+            edits::set_layout(self.0, change(before));
         }
     }
 

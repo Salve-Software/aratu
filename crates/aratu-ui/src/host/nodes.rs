@@ -1,8 +1,9 @@
 //! The slots of the mounted nodes.
 
+use std::rc::Rc;
 use std::time::Instant;
 
-use aratu_layout::{Style, Tree};
+use aratu_layout::{Arrange, Style, Tree};
 use aratu_reactive::Signal;
 use aratu_scene::{FreeSlots, QuadStyle, Rect};
 use rustc_hash::FxHashMap;
@@ -184,6 +185,18 @@ impl Host {
                 self.resize_spacer(pane);
             }
             self.nodes.tree.restyle(node, style);
+            self.pending.layout = true;
+            self.touch(node);
+        }
+    }
+
+    pub(super) fn set_rules(&mut self, node: usize, rules: Option<Rc<dyn Arrange>>) {
+        let is_same = match (self.nodes.tree.rules(node), &rules) {
+            (Some(before), Some(now)) => Rc::ptr_eq(before, now),
+            (before, now) => before.is_none() && now.is_none(),
+        };
+        if !is_same {
+            self.nodes.tree.arrange(node, rules);
             self.pending.layout = true;
             self.touch(node);
         }

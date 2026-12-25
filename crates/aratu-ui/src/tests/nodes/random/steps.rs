@@ -80,6 +80,7 @@ impl Random {
             is_reversed: self.below(8) == 0,
             is_hidden: self.below(12) == 0,
             align: self.pick(&[Align::Stretch, Align::Start, Align::Center]),
+            is_arranged: self.below(6) == 0,
             place: (self.below(5) == 0).then_some(place),
             words: self.below(WORDS.len()),
             ink: self.color(),
@@ -231,6 +232,7 @@ impl Look {
             is_reversed: other.is_reversed,
             is_hidden: other.is_hidden,
             align: other.align,
+            is_arranged: other.is_arranged,
             place: other.place,
             ..self.clone()
         }

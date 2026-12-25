@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
 
 use aratu_layout::{Align, Length, Side};
 use aratu_scene::{Image, Rect};
 
+use crate::arrange::Arrange;
+use crate::tests::arrange::masonry;
 use crate::{
     Corners, Element, Fit, Gradient, ImageSource, Insets, Material, NativeView, Rgba, Shadow,
     Spring, column, image, list, native, row, scroll, show, signal, text, text_input,
@@ -21,6 +24,7 @@ pub(super) const COLORS: [Rgba; 5] = [
 pub(super) const WORDS: [&str; 5] = ["the crab", "goes", "sideways again and again", "", "á"];
 
 thread_local! {
+    static IN_TWO_COLUMNS: Rc<dyn Arrange> = masonry(2);
     static PICTURE: Image = Image::new(4, 4, vec![200; 64]).expect("a valid size");
 }
 
@@ -48,6 +52,7 @@ pub(super) struct Look {
     pub(super) is_reversed: bool,
     pub(super) is_hidden: bool,
     pub(super) align: Align,
+    pub(super) is_arranged: bool,
     pub(super) place: Option<[f32; 2]>,
     pub(super) words: usize,
     pub(super) ink: usize,
@@ -108,6 +113,7 @@ impl fmt::Debug for Look {
         let marks = [
             (self.is_reversed, " reversed"),
             (self.is_hidden, " hidden"),
+            (self.is_arranged, " arranged"),
             (self.is_raised, " raised"),
             (self.is_shaded, " shaded"),
             (self.is_cut, " cut"),
@@ -169,6 +175,14 @@ impl Kind {
 }
 
 impl Look {
+    fn arrange(&self, element: Element) -> Element {
+        if self.is_arranged {
+            element.arrange(IN_TWO_COLUMNS.with(Rc::clone))
+        } else {
+            element
+        }
+    }
+
     pub(super) fn lay_out(&self, mut element: Element) -> Element {
         if let Some(width) = self.size[0] {
             element = element.width(width);
@@ -222,9 +236,12 @@ impl Plan {
             ..Insets::default()
         };
         match self.kind {
-            Kind::Row => row(),
-            Kind::Column => column(),
-            Kind::Scroll => scroll().height(60.0).content_insets(bars),
+            Kind::Row => self.look.arrange(row()),
+            Kind::Column => self.look.arrange(column()),
+            Kind::Scroll => {
+                let scroll = scroll().height(60.0).content_insets(bars);
+                self.look.arrange(scroll)
+            }
             Kind::Picture => {
                 let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
                 let is_whole = self.look.is_whole;

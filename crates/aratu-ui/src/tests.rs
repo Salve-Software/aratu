@@ -1,5 +1,6 @@
 mod access;
 mod app_overlay;
+mod arrange;
 mod baking;
 mod box_stretch;
 mod boxes;

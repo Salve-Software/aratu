@@ -1,6 +1,7 @@
 //! Reactive user interfaces: elements, layout, gestures, animations and lists.
 
 mod animation;
+pub mod arrange;
 mod back;
 mod background;
 pub mod canvas;

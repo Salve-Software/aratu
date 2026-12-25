@@ -82,7 +82,8 @@ impl Host {
         }
         self.edits.lined.retain(|(lined, _)| *lined != target);
         let words = words.map(|new| self.swap_words(node, new));
-        self.set_node_layout(target, element.layout);
+        let rules = element.take_rules();
+        self.set_node_layout(target, element.layout, rules);
         let (label, is_noted) = (self.labels.of_node[node].take(), self.nodes.noted[node]);
         let (state, rare) = self.read_own(node, element, field);
         self.nodes.noted[node] |= is_noted;
@@ -186,7 +187,8 @@ impl Host {
         drop(self.drafts.take(node));
         drop(self.drafts.take_bindings_of(node));
         self.free_label(node);
-        self.nodes.tree.restyle(node, element.layout);
+        let rules = element.take_rules();
+        self.set_node_layout(self.node_ref(node), element.layout, rules);
         if let Some(words) = words {
             if let Some(before) = self.nodes.tree.first_child(node) {
                 self.nodes.tree.detach(before);

@@ -9,7 +9,9 @@ mod placing;
 pub(super) mod poses;
 mod scopes;
 
-use aratu_layout::Style;
+use std::rc::Rc;
+
+use aratu_layout::{Arrange, Style};
 use aratu_reactive::{Scope, scope, unowned};
 use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
 use rustc_hash::FxHashMap;
@@ -19,7 +21,7 @@ use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
 use super::templates::Mold;
 use super::{Host, with};
-use crate::element::Element;
+use crate::element::{Element, blank};
 use aside::Aside;
 use describing::Renewal;
 use poses::Stance;
@@ -261,10 +263,16 @@ impl Host {
         })
     }
 
-    fn set_node_layout(&mut self, target: NodeRef, mut style: Style) {
+    fn set_node_layout(
+        &mut self,
+        target: NodeRef,
+        mut style: Style,
+        rules: Option<Rc<dyn Arrange>>,
+    ) {
         let Some(node) = self.live(target) else {
             return;
         };
+        self.set_rules(node, rules);
         if self.hides_when_empty(node) {
             style.hidden = self.nodes.tree.style(node).hidden;
         }
@@ -277,8 +285,16 @@ impl Host {
         self.set_layout_style(node, style);
     }
 
-    fn node_layout(&self, target: NodeRef) -> Option<Style> {
-        self.live(target).map(|node| self.nodes.tree.style(node))
+    fn element_with_layout_of(&self, target: NodeRef) -> Option<Element> {
+        let node = self.live(target)?;
+        let element = Element {
+            layout: self.nodes.tree.style(node),
+            ..blank()
+        };
+        Some(match self.nodes.tree.rules(node) {
+            Some(rules) => element.arrange(rules.clone()),
+            None => element,
+        })
     }
 }
 
@@ -372,12 +388,15 @@ pub(crate) fn ink(node: NodeRef, color: Rgba) {
     });
 }
 
-pub(crate) fn layout(node: NodeRef) -> Option<Style> {
-    with_shown(node, |host, node| host.node_layout(node))
+pub(crate) fn with_layout_of(node: NodeRef) -> Option<Element> {
+    with_shown(node, |host, node| host.element_with_layout_of(node))
 }
 
-pub(crate) fn set_layout(node: NodeRef, layout: Style) {
-    with_shown(node, |host, node| host.set_node_layout(node, layout));
+pub(crate) fn set_layout(node: NodeRef, mut from: Element) {
+    let rules = from.take_rules();
+    with_shown(node, |host, node| {
+        host.set_node_layout(node, from.layout, rules);
+    });
 }
 
 fn pose(node: NodeRef, pose: Pose) {

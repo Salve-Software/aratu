@@ -21,7 +21,7 @@ use content::Content;
 use decoration::DecorationSpec;
 use fields::FieldSpec;
 use handlers::Handlers;
-use layout::LayoutUpdates;
+use layout::RareLayout;
 use lists::{EachSpec, ScrollSpec, ShowSpec};
 use media::Media;
 use motion::MotionSpec;
@@ -34,7 +34,7 @@ use crate::host::drafts::Children;
 /// The description of an element and its children, consumed when it is mounted.
 pub struct Element {
     pub(crate) layout: Style,
-    pub(crate) layout_updates: Option<Box<LayoutUpdates>>,
+    pub(crate) rare_layout: Option<Box<RareLayout>>,
     pub(crate) background: Option<Prop<Rgba>>,
     pub(crate) rounding: (f32, Corners),
     pub(crate) border: (f32, Prop<Rgba>),
@@ -60,7 +60,7 @@ pub struct Element {
 fn flex(direction: Axis) -> Element {
     Element {
         layout: Style::new(direction),
-        layout_updates: None,
+        rare_layout: None,
         background: None,
         rounding: (0.0, Corners::ALL),
         border: (0.0, Prop::Fixed(Rgba::TRANSPARENT)),

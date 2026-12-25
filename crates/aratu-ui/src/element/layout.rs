@@ -1,6 +1,8 @@
 //! Layout properties.
 
-use aratu_layout::{Align, Justify, Length, Side, Style};
+use std::rc::Rc;
+
+use aratu_layout::{Align, Arrange, Justify, Length, Side, Style};
 use aratu_shell::Insets;
 
 use super::Element;
@@ -9,12 +11,15 @@ use super::props::{IntoProp, Prop};
 pub(crate) type LayoutUpdate = Box<dyn Fn(&mut Style)>;
 
 #[derive(Default)]
-pub(crate) struct LayoutUpdates(pub(crate) Vec<LayoutUpdate>);
+pub(crate) struct RareLayout {
+    pub(crate) updates: Vec<LayoutUpdate>,
+    pub(crate) rules: Option<Rc<dyn Arrange>>,
+}
 
 impl Element {
     pub(super) fn update_layout(&mut self, update: impl Fn(&mut Style) + 'static) {
-        let updates = self.layout_updates.get_or_insert_default();
-        updates.0.push(Box::new(update));
+        let rare = self.rare_layout.get_or_insert_default();
+        rare.updates.push(Box::new(update));
     }
 
     fn layout_prop<T: 'static, Kind>(
@@ -234,6 +239,13 @@ impl Element {
     /// Lays the children out from the other end, the first one last.
     pub fn reverse(mut self) -> Self {
         self.layout.reversed = true;
+        self
+    }
+
+    /// Lays out the children by rules of the app, in the place of the ones of rows and columns. A
+    /// child that they put over another has to be `absolute`.
+    pub fn arrange(mut self, rules: Rc<dyn Arrange>) -> Self {
+        self.rare_layout.get_or_insert_default().rules = Some(rules);
         self
     }
 
