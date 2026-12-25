@@ -14,11 +14,11 @@ pub(crate) struct Kept {
 }
 
 /// Returns the pixels that the round corners of a clip may cut.
-pub fn areas_cut_by(clip: &Clip, scale: f32) -> impl Iterator<Item = Area> {
+pub fn areas_cut_by(clip: Clip, scale: f32) -> impl Iterator<Item = Area> {
     corners_in(clip, scale).map(|(_, area)| area)
 }
 
-fn corners_in(clip: &Clip, scale: f32) -> impl Iterator<Item = (RoundCorner, Area)> {
+fn corners_in(clip: Clip, scale: f32) -> impl Iterator<Item = (RoundCorner, Area)> {
     let clip = clip.in_pixels(scale);
     let corners: Vec<_> = clip.round_corners().collect();
     corners.into_iter().map(|corner| {
@@ -49,7 +49,7 @@ impl Kept {
         let clip = clip.filter(Clip::is_round)?;
         let [left, top] = corner;
         let (mut corners, mut pixels) = (Vec::new(), Vec::new());
-        for (round, cut) in corners_in(&clip, scale) {
+        for (round, cut) in corners_in(clip, scale) {
             let cut = cut.within(area);
             if cut.is_empty() {
                 continue;

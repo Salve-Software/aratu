@@ -2,7 +2,7 @@
 
 use std::cmp::Reverse;
 
-use aratu_raster::{Area, Content};
+use aratu_raster::{Area, Content, areas_cut_by};
 use aratu_scene::Placement;
 
 use crate::arrangement::{Arrangement, Lead, Span};
@@ -226,6 +226,11 @@ fn compare(
     (next..now.len()).for_each(|new| add_unless_hidden(now, new));
     let mut pixels = 0;
     for (was, is) in kept {
+        if was.1.clip != is.1.clip {
+            let corners = [was, is].into_iter().filter_map(|(_, place)| place.clip);
+            let corners = corners.flat_map(|clip| areas_cut_by(clip, view.scale()));
+            corners.for_each(|cut| damage.add(&cut));
+        }
         let (was, is) = (shown(was), shown(is));
         pixels += pixels_in(&is);
         if was != is {

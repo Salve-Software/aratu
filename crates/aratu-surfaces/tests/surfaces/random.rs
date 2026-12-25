@@ -1,13 +1,18 @@
-//! A screen of an app that is used at random: a list whose rows are used again, a strip to scroll
-//! to the side, a thumb that follows, and things that fade and slide over them.
+//! A screen of an app that is used at random: a list whose rows are used again and that has a card
+//! with round corners, a round strip to scroll to the side, a thumb that follows, and things that
+//! fade and slide over them.
 
-use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track, Transform};
+use aratu_scene::{
+    Clip, Corners, LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Track, Transform,
+};
 
-use crate::window::{HEIGHT, REFRESH, WIDTH, Window, row};
+use crate::window::{HEADER, HEIGHT, REFRESH, WIDTH, Window, row};
 
 const ROWS_MADE: u32 = 14;
 const SIZES: [f32; 4] = [0.4, 1.0, 1.0, 1.6];
 const WHOLE_IN_EVERY_SIZE: f32 = 5.0;
+const CARD: Rect = Rect::new(20.0, HEADER, 280.0, 110.0);
+const BETWEEN_CARDS: f32 = 560.0;
 
 struct Random(u32);
 
@@ -26,6 +31,7 @@ impl Random {
 struct App {
     window: Window,
     list: LayerId,
+    card: LayerId,
     rows: Vec<QuadId>,
     scrolled: f32,
     strip: LayerId,
@@ -37,18 +43,30 @@ struct App {
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(radius_of_list: f32) -> Self {
         let mut window = Window::new();
         window.add_page();
         let (list, rows) = window.add_list(ROWS_MADE);
-        let strip = window.scene.push_layer();
+        let place = window.scene[list].placement();
+        let below = place.clip_rect().expect("a list is cut");
+        let clip = Clip::rounded(below, radius_of_list, Corners::ALL);
+        window.scene[list].set_clip(Some(clip));
+        let [card, strip] = [(); 2].map(|()| window.scene.push_layer());
+        let wide = Rect::new(0.0, HEADER - 10.0, 320.0, 140.0);
+        let spot = Rect::new(250.0, HEADER - 30.0, 80.0, 80.0);
+        let paper = QuadStyle::fill(Rgba::rgb(200, 210, 60));
+        let stain = QuadStyle::fill(Rgba::new(120, 30, 200, 150)).radius(40.0);
+        for (rect, style) in [(wide, paper), (spot, stain)] {
+            window.scene[card].quads.insert(rect, style);
+        }
         for at in 0..12 {
             let card = Rect::new(8.0 + 90.0 * at as f32, 20.0, 80.0, 70.0);
             let style = QuadStyle::fill(Rgba::rgb(30, 20 * at, 200)).radius(12.0);
             window.scene[strip].quads.insert(card, style);
         }
         let across = Rect::new(0.0, 10.0, WIDTH as f32, 100.0);
-        window.scene[strip].set_clip(Some(across.into()));
+        let round = Clip::rounded(across, 14.0, Corners::ALL);
+        window.scene[strip].set_clip(Some(round));
         let [thumb, cover, on_cover, dot] = [(); 4].map(|()| window.scene.push_layer());
         let bar = Rect::new(312.0, 130.0, 4.0, 60.0);
         let gray = QuadStyle::fill(Rgba::new(90, 90, 90, 160)).radius(2.0);
@@ -71,9 +89,10 @@ impl App {
         let looks = [shade, edged.border(2.0, Rgba::rgb(60, 60, 200))];
         let side = Rect::new(40.0, 300.0, 120.0, 90.0);
         let parts = looks.map(|look| window.scene[panel].quads.insert(side, look));
-        Self {
+        let mut app = Self {
             window,
             list,
+            card,
             rows,
             scrolled: 0.0,
             strip,
@@ -82,7 +101,9 @@ impl App {
             cover: [cover, on_cover],
             dot,
             panel: (panel, parts),
-        }
+        };
+        app.scroll(0.0);
+        app
     }
 
     fn scroll(&mut self, by: f32) {
@@ -95,6 +116,15 @@ impl App {
             let slot = self.rows[(at % ROWS_MADE) as usize];
             scene[self.list].quads.set_rect(slot, row(at));
         }
+        let nearest = (self.scrolled / BETWEEN_CARDS).round() * BETWEEN_CARDS;
+        let down = nearest + 210.0 - self.scrolled;
+        let around = scene[self.list].placement().clip.expect("a list is cut");
+        let own = Clip::rounded(CARD.at(CARD.x, CARD.y + down), 16.0, Corners::ALL);
+        scene[self.card].place(Placement {
+            offset: [0.0, down],
+            clip: Some(own.within(&around)),
+            ..Placement::default()
+        });
     }
 
     fn move_cover_by_whole_pixels(&mut self, random: &mut Random) {
@@ -192,7 +222,7 @@ impl App {
 fn an_app_used_at_random_looks_as_if_drawn_whole() {
     for seed in 1..=4 {
         let mut random = Random(seed);
-        let mut app = App::new();
+        let mut app = App::new([0.0, 18.0][seed as usize / 2 % 2]);
         let compositor = app.window.tree.compositor_mut();
         compositor.frames_held = seed as usize % 3;
         compositor.can_scale = seed % 2 == 0;

@@ -112,6 +112,12 @@ impl Clip {
         self.bends != [Bend::NONE; 4]
     }
 
+    /// Returns which corners are round, in sight at least in part.
+    pub fn corners(&self) -> Corners {
+        let round = self.round_corners().map(|round| round.corner);
+        round.fold(Corners::NONE, |all, corner| all | corner)
+    }
+
     pub fn is_empty(&self) -> bool {
         self.rect.w <= 0.0 || self.rect.h <= 0.0
     }
@@ -155,7 +161,7 @@ impl Clip {
         self.bends[corner].moved([across, down])
     }
 
-    /// Returns the corners that are round, and in sight at least in part.
+    /// Returns the arcs of those corners.
     pub fn round_corners(&self) -> impl Iterator<Item = RoundCorner> + '_ {
         let bends = self.bends.iter().enumerate();
         bends.filter_map(|(corner, bend)| {

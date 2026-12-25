@@ -2,7 +2,7 @@
 //! shows them larger or smaller, without anything being drawn again.
 
 use aratu_raster::Area;
-use aratu_scene::{Clip, Placement, Rect, Transform};
+use aratu_scene::{Clip, Corners, Placement, Rect, Transform};
 
 use crate::motion::{is_same_edge, is_whole, position};
 use crate::view::View;
@@ -18,6 +18,12 @@ pub(crate) struct Space {
     matrix: [f32; 4],
     leader_at: [f32; 2],
     is_from_corner: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct ClipOfLeader {
+    pub(crate) rect: Rect,
+    pub(crate) in_group: Area,
 }
 
 pub(crate) struct Fit {
@@ -118,12 +124,8 @@ impl Space {
     }
 
     pub(crate) fn place_beside(&self, own: &Placement, lead: &Placement, scale: f32) -> Placement {
-        let ([x, y], [lead_x, lead_y]) = (position(own), position(lead));
-        let growth = self.growth(lead);
-        let from = self.leader_at.map(|side| side / scale);
-        let rounded = |side: f32| (side * scale * PIXEL_PARTS).round() / PIXEL_PARTS / scale;
-        let across = |x: f32| rounded((x - lead_x) / growth[0] + from[0]);
-        let down = |y: f32| rounded((y - lead_y) / growth[1] + from[1]);
+        let (at, growth) = (position(own), self.growth(lead));
+        let translate = [0, 1].map(|axis| self.edge_beside(at[axis], axis, (lead, growth), scale));
         let [a, b, c, d] = own.transform.matrix;
         let matrix = if own.transform.matrix == lead.transform.matrix {
             self.matrix
@@ -134,16 +136,60 @@ impl Space {
         Placement {
             offset: [0.0, 0.0],
             stretch: own.stretch,
-            transform: Transform {
-                matrix,
-                translate: [across(x), down(y)],
-            },
+            transform: Transform { matrix, translate },
             opacity: if is_whole(share) { 1.0 } else { share },
-            clip: (own.clip_rect())
-                .and_then(|clip| clip_beside(clip, lead.clip_rect(), across, down))
-                .map(Clip::from),
+            clip: None,
         }
     }
+
+    // The group is cut along the clip of its leader, so an edge that comes from there is left out:
+    // it stays in the window while the content of the group moves. One with a round corner is kept
+    // where it is in the window now.
+    pub(crate) fn clip_beside(
+        &self,
+        clip: &Clip,
+        (lead, of_leader): (&Placement, Option<&ClipOfLeader>),
+        scale: f32,
+    ) -> Option<Clip> {
+        let growth = self.growth(lead);
+        let edges = |rect: Rect| [rect.x, rect.y, rect.x + rect.w, rect.y + rect.h];
+        let (own, corners) = (edges(clip.rect), clip.corners());
+        let of_leader = of_leader.map(|leader| {
+            let Area { across, down } = &leader.in_group;
+            let there = [across.start, down.start, across.end, down.end];
+            (edges(leader.rect), there.map(|edge| edge as f32 / scale))
+        });
+        let sides = [Corners::LEFT, Corners::TOP, Corners::RIGHT, Corners::BOTTOM];
+        let past = [-FAR, -FAR, FAR, FAR];
+        let mut is_cut = false;
+        let [left, top, right, bottom] = std::array::from_fn(|edge| {
+            let leader = of_leader.filter(|(edges, _)| is_same_edge(edges[edge], own[edge]));
+            let is_round = corners.bits() & sides[edge].bits() != 0;
+            is_cut |= leader.is_none() || is_round;
+            match leader {
+                Some(_) if !is_round => past[edge],
+                Some((_, there)) => there[edge],
+                None => self.edge_beside(own[edge], edge % 2, (lead, growth), scale),
+            }
+        });
+        let there = Rect::new(left, top, right - left, bottom - top);
+        is_cut.then(|| clip.over(there, 1.0 / growth[0]))
+    }
+
+    fn edge_beside(
+        &self,
+        edge: f32,
+        axis: usize,
+        (lead, growth): (&Placement, [f32; 2]),
+        scale: f32,
+    ) -> f32 {
+        let there = (edge - position(lead)[axis]) / growth[axis] + self.leader_at[axis] / scale;
+        rounded(there, scale)
+    }
+}
+
+fn rounded(side: f32, scale: f32) -> f32 {
+    (side * scale * PIXEL_PARTS).round() / PIXEL_PARTS / scale
 }
 
 impl Fit {
@@ -161,30 +207,4 @@ impl Fit {
             down: before(1, down.start)..before(1, down.end),
         }
     }
-}
-
-// The group is cut along the clip of its leader, so an edge that comes from there is left out: it
-// stays in the window while the content of the group moves.
-fn clip_beside(
-    clip: Rect,
-    of_leader: Option<Rect>,
-    across: impl Fn(f32) -> f32,
-    down: impl Fn(f32) -> f32,
-) -> Option<Rect> {
-    let edges = |clip: Rect| [clip.x, clip.y, clip.x + clip.w, clip.y + clip.h];
-    let (own, of_leader) = (edges(clip), of_leader.map(edges));
-    let is_of_leader =
-        |edge: usize| of_leader.is_some_and(|edges| is_same_edge(edges[edge], own[edge]));
-    let past = [-FAR, -FAR, FAR, FAR];
-    let [left, top, right, bottom] = std::array::from_fn(|edge| {
-        if is_of_leader(edge) {
-            past[edge]
-        } else if edge % 2 == 0 {
-            across(own[edge])
-        } else {
-            down(own[edge])
-        }
-    });
-    let is_cut = !(0..4).all(is_of_leader);
-    is_cut.then(|| Rect::new(left, top, right - left, bottom - top))
 }

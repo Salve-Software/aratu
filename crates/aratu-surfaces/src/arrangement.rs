@@ -8,7 +8,7 @@ use aratu_scene::Placement;
 use crate::changes::Changes;
 use crate::compositor::GroupPlace;
 use crate::motion::Motion;
-use crate::space::Space;
+use crate::space::{ClipOfLeader, Space};
 use crate::view::{View, pixels_of};
 
 const MOST_GROUPS: usize = 100;
@@ -27,6 +27,7 @@ pub(crate) struct Span {
     pub(crate) content: Area,
     pub(crate) place: GroupPlace,
     pub(crate) scrolls: [bool; 2],
+    clip_of_leader: Option<ClipOfLeader>,
 }
 
 #[derive(Default)]
@@ -116,15 +117,21 @@ impl Arrangement {
 
     fn start_group(&mut self, lead: Lead, view: &View<'_>) {
         let (window, order) = (&view.window, self.groups.len() as i32);
-        let (place, scrolls) = match lead {
-            Lead::Still { .. } => (GroupPlace::at_rest(order, window), [false; 2]),
+        let (place, scrolls, clip_of_leader) = match lead {
+            Lead::Still { .. } => (GroupPlace::at_rest(order, window), [false; 2], None),
             Lead::Moving(leader) => {
                 let motion = &self.motions[leader as usize];
                 let place = &motion.place;
                 let fit = (motion.space).fit(place, motion.bounds.flatten(), view);
                 let clip = place.clip_rect();
-                let clip = clip.map(|clip| pixels_of(clip, view.scale()));
-                let seen = clip.map_or(window.clone(), |clip| clip.within(window));
+                let pixels = clip.map(|clip| pixels_of(clip, view.scale()));
+                let clip_of_leader = clip
+                    .zip(pixels.as_ref())
+                    .map(|(rect, pixels)| ClipOfLeader {
+                        rect,
+                        in_group: fit.before(pixels),
+                    });
+                let seen = pixels.map_or(window.clone(), |clip| clip.within(window));
                 let place = GroupPlace {
                     order,
                     position: fit.position,
@@ -132,7 +139,7 @@ impl Arrangement {
                     crop: fit.before(&seen),
                     opacity: place.opacity,
                 };
-                (place, motion.scrolls)
+                (place, motion.scrolls, clip_of_leader)
             }
         };
         let end = self.members.len();
@@ -142,6 +149,7 @@ impl Arrangement {
             content: Area::EMPTY,
             place,
             scrolls,
+            clip_of_leader,
         });
     }
 
@@ -159,7 +167,12 @@ impl Arrangement {
                 (motion.place, motion.space)
             }
         };
-        let place = space.place_beside(own, &lead, view.scale());
+        let mut place = space.place_beside(own, &lead, view.scale());
+        let clip = own.clip.and_then(|clip| {
+            let of_leader = group.clip_of_leader.as_ref();
+            space.clip_beside(&clip, (&lead, of_leader), view.scale())
+        });
+        place.clip = clip;
         if let Some(bounds) = bounds.flatten() {
             group.content = group.content.around(&view.reached(bounds, &place));
         }

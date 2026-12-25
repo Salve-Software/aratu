@@ -18,7 +18,7 @@ const VIEWPORT: Viewport = Viewport {
     scale: 1.0,
 };
 pub(crate) const REFRESH: Duration = Duration::from_micros(8_333);
-const HEADER: f32 = 128.0;
+pub(crate) const HEADER: f32 = 128.0;
 const ROW: f32 = 40.0;
 const PAGE: Rgba = Rgba::rgb(240, 240, 245);
 

@@ -85,7 +85,7 @@ fn clip_of(place: &Placement, scale: f32, area: &Area) -> Option<Area> {
 
 fn has_round_corner_in(place: &Placement, scale: f32, area: &Area) -> bool {
     let clip = place.clip.filter(Clip::is_round);
-    clip.is_some_and(|clip| areas_cut_by(&clip, scale).any(|cut| !cut.within(area).is_empty()))
+    clip.is_some_and(|clip| areas_cut_by(clip, scale).any(|cut| !cut.within(area).is_empty()))
 }
 
 pub(crate) fn sight_through(clip: &Area, place: &Placement, scale: f32) -> Rect {

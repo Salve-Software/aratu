@@ -54,3 +54,4 @@ impl TestBackend for SurfaceStage {
 conformance_tests!(SurfaceStage);
 conformance_tests!(glyphs SurfaceStage);
 conformance_tests!(images SurfaceStage);
+conformance_tests!(clips SurfaceStage);
