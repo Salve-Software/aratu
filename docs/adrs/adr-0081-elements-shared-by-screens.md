@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -45,7 +45,9 @@ once.
 **A picture is cut, not distorted, in a box that changes shape.** How much of the image shows is
 worked out from the size drawn, in the shader and, on Core Animation, along the track. It holds for
 `animate_layout` too. An image that is fitted whole goes from the rectangle it paints, not from the
-box around it. Until the image is decoded at its new size, it shows at one that was.
+box around it. If that box has a color of its own, the image is fitted anew to what shows of the box
+in each frame, in a layer more. Until the image is decoded at its new size, it shows at one that
+was.
 
 ## Alternatives Considered
 
