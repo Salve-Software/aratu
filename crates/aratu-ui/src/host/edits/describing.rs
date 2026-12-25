@@ -150,17 +150,17 @@ impl Host {
             "a list stays a list, and so do `show` and `each`"
         );
         assert!(
-            !self.hides_when_empty(node) || self.clips(node) == element.scroll.is_some(),
+            !self.hides_when_empty(node) || self.is_to_clip(node) == element.scroll.is_some(),
             "what shows its own content clips it from the start, or never does"
         );
     }
 
-    fn clips(&self, node: usize) -> bool {
+    fn is_to_clip(&self, node: usize) -> bool {
         if self.drafts.is_waiting(node) {
-            return self.drafts.clips(node);
+            self.drafts.clips(node)
+        } else {
+            self.clips(node)
         }
-        let own = self.panes.of_node[node];
-        own.is_some_and(|pane| self.panes[pane].node.is_some())
     }
 
     fn describe_draft(

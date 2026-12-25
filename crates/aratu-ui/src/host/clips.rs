@@ -49,8 +49,12 @@ impl Host {
         })
     }
 
-    pub(super) fn corners_or_border_changed(&mut self, node: usize) {
+    pub(super) fn clips(&self, node: usize) -> bool {
         let own = self.panes.of_node[node];
-        self.pending.scroll |= own.is_some_and(|pane| self.panes[pane].node.is_some());
+        own.is_some_and(|pane| self.panes[pane].node.is_some())
+    }
+
+    pub(super) fn corners_or_border_changed(&mut self, node: usize) {
+        self.pending.scroll |= self.clips(node);
     }
 }

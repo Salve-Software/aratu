@@ -3,11 +3,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use aratu_image::encode_png;
-use aratu_scene::{Image, ImageStyle, Rect, Scene};
+use aratu_scene::{Image, ImageStyle, Layer, Rect, Rgba, Scene};
 use aratu_shell::Waker;
 
 use crate::host::{detail, environment, flush, pictures};
-use crate::{Fit, Headless, ImageSource, column, image, show, signal};
+use crate::{Element, Fit, Headless, ImageSource, column, image, row, scroll, show, signal};
 
 fn solid(width: u32, height: u32) -> Image {
     Image::new(width, height, vec![255; (width * height * 4) as usize]).expect("a valid size")
@@ -98,6 +98,29 @@ fn contain_shows_all_of_the_image_centered_in_the_box() {
     let shown = pictures(&scene);
     assert_eq!(shown[0].0, Rect::new(0.0, 5.0, 20.0, 10.0));
     assert_eq!(shown[0].1.source, [0, 0, 40, 20]);
+}
+
+fn clip_inside(picture: Element) -> Option<Rect> {
+    let mut scene = Scene::new();
+    let red = Rgba::rgb(255, 0, 0);
+    let mark = row().size(100.0, 100.0).background(red);
+    let picture = picture.size(40.0, 40.0).fit(Fit::Contain).clip();
+    let root = scroll().fill().child(picture.child(mark));
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+    let mut layers = scene.order().iter().map(|layer| &scene[*layer]);
+    let holds_mark = |layer: &&Layer| layer.quads.styles().iter().any(|quad| quad.fill == red);
+    let clip = layers.find(holds_mark)?.clip()?;
+    Some(clip.rect)
+}
+
+#[test]
+fn what_is_in_a_whole_picture_is_clipped_along_it_from_the_first_frame() {
+    let whole = Some(Rect::new(0.0, 10.0, 40.0, 20.0));
+    assert_eq!(clip_inside(image(solid(40, 20))), whole);
+    let tapped = image(solid(40, 20)).on_tap(|| {});
+    assert_eq!(clip_inside(tapped), whole, "its box shows nothing");
+    let boxed = image(solid(40, 20)).background(Rgba::rgb(0, 0, 255));
+    assert_eq!(clip_inside(boxed), Some(Rect::new(0.0, 0.0, 40.0, 40.0)));
 }
 
 #[test]

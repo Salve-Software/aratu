@@ -65,6 +65,7 @@ pub(super) struct ShownImage {
 pub(super) struct Pictures {
     pub(super) of_node: Vec<Option<usize>>,
     pub(super) changed: Vec<usize>,
+    pub(super) reframed: bool,
     pub(super) shown: Vec<Option<ShownImage>>,
     pub(super) free: Vec<usize>,
     entries: FxHashMap<ImageKey, CachedImage>,
@@ -322,9 +323,10 @@ impl Host {
                 (snap_from(corner, rect, scale), style)
             })
         });
+        if let Some(size) = size {
+            self.note_size_of_image(node, size);
+        }
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
-        let size = size.map(|size| size.map(|side| side as f32));
-        shown.image_size = size.or(shown.image_size);
         let is_other = std::mem::replace(&mut shown.image, ready) != ready;
         let pictures = &mut scene[shown.layer].pictures;
         match (placed, shown.picture) {
@@ -344,12 +346,22 @@ impl Host {
         }
     }
 
+    fn note_size_of_image(&mut self, node: usize, size: [u32; 2]) {
+        let clips = self.clips(node);
+        let index = self.pictures.of_node[node];
+        let Some(shown) = index.and_then(|at| self.pictures.shown[at].as_mut()) else {
+            return;
+        };
+        let size = Some(size.map(|side| side as f32));
+        let is_other = std::mem::replace(&mut shown.image_size, size) != size;
+        self.pictures.reframed |= is_other && clips && shown.fit == Fit::Contain;
+    }
+
     pub(super) fn painted_frame(&self, node: usize) -> Rect {
         let frame = self.nodes.frames[node];
         let shown = self.pictures.of_node[node];
         let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
-        let is_bare =
-            |shown: &&ShownImage| shown.fit == Fit::Contain && self.boxes.quads[node].is_none();
+        let is_bare = |shown: &&ShownImage| shown.fit == Fit::Contain && !self.paints_box(node);
         let size = shown.filter(is_bare).and_then(|shown| shown.image_size);
         size.map_or(frame, |size| contained(frame, size))
     }
@@ -358,7 +370,11 @@ impl Host {
         let shown = self.pictures.of_node[node];
         let shown = shown.and_then(|index| self.pictures.shown[index].as_ref());
         let is_whole = shown.is_some_and(|shown| shown.fit == Fit::Contain);
-        is_whole && self.boxes.quads[node].is_some()
+        is_whole && self.paints_box(node)
+    }
+
+    fn paints_box(&self, node: usize) -> bool {
+        self.boxes.quads[node].is_some() && !self.boxes.styles[node].is_transparent()
     }
 
     pub(super) fn size_of_picture(&self, node: usize) -> Option<[f32; 2]> {

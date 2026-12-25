@@ -100,10 +100,19 @@ impl Host {
             self.sharpen(scene, scale);
         }
         self.take_decoded(scene, scale);
+        self.follow_pictures(scene, scale);
         self.forget_old_sketch(scene);
         self.place_fields(scene, scale);
         self.place_focus_ring(scene, scale);
         placed
+    }
+
+    // What is clipped along a picture that is whole in its element waits for the size of the image.
+    fn follow_pictures(&mut self, scene: &mut Scene, scale: f32) {
+        while std::mem::take(&mut self.pictures.reframed) {
+            self.apply_panes(scene, scale);
+            self.update_culling(scene, scale);
+        }
     }
 
     pub(super) fn settle_layout(&mut self) {
