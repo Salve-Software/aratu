@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-24
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -64,13 +64,15 @@ that is there. The element keeps what no description says: its place, its childr
 far it scrolled and the rows that it made. All the rest becomes what the new one says, also how many
 rows there are and how those to come are built, so a layer needs no function for each property.
 Layout, words, handlers and what screen readers get change at once. What takes a layer changes with
-the next flush, and only once, however many times it was described.
+the next flush, and only once, however many times it was described. What is on its way goes on: a
+layout that springs and a shared element in flight, which may get another key there.
 
 **What a node reads ends with it.** A description with signals, `show` or a list works in a node.
 Its effects belong to a scope of the node, made only for those that have any, which ends when the
 element is described again. `Node::build` is for descriptions that create signals or effects, and
 those have another scope that lasts as long as the node. Neither ends with the row or the view that
-the node is in.
+the node is in. A description has only the numbers of a spring: the signals that move an element
+belong to it, so it does not matter in which scope it was described.
 
 **A node that is an overlay has a place in the tree.** What is over the app leaves the tree when it
 is shown. So the node is an element that takes no room and has the overlay in it: it can go before
@@ -117,16 +119,17 @@ ms.
   same with 1,000 more nodes that wait.
 - An element that first moves or fades once it is there is painted over the ones after it in the
   flow from then on, also those that it did not cover before. One described with an `offset` is not.
-- A text that is described again stays a text, and a field a field. Transitions, screens and shared
-  elements stay as they were first described, and so does a text that can be selected.
+- A text that is described again stays a text, and a field a field. Transitions and screens stay as
+  they were first described, and so does a text that can be selected.
 - What `show`, `each` and lists make in a node comes with the frame, so `Node::frame` before that is
   without it.
 - A random test changes trees by hand and compares each frame with the same tree described at once:
   what is painted, and where nothing in the flow overlaps, also what covers what. When one fails it
   leaves steps out until it has the shortest story that does. It was run for over 100,000 stories of
-  30 frames. It found nine bugs that had nothing to do with nodes, among them a text wrapped for
-  another width when it was measured out of sight, a text cut long before the end of its row, and
-  content that opened under another item of a list in a new order.
+  30 frames, and 18,000 more in which elements spring and fly, and are changed on their way. It
+  found nine bugs that had nothing to do with nodes, among them a text wrapped for another width when
+  it was measured out of sight, a text cut long before the end of its row, and content that opened
+  under another item of a list in a new order.
 
 ## References
 
