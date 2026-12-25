@@ -130,6 +130,12 @@ impl Node {
         edits::frame_at_once(self.0)
     }
 
+    /// Returns whether the content has somewhere to go now, across and down. One that was asked to
+    /// scroll and fits has not.
+    pub fn scrolls(self) -> [bool; 2] {
+        edits::scrolls_at_once(self.0)
+    }
+
     /// Returns a number that `from_id` turns back into the node, to pass it through another language.
     pub fn id(self) -> u64 {
         self.0.id()

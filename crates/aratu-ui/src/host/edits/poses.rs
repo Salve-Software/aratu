@@ -185,7 +185,7 @@ impl Host {
         place
     }
 
-    pub(super) fn frame_at_once(&mut self, target: NodeRef) -> Option<Rect> {
+    fn laid_out_at_once(&mut self, target: NodeRef) -> Option<usize> {
         let node = self.live(target).filter(|_| self.view.2 > 0.0)?;
         if !self.is_attached(node) {
             return None;
@@ -194,6 +194,19 @@ impl Host {
             self.settle_layout();
             self.pending.layout = true;
         }
+        Some(node)
+    }
+
+    pub(super) fn scrolls_at_once(&mut self, target: NodeRef) -> Option<[bool; 2]> {
+        let node = self.laid_out_at_once(target)?;
+        let index = self.scroller_of(target)?;
+        let pane = &self.panes[index];
+        let goes = |way: &Way| self.travel_with(index, node, way, way.content_insets);
+        Some(BOTH_AXES.map(|axis| pane.way_along(axis).is_some_and(|way| goes(way).is_any())))
+    }
+
+    pub(super) fn frame_at_once(&mut self, target: NodeRef) -> Option<Rect> {
+        let node = self.laid_out_at_once(target)?;
         let outward = self.ancestors(Some(node));
         let to_window = outward.fold(Transform::IDENTITY, |to_window, at| {
             to_window.then(&self.place_in_parent(at))

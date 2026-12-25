@@ -180,6 +180,32 @@ fn an_element_knows_where_it_is_before_the_next_frame() {
     assert_eq!(at(), [10.0, -25.0]);
 }
 
+fn mounted(element: Element) -> (Headless, Node) {
+    let own = element_ref();
+    let app = Headless::new(VIEW[0], VIEW[1], 1.0, move || {
+        column().fill().child(element.reference(own))
+    });
+    (app, own.node().expect("it is mounted"))
+}
+
+#[test]
+fn a_node_says_which_ways_it_scrolls_before_the_next_frame() {
+    let small = || scroll().size(200.0, 100.0);
+    for (list, across) in [(small(), false), (small().both_ways(), true)] {
+        let (_app, list) = mounted(list);
+        assert_eq!(list.scrolls(), [false; 2], "there is nothing in it");
+        let inside = Node::new(column().size(600.0, 50.0).shrink(0.0));
+        list.append(inside);
+        assert_eq!(list.scrolls(), [across, false]);
+        inside.set_layout(|inside| inside.size(600.0, 500.0).shrink(0.0));
+        assert_eq!(list.scrolls(), [across, true]);
+        assert_eq!(inside.scrolls(), [false; 2]);
+    }
+    let wide = column().size(600.0, 500.0).shrink(0.0);
+    let (_app, cut) = mounted(column().size(200.0, 100.0).clip().child(wide));
+    assert_eq!(cut.scrolls(), [false; 2], "it only clips");
+}
+
 #[test]
 fn it_may_stop_going_sideways_and_begin_again() {
     let all = element_ref();

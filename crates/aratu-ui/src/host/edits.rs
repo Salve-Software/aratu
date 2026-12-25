@@ -485,6 +485,10 @@ pub(crate) fn frame_at_once(node: NodeRef) -> Option<Rect> {
     with_shown(node, Host::frame_at_once)
 }
 
+pub(crate) fn scrolls_at_once(node: NodeRef) -> [bool; 2] {
+    with_shown(node, Host::scrolls_at_once).unwrap_or_default()
+}
+
 pub(crate) fn is_alive(node: NodeRef) -> bool {
     with(|host| host.is_alive(node))
 }
