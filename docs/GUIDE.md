@@ -298,6 +298,8 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | pick from the ready-made controls                   | feature `components`                                 | `components`   |
 | animate                                             | `spring`, `animate`, `Transition`, `animate_layout`  | `cards`        |
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
+| fade one screen into another, or move it your way   | `Stack::transition`, `StackTransition`, `Curve`      |                |
+| start with several screens, or replace them         | `Stack::with_screens`, `Stack::set`                  |                |
 | show an icon, yours or one of Apple's systems       | `icon`, `Icon::new`, `Icon::system`                  | `components`   |
 | show an image in one color                          | `image`, `tint`, `ImageSource::system`               |                |
 | show the system's icons in one scale, as in a bar   | `ImageSource::size_beside_text`                      |                |

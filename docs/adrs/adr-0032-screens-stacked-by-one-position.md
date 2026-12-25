@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -84,6 +84,15 @@ stack. On the Android 17 emulator the system sent the start, three progresses of
 the screen moved only at the end there. It was not the injected touches, as was thought: that system
 leaves the progress to the window of the app. Since 24 December it comes from the touches (ADR-0044,
 version 2.0). A pan follows one finger. Opening a screen moves the focus of VoiceOver nowhere yet.
+
+Since version 1.3 a stack takes all its screens at once with `set`, as `setViewControllers` does in
+UIKit, and starts with several of them with `with_screens`. It compares them with the ones that are
+open, and those that it finds again stay mounted. If the last one is new, it comes in over the one
+that was on top, also when that one is to go, or the first one is replaced. If it was open already,
+the one on top leaves from over it. No screen between them is seen. The one that was on top has
+another place in the stack until the change is over, right under the new one or right over the one
+that comes back, and the position says the rest, as before. A test makes 12 changes at random to
+each of 300 stacks, some of them before the last one was over.
 
 ## References
 
