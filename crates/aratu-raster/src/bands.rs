@@ -77,6 +77,13 @@ impl Raster {
         self.masks = masks;
     }
 
+    /// Draws a part of the scene with this thread alone.
+    pub fn draw_apart(&mut self, surface: &mut impl Surface, part: &Part<'_>) {
+        let mut masks = self.masks.pop().unwrap_or_default();
+        self.draw_part(Canvas::new(surface), part, &mut masks);
+        self.masks.push(masks);
+    }
+
     fn draw_together(
         &self,
         bands: Vec<Band<'_>>,

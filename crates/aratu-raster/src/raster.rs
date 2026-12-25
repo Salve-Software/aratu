@@ -1,5 +1,6 @@
 //! A scene as the last message left it, and the drawing of it.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use aratu_render::{BoxPlan, ChangeTracker, LayerMirror, SceneChanges, SceneMirror, Viewport};
@@ -14,7 +15,7 @@ use crate::shadows::ShadowMasks;
 #[derive(Default)]
 pub struct Raster {
     pub(crate) scene: SceneMirror,
-    pub(crate) plans: Vec<BoxPlan>,
+    pub(crate) plans: Vec<Arc<BoxPlan>>,
     pub(crate) holes: Vec<u32>,
     pub(crate) masks: Vec<ShadowMasks>,
     tracker: ChangeTracker,
@@ -25,6 +26,18 @@ pub(crate) fn is_empty(layer: &LayerMirror) -> bool {
 }
 
 impl Raster {
+    /// Returns another that draws the scene as it is now, for another thread. Both share what is in
+    /// the layers until it changes in one of them.
+    pub fn snapshot(&self) -> Self {
+        Self {
+            scene: self.scene.clone(),
+            plans: self.plans.clone(),
+            holes: self.holes.clone(),
+            masks: self.masks.first().cloned().into_iter().collect(),
+            tracker: ChangeTracker::default(),
+        }
+    }
+
     /// Takes what changed in a scene on the same thread, and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) {
         let mut message = SceneChanges::default();
@@ -44,10 +57,14 @@ impl Raster {
         };
         for change in message.layers() {
             if change.index >= self.plans.len() {
-                self.plans.resize_with(change.index + 1, BoxPlan::default);
+                self.plans.resize_with(change.index + 1, Arc::default);
             }
             let plan = &mut self.plans[change.index];
+            if change.quads.is_nothing(plan.slots()) {
+                continue;
+            }
             let quads = &self.scene.layer(change.index as u32).quads;
+            let plan = Arc::make_mut(plan);
             plan.resize(change.quads.slots as usize);
             for update in change.quads.runs() {
                 let slots = update.run.slots.clone();

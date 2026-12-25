@@ -496,6 +496,11 @@ impl SceneChanges {
 }
 
 impl<'a, S: Pod> StoreChange<'a, S> {
+    /// Returns whether a store with this many slots stays as it is.
+    pub fn is_nothing(&self, slots: usize) -> bool {
+        self.room.is_none() && self.runs.is_empty() && self.slots as usize == slots
+    }
+
     /// Iterates over the changed runs, in order.
     pub fn runs(&self) -> impl Iterator<Item = RunChange<'a, S>> + use<'a, S> {
         let cells = self.cells;

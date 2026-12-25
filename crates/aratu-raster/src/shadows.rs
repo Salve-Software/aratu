@@ -129,7 +129,7 @@ impl Mask {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ShadowMasks(Vec<(MaskKey, Arc<Mask>)>);
 
 impl ShadowMasks {

@@ -1,5 +1,7 @@
 //! A copy of a scene, for a thread that only gets its messages.
 
+use std::sync::Arc;
+
 use aratu_scene::{
     AtlasTexels, GlyphStyle, Image, ImageStyle, NativeViewFrame, Placement, QuadStyle, Rect,
     ScrollView, Track,
@@ -9,8 +11,8 @@ use bytemuck::Pod;
 use crate::Viewport;
 use crate::changes::{SceneChanges, StoreChange};
 
-/// A scene as its messages left it.
-#[derive(Default)]
+/// A scene as its messages left it. A copy shares what is in the layers until one of both changes.
+#[derive(Clone, Default)]
 pub struct SceneMirror {
     pub(crate) viewport: Option<Viewport>,
     pub(crate) order: Vec<u32>,
@@ -19,18 +21,19 @@ pub struct SceneMirror {
     pub(crate) atlas: AtlasMirror,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct LayerMirror {
     pub place: Placement,
     pub track: Option<Track>,
     pub scroll_view: Option<ScrollView>,
     pub native_view: Option<NativeViewFrame>,
-    pub quads: Columns<QuadStyle>,
-    pub pictures: Columns<ImageStyle>,
-    pub glyphs: Columns<GlyphStyle>,
+    pub quads: Arc<Columns<QuadStyle>>,
+    pub pictures: Arc<Columns<ImageStyle>>,
+    pub glyphs: Arc<Columns<GlyphStyle>>,
 }
 
 /// The rectangles and the styles of the slots of a store.
+#[derive(Clone)]
 pub struct Columns<S> {
     rects: Vec<Rect>,
     styles: Vec<S>,
@@ -38,7 +41,7 @@ pub struct Columns<S> {
 }
 
 /// The coverage of the letters, which it shares with the scene.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AtlasMirror {
     size: (u32, u32),
     texels: AtlasTexels,
@@ -97,20 +100,23 @@ impl<S: Pod + Default + PartialEq> Columns<S> {
     }
 
     fn apply(
-        &mut self,
+        shared: &mut Arc<Self>,
         change: &StoreChange<'_, S>,
         mut changed: impl FnMut(Option<(Rect, S)>, Option<(Rect, S)>),
     ) {
-        let slots = change.slots as usize;
-        for (rect, style) in self.rects.iter().zip(&self.styles).skip(slots) {
+        if change.is_nothing(shared.rects.len()) {
+            return;
+        }
+        let (slots, own) = (change.slots as usize, Arc::make_mut(shared));
+        for (rect, style) in own.rects.iter().zip(&own.styles).skip(slots) {
             changed(Some((*rect, *style)), None);
         }
-        self.room = change.room.unwrap_or(self.room);
-        self.rects.resize(slots, Rect::default());
-        self.styles.resize(slots, S::default());
+        own.room = change.room.unwrap_or(own.room);
+        own.rects.resize(slots, Rect::default());
+        own.styles.resize(slots, S::default());
         for update in change.runs() {
             let slots = update.run.slots.clone();
-            let kept = (self.rects[slots.clone()].iter_mut()).zip(&mut self.styles[slots]);
+            let kept = (own.rects[slots.clone()].iter_mut()).zip(&mut own.styles[slots]);
             for (at, (rect, style)) in kept.enumerate() {
                 let new_rect = update.rects.get(at).copied().unwrap_or(*rect);
                 let new_style = update.styles.get(at).copied().unwrap_or(*style);
@@ -184,13 +190,13 @@ impl SceneMirror {
             layer.place = change.place;
             layer.track = change.track.cloned();
             layer.native_view = change.native_view;
-            (layer.quads).apply(&change.quads, |was, is| {
+            Columns::apply(&mut layer.quads, &change.quads, |was, is| {
                 changed(index, SlotChange::new(was, is, SlotStyle::Quad));
             });
-            (layer.pictures).apply(&change.pictures, |was, is| {
+            Columns::apply(&mut layer.pictures, &change.pictures, |was, is| {
                 changed(index, SlotChange::new(was, is, SlotStyle::Picture));
             });
-            (layer.glyphs).apply(&change.glyphs, |was, is| {
+            Columns::apply(&mut layer.glyphs, &change.glyphs, |was, is| {
                 changed(index, SlotChange::new(was, is, SlotStyle::Glyph));
             });
         }
@@ -240,7 +246,7 @@ impl SceneMirror {
 
     fn each_picture_of(&self, image: u32, mut visit: impl FnMut(usize, Rect, ImageStyle)) {
         for (index, layer) in self.layers.iter().enumerate() {
-            let Columns { rects, styles, .. } = &layer.pictures;
+            let Columns { rects, styles, .. } = &*layer.pictures;
             for (rect, style) in rects.iter().zip(styles) {
                 if style.image == image {
                     visit(index, *rect, *style);

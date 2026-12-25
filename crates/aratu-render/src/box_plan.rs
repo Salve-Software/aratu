@@ -44,7 +44,7 @@ const VARIANTS: [(BoxShader, bool); 5] = [
 const EDGE_TOLERANCE: f32 = 0.01;
 
 /// The runs of slots that each shader draws in a layer, updated with the pages that change.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct BoxPlan {
     pages: Vec<PagePlan>,
     covers: Vec<(u32, Rect, Rgba)>,
@@ -62,6 +62,10 @@ impl BoxPlan {
             let (rects, styles) = (&boxes.rects()[slots.clone()], &boxes.styles()[slots]);
             self.update_pages(first, rects, styles, viewport);
         }
+    }
+
+    pub fn slots(&self) -> usize {
+        self.slots
     }
 
     /// Sets the number of slots.
