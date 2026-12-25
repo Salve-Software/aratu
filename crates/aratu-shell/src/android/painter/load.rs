@@ -9,9 +9,9 @@ const HEAVY_WEIGHT: u32 = 4;
 const HEAVY_WEIGHT_IN_NEW_BUFFERS: u32 = 1;
 const HEAVY_FRAMES_TOO_MANY: u32 = 4;
 const IN_A_ROW: Duration = Duration::from_millis(100);
-// About what Vulkan takes of the processor for as many frames, and what a page that opens needs.
+// About what Vulkan takes of the processor for as many frames, and more tiles than a page has ahead.
 const SHARE_FOR_DRAWING_AHEAD: u32 = 16;
-const MOST_AHEAD_OF_ITS_SHARE: Duration = Duration::from_millis(48);
+const HEAVY_TILES_TOO_MANY: u32 = 6;
 const SHORTEST_REST: Duration = Duration::from_secs(2);
 const LONGEST_REST: Duration = Duration::from_mins(1);
 const SOON: Duration = Duration::from_secs(20);
@@ -19,8 +19,8 @@ const SOON: Duration = Duration::from_secs(20);
 pub(super) struct Load {
     weight: u32,
     last_frame: Option<Instant>,
-    drawn_ahead: Duration,
-    counted_at: Option<Instant>,
+    heavy_tiles: u32,
+    last_tile: Option<Instant>,
     rest_needed: Duration,
     came_back_at: Option<Instant>,
 }
@@ -30,8 +30,8 @@ impl Default for Load {
         Self {
             weight: 0,
             last_frame: None,
-            drawn_ahead: Duration::ZERO,
-            counted_at: None,
+            heavy_tiles: 0,
+            last_tile: None,
             rest_needed: SHORTEST_REST,
             came_back_at: None,
         }
@@ -56,10 +56,13 @@ impl Load {
         self.rest_for_longer_if_soon();
     }
 
-    pub(super) fn add_ahead(&mut self, now: Instant, took: Duration) {
-        let before = self.counted_at.replace(now).unwrap_or(now);
-        let share = now.duration_since(before) / SHARE_FOR_DRAWING_AHEAD;
-        self.drawn_ahead = self.drawn_ahead.saturating_sub(share) + took;
+    pub(super) fn add_tile_ahead(&mut self, now: Instant, took: Duration) {
+        let before = self.last_tile.replace(now);
+        let is_heavy = before.is_some_and(|before| {
+            let apart = now.duration_since(before);
+            took * SHARE_FOR_DRAWING_AHEAD > apart
+        });
+        self.heavy_tiles = if is_heavy { self.heavy_tiles + 1 } else { 0 };
         self.rest_for_longer_if_soon();
     }
 
@@ -71,7 +74,7 @@ impl Load {
 
     pub(super) fn is_too_much(&self) -> bool {
         self.weight >= HEAVY_FRAMES_TOO_MANY * HEAVY_WEIGHT
-            || self.drawn_ahead > MOST_AHEAD_OF_ITS_SHARE
+            || self.heavy_tiles >= HEAVY_TILES_TOO_MANY
     }
 
     pub(super) fn rest_needed(&self) -> Duration {
@@ -79,7 +82,7 @@ impl Load {
     }
 
     pub(super) fn came_back(&mut self) {
-        (self.weight, self.drawn_ahead) = (0, Duration::ZERO);
+        (self.weight, self.heavy_tiles) = (0, 0);
         self.came_back_at = Some(Instant::now());
     }
 }
@@ -131,33 +134,36 @@ mod tests {
         assert!((13..30).any(|frame| add(frame, HEAVY, true)));
     }
 
-    fn is_too_much_to_draw_ahead(tiles: u32, took: Duration, apart: Duration) -> bool {
-        let (mut load, start) = (Load::default(), Instant::now());
-        (0..tiles).any(|tile| {
-            load.add_ahead(start + apart * tile, took);
-            load.is_too_much()
-        })
+    fn add_tiles(load: &mut Load, tiles: u32, took: Duration, apart: Duration) {
+        for _ in 0..tiles {
+            let now = load
+                .last_tile
+                .map_or_else(Instant::now, |last| last + apart);
+            load.add_tile_ahead(now, took);
+        }
     }
 
     #[test]
     fn a_list_that_is_thrown_is_too_much_if_its_tiles_take_long() {
-        let apart = Duration::from_millis(50);
-        let is_too_much =
-            |millis, tiles| is_too_much_to_draw_ahead(tiles, Duration::from_millis(millis), apart);
+        let is_too_much = |millis, tiles| {
+            let mut load = Load::default();
+            let took = Duration::from_millis(millis);
+            add_tiles(&mut load, tiles, took, Duration::from_millis(50));
+            load.is_too_much()
+        };
         assert!(!is_too_much(3, 10_000));
-        assert!(is_too_much(6, 20));
+        assert!(!is_too_much(6, 6), "it may end there");
+        assert!(is_too_much(6, 7));
     }
 
     #[test]
-    fn a_page_that_opens_now_and_then_draws_ahead_as_much_as_it_needs() {
+    fn a_page_that_opens_draws_ahead_as_much_as_it_needs() {
         let mut load = Load::default();
-        let start = Instant::now();
-        for page in 0..100 {
-            let opens = start + Duration::from_millis(700) * page;
-            for tile in 0..4 {
-                load.add_ahead(opens + REFRESH * tile, Duration::from_millis(10));
-                assert!(!load.is_too_much());
-            }
+        let took = Duration::from_millis(10);
+        for _ in 0..100 {
+            add_tiles(&mut load, 1, took, Duration::from_millis(400));
+            add_tiles(&mut load, 4, took, took);
+            assert!(!load.is_too_much());
         }
     }
 
@@ -182,7 +188,7 @@ mod tests {
         assert_eq!(rests, [2, 4, 8, 16, 32, 60, 60, 60]);
         let mut load = Load::default();
         load.came_back();
-        load.add_ahead(Instant::now(), MOST_AHEAD_OF_ITS_SHARE * 2);
+        add_tiles(&mut load, HEAVY_TILES_TOO_MANY + 1, HEAVY, HEAVY);
         assert_eq!(load.rest_needed().as_secs(), 4);
     }
 }

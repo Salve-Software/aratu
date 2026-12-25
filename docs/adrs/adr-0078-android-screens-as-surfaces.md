@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23, amended 2026-12-25
-**Version:** 1.6
+**Version:** 1.7
 
 ---
 
@@ -102,10 +102,11 @@ surfaces, when four frames in a row took 4 ms or more to draw, when there is a n
 hole is cut by a shader, and when the system reads the pixels of the window, as its loupe does. The
 time to get buffers does not count, and a frame that draws in a new one, which has to be all of it,
 counts for a quarter (version 1.3): an app that opens had Vulkan started for an animation that takes
-0.2 ms a frame once each buffer was drawn. What the other thread draws ahead counts on its own
-(version 1.6): it may take a sixteenth of the time, about what Vulkan takes of the processor for as
-many frames, and 48 ms more, about what pages that open need. A list that is thrown for long goes to
-Vulkan where a tile takes 6 ms, and stays with the surfaces where it takes 3.
+0.2 ms a frame once each buffer was drawn. What the other thread draws ahead counts on its own:
+Vulkan starts when six tiles, one after the other, took more than a sixteenth of the time since the
+one before (version 1.7). Vulkan takes about as much of the processor for as many frames, and a page
+that opens has fewer tiles ahead. A list that is thrown goes to Vulkan in a third of a second where
+a tile takes 6 ms, and stays with the surfaces where it takes 3.
 
 The thread that starts Vulkan also draws its first frame in the window, under the surfaces, as the
 GPU takes long for it (version 1.6). By the time it takes over it has the scene of a copy, and gets
@@ -171,6 +172,10 @@ surfaces of an hour before, with 3 repetitions:
   shows 54, misses 7 and takes 59. The memory goes from 18 to 32 MB: the driver of the emulator
   keeps 4 for each thread that used it. The inbox stays with the surfaces, at 7 ms a second and 15.5
   MB.
+- **The list of xplat-benchmarks thrown by a finger**, five times up and five down, medians of 3
+  turns: 55 frames a second and 6 missed, with 84 ms of processor time a second. Views show 38 and
+  miss 15 with 475, Compose 39 and 11 with 465, NitroUI 39 and 12 with 437. Until version 1.7 Aratu
+  missed 7 to 8, as it stayed with the surfaces for most of a second.
 - **Going to Vulkan** holds the thread that draws for 25 to 52 ms on the emulator, from 26 to 80
   before version 1.6 (5 traces of each). Its GPU tells about a frame later that one is ready.
 - **A page that opens or closes** draws 3.0 million pixels in one frame, a window and a sixth.

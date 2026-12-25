@@ -283,7 +283,7 @@ impl Canvas {
         let tree = self.tree.as_mut();
         let took = tree.map(|tree| tree.compositor_mut().helper.take_drawing_time());
         if let Some(took) = took.filter(|took| !took.is_zero()) {
-            self.load.add_ahead(Instant::now(), took);
+            self.load.add_tile_ahead(Instant::now(), took);
         }
     }
 
