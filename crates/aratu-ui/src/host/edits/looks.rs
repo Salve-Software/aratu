@@ -45,6 +45,7 @@ impl Host {
         } else {
             self.edits.lined.push((target, next));
         }
+        self.corners_or_border_changed(node);
     }
 
     pub(super) fn round(&mut self, target: NodeRef, radius: f32) {
@@ -103,6 +104,7 @@ impl Host {
         if style == before {
             return;
         }
+        self.corners_or_border_changed(node);
         if self.boxes.quads[node].is_some() {
             self.boxes.changed_styles.push(node);
         } else if is_seen {

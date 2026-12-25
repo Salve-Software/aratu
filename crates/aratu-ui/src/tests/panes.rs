@@ -93,6 +93,42 @@ fn a_clipped_element_hides_what_is_outside_and_never_scrolls() {
 }
 
 #[test]
+fn an_element_clips_inside_of_its_border_and_along_its_corners() {
+    let band = || row().height(30.0).shrink(0.0).background(RED);
+    let card = || column().clip().size(80.0, 60.0).shrink(0.0).child(band());
+    let mut app = Headless::new(100.0, 100.0, 2.0, move || {
+        let round = card().radius(16.0).border(2.0, BLUE).background(GREEN);
+        let edge = Insets {
+            top: 4.0,
+            ..Insets::default()
+        };
+        column()
+            .child(scroll().size(100.0, 50.0).shrink(0.0).child(round))
+            .child(card().border_edges(edge, BLUE).height(20.0))
+    });
+    let fill = |app: &Headless, x: f32, y: f32| {
+        let hit = app.scene().hit_test(x, y)?;
+        app.scene()[hit.layer]
+            .quads
+            .style(hit.quad)
+            .map(|style| style.fill)
+    };
+    assert_eq!(fill(&app, 40.0, 1.0), Some(GREEN), "the border");
+    assert_eq!(fill(&app, 40.0, 3.0), Some(RED));
+    assert_eq!(fill(&app, 4.5, 4.5), Some(GREEN), "past the corner");
+    assert_eq!(fill(&app, 7.0, 7.0), Some(RED));
+    assert_ne!(fill(&app, 40.0, 53.0), Some(RED), "the edge at the top");
+    assert_eq!(fill(&app, 40.0, 55.0), Some(RED));
+    app.drag([40.0, 40.0], [40.0, 20.0], 0.5);
+    app.settle();
+    assert_eq!(
+        fill(&app, 7.0, 1.0),
+        Some(RED),
+        "the corner went up with it"
+    );
+}
+
+#[test]
 fn scrolling_moves_a_layer_and_places_no_node() {
     let mut scene = Scene::new();
     mounting::mount(&mut scene, framed_list());

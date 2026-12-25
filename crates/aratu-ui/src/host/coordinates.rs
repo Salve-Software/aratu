@@ -1,7 +1,7 @@
 //! The position of the panes in the window, and conversions between their coordinates.
 
 use aratu_layout::Axis;
-use aratu_scene::{Clip, Rect, Scene, Transform};
+use aratu_scene::{Rect, Scene, Transform};
 
 use super::nodes::NodeRef;
 use super::panes::Pane;
@@ -127,6 +127,7 @@ impl Host {
         self.follow_end(index, node);
         let frame = self.stretched_box(node, scale);
         let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
+        let own = self.clip_of(node, shown, &transform);
 
         let pane = &mut self.panes[index];
         pane.total_opacity = opacity * pane.shown_opacity();
@@ -146,8 +147,7 @@ impl Host {
             Axis::Horizontal => [shift[0] - distance, shift[1]],
             Axis::Vertical => [shift[0], shift[1] - distance],
         };
-        let seen = Clip::from(transform.bounds(shown));
-        pane.clip = Some(clip.map_or(seen, |outer| seen.within(&outer)));
+        pane.clip = Some(clip.map_or(own, |outer| own.within(&outer)));
         pane.transform = transform;
         shown
     }

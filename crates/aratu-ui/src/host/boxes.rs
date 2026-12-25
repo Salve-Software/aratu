@@ -26,6 +26,12 @@ impl Decoration {
         border.chain(edges.flatten())
     }
 
+    pub(super) fn border_widths(&self) -> impl Iterator<Item = Insets> + '_ {
+        let border = self.border.iter();
+        let border = border.map(|(_, style)| Insets::all(style.border_width()));
+        border.chain(self.edges.iter().map(|edge| edge.widths))
+    }
+
     fn last_border(&self) -> Option<QuadId> {
         let edges = self.edges.iter().flat_map(|edge| edge.sides);
         let edge = edges.flatten().last();

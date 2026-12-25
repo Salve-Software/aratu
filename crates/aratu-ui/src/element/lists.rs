@@ -316,8 +316,8 @@ impl Element {
         self
     }
 
-    /// Hides what the children have outside of the box of the element, also from touches. The corners
-    /// are square. Elements that scroll always do it.
+    /// Hides what the children have outside of the box of the element, also from touches: past its
+    /// border and the corners that it rounds. Elements that scroll always do it.
     pub fn clip(mut self) -> Self {
         let spec = || Box::new(ScrollSpec::that_only_clips());
         self.scroll.get_or_insert_with(spec);

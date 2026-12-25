@@ -6,6 +6,7 @@ mod bindings;
 mod box_stretch;
 mod boxes;
 mod carrying;
+mod clips;
 pub(crate) mod compact;
 pub(crate) mod coordinates;
 mod culling;
