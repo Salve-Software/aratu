@@ -7,7 +7,7 @@ use aratu_shell::BackEdge;
 
 use crate::Element;
 use crate::element::props::Prop;
-use crate::transition::read;
+use crate::transition::{read, scaled};
 
 /// The system's back gesture over a `Stack`. `progress` goes from 0 to 1 with the finger, `by` is
 /// how far down that went, and `completion` goes from 0 to 1 once it lets go. In points.
@@ -85,9 +85,7 @@ impl Element {
     pub(super) fn look_as(mut self, look: impl Fn() -> ScreenLook + Copy + 'static) -> Self {
         let motion = self.motion.get_or_insert_default();
         let own = motion.scale.take();
-        motion.scale = Some(Prop::Reactive(Box::new(move || {
-            read(own.as_ref(), 1.0) * look().scale.max(0.0)
-        })));
+        motion.scale = Some(scaled(own, move || look().scale.max(0.0)));
         let own = motion.offset.take();
         motion.offset = Some(Prop::Reactive(Box::new(move || {
             let ([x, y], [across, down]) = (read(own.as_ref(), [0.0; 2]), look().offset);

@@ -120,7 +120,15 @@ impl Random {
         Stance {
             offset: self.pick(&[[0.0, 0.0], [12.0, -3.0], [0.0, 25.0]]),
             opacity: self.pick(&[1.0, 1.0, 0.5, 0.0]),
-            scale: self.pick(&[1.0, 1.0, 0.5, 2.0]),
+            scale: self.pick(&[
+                [1.0, 1.0],
+                [1.0, 1.0],
+                [0.5, 0.5],
+                [2.0, 2.0],
+                [2.0, 0.5],
+                [1.0, 2.0],
+                [-1.0, 1.0],
+            ]),
             radians: self.pick(&[0.0, 0.0, 0.25]),
         }
     }
@@ -583,7 +591,8 @@ fn animate_pose(node: Node, was: Stance, new: Stance) {
         node.set_opacity(between(look, was.opacity, new.opacity));
     }
     if new.scale != was.scale {
-        node.set_scale(between(look, was.scale, new.scale));
+        let [wider, taller] = [0, 1].map(|axis| between(look, was.scale[axis], new.scale[axis]));
+        node.set_scale_axes(move || [wider(), taller()]);
     }
     if new.radians != was.radians {
         node.set_rotation(between(look, was.radians, new.radians));
@@ -599,8 +608,10 @@ fn pose(node: Node, was: Stance, new: Stance) {
     if new.opacity != was.opacity {
         node.set_opacity(new.opacity);
     }
-    if new.scale != was.scale {
-        node.set_scale(new.scale);
+    match new.scale {
+        scale if scale == was.scale => {}
+        [wider, taller] if wider == taller => node.set_scale(wider),
+        scale => node.set_scale_axes(scale),
     }
     if new.radians != was.radians {
         node.set_rotation(new.radians);

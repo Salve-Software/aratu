@@ -173,7 +173,7 @@ impl Host {
         };
         if let Some(turn) = turn {
             let center = [translate[0] + w / 2.0, translate[1] + h / 2.0];
-            place = place.then(&Transform::around(center, turn.scale, turn.radians));
+            place = place.then(&Transform::around_axes(center, turn.scale, turn.radians));
         }
         let parent = self.nodes.tree.parent(node);
         let holder = parent.filter(|_| !self.masks.holds(node));

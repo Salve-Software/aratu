@@ -247,6 +247,23 @@ fn an_element_goes_straight_while_the_content_it_came_in_slides_and_fades() {
 }
 
 #[test]
+fn an_element_sets_off_from_where_one_with_two_scales_shows() {
+    let is_open = signal(false);
+    let viewer = || column().fill().child(marked(300.0, 200.0));
+    let root = column()
+        .fill()
+        .child(row().height(100.0).shrink(0.0))
+        .child(marked(60.0, 40.0).scale_axes([2.0, 1.0]))
+        .child(over(show(move || is_open.get(), viewer)));
+    let mut scene = open(root);
+    is_open.set(true);
+    flush(&mut scene);
+    assert_eq!(mark(&scene), Rect::new(-30.0, 100.0, 120.0, 40.0));
+    settle(&mut scene);
+    assert_eq!(mark(&scene), LARGE);
+}
+
+#[test]
 fn an_element_shows_once_while_one_screen_fades_into_another() {
     let is_first = signal(true);
     let screen = |side: f32| {

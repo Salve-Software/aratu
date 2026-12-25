@@ -1,10 +1,13 @@
 use crate::host::testing;
 use std::f32::consts::FRAC_PI_2;
 
-use aratu_scene::{Scene, Transform};
+use aratu_scene::{Rect, Scene, Transform};
 
 use crate::host::{access, flush};
-use crate::{Rgba, column, mount, row, scroll, signal, text};
+use crate::{
+    Headless, Node, Rgba, Spring, Transition, column, element_ref, mount, row, scroll, show,
+    signal, text,
+};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const GREEN: Rgba = Rgba::rgb(0, 255, 0);
@@ -73,6 +76,93 @@ fn a_turned_element_is_hit_where_it_shows() {
     assert_eq!(fill_at(&scene, 100.0, 10.0), Some(RED), "now upright");
     assert_eq!(fill_at(&scene, 100.0, 100.0), Some(RED));
     assert_eq!(fill_at(&scene, 60.0, 55.0), None, "where its left end was");
+}
+
+#[test]
+fn each_axis_may_have_a_scale_of_its_own() {
+    let mut scene = Scene::new();
+    let bar = row().size(100.0, 10.0).background(RED);
+    let bar = bar.scale_axes([0.5, 3.0]);
+    let root = column().fill().padding(50.0).child(bar);
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+
+    assert_eq!(fill_at(&scene, 76.0, 41.0), Some(RED));
+    assert_eq!(fill_at(&scene, 124.0, 69.0), Some(RED));
+    assert_eq!(fill_at(&scene, 74.0, 55.0), None, "half as wide");
+    assert_eq!(fill_at(&scene, 100.0, 71.0), None, "three times as tall");
+}
+
+fn in_a_mirror(scale: [f32; 2]) -> (Headless, [Node; 2]) {
+    let (outer, first) = (element_ref(), element_ref());
+    let app = Headless::new(400.0, 400.0, 1.0, move || {
+        let first = row().size(20.0, 40.0).background(BLUE).reference(first);
+        let first = first.on_tap(|| {}).accessibility_label("first");
+        let both = row()
+            .size(100.0, 40.0)
+            .background(GREEN)
+            .scale_axes(scale)
+            .reference(outer)
+            .child(first);
+        column().fill().padding(50.0).child(both)
+    });
+    let nodes = [outer, first].map(|handle| handle.node().expect("mounted"));
+    (app, nodes)
+}
+
+#[test]
+fn a_mirrored_element_is_touched_and_read_where_it_shows() {
+    let (app, [both, first]) = in_a_mirror([-1.0, 1.0]);
+    let whole = Rect::new(50.0, 50.0, 100.0, 40.0);
+    let at_the_right = Rect::new(130.0, 50.0, 20.0, 40.0);
+    assert_eq!(both.frame(), Some(whole));
+    assert_eq!(first.frame(), Some(at_the_right));
+    assert_eq!(
+        app.find("first").expect("seen").frame,
+        [130.0, 50.0, 20.0, 40.0]
+    );
+    assert_eq!(fill_at(app.scene(), 140.0, 70.0), Some(BLUE));
+    assert_eq!(fill_at(app.scene(), 60.0, 70.0), Some(GREEN));
+}
+
+#[test]
+fn an_element_that_is_flat_takes_no_finger() {
+    for scale in [[0.0, 1.0], [1.0, 0.0], [0.0, 0.0]] {
+        let (mut app, [both, _]) = in_a_mirror(scale);
+        let frame = both.frame().expect("it is still there");
+        assert_eq!([frame.w, frame.h], [100.0 * scale[0], 40.0 * scale[1]]);
+        assert_eq!(fill_at(app.scene(), 100.0, 70.0), None);
+        app.tap_at(100.0, 70.0);
+        both.set_scale(1.0);
+        app.settle();
+        assert_eq!(both.frame(), Some(Rect::new(50.0, 50.0, 100.0, 40.0)));
+    }
+}
+
+#[test]
+fn an_element_keeps_its_two_scales_as_it_enters() {
+    let shown = signal(false);
+    let bar = move || {
+        let bar = row().size(100.0, 10.0).background(RED);
+        let bar = bar.scale_axes([0.5, 3.0]);
+        bar.transition(Transition::fade().scale(0.5).spring(Spring::new(4.0, 1.0)))
+    };
+    let mut app = Headless::new(200.0, 200.0, 1.0, move || {
+        column().fill().child(show(move || shown.get(), bar))
+    });
+    shown.set(true);
+    app.advance(0.05);
+    let [wider, taller] = app
+        .scene()
+        .layers()
+        .last()
+        .expect("a bar")
+        .transform()
+        .scale_axes();
+    assert!((0.25..0.5).contains(&wider), "{wider}");
+    assert!((taller / wider - 6.0).abs() < 1e-3);
+    app.settle();
+    let last = app.scene().layers().last().expect("a bar").transform();
+    assert_eq!(last.scale_axes(), [0.5, 3.0]);
 }
 
 #[test]
@@ -155,6 +245,22 @@ fn a_scroll_element_inside_a_scaled_one_cuts_to_where_it_shows() {
         Some(aratu_scene::Rect::new(25.0, 25.0, 50.0, 50.0))
     );
     assert_eq!(fill_at(&scene, 50.0, 80.0), None, "cut below the box");
+}
+
+#[test]
+fn a_box_with_two_scales_cuts_its_content_with_round_corners() {
+    let content = row().size(100.0, 100.0).background(RED);
+    let card = column().size(100.0, 100.0).radius(20.0).clip();
+    let card = card.scale_axes([2.0, 1.0]).child(content);
+    let mut scene = Scene::new();
+    let root = column().fill().padding(50.0).child(card);
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+
+    let layer = scene.hit_test(100.0, 100.0).expect("the content").layer;
+    let clip = scene[layer].placement().clip.expect("the box that cuts");
+    assert_eq!(clip.rect, Rect::new(0.0, 50.0, 200.0, 100.0));
+    let corners = clip.round_corners().map(|corner| corner.radius);
+    assert_eq!(corners.collect::<Vec<_>>(), [20.0; 4]);
 }
 
 #[test]

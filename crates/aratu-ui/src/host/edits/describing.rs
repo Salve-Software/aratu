@@ -14,7 +14,7 @@ use crate::element::media::Media;
 use crate::element::motion::MotionSpec;
 use crate::element::props::Prop;
 use crate::host::Host;
-use crate::host::bindings::{Binding, Motion, Pose};
+use crate::host::bindings::{Binding, Motion, Pose, scaling};
 use crate::host::drafts::RareParts;
 use crate::host::dynamic::DeferredWork;
 use crate::host::nodes::NodeRef;
@@ -255,9 +255,9 @@ impl Host {
             Prop::Fixed(opacity) => Ok(Pose::Opacity(opacity)),
             Prop::Reactive(opacity) => Err(Motion::Opacity(opacity)),
         });
-        renew(match spec.scale.unwrap_or(Prop::Fixed(1.0)) {
-            Prop::Fixed(by) => Ok(Pose::Scale(by)),
-            Prop::Reactive(by) => Err(Motion::Scale(by)),
+        renew(match spec.scale {
+            Some(by) => scaling(by).map(Pose::Scale),
+            None => Ok(Pose::Scale([1.0, 1.0])),
         });
         renew(match spec.rotation.unwrap_or(Prop::Fixed(0.0)) {
             Prop::Fixed(radians) => Ok(Pose::Rotation(radians)),

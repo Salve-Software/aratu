@@ -56,6 +56,27 @@ fn a_text_that_came_to_rest_grown_is_drawn_as_fine_as_it_shows() {
 }
 
 #[test]
+fn a_text_that_grows_in_one_way_is_drawn_as_fine_as_that_way_shows() {
+    for scale in [[2.0, 1.0], [1.0, 2.0], [-2.0, 0.5]] {
+        let mut scene = Scene::new();
+        let grown = signal([1.0_f32, 1.0]);
+        let label = column()
+            .child(text("Hi").font_size(20.0))
+            .scale_axes(move || grown.get());
+        crate::mount(&mut scene, column().fill().child(label), 200.0, 400.0, 2.0);
+        let before = glyph_sizes(&scene);
+
+        grown.set(scale);
+        let after = drawn_anew(&mut scene, &before);
+
+        for ((_, [_, h]), (_, [_, tall])) in before.iter().zip(&after) {
+            let ratio = f32::from(*tall) / f32::from(*h);
+            assert!((1.8..=2.2).contains(&ratio), "{scale:?}: {h} to {tall}");
+        }
+    }
+}
+
+#[test]
 fn a_large_text_grown_far_is_drawn_no_finer_than_the_atlas_holds() {
     let (mut scene, grown) = grown_text(100.0);
     let before = glyph_sizes(&scene);

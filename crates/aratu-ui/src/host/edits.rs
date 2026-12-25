@@ -464,7 +464,12 @@ pub(crate) fn opacity(node: NodeRef, opacity: Prop<f32>) {
 
 #[inline]
 pub(crate) fn scale(node: NodeRef, by: Prop<f32>) {
-    following::pose(node, by, Pose::Scale, Motion::Scale);
+    following::pose(node, by, |by| Pose::Scale([by, by]), Motion::Scale);
+}
+
+#[inline]
+pub(crate) fn scale_axes(node: NodeRef, by: Prop<[f32; 2]>) {
+    following::pose(node, by, Pose::Scale, Motion::ScaleAxes);
 }
 
 #[inline]

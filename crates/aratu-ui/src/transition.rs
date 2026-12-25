@@ -4,6 +4,7 @@ use aratu_reactive::{Signal, signal};
 
 use crate::Spring;
 use crate::element::Element;
+use crate::element::motion::ScaleProp;
 use crate::element::props::Prop;
 
 /// How the content of `show` or `each` enters and leaves: the state it animates from and to.
@@ -100,6 +101,19 @@ pub(crate) fn read<T: Copy>(prop: Option<&Prop<T>>, none: T) -> T {
     }
 }
 
+pub(crate) fn scaled(own: Option<ScaleProp>, by: impl Fn() -> f32 + 'static) -> ScaleProp {
+    match own {
+        Some(ScaleProp::Axes(own)) => ScaleProp::Axes(Prop::Reactive(Box::new(move || {
+            let by = by();
+            read(Some(&own), [1.0, 1.0]).map(|side| side * by)
+        }))),
+        Some(ScaleProp::Both(own)) => ScaleProp::Both(Prop::Reactive(Box::new(move || {
+            read(Some(&own), 1.0) * by()
+        }))),
+        None => ScaleProp::Both(Prop::Reactive(Box::new(by))),
+    }
+}
+
 fn moved<const LOOKS: usize>(
     from: [f32; 2],
     to: [[f32; 2]; LOOKS],
@@ -152,12 +166,11 @@ impl Element {
         }
         let scales = looks.map(|look| look.scale);
         if scales != [1.0; LOOKS] {
-            let own = motion.scale.take();
-            motion.scale = Some(Prop::Reactive(Box::new(move || {
+            motion.scale = Some(scaled(motion.scale.take(), move || {
                 let grown = scales.into_iter().zip(parts());
                 let grown = grown.map(|(to, part)| (1.0 + (to - 1.0) * part).max(0.0));
-                read(own.as_ref(), 1.0) * grown.product::<f32>()
-            })));
+                grown.product()
+            }));
         }
         let offsets = looks.map(|look| look.offset);
         if offsets != [[0.0; 2]; LOOKS] {

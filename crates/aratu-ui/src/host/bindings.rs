@@ -14,7 +14,7 @@ use crate::element::decoration::Shadow;
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{Anchor, KeyedList, Keys};
 use crate::element::media::ImageSource;
-use crate::element::motion::LayoutShift;
+use crate::element::motion::{LayoutShift, ScaleProp};
 use crate::element::props::Prop;
 use crate::heights::Heights;
 use crate::rich::Span;
@@ -68,6 +68,7 @@ pub(super) enum Motion {
     Offset(Box<dyn Fn() -> [f32; 2]>),
     Opacity(Box<dyn Fn() -> f32>),
     Scale(Box<dyn Fn() -> f32>),
+    ScaleAxes(Box<dyn Fn() -> [f32; 2]>),
     Rotation(Box<dyn Fn() -> f32>),
     Slide(Box<dyn Fn() -> [f32; 2]>),
     ClipRadius(Box<dyn Fn() -> f32>),
@@ -81,7 +82,7 @@ pub(super) enum Motion {
 pub(super) enum Pose {
     Offset([f32; 2]),
     Opacity(f32),
-    Scale(f32),
+    Scale([f32; 2]),
     Rotation(f32),
     Slide([f32; 2]),
     ClipRadius(f32),
@@ -111,7 +112,8 @@ impl Pose {
         match self {
             Self::Offset(by) | Self::Slide(by) => by == [0.0, 0.0],
             Self::Layout(by) => by == [0.0; 4],
-            Self::Opacity(part) | Self::Scale(part) | Self::Progress(part) => part == 1.0,
+            Self::Scale(by) => by == [1.0, 1.0],
+            Self::Opacity(part) | Self::Progress(part) => part == 1.0,
             Self::Rotation(by) | Self::ClipRadius(by) | Self::Closed(by) | Self::Lag(by) => {
                 by == 0.0
             }
@@ -168,7 +170,7 @@ impl Motion {
         match self {
             Self::Offset(_) => Part::Offset,
             Self::Opacity(_) => Part::Opacity,
-            Self::Scale(_) => Part::Scale,
+            Self::Scale(_) | Self::ScaleAxes(_) => Part::Scale,
             Self::Rotation(_) => Part::Rotation,
             Self::Slide(_) => Part::Slide,
             Self::ClipRadius(_) => Part::ClipRadius,
@@ -183,7 +185,11 @@ impl Motion {
         match self {
             Self::Offset(by) => Pose::Offset(by()),
             Self::Opacity(opacity) => Pose::Opacity(opacity()),
-            Self::Scale(by) => Pose::Scale(by()),
+            Self::Scale(by) => {
+                let by = by();
+                Pose::Scale([by, by])
+            }
+            Self::ScaleAxes(by) => Pose::Scale(by()),
             Self::Rotation(radians) => Pose::Rotation(radians()),
             Self::Slide(by) => Pose::Slide(by()),
             Self::ClipRadius(radius) => Pose::ClipRadius(radius()),
@@ -192,6 +198,15 @@ impl Motion {
             Self::Lag(by) => Pose::Lag(by.get()),
             Self::Progress(progress) => Pose::Progress(progress()),
         }
+    }
+}
+
+pub(super) fn scaling(by: ScaleProp) -> Result<[f32; 2], Motion> {
+    match by {
+        ScaleProp::Both(Prop::Fixed(by)) => Ok([by, by]),
+        ScaleProp::Axes(Prop::Fixed(by)) => Ok(by),
+        ScaleProp::Both(Prop::Reactive(by)) => Err(Motion::Scale(by)),
+        ScaleProp::Axes(Prop::Reactive(by)) => Err(Motion::ScaleAxes(by)),
     }
 }
 

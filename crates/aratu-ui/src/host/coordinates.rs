@@ -118,7 +118,7 @@ impl Host {
                     frame.x + frame.w / 2.0 + pane.origin[0],
                     frame.y + frame.h / 2.0 + pane.origin[1],
                 ];
-                Transform::around(pivot, turn.scale, turn.radians).then(&transform)
+                Transform::around_axes(pivot, turn.scale, turn.radians).then(&transform)
             }
             None => transform,
         };

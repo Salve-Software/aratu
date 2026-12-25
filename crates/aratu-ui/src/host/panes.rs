@@ -82,14 +82,14 @@ pub(super) enum Seal {
 
 #[derive(Clone, Copy)]
 pub(super) struct BoxTransform {
-    pub(super) scale: f32,
+    pub(super) scale: [f32; 2],
     pub(super) radians: f32,
     pub(super) slide: [f32; 2],
 }
 
 impl BoxTransform {
     pub(super) const AT_REST: Self = Self {
-        scale: 1.0,
+        scale: [1.0, 1.0],
         radians: 0.0,
         slide: [0.0, 0.0],
     };
@@ -493,7 +493,7 @@ impl Host {
         }
     }
 
-    pub(super) fn set_scale(&mut self, pane: usize, by: f32) {
+    pub(super) fn set_scale(&mut self, pane: usize, by: [f32; 2]) {
         if let Some(turn) = &mut self.panes[pane].transform_values
             && turn.scale != by
         {

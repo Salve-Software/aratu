@@ -89,7 +89,7 @@ pub(super) enum Way {
 pub(super) struct Stance {
     pub(super) offset: [f32; 2],
     pub(super) opacity: f32,
-    pub(super) scale: f32,
+    pub(super) scale: [f32; 2],
     pub(super) radians: f32,
 }
 
@@ -140,7 +140,7 @@ impl fmt::Debug for Look {
 impl fmt::Debug for Stance {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(to, "moved {:?} faded {}", self.offset, self.opacity)?;
-        write!(to, " scaled {} turned {}", self.scale, self.radians)
+        write!(to, " scaled {:?} turned {}", self.scale, self.radians)
     }
 }
 
@@ -243,16 +243,22 @@ impl Stance {
     pub(super) const AT_REST: Self = Self {
         offset: [0.0, 0.0],
         opacity: 1.0,
-        scale: 1.0,
+        scale: [1.0, 1.0],
         radians: 0.0,
     };
 
     fn hold(self, element: Element) -> Element {
         let element = element.offset(self.offset).opacity(self.opacity);
-        if (self.scale, self.radians) == (1.0, 0.0) {
+        if (self.scale, self.radians) == ([1.0, 1.0], 0.0) {
             return element;
         }
-        element.scale(self.scale).rotation(self.radians)
+        let [wider, taller] = self.scale;
+        let element = if wider == taller {
+            element.scale(wider)
+        } else {
+            element.scale_axes(self.scale)
+        };
+        element.rotation(self.radians)
     }
 }
 

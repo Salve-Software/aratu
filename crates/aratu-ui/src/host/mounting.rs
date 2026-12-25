@@ -3,7 +3,7 @@
 use aratu_reactive::owner;
 use aratu_scene::Scene;
 
-use super::bindings::{Binding, Motion, bind};
+use super::bindings::{Binding, Motion, bind, scaling};
 use super::drafts::DraftState;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::elastic::Elastic;
@@ -307,9 +307,9 @@ impl Host {
             Some(Prop::Reactive(opacity)) => motions.push(Motion::Opacity(opacity)),
             None => {}
         }
-        match spec.scale {
-            Some(Prop::Fixed(by)) => self.set_scale(own, by),
-            Some(Prop::Reactive(by)) => motions.push(Motion::Scale(by)),
+        match spec.scale.map(scaling) {
+            Some(Ok(by)) => self.set_scale(own, by),
+            Some(Err(motion)) => motions.push(motion),
             None => {}
         }
         match spec.rotation {

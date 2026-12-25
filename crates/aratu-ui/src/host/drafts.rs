@@ -24,7 +24,7 @@ use crate::element::fields::FieldSpec;
 use crate::element::handlers::Handlers;
 use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
-use crate::element::motion::MotionSpec;
+use crate::element::motion::{MotionSpec, ScaleProp};
 use crate::element::props::Prop;
 use crate::rich::Span;
 
@@ -300,7 +300,7 @@ impl Drafts {
         match pose {
             Pose::Offset(by) => motion.offset = Some(Prop::Fixed(by)),
             Pose::Opacity(opacity) => motion.opacity = Some(Prop::Fixed(opacity)),
-            Pose::Scale(by) => motion.scale = Some(Prop::Fixed(by)),
+            Pose::Scale(by) => motion.scale = Some(ScaleProp::Axes(Prop::Fixed(by))),
             Pose::Rotation(by) => motion.rotation = Some(Prop::Fixed(by)),
             _ => {}
         }
@@ -310,7 +310,7 @@ impl Drafts {
     pub(super) fn expect_to_move(&mut self, node: usize, moving: &Moving) {
         let motion = self.rare_mut(node).motion.get_or_insert_default();
         if moving.turns() {
-            motion.scale.get_or_insert(Prop::Fixed(1.0));
+            (motion.scale).get_or_insert(ScaleProp::Both(Prop::Fixed(1.0)));
         }
         motion.offset.get_or_insert(Prop::Fixed([0.0, 0.0]));
     }
@@ -333,7 +333,7 @@ impl Drafts {
         let shift = |by: &Option<Prop<[f32; 2]>>| by.as_ref().and_then(Prop::fixed);
         stance.offset = shift(&motion.offset).unwrap_or_default();
         stance.turn = Some(BoxTransform {
-            scale: fixed(&motion.scale).unwrap_or(1.0),
+            scale: (motion.scale.as_ref().and_then(ScaleProp::fixed)).unwrap_or([1.0, 1.0]),
             radians: fixed(&motion.rotation).unwrap_or_default(),
             slide: shift(&motion.slide).unwrap_or_default(),
         });

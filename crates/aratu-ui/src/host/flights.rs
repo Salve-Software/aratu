@@ -67,14 +67,14 @@ impl Host {
         stand.shift = [stand.shift[0] + x, stand.shift[1] + y];
         stand.opacity *= pane.opacity;
         if let Some((turn, node)) = pane.transform_values.zip(pane.carried)
-            && (turn.scale, turn.radians) != (1.0, 0.0)
+            && (turn.scale, turn.radians) != ([1.0, 1.0], 0.0)
         {
             let frame = self.nodes.frames[node];
             let pivot = [
                 frame.x + frame.w / 2.0 + stand.shift[0],
                 frame.y + frame.h / 2.0 + stand.shift[1],
             ];
-            let own = Transform::around(pivot, turn.scale, turn.radians);
+            let own = Transform::around_axes(pivot, turn.scale, turn.radians);
             stand.transform = own.then(&stand.transform);
         }
         stand

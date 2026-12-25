@@ -12,7 +12,7 @@ fn clip_along(shown: Rect, radii: Radii, transform: &Transform) -> Clip {
     if radii.are_none() || is_turned {
         return seen.into();
     }
-    let scale = transform.scale();
+    let (scale, _) = transform.least_scale();
     Clip::rounded(seen, radii.map(|radius| radius * scale))
 }
 

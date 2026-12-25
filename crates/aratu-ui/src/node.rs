@@ -114,6 +114,11 @@ impl Node {
         edits::scale(self.0, by.into_prop().0);
     }
 
+    /// Like `set_scale`, by one factor across and another down.
+    pub fn set_scale_axes<Kind>(self, by: impl IntoProp<[f32; 2], Kind>) {
+        edits::scale_axes(self.0, by.into_prop().0);
+    }
+
     /// Rotates the element and what is in it clockwise about its center.
     pub fn set_rotation<Kind>(self, radians: impl IntoProp<f32, Kind>) {
         edits::rotation(self.0, radians.into_prop().0);
