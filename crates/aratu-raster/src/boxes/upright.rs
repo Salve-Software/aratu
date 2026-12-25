@@ -5,7 +5,7 @@ use std::ops::Range;
 use aratu_scene::Corners;
 
 use super::{Look, Paint, SQUARE_RADIUS};
-use crate::blend::{self, over, pack, scaled};
+use crate::blend::{self, Color, over, pack, scaled};
 use crate::canvas::{Area, Canvas, cut};
 use crate::mapping::{Mapping, WHOLE_PIXEL_SLACK, pixels_between};
 use crate::shadows::{self, ShadeRow, ShadowMasks};
@@ -77,6 +77,7 @@ impl Upright {
     }
 }
 
+#[derive(Default)]
 struct RowColors {
     left: Vec<u32>,
     middle: Range<i32>,
@@ -85,6 +86,20 @@ struct RowColors {
 }
 
 impl RowColors {
+    fn fill_with(&mut self, place: &Upright, look: impl Fn(f32) -> (Color, f32)) {
+        let color_at = |beside: f32| {
+            let (color, coverage) = look(beside);
+            pack(color.map(|channel| channel * coverage))
+        };
+        let color_of = |x: i32| color_at(x as f32 + 0.5 - place.center[0]);
+        let Range { start, end } = place.shown.across;
+        self.left.clear();
+        self.left.extend((start..self.middle.start).map(color_of));
+        self.right.clear();
+        self.right.extend((self.middle.end..end).map(color_of));
+        self.fill = color_at(0.0);
+    }
+
     fn paint(&self, canvas: &mut Canvas<'_>, y: i32, place: &Upright) {
         let Range { start, end } = place.shown.across;
         blend::fill_each(canvas.row(y, &(start..self.middle.start)), &self.left);
@@ -134,15 +149,14 @@ impl Look<'_> {
     }
 
     pub(super) fn paint_rows(&self, canvas: &mut Canvas<'_>, place: &Upright) {
-        let mut repeated = None;
+        let (mut row, mut was_repeated) = (RowColors::default(), false);
         for y in place.shown.down.clone() {
             let below = y as f32 + 0.5 - place.center[1];
-            if self.repeats_rows_at(below) {
-                let row = repeated.get_or_insert_with(|| self.colors_of_row(place, below));
-                row.paint(canvas, y, place);
-                continue;
+            let is_repeated = self.repeats_rows_at(below);
+            if !(was_repeated && is_repeated) {
+                self.work_out(&mut row, place, below);
             }
-            let row = self.colors_of_row(place, below);
+            was_repeated = is_repeated;
             row.paint(canvas, y, place);
             if let Some(change) = self.change_across() {
                 let first = [row.middle.start as f32 + 0.5 - place.center[0], below];
@@ -155,27 +169,17 @@ impl Look<'_> {
         }
     }
 
-    fn colors_of_row(&self, place: &Upright, below: f32) -> RowColors {
-        let shades = match self.paint {
-            Paint::Shadow { deviation } => Some(ShadeRow::new(&self.arcs, deviation, below)),
-            _ => None,
-        };
-        let color_at = |beside: f32| {
-            let (color, coverage) = match &shades {
-                Some(shades) => (self.fill, shades.at(beside)),
-                None => self.color_and_coverage([beside, below]),
-            };
-            pack(color.map(|channel| channel * coverage))
-        };
-        let color_of = |x: i32| color_at(x as f32 + 0.5 - place.center[0]);
-        let Range { start, end } = place.shown.across;
-        let middle = place.around_center(self.half_width_alike(below));
-        let has_one_fill = self.change_across().is_none();
-        RowColors {
-            left: (start..middle.start).map(color_of).collect(),
-            right: (middle.end..end).map(color_of).collect(),
-            fill: if has_one_fill { color_at(0.0) } else { 0 },
-            middle,
+    fn work_out(&self, row: &mut RowColors, place: &Upright, below: f32) {
+        row.middle = place.around_center(self.half_width_alike(below));
+        match self.paint {
+            Paint::Shadow { deviation } => {
+                let shades = ShadeRow::new(&self.arcs, deviation, below);
+                row.fill_with(place, |beside| (self.fill, shades.at(beside)));
+            }
+            _ => row.fill_with(place, |beside| self.color_and_coverage([beside, below])),
+        }
+        if self.change_across().is_some() {
+            row.fill = 0;
         }
     }
 
