@@ -297,33 +297,41 @@ impl Host {
         });
         let around = (scene[layer].quads.has_free_slots()).then(|| self.quad_around(node, layer));
         let mut pile = Pile::new(&mut scene[layer].quads, around);
-        let mut shadows = shadows.into_iter().peekable();
-        let mut cast = |by: CastBy,
+        let [hole, shape] = [CastBy::Hole, CastBy::Shape]
+            .map(|by| shadows.partition_point(|(other, _)| *other < by));
+        let mut shadows = shadows.into_iter().enumerate();
+        let mut cast = |(at, (by, shadow)): (usize, (CastBy, Prop<Shadow>)),
                         pile: &mut Pile<'_>,
-                        trim: &mut Decoration,
                         bindings: &mut Vec<Binding>| {
-            while let Some((_, shadow)) = shadows.next_if(|(next, _)| *next == by) {
-                let (shadow, read) = shadow.split(Shadow::default());
-                let at = trim.casts.len();
-                bindings.extend(read.map(|read| Binding::Shadow((node, at), read)));
-                let quad = pile.add(style_of_cast(by, shadow, radii));
-                trim.casts.push(Cast { quad, by, shadow });
+            let (shadow, read) = shadow.split(Shadow::default());
+            if let Some(read) = read {
+                bindings.push(Binding::Shadow((node, at), read));
             }
+            let quad = pile.add(style_of_cast(by, shadow, radii));
+            trim.casts.push(Cast { quad, by, shadow });
         };
-        cast(CastBy::Box, &mut pile, &mut trim, bindings);
+        for shadow in shadows.by_ref().take(hole) {
+            cast(shadow, &mut pile, bindings);
+        }
         if let Some(style) = own {
             let quad = pile.add(style);
             self.boxes.quads[node] = Some((layer, quad));
             self.boxes.by_quad.insert((layer, quad), node);
         }
-        cast(CastBy::Hole, &mut pile, &mut trim, bindings);
-        trim.border = border.map(|line| (pile.add(line), line));
+        for shadow in shadows.by_ref().take(shape - hole) {
+            cast(shadow, &mut pile, bindings);
+        }
+        let line = border.map(|line| (pile.add(line), line));
+        let mut lines = Vec::new();
         for (at, (widths, color)) in edges.into_iter().enumerate() {
             let (color, read) = color.split(Rgba::TRANSPARENT);
             bindings.extend(read.map(|read| Binding::Color(node, ColorOf::Edge(at), read)));
-            trim.edges.push(Edge::new(widths, color, &mut pile));
+            lines.push(Edge::new(widths, color, &mut pile));
         }
-        cast(CastBy::Shape, &mut pile, &mut trim, bindings);
+        for shadow in shadows {
+            cast(shadow, &mut pile, bindings);
+        }
+        (trim.border, trim.edges) = (line, lines);
         for quad in trim.borders() {
             self.boxes.by_quad.insert((layer, quad), node);
         }

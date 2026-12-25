@@ -21,14 +21,18 @@ impl QuadOwners {
             self.0.resize_with(layer + 1, Vec::new);
         }
         let slots = &mut self.0[layer];
-        if slot >= slots.len() {
-            let nobody = Owned { quad, node: NOBODY };
-            slots.resize(slot + 1, nobody);
-        }
-        slots[slot] = Owned {
+        let owned = Owned {
             quad,
             node: node as u32,
         };
+        if slot > slots.len() {
+            let nobody = Owned { quad, node: NOBODY };
+            slots.resize(slot, nobody);
+        }
+        match slots.get_mut(slot) {
+            Some(before) => *before = owned,
+            None => slots.push(owned),
+        }
     }
 
     pub(crate) fn get(&self, (layer, quad): (LayerId, QuadId)) -> Option<usize> {
