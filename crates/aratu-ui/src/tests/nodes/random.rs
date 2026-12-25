@@ -16,7 +16,7 @@ use super::super::marks::{Look as Mark, marks, topmost, torn_mask};
 use super::super::seeds;
 use super::{VIEW, flush};
 use crate::host::memory::nodes_in_use;
-use crate::host::{look_ahead, testing};
+use crate::host::{baking, look_ahead, testing};
 use crate::{Node, animation, element_ref, mount};
 
 type Marks = Vec<Mark>;
@@ -129,7 +129,9 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
         live.follow(step, &mut plan);
         let awaits_content = live.awaits_content;
         match step {
-            Step::Ask if !awaits_content && !plan.springs() => told = live.frames(),
+            Step::Ask if !awaits_content && !plan.springs() && !animation::is_any_ending() => {
+                told = live.frames();
+            }
             Step::Pass | Step::Draw => {}
             _ => {
                 told.clear();
@@ -140,6 +142,7 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
             continue;
         }
         live.awaits_content = false;
+        baking::unbake();
         flush(&mut scene);
         let mut has_passed = false;
         while (animation::needs_frames() || look_ahead::is_behind()) && !has_passed {
@@ -148,6 +151,7 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
             flush(&mut scene);
         }
         if animation::needs_frames() {
+            baking::bake(&mut scene);
             told.clear();
             continue;
         }

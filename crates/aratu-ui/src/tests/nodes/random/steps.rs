@@ -9,7 +9,10 @@ use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
 use crate::host::look_ahead;
-use crate::{Corners, Element, Node, Rgba, Signal, Template, column, show, signal};
+use crate::tests::GREEN;
+use crate::{
+    Corners, Curve, Element, Node, Rgba, Signal, Spring, Template, animate_by, column, show, signal,
+};
 
 #[derive(Clone, Debug)]
 pub(super) enum Step {
@@ -386,6 +389,10 @@ impl Live {
         }
     }
 
+    fn goes_by_itself(&self) -> bool {
+        self.turn.get_untracked().is_multiple_of(3)
+    }
+
     fn plant(&mut self, plan: &Plan) -> Node {
         if plan.id.is_multiple_of(3) && plan.may_be_copied() {
             let copy = Template::new(plan.element()).copy();
@@ -497,15 +504,26 @@ impl Live {
             Step::Pose(id, new) => {
                 let was = before.all().into_iter().find(|it| it.id == *id);
                 let was = was.and_then(|it| it.stance).unwrap_or(Stance::AT_REST);
-                pose(self.nodes[id], was, *new);
+                if self.goes_by_itself() {
+                    animate_pose(self.nodes[id], was, *new);
+                } else {
+                    pose(self.nodes[id], was, *new);
+                }
             }
             Step::Write(id, [words, ink]) => {
                 self.nodes[id].set_text(WORDS[*words]);
                 self.nodes[id].set_color(COLORS[*ink]);
             }
             Step::Fill(id, color) => {
-                let color = color.map(|color| COLORS[color]);
-                self.nodes[id].set_background(color.unwrap_or(Rgba::TRANSPARENT));
+                let color = color.map_or(Rgba::TRANSPARENT, |color| COLORS[color]);
+                if self.goes_by_itself() {
+                    let part = signal(0.0);
+                    let color = move || if part.get() < 0.5 { GREEN } else { color };
+                    self.nodes[id].set_background(color);
+                    animate_by(part, 1.0, (0.1, Curve::LINEAR));
+                } else {
+                    self.nodes[id].set_background(color);
+                }
             }
             Step::Tint(id, color) => self.nodes[id].set_tint(color.map(|color| COLORS[color])),
             Step::Line(id, (width, color)) => self.nodes[id].set_border(*width, COLORS[*color]),
@@ -537,6 +555,27 @@ impl Live {
             *gate.shows.borrow_mut() = children.collect();
         }
     }
+}
+
+// With a signal for its place and another for the rest, which take each their time.
+fn animate_pose(node: Node, was: Stance, new: Stance) {
+    let [place, look] = [(); 2].map(|()| signal(0.0_f32));
+    let between = |by: Signal<f32>, from: f32, to: f32| move || from + (to - from) * by.get();
+    if new.offset != was.offset {
+        let [x, y] = [0, 1].map(|side| between(place, was.offset[side], new.offset[side]));
+        node.set_offset(move || [x(), y()]);
+    }
+    if new.opacity != was.opacity {
+        node.set_opacity(between(look, was.opacity, new.opacity));
+    }
+    if new.scale != was.scale {
+        node.set_scale(between(look, was.scale, new.scale));
+    }
+    if new.radians != was.radians {
+        node.set_rotation(between(look, was.radians, new.radians));
+    }
+    animate_by(place, 1.0, (0.12, Curve::EASE_OUT));
+    animate_by(look, 1.0, Spring::new(4.0, 0.8));
 }
 
 fn pose(node: Node, was: Stance, new: Stance) {
