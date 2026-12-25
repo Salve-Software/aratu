@@ -33,7 +33,7 @@ use crate::surroundings::SurroundingsOfViews;
 use crate::{App, AppState, Appearance, Config, Error, Input, Insets, View, Waker};
 use keyboard::MovingKeyboard;
 use native_views::to_native_placements;
-use painter::Painter;
+use painter::{Painter, drawn_ahead};
 
 const MEDIUM_DPI: f32 = 160.0;
 
@@ -266,6 +266,8 @@ impl<A: App> Runner<A> {
             bottom_bar: bottom_bar.max(0) as f32 / scale,
             appearance: self.appearance(),
             text_scale: self.session.config().text_scale_in(self.text_scale),
+            drawn_ahead: drawn_ahead(self.session.config().backend, size)
+                .map(|side| side as f32 / scale),
         }
     }
 

@@ -15,7 +15,7 @@ use self::steps::{Live, Random, Step};
 use super::super::{marks, topmost};
 use super::{VIEW, flush};
 use crate::host::memory::nodes_in_use;
-use crate::host::testing;
+use crate::host::{look_ahead, testing};
 use crate::{Node, animation, element_ref, mount};
 
 type Marks = Vec<[i64; 11]>;
@@ -139,7 +139,7 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
         live.awaits_content = false;
         flush(&mut scene);
         let mut has_passed = false;
-        while animation::needs_frames() && !has_passed {
+        while (animation::needs_frames() || look_ahead::is_behind()) && !has_passed {
             has_passed = matches!(step, Step::Pass);
             animation::advance(if has_passed { 0.05 } else { 30.0 });
             flush(&mut scene);

@@ -10,7 +10,9 @@ use aratu_scene::{Rgba, Scene};
 use aratu_shell::{Access, AccessAction, Appearance, Key, Modifiers, Pointer, Role};
 
 use crate::host::pictures::decoded::is_any_decoding;
-use crate::host::{access, environment, flush, gestures, mounting, scrolling, text_input};
+use crate::host::{
+    access, environment, flush, gestures, look_ahead, mounting, scrolling, text_input,
+};
 use crate::root::Root;
 use crate::{Element, animation, back, background, clock, task, timer};
 
@@ -108,6 +110,12 @@ impl Headless {
     /// Changes the text scale the user chose in the system.
     pub fn set_text_scale(&mut self, scale: f32) {
         environment::set_text_scale(scale);
+        self.flush();
+    }
+
+    /// Changes how far past the window, across and down, a backend draws what may come in sight.
+    pub fn set_drawn_ahead(&mut self, distance: [f32; 2]) {
+        look_ahead::set_distance(distance);
         self.flush();
     }
 
@@ -314,7 +322,7 @@ impl Headless {
         let coasting = scrolling::advance_inertia_by(dt as f32);
         animation::advance_by(dt as f32);
         self.flush();
-        coasting || animation::is_any_ending()
+        coasting || animation::is_any_ending() || look_ahead::is_behind()
     }
 
     fn flush(&mut self) {

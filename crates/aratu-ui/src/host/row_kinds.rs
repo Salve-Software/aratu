@@ -1,9 +1,11 @@
 //! Rows of several kinds. One that scrolled out of sight shows another item of its own kind only, so
 //! what is built for a message never has to become a header.
 
+use std::ops::Range;
+
 use aratu_reactive::untrack;
 
-use super::rows::{Rows, RowsNearSight};
+use super::rows::Rows;
 use super::{Host, with};
 use crate::element::lists::Keys;
 
@@ -18,8 +20,8 @@ impl KnownKinds {
         self.kinds.get(index.checked_sub(self.first)?).copied()
     }
 
-    fn cover(&self, near: &RowsNearSight) -> bool {
-        self.first <= near.first && near.last <= self.first + self.kinds.len()
+    fn cover(&self, rows: &Range<usize>) -> bool {
+        self.first <= rows.start && rows.end <= self.first + self.kinds.len()
     }
 }
 
@@ -78,12 +80,12 @@ impl Host {
                 continue;
             };
             let near = self.rows_near_sight(pane);
-            let Some(near) = near.filter(|near| !rows.known_kinds.cover(near)) else {
+            let wanted = near.map(|near| self.as_far_as_drawn(pane, near.first..near.last));
+            let Some(wanted) = wanted.filter(|wanted| !rows.known_kinds.cover(wanted)) else {
                 continue;
             };
-            let beside = near.last - near.first;
-            let first = near.first.saturating_sub(beside);
-            let last = (near.last + beside).min(rows.heights.count());
+            let first = wanted.start.saturating_sub(wanted.len());
+            let last = (wanted.end + wanted.len()).min(rows.heights.count());
             unknown.push(Unknown {
                 pane,
                 kind,

@@ -90,6 +90,7 @@ impl<A: App> State<A> {
                 bottom_bar: 0.0,
                 appearance: Appearance::Light,
                 text_scale: 1.0,
+                drawn_ahead: [0.0, 0.0],
             },
             mirror: EditorMirror::default(),
             can_go_back: false,
@@ -274,6 +275,7 @@ fn view_of(geometry: Geometry, config: &Config) -> View {
             Appearance::Light
         }),
         text_scale: config.text_scale_in(geometry.text_scale),
+        drawn_ahead: [0.0, 0.0],
     }
 }
 

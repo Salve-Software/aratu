@@ -3,6 +3,7 @@
 mod canvas;
 mod compositor;
 mod frame_rate;
+mod helper;
 mod load;
 mod render_thread;
 pub(super) mod state;
@@ -24,6 +25,14 @@ use state::{
 };
 
 const MAX_SYSTEM_WAIT: Duration = Duration::from_millis(250);
+
+pub(super) fn drawn_ahead(backend: Backend, window: [u32; 2]) -> [u32; 2] {
+    if canvas::draws_surfaces(backend) {
+        aratu_surfaces::drawn_ahead(window)
+    } else {
+        [0, 0]
+    }
+}
 
 pub(super) struct Painter {
     shared: Arc<Shared>,

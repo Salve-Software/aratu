@@ -417,6 +417,7 @@ mod tests {
         bottom_bar: 0.0,
         appearance: crate::Appearance::Light,
         text_scale: 1.0,
+        drawn_ahead: [0.0, 0.0],
     };
 
     #[test]

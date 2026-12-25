@@ -289,15 +289,24 @@ impl Host {
         }
         let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
         let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
-        let (top, bottom) = (least - above, most - above + f64::from(frame.h));
-        let (start, end) = rows.heights.visible(top, bottom, rows.gap);
         let at_top = |y: f64| rows.heights.visible(y, y, rows.gap).0;
+        let Range { start, end } = self.rows_within(index, 0.0)?;
         let last = (end.saturating_add(OVERSCAN_ROWS)).min(rows.heights.count());
         Some(RowsNearSight {
             first: start.saturating_sub(OVERSCAN_ROWS).min(last),
             last,
-            topmost: (at_top(top), at_top(most - above)),
+            topmost: (at_top(least - above), at_top(most - above)),
         })
+    }
+
+    pub(super) fn rows_within(&self, index: usize, distance: f64) -> Option<Range<usize>> {
+        let pane = &self.panes[index];
+        let (frame, rows) = (self.nodes.frames[pane.node?], pane.rows.as_ref()?);
+        let (least, most) = self.scroll_range(index, glide::MOUNT_WINDOW);
+        let above = f64::from(self.nodes.frames[rows.spacer].y - frame.y);
+        let (top, bottom) = (least - above, most - above + f64::from(frame.h));
+        let (start, end) = (rows.heights).visible(top - distance, bottom + distance, rows.gap);
+        Some(start..end)
     }
 
     fn recycle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
@@ -307,14 +316,14 @@ impl Host {
             if let Some(rows) = &mut self.panes[index].rows {
                 rows.settled = true;
             }
-            let Some(RowsNearSight {
-                first,
-                last,
-                topmost,
-            }) = self.rows_near_sight(index)
-            else {
+            let Some(near) = self.rows_near_sight(index) else {
                 continue;
             };
+            let topmost = near.topmost;
+            let Range {
+                start: first,
+                end: last,
+            } = self.rows_ahead(index, near.first..near.last);
             let pane = &mut self.panes[index];
             let Some(rows) = &mut pane.rows else {
                 continue;

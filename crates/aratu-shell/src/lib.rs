@@ -243,7 +243,8 @@ pub enum Appearance {
     Dark,
 }
 
-/// The window. `safe_area` includes the keyboard, and `bottom_bar` is its bottom without it.
+/// The window. `safe_area` includes the keyboard, and `bottom_bar` is its bottom without it. The
+/// backend draws things that are `drawn_ahead` past its edges, before they come in sight.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct View {
     pub width: f32,
@@ -253,6 +254,7 @@ pub struct View {
     pub bottom_bar: f32,
     pub appearance: Appearance,
     pub text_scale: f32,
+    pub drawn_ahead: [f32; 2],
 }
 
 /// Wakes the app from any thread, which gets `Input::Woken`.

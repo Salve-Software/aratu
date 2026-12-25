@@ -88,6 +88,7 @@ impl WindowGraphics {
                 _ => Appearance::Light,
             }),
             text_scale: config.text_scale_in(1.0),
+            drawn_ahead: [0.0, 0.0],
         }
     }
 }

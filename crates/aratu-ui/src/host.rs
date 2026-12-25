@@ -38,6 +38,7 @@ mod keyed_rows;
 pub(crate) mod labels;
 pub(crate) mod layout_animation;
 mod links;
+pub(crate) mod look_ahead;
 mod measure;
 #[cfg(test)]
 pub(crate) mod memory;
@@ -80,6 +81,7 @@ use flush::PendingWork;
 use gestures::Pointers;
 use gestures::handlers::GestureHandlers;
 use labels::Labels;
+use look_ahead::LookAhead;
 use native_views::NativeViews;
 use nodes::Nodes;
 use overlays::AppOverlays;
@@ -102,6 +104,7 @@ pub(crate) struct Host {
     floats: Floats,
     motions: Motions,
     lists: Lists,
+    look: LookAhead,
     exits: Exits,
     shared: SharedElements,
     fields: Fields,

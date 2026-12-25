@@ -9,7 +9,7 @@ use aratu_shell::{Key, Modifiers};
 
 use self::pad::{Ink, Painted, pad};
 use super::shown;
-use crate::host::{baking, flush, mounting, testing, text_input};
+use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
 use crate::{
     Corners, Element, Gradient, Insets, NativeView, Rgba, Section, SectionRow, Shadow, Signal,
     Spring, Transition, animation, batch, column, fling, list, mount, native, overlay, rich, row,
@@ -561,7 +561,7 @@ fn rest(scene: &mut Scene) {
     baking::unbake();
     flush(scene);
     for _ in 0..200 {
-        if !animation::needs_frames() {
+        if !animation::needs_frames() && !look_ahead::is_behind() {
             return;
         }
         animation::advance_by(0.25);
@@ -689,6 +689,9 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
                 }
             });
             let (width, height, scale) = now.size;
+            if seed % 2 == 1 {
+                look_ahead::set_distance([0.0, height / 2.0]);
+            }
             flush::flush(&mut scene, width, height, scale);
             if more > 0 {
                 story.push(animate(&mut scene, &mut random));

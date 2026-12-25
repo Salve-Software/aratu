@@ -65,7 +65,8 @@ impl Host {
         if moved {
             self.apply_panes(scene, scale);
         }
-        if moved || !self.pending.unculled.is_empty() || !self.motions.glides.is_empty() {
+        let has_unculled = !self.pending.unculled.is_empty() || self.look.is_due;
+        if moved || has_unculled || !self.motions.glides.is_empty() {
             in_span(c"light", || self.update_culling(scene, scale));
         }
         for index in self.labels.recolored.drain(..) {
@@ -249,6 +250,7 @@ pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
 
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     set_display_scale(scale);
+    with(|host| host.look.begin_frame());
     publish_signals();
     if is_baked() && with(|host| host.moves_panes(width, height, scale)) {
         unbake();
@@ -298,6 +300,9 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     if publish_signals() {
         placed += with(|host| host.flush(scene, width, height, scale));
     }
-    with(|host| host.fade_indicators(scene, clock::now()));
+    with(|host| {
+        host.fade_indicators(scene, clock::now());
+        host.look.end_frame();
+    });
     placed
 }

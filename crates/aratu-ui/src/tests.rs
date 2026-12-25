@@ -25,6 +25,7 @@ mod keyboard;
 mod layout;
 mod layout_animation;
 mod list;
+mod look_ahead;
 mod margins;
 mod measured;
 mod memory;

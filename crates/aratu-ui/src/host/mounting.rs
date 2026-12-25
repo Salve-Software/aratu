@@ -190,6 +190,7 @@ impl Host {
         }
         if scroll.as_ref().is_some_and(|scroll| !scroll.only_clips) {
             self.first_layer(scene, inside);
+            self.wait_for_scroll_view(inside);
         }
         if let Some(scroll) = &mut scroll {
             self.set_scroll(inside, scroll, bindings);

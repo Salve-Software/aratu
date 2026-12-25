@@ -6,7 +6,7 @@ use aratu_text::FontFamily;
 
 use crate::host::{
     access, baking, compact, detail, environment, flush, gestures, glide, indicator, keyboard,
-    native_views, pictures, pinches, scrolling, sketches, text_input,
+    look_ahead, native_views, pictures, pinches, scrolling, sketches, text_input,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
 use crate::{animation, back, clock, link, saved, task, timer};
@@ -105,7 +105,8 @@ impl<F> ScreenApp<F> {
         for at in wakes.into_iter().flatten() {
             cx.request_frame_at(at);
         }
-        if animation::needs_frames() || scrolling::needs_inertia_frames() {
+        let is_moving = animation::needs_frames() || scrolling::needs_inertia_frames();
+        if is_moving || look_ahead::is_behind() {
             cx.request_frame();
         }
     }
@@ -278,4 +279,5 @@ fn set_environment(cx: &Cx) {
     environment::set_appearance(cx.view.appearance);
     environment::set_text_scale(cx.view.text_scale);
     environment::set_display_scale(cx.view.scale);
+    look_ahead::set_distance(cx.view.drawn_ahead);
 }

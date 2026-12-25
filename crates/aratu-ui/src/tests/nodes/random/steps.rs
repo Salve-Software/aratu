@@ -8,6 +8,7 @@ use aratu_layout::{Align, Length};
 use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
+use crate::host::look_ahead;
 use crate::{Element, Node, Rgba, Signal, Template, column, show, signal};
 
 #[derive(Clone, Debug)]
@@ -25,6 +26,7 @@ pub(super) enum Step {
     LayOut(u32, Look),
     Describe(u32, Kind, Look, Option<Stance>),
     Open(u32, bool),
+    DrawAhead([f32; 2]),
     Ask,
     Pass,
     Draw,
@@ -203,6 +205,10 @@ impl Random {
                 plan.follow(&step);
                 steps.push(step);
             }
+            if self.below(8) == 0 {
+                let distances = [[0.0, 0.0], [60.0, 40.0], [150.0, 200.0]];
+                steps.push(Step::DrawAhead(self.pick(&distances)));
+            }
             steps.extend((self.below(3) == 0).then_some(Step::Ask));
             let is_soon = self.below(3) == 0;
             steps.push(if is_soon { Step::Pass } else { Step::Draw });
@@ -252,7 +258,7 @@ impl Plan {
                 self.insert(taken, *into, *at)
             }
             Step::TakeOut(id) => self.take(*id).is_some(),
-            Step::Ask | Step::Pass | Step::Draw => true,
+            Step::DrawAhead(_) | Step::Ask | Step::Pass | Step::Draw => true,
             Step::Pose(id, _)
             | Step::Write(id, _)
             | Step::Fill(id, _)
@@ -445,6 +451,7 @@ impl Live {
                 self.gates[id].is_open.set(*is_open);
                 self.awaits_content = true;
             }
+            Step::DrawAhead(distance) => look_ahead::set_distance(*distance),
             Step::Pass | Step::Draw => self.turn.update(|turn| *turn += 1),
             Step::Ask => {}
         }
