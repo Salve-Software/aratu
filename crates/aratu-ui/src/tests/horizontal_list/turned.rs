@@ -1,11 +1,13 @@
 //! What a horizontal list has at `[x, y]`, one that goes down has at `[y, x]`, whatever happens to both.
 
+use aratu_scene::Rect;
+
 use crate::host::scrolling;
 use crate::tests::marks::marks;
 use crate::tests::seeds;
 use crate::{
-    Anchor, Element, Headless, Insets, Rgba, Signal, Spring, Transition, batch, column, list,
-    measured_list, row, signal, variable_list,
+    Anchor, Element, ElementRef, Headless, Insets, Rgba, Signal, Spring, Transition, batch, column,
+    element_ref, list, measured_list, on_cleanup, row, signal, variable_list,
 };
 
 const LENGTH: f32 = 300.0;
@@ -67,6 +69,14 @@ impl Way {
         }
     }
 
+    fn apart(self, list: Element, gap: Signal<f32>) -> Element {
+        let other = move || gap.get() + 13.0;
+        match self {
+            Self::Across => list.column_gap(gap).row_gap(other),
+            Self::Down => list.row_gap(gap).column_gap(other),
+        }
+    }
+
     fn holder(self) -> Element {
         match self {
             Self::Across => row(),
@@ -91,6 +101,7 @@ struct Options {
     is_animated: bool,
     has_kinds: bool,
     padding: [f32; 2],
+    margins: [f32; 2],
     drawn_ahead: f32,
 }
 
@@ -104,6 +115,7 @@ impl Options {
             is_animated: random.below(2) == 0,
             has_kinds: random.below(3) == 0,
             padding: random.pick(&[[0.0, 0.0], [10.0, 25.0]]),
+            margins: random.pick(&[[0.0, 0.0], [0.0, 0.0], [3.0, 6.0]]),
             drawn_ahead: random.pick(&[0.0, 0.0, 150.0]),
         }
     }
@@ -119,6 +131,7 @@ struct Live {
     covered: Signal<[f32; 2]>,
     near: [Signal<bool>; 2],
     pull: Signal<f32>,
+    cells: Signal<Vec<(Signal<usize>, ElementRef)>>,
 }
 
 impl Live {
@@ -132,6 +145,7 @@ impl Live {
             covered: signal([0.0; 2]),
             near: [signal(false), signal(false)],
             pull: signal(0.0),
+            cells: signal(Vec::new()),
         }
     }
 }
@@ -150,6 +164,7 @@ fn content(way: Way, options: Options, item: impl Fn() -> u32 + Copy + 'static) 
     let shown = way.sized(row(), move || length_of(item()));
     let shown = shown.child(mark.background(Rgba::WHITE));
     let cell = way.holder().background(move || color_of(item()));
+    let cell = cell.margin_edges(way.insets(options.margins));
     let cell = match options.rows {
         Rows::Measured => cell.child(shown),
         Rows::Alike | Rows::Known => cell.child(row().child(shown).hidden(true)),
@@ -165,7 +180,15 @@ fn content(way: Way, options: Options, item: impl Fn() -> u32 + Copy + 'static) 
 fn rows(way: Way, options: Options, live: Live) -> Element {
     let items = live.items;
     let item = move |index: usize| items.with(|items| items.get(index).copied().unwrap_or(0));
-    let build = move |index: Signal<usize>| content(way, options, move || item(index.get()));
+    let build = move |index: Signal<usize>| {
+        let cell = element_ref();
+        live.cells.update(|cells| cells.push((index, cell)));
+        on_cleanup(move || {
+            live.cells
+                .update(|cells| cells.retain(|(of, _)| *of != index));
+        });
+        content(way, options, move || item(index.get())).reference(cell)
+    };
     let count = move || items.with(Vec::len);
     let lengths = move || items.with(|items| items.iter().map(|item| length_of(*item)).collect());
     let list = match options.rows {
@@ -190,9 +213,9 @@ fn rows(way: Way, options: Options, live: Live) -> Element {
     } else {
         list
     };
-    list.keys(item)
+    way.apart(list, live.gap)
+        .keys(item)
         .shrink(0.0)
-        .gap(move || live.gap.get())
         .padding_edges(way.insets(options.padding))
         .content_insets(move || way.insets(live.covered.get()))
         .overscroll(options.is_elastic)
@@ -278,7 +301,11 @@ fn touch(app: &mut Headless, way: Way, random: &mut Random) -> &'static str {
     }
 }
 
-type Seen = (Vec<([i64; 4], [i64; 4], i64, i64)>, [i64; 4]);
+type Seen = (
+    Vec<([i64; 4], [i64; 4], i64, i64)>,
+    [i64; 4],
+    Vec<Option<[i64; 4]>>,
+);
 
 fn seen(app: &Headless, way: Way, live: Live) -> Seen {
     let marks = marks(app.scene(), false).into_iter().map(|mark| {
@@ -293,7 +320,14 @@ fn seen(app: &Headless, way: Way, live: Live) -> Seen {
         i64::from(live.near[1].get_untracked()),
         (live.pull.get_untracked() * 32.0).round() as i64,
     ];
-    (marks, told)
+    let frame = |(_, cell): &(Signal<usize>, ElementRef)| {
+        let Rect { x, y, w, h } = cell.node()?.frame()?;
+        Some(way.turn([x, y, w, h].map(|side| (side * 32.0).round() as i64)))
+    };
+    let frames = live
+        .cells
+        .with_untracked(|cells| cells.iter().map(frame).collect());
+    (marks, told, frames)
 }
 
 fn story(seed: u32, way: Way) -> Vec<(String, Seen)> {

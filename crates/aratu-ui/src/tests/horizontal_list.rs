@@ -27,7 +27,8 @@ fn rows_are_side_by_side_and_as_tall_as_the_list() {
                 .accessibility_label(move || format!("Card {}", index.get()))
                 .accessibility_role(Role::Button)
         });
-        let rows = rows.horizontal().gap(10.0).padding(5.0).height(90.0);
+        let rows = rows.horizontal().padding(5.0).height(90.0);
+        let rows = rows.column_gap(10.0).row_gap(3.0);
         column().child(rows)
     });
     assert_eq!(frame(&app, "Card 0"), [5.0, 5.0, 80.0, 80.0]);
