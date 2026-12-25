@@ -46,6 +46,7 @@ pub(super) struct Look {
     pub(super) margin: Length,
     pub(super) gap: f32,
     pub(super) is_reversed: bool,
+    pub(super) is_hidden: bool,
     pub(super) align: Align,
     pub(super) place: Option<[f32; 2]>,
     pub(super) words: usize,
@@ -103,6 +104,7 @@ impl fmt::Debug for Look {
         }
         let marks = [
             (self.is_reversed, " reversed"),
+            (self.is_hidden, " hidden"),
             (self.is_raised, " raised"),
             (self.is_shaded, " shaded"),
             (self.is_cut, " cut"),
@@ -178,6 +180,9 @@ impl Look {
         }
         if self.is_reversed {
             element = element.reverse();
+        }
+        if self.is_hidden && element.show.is_none() {
+            element = element.hidden(true);
         }
         let element = element.grow(self.grow).padding(self.padding);
         element.gap(self.gap).align(self.align)

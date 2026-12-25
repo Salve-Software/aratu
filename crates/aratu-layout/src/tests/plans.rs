@@ -181,7 +181,44 @@ impl Grower {
 }
 
 impl Grower {
+    fn move_elsewhere(&mut self, plan: &mut Plan, live: &mut LiveTree) {
+        let from = nth_node(plan, &mut (self.random.below(count(plan) as u32) as usize));
+        let from = from.filter(|from| !from.children.is_empty());
+        let Some(from) = from else { return };
+        let child = self.random.below(from.children.len() as u32) as usize;
+        let mut moved = from.children.remove(child);
+        live.tree.detach(moved.node);
+        if self.random.one_in(2) {
+            moved = self.wrapped(moved, live);
+        }
+        let mut at = self.random.below(count(plan) as u32) as usize;
+        let into = nth_node(plan, &mut at).filter(|into| into.words.is_empty());
+        let into = match into {
+            Some(into) => into.node,
+            None => plan.node,
+        };
+        let into = with_node(plan, into);
+        let place = self.random.below(into.children.len() as u32 + 1) as usize;
+        match into.children.get(place) {
+            Some(next) => live.tree.insert_before(next.node, moved.node),
+            None => live.tree.append(into.node, moved.node),
+        }
+        into.children.insert(place, moved);
+    }
+
+    fn wrapped(&mut self, inner: Plan, live: &mut LiveTree) -> Plan {
+        let mut around = self.grow(0);
+        around.words = Vec::new();
+        live.plant(&mut around);
+        live.tree.adopt(around.node, [inner.node; 2]);
+        around.children = vec![inner];
+        around
+    }
+
     pub(super) fn change(&mut self, plan: &mut Plan, live: &mut LiveTree) {
+        if self.random.one_in(8) {
+            return self.move_elsewhere(plan, live);
+        }
         let mut at = self.random.below(count(plan) as u32) as usize;
         let it = nth_node(plan, &mut at).expect("a box that is there");
         let node = it.node;
@@ -229,6 +266,22 @@ impl Grower {
             _ => {}
         }
     }
+}
+
+fn with_node(plan: &mut Plan, node: usize) -> &mut Plan {
+    if plan.node == node {
+        return plan;
+    }
+    let has_it = |child: &Plan| {
+        let mut all = Vec::new();
+        nodes(child, &mut all);
+        all.contains(&node)
+    };
+    let child = plan.children.iter().position(has_it);
+    with_node(
+        &mut plan.children[child.expect("a box that is there")],
+        node,
+    )
 }
 
 pub(super) fn nodes(plan: &Plan, all: &mut Vec<usize>) {

@@ -102,6 +102,7 @@ fn root_of(random: &mut Random) -> Plan {
     let look = Look {
         size: [Some(VIEW.0), Some(VIEW.1)],
         place: None,
+        is_hidden: false,
         ..random.look()
     };
     Plan {

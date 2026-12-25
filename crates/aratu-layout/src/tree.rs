@@ -80,6 +80,7 @@ pub struct Tree {
     items: Vec<Item>,
     lines: Vec<Line>,
     changed: Vec<u32>,
+    strays: Vec<u32>,
     climbing: BinaryHeap<(u32, u32)>,
     settled: Vec<u32>,
 }
@@ -200,6 +201,7 @@ impl Tree {
         }
         let node = &mut self.nodes[child];
         (node.parent, node.previous, node.next) = (parent as u32, last, NONE);
+        self.note_stray(child, parent);
         self.mark_dirty(parent);
     }
 
@@ -215,7 +217,16 @@ impl Tree {
         }
         let node = &mut self.nodes[child];
         (node.parent, node.previous, node.next) = (parent, previous, next as u32);
+        self.note_stray(child, parent as usize);
         self.mark_dirty(parent as usize);
+    }
+
+    // One that was laid out keeps its place in a parent that was not, until that one is. A hidden
+    // one never is.
+    fn note_stray(&mut self, child: usize, parent: usize) {
+        if self.nodes[parent].fresh && !self.nodes[child].fresh {
+            self.strays.push(child as u32);
+        }
     }
 
     /// Links a node that has no parent after the last of others that have none, for `adopt`.
@@ -232,6 +243,9 @@ impl Tree {
         while child != NONE {
             let node = &mut self.nodes[child as usize];
             node.parent = parent as u32;
+            if !node.fresh {
+                self.strays.push(child);
+            }
             child = node.next;
         }
     }
@@ -354,6 +368,7 @@ impl Tree {
             lines: &mut self.lines,
             contents,
         };
+        self.strays.retain(|stray| flow.is_still_a_stray(*stray));
         while let Some((depth, node)) = climbing.pop() {
             let it = &mut flow.nodes[node as usize];
             if !std::mem::take(&mut it.queued) {

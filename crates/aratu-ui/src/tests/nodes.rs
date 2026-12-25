@@ -558,3 +558,39 @@ fn time_a_thousand_rows() {
     }));
     println!("described {described:?}, by hand {by_hand:?}, then one text {one:?}");
 }
+
+#[test]
+fn what_goes_into_a_hidden_element_goes_out_of_sight() {
+    let (mut app, all) = screen();
+    let [place, waiting] = [false, true].map(|is_hidden| {
+        let half = Node::new(column().fill().hidden(is_hidden));
+        all.append(half);
+        half
+    });
+    let content = Node::new(column().fill().background(RED).child(text("moved")));
+    let mut look = |side: Option<f32>, when: &str| {
+        let size = content.frame().map(|frame| [frame.w, frame.h]);
+        let expected = side.map(|side| [side; 2]);
+        assert_eq!(size, expected, "{when}, before anything is drawn");
+        app.settle();
+        let is_in_sight = side == Some(400.0);
+        assert_eq!(app.read().len(), usize::from(is_in_sight), "{when}, read");
+        let boxes = marks(app.scene(), false).0;
+        assert_eq!(boxes.is_empty(), !is_in_sight, "{when}, shown");
+    };
+    place.append(content);
+    look(Some(400.0), "in place");
+    waiting.append(content);
+    look(Some(0.0), "moved into a hidden one");
+    let [around, another] = [(); 2].map(|()| Node::new(column().fill()));
+    around.append(content);
+    place.append(around);
+    look(Some(400.0), "back in place, in a new one");
+    another.append(content);
+    look(None, "in one that is nowhere");
+    waiting.append(another);
+    look(Some(0.0), "along with it");
+    around.remove();
+    place.append(another);
+    look(Some(400.0), "and back");
+}

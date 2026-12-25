@@ -310,6 +310,21 @@ impl<C: Measure> Flow<'_, C> {
         self.place_node(child, at, size, definite);
     }
 
+    pub(crate) fn is_still_a_stray(&mut self, node: u32) -> bool {
+        let it = self.nodes.get(node as usize).filter(|it| !it.fresh);
+        let Some(parent) = it.map(|it| it.parent).filter(|parent| *parent != NONE) else {
+            return false;
+        };
+        let mut above = parent;
+        while above != NONE && !self.styles.common(above as usize).hidden {
+            above = self.nodes[above as usize].parent;
+        }
+        if above != NONE {
+            self.collapse(node as usize);
+        }
+        above == NONE && self.nodes[parent as usize].fresh
+    }
+
     pub(super) fn collapse(&mut self, node: usize) {
         let it = &mut self.nodes[node];
         if it.fresh && it.answers.is_empty() {
