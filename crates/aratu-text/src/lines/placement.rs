@@ -7,6 +7,7 @@ use super::{Lines, Row};
 use crate::Align;
 use crate::fonts::Fonts;
 use crate::glyph_cache::GlyphKey;
+use crate::row_box::RowBox;
 use crate::spans::{Decoration, Span};
 
 #[derive(Clone, Copy, Debug)]
@@ -46,41 +47,20 @@ pub(crate) struct RowAlignment {
     pub width: Option<f32>,
 }
 
-pub(crate) fn baseline(line_height: f32, (ascent, descent): (f32, f32)) -> f32 {
-    (line_height - (ascent + descent)) / 2.0 + ascent
-}
-
-impl ShapedRow {
-    pub(crate) fn extremes(&self, size: f32, fonts: &Fonts) -> (f32, f32) {
-        let mut ascent = 0.0_f32;
-        let mut descent = 0.0_f32;
-        let mut last = None;
-        for glyph in &self.glyphs {
-            if last.replace(glyph.font) != Some(glyph.font) {
-                let font = fonts.instance(glyph.font);
-                ascent = ascent.max(size * font.ascent);
-                descent = descent.max(size * font.descent);
-            }
-        }
-        (ascent, descent)
-    }
-}
-
 impl Lines {
     pub(crate) fn place_row(
         &self,
         index: usize,
         shaped: &ShapedRow,
         across: RowAlignment,
-        [line_height, scale]: [f32; 2],
+        (row_box, scale): (RowBox, f32),
         fonts: &Fonts,
         mut place: impl FnMut(PlacedGlyph),
     ) {
         let size = self.size;
         let row = &self.rows[index];
-        let top = index as f32 * line_height;
-        let baseline = baseline(line_height, shaped.extremes(size, fonts));
-        let baseline = ((top + baseline) * scale).round() as i32;
+        let top = index as f32 * row_box.height;
+        let baseline = ((top + row_box.baseline) * scale).round() as i32;
         let mut x = self.row_left(row, across);
         for run in &shaped.runs {
             let glyphs = &shaped.glyphs[run.glyphs.clone()];

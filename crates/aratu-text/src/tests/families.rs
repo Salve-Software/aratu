@@ -18,7 +18,7 @@ fn georgia_in<const FILES: usize>(kinds: [&str; FILES]) -> &'static FontFamily {
 }
 
 #[cfg(target_os = "macos")]
-fn georgia() -> &'static FontFamily {
+pub(super) fn georgia() -> &'static FontFamily {
     georgia_in(["", " Bold", " Italic", " Bold Italic"])
 }
 

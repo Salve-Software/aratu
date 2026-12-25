@@ -7,7 +7,6 @@ use aratu_scene::{Image, Rect};
 
 use crate::glyph_cache::GlyphCache;
 use crate::icons::Icon;
-use crate::lines;
 use crate::lines::Rows;
 use crate::paragraph::{Change, Paragraph, Position};
 use crate::spans::Span;
@@ -55,6 +54,19 @@ impl TextSystem {
         self.typesetter.get_mut().family = family;
     }
 
+    /// Sets how many pixels a point has, for what is laid out from now on. Returns whether what was
+    /// laid out before has other heights than it would have now.
+    pub fn set_scale(&mut self, scale: f32) -> bool {
+        let typesetter = self.typesetter.get_mut();
+        let before = std::mem::replace(&mut typesetter.scale, scale);
+        before != scale && typesetter.fonts.platform.has_whole_pixel_rows
+    }
+
+    /// Returns the height of a row of a text in this style, in points.
+    pub fn line_height(&mut self, style: TextStyle) -> f32 {
+        self.typesetter.get_mut().row_height(style)
+    }
+
     /// Forgets the drawn glyphs, which are in the scene that `emit` got, to go on with another.
     pub fn leave_scene(&mut self) {
         self.glyphs.clear();
@@ -90,7 +102,7 @@ impl TextSystem {
         paragraph.content.text = Cow::Owned(text.into());
         paragraph.content.icon = None;
         paragraph.content.spans = spans;
-        self.set_style(paragraph, style);
+        self.restyle(paragraph, style);
     }
 
     /// Replaces the content of a paragraph with an icon.
@@ -98,25 +110,11 @@ impl TextSystem {
         paragraph.content.text = Cow::Borrowed(OBJECT);
         paragraph.content.icon = Some(icon);
         paragraph.content.spans.clear();
-        let line_height = style.size;
-        self.set_style(
-            paragraph,
-            TextStyle {
-                line_height,
-                ..style
-            },
-        );
+        self.restyle(paragraph, style);
     }
 
     /// Changes the style of a paragraph and removes its width limit.
     pub fn restyle(&mut self, paragraph: &mut Paragraph, style: TextStyle) {
-        match paragraph.content.icon {
-            Some(icon) => self.set_icon(paragraph, icon, style),
-            None => self.set_style(paragraph, style),
-        }
-    }
-
-    fn set_style(&mut self, paragraph: &mut Paragraph, style: TextStyle) {
         paragraph.content.style = style;
         paragraph.width = None;
         self.lay_out(paragraph);
@@ -142,6 +140,7 @@ impl TextSystem {
             return false;
         };
         paragraph.change.merge(change);
+        self.fit_rows(paragraph);
         self.wrap(paragraph);
         true
     }
@@ -161,7 +160,16 @@ impl TextSystem {
             misses_glyphs(typesetter);
         }
         paragraph.change = Change::All;
+        self.fit_rows(paragraph);
         self.wrap(paragraph);
+    }
+
+    fn fit_rows(&mut self, paragraph: &mut Paragraph) {
+        let typesetter = self.typesetter.get_mut();
+        let row_box = typesetter.row_box(&paragraph.content, &paragraph.lines);
+        if std::mem::replace(&mut paragraph.row_box, row_box) != row_box {
+            paragraph.change = Change::All;
+        }
     }
 
     fn wrap(&mut self, paragraph: &mut Paragraph) {
@@ -192,26 +200,6 @@ impl TextSystem {
             (paragraph.lines).measure_at(width, &mut shaper, &mut self.rows)
         });
         (width, rows as f32 * line_height)
-    }
-
-    /// Returns the distance from the top to the first baseline at `width`.
-    pub fn baseline_at(&mut self, paragraph: &Paragraph, width: Option<f32>) -> f32 {
-        let size = paragraph.content.style.size;
-        let typesetter = self.typesetter.get_mut();
-        let font = typesetter.first_font(&paragraph.content);
-        let (mut shaper, shaped) = typesetter.shaper(&paragraph.content);
-        let row = (paragraph.lines).first_row_at(width, &mut shaper, &mut self.rows);
-        let extremes = match row {
-            Some(row) if !row.is_empty() => {
-                paragraph.lines.shape_row(&row, &mut shaper, shaped);
-                shaped.extremes(size, shaper.fonts)
-            }
-            _ => {
-                let font = shaper.fonts.instance(font);
-                (size * font.ascent, size * font.descent)
-            }
-        };
-        lines::placement::baseline(paragraph.line_height(), extremes)
     }
 
     /// Returns the x, the top and the height of the caret.

@@ -6,6 +6,7 @@ use aratu_scene::Rgba;
 use crate::icons::Icon;
 use crate::lines::Lines;
 use crate::lines::placement::RowAlignment;
+use crate::row_box::RowBox;
 use crate::spans::Span;
 use crate::style::{Align, TextStyle};
 use crate::words::StyleRun;
@@ -43,6 +44,7 @@ pub struct Paragraph {
     pub(crate) content: Content,
     pub(crate) width: Option<f32>,
     pub(crate) lines: Lines,
+    pub(crate) row_box: RowBox,
     pub(crate) change: Change,
 }
 
@@ -82,6 +84,7 @@ impl Paragraph {
             },
             width: None,
             lines: Lines::default(),
+            row_box: RowBox::default(),
             change: Change::All,
         }
     }
@@ -90,7 +93,7 @@ impl Paragraph {
     pub fn copy_from(&mut self, other: &Self) {
         self.content.clone_from(&other.content);
         self.lines.copy_from(&other.lines);
-        (self.width, self.change) = (other.width, Change::All);
+        (self.width, self.row_box, self.change) = (other.width, other.row_box, Change::All);
     }
 
     /// Returns the text, which is empty when there is an icon in its place.
@@ -138,7 +141,12 @@ impl Paragraph {
 
     /// Returns the height of a row in points.
     pub fn line_height(&self) -> f32 {
-        self.content.style.line_height
+        self.row_box.height
+    }
+
+    /// Returns the distance from the top to the first baseline, in points.
+    pub fn baseline(&self) -> f32 {
+        self.row_box.baseline
     }
 
     /// Returns the number of rows.

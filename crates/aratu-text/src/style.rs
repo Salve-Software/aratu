@@ -3,6 +3,7 @@ use aratu_scene::Rgba;
 use harfrust::{Feature, Tag};
 
 use crate::fonts::FontRequest;
+use crate::row_box::Reach;
 
 /// A font weight from 100 to 900.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -28,12 +29,13 @@ pub enum Align {
     End,
 }
 
-/// The style of a text. Without a `family`, the default one of the `TextSystem` is used.
+/// The style of a text. Without a `family`, the default one of the `TextSystem` is used, and without
+/// a `line_height`, rows are as tall as the font asks for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub family: Option<&'static FontFamily>,
     pub size: f32,
-    pub line_height: f32,
+    pub line_height: Option<f32>,
     pub color: Rgba,
     pub weight: Weight,
     pub italic: bool,
@@ -48,7 +50,7 @@ impl TextStyle {
         Self {
             family: None,
             size,
-            line_height: (size * 1.25).round(),
+            line_height: None,
             color,
             weight: Weight::REGULAR,
             italic: false,
@@ -70,6 +72,7 @@ pub(crate) struct FontStyle {
     pub(crate) is_spaced: bool,
     pub(crate) is_tabular: bool,
     pub(crate) fonts: Vec<u16>,
+    pub(crate) reach: Reach,
     pub(crate) features: Vec<Feature>,
 }
 
@@ -79,7 +82,12 @@ const NO_LIGATURES: [(&[u8; 4], u32); 2] = [(b"liga", 0), (b"clig", 0)];
 const TABULAR_FIGURES: (&[u8; 4], u32) = (b"tnum", 1);
 
 impl FontStyle {
-    pub(crate) fn new(style: TextStyle, request: FontRequest, fonts: Vec<u16>) -> Self {
+    pub(crate) fn new(
+        style: TextStyle,
+        request: FontRequest,
+        fonts: Vec<u16>,
+        reach: Reach,
+    ) -> Self {
         let (is_spaced, is_tabular) = (style.letter_spacing != 0.0, style.tabular);
         let no_ligatures = NO_LIGATURES.into_iter().filter(|_| is_spaced);
         let features = std::iter::once(NO_TRACKING).chain(no_ligatures);
@@ -90,6 +98,7 @@ impl FontStyle {
             is_spaced,
             is_tabular,
             fonts,
+            reach,
             features: features
                 .map(|(tag, value)| Feature::new(Tag::new(tag), value, ..))
                 .collect(),

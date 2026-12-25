@@ -523,10 +523,8 @@ fn a_new_key_replaces_a_wrapped_label_with_reactive_text() {
 fn an_emoji_in_a_label_is_a_picture_beside_its_glyphs() {
     let mut scene = Scene::new();
     let content = signal(String::from("Hi 🎉"));
-    let root = column()
-        .fill()
-        .padding(10.0)
-        .child(text(move || content.get()).font_size(16.0));
+    let label = text(move || content.get()).font_size(16.0);
+    let root = column().fill().padding(10.0).child(label.line_height(20.0));
     crate::mount(&mut scene, root, 300.0, 100.0, 2.0);
     let layer = scene.order()[0];
     assert_eq!(scene[layer].glyphs.len(), 2);

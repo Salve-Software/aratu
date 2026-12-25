@@ -78,7 +78,12 @@ fn a_row_does_not_break_where_a_part_ends_inside_a_word() {
     system.set_width(&mut paragraph, Some(whole - 4.0));
     assert_eq!(paragraph.rows(), 2);
     let [x, y, _] = system.caret(&paragraph, 2.into());
-    assert_eq!((x, y), (0.0, 20.0), "all of the word is in the second row");
+    let second = paragraph.line_height();
+    assert_eq!(
+        (x, y),
+        (0.0, second),
+        "all of the word is in the second row"
+    );
 }
 
 #[test]

@@ -16,6 +16,7 @@ use read_fonts::model::Font;
 use rustc_hash::FxHashSet;
 
 use crate::icons::{Icon, Icons};
+use crate::row_box::Reach;
 use advances::Advances;
 use fallback::FallbackFont;
 use instances::Face;
@@ -43,8 +44,7 @@ pub(crate) struct FontInstance {
     pub fake_italic: bool,
     fake_bold: bool,
     pub is_apple_emoji: bool,
-    pub ascent: f32,
-    pub descent: f32,
+    pub reach: Reach,
     face: u16,
     plans: Vec<ShapePlan>,
     advances: Option<Advances>,
@@ -92,7 +92,7 @@ impl Fonts {
     pub(crate) fn icon_glyph(&mut self, icon: Icon) -> (u16, u16) {
         let cut = self.icon_font.unwrap_or_else(|| {
             let cut = self.empty_font(FontRequest::default());
-            self.instances[usize::from(cut)].ascent = 1.0;
+            self.instances[usize::from(cut)].reach = Reach::EM_BOX;
             cut
         });
         self.icon_font = Some(cut);

@@ -164,6 +164,7 @@ dependencies = [
  "aratu-fonts",
  "aratu-net",
  "aratu-scene",
+ "aratu-text",
  "jni",
  "libc",
  "ndk",

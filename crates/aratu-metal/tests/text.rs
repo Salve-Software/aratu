@@ -1,4 +1,4 @@
-//! Compares text widths with Core Text's.
+//! Compares the widths and the heights of texts with Core Text's.
 #![cfg(target_vendor = "apple")]
 #![expect(unsafe_code, reason = "asks Objective-C what is on the screen")]
 
@@ -57,7 +57,7 @@ unsafe extern "C" {
     static kCTFontSymbolicTrait: &'static CFString;
 }
 
-fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f32 {
+fn interface_font(weight: Weight, italic: bool, size: f32) -> CFRetained<CFType> {
     let size = CGFloat::from(size);
     let heaviness = CFNumber::new_f64(WEIGHTS[usize::from(weight.0) / 100 - 1]);
     let slant = CFNumber::new_i32(if italic { ITALIC } else { 0 });
@@ -72,23 +72,33 @@ fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f3
         let descriptor = CTFontDescriptorCreateCopyWithAttributes(&descriptor, asked.as_opaque());
         let descriptor = CFRetained::from_raw(descriptor.expect("a descriptor"));
         let font = CTFontCreateWithFontDescriptor(&descriptor, size, std::ptr::null());
-        width_in(
-            &CFRetained::from_raw(font.expect("the interface font")),
-            text,
-        )
+        CFRetained::from_raw(font.expect("the interface font"))
     }
 }
 
+fn width_in_core_text(text: &str, weight: Weight, italic: bool, size: f32) -> f32 {
+    width_in(&interface_font(weight, italic, size), text)
+}
+
 fn width_in(font: &CFType, text: &str) -> f32 {
-    let null = std::ptr::null_mut();
+    let [width, ..] = bounds_in(font, text);
+    width
+}
+
+// The width, and what is above and below the baseline.
+fn bounds_in(font: &CFType, text: &str) -> [f32; 3] {
+    let [mut ascent, mut descent] = [0.0; 2];
     // SAFETY: the dictionary holds a font for the attribute that takes one; the result is owned
-    // once.
+    // once, and the numbers are written while they are borrowed.
     unsafe {
         let attributes = CFDictionary::from_slices(&[kCTFontAttributeName], &[font]);
         let string = CFString::from_str(text);
         let string = CFAttributedString::new(None, Some(&string), Some(attributes.as_opaque()));
         let line = CTLineCreateWithAttributedString(&string.expect("a string"));
-        CTLineGetTypographicBounds(CFRetained::from_raw(line).as_ref(), null, null, null) as f32
+        let line = CFRetained::from_raw(line);
+        let leading = std::ptr::null_mut();
+        let width = CTLineGetTypographicBounds(&line, &raw mut ascent, &raw mut descent, leading);
+        [width, ascent, descent].map(|side| side as f32)
     }
 }
 
@@ -119,6 +129,30 @@ fn a_line_is_as_wide_as_the_system_sets_it() {
                         "{text:?} at {size} in {weight:?}, italic {italic}: \
                          {here} and {there} in Core Text"
                     );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_row_is_as_tall_as_the_font_of_the_system() {
+    let mut system = TextSystem::new().with_platform(PLATFORM);
+    for weight in [Weight::REGULAR, Weight::SEMIBOLD, Weight::BLACK] {
+        for italic in [false, true] {
+            for size in [10.0, 12.0, 17.0, 34.0] {
+                let style = TextStyle {
+                    weight,
+                    italic,
+                    ..TextStyle::new(size, Rgba::BLACK)
+                };
+                let paragraph = system.paragraph("Low tide", style);
+                let here = [paragraph.baseline(), paragraph.line_height()];
+                let font = interface_font(weight, italic, size);
+                let [_, ascent, descent] = bounds_in(&font, "Low tide");
+                let there = [ascent, ascent + descent];
+                for (here, there) in here.into_iter().zip(there) {
+                    assert!((here - there).abs() < 0.001, "{here} and {there} at {size}");
                 }
             }
         }
@@ -322,7 +356,7 @@ fn an_emoji_is_as_large_and_as_low_as_the_system_draws_it() {
             panic!("one emoji, not {}", out.len());
         };
         assert!(matches!(emoji.ink, Ink::Color(_)));
-        let baseline = system.baseline_at(&paragraph, None);
+        let baseline = paragraph.baseline();
         let bottom = emoji.rect.y + emoji.rect.h - baseline;
         let under = if cfg!(target_os = "ios") {
             under + size / 40.0

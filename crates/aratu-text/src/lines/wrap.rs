@@ -185,25 +185,6 @@ impl Lines {
         (measured.width, scratch.len())
     }
 
-    pub(crate) fn first_row_at(
-        &self,
-        width: Option<f32>,
-        shaper: &mut Shaper,
-        scratch: &mut Rows,
-    ) -> Option<Row> {
-        let limit = limit_for(width);
-        if self.holds_at(limit) {
-            return self.rows.first().copied();
-        }
-        scratch.clear();
-        if self.max_lines.is_some() {
-            self.break_lines(limit, shaper, scratch);
-        } else {
-            self.break_line(0, limit, shaper, scratch);
-        }
-        scratch.first().copied()
-    }
-
     fn most_rows(&self) -> usize {
         self.max_lines
             .map_or(usize::MAX, |most| most.max(1) as usize)

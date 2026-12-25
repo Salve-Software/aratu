@@ -4,7 +4,6 @@ use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::{Signal, untrack};
 use aratu_scene::Rgba;
 use aratu_shell::Keyboard;
-use aratu_text::TextStyle;
 
 use super::lists::{horizontal_scroll, scroll};
 use super::props::Prop;
@@ -12,6 +11,7 @@ use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
 use crate::host::fields::caret::CARET_WIDTH;
 use crate::host::fields::field::mask;
+use crate::host::labels::height_of_rows;
 
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
@@ -71,12 +71,11 @@ impl FieldSpec {
         }
         self.tint = text.typeface.as_ref().and_then(|face| face.tint);
     }
+}
 
-    fn lines_height(&self, text: &TextSpec) -> impl Fn(u32) -> Length + Copy + 'static {
-        let natural = || TextStyle::new(text.size, self.color).line_height;
-        let line = text.line_height.unwrap_or_else(natural);
-        move |count| Length::Points((line * crate::text_scale()).round() * count as f32)
-    }
+fn room_for_rows(text: &TextSpec) -> impl Fn(u32) -> Length + 'static {
+    let style = text.style();
+    move |count| Length::Points(height_of_rows(style, count))
 }
 
 /// A one-line text field that edits `value`. It takes the style properties of `text`.
@@ -107,7 +106,7 @@ impl Element {
             text.content = TextContent::Text(Prop::Fixed(field.first_text()));
         }
         let most = text.max_lines.take();
-        let rows = field.lines_height(&text);
+        let rows = room_for_rows(&text);
         let mut words = flex(Axis::Horizontal);
         words.text = Some(text);
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));

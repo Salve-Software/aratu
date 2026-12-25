@@ -2,7 +2,7 @@
 
 use aratu_layout::Axis;
 use aratu_scene::Rgba;
-use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
+use aratu_text::{Align as TextAlign, FontFamily, Icon, TextStyle, Weight};
 
 use super::props::{IntoProp, Prop};
 use super::{Element, flex};
@@ -32,6 +32,24 @@ pub(crate) struct TypefaceSpec {
     pub(crate) letter_spacing: f32,
     pub(crate) tabular: bool,
     pub(crate) tint: Option<Rgba>,
+}
+
+impl TextSpec {
+    // With the sizes as written, before the scale that the user chose.
+    pub(crate) fn style(&self) -> TextStyle {
+        let face = self.typeface.as_deref();
+        TextStyle {
+            family: face.and_then(|face| face.font),
+            line_height: self.line_height,
+            weight: self.weight,
+            italic: self.italic,
+            align: self.align,
+            max_lines: self.max_lines,
+            letter_spacing: face.map_or(0.0, |face| face.letter_spacing),
+            tabular: face.is_some_and(|face| face.tabular),
+            ..TextStyle::new(self.size, Rgba::TRANSPARENT)
+        }
+    }
 }
 
 #[track_caller]
@@ -89,7 +107,8 @@ impl Element {
         self
     }
 
-    /// Sets the distance between baselines. The default is 1.25 times the font size, rounded.
+    /// Sets the distance between baselines, in points. Without it lines are as tall as their font,
+    /// as in the system's own texts.
     pub fn line_height(mut self, pixels: f32) -> Self {
         if let Some(text) = &mut self.text {
             text.line_height = Some(pixels);

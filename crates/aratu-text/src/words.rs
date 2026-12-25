@@ -10,6 +10,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::fonts::Fonts;
 use crate::fonts::fallback::{is_invisible, script_of};
 use crate::fonts::shaping::{ShapedGlyph, ShapingRun};
+use crate::row_box::Reach;
 use crate::style::FontStyle;
 
 const WORDS_PER_GENERATION: usize = 2048;
@@ -86,6 +87,7 @@ pub(crate) struct Shaper<'a> {
     pub letter_spacing: f32,
     pub space: Option<Glyph>,
     pub misses_glyphs: bool,
+    pub reach_of_fallbacks: Reach,
 }
 
 impl<'a> Shaper<'a> {
@@ -194,10 +196,13 @@ impl<'a> Shaper<'a> {
         if cached.uses_first_font {
             return self.size * (cached.advance + cached.spaced * self.tracking);
         }
-        let glyphs = self.words.young.glyphs(cached).iter();
-        glyphs.fold(0.0, |width, glyph| {
-            width + self.size * self.spaced(glyph).advance
-        })
+        let (mut width, mut reach) = (0.0, self.reach_of_fallbacks);
+        for glyph in self.words.young.glyphs(cached) {
+            width += self.size * self.spaced(glyph).advance;
+            reach = reach.max(self.fonts.instance(glyph.font).reach);
+        }
+        self.reach_of_fallbacks = reach;
+        width
     }
 
     fn shape_word(&mut self, word: &str, rtl: bool, out: &mut Vec<Glyph>) {

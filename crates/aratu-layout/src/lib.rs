@@ -11,5 +11,6 @@ mod tree;
 
 pub use cutting::Cutting;
 pub use flow::{AvailableWidth, Measure};
+pub use grid::round_height_up;
 pub use style::{Align, Axis, Justify, Length, Lengths, Side, Style};
 pub use tree::Tree;

@@ -71,6 +71,9 @@ pub struct Platform {
     pub line_breaks: Option<FindBreaks>,
     /// Where words begin and end. Asked for the same languages, Chinese and Japanese.
     pub word_breaks: Option<FindBreaks>,
+    /// Whether a row is a number of whole pixels with room for all the fonts that a text uses. If
+    /// not, it is as tall as the font that the text asks for.
+    pub has_whole_pixel_rows: bool,
 }
 
 /// Converts offsets in UTF-16, given in order, into offsets in bytes.

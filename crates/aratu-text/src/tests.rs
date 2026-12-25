@@ -6,6 +6,8 @@ mod families;
 mod fonts;
 mod glyphs;
 mod icons;
+#[cfg(target_os = "macos")]
+mod rows;
 mod spans;
 mod style;
 mod timings;
@@ -27,7 +29,7 @@ fn mask(ink: Ink) -> GlyphStyle {
 const STYLE: TextStyle = TextStyle {
     family: None,
     size: 16.0,
-    line_height: 20.0,
+    line_height: Some(20.0),
     color: Rgba::BLACK,
     weight: Weight::REGULAR,
     italic: false,

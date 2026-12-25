@@ -617,6 +617,7 @@ pub fn text_platform() -> aratu_fonts::Platform {
     #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     aratu_fonts::Platform {
         installed_fonts: Some(aratu_fonts::installed),
+        has_whole_pixel_rows: true,
         ..aratu_fonts::Platform::default()
     }
 }

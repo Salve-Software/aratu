@@ -97,6 +97,10 @@ pub(super) fn current_text_scale() -> f32 {
     TEXT_SCALE.with(|scale| untrack(|| scale.get()))
 }
 
+pub(super) fn current_display_scale() -> f32 {
+    DISPLAY_SCALE.with(|scale| untrack(|| scale.get()))
+}
+
 pub(crate) fn set_font(font: Option<&'static FontFamily>) {
     with(|host| {
         host.labels.font = font;
@@ -116,11 +120,10 @@ pub(crate) fn set_text_scale(now: f32) {
 }
 
 pub(crate) fn set_display_scale(now: f32) {
-    DISPLAY_SCALE.with(|scale| {
-        if untrack(|| scale.get()) != now {
-            scale.set(now);
-        }
-    });
+    if current_display_scale() != now {
+        with(|host| host.fit_text_to_pixels(now));
+        DISPLAY_SCALE.with(|scale| scale.set(now));
+    }
 }
 
 pub(crate) fn set_appearance(now: Appearance) {

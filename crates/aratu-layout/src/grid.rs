@@ -9,6 +9,12 @@ use crate::styles::{Common, Rare, Styles};
 // Texts give their height as so many lines, a product that may be a little over a whole number.
 const LESS_ROUNDING_ERROR: f32 = 1.0 - 1.0 / 1_048_576.0;
 
+/// Rounds a height in points up to whole pixels, as a layout does with those that texts measure.
+pub fn round_height_up(points: f32, scale: f32) -> f32 {
+    let grid = Grid::new(scale);
+    grid.points(grid.pixels_that_fit_height(points))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Grid {
     scale: f32,

@@ -17,6 +17,7 @@ use super::fallback::{fonts_of, style_distance};
 use super::shaping::{MAX_OPTICAL_SIZE, MIN_BOLD, MIN_WEIGHT_GAP};
 use super::tracking::{ASSUMED_SIZE, read_tracking, tracking_at, without_trak};
 use super::{ColorFormat, EMPTY_FONT, FontInstance, FontRequest, Fonts};
+use crate::row_box::Reach;
 
 const WEIGHT: Tag = Tag::new(b"wght");
 const OPTICAL_SIZE: Tag = Tag::new(b"opsz");
@@ -183,8 +184,8 @@ impl Fonts {
         let cut = known.unwrap_or_else(|| {
             let em = f64::from(font.units_per_em().max(1));
             let line = font.metrics().h_line();
-            let edges = line.map_or([0.0; 2], |line| {
-                [line.ascender, line.descender].map(|edge| (edge.to_f64() / em) as f32)
+            let [ascent, descent] = line.map_or([0.0; 2], |line| {
+                [line.ascender, -line.descender].map(|edge| (edge.to_f64() / em) as f32)
             });
             let is_varied = !font.normalized_coords().is_empty();
             self.instances.push(FontInstance {
@@ -193,8 +194,7 @@ impl Fonts {
                 is_apple_emoji: face.is_apple_emoji,
                 fake_italic,
                 fake_bold,
-                ascent: edges[0],
-                descent: -edges[1],
+                reach: Reach { ascent, descent },
                 face: at as u16,
                 plans: Vec::new(),
                 advances: is_varied.then(Advances::new),

@@ -2,19 +2,48 @@
 
 use std::ops::Range;
 
-use aratu_layout::{AvailableWidth, Measure};
+use aratu_layout::{AvailableWidth, Measure, round_height_up};
 use aratu_scene::{GlyphStyle, ImageStyle, LayerId, Rect, Rgba, Scene};
 use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSystem};
 
 use super::Host;
 use super::bindings::Binding;
 use super::culling::{CulledItem, Instance};
-use super::environment::current_text_scale;
+use super::environment::{current_display_scale, current_text_scale};
+use super::with;
 use crate::element::props::Prop;
-use crate::element::texts::{TextContent, TextSpec, TypefaceSpec};
+use crate::element::texts::{TextContent, TextSpec};
 use crate::rich::Span;
+use crate::{display_scale, text_scale};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
+
+// The sizes that the app wrote, before the scale that the user chose.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WrittenSizes {
+    size: f32,
+    line_height: Option<f32>,
+    letter_spacing: f32,
+}
+
+impl WrittenSizes {
+    fn of(style: TextStyle) -> Self {
+        Self {
+            size: style.size,
+            line_height: style.line_height,
+            letter_spacing: style.letter_spacing,
+        }
+    }
+
+    pub(super) fn scaled(self, style: TextStyle, by: f32) -> TextStyle {
+        TextStyle {
+            size: self.size * by,
+            line_height: self.line_height.map(|height| height * by),
+            letter_spacing: self.letter_spacing * by,
+            ..style
+        }
+    }
+}
 
 struct TextMeasurer<'a> {
     label_of: &'a [Option<usize>],
@@ -54,15 +83,13 @@ impl Measure for TextMeasurer<'_> {
         })
     }
 
-    fn baseline(&mut self, node: usize, width: f32) -> f32 {
-        self.measure(node, |text, paragraph| {
-            text.baseline_at(paragraph, Some(width))
-        })
+    fn baseline(&mut self, node: usize, _: f32) -> f32 {
+        self.measure(node, |_, paragraph| paragraph.baseline())
     }
 }
 
 pub(super) struct Label {
-    written: [f32; 3],
+    written: WrittenSizes,
     pub(super) width: f32,
     pub(super) paragraph: Paragraph,
     pub(super) glyphs: Vec<Instance<GlyphStyle>>,
@@ -100,7 +127,7 @@ pub(super) struct Labels {
 }
 
 impl Label {
-    pub(super) fn new(paragraph: Paragraph, written: [f32; 3]) -> Self {
+    pub(super) fn new(paragraph: Paragraph, written: WrittenSizes) -> Self {
         Self {
             paragraph,
             written,
@@ -114,7 +141,7 @@ impl Label {
         }
     }
 
-    pub(super) fn written(&self) -> [f32; 3] {
+    pub(super) fn written(&self) -> WrittenSizes {
         self.written
     }
 }
@@ -128,7 +155,7 @@ impl Host {
         })
     }
 
-    pub(super) fn copy_label(&mut self, node: usize, paragraph: &Paragraph, written: [f32; 3]) {
+    pub(super) fn copy_label(&mut self, node: usize, paragraph: &Paragraph, written: WrittenSizes) {
         let index = self.vacant_label();
         if let Some(vacant) = &mut self.labels.all[index] {
             vacant.paragraph.copy_from(paragraph);
@@ -145,6 +172,8 @@ impl Host {
         spec: TextSpec,
     ) -> Option<Box<Prop<Vec<Span>>>> {
         let (mut content, mut icon, mut spans) = (String::new(), None, None);
+        let style = spec.style();
+        let written = WrittenSizes::of(style);
         let drafts = &mut self.drafts;
         match spec.content {
             TextContent::Text(words) => {
@@ -161,25 +190,9 @@ impl Host {
         }
         let (color, read) = spec.color.split(Rgba::TRANSPARENT);
         drafts.bind(node, read.map(|read| Binding::Ink(node, read)));
-        let line_height = spec
-            .line_height
-            .unwrap_or_else(|| TextStyle::new(spec.size, color).line_height);
-        let face = spec
-            .typeface
-            .map_or_else(TypefaceSpec::default, |face| *face);
-        let written = [spec.size, line_height, face.letter_spacing];
         let style = TextStyle {
-            family: face.font,
-            weight: spec.weight,
-            italic: spec.italic,
-            align: spec.align,
-            max_lines: spec.max_lines,
-            tabular: face.tabular,
-            ..scaled(
-                TextStyle::new(spec.size, color),
-                written,
-                current_text_scale(),
-            )
+            color,
+            ..written.scaled(style, current_text_scale())
         };
         let font = self.labels.font;
         let index = self.vacant_label();
@@ -226,6 +239,13 @@ impl Host {
         self.track_item(pane, CulledItem::Text(index));
     }
 
+    pub(super) fn fit_text_to_pixels(&mut self, scale: f32) {
+        let text = self.labels.system.as_mut();
+        if text.is_some_and(|text| text.set_scale(scale)) {
+            self.rescale_text(current_text_scale());
+        }
+    }
+
     pub(super) fn rescale_text(&mut self, scale: f32) {
         let Some(text) = self.labels.system.as_mut() else {
             return;
@@ -235,7 +255,7 @@ impl Host {
             let Some(label) = label.and_then(|label| self.labels.all[label].as_mut()) else {
                 continue;
             };
-            let style = scaled(label.paragraph.style(), label.written, scale);
+            let style = label.written.scaled(label.paragraph.style(), scale);
             text.restyle(&mut label.paragraph, style);
             label.shown_for = None;
             laid.push(node);
@@ -366,22 +386,22 @@ impl Host {
     }
 }
 
-pub(super) fn scaled(
-    style: TextStyle,
-    [size, line_height, letter_spacing]: [f32; 3],
-    scale: f32,
-) -> TextStyle {
-    TextStyle {
-        size: size * scale,
-        line_height: (line_height * scale).round(),
-        letter_spacing: letter_spacing * scale,
-        ..style
-    }
+// Reactive, as what the user and the display ask for may change.
+pub(crate) fn height_of_rows(written: TextStyle, count: u32) -> f32 {
+    let (by, pixels) = (text_scale(), display_scale());
+    let style = WrittenSizes::of(written).scaled(written, by);
+    let row = with(|host| {
+        let font = host.labels.font;
+        let text = (host.labels.system).get_or_insert_with(|| text_system(font));
+        text.line_height(style)
+    });
+    round_height_up(row * count as f32, pixels)
 }
 
 fn text_system(font: Option<&'static FontFamily>) -> TextSystem {
     let mut text = TextSystem::new().with_platform(aratu_shell::text_platform());
     text.set_family(font);
+    text.set_scale(current_display_scale());
     text.with_picture_decoder(|png, [width, height]| {
         aratu_image::decode(png, aratu_image::Size::Covering(width, height), None).ok()
     })

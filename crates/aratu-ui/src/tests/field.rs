@@ -20,6 +20,7 @@ fn field(value: Signal<String>) -> Element {
         text_input(value)
             .placeholder("Search")
             .font_size(16.0)
+            .line_height(20.0)
             .color(INK)
             .padding(8.0)
             .width(200.0)

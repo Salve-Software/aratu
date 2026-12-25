@@ -6,8 +6,8 @@ use aratu_text::Paragraph;
 
 use super::Host;
 use super::drafts::{DraftState, RareParts};
-use super::environment::current_text_scale;
-use super::labels::scaled;
+use super::environment::{current_display_scale, current_text_scale};
+use super::labels::WrittenSizes;
 use super::nodes::NodeRef;
 use crate::element::source::Source;
 
@@ -16,7 +16,7 @@ pub(crate) struct Mold {
     parts: Vec<Part>,
     texts: Vec<MoldText>,
     rare: Vec<(usize, RareParts)>,
-    text_scale: f32,
+    scales: [f32; 2],
 }
 
 struct Part {
@@ -29,7 +29,7 @@ struct Part {
 struct MoldText {
     place: usize,
     paragraph: Paragraph,
-    written: [f32; 3],
+    written: WrittenSizes,
 }
 
 impl Mold {
@@ -73,7 +73,7 @@ impl Host {
             parts,
             texts,
             rare,
-            text_scale: current_text_scale(),
+            scales: [current_text_scale(), current_display_scale()],
         })
     }
 
@@ -100,14 +100,13 @@ impl Host {
     }
 
     fn rescale_mold(&mut self, mold: &mut Mold) {
-        let scale = current_text_scale();
-        let Some(system) = (self.labels.system.as_mut()).filter(|_| mold.text_scale != scale)
-        else {
+        let scales = [current_text_scale(), current_display_scale()];
+        let Some(system) = (self.labels.system.as_mut()).filter(|_| mold.scales != scales) else {
             return;
         };
-        mold.text_scale = scale;
+        mold.scales = scales;
         for text in &mut mold.texts {
-            let style = scaled(text.paragraph.style(), text.written, scale);
+            let style = text.written.scaled(text.paragraph.style(), scales[0]);
             system.restyle(&mut text.paragraph, style);
         }
     }

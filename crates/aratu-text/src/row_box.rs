@@ -1,0 +1,92 @@
+//! How tall the rows of a text are, and where its letters stand in them.
+
+use crate::lines::Lines;
+use crate::paragraph::Content;
+use crate::style::TextStyle;
+use crate::typesetter::Typesetter;
+
+// A height in whole pixels, turned into points and back, may be a little over what it was.
+const LESS_ROUNDING_ERROR: f32 = 1.0 - 1.0 / 1_048_576.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Reach {
+    pub ascent: f32,
+    pub descent: f32,
+}
+
+impl Reach {
+    pub(crate) const EM_BOX: Self = Self {
+        ascent: 1.0,
+        descent: 0.0,
+    };
+
+    pub(crate) fn max(self, other: Self) -> Self {
+        Self {
+            ascent: self.ascent.max(other.ascent),
+            descent: self.descent.max(other.descent),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct RowBox {
+    pub height: f32,
+    pub baseline: f32,
+}
+
+impl RowBox {
+    fn new(reach: Reach, style: &TextStyle) -> Self {
+        let [ascent, descent] = [reach.ascent, reach.descent].map(|side| side * style.size);
+        let height = style.line_height.unwrap_or(ascent + descent);
+        Self::around([ascent, descent], height)
+    }
+
+    fn in_whole_pixels(reach: Reach, style: &TextStyle, scale: f32) -> Self {
+        let sides = [reach.ascent, reach.descent].map(|side| side * style.size);
+        let pixels = style.line_height.map_or_else(
+            || sides.map(|side| (side * scale).round()).iter().sum(),
+            |height| (height * scale * LESS_ROUNDING_ERROR).ceil(),
+        );
+        Self::around(sides, pixels / scale)
+    }
+
+    fn around([ascent, descent]: [f32; 2], height: f32) -> Self {
+        Self {
+            height,
+            baseline: (height - ascent - descent) / 2.0 + ascent,
+        }
+    }
+}
+
+impl Typesetter {
+    fn row_box_of(&self, reach: Reach, style: &TextStyle) -> RowBox {
+        if self.fonts.platform.has_whole_pixel_rows {
+            RowBox::in_whole_pixels(reach, style, self.scale)
+        } else {
+            RowBox::new(reach, style)
+        }
+    }
+
+    pub(crate) fn row_box(&self, content: &Content, lines: &Lines) -> RowBox {
+        if content.icon.is_some() {
+            let line_height = None;
+            let style = TextStyle {
+                line_height,
+                ..content.style
+            };
+            return self.row_box_of(Reach::EM_BOX, &style);
+        }
+        let reach_of = |style: u16| self.styles[usize::from(style)].reach;
+        let runs = content.style_runs.iter().map(|run| reach_of(run.style));
+        let mut reach = runs.fold(reach_of(content.font_style), Reach::max);
+        if self.fonts.platform.has_whole_pixel_rows {
+            reach = reach.max(lines.reach_of_fallbacks());
+        }
+        self.row_box_of(reach, &content.style)
+    }
+
+    pub(crate) fn row_height(&mut self, style: TextStyle) -> f32 {
+        let own = usize::from(self.font_style(style));
+        self.row_box_of(self.styles[own].reach, &style).height
+    }
+}

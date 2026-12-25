@@ -8,6 +8,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::wrap::LimitRange;
 use super::{LevelRun, Line, Lines, MAX_WORD_BYTES, Word};
 use crate::breaks::{self, Segment};
+use crate::row_box::Reach;
 use crate::words::Shaper;
 
 const SPACES_PER_TAB: f32 = 8.0;
@@ -77,6 +78,7 @@ impl Lines {
 
     fn add_line(&mut self, bytes: Range<usize>, one_way: bool, shaper: &mut Shaper) {
         let line = &shaper.text[bytes.clone()];
+        shaper.reach_of_fallbacks = Reach::default();
         let one_way = one_way || is_left_to_right(line);
         let bidi = (!one_way).then(|| BidiInfo::new(line, None));
         let levels = bidi.as_ref().map(|bidi| bidi.levels.as_slice());
@@ -129,6 +131,7 @@ impl Lines {
             unbroken_width,
             widest_word,
             valid_limits: LimitRange::default(),
+            reach_of_fallbacks: shaper.reach_of_fallbacks,
             rtl: base.unwrap_or(false),
         });
     }

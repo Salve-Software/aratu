@@ -6,6 +6,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::fonts::{FontRequest, Fonts};
 use crate::lines::shaped_row::ShapedRow;
 use crate::paragraph::Content;
+use crate::row_box::Reach;
 use crate::style::{FontStyle, TextStyle};
 use crate::words::{Shaper, StyleRun, WordCache};
 
@@ -14,6 +15,7 @@ pub(crate) struct Typesetter {
     pub(crate) fonts: Fonts,
     pub(crate) styles: Vec<FontStyle>,
     pub(crate) words: WordCache,
+    pub(crate) scale: f32,
     row: ShapedRow,
 }
 
@@ -24,6 +26,7 @@ impl Typesetter {
             fonts: Fonts::new(),
             styles: Vec::new(),
             words: WordCache::default(),
+            scale: 1.0,
             row: ShapedRow::default(),
         }
     }
@@ -61,7 +64,7 @@ impl Typesetter {
         self.styles[usize::from(content.font_style)].fonts[0]
     }
 
-    fn font_style(&mut self, style: TextStyle) -> u16 {
+    pub(crate) fn font_style(&mut self, style: TextStyle) -> u16 {
         let family = style.family.or(self.family);
         let style = TextStyle { family, ..style };
         let request = FontRequest {
@@ -81,7 +84,8 @@ impl Typesetter {
             let mut fonts: Vec<u16> = own.into_iter().collect();
             fonts.push(self.fonts.interface_font(request));
             fonts.extend(self.fonts.known_fallbacks(request));
-            self.styles.push(FontStyle::new(style, request, fonts));
+            let reach = self.fonts.instance(fonts[0]).reach;
+            (self.styles).push(FontStyle::new(style, request, fonts, reach));
             self.styles.len() - 1
         });
         assert!(index < 1 << 15, "fewer than 32,768 font styles");
@@ -129,6 +133,7 @@ impl Typesetter {
             letter_spacing: content.style.letter_spacing_ems(),
             space: None,
             misses_glyphs: false,
+            reach_of_fallbacks: Reach::default(),
         };
         (shaper, &mut self.row)
     }

@@ -37,7 +37,7 @@ fn texts_are_read_in_order_where_they_are() {
         .fill()
         .padding(10.0)
         .gap(4.0)
-        .child(text("Title").font_size(20.0))
+        .child(text("Title").font_size(20.0).line_height(25.0))
         .child(text("Body"));
     mount(&mut scene, root, 300.0, 400.0, 1.0);
 

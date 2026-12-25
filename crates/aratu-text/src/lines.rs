@@ -12,6 +12,7 @@ use std::ops::Range;
 
 use smallvec::SmallVec;
 
+use crate::row_box::Reach;
 use wrap::{LimitRange, Measurement};
 
 const BLANK: u32 = 1 << 31;
@@ -86,6 +87,7 @@ struct Line {
     unbroken_width: f32,
     widest_word: f32,
     valid_limits: LimitRange,
+    reach_of_fallbacks: Reach,
     rtl: bool,
 }
 
@@ -112,10 +114,6 @@ pub(crate) type Rows = SmallVec<[Row; 1]>;
 impl Row {
     fn bytes(&self) -> Range<usize> {
         self.start as usize..self.end as usize
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.start == self.end
     }
 }
 
@@ -188,6 +186,11 @@ impl Lines {
 
     pub(crate) fn width(&self) -> f32 {
         wrap::widest(&self.rows)
+    }
+
+    pub(crate) fn reach_of_fallbacks(&self) -> Reach {
+        let of_lines = self.lines.iter().map(|line| line.reach_of_fallbacks);
+        of_lines.fold(Reach::default(), Reach::max)
     }
 
     pub(crate) fn rows(&self) -> usize {

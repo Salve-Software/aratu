@@ -22,6 +22,7 @@ pub const PLATFORM: Platform = Platform {
     installed_fonts: None,
     line_breaks: Some(line_breaks),
     word_breaks: Some(word_breaks),
+    has_whole_pixel_rows: true,
 };
 
 fn find_design(

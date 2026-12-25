@@ -23,6 +23,7 @@ sys-locale = "0.3.2"
 
 [target.'cfg(target_os = "android")'.dev-dependencies]
 aratu-net = { workspace = true, features = ["conformance"] }
+aratu-text.workspace = true
 
 # An app, which `test.sh` builds and runs.
 [[example]]
