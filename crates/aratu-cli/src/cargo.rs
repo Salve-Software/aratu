@@ -82,6 +82,9 @@ impl Toolchain {
         for setting in self.settings_for_symbols() {
             command.args(["--config", &format!("profile.{profile}.{setting}")]);
         }
+        let sources = [&sources_of_the_standard_library()?];
+        let folders = project.folders_of_packages.iter().chain(sources);
+        command.args(["--config", &flags_that_leave_out(folders)]);
         if project.dependencies.contains(sqlite::PACKAGE) {
             command.args(["--config", &sqlite::optimize_for_size(profile)]);
         }
@@ -206,6 +209,19 @@ impl Output {
     }
 }
 
+fn sources_of_the_standard_library() -> Result<PathBuf> {
+    let mut command = Command::new("rustc");
+    let sysroot = command::run(command.args(["--print", "sysroot"]))?;
+    Ok(Path::new(sysroot.trim()).join("lib/rustlib/src/rust"))
+}
+
+// An app has the paths of its sources, for its panics. They would tell the name of who built it.
+fn flags_that_leave_out<'a>(folders: impl Iterator<Item = &'a PathBuf>) -> String {
+    let flags = folders.map(|folder| format!("--remap-path-prefix={}=", folder.display()));
+    let flags: Vec<String> = flags.collect();
+    format!("target.'cfg(all())'.rustflags={flags:?}")
+}
+
 fn without_colors(text: &str) -> String {
     let mut parts = text.split('\x1b');
     let first = parts.next().unwrap_or_default().to_owned();
@@ -227,6 +243,18 @@ fn is_dynamic_library(file: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paths_of_sources_start_at_their_packages() {
+        let folders = ["/home/ana/.cargo/registry/src/index-1", "/home/ana/tide"];
+        let folders = folders.map(PathBuf::from);
+        let flags = flags_that_leave_out(folders.iter());
+        assert_eq!(
+            flags,
+            "target.'cfg(all())'.rustflags=[\"--remap-path-prefix=/home/ana/.cargo/registry/src/index-1=\", \
+             \"--remap-path-prefix=/home/ana/tide=\"]"
+        );
+    }
 
     #[test]
     fn an_error_is_told_to_the_app_without_the_colors_of_the_terminal() {

@@ -84,6 +84,7 @@ pub(crate) struct Project {
     pub(crate) target_directory: PathBuf,
     pub(crate) dependencies: BTreeSet<String>,
     pub(crate) sources: Vec<PathBuf>,
+    pub(crate) folders_of_packages: BTreeSet<PathBuf>,
     pub(crate) java: Vec<PathBuf>,
     pub(crate) resources: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
@@ -110,6 +111,7 @@ impl Project {
             target_directory: metadata.target_directory.clone().into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
+            folders_of_packages: BTreeSet::new(),
             java: Vec::new(),
             resources: Vec::new(),
             permissions: BTreeSet::new(),
@@ -129,6 +131,8 @@ impl Project {
         let directory = directory_of(package);
         let settings = settings_of(package)?;
         self.dependencies.insert(package.name.to_string());
+        self.folders_of_packages
+            .extend(directory.parent().map(Into::into));
         self.permissions.extend(settings.android.permissions);
         self.ios_info.extend(settings.ios.info);
         let java = settings.android.java.map(|java| directory.join(java));
@@ -326,6 +330,7 @@ pub(crate) mod tests {
             target_directory: "target".into(),
             dependencies: BTreeSet::new(),
             sources: Vec::new(),
+            folders_of_packages: BTreeSet::new(),
             java: Vec::new(),
             resources: Vec::new(),
             permissions: BTreeSet::new(),
