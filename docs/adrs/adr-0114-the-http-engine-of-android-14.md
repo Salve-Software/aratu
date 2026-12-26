@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-26
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -24,7 +24,8 @@ takes 6.5 MB, read a body of 32 MB in 32 ms, where one of Aratu took 113.
 an app.
 
 **The engine starts with the first request**, on a thread of its own. An app that never sends one
-pays nothing.
+pays nothing. One that has sent some in an earlier run starts it right after its first frame is
+shown (version 1.1): it is likely to send others. The folder of the cache tells.
 
 **One contract for both.** The cases of `aratu_net::conformance` run twice on the emulator, with
 each client, so that the older one is still tested on a phone that no longer needs it.
@@ -48,7 +49,11 @@ is used.
 - **The engine in the package of the app**, as a library. Android 11 to 13 would have it too,
   for 6.5 MB in each app.
 - **To start the engine with the app**, so that the first request does not wait for it. Every app
-  would pay its memory, also one that never asks for anything.
+  would pay its memory, also one that never asks for anything. In one that has asked before, it
+  takes processors from the first frame: `examples/mail` started in 95, 99 and 110 ms without, and
+  in 107, 109 and 154 with it, the medians of 8 starts in three rounds.
+- **To send a request of our own ahead**, to a port that the engine refuses by itself. The next one
+  is as fast without it, once the engine is there.
 - **The older client for the first request**, and the engine once it is there. Each has a cache of
   its own, and an app would see two behaviors.
 - **A buffer of one size.** With 64 KB a body of 32 MB takes 24 ms, and with 256 it takes 15; but
@@ -70,8 +75,13 @@ otherwise. Medians, except for the first request:
 | Memory after one and after ten | 13.9 and 15.1 MB | 17.6 and 17.6 MB |
 | Memory after the files of the CDN | 19.5 to 21.7 MB | 20.6 to 20.9 MB |
 
-- **The first request waits 15 to 30 ms more**, once in each run of an app. Without the cache or
-  without QUIC it is the same.
+- **The first request of a run waits for the engine**, which works for about 28 ms before its first
+  answer. Without the cache or without QUIC it is the same. In an app with a screen, one sent 0.4 s
+  after it opened was answered in 10.7 ms, in 32.7 before version 1.1, and in 10.2 by the older
+  client: medians of 9 and 10 starts in turns, on a busy Mac. One sent while the app opens still
+  waits, for 54 ms and not 15. From a public server that is 734 and 723 ms.
+- An app that has sent requests once has the memory of the engine in each run, also when it sends
+  none.
 - **An app with few and small requests has 2.5 MB more.** One that asks a server over HTTPS for
   several things has no more than before, for then the older client has a thread and a connection
   for each.

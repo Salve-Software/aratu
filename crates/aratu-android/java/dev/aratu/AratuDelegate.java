@@ -255,6 +255,7 @@ public final class AratuDelegate {
 
     void windowDrawn() {
         asyncHandler.post(surface::reportDrawn);
+        HttpClient.prepare(activity.getApplicationContext());
     }
 
     void startEditing(String text, int anchor, int cursor, int inputType, boolean editable) {

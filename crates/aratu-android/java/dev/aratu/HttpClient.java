@@ -5,17 +5,32 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Sends HTTP requests for native code, and tells it what arrives. */
 final class HttpClient {
     private static final Map<Long, HttpTask> TASKS = new ConcurrentHashMap<>();
+    private static final AtomicBoolean IS_PREPARED = new AtomicBoolean();
     // The engine ends an app that may not read the state of the network.
-    private static Boolean hasEngine;
+    private static volatile Boolean hasEngine;
 
     private HttpClient() {}
+
+    // The engine takes long to start, and an app that has used it is likely to use it again.
+    static void prepare(Context app) {
+        if (!IS_PREPARED.getAndSet(true)
+                && new File(app.getCacheDir(), EngineTask.STORAGE).isDirectory()) {
+            new Thread(() -> {
+                if (hasEngine(app)) {
+                    EngineTask.engine(app);
+                }
+            }, "aratu-http").start();
+        }
+    }
 
     static void send(Context context, long id, String method, String url, String[] headers,
             byte[] body, int timeoutMillis, boolean avoidsEngine) {

@@ -28,6 +28,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 /** A request with the {@link HttpEngine} of the system, which calls it on a thread of its own. */
 @TargetApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
+    static final String STORAGE = "http-engine";
     private static final long CACHE_BYTES = 64L << 20;
     private static final int FIRST_BUFFER = 16 << 10;
     private static final int LARGEST_BUFFER = 256 << 10;
@@ -58,9 +59,9 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
         this.request = request;
     }
 
-    private static synchronized HttpEngine engine(Context context) {
+    static synchronized HttpEngine engine(Context context) {
         if (engine == null) {
-            File storage = new File(context.getCacheDir(), "http-engine");
+            File storage = new File(context.getCacheDir(), STORAGE);
             boolean hasStorage = storage.isDirectory() || storage.mkdirs();
             HttpEngine.Builder builder = new HttpEngine.Builder(context)
                     .setEnableBrotli(true)
