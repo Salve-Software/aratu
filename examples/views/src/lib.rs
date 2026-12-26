@@ -13,9 +13,9 @@ mod platform;
 
 use std::iter;
 
-use aratu::components::{Theme, body, caption, card, heading, nav_bar};
+use aratu::components::{Theme, body, caption, card, heading, page};
 use aratu::web::Page;
-use aratu::{Config, Element, Error, Insets, column, native, safe_area, scroll, signal};
+use aratu::{Config, Element, Error, native, signal};
 use support::Arguments;
 
 const LINES_OF_LONG_PAGE: usize = 60;
@@ -33,26 +33,14 @@ pub fn run(arguments: Arguments) -> Result<(), Error> {
 }
 
 fn app() -> Element {
-    let content = column()
-        .shrink(0.0)
-        .gap(16.0)
+    page("Views")
         .child(volume())
         .child(greeting())
-        .child(page("A page that fits", &paragraphs(1)))
-        .child(page("A longer page", &paragraphs(LINES_OF_LONG_PAGE)))
+        .child(web_page("A page that fits", &paragraphs(1)))
+        .child(web_page("A longer page", &paragraphs(LINES_OF_LONG_PAGE)))
         .child(output())
         .children((1..=ROWS).map(|row| body(format!("Row {row}")).height(40.0)))
-        .padding_edges(|| {
-            let sides = Insets {
-                top: 0.0,
-                ..safe_area()
-            };
-            sides + Insets::all(16.0)
-        });
-    column()
-        .fill()
-        .child(nav_bar("Views"))
-        .child(scroll().flex(1.0).child(content))
+        .into()
 }
 
 fn volume() -> Element {
@@ -73,7 +61,7 @@ fn greeting() -> Element {
         .child(caption(move || format!("Tapped {} times", taps.get())))
 }
 
-fn page(title: &'static str, html: &str) -> Element {
+fn web_page(title: &'static str, html: &str) -> Element {
     let page = Page::new();
     page.load_html(html);
     card()

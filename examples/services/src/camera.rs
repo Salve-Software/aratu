@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use aratu::camera::{Camera, Facing, open_camera, permission, request_permission};
-use aratu::components::{ButtonKind, button, list_row, nav_bar};
+use aratu::components::{ButtonKind, button, list_row, page};
 use aratu::{
     Element, Fit, Rgba, Signal, Stack, column, image, row, show, signal, spawn, system_bars,
 };
@@ -46,7 +46,7 @@ pub(crate) fn section_with(message: Message, screens: Stack<Screen>) -> Element 
         .child(taken)
 }
 
-pub(crate) fn viewfinder(message: Message, screens: Stack<Screen>) -> Element {
+pub(crate) fn viewfinder(message: Message) -> Element {
     let camera = Camera::new(Facing::Back);
     let is_taking = signal(false);
     let taken: Signal<Option<PathBuf>> = signal(None);
@@ -83,14 +83,10 @@ pub(crate) fn viewfinder(message: Message, screens: Stack<Screen>) -> Element {
         .child(row().size(56.0, 56.0).child(last))
         .child(button("Take a photo").busy(is_taking).on_tap(take))
         .child(button("Flip").kind(ButtonKind::Secondary).on_tap(flip));
-    let bar = nav_bar("Viewfinder").on_back(move || {
-        screens.pop();
-    });
-    column()
-        .fill()
+    let content = column()
         .background(Rgba::BLACK)
-        .child(bar)
         .child(camera.element().flex(1.0))
         .child(controls)
-        .child(column().height(|| system_bars().bottom))
+        .child(column().height(|| system_bars().bottom));
+    page("Viewfinder").filled_by(content).into()
 }

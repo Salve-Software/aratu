@@ -35,7 +35,7 @@ fn app() -> Element {
     let screens = Stack::saved("screens", Screen::Overview);
     stack(screens, move |screen| match screen {
         Screen::Overview => overview::screen(screens),
-        Screen::Editor(id) => editor::screen(screens, id),
+        Screen::Editor(id) => editor::screen(id),
     })
 }
 

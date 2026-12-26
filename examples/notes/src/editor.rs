@@ -2,17 +2,13 @@
 
 use std::rc::Rc;
 
-use aratu::components::{nav_bar, theme};
-use aratu::{
-    Element, Insets, Stack, column, effect, on_cleanup, safe_area, scroll, signal, text_area,
-    text_input,
-};
+use aratu::components::{page, theme};
+use aratu::{Element, effect, go_back, on_cleanup, signal, text_area, text_input};
 
-use crate::Screen;
 use crate::overview::DELETE;
 use crate::store::{Note, Notes};
 
-pub(crate) fn screen(screens: Stack<Screen>, id: i64) -> Element {
+pub(crate) fn screen(id: i64) -> Element {
     let store = Notes::of_app();
     let saved = store
         .find(id)
@@ -40,23 +36,11 @@ pub(crate) fn screen(screens: Stack<Screen>, id: i64) -> Element {
     let delete = move || {
         is_deleted.set(true);
         store.delete(id);
-        screens.pop();
+        go_back();
     };
-    let bar = nav_bar("Note")
-        .on_back(move || {
-            screens.pop();
-        })
-        .action(DELETE, "Delete note", delete);
-    let fields = column()
-        .shrink(0.0)
+    page("Note")
+        .action(DELETE, "Delete note", delete)
         .gap(12.0)
-        .padding_edges(|| {
-            Insets::all(20.0)
-                + Insets {
-                    top: 0.0,
-                    ..safe_area()
-                }
-        })
         .child(
             text_input(title)
                 .placeholder("Title")
@@ -71,10 +55,6 @@ pub(crate) fn screen(screens: Stack<Screen>, id: i64) -> Element {
                 .font_size(17.0)
                 .line_height(26.0)
                 .color(theme::text),
-        );
-    column()
-        .fill()
-        .background(theme::background)
-        .child(bar)
-        .child(scroll().flex(1.0).child(fields))
+        )
+        .into()
 }

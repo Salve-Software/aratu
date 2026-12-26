@@ -9,11 +9,8 @@ mod system;
 #[cfg(test)]
 mod tests;
 
-use aratu::components::{Theme, card, heading, nav_bar, separator, toast};
-use aratu::{
-    Config, Element, Error, Insets, Signal, Stack, column, on_link, safe_area, scroll, signal,
-    stack,
-};
+use aratu::components::{Theme, card, heading, page, separator, toast};
+use aratu::{Config, Element, Error, Signal, Stack, column, on_link, signal, stack};
 use support::Arguments;
 
 /// Runs the example with the options of a command line.
@@ -41,29 +38,19 @@ fn app() -> Element {
     let screens = Stack::new(Screen::Overview);
     let screen = stack(screens, move |screen| match screen {
         Screen::Overview => overview(message, screens),
-        Screen::Viewfinder => camera::viewfinder(message, screens),
+        Screen::Viewfinder => camera::viewfinder(message),
     });
     column().fill().child(screen).child(toast(message))
 }
 
 fn overview(message: Message, screens: Stack<Screen>) -> Element {
-    let sections = column()
+    page("Services")
         .gap(24.0)
         .child(notifications::section_with(message))
         .child(camera::section_with(message, screens))
         .child(account::section_with(message))
-        .children(system::sections(message));
-    let content = sections.shrink(0.0).padding_edges(|| {
-        let sides = Insets {
-            top: 0.0,
-            ..safe_area()
-        };
-        sides + Insets::all(16.0)
-    });
-    column()
-        .fill()
-        .child(nav_bar("Services"))
-        .child(scroll().flex(1.0).child(content))
+        .children(system::sections(message))
+        .into()
 }
 
 fn section(title: &'static str, rows: impl IntoIterator<Item = Element>) -> Element {

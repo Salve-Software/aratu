@@ -142,7 +142,7 @@ fn header(tasks: Tasks) -> Element {
         .background(light_dark(Rgba::hex(0xf1f5f9), Rgba::hex(0x1e293b)));
     column()
         .gap(12.0)
-        .padding_edges(|| Insets::all(16.0) + Insets::top(safe_area().top))
+        .padding(16.0)
         .child(row().align(Align::Baseline).child(title).child(remaining))
         .child(field)
 }
@@ -160,6 +160,10 @@ fn screen(tasks: Tasks) -> Element {
     .padding_edges(|| Insets::bottom(safe_area().bottom));
     column()
         .fill()
+        .padding_edges(|| Insets {
+            bottom: 0.0,
+            ..safe_area()
+        })
         .child(header(tasks))
         .child(separator())
         .child(rows)
