@@ -1,9 +1,13 @@
+use std::time::Duration;
+
 use aratu_scene::{QuadKind, QuadStyle, Radii, Rect, Rgba, Scene};
 use aratu_shell::{Appearance, Pointer};
 
 use super::in_window;
 use crate::host::{flush, gestures};
-use crate::{Element, Headless, Signal, column, list, mount, row, signal, text, variable_list};
+use crate::{
+    Element, Headless, Signal, column, list, mount, row, signal, sleep, spawn, text, variable_list,
+};
 
 const ROW: f32 = 40.0;
 const PAPER: Rgba = Rgba::rgb(250, 250, 240);
@@ -247,6 +251,30 @@ fn a_row_that_lifts_in_the_dark_is_lighter_than_the_others() {
         app.lift();
         app.settle();
     }
+}
+
+#[test]
+fn a_task_that_a_move_starts_goes_on_after_the_next_one() {
+    let told = signal(0);
+    let mut app = Headless::new(300.0, 240.0, 1.0, move || {
+        let items = signal(vec![0, 1, 2, 3, 4]);
+        let tell = move |from, to| {
+            items.update(|items| {
+                let item = items.remove(from);
+                items.insert(to, item);
+            });
+            spawn(async move {
+                sleep(Duration::from_millis(10)).await;
+                told.set(told.get() + 1);
+            });
+        };
+        let keys = move |index: usize| items.with(|items| items[index]);
+        let rows = list(5, 40.0, |_| row()).keys(keys);
+        rows.reorderable(tell)
+    });
+    app.drag_held([150.0, 20.0], [150.0, 60.0], 0.4);
+    app.advance(1.0);
+    assert_eq!(told.get(), 1);
 }
 
 #[test]

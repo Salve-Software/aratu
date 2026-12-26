@@ -4,7 +4,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
-use aratu_reactive::{Signal, context, effect, memo, on_cleanup, provide, signal, untrack};
+use aratu_reactive::{
+    Signal, context, effect, memo, on_cleanup, provide, signal, unowned, untrack,
+};
 use aratu_scene::{Rect, Rgba};
 use aratu_shell::{Appearance, Haptic, haptic};
 
@@ -227,7 +229,7 @@ impl Reorder {
         let from = lifted.index.get_untracked();
         let to = index_for_row(self.list, from, self.top.get_untracked());
         if to != from {
-            (self.on_move)(from, to);
+            unowned(|| (self.on_move)(from, to));
         }
     }
 
