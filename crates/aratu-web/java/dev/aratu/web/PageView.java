@@ -24,7 +24,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
-import dev.aratu.AratuActivity;
+import dev.aratu.AratuDelegate;
 
 import java.util.List;
 import java.util.Locale;
@@ -115,8 +115,7 @@ final class PageView extends FrameLayout {
 
     private void chooseFiles(
             WebChromeClient.FileChooserParams parameters, ValueCallback<Uri[]> onChosen) {
-        AratuActivity activity = (AratuActivity) getContext();
-        activity.startForResult(parameters.createIntent(), files -> {
+        AratuDelegate.of(getContext()).startForResult(parameters.createIntent(), files -> {
             int result = files == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK;
             onChosen.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, files));
         });

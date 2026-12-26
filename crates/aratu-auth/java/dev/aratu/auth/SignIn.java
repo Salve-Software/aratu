@@ -1,12 +1,13 @@
 package dev.aratu.auth;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 
-import dev.aratu.AratuActivity;
+import dev.aratu.AratuDelegate;
 
 import java.util.function.Consumer;
 
@@ -20,24 +21,25 @@ final class SignIn {
     private static final String REDIRECT_SCHEME = "androidx.browser.auth.extra.REDIRECT_SCHEME";
     private static final long WAIT_FOR_LINK_MILLIS = 500;
 
-    private final AratuActivity activity;
+    private final AratuDelegate app;
     private final Consumer<String> onDone;
     private boolean isDone;
 
-    private SignIn(AratuActivity activity, Consumer<String> onDone) {
-        this.activity = activity;
+    private SignIn(AratuDelegate app, Consumer<String> onDone) {
+        this.app = app;
         this.onDone = onDone;
     }
 
-    static void start(AratuActivity activity, String url, String scheme, Consumer<String> onDone) {
-        SignIn signIn = new SignIn(activity, onDone);
-        activity.interceptLinks(scheme, signIn::finish);
+    static void start(Activity activity, String url, String scheme, Consumer<String> onDone) {
+        AratuDelegate app = AratuDelegate.of(activity);
+        SignIn signIn = new SignIn(app, onDone);
+        app.interceptLinks(scheme, signIn::finish);
         Bundle extras = new Bundle();
         extras.putBinder(CUSTOM_TAB, null);
         extras.putBoolean(AUTH_TAB, true);
         extras.putString(REDIRECT_SCHEME, scheme);
         Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url)).putExtras(extras);
-        activity.startForResult(intent, signIn::returned);
+        app.startForResult(intent, signIn::returned);
     }
 
     private void returned(Intent result) {
@@ -52,7 +54,7 @@ final class SignIn {
     private void finish(String link) {
         if (!isDone) {
             isDone = true;
-            activity.interceptLinks(null, null);
+            app.interceptLinks(null, null);
             onDone.accept(link);
         }
     }

@@ -8,8 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 
-import dev.aratu.AratuActivity;
-
 /** Shows notifications, now or with an alarm. */
 final class Notifications {
     private static final String CHANNEL = "default";
@@ -53,7 +51,11 @@ final class Notifications {
     }
 
     private static PendingIntent openApp(Context context, Reminder reminder) {
-        Intent intent = new Intent(context, AratuActivity.class);
+        Intent intent = context.getPackageManager()
+                .getLaunchIntentForPackage(context.getPackageName());
+        if (intent == null) {
+            return null;
+        }
         if (reminder.link != null) {
             intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(reminder.link));
         }

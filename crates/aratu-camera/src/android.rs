@@ -54,7 +54,7 @@ pub(crate) fn native_view(
     (facing, is_torch_on): (Facing, bool),
 ) -> NativeView {
     let view = NativeView::new(move |env, activity| {
-        let signature = jni_sig!("(Ldev/aratu/AratuActivity;Z)V");
+        let signature = jni_sig!("(Landroid/app/Activity;Z)V");
         let arguments = [
             JValue::Object(activity),
             JValue::Bool(facing == Facing::Front),
@@ -86,7 +86,7 @@ pub(crate) fn open_camera(sender: ReplySender<Option<PathBuf>>) {
     run_on_main_thread(move |env, activity| {
         let on_taken = send_path(env, sender)?;
         let class = env.find_class(SYSTEM_CAMERA)?;
-        let signature = jni_sig!("(Ldev/aratu/AratuActivity;Ljava/util/function/Consumer;)V");
+        let signature = jni_sig!("(Landroid/app/Activity;Ljava/util/function/Consumer;)V");
         let arguments = [JValue::Object(activity), JValue::Object(&on_taken)];
         env.call_static_method(class, jni_str!("takePhoto"), signature, &arguments)?;
         Ok(())

@@ -117,7 +117,7 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
             Ok(())
         })?;
         let picker = env.find_class(PHOTO_PICKER)?;
-        let signature = jni_sig!("(Ldev/aratu/AratuActivity;ILjava/util/function/Consumer;)V");
+        let signature = jni_sig!("(Landroid/app/Activity;ILjava/util/function/Consumer;)V");
         let arguments = [
             JValue::Object(activity),
             JValue::Int(i32::try_from(limit).unwrap_or(i32::MAX)),

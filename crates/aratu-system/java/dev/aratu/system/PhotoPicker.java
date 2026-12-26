@@ -11,7 +11,7 @@ import android.provider.MediaStore;
 import android.util.Log;
 import android.webkit.MimeTypeMap;
 
-import dev.aratu.AratuActivity;
+import dev.aratu.AratuDelegate;
 
 import java.io.File;
 import java.io.IOException;
@@ -27,8 +27,8 @@ final class PhotoPicker {
 
     private PhotoPicker() {}
 
-    static void pick(AratuActivity activity, int limit, Consumer<String[]> onPicked) {
-        activity.startForResult(intentFor(limit), result -> {
+    static void pick(Activity activity, int limit, Consumer<String[]> onPicked) {
+        AratuDelegate.of(activity).startForResult(intentFor(limit), result -> {
             List<Uri> photos = photosOf(result, limit);
             Runnable copy = () -> onPicked.accept(copyAll(activity, photos));
             new Thread(copy, "aratu-photos").start();

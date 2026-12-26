@@ -5,8 +5,6 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.SurfaceHolder;
 
-import java.util.function.Consumer;
-
 /** The activity of an app that needs no other: it passes its calls on to an {@link AratuDelegate}. */
 public final class AratuActivity extends NativeActivity {
     private AratuDelegate delegate;
@@ -41,21 +39,6 @@ public final class AratuActivity extends NativeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         delegate.onNewIntent(intent);
-    }
-
-    /** Gives the links with this scheme to the consumer instead of the app, until it is null. */
-    public void interceptLinks(String scheme, Consumer<String> onLink) {
-        delegate.interceptLinks(scheme, onLink);
-    }
-
-    /** Starts an activity. The result is null if it was cancelled. */
-    public void startForResult(Intent intent, Consumer<Intent> onResult) {
-        delegate.startForResult(intent, onResult);
-    }
-
-    /** Asks for the permissions that are missing, and tells whether all of them are given. */
-    public void requestPermissions(String[] names, Consumer<Boolean> onAnswer) {
-        delegate.requestPermissions(names, onAnswer);
     }
 
     @Override

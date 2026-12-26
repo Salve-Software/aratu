@@ -29,7 +29,7 @@ fn start(url: String, scheme: String, sender: ReplySender<Option<String>>) {
             class,
             jni_str!("start"),
             jni_sig!(
-                "(Ldev/aratu/AratuActivity;Ljava/lang/String;Ljava/lang/String;\
+                "(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;\
                  Ljava/util/function/Consumer;)V"
             ),
             &[

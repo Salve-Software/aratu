@@ -1,5 +1,6 @@
 package dev.aratu.camera;
 
+import android.app.Activity;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -7,20 +8,18 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.widget.FrameLayout;
 
-import dev.aratu.AratuActivity;
-
 import java.util.function.Consumer;
 
 /** The live preview of a camera, which is open while the view is on the screen. */
 final class CameraView extends FrameLayout implements SurfaceHolder.Callback {
-    private final AratuActivity activity;
+    private final Activity activity;
     private final SurfaceView preview;
     private CameraSession session;
     private boolean isFront;
     private boolean isTorchOn;
     private Surface surface;
 
-    CameraView(AratuActivity activity, boolean isFront) {
+    CameraView(Activity activity, boolean isFront) {
         super(activity);
         this.activity = activity;
         this.isFront = isFront;
