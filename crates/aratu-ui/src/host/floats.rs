@@ -20,12 +20,21 @@ enum Place {
     Pane(usize),
 }
 
+// How far all in a float reached when it was last piled.
+#[derive(Clone, Copy, PartialEq)]
+enum Extent {
+    Unknown,
+    Anywhere,
+    Within(Option<Rect>),
+}
+
 #[derive(Clone, Copy)]
 struct Float {
     overlay: usize,
     place: Place,
     paints: Paints,
     moves: bool,
+    extent: Extent,
     rank: usize,
     listed_at: usize,
 }
@@ -34,6 +43,7 @@ struct Float {
 pub(super) struct Floats {
     by_node: FxHashMap<usize, Float>,
     by_overlay: FxHashMap<usize, Vec<usize>>,
+    placed: Vec<usize>,
     changed: Vec<usize>,
 }
 
@@ -65,6 +75,14 @@ impl Floats {
     pub(super) fn note_change(&mut self, node: usize) {
         if let Some(float) = self.by_node.get(&node) {
             self.note_change_in(float.overlay);
+        }
+    }
+
+    // One that moves may be over or under any other already.
+    pub(super) fn note_placed(&mut self, node: usize) {
+        let float = self.by_node.get(&node);
+        if float.is_some_and(|float| float.extent != Extent::Anywhere) {
+            self.placed.push(node);
         }
     }
 
@@ -134,6 +152,7 @@ impl Host {
             place: shared.map_or(Place::Pane(pane), Place::Layer),
             paints: content.paints,
             moves: content.moves && shared.is_none(),
+            extent: Extent::Unknown,
             rank: usize::MAX,
             listed_at: 0,
         };
@@ -143,10 +162,20 @@ impl Host {
     }
 
     pub(super) fn pile_floats(&mut self, scene: &mut Scene) {
+        let mut placed = std::mem::take(&mut self.floats.placed);
+        for node in placed.drain(..) {
+            let among_others = self.outward_to_others(node);
+            if let Some(node) = among_others.filter(|node| self.reaches_elsewhere(*node)) {
+                self.floats.note_change(node);
+            }
+        }
+        self.floats.placed = placed;
         let mut changed = std::mem::take(&mut self.floats.changed);
         let mut at = 0;
         while let Some(overlay) = changed.get(at) {
-            changed.extend(self.overlay_that_holds(*overlay));
+            let holder = self.float_that_holds(*overlay);
+            let holder = holder.filter(|holder| self.reaches_elsewhere(*holder));
+            changed.extend(holder.map(|holder| self.floats.by_node[&holder].overlay));
             at += 1;
         }
         changed.sort_unstable();
@@ -159,12 +188,34 @@ impl Host {
         self.floats.changed = changed;
     }
 
-    fn overlay_that_holds(&self, inner: usize) -> Option<usize> {
+    fn reaches_elsewhere(&self, node: usize) -> bool {
+        let float = self.floats.by_node.get(&node);
+        float.is_some_and(|float| match float.extent {
+            Extent::Unknown => true,
+            Extent::Anywhere => false,
+            Extent::Within(area) => self.extent_of_all_in(node, &mut Vec::new()) != area,
+        })
+    }
+
+    // One that is alone in its overlay covers nothing there, but the one that holds it may reach
+    // further with it.
+    fn outward_to_others(&self, node: usize) -> Option<usize> {
+        let mut at = node;
+        loop {
+            let overlay = self.floats.by_node.get(&at)?.overlay;
+            if self.floats.by_overlay[&overlay].len() > 1 {
+                return Some(at);
+            }
+            at = self.float_that_holds(overlay)?;
+        }
+    }
+
+    fn float_that_holds(&self, inner: usize) -> Option<usize> {
         let mut pane = self.panes[inner].parent;
         while pane != 0 && self.panes[pane].node.is_none() {
             let carried = self.panes[pane].carried;
-            if let Some(float) = carried.and_then(|node| self.floats.by_node.get(&node)) {
-                return Some(float.overlay);
+            if let Some(node) = carried.filter(|node| self.floats.by_node.contains_key(node)) {
+                return Some(node);
             }
             pane = self.panes[pane].parent;
         }
@@ -173,16 +224,22 @@ impl Host {
 
     fn pile_overlay(&mut self, scene: &mut Scene, overlay: usize) {
         let nodes = self.floats.by_overlay.get(&overlay);
-        let Some(nodes) = nodes.filter(|nodes| nodes.len() > 1) else {
+        let Some(nodes) = nodes.filter(|nodes| nodes.len() > 1).cloned() else {
             return;
         };
         let (mut areas, mut pending) = (Vec::with_capacity(nodes.len()), Vec::new());
         let mut some_move = false;
         for node in nodes {
-            if self.floats.by_node[node].moves {
+            let extent = if self.floats.by_node[&node].moves {
                 some_move = true;
-            } else if let Some(area) = self.extent_of_all_in(*node, &mut pending) {
-                areas.push((area, *node));
+                Extent::Anywhere
+            } else {
+                let area = self.extent_of_all_in(node, &mut pending);
+                areas.extend(area.map(|area| (area, node)));
+                Extent::Within(area)
+            };
+            if let Some(float) = self.floats.by_node.get_mut(&node) {
+                float.extent = extent;
             }
         }
         let mut pairs = overlapping(&mut areas);

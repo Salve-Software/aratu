@@ -7,6 +7,11 @@ use rustc_hash::FxHashMap;
 
 use super::Host;
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ARRANGED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Host {
     pub(crate) fn is_part_of(&self, inner: usize, pane: usize) -> bool {
         self.pane_among(inner, |outer| outer == pane).is_some()
@@ -96,6 +101,8 @@ impl Host {
         pane: usize,
         groups: &[Vec<LayerId>],
     ) {
+        #[cfg(test)]
+        ARRANGED.set(ARRANGED.get() + 1);
         let mut inside = self.layers_by_pane(scene, pane);
         let lowest = self.gather_waiting(scene, &inside);
         let between = self.take_waiting_between(scene, pane, groups);

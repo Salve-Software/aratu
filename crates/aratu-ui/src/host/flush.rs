@@ -211,7 +211,7 @@ impl Host {
             self.place_box(scene, node, scale);
             if self.nodes.noted[node] {
                 self.place_native_view(scene, node, scale);
-                self.floats.note_change(node);
+                self.floats.note_placed(node);
             }
             if let Some(label) = self.labels.of_node.get(node) {
                 let [left, top, w, h] = self.nodes.tree.content_rect(node);

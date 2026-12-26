@@ -9,6 +9,7 @@ use super::flush::flush;
 use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
+use super::pane_order::moving::ARRANGED;
 use super::scrolling::advance_inertia;
 use super::way::BOTH_AXES;
 use super::{Host, access, culling, read, with};
@@ -218,6 +219,10 @@ pub(crate) fn layer_out_of_its_scroll_view(scene: &Scene) -> Option<LayerId> {
 
 pub(crate) fn placed_panes() -> usize {
     PLACED.get()
+}
+
+pub(crate) fn arranged_layers() -> usize {
+    ARRANGED.get()
 }
 
 pub(crate) fn rests() -> bool {

@@ -3,7 +3,7 @@
 
 use aratu_scene::Scene;
 
-use super::{Float, Place};
+use super::{Extent, Float, Place};
 use crate::element::content::{Content, Paints};
 use crate::host::Host;
 use crate::host::panes::Seal;
@@ -116,6 +116,7 @@ impl Host {
             place: Place::Pane(own),
             paints: Paints::Mixed,
             moves: true,
+            extent: Extent::Unknown,
             rank: usize::MAX,
             listed_at: 0,
         };

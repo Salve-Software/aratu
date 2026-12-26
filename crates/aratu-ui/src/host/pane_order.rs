@@ -2,7 +2,7 @@
 //! Until then it waits right over the layer that was on top when it opened, and the layers of the
 //! panes inside of it come right over that one too.
 
-mod moving;
+pub(super) mod moving;
 
 use aratu_scene::{LayerId, Scene};
 use rustc_hash::FxHashMap;
