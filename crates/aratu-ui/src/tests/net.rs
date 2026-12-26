@@ -69,6 +69,44 @@ fn a_fetched_text_or_its_error_is_shown() {
     assert_eq!(app.read(), ["low at six", "the request timed out"]);
 }
 
+#[test]
+fn an_answer_takes_some_time_as_that_of_a_server_does() {
+    let shown = signal("Loading".to_owned());
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&asked);
+    net::respond_with(move |request| {
+        log.borrow_mut().push(request.url.clone());
+        Ok(Response {
+            status: 200,
+            body: b"low at six".to_vec(),
+            ..Response::default()
+        })
+    });
+    let is_open = signal(true);
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        let ask = move |url: &'static str| async move {
+            if let Ok(response) = fetch(url).await {
+                shown.set(response.text().unwrap_or_default());
+            }
+        };
+        spawn(ask("https://tide.example/today"));
+        let left_soon = show(is_open, move || {
+            spawn(ask("https://tide.example/left"));
+            text("A screen")
+        });
+        column().child(text(shown)).child(left_soon)
+    });
+    assert_eq!(app.read(), ["Loading", "A screen"]);
+    is_open.set(false);
+    app.advance(0.01);
+    assert_eq!(app.read(), ["low at six"]);
+    assert_eq!(
+        *asked.borrow(),
+        ["https://tide.example/today"],
+        "the other was given up"
+    );
+}
+
 fn answer<T: 'static>(ask: impl Future<Output = T> + 'static) -> T {
     let answer = Rc::new(RefCell::new(None));
     let place = Rc::clone(&answer);

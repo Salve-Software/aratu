@@ -22,7 +22,7 @@ use crate::host::{
 };
 use crate::root::Root;
 use crate::screen::forget_app;
-use crate::{Element, animation, back, background, clock, link, task, timer};
+use crate::{Element, animation, back, background, clock, link, net, task, timer};
 use phone::Phone;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -63,6 +63,7 @@ impl Headless {
         clock::set_override(Some(epoch));
         device::wipe();
         device::count_launch();
+        net::forget_unanswered();
         set_appearance(None);
         mounting::reset();
         animation::reset();
@@ -391,7 +392,7 @@ impl Headless {
     pub fn settle(&mut self) {
         let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
         loop {
-            while self.step(FRAME_SECONDS) || task::is_any_ready() {
+            while self.step(FRAME_SECONDS) || task::is_any_ready() || net::has_unanswered() {
                 assert!(
                     self.clock < end,
                     "still moving after {MAX_SETTLE_SECONDS} seconds"
@@ -416,6 +417,7 @@ impl Headless {
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
+        net::answer_all();
         gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
         let coasting = scrolling::advance_inertia(dt as f32, None);

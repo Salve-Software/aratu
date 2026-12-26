@@ -9,6 +9,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 
 pub use aratu_net::websocket::Message;
@@ -21,13 +23,20 @@ use crate::{WorkGuard, clock, reply, work_guard};
 
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
 
+struct Unanswered {
+    request: Request,
+    receiver: Box<dyn Receive>,
+    is_cancelled: Arc<AtomicBool>,
+}
+
 thread_local! {
+    static UNANSWERED: RefCell<Vec<Unanswered>> = const { RefCell::new(Vec::new()) };
     static RESPONDER: RefCell<Option<Responder>> = const { RefCell::new(None) };
     static REACHES_SERVERS: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Answers the requests of this thread with `responder`, for tests. Without it, every server is
-/// unreachable for a headless app.
+/// Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or
+/// `settle` bring the answer. Without it, every server is unreachable for a headless app.
 pub fn respond_with(responder: impl Fn(&Request) -> Result<Response> + 'static) {
     RESPONDER.set(Some(Rc::new(responder)));
 }
@@ -67,14 +76,47 @@ impl Receive for Awaited {
     }
 }
 
-pub(crate) fn send(request: Request, mut receiver: Box<dyn Receive>) -> RequestHandle {
+pub(crate) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    let has_responder = RESPONDER.with_borrow(Option::is_some);
+    if !has_responder && !is_offline() {
+        let guard = work_guard();
+        return aratu_shell::http()(request, Box::new(Awaited { receiver, guard }));
+    }
+    if !clock::is_overridden() {
+        answer(request, receiver);
+        return RequestHandle::done();
+    }
+    let is_cancelled = Arc::new(AtomicBool::new(false));
+    let cancelled = Arc::clone(&is_cancelled);
+    UNANSWERED.with_borrow_mut(|unanswered| {
+        unanswered.push(Unanswered {
+            request,
+            receiver,
+            is_cancelled,
+        });
+    });
+    RequestHandle::new(|| {}, move || cancelled.store(true, Ordering::Relaxed))
+}
+
+pub(crate) fn has_unanswered() -> bool {
+    UNANSWERED.with_borrow(|unanswered| !unanswered.is_empty())
+}
+
+pub(crate) fn forget_unanswered() {
+    UNANSWERED.take();
+}
+
+pub(crate) fn answer_all() {
+    let sent = UNANSWERED.take().into_iter();
+    for sent in sent.filter(|sent| !sent.is_cancelled.load(Ordering::Relaxed)) {
+        answer(sent.request, sent.receiver);
+    }
+}
+
+fn answer(request: Request, mut receiver: Box<dyn Receive>) {
     let result = match RESPONDER.with_borrow(Clone::clone) {
         Some(responder) => responder(&request),
-        None if is_offline() => Err(Error::Unreachable),
-        None => {
-            let guard = work_guard();
-            return aratu_shell::http()(request, Box::new(Awaited { receiver, guard }));
-        }
+        None => Err(Error::Unreachable),
     };
     let end = result.map(|mut response| {
         let body = std::mem::take(&mut response.body);
@@ -85,7 +127,6 @@ pub(crate) fn send(request: Request, mut receiver: Box<dyn Receive>) -> RequestH
         receiver.data(&body);
     });
     receiver.end(end);
-    RequestHandle::done()
 }
 
 async fn whole(

@@ -403,7 +403,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 ## net: Servers and sockets: `fetch`, and the rest in `aratu::net`
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
-- `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests. Without it, every server is unreachable for a headless app.
+- `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.
 - `reach_servers()`: Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for what they answer.
 - `struct Fetch`: The future of a `fetch` call.
 - `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.

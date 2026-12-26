@@ -252,7 +252,8 @@ opens it again, where what was kept has to be found. `app.save_picture(file)` wr
 screen. Elements are found by what a screen reader would say, so an app that is tested this way is
 also one that can be used with VoiceOver and TalkBack.
 
-`net::respond_with` answers for the servers, and `net::reach_servers` lets a test ask real ones.
+`net::respond_with` answers for the servers once time passes: `launch` ends with what the app shows
+while it waits, and `settle` with the answer. `net::reach_servers` lets a test ask real ones.
 `Headless::open_link` opens the app with a link. Measure time with `now()`, not with
 `Instant::now()`: in a test it goes on with `app.advance(seconds)`.
 
