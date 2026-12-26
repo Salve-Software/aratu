@@ -21,6 +21,7 @@ macro_rules! request_cases {
             every_method_is_sent
             an_error_status_is_a_response
             a_redirect_is_followed
+            a_304_that_repeats_a_length_has_no_body
             a_compressed_body_is_decompressed
             a_large_body_arrives_complete
             many_requests_run_at_once

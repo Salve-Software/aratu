@@ -3,6 +3,7 @@ package dev.aratu;
 import android.content.Context;
 import android.net.http.HttpResponseCache;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -172,15 +173,25 @@ final class HttpClient {
             void read(byte[] buffer, int count);
         }
 
-        private static void readBody(HttpURLConnection response, BodyReader reader)
-                throws IOException {
-            InputStream stream = response.getResponseCode() >= 400
+        private static boolean hasLengthButNoBody(HttpURLConnection response) throws IOException {
+            return response.getResponseCode() == HttpURLConnection.HTTP_NOT_MODIFIED
+                    && response.getContentLengthLong() > 0;
+        }
+
+        private static InputStream openBody(HttpURLConnection response) throws IOException {
+            if (hasLengthButNoBody(response)) {
+                response.disconnect();
+                return new ByteArrayInputStream(new byte[0]);
+            }
+            InputStream body = response.getResponseCode() >= 400
                     ? response.getErrorStream()
                     : response.getInputStream();
-            if (stream == null) {
-                return;
-            }
-            try (InputStream in = stream) {
+            return body == null ? new ByteArrayInputStream(new byte[0]) : body;
+        }
+
+        private static void readBody(HttpURLConnection response, BodyReader reader)
+                throws IOException {
+            try (InputStream in = openBody(response)) {
                 byte[] buffer = new byte[BUFFER_BYTES];
                 for (int count = in.read(buffer); count >= 0; count = in.read(buffer)) {
                     reader.read(buffer, count);

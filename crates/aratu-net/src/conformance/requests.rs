@@ -94,6 +94,16 @@ pub fn a_redirect_is_followed(send: Sender) {
     assert_eq!(response.url, server.url("/hello"));
 }
 
+pub fn a_304_that_repeats_a_length_has_no_body(send: Sender) {
+    let server = Server::new();
+    let request = Request::get(server.url("/unchanged")).header("If-None-Match", "\"a\"");
+    let response = fetch(send, request).expect("a response");
+    assert_eq!((response.status, &*response.body), (304, &b""[..]));
+    assert_eq!(response.header("Content-Length"), Some("1000000"));
+    let next = fetch(send, server.url("/hello").into()).expect("a response");
+    assert_eq!(next.body, b"tide");
+}
+
 pub fn a_compressed_body_is_decompressed(send: Sender) {
     let server = Server::new();
     let response = fetch(send, server.url("/packed").into()).expect("a response");

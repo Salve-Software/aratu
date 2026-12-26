@@ -120,6 +120,10 @@ fn serve_half(writer: &mut TcpStream, halfway: &Barrier) -> io::Result<()> {
     Ok(())
 }
 
+fn serve_unchanged(writer: &mut TcpStream) -> io::Result<()> {
+    writer.write_all(b"HTTP/1.1 304 Not Modified\r\nContent-Length: 1000000\r\n\r\n")
+}
+
 fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
     static REQUESTS: AtomicU32 = AtomicU32::new(0);
     let mut reader = BufReader::new(writer.try_clone()?);
@@ -161,6 +165,10 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
                 continue;
             }
             "/broken" => return serve_half(&mut writer, &shared.halfway),
+            "/unchanged" => {
+                serve_unchanged(&mut writer)?;
+                continue;
+            }
             _ => ("404 Not Found", String::new(), b"nothing here".to_vec()),
         };
         let length = body.len();
