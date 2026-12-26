@@ -761,10 +761,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.item(label: impl Into<String>, on_tap: impl FnMut())`
 - `.item_with_icon(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`
 - `.danger_item(label: impl Into<String>, on_tap: impl FnMut())`: Adds an item that deletes something, in the color for that.
-- `nav_bar(title: ~text) -> NavBar`: The bar at the top of a screen, under the status bar.
+- `nav_bar(title: ~text) -> NavBar`: The bar at the top of a screen, under the status bar. On a screen that a `stack` has over another one, it has a button to go back.
 - `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state.
 - `struct NavBar`: A bar that is being described.
-- `.on_back(handler: impl FnMut())`: Shows a button to go back.
+- `.on_back(handler: impl FnMut())`: Shows a button to go back, which does this and not what the system does to go back.
+- `.without_back()`: Leaves out the button to go back.
 - `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
 - `struct TabView`: Tabs that are being described.
 - `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`

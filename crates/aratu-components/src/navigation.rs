@@ -5,8 +5,8 @@ mod title;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Insets, IntoText, Role, Signal, Weight, column, icon, provide_safe_area, row,
-    safe_area, system_bars, tabs, text, text_scale,
+    Element, Icon, Insets, IntoText, Role, Signal, Weight, column, go_back, has_way_back, icon,
+    provide_safe_area, row, safe_area, show, system_bars, tabs, text, text_scale,
 };
 
 use crate::button::icon_button;
@@ -23,28 +23,55 @@ const BAR_HEIGHT: f32 = 52.0;
 const TAB_BAR_PADDING: f32 = 19.0;
 const TAB_CONTENT: f32 = 37.0;
 
+enum Back {
+    IfThereIsAWay,
+    By(Box<dyn FnMut()>),
+    Never,
+}
+
+impl Back {
+    fn button(self) -> Element {
+        match self {
+            Self::IfThereIsAWay => show(has_way_back(), || {
+                icon_button(BACK, "Back", || {
+                    go_back();
+                })
+            }),
+            Self::By(handler) => icon_button(BACK, "Back", handler),
+            Self::Never => row(),
+        }
+    }
+}
+
 /// A bar that is being described. It becomes an element when it is given to a parent.
 #[must_use]
 pub struct NavBar {
     title: Element,
-    on_back: Option<Box<dyn FnMut()>>,
+    back: Back,
     actions: Vec<Element>,
 }
 
-/// The bar at the top of a screen, under the status bar.
+/// The bar at the top of a screen, under the status bar. On a screen that a `stack` has over another
+/// one, it has a button to go back.
 #[track_caller]
 pub fn nav_bar<Kind>(title: impl IntoText<Kind>) -> NavBar {
     NavBar {
         title: text(title),
-        on_back: None,
+        back: Back::IfThereIsAWay,
         actions: Vec::new(),
     }
 }
 
 impl NavBar {
-    /// Shows a button to go back.
+    /// Shows a button to go back, which does this and not what the system does to go back.
     pub fn on_back(mut self, handler: impl FnMut() + 'static) -> Self {
-        self.on_back = Some(Box::new(handler));
+        self.back = Back::By(Box::new(handler));
+        self
+    }
+
+    /// Leaves out the button to go back.
+    pub fn without_back(mut self) -> Self {
+        self.back = Back::Never;
         self
     }
 
@@ -71,17 +98,11 @@ impl From<NavBar> for Element {
             .max_lines(1)
             .min_width(0.0)
             .accessibility_role(Role::Header);
-        let back = bar
-            .on_back
-            .map(|on_back| icon_button(BACK, "Back", on_back));
-        let parts = BarParts {
-            has_back: back.is_some(),
-        };
         let content = row()
             .height(BAR_HEIGHT)
-            .arrange(Rc::new(parts))
+            .arrange(Rc::new(BarParts))
             .child(title)
-            .children(back)
+            .child(row().child(bar.back.button()))
             .children(bar.actions);
         column()
             .shrink(0.0)

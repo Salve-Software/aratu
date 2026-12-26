@@ -1,5 +1,5 @@
 //! Where the title of a bar goes: in the middle, or as near to it as what is at its sides lets it.
-//! It is the first child, as it is read first.
+//! It is the first child, as it is read first, and what leads back is the second.
 
 use aratu_ui::arrange::{Arrange, Child, Children, Extent, Room, Size};
 
@@ -8,9 +8,7 @@ const GAP: f32 = 8.0;
 const EDGE: f32 = 4.0;
 
 #[derive(Debug)]
-pub(super) struct BarParts {
-    pub(super) has_back: bool,
-}
+pub(super) struct BarParts;
 
 impl BarParts {
     fn place_in_line(
@@ -41,9 +39,8 @@ impl Arrange for BarParts {
     fn place(&self, _: Room, size: Size, children: &mut Children<'_>) {
         let mut parts = children.all().into_iter();
         let Some(title) = parts.next() else { return };
-        let sides: Vec<Child> = parts.collect();
-        let (back, actions) = sides.split_at(usize::from(self.has_back));
-        let left = Self::place_in_line(back.iter().copied(), EDGE, size.height, children);
+        let left = Self::place_in_line(parts.by_ref().take(1), EDGE, size.height, children);
+        let actions: Vec<Child> = parts.collect();
         let widths = actions
             .iter()
             .map(|action| children.size(*action, Room::FREE).width);
