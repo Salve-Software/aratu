@@ -5,7 +5,7 @@ pub mod websocket;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use aratu_net::{Error, Receive, Request, RequestHandle, Response};
 use block2::{DynBlock, RcBlock};
@@ -23,12 +23,17 @@ use objc2_foundation::{
 const MEMORY_CACHE_BYTES: usize = 4 << 20;
 const DISK_CACHE_BYTES: usize = 64 << 20;
 
-type SharedReceiver = Mutex<Option<Box<dyn Receive>>>;
+struct Transfer {
+    receiver: Option<Box<dyn Receive>>,
+    is_suspended: bool,
+}
+
+type SharedTransfer = Arc<Mutex<Transfer>>;
 
 define_class!(
     // SAFETY: `NSObject` asks nothing of its subclasses, and `ResponseDelegate` has no `Drop`.
     #[unsafe(super(NSObject))]
-    #[ivars = SharedReceiver]
+    #[ivars = SharedTransfer]
     struct ResponseDelegate;
 
     // SAFETY: the protocol asks nothing.
@@ -46,7 +51,7 @@ define_class!(
             _task: &NSURLSessionTask,
             error: Option<&NSError>,
         ) {
-            if let Some(receiver) = self.receiver().take() {
+            if let Some(receiver) = lock(self.ivars()).receiver.take() {
                 receiver.end(error.map_or(Ok(()), |error| Err(to_error(error))));
             }
         }
@@ -62,7 +67,7 @@ define_class!(
             response: &NSURLResponse,
             answer: &DynBlock<dyn Fn(NSURLSessionResponseDisposition)>,
         ) {
-            if let Some(receiver) = &mut *self.receiver()
+            if let Some(receiver) = &mut lock(self.ivars()).receiver
                 && let Some(response) = response.downcast_ref::<NSHTTPURLResponse>()
             {
                 receiver.head(head_of(response));
@@ -74,26 +79,32 @@ define_class!(
         fn did_receive_data(
             &self,
             _session: &NSURLSession,
-            _task: &NSURLSessionDataTask,
+            task: &NSURLSessionDataTask,
             data: &NSData,
         ) {
-            if let Some(receiver) = &mut *self.receiver() {
-                for_each_part(data, |bytes| receiver.data(bytes));
+            let mut transfer = lock(self.ivars());
+            let Some(receiver) = &mut transfer.receiver else {
+                return;
+            };
+            for_each_part(data, |bytes| receiver.data(bytes));
+            if receiver.is_full() && !transfer.is_suspended {
+                transfer.is_suspended = true;
+                task.suspend();
             }
         }
     }
 );
 
 impl ResponseDelegate {
-    fn new(receiver: Box<dyn Receive>) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(Mutex::new(Some(receiver)));
+    fn new(transfer: SharedTransfer) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(transfer);
         // SAFETY: `init` of `NSObject` has this signature.
         unsafe { msg_send![super(this), init] }
     }
+}
 
-    fn receiver(&self) -> MutexGuard<'_, Option<Box<dyn Receive>>> {
-        self.ivars().lock().unwrap_or_else(PoisonError::into_inner)
-    }
+fn lock(transfer: &SharedTransfer) -> MutexGuard<'_, Transfer> {
+    transfer.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn for_each_part(data: &NSData, handle: impl FnMut(&[u8])) {
@@ -113,10 +124,23 @@ pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
         return RequestHandle::done();
     };
     let task = session().dataTaskWithRequest(&url_request);
-    let delegate = ResponseDelegate::new(receiver);
+    let transfer = Arc::new(Mutex::new(Transfer {
+        receiver: Some(receiver),
+        is_suspended: false,
+    }));
+    let delegate = ResponseDelegate::new(Arc::clone(&transfer));
     task.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     task.resume();
-    RequestHandle::new(move || task.cancel())
+    let suspended = task.clone();
+    RequestHandle::new(move || resume(&suspended, &transfer), move || task.cancel())
+}
+
+fn resume(task: &NSURLSessionDataTask, transfer: &SharedTransfer) {
+    let mut transfer = lock(transfer);
+    if transfer.is_suspended {
+        transfer.is_suspended = false;
+        task.resume();
+    }
 }
 
 fn session() -> &'static NSURLSession {

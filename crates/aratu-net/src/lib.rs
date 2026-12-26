@@ -37,22 +37,36 @@ pub type Sender = fn(Request, Box<dyn Receive>) -> RequestHandle;
 
 /// A request in progress; dropping it cancels the request.
 #[must_use = "dropping it cancels the request"]
-pub struct RequestHandle(Option<Box<dyn FnOnce() + Send>>);
+#[derive(Default)]
+pub struct RequestHandle {
+    resume: Option<Box<dyn Fn() + Send>>,
+    cancel: Option<Box<dyn FnOnce() + Send>>,
+}
 
 impl RequestHandle {
-    pub fn new(cancel: impl FnOnce() + Send + 'static) -> Self {
-        Self(Some(Box::new(cancel)))
+    pub fn new(resume: impl Fn() + Send + 'static, cancel: impl FnOnce() + Send + 'static) -> Self {
+        Self {
+            resume: Some(Box::new(resume)),
+            cancel: Some(Box::new(cancel)),
+        }
     }
 
     /// Creates one that is already finished.
     pub fn done() -> Self {
-        Self(None)
+        Self::default()
+    }
+
+    /// Reads on after the receiver was full.
+    pub fn resume(&self) {
+        if let Some(resume) = &self.resume {
+            resume();
+        }
     }
 }
 
 impl Drop for RequestHandle {
     fn drop(&mut self) {
-        if let Some(cancel) = self.0.take() {
+        if let Some(cancel) = self.cancel.take() {
             cancel();
         }
     }
@@ -64,11 +78,17 @@ mod tests {
 
     #[test]
     fn a_dropped_request_is_cancelled_once() {
-        let (sender, cancelled) = std::sync::mpsc::channel();
-        let handle = RequestHandle::new(move || sender.send(()).expect("a receiver"));
-        assert!(cancelled.try_recv().is_err());
+        let (sender, events) = std::sync::mpsc::channel();
+        let resumed = sender.clone();
+        let handle = RequestHandle::new(
+            move || resumed.send("resumed").expect("a receiver"),
+            move || sender.send("cancelled").expect("a receiver"),
+        );
+        assert!(events.try_recv().is_err());
+        handle.resume();
+        handle.resume();
         drop(handle);
-        assert_eq!(cancelled.try_iter().count(), 1);
-        drop(RequestHandle::done());
+        assert!(events.try_iter().eq(["resumed", "resumed", "cancelled"]));
+        RequestHandle::done().resume();
     }
 }

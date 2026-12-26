@@ -1,12 +1,17 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Barrier, Mutex};
 use std::time::Duration;
 
-use super::sockets;
+use super::{TIMEOUT, sockets};
 
 pub(super) const LARGE: usize = 3 << 20;
+pub(super) const HUGE: usize = 32 << 20;
+// 64 MB a second, a fast network. `NSURLSession` only stops once it has read all that is there.
+const HUGE_PART: usize = 64 << 10;
+const HUGE_PACE: Duration = Duration::from_millis(1);
 const GZIPPED: [u8; 38] = [
     31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 203, 201, 47, 87, 40, 201, 76, 73, 213, 81, 200, 200, 76,
     207, 128, 50, 115, 48, 5, 1, 139, 58, 234, 242, 40, 0, 0, 0,
@@ -61,20 +66,24 @@ impl ReceivedRequest {
 struct Shared {
     received: Mutex<Vec<ReceivedRequest>>,
     halfway: Barrier,
+    stalls: Sender<usize>,
 }
 
 pub(super) struct Server {
     port: u16,
     shared: Arc<Shared>,
+    stalls: Receiver<usize>,
 }
 
 impl Server {
     pub(super) fn new() -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("a port");
         let port = listener.local_addr().expect("its address").port();
+        let (sender, stalls) = channel();
         let shared = Arc::new(Shared {
             received: Mutex::default(),
             halfway: Barrier::new(2),
+            stalls: sender,
         });
         let served = Arc::clone(&shared);
         std::thread::spawn(move || {
@@ -83,7 +92,11 @@ impl Server {
                 std::thread::spawn(move || serve(stream, &shared));
             }
         });
-        Self { port, shared }
+        Self {
+            port,
+            shared,
+            stalls,
+        }
     }
 
     pub(super) fn url(&self, path: &str) -> String {
@@ -100,6 +113,10 @@ impl Server {
 
     pub(super) fn send_the_other_half(&self) {
         self.shared.halfway.wait();
+    }
+
+    pub(super) fn written_before_a_stall(&self) -> usize {
+        self.stalls.recv_timeout(TIMEOUT).expect("a huge body")
     }
 }
 
@@ -130,6 +147,26 @@ fn serve_packed_half(writer: &mut TcpStream) -> io::Result<()> {
 
 fn serve_unchanged(writer: &mut TcpStream) -> io::Result<()> {
     writer.write_all(b"HTTP/1.1 304 Not Modified\r\nContent-Length: 1000000\r\n\r\n")
+}
+
+fn serve_huge(writer: &mut TcpStream, stalls: &Sender<usize>) -> io::Result<()> {
+    let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {HUGE}\r\n\r\n");
+    writer.write_all(head.as_bytes())?;
+    writer.set_write_timeout(Some(Duration::from_millis(500)))?;
+    let part = vec![7; HUGE_PART];
+    let mut written = 0;
+    while written < HUGE {
+        std::thread::sleep(HUGE_PACE);
+        match writer.write(&part[..part.len().min(HUGE - written)]) {
+            Ok(count) => written += count,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                let _ = stalls.send(written);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let _ = stalls.send(written);
+    Ok(())
 }
 
 fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
@@ -173,6 +210,7 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
                 continue;
             }
             "/broken" => return serve_half(&mut writer, &shared.halfway),
+            "/huge" => return serve_huge(&mut writer, &shared.stalls),
             "/packed/half" => return serve_packed_half(&mut writer),
             "/unchanged" => {
                 serve_unchanged(&mut writer)?;

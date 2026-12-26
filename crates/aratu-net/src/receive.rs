@@ -15,6 +15,9 @@ pub trait Receive: Send {
     /// Receives the next bytes of the body, decompressed.
     fn data(&mut self, bytes: &[u8]);
 
+    /// Returns whether to pause until `RequestHandle::resume`. It is asked after each `data`.
+    fn is_full(&self) -> bool;
+
     /// Ends the response. An error can come at any point, even before the head.
     fn end(self: Box<Self>, result: Result<()>);
 }
@@ -45,6 +48,10 @@ impl Receive for Collector {
 
     fn data(&mut self, bytes: &[u8]) {
         self.response.body.extend_from_slice(bytes);
+    }
+
+    fn is_full(&self) -> bool {
+        false
     }
 
     fn end(self: Box<Self>, result: Result<()>) {
@@ -117,6 +124,10 @@ impl Receive for Download {
             Some(file) => file.write(bytes),
             None => self.refusal.data(bytes),
         }
+    }
+
+    fn is_full(&self) -> bool {
+        false
     }
 
     fn end(self: Box<Self>, result: Result<()>) {

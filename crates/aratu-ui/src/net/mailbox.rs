@@ -25,6 +25,10 @@ impl<T> Mailbox<T> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(super) fn read<R>(&self, read: impl FnOnce(&T) -> R) -> R {
+        read(&self.lock().value)
+    }
+
     pub(super) fn update(&self, change: impl FnOnce(&mut T)) {
         let mut content = self.lock();
         change(&mut content.value);

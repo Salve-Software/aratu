@@ -3,11 +3,19 @@ use aratu_net::{Headers, Receive, Request, RequestHandle, Response, Result};
 use super::mailbox::Mailbox;
 use super::send;
 
+const LARGEST_UNREAD: usize = 1 << 20;
+
 #[derive(Default)]
 struct Arrived {
     head: Option<Response>,
     body: Vec<u8>,
     end: Option<Result<()>>,
+}
+
+impl Arrived {
+    fn is_full(&self) -> bool {
+        self.body.len() >= LARGEST_UNREAD
+    }
 }
 
 struct Receiver(Mailbox<Arrived>);
@@ -20,6 +28,10 @@ impl Receive for Receiver {
     fn data(&mut self, bytes: &[u8]) {
         self.0
             .update(|arrived| arrived.body.extend_from_slice(bytes));
+    }
+
+    fn is_full(&self) -> bool {
+        self.0.read(Arrived::is_full)
     }
 
     fn end(self: Box<Self>, result: Result<()>) {
@@ -35,7 +47,7 @@ pub struct ResponseStream {
     pub headers: Headers,
     arrived: Mailbox<Arrived>,
     unread: Vec<u8>,
-    _handle: RequestHandle,
+    handle: RequestHandle,
 }
 
 impl std::fmt::Debug for ResponseStream {
@@ -47,8 +59,12 @@ impl std::fmt::Debug for ResponseStream {
 
 impl ResponseStream {
     pub(super) async fn open(request: Request) -> Result<Self> {
+        Self::open_with(|receiver| send(request, receiver)).await
+    }
+
+    async fn open_with(send: impl FnOnce(Box<dyn Receive>) -> RequestHandle) -> Result<Self> {
         let arrived = Mailbox::new(Arrived::default());
-        let handle = send(request, Box::new(Receiver(arrived.clone())));
+        let handle = send(Box::new(Receiver(arrived.clone())));
         let head = arrived.wait_for(|arrived| {
             if let Some(head) = arrived.head.take() {
                 return Some(Ok(head));
@@ -63,7 +79,7 @@ impl ResponseStream {
             headers: head.headers,
             arrived,
             unread: Vec::new(),
-            _handle: handle,
+            handle,
         })
     }
 
@@ -73,19 +89,25 @@ impl ResponseStream {
     }
 
     /// Returns the bytes that arrived since the last call, waiting for some, or `None` at the end of
-    /// the body.
+    /// the body. The request pauses while 1 MB of them is unread.
     pub async fn chunk(&mut self) -> Result<Option<Vec<u8>>> {
         if !self.unread.is_empty() {
             return Ok(Some(std::mem::take(&mut self.unread)));
         }
+        let mut was_full = false;
         let next = self.arrived.wait_for(|arrived| {
             if !arrived.body.is_empty() {
+                was_full = arrived.is_full();
                 return Some(Ok(Some(std::mem::take(&mut arrived.body))));
             }
             let end = arrived.end.clone()?;
             Some(end.map(|()| None))
         });
-        next.await
+        let chunk = next.await;
+        if was_full {
+            self.handle.resume();
+        }
+        chunk
     }
 
     /// Returns the next line of the body without its line break, or `None` at the end.
@@ -108,5 +130,63 @@ impl ResponseStream {
             before.extend(chunk);
             self.unread = before;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::pin::pin;
+    use std::rc::Rc;
+    use std::sync::mpsc::{Receiver as Events, channel};
+    use std::task::{Context, Poll, Waker};
+
+    use super::*;
+
+    fn now<T>(future: impl Future<Output = T>) -> T {
+        let mut context = Context::from_waker(Waker::noop());
+        match pin!(future).poll(&mut context) {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("nothing arrived"),
+        }
+    }
+
+    fn open() -> (ResponseStream, Box<dyn Receive>, Events<()>) {
+        let (resumed, events) = channel();
+        let receiver = Rc::new(RefCell::new(None));
+        let kept = Rc::clone(&receiver);
+        let stream = now(ResponseStream::open_with(|mut receiver| {
+            receiver.head(Response::default());
+            kept.replace(Some(receiver));
+            RequestHandle::new(move || resumed.send(()).expect("a test"), || ())
+        }));
+        let receiver = receiver.take().expect("a receiver");
+        (stream.expect("a response"), receiver, events)
+    }
+
+    #[test]
+    fn a_stream_is_full_with_a_megabyte_unread_and_resumes_once_read() {
+        let (mut stream, mut receiver, resumed) = open();
+        receiver.data(&vec![7; LARGEST_UNREAD - 1]);
+        assert!(!receiver.is_full());
+        receiver.data(&[7]);
+        assert!(receiver.is_full());
+        assert!(resumed.try_recv().is_err());
+        let chunk = now(stream.chunk()).expect("a body").expect("a chunk");
+        assert_eq!(chunk.len(), LARGEST_UNREAD);
+        assert!(!receiver.is_full());
+        assert_eq!(resumed.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn a_stream_that_was_not_full_is_not_resumed() {
+        let (mut stream, mut receiver, resumed) = open();
+        receiver.data(b"low ");
+        receiver.data(b"six");
+        let chunk = now(stream.chunk()).expect("a body");
+        assert_eq!(chunk.as_deref(), Some(&b"low six"[..]));
+        receiver.end(Ok(()));
+        assert_eq!(now(stream.chunk()), Ok(None));
+        assert_eq!(resumed.try_iter().count(), 0);
     }
 }

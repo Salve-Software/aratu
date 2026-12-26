@@ -22,7 +22,10 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
-/** Sends HTTP requests for native code with {@link HttpURLConnection}, one thread for each. */
+/**
+ * Sends HTTP requests for native code with {@link HttpURLConnection}, one thread for each. A request
+ * that pauses leaves its thread to others until it is resumed.
+ */
 final class HttpClient {
     private static final int MAX_THREADS = 16;
     private static final int MAX_REDIRECTS = 20;
@@ -51,6 +54,13 @@ final class HttpClient {
         REQUESTS.execute(task);
     }
 
+    static void resume(long id) {
+        Task task = TASKS.get(id);
+        if (task != null) {
+            task.resume();
+        }
+    }
+
     static void cancel(long id) {
         Task task = TASKS.remove(id);
         if (task != null) {
@@ -60,7 +70,7 @@ final class HttpClient {
 
     private static native void headArrived(long id, int status, String url, String[] headers);
 
-    private static native void bodyArrived(long id, byte[] buffer, int count);
+    private static native boolean bodyArrived(long id, byte[] buffer, int count);
 
     private static native void ended(long id, int error, String message);
 
@@ -82,6 +92,8 @@ final class HttpClient {
         private byte[] body;
         private volatile HttpURLConnection connection;
         private volatile boolean isCancelled;
+        private InputStream incoming;
+        private boolean isPaused;
 
         Task(Context context, long id, String method, String url, String[] headers, byte[] body,
                 int timeoutMillis) {
@@ -102,20 +114,57 @@ final class HttpClient {
             }
         }
 
+        void resume() {
+            synchronized (this) {
+                if (!isPaused) {
+                    return;
+                }
+                isPaused = false;
+            }
+            REQUESTS.execute(this);
+        }
+
         @Override
         public void run() {
             try {
-                installCache(context);
-                HttpURLConnection response = request();
-                for (int count = 0; count < MAX_REDIRECTS && followRedirect(response); count++) {
-                    response = request();
+                if (incoming == null) {
+                    begin();
                 }
-                headArrived(id, response.getResponseCode(), url, headersOf(response));
-                readBody(response, (buffer, count) -> bodyArrived(id, buffer, count));
-                end(NetworkErrors.NONE, "");
+                if (readUntilPaused()) {
+                    incoming.close();
+                    end(NetworkErrors.NONE, "");
+                }
             } catch (IOException | IllegalArgumentException | SecurityException exception) {
+                if (connection != null) {
+                    connection.disconnect();
+                }
                 end(NetworkErrors.codeOf(exception), String.valueOf(exception.getMessage()));
             }
+        }
+
+        private void begin() throws IOException {
+            installCache(context);
+            HttpURLConnection response = request();
+            for (int count = 0; count < MAX_REDIRECTS && followRedirect(response); count++) {
+                response = request();
+            }
+            headArrived(id, response.getResponseCode(), url, headersOf(response));
+            incoming = openBody(response);
+        }
+
+        private boolean readUntilPaused() throws IOException {
+            byte[] buffer = new byte[BUFFER_BYTES];
+            for (int count = incoming.read(buffer); count >= 0; count = incoming.read(buffer)) {
+                if (handOver(buffer, count)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private synchronized boolean handOver(byte[] buffer, int count) {
+            isPaused = bodyArrived(id, buffer, count);
+            return isPaused;
         }
 
         private void end(int error, String message) {
@@ -165,17 +214,13 @@ final class HttpClient {
             if (location == null || !isRedirect) {
                 return false;
             }
-            readBody(response, (buffer, count) -> {});
+            openBody(response).close();
             url = new URL(response.getURL(), location).toString();
             if (!keepsMethod && !method.equals("HEAD")) {
                 method = "GET";
                 body = new byte[0];
             }
             return true;
-        }
-
-        private interface BodyReader {
-            void read(byte[] buffer, int count);
         }
 
         private static boolean hasLengthButNoBody(HttpURLConnection response) throws IOException {
@@ -210,16 +255,6 @@ final class HttpClient {
             }
             body.unread(first);
             return new GZIPInputStream(body, BUFFER_BYTES);
-        }
-
-        private static void readBody(HttpURLConnection response, BodyReader reader)
-                throws IOException {
-            try (InputStream in = openBody(response)) {
-                byte[] buffer = new byte[BUFFER_BYTES];
-                for (int count = in.read(buffer); count >= 0; count = in.read(buffer)) {
-                    reader.read(buffer, count);
-                }
-            }
         }
 
         private static String[] headersOf(HttpURLConnection response) {

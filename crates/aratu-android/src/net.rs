@@ -5,7 +5,8 @@ pub mod websocket;
 
 use aratu_net::{Error, Receive, Request, RequestHandle, Response};
 use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
-use jni::sys::{jint, jlong};
+use jni::strings::JNIStr;
+use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
 
 use self::registry::Registry;
@@ -17,7 +18,7 @@ static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClien
             static fn head_arrived(id: jlong, status: jint, url: JString, headers: JString[]),
         },
         native_method! {
-            static fn body_arrived(id: jlong, buffer: jbyte[], count: jint),
+            static fn body_arrived(id: jlong, buffer: jbyte[], count: jint) -> jboolean,
         },
         native_method! {
             static fn ended(id: jlong, error: jint, message: JString),
@@ -38,16 +39,20 @@ pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
         }
         return RequestHandle::done();
     }
-    RequestHandle::new(move || cancel(id))
+    RequestHandle::new(
+        move || call(jni_str!("resume"), id),
+        move || {
+            if RECEIVERS.remove(id) {
+                call(jni_str!("cancel"), id);
+            }
+        },
+    )
 }
 
-fn cancel(id: jlong) {
-    if !RECEIVERS.remove(id) {
-        return;
-    }
+fn call(method: &'static JNIStr, id: jlong) {
     HTTP_CLIENT.with(|env, class, _| {
         let id = [JValue::Long(id)];
-        env.call_static_method(class, jni_str!("cancel"), jni_sig!("(J)V"), &id)?;
+        env.call_static_method(class, method, jni_sig!("(J)V"), &id)?;
         Ok(())
     });
 }
@@ -143,10 +148,13 @@ fn body_arrived<'local>(
     id: jlong,
     buffer: JByteArray<'local>,
     count: jint,
-) -> jni::errors::Result<()> {
+) -> jni::errors::Result<jboolean> {
     let bytes = bytes_of(env, &buffer, count)?;
-    RECEIVERS.with(id, |receiver| receiver.data(&bytes));
-    Ok(())
+    let is_full = RECEIVERS.with(id, |receiver| {
+        receiver.data(&bytes);
+        receiver.is_full()
+    });
+    Ok(is_full.unwrap_or(true))
 }
 
 fn ended<'local>(

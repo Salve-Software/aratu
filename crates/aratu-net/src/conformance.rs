@@ -1,11 +1,13 @@
 //! Tests that every platform must pass, run against a local server.
 
+mod pauses;
 mod requests;
 mod server;
 mod sockets;
 
 use std::time::Duration;
 
+pub use pauses::*;
 pub use requests::*;
 pub use sockets::*;
 
@@ -36,6 +38,8 @@ macro_rules! request_cases {
             a_body_is_received_as_it_arrives
             a_connection_lost_halfway_is_an_error
             a_request_dropped_halfway_receives_no_more
+            a_full_receiver_stops_the_server_until_it_resumes
+            requests_that_pause_leave_room_for_others
         }
     };
 }

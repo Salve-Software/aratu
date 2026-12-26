@@ -56,6 +56,10 @@ impl Receive for Awaited {
         self.receiver.data(bytes);
     }
 
+    fn is_full(&self) -> bool {
+        self.receiver.is_full()
+    }
+
     fn end(self: Box<Self>, result: Result<()>) {
         let Self { receiver, guard } = *self;
         receiver.end(result);

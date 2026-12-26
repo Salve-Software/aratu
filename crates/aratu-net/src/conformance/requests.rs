@@ -13,7 +13,7 @@ fn start(send: Sender, request: Request) -> (RequestHandle, Receiver<Result<Resp
     (handle, received)
 }
 
-fn fetch(send: Sender, request: Request) -> Result<Response> {
+pub(super) fn fetch(send: Sender, request: Request) -> Result<Response> {
     let (_handle, received) = start(send, request);
     received.recv_timeout(TIMEOUT).expect("a result")
 }
@@ -226,6 +226,10 @@ impl Receive for Parts {
 
     fn data(&mut self, bytes: &[u8]) {
         let _ = self.0.send(Part::Data(bytes.to_vec()));
+    }
+
+    fn is_full(&self) -> bool {
+        false
     }
 
     fn end(self: Box<Self>, result: Result<()>) {
