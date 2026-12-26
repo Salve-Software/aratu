@@ -332,6 +332,7 @@ impl Canvas {
         prepared.swapchain.resize(*width, *height);
         (prepared.swapchain).set_translucent(!self.native_views.is_empty());
         prepared.show(tree.scene(), self.clear)?;
+        lock(&self.shared.placements).place(&prepared.quads);
         tree.clear();
         tree.compositor_mut().helper.go_home();
         lock(&self.shared.screen).swapchain = Some(prepared.swapchain);

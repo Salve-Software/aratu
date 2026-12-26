@@ -79,6 +79,11 @@ impl ViewPlacements {
         self.changed
     }
 
+    pub(super) fn place(&mut self, quads: &QuadRenderer) {
+        self.update(quads);
+        self.apply();
+    }
+
     fn apply(&mut self) {
         if std::mem::take(&mut self.changed)
             && let Some(place) = &self.place_views

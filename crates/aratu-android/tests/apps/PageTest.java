@@ -1,5 +1,6 @@
 package dev.aratu.tests;
 
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
@@ -9,6 +10,8 @@ public final class PageTest extends AppTest {
     private static final String WAY_UP = "Scroll to the top";
     private static final String LAST_LINK = "Back to the top";
     private static final String CLOSED_ADDRESS = "https://127.0.0.1:49151";
+    private static final int TIMES_OPENED = 2;
+    private static final int LEAST_HEIGHT = 500;
 
     public PageTest() {
         super("dev.aratu.browser");
@@ -16,14 +19,16 @@ public final class PageTest extends AppTest {
 
     @Override
     protected void runTests() {
-        openApp();
-        AccessibilityNodeInfo page = waitFor("the page", this::page);
+        for (int time = 0; time < TIMES_OPENED; time++) {
+            openApp();
+            waitFor("the page to fill its place", () -> isInPlace(page()) ? page() : null);
+        }
         waitFor("all of the page", () -> findText(LAST_LINK));
         check("at the top there is no way up", findText(WAY_UP) == null);
-        check("the page scrolls",
-                page.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD));
-        waitFor("the way up", () -> findText(WAY_UP))
-                .performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        waitFor("the way up", () -> {
+            page().performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            return findText(WAY_UP);
+        }).performAction(AccessibilityNodeInfo.ACTION_CLICK);
         waitFor("the way up to go", () -> findText(WAY_UP) == null ? page() : null);
 
         AccessibilityNodeInfo address = waitFor("the address", () -> field(false));
@@ -37,6 +42,14 @@ public final class PageTest extends AppTest {
                 .performAction(AccessibilityAction.ACTION_IME_ENTER.getId());
         waitFor("the app to tell that it did not load", () -> findText("This page did not load"));
         waitFor("why", () -> findText("net::ERR_CONNECTION_REFUSED"));
+    }
+
+    private static boolean isInPlace(AccessibilityNodeInfo page) {
+        Rect bounds = new Rect();
+        if (page != null) {
+            page.getBoundsInScreen(bounds);
+        }
+        return bounds.height() > LEAST_HEIGHT;
     }
 
     private AccessibilityNodeInfo page() {
