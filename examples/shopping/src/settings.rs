@@ -1,8 +1,7 @@
 //! Settings, and a list imported from an address.
 
-use aratu::components::{button, caption, card, list_row, page, text_field};
 use aratu::net::Result;
-use aratu::{Element, Keyboard, fetch, signal, spawn};
+use aratu::prelude::*;
 
 use crate::store;
 

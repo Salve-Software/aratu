@@ -1,5 +1,4 @@
-use aratu::components::{button, heading, list_row, sheet};
-use aratu::{Element, Insets, Signal, column, list, safe_area, signal};
+use aratu::prelude::*;
 
 const BEACHES: [&str; 4] = ["Cove", "Reef", "Lagoon", "Dunes"];
 

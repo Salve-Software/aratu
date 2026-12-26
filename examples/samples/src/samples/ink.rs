@@ -1,8 +1,7 @@
 //! A place to sign with a finger.
 
 use aratu::canvas::{Canvas, Path, Stroke};
-use aratu::components::{ButtonKind, button, page, theme};
-use aratu::{Element, Touch, TouchPhase, canvas, signal};
+use aratu::prelude::*;
 
 const WIDTH: f32 = 3.0;
 

@@ -1,8 +1,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use aratu::Headless;
 use aratu::net::{Error, Response, respond_with};
+use aratu::prelude::*;
 
 use super::{in_light_and_dark, open, run_one, save};
 

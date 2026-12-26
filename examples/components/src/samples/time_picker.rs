@@ -1,5 +1,4 @@
-use aratu::components::{Time, caption, time_picker};
-use aratu::{Element, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let time = signal(Time::new(9, 30).unwrap_or_default());

@@ -1,5 +1,4 @@
-use aratu::components::{Theme, segmented, set_theme};
-use aratu::{Element, Rgba, effect, signal};
+use aratu::prelude::*;
 
 const ACCENTS: [(&str, u32, u32); 3] = [
     ("Mangrove", 0x0f766e, 0x35bfad),

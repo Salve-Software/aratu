@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-use aratu::components::{list_row, refreshable};
-use aratu::{Element, Signal, column, list, signal, sleep, spawn};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let (count, is_loading) = (signal(12_usize), signal(false));

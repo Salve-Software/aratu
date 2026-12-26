@@ -1,7 +1,6 @@
 //! A form that says beside each field what is wrong with it, once that was left or is to be saved.
 
-use aratu::components::{button, form, page, text_field, toast};
-use aratu::{Element, Keyboard, hide_keyboard, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let (title, pages) = (signal(String::new()), signal(String::new()));

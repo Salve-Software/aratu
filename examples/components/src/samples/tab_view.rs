@@ -1,5 +1,4 @@
-use aratu::components::{body, tab_view};
-use aratu::{Element, Icon, column, signal};
+use aratu::prelude::*;
 
 const LIST: Icon = Icon::new(include_str!("../../icons/form.svg"));
 const SETTINGS: Icon = Icon::new(include_str!("../../icons/settings.svg"));

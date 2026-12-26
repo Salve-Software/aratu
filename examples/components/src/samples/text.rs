@@ -1,5 +1,4 @@
-use aratu::components::{body, caption, heading, title};
-use aratu::{Element, column};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     column()

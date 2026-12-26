@@ -1,5 +1,4 @@
-use aratu::components::{body, button, card, heading};
-use aratu::{Element, Gradient, Rgba, row};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let water = Gradient::new([Rgba::hex(0x0f766e), Rgba::hex(0x35bfad)]).angle(0.6);

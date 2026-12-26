@@ -7,8 +7,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-use aratu::components::Theme;
-use aratu::{Config, Element, Error, Stack, stack};
+use aratu::prelude::*;
 use serde::{Deserialize, Serialize};
 
 aratu::main!(run);

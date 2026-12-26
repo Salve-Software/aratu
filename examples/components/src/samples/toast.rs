@@ -1,5 +1,4 @@
-use aratu::components::{button, toast};
-use aratu::{Element, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let message = signal(None);

@@ -1,7 +1,6 @@
 //! The items, kept on the disk.
 
-use aratu::Signal;
-use aratu::system::persisted;
+use aratu::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

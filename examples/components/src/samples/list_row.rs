@@ -1,5 +1,4 @@
-use aratu::components::{list_row, separator};
-use aratu::{Element, Icon, column, signal};
+use aratu::prelude::*;
 
 const SHARE: Icon = Icon::new(include_str!("../../icons/share.svg"));
 

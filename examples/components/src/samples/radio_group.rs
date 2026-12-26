@@ -1,5 +1,4 @@
-use aratu::components::radio_group;
-use aratu::{Element, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let size = signal(1);

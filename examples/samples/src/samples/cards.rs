@@ -1,9 +1,6 @@
 //! A pile of cards. One that is thrown to a side leaves it, and one that is let go springs back.
 
-use aratu::components::{caption, page, theme, title};
-use aratu::{
-    Element, Pan, PanAxis, PanPhase, Signal, Spring, animate_by, column, signal, spring_from,
-};
+use aratu::prelude::*;
 
 const BACK: Spring = Spring::new(2.5, 0.7);
 const AWAY: Spring = Spring::new(2.0, 1.0);

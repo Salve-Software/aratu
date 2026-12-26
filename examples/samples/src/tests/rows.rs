@@ -1,6 +1,6 @@
 //! A list used as with a finger: held and dragged, swiped, closed and opened again.
 
-use aratu::{Appearance, Headless};
+use aratu::prelude::*;
 
 use super::run;
 

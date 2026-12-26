@@ -1,4 +1,4 @@
-use aratu::Headless;
+use aratu::prelude::*;
 
 use super::{center_of, in_light_and_dark, open, save};
 

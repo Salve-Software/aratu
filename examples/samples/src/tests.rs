@@ -12,8 +12,7 @@ mod stars;
 mod trip;
 mod wall;
 
-use aratu::components::Theme;
-use aratu::{Appearance, Headless, Insets};
+use aratu::prelude::*;
 
 use super::run;
 use super::samples::SAMPLES;

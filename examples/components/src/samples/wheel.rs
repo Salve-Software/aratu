@@ -1,5 +1,4 @@
-use aratu::components::wheel;
-use aratu::{Element, signal};
+use aratu::prelude::*;
 
 const SIZES: [&str; 6] = ["XS", "S", "M", "L", "XL", "XXL"];
 

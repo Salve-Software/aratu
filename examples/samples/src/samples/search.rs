@@ -3,8 +3,7 @@
 
 use std::time::Duration;
 
-use aratu::components::{caption, list_row, page, text_field};
-use aratu::{Element, Signal, background, column, effect, measured_list, signal, sleep, spawn};
+use aratu::prelude::*;
 
 const NAMES: [&str; 8] = [
     "Albatross",

@@ -1,7 +1,6 @@
 //! A rating that a finger sets with a tap or a drag, and a screen reader in steps.
 
-use aratu::components::{page, theme};
-use aratu::{Align, Element, Icon, Signal, icon, row, signal};
+use aratu::prelude::*;
 
 const STAR: Icon = Icon::new(
     r#"<svg viewBox="0 0 24 24"><path d="m12 2 3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z"/></svg>"#,

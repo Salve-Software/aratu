@@ -3,9 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use aratu::components::{Theme, body, button, title};
-use aratu::system::persisted;
-use aratu::{Config, Element, Error, column, safe_area};
+use aratu::prelude::*;
 
 aratu::main!(run);
 

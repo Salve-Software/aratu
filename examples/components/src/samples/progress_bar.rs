@@ -1,5 +1,4 @@
-use aratu::components::{button, progress_bar};
-use aratu::{Element, animate, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let done = signal(0.25);

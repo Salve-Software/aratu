@@ -1,8 +1,7 @@
 //! A line that draws itself as its screen opens, and tells its value at the place of a finger.
 
 use aratu::canvas::{Canvas, Path, Stroke};
-use aratu::components::{card, heading, page, theme};
-use aratu::{Curve, Element, Gradient, Rect, Rgba, TouchPhase, animate_by, canvas, signal};
+use aratu::prelude::*;
 
 const LEVELS: [f32; 13] = [
     1.1, 0.6, 0.4, 0.9, 1.7, 2.3, 2.4, 1.9, 1.2, 0.7, 0.6, 1.1, 1.8,

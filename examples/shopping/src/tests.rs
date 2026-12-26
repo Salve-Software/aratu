@@ -1,5 +1,5 @@
 use aratu::net::{Response, respond_with};
-use aratu::{Headless, Key, Modifiers};
+use aratu::prelude::*;
 
 use super::run;
 

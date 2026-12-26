@@ -1,7 +1,6 @@
 //! One item: its name, how many, and a way to remove it.
 
-use aratu::components::{ButtonKind, body, button, card, page, text_field};
-use aratu::{Element, effect, go_back, row, signal};
+use aratu::prelude::*;
 
 use crate::store::{self, Item};
 

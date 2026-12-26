@@ -1,4 +1,4 @@
-use aratu::{Appearance, Headless};
+use aratu::prelude::*;
 
 use super::run;
 

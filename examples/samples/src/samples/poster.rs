@@ -1,7 +1,6 @@
 //! Words over a picture that fills its card, and a button that stays at the bottom of the screen.
 
-use aratu::components::{body, button, caption, page, theme, title};
-use aratu::{Align, Element, Gradient, Insets, Justify, Rgba, column, row, text};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let price = column()

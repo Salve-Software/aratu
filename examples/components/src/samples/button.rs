@@ -1,7 +1,6 @@
 use std::time::Duration;
 
-use aratu::components::{ButtonKind, button};
-use aratu::{Element, column, signal, sleep, spawn};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let is_saving = signal(false);

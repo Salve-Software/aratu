@@ -1,7 +1,6 @@
 //! A grid of pictures. One that is tapped grows into a screen of its own, and goes back with it.
 
-use aratu::components::{body, page, title};
-use aratu::{Element, Gradient, Rgba, Spring, Stack, column, row, stack};
+use aratu::prelude::*;
 
 const GROW: Spring = Spring::new(2.6, 1.0);
 const SKIES: [(&str, u32, u32); 6] = [

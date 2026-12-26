@@ -1,7 +1,6 @@
 //! The first screen: what is left to buy.
 
-use aratu::components::{caption, icon_button, list_row, page, text_field};
-use aratu::{Element, Icon, Signal, Stack, column, list_of, memo, signal};
+use aratu::prelude::*;
 
 use crate::store::{self, Item};
 use crate::{Screen, item};

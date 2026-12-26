@@ -1,5 +1,4 @@
-use aratu::components::{list_row, theme};
-use aratu::{Element, Icon, Signal, icon, list, row, signal};
+use aratu::prelude::*;
 
 const GRIP: Icon = Icon::new(include_str!("../../icons/grip.svg"));
 

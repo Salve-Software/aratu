@@ -1,5 +1,4 @@
-use aratu::components::{body, segmented};
-use aratu::{Element, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let range = signal(0);

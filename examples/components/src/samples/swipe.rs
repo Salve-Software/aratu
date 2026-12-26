@@ -1,5 +1,4 @@
-use aratu::components::{list_row, swipe_action, swipeable, theme};
-use aratu::{Element, Icon, Signal, Spring, column, memo, signal};
+use aratu::prelude::*;
 
 const STAR: Icon = Icon::new(include_str!("../../icons/star.svg"));
 const ARCHIVE: Icon = Icon::new(include_str!("../../icons/archive.svg"));

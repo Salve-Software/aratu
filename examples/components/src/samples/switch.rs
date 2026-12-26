@@ -1,5 +1,4 @@
-use aratu::components::{body, switch};
-use aratu::{Align, Element, row, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let is_on = signal(true);

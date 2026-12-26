@@ -1,5 +1,4 @@
-use aratu::components::{caption, slider};
-use aratu::{Element, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let volume = signal(0.4);

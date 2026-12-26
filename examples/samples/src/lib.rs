@@ -4,8 +4,7 @@ mod samples;
 #[cfg(test)]
 mod tests;
 
-use aratu::components::{Theme, list_row, page, separator};
-use aratu::{Element, Error, Stack, column, scroll, stack};
+use aratu::prelude::*;
 
 use samples::SAMPLES;
 

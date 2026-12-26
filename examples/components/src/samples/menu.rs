@@ -1,5 +1,4 @@
-use aratu::components::{icon_button, menu};
-use aratu::{Element, Icon, Justify, element_ref, row, signal};
+use aratu::prelude::*;
 
 const MORE: Icon = Icon::new(include_str!("../../icons/more.svg"));
 const SHARE: Icon = Icon::new(include_str!("../../icons/share.svg"));

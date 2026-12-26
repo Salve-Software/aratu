@@ -1,5 +1,4 @@
-use aratu::components::{caption, spinner};
-use aratu::{Align, Element, row};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     row()

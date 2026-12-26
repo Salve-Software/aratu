@@ -3,8 +3,7 @@
 use std::rc::Rc;
 
 use aratu::arrange::{Arrange, Children, Extent, Room, Size};
-use aratu::components::{body, card, page};
-use aratu::{Element, column};
+use aratu::prelude::*;
 
 const GAP: f32 = 12.0;
 const NOTES: [&str; 6] = [

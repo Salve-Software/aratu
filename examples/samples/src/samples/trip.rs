@@ -1,7 +1,6 @@
 //! A screen that asks another one for something: the harbors that a trip goes from and to.
 
-use aratu::components::{list_row, page, separator, theme};
-use aratu::{Element, Icon, Signal, Stack, column, go_back, icon, saved, scroll, stack};
+use aratu::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const CHECK: Icon = Icon::new(

@@ -1,5 +1,4 @@
-use aratu::components::checkbox;
-use aratu::{Element, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     column()

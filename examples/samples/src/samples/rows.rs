@@ -1,8 +1,6 @@
 //! Rows that are held and dragged to another place, or swiped away, and stay so on the disk.
 
-use aratu::components::{list_row, page, swipe_action, swipeable, theme};
-use aratu::system::persisted;
-use aratu::{Element, Icon, Signal, Spring, icon, list_of, row};
+use aratu::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const GRIP: Icon = Icon::new(

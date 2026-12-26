@@ -1,5 +1,4 @@
-use aratu::components::{ButtonKind, button, dialog};
-use aratu::{Element, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let is_open = signal(false);

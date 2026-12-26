@@ -1,11 +1,7 @@
 //! What a server knows, and what the disk has of it until the server answers, or when it does not.
 
-use aratu::components::{
-    body, button, caption, heading, list_row, page, refreshable, spinner, theme,
-};
 use aratu::net::Result;
-use aratu::system::persisted;
-use aratu::{Element, Signal, TextAlign, column, fetch, list_of, one_of, show, signal, spawn};
+use aratu::prelude::*;
 use serde::{Deserialize, Serialize};
 
 const ADDRESS: &str = "https://tides.example/harbors.json";

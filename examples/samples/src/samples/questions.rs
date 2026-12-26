@@ -2,8 +2,7 @@
 
 use std::f32::consts::PI;
 
-use aratu::components::{body, card, heading, page, theme};
-use aratu::{Element, Icon, Signal, Spring, Transition, icon, row, show, signal, sprung};
+use aratu::prelude::*;
 
 const DOWN: Icon = Icon::new(
     r#"<svg viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>"#,

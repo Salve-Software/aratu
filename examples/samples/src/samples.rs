@@ -14,7 +14,7 @@ mod stars;
 pub(crate) mod trip;
 mod wall;
 
-use aratu::Element;
+use aratu::prelude::*;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Sample {

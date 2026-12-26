@@ -1,5 +1,4 @@
-use aratu::components::{Date, calendar, caption};
-use aratu::{Element, column, signal};
+use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let day = signal(Some(Date::today()));
