@@ -206,14 +206,27 @@ impl Flow<'_> {
         style: PixelStyle<'_>,
         size: [f32; 2],
     ) -> [f32; 2] {
-        let [width, height] = style.inside_of(size);
-        let width = self.width_inside(node, style, width);
-        let goes_both_ways = style.scrolls == Scrolls::BothWays;
-        if goes_both_ways && style.direction == Axis::Horizontal {
-            let tallest = self.height_of_lines(node, style, width);
-            return [width, height.max(tallest)];
+        let room = style.inside_of(size);
+        match style.scrolls {
+            Scrolls::BothWays => self.room_both_ways(node, style, room),
+            _ => room,
         }
-        [width, height]
+    }
+
+    #[cold]
+    fn room_both_ways(
+        &mut self,
+        node: usize,
+        style: PixelStyle<'_>,
+        [width, height]: [f32; 2],
+    ) -> [f32; 2] {
+        match style.direction {
+            Axis::Horizontal => {
+                let tallest = self.height_of_lines(node, style, width);
+                [width, height.max(tallest)]
+            }
+            Axis::Vertical => [self.width_inside(node, style, width), height],
+        }
     }
 
     fn height_of_lines(&mut self, node: usize, style: PixelStyle<'_>, width: f32) -> f32 {
