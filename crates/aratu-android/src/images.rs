@@ -1,5 +1,6 @@
-//! Images decoded by the system: JPEG, HEIF, WebP and the other formats it supports.
+//! Images decoded by the system: JPEG, HEIF, WebP and the other formats it supports. It writes JPEG.
 
+use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use aratu_scene::Image;
@@ -8,9 +9,12 @@ use ndk_sys::{
     AImageDecoder_delete, AImageDecoder_getHeaderInfo, AImageDecoder_getMinimumStride,
     AImageDecoder_setAndroidBitmapFormat, AImageDecoder_setDataSpace, AImageDecoder_setTargetSize,
     AImageDecoderHeaderInfo_getHeight, AImageDecoderHeaderInfo_getWidth,
-    ANDROID_IMAGE_DECODER_SUCCESS, AndroidBitmapFormat,
+    ANDROID_BITMAP_FLAGS_ALPHA_OPAQUE, ANDROID_BITMAP_RESULT_SUCCESS,
+    ANDROID_IMAGE_DECODER_SUCCESS, AndroidBitmap_compress, AndroidBitmapCompressFormat,
+    AndroidBitmapFormat, AndroidBitmapInfo,
 };
 
+const JPEG: i32 = AndroidBitmapCompressFormat::ANDROID_BITMAP_COMPRESS_FORMAT_JPEG.0 as i32;
 const RGBA: i32 = AndroidBitmapFormat::ANDROID_BITMAP_FORMAT_RGBA_8888.0 as i32;
 const SRGB: i32 = ADataSpace::ADATASPACE_SRGB.0;
 const BYTES_PER_PIXEL: usize = 4;
@@ -31,6 +35,42 @@ pub fn decode(bytes: &[u8], size: &dyn Fn(u32, u32) -> (u32, u32)) -> Option<Ima
     let stride = usize::try_from(target_width).ok()? * BYTES_PER_PIXEL;
     let pixels = decoder.decode(stride, usize::try_from(target_height).ok()?)?;
     Image::new(target_width, target_height, pixels)
+}
+
+/// Encodes an image as a JPEG, with a quality from 0 to 100. It has no clear parts: what is under
+/// them is told by their color.
+pub fn encode_jpeg(image: &Image, quality: u8) -> Option<Vec<u8>> {
+    let info = AndroidBitmapInfo {
+        width: image.width(),
+        height: image.height(),
+        stride: image.width() * BYTES_PER_PIXEL as u32,
+        format: RGBA,
+        flags: ANDROID_BITMAP_FLAGS_ALPHA_OPAQUE,
+    };
+    let pixels = image.pixels();
+    let mut file = Vec::<u8>::new();
+    // SAFETY: the pixels are as many as `info` says, and `file` outlives the call that adds to it.
+    let result = unsafe {
+        AndroidBitmap_compress(
+            &raw const info,
+            SRGB,
+            pixels.as_ptr().cast(),
+            JPEG,
+            i32::from(quality.min(100)),
+            (&raw mut file).cast(),
+            Some(add_to_file),
+        )
+    };
+    (result == ANDROID_BITMAP_RESULT_SUCCESS).then_some(file)
+}
+
+unsafe extern "C" fn add_to_file(file: *mut c_void, bytes: *const c_void, length: usize) -> bool {
+    // SAFETY: `file` is the vector that `encode_jpeg` gave, and there are as many bytes as it is told.
+    unsafe {
+        let bytes = std::slice::from_raw_parts(bytes.cast::<u8>(), length);
+        (*file.cast::<Vec<u8>>()).extend_from_slice(bytes);
+    }
+    true
 }
 
 struct Decoder<'a> {
@@ -146,6 +186,17 @@ mod tests {
     fn wide_gamut_colors_are_converted_to_srgb() {
         let image = decode(WIDE, &|width, height| (width, height)).expect("a JPEG");
         assert!(is_near(&image, [8, 8], [193, 95, 98, 255], 3));
+    }
+
+    #[test]
+    fn a_written_jpeg_is_read_back_as_it_was() {
+        let row = [RED.repeat(16), BLUE.repeat(16)].concat();
+        let image = Image::new(32, 16, row.repeat(16)).expect("a small image");
+        let [small, large] = [10, 95].map(|quality| encode_jpeg(&image, quality).expect("a file"));
+        assert!(small.len() < large.len());
+        let read = decode(&large, &|width, height| (width, height)).expect("a JPEG");
+        assert_eq!((read.width(), read.height()), (32, 16));
+        assert!(is_near(&read, [4, 8], RED, 12) && is_near(&read, [28, 8], BLUE, 12));
     }
 
     #[test]
