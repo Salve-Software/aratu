@@ -1,5 +1,7 @@
 //! The bar at the top of a screen and the tabs at the bottom.
 
+mod title;
+
 use std::rc::Rc;
 
 use aratu_ui::{
@@ -10,6 +12,7 @@ use aratu_ui::{
 use crate::button::icon_button;
 use crate::lists::separator;
 use crate::theme;
+use title::BarParts;
 
 const BACK: Icon = Icon::new(if cfg!(target_os = "android") {
     include_str!("../icons/arrow-back.svg")
@@ -18,7 +21,6 @@ const BACK: Icon = Icon::new(if cfg!(target_os = "android") {
 });
 const BAR_HEIGHT: f32 = 52.0;
 const TAB_BAR_HEIGHT: f32 = 56.0;
-const ICON_BUTTON_SIZE: f32 = 44.0;
 
 /// A bar that is being described. It becomes an element when it is given to a parent.
 #[must_use]
@@ -60,8 +62,6 @@ impl NavBar {
 impl From<NavBar> for Element {
     #[track_caller]
     fn from(bar: NavBar) -> Self {
-        let icons = bar.actions.len().max(usize::from(bar.on_back.is_some()));
-        let aside = icons as f32 * ICON_BUTTON_SIZE + 12.0;
         let title = bar
             .title
             .font_size(17.0)
@@ -70,22 +70,17 @@ impl From<NavBar> for Element {
             .max_lines(1)
             .min_width(0.0)
             .accessibility_role(Role::Header);
-        let centered = row()
-            .absolute()
-            .inset(0.0)
-            .center()
-            .padding_edges(Insets::horizontal(aside))
-            .child(title);
         let back = bar
             .on_back
             .map(|on_back| icon_button(BACK, "Back", on_back));
+        let parts = BarParts {
+            has_back: back.is_some(),
+        };
         let content = row()
             .height(BAR_HEIGHT)
-            .center()
-            .padding_edges(Insets::horizontal(4.0))
-            .child(centered)
+            .arrange(Rc::new(parts))
+            .child(title)
             .children(back)
-            .child(row().flex(1.0))
             .children(bar.actions);
         column()
             .shrink(0.0)
@@ -223,7 +218,7 @@ mod tests {
             let bar = bar.action(NO_ICON, "Edit", || {});
             let app = Headless::new(320.0, 600.0, 1.0, move || column().child(bar));
             let [x, _, width, _] = app.find(title).expect("the title").frame;
-            assert!(x >= 100.0 && x + width <= 220.0, "{title}: {x}, {width}");
+            assert!(x >= 48.0 && x + width <= 220.0, "{title}: {x}, {width}");
         }
     }
 
