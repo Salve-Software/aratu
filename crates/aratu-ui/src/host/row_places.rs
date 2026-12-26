@@ -1,6 +1,6 @@
 //! Where the rows of a list are in the window, for one that a finger carries over the others.
 
-use aratu_reactive::Signal;
+use aratu_reactive::{Signal, untrack};
 use aratu_scene::Rgba;
 
 use super::environment::window_color;
@@ -68,7 +68,7 @@ pub(crate) fn row_of(list: ElementRef, index: Signal<usize>) -> Option<NodeRef> 
 
 pub(crate) fn color_behind(row: NodeRef) -> Rgba {
     let painted = read(|host| host.color_behind(Some(row.node)));
-    painted.over(window_color())
+    painted.over(untrack(window_color))
 }
 
 pub(crate) fn row_count(list: ElementRef) -> usize {

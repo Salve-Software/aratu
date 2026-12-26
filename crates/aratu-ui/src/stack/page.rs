@@ -5,6 +5,7 @@ use aratu_reactive::{context, memo, provide};
 use super::Stack;
 use super::transition::{StackTransition, Way};
 use crate::back::Visibility;
+use crate::host::environment::window_color;
 use crate::{Element, Rgba, column, row};
 
 pub(super) fn page<T: 'static>(
@@ -76,7 +77,14 @@ pub(super) fn page<T: 'static>(
     } else {
         screen
     };
-    let screen = screen.screen(presence).child(content());
+    let content = content();
+    let can_cover = id != 0 || enters_in_front || back_looks.is_some();
+    let screen = if can_cover && content.background.is_none() {
+        screen.background(window_color)
+    } else {
+        screen
+    };
+    let screen = screen.screen(presence).child(content);
 
     let shade_now = move || {
         let told = place
@@ -89,10 +97,10 @@ pub(super) fn page<T: 'static>(
     };
     let has_shade = shade != 0.0 || back_looks.is_some();
     let page = column().absolute().inset(0.0);
-    let page = if id == 0 && !enters_in_front && back_looks.is_none() {
-        page
-    } else {
+    let page = if can_cover {
         page.child(ground(has_shade.then_some(shade_now)))
+    } else {
+        page
     };
     page.child(screen)
 }

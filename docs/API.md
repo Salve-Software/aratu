@@ -294,7 +294,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## screens: Going from screen to screen, and back
 
-- `stack<T: Clone>(stack: Stack<T>, screen: impl Fn(T) -> Element) -> Element`: Shows the screens of a `Stack`. Each stays mounted while it is open.
+- `stack<T: Clone>(stack: Stack<T>, screen: impl Fn(T) -> Element) -> Element`: Shows the screens of a `Stack`. Each stays mounted while it is open, and one without a `background` has the color behind the app, which `Config` has.
 - `struct Stack`: The open screens of a navigation stack. `T` identifies a screen, usually an enum.
 - `Stack::new(root: T)`
 - `Stack::with_screens(root: T, others: impl IntoIterator<Item = T>)`: Creates a stack that starts with other screens over the first one.

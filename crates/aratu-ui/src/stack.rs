@@ -380,7 +380,8 @@ fn is_at_rest(position: f32) -> bool {
     position.fract() == 0.0
 }
 
-/// Shows the screens of a `Stack`. Each stays mounted while it is open.
+/// Shows the screens of a `Stack`. Each stays mounted while it is open, and one without a
+/// `background` has the color behind the app, which `Config` has.
 #[track_caller]
 pub fn stack<T: Clone + 'static>(
     stack: Stack<T>,

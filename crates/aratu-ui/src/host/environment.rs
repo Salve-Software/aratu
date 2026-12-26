@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::thread::LocalKey;
 
-use aratu_reactive::{Signal, context, provide, signal, unowned, untrack};
+use aratu_reactive::{Signal, context, provide, signal, unowned};
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Insets};
 use aratu_text::FontFamily;
@@ -91,7 +91,7 @@ pub(crate) fn set_window_colors(light: Rgba, dark: Rgba) {
 
 pub(crate) fn window_color() -> Rgba {
     let [light, dark] = WINDOW_COLORS.get();
-    untrack(light_dark(light, dark))
+    light_dark(light, dark)()
 }
 
 pub(super) fn current_text_scale() -> f32 {

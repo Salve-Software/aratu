@@ -8,10 +8,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_scene::Scene;
-use aratu_shell::{BackEdge, BackPreview};
+use aratu_shell::{Appearance, BackEdge, BackPreview};
 
 use crate::back::{can_go_back, go_back, preview};
-use crate::host::{flush, gestures};
+use crate::host::{environment, flush, gestures};
 use crate::{
     Element, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, saved, signal, stack,
     text,
@@ -100,6 +100,31 @@ fn a_pushed_screen_slides_in_from_the_right_over_the_one_below() {
     settle(&mut scene);
     assert_eq!(shown(&scene), [(1, 0.0)], "the one below is not drawn");
     assert_eq!(nav.depth(), 2);
+}
+
+#[test]
+fn a_screen_without_a_color_has_that_of_the_app() {
+    environment::set_window_colors(COLORS[2], COLORS[3]);
+    let nav = Stack::new(0);
+    let plain = |number: usize| text(format!("Screen {number}"));
+    let mut scene = Scene::new();
+    mount(&mut scene, stack(nav, plain), WIDTH, 800.0, 1.0);
+    assert_eq!(shown(&scene), [], "nothing is below the first one");
+
+    nav.push(1);
+    flush(&mut scene);
+    animation::advance(1.0 / 60.0);
+    flush(&mut scene);
+    let [(2, x)] = shown(&scene)[..] else {
+        panic!("{:?}", shown(&scene));
+    };
+    assert!(x > 0.0 && x < WIDTH, "{x}");
+    settle(&mut scene);
+    assert_eq!(shown(&scene), [(2, 0.0)]);
+
+    environment::set_appearance(Appearance::Dark);
+    flush(&mut scene);
+    assert_eq!(shown(&scene), [(3, 0.0)]);
 }
 
 #[test]
