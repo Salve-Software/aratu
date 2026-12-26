@@ -283,7 +283,8 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
         public void read(UploadDataSink sink, ByteBuffer into) {
             heard();
             int count = Math.min(into.remaining(), body.remaining());
-            ByteBuffer part = body.slice().limit(count);
+            ByteBuffer part = body.slice();
+            part.limit(count);
             into.put(part);
             body.position(body.position() + count);
             sink.onReadSucceeded(false);
