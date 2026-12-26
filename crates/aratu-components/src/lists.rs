@@ -1,7 +1,8 @@
 //! Cards, separators and the rows of a list.
 
 use aratu_ui::{
-    Element, Haptic, Icon, Insets, IntoText, Signal, column, haptic, icon, row, signal,
+    Align, Curve, Element, Haptic, Icon, Insets, IntoText, Signal, animate_by, column, haptic,
+    icon, row, signal,
 };
 
 use crate::button::show_press;
@@ -9,6 +10,7 @@ use crate::switch::switch;
 use crate::text::{body, caption};
 use crate::theme;
 
+const PRESS_SECONDS: f32 = 0.12;
 const CHEVRON: Icon = Icon::new(include_str!("../icons/chevron.svg"));
 
 /// A box for things that belong together.
@@ -17,9 +19,14 @@ pub fn card() -> Element {
     column()
         .padding(16.0)
         .gap(12.0)
-        .radius(theme::radius() + 4.0)
+        .radius(card_radius())
         .background(theme::surface)
         .border(1.0, theme::border)
+}
+
+// A row that is pressed is as round, for it to stay inside of a card with no padding.
+fn card_radius() -> f32 {
+    theme::radius() + 4.0
 }
 
 /// A thin line between two elements.
@@ -101,14 +108,14 @@ impl ListRow {
 impl From<ListRow> for Element {
     #[track_caller]
     fn from(list_row: ListRow) -> Self {
-        let mut texts = column().flex(1.0).gap(2.0).child(list_row.title);
+        let mut texts = column().grow(1.0).gap(2.0).child(list_row.title);
         if let Some(subtitle) = list_row.subtitle {
             texts = texts.child(subtitle);
         }
         let mut element = row()
             .min_height(52.0)
             .shrink(0.0)
-            .center()
+            .align(Align::Center)
             .gap(14.0)
             .padding_edges(Insets::horizontal(16.0) + Insets::vertical(10.0))
             .children(list_row.leading)
@@ -121,14 +128,24 @@ impl From<ListRow> for Element {
         if let Some(on_tap) = list_row.on_tap {
             let press = signal(0.0);
             element = element
+                .radius(card_radius())
                 .background(move || theme::text().with_opacity(press.get() * 0.07))
-                .on_press(move |is_down| show_press(press, is_down))
+                .on_press(move |is_down| show_press_of_row(press, is_down))
                 .on_tap(on_tap);
         }
         if let Some(is_on) = list_row.is_on {
             element = element.accessibility_checked(is_on);
         }
         element
+    }
+}
+
+// A scroll begins with a press too, and is over before this shows.
+fn show_press_of_row(press: Signal<f32>, is_down: bool) {
+    if is_down {
+        animate_by(press, 1.0, (PRESS_SECONDS, Curve::EASE_IN));
+    } else {
+        show_press(press, false);
     }
 }
 

@@ -6,6 +6,7 @@ mod dialogs;
 mod ink;
 mod menus;
 mod phone;
+mod rows;
 mod sheets;
 
 use aratu_ui::{Signal, signal};
