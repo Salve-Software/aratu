@@ -1,8 +1,10 @@
-use aratu_ui::{Element, column, safe_area, scroll};
+use std::time::Duration;
+
+use aratu_components::{body, card, list_row, refreshable};
+use aratu_ui::{Element, column, safe_area, scroll, signal, sleep, spawn};
 
 use crate::ink::{frame, middle, pixel_at};
 use crate::phone::{SMALL, USUAL, enlarge, open};
-use aratu_components::{body, card, list_row};
 
 #[test]
 fn a_value_leaves_room_for_the_title() {
@@ -65,4 +67,25 @@ fn a_row_does_not_light_up_as_a_scroll_begins() {
         by <= 4,
         "darker by {by} under a finger that scrolls at once"
     );
+}
+
+#[test]
+fn a_pull_while_a_list_loads_leaves_its_request_alone() {
+    let (is_loading, answers) = (signal(false), signal(0));
+    let mut app = open(USUAL, move || {
+        let load = move || {
+            spawn(async move {
+                sleep(Duration::from_secs(2)).await;
+                answers.set(answers.get() + 1);
+                is_loading.set(false);
+            });
+        };
+        let rows = (0..30).map(|at| Element::from(list_row(format!("Row {at}"))));
+        refreshable(scroll().children(rows), is_loading, load).into()
+    });
+    app.drag([200.0, 100.0], [200.0, 300.0], 0.5);
+    app.advance(0.3);
+    app.drag([200.0, 100.0], [200.0, 130.0], 0.2);
+    app.advance(10.0);
+    assert_eq!((answers.get(), is_loading.get()), (1, false));
 }

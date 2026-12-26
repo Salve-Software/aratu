@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Icon, IntoProp, Rgba, Shadow, Signal, Spring, column, effect, haptic, icon,
-    memo, repeat, row, show, signal, spring, stop_animation, text_scale, untrack,
+    memo, repeat, row, show, signal, spring, stop_animation, text_scale, unowned, untrack,
 };
 
 use crate::theme;
@@ -124,7 +124,7 @@ fn follow_pull(
             shown.set(distance);
         } else if before >= FAR_ENOUGH {
             is_loading.set(true);
-            on_refresh();
+            unowned(&on_refresh);
         } else if before > 0.0 {
             spring(shown, 0.0, MOTION);
         }
