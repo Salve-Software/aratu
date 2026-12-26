@@ -18,7 +18,8 @@ its sources, which you do not need.
 
 ## What is where
 
-- `src/lib.rs`: `run` opens the app, and `app` describes what is in it. Give each screen a file.
+- `src/lib.rs`: `run` opens the app, and `app` describes what is in it. Give each screen a file,
+  which begins with `use aratu::prelude::*;`.
 - `src/tests.rs`: the app used without a window.
 - `Cargo.toml`: the name, the identifier and the icon of the app, and the features of `aratu`.
   `components` and `system` are on. `database`, `notifications`, `camera`, `auth` and `web` are not.

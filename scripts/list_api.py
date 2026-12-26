@@ -25,8 +25,9 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
   `text("Hi")`, `text(count)`, `text(move || format!("{} left", count.get()))`.
 - A method that returns nothing here returns what it is called on, to go on with, as in
   `column().gap(8.0).child(text("Hi"))`.
-- Everything is in `aratu`, or in the module that a heading names. Some need a feature of `aratu` in
-  `Cargo.toml`.
+- `use aratu::prelude::*;` is for all files of an app: it has what is in `aratu`, the controls of
+  `aratu::components`, and `persisted`. The rest is in the module that a heading names. Some modules
+  need a feature of `aratu` in `Cargo.toml`.
 """
 
 # Each part: its word, what it is about, and what it has: public names, and files of `aratu-ui` whose
@@ -284,6 +285,8 @@ def written():
         topics.append((word, about, [line for some in lines for line in some]))
     ui = {"ui": core.own, **others}
     components = Reader("components", ui)
+    if both := core.public.keys() & components.public.keys():
+        sys.exit(f"of two crates, and so not in the prelude: {' '.join(sorted(both))}")
     for word, about, names in named(components.public, COMPONENTS):
         lines = [line for name in names for line in components.lines_of(name, components.public)]
         lines += components.lines_of_modules() if word == "components" else []

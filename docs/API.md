@@ -10,8 +10,9 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
   `text("Hi")`, `text(count)`, `text(move || format!("{} left", count.get()))`.
 - A method that returns nothing here returns what it is called on, to go on with, as in
   `column().gap(8.0).child(text("Hi"))`.
-- Everything is in `aratu`, or in the module that a heading names. Some need a feature of `aratu` in
-  `Cargo.toml`.
+- `use aratu::prelude::*;` is for all files of an app: it has what is in `aratu`, the controls of
+  `aratu::components`, and `persisted`. The rest is in the module that a heading names. Some modules
+  need a feature of `aratu` in `Cargo.toml`.
 
 ## elements: What a screen is made of
 

@@ -48,8 +48,8 @@ serde = { version = "1", features = ["derive"] }
 
 ## 3. Describe a screen
 
-An interface is a tree of elements, made by functions. `column` and `row` arrange their children as
-flexbox does, and the components are made of them:
+An interface is a tree of elements, made by functions. `use aratu::prelude::*;` brings them into a
+file. `column` and `row` arrange their children as flexbox does, and the components are made of them:
 
 ```rust
 let fields = card()

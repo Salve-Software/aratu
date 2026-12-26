@@ -1,5 +1,7 @@
 //! Apps for iOS, Android and the desktop, with one code base in Rust.
 
+pub mod prelude;
+
 #[cfg(feature = "auth")]
 pub use aratu_auth as auth;
 #[cfg(feature = "camera")]
