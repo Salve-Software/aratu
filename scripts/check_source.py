@@ -40,6 +40,15 @@ def prose_lines(doc):
     return sum(1 for line in text[:example] if line)
 
 
+def after_attributes(lines, at):
+    """The first line after the attributes that begin at a line, however many lines each has."""
+    while at < len(lines) and lines[at].strip().startswith(("#[", "#![")):
+        while not lines[at].rstrip().endswith("]"):
+            at += 1
+        at += 1
+    return at
+
+
 def check_rust(path, lines, types):
     owner = None
     whys = 0
@@ -65,9 +74,7 @@ def check_rust(path, lines, types):
         start = at
         while at < len(lines) and lines[at].strip().startswith(code[:3] if code.startswith("///") else "//"):
             at += 1
-        after = at
-        while after < len(lines) and re.match(r"\s*(#!?\[|\)\]|[\w ]+= \"|\w+(::\w+)*,?$|\s*reason)", lines[after]) and not DECLARES.match(lines[after].strip()):
-            after += 1
+        after = after_attributes(lines, at)
         declared = lines[after].strip() if after < len(lines) else ""
         where = f"{path}:{start + 1}"
         if code.startswith("///"):
