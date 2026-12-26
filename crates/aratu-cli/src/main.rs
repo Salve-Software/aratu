@@ -13,6 +13,7 @@ mod doctor;
 mod icon;
 mod new;
 mod order;
+mod other_commands;
 mod output;
 mod project;
 mod run;
@@ -90,6 +91,8 @@ enum Command {
     Devices,
     #[command(about = "Checks the tools that each platform needs")]
     Doctor,
+    #[command(external_subcommand)]
+    Other(Vec<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -155,5 +158,6 @@ fn execute(command: Command) -> Result<()> {
             doctor::check();
             Ok(())
         }
+        Command::Other(words) => other_commands::tell(&words),
     }
 }

@@ -178,10 +178,36 @@ fn directory_of(package: &Package) -> &Path {
 
 fn settings_of(package: &Package) -> Result<Settings> {
     match package.metadata.get("aratu") {
-        Some(settings) => serde_json::from_value(settings.clone())
-            .with_context(|| format!("[package.metadata.aratu] of {}", package.manifest_path)),
+        Some(settings) => {
+            read_settings(settings).with_context(|| package.manifest_path.to_string())
+        }
         None => Ok(Settings::default()),
     }
+}
+
+fn read_settings(settings: &Value) -> Result<Settings> {
+    let table = "[package.metadata.aratu]";
+    let read = serde_json::from_value(settings.clone());
+    read.with_context(|| match misplaced_in(settings) {
+        Some((name, phone)) => {
+            format!("`{name}` goes in `[package.metadata.aratu.{phone}]`, and not in `{table}`")
+        }
+        None => table.to_owned(),
+    })
+}
+
+fn misplaced_in(settings: &Value) -> Option<(&String, &'static str)> {
+    settings.as_object()?.iter().find_map(|(name, value)| {
+        let alone = Value::from_iter([(name.clone(), value.clone())]);
+        if serde_json::from_value::<Settings>(alone.clone()).is_ok() {
+            None
+        } else if serde_json::from_value::<AndroidSettings>(alone.clone()).is_ok() {
+            Some((name, "android"))
+        } else {
+            let is_of_ios = serde_json::from_value::<IosSettings>(alone).is_ok();
+            is_of_ios.then_some((name, "ios"))
+        }
+    })
 }
 
 fn is_app(package: &Package) -> bool {
@@ -219,7 +245,10 @@ fn current_app(metadata: &Metadata) -> Result<&Package> {
         .collect();
     match apps[..] {
         [app] => Ok(app),
-        [] => bail!("no app here: it needs a library, a binary and the `{FRAMEWORK}` dependency"),
+        [] => bail!(
+            "no app here: it has `src/lib.rs`, with `aratu::main!(run);` and `pub fn run()`, \
+             `src/main.rs`, which calls `run`, and `{FRAMEWORK}` in its `[dependencies]`"
+        ),
         _ => {
             let names: Vec<_> = apps.iter().map(|app| app.name.as_str()).collect();
             bail!("choose an app with --package: {}", names.join(", "))
@@ -318,7 +347,24 @@ pub(crate) fn check_identifier_for_both(identifier: &str) -> Result<()> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use serde_json::json;
+
     use super::*;
+
+    #[test]
+    fn a_setting_of_one_phone_is_told_its_table() {
+        let told = |settings: Value| match read_settings(&settings) {
+            Ok(_) => String::new(),
+            Err(error) => error.to_string(),
+        };
+        let android =
+            told(json!({"name": "Notes", "permissions": ["android.permission.INTERNET"]}));
+        assert!(android.starts_with("`permissions` goes in `[package.metadata.aratu.android]`"));
+        let ios = told(json!({"info": {"UIFileSharingEnabled": true}}));
+        assert!(ios.starts_with("`info` goes in `[package.metadata.aratu.ios]`"));
+        assert_eq!(told(json!({"nam": "Notes"})), "[package.metadata.aratu]");
+        assert_eq!(told(json!({"name": "Notes"})), "");
+    }
 
     pub(crate) fn project(package: &str) -> Project {
         Project {

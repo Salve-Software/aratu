@@ -40,7 +40,7 @@ const CODE: [(&str, &str); 3] = [
 
 pub(crate) fn create(path: &Path, identifier: Option<String>) -> Result<()> {
     let package = path.file_name().and_then(|name| name.to_str());
-    let package = package.context("the project needs a name")?;
+    let package = package.context("a project has the name of its folder: `aratu new my-app`")?;
     check_package(package)?;
     let identifier = identifier.unwrap_or_else(|| default_identifier(package));
     check_identifier_for_both(&identifier)?;
