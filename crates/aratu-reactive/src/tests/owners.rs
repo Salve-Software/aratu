@@ -30,6 +30,45 @@ fn what_is_created_later_in_an_owner_goes_with_it() {
 }
 
 #[test]
+fn a_change_to_a_signal_that_is_gone_does_nothing() {
+    let (scope, made) = scope(|| signal(1));
+    scope.dispose();
+    made.set(2);
+    made.set_untracked(2);
+    made.update(|_| panic!("there is nothing to change"));
+    assert!(!made.is_alive());
+}
+
+#[test]
+#[should_panic(expected = "read after what made it was gone")]
+fn a_signal_that_is_gone_is_not_read() {
+    let (scope, made) = scope(|| signal(1));
+    scope.dispose();
+    made.get_untracked();
+}
+
+#[test]
+#[should_panic(expected = "read inside of its own `update`")]
+fn a_signal_is_not_read_while_it_changes() {
+    let count = signal(1);
+    count.update(|value| *value = count.get_untracked() + 1);
+}
+
+#[test]
+#[should_panic(expected = "changed inside of its own `update`")]
+fn a_signal_is_not_changed_while_it_changes() {
+    let count = signal(1);
+    count.update(|_| count.set(2));
+}
+
+#[test]
+#[should_panic(expected = "changed inside of its own `with`")]
+fn a_signal_is_not_changed_while_it_is_read() {
+    let count = signal(1);
+    count.with(|_| count.update(|value| *value += 1));
+}
+
+#[test]
 fn a_scope_that_was_stilled_stays_as_it_was_but_for_what_was_kept() {
     let (source, other) = (signal(1), signal(1));
     let (runs, bump) = counter();

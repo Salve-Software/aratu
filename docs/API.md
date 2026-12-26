@@ -270,13 +270,14 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.get_untracked() -> T`
 - `.with<R>(f: impl FnOnce(&T) -> R) -> R`
 - `.with_untracked<R>(f: impl FnOnce(&T) -> R) -> R`
-- `.set(value: T)`: Notifies observers only if the value changed.
+- `.set(value: T)`: Notifies observers only if the value changed. Like the other changes, it does nothing after what made the signal is gone, such as a screen that was closed.
 - `.update(f: impl FnOnce(&mut T))`: Changes the value in place and always notifies observers.
-- `.is_alive() -> bool`
+- `.is_alive() -> bool`: Returns whether what made the signal is still there. If not, it cannot be read.
 - `.set_untracked(value: T)`: Changes the value without notifying observers.
 - `memo<T: PartialEq>(f: impl FnMut() -> T) -> Memo<T>`
 - `struct Memo`: A derived value, recomputed only when one of its dependencies changes.
 - `.get() -> T`
+- `.get_untracked() -> T`
 - `.with<R>(f: impl FnOnce(&T) -> R) -> R`
 - `.with_untracked<R>(f: impl FnOnce(&T) -> R) -> R`
 - `effect(f: impl FnMut()) -> Effect`

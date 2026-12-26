@@ -33,6 +33,7 @@ impl<T: 'static> Memo<T> {
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn get(self) -> T
     where
         T: Clone,
@@ -40,10 +41,20 @@ impl<T: 'static> Memo<T> {
         self.with(T::clone)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn get_untracked(self) -> T
+    where
+        T: Clone,
+    {
+        self.with_untracked(T::clone)
+    }
+
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
         with_value(self.id, true, f)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_untracked<R>(self, f: impl FnOnce(&T) -> R) -> R {
         with_value(self.id, false, f)
     }

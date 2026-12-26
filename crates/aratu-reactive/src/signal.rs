@@ -4,10 +4,8 @@ use std::rc::Rc;
 
 use crate::effect::Effect;
 use crate::runtime;
-use crate::runtime::Value;
 use crate::runtime::nodes::{Kind, NodeId};
 
-const DISPOSED: &str = "signal used after its scope was disposed";
 const OTHER_TYPE: &str = "signal holds a value of another type";
 
 /// An observable value; copying the handle does not copy the value.
@@ -52,6 +50,7 @@ impl<T: 'static> Signal<T> {
         }
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn get(self) -> T
     where
         T: Clone,
@@ -59,6 +58,7 @@ impl<T: 'static> Signal<T> {
         self.with(T::clone)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn get_untracked(self) -> T
     where
         T: Clone,
@@ -66,20 +66,26 @@ impl<T: 'static> Signal<T> {
         self.with_untracked(T::clone)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with<R>(self, f: impl FnOnce(&T) -> R) -> R {
         with_value(self.id, true, f)
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn with_untracked<R>(self, f: impl FnOnce(&T) -> R) -> R {
         with_value(self.id, false, f)
     }
 
-    /// Notifies observers only if the value changed.
+    /// Notifies observers only if the value changed. Like the other changes, it does nothing after
+    /// what made the signal is gone, such as a screen that was closed.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn set(self, value: T)
     where
         T: PartialEq,
     {
-        let mut current = typed_taken::<T>(self.id);
+        let Some(mut current) = typed_taken::<T>(self.id) else {
+            return;
+        };
         if *current == value {
             return runtime::put(self.id, current);
         }
@@ -93,14 +99,19 @@ impl<T: 'static> Signal<T> {
     }
 
     /// Changes the value in place and always notifies observers.
+    #[cfg_attr(debug_assertions, track_caller)]
     pub fn update(self, f: impl FnOnce(&mut T)) {
-        let mut value = typed_taken::<T>(self.id);
-        let slot = Rc::get_mut(&mut value)
-            .unwrap_or_else(|| panic!("signal updated while it is being read"));
+        let Some(mut value) = typed_taken::<T>(self.id) else {
+            return;
+        };
+        let Some(slot) = Rc::get_mut(&mut value) else {
+            panic!("a signal was changed inside of its own `with`");
+        };
         f(slot);
         runtime::write(self.id, value);
     }
 
+    /// Returns whether what made the signal is still there. If not, it cannot be read.
     pub fn is_alive(self) -> bool {
         runtime::is_alive(self.id)
     }
@@ -131,12 +142,36 @@ pub fn signal<T: 'static>(value: T) -> Signal<T> {
 }
 
 #[inline]
+#[cfg_attr(debug_assertions, track_caller)]
 pub(super) fn with_value<T: 'static, R>(id: NodeId, tracked: bool, f: impl FnOnce(&T) -> R) -> R {
-    let value: Value = runtime::read(id, tracked).expect(DISPOSED);
+    let Some(value) = runtime::read(id, tracked) else {
+        refuse_to_read(id);
+    };
     f(value.downcast_ref().expect(OTHER_TYPE))
 }
 
-fn typed_taken<T: 'static>(id: NodeId) -> Rc<T> {
-    let value = runtime::take(id).expect(DISPOSED).downcast();
-    value.unwrap_or_else(|_| panic!("{OTHER_TYPE}"))
+#[cold]
+#[cfg_attr(debug_assertions, track_caller)]
+fn refuse_to_read(id: NodeId) -> ! {
+    assert!(
+        !runtime::is_alive(id),
+        "a signal was read inside of its own `update`, which is given the value"
+    );
+    panic!(
+        "a signal or a memo was read after what made it was gone, such as a screen that was \
+         closed; a task reads what it needs before it waits"
+    );
+}
+
+#[cfg_attr(debug_assertions, track_caller)]
+fn typed_taken<T: 'static>(id: NodeId) -> Option<Rc<T>> {
+    let Some(value) = runtime::take(id) else {
+        assert!(
+            !runtime::is_alive(id),
+            "a signal was changed inside of its own `update`"
+        );
+        return None;
+    };
+    let value = value.downcast();
+    Some(value.unwrap_or_else(|_| panic!("{OTHER_TYPE}")))
 }

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -47,6 +47,10 @@ not with the size of the change. Aratu needs the opposite, for the same reason a
   that owner created, which makes and ends a node with no allocation for the list. A memo writes
   its value in the place of the last one, as `set` does.
 - **`set` compares** and notifies no one if the value is the same; `update` always notifies.
+- **A change after the end does nothing** (version 1.4). A task that waits for a server goes on after
+  its screen was closed, and then writes to signals of that screen. Nobody is there to see it, so
+  it is not an error, as React decided in its version 18. Reading is one, for there is no value to
+  give. The panic says so, with the line of the app in development.
 
 The tests in `crates/aratu-reactive/src/tests.rs` lock in each rule: the diamond runs the effect
 once, the memo that does not change value does not wake whoever depends on it, the dependency
