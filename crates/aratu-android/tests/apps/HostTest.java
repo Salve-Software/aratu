@@ -25,6 +25,11 @@ public final class HostTest extends AppTest {
         check("and the app gets the others", true);
         write(field(), NAME);
 
+        findText("Dialog").performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        waitFor("a dialog drawn by the GPU", () -> findText("Drawn by the GPU"));
+        check("dialogs are drawn by the GPU", true);
+        press(KeyEvent.KEYCODE_BACK);
+
         waitFor("the button", () -> findText("Host 1"))
                 .performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
         waitFor("another activity", () -> findText("Host 0"));

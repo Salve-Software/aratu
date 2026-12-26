@@ -182,12 +182,14 @@ public final class AratuDelegate {
     }
 
     // The format is translucent from the start because changing it later replaces the surface.
+    // The flag is for the dialogs of the activity. The window itself has no views to draw.
     @SuppressWarnings("deprecation")
     private void takeWindow() {
         Window window = activity.getWindow();
         surface = new WindowSurface(app, asyncHandler);
         window.takeSurface(surface);
         window.setFormat(PixelFormat.TRANSLUCENT);
+        window.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         window.setDecorFitsSystemWindows(false);
         WindowManager.LayoutParams attributes = window.getAttributes();

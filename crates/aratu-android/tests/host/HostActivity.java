@@ -1,11 +1,13 @@
 package dev.aratu.hosted;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
 import android.view.Window;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -13,8 +15,8 @@ import android.widget.FrameLayout;
 import dev.aratu.AratuDelegate;
 
 /**
- * An activity that is not of Aratu, with a button of its own over the app. A long press on it opens
- * another one. It is dark whatever the system is.
+ * An activity that is not of Aratu, with buttons of its own over the app: one counts, and opens
+ * another activity by a long press, and one opens a dialog. It is dark whatever the system is.
  */
 public final class HostActivity extends Activity {
     private static final int BUTTON_WIDTH_DP = 96;
@@ -37,21 +39,34 @@ public final class HostActivity extends Activity {
         super.onCreate(null);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         delegate.onCreate(state);
-        addButton();
+        addButton("Dialog", Gravity.START).setOnClickListener(view -> openDialog());
+        addCounter();
     }
 
-    private void addButton() {
-        Button button = new Button(this);
-        button.setText("Host 0");
+    private void addCounter() {
+        Button button = addButton("Host 0", Gravity.END);
         button.setOnClickListener(view -> button.setText("Host " + ++taps));
         button.setOnLongClickListener(view -> {
             startActivity(new Intent(this, HostActivity.class));
             return true;
         });
+    }
+
+    private Button addButton(String text, int side) {
+        Button button = new Button(this);
+        button.setText(text);
         float density = getResources().getDisplayMetrics().density;
         addContentView(button, new FrameLayout.LayoutParams(
                 Math.round(BUTTON_WIDTH_DP * density), Math.round(BUTTON_HEIGHT_DP * density),
-                Gravity.BOTTOM | Gravity.END));
+                Gravity.BOTTOM | side));
+        return button;
+    }
+
+    private void openDialog() {
+        AlertDialog dialog = new AlertDialog.Builder(this).setMessage("Not drawn").show();
+        View window = dialog.getWindow().getDecorView();
+        window.post(() -> dialog.setMessage(
+                window.isHardwareAccelerated() ? "Drawn by the GPU" : "Drawn by the processor"));
     }
 
     @Override
