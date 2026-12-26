@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 
 use super::TIMEOUT;
-use super::server::{LARGE, Server};
+use super::server::{LARGE, SLOW_UPLOAD, Server};
 use crate::{Error, Method, Receive, Request, RequestHandle, Response, Result, Sender, collect};
 
 fn start(send: Sender, request: Request) -> (RequestHandle, Receiver<Result<Response>>) {
@@ -235,6 +235,14 @@ pub fn a_slow_response_times_out(send: Sender) {
     let server = Server::new();
     let request = Request::get(server.url("/late")).timeout(Duration::from_secs(1));
     assert_eq!(fetch(send, request), Err(Error::TimedOut));
+}
+
+pub fn an_upload_may_take_longer_than_the_time_limit(send: Sender) {
+    let server = Server::new();
+    let request = Request::post(server.url("/slowly"), vec![7; SLOW_UPLOAD]);
+    let response = fetch(send, request.timeout(Duration::from_secs(1)));
+    assert_eq!(response.expect("a response").status, 200);
+    assert_eq!(server.received()[0].body.len(), SLOW_UPLOAD);
 }
 
 pub fn a_missing_server_is_unreachable(send: Sender) {

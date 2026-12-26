@@ -12,6 +12,10 @@ pub(super) const HUGE: usize = 32 << 20;
 // 64 MB a second, a fast network. `NSURLSession` only stops once it has read all that is there.
 const HUGE_PART: usize = 64 << 10;
 const HUGE_PACE: Duration = Duration::from_millis(1);
+// More than a system keeps for the server until it reads.
+pub(super) const SLOW_UPLOAD: usize = 24 << 20;
+const SLOW_PART: usize = 2 << 20;
+const SLOW_PACE: Duration = Duration::from_millis(150);
 const GZIPPED: [u8; 38] = [
     31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 203, 201, 47, 87, 40, 201, 76, 73, 213, 81, 200, 200, 76,
     207, 128, 50, 115, 48, 5, 1, 139, 58, 234, 242, 40, 0, 0, 0,
@@ -45,8 +49,14 @@ impl ReceivedRequest {
         let length = request
             .header("content-length")
             .and_then(|length| length.parse().ok());
+        let is_slow = request.path() == "/slowly";
         request.body = vec![0; length.unwrap_or(0)];
-        stream.read_exact(&mut request.body).ok()?;
+        for part in request.body.chunks_mut(SLOW_PART) {
+            if is_slow {
+                std::thread::sleep(SLOW_PACE);
+            }
+            stream.read_exact(part).ok()?;
+        }
         Some(request)
     }
 
@@ -201,6 +211,7 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
                 GZIPPED.to_vec(),
             ),
             "/large" => ("200 OK", String::new(), vec![7; LARGE]),
+            "/slowly" => ("200 OK", String::new(), Vec::new()),
             "/kept" => {
                 let headers = "Cache-Control: public, max-age=600\r\n".into();
                 ("200 OK", headers, count.to_string().into_bytes())

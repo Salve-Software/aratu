@@ -35,6 +35,7 @@ macro_rules! request_cases {
             a_cacheable_response_is_not_requested_again
             cookies_are_not_stored
             a_slow_response_times_out
+            an_upload_may_take_longer_than_the_time_limit
             a_missing_server_is_unreachable
             an_invalid_url_is_rejected
             a_dropped_request_is_cancelled
