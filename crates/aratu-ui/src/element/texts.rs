@@ -37,6 +37,7 @@ pub(crate) struct TypefaceSpec {
     pub(crate) snaps_letters: bool,
     pub(crate) line_breaks: LineBreaks,
     pub(crate) tint: Option<Prop<Rgba>>,
+    pub(crate) selection_color: Option<Prop<Rgba>>,
 }
 
 impl TextSpec {

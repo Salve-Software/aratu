@@ -15,8 +15,9 @@ use aratu_scene::{
 use aratu_shell::Waker;
 use aratu_vector::Rasterizer;
 
-use super::bindings::{Binding, first_tint};
+use super::bindings::{Binding, ColorOf, first_color};
 use super::culling::CulledItem;
+use super::fields::field::FieldColors;
 use super::flush::snap_from;
 use super::places::Places;
 use super::sketches::{LastSketch, part_of, radii_in};
@@ -162,7 +163,7 @@ impl Host {
             source,
             fit: spec.fit,
             pixels_per_point: spec.pixels_per_point,
-            tint: first_tint(node, spec.tint, bindings),
+            tint: first_color(node, ColorOf::Tint, spec.tint, bindings),
             layer,
             pane,
             key: None,
@@ -195,7 +196,7 @@ impl Host {
             Prop::Fixed(source) => self.set_image(node, source),
             Prop::Reactive(read) => bindings.push(Binding::Image(node, read)),
         }
-        let tint = first_tint(node, spec.tint, bindings);
+        let tint = first_color(node, ColorOf::Tint, spec.tint, bindings);
         let shown = self
             .pictures
             .of_node
@@ -252,7 +253,10 @@ impl Host {
 
     pub(super) fn set_tint(&mut self, node: usize, tint: Option<Rgba>) {
         if let Some(field) = self.fields.by_node.get_mut(&node) {
-            field.set_tint(tint);
+            field.recolor(FieldColors {
+                tint,
+                ..field.colors
+            });
             return self.fields_changed();
         }
         let shown = self

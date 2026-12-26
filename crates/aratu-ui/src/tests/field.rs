@@ -4,6 +4,7 @@ mod focus;
 mod input_method;
 mod secure;
 mod selection;
+mod selection_color;
 mod width;
 
 use std::cell::RefCell;

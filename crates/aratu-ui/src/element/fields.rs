@@ -6,7 +6,7 @@ use aratu_scene::Rgba;
 use aratu_shell::{Capitalize, Keyboard};
 
 use super::lists::{horizontal_scroll, scroll};
-use super::props::Prop;
+use super::props::{IntoProp, Prop};
 use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
 use crate::host::fields::caret::CARET_WIDTH;
@@ -32,6 +32,7 @@ pub(crate) struct FieldSpec {
     pub(crate) color: Rgba,
     pub(crate) reactive_color: Option<Box<dyn Fn() -> Rgba>>,
     pub(crate) tint: Option<Prop<Rgba>>,
+    pub(crate) selection_color: Option<Prop<Rgba>>,
 }
 
 impl FieldSpec {
@@ -52,6 +53,7 @@ impl FieldSpec {
             color: Rgba::BLACK,
             reactive_color: None,
             tint: None,
+            selection_color: None,
         }
     }
 
@@ -74,7 +76,10 @@ impl FieldSpec {
             Prop::Fixed(ink) => (self.color, text.color) = (ink, Prop::Fixed(ink)),
             Prop::Reactive(inks) => self.reactive_color = Some(inks),
         }
-        self.tint = text.typeface.as_mut().and_then(|face| face.tint.take());
+        if let Some(face) = &mut text.typeface {
+            self.tint = face.tint.take();
+            self.selection_color = face.selection_color.take();
+        }
     }
 }
 
@@ -171,6 +176,13 @@ impl Element {
             field.selection = Some(selection);
         }
         self
+    }
+
+    /// Sets the color behind what is selected in a field, or in a text that is `selectable`. If not
+    /// set, it is the `tint` at a quarter of its opacity.
+    pub fn selection_color<Kind>(self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        let color = Some(color.into_prop().0);
+        self.update_typeface(|face| face.selection_color = color)
     }
 
     /// Sets the kind of soft keyboard shown for the field.

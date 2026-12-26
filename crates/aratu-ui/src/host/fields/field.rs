@@ -17,9 +17,22 @@ pub(crate) fn mask(text: &str) -> String {
     MASK_CHARACTER.repeat(text.graphemes(true).count())
 }
 
-fn selection_color(tint: Rgba) -> Rgba {
-    let Rgba([red, green, blue, _]) = tint;
-    Rgba::new(red, green, blue, 64)
+#[derive(Clone, Copy)]
+pub(crate) struct FieldColors {
+    pub(crate) ink: Rgba,
+    pub(crate) tint: Option<Rgba>,
+    pub(crate) selection: Option<Rgba>,
+}
+
+impl FieldColors {
+    pub(crate) fn tint(self) -> Rgba {
+        self.tint.unwrap_or(self.ink)
+    }
+
+    fn selection(self) -> Rgba {
+        let Rgba([red, green, blue, _]) = self.tint();
+        self.selection.unwrap_or(Rgba::new(red, green, blue, 64))
+    }
 }
 
 fn usual_capitals(keyboard: Keyboard, is_secure: bool) -> Capitalize {
@@ -45,8 +58,7 @@ pub(crate) struct Field {
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
-    pub(crate) ink: Rgba,
-    tint: Option<Rgba>,
+    pub(crate) colors: FieldColors,
     pub(crate) inside: Option<usize>,
     pub(crate) words: usize,
     pub(crate) layer: LayerId,
@@ -58,12 +70,11 @@ pub(crate) struct Field {
 impl Field {
     pub(crate) fn new(
         spec: FieldSpec,
-        tint: Option<Rgba>,
+        colors: FieldColors,
         inside: Option<usize>,
         words: usize,
         layer: LayerId,
     ) -> Self {
-        let color = tint.unwrap_or(spec.color);
         let capitals = usual_capitals(spec.keyboard, spec.secure);
         Self {
             value: spec.target,
@@ -80,14 +91,13 @@ impl Field {
             secure: spec.secure,
             multiline: spec.multiline,
             shows_spans: spec.shows_spans,
-            ink: spec.color,
-            tint,
+            colors,
             inside,
             words,
             layer,
-            selection: TextMarks::new(selection_color(color)),
-            caret: TextMarks::new(color),
-            mark: TextMarks::new(spec.color),
+            selection: TextMarks::new(colors.selection()),
+            caret: TextMarks::new(colors.tint()),
+            mark: TextMarks::new(colors.ink),
         }
     }
 
@@ -108,16 +118,11 @@ impl Field {
         (self.composing, self.marked) = (before.composing, before.marked);
     }
 
-    pub(crate) fn recolor(&mut self, ink: Rgba) {
-        self.ink = ink;
-        self.selection.recolor(selection_color(self.tint()));
-        self.caret.recolor(self.tint());
-        self.mark.recolor(ink);
-    }
-
-    pub(crate) fn set_tint(&mut self, tint: Option<Rgba>) {
-        self.tint = tint;
-        self.recolor(self.ink);
+    pub(crate) fn recolor(&mut self, colors: FieldColors) {
+        self.colors = colors;
+        self.selection.recolor(colors.selection());
+        self.caret.recolor(colors.tint());
+        self.mark.recolor(colors.ink);
     }
 
     pub(crate) fn is_editable(&self) -> bool {
@@ -130,10 +135,6 @@ impl Field {
 
     pub(crate) fn placeholder(&self) -> &str {
         &self.placeholder
-    }
-
-    pub(crate) fn tint(&self) -> Rgba {
-        self.tint.unwrap_or(self.ink)
     }
 
     pub(crate) fn is_secure(&self) -> bool {

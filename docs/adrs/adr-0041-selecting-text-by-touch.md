@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -20,6 +20,11 @@ drops, or the pins of iOS, in the field's `tint`. A finger that goes down near o
 end of the selection, before anything else hears of it. The end it has becomes the cursor and the
 other the anchor, so going past the other end needs no case of its own. The row the end is on moves
 along with the finger, from where they were when it took hold.
+
+**What is selected may have a color apart.** It is the `tint` at a quarter of its opacity, or since
+version 1.2 the `selection_color` as it is given, fixed or from a signal. Android's themes have two
+colors there: in a Material 3 field on the Android 17 emulator the caret and the handles are
+`#625B71`, and behind what is selected there is `#4F378B` at 60%.
 
 **A finger that stays does what it does on each platform**: on Android it selects a word, and what
 it passes after that; on iOS it takes the caret along. An element's own `on_long_press` comes first.

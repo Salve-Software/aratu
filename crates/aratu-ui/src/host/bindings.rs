@@ -54,6 +54,7 @@ pub(super) enum ColorOf {
     Box,
     Text,
     Tint,
+    Selection,
     Border,
     Edge(usize),
 }
@@ -216,22 +217,24 @@ impl Host {
             ColorOf::Box => self.set_fill(node, color),
             ColorOf::Text => self.set_text_color(node, color),
             ColorOf::Tint => self.set_tint(node, Some(color)),
+            ColorOf::Selection => self.set_selection_color(node, color),
             ColorOf::Border => self.set_border(node, color),
             ColorOf::Edge(at) => self.set_edge(node, at, color),
         }
     }
 }
 
-pub(super) fn first_tint(
+pub(super) fn first_color(
     node: usize,
-    tint: Option<Prop<Rgba>>,
+    of: ColorOf,
+    color: Option<Prop<Rgba>>,
     bindings: &mut Vec<Binding>,
 ) -> Option<Rgba> {
-    match tint? {
+    match color? {
         Prop::Fixed(color) => Some(color),
         Prop::Reactive(read) => {
             let first = untrack(&read);
-            bindings.push(Binding::Color(node, ColorOf::Tint, read));
+            bindings.push(Binding::Color(node, of, read));
             Some(first)
         }
     }

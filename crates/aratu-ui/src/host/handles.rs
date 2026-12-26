@@ -464,7 +464,7 @@ impl Host {
             .fields
             .focused
             .and_then(|node| self.fields.by_node.get(&node));
-        let color = color.map_or(Rgba::TRANSPARENT, super::fields::field::Field::tint);
+        let color = color.map_or(Rgba::TRANSPARENT, |field| field.colors.tint());
         let handles = self
             .fields
             .handles

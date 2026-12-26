@@ -14,7 +14,7 @@ use aratu_scene::{Rgba, Scene};
 use rustc_hash::FxHashMap;
 
 use super::Host;
-use super::bindings::{Binding, first_tint};
+use super::bindings::{Binding, ColorOf, first_color};
 use super::edits::describing::Words;
 use super::handles::Handles;
 use super::keyboard::KeyboardRequest;
@@ -22,7 +22,7 @@ use super::labels::Label;
 use crate::clock;
 use crate::element::fields::FieldSpec;
 use crate::element::props::Prop;
-use field::Field;
+use field::{Field, FieldColors};
 use selection::Tie;
 
 pub(super) struct Fields {
@@ -111,8 +111,13 @@ impl Host {
             .get(words)
             .and_then(|label| self.labels.spots[label].place);
         let layer = place.expect("mounted label").layer;
-        let tint = first_tint(node, spec.tint.take(), bindings);
-        let field = Field::new(spec, tint, inside, words, layer);
+        let (tint, selection) = (spec.tint.take(), spec.selection_color.take());
+        let colors = FieldColors {
+            ink: spec.color,
+            tint: first_color(node, ColorOf::Tint, tint, bindings),
+            selection: first_color(node, ColorOf::Selection, selection, bindings),
+        };
+        let field = Field::new(spec, colors, inside, words, layer);
         self.fields.by_node.insert(node, field);
         if !is_followed {
             self.set_field_value(node, text);
@@ -198,9 +203,22 @@ impl Host {
 
     pub(super) fn set_field_color(&mut self, node: usize, ink: Rgba) {
         let field = self.fields.by_node.get_mut(&node);
-        if let Some(field) = field.filter(|field| field.ink != ink) {
-            field.recolor(ink);
+        if let Some(field) = field.filter(|field| field.colors.ink != ink) {
+            field.recolor(FieldColors {
+                ink,
+                ..field.colors
+            });
             self.show_field(node);
+        }
+    }
+
+    pub(super) fn set_selection_color(&mut self, node: usize, color: Rgba) {
+        if let Some(field) = self.fields.by_node.get_mut(&node) {
+            field.recolor(FieldColors {
+                selection: Some(color),
+                ..field.colors
+            });
+            self.fields_changed();
         }
     }
 
@@ -227,9 +245,9 @@ impl Host {
         let words = field.words;
         let shown = (!field.shows_spans).then(|| field.shown_text());
         let ink = if field.shows_placeholder() {
-            placeholder_color(field.ink)
+            placeholder_color(field.colors.ink)
         } else {
-            field.ink
+            field.colors.ink
         };
         if let Some(shown) = shown {
             self.set_text(words, shown);
