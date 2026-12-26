@@ -5,6 +5,7 @@ mod bars;
 mod buttons;
 mod dates;
 mod dialogs;
+mod forms;
 mod ink;
 mod letters;
 mod menus;

@@ -2,9 +2,10 @@
 
 use aratu_ui::{
     Capitalize, Element, Ignorable, Insets, IntoText, Keyboard, ReturnKey, Selection, Signal,
-    column, memo, signal, text, text_area, text_input,
+    Words, column, effect, memo, signal, text, text_area, text_input,
 };
 
+use crate::form::{Checked, Form};
 use crate::theme;
 
 const LINE_HEIGHT: f32 = 22.0;
@@ -19,30 +20,41 @@ const PADDING: Insets = Insets {
 #[must_use]
 pub struct TextField {
     input: Element,
+    value: Signal<String>,
     label: Option<String>,
     error: Option<Box<dyn Fn() -> String>>,
+    check: Option<Check>,
     is_focused: Signal<bool>,
 }
+
+struct Check {
+    form: Form,
+    problem_in: ProblemIn,
+}
+
+type ProblemIn = Box<dyn Fn(&str) -> Option<String>>;
 
 /// A field for one line of text. The return key goes on to the next field, and ends the last one.
 #[track_caller]
 pub fn text_field(value: Signal<String>) -> TextField {
-    TextField::around(text_input(value))
+    TextField::around(text_input(value), value)
 }
 
 /// A field for a longer text, three lines tall at first, which grows with it.
 #[track_caller]
 pub fn multiline_text_field(value: Signal<String>) -> TextField {
-    TextField::around(text_area(value).min_lines(3))
+    TextField::around(text_area(value).min_lines(3), value)
 }
 
 impl TextField {
-    fn around(input: Element) -> Self {
+    fn around(input: Element, value: Signal<String>) -> Self {
         let is_focused = signal(false);
         Self {
             input: input.focused(is_focused),
+            value,
             label: None,
             error: None,
+            check: None,
             is_focused,
         }
     }
@@ -126,14 +138,58 @@ impl TextField {
         self.error = Some(error.into_text_reader());
         self
     }
+
+    /// Shows what `problem_in` returns for the text, once the user left the field with a text in it
+    /// or `form.check()` was called.
+    pub fn check<W: Words>(
+        mut self,
+        form: Form,
+        problem_in: impl Fn(&str) -> Option<W> + 'static,
+    ) -> Self {
+        let problem_in = move |text: &str| problem_in(text).map(W::into_words);
+        self.check = Some(Check {
+            form,
+            problem_in: Box::new(problem_in),
+        });
+        self
+    }
+}
+
+impl Check {
+    fn follow(self, value: Signal<String>, is_focused: Signal<bool>) -> Checked {
+        let problem = memo(move || value.with(|text| (self.problem_in)(text)));
+        let is_told = signal(false);
+        let mut was_focused = false;
+        effect(move || {
+            let was_left = was_focused && !is_focused.get();
+            was_focused = is_focused.get();
+            if was_left && !value.with_untracked(String::is_empty) {
+                is_told.set(true);
+            }
+        });
+        let checked = Checked {
+            problem,
+            is_told,
+            is_focused,
+        };
+        self.form.add(checked);
+        checked
+    }
 }
 
 impl From<TextField> for Element {
     #[track_caller]
     fn from(field: TextField) -> Self {
-        let error = field.error;
-        let error = memo(move || error.as_ref().map(|error| error()).unwrap_or_default());
         let is_focused = field.is_focused;
+        let checked = field.check;
+        let checked = checked.map(|check| check.follow(field.value, is_focused));
+        let error = field.error;
+        let error = memo(move || {
+            let problem = checked.and_then(Checked::told);
+            problem
+                .or_else(|| error.as_ref().map(|error| error()))
+                .unwrap_or_default()
+        });
         let outline = move || {
             let colors = theme::colors();
             match (error.with(String::is_empty), is_focused.get()) {

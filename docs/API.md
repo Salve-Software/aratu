@@ -757,6 +757,10 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected to a signal, both ways.
 - `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
+- `.check<W: Words>(form: Form, problem_in: impl Fn(&str) -> Option<W>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called.
+- `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
+- `struct Form`: The fields that one button sends or saves. Each has a `check`.
+- `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.
 - `card() -> Element`: A box for things that belong together.
 - `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
 - `separator() -> Element`: A thin line between two elements.
