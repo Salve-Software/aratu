@@ -30,6 +30,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     private final long serial;
     private final Runnable updateLayout = this::updateLayout;
     private SurfaceControlViewHost viewHost;
+    private boolean hasSurface;
     private boolean closed;
     private final Rect sourceCrop = new Rect();
     private final Rect destFrame = new Rect();
@@ -111,6 +112,8 @@ final class NativeViewHost implements SurfaceHolder.Callback {
             FrameLayout.LayoutParams layout =
                     (FrameLayout.LayoutParams) surfaceView.getLayoutParams();
             viewHost.relayout(layout.width, layout.height);
+        } else if (hasSurface) {
+            show();
         }
     }
 
@@ -133,13 +136,23 @@ final class NativeViewHost implements SurfaceHolder.Callback {
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
-        if (closed) {
+        hasSurface = true;
+        show();
+    }
+
+    private synchronized boolean hasSize() {
+        return width > 0 && height > 0;
+    }
+
+    // A web page keeps the zoom of its first size, so the view waits until that is known.
+    private void show() {
+        if (closed || !hasSize()) {
             return;
         }
         if (viewHost == null) {
             viewHost = new SurfaceControlViewHost(
                     views.activity, views.activity.getDisplay(), surfaceView.getHostToken());
-            viewHost.setView(root, Math.max(width, 1), Math.max(height, 1));
+            viewHost.setView(root, width, height);
             root.getViewTreeObserver().registerFrameCommitCallback(
                     () -> views.app.nativeViewDrawn(serial));
         }
@@ -153,7 +166,9 @@ final class NativeViewHost implements SurfaceHolder.Callback {
     }
 
     @Override
-    public void surfaceDestroyed(SurfaceHolder holder) {}
+    public void surfaceDestroyed(SurfaceHolder holder) {
+        hasSurface = false;
+    }
 
     void touch(long downTime, long eventTime, int action, int[] pointerIds, float[] pointerCoords,
             int device, int source) {

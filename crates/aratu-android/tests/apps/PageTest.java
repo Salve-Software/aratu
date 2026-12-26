@@ -12,6 +12,7 @@ public final class PageTest extends AppTest {
     private static final String CLOSED_ADDRESS = "https://127.0.0.1:49151";
     private static final int TIMES_OPENED = 2;
     private static final int LEAST_HEIGHT = 500;
+    private static final int MARGIN = 20;
 
     public PageTest() {
         super("dev.aratu.browser");
@@ -22,6 +23,8 @@ public final class PageTest extends AppTest {
         for (int time = 0; time < TIMES_OPENED; time++) {
             openApp();
             waitFor("the page to fill its place", () -> isInPlace(page()) ? page() : null);
+            Rect title = boundsOf(waitFor("its title", () -> findText("The mangrove")));
+            check("it is not enlarged: " + toPoints(title.left), title.left < toPixels(MARGIN + 4));
         }
         waitFor("all of the page", () -> findText(LAST_LINK));
         check("at the top there is no way up", findText(WAY_UP) == null);
