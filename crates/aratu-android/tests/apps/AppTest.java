@@ -81,6 +81,12 @@ abstract class AppTest extends Instrumentation {
     protected void openApp() {
         startApp();
         SystemClock.sleep(REPLACEMENT_MILLIS);
+        waitFor("the window to stop sliding in", this::windowInPlace);
+    }
+
+    private AccessibilityNodeInfo windowInPlace() {
+        AccessibilityNodeInfo window = findFirst(node -> true);
+        return window != null && window.refresh() && boundsOf(window).left == 0 ? window : null;
     }
 
     protected void startApp() {
