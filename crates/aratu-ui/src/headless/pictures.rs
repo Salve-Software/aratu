@@ -9,6 +9,7 @@ use aratu_render::Viewport;
 use aratu_scene::Image;
 
 use super::Headless;
+use crate::{Appearance, appearance};
 
 const WRITE_PICTURES: &str = "ARATU_WRITE_PICTURES";
 // Edges are computed in floating point, which not every processor rounds alike.
@@ -27,13 +28,15 @@ impl Headless {
         };
         let mut bitmap = Bitmap::new(width, height);
         self.raster.sync(&mut self.scene, viewport);
-        self.raster.draw(&mut bitmap, self.background);
+        let [light, dark] = self.backgrounds;
+        let is_dark = appearance() == Appearance::Dark;
+        (self.raster).draw(&mut bitmap, if is_dark { dark } else { light });
         Image::new(width, height, bitmap.as_bytes()).expect("a screen with a size")
     }
 
-    /// Writes what is on the screen to a PNG file.
+    /// Writes what is on the screen to a PNG file, and makes its folder.
     pub fn save_picture(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
-        fs::write(path, encode_png(&self.picture()))
+        write_picture(path.as_ref(), &self.picture())
     }
 
     /// Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the
@@ -42,7 +45,7 @@ impl Headless {
     pub fn assert_looks_like(&mut self, path: impl AsRef<Path>) {
         let (shown, path) = (self.picture(), path.as_ref());
         let result = if env::var_os(WRITE_PICTURES).is_some_and(|value| value == "1") {
-            write_picture(path, &shown)
+            write_picture(path, &shown).map_err(|error| error.to_string())
         } else {
             compare_with_file(path, &shown)
         };
@@ -52,10 +55,9 @@ impl Headless {
     }
 }
 
-fn write_picture(path: &Path, shown: &Image) -> Result<(), String> {
-    let folder = path.parent().map_or(Ok(()), fs::create_dir_all);
-    let written = folder.and_then(|()| fs::write(path, encode_png(shown)));
-    written.map_err(|error| error.to_string())
+fn write_picture(path: &Path, shown: &Image) -> io::Result<()> {
+    path.parent().map_or(Ok(()), fs::create_dir_all)?;
+    fs::write(path, encode_png(shown))
 }
 
 fn compare_with_file(path: &Path, shown: &Image) -> Result<(), String> {
@@ -67,7 +69,7 @@ fn compare_with_file(path: &Path, shown: &Image) -> Result<(), String> {
         let _ = fs::remove_file(new);
         return Ok(());
     };
-    write_picture(&new, shown)?;
+    write_picture(&new, shown).map_err(|error| error.to_string())?;
     Err(format!(
         "{difference}; the screen is in {}, and {WRITE_PICTURES}=1 in the environment accepts it",
         new.display()

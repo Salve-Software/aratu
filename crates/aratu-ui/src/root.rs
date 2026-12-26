@@ -2,11 +2,11 @@
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use aratu_reactive::{Scope, scope};
 use aratu_scene::{Rgba, Scene};
-use aratu_shell::Config;
+use aratu_shell::{Config, Error};
 
 use crate::host::{access, mounting};
 use crate::{Element, animation, column, saved, text};
@@ -21,7 +21,7 @@ pub(crate) struct NewVersion {
 }
 
 thread_local! {
-    static IS_RELOADING: Cell<bool> = const { Cell::new(false) };
+    static IS_ASKED: Cell<bool> = const { Cell::new(false) };
     static CODE_VERSION: Cell<u32> = const { Cell::new(0) };
     static LAST_CODE_VERSION: Cell<u32> = const { Cell::new(0) };
     static NEW_ROOT: RefCell<Option<(Config, Build)>> = const { RefCell::new(None) };
@@ -34,10 +34,8 @@ pub fn reload(
     entry: fn() -> Result<(), String>,
     on_done: impl FnOnce(Result<(), String>) + 'static,
 ) {
-    IS_RELOADING.set(true);
-    let result = catch_unwind(entry).unwrap_or_else(|panic| Err(message_of(&*panic)));
-    IS_RELOADING.set(false);
-    let new_root = NEW_ROOT.take();
+    let (result, new_root) = ask_for_root(entry);
+    let result = result.unwrap_or_else(|panic| Err(message_of(&*panic)));
     match (result, new_root) {
         (Ok(()), Some((config, build))) => NEW_VERSION.set(Some(NewVersion {
             config,
@@ -47,6 +45,19 @@ pub fn reload(
         (Ok(()), None) => on_done(Err("the new version does not call `run`".into())),
         (Err(reason), _) => on_done(Err(reason)),
     }
+}
+
+fn ask_for_root<R>(run: impl FnOnce() -> R) -> (std::thread::Result<R>, Option<(Config, Build)>) {
+    IS_ASKED.set(true);
+    let result = catch_unwind(AssertUnwindSafe(run));
+    IS_ASKED.set(false);
+    (result, NEW_ROOT.take())
+}
+
+pub(crate) fn opened_by(run: impl FnOnce() -> Result<(), Error>) -> Result<(Config, Build), Error> {
+    let (result, root) = ask_for_root(run);
+    result.unwrap_or_else(|panic| resume_unwind(panic))?;
+    Ok(root.expect("an app whose `run` calls `aratu::run`"))
 }
 
 /// Returns a number that changes when the code of the app is replaced. A type of the app can have
@@ -61,8 +72,8 @@ fn next_code_version() -> u32 {
     next
 }
 
-pub(crate) fn is_reloading() -> bool {
-    IS_RELOADING.get()
+pub(crate) fn is_asked_for() -> bool {
+    IS_ASKED.get()
 }
 
 pub(crate) fn set_new_root(config: Config, build: Build) {

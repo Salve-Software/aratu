@@ -292,7 +292,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 }
 
 // What belongs to no scope would go on in the next app of this thread.
-fn forget_app() {
+pub(crate) fn forget_app() {
     mounting::reset();
     rest::forget_waker();
     task::reset();

@@ -1,5 +1,7 @@
 //! An app with no window, touched, typed into and read as a person would, for tests.
 
+pub(crate) mod device;
+mod launch;
 mod pictures;
 
 use std::cell::RefCell;
@@ -8,7 +10,7 @@ use std::time::{Duration, Instant};
 use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{
-    Access, AccessAction, Appearance, BackPreview, Insets, Key, Modifiers, Pointer, Role,
+    Access, AccessAction, AppState, Appearance, BackPreview, Insets, Key, Modifiers, Pointer, Role,
     chosen_appearance, set_appearance,
 };
 
@@ -18,6 +20,7 @@ use crate::host::{
     text_input,
 };
 use crate::root::Root;
+use crate::screen::forget_app;
 use crate::{Element, animation, back, background, clock, link, task, timer};
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -36,7 +39,8 @@ pub struct Headless {
     clock: f64,
     epoch: Instant,
     appearance: Appearance,
-    background: Rgba,
+    backgrounds: [Rgba; 2],
+    largest_text: f32,
     raster: Raster,
     finger: [f32; 2],
 }
@@ -44,35 +48,54 @@ pub struct Headless {
 impl Headless {
     /// Mounts `root` in a view of this size, replacing what the thread had mounted.
     pub fn new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element) -> Self {
+        let mut app = Self::begin((width, height, scale));
+        app.mount(root);
+        app
+    }
+
+    fn begin(size: (f32, f32, f32)) -> Self {
         if let Some((_, previous)) = MOUNTED.take() {
             previous.dispose();
         }
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
+        device::wipe();
+        device::count_launch();
         set_appearance(None);
         mounting::reset();
         animation::reset();
-        environment::set_window_size([width, height]);
+        environment::set_window_size([size.0, size.1]);
         environment::set_appearance(Appearance::Light);
         environment::set_text_scale(1.0);
-        environment::set_display_scale(scale);
+        environment::set_display_scale(size.2);
         environment::set_window_colors(Rgba::WHITE, Rgba::WHITE);
         environment::set_safe_area(Insets::default());
         environment::set_bottom_bar(0.0);
-        let mut scene = Scene::new();
-        MOUNTED.set(Some((epoch, Root::mount(&mut scene, root))));
-        let mut app = Self {
-            scene,
-            size: (width, height, scale),
+        Self {
+            scene: Scene::new(),
+            size,
             clock: 0.0,
             epoch,
             appearance: Appearance::Light,
-            background: Rgba::WHITE,
+            backgrounds: [Rgba::WHITE; 2],
+            largest_text: f32::INFINITY,
             raster: Raster::default(),
             finger: [0.0; 2],
-        };
-        app.flush();
-        app
+        }
+    }
+
+    fn mount(&mut self, root: impl FnOnce() -> Element) {
+        let [light, dark] = self.backgrounds;
+        environment::set_window_colors(light, dark);
+        MOUNTED.set(Some((self.epoch, Root::mount(&mut self.scene, root))));
+        self.flush();
+    }
+
+    fn close(&mut self) {
+        let mounted = MOUNTED.take().filter(|(epoch, _)| *epoch == self.epoch);
+        let (_, root) = mounted.expect("an app that another did not replace");
+        root.unmount(&mut self.scene);
+        forget_app();
     }
 
     /// Returns whether this thread has an app without a window.
@@ -112,8 +135,21 @@ impl Headless {
 
     /// Changes the color behind the app, which is white, as `Config::background` does.
     pub fn set_background(&mut self, color: Rgba) {
-        self.background = color;
+        self.backgrounds = [color; 2];
         environment::set_window_colors(color, color);
+    }
+
+    /// Changes the size of the window, as when a phone is turned.
+    pub fn set_size(&mut self, width: f32, height: f32) {
+        self.size = (width, height, self.size.2);
+        environment::set_window_size([width, height]);
+        self.flush();
+    }
+
+    /// Takes the app out of sight, or brings it back.
+    pub fn set_app_state(&mut self, state: AppState) {
+        environment::set_app_state(&mut self.scene, state);
+        self.flush();
     }
 
     /// Changes the system to light or dark mode.
@@ -124,7 +160,7 @@ impl Headless {
 
     /// Changes the text scale the user chose in the system.
     pub fn set_text_scale(&mut self, scale: f32) {
-        environment::set_text_scale(scale);
+        environment::set_text_scale(scale.min(self.largest_text));
         self.flush();
     }
 
@@ -408,6 +444,7 @@ impl Drop for Headless {
         if let Some((_, root)) = mounted.filter(|_| !std::thread::panicking()) {
             root.unmount(&mut self.scene);
             clock::set_override(None);
+            device::wipe();
         }
     }
 }

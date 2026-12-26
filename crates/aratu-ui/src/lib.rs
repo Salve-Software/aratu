@@ -53,9 +53,9 @@ pub use aratu_reactive::{
 };
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
-    AppState, Appearance, BackEdge, BackPreview, Backend, Capitalize, Config, Error, FrameSample,
-    Haptic, Insets, Key, Keyboard, Modifiers, NativeView, Report, Role, Tick, android_main, haptic,
-    set_appearance,
+    Access, AccessState, AppState, Appearance, BackEdge, BackPreview, Backend, Capitalize, Config,
+    Error, FrameSample, Haptic, Insets, Key, Keyboard, Modifiers, NativeView, Report, Role, Tick,
+    android_main, haptic, set_appearance,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
@@ -79,6 +79,8 @@ pub use element::texts::{icon, text};
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
 pub use headless::Headless;
+#[doc(hidden)]
+pub use headless::device::launch_number;
 pub use host::environment::{
     app_state, appearance, display_scale, light_dark, provide_safe_area, safe_area, system_bars,
     text_scale, window_safe_area, window_size,
@@ -145,7 +147,7 @@ pub fn run_with(
 ) -> Result<Report, Error> {
     let [light, dark] = [Appearance::Light, Appearance::Dark].map(|now| config.background_in(now));
     environment::set_window_colors(light, dark);
-    if root::is_reloading() {
+    if root::is_asked_for() {
         root::set_new_root(config, Box::new(root));
         return Ok(Report::default());
     }
