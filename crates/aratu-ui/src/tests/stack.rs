@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_scene::Scene;
-use aratu_shell::{Appearance, BackEdge, BackPreview};
+use aratu_shell::{Appearance, BackEdge, BackPreview, Config};
 
 use crate::back::{can_go_back, go_back, preview};
 use crate::host::{environment, flush, gestures};
@@ -104,7 +104,11 @@ fn a_pushed_screen_slides_in_from_the_right_over_the_one_below() {
 
 #[test]
 fn a_screen_without_a_color_has_that_of_the_app() {
-    environment::set_window_colors(COLORS[2], COLORS[3]);
+    environment::set_colors(&Config {
+        background: COLORS[2],
+        dark_background: Some(COLORS[3]),
+        ..Config::default()
+    });
     let nav = Stack::new(0);
     let plain = |number: usize| text(format!("Screen {number}"));
     let mut scene = Scene::new();

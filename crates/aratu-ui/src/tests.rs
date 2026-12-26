@@ -25,6 +25,7 @@ mod hit_test;
 mod horizontal_list;
 mod icon;
 mod image;
+mod ink;
 mod inner_drags;
 mod items;
 mod key;

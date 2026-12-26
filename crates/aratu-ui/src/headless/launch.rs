@@ -42,8 +42,6 @@ impl Headless {
 
     fn open(&mut self, run: impl FnOnce() -> Result<(), Error>) {
         let (config, build) = root::opened_by(run).unwrap_or_else(|error| panic!("{error}"));
-        let light = config.background;
-        self.backgrounds = [light, config.dark_background.unwrap_or(light)];
         self.largest_text = config.largest_text;
         environment::set_font(config.font);
         self.mount(build);

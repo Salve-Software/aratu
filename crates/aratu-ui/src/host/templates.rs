@@ -8,7 +8,7 @@ use super::Host;
 use super::drafts::RareParts;
 use super::drafts::state::DraftState;
 use super::environment::{current_display_scale, current_text_scale};
-use super::labels::WrittenSizes;
+use super::labels::WrittenStyle;
 use super::nodes::NodeRef;
 use crate::element::source::Source;
 
@@ -30,7 +30,7 @@ struct Part {
 struct MoldText {
     place: usize,
     paragraph: Paragraph,
-    written: WrittenSizes,
+    written: WrittenStyle,
 }
 
 impl Mold {

@@ -20,20 +20,22 @@ use crate::{display_scale, text_scale};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
 
-// The sizes that the app wrote, before the scale that the user chose.
+// What the app wrote, before the scale that the user chose, and whether that was a color.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct WrittenSizes {
+pub(super) struct WrittenStyle {
     size: f32,
     line_height: Option<f32>,
     letter_spacing: f32,
+    has_color: bool,
 }
 
-impl WrittenSizes {
-    fn of(style: TextStyle) -> Self {
+impl WrittenStyle {
+    fn of(style: TextStyle, has_color: bool) -> Self {
         Self {
             size: style.size,
             line_height: style.line_height,
             letter_spacing: style.letter_spacing,
+            has_color,
         }
     }
 
@@ -96,7 +98,7 @@ impl Measure for TextMeasurer<'_> {
 }
 
 pub(super) struct Label {
-    written: WrittenSizes,
+    written: WrittenStyle,
     pub(super) width: f32,
     pub(super) paragraph: Paragraph,
     pub(super) glyphs: Vec<Instance<GlyphStyle>>,
@@ -121,6 +123,14 @@ pub(super) struct Spot {
     pub(super) is_drawn: bool,
 }
 
+struct DefaultColor(Rgba);
+
+impl Default for DefaultColor {
+    fn default() -> Self {
+        Self(Rgba::BLACK)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Labels {
     pub(super) of_node: Places,
@@ -128,13 +138,20 @@ pub(super) struct Labels {
     pub(super) spots: Vec<Spot>,
     pub(super) free: Vec<usize>,
     pub(super) system: Option<TextSystem>,
+    default_color: DefaultColor,
     pub(super) font: Option<&'static FontFamily>,
     pub(super) emitted: Vec<EmittedGlyph>,
     pub(super) recolored: Vec<usize>,
 }
 
+impl Labels {
+    pub(super) fn default_color(&self) -> Rgba {
+        self.default_color.0
+    }
+}
+
 impl Label {
-    pub(super) fn new(paragraph: Paragraph, written: WrittenSizes) -> Self {
+    pub(super) fn new(paragraph: Paragraph, written: WrittenStyle) -> Self {
         Self {
             paragraph,
             written,
@@ -148,7 +165,7 @@ impl Label {
         }
     }
 
-    pub(super) fn written(&self) -> WrittenSizes {
+    pub(super) fn written(&self) -> WrittenStyle {
         self.written
     }
 }
@@ -167,7 +184,7 @@ impl Host {
         })
     }
 
-    pub(super) fn copy_label(&mut self, node: usize, paragraph: &Paragraph, written: WrittenSizes) {
+    pub(super) fn copy_label(&mut self, node: usize, paragraph: &Paragraph, written: WrittenStyle) {
         let index = self.vacant_label();
         if let Some(vacant) = &mut self.labels.all[index] {
             vacant.paragraph.copy_from(paragraph);
@@ -185,7 +202,7 @@ impl Host {
     ) -> Option<Box<Prop<Vec<Span>>>> {
         let (mut content, mut icon, mut spans) = (String::new(), None, None);
         let style = spec.style();
-        let written = WrittenSizes::of(style);
+        let written = WrittenStyle::of(style, spec.has_color);
         let drafts = &mut self.drafts;
         match spec.content {
             TextContent::Text(words) => {
@@ -201,6 +218,11 @@ impl Host {
             TextContent::Spans(shown) => spans = Some(shown),
         }
         let (color, read) = spec.color.split(Rgba::TRANSPARENT);
+        let color = if spec.has_color {
+            color
+        } else {
+            self.labels.default_color()
+        };
         drafts.bind(
             node,
             read.map(|read| Binding::Color(node, ColorOf::Text, read)),
@@ -235,9 +257,10 @@ impl Host {
             let (one, other) = (&shown.paragraph, &next.paragraph);
             let has_words = one.text() == other.text() && one.icon() == other.icon();
             let is_plain = !(one.has_spans() || other.has_spans());
+            shown.written = next.written;
             if !(is_plain && has_words && one.style() == other.style()) {
                 std::mem::swap(&mut shown.paragraph, &mut next.paragraph);
-                (shown.written, shown.shown_for) = (next.written, None);
+                shown.shown_for = None;
                 self.nodes.tree.mark_dirty(node);
                 self.touch(node);
                 self.pending.layout = true;
@@ -331,9 +354,31 @@ impl Host {
         self.labels.free.push(index);
     }
 
+    pub(super) fn set_default_text_color(&mut self, color: Rgba) {
+        if std::mem::replace(&mut self.labels.default_color.0, color) == color {
+            return;
+        }
+        for label in 0..self.labels.all.len() {
+            let known = self.labels.all[label].as_ref();
+            if known.is_some_and(|label| !label.written.has_color) {
+                self.recolor_label(label, color);
+            }
+        }
+        self.recolor_fields_by_default(color);
+    }
+
     pub(super) fn set_text_color(&mut self, node: usize, color: Rgba) {
-        let label = self.labels.of_node.get(node);
-        let (Some(label), Some(text)) = (label, &self.labels.system) else {
+        let Some(index) = self.labels.of_node.get(node) else {
+            return;
+        };
+        if let Some(label) = &mut self.labels.all[index] {
+            label.written.has_color = true;
+        }
+        self.recolor_label(index, color);
+    }
+
+    fn recolor_label(&mut self, label: usize, color: Rgba) {
+        let Some(text) = &self.labels.system else {
             return;
         };
         let mounted = self.labels.all[label].as_mut().expect("mounted label");
@@ -413,7 +458,7 @@ impl Host {
 // Reactive, as what the user and the display ask for may change.
 pub(crate) fn height_of_rows(written: TextStyle, count: u32) -> f32 {
     let (by, pixels) = (text_scale(), display_scale());
-    let style = WrittenSizes::of(written).scaled(written, by);
+    let style = WrittenStyle::of(written, true).scaled(written, by);
     let row = with(|host| host.text().line_height(style));
     round_height_up(row * count as f32, pixels)
 }

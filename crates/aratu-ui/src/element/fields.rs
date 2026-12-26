@@ -1,5 +1,7 @@
 //! Text fields and selectable text.
 
+use std::num::NonZeroU32;
+
 use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::{Signal, untrack};
 use aratu_scene::Rgba;
@@ -33,7 +35,7 @@ pub(crate) struct FieldSpec {
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
     pub(crate) min_lines: u32,
-    pub(crate) color: Rgba,
+    pub(crate) color: Option<Rgba>,
     pub(crate) reactive_color: Option<Box<dyn Fn() -> Rgba>>,
     pub(crate) tint: Option<Prop<Rgba>>,
     pub(crate) selection_color: Option<Prop<Rgba>>,
@@ -58,7 +60,7 @@ impl FieldSpec {
             multiline: false,
             shows_spans: false,
             min_lines: 1,
-            color: Rgba::BLACK,
+            color: None,
             reactive_color: None,
             tint: None,
             selection_color: None,
@@ -80,8 +82,11 @@ impl FieldSpec {
     }
 
     fn take_color(&mut self, text: &mut TextSpec) {
-        match std::mem::replace(&mut text.color, Prop::Fixed(self.color)) {
-            Prop::Fixed(ink) => (self.color, text.color) = (ink, Prop::Fixed(ink)),
+        match std::mem::replace(&mut text.color, Prop::Fixed(Rgba::BLACK)) {
+            Prop::Fixed(ink) => {
+                self.color = text.has_color.then_some(ink);
+                text.color = Prop::Fixed(ink);
+            }
             Prop::Reactive(inks) => self.reactive_color = Some(inks),
         }
         if let Some(face) = &mut text.typeface {
@@ -123,7 +128,7 @@ impl Element {
         if !field.shows_spans {
             text.content = TextContent::Text(Prop::Fixed(field.first_text()));
         }
-        let most = text.max_lines.take();
+        let most = text.max_lines.take().map(NonZeroU32::get);
         let rows = room_for_rows(&text);
         let mut words = flex(Axis::Horizontal);
         words.text = Some(text);

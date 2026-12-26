@@ -1,7 +1,7 @@
 //! The colors and shapes of the components. The functions named after colors are reactive, and
 //! can be given wherever an element takes a color.
 
-use aratu_ui::{Appearance, Rgba, Signal, appearance, signal, unowned};
+use aratu_ui::{Appearance, Config, Rgba, Signal, appearance, signal, unowned};
 
 /// The colors for one appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +50,20 @@ impl Default for Theme {
                 danger: Rgba::hex(0xf1786c),
             },
             radius: 12.0,
+        }
+    }
+}
+
+impl Theme {
+    /// Returns a `Config` with the colors of the theme behind the app, and in the texts and icons that
+    /// have none of their own.
+    pub fn config(&self) -> Config {
+        Config {
+            background: self.light.background,
+            dark_background: Some(self.dark.background),
+            text_color: Some(self.light.text),
+            dark_text_color: Some(self.dark.text),
+            ..Config::default()
         }
     }
 }

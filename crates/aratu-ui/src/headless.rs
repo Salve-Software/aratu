@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use aratu_raster::Raster;
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{
-    Access, AccessAction, AppState, Appearance, BackPreview, Insets, Key, Modifiers, Pointer, Role,
-    chosen_appearance, set_appearance,
+    Access, AccessAction, AppState, Appearance, BackPreview, Config, Insets, Key, Modifiers,
+    Pointer, Role, chosen_appearance, set_appearance,
 };
 
 use crate::host::pictures::decoded::is_any_decoding;
@@ -41,7 +41,6 @@ pub struct Headless {
     clock: f64,
     epoch: Instant,
     appearance: Appearance,
-    backgrounds: [Rgba; 2],
     largest_text: f32,
     raster: Raster,
     finger: [f32; 2],
@@ -71,7 +70,7 @@ impl Headless {
         environment::set_appearance(Appearance::Light);
         environment::set_text_scale(1.0);
         environment::set_display_scale(size.2);
-        environment::set_window_colors(Rgba::WHITE, Rgba::WHITE);
+        environment::set_colors(&Config::default());
         environment::set_safe_area(Insets::default());
         environment::set_bottom_bar(0.0);
         Self {
@@ -80,7 +79,6 @@ impl Headless {
             clock: 0.0,
             epoch,
             appearance: Appearance::Light,
-            backgrounds: [Rgba::WHITE; 2],
             largest_text: f32::INFINITY,
             raster: Raster::default(),
             finger: [0.0; 2],
@@ -89,8 +87,6 @@ impl Headless {
     }
 
     fn mount(&mut self, root: impl FnOnce() -> Element) {
-        let [light, dark] = self.backgrounds;
-        environment::set_window_colors(light, dark);
         MOUNTED.set(Some((self.epoch, Root::mount(&mut self.scene, root))));
         self.flush();
     }
@@ -139,8 +135,8 @@ impl Headless {
 
     /// Changes the color behind the app, which is white, as `Config::background` does.
     pub fn set_background(&mut self, color: Rgba) {
-        self.backgrounds = [color; 2];
-        environment::set_window_colors(color, color);
+        environment::set_window_color(color);
+        self.flush();
     }
 
     /// Changes the size of the window, as when a phone is turned.

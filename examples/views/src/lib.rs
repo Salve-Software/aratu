@@ -24,13 +24,10 @@ const ROWS: usize = 30;
 /// Runs the example with the options of a command line.
 pub fn run(arguments: Arguments) -> Result<(), Error> {
     let options = arguments.finish("");
-    let theme = Theme::default();
     let config = Config {
         title: "Aratu: views".into(),
         size: (420.0, 860.0),
-        background: theme.light.background,
-        dark_background: Some(theme.dark.background),
-        ..Config::default()
+        ..Theme::default().config()
     };
     options.run(config, app)
 }

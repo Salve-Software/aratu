@@ -99,6 +99,10 @@ pub struct Config {
     pub resizable: bool,
     pub background: Rgba,
     pub dark_background: Option<Rgba>,
+    /// The color of texts and icons with none of their own: black or white by the background, if
+    /// not set.
+    pub text_color: Option<Rgba>,
+    pub dark_text_color: Option<Rgba>,
     pub largest_text: f32,
     pub font: Option<&'static FontFamily>,
     pub max_frames: Option<u64>,
@@ -114,6 +118,8 @@ impl Default for Config {
             resizable: true,
             background: Rgba::WHITE,
             dark_background: None,
+            text_color: None,
+            dark_text_color: None,
             largest_text: 2.0,
             font: None,
             max_frames: None,
@@ -129,6 +135,14 @@ impl Config {
         match (appearance, self.dark_background) {
             (Appearance::Dark, Some(dark)) => dark,
             _ => self.background,
+        }
+    }
+
+    /// Returns the color that texts were given for an appearance, if any.
+    pub fn text_color_in(&self, appearance: Appearance) -> Option<Rgba> {
+        match (appearance, self.dark_background) {
+            (Appearance::Dark, Some(_)) => self.dark_text_color,
+            _ => self.text_color,
         }
     }
 

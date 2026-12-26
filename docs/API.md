@@ -666,8 +666,9 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## start: Starting the app
 
-- `struct Config { title: String, size: (f32, f32), resizable: bool, background: Rgba, dark_background: Option<Rgba>, largest_text: f32, font: Option<&'static FontFamily>, max_frames: Option<u64>, on_first_frame: Option<fn()>, backend: Backend }`
+- `struct Config { title: String, size: (f32, f32), resizable: bool, background: Rgba, dark_background: Option<Rgba>, text_color: Option<Rgba>, dark_text_color: Option<Rgba>, largest_text: f32, font: Option<&'static FontFamily>, max_frames: Option<u64>, on_first_frame: Option<fn()>, backend: Backend }`
 - `.background_in(appearance: Appearance) -> Rgba`: Returns the background color for an appearance.
+- `.text_color_in(appearance: Appearance) -> Option<Rgba>`: Returns the color that texts were given for an appearance, if any.
 - `enum Error { EventLoop(winit::error::EventLoopError), Window(winit::error::OsError), Wgpu(aratu_wgpu::Error), WgpuUnavailable, Vulkan(aratu_vulkan::Error), Surfaces(std::io::Error), VulkanUnavailable, Metal(aratu_metal::Error), MetalUnavailable, NoActivity, Painter }`
 - `enum Backend { Auto, Wgpu, Metal, Surface, Vulkan, Layers, Adaptive }`: The backend that draws the window. `Auto` is `Adaptive` on Apple systems and Android, and `Wgpu` elsewhere.
 - `struct Report { frames: usize, wall: Duration, first_work: Duration, first_bytes: u64, work: Percentiles, interval: Percentiles, late_frames: usize, update: Percentiles, upload: Percentiles, mean_update: Duration, mean_upload: Duration, mean_encode: Duration, mean_present: Duration, mean_bytes: f64, max_bytes: u64, draw_calls: u32 }`: A summary of a run: the first frame, and the frames after it.
@@ -796,6 +797,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `theme() -> Theme`: Returns the current theme. Reactive.
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
 - `struct Theme { light: Colors, dark: Colors, radius: f32 }`
+- `.config() -> Config`: Returns a `Config` with the colors of the theme behind the app, and in the texts and icons that have none of their own.
 - `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
 - `struct Time`: A time of the day, from 00:00 to 23:59.
 - `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.

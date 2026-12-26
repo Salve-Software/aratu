@@ -129,7 +129,7 @@ impl Host {
         let (tint, selection) = (spec.tint.take(), spec.selection_color.take());
         let placeholder = spec.placeholder_color.take();
         let colors = FieldColors {
-            ink: spec.color,
+            ink: spec.color.unwrap_or(self.labels.default_color()),
             tint: first_color(node, ColorOf::Tint, tint, bindings),
             placeholder: first_color(node, ColorOf::Placeholder, placeholder, bindings),
             selection: first_color(node, ColorOf::Selection, selection, bindings),
@@ -228,6 +228,21 @@ impl Host {
     }
 
     pub(super) fn set_field_color(&mut self, node: usize, ink: Rgba) {
+        if let Some(field) = self.fields.by_node.get_mut(&node) {
+            field.has_own_color = true;
+        }
+        self.recolor_field(node, ink);
+    }
+
+    pub(super) fn recolor_fields_by_default(&mut self, ink: Rgba) {
+        let fields = self.fields.by_node.iter();
+        let plain = fields.filter(|(_, field)| !field.has_own_color);
+        for node in plain.map(|(node, _)| *node).collect::<Vec<_>>() {
+            self.recolor_field(node, ink);
+        }
+    }
+
+    fn recolor_field(&mut self, node: usize, ink: Rgba) {
         let field = self.fields.by_node.get_mut(&node);
         if let Some(field) = field.filter(|field| field.colors.ink != ink) {
             field.recolor(FieldColors {

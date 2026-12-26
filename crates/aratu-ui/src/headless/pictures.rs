@@ -9,7 +9,7 @@ use aratu_render::Viewport;
 use aratu_scene::Image;
 
 use super::Headless;
-use crate::{Appearance, appearance};
+use crate::host::environment::window_color;
 
 const WRITE_PICTURES: &str = "ARATU_WRITE_PICTURES";
 // Edges are computed in floating point, which not every processor rounds alike.
@@ -29,9 +29,7 @@ impl Headless {
         };
         let mut bitmap = Bitmap::new(width, height);
         self.raster.sync(&mut self.scene, viewport);
-        let [light, dark] = self.backgrounds;
-        let is_dark = appearance() == Appearance::Dark;
-        (self.raster).draw(&mut bitmap, if is_dark { dark } else { light });
+        self.raster.draw(&mut bitmap, window_color());
         let pixels = self.draw_phone(bitmap.as_bytes().to_vec());
         Image::new(width, height, pixels).expect("a screen with a size")
     }

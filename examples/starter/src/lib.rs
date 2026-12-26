@@ -10,13 +10,10 @@ use aratu::{Config, Element, Error, column, safe_area};
 aratu::main!(run);
 
 pub fn run() -> Result<(), Error> {
-    let theme = Theme::default();
     let config = Config {
         title: "Starter".into(),
         size: (420.0, 800.0),
-        background: theme.light.background,
-        dark_background: Some(theme.dark.background),
-        ..Config::default()
+        ..Theme::default().config()
     };
     aratu::run(config, app)
 }

@@ -1,8 +1,8 @@
 # ADR-0050: The system's appearance
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-25
-**Version:** 1.1
+**Date:** 2026-12-21, amended 2026-12-26
+**Version:** 1.2
 
 ---
 
@@ -40,11 +40,20 @@ theme of the activity and the icons of the bars, which already followed the view
 again each time that it starts. The keyboard of Android is an app of its own, and follows the system
 only.
 
+**A text with no color can always be read** (version 1.2). It is black or white, by what is behind
+the app in the appearance of now, or `Config::text_color` and `dark_text_color`. So are icons, and
+what is written in a field. Black was the default before, on the dark background of an app that had
+one. The host keeps the color once, and which labels were given none in a byte of each: a change
+goes over the labels, and no text pays for a signal. `Theme::config()` of the components gives an
+app the four colors in one line.
+
 ## Alternatives Considered
 
 - **The night mode that Android keeps for an app**, `setApplicationNightMode`. The window that shows
   before the app would have its colors too. It is there from Android 12 on, and an app that no
   longer chooses would stay as it was.
+- **The color of a text by the box behind it**, as Compose has it. Each box would tell what is in
+  it, at each mount, for the few texts that stand on another color than the app and have none.
 - **Themes the framework switches between.** It would have to know every color of the app; a signal
   already makes any property follow, and the app says where.
 - **Every app following the system.** An app written in light colors would keep them, while the

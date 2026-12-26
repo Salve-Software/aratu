@@ -61,6 +61,17 @@ let fields = card()
 There are no classes and no macros: a component of your own is a function that returns an `Element`.
 `examples/components` is a gallery with all the ready-made ones, each beside its code.
 
+The components have the colors of a theme, for light and for dark mode. `Config` takes them for what
+is behind the app, and for texts with no color of their own:
+
+```rust
+let config = Config {
+    title: "Shopping".into(),
+    size: (420.0, 800.0),
+    ..Theme::default().config()
+};
+```
+
 Sizes are in points. An element takes its content's size, or a share of the free space with `flex`.
 `gap` keeps children apart from each other, `padding` from the edges, and `margin` a single element
 from what is around it. With `length`, all of them can be a part of the room around, as in

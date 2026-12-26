@@ -456,6 +456,7 @@ impl Host {
         let mut old = std::mem::take(self);
         self.labels.system = old.labels.system.take();
         self.labels.font = old.labels.font;
+        self.set_default_text_color(old.labels.default_color());
         if old.drafts.is_empty() {
             let newest = old.nodes.generations.iter().max();
             self.nodes.floor = newest.map_or(0, |newest| newest.wrapping_add(1));

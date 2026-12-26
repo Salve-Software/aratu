@@ -1,5 +1,7 @@
 //! Text and icons.
 
+use std::num::NonZeroU32;
+
 use aratu_layout::Axis;
 use aratu_scene::Rgba;
 use aratu_text::{Align as TextAlign, FontFamily, Icon, LineBreaks, TextStyle, Weight};
@@ -19,10 +21,11 @@ pub(crate) struct TextSpec {
     pub(crate) size: f32,
     pub(crate) line_height: Option<f32>,
     pub(crate) color: Prop<Rgba>,
+    pub(crate) has_color: bool,
     pub(crate) weight: Weight,
     pub(crate) italic: bool,
     pub(crate) align: TextAlign,
-    pub(crate) max_lines: Option<u32>,
+    pub(crate) max_lines: Option<NonZeroU32>,
     pub(crate) typeface: Option<Box<TypefaceSpec>>,
 }
 
@@ -59,7 +62,7 @@ impl TextSpec {
             snaps_letters: face.is_some_and(|face| face.snaps_letters),
             line_breaks: face.map_or(LineBreaks::Greedy, |face| face.line_breaks),
             justifies: face.is_some_and(|face| face.justifies),
-            max_lines: self.max_lines,
+            max_lines: self.max_lines.map(NonZeroU32::get),
             has_ellipsis: !face.is_some_and(|face| face.drops_ellipsis),
             letter_spacing: face.map_or(0.0, |face| face.letter_spacing),
             tabular: face.is_some_and(|face| face.tabular),
@@ -87,6 +90,7 @@ pub(crate) fn text_element(content: TextContent, size: f32) -> Element {
         size,
         line_height: None,
         color: Prop::Fixed(Rgba::BLACK),
+        has_color: false,
         weight: Weight::REGULAR,
         italic: false,
         align: TextAlign::Start,
@@ -107,7 +111,10 @@ impl Element {
     }
 
     pub fn color<Kind>(self, color: impl IntoProp<Rgba, Kind>) -> Self {
-        self.with_text("color", |text| text.color = color.into_prop().0)
+        self.with_text("color", |text| {
+            text.color = color.into_prop().0;
+            text.has_color = true;
+        })
     }
 
     /// Sets the distance between baselines, in points. Without it lines are as tall as their font,
@@ -182,7 +189,8 @@ impl Element {
 
     /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.
     pub fn max_lines(self, lines: u32) -> Self {
-        self.with_text("max_lines", |text| text.max_lines = Some(lines.max(1)))
+        let lines = NonZeroU32::new(lines).unwrap_or(NonZeroU32::MIN);
+        self.with_text("max_lines", |text| text.max_lines = Some(lines))
     }
 
     /// Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.

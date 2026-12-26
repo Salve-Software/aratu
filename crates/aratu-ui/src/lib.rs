@@ -146,8 +146,7 @@ pub fn run_with(
     root: impl FnOnce() -> Element + 'static,
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
-    let [light, dark] = [Appearance::Light, Appearance::Dark].map(|now| config.background_in(now));
-    environment::set_window_colors(light, dark);
+    environment::set_colors(&config);
     if root::is_asked_for() {
         root::set_new_root(config, Box::new(root));
         return Ok(Report::default());

@@ -3,9 +3,9 @@
 use std::cell::Cell;
 use std::thread::LocalKey;
 
-use aratu_reactive::{Signal, context, provide, signal, unowned};
+use aratu_reactive::{Signal, context, provide, signal, unowned, untrack};
 use aratu_scene::{Rgba, Scene};
-use aratu_shell::{AppState, Appearance, Insets};
+use aratu_shell::{AppState, Appearance, Config, Insets};
 use aratu_text::FontFamily;
 
 use super::reveal::Reveal;
@@ -21,6 +21,7 @@ thread_local! {
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static DISPLAY_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
+    static TEXT_COLORS: Cell<[Option<Rgba>; 2]> = const { Cell::new([None; 2]) };
 }
 
 /// Returns the width and the height of the window, in points. Reactive.
@@ -86,8 +87,33 @@ pub fn display_scale() -> f32 {
     DISPLAY_SCALE.with(|scale| scale.get())
 }
 
-pub(crate) fn set_window_colors(light: Rgba, dark: Rgba) {
-    WINDOW_COLORS.set([light, dark]);
+pub(crate) fn set_colors(config: &Config) {
+    let appearances = [Appearance::Light, Appearance::Dark];
+    WINDOW_COLORS.set(appearances.map(|now| config.background_in(now)));
+    TEXT_COLORS.set(appearances.map(|now| config.text_color_in(now)));
+    renew_text_color();
+}
+
+pub(crate) fn set_window_color(color: Rgba) {
+    WINDOW_COLORS.set([color; 2]);
+    renew_text_color();
+}
+
+fn renew_text_color() {
+    let is_dark = untrack(appearance) == Appearance::Dark;
+    let own = TEXT_COLORS.get()[usize::from(is_dark)];
+    let color = own.unwrap_or_else(|| readable_on(untrack(window_color)));
+    with(|host| host.set_default_text_color(color));
+}
+
+fn readable_on(Rgba([red, green, blue, _]): Rgba) -> Rgba {
+    let light = [red, green, blue].map(u32::from);
+    let light = light[0] * 299 + light[1] * 587 + light[2] * 114;
+    if light < 128_000 {
+        Rgba::WHITE
+    } else {
+        Rgba::BLACK
+    }
 }
 
 pub(crate) fn window_color() -> Rgba {
@@ -140,7 +166,9 @@ pub(crate) fn set_display_scale(now: f32) {
 }
 
 pub(crate) fn set_appearance(now: Appearance) {
-    set_if_other(&APPEARANCE, now);
+    if set_if_other(&APPEARANCE, now) {
+        renew_text_color();
+    }
 }
 
 pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
