@@ -29,6 +29,7 @@ pub(crate) struct NamedAction {
 
 #[derive(Default)]
 pub(crate) struct GestureEvents {
+    pub(crate) pressed: Option<NodeRef>,
     pub(crate) released: [Option<NodeRef>; 2],
     pub(crate) panned: [Option<(PanTarget, Pan)>; 2],
     pub(crate) shared: Option<SharedDrag>,
@@ -187,6 +188,7 @@ pub(crate) fn dispatch(events: GestureEvents) {
     for released in events.released {
         set_pressed(released, false);
     }
+    set_pressed(events.pressed, true);
     for (PanTarget { element, was_held }, pan) in events.panned.into_iter().flatten() {
         if was_held {
             call(

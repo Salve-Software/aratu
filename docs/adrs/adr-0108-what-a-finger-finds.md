@@ -1,8 +1,8 @@
 # ADR-0108: What a Finger Finds
 
 **Status:** Accepted
-**Date:** 2026-12-25
-**Version:** 1.0
+**Date:** 2026-12-25, amended 2026-12-26
+**Version:** 1.1
 
 ---
 
@@ -33,6 +33,10 @@ value, a signal or a closure:
 **The search goes on under a box that does not count.** The scene gives the boxes under a point from
 the top one down, and the host says which one is found. Only then is it asked who is around it, so
 what bubbles is as before. A native view is told in the same way what covers it.
+
+**A finger that slides off an element lets go of it** (version 1.1). `on_press` hears `false` as the
+finger leaves the box and `true` as it comes back, for a lift outside of it taps nothing. A button
+was lit until the finger was up.
 
 **What nobody says costs one check.** An app without `.hit_test` finds the box on top as before. With
 it, a touch goes up the tree once for each box that it goes through, and a frame does nothing.

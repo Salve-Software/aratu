@@ -379,7 +379,7 @@ impl Host {
             (finger.aim.long_press, finger.aim.text) = (None, None);
         }
         if moved == DragOutcome::Nothing {
-            return GestureEvents::default();
+            return self.press_or_leave(finger);
         }
         self.cancel_pinch(finger);
         let released = std::mem::take(&mut finger.aim).press;
@@ -425,6 +425,22 @@ impl Host {
             twice: twice.and_then(|target| Some((target, self.tap_position(target, at)?))),
             aim,
         }
+    }
+
+    // As a lift does, which taps nothing outside of the element.
+    fn press_or_leave(&self, finger: &mut Finger) -> GestureEvents {
+        let aim = &mut finger.aim;
+        let is_over = |target: &NodeRef| self.is_over(*target, finger.at);
+        if let Some(target) = aim.left.take_if(|target| is_over(target)) {
+            aim.press = Some(target);
+            return GestureEvents {
+                pressed: Some(target),
+                ..GestureEvents::default()
+            };
+        }
+        let left = aim.press.take_if(|target| !is_over(target));
+        aim.left = aim.left.or(left);
+        GestureEvents::of_finger(left, None)
     }
 
     pub(super) fn cancel_single_gestures(

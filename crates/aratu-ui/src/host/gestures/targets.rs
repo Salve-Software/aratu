@@ -25,6 +25,7 @@ pub(crate) struct PressTargets {
     pub(crate) tap: Option<NodeRef>,
     pub(crate) double_tap: Option<NodeRef>,
     pub(crate) press: Option<NodeRef>,
+    pub(crate) left: Option<NodeRef>,
     pub(crate) long_press: Option<(NodeRef, f64)>,
     pub(crate) text: Option<(NodeRef, f64)>,
     pub(crate) link: Option<LinkRef>,
@@ -127,6 +128,7 @@ impl Host {
             tap: self.handler_node(hit, &self.handlers.taps).filter(free),
             double_tap: self.handler_node(hit, &self.handlers.double_taps),
             press: self.handler_node(hit, &self.handlers.presses).filter(free),
+            left: None,
             long_press: held.map(|target| (target, now + LONG_PRESS_SECONDS)),
             text: text
                 .filter(|_| touch && held.is_none())
@@ -153,6 +155,13 @@ impl Host {
         Some(TapPosition {
             about: [x - frame.x - frame.w / 2.0, y - frame.y - frame.h / 2.0],
             size: [frame.w, frame.h],
+        })
+    }
+
+    pub(crate) fn is_over(&self, target: NodeRef, at: [f32; 2]) -> bool {
+        let position = self.tap_position(target, at);
+        position.is_some_and(|TapPosition { about, size }| {
+            (0..2).all(|side| about[side].abs() <= size[side] / 2.0)
         })
     }
 }

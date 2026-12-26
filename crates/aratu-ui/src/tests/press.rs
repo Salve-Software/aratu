@@ -4,7 +4,7 @@ use std::rc::Rc;
 use aratu_scene::Scene;
 
 use crate::host::{flush, scrolling, testing};
-use crate::{Rgba, column, mount, row, scroll, show, signal};
+use crate::{Headless, Rgba, column, mount, row, scroll, show, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 
@@ -186,4 +186,23 @@ fn a_wheel_is_a_press_outside_once_for_each_run() {
     assert_eq!(presses.get(), 1);
     scrolling::scroll_at(&scene, 20.0, 20.0, 0.0, 10.0);
     assert_eq!(presses.get(), 1, "over the menu");
+}
+
+#[test]
+fn an_element_is_let_go_while_the_finger_is_beside_it() {
+    let (heard, record) = recorder();
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        column().child(row().size(100.0, 40.0).on_press(record).on_tap(|| {}))
+    });
+    app.press([50.0, 20.0]);
+    app.move_finger([52.0, 25.0], 0.05);
+    assert_eq!(*heard.borrow(), [true]);
+    app.move_finger([52.0, 60.0], 0.05);
+    app.move_finger([52.0, 90.0], 0.05);
+    assert_eq!(*heard.borrow(), [true, false]);
+    app.move_finger([52.0, 30.0], 0.05);
+    assert_eq!(*heard.borrow(), [true, false, true]);
+    app.move_finger([52.0, 60.0], 0.05);
+    app.lift();
+    assert_eq!(*heard.borrow(), [true, false, true, false]);
 }
