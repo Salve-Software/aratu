@@ -1,6 +1,6 @@
 //! The touches of the system's back gesture.
 
-use aratu_android::input::{MotionAction, MotionEvent};
+use aratu_android::{Touch, TouchAction};
 
 use super::Runner;
 use super::keyboard::MovingKeyboard;
@@ -47,28 +47,25 @@ impl<A: App> Runner<A> {
     }
 
     // Returns whether the touch is of the back gesture, and not for the app.
-    pub(super) fn take_back_touch(&mut self, event: &MotionEvent) -> bool {
-        let finger = event.pointer_at_index(0);
-        let finger = [finger.x(), finger.y()];
-        match event.action() {
-            MotionAction::Down => {
-                self.back_swipe = None;
-                self.finger = Some(finger);
-            }
-            MotionAction::Move => self.finger = Some(finger),
-            MotionAction::Up | MotionAction::Cancel => self.finger = None,
-            _ => {}
+    pub(super) fn take_back_touch(&mut self, touch: &Touch, action: TouchAction) -> bool {
+        let finger = touch.pointers.first().map(|finger| [finger.x, finger.y]);
+        let has_ended = match action {
+            TouchAction::Up { is_last, .. } => is_last,
+            TouchAction::Cancelled => true,
+            _ => false,
+        };
+        if matches!(action, TouchAction::Down { is_first: true, .. }) {
+            self.back_swipe = None;
         }
+        self.finger = finger.filter(|_| !has_ended);
         let Some(swipe) = &mut self.back_swipe else {
             return false;
         };
-        match event.action() {
-            MotionAction::Move => {
-                swipe.finger_moved(finger);
-                self.show_back_progress();
-            }
-            MotionAction::Up | MotionAction::Cancel => swipe.finger_left(),
-            _ => {}
+        if has_ended {
+            swipe.finger_left();
+        } else if let (TouchAction::Moved, Some(finger)) = (action, finger) {
+            swipe.finger_moved(finger);
+            self.show_back_progress();
         }
         true
     }

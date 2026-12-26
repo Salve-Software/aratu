@@ -2,7 +2,7 @@
 # Runs the tests that need Android, on a device or an emulator: those of what the shell has only
 # there, the conformance tests of the HTTP sender, and those that drive an example: `mail`, `notes`,
 # `browser`, `components`, `chat` and `services` as a screen reader does, and `form` and `views` with
-# fingers.
+# fingers and keys.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -42,12 +42,16 @@ tests="$(sh "$root/scripts/apk.sh" "$out/Tests.apk" "$here/tests/apps/AndroidMan
     "$here/tests/apps")"
 "$adb" install -r "$tests" >/dev/null
 drive() {
-    apk="$(cargo aratu build android --package "$1")"
+    app="$1"
+    shift
+    apk="$(cargo aratu build android --package "$app")"
     # An app that is replaced while in the foreground restarts, which would disturb the test.
-    "$adb" shell am force-stop "dev.aratu.$1"
+    "$adb" shell am force-stop "dev.aratu.$app"
     "$adb" install -r "$apk" >/dev/null
-    "$adb" shell am instrument -w "dev.aratu.tests/.$2" | tee "$out/$2.txt"
-    grep -q '^ok$' "$out/$2.txt"
+    for test in "$@"; do
+        "$adb" shell am instrument -w "dev.aratu.tests/.$test" | tee "$out/$test.txt"
+        grep -q '^ok$' "$out/$test.txt"
+    done
 }
 drive mail AccessibilityTest
 drive notes ActionsTest
@@ -55,5 +59,5 @@ drive browser PageTest
 drive components AppearanceTest
 drive chat KeyboardTest
 drive services LinksTest
-drive form TextMenuTest
+drive form TextMenuTest KeysTest
 drive views TouchTest

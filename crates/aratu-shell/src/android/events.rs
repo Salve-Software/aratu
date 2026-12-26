@@ -37,6 +37,10 @@ impl<A: App> Runner<A> {
 
     fn handle_event(&mut self, event: Event) -> Option<Input> {
         match event {
+            Event::Input(event) => {
+                self.handle_input(event);
+                None
+            }
             Event::InsetsChanged(insets, bottom_bar) => {
                 self.insets = Some(insets);
                 self.bottom_bar = Some(bottom_bar);

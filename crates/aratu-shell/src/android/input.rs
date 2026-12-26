@@ -1,9 +1,6 @@
 //! Touches and keys.
 
-use aratu_android::InputStatus;
-use aratu_android::input::{
-    Axis, InputEvent, KeyAction, KeyEvent, KeyMapChar, Keycode, MotionAction, MotionEvent, Source,
-};
+use aratu_android::{InputEvent, KeyPress, Keycode, Touch, TouchAction, TouchPointer, Wheel};
 
 use super::Runner;
 use crate::{App, Input, Key, Modifiers, Pointer, TracePoint};
@@ -28,151 +25,83 @@ fn key_of(code: Keycode) -> Option<Key> {
 }
 
 impl<A: App> Runner<A> {
-    fn go_back(&mut self) {
-        match (&self.bridge, self.can_go_back) {
-            (Some(bridge), false) => bridge.leave_app(),
-            _ => self.dispatch(Input::Back),
+    pub(super) fn handle_input(&mut self, event: InputEvent) {
+        match event {
+            InputEvent::Touched(touch) => self.handle_touch(&touch),
+            InputEvent::WheelTurned(wheel) => self.handle_wheel(wheel),
+            InputEvent::KeyPressed(press) => self.handle_key(press),
         }
     }
 
-    pub(super) fn take_input(&mut self) {
-        if !std::mem::take(&mut self.input_available) {
-            return;
-        }
-        let activity = self.activity.clone();
-        let Ok(mut events) = activity.input_events_iter() else {
-            return;
-        };
-        while events.next(|event| match event {
-            InputEvent::MotionEvent(motion) => self.handle_motion(motion),
-            InputEvent::KeyEvent(key) => self.handle_key(key),
-            _ => InputStatus::Unhandled,
-        }) {}
-    }
-
-    fn handle_motion(&mut self, event: &MotionEvent) -> InputStatus {
-        match event.action() {
-            MotionAction::Down | MotionAction::PointerDown => self.painter.touched(),
-            MotionAction::Move => self.painter.keep_rate_high(),
+    fn handle_touch(&mut self, touch: &Touch) {
+        let Some(action) = touch.action() else { return };
+        match action {
+            TouchAction::Down { .. } => self.painter.touched(),
+            TouchAction::Moved => self.painter.keep_rate_high(),
             _ => {}
         }
-        if self.take_back_touch(event) {
-            self.cancel_native_touch(event);
-            return InputStatus::Handled;
+        if self.take_back_touch(touch, action) {
+            return self.cancel_native_touch(touch);
         }
-        if self.touch_native_view(event) {
-            return InputStatus::Handled;
+        if self.touch_native_view(touch, action) {
+            return;
         }
-        let scale = self.scale();
-        let time = aratu_android::instant(event.event_time());
-        let mouse = matches!(event.source(), Source::Mouse);
-        let at = |index: usize| {
-            let pointer = event.pointer_at_index(index);
-            let which = if mouse {
+        let (scale, time) = (self.scale(), touch.time());
+        let is_mouse = touch.is_mouse();
+        let which = |pointer: &TouchPointer| {
+            if is_mouse {
                 Pointer::Mouse
             } else {
-                Pointer::Touch(pointer.pointer_id().unsigned_abs())
-            };
-            let at = [pointer.x() / scale, pointer.y() / scale];
-            (which, TracePoint { at, time })
-        };
-        match event.action() {
-            MotionAction::Down | MotionAction::PointerDown => {
-                let (pointer, point) = at(event.pointer_index());
-                self.finger_down(pointer, point);
+                Pointer::Touch(pointer.id.unsigned_abs())
             }
-            MotionAction::Move => {
-                for index in 0..event.pointer_count() {
-                    let (pointer, point) = at(index);
-                    for earlier in event.pointer_at_index(index).history() {
-                        let place = [earlier.x() / scale, earlier.y() / scale];
-                        let time = aratu_android::instant(earlier.event_time());
-                        self.finger_moved(pointer, TracePoint { at: place, time });
-                    }
-                    self.finger_moved(pointer, point);
+        };
+        let point = |[x, y]: [f32; 2], time| TracePoint {
+            at: [x / scale, y / scale],
+            time,
+        };
+        match action {
+            TouchAction::Down { finger, .. } => {
+                if let Some(pointer) = touch.pointers.get(finger) {
+                    self.finger_down(which(pointer), point([pointer.x, pointer.y], time));
                 }
             }
-            MotionAction::Up | MotionAction::PointerUp => {
-                let (pointer, point) = at(event.pointer_index());
-                self.finger_up(pointer, point);
+            TouchAction::Up { finger, .. } => {
+                if let Some(pointer) = touch.pointers.get(finger) {
+                    self.finger_up(which(pointer), point([pointer.x, pointer.y], time));
+                }
             }
-            MotionAction::Cancel => self.touches_cancelled(time),
-            MotionAction::Scroll => {
-                let (_, TracePoint { at: [x, y], .. }) = at(0);
-                let wheel = event.pointer_at_index(0);
-                let scrolled = Input::Scroll {
-                    x,
-                    y,
-                    dx: wheel.axis_value(Axis::Hscroll) * WHEEL_LINE,
-                    dy: wheel.axis_value(Axis::Vscroll) * WHEEL_LINE,
-                };
-                self.dispatch_at(scrolled, time);
+            TouchAction::Moved => {
+                for (index, pointer) in touch.pointers.iter().enumerate() {
+                    for (at, time) in touch.earlier(index) {
+                        self.finger_moved(which(pointer), point(at, time));
+                    }
+                    self.finger_moved(which(pointer), point([pointer.x, pointer.y], time));
+                }
             }
-            _ => return InputStatus::Unhandled,
+            TouchAction::Cancelled => self.touches_cancelled(time),
         }
-        InputStatus::Handled
     }
 
-    fn handle_key(&mut self, event: &KeyEvent) -> InputStatus {
-        let code = event.key_code();
-        let state = event.meta_state();
+    fn handle_wheel(&mut self, wheel: Wheel) {
+        let [x, y] = wheel.at.map(|at| at / self.scale());
+        let [dx, dy] = wheel.turned.map(|notches| notches * WHEEL_LINE);
+        self.dispatch_at(Input::Scroll { x, y, dx, dy }, wheel.time);
+    }
+
+    fn handle_key(&mut self, press: KeyPress) {
         let modifiers = Modifiers {
-            shift: state.shift_on(),
-            alt: state.alt_on(),
-            command: state.ctrl_on(),
+            shift: press.has_shift,
+            alt: press.has_alt,
+            command: press.has_control,
         };
-        let named = key_of(code);
-        let typed = match named {
-            Some(_) => None,
-            None => self.typed_character(event),
-        };
-        if named.is_none() && typed.is_none() && code != Keycode::Back {
-            return InputStatus::Unhandled;
-        }
-        if event.action() == KeyAction::Up {
-            return InputStatus::Handled;
-        }
-        match (named, typed) {
+        match (key_of(press.code), press.character) {
             (Some(key), _) => self.dispatch(Input::Key { key, modifiers }),
-            (None, Some(KeyMapChar::Unicode(typed))) => {
-                let typed = self.combine_accent(event.device_id(), typed);
-                self.handle_character(typed, modifiers);
-            }
-            (None, Some(KeyMapChar::CombiningAccent(accent))) => self.accent = Some(accent),
-            _ => self.go_back(),
-        }
-        InputStatus::Handled
-    }
-
-    fn typed_character(&self, event: &KeyEvent) -> Option<KeyMapChar> {
-        let keys = self.activity.device_key_character_map(event.device_id());
-        let mut state = event.meta_state();
-        if state.ctrl_on() {
-            state.0 = 0;
-        }
-        match keys.ok()?.get(event.key_code(), state).ok()? {
-            KeyMapChar::None => None,
-            typed => Some(typed),
-        }
-    }
-
-    fn combine_accent(&mut self, device: i32, letter: char) -> char {
-        let accent = self.accent.take();
-        let keys = self.activity.device_key_character_map(device).ok();
-        accent
-            .zip(keys)
-            .and_then(|(accent, keys)| keys.get_dead_char(accent, letter).ok().flatten())
-            .unwrap_or(letter)
-    }
-
-    fn handle_character(&mut self, typed: char, modifiers: Modifiers) {
-        if modifiers.command {
-            self.dispatch(Input::Key {
+            (None, Some(typed)) if modifiers.command => self.dispatch(Input::Key {
                 key: Key::Character(typed),
                 modifiers,
-            });
-        } else if !typed.is_control() {
-            self.dispatch(Input::Text(typed.into()));
+            }),
+            (None, Some(typed)) if !typed.is_control() => self.dispatch(Input::Text(typed.into())),
+            _ => {}
         }
     }
 }

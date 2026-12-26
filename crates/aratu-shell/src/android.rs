@@ -99,8 +99,6 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
         finger: None,
         started: false,
         running: true,
-        input_available: false,
-        accent: None,
         wake_at: None,
         is_reader_on: false,
         access_ids: AccessIds::default(),
@@ -122,7 +120,6 @@ pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
                 runner.handle_main_event(&event);
             }
         });
-        runner.take_input();
         runner.take_java_events();
         if woken.swap(false, Ordering::Acquire) {
             runner.dispatch(Input::Woken);
@@ -171,8 +168,6 @@ struct Runner<A> {
     finger: Option<[f32; 2]>,
     started: bool,
     running: bool,
-    input_available: bool,
-    accent: Option<char>,
     wake_at: Option<Instant>,
     is_reader_on: bool,
     access_ids: AccessIds,
@@ -303,7 +298,6 @@ impl<A: App> Runner<A> {
                 self.draw();
                 self.painter.wait_for_frame();
             }
-            MainEvent::InputAvailable => self.input_available = true,
             MainEvent::Start | MainEvent::Pause => {
                 self.dispatch(Input::AppState(AppState::Inactive));
             }

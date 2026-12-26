@@ -42,6 +42,7 @@ public final class AratuDelegate {
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private final ActivityRequests requests;
     private final Links links = new Links();
+    private final InputReader input = new InputReader();
     private InsetsController insets;
     private Editor editor;
     private NativeViews nativeViews;
@@ -88,6 +89,7 @@ public final class AratuDelegate {
         nativeViews = new NativeViews(activity);
         editor.setOnActiveChanged(nativeViews::setEditing);
         accessView = new AccessView(activity, editor);
+        input.listenTo(accessView);
         activity.addContentView(accessView, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         loupe = new Loupe(activity.getWindow().getDecorView());
@@ -334,6 +336,7 @@ public final class AratuDelegate {
 
     void setCanGoBack(boolean canGoBack) {
         activity.runOnUiThread(() -> {
+            input.setCanGoBack(canGoBack);
             if (backGesture != null) {
                 backGesture.setEnabled(canGoBack);
             }

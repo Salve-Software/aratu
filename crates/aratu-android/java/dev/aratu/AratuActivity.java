@@ -14,6 +14,7 @@ public final class AratuActivity extends NativeActivity {
         delegate = new AratuDelegate(this);
         delegate.readIntent(state);
         super.onCreate(state);
+        getWindow().takeInputQueue(null);
         delegate.onCreate(state);
     }
 

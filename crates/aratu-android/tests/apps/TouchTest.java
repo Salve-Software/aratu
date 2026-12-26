@@ -23,6 +23,7 @@ public final class TouchTest extends AppTest {
     private static final long NODES_TIMEOUT_MILLIS = 3_000;
     private static final long LONGEST_GLIDE_MILLIS = 2_500;
     private static final int DRAGGED = 100;
+    private static final int LINE = 40;
     private static final String UNHELD_POINTERS =
             "mUnbufferedInputSource=" + InputDevice.SOURCE_CLASS_POINTER;
 
@@ -42,12 +43,39 @@ public final class TouchTest extends AppTest {
         check("the elements are there each time that the app opens", true);
         check("touches come one by one, and not once a refresh",
                 shell("dumpsys activity " + app).contains(UNHELD_POINTERS));
+        testWheel();
         waitFor("the pages", this::lineOfLongPage);
         for (boolean isDirect : new boolean[] {false, true}) {
             this.isDirect = isDirect;
             check(isDirect ? "touches go straight to the views" : "touches are passed on", true);
             testDrags();
         }
+    }
+
+    private void testWheel() {
+        int start = list();
+        turnWheel(-2);
+        expect("a wheel scrolls the list", () -> list() - start, -2 * LINE, -2 * LINE);
+        turnWheel(2);
+        expect("and back", () -> list() - start, 0, 0);
+    }
+
+    private void turnWheel(int notches) {
+        Rect heading = boundsOf(waitFor("a heading", () -> findText("A longer page")));
+        MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
+        pointer.id = 0;
+        pointer.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+        at.x = heading.exactCenterX();
+        at.y = heading.exactCenterY();
+        at.setAxisValue(MotionEvent.AXIS_VSCROLL, notches);
+        long now = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1,
+                new MotionEvent.PointerProperties[] {pointer},
+                new MotionEvent.PointerCoords[] {at}, 0, 0, 1, 1, 0, 0,
+                InputDevice.SOURCE_MOUSE, 0);
+        ui.injectInputEvent(event, true);
+        event.recycle();
     }
 
     private void testDrags() {

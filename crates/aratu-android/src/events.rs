@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::input::InputEvent;
 use crate::native_views::ReturnedTouch;
 
 /// The content of a text field, with its ranges in UTF-16 units.
@@ -42,6 +43,7 @@ pub enum AccessAction {
 /// An event of the activity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    Input(InputEvent),
     InsetsChanged([i32; 4], i32),
     KeyboardMoving(KeyboardMotion),
     TextEdited(EditorState),

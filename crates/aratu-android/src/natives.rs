@@ -15,13 +15,39 @@ use crate::activity;
 use crate::bridge::NANOS_PER_MILLI;
 use crate::choreographer::instant;
 use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
-use crate::input::MotionAction;
+use crate::input::{InputEvent, KeyPress, Keycode, Touch, TouchAction, TouchPointer, Wheel};
 use crate::native_views::{ReturnedTouch, TouchPhase};
 
 // The numbers of `AccessView`, from which on an action is one of the element's own.
 const FIRST_NAMED_ACTION: jint = 7;
+// The numbers of `InputReader`: what it tells of a finger now, and of one at an earlier time.
+const VALUES_NOW: usize = 4;
+const VALUES_BEFORE: usize = 2;
 
-const NATIVES: [NativeMethod; 21] = [
+const NATIVES: [NativeMethod; 24] = [
+    native_method! {
+        static fn touched(
+            action: jint,
+            device: jint,
+            source: jint,
+            down_time_millis: jlong,
+            ids: jint[],
+            times: jlong[],
+            values: jfloat[],
+        ),
+    },
+    native_method! {
+        static fn wheel_turned(x: jfloat, y: jfloat, across: jfloat, down: jfloat, time: jlong),
+    },
+    native_method! {
+        static fn key_pressed(
+            code: jint,
+            character: jint,
+            has_shift: jboolean,
+            has_alt: jboolean,
+            has_control: jboolean,
+        ),
+    },
     native_method! {
         static fn insets_changed(insets: jint[], bottom_bar: jint),
     },
@@ -104,6 +130,82 @@ pub(crate) fn register(env: &mut Env, activity: &JObject) -> jni::errors::Result
     let class = loader.load_class(env, jni_str!("dev.aratu.Native"), true)?;
     // SAFETY: `native_method!` checks each signature, and the class declares these methods.
     unsafe { env.register_native_methods(&class, &NATIVES) }
+}
+
+#[expect(clippy::too_many_arguments, reason = "it is called from Java")]
+fn touched<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    action: jint,
+    device: jint,
+    source: jint,
+    down_time_millis: jlong,
+    ids: JIntArray<'local>,
+    times: JLongArray<'local>,
+    values: JFloatArray<'local>,
+) -> jni::errors::Result<()> {
+    let mut finger_ids = vec![0; ids.len(env)?];
+    ids.get_region(env, 0, &mut finger_ids)?;
+    let mut time_values = vec![0; times.len(env)?];
+    times.get_region(env, 0, &mut time_values)?;
+    let mut numbers = vec![0.0; values.len(env)?];
+    values.get_region(env, 0, &mut numbers)?;
+    let (now, before) = numbers.split_at(finger_ids.len() * VALUES_NOW);
+    let pointers = finger_ids.iter().zip(now.chunks_exact(VALUES_NOW));
+    let pointers = pointers.map(|(id, values)| TouchPointer {
+        id: *id,
+        x: values[0],
+        y: values[1],
+        pressure: values[2],
+        size: values[3],
+    });
+    events::push(Event::Input(InputEvent::Touched(Touch {
+        action,
+        device,
+        source,
+        down_time_millis,
+        time_nanos: time_values.remove(0),
+        pointers: pointers.collect(),
+        earlier_times: time_values,
+        earlier_places: before.as_chunks::<VALUES_BEFORE>().0.to_vec(),
+    })));
+    Ok(())
+}
+
+fn wheel_turned<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    x: jfloat,
+    y: jfloat,
+    across: jfloat,
+    down: jfloat,
+    time: jlong,
+) -> jni::errors::Result<()> {
+    events::push(Event::Input(InputEvent::WheelTurned(Wheel {
+        at: [x, y],
+        turned: [across, down],
+        time: instant(time),
+    })));
+    Ok(())
+}
+
+fn key_pressed<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    code: jint,
+    character: jint,
+    has_shift: jboolean,
+    has_alt: jboolean,
+    has_control: jboolean,
+) -> jni::errors::Result<()> {
+    events::push(Event::Input(InputEvent::KeyPressed(KeyPress {
+        code: Keycode::from(code),
+        character: char::from_u32(character as u32).filter(|typed| *typed != '\0'),
+        has_shift,
+        has_alt,
+        has_control,
+    })));
+    Ok(())
 }
 
 fn insets_changed<'local>(
@@ -320,11 +422,11 @@ fn touch_returned<'local>(
     x: jfloat,
     y: jfloat,
 ) -> jni::errors::Result<()> {
-    let phase = match MotionAction::from(action as u32) {
-        MotionAction::Down | MotionAction::PointerDown => TouchPhase::Down,
-        MotionAction::Up | MotionAction::PointerUp => TouchPhase::Up,
-        MotionAction::Move => TouchPhase::Move,
-        _ => TouchPhase::Cancel,
+    let phase = match TouchAction::of(action) {
+        Some(TouchAction::Down { .. }) => TouchPhase::Down,
+        Some(TouchAction::Up { .. }) => TouchPhase::Up,
+        Some(TouchAction::Moved) => TouchPhase::Move,
+        Some(TouchAction::Cancelled) | None => TouchPhase::Cancel,
     };
     events::push(Event::TouchReturned(ReturnedTouch {
         phase,

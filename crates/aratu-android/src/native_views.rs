@@ -180,23 +180,3 @@ pub struct ReturnedTouch {
     pub at: [f32; 2],
     pub time: Instant,
 }
-
-/// A `MotionEvent` over a native view, in pixels of the window and nanoseconds.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Touch {
-    pub down_time: i64,
-    pub event_time: i64,
-    pub action: i32,
-    pub pointers: Vec<TouchPointer>,
-    pub device: i32,
-    pub source: i32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct TouchPointer {
-    pub id: i32,
-    pub x: f32,
-    pub y: f32,
-    pub pressure: f32,
-    pub size: f32,
-}

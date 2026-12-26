@@ -12,7 +12,8 @@ use jni::{Env, JavaVM, jni_sig, jni_str};
 
 use crate::access::AccessItem;
 use crate::events::{EditorState, Event, Listener};
-use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings, Touch};
+use crate::input::Touch;
+use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings};
 use crate::{activity, natives};
 
 pub(crate) const NANOS_PER_MILLI: i64 = 1_000_000;
@@ -227,8 +228,8 @@ impl Bridge {
                 jni_sig!("(IJJI[I[FII)V"),
                 &[
                     JValue::Int(number as i32),
-                    JValue::Long(touch.down_time / NANOS_PER_MILLI),
-                    JValue::Long(touch.event_time / NANOS_PER_MILLI),
+                    JValue::Long(touch.down_time_millis),
+                    JValue::Long(touch.time_nanos / NANOS_PER_MILLI),
                     JValue::Int(touch.action),
                     JValue::Object(&ids),
                     JValue::Object(&coord_array),

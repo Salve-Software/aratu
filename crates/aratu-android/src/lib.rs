@@ -11,6 +11,7 @@ mod choreographer;
 mod events;
 pub mod fonts;
 pub mod images;
+mod input;
 pub mod locale;
 mod memory;
 mod native_views;
@@ -24,15 +25,15 @@ mod window;
 
 pub use access::{AccessItem, AccessRole};
 pub use activity::{callback, load_class, perform_haptic, run_on_main_thread, with_activity};
-pub use android_activity::{AndroidApp, InputStatus, MainEvent, PollEvent, input};
+pub use android_activity::{AndroidApp, MainEvent, PollEvent};
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, Deadlines, Refresh, Timeline, instant};
 pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
+pub use input::{InputEvent, KeyPress, Keycode, Touch, TouchAction, TouchPointer, Wheel};
 pub use memory::release_unused_memory;
 pub use native_views::{
-    NativeView, NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, Touch, TouchPhase,
-    TouchPointer, ViewHandle,
+    NativeView, NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, TouchPhase, ViewHandle,
 };
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use permissions::{PermissionState, open_settings, permission_state, request_permissions};

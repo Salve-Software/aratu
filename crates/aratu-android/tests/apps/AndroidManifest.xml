@@ -34,6 +34,9 @@
         android:name=".KeyboardTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".KeysTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".TextMenuTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation

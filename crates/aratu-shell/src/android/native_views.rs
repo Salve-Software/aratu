@@ -1,8 +1,7 @@
 //! Native views and their touches.
 
-use aratu_android::input::{self, MotionAction, MotionEvent};
 use aratu_android::{
-    NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, Touch, TouchPhase, TouchPointer,
+    NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, Touch, TouchAction, TouchPhase,
 };
 use aratu_scene::{HitArea, Rgba};
 
@@ -41,32 +40,6 @@ fn to_native_surroundings(around: &Surroundings, scale: f32) -> NativeViewSurrou
 
 fn to_argb(Rgba([red, green, blue, alpha]): Rgba) -> i32 {
     i32::from_be_bytes([alpha, red, green, blue])
-}
-
-fn to_touch(event: &MotionEvent) -> Touch {
-    let action = event.action();
-    let index = match action {
-        MotionAction::PointerDown | MotionAction::PointerUp => event.pointer_index() << 8,
-        _ => 0,
-    };
-    Touch {
-        down_time: event.down_time(),
-        event_time: event.event_time(),
-        action: u32::from(action) as i32 | index as i32,
-        pointers: event.pointers().map(to_touch_pointer).collect(),
-        device: event.device_id(),
-        source: u32::from(event.source()) as i32,
-    }
-}
-
-fn to_touch_pointer(pointer: input::Pointer<'_>) -> TouchPointer {
-    TouchPointer {
-        id: pointer.pointer_id(),
-        x: pointer.x(),
-        y: pointer.y(),
-        pressure: pointer.pressure(),
-        size: pointer.size(),
-    }
 }
 
 impl<A: App> Runner<A> {
@@ -111,32 +84,29 @@ impl<A: App> Runner<A> {
         surroundings.collect()
     }
 
-    pub(super) fn touch_native_view(&mut self, event: &MotionEvent) -> bool {
-        let action = event.action();
-        if action == MotionAction::Down {
-            let scale = self.scale();
-            let pointer = event.pointer_at_index(0);
-            let position = [pointer.x() / scale, pointer.y() / scale];
+    pub(super) fn touch_native_view(&mut self, touch: &Touch, action: TouchAction) -> bool {
+        if let (TouchAction::Down { is_first: true, .. }, [finger, ..]) = (action, &*touch.pointers)
+        {
+            let position = [finger.x, finger.y].map(|at| at / self.scale());
             let view = self.session.native_view_at(position);
             self.touched_view = view.map(|(number, _)| number);
         }
         let (Some(number), Some(bridge)) = (self.touched_view, &self.bridge) else {
             return false;
         };
-        bridge.touch_native_view(number, &to_touch(event));
-        if matches!(action, MotionAction::Up | MotionAction::Cancel) {
+        bridge.touch_native_view(number, touch);
+        if matches!(
+            action,
+            TouchAction::Up { is_last: true, .. } | TouchAction::Cancelled
+        ) {
             self.touched_view = None;
         }
         true
     }
 
-    pub(super) fn cancel_native_touch(&mut self, event: &MotionEvent) {
+    pub(super) fn cancel_native_touch(&mut self, touch: &Touch) {
         if let (Some(number), Some(bridge)) = (self.touched_view.take(), &self.bridge) {
-            let cancelled = Touch {
-                action: u32::from(MotionAction::Cancel) as i32,
-                ..to_touch(event)
-            };
-            bridge.touch_native_view(number, &cancelled);
+            bridge.touch_native_view(number, &touch.cancelled());
         }
     }
 

@@ -4,6 +4,14 @@ package dev.aratu;
 final class Native {
     private Native() {}
 
+    static native void touched(int action, int device, int source, long downTimeMillis, int[] ids,
+            long[] times, float[] values);
+
+    static native void wheelTurned(float x, float y, float across, float down, long time);
+
+    static native void keyPressed(
+            int code, int character, boolean hasShift, boolean hasAlt, boolean hasControl);
+
     static native void insetsChanged(int[] insets, int bottomBar);
 
     static native void keyboardMoving(int[] insets, long[] times, float[] curve);
