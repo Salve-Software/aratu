@@ -18,10 +18,10 @@ fn clip_along(shown: Rect, radii: Radii, transform: &Transform) -> Clip {
 
 impl Pane {
     pub(super) fn clip_to(&mut self, frame: Rect, radius: f32) {
-        let [x, y] = self.origin;
+        let [x, y] = self.place.offset;
         let shown = frame.at(frame.x + x, frame.y + y);
-        let own = clip_along(shown, Radii::all(radius), &self.transform);
-        self.clip = Some(self.clip.map_or(own, |outer| own.within(&outer)));
+        let own = clip_along(shown, Radii::all(radius), &self.place.transform);
+        self.place.clip = Some(self.place.clip.map_or(own, |outer| own.within(&outer)));
     }
 }
 

@@ -115,9 +115,9 @@ pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
         let mut boxes = boxes.filter_map(|(node, own)| Some((node, place((*own)?))));
         let frame = |node: usize| {
             let pane = &host.panes[host.pane_of(node)];
-            let ([x, y], own) = (pane.origin, host.nodes.frames[node]);
-            let clip = pane.clip.map(|clip| clip.rect);
-            (own.at(own.x + x, own.y + y), pane.transform, clip)
+            let ([x, y], own) = (pane.place.offset, host.nodes.frames[node]);
+            let clip = pane.place.clip_rect();
+            (own.at(own.x + x, own.y + y), pane.place.transform, clip)
         };
         let overlaps = |one: usize, other: usize| {
             let ((one, by, clip), (other, by_other, inner)) = (frame(one), frame(other));
@@ -241,7 +241,7 @@ fn about_pane(host: &Host, pane: usize, name: &impl Fn(usize) -> String) -> Stri
         _ if is_overlay => "overlay".into(),
         _ => String::new(),
     };
-    let (parent, at, opacity) = (it.parent, it.origin, it.total_opacity);
+    let (parent, at, opacity) = (it.parent, it.place.offset, it.place.opacity);
     format!("pane {pane} in {parent} {own} at {at:?} faded {opacity}")
 }
 

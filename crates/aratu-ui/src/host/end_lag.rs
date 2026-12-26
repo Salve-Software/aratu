@@ -109,6 +109,6 @@ fn lag_of(pane: usize, model: Spring) -> Signal<f32> {
         by: 0.0,
         model,
     };
-    with(|host| host.panes[pane].lag = Some(lag));
+    with(|host| host.panes[pane].lag = Some(Box::new(lag)));
     signal
 }

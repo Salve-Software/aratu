@@ -1,7 +1,7 @@
 //! The position of the panes in the window, and conversions between their coordinates.
 
 use aratu_layout::Axis;
-use aratu_scene::{Rect, Scene, ScrollView, Transform};
+use aratu_scene::{Placement, Rect, Scene, ScrollView, Transform};
 
 use super::indicator::place_thumb;
 use super::nodes::NodeRef;
@@ -92,13 +92,12 @@ impl Host {
         let pane = &self.panes[index];
         let frame = pane.carried.map(|node| self.nodes.frames[node]);
         let stuck = pane.stick.and_then(|stick| self.sticky_offset(stick));
-        let outer = &self.panes[pane.parent];
-        let (shift, clip, transform) = (outer.origin, outer.clip, outer.transform);
+        let outer = self.panes[pane.parent].place;
         let opacity = self.opacity_around(index);
 
         let pane = &mut self.panes[index];
-        pane.total_opacity = opacity * pane.shown_opacity();
-        pane.clip = clip;
+        pane.place.opacity = opacity * pane.shown_opacity();
+        pane.place.clip = outer.clip;
         let turned = pane.transform_values.zip(frame);
         let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
             [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
@@ -108,19 +107,18 @@ impl Host {
         pane.widen_stride([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
         let edge = |value: f64| to_edge(value, scale, at_rest);
         let [across, down] = by.map(|by| edge(f64::from(by)));
-        pane.origin = match stuck {
-            Some((_, from, away)) => [shift[0] + across, from + edge(f64::from(by[1]) + away)],
-            None => [shift[0] + across, shift[1] + down],
+        let [left, top] = outer.offset;
+        pane.place.offset = match stuck {
+            Some((_, from, away)) => [left + across, from + edge(f64::from(by[1]) + away)],
+            None => [left + across, top + down],
         };
-        pane.transform = match turned {
+        pane.place.transform = match turned {
             Some((turn, frame)) => {
-                let pivot = [
-                    frame.x + frame.w / 2.0 + pane.origin[0],
-                    frame.y + frame.h / 2.0 + pane.origin[1],
-                ];
-                Transform::around_axes(pivot, turn.scale, turn.radians).then(&transform)
+                let [x, y] = pane.place.offset;
+                let pivot = [frame.x + frame.w / 2.0 + x, frame.y + frame.h / 2.0 + y];
+                Transform::around_axes(pivot, turn.scale, turn.radians).then(&outer.transform)
             }
-            None => transform,
+            None => outer.transform,
         };
         if let Some(frame) = frame.filter(|_| pane.clip_radius > 0.0) {
             pane.clip_to(frame, pane.clip_radius);
@@ -131,9 +129,7 @@ impl Host {
     }
 
     fn resolve_scroller(&mut self, index: usize, node: usize, scale: f32, at_rest: bool) -> Rect {
-        let outer = &self.panes[self.panes[index].parent];
-        let (shift, clip, transform) = (outer.origin, outer.clip, outer.transform);
-        let opacity = outer.total_opacity;
+        let outer = self.panes[self.panes[index].parent].place;
         let way = &self.panes[index].way;
         let before = way.scrolled.min(way.travel.most);
         self.refresh_travel(index);
@@ -145,24 +141,27 @@ impl Host {
             self.follow_end(index, node);
         }
         let frame = self.stretched_box(node, scale);
-        let shown = frame.at(frame.x + shift[0], frame.y + shift[1]);
-        let own = self.clip_of(node, shown, &transform);
+        let [x, y] = outer.offset;
+        let shown = frame.at(frame.x + x, frame.y + y);
+        let own = self.clip_of(node, shown, &outer.transform);
 
         let pane = &mut self.panes[index];
-        pane.total_opacity = opacity * pane.shown_opacity();
         pane.ways_mut().for_each(Way::keep_within_ends);
         let gone = pane.shift_of_content();
         let [across, down] = gone.map(|by| to_edge(by, scale, at_rest));
-        pane.origin = [shift[0] - across, shift[1] - down];
-        pane.clip = Some(clip.map_or(own, |outer| own.within(&outer)));
-        pane.transform = transform;
+        pane.place = Placement {
+            offset: [x - across, y - down],
+            opacity: outer.opacity * pane.shown_opacity(),
+            clip: Some(outer.clip.map_or(own, |outer| own.within(&outer))),
+            ..outer
+        };
         shown
     }
 
     pub(super) fn to_window_rect(&self, pane: usize, rect: Rect) -> Rect {
-        let pane = &self.panes[pane];
-        let [x, y] = pane.origin;
-        pane.transform.bounds(rect.at(rect.x + x, rect.y + y))
+        let place = &self.panes[pane].place;
+        let [x, y] = place.offset;
+        place.transform.bounds(rect.at(rect.x + x, rect.y + y))
     }
 
     pub(super) fn window_frame(&self, target: NodeRef) -> Option<Rect> {
@@ -174,13 +173,14 @@ impl Host {
     }
 
     pub(super) fn to_content(&self, pane: usize, point: [f32; 2]) -> Option<[f32; 2]> {
-        let pane = &self.panes[pane];
-        let [x, y] = pane.transform.invert(point)?;
-        Some([x - pane.origin[0], y - pane.origin[1]])
+        let place = &self.panes[pane].place;
+        let [x, y] = place.transform.invert(point)?;
+        Some([x - place.offset[0], y - place.offset[1]])
     }
 
     pub(super) fn to_pane(&self, pane: usize, point: [f32; 2]) -> [f32; 2] {
-        self.panes[pane].transform.invert(point).unwrap_or(point)
+        let place = &self.panes[pane].place;
+        place.transform.invert(point).unwrap_or(point)
     }
 
     // Content that all fits has nowhere to go, but may still be pulled, or take the keyboard along.

@@ -50,8 +50,8 @@ impl Pane {
     // Nothing of what is masked is seen past its box, and what is seen fades with the shape.
     pub(super) fn cut_along(&mut self, frame: Rect) {
         self.clip_to(frame, 0.0);
-        if self.total_opacity > 0.0 {
-            self.total_opacity = 1.0;
+        if self.place.opacity > 0.0 {
+            self.place.opacity = 1.0;
         }
     }
 }
@@ -107,9 +107,9 @@ impl Host {
     pub(super) fn opacity_around(&self, pane: usize) -> f32 {
         let outer = &self.panes[self.panes[pane].parent];
         if self.panes[pane].shape.is_some() {
-            self.panes[outer.parent].total_opacity * outer.shown_opacity()
+            self.panes[outer.parent].place.opacity * outer.shown_opacity()
         } else {
-            outer.total_opacity
+            outer.place.opacity
         }
     }
 

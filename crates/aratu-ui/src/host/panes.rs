@@ -2,7 +2,7 @@
 
 use aratu_layout::Axis;
 use aratu_reactive::Scope;
-use aratu_scene::{Clip, LayerId, Placement, Rect, Scene, Transform};
+use aratu_scene::{LayerId, Placement, Rect, Scene};
 use rustc_hash::FxHashMap;
 
 use super::box_stretch::BoxStretch;
@@ -34,7 +34,7 @@ pub(super) struct Pane {
     pub(super) only_clips: bool,
     pub(super) is_locked: bool,
     pub(super) pull: Option<Pull>,
-    pub(super) lag: Option<EndLag>,
+    pub(super) lag: Option<Box<EndLag>>,
     pub(super) end: Option<Box<EndAnchor>>,
     pub(super) rows: Option<Box<Rows>>,
     pub(super) region: Option<Box<ShowRegion>>,
@@ -42,11 +42,9 @@ pub(super) struct Pane {
     pub(super) offset: [f32; 2],
     pub(super) layout_shift: [f32; 2],
     pub(super) opacity: f32,
-    pub(super) total_opacity: f32,
     pub(super) owner: Option<Scope>,
-    pub(super) origin: [f32; 2],
     corner: [f32; 2],
-    pub(super) clip: Option<Clip>,
+    pub(super) place: Placement,
     pub(super) needs_travel: bool,
     pub(super) is_exiting: bool,
     pub(super) is_replaced: bool,
@@ -60,7 +58,6 @@ pub(super) struct Pane {
     pub(super) stretch: Option<Box<BoxStretch>>,
     pub(super) closed: f32,
     pub(super) clip_radius: f32,
-    pub(super) transform: Transform,
     pub(super) culls: bool,
     pub(super) drawn_area: Option<Rect>,
     pub(super) spread: Option<Rect>,
@@ -151,13 +148,11 @@ impl Pane {
         if self.is_replaced { 0.0 } else { self.opacity }
     }
 
-    pub(super) fn placement(&self, corner: [f32; 2]) -> Placement {
+    pub(super) fn placement(&self, [x, y]: [f32; 2]) -> Placement {
+        let [left, top] = self.place.offset;
         Placement {
-            offset: [self.origin[0] + corner[0], self.origin[1] + corner[1]],
-            stretch: [0.0, 0.0],
-            transform: self.transform,
-            opacity: self.total_opacity,
-            clip: self.clip,
+            offset: [left + x, top + y],
+            ..self.place
         }
     }
 
@@ -182,11 +177,9 @@ impl Pane {
             offset: [0.0, 0.0],
             layout_shift: [0.0, 0.0],
             opacity: 1.0,
-            total_opacity: 1.0,
             owner: None,
-            origin: [0.0, 0.0],
             corner: [0.0, 0.0],
-            clip: None,
+            place: Placement::default(),
             needs_travel: true,
             is_exiting: false,
             is_replaced: false,
@@ -200,7 +193,6 @@ impl Pane {
             stretch: None,
             closed: 0.0,
             clip_radius: 0.0,
-            transform: Transform::IDENTITY,
             culls: false,
             drawn_area: None,
             spread: None,

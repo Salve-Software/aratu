@@ -1,6 +1,6 @@
 //! The way of a shared element from the place of the one it replaces to its own, and back.
 
-use aratu_scene::{Rect, Transform};
+use aratu_scene::{Placement, Rect, Transform};
 
 use super::Host;
 use crate::transition::Presence;
@@ -85,8 +85,8 @@ impl Host {
         if pane.flight.is_some() {
             return pane.shift();
         }
-        let outer = self.panes[pane.parent].origin;
-        [pane.origin[0] - outer[0], pane.origin[1] - outer[1]]
+        let ([x, y], outer) = (pane.place.offset, self.panes[pane.parent].place.offset);
+        [x - outer[0], y - outer[1]]
     }
 
     pub(super) fn settled(&self, node: usize, around: usize) -> Settled {
@@ -166,17 +166,19 @@ impl Host {
         );
         let opacity = between(from.opacity, to.opacity).clamp(0.0, 1.0);
         let frame = self.painted_frame(node);
-        let outer = &self.panes[around];
-        let (origin, clip, transform) = (outer.origin, outer.clip, outer.transform);
-        let outer_opacity = outer.total_opacity;
+        let outer = self.panes[around].place;
         let pane = &mut self.panes[index];
         pane.widen_stride([left - to.place.x, top - to.place.y]);
-        pane.origin = [origin[0] + left - frame.x, origin[1] + top - frame.y];
-        pane.clip = clip;
-        pane.transform = transform;
-        if !pane.is_replaced {
-            pane.total_opacity = outer_opacity * opacity;
-        }
+        let [x, y] = outer.offset;
+        pane.place = Placement {
+            offset: [x + left - frame.x, y + top - frame.y],
+            opacity: if pane.is_replaced {
+                pane.place.opacity
+            } else {
+                outer.opacity * opacity
+            },
+            ..outer
+        };
         [width - frame.w, height - frame.h]
     }
 }

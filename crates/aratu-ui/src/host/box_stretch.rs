@@ -210,7 +210,7 @@ impl Host {
         let ends = self.to_window_rect(index, drawn);
         let (width, height, _) = self.view;
         let pane = &mut self.panes[index];
-        let whole = pane.clip;
+        let whole = pane.place.clip;
         let around = whole.map_or(Rect::new(0.0, 0.0, width, height), |clip| clip.rect);
         let mut cut = intersection(around, ends);
         if wider == 0.0 {
@@ -220,7 +220,7 @@ impl Host {
             (cut.y, cut.h) = (around.y, around.h);
         }
         let cut = Clip::from(cut);
-        pane.clip = Some(whole.map_or(cut, |whole| cut.within(&whole)));
+        pane.place.clip = Some(whole.map_or(cut, |whole| cut.within(&whole)));
         if let Some(stretch) = &mut pane.stretch {
             stretch.clip = whole;
         }

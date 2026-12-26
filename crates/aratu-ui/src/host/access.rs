@@ -337,15 +337,14 @@ impl Host {
         let scrolls = reads_ahead() && !pane.only_clips;
         let near = match pane.node {
             None => around.near,
-            Some(_) => {
-                (pane.clip.filter(|_| scrolls)).map(|clip| with_a_page_around(clip.rect, pane))
-            }
+            Some(_) => (pane.place.clip.filter(|_| scrolls))
+                .map(|clip| with_a_page_around(clip.rect, pane)),
         };
         AccessContext {
-            offset: pane.origin,
-            clip: pane.clip.map(|clip| clip.rect),
+            offset: pane.place.offset,
+            clip: pane.place.clip_rect(),
             near,
-            transform: pane.transform,
+            transform: pane.place.transform,
             ..around
         }
     }
@@ -420,7 +419,7 @@ impl Host {
         let spec = self.accessibility.specs.get(&node);
         let is_hidden = spec.is_some_and(|spec| spec.hidden);
         let own = self.panes.moved.get(node);
-        let is_seen = own.is_none_or(|own| self.panes[own].total_opacity > 0.0);
+        let is_seen = own.is_none_or(|own| self.panes[own].place.opacity > 0.0);
         !is_hidden && is_seen && !self.masks.holds(node)
     }
 

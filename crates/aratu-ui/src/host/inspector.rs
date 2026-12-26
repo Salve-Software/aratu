@@ -52,7 +52,7 @@ impl Host {
             return false;
         }
         if let Some(pane) = self.panes.moved.get(node) {
-            if self.panes[pane].total_opacity <= 0.0 {
+            if self.panes[pane].place.opacity <= 0.0 {
                 return false;
             }
             context = self.context_in(pane, context);

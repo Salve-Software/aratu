@@ -21,7 +21,7 @@ fn detail_for(by: f32) -> f32 {
 impl Host {
     pub(super) fn note_scale(&mut self, index: usize) {
         let pane = &mut self.panes.all[index];
-        let [wider, taller] = pane.transform.scale_axes();
+        let [wider, taller] = pane.place.transform.scale_axes();
         let by = wider.max(taller);
         if std::mem::replace(&mut pane.scale, by) != by && detail_for(by) != pane.detail {
             self.motions.sharpen_at = Some(clock::now() + SHARPEN_DELAY);

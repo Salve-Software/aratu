@@ -105,11 +105,14 @@ impl Host {
             return self.edits.stances.get(&node).copied().unwrap_or_default();
         };
         let pane = &self.panes[own];
-        let outer = self.panes[pane.parent].origin;
+        let outer = self.panes[pane.parent].place.offset;
         let is_stuck = pane.stick.is_some();
         Stance {
             offset: if is_stuck {
-                [pane.origin[0] - outer[0], pane.origin[1] - outer[1]]
+                [
+                    pane.place.offset[0] - outer[0],
+                    pane.place.offset[1] - outer[1],
+                ]
             } else {
                 pane.shift()
             },

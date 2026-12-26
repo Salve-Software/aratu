@@ -126,11 +126,14 @@ impl Host {
             return false;
         };
         let around = &self.panes[self.panes[own].parent];
-        let [x, y] = around.origin;
-        let shown = around.transform.bounds(frame.at(frame.x + x, frame.y + y));
+        let [x, y] = around.place.offset;
+        let shown = around
+            .place
+            .transform
+            .bounds(frame.at(frame.x + x, frame.y + y));
         let (width, height, _) = self.view;
         let window = Rect::new(0.0, 0.0, width, height);
-        let seen = intersection(shown, around.clip.map_or(window, |clip| clip.rect));
+        let seen = intersection(shown, around.place.clip_rect().unwrap_or(window));
         seen.w > 0.0 && seen.h > 0.0
     }
 }

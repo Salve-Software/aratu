@@ -44,7 +44,7 @@ impl Host {
         let pulled = list.overscroll();
         let top = list.way.scrolled + pulled - above + f64::from(list.way.content_insets[0]);
         let stuck = (top - stick.top).clamp(0.0, stick.room);
-        let from = self.panes[list.parent].origin[1];
+        let from = self.panes[list.parent].place.offset[1];
         Some((
             stuck as f32,
             from,

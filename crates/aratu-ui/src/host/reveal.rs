@@ -49,7 +49,8 @@ impl Host {
         while index != 0 {
             self.refresh_travel(index);
             let outer = self.panes[index].parent;
-            let covered = self.view.1 - self.fields.keyboard_height - self.panes[outer].origin[1];
+            let covered =
+                self.view.1 - self.fields.keyboard_height - self.panes[outer].place.offset[1];
             let pane = &mut self.panes[index];
             if let Some(node) = pane.node {
                 let view = self.nodes.frames[node];

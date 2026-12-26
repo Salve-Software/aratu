@@ -246,7 +246,7 @@ impl Host {
         let space = self.containing_pane(node);
         let placed = |points: [[f32; 2]; 2]| points.map(|point| self.to_pane(space, point));
         let (from, at) = (placed(pinch.from), placed(pinch.at));
-        let (before, shift) = (midpoint(from), self.panes[space].origin);
+        let (before, shift) = (midpoint(from), self.panes[space].place.offset);
         let frame = self.nodes.frames[node];
         let speed = match phase {
             PanPhase::Cancelled => [0.0, 0.0],
