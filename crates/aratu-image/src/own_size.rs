@@ -2,7 +2,7 @@
 
 use aratu_scene::Image;
 
-use crate::{Error, LARGEST, System, read, svg};
+use crate::{Error, LARGEST, System, crop, read, svg};
 
 // So that boxes of about the same size share what is decoded.
 const LEAST_ROOM: u32 = 64;
@@ -106,16 +106,8 @@ impl Middle {
 }
 
 fn middle_of(image: &Image, [width, height]: [u32; 2]) -> Image {
-    let [left, top] = [
-        (image.width() - width) as usize / 2,
-        (image.height() - height) as usize / 2,
-    ];
-    let pixels = image.pixels();
-    let rows = pixels.chunks_exact(image.width() as usize * 4);
-    let rows = rows.skip(top).take(height as usize);
-    let kept = rows.flat_map(|row| &row[left * 4..][..width as usize * 4]);
-    let kept: Vec<u8> = kept.copied().collect();
-    Image::new(width, height, kept).expect("a part of an image")
+    let [left, top] = [(image.width() - width) / 2, (image.height() - height) / 2];
+    crop(image, [left, top, width, height]).expect("a part of an image")
 }
 
 #[cfg(test)]

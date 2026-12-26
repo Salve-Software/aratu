@@ -1,7 +1,7 @@
-//! Downscales by area averaging.
+//! Makes images smaller by the mean of what a texel covers, and larger between texels.
 
 // Selects two of the four channels of a texel, so that both are summed in one operation.
-const CHANNEL_PAIR: u32 = 0x00FF_00FF;
+pub(crate) const CHANNEL_PAIR: u32 = 0x00FF_00FF;
 // The most texels whose 8-bit channels add up in 16 bits without overflow.
 const MAX_BATCH: usize = 256;
 
@@ -121,9 +121,71 @@ pub(crate) fn shrink(
     shrunk
 }
 
+struct Between {
+    first: usize,
+    second: usize,
+    part_of_second: f32,
+}
+
+fn texels_around_each(from: u32, to: u32) -> impl Iterator<Item = Between> {
+    let (last, ratio) = (from as usize - 1, f64::from(from) / f64::from(to));
+    (0..to).map(move |out| {
+        let place = ((f64::from(out) + 0.5) * ratio - 0.5).max(0.0);
+        let first = (place as usize).min(last);
+        Between {
+            first,
+            second: (first + 1).min(last),
+            part_of_second: (place - first as f64) as f32,
+        }
+    })
+}
+
+pub(crate) fn enlarge(rgba: &[u8], size: [u32; 2], to: [u32; 2]) -> Vec<u8> {
+    let (texels, _) = rgba.as_chunks::<4>();
+    let mix = |one: [f32; 4], other: [f32; 4], part: f32| -> [f32; 4] {
+        std::array::from_fn(|channel| one[channel] + (other[channel] - one[channel]) * part)
+    };
+    let across: Vec<Between> = texels_around_each(size[0], to[0]).collect();
+    let widened = |row: usize| -> Vec<[f32; 4]> {
+        let row = &texels[row * size[0] as usize..][..size[0] as usize];
+        let at = |at: usize| row[at].map(f32::from);
+        let texel = |it: &Between| mix(at(it.first), at(it.second), it.part_of_second);
+        across.iter().map(texel).collect()
+    };
+    let mut kept = [(usize::MAX, Vec::new()), (usize::MAX, Vec::new())];
+    let mut enlarged = Vec::with_capacity(to[0] as usize * to[1] as usize * 4);
+    for down in texels_around_each(size[1], to[1]) {
+        if kept[1].0 == down.first {
+            kept.swap(0, 1);
+        }
+        for (kept, row) in kept.iter_mut().zip([down.first, down.second]) {
+            if kept.0 != row {
+                *kept = (row, widened(row));
+            }
+        }
+        let [(_, upper), (_, lower)] = &kept;
+        for (upper, lower) in upper.iter().zip(lower) {
+            let texel = mix(*upper, *lower, down.part_of_second);
+            enlarged.extend(texel.map(|channel| (channel + 0.5) as u8));
+        }
+    }
+    enlarged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_larger_image_goes_from_one_texel_to_the_next() {
+        let row = [[0, 0, 0, 255], [200, 0, 0, 255]].concat();
+        let red = |pixels: &[u8]| -> Vec<u8> { pixels.iter().step_by(4).copied().collect() };
+        assert_eq!(red(&enlarge(&row, [2, 1], [4, 1])), [0, 50, 150, 200]);
+        assert_eq!(red(&enlarge(&row, [1, 2], [1, 4])), [0, 50, 150, 200]);
+        assert_eq!(red(&enlarge(&row, [2, 1], [2, 2])), [0, 200, 0, 200]);
+        let squares = red(&enlarge(&[row.clone(), row].concat(), [2, 2], [4, 3]));
+        assert_eq!(squares, [0, 50, 150, 200].repeat(3));
+    }
 
     #[test]
     fn halving_averages_each_two_by_two_block() {
