@@ -1,8 +1,8 @@
 # ADR-0034: Animations baked into the scene
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-25
-**Version:** 1.4
+**Date:** 2026-12-21, amended 2026-12-26
+**Version:** 1.5
 
 ---
 
@@ -40,8 +40,13 @@ placement is already the last. Pointers find a layer where its track has it at t
 (`Signal::readers`). Those read by the `offset`, `opacity`, `scale`, `rotation` or `slide` of
 mounted elements, and by nothing else, are baked together. If a text, a layout property, a memo or
 an effect of the app reads one, or if one moves and paints, everything stays on frames, as before.
-So do animations of more than 64 panes. One over five seconds is played in pieces, until version 1.4
-on frames (ADR-0107).
+So do animations of more than 64 panes, without those that are hidden, which have no track
+(ADR-0120). One over five seconds is played in pieces, until version 1.4 on frames (ADR-0107).
+
+**Loops are worked out for one turn** (version 1.5). A spinner goes by the same places again and
+again. If all that moves are loops, and they are all where they were after a whole number of steps,
+only those steps are worked out, and the rest of the track is copied. Loops of 0.8 s and 1.2 s meet
+after 288 steps of 600.
 
 **What only paints goes on beside the tracks** (version 1.3). A row that was tapped lights up and
 fades for a while, and until then the page that it opened was moved in frames too. The effects of
@@ -101,6 +106,9 @@ A tapped row of `examples/components` that opens a page, on the Android 17 emula
 | New buffers (ADR-0078) | 19 | 7 |
 | Frames that took over 4 ms to draw | 5 | 1 |
 
+The plan of ten spinners of a second takes 1.2 million instructions, and 4.9 before version 1.5. It
+is made every five seconds, and again after each touch and each change of the layout.
+
 Fitting a spring of 97 placements takes 4 µs. In the frame that starts a transition of seven layers,
 0.1 to 0.5 ms go to its tracks, with the caches cold.
 
@@ -121,6 +129,7 @@ shows.
 
 - [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
   [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md), [ADR-0021](adr-0021-spring-motion.md),
-  [ADR-0032](adr-0032-screens-stacked-by-one-position.md)
+  [ADR-0032](adr-0032-screens-stacked-by-one-position.md),
+  [ADR-0120](adr-0120-only-the-panes-that-move-are-placed.md)
 - `crates/aratu-scene/src/track.rs`, `crates/aratu-ui/src/host/baking.rs`,
   `crates/aratu-metal/src/tracks.rs`
