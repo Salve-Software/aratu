@@ -49,7 +49,7 @@ CORE = [
     ("images", "Images in memory and their files, in `aratu::images`", "Image images.rs"),
     ("nodes", "Elements that are changed by hand", "node.rs Node Template element_ref ElementRef Rect"),
     ("arrange", "Layouts by rules of your own, in `aratu::arrange`", "arrange.rs"),
-    ("start", "Starting the app", "Config Error Backend Report FrameSample Tick"),
+    ("start", "Starting the app", "main run run_with Config Error Backend Report FrameSample Tick"),
 ]
 FEATURES = [
     ("components", "Ready-made controls, with one theme"),
@@ -63,11 +63,22 @@ FEATURES = [
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
 # What is public for the crates of the framework, or for other languages.
-UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef"}
-UNSHOWN_METHODS = {"id", "from_id", "freeze", "readers", "bits", "stops", "along", "is_opaque", "strongest", "style", "shared", "shared_pixels", "address", "byte_len"}
+UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams"}
+UNSHOWN_METHODS = {
+    "Signal": "id from_id readers",
+    "Memo": "id from_id",
+    "Scope": "id from_id freeze",
+    "Node": "id from_id",
+    "Corners": "bits",
+    "Gradient": "stops along is_opaque strongest style",
+    "Image": "shared shared_pixels address byte_len",
+}
+# Said of each control in the sources, and once at the top of its topic.
+OF_ALL_CONTROLS = re.compile(r" (It becomes|They become) an element when (it is|they are) given to a parent\.")
 
-ITEM = re.compile(r"pub (?:(?:const|async|unsafe) )*(fn|struct|enum|trait|type|const|static) (\w+)")
+ITEM = re.compile(r"(?:pub (?:(?:const|async|unsafe) )*(fn|struct|enum|trait|type|const|static)|(macro)_rules!) (\w+)")
 METHOD = re.compile(r"    pub (?:const |async )*fn (\w+)")
+RULE = re.compile(r"    fn (\w+)")
 CONSTANT = re.compile(r"    pub const (\w+):")
 IMPL = re.compile(r"impl(?:<.*?>)? (?!.* for )(\w+)")
 USE = re.compile(r"^pub use ([^;{]*)(?:\{([^}]*)\})?;", re.M)
@@ -76,7 +87,7 @@ HIDDEN_USE = re.compile(r"#\[doc\(hidden\)\]\n(#\[.*\]\n)?pub use [^;]*;")
 
 class Crate:
     def __init__(self, name):
-        self.folder = ROOT / "crates" / f"aratu-{name}" / "src"
+        self.folder = ROOT / "crates" / f"aratu-{name}".rstrip("-") / "src"
         self.files, self.items, self.methods, self.constants = {}, {}, {}, {}
         for path in sorted(self.folder.rglob("*.rs")):
             if "tests" not in path.parts and path.name != "tests.rs":
@@ -87,13 +98,14 @@ class Crate:
         owner = None
         for at, line in enumerate(self.files[path]):
             if found := ITEM.match(line):
-                self.items.setdefault(found[2], (found[1], path, at))
+                self.items.setdefault(found[3], (found[1] or found[2], path, at))
             if found := IMPL.match(line):
                 owner = found[1]
             elif line == "}":
                 owner = None
-            elif owner and (found := METHOD.match(line)) and found[1] not in UNSHOWN_METHODS:
-                self.methods.setdefault(owner, []).append((path, at))
+            elif owner and (found := METHOD.match(line)):
+                if found[1] not in UNSHOWN_METHODS.get(owner, "").split():
+                    self.methods.setdefault(owner, []).append((path, at))
             elif owner and (found := CONSTANT.match(line)):
                 self.constants.setdefault(owner, []).append(found[1])
 
@@ -106,7 +118,7 @@ class Crate:
         if any(line.startswith(("#[doc(hidden)]", "#[cfg(test)]")) for line in block):
             return None
         said = " ".join(line[3:].strip() for line in block if line.startswith("///"))
-        return said.split(" ```")[0].strip()
+        return OF_ALL_CONTROLS.sub("", said.split(" ```")[0]).strip()
 
     def signature(self, path, at):
         text = []
@@ -114,6 +126,15 @@ class Crate:
             text.append(line.strip())
             if line.rstrip().endswith(("{", ";")):
                 return simplified(" ".join(text))
+
+    def rules(self, path, at):
+        """The functions of a trait, each with whether it has a default."""
+        for number, line in enumerate(self.files[path][at + 1 :], at + 1):
+            if line == "}":
+                return
+            if RULE.match(line):
+                last = next(one for one in self.files[path][number:] if one.endswith(("{", ";")))
+                yield number, last.endswith("{")
 
     def parts(self, path, at):
         """The public fields of a struct, or the variants of an enum."""
@@ -183,6 +204,14 @@ class Reader:
         if kind == "fn":
             return self.entry(home, name, path, at)
         doc = home.doc(path, at)
+        if doc is not None and kind == "macro":
+            return [f"- `{shown}!`: {doc}"]
+        if doc is not None and kind == "trait":
+            rules = [
+                f"- `{home.signature(path, number)}{' { … }' if has_default else ';'}`: {home.doc(path, number)}"
+                for number, has_default in home.rules(path, at)
+            ]
+            return [f"- `trait {shown}`: {doc}", *rules]
         if doc is None or kind not in ("struct", "enum"):
             return []
         parts = ", ".join(home.parts(path, at))
@@ -211,7 +240,7 @@ class Reader:
 
 def written():
     others = {name: Crate(name) for name in BEHIND}
-    core = Reader("ui", others)
+    core = Reader("ui", {**others, "facade": Crate("")})
     if missing := core.missing():
         sys.exit(f"in no part of scripts/list_api.py: {' '.join(missing)}")
     lines = [INTRODUCTION]
@@ -227,7 +256,7 @@ def written():
         names = [name for name, (_, path, _) in reader.own.items.items() if path == root] + list(reader.public)
         lines += [f"## {word}: {about}, in `aratu::{word}`, with the feature `{word}`", ""]
         for name in dict.fromkeys(names):
-            lines += reader.lines_of(name, reader.public)
+            lines += [] if name in UNSHOWN else reader.lines_of(name, reader.public)
         for module in re.findall(r"^pub mod (\w+);", "\n".join(reader.own.files[root]), re.M):
             path = reader.own.folder / f"{module}.rs"
             inside = [name for name, (kind, file, _) in reader.own.items.items() if file == path and kind == "fn" and name not in reader.public]
