@@ -72,7 +72,7 @@ thread_local! {
     static THEME: Signal<Theme> = unowned(|| signal(Theme::default()));
 }
 
-/// Changes the theme of every component, also of the mounted ones.
+/// Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 pub fn set_theme(theme: Theme) {
     THEME.with(|current| current.set(theme));
 }

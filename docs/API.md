@@ -793,7 +793,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `caption(content: ~text) -> Element`: A small text that explains another element.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
 - `title(content: ~text) -> Element`: The name of a screen.
-- `set_theme(theme: Theme)`: Changes the theme of every component, also of the mounted ones.
+- `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 - `theme() -> Theme`: Returns the current theme. Reactive.
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
 - `struct Theme { light: Colors, dark: Colors, radius: f32 }`
