@@ -5,7 +5,7 @@ use std::time::Instant;
 use aratu_shell::NativeView;
 
 use super::keyboard::KeyboardRequest;
-use super::{Host, read, with};
+use super::{Host, keeping_rest, read};
 use crate::clock;
 
 pub(crate) struct Wishes {
@@ -28,12 +28,9 @@ pub(crate) struct Requests {
 impl Host {
     fn wishes(&self, now: Instant) -> Wishes {
         let calls = [
-            self.next_blink(now),
+            self.rest.until,
             self.next_glide_event(now),
-            self.next_indicator_fade(),
-            self.compact_due(),
             self.next_autoscroll(),
-            self.next_release(),
         ];
         let has_views = !self.native_views.changes.is_empty();
         Wishes {
@@ -43,7 +40,7 @@ impl Host {
             next_call: calls.into_iter().flatten().min(),
             long_press: self.next_long_press(),
             sharpen_at: self.motions.sharpen_at,
-            needs_frame: self.look.is_behind || self.needs_inertia_frames(),
+            needs_frame: !self.rest.holds || self.rest.has_work || self.needs_inertia_frames(),
             has_requests: has_views
                 || self.fields.keyboard_request.is_some()
                 || self.accessibility.screen_changed,
@@ -56,7 +53,7 @@ pub(crate) fn wishes() -> Wishes {
 }
 
 pub(crate) fn take_requests() -> Requests {
-    with(|host| Requests {
+    keeping_rest(|host| Requests {
         native_views: host.take_native_view_changes(),
         keyboard: host.fields.keyboard_request.take(),
         shows_another_screen: std::mem::take(&mut host.accessibility.screen_changed),

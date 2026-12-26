@@ -52,6 +52,7 @@ mod random;
 mod rearranged;
 mod reload;
 mod reorder;
+mod rest;
 mod rich;
 mod row_anchor;
 mod rows;

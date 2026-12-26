@@ -158,8 +158,12 @@ impl Host {
             .min()
     }
 
-    pub(super) fn fade_indicators(&self, scene: &mut Scene, now: Instant) {
-        self.indicators().for_each(|thumb| thumb.fade(scene, now));
+    pub(super) fn fade_indicators(&self, scene: &mut Scene, now: Instant) -> Option<Instant> {
+        let next = self.indicators().filter_map(|thumb| {
+            thumb.fade(scene, now);
+            thumb.until.get()
+        });
+        next.min()
     }
 
     #[cfg(test)]

@@ -308,7 +308,7 @@ fn rest(scene: &mut Scene) {
     baking::unbake();
     flush(scene);
     for _ in 0..200 {
-        if !animation::needs_frames() && !look_ahead::is_behind() {
+        if !animation::needs_frames() && !testing::is_behind() {
             return;
         }
         animation::advance_by(0.25);
@@ -348,6 +348,7 @@ fn write(scene: &mut Scene, note: Signal<String>, random: &mut Random) -> &'stat
 fn flush(scene: &mut Scene) {
     let (width, height, scale) = testing::view();
     flush::flush(scene, width, height, scale);
+    testing::expect_a_skipped_flush_to_change_nothing(scene);
 }
 
 fn expect_the_nearest(told: &Selection, page: &Page) {

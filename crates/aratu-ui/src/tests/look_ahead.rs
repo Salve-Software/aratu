@@ -70,7 +70,7 @@ fn the_first_frame_has_only_the_rows_near_sight() {
         look_ahead::set_distance([0.0, AHEAD]);
         flush::flush(&mut scene, 100.0, VIEW, 2.0);
         assert_eq!(span_of_rows(), (0, until));
-        assert_eq!(look_ahead::is_behind(), until < 20);
+        assert_eq!(testing::is_behind(), until < 20);
     }
 }
 
@@ -87,7 +87,7 @@ fn rows_taller_than_was_thought_come_a_few_in_each_frame_too() {
         before = count;
         app.advance(FRAME);
     }
-    assert!(!look_ahead::is_behind());
+    assert!(!testing::is_behind());
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn a_page_that_opens_waits_with_what_is_past_the_window() {
         (0, 12),
         "the frame that opens it has enough to do"
     );
-    assert!(look_ahead::is_behind(), "and another is asked for");
+    assert!(testing::is_behind(), "and another is asked for");
     app.settle();
     assert_eq!(span_of_rows(), (0, 20));
 }

@@ -135,6 +135,10 @@ pub(super) struct Pictures {
 }
 
 impl Pictures {
+    pub(super) fn are_awaited(&self) -> bool {
+        self.decoded.are_awaited()
+    }
+
     pub(super) fn was_shown(&self, node: usize) -> bool {
         let shown = self
             .of_node

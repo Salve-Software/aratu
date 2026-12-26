@@ -16,7 +16,7 @@ use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
-use super::{Host, read, with};
+use super::{Host, keeping_rest, read, with};
 use crate::animation::spring_to_rest;
 use crate::clock;
 
@@ -34,6 +34,14 @@ pub(super) struct PendingWork {
 }
 
 impl Host {
+    fn begin_flush(&mut self, view: (f32, f32, f32)) -> bool {
+        let is_due = !self.rests(view);
+        if is_due {
+            self.look.begin_frame();
+        }
+        is_due
+    }
+
     fn flush(&mut self, scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
         self.free_abandoned();
         if self.panes.all.is_empty() {
@@ -265,23 +273,29 @@ pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
 }
 
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+    let is_due = keeping_rest(|host| host.begin_flush((width, height, scale)));
+    if !is_due {
+        return 0;
+    }
     set_display_scale(scale);
-    with(|host| host.look.begin_frame());
     publish_signals();
     if is_baked() && read(|host| host.moves_panes(width, height, scale)) {
         unbake();
         with(|host| host.motions.skip_frames = SETTLE_FRAMES);
     }
     let mut placed = 0;
-    for _ in 0..MOST_PASSES {
+    let has_settled = (0..MOST_PASSES).any(|_| {
         placed += settle(scene, width, height, scale);
-        if !changes_late(scene) {
-            break;
-        }
-    }
+        !changes_late(scene)
+    });
     with(|host| {
-        host.fade_indicators(scene, clock::now());
+        let now = clock::now();
+        let next_fade = host.fade_indicators(scene, now);
         host.look.end_frame();
+        host.come_to_rest(now, next_fade);
+        if !has_settled {
+            host.rest.give_up();
+        }
     });
     placed
 }

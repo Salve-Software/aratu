@@ -278,10 +278,11 @@ fn an_app_that_insists_on_a_place_that_is_not_there_is_left_alone() {
         selection.set(over(9, 9));
     });
     form.app.settle();
+    assert!(runs.get() < 20, "{} runs", runs.get());
     let revision = wishes().fields_revision;
     runs.set(0);
     form.app.settle();
-    assert!(runs.get() < 20, "{} runs", runs.get());
+    assert_eq!(runs.get(), 0, "it changed nothing since");
     assert_eq!(wishes().fields_revision, revision, "nothing to draw");
     assert_eq!(caret(), 3);
 }

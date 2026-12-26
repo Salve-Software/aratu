@@ -14,7 +14,7 @@ use aratu_shell::{
 
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{
-    access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, scrolling,
+    access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, rest, scrolling,
     text_input,
 };
 use crate::root::Root;
@@ -386,7 +386,7 @@ impl Headless {
         let coasting = scrolling::advance_inertia(dt as f32, None);
         animation::advance_by(dt as f32);
         self.flush();
-        coasting || animation::is_any_ending() || look_ahead::is_behind()
+        coasting || animation::is_any_ending() || rest::has_work_left()
     }
 
     fn flush(&mut self) {

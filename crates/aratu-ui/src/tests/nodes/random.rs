@@ -16,7 +16,7 @@ use super::super::marks::{Look as Mark, marks, topmost, torn_mask};
 use super::super::seeds;
 use super::{VIEW, flush};
 use crate::host::memory::nodes_in_use;
-use crate::host::{baking, look_ahead, testing};
+use crate::host::{baking, testing};
 use crate::{Node, animation, element_ref, mount};
 
 type Marks = Vec<Mark>;
@@ -148,8 +148,9 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
         live.awaits_content = false;
         baking::unbake();
         flush(&mut scene);
+        testing::expect_a_skipped_flush_to_change_nothing(&mut scene);
         let mut has_passed = false;
-        while (animation::needs_frames() || look_ahead::is_behind()) && !has_passed {
+        while (animation::needs_frames() || testing::is_behind()) && !has_passed {
             has_passed = matches!(step, Step::Pass);
             animation::advance(if has_passed { 0.05 } else { 30.0 });
             flush(&mut scene);

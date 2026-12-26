@@ -12,7 +12,7 @@ use super::flush::flush;
 use super::glide::Glide;
 use super::moving::{Mover, Movers, Moving, Part, end_part};
 use super::scrolling::needs_inertia_frames;
-use super::{Host, read, with};
+use super::{Host, keeping_rest, read, with};
 use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
@@ -309,7 +309,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     trajectories.retain(|(signal, ..)| !only_paints(*signal));
     let find_scrolling =
         |host: &mut Host| host.can_bake().then(|| host.panes_with_inertia()).flatten();
-    let Some(scrolling) = with(find_scrolling) else {
+    let Some(scrolling) = keeping_rest(find_scrolling) else {
         return false;
     };
     if trajectories.is_empty() && scrolling.is_empty() {
@@ -390,6 +390,7 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         host.place_focus_ring(scene, host.view.2);
     });
     update_signals(start);
+    with(|host| host.come_to_rest(start, host.next_indicator_fade()));
     true
 }
 

@@ -190,6 +190,10 @@ impl DecodedImages {
         })
     }
 
+    pub(super) fn are_awaited(&self) -> bool {
+        !self.requests.is_empty()
+    }
+
     fn track_request(&mut self, key: &ImageKey) -> u64 {
         let id = self.next_request;
         self.next_request += 1;

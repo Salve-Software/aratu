@@ -1,8 +1,10 @@
 use std::time::Instant;
 
+use aratu_render::{ChangeTracker, SceneChanges, Viewport};
 use aratu_scene::{Clip, LayerId, MaskPart, Rect, Scene};
 use aratu_shell::{Key, Modifiers, Pointer};
 
+use super::flush::flush;
 use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
@@ -69,6 +71,10 @@ pub(crate) fn next_release() -> Option<Instant> {
 
 pub(crate) fn compact_due() -> Option<Instant> {
     read(Host::compact_due)
+}
+
+pub(crate) fn is_behind() -> bool {
+    read(|host| host.look.is_behind)
 }
 
 pub(crate) fn mounted_rows() -> Vec<usize> {
@@ -207,6 +213,34 @@ pub(crate) fn layer_out_of_its_scroll_view(scene: &Scene) -> Option<LayerId> {
         !scene.order().contains(&view.base) || !around.is_some_and(is_inside)
     };
     scene.order().iter().find(is_out).copied()
+}
+
+pub(crate) fn rests() -> bool {
+    read(|host| host.rests(host.view))
+}
+
+pub(crate) fn expect_a_skipped_flush_to_change_nothing(scene: &mut Scene) {
+    if !rests() {
+        return;
+    }
+    let (width, height, scale) = view();
+    let mark_clean = |scene: &mut Scene| {
+        let viewport = Viewport {
+            width: (width * scale) as u32,
+            height: (height * scale) as u32,
+            scale,
+        };
+        let mut changes = SceneChanges::default();
+        ChangeTracker::default().collect(scene, viewport, clock::now(), &mut changes);
+    };
+    mark_clean(scene);
+    with(|_| ());
+    let placed = flush(scene, width, height, scale);
+    assert_eq!(
+        (placed, scene.is_dirty()),
+        (0, false),
+        "a flush was skipped"
+    );
 }
 
 pub(crate) fn view() -> (f32, f32, f32) {

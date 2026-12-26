@@ -59,6 +59,7 @@ mod pinned;
 pub(crate) mod places;
 mod pull;
 pub(crate) mod quad_owners;
+pub(crate) mod rest;
 #[cfg(test)]
 mod retention;
 mod reveal;
@@ -99,6 +100,7 @@ use nodes::Nodes;
 use overlays::AppOverlays;
 use panes::Panes;
 use pictures::Pictures;
+use rest::Rest;
 use rows::Lists;
 use shared_elements::SharedElements;
 
@@ -126,6 +128,7 @@ pub(crate) struct Host {
     accessibility: AccessibilityState,
     pending: PendingWork,
     view: (f32, f32, f32),
+    rest: Rest,
 }
 
 thread_local! {
@@ -133,6 +136,14 @@ thread_local! {
 }
 
 fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {
+    HOST.with_borrow_mut(|host| {
+        host.rest.holds = false;
+        f(host)
+    })
+}
+
+// For what a flush has nothing to do with.
+fn keeping_rest<R>(f: impl FnOnce(&mut Host) -> R) -> R {
     HOST.with_borrow_mut(f)
 }
 
