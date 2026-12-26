@@ -1,8 +1,8 @@
 use super::{BLUE, GREEN, RED};
 use crate::host::testing;
 use crate::{
-    Element, Headless, Insets, Signal, Stack, column, element_ref, horizontal_scroll, row, scroll,
-    show, signal, stack, tabs, text,
+    Element, Headless, Insets, Signal, Stack, column, element_ref, horizontal_scroll, list, row,
+    scroll, show, signal, stack, tabs, text,
 };
 
 const FRAME: f64 = 1.0 / 120.0;
@@ -182,6 +182,48 @@ fn an_element_that_was_shown_only_between_two_frames_stays_hidden() {
     by.set(5.0);
     app.settle();
     assert!(app.scene().hit_test(10.0, 5.0).is_none());
+}
+
+fn shelf(number: impl Fn() -> usize + Copy + 'static) -> Element {
+    let names = (0..3).map(|at| text(move || format!("{at} of {}", number())));
+    let shelf = horizontal_scroll().height(100.0).shrink(0.0);
+    shelf.gap(20.0).children(names)
+}
+
+fn list_of_shelves(position: Signal<f64>) -> Element {
+    let shelves = list(60, 100.0, |index| shelf(move || index.get()));
+    shelves.fill().position(position)
+}
+
+fn page_of_shelves(position: Signal<f64>) -> Element {
+    let shelves = (0..60).map(|index| shelf(move || index));
+    scroll().fill().position(position).children(shelves)
+}
+
+fn moved_page_of_shelves(position: Signal<f64>) -> Element {
+    let shelves = (0..20).map(|index| shelf(move || index));
+    let moved = column().children(shelves);
+    moved.offset(move || [0.0, -position.get() as f32])
+}
+
+#[test]
+fn what_scrolls_in_another_is_drawn_as_it_comes_into_sight() {
+    let places = || (1..=40).map(|step| f64::from(step) * 23.0);
+    for build in [list_of_shelves, page_of_shelves, moved_page_of_shelves] {
+        let open = move |position| Headless::new(200.0, 400.0, 1.0, move || build(position));
+        let position = signal(0.0);
+        let mut app = open(position);
+        let scrolled = places().map(|place| {
+            position.set(place);
+            app.settle();
+            app.picture().pixels().to_vec()
+        });
+        let scrolled: Vec<_> = scrolled.collect();
+        for (place, seen) in places().zip(scrolled) {
+            let anew = open(signal(place)).picture();
+            assert!(anew.pixels() == seen, "at {place}");
+        }
+    }
 }
 
 #[test]
