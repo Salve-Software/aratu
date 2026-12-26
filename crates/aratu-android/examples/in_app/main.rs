@@ -6,9 +6,9 @@
 use aratu_android::fonts::PLATFORM;
 use aratu_android::{AndroidApp, Bridge, MainEvent, PollEvent, net, with_activity};
 use aratu_fonts::FindBreaks;
-use aratu_scene::Rgba;
-use aratu_text::{TextStyle, TextSystem};
-use jni::objects::JValue;
+use aratu_scene::{Rgba, Scene};
+use aratu_text::{Ink, TextStyle, TextSystem};
+use jni::objects::{JObject, JValue};
 use jni::{Env, jni_sig, jni_str};
 
 #[unsafe(no_mangle)]
@@ -21,6 +21,7 @@ extern "Rust" fn android_main(app: AndroidApp) {
         a_line_without_spaces_may_break_between_its_words();
         words_without_spaces_are_told_apart();
         a_row_is_as_tall_as_the_systems();
+        letters_are_as_heavy_as_the_systems();
         println!("ok");
     });
     let mut is_destroyed = false;
@@ -56,10 +57,17 @@ fn words_without_spaces_are_told_apart() {
     println!("  words without spaces are told apart");
 }
 
-fn font_height(env: &mut Env, size: f32) -> jni::errors::Result<i32> {
-    let paint = env.new_object(jni_str!("android/graphics/Paint"), jni_sig!("()V"), &[])?;
+fn paint<'local>(env: &mut Env<'local>, size: f32) -> jni::errors::Result<JObject<'local>> {
+    let anti_alias = [JValue::Int(1)];
+    let paint = jni_str!("android/graphics/Paint");
+    let paint = env.new_object(paint, jni_sig!("(I)V"), &anti_alias)?;
     let size = [JValue::Float(size)];
     env.call_method(&paint, jni_str!("setTextSize"), jni_sig!("(F)V"), &size)?;
+    Ok(paint)
+}
+
+fn font_height(env: &mut Env, size: f32) -> jni::errors::Result<i32> {
+    let paint = paint(env, size)?;
     let metrics = jni_sig!("()Landroid/graphics/Paint$FontMetricsInt;");
     let metrics = env.call_method(&paint, jni_str!("getFontMetricsInt"), metrics, &[])?;
     let metrics = metrics.l()?;
@@ -79,4 +87,77 @@ fn a_row_is_as_tall_as_the_systems() {
         }
     }
     println!("  a row is as tall as the system's");
+}
+
+const WORD: &str = "Sage&";
+
+fn ink(size: f32, color: Rgba) -> u32 {
+    let (mut system, mut scene) = (TextSystem::new().with_platform(PLATFORM), Scene::new());
+    let style = TextStyle {
+        snaps_letters: true,
+        ..TextStyle::new(size, color)
+    };
+    let (word, mut letters) = (system.paragraph(WORD, style), Vec::new());
+    system.emit(&word, 0..1, 1.0, &mut scene, &mut letters);
+    let texels = letters.iter().flat_map(|letter| match letter.ink {
+        Ink::Mask(style) => scene.atlas.texels().rows(style.atlas.into()),
+        Ink::Color(_) => panic!("a letter in colors of its own"),
+    });
+    texels.flatten().map(|texel| u32::from(*texel)).sum()
+}
+
+fn ink_of_the_system(env: &mut Env, size: f32, color: Rgba) -> jni::errors::Result<u32> {
+    let (word, side) = (env.new_string(WORD)?, JValue::Int(240));
+    let paint = paint(env, size)?;
+    let [red, green, blue, alpha] = color.0;
+    let color = [JValue::Int(i32::from_be_bytes([alpha, red, green, blue]))];
+    env.call_method(&paint, jni_str!("setColor"), jni_sig!("(I)V"), &color)?;
+    let config = env.get_static_field(
+        jni_str!("android/graphics/Bitmap$Config"),
+        jni_str!("ARGB_8888"),
+        jni_sig!("Landroid/graphics/Bitmap$Config;"),
+    )?;
+    let config = config.l()?;
+    let bitmap = env.call_static_method(
+        jni_str!("android/graphics/Bitmap"),
+        jni_str!("createBitmap"),
+        jni_sig!("(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;"),
+        &[side, side, JValue::Object(&config)],
+    )?;
+    let bitmap = bitmap.l()?;
+    let canvas = jni_str!("android/graphics/Canvas");
+    let of_bitmap = jni_sig!("(Landroid/graphics/Bitmap;)V");
+    let canvas = env.new_object(canvas, of_bitmap, &[JValue::Object(&bitmap)])?;
+    let (left, baseline) = (JValue::Float(20.0), JValue::Float(120.0));
+    let drawn = [
+        JValue::Object(&word),
+        left,
+        baseline,
+        JValue::Object(&paint),
+    ];
+    let draws = jni_sig!("(Ljava/lang/String;FFLandroid/graphics/Paint;)V");
+    env.call_method(&canvas, jni_str!("drawText"), draws, &drawn)?;
+    let pixels = env.new_int_array(240 * 240)?;
+    let (none, told) = (JValue::Int(0), JValue::Object(&pixels));
+    let area = [told, none, side, none, none, side, side];
+    env.call_method(
+        &bitmap,
+        jni_str!("getPixels"),
+        jni_sig!("([IIIIIII)V"),
+        &area,
+    )?;
+    let mut colors = vec![0; 240 * 240];
+    pixels.get_region(env, 0, &mut colors)?;
+    Ok(colors.iter().map(|color| color.cast_unsigned() >> 24).sum())
+}
+
+fn letters_are_as_heavy_as_the_systems() {
+    for color in [Rgba::BLACK, Rgba::rgb(37, 99, 235), Rgba::WHITE] {
+        for size in [18.0, 36.0, 60.0] {
+            let wanted = with_activity(|env, _| ink_of_the_system(env, size, color));
+            let share = ink(size, color) as f32 / wanted.expect("its bitmap") as f32;
+            assert!((share - 1.0).abs() < 0.01, "{share} in {color:?} at {size}");
+        }
+    }
+    println!("  letters are as heavy as the system's");
 }

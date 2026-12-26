@@ -25,7 +25,7 @@ pub const PLATFORM: Platform = Platform {
     line_breaks: Some(line_breaks),
     word_breaks: Some(word_breaks),
     has_whole_pixel_rows: true,
-    letter_gamma: None,
+    letter_gamma: Some(1.4),
 };
 
 fn find_design(
