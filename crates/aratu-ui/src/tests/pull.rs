@@ -5,7 +5,9 @@ use aratu_scene::Scene;
 use aratu_shell::AccessAction;
 
 use crate::host::{access, flush, scrolling, testing};
-use crate::{Element, PanAxis, Rgba, column, effect, fling, list, mount, row, scroll, signal};
+use crate::{
+    Element, Headless, PanAxis, Rgba, column, effect, fling, list, mount, row, scroll, signal, text,
+};
 
 fn flush(scene: &mut Scene) {
     flush::flush(scene, 300.0, 400.0, 1.0);
@@ -72,14 +74,23 @@ fn only_elastic_content_goes_along_with_a_pull() {
 
 #[test]
 fn content_that_all_fits_can_be_pulled() {
-    let pull = signal(0.0);
-    let small = row().height(100.0).background(Rgba::BLACK);
-    let mut scene = open(scroll().fill().child(small).pull(pull));
-    testing::drag_begin(&scene, 50.0, 50.0, 0.0);
-    move_to(&mut scene, 65.0, 0.02);
-    move_to(&mut scene, 105.0, 0.04);
-    assert!(pull.get() > 0.0);
-    testing::drag_end(1.0);
+    for is_elastic in [false, true] {
+        let pull = signal(0.0);
+        let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+            let content = scroll().fill().overscroll(is_elastic);
+            content.child(text("Small")).pull(pull)
+        });
+        let top = |app: &Headless| app.find("Small").expect("the content").frame[1];
+        app.press([50.0, 50.0]);
+        app.move_finger([50.0, 110.0], 0.1);
+        let first = pull.get();
+        app.move_finger([50.0, 170.0], 0.1);
+        assert!(0.0 < first && first < pull.get(), "{first}, {}", pull.get());
+        assert_eq!(top(&app) > 0.0, is_elastic);
+        app.lift();
+        app.settle();
+        assert_eq!((pull.get(), top(&app)), (0.0, 0.0), "it was let go");
+    }
 }
 
 #[test]

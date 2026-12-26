@@ -7,7 +7,7 @@ use super::indicator::place_thumb;
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::panes::marks::Marks;
-use super::way::{BOTH_AXES, Way};
+use super::way::BOTH_AXES;
 use super::{Host, keeping_rest};
 use crate::element::lists::KeyboardDismiss;
 
@@ -199,7 +199,7 @@ impl Host {
         let own = self.clip_of(node, shown, &outer.transform);
 
         let pane = &mut self.panes[index];
-        pane.ways_mut().for_each(Way::keep_within_ends);
+        pane.keep_within_ends();
         let gone = pane.shift_of_content();
         let [across, down] = gone.map(|by| to_edge(by, scale, at_rest));
         pane.place = Placement {

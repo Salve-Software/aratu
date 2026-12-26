@@ -39,6 +39,13 @@ impl Pane {
         std::iter::once(&mut self.way).chain(self.across.as_deref_mut())
     }
 
+    pub(super) fn keep_within_ends(&mut self) {
+        self.way.keep_within_ends(self.pull.is_some());
+        if let Some(across) = &mut self.across {
+            across.keep_within_ends(false);
+        }
+    }
+
     pub(super) fn way_along(&self, axis: Axis) -> Option<&Way> {
         if self.way.axis == axis {
             Some(&self.way)
@@ -195,14 +202,14 @@ impl Way {
         elastic.is_some_and(|elastic| elastic.release(speed, viewport))
     }
 
-    pub(super) fn keep_within_ends(&mut self) {
+    fn keep_within_ends(&mut self, may_be_pulled: bool) {
         let travel = self.travel;
         self.scrolled = travel.clamp(self.scrolled);
         if let Some(elastic) = &mut self.elastic {
             let by = elastic.offset();
             if (by < 0.0 && self.scrolled > travel.least)
                 || (by > 0.0 && self.scrolled < travel.most)
-                || (by != 0.0 && !travel.is_any())
+                || (by != 0.0 && !travel.is_any() && !may_be_pulled)
             {
                 elastic.reset();
             }
