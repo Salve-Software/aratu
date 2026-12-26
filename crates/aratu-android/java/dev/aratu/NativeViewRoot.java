@@ -175,7 +175,7 @@ final class NativeViewRoot extends FrameLayout {
     @Override
     public void dispatchWindowFocusChanged(boolean hasFocus) {
         super.dispatchWindowFocusChanged(hasFocus);
-        if (hasFocus) {
+        if (hasFocus || !host.surfaceView.isFocused()) {
             post(releaseTouches);
         } else if (holdsTouches) {
             holdTouches(FOCUS_TIMEOUT_MILLIS);
