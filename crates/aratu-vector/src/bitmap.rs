@@ -210,6 +210,34 @@ mod tests {
     }
 
     #[test]
+    fn a_drawing_tells_what_is_written_in_it() {
+        let says = |text: &str| match letters([0.0; 2], [1, 1], GREEN, 1.0) {
+            Item::Bitmap(bitmap) => Item::Bitmap(Bitmap {
+                text: Some(text.into()),
+                ..bitmap
+            }),
+            other => other,
+        };
+        let group = |opacity: f32, items: Vec<Item>| {
+            Item::Group(Group {
+                items,
+                area: None,
+                stencils: Vec::new(),
+                opacity,
+            })
+        };
+        let dot = photo([0.0; 2], [1, 1], |_, _| [255; 4]);
+        let items = vec![
+            says("0h"),
+            triangle(),
+            group(0.5, vec![says("6h"), dot]),
+            group(0.0, vec![says("hidden")]),
+            says("12h"),
+        ];
+        assert_eq!(drawing(items).texts(), ["0h", "6h", "12h"]);
+    }
+
+    #[test]
     fn only_other_pixels_are_painted_again() {
         let mut rasterizer = Rasterizer::default();
         let [label, mark] = [

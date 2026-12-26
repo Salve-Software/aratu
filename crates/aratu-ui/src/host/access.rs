@@ -428,7 +428,8 @@ impl Host {
             let spec = self.accessibility.specs.get(&node);
             let is_named = spec.is_some_and(|spec| spec.label.is_some());
             let is_picture = self.pictures.of_node.get(node).is_some();
-            is_named.then_some(if is_picture { Role::Image } else { Role::Text })
+            let is_read = is_named || is_picture && !self.texts_on(node).is_empty();
+            is_read.then_some(if is_picture { Role::Image } else { Role::Text })
         }
     }
 
@@ -462,6 +463,7 @@ impl Host {
                 }
             }
             let shown = self.nodes.frames[at];
+            texts.extend(self.texts_on(at).into_iter().map(str::to_owned));
             let label = self
                 .labels
                 .of_node

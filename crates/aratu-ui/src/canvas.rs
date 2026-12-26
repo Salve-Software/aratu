@@ -289,7 +289,7 @@ impl Sketch {
 }
 
 /// An element that the app draws, and draws again when its size or a signal that `draw` read
-/// changes.
+/// changes. A screen reader says the texts on it, or its `accessibility_label` if it has one.
 #[track_caller]
 pub fn canvas(draw: impl Fn(&mut Canvas) + 'static) -> Element {
     let size = signal([0.0; 2]);

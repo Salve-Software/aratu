@@ -243,6 +243,16 @@ impl Host {
         Some(shown.pane)
     }
 
+    // What is written on a canvas, which nothing but its pixels has otherwise.
+    pub(super) fn texts_on(&self, node: usize) -> Vec<&str> {
+        let index = self.pictures.of_node.get(node);
+        let shown = index.and_then(|at| self.pictures.shown[at].as_ref());
+        match shown.map(|shown| &shown.source) {
+            Some(ImageSource::Drawing(sketch)) => sketch.drawing.texts(),
+            _ => Vec::new(),
+        }
+    }
+
     pub(super) fn set_image(&mut self, node: usize, source: ImageSource) {
         let Some(index) = self.pictures.of_node.get(node) else {
             return;

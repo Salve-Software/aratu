@@ -8,8 +8,8 @@ use super::{BLUE, NOTHING, RED};
 use crate::canvas::{Canvas, Path, TextStyle, canvas};
 use crate::host::{environment, flush};
 use crate::{
-    Config, Element, FontFamily, Gradient, Headless, Rect, Rgba, TextAlign, Weight, background,
-    column, images, light_dark, mount, run, signal, spawn, text,
+    Config, Element, FontFamily, Gradient, Headless, Rect, Rgba, Role, TextAlign, Weight,
+    background, column, images, light_dark, mount, run, signal, spawn, text,
 };
 
 const SIZE: [f32; 2] = [200.0, 80.0];
@@ -454,6 +454,35 @@ fn a_font_of_the_app_is_that_of_its_canvases_also_in_the_background() {
     let _none = Headless::new(9.0, 9.0, 1.0, column);
     environment::set_font(None);
     assert_ne!(images::draw([120.0, 30.0], 2.0, write), own);
+}
+
+#[test]
+fn what_is_written_on_a_canvas_is_read_until_it_has_a_label() {
+    let level = signal(75);
+    let ring = move |canvas: &mut Canvas| {
+        canvas.fill(&Path::circle([20.0, 20.0], 15.0), RED);
+        canvas.fade(0.8, |canvas| {
+            canvas.text(format!("{}%", level.get()), [10.0, 20.0], 12.0, INK);
+        });
+        canvas.text("of the way", [2.0, 36.0], 9.0, INK);
+        canvas.text("far away", [900.0, 36.0], 9.0, INK);
+    };
+    let silent = |canvas: &mut Canvas| canvas.fill(&Path::circle([9.0; 2], 5.0), RED);
+    let app = show(1.0, move || {
+        let ring = || canvas(ring).size(60.0, 40.0);
+        let button = column().child(ring()).on_tap(|| {});
+        column()
+            .child(ring())
+            .child(ring().accessibility_label("Way").accessibility_value("75%"))
+            .child(ring().accessibility_hidden())
+            .child(canvas(silent).size(20.0, 20.0))
+            .child(button)
+    });
+    assert_eq!(app.read(), ["75%, of the way", "Way", "75%, of the way"]);
+    let roles = app.elements().into_iter().map(|element| element.role);
+    assert!(roles.eq([Role::Image, Role::Image, Role::Button]));
+    level.set(80);
+    assert!(app.find("80%").is_some());
 }
 
 #[test]

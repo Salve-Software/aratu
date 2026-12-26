@@ -40,7 +40,7 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 - `.on_tap(tap: impl FnMut())`: Makes the span a link.
 - `icon(icon: ~Icon) -> Element`: An icon in one `color`. Its side is the `font_size`, 24 by default.
 - `image(source: ~ImageSource) -> Element`: An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
-- `canvas(draw: impl Fn(&mut Canvas)) -> Element`: An element that the app draws, and draws again when its size or a signal that `draw` read changes.
+- `canvas(draw: impl Fn(&mut Canvas)) -> Element`: An element that the app draws, and draws again when its size or a signal that `draw` read changes. A screen reader says the texts on it, or its `accessibility_label` if it has one.
 - `native(view: NativeView) -> Element`: A `UIView`, `NSView` or Android `View`, created when the element is mounted, with the size of the element. What its events change in the thread of the app is drawn by itself.
 - `show(when: ~bool, child: impl Fn() -> Element) -> Element`: Mounts `child` while `when` is true.
 - `overlay(when: ~bool, child: impl Fn() -> Element) -> Element`: Mounts `child` over the whole app while `when` is true, for sheets, dialogs and menus. The last one to open is on top. It can be anywhere in the tree, where it takes no space.

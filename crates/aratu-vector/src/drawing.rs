@@ -70,6 +70,25 @@ pub enum Paint {
     Gradient(u16),
 }
 
+impl Drawing {
+    /// Returns what its bitmaps say, in the order that they are painted.
+    pub fn texts(&self) -> Vec<&str> {
+        let mut texts = Vec::new();
+        collect_texts(&self.items, &mut texts);
+        texts
+    }
+}
+
+fn collect_texts<'a>(items: &'a [Item], texts: &mut Vec<&'a str>) {
+    for item in items {
+        match item {
+            Item::Bitmap(bitmap) => texts.extend(bitmap.text.as_deref()),
+            Item::Group(group) if group.opacity > 0.0 => collect_texts(&group.items, texts),
+            Item::Group(_) | Item::Shape(_) => {}
+        }
+    }
+}
+
 impl Item {
     pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
         match self {
