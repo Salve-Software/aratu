@@ -13,7 +13,7 @@ use super::gestures::handlers::press_outside;
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::way::BOTH_AXES;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::clock;
 
 const WHEEL_PAUSE: Duration = Duration::from_millis(150);
@@ -179,7 +179,7 @@ pub(crate) fn advance_inertia(dt: f32, now: f64) -> bool {
 }
 
 pub(crate) fn needs_inertia_frames() -> bool {
-    with(|host| host.needs_inertia_frames())
+    read(Host::needs_inertia_frames)
 }
 
 /// Scrolls the element bound to `position` by inertia, starting at `speed` points per second.

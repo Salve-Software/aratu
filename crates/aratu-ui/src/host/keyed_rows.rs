@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 
 use super::dynamic::DeferredWork;
 use super::rows::Row;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::element::lists::Keys;
 use crate::heights::Heights;
 
@@ -53,7 +53,7 @@ struct KeyUpdate {
 }
 
 pub(super) fn update_keys(pane: usize, heights: Option<Heights>, keys: &Keys) {
-    let (count, shown) = with(|host| host.mounted_keys(pane));
+    let (count, shown) = read(|host| host.mounted_keys(pane));
     let count = heights.as_ref().map_or(count, Heights::count);
     let found = find_keys(&shown, count, &**keys);
     let KeyUpdate {
@@ -113,7 +113,7 @@ fn find_keys(
 pub(super) fn refresh_keys() {
     let mut without_key = with(|host| std::mem::take(&mut host.lists.without_key));
     for (pane, node, index) in without_key.drain(..) {
-        if let Some(keys) = with(|host| host.keys_of(pane)) {
+        if let Some(keys) = read(|host| host.keys_of(pane)) {
             let key = untrack(|| keys(index));
             with(|host| host.set_row_key(pane, node, key));
         }

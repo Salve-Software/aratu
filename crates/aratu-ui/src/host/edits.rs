@@ -23,7 +23,7 @@ use super::bindings::{Binding, Motion, Pose, bind};
 use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
 use super::templates::Mold;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::element::props::Prop;
 use crate::element::{Element, blank};
 use aside::Aside;
@@ -347,7 +347,7 @@ fn with_shown<R>(node: NodeRef, act: impl FnOnce(&mut Host, NodeRef) -> R) -> R 
 
 pub(crate) fn mold(element: Element) -> Result<Mold, &'static str> {
     let node = add(element);
-    let mold = with(|host| host.mold(node));
+    let mold = read(|host| host.mold(node));
     take_out(node);
     mold
 }
@@ -366,7 +366,7 @@ pub(crate) fn describe(node: NodeRef, mut element: Element) {
 
 pub(crate) fn build(describe: impl FnOnce() -> Element) -> NodeRef {
     let make = || scope(|| add(describe()));
-    let (scope, node) = match with(|host| host.edits.app) {
+    let (scope, node) = match read(|host| host.edits.app) {
         Some(app) => app.run(make),
         None => unowned(make),
     };
@@ -490,5 +490,5 @@ pub(crate) fn scrolls_at_once(node: NodeRef) -> [bool; 2] {
 }
 
 pub(crate) fn is_alive(node: NodeRef) -> bool {
-    with(|host| host.is_alive(node))
+    read(|host| host.is_alive(node))
 }

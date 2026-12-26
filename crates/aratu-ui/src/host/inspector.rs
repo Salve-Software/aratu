@@ -6,7 +6,7 @@ use aratu_layout::Axis;
 use aratu_scene::Rect;
 
 use super::access::AccessContext;
-use super::{Host, with};
+use super::{Host, read};
 
 /// An element on the screen, as the inspector shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,7 +24,7 @@ pub struct Inspected {
 
 /// Returns the elements at a point of the window, each inside of the one before.
 pub fn inspect(x: f32, y: f32) -> Vec<Inspected> {
-    with(|host| {
+    read(|host| {
         let mut path = Vec::new();
         let over_app = host.overlays.root().map(|root| (root.node, root.pane));
         for (node, pane) in over_app.into_iter().chain([(0, 0)]) {

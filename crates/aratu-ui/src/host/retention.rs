@@ -11,7 +11,7 @@ use super::*;
 use crate::{scroll, text};
 
 fn capacity() -> usize {
-    with(|host| host.labels.all.iter().flatten().map(Label::byte_size).sum())
+    read(|host| host.labels.all.iter().flatten().map(Label::byte_size).sum())
 }
 
 fn mount_labels(scene: &mut Scene, count: usize) -> Signal<Vec<usize>> {
@@ -76,7 +76,7 @@ fn vacant_slots_release_large_labels() {
     flush(&mut scene, 432.0, 900.0, 2.0);
     assert!(capacity() < 8192);
     assert_eq!(
-        with(|host| host.labels.all.len()),
+        read(|host| host.labels.all.len()),
         2,
         "slot indices are reused"
     );
@@ -103,7 +103,7 @@ fn a_long_label_does_not_evict_its_small_neighbor() {
     flush(&mut scene, 432.0, 900.0, 2.0);
     keys.set(vec![1]);
     flush(&mut scene, 432.0, 900.0, 2.0);
-    assert_eq!(with(|host| host.labels.all.iter().flatten().count()), 1);
+    assert_eq!(read(|host| host.labels.all.iter().flatten().count()), 1);
     assert_eq!(
         scene
             .layers()
@@ -114,7 +114,7 @@ fn a_long_label_does_not_evict_its_small_neighbor() {
     );
     keys.set(vec![0, 1]);
     flush(&mut scene, 432.0, 900.0, 2.0);
-    assert_eq!(with(|host| host.labels.all.len()), 2);
+    assert_eq!(read(|host| host.labels.all.len()), 2);
     assert_eq!(
         scene
             .layers()

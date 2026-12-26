@@ -12,7 +12,7 @@ use super::touches::{Touch, TouchHandler};
 use crate::host::links::Link;
 use crate::host::nodes::NodeRef;
 use crate::host::pinches::{Pinch, PinchHandler};
-use crate::host::{Host, with};
+use crate::host::{Host, read, with};
 
 pub(crate) type TapHandler = Box<dyn FnMut()>;
 
@@ -126,12 +126,12 @@ pub(crate) fn call<H>(
 }
 
 pub(crate) fn tap(target: NodeRef) {
-    let center = with(|host| host.center_of(target));
+    let center = read(|host| host.center_of(target));
     call_tap(target, center);
 }
 
 pub(crate) fn tap_at(target: NodeRef, at: [f32; 2]) {
-    let position = with(|host| host.tap_position(target, at));
+    let position = read(|host| host.tap_position(target, at));
     call_tap(target, position);
 }
 
@@ -152,7 +152,7 @@ pub(crate) fn set_pressed(target: Option<NodeRef>, down: bool) {
 }
 
 pub(crate) fn press_outside(scene: &Scene, at: [f32; 2]) {
-    let waiting = with(|host| {
+    let waiting = read(|host| {
         let waiting = &host.handlers.presses_outside;
         if waiting.is_empty() {
             return Vec::new();
@@ -215,7 +215,7 @@ pub(crate) fn dispatch(events: GestureEvents) {
 }
 
 pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
-    with(|host| host.handler_node(host.node_at(scene, x, y)?, &host.handlers.taps))
+    read(|host| host.handler_node(host.node_at(scene, x, y)?, &host.handlers.taps))
 }
 
 impl Host {

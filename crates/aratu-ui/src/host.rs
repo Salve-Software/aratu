@@ -134,3 +134,7 @@ thread_local! {
 fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {
     HOST.with_borrow_mut(f)
 }
+
+fn read<R>(f: impl FnOnce(&Host) -> R) -> R {
+    HOST.with_borrow(f)
+}

@@ -3,7 +3,7 @@
 use aratu_reactive::untrack;
 
 use super::rows::Rows;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::element::lists::{Anchor, Keys};
 
 #[derive(Default)]
@@ -173,7 +173,7 @@ impl Host {
 // An anchor may be of rows that come with it, whichever of both changes first.
 pub(super) fn take_anchors() {
     for pane in with(|host| std::mem::take(&mut host.lists.anchored)) {
-        let key = match with(|host| host.asked_row(pane)) {
+        let key = match read(|host| host.asked_row(pane)) {
             Asked::Row(keys, row) => keys.map(|keys| untrack(|| keys(row))),
             Asked::Nothing => continue,
             Asked::Later => {

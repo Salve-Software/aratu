@@ -5,7 +5,7 @@ use aratu_reactive::{Signal, signal, unowned};
 use super::bindings::{Binding, Motion, bind};
 use super::layout_animation::SpringStart;
 use super::panes::Pane;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::Spring;
 
 pub(super) struct EndLag {
@@ -88,7 +88,7 @@ pub(super) fn laggards() -> Vec<SpringStart> {
 }
 
 fn lag_of(pane: usize, model: Spring) -> Signal<f32> {
-    let (known, owner) = with(|host| {
+    let (known, owner) = read(|host| {
         let pane = &host.panes[pane];
         (pane.lag.as_ref().map(|lag| lag.signal), pane.owner)
     });

@@ -6,7 +6,7 @@ use aratu_scene::Rgba;
 use super::environment::window_color;
 use super::nodes::NodeRef;
 use super::rows::Rows;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::animation::stop_animation;
 use crate::element_ref::ElementRef;
 
@@ -59,7 +59,7 @@ fn of_list<T>(list: ElementRef, read: impl FnOnce(&RowPlaces<'_>) -> T) -> Optio
 
 pub(crate) fn row_of(list: ElementRef, index: Signal<usize>) -> Option<NodeRef> {
     let list = list.target()?;
-    with(|host| {
+    read(|host| {
         let mounted = &host.row_places(list)?.rows.mounted;
         let row = mounted.iter().find(|row| row.index_signal == index)?;
         Some(host.node_ref(row.node))
@@ -67,7 +67,7 @@ pub(crate) fn row_of(list: ElementRef, index: Signal<usize>) -> Option<NodeRef> 
 }
 
 pub(crate) fn color_behind(row: NodeRef) -> Rgba {
-    let painted = with(|host| host.color_behind(Some(row.node)));
+    let painted = read(|host| host.color_behind(Some(row.node)));
     painted.over(window_color())
 }
 
@@ -97,7 +97,7 @@ pub(crate) fn scroll_rows(list: ElementRef, by: f32) -> bool {
 }
 
 pub(crate) fn finish_moving(row: NodeRef) {
-    let shifts = with(|host| host.layout_shifts(row));
+    let shifts = read(|host| host.layout_shifts(row));
     for shift in shifts.into_iter().flatten() {
         stop_animation(shift);
         shift.set(0.0);

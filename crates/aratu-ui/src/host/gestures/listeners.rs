@@ -6,14 +6,14 @@ use super::handlers::{GestureEvents, call, dispatch};
 use super::touches::{Touch, TouchHolder, TouchPhase};
 use super::{Finger, Holder};
 use crate::host::nodes::NodeRef;
-use crate::host::{Host, with};
+use crate::host::{Host, read, with};
 
 pub(crate) type TouchListener = Box<dyn FnMut(Touch) -> bool>;
 
 // The innermost hears first. Returns whether one of them has the finger.
 pub(super) fn tell_listeners(pointer: Pointer, phase: TouchPhase, now: f64) -> bool {
     let mut place = 0;
-    while let Some((target, touch)) = with(|host| host.heard_by(pointer, place, phase, now)) {
+    while let Some((target, touch)) = read(|host| host.heard_by(pointer, place, phase, now)) {
         let mut takes = false;
         call(
             target,
@@ -25,7 +25,7 @@ pub(super) fn tell_listeners(pointer: Pointer, phase: TouchPhase, now: f64) -> b
         }
         place += 1;
     }
-    with(|host| {
+    read(|host| {
         let finger = host.finger(pointer);
         finger.is_some_and(|finger| matches!(finger.holder, Some(Holder::Listener(_))))
     })

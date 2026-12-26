@@ -14,7 +14,7 @@ use super::panes::Pane;
 use super::rows::Rows;
 use super::text_input::apply_outcome;
 use super::way::{BOTH_AXES, Way};
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
 use crate::rich::OBJECT;
@@ -474,7 +474,7 @@ impl Host {
 }
 
 pub(crate) fn elements() -> Vec<Access> {
-    with(|host| host.access_elements())
+    read(Host::access_elements)
 }
 
 pub(crate) fn perform(id: u64, action: AccessAction) {
@@ -491,7 +491,7 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
             }
         }
         AccessAction::ScrollBackward => {
-            let pulled = with(|host| host.pull_at_start(target)).filter(|_| part.is_none());
+            let pulled = read(|host| host.pull_at_start(target)).filter(|_| part.is_none());
             if let Some((told, distance)) = pulled {
                 told.set(distance);
                 told.set(0.0);
@@ -507,12 +507,12 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
         }
         AccessAction::Reveal => with(|host| host.reveal(target)),
         AccessAction::Adjust(up) => {
-            if with(|host| host.is_alive(target) && !host.is_disabled(target.node)) {
+            if read(|host| host.is_alive(target) && !host.is_disabled(target.node)) {
                 call(target, |host| &mut host.handlers.steps, |step| step(up));
             }
         }
         AccessAction::Perform(index) => {
-            let holder = with(|host| {
+            let holder = read(|host| {
                 let is_there = host.is_there(target);
                 let holder = host.holder_of_actions(target.node).filter(|_| is_there);
                 holder.map(|holder| host.node_ref(holder))

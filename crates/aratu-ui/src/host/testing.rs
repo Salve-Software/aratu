@@ -6,7 +6,7 @@ use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
 use super::scrolling::advance_inertia_by;
 use super::way::BOTH_AXES;
-use super::{Host, access, culling, with};
+use super::{Host, access, culling, read, with};
 use crate::{Node, clock};
 
 pub(crate) fn press(scene: &mut Scene, x: f32, y: f32) -> bool {
@@ -15,7 +15,7 @@ pub(crate) fn press(scene: &mut Scene, x: f32, y: f32) -> bool {
 }
 
 pub(crate) fn caret_at(byte: usize) -> Rect {
-    with(|host| {
+    read(|host| {
         let node = *host.fields.by_node.keys().next().expect("a field");
         let (layer, line) = host.caret_line(node, byte.into()).expect("its text");
         let pane = host.panes.of_layer.get(layer).expect("its pane");
@@ -46,7 +46,7 @@ pub(crate) fn set_culling(on: bool) {
 }
 
 pub(crate) fn mounted_rows() -> Vec<usize> {
-    with(|host| {
+    read(|host| {
         let rows = host.panes.all.iter().filter_map(|pane| pane.rows.as_ref());
         let rows = rows.flat_map(|rows| &rows.mounted);
         rows.map(|row| row.shown_index).collect()
@@ -70,7 +70,7 @@ pub(crate) fn sharpen_now(scene: &mut Scene) {
 }
 
 pub(crate) fn fade_thumbs_after(scene: &mut Scene, wait: std::time::Duration) {
-    with(|host| host.fade_indicators(scene, clock::now() + wait));
+    read(|host| host.fade_indicators(scene, clock::now() + wait));
 }
 
 pub(crate) fn coast(dt: f32) -> bool {
@@ -78,7 +78,7 @@ pub(crate) fn coast(dt: f32) -> bool {
 }
 
 pub(crate) fn scrolled(node: Node) -> Option<[f64; 2]> {
-    with(|host| {
+    read(|host| {
         let pane = &host.panes[host.scroller_of(node.0)?];
         let along = |axis| pane.way_along(axis).map_or(0.0, |way| way.scrolled);
         Some(BOTH_AXES.map(along))
@@ -97,12 +97,12 @@ pub(crate) fn scroll(node: Node, by: [f32; 2]) {
 }
 
 pub(crate) fn has_pane(node: Node) -> bool {
-    with(|host| host.panes.moved.get(node.0.node).is_some())
+    read(|host| host.panes.moved.get(node.0.node).is_some())
 }
 
 // Where an element paints: a text may be larger than the element.
 pub(crate) fn painted_frame(node: Node) -> Rect {
-    with(|host| {
+    read(|host| {
         let node = node.0.node;
         let label = host.labels.of_node.get(node);
         let words = label.map(|label| host.labels.spots[label].bounds);
@@ -114,7 +114,7 @@ pub(crate) fn painted_frame(node: Node) -> Rect {
 
 // Whether a layer is in anything that is turned, also when a turn back leaves it upright.
 pub(crate) fn is_turned(layer: LayerId) -> bool {
-    with(|host| {
+    read(|host| {
         let outward = |pane: &usize| (*pane != 0).then(|| host.panes[*pane].parent);
         let mut around = std::iter::successors(host.panes.of_layer.get(layer), outward);
         around.any(|pane| {
@@ -126,7 +126,7 @@ pub(crate) fn is_turned(layer: LayerId) -> bool {
 
 // The first element whose box is painted under one that it is in and overlaps, and that one.
 pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
-    with(|host| {
+    read(|host| {
         let place = |(layer, quad)| {
             let mut order = scene.order().iter();
             (order.position(|other| *other == layer), quad)
@@ -182,7 +182,7 @@ pub(crate) fn layer_out_of_its_scroll_view(scene: &Scene) -> Option<LayerId> {
 }
 
 pub(crate) fn view() -> (f32, f32, f32) {
-    with(|host| host.view)
+    read(|host| host.view)
 }
 
 pub(crate) fn pass(by: std::time::Duration) {
@@ -190,7 +190,7 @@ pub(crate) fn pass(by: std::time::Duration) {
 }
 
 pub(crate) fn bare_for(wait: std::time::Duration) -> usize {
-    with(|host| host.empty_steps(wait))
+    read(|host| host.empty_steps(wait))
 }
 
 pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: f64) -> bool {
@@ -203,7 +203,7 @@ pub(crate) fn pointer_down(scene: &mut Scene, x: f32, y: f32, touch: bool, now: 
 }
 
 fn only_pointer() -> Pointer {
-    with(|host| host.pointers.fingers.last().map(|finger| finger.pointer)).unwrap_or(Pointer::Mouse)
+    read(|host| host.pointers.fingers.last().map(|finger| finger.pointer)).unwrap_or(Pointer::Mouse)
 }
 
 pub(crate) fn pointer_move(x: f32, y: f32, now: f64) {
@@ -268,7 +268,7 @@ fn about_pane(host: &Host, pane: usize, name: &impl Fn(usize) -> String) -> Stri
 }
 
 pub(crate) fn layers_of(scene: &Scene, name: impl Fn(Node) -> String) -> String {
-    with(|host| {
+    read(|host| {
         let name = |node: usize| name(Node(host.node_ref(node)));
         let layers = scene.order().iter().map(|layer| {
             let pane = host.panes.of_layer.get(*layer);

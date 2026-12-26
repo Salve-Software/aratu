@@ -20,7 +20,7 @@ use super::ShownImage;
 use super::shapes::{Shape, cover_now, is_quick};
 use crate::element::media::ImageSource;
 use crate::host::sketches::scale_in;
-use crate::host::{Host, with};
+use crate::host::{Host, read};
 
 const MAX_SPARE_BYTES: usize = 16 << 20;
 const SIZE_STEP: u32 = 16;
@@ -491,5 +491,5 @@ pub(crate) fn is_any_decoding() -> bool {
         let is_here = image.asked.is_none();
         is_here && matches!(image.state, LoadState::Decoding(_))
     };
-    with(|host| host.pictures.decoded.entries.values().any(is_decoding))
+    read(|host| host.pictures.decoded.entries.values().any(is_decoding))
 }

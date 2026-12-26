@@ -8,7 +8,7 @@ use aratu_text::Icon;
 use super::fields::typing::EditOutcome;
 use super::gestures::touched::HitTest;
 use super::moving::{Mover, Moving, Part};
-use super::{Host, keyed_rows, row_kinds, text_input, with};
+use super::{Host, keyed_rows, read, row_kinds, text_input, with};
 use crate::Insets;
 use crate::element::decoration::Shadow;
 use crate::element::layout::LayoutUpdate;
@@ -260,7 +260,7 @@ fn bind_one(binding: Binding) -> Effect {
     {
         match binding {
             Binding::Layout(node, restyle) => effect(move || {
-                let mut style = with(|host| host.nodes.tree.style(node));
+                let mut style = read(|host| host.nodes.tree.style(node));
                 restyle(&mut style);
                 with(|host| host.set_layout_style(node, style));
             }),

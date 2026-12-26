@@ -9,7 +9,7 @@ use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Trac
 use super::flush::snap;
 use super::panes::Pane;
 use super::way::Way;
-use super::{Host, with};
+use super::{Host, read};
 use crate::clock;
 
 const THUMB_INSET: f32 = 2.0;
@@ -204,7 +204,7 @@ fn thumb_rect(axis: Axis, viewport: Rect, position: f64, extent: f64) -> Rect {
 }
 
 pub(crate) fn next_indicator_fade() -> Option<Instant> {
-    with(|host| host.next_indicator_fade())
+    read(Host::next_indicator_fade)
 }
 
 #[cfg(test)]

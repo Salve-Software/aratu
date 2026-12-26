@@ -4,7 +4,7 @@ use aratu_layout::Axis;
 use aratu_shell::Pointer;
 
 use super::gestures::drags::{DragTarget, SLOP, is_apart};
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::element::lists::KeyboardDismiss;
 
 // UIKit asks as a recognizer of its own begins, a moment before the drag does.
@@ -65,12 +65,12 @@ pub(crate) fn take_request() -> Option<KeyboardRequest> {
 
 // The last request stands where nothing takes them.
 pub(crate) fn is_wanted() -> bool {
-    with(|host| {
+    read(|host| {
         let is_shown = host.fields.keyboard_request == Some(KeyboardRequest::Show);
         is_shown && host.editing_field().is_some()
     })
 }
 
 pub(crate) fn keyboard_reach(pointer: Pointer, to: [f32; 2]) -> Option<f32> {
-    with(|host| host.keyboard_reach(pointer, to))
+    read(|host| host.keyboard_reach(pointer, to))
 }

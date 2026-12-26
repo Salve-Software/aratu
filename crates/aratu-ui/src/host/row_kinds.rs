@@ -6,7 +6,7 @@ use std::ops::Range;
 use aratu_reactive::untrack;
 
 use super::rows::Rows;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::element::lists::Keys;
 
 #[derive(Default)]
@@ -39,7 +39,7 @@ impl Rows {
 }
 
 pub(super) fn refresh_kinds() {
-    let unknown = with(|host| host.unknown_kinds());
+    let unknown = read(Host::unknown_kinds);
     for Unknown {
         pane,
         kind,
@@ -58,7 +58,7 @@ pub(super) fn refresh_kinds() {
 }
 
 pub(super) fn follow_kinds(pane: usize, kind: &Keys) {
-    let Some((first, count)) = with(|host| host.rows_with_kind(pane)) else {
+    let Some((first, count)) = read(|host| host.rows_with_kind(pane)) else {
         return;
     };
     let kinds = (first..first + count).map(|index| kind(index)).collect();

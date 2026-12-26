@@ -10,7 +10,7 @@ use super::baking::{BAKE_STEP, MAX_BAKED_STEPS};
 use super::elastic::Elastic;
 use super::momentum::Momentum;
 use super::way::Way;
-use super::{Host, with};
+use super::{Host, read};
 use crate::clock;
 use crate::heights::Heights;
 
@@ -396,5 +396,5 @@ impl Host {
 }
 
 pub(crate) fn next_glide_event() -> Option<Instant> {
-    with(|host| host.next_glide_event(clock::now()))
+    read(|host| host.next_glide_event(clock::now()))
 }

@@ -7,7 +7,7 @@ use aratu_shell::{EditState, Key, Modifiers, TextInput};
 
 use super::fields::selection::tell_selections;
 use super::fields::typing::EditOutcome;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::clock;
 
 pub(crate) fn leave_field() {
@@ -59,19 +59,19 @@ pub(super) fn apply_outcome(edited: EditOutcome) {
 }
 
 pub(crate) fn caret() -> (Option<[f32; 4]>, Option<Instant>) {
-    with(|host| (host.caret_area(), host.next_blink(clock::now())))
+    read(|host| (host.caret_area(), host.next_blink(clock::now())))
 }
 
 pub(crate) fn fields_revision() -> u64 {
-    with(|host| host.fields.revision)
+    read(|host| host.fields.revision)
 }
 
 pub(crate) fn text_input() -> Option<TextInput> {
-    with(|host| host.text_input())
+    read(Host::text_input)
 }
 
 pub(crate) fn menu() -> Option<[f32; 4]> {
-    with(|host| host.menu_area())
+    read(Host::menu_area)
 }
 
 pub(crate) fn close_menu() {
@@ -79,7 +79,7 @@ pub(crate) fn close_menu() {
 }
 
 pub(crate) fn next_autoscroll() -> Option<Instant> {
-    with(|host| host.next_autoscroll())
+    read(Host::next_autoscroll)
 }
 
 pub(crate) fn autoscroll(now: Instant) {

@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use aratu_layout::Axis;
 
-use super::{Host, with};
+use super::{Host, read, with};
 
 const ROWS_IN_A_FRAME: usize = 4;
 
@@ -89,5 +89,5 @@ pub(crate) fn set_distance(distance: [f32; 2]) {
 }
 
 pub(crate) fn is_behind() -> bool {
-    with(|host| host.look.is_behind)
+    read(|host| host.look.is_behind)
 }

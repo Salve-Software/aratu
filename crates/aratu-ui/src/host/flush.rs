@@ -16,7 +16,7 @@ use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::animation::spring_to_rest;
 use crate::clock;
 
@@ -272,13 +272,13 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
     set_display_scale(scale);
     with(|host| host.look.begin_frame());
     publish_signals();
-    if is_baked() && with(|host| host.moves_panes(width, height, scale)) {
+    if is_baked() && read(|host| host.moves_panes(width, height, scale)) {
         unbake();
         with(|host| host.motions.skip_frames = SETTLE_FRAMES);
     }
     let mut placed = 0;
     loop {
-        while with(|host| host.pending.regions || host.edits.are_pending()) {
+        while read(|host| host.pending.regions || host.edits.are_pending()) {
             run_deferred(scene, |host, scene, wanted| {
                 host.apply_edits(scene, wanted);
                 if host.pending.regions {
@@ -310,7 +310,7 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         animate_in(coming);
         animate_out(leaving);
     }
-    if animates || with(|host| host.pending.lifted) {
+    if animates || read(|host| host.pending.lifted) {
         placed += flush_host(scene, width, height, scale);
     }
     if start_flights(scene) {

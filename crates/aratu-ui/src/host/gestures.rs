@@ -17,7 +17,7 @@ use super::links::tap_link;
 use super::nodes::NodeRef;
 use super::pinches::ActivePinch;
 use super::scrolling::WheelRun;
-use super::{Host, with};
+use super::{Host, read, with};
 use drags::{Drag, DragOutcome, DragTarget};
 use handlers::{GestureEvents, call, dispatch, press_outside, set_pressed, tap_at, tappable_at};
 use inner_drags::SharedDrag;
@@ -172,7 +172,7 @@ pub(crate) fn finger_traced(pointer: Pointer, points: impl Iterator<Item = ([f32
 }
 
 pub(crate) fn is_taken(pointer: Pointer) -> bool {
-    with(|host| {
+    read(|host| {
         let mut fingers = host.pointers.fingers.iter();
         let is_touched = |finger: &Finger| matches!(finger.holder, Some(Holder::Touched(_)));
         fingers.any(|finger| finger.pointer == pointer && is_touched(finger))
@@ -188,14 +188,14 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
     };
     if !finger.is_free() {
         finger.at = at;
-        dispatch(with(|host| host.touched(TouchPhase::Ended, &finger, now)));
+        dispatch(read(|host| host.touched(TouchPhase::Ended, &finger, now)));
         return LiftOutcome::default();
     }
     if finger.selects
         && let Some(from_hold) = with(Host::release_handle)
     {
         return LiftOutcome {
-            focuses_field: from_hold && with(|host| host.editing_field().is_some()),
+            focuses_field: from_hold && read(|host| host.editing_field().is_some()),
             ..LiftOutcome::default()
         };
     }
@@ -211,14 +211,14 @@ pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64)
 }
 
 pub(crate) fn pointer_cancel(now: f64) -> bool {
-    for pointer in with(|host| host.heard_fingers()) {
+    for pointer in read(Host::heard_fingers) {
         tell_listeners(pointer, TouchPhase::Cancelled, now);
     }
     let pinched = with(Host::pinch_cancelled);
     let mut springs = false;
     for finger in with(|host| std::mem::take(&mut host.pointers.fingers)) {
         if !finger.is_free() {
-            dispatch(with(|host| {
+            dispatch(read(|host| {
                 host.touched(TouchPhase::Cancelled, &finger, now)
             }));
             continue;
@@ -241,7 +241,7 @@ pub(crate) fn pointer_cancel(now: f64) -> bool {
 }
 
 pub(crate) fn next_long_press() -> Option<f64> {
-    with(|host| {
+    read(|host| {
         let due = host.pointers.fingers.iter().filter_map(|finger| {
             let element = finger.aim.long_press.map(|(_, due)| due);
             element.or(finger.aim.text.map(|(_, due)| due))

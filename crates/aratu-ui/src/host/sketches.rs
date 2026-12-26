@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene, TexelRegion};
 use aratu_vector::Painted;
 
-use super::{Host, with};
+use super::{Host, read};
 use crate::canvas::Sketch;
 use crate::clock;
 
@@ -143,5 +143,5 @@ impl Host {
 }
 
 pub(crate) fn next_release() -> Option<Instant> {
-    with(|host| Some(host.pictures.last_sketch.as_ref()?.until))
+    read(|host| Some(host.pictures.last_sketch.as_ref()?.until))
 }

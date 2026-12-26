@@ -1,7 +1,7 @@
 use aratu_scene::{Layer, Scene};
 
 use super::labels::Label;
-use super::with;
+use super::read;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MemoryUse {
@@ -17,11 +17,11 @@ fn bytes<T>(column: &Vec<T>) -> usize {
 }
 
 pub(crate) fn nodes_in_use() -> usize {
-    with(|host| host.nodes.count - host.nodes.free.len())
+    read(|host| host.nodes.count - host.nodes.free.len())
 }
 
 pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
-    with(|host| {
+    read(|host| {
         let columns = host.nodes.tree.bytes()
             + bytes(&host.nodes.frames)
             + bytes(&host.nodes.lifts)

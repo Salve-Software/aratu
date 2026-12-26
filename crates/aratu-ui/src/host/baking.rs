@@ -12,7 +12,7 @@ use super::flush::flush;
 use super::glide::Glide;
 use super::moving::{Mover, Movers, Moving, Part, end_part};
 use super::scrolling::needs_inertia_frames;
-use super::{Host, with};
+use super::{Host, read, with};
 use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
@@ -236,7 +236,7 @@ impl Host {
 }
 
 pub(crate) fn is_baked() -> bool {
-    animation::has_baked() || with(|host| !host.motions.glides.is_empty())
+    animation::has_baked() || read(|host| !host.motions.glides.is_empty())
 }
 
 pub(crate) fn needs_frames() -> bool {
@@ -249,7 +249,7 @@ fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPan
         readers.extend(signal.readers()?);
     }
     for pane in scrolling {
-        let told: Vec<(Signal<f64>, Option<Effect>)> = with(|host| {
+        let told: Vec<(Signal<f64>, Option<Effect>)> = read(|host| {
             let ways = host.panes[*pane].ways();
             let told = ways.filter_map(|way| Some((way.position?, way.position_effect)));
             told.collect()
@@ -261,7 +261,7 @@ fn moving_panes(courses: &[Course], scrolling: &[usize]) -> Option<Vec<MovingPan
     }
     let mut moving: Vec<MovingPane> = Vec::new();
     for reader in readers {
-        let found = with(|host| host.moving_pane(reader))?;
+        let found = read(|host| host.moving_pane(reader))?;
         if !moving.iter().any(|(_, known)| Rc::ptr_eq(known, &found.1)) {
             moving.push(found);
         }
@@ -420,7 +420,7 @@ pub(crate) fn pose_as_shown() {
     }
     update_signals(clock::now());
     let mut poses = Vec::new();
-    read_poses(&with(|host| host.motions.played()), &mut poses);
+    read_poses(&read(|host| host.motions.played()), &mut poses);
     with(|host| {
         let has_moved = host.pending.scroll;
         for (pane, pose) in poses {

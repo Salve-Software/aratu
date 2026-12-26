@@ -7,7 +7,7 @@ use super::indicator::place_thumb;
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::way::{BOTH_AXES, Way};
-use super::{Host, with};
+use super::{Host, read};
 use crate::element::lists::KeyboardDismiss;
 
 impl Host {
@@ -222,5 +222,5 @@ pub(super) fn to_edge(value: f64, scale: f32, at_rest: bool) -> f32 {
 }
 
 pub(crate) fn window_frame(target: NodeRef) -> Option<Rect> {
-    with(|host| host.window_frame(target))
+    read(|host| host.window_frame(target))
 }
