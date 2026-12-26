@@ -347,6 +347,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.animate_layout(model: Spring)`: Animates the element to its new position and size whenever layout changes them.
 - `.shared_element<K: Hash>(key: impl Fn() -> K, model: Spring)`: Shows only the element in front of those with a key. It comes from the place of the one behind it, and goes back, with its transition or its screen, or else with a spring.
 - `.transition(transition: Transition)`: Animates the element as it enters and leaves a `show`, an `each` or a list with keys.
+- `.folding(model: Spring)`: Opens the element as it enters a list with keys, an `each` or a `show`, and closes it as it leaves. All rows of a list have it, for the others to make room and to close the gap.
 - `struct Transition`: How the content of `show` or `each` enters and leaves: the state it animates from and to.
 - `Transition::fade()`: Fades the content in and out.
 - `Transition::still()`: No visible change; for content that a box reveals as it opens.

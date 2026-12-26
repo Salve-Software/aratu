@@ -526,14 +526,13 @@ fn a_page_that_does_not_reach_its_end_stays_when_a_box_in_it_closes() {
 }
 
 fn folding_rows(items: Signal<Vec<u32>>) -> Element {
-    let fold = Transition::still().height_fraction(0.0).spring(model());
-    let build = move |id: u32| {
+    let build = |id: u32| {
         let color = if id == 2 { BOX } else { BELOW };
         let mark = row().size(300.0, 10.0).background(INSIDE);
         let marks = (id == 2).then_some(mark);
         let row = column().height(60.0).shrink(0.0).background(color);
         let row = row.child(crate::row().grow(1.0)).children(marks);
-        row.animate_layout(model()).transition(fold)
+        row.folding(model())
     };
     column().fill().each_value(move || items.get(), build)
 }

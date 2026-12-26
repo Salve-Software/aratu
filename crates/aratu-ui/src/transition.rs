@@ -148,6 +148,13 @@ impl Element {
         element
     }
 
+    /// Opens the element as it enters a list with keys, an `each` or a `show`, and closes it as it
+    /// leaves. All rows of a list have it, for the others to make room and to close the gap.
+    pub fn folding(self, model: Spring) -> Self {
+        let fold = Transition::still().height_fraction(0.0).spring(model);
+        self.animate_layout(model).transition(fold)
+    }
+
     // Each part goes from 0, where its look adds nothing, to 1, where it is all there.
     pub(crate) fn look_like<const LOOKS: usize>(
         mut self,
