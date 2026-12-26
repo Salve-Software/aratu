@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use aratu_android::{ForeignLooper, Refresh, Window, after_commit};
+use aratu_android::{ForeignLooper, Refresh, Window};
 use aratu_render::{ChangeTracker, FrameStart, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
 
@@ -22,6 +22,7 @@ use crate::{Backend, Error};
 use render_thread::{PREWARMED, RenderThread};
 use state::{
     KeyboardSync, PresentTrigger, Shared, TimedFrame, ViewEvent, WindowReader, WindowState, lock,
+    once_taken,
 };
 
 pub(super) fn drawn_ahead(backend: Backend, window: [u32; 2]) -> [u32; 2] {
@@ -107,8 +108,9 @@ impl Painter {
         if orders.finished < orders.requested {
             orders.on_shown = Some((orders.requested, Box::new(then)));
         } else {
+            let is_of_gpu = orders.draws_with_gpu;
             drop(orders);
-            after_commit(then);
+            once_taken(is_of_gpu, then);
         }
     }
 

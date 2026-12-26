@@ -72,6 +72,7 @@ struct Runner<A> {
     insets: Option<[i32; 4]>,
     bottom_bar: Option<i32>,
     last_view: Option<View>,
+    drawn_size: Option<[u32; 2]>,
     begin: Option<Begin>,
     is_frame_wanted: bool,
     pacer: FramePacer,
@@ -155,6 +156,7 @@ impl<A: App> Runner<A> {
             insets: None,
             bottom_bar: None,
             last_view: None,
+            drawn_size: None,
             begin: None,
             is_frame_wanted: false,
             pacer: FramePacer::default(),
@@ -272,14 +274,19 @@ impl<A: App> Runner<A> {
         match event {
             WindowEvent::Came => self.open(),
             WindowEvent::Resized => self.resize(),
-            WindowEvent::RedrawNeeded => {
-                self.resize();
-                self.draw();
-                let bridge = self.bridge.clone();
-                self.painter.once_shown(move || bridge.window_drawn());
-            }
+            WindowEvent::RedrawNeeded => self.draw_for_the_system(),
             WindowEvent::Went => self.close(),
         }
+    }
+
+    fn draw_for_the_system(&mut self) {
+        self.resize();
+        let is_drawn = self.window.as_ref().map(Window::size) == self.drawn_size;
+        if std::mem::take(&mut self.is_frame_wanted) || !is_drawn {
+            self.draw();
+        }
+        let bridge = self.bridge.clone();
+        self.painter.once_shown(move || bridge.window_drawn());
     }
 
     fn handle_activity_event(&mut self, event: ActivityEvent) {
@@ -346,7 +353,7 @@ impl<A: App> Runner<A> {
 
     fn close(&mut self) {
         self.finish_keyboard();
-        self.window = None;
+        (self.window, self.drawn_size) = (None, None);
         self.painter.window_taker().take_window();
     }
 
@@ -392,6 +399,7 @@ impl<A: App> Runner<A> {
         let views = &mut self.views_to_change;
         let mut on_change = |change| views.push(change);
         let step = self.session.frame(&mut self.painter, view, &mut on_change);
+        self.drawn_size = self.window.as_ref().map(Window::size);
         if self.window.is_some() {
             self.update_native_views();
             self.update_surroundings(matches!(step, FrameOutcome::Drawn { more: false }));

@@ -203,8 +203,12 @@ impl Shared {
     }
 
     pub(super) fn show(&self) -> Result<(), aratu_vulkan::Error> {
-        let timeline = lock(&self.state).timelines.number_at(Instant::now());
-        lock(&self.screen).show_with(timeline, RenderSurface::present)
+        let timeline = {
+            let orders = lock(&self.state);
+            let is_free = orders.on_shown.is_none();
+            is_free.then(|| orders.timelines.number_at(Instant::now()))
+        };
+        lock(&self.screen).show_with(timeline.flatten(), RenderSurface::present)
     }
 
     pub(super) fn present_held(&self) {
@@ -251,6 +255,15 @@ impl PresentTrigger {
         if due {
             self.0.present_held();
         }
+    }
+}
+
+// The compositor takes surfaces in the order that they come, and a frame of the GPU when it is ready.
+pub(super) fn once_taken(is_of_gpu: bool, then: impl FnOnce() + Send + 'static) {
+    if is_of_gpu {
+        after_commit(then);
+    } else {
+        then();
     }
 }
 

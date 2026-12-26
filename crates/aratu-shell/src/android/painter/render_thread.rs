@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, after_commit};
+use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper};
 
 use super::canvas::Canvas;
 use super::frame_rate::FrameRate;
 use super::state::{
     FrameState, HeldFrame, KeyboardSync, Shared, TimedFrame, WindowReader, WindowState, lock,
-    notify_collected, smoothed,
+    notify_collected, once_taken, smoothed,
 };
 use crate::Error;
 use crate::trace::{self, in_span};
@@ -250,7 +250,7 @@ impl PaintLoop {
         };
         self.shared.done.notify_all();
         if let Some((_, then)) = on_shown {
-            after_commit(then);
+            once_taken(self.canvas.draws_in_window(), then);
         }
         if let Some(began) = began
             && self.canvas.wait_for_gpu().is_ok()
