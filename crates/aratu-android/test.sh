@@ -2,7 +2,7 @@
 # Runs the tests that need Android, on a device or an emulator: those of what the shell has only
 # there, the conformance tests of the HTTP sender, and those that drive an example: `mail`, `notes`,
 # `browser`, `components`, `chat` and `services` as a screen reader does, and `form` and `views` with
-# fingers and keys.
+# fingers and keys. Some of these run a second time in the activity of another app.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -61,3 +61,23 @@ drive chat KeyboardTest
 drive services LinksTest
 drive form TextMenuTest KeysTest LifeTest
 drive views TouchTest
+
+# The same apps on the main thread, in an activity that is not of Aratu.
+host() {
+    app="$1"
+    shift
+    cargo aratu build android --package "$app" >/dev/null
+    "$bin/llvm-strip" -o "$out/libhosted.so" "target/$target/release/lib$app.so"
+    apk="$(sh scripts/apk.sh "$out/Hosted.apk" "$here/tests/host/AndroidManifest.xml" \
+        "$out/libhosted.so" "$here/java" "$here/tests/host" crates/aratu-system/java)"
+    "$adb" shell am force-stop dev.aratu.hosted
+    "$adb" install -r "$apk" >/dev/null
+    for test in "$@"; do
+        "$adb" shell am instrument -w -e host true "dev.aratu.tests/.$test" |
+            tee "$out/hosted-$test.txt"
+        grep -q '^ok$' "$out/hosted-$test.txt"
+    done
+}
+host mail BackKeyTest AccessibilityTest
+host form HostTest KeysTest LifeTest
+host views TouchTest

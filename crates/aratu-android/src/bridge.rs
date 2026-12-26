@@ -40,8 +40,14 @@ impl Bridge {
         Inbox::of_this_thread().map(Self)
     }
 
-    /// Gives an app its turns on this thread, and returns it once it has ended.
-    pub fn run<G: Guest + 'static>(&self, app: G) -> std::io::Result<G> {
+    /// Returns whether the app runs on the main thread of the system.
+    pub fn is_on_main_thread(&self) -> bool {
+        self.0.is_on_main_thread
+    }
+
+    /// Gives an app its turns on this thread. Returns once the app has ended, or at once on the main
+    /// thread.
+    pub fn run(&self, app: Box<dyn Guest>) -> std::io::Result<()> {
         turns::run(Arc::clone(&self.0), app)
     }
 

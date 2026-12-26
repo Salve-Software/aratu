@@ -101,6 +101,12 @@ final class NativeViews {
         closeAfterItsLastFrame(hosts.remove(number));
     }
 
+    void removeAll() {
+        for (Integer number : List.copyOf(hosts.keySet())) {
+            remove(number);
+        }
+    }
+
     private void closeAfterItsLastFrame(NativeViewHost host) {
         if (host != null) {
             asyncHandler.postDelayed(host::close, REMOVAL_DELAY_MILLIS);

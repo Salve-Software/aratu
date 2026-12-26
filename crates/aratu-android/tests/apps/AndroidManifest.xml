@@ -13,6 +13,7 @@
         <package android:name="dev.aratu.chat" />
         <package android:name="dev.aratu.form" />
         <package android:name="dev.aratu.services" />
+        <package android:name="dev.aratu.hosted" />
     </queries>
     <application android:label="Aratu tests" />
     <instrumentation
@@ -32,6 +33,12 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".KeyboardTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".BackKeyTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".HostTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".KeysTest"

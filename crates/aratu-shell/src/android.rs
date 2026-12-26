@@ -12,6 +12,8 @@ mod painter;
 mod requests;
 
 use aratu_render::WindowRenderer;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -45,13 +47,19 @@ aratu_android::on_launch!(Painter::prewarm);
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     let bridge = Bridge::of_this_thread().ok_or(Error::NoActivity)?;
     let mut runner = Runner::new(bridge.clone(), config, app)?;
+    let outcome = Rc::clone(&runner.outcome);
     runner.update_appearance();
     runner.start_before_the_window();
-    let mut runner = bridge.run(runner).map_err(|_| Error::NoActivity)?;
-    runner.close();
-    match runner.failure {
-        Some(error) => Err(error),
-        None => Ok(runner.session.report()),
+    let ran = bridge.run(Box::new(runner));
+    ran.map_err(|_| Error::NoActivity)?;
+    outcome.take().unwrap_or_else(|| Ok(Report::default()))
+}
+
+// On the main thread `run` has returned long before.
+fn tell_outcome(outcome: Result<Report, Error>) {
+    match outcome {
+        Ok(report) => println!("{}", report.to_json()),
+        Err(error) => eprintln!("aratu: {error}"),
     }
 }
 
@@ -95,6 +103,7 @@ struct Runner<A> {
     touched_view: Option<u32>,
     views_to_change: Vec<NativeViewChange>,
     failure: Option<Error>,
+    outcome: Rc<Cell<Option<Result<Report, Error>>>>,
     chosen_appearance: Option<Appearance>,
 }
 
@@ -114,6 +123,19 @@ impl<A: App> Guest for Runner<A> {
             self.next_turn()
         } else {
             NextTurn::Never
+        }
+    }
+
+    fn end(mut self: Box<Self>) {
+        self.close();
+        let report = self.session.report();
+        self.session.end();
+        let outcome = self.failure.take().map_or(Ok(report), Err);
+        let is_limited = self.session.config().max_frames.is_some();
+        if !self.bridge.is_on_main_thread() {
+            self.outcome.set(Some(outcome));
+        } else if is_limited || outcome.is_err() {
+            tell_outcome(outcome);
         }
     }
 }
@@ -179,6 +201,7 @@ impl<A: App> Runner<A> {
             touched_view: None,
             views_to_change: Vec::new(),
             failure: None,
+            outcome: Rc::default(),
             chosen_appearance: chosen_appearance(),
         })
     }

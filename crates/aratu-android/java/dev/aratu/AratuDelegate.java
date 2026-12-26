@@ -42,6 +42,8 @@ public final class AratuDelegate {
     private final Activity activity;
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private final ActivityRequests requests;
+    private boolean runsOnMainThread;
+    private Consumer<Boolean> onAppearanceChanged = isDark -> {};
     private Native app;
     private Links links;
     private WindowSurface surface;
@@ -58,6 +60,14 @@ public final class AratuDelegate {
         requests = new ActivityRequests(activity);
     }
 
+    /**
+     * Runs the app on the main thread, and not on one of its own. It comes before
+     * {@link #onCreate}. The manifest can ask for it too, with {@code dev.aratu.main_thread}.
+     */
+    public void setRunsOnMainThread(boolean runsOnMainThread) {
+        this.runsOnMainThread = runsOnMainThread;
+    }
+
     /** Returns the delegate of the activity that a context belongs to, or null if it has none. */
     public static AratuDelegate of(Context context) {
         Context current = context;
@@ -68,6 +78,11 @@ public final class AratuDelegate {
         synchronized (DELEGATES) {
             return DELEGATES.get(current);
         }
+    }
+
+    /** Tells whether the app is dark, at first and each time that it changes. */
+    public void setOnAppearanceChanged(Consumer<Boolean> onAppearanceChanged) {
+        this.onAppearanceChanged = onAppearanceChanged;
     }
 
     static void forget(Activity activity) {
@@ -82,9 +97,11 @@ public final class AratuDelegate {
             DELEGATES.put(activity, this);
         }
         setDevelopmentEnvironment(activity.getIntent());
-        NativeLibrary.load(activity);
+        AppManifest.loadLibrary(activity);
+        runsOnMainThread |= AppManifest.asksForMainThread(activity);
         app = new Native(activity, this,
-                state == null ? null : state.getByteArray(ActivityWatcher.SAVED_STATE));
+                state == null ? null : state.getByteArray(ActivityWatcher.SAVED_STATE),
+                runsOnMainThread);
         links = new Links(app);
         if (state == null) {
             links.open(linkOf(activity.getIntent()));
@@ -92,15 +109,35 @@ public final class AratuDelegate {
         Configuration configuration = activity.getResources().getConfiguration();
         app.configurationChanged(configuration.densityDpi, configuration.isNightModeActive(),
                 configuration.fontScale);
-        new Thread(null, this::runApp, "aratu-app", STACK_BYTES).start();
+        if (!runsOnMainThread) {
+            new Thread(null, this::runWithLooper, "aratu-app", STACK_BYTES).start();
+        }
         takeWindow();
         addViews();
-        ActivityWatcher.watch(activity, app, nativeViews);
+        ActivityWatcher.watch(activity, this, app, nativeViews);
+        if (runsOnMainThread) {
+            app.run();
+        }
     }
 
-    private void runApp() {
+    private void runWithLooper() {
         Looper.prepare();
         app.run();
+    }
+
+    void restartReplacedApp() {
+        if (app.wasReplaced()) {
+            editor.stop();
+            loupe.hide();
+            nativeViews.removeAll();
+            setCanGoBack(false);
+            app.run();
+            insets.reportInsetsAtRest();
+            accessView.reportState();
+        }
+    }
+
+    void appEnded() {
         activity.runOnUiThread(activity::finish);
     }
 
@@ -281,9 +318,7 @@ public final class AratuDelegate {
     // A web view reads whether the theme is dark when it gets the configuration.
     void setAppearance(boolean isDark, boolean hasDarkBarIcons) {
         asyncHandler.post(() -> {
-            activity.setTheme(isDark
-                    ? android.R.style.Theme_DeviceDefault_NoActionBar
-                    : android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+            onAppearanceChanged.accept(isDark);
             nativeViews.dispatchConfiguration();
             WindowInsetsController bars = activity.getWindow().getInsetsController();
             int darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

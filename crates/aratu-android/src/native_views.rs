@@ -1,5 +1,6 @@
 //! Views of the system shown under the window, each through a hole in the drawing.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -20,7 +21,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 struct HandleState {
     view: Option<Global<JObject<'static>>>,
-    pending: Vec<Task>,
+    pending: VecDeque<Task>,
 }
 
 /// A reference to a native view that other threads can use, even before the view exists.
@@ -39,23 +40,30 @@ impl ViewHandle {
         &self,
         task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
     ) {
-        let mut state = lock(&self.0);
-        state.pending.push(Box::new(task));
-        if state.view.is_some() {
+        let has_view = {
+            let mut state = lock(&self.0);
+            state.pending.push_back(Box::new(task));
+            state.view.is_some()
+        };
+        if has_view {
             let handle = self.clone();
             run_on_main_thread(move |env, _| handle.run_pending(env));
         }
     }
 
     fn run_pending(&self, env: &mut Env) -> jni::errors::Result<()> {
-        let mut state = lock(&self.0);
-        let Some(view) = &state.view else {
-            return Ok(());
+        let view = match &lock(&self.0).view {
+            Some(view) => env.new_local_ref(view)?,
+            None => return Ok(()),
         };
-        let view = env.new_local_ref(view)?;
-        let pending = std::mem::take(&mut state.pending);
-        drop(state);
-        pending.into_iter().try_for_each(|task| task(env, &view))
+        while let Some(task) = self.next_task() {
+            task(env, &view)?;
+        }
+        Ok(())
+    }
+
+    fn next_task(&self) -> Option<Task> {
+        lock(&self.0).pending.pop_front()
     }
 }
 

@@ -1,6 +1,6 @@
 //! What an app asks of the shell that calls it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,8 +12,8 @@ use aratu_shell::{App, Appearance, Input, Insets, Pointer, View, Waker};
 use crate::host::{access, testing};
 use crate::screen::ScreenApp;
 use crate::{
-    Curve, Element, Node, Rgba, after, animate, animate_by, column, element_ref, on_back,
-    on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
+    Curve, Element, Node, Rgba, Transition, after, animate, animate_by, column, element_ref,
+    on_back, on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
 };
 
 const VIEW: View = View {
@@ -264,4 +264,33 @@ fn an_app_starts_where_another_ended() {
     second.draw();
     assert_eq!(read(), ["Rui, 1"]);
     assert_eq!(second.driver.take_next_call(), None);
+}
+
+#[test]
+fn what_is_still_leaving_when_an_app_ends_goes_with_it() {
+    let (is_open, dropped) = (signal(true), Rc::new(Cell::new(0)));
+    let held = Rc::new(RefCell::new(Some(Guard(Rc::clone(&dropped)))));
+    let shade = signal(1.0);
+    let mut first = start(move || {
+        let panel = show(
+            move || is_open.get(),
+            move || {
+                let guard = held.borrow_mut().take();
+                on_cleanup(move || drop(guard));
+                let shown = row().size(100.0, 100.0).opacity(move || shade.get());
+                shown.transition(Transition::fade())
+            },
+        );
+        column().fill().child(panel)
+    });
+    is_open.set(false);
+    first.driver.input(Input::Woken);
+    first.driver.frame();
+    assert_eq!(dropped.get(), 0, "it is on its way out");
+    first.end();
+    assert_eq!(dropped.get(), 1);
+    let mut second = start(|| column().fill());
+    shade.set(0.5);
+    second.driver.input(Input::Woken);
+    second.draw();
 }

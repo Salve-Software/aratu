@@ -1,7 +1,8 @@
 //! The turns of an app. A looper of Android gives it one whenever something came for it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_int, c_void};
+use std::io;
 use std::ptr;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -13,8 +14,9 @@ use jni::refs::Global;
 use jni::strings::JNIStr;
 use jni::sys::{JNI_VERSION_1_6, JNIEnv, jboolean};
 use jni::{Env, JavaVM, jni_sig, jni_str};
-use ndk::looper::ThreadLooper;
+use ndk::looper::{ForeignLooper, ThreadLooper};
 
+use crate::events::{ActivityEvent, Event};
 use crate::inbox::Inbox;
 use crate::wakes::Alarm;
 
@@ -30,12 +32,47 @@ pub enum NextTurn {
 /// An app that a looper gives turns.
 pub trait Guest {
     fn take_turn(&mut self) -> NextTurn;
+
+    /// Called after the last turn.
+    fn end(self: Box<Self>);
 }
 
 struct Seat {
-    guest: Rc<RefCell<dyn Guest>>,
+    guest_between_turns: Cell<Option<Box<dyn Guest>>>,
     inbox: Arc<Inbox>,
     alarm: Alarm,
+    looper: ForeignLooper,
+}
+
+impl Seat {
+    fn descriptors(&self) -> [(c_int, ndk_sys::ALooper_callbackFunc); 2] {
+        [
+            (self.inbox.bell.descriptor(), Some(on_bell)),
+            (self.alarm.descriptor(), Some(on_alarm)),
+        ]
+    }
+
+    fn listen(&self) {
+        let looper = self.looper.ptr().as_ptr();
+        let kind = ndk_sys::ALOOPER_POLL_CALLBACK;
+        let readable = ndk_sys::ALOOPER_EVENT_INPUT as c_int;
+        for (descriptor, on_call) in self.descriptors() {
+            // SAFETY: the callbacks take no data, and the looper forgets the descriptors before
+            // they close, when the seat is dropped.
+            unsafe {
+                ndk_sys::ALooper_addFd(looper, descriptor, kind, readable, on_call, ptr::null_mut())
+            };
+        }
+    }
+}
+
+impl Drop for Seat {
+    fn drop(&mut self) {
+        for (descriptor, _) in self.descriptors() {
+            // SAFETY: the looper and the descriptors are alive.
+            unsafe { ndk_sys::ALooper_removeFd(self.looper.ptr().as_ptr(), descriptor) };
+        }
+    }
 }
 
 thread_local! {
@@ -69,7 +106,7 @@ impl StaticMethod {
     }
 }
 
-fn raw_env() -> Option<*mut JNIEnv> {
+pub(crate) fn raw_env() -> Option<*mut JNIEnv> {
     let vm = JavaVM::singleton().ok()?.get_raw();
     let mut env: *mut c_void = ptr::null_mut();
     // SAFETY: the virtual machine never ends before the process.
@@ -117,23 +154,50 @@ unsafe extern "C" fn on_alarm(_: c_int, _: c_int, _: *mut c_void) -> c_int {
     1
 }
 
+pub(crate) fn is_running() -> bool {
+    SEAT.with_borrow(Option::is_some)
+}
+
+pub(crate) fn is_of_this_thread(inbox: &Inbox) -> bool {
+    SEAT.with_borrow(|seat| {
+        seat.as_ref()
+            .is_some_and(|seat| std::ptr::eq(&raw const *seat.inbox, inbox))
+    })
+}
+
 pub(crate) fn take_turn(env: &mut Env) -> jni::errors::Result<()> {
     let Some(seat) = seat() else { return Ok(()) };
-    let Ok(mut guest) = seat.guest.try_borrow_mut() else {
+    let Some(mut guest) = seat.guest_between_turns.take() else {
         seat.inbox.bell.ring();
         return Ok(());
     };
-    let next = guest.take_turn();
-    drop(guest);
-    match next {
+    match guest.take_turn() {
         NextTurn::At(time) => seat.alarm.set(Some(time)),
         NextTurn::WhenCalled => seat.alarm.set(None),
         NextTurn::Never => {
             SEAT.take();
-            quit_looper(env)?;
+            guest.end();
+            return if seat.inbox.is_on_main_thread {
+                seat.inbox.app_ended(env)
+            } else {
+                quit_looper(env)
+            };
         }
     }
+    seat.guest_between_turns.set(Some(guest));
     Ok(())
+}
+
+// The main thread has room for one app, and an activity comes while the last one goes.
+pub(crate) fn replace_app() {
+    let Some(seat) = SEAT.take() else { return };
+    if let Some(mut guest) = seat.guest_between_turns.take() {
+        seat.inbox.await_state();
+        seat.inbox.add(Event::Activity(ActivityEvent::StateNeeded));
+        guest.take_turn();
+        guest.end();
+    }
+    seat.inbox.app_was_replaced();
 }
 
 fn quit_looper(env: &mut Env) -> jni::errors::Result<()> {
@@ -144,46 +208,23 @@ fn quit_looper(env: &mut Env) -> jni::errors::Result<()> {
     Ok(())
 }
 
-pub(crate) fn run<G: Guest + 'static>(inbox: Arc<Inbox>, guest: G) -> std::io::Result<G> {
-    let looper = ThreadLooper::for_thread().ok_or(std::io::ErrorKind::Unsupported)?;
-    let looper = looper.as_foreign().ptr().as_ptr();
-    let guest = Rc::new(RefCell::new(guest));
-    let seat = Rc::new(Seat {
-        guest: guest.clone(),
+pub(crate) fn run(inbox: Arc<Inbox>, guest: Box<dyn Guest>) -> io::Result<()> {
+    let looper = ThreadLooper::for_thread().ok_or(io::ErrorKind::Unsupported)?;
+    let is_on_main_thread = inbox.is_on_main_thread;
+    let seat = Seat {
+        guest_between_turns: Cell::new(Some(guest)),
         inbox,
         alarm: Alarm::new()?,
-    });
-    SEAT.set(Some(seat.clone()));
-    let calls: [(c_int, ndk_sys::ALooper_callbackFunc); 2] = [
-        (seat.inbox.bell.descriptor(), Some(on_bell)),
-        (seat.alarm.descriptor(), Some(on_alarm)),
-    ];
-    let kind = ndk_sys::ALOOPER_POLL_CALLBACK;
-    let readable = ndk_sys::ALOOPER_EVENT_INPUT as c_int;
-    for (descriptor, callback) in calls {
-        // SAFETY: the looper is that of this thread. It forgets the descriptors below, while they
-        // are open, and the callbacks take no data.
-        unsafe {
-            ndk_sys::ALooper_addFd(
-                looper,
-                descriptor,
-                kind,
-                readable,
-                callback,
-                ptr::null_mut(),
-            )
-        };
-    }
+        looper: looper.into_foreign(),
+    };
+    seat.listen();
+    SEAT.set(Some(Rc::new(seat)));
     give_turn();
-    if let Some(method) = RUN_LOOPER.get() {
-        method.call();
+    if !is_on_main_thread {
+        if let Some(method) = RUN_LOOPER.get() {
+            method.call();
+        }
+        SEAT.take();
     }
-    for (descriptor, _) in calls {
-        // SAFETY: as above.
-        unsafe { ndk_sys::ALooper_removeFd(looper, descriptor) };
-    }
-    SEAT.take();
-    drop(seat);
-    let guest = Rc::try_unwrap(guest).map_err(|_| std::io::ErrorKind::ResourceBusy)?;
-    Ok(guest.into_inner())
+    Ok(())
 }

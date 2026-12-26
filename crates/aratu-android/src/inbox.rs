@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 
 use jni::objects::JObject;
 use jni::refs::Global;
+use jni::{Env, jni_sig, jni_str};
 
-use crate::events::{ActivityEvent, Event, WindowEvent};
+use crate::events::{Event, WindowEvent};
+use crate::turns;
 use crate::wakes::Bell;
 use crate::window::Window;
 
@@ -42,6 +44,8 @@ struct News {
     window: Option<Window>,
     saved_state: Option<Vec<u8>>,
     is_state_awaited: bool,
+    has_app: bool,
+    was_replaced: bool,
     show_keyboard_frame: Option<ShowFrame>,
     let_go_of_window: Option<LetGo>,
 }
@@ -50,6 +54,7 @@ pub(crate) struct Inbox {
     pub(crate) activity: Global<JObject<'static>>,
     pub(crate) delegate: Global<JObject<'static>>,
     pub(crate) bell: Arc<Bell>,
+    pub(crate) is_on_main_thread: bool,
     number: i64,
     news: Mutex<News>,
     state_saved: Condvar,
@@ -70,6 +75,7 @@ impl Inbox {
         activity: Global<JObject<'static>>,
         delegate: Global<JObject<'static>>,
         saved_state: Option<Vec<u8>>,
+        is_on_main_thread: bool,
     ) -> std::io::Result<i64> {
         static LAST: AtomicI64 = AtomicI64::new(0);
         let number = LAST.fetch_add(1, Ordering::Relaxed) + 1;
@@ -77,6 +83,7 @@ impl Inbox {
             activity,
             delegate,
             bell: Arc::new(Bell::new()?),
+            is_on_main_thread,
             number,
             news: Mutex::new(News {
                 saved_state,
@@ -101,17 +108,52 @@ impl Inbox {
         Self::of_this_thread().or_else(|| lock(&OPEN).last().cloned())
     }
 
-    pub(crate) fn run_app(self: &Arc<Self>, run: impl FnOnce()) {
+    pub(crate) fn run_app(
+        self: &Arc<Self>,
+        env: &mut Env,
+        run: impl FnOnce(),
+    ) -> jni::errors::Result<()> {
+        turns::replace_app();
+        self.expect_app();
         OWN.set(Some(Arc::clone(self)));
         run();
-        OWN.take();
-        self.forget_app();
+        if turns::is_running() {
+            Ok(())
+        } else {
+            self.app_ended(env)
+        }
+    }
+
+    fn expect_app(&self) {
+        let mut news = lock(&self.news);
+        (news.has_app, news.was_replaced) = (true, false);
+        let has_window = news.window.is_some();
+        drop(news);
+        if has_window {
+            self.push(Event::Window(WindowEvent::Came));
+        }
     }
 
     // What the app gave may have the activity, and would keep it for good.
-    fn forget_app(&self) {
+    fn forget_app(&self, was_replaced: bool) {
+        OWN.take();
         let mut news = lock(&self.news);
+        (news.has_app, news.was_replaced) = (false, was_replaced);
         (news.show_keyboard_frame, news.let_go_of_window) = (None, None);
+    }
+
+    pub(crate) fn app_ended(&self, env: &mut Env) -> jni::errors::Result<()> {
+        self.forget_app(false);
+        env.call_method(&self.delegate, jni_str!("appEnded"), jni_sig!("()V"), &[])?;
+        Ok(())
+    }
+
+    pub(crate) fn app_was_replaced(&self) {
+        self.forget_app(true);
+    }
+
+    pub(crate) fn was_replaced(&self) -> bool {
+        lock(&self.news).was_replaced
     }
 
     pub(crate) fn come_to_front(&self) {
@@ -123,17 +165,17 @@ impl Inbox {
     }
 
     pub(crate) fn close(&self) {
-        self.lose_window();
         lock(&OPEN).retain(|inbox| inbox.number != self.number);
-        self.push(Event::Activity(ActivityEvent::Destroyed));
+    }
+
+    pub(crate) fn add(&self, event: Event) {
+        let events = &mut lock(&self.news).events;
+        events.pop_if(|earlier| event.replaces(earlier));
+        events.push(event);
     }
 
     pub(crate) fn push(&self, event: Event) {
-        {
-            let events = &mut lock(&self.news).events;
-            events.pop_if(|earlier| event.replaces(earlier));
-            events.push(event);
-        }
+        self.add(event);
         self.bell.ring();
     }
 
@@ -163,10 +205,13 @@ impl Inbox {
         self.state_saved.notify_all();
     }
 
+    pub(crate) fn await_state(&self) {
+        let mut news = lock(&self.news);
+        news.is_state_awaited = news.has_app;
+    }
+
     // The system waits for it on the main thread, so an app that takes long gets no more of it.
-    pub(crate) fn ask_for_state(&self) -> Option<Vec<u8>> {
-        lock(&self.news).is_state_awaited = true;
-        self.push(Event::Activity(ActivityEvent::StateNeeded));
+    pub(crate) fn awaited_state(&self) -> Option<Vec<u8>> {
         let is_awaited = |news: &mut News| news.is_state_awaited;
         let news = lock(&self.news);
         let waited = self
@@ -191,28 +236,23 @@ impl Inbox {
         lock(&self.news).let_go_of_window = Some(let_go);
     }
 
-    pub(crate) fn set_window(&self, window: Window) {
-        let is_same = lock(&self.news).window.as_ref() == Some(&window);
-        if is_same {
-            return self.push(Event::Window(WindowEvent::Resized));
-        }
-        self.lose_window();
-        lock(&self.news).window = Some(window);
-        self.push(Event::Window(WindowEvent::Came));
+    pub(crate) fn has_window(&self, window: &Window) -> bool {
+        lock(&self.news).window.as_ref() == Some(window)
     }
 
-    pub(crate) fn lose_window(&self) {
-        let let_go = {
+    pub(crate) fn set_window(&self, window: Window) {
+        lock(&self.news).window = Some(window);
+    }
+
+    pub(crate) fn lose_window(&self) -> Option<Window> {
+        let (lost, let_go) = {
             let mut news = lock(&self.news);
-            if news.window.take().is_none() {
-                return;
-            }
-            news.let_go_of_window.clone()
+            (news.window.take()?, news.let_go_of_window.clone())
         };
         if let Some(let_go) = let_go {
             let_go();
         }
-        self.push(Event::Window(WindowEvent::Went));
+        Some(lost)
     }
 
     pub(crate) fn with_window<T>(&self, f: impl FnOnce(&Window) -> T) -> Option<T> {

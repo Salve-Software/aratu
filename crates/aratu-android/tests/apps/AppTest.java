@@ -10,6 +10,7 @@ import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -22,13 +23,19 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/** A test that drives an app from outside, and reads its screen from the accessibility nodes. */
+/**
+ * A test that drives an app from outside, and reads its screen from the accessibility nodes. With the
+ * argument {@code host} it drives the same app in the activity of another.
+ */
 abstract class AppTest extends Instrumentation {
     protected static final long TIMEOUT_MILLIS = 8_000;
     private static final long REPLACEMENT_MILLIS = 700;
 
-    protected final String app;
+    private static final String HOST = "dev.aratu.hosted";
+
+    protected String app;
     protected UiAutomation ui;
+    private String activity = "dev.aratu.AratuActivity";
     private final StringBuilder log = new StringBuilder();
 
     protected AppTest(String app) {
@@ -40,6 +47,10 @@ abstract class AppTest extends Instrumentation {
     @Override
     public void onCreate(Bundle arguments) {
         super.onCreate(arguments);
+        if (arguments.getString("host") != null) {
+            app = HOST;
+            activity = HOST + ".HostActivity";
+        }
         start();
     }
 
@@ -64,8 +75,15 @@ abstract class AppTest extends Instrumentation {
 
     protected void startApp() {
         getContext().startActivity(new Intent()
-                .setClassName(app, "dev.aratu.AratuActivity")
+                .setClassName(app, activity)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    }
+
+    protected void comeBackToApp() {
+        getContext().startActivity(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClassName(app, activity)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     // `ui.getWindows()` tells then of the keyboard, and of what is over the app.
@@ -90,6 +108,24 @@ abstract class AppTest extends Instrumentation {
         } catch (IOException unread) {
             throw new AssertionError(command, unread);
         }
+    }
+
+    protected void press(int key) {
+        press(key, 0);
+    }
+
+    protected void press(int key, int meta) {
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+            ui.injectInputEvent(new KeyEvent(now, now, action, key, 0, meta), true);
+        }
+    }
+
+    protected static void write(AccessibilityNodeInfo field, String text) {
+        Bundle written = new Bundle();
+        written.putCharSequence(
+                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
+        field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, written);
     }
 
     protected static String textOf(AccessibilityNodeInfo node) {

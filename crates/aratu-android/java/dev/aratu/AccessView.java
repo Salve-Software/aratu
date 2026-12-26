@@ -63,6 +63,10 @@ final class AccessView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         accessibility.addAccessibilityStateChangeListener(listener);
+        reportState();
+    }
+
+    void reportState() {
         app.accessibilityChanged(accessibility.isEnabled());
     }
 

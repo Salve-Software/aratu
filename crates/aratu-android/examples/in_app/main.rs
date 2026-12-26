@@ -24,6 +24,8 @@ impl Guest for UntilDestroyed {
             NextTurn::WhenCalled
         }
     }
+
+    fn end(self: Box<Self>) {}
 }
 
 fn run() {
@@ -40,7 +42,7 @@ fn run() {
         letters_are_as_heavy_as_the_systems();
         println!("ok");
     });
-    let _ = bridge.run(UntilDestroyed(bridge.clone()));
+    let _ = bridge.run(Box::new(UntilDestroyed(bridge.clone())));
     drop(tests);
 }
 

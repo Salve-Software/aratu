@@ -5,17 +5,20 @@ import android.view.Surface;
 
 /**
  * The app of native code, and what its activity tells it. The library exports {@code open}, which
- * registers the others, and {@code run}, which returns when the app has ended.
+ * registers the others, and {@code run}, which returns when the app has ended, or at once on the
+ * main thread. An app there {@code wasReplaced} by that of another activity, with its state saved.
  */
 final class Native {
     // Native code knows the app by it.
     private final long number;
 
-    Native(Activity activity, AratuDelegate delegate, byte[] savedState) {
-        number = open(activity, delegate, savedState);
+    Native(Activity activity, AratuDelegate delegate, byte[] savedState,
+            boolean isOnMainThread) {
+        number = open(activity, delegate, savedState, isOnMainThread);
     }
 
-    private static native long open(Activity activity, AratuDelegate delegate, byte[] savedState);
+    private static native long open(Activity activity, AratuDelegate delegate, byte[] savedState,
+            boolean isOnMainThread);
 
     native void run();
 
@@ -28,6 +31,8 @@ final class Native {
     private static native void takeTurn();
 
     static native void runTask(Object argument, long task);
+
+    native boolean wasReplaced();
 
     native void started();
 

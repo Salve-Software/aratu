@@ -5,7 +5,7 @@ use jni::errors::Result;
 use jni::objects::{JFloatArray, JIntArray, JLongArray, JObject};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 
-use super::tell;
+use super::{tell, tell_now};
 use crate::bridge::NANOS_PER_MILLI;
 use crate::choreographer::instant;
 use crate::events::Event;
@@ -53,7 +53,7 @@ pub(super) fn touched<'local>(
         earlier_times: time_values,
         earlier_places: before.as_chunks::<VALUES_BEFORE>().0.to_vec(),
     };
-    tell(env, &app, Event::Input(InputEvent::Touched(touch)))
+    tell_now(env, &app, Event::Input(InputEvent::Touched(touch)))
 }
 
 pub(super) fn wheel_turned<'local>(
@@ -70,7 +70,7 @@ pub(super) fn wheel_turned<'local>(
         turned: [across, down],
         time: instant(time),
     };
-    tell(env, &app, Event::Input(InputEvent::WheelTurned(wheel)))
+    tell_now(env, &app, Event::Input(InputEvent::WheelTurned(wheel)))
 }
 
 pub(super) fn key_pressed<'local>(
@@ -89,7 +89,7 @@ pub(super) fn key_pressed<'local>(
         has_alt,
         has_control,
     };
-    tell(env, &app, Event::Input(InputEvent::KeyPressed(press)))
+    tell_now(env, &app, Event::Input(InputEvent::KeyPressed(press)))
 }
 
 pub(super) fn touch_returned<'local>(

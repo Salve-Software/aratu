@@ -3,14 +3,18 @@
 use std::cell::OnceCell;
 use std::sync::OnceLock;
 
+use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObject, JValue};
 use jni::refs::{Global, LoaderContext};
 use jni::strings::{JNIStr, JNIString};
 use jni::sys::jlong;
 use jni::vm::AttachConfig;
-use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str};
+use jni::{Env, EnvUnowned, JavaVM, NativeMethod, jni_sig, jni_str};
 
 use crate::inbox::Inbox;
+use crate::turns::raw_env;
+
+const LOCAL_REFERENCES: usize = 16;
 
 pub(crate) type Task = Box<dyn FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send>;
 
@@ -96,15 +100,36 @@ impl NativeClass {
     }
 }
 
-/// Runs `task` with the activity on the main thread. An exception in it ends the app.
+/// Runs `task` with the activity on the main thread, at once if this is that thread. An exception in
+/// it ends the app.
 pub fn run_on_main_thread(
     task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
 ) {
+    if is_main_thread() {
+        return run_at_once(task);
+    }
     with_delegate(|env, delegate| {
         let address = [JValue::Long(leak(task))];
         env.call_method(delegate, jni_str!("postTask"), jni_sig!("(J)V"), &address)?;
         Ok(())
     });
+}
+
+fn is_main_thread() -> bool {
+    // SAFETY: neither takes anything, and both always succeed.
+    unsafe { libc::gettid() == libc::getpid() }
+}
+
+// What it throws goes on to the Java code beneath, as from a method of its own.
+fn run_at_once(task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
+    let (Some(inbox), Some(env)) = (Inbox::of_this_thread_or_in_front(), raw_env()) else {
+        return;
+    };
+    // SAFETY: this is the environment of this thread.
+    let mut env = unsafe { EnvUnowned::from_raw(env) };
+    let ran = env
+        .with_env(|env| env.with_local_frame(LOCAL_REFERENCES, |env| task(env, &inbox.activity)));
+    ran.resolve::<ThrowRuntimeExAndDefault>();
 }
 
 /// Performs a `HapticFeedbackConstants`.

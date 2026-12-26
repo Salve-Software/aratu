@@ -11,16 +11,19 @@ import android.os.Bundle;
 final class ActivityWatcher implements ActivityLifecycleCallbacks, ComponentCallbacks2 {
     static final String SAVED_STATE = "dev.aratu.state";
 
+    private final AratuDelegate delegate;
     private final Native app;
     private final NativeViews nativeViews;
 
-    private ActivityWatcher(Native app, NativeViews nativeViews) {
+    private ActivityWatcher(AratuDelegate delegate, Native app, NativeViews nativeViews) {
+        this.delegate = delegate;
         this.app = app;
         this.nativeViews = nativeViews;
     }
 
-    static void watch(Activity activity, Native app, NativeViews nativeViews) {
-        ActivityWatcher watcher = new ActivityWatcher(app, nativeViews);
+    static void watch(
+            Activity activity, AratuDelegate delegate, Native app, NativeViews nativeViews) {
+        ActivityWatcher watcher = new ActivityWatcher(delegate, app, nativeViews);
         activity.registerActivityLifecycleCallbacks(watcher);
         activity.getApplicationContext().registerComponentCallbacks(watcher);
     }
@@ -36,6 +39,7 @@ final class ActivityWatcher implements ActivityLifecycleCallbacks, ComponentCall
 
     @Override
     public void onActivityResumed(Activity activity) {
+        delegate.restartReplacedApp();
         app.resumed();
     }
 

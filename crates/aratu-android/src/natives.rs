@@ -33,12 +33,14 @@ const _: NativeMethod = native_method! {
         activity: android.app.Activity,
         delegate: dev.aratu.AratuDelegate,
         saved_state: jbyte[],
+        is_on_main_thread: jboolean,
     ) -> jlong,
 };
 
-const NATIVES: [NativeMethod; 36] = [
+const NATIVES: [NativeMethod; 37] = [
     native_method! { static fn take_turn() },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
+    native_method! { fn was_replaced() -> jboolean },
     native_method! { fn started() },
     native_method! { fn resumed() },
     native_method! { fn paused() },
@@ -115,6 +117,7 @@ fn open<'local>(
     activity: JObject<'local>,
     delegate: JObject<'local>,
     saved_state: JByteArray<'local>,
+    is_on_main_thread: jboolean,
 ) -> Result<jlong> {
     output::send_to_log();
     context::tell_other_crates(env, &activity)?;
@@ -130,7 +133,7 @@ fn open<'local>(
         Some(env.convert_byte_array(&saved_state)?)
     };
     let (activity, delegate) = (env.new_global_ref(activity)?, env.new_global_ref(delegate)?);
-    let number = Inbox::open(activity, delegate, saved);
+    let number = Inbox::open(activity, delegate, saved, is_on_main_thread);
     Ok(number.expect("descriptors for the app"))
 }
 
@@ -151,6 +154,20 @@ fn tell(env: &mut Env, app: &JObject, event: Event) -> Result<()> {
     Ok(())
 }
 
+// An app on this thread has its turn before this returns, unless it is in the middle of one.
+fn tell_now(env: &mut Env, app: &JObject, event: Event) -> Result<()> {
+    let Some(inbox) = inbox_of(env, app)? else {
+        return Ok(());
+    };
+    if turns::is_of_this_thread(&inbox) {
+        inbox.add(event);
+        turns::take_turn(env)
+    } else {
+        inbox.push(event);
+        Ok(())
+    }
+}
+
 macro_rules! tells {
     ($($name:ident => $event:expr;)*) => {
         $(fn $name<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
@@ -164,7 +181,6 @@ tells! {
     paused => Event::Activity(ActivityEvent::Paused);
     stopped => Event::Activity(ActivityEvent::Stopped);
     memory_low => Event::MemoryLow;
-    surface_redraw_needed => Event::Window(WindowEvent::RedrawNeeded);
     text_submitted => Event::TextSubmitted;
     focus_lost => Event::FocusLost;
     menu_closed => Event::MenuClosed;
@@ -187,6 +203,10 @@ fn run_task<'local>(
     activity::run_task(env, &argument, task)
 }
 
+fn was_replaced<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<jboolean> {
+    Ok(inbox_of(env, &app)?.is_some_and(|inbox| inbox.was_replaced()))
+}
+
 fn resumed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
     if let Some(inbox) = inbox_of(env, &app)? {
         inbox.come_to_front();
@@ -197,14 +217,20 @@ fn resumed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
 
 fn destroyed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
     if let Some(inbox) = inbox_of(env, &app)? {
+        inbox.lose_window();
+        tell_now(env, &app, Event::Activity(ActivityEvent::Destroyed))?;
         inbox.close();
     }
     Ok(())
 }
 
 fn save_state<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<JByteArray<'local>> {
-    let state = inbox_of(env, &app)?.and_then(|inbox| inbox.ask_for_state());
-    match state {
+    let Some(inbox) = inbox_of(env, &app)? else {
+        return Ok(JByteArray::null());
+    };
+    inbox.await_state();
+    tell_now(env, &app, Event::Activity(ActivityEvent::StateNeeded))?;
+    match inbox.awaited_state() {
         Some(state) => env.byte_array_from_slice(&state),
         None => Ok(JByteArray::null()),
     }
@@ -240,17 +266,34 @@ fn surface_changed<'local>(
     app: JObject<'local>,
     surface: JObject<'local>,
 ) -> Result<()> {
-    if let Some(inbox) = inbox_of(env, &app)?
-        && let Some(window) = Window::from_surface(env, &surface)
-    {
-        inbox.set_window(window);
+    let Some(inbox) = inbox_of(env, &app)? else {
+        return Ok(());
+    };
+    let Some(window) = Window::from_surface(env, &surface) else {
+        return Ok(());
+    };
+    if inbox.has_window(&window) {
+        return tell_now(env, &app, Event::Window(WindowEvent::Resized));
+    }
+    lose_window(env, &app, &inbox)?;
+    inbox.set_window(window);
+    tell_now(env, &app, Event::Window(WindowEvent::Came))
+}
+
+fn lose_window(env: &mut Env, app: &JObject, inbox: &Inbox) -> Result<()> {
+    if inbox.lose_window().is_some() {
+        tell_now(env, app, Event::Window(WindowEvent::Went))?;
     }
     Ok(())
 }
 
+fn surface_redraw_needed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
+    tell_now(env, &app, Event::Window(WindowEvent::RedrawNeeded))
+}
+
 fn surface_destroyed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
     if let Some(inbox) = inbox_of(env, &app)? {
-        inbox.lose_window();
+        lose_window(env, &app, &inbox)?;
     }
     Ok(())
 }
@@ -416,10 +459,10 @@ pub unsafe fn run_app(env: *mut c_void, app: *mut c_void, run: impl FnOnce()) {
     let ran = env.with_env(|env| -> Result<()> {
         // SAFETY: as above.
         let app = unsafe { JObject::from_raw(env, app.cast()) };
-        if let Some(inbox) = inbox_of(env, &app)? {
-            inbox.run_app(run);
+        match inbox_of(env, &app)? {
+            Some(inbox) => inbox.run_app(env, run),
+            None => Ok(()),
         }
-        Ok(())
     });
     ran.resolve::<ThrowRuntimeExAndDefault>();
 }

@@ -2,9 +2,7 @@ package dev.aratu.tests;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.UiAutomation;
-import android.content.Intent;
 import android.graphics.Rect;
-import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -30,14 +28,14 @@ public final class LifeTest extends AppTest {
         }
 
         leave();
-        comeBack();
+        comeBackToApp();
         expect("and after the app was away", NAME);
 
         String process = shell("pidof " + app);
         leave();
         shell("am kill " + app);
         check("the system ends the process", shell("pidof " + app).isEmpty());
-        comeBack();
+        comeBackToApp();
         expect("and after the system ended the process", NAME);
         check("in another process", !shell("pidof " + app).equals(process));
 
@@ -70,23 +68,12 @@ public final class LifeTest extends AppTest {
         SystemClock.sleep(LEAVING_MILLIS);
     }
 
-    private void comeBack() {
-        getContext().startActivity(new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(app, "dev.aratu.AratuActivity")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-    }
-
     private AccessibilityNodeInfo field() {
         return findFirst(AccessibilityNodeInfo::isEditable);
     }
 
     private void write(String text) {
-        Bundle written = new Bundle();
-        written.putCharSequence(
-                AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text);
-        waitFor("the field", this::field)
-                .performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, written);
+        write(waitFor("the field", this::field), text);
     }
 
     private void expect(String what, String text) {

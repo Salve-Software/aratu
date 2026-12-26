@@ -11,6 +11,9 @@ public final class AratuActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        delegate.setOnAppearanceChanged(isDark -> setTheme(isDark
+                ? android.R.style.Theme_DeviceDefault_NoActionBar
+                : android.R.style.Theme_DeviceDefault_Light_NoActionBar));
         delegate.onCreate(state);
     }
 

@@ -125,7 +125,7 @@ final class InsetsController {
         reportInsetsAtRest();
     }
 
-    private void reportInsetsAtRest() {
+    void reportInsetsAtRest() {
         if (insets != null && control == null && animations.isEmpty()) {
             send(insets);
         }

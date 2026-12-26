@@ -30,7 +30,7 @@ public final class AratuApplication extends Application {
             return;
         }
         try {
-            NativeLibrary.load(context);
+            AppManifest.loadLibrary(context);
             WindowManager windows = context.getSystemService(WindowManager.class);
             Rect display = windows.getMaximumWindowMetrics().getBounds();
             launched(display.width(), display.height());
