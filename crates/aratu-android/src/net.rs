@@ -4,7 +4,7 @@ mod registry;
 pub mod websocket;
 
 use aratu_net::{Error, Receive, Request, RequestHandle, Response};
-use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
 use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
@@ -13,12 +13,19 @@ use self::registry::Registry;
 use crate::activity::NativeClass;
 
 static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClient"), || {
-    const NATIVES: [NativeMethod; 3] = [
+    const NATIVES: [NativeMethod; 4] = [
         native_method! {
             static fn head_arrived(id: jlong, status: jint, url: JString, headers: JString[]),
         },
         native_method! {
             static fn body_arrived(id: jlong, buffer: jbyte[], count: jint) -> jboolean,
+        },
+        native_method! {
+            static fn buffer_arrived(
+                id: jlong,
+                buffer: java.nio.ByteBuffer,
+                count: jint,
+            ) -> jboolean,
         },
         native_method! {
             static fn ended(id: jlong, error: jint, message: JString),
@@ -30,9 +37,25 @@ static RECEIVERS: Registry<Box<dyn Receive>> = Registry::new();
 
 /// Sends a request. The receiver is called on a Java thread.
 pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    send_with(&request, receiver, Client::Newest)
+}
+
+/// Sends a request as on Android 13 and older, for tests.
+#[doc(hidden)]
+pub fn send_as_before(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    send_with(&request, receiver, Client::Connection)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Client {
+    Newest,
+    Connection,
+}
+
+fn send_with(request: &Request, receiver: Box<dyn Receive>, client: Client) -> RequestHandle {
     let id = RECEIVERS.add(receiver);
-    let sent =
-        HTTP_CLIENT.with(|env, class, activity| call_send(env, class, activity, id, &request));
+    let sent = HTTP_CLIENT
+        .with(|env, class, activity| call_send(env, class, activity, id, request, client));
     if sent.is_none() {
         if let Some(receiver) = RECEIVERS.take(id) {
             receiver.end(Err(Error::Other("the activity is not there".into())));
@@ -63,6 +86,7 @@ fn call_send(
     activity: &JObject,
     id: jlong,
     request: &Request,
+    client: Client,
 ) -> jni::errors::Result<()> {
     let method = env.new_string(request.method.name())?;
     let url = env.new_string(&request.url)?;
@@ -80,7 +104,7 @@ fn call_send(
         jni_str!("send"),
         jni_sig!(
             "(Landroid/content/Context;JLjava/lang/String;Ljava/lang/String;\
-             [Ljava/lang/String;[BI)V"
+             [Ljava/lang/String;[BIZ)V"
         ),
         &[
             JValue::Object(activity),
@@ -90,6 +114,7 @@ fn call_send(
             JValue::Object(&headers),
             JValue::Object(&body),
             JValue::Int(timeout_millis(request)),
+            JValue::Bool(client == Client::Connection),
         ],
     )?;
     Ok(())
@@ -152,6 +177,24 @@ fn body_arrived<'local>(
     let bytes = bytes_of(env, &buffer, count)?;
     let is_full = RECEIVERS.with(id, |receiver| {
         receiver.data(&bytes);
+        receiver.is_full()
+    });
+    Ok(is_full.unwrap_or(true))
+}
+
+fn buffer_arrived<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    buffer: JByteBuffer<'local>,
+    count: jint,
+) -> jni::errors::Result<jboolean> {
+    let address = env.get_direct_buffer_address(&buffer)?;
+    let length = usize::try_from(count).unwrap_or(0);
+    // SAFETY: Java has just filled this many bytes of the buffer, and leaves it alone until we return.
+    let bytes = unsafe { std::slice::from_raw_parts(address, length) };
+    let is_full = RECEIVERS.with(id, |receiver| {
+        receiver.data(bytes);
         receiver.is_full()
     });
     Ok(is_full.unwrap_or(true))

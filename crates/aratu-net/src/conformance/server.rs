@@ -212,6 +212,10 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
             ),
             "/large" => ("200 OK", String::new(), vec![7; LARGE]),
             "/slowly" => ("200 OK", String::new(), Vec::new()),
+            "/both" => {
+                shared.halfway.wait();
+                ("200 OK", String::new(), b"both".to_vec())
+            }
             "/kept" => {
                 let headers = "Cache-Control: public, max-age=600\r\n".into();
                 ("200 OK", headers, count.to_string().into_bytes())

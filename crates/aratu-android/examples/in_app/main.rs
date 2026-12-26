@@ -17,6 +17,8 @@ extern "Rust" fn android_main(app: AndroidApp) {
     let tests = std::thread::spawn(|| {
         let report = |name| println!("  {name}");
         aratu_net::request_cases!(cases_in_order(net::send, report));
+        println!("as before Android 14:");
+        aratu_net::request_cases!(cases_in_order(net::send_as_before, report));
         aratu_net::socket_cases!(cases_in_order(net::websocket::connect, report));
         a_line_without_spaces_may_break_between_its_words();
         words_without_spaces_are_told_apart();

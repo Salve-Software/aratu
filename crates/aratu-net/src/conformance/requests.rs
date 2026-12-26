@@ -201,6 +201,15 @@ pub fn many_requests_run_at_once(send: Sender) {
     }
 }
 
+pub fn requests_for_one_url_do_not_wait_for_each_other(send: Sender) {
+    let server = Server::new();
+    let requests = [0, 1].map(|_| start(send, server.url("/both").into()));
+    for (_handle, received) in &requests {
+        let result = received.recv_timeout(TIMEOUT / 2).expect("a result");
+        assert_eq!(result.expect("a response").body, b"both");
+    }
+}
+
 // The body tells how many requests there were. A system may write its cache after it told the response.
 pub fn a_cacheable_response_is_not_requested_again(send: Sender) {
     let server = Server::new();

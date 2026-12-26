@@ -1,22 +1,40 @@
 package dev.aratu;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
 
+import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Sends HTTP requests for native code, and tells it what arrives. */
 final class HttpClient {
     private static final Map<Long, HttpTask> TASKS = new ConcurrentHashMap<>();
+    // The engine ends an app that may not read the state of the network.
+    private static Boolean hasEngine;
 
     private HttpClient() {}
 
     static void send(Context context, long id, String method, String url, String[] headers,
-            byte[] body, int timeoutMillis) {
+            byte[] body, int timeoutMillis, boolean avoidsEngine) {
+        Context app = context.getApplicationContext();
         HttpRequest request = new HttpRequest(method, url, headers, body, timeoutMillis);
-        HttpTask task = new ConnectionTask(context.getApplicationContext(), id, request);
+        HttpTask task = hasEngine(app) && !avoidsEngine
+                ? new EngineTask(app, id, request)
+                : new ConnectionTask(app, id, request);
         TASKS.put(id, task);
         task.start();
+    }
+
+    private static boolean hasEngine(Context app) {
+        if (hasEngine == null) {
+            hasEngine = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                    && app.checkSelfPermission(Manifest.permission.ACCESS_NETWORK_STATE)
+                            == PackageManager.PERMISSION_GRANTED;
+        }
+        return hasEngine;
     }
 
     static void resume(long id) {
@@ -42,6 +60,8 @@ final class HttpClient {
     static native void headArrived(long id, int status, String url, String[] headers);
 
     static native boolean bodyArrived(long id, byte[] buffer, int count);
+
+    static native boolean bufferArrived(long id, ByteBuffer buffer, int count);
 
     private static native void ended(long id, int error, String message);
 }

@@ -12,9 +12,9 @@ import javax.net.ssl.SSLException;
 final class NetworkErrors {
     static final int NONE = 0;
     private static final int INVALID_URL = 1;
-    private static final int UNREACHABLE = 2;
-    private static final int TIMED_OUT = 3;
-    private static final int UNTRUSTED = 4;
+    static final int UNREACHABLE = 2;
+    static final int TIMED_OUT = 3;
+    static final int UNTRUSTED = 4;
     static final int OTHER = 5;
 
     private NetworkErrors() {}

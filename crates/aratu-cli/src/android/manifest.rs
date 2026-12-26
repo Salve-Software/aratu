@@ -8,11 +8,16 @@ use crate::project::Project;
 const TEMPLATE: &str = include_str!("../../templates/AndroidManifest.xml");
 const LINK_FILTER: &str = include_str!("../../templates/link-filter.xml");
 const INTERNET: &str = "android.permission.INTERNET";
+// The HTTP engine of the system needs both.
+const NETWORK_STATE: &str = "android.permission.ACCESS_NETWORK_STATE";
 
 pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     let mut permissions = project.permissions.clone();
     if is_debuggable {
         permissions.insert(INTERNET.into());
+    }
+    if permissions.contains(INTERNET) {
+        permissions.insert(NETWORK_STATE.into());
     }
     TEMPLATE
         .replace("{elements}", &project.application_elements)
@@ -125,6 +130,14 @@ mod tests {
         let queries = manifest.split("queries>").nth(1).expect("the element");
         assert_eq!(queries.matches("android.intent.action.VIEW").count(), 2);
         assert!(queries.contains("<data android:scheme=\"tel\" />"));
+    }
+
+    #[test]
+    fn an_app_that_uses_the_internet_reads_the_state_of_the_network() {
+        let mut project = project("shopping-list");
+        assert!(!render(&project, false).contains(NETWORK_STATE));
+        project.permissions.insert(INTERNET.into());
+        assert!(render(&project, false).contains(NETWORK_STATE));
     }
 
     #[test]

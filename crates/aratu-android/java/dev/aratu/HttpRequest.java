@@ -29,6 +29,19 @@ final class HttpRequest {
         this.timeoutMillis = timeoutMillis;
     }
 
+    boolean hasHeader(String name) {
+        return hasAnyHeader(Set.of(name.toLowerCase(Locale.ROOT)));
+    }
+
+    private boolean hasAnyHeader(Set<String> names) {
+        for (int at = 0; at + 1 < headers.length; at += 2) {
+            if (names.contains(headers[at].toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String[] without(String[] headers, Set<String> names) {
         List<String> kept = new ArrayList<>();
         for (int at = 0; at + 1 < headers.length; at += 2) {
@@ -60,6 +73,11 @@ final class HttpRequest {
                 && portOf(one) == portOf(other);
     }
 
+    boolean takesCredentialsAway(String location) throws MalformedURLException {
+        URL from = address();
+        return hasAnyHeader(CREDENTIALS) && !haveOneServer(from, new URL(from, location));
+    }
+
     static boolean isRedirect(int status) {
         return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
     }
@@ -72,13 +90,12 @@ final class HttpRequest {
     }
 
     HttpRequest redirected(int status, String location) throws MalformedURLException {
-        URL from = address();
-        URL to = new URL(from, location);
-        String[] kept = haveOneServer(from, to) ? headers : without(headers, CREDENTIALS);
+        String next = new URL(address(), location).toString();
+        String[] kept = takesCredentialsAway(location) ? without(headers, CREDENTIALS) : headers;
         if (becomesGet(status)) {
             kept = without(kept, ABOUT_THE_BODY);
-            return new HttpRequest("GET", to.toString(), kept, new byte[0], timeoutMillis);
+            return new HttpRequest("GET", next, kept, new byte[0], timeoutMillis);
         }
-        return new HttpRequest(method, to.toString(), kept, body, timeoutMillis);
+        return new HttpRequest(method, next, kept, body, timeoutMillis);
     }
 }

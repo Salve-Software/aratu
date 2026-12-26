@@ -45,7 +45,7 @@ final class ConnectionTask implements HttpTask, Runnable {
         this.request = request;
     }
 
-    private static ThreadPoolExecutor newPool(int threads) {
+    static ThreadPoolExecutor newPool(int threads) {
         ThreadPoolExecutor pool = new ThreadPoolExecutor(
                 threads, threads, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
                 work -> new Thread(work, "aratu-http"));

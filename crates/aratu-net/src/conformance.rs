@@ -32,6 +32,7 @@ macro_rules! request_cases {
             a_range_is_requested_without_compression
             a_large_body_arrives_complete
             many_requests_run_at_once
+            requests_for_one_url_do_not_wait_for_each_other
             a_cacheable_response_is_not_requested_again
             cookies_are_not_stored
             a_slow_response_times_out
