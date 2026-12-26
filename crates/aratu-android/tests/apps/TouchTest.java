@@ -44,26 +44,49 @@ public final class TouchTest extends AppTest {
         for (boolean isDirect : new boolean[] {false, true}) {
             this.isDirect = isDirect;
             check(isDirect ? "touches go straight to the views" : "touches are passed on", true);
+            if (isDirect) {
+                testWheelOverPages();
+            }
             testDrags();
         }
     }
 
     private void testWheel() {
         int start = list();
-        turnWheel(-2);
+        turnWheel(heading(), -2);
         expect("a wheel scrolls the list", () -> list() - start, -2 * LINE, -2 * LINE);
-        turnWheel(2);
+        turnWheel(heading(), 2);
         expect("and back", () -> list() - start, 0, 0);
     }
 
-    private void turnWheel(int notches) {
-        Rect heading = boundsOf(waitFor("a heading", () -> findText("A longer page")));
+    private void testWheelOverPages() {
+        int start = list();
+        turnWheel(fittingPage(), -2);
+        expect("over a page that fits too", () -> list() - start, -2 * LINE, -2 * LINE);
+        turnWheel(fittingPage(), 2);
+        expect("and back again", () -> list() - start, 0, 0);
+        int page = page();
+        turnWheel(longPage(), -1);
+        expect("over a longer page it scrolls the page", () -> page() - page, -DRAGGED, -1);
+        turnWheel(longPage(), 1);
+        expect("which goes back", () -> page() - page, 0, 0);
+        expect("and not the list", () -> list() - start, 0, 0);
+    }
+
+    private Point heading() {
+        return centerOf(waitFor("a heading", () -> findText("A longer page")));
+    }
+
+    private void turnWheel(Point over, int notches) {
+        if (isDirect) {
+            connect(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
+        }
         MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
         pointer.id = 0;
         pointer.toolType = MotionEvent.TOOL_TYPE_MOUSE;
         MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
-        at.x = heading.exactCenterX();
-        at.y = heading.exactCenterY();
+        at.x = over.x;
+        at.y = over.y;
         at.setAxisValue(MotionEvent.AXIS_VSCROLL, notches);
         long now = SystemClock.uptimeMillis();
         MotionEvent event = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1,
@@ -72,6 +95,9 @@ public final class TouchTest extends AppTest {
                 InputDevice.SOURCE_MOUSE, 0);
         ui.injectInputEvent(event, true);
         event.recycle();
+        if (isDirect) {
+            connect(0);
+        }
     }
 
     private void testDrags() {

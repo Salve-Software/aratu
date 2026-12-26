@@ -77,14 +77,20 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
 
     @Override
     public boolean onGenericMotion(View view, MotionEvent event) {
-        boolean isWheel = event.getActionMasked() == MotionEvent.ACTION_SCROLL
-                && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER);
-        if (isWheel) {
-            app.wheelTurned(event.getX(), event.getY(),
-                    event.getAxisValue(MotionEvent.AXIS_HSCROLL),
-                    event.getAxisValue(MotionEvent.AXIS_VSCROLL), nanosOf(event));
+        if (isWheel(event)) {
+            turnWheel(app, event, event.getX(), event.getY());
         }
-        return isWheel;
+        return isWheel(event);
+    }
+
+    static boolean isWheel(MotionEvent event) {
+        return event.getActionMasked() == MotionEvent.ACTION_SCROLL
+                && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER);
+    }
+
+    static void turnWheel(Native app, MotionEvent event, float x, float y) {
+        app.wheelTurned(x, y, event.getAxisValue(MotionEvent.AXIS_HSCROLL),
+                event.getAxisValue(MotionEvent.AXIS_VSCROLL), nanosOf(event));
     }
 
     @Override

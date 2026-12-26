@@ -76,17 +76,34 @@ final class NativeViewRoot extends FrameLayout {
         }
         isUndecided = false;
         removeCallbacks(takeFocus);
-        int direction = travel > 0 ? -1 : 1;
-        isForApp = host.isAppDrag(isVertical, travel > 0)
-                && !hasViewAt(this, start.x, start.y, isVertical
-                        ? view -> view.canScrollVertically(direction)
-                        : view -> view.canScrollHorizontally(direction));
+        isForApp = movesApp(start.x, start.y, isVertical, travel > 0);
         if (isForApp) {
             host.returnTouch(MotionEvent.ACTION_DOWN, event.getPointerId(0), event.getDownTime(),
                     startOnScreen.x, startOnScreen.y);
             returnTouch(event);
         }
         return isForApp;
+    }
+
+    private boolean movesApp(float x, float y, boolean isVertical, boolean isForward) {
+        int direction = isForward ? -1 : 1;
+        return host.isAppDrag(isVertical, isForward)
+                && !hasViewAt(this, x, y, isVertical
+                        ? view -> view.canScrollVertically(direction)
+                        : view -> view.canScrollHorizontally(direction));
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        float down = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+        float across = event.getAxisValue(MotionEvent.AXIS_HSCROLL);
+        boolean isForward = down == 0 ? across < 0 : down > 0;
+        if (InputReader.isWheel(event)
+                && movesApp(event.getX(), event.getY(), down != 0, isForward)) {
+            host.returnWheel(event);
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(event);
     }
 
     @Override

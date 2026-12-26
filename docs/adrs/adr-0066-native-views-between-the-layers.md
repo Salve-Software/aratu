@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.2 (2026-12-26: menus, the back key and the first size of views on Android)
+**Version:** 1.3 (2026-12-26: menus, the back key, the wheel and the first size of views on Android)
 
 ---
 
@@ -46,6 +46,7 @@ finger decides once, when the finger has moved some points:
   which begin at 10. A `UIControl` may refuse with `gestureRecognizerShouldBegin:`.
 - A touch that the view does not want, as on a label, is for the element around it.
 - `contain_drags` on an element keeps what starts in it from moving what is around it.
+- The wheel of a mouse over a view on Android goes by the same rule, for each turn.
 
 **The keyboard has one owner.** A field of the app is left (`Input::FocusLost`) when a native view
 takes the keyboard: on iOS when the hidden field of the app is not the first responder anymore, on

@@ -241,6 +241,12 @@ final class NativeViewHost implements SurfaceHolder.Callback {
                 screenY - windowOnScreen[1]);
     }
 
+    void returnWheel(MotionEvent event) {
+        views.container.getLocationOnScreen(windowOnScreen);
+        InputReader.turnWheel(views.app, event, event.getRawX() - windowOnScreen[0],
+                event.getRawY() - windowOnScreen[1]);
+    }
+
     void close() {
         closed = true;
         views.asyncHandler.removeCallbacks(updateLayout);
