@@ -5,7 +5,7 @@ use aratu_scene::Scene;
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{flush, gestures, mounting};
-use crate::{Headless, row, scroll, signal, text};
+use crate::{Headless, column, overlay, row, scroll, signal, text};
 
 #[test]
 fn a_tap_reaches_the_nearest_handler_up_the_tree() {
@@ -103,4 +103,31 @@ fn a_tap_tells_where_it_was_on_the_element() {
     app.tap_at(150.0, 30.0);
     let tap = last.get().expect("a tap");
     assert_eq!((tap.about, tap.size), ([50.0, -40.0], [200.0, 100.0]));
+}
+
+#[test]
+fn the_second_of_two_quick_taps_is_not_for_what_the_first_one_opened() {
+    let taps = signal(Vec::new());
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        let is_open = signal(false);
+        let button = move |name: &'static str| {
+            let tapped = move || {
+                taps.update(|taps| taps.push(name));
+                is_open.set(true);
+            };
+            row().absolute().inset(0.0).on_tap(tapped)
+        };
+        let opened = overlay(is_open, move || button("opened"));
+        column().fill().child(button("first")).child(opened)
+    });
+    app.tap_at(100.0, 100.0);
+    app.tap_at(102.0, 100.0);
+    app.tap_at(100.0, 100.0);
+    assert_eq!(taps.get(), ["first"]);
+    app.tap_at(200.0, 200.0);
+    assert_eq!(taps.get(), ["first", "opened"], "at another place");
+    app.advance(0.5);
+    app.tap_at(200.0, 200.0);
+    app.tap_at(200.0, 200.0);
+    assert_eq!(taps.get().len(), 4, "twice on the same element");
 }

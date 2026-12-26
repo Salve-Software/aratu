@@ -69,6 +69,7 @@ pub(crate) struct PressStreak {
     at: f64,
     place: [f32; 2],
     pub(crate) count: u32,
+    tapped: Option<NodeRef>,
 }
 
 impl Host {
@@ -79,16 +80,18 @@ impl Host {
         touch: bool,
         now: f64,
     ) -> bool {
-        let last = self.pointers.last_presses;
+        let last = self.pointers.last_presses.get();
         let again = last.count > 0
             && now - last.at <= REPEAT_TAP_SECONDS
             && !is_past_slop(last.place, [x, y]);
-        self.pointers.last_presses = PressStreak {
+        let count = if again { last.count + 1 } else { 1 };
+        self.pointers.last_presses.set(PressStreak {
             at: now,
             place: [x, y],
-            count: if again { last.count + 1 } else { 1 },
-        };
-        if self.press_field(scene, [x, y], self.pointers.last_presses.count, touch) {
+            count,
+            tapped: last.tapped.filter(|_| again),
+        });
+        if self.press_field(scene, [x, y], count, touch) {
             return true;
         }
         let tapped = self.node_at(scene, x, y);
@@ -138,6 +141,15 @@ impl Host {
             touch,
             has_waited: false,
         }
+    }
+
+    pub(crate) fn took_first_tap(&self, target: NodeRef, is_again: bool) -> bool {
+        let mut streak = self.pointers.last_presses.get();
+        if !is_again {
+            streak.tapped = Some(target);
+            self.pointers.last_presses.set(streak);
+        }
+        streak.tapped.is_none_or(|first| first == target)
     }
 
     pub(crate) fn center_of(&self, target: NodeRef) -> Option<TapPosition> {

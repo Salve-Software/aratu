@@ -38,6 +38,11 @@ what bubbles is as before. A native view is told in the same way what covers it.
 finger leaves the box and `true` as it comes back, for a lift outside of it taps nothing. A button
 was lit until the finger was up.
 
+**The second of two quick taps is not for what the first one opened** (version 1.1). For 0.4 s, a tap
+at the same place only goes to the element that took the one before. A double tap on "Delete"
+answered the dialog that had come up under the finger, and one on a row pressed what the next screen
+has there. A tap at another place counts at once, so nobody has to wait for a dialog.
+
 **What nobody says costs one check.** An app without `.hit_test` finds the box on top as before. With
 it, a touch goes up the tree once for each box that it goes through, and a frame does nothing.
 

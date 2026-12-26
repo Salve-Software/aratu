@@ -9,6 +9,8 @@ pub(crate) mod targets;
 pub(crate) mod touched;
 pub(crate) mod touches;
 
+use std::cell::Cell;
+
 use aratu_reactive::batch;
 use aratu_scene::Scene;
 use aratu_shell::Pointer;
@@ -98,13 +100,14 @@ pub(crate) struct LiftOutcome {
 pub(super) struct Pointers {
     pub(super) fingers: Vec<Finger>,
     pub(super) pinch: Option<ActivePinch>,
-    pub(super) last_presses: PressStreak,
+    pub(super) last_presses: Cell<PressStreak>,
     pub(super) wheel: Option<WheelRun>,
 }
 
 struct TapOutcome {
     lifted: LiftOutcome,
     aim: PressTargets,
+    is_again: bool,
     panned: Option<(PanTarget, Pan)>,
     shared: Option<SharedDrag>,
     twice: Option<(NodeRef, TapPosition)>,
@@ -118,6 +121,7 @@ impl TapOutcome {
         });
         if let Some(target) = self.aim.tap
             && tappable_at(scene, at[0], at[1]) == Some(target)
+            && read(|host| host.took_first_tap(target, self.is_again))
         {
             tap_at(target, at);
         }
@@ -240,6 +244,11 @@ pub(crate) fn pointer_cancel(now: f64) -> bool {
     springs
 }
 
+// Whoever looks before the next tap does not tap twice.
+pub(crate) fn end_streak() {
+    read(|host| host.pointers.last_presses.take());
+}
+
 pub(crate) fn count_hold_from(pointer: Pointer, heard: f64) {
     with(|host| {
         let mut fingers = host.pointers.fingers.iter_mut();
@@ -338,7 +347,7 @@ impl Host {
             self.hide_handles();
         }
         let field = !touch && self.press_field_at(scene, at, false, now);
-        finger.selects = field && self.pointers.last_presses.count == 1;
+        finger.selects = field && self.pointers.last_presses.get().count == 1;
         if !touch {
             self.fields.selecting = self.fields.focused.filter(|_| finger.selects);
         }
@@ -411,10 +420,14 @@ impl Host {
         if field {
             self.show_handles(before);
         }
-        let again = stays && self.pointers.last_presses.count == 2;
+        let count = if stays {
+            self.pointers.last_presses.get().count
+        } else {
+            1
+        };
         let twice = aim
             .double_tap
-            .filter(|target| again && self.is_there(*target));
+            .filter(|target| count == 2 && self.is_there(*target));
         TapOutcome {
             lifted: LiftOutcome {
                 is_scrolling: ended.is_scrolling,
@@ -423,6 +436,7 @@ impl Host {
             panned: ended.panned,
             shared: ended.shared,
             twice: twice.and_then(|target| Some((target, self.tap_position(target, at)?))),
+            is_again: count > 1,
             aim,
         }
     }

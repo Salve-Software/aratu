@@ -44,6 +44,7 @@ pub struct Headless {
     largest_text: f32,
     raster: Raster,
     finger: [f32; 2],
+    tapped: Option<u64>,
     phone: Phone,
 }
 
@@ -84,6 +85,7 @@ impl Headless {
             largest_text: f32::INFINITY,
             raster: Raster::default(),
             finger: [0.0; 2],
+            tapped: None,
             phone: Phone::default(),
         }
     }
@@ -206,15 +208,21 @@ impl Headless {
     }
 
     fn center_of(&self, label: &str) -> [f32; 2] {
-        let Some(found) = self.find(label) else {
-            panic!("no {label:?} among {:?}", self.read());
-        };
-        self.place_to_touch(label, found.frame)
+        self.place_to_touch(label, self.found(label).frame)
+    }
+
+    fn found(&self, label: &str) -> Access {
+        let found = self.find(label);
+        found.unwrap_or_else(|| panic!("no {label:?} among {:?}", self.read()))
     }
 
     /// Taps the element with this label.
     pub fn tap(&mut self, label: &str) {
-        let [x, y] = self.center_of(label);
+        let Access { id, frame, .. } = self.found(label);
+        let [x, y] = self.place_to_touch(label, frame);
+        if self.tapped.replace(id) != Some(id) {
+            gestures::end_streak();
+        }
         self.tap_at(x, y);
     }
 
@@ -407,7 +415,7 @@ impl Headless {
                 continue;
             }
             if !is_waiting {
-                return;
+                return gestures::end_streak();
             }
             let waited = began.elapsed().as_secs_f64();
             assert!(
