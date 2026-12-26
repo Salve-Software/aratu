@@ -12,7 +12,6 @@ use aratu_shell::{
     chosen_appearance, set_appearance,
 };
 
-use crate::host::keyboard::KeyboardRequest;
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{
     access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, scrolling,
@@ -40,7 +39,6 @@ pub struct Headless {
     background: Rgba,
     raster: Raster,
     finger: [f32; 2],
-    is_keyboard_shown: bool,
 }
 
 impl Headless {
@@ -72,7 +70,6 @@ impl Headless {
             background: Rgba::WHITE,
             raster: Raster::default(),
             finger: [0.0; 2],
-            is_keyboard_shown: false,
         };
         app.flush();
         app
@@ -248,7 +245,9 @@ impl Headless {
     /// Lifts the finger that is down.
     pub fn lift(&mut self) {
         let lifted = gestures::finger_up(&self.scene, TOUCH, self.finger, self.clock);
-        self.is_keyboard_shown |= lifted.focuses_field;
+        if lifted.focuses_field {
+            keyboard::show_keyboard();
+        }
         self.flush();
     }
 
@@ -288,7 +287,7 @@ impl Headless {
 
     /// Returns whether a phone would show its soft keyboard now.
     pub fn is_keyboard_shown(&self) -> bool {
-        self.is_keyboard_shown
+        keyboard::is_wanted()
     }
 
     /// Writes `text` in the focused field as the input method of a phone, which may still change it
@@ -394,11 +393,6 @@ impl Headless {
         task::run_ready();
         environment::set_appearance(chosen_appearance().unwrap_or(self.appearance));
         self.lay_out();
-        if let Some(request) = keyboard::take_request() {
-            self.is_keyboard_shown = request == KeyboardRequest::Show;
-        }
-        let is_editing = || text_input::text_input().is_some_and(|input| !input.read_only);
-        self.is_keyboard_shown = self.is_keyboard_shown && is_editing();
     }
 
     fn lay_out(&mut self) {

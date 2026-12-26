@@ -63,6 +63,14 @@ pub(crate) fn take_request() -> Option<KeyboardRequest> {
     with(|host| host.fields.keyboard_request.take())
 }
 
+// The last request stands where nothing takes them.
+pub(crate) fn is_wanted() -> bool {
+    with(|host| {
+        let is_shown = host.fields.keyboard_request == Some(KeyboardRequest::Show);
+        is_shown && host.editing_field().is_some()
+    })
+}
+
 pub(crate) fn keyboard_reach(pointer: Pointer, to: [f32; 2]) -> Option<f32> {
     with(|host| host.keyboard_reach(pointer, to))
 }
