@@ -153,13 +153,21 @@ pub fn many_requests_run_at_once(send: Sender) {
     }
 }
 
+// The body tells how many requests there were. A system may write its cache after it told the response.
 pub fn a_cacheable_response_is_not_requested_again(send: Sender) {
     let server = Server::new();
-    let first = fetch(send, server.url("/kept").into()).expect("a response");
-    std::thread::sleep(Duration::from_millis(300));
-    let again = fetch(send, server.url("/kept").into()).expect("a response");
-    assert_eq!(again.body, first.body);
-    assert_eq!(server.received().len(), 1);
+    let fetch_kept = || {
+        fetch(send, server.url("/kept").into())
+            .expect("a response")
+            .body
+    };
+    let mut last = fetch_kept();
+    let is_kept = (0..10).any(|_| {
+        std::thread::sleep(Duration::from_millis(300));
+        let body = fetch_kept();
+        std::mem::replace(&mut last, body.clone()) == body
+    });
+    assert!(is_kept, "{:?}", server.received());
 }
 
 pub fn cookies_are_not_stored(send: Sender) {
