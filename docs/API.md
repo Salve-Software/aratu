@@ -642,6 +642,8 @@ itself. There is no text on a canvas: words go beside it, or over it with `absol
 - `.stroke(path: &Path, stroke: Stroke, paint: impl Into<Paint>)`: Draws a line along a path.
 - `.text(text: impl Words, at: [f32; 2], style: impl Into<TextStyle>, paint: impl Into<Paint>)`: Writes a text or a number at a point, in a size such as `12.0` or in a `TextStyle`. It grows with the text size of the user, so take the room for it from `measure_text`, not a number.
 - `.measure_text(text: impl Words, style: impl Into<TextStyle>) -> [f32; 2]`: Returns the width and the height that a text takes in the text size of the user, before it is drawn: the room for it beside a chart, or whether it would touch the label before it.
+- `.image(image: &Image, to: Rect)`: Draws an image into a rectangle, stretched to fill it. It is resized once for each size, which takes a while for a large photo: decode one to about the size that it shows at.
+- `.image_part(image: &Image, part: [u32; 4], to: Rect)`: Draws a part of an image, `[x, y, width, height]` in its pixels, into a rectangle.
 - `.clip(path: &Path, draw: impl FnOnce(&mut Self))`: Shows only inside of a path what `draw` draws.
 - `.fade(opacity: f32, draw: impl FnOnce(&mut Self))`: Fades what `draw` draws as one picture, so that nothing shows through its parts.
 - `struct Sketch`: What was drawn on a canvas.

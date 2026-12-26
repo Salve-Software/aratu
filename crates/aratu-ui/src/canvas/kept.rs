@@ -3,10 +3,11 @@
 use std::fmt;
 
 use aratu_reactive::{Scope, Signal, signal, unowned, untrack};
-use aratu_scene::{Rect, Rgba};
+use aratu_scene::{Image, Rect, Rgba};
 use aratu_text::TextSystem;
 use aratu_vector::{Item, Paint};
 
+use super::images::Images;
 use super::text_style::TextStyle;
 use super::texts::{LayoutScales, Spot, Texts, Written};
 use crate::host::{labels, sketches};
@@ -56,6 +57,7 @@ pub(super) struct Kept {
     view: [i32; 2],
     letters: Letters,
     texts: Texts,
+    images: Images,
 }
 
 pub(super) struct Placed<'a> {
@@ -96,6 +98,7 @@ impl Kept {
             view: [0; 2],
             letters,
             texts: Texts::default(),
+            images: Images::default(),
         };
         kept.begin(size);
         kept
@@ -111,6 +114,7 @@ impl Kept {
             if (scale, scales) != (self.scale, self.scales) {
                 (self.scale, self.scales) = (scale, scales);
                 self.texts.clear();
+                self.images.clear();
             }
         }
         self.view = size.map(|side| (side * self.scale).round() as i32);
@@ -118,6 +122,7 @@ impl Kept {
 
     pub(super) fn end(&mut self) -> Option<Density> {
         self.texts.end();
+        self.images.end();
         let made_for = self.scale;
         self.asked.map(|asked| Density { made_for, asked })
     }
@@ -127,6 +132,10 @@ impl Kept {
         (self.texts)
             .find(wanted, self.scales, &mut self.letters)
             .size
+    }
+
+    pub(super) fn image(&mut self, image: &Image, part: [u32; 4], to: Rect) -> Option<Item> {
+        (self.images).item((image, part), to, (self.scale, self.view))
     }
 
     pub(super) fn letters(

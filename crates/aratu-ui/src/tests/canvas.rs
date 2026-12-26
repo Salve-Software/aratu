@@ -1,3 +1,4 @@
+mod images;
 mod texts;
 
 use std::cell::Cell;

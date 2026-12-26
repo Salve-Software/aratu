@@ -2,13 +2,13 @@
 
 use std::collections::BTreeMap;
 
-use aratu_scene::{Rect, Rgba, Scene};
+use aratu_scene::{Image, Rect, Rgba, Scene};
 use aratu_shell::Pointer;
 
 use super::{Page, Random, flush};
 use crate::canvas::{Canvas, Path, Stroke, canvas};
 use crate::host::gestures;
-use crate::{Element, Gradient, Signal, column, signal, text};
+use crate::{Element, Gradient, Signal, column, images, signal, text};
 
 const FINGER: Pointer = Pointer::Touch(0);
 const ROUNDING: u8 = 1;
@@ -22,7 +22,8 @@ pub(super) fn pad(page: Signal<Page>, ink: Signal<Ink>) -> Element {
         let [width, height] = size.get();
         format!("{width:.1} by {height:.1}")
     };
-    let pad = canvas(move |canvas| ink.with(|ink| draw(canvas, ink)))
+    let photo = images::blank([3, 2], Rgba::new(200, 120, 0, 140));
+    let pad = canvas(move |canvas| ink.with(|ink| draw(canvas, ink, &photo)))
         .height(move || 30.0 + page.get().padding * 3.0)
         .shrink(0.0)
         .measure(size)
@@ -31,7 +32,7 @@ pub(super) fn pad(page: Signal<Page>, ink: Signal<Ink>) -> Element {
     column().shrink(0.0).child(pad).child(told)
 }
 
-fn draw(canvas: &mut Canvas, ink: &[[f32; 2]]) {
+fn draw(canvas: &mut Canvas, ink: &[[f32; 2]], photo: &Image) {
     let [width, height] = canvas.size();
     let level = height * (ink.len() % 7) as f32 / 7.0;
     let fade = Gradient::new([Rgba::rgb(20, 90, 200), Rgba::new(20, 90, 200, 0)]).angle(0.4);
@@ -42,6 +43,7 @@ fn draw(canvas: &mut Canvas, ink: &[[f32; 2]]) {
     if let Some(end) = ink.last() {
         let dot = Path::circle(*end, 5.0);
         canvas.fade(0.5, |canvas| canvas.fill(&dot, Rgba::rgb(200, 0, 60)));
+        canvas.image(photo, Rect::new(end[0] - 30.0, end[1], 13.5, 8.0));
     }
     let [wide, _] = canvas.measure_text(ink.len(), 11.0);
     let green = Rgba::rgb(0, 90, 0);

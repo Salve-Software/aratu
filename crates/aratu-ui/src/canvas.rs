@@ -1,5 +1,6 @@
 //! Elements that the app draws: charts, rings, signatures.
 
+mod images;
 mod kept;
 mod path;
 mod text_style;
@@ -10,7 +11,7 @@ use std::sync::Arc;
 
 use aratu_image::Fit;
 use aratu_reactive::{owner, signal};
-use aratu_scene::{Gradient, Rect, Rgba};
+use aratu_scene::{Gradient, Image, Rect, Rgba};
 use aratu_vector::{
     Affine, Color, ColorStops, Drawing, Group, Item, Shader, Shape, Spread, Stencil, StencilKind,
 };
@@ -92,6 +93,17 @@ impl Canvas {
     pub fn measure_text(&mut self, text: impl Words, style: impl Into<TextStyle>) -> [f32; 2] {
         let style = style.into();
         text.read(|text| self.with_kept(|_, kept| kept.size_of(text, &style)))
+    }
+
+    /// Draws an image into a rectangle, stretched to fill it. It is resized once for each size,
+    /// which takes a while for a large photo: decode one to about the size that it shows at.
+    pub fn image(&mut self, image: &Image, to: Rect) {
+        self.image_part(image, [0, 0, image.width(), image.height()], to);
+    }
+
+    /// Draws a part of an image, `[x, y, width, height]` in its pixels, into a rectangle.
+    pub fn image_part(&mut self, image: &Image, part: [u32; 4], to: Rect) {
+        self.with_kept(|canvas, kept| canvas.items.extend(kept.image(image, part, to)));
     }
 
     /// Shows only inside of a path what `draw` draws.
