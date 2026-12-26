@@ -198,7 +198,7 @@ of the interface, where they can set signals:
 
 ```rust
 async fn import(address: String) -> Result<usize> {
-    let names: Vec<String> = fetch(address).await?.json()?;
+    let names: Vec<String> = fetch(address).await?.ok()?.json()?;
     for name in &names {
         store::add(name);
     }

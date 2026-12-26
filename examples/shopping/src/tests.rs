@@ -72,6 +72,23 @@ fn a_list_is_imported_from_an_address() {
 }
 
 #[test]
+fn an_address_where_there_is_no_list_says_so() {
+    respond_with(|_| {
+        Ok(Response {
+            status: 404,
+            body: b"<h1>Not found</h1>".to_vec(),
+            ..Response::default()
+        })
+    });
+    let mut app = open();
+    app.tap("Settings");
+    app.settle();
+    app.tap("Import");
+    app.settle();
+    assert!(app.find("the server answered with error 404").is_some());
+}
+
+#[test]
 fn the_guide_quotes_this_app() {
     let guide = include_str!("../../../docs/GUIDE.md");
     let sources = [
