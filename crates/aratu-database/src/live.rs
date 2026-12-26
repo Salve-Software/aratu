@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use aratu_ui::{Fixed, Reactive, Signal, effect, listen, on_cleanup, signal};
+use aratu_ui::{Fixed, Headless, Reactive, Signal, effect, listen, on_cleanup, signal};
 use serde::de::DeserializeOwned;
 
 use crate::store::{RowsHasher, Store};
@@ -13,6 +13,7 @@ use crate::{Database, Params};
 
 // About a frame: a list is there the first time it is drawn, unless the database is busy.
 const FIRST_ROWS_TIMEOUT: Duration = Duration::from_millis(12);
+const TIMEOUT_IN_TESTS: Duration = Duration::from_secs(1);
 
 /// Fixed parameters, or a closure that reads signals.
 pub trait LiveParams<Kind> {
@@ -69,9 +70,12 @@ impl<T> FirstRows<T> {
     fn wait(&self) -> Vec<T> {
         let state = lock(&self.state);
         let is_awaited = |state: &mut State<T>| matches!(state, State::Awaited);
-        let waited = self
-            .arrived
-            .wait_timeout_while(state, FIRST_ROWS_TIMEOUT, is_awaited);
+        let timeout = if Headless::is_running() {
+            TIMEOUT_IN_TESTS
+        } else {
+            FIRST_ROWS_TIMEOUT
+        };
+        let waited = (self.arrived).wait_timeout_while(state, timeout, is_awaited);
         let (mut state, _) = waited.unwrap_or_else(PoisonError::into_inner);
         match std::mem::replace(&mut *state, State::Late) {
             State::Arrived(rows) => rows,

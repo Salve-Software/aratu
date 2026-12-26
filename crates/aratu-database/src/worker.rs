@@ -28,7 +28,7 @@ pub(crate) struct Worker {
 }
 
 impl Worker {
-    pub(crate) fn open(path: Option<&Path>, migrations: &[&str]) -> Self {
+    pub(crate) fn open(path: &Path, migrations: &[&str]) -> Self {
         let store = Store::open(path, migrations);
         let store = store.map_err(|error| match error {
             Error::Open(_) => error,

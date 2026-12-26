@@ -3,7 +3,7 @@ use std::fs;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use aratu_ui::{Headless, column, signal, spawn, text};
+use aratu_ui::{Config, Headless, column, signal, spawn, text};
 use serde::Deserialize;
 
 use super::*;
@@ -33,6 +33,32 @@ fn note(id: i64, title: &str, done: Option<bool>) -> Note {
 
 fn app() -> Headless {
     Headless::new(100.0, 100.0, 1.0, || column().child(text("App")))
+}
+
+#[test]
+fn what_an_app_wrote_is_there_when_it_opens_again() {
+    let run = || {
+        aratu_ui::run(Config::default(), || {
+            let database = Database::open("notes.db", NOTES);
+            let notes = database.live::<Note, _>("SELECT * FROM notes", ());
+            let add = move || {
+                let count = notes.with(Vec::len);
+                drop(database.execute(
+                    "INSERT INTO notes (title) VALUES (?1)",
+                    (count.to_string(),),
+                ));
+            };
+            text(move || format!("{} notes", notes.with(Vec::len))).on_tap(add)
+        })
+    };
+    let mut app = Headless::launch(run);
+    app.settle();
+    for count in 0..3 {
+        app.tap(&format!("{count} notes"));
+        app.relaunch(run);
+        app.settle();
+    }
+    assert!(app.find("3 notes").is_some());
 }
 
 fn wait<T: 'static>(app: &mut Headless, pending: Pending<T>) -> Result<T, Error> {
@@ -223,7 +249,7 @@ fn a_burst_of_changes_runs_a_live_query_once_or_little_more() {
 #[test]
 fn migrations_run_once_and_the_file_keeps_the_rows() {
     let path = std::env::temp_dir().join(format!("aratu-{}.db", std::process::id()));
-    let open = |migrations| Store::open(Some(&path), migrations);
+    let open = |migrations| Store::open(&path, migrations);
     let insert = "INSERT INTO notes (title) VALUES (?1)";
     let mut store = open(&NOTES[..1]).expect("a new file");
     store.execute(insert, &("Milk",).into()).expect("a note");
@@ -266,7 +292,7 @@ fn time_the_steps_of_a_list_of_notes() {
     }
 
     let path = std::env::temp_dir().join(format!("aratu-time-{}.db", std::process::id()));
-    let mut store = Store::open(Some(&path), NOTES).expect("a new file");
+    let mut store = Store::open(&path, NOTES).expect("a new file");
     let insert = "INSERT INTO notes (title) VALUES (?1)";
     let start = Instant::now();
     let filled = store.transaction(|notes| {
@@ -291,7 +317,7 @@ fn time_the_steps_of_a_list_of_notes() {
     for count in [100, 1_000, 10_000] {
         let opened = (0..21).map(|_| {
             let start = Instant::now();
-            let mut store = Store::open(Some(&path), NOTES).expect("the file");
+            let mut store = Store::open(&path, NOTES).expect("the file");
             let notes = store.query::<Note>(sql, &(count,).into(), |_| Ok(()));
             assert_eq!(notes.map(|notes| notes.len()), Ok(count as usize));
             start.elapsed()

@@ -17,7 +17,7 @@ use std::task::{Context, Poll};
 use std::thread;
 
 use aratu_system::data_directory;
-use aratu_ui::{Headless, Reply, Signal, reply, work_guard};
+use aratu_ui::{Reply, Signal, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
@@ -37,10 +37,10 @@ impl Database {
     /// Opens the database with this file name in the data directory of the app, or creates it. Each
     /// migration runs once, in order: a new version of the app adds more at the end.
     pub fn open(name: &str, migrations: &'static [&'static str]) -> Self {
-        let path = (!Headless::is_running()).then(|| data_directory().join(name));
+        let path = data_directory().join(name);
         let (jobs, received) = channel();
         let thread = thread::Builder::new().name("aratu-database".into());
-        let work = move || Worker::open(path.as_deref(), migrations).run(&received);
+        let work = move || Worker::open(&path, migrations).run(&received);
         thread.spawn(work).expect("a thread for the database");
         Self { jobs }
     }
