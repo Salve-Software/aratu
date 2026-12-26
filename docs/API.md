@@ -208,6 +208,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `scroll() -> Element`: A column that scrolls vertically.
 - `horizontal_scroll() -> Element`: A row that scrolls horizontally.
 - `list(count: ~usize, row_height: f32, row: impl Fn(Signal<usize>) -> Element) -> Element`: A list of `count` rows of the same height. Only the rows near the visible area are mounted.
+- `list_of<T: Clone + PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, row: impl Fn(Signal<T>) -> Element) -> Element`: A list with a row for each item, of which only those near the visible area are mounted. The key is what an item has for itself, such as its `id`. A row gets a signal of its item, as in `each`.
 - `measured_list(count: ~usize, estimated_height: f32, row: impl Fn(Signal<usize>) -> Element) -> Element`: A list whose rows are measured when they are mounted; until then their height is estimated.
 - `variable_list(heights: ~Vec<f32>, row: impl Fn(Signal<usize>) -> Element) -> Element`: A list with a height for each row. Every height must be positive and finite.
 - `section_list(sections: impl IntoIterator<Item = Section>, row: impl Fn(Memo<SectionRow>) -> Element) -> Element`: A list of sections with headers. See `sticky_headers`.
@@ -235,9 +236,9 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.near_end(within: f32, is_near: Signal<bool>)`: Tells a signal whether the end of the content is in sight, or no farther than `within` points.
 - `.pull(distance: Signal<f32>)`: Tells a signal how far a finger holds the content past its start, in points: less and less for each one that the finger goes, and 0 once it lets go.
 - `.clip()`: Hides what the children have outside of the box of the element, also from touches: past its border and the corners that it rounds. Elements that scroll always do it.
-- `.each<T: PartialEq, K: Hash>(items: impl Fn() -> Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, in their order. The key is what an item has for itself, such as its `id`. The child gets a signal of its item, and stays as long as the key does.
+- `.each<T: PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, in their order. The key is what an item has for itself, such as its `id`. The child gets a signal of its item, and stays as long as the key does.
 - `.each_value<T: Hash>(values: impl Fn() -> Vec<T>, child: impl Fn(T) -> Element)`: Adds one child for each value, in their order. A value is its own key, as a name or an `id` is: another value is another child.
-- `.reorderable(on_move: impl Fn(usize, usize))`: Lets the rows of a list with `keys` be put in another order. One that is held goes with the finger, and `on_move` puts its item at another index, from one to another, when it passes a row.
+- `.reorderable(on_move: impl Fn(usize, usize))`: Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
 - `.reorder_handle()`: Makes an element inside of a row of a `reorderable` list take the row when it is dragged, without a hold.
 - `struct Anchor { row: usize, at: f32 }`: A row that a list keeps in place, and where in the view it is: at the start for 0, at the end for 1.
 - `enum KeyboardDismiss { Never, OnDrag, Interactive }`: What dragging the content of a scroll element does to the soft keyboard.
@@ -788,7 +789,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.gap(points: f32)`: Sets the room between the children, 16 points by default.
 - `.child(child: impl Into<Element>)`
 - `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
-- `.each<T: PartialEq, K: Hash>(items: impl Fn() -> Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, as `Element::each` does.
+- `.each<T: PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, as `Element::each` does.
 - `.filled_by(content: impl Into<Element>)`: Fills the page from edge to edge, in place of children: with a list, which goes on under what covers its end, or with one of several states, of which some scroll by themselves.
 - `.footer(footer: impl Into<Element>)`: Keeps an element at the bottom, under what scrolls and over the keyboard, as a button to save.
 - `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
@@ -884,7 +885,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.execute(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Changes>`: Runs a statement that returns no rows. It runs even if the result is not awaited.
 - `.query<T: DeserializeOwned + Send>(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Vec<T>>`: Returns the rows of a query. A struct takes the columns by name and a tuple by position, and a list or a struct inside of them is read from JSON.
 - `.transaction<T: Send>(statements: impl FnOnce(&mut Transaction<'_>) -> Result<T, Error> + Send) -> Pending<T>`: Runs several statements on the thread of the database. An error undoes all of them.
-- `.live<T: DeserializeOwned + Send, Kind>(sql: &str, params: impl LiveParams) -> Signal<Vec<T>>`: Returns the rows of a query as a signal that follows the changes made through this database, until its scope ends. The parameters can be a closure that reads signals.
+- `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Signal<Vec<T>>`: Returns the rows of a query as a signal that follows the changes made through this database, until its scope ends. The parameters can be a closure that reads signals.
 - `struct Pending`: The result of a statement, for who awaits it.
 - `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
 - `struct Changes { rows: usize, last_inserted_id: i64 }`: What a statement changed.

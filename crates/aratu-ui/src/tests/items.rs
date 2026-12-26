@@ -1,6 +1,8 @@
-//! The items of an `each`, which its children follow, and one of several states.
+//! The items of an `each` or a `list_of`, which its children follow, and one of several states.
 
-use crate::{Element, Headless, Signal, column, effect, on_cleanup, one_of, signal, text};
+use crate::{
+    Element, Headless, Signal, column, effect, list_of, memo, on_cleanup, one_of, signal, text,
+};
 
 type Items = Signal<Vec<(u32, &'static str)>>;
 
@@ -19,7 +21,7 @@ fn shelf(first: Vec<(u32, &'static str)>) -> Shelf {
         on_cleanup(move || gone.update(|gone| gone.push(id)));
         text(move || item.get().1.to_owned())
     };
-    let root = move || column().each(move || items.get(), |(id, _)| *id, book);
+    let root = move || column().each(items, |(id, _)| *id, book);
     Shelf {
         app: Headless::new(300.0, 300.0, 1.0, root),
         items,
@@ -140,4 +142,60 @@ fn what_is_shown_of_several_states_is_as_large_as_its_element() {
         "in the middle of what is left"
     );
     assert_eq!(height(false), [0.0, 20.0]);
+}
+
+#[test]
+fn a_row_of_a_list_stays_with_its_item() {
+    let items = signal((0..200).map(|id| (id, "tide")).collect::<Vec<_>>());
+    let (position, built, gone) = (signal(0.0), signal(0), signal(0));
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        let row = move |item: Signal<(u32, &'static str)>| {
+            let (id, _) = item.get_untracked();
+            built.update(|built| *built += 1);
+            on_cleanup(move || gone.update(|gone| *gone += 1));
+            text(move || format!("{id}: {:?}", item.get())).height(50.0)
+        };
+        list_of(items, |(id, _)| *id, row).fill().position(position)
+    });
+    app.settle();
+    for step in 1..=60 {
+        position.set(f64::from(step) * 70.0);
+        app.settle();
+    }
+    for line in app.read() {
+        let (built_for, shown) = line.split_once(": ").expect("both");
+        assert!(shown.starts_with(&format!("({built_for},")), "{line}");
+    }
+    let mounted = built.get() - gone.get();
+    assert!((6..14).contains(&mounted), "{mounted} of {}", built.get());
+
+    let first = app.read()[0].clone();
+    items.update(|items| items.iter_mut().for_each(|(_, what)| *what = "ebb"));
+    app.settle();
+    assert_eq!(app.read()[0], first.replace("tide", "ebb"));
+}
+
+#[test]
+fn a_list_takes_its_items_from_a_signal_a_memo_or_a_closure() {
+    let names = signal(vec!["Dune", "Emma", "Ulysses"]);
+    let short = move || {
+        let names = names.get().into_iter();
+        names.filter(|name| name.len() < 5).collect::<Vec<_>>()
+    };
+    let key = |name: &&'static str| *name;
+    let builds: [Box<dyn FnOnce() -> Element>; 4] = [
+        Box::new(move || list_of(names, key, text)),
+        Box::new(move || list_of(memo(short), key, text)),
+        Box::new(move || list_of(short, |name| *name, text)),
+        Box::new(move || list_of(vec!["Dune"], key, text)),
+    ];
+    let read = builds.map(|build| {
+        let mut app = Headless::new(300.0, 300.0, 1.0, build);
+        names.set(vec!["Emma", "Ulysses"]);
+        app.settle();
+        let read = app.read().join(" ");
+        names.set(vec!["Dune", "Emma", "Ulysses"]);
+        read
+    });
+    assert_eq!(read, ["Emma Ulysses", "Emma", "Emma", "Dune"]);
 }

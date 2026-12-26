@@ -12,12 +12,12 @@ use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use super::props::{IntoProp, Prop, copied};
 use super::source::Source;
 use super::{Element, flex};
-use crate::Insets;
 use crate::back::WayBack;
 use crate::element_ref::ElementRef;
 use crate::headless::device::is_iphone;
 use crate::heights::Heights;
 use crate::host::edge_watch::{Edge, EdgeWatch};
+use crate::{Insets, IntoItems};
 
 /// What dragging the content of a scroll element does to the soft keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,6 +129,7 @@ pub(crate) struct RowSpec {
     pub(crate) heights: Prop<Heights>,
     pub(crate) keys: Option<Keys>,
     pub(crate) kinds: Option<Keys>,
+    pub(crate) keep_items: bool,
     pub(crate) build: Rc<dyn Fn(Signal<usize>) -> Element>,
     pub(crate) headers: Option<Rc<[usize]>>,
     pub(crate) sticky: bool,
@@ -266,6 +267,7 @@ pub(crate) fn virtualized<T: 'static>(
             heights,
             keys: None,
             kinds: None,
+            keep_items: false,
             build: Rc::new(row),
             headers: None,
             sticky: false,
@@ -439,13 +441,14 @@ impl Element {
 
     /// Adds one child for each item, in their order. The key is what an item has for itself, such as
     /// its `id`. The child gets a signal of its item, and stays as long as the key does.
-    pub fn each<T: PartialEq + 'static, K: Hash>(
+    pub fn each<T: PartialEq + 'static, K: Hash, Kind>(
         self,
-        items: impl Fn() -> Vec<T> + 'static,
+        items: impl IntoItems<T, Kind>,
         key: impl Fn(&T) -> K + 'static,
         child: impl Fn(Signal<T>) -> Element + 'static,
     ) -> Self {
         let child = Rc::new(child);
+        let items = items.into_item_reader();
         let shown: Rc<RefCell<ShownItems<T>>> = Rc::default();
         let last = Rc::clone(&shown);
         let items = move || {

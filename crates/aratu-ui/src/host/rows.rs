@@ -30,6 +30,7 @@ pub(super) struct Rows {
     pub(super) keys: Option<Keys>,
     pub(super) kinds: Option<Keys>,
     pub(super) known_kinds: KnownKinds,
+    keep_items: bool,
     pub(super) changed: Option<ListChange>,
     pub(super) settled: bool,
     pub(super) gap: f32,
@@ -100,6 +101,14 @@ impl Rows {
         in_order
     }
 
+    fn take_out(&mut self, slots: &mut Vec<usize>) -> impl Iterator<Item = (usize, Scope)> {
+        let from_the_last = slots.drain(..).rev();
+        from_the_last.map(|slot| {
+            let row = self.mounted.swap_remove(slot);
+            (row.node, row.scope)
+        })
+    }
+
     // Those that show a row that is of another kind by now, and that no other row took.
     fn take_strays(&mut self, near: Range<usize>) -> Vec<(usize, Scope)> {
         if self.kinds.is_none() {
@@ -156,6 +165,7 @@ impl Host {
             keys: spec.keys,
             kinds: spec.kinds,
             known_kinds: KnownKinds::default(),
+            keep_items: spec.keep_items,
             changed: None,
             settled: false,
             gap,
@@ -197,6 +207,7 @@ impl Host {
         self.bind_anchor(pane, spec.anchor, bindings);
         if let Some(rows) = &mut self.panes[pane].rows {
             (rows.keys, rows.kinds, rows.build) = (spec.keys, spec.kinds, spec.build);
+            rows.keep_items = spec.keep_items;
             rows.headers = spec.headers.filter(|_| spec.sticky);
             rows.pinned_for = None;
         }
@@ -429,6 +440,9 @@ impl Host {
                 } else {
                     scratch.free.push(slot);
                 }
+            }
+            if rows.keep_items {
+                strays.extend(rows.take_out(&mut scratch.free));
             }
             let measured = matches!(rows.heights, Heights::Measured(_));
             for shows in (first..last).filter(|shows| !scratch.covered[shows - first]) {

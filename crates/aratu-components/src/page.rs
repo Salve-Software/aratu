@@ -3,7 +3,8 @@
 use std::hash::Hash;
 
 use aratu_ui::{
-    Element, Icon, Ignorable, Insets, IntoText, KeyboardDismiss, Signal, column, safe_area, scroll,
+    Element, Icon, Ignorable, Insets, IntoItems, IntoText, KeyboardDismiss, Signal, column,
+    safe_area, scroll,
 };
 
 use crate::navigation::{NavBar, nav_bar};
@@ -79,9 +80,9 @@ impl Page {
     }
 
     /// Adds one child for each item, as `Element::each` does.
-    pub fn each<T: PartialEq + 'static, K: Hash>(
+    pub fn each<T: PartialEq + 'static, K: Hash, Kind>(
         mut self,
-        items: impl Fn() -> Vec<T> + 'static,
+        items: impl IntoItems<T, Kind>,
         key: impl Fn(&T) -> K + 'static,
         child: impl Fn(Signal<T>) -> Element + 'static,
     ) -> Self {

@@ -55,8 +55,8 @@ struct Reorder {
 }
 
 impl Element {
-    /// Lets the rows of a list with `keys` be put in another order. One that is held goes with the
-    /// finger, and `on_move` puts its item at another index, from one to another, when it passes a row.
+    /// Lets the rows of a `list_of`, or of a list with `keys`, be held and put in another order. As one
+    /// passes another, `on_move` moves its item: `move |from, to| boats.move_item(from, to)`.
     pub fn reorderable<R: Ignorable>(self, on_move: impl Fn(usize, usize) -> R + 'static) -> Self {
         let on_move = move |from, to| {
             on_move(from, to);
