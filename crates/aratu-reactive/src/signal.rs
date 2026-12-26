@@ -101,14 +101,26 @@ impl<T: 'static> Signal<T> {
     /// Changes the value in place and always notifies observers.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn update(self, f: impl FnOnce(&mut T)) {
+        self.maybe_update(|value| {
+            f(value);
+            true
+        });
+    }
+
+    /// Changes the value in place, and notifies observers if `f` returns true.
+    #[cfg_attr(debug_assertions, track_caller)]
+    pub fn maybe_update(self, f: impl FnOnce(&mut T) -> bool) {
         let Some(mut value) = typed_taken::<T>(self.id) else {
             return;
         };
         let Some(slot) = Rc::get_mut(&mut value) else {
             panic!("a signal was changed inside of its own `with`");
         };
-        f(slot);
-        runtime::write(self.id, value);
+        if f(slot) {
+            runtime::write(self.id, value);
+        } else {
+            runtime::put(self.id, value);
+        }
     }
 
     /// Returns whether what made the signal is still there. If not, it cannot be read.

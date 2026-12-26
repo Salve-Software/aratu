@@ -55,6 +55,27 @@ fn setting_the_same_value_notifies_nobody() {
 }
 
 #[test]
+fn an_update_that_may_change_nothing_says_whether_it_did() {
+    let names = signal(vec!["Ana"]);
+    let (runs, bump) = counter();
+    effect(move || {
+        names.with(Vec::len);
+        bump();
+    });
+    let add = |name| {
+        names.maybe_update(|names| {
+            let is_new = !names.contains(&name);
+            names.extend(is_new.then_some(name));
+            is_new
+        });
+    };
+    add("Ana");
+    assert_eq!(runs.get(), 1);
+    add("Rui");
+    assert_eq!((runs.get(), names.get()), (2, vec!["Ana", "Rui"]));
+}
+
+#[test]
 fn a_memo_is_computed_lazily_and_cached() {
     let a = signal(2);
     let (computes, bump) = counter();
