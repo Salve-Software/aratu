@@ -7,6 +7,7 @@ use aratu_reactive::{context, on_cleanup, untrack};
 use aratu_shell::BackPreview;
 
 use crate::IntoProp;
+use crate::host::rest;
 
 pub(crate) struct Visibility(pub(crate) Box<dyn Fn() -> bool>);
 
@@ -53,6 +54,7 @@ fn add_handler(
         });
         *next
     });
+    rest::note_change();
     on_cleanup(move || HANDLERS.with_borrow_mut(|(_, ways)| ways.retain(|way| way.id != id)));
 }
 

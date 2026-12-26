@@ -8,8 +8,8 @@ use aratu_text::FontFamily;
 
 use crate::host::keyboard::KeyboardRequest;
 use crate::host::{
-    access, baking, environment, flush, gestures, keyboard, look_ahead, native_views, pictures,
-    pinches, scrolling, text_input, wishes,
+    access, baking, environment, flush, gestures, keyboard, look_ahead, native_views, pinches,
+    rest, scrolling, text_input, wishes,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
 use crate::{animation, back, clock, link, saved, task, timer};
@@ -74,11 +74,11 @@ impl<F> ScreenApp<F> {
         (self.caret, self.menu) = (None, None);
     }
 
-    fn update_shell(&mut self, cx: &mut Cx) {
+    fn end_call(&mut self, cx: &mut Cx) {
         if cx.scene.is_dirty() {
             cx.access_changed();
         }
-        let wishes = wishes::wishes();
+        let wishes = wishes::end_call();
         let field = (wishes.caret, wishes.menu, wishes.fields_revision);
         if field != (self.caret, self.menu, self.revision) {
             (self.caret, self.menu, self.revision) = field;
@@ -131,7 +131,7 @@ fn pass_requests(cx: &mut Cx) {
 
 impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     fn start(&mut self, cx: &mut Cx) {
-        pictures::set_waker(cx.waker());
+        rest::set_waker(cx.waker());
         task::set_waker(cx.waker());
         environment::set_font(self.font);
         set_environment(&cx.view);
@@ -143,7 +143,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
-        baking::update_signals(clock::now());
+        begin_call();
         let now = self.seconds_at(cx.input_time());
         let moves = matches!(
             input,
@@ -205,16 +205,16 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             Input::Resize => {}
         }
         self.flush(cx);
-        self.update_shell(cx);
+        self.end_call(cx);
     }
 
     fn traced(&mut self, cx: &mut Cx, pointer: Pointer, points: &[TracePoint]) {
-        baking::update_signals(clock::now());
+        begin_call();
         let points = points.iter();
         let points = points.map(|point| (point.at, self.seconds_at(point.time)));
         gestures::finger_traced(pointer, points);
         self.flush(cx);
-        self.update_shell(cx);
+        self.end_call(cx);
     }
 
     fn access(&mut self) -> Vec<Access> {
@@ -254,15 +254,15 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     }
 
     fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
-        baking::update_signals(clock::now());
+        begin_call();
         baking::unbake();
         access::perform(id, action);
         self.flush(cx);
-        self.update_shell(cx);
+        self.end_call(cx);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
-        baking::update_signals(clock::now());
+        begin_call();
         let fired = gestures::fire_long_presses(self.started.elapsed().as_secs_f64());
         if fired && cfg!(target_os = "android") {
             aratu_shell::haptic(Haptic::Heavy);
@@ -277,9 +277,14 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         if !animating {
             aratu_shell::trace::in_span(c"bake", || baking::bake(cx.scene));
         }
-        self.update_shell(cx);
+        self.end_call(cx);
         animating
     }
+}
+
+fn begin_call() {
+    rest::begin_call();
+    baking::update_signals(clock::now());
 }
 
 fn set_environment(view: &View) {

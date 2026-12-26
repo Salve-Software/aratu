@@ -10,7 +10,7 @@ use aratu_scene::{Image, ImageStyle, Layer, Rect, Rgba, Scene};
 use aratu_shell::Waker;
 
 use crate::host::wishes::wishes;
-use crate::host::{environment, flush, pictures};
+use crate::host::{environment, flush, rest};
 use crate::{Element, Fit, Headless, ImageSource, column, image, row, scroll, show, signal};
 
 fn solid(width: u32, height: u32) -> Image {
@@ -305,7 +305,7 @@ fn a_photo_from_a_file_is_read_by_the_system_where_there_is_one() {
 fn an_image_that_is_decoded_wakes_the_app_that_was_started() {
     let woken = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&woken);
-    pictures::set_waker(Waker::new(move || flag.store(true, Ordering::SeqCst)));
+    rest::set_waker(Waker::new(move || flag.store(true, Ordering::SeqCst)));
     let mut scene = Scene::new();
     let root = column().fill().child(image(png(64, 64)).size(16.0, 16.0));
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);

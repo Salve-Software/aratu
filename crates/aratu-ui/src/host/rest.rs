@@ -1,8 +1,11 @@
-//! When a flush has nothing to do: nothing used the host since the last one, and nothing is due.
+//! When a flush has nothing to do: nothing used the host since the last one, and nothing is due. What
+//! uses it between the calls of the shell, as an event of a native view does, wakes the app.
 
 use std::time::Instant;
 
-use super::{Host, read};
+use aratu_shell::Waker;
+
+use super::{Host, keeping_rest, read, with};
 use crate::clock;
 
 #[derive(Default)]
@@ -11,6 +14,7 @@ pub(super) struct Rest {
     pub(super) has_work: bool,
     pub(super) until: Option<Instant>,
     is_calm: bool,
+    pub(super) is_between_calls: bool,
 }
 
 impl Rest {
@@ -21,6 +25,17 @@ impl Rest {
 }
 
 impl Host {
+    #[cold]
+    #[inline(never)]
+    pub(super) fn end_rest(&mut self) {
+        self.rest.holds = false;
+        if self.rest.is_between_calls
+            && let Some(waker) = &self.waker
+        {
+            waker.wake();
+        }
+    }
+
     pub(super) fn rests(&self, view: (f32, f32, f32)) -> bool {
         let is_early = |until| clock::now() < until;
         let holds = self.rest.holds && self.rest.is_calm && self.view == view;
@@ -40,6 +55,7 @@ impl Host {
             has_work,
             until: dues.into_iter().flatten().min(),
             is_calm: !has_work && !self.is_moving(),
+            ..self.rest
         };
     }
 
@@ -62,4 +78,16 @@ impl Host {
 
 pub(crate) fn has_work_left() -> bool {
     read(|host| host.rest.has_work)
+}
+
+pub(crate) fn begin_call() {
+    keeping_rest(|host| host.rest.is_between_calls = false);
+}
+
+pub(crate) fn set_waker(waker: Waker) {
+    with(|host| host.waker = Some(waker));
+}
+
+pub(crate) fn note_change() {
+    with(|_| ());
 }

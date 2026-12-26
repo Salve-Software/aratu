@@ -391,7 +391,7 @@ impl Host {
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let source = shown.source.clone();
         let (mut asked, mut part) = (None, None);
-        let waker = self.pictures.waker.clone();
+        let waker = self.waker.clone();
         let decoded = &mut self.pictures.decoded;
         let mut ask = |source: Source| decoded.request(key, source, waker.as_ref());
         let is_quick = is_quick(&source);

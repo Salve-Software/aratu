@@ -3,7 +3,7 @@
 use aratu_reactive::Signal;
 
 use super::{Motion, RUNNING, Running, WhenOver, start};
-use crate::host::baking;
+use crate::host::{baking, rest};
 use crate::{Pace, clock};
 
 /// An animation that `animate_by` began. It goes on when nobody holds this, which does nothing once
@@ -94,6 +94,7 @@ impl Animation {
                 change(running);
             }
         });
+        rest::note_change();
     }
 
     fn take(self) -> Option<Running> {

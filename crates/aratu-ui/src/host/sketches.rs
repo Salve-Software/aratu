@@ -119,7 +119,7 @@ impl Host {
 
     fn image_of(&self, painted: &Painted) -> Option<Image> {
         let ([width, height], pixels) = (painted.size(), painted.bytes());
-        if self.pictures.waker.is_some() {
+        if self.waker.is_some() {
             aratu_shell::share_pixels(width, height, pixels)
         } else {
             Image::new(width, height, pixels)

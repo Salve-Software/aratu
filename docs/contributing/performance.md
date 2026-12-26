@@ -48,6 +48,8 @@ device, OS, build, date and command, and lives in `docs/benchmarks/`.
   layout do. LLVM then takes it that any call may change what `self` holds, in all of them. One
   `unwrap_or_else(|| self.measure())`, in a function that did not even run, made a layout 9% slower.
   `cargo rustc -p <crate> --release -- --emit=llvm-ir` tells it: `self` has to be `readonly` there.
+- **What only looks at the host reads it.** In `aratu-ui`, `with` ends the rest of the host, and the
+  next flush goes through everything; `read` does not (ADR-0116).
 - **One draw call per layer.** GPU state changes between layers, never between quads.
 - **Shaders ready before the first frame.** A pipeline is never created during a frame.
 - **Moving many at once is a uniform.** Scroll, pan and group transforms change the layer offset,

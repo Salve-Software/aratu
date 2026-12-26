@@ -82,6 +82,7 @@ pub(crate) mod wishes;
 use std::cell::RefCell;
 
 use access::AccessibilityState;
+use aratu_shell::Waker;
 use baking::Motions;
 use boxes::Boxes;
 use drafts::Drafts;
@@ -129,6 +130,7 @@ pub(crate) struct Host {
     pending: PendingWork,
     view: (f32, f32, f32),
     rest: Rest,
+    waker: Option<Waker>,
 }
 
 thread_local! {
@@ -137,7 +139,9 @@ thread_local! {
 
 fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {
     HOST.with_borrow_mut(|host| {
-        host.rest.holds = false;
+        if host.rest.holds {
+            host.end_rest();
+        }
         f(host)
     })
 }

@@ -515,7 +515,7 @@ pub(crate) fn clear(scene: &mut Scene) {
 pub(crate) fn reset() {
     with(|host| {
         let old = host.take_all_but_drafts();
-        host.pictures.waker = old.pictures.waker;
+        host.waker = old.waker;
         if let Some(text) = &mut host.labels.system {
             text.leave_scene();
         }

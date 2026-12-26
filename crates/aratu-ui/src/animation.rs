@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::{Signal, batch};
 
-use crate::host::baking;
 use crate::host::layout_animation::SpringStart;
+use crate::host::{baking, rest};
 use crate::spring::{Response, Responses};
 use crate::{Curve, Pace, Spring, clock};
 use control::{Animation, End, animate_by};
@@ -297,6 +297,7 @@ fn start(signal: Signal<f32>, to: f32, motion: impl FnOnce(f64) -> Motion) -> An
     let running = Running::new(signal, to, motion(velocity), velocity);
     let animation = Animation(running.number);
     RUNNING.with_borrow_mut(|all| all.push(running));
+    rest::note_change();
     if let Some(before) = before {
         before.end(End::Interrupted);
     }

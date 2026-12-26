@@ -5,7 +5,7 @@ use std::time::Instant;
 use aratu_shell::NativeView;
 
 use super::keyboard::KeyboardRequest;
-use super::{Host, keeping_rest, read};
+use super::{Host, keeping_rest};
 use crate::clock;
 
 pub(crate) struct Wishes {
@@ -48,8 +48,17 @@ impl Host {
     }
 }
 
+// From here on, what uses the host wakes the app.
+pub(crate) fn end_call() -> Wishes {
+    keeping_rest(|host| {
+        host.rest.is_between_calls = true;
+        host.wishes(clock::now())
+    })
+}
+
+#[cfg(test)]
 pub(crate) fn wishes() -> Wishes {
-    read(|host| host.wishes(clock::now()))
+    super::read(|host| host.wishes(clock::now()))
 }
 
 pub(crate) fn take_requests() -> Requests {

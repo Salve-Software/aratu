@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use aratu_reactive::on_cleanup;
 
 use crate::clock;
+use crate::host::rest;
 
 struct ScheduledCall {
     id: u64,
@@ -49,12 +50,14 @@ pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
 
 pub(crate) fn at(at: Instant, run: impl FnOnce() + 'static) -> Timer {
     let run = Box::new(run);
-    WAITING.with_borrow_mut(|(last, waiting)| {
+    let timer = WAITING.with_borrow_mut(|(last, waiting)| {
         *last += 1;
         let place = waiting.partition_point(|timer| timer.at <= at);
         waiting.insert(place, ScheduledCall { id: *last, at, run });
         Timer(*last)
-    })
+    });
+    rest::note_change();
+    timer
 }
 
 pub(crate) fn next() -> Option<Instant> {

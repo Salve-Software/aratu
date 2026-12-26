@@ -12,16 +12,15 @@ use aratu_reactive::untrack;
 use aratu_scene::{
     GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Radii, Rect, Rgba, Scene,
 };
-use aratu_shell::Waker;
 use aratu_vector::Rasterizer;
 
+use super::Host;
 use super::bindings::{Binding, ColorOf, first_color};
 use super::culling::CulledItem;
 use super::fields::field::FieldColors;
 use super::flush::snap_from;
 use super::places::Places;
 use super::sketches::{LastSketch, part_of, radii_in};
-use super::{Host, with};
 use crate::element::media::{ImageSource, ImageSpec};
 use crate::element::props::Prop;
 use decoded::{DecodedImages, ImageKey, Texels};
@@ -131,7 +130,6 @@ pub(super) struct Pictures {
     decoded: DecodedImages,
     pub(super) rasterizer: Rasterizer,
     pub(super) last_sketch: Option<LastSketch>,
-    pub(super) waker: Option<Waker>,
 }
 
 impl Pictures {
@@ -474,8 +472,4 @@ impl Host {
         self.pictures.free.push(index);
         self.leave_layer(scene, shown.layer);
     }
-}
-
-pub(crate) fn set_waker(waker: Waker) {
-    with(|host| host.pictures.waker = Some(waker));
 }
