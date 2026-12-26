@@ -27,6 +27,16 @@ pub(crate) fn set_handle_style(manner: HandleStyle) {
     with(|host| host.fields.handles.style = manner);
 }
 
+pub(crate) fn weigh_letters_as_android() {
+    let mut platform = aratu_shell::text_platform();
+    platform.letter_gamma = Some(1.4);
+    with(|host| {
+        host.text();
+        let text = host.labels.system.take().expect("it was asked for");
+        host.labels.system = Some(text.with_platform(platform));
+    });
+}
+
 pub(crate) fn set_reads_ahead(on: bool) {
     access::READS_AHEAD.set(on);
 }

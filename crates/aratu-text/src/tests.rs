@@ -13,6 +13,7 @@ mod rows;
 mod spans;
 mod style;
 mod timings;
+mod tones;
 mod ways;
 mod whole_pixels;
 mod wrap;

@@ -86,6 +86,9 @@ pub struct Platform {
     /// Whether a row is a number of whole pixels with room for all the fonts that a text uses. If
     /// not, it is as tall as the font that the text asks for.
     pub has_whole_pixel_rows: bool,
+    /// The gamma in which the color of letters mixes with what is under them. It makes the edges of
+    /// dark letters lighter, and those of light ones heavier.
+    pub letter_gamma: Option<f32>,
 }
 
 /// Converts offsets in UTF-16, given in order, into offsets in bytes.

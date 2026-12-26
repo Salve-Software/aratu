@@ -4,7 +4,7 @@ mod timings;
 use aratu_scene::{Rect, Scene};
 
 use super::marks::shown;
-use crate::host::{environment, flush, mounting};
+use crate::host::{environment, flush, mounting, testing};
 use crate::{Headless, Rgba, TextAlign, column, row, scroll, signal, text};
 
 fn changed_glyph_rects(scene: &mut Scene) -> Vec<Rect> {
@@ -384,6 +384,34 @@ fn a_reactive_text_color_repaints_the_glyphs_without_layout() {
     let mut moved = 0;
     glyphs.flush_rects(|_, rects| moved += rects.len());
     assert_eq!(moved, 0);
+}
+
+#[test]
+fn a_text_that_turns_light_gets_the_letters_of_light_texts() {
+    testing::weigh_letters_as_android();
+    let color = signal(Rgba::BLACK);
+    let mut app = Headless::new(200.0, 100.0, 2.0, move || {
+        let lines = [text("Hi").color(color), text("Hi").color(Rgba::WHITE)];
+        column().children(lines)
+    });
+    let mut letters = || {
+        app.settle();
+        let styles = app.scene().layers()[0].glyphs.styles();
+        styles
+            .iter()
+            .map(|style| (style.atlas, style.color))
+            .collect::<Vec<_>>()
+    };
+
+    let dark = letters();
+    color.set(Rgba::rgb(20, 20, 20));
+    let as_dark = letters();
+    color.set(Rgba::WHITE);
+    let light = letters();
+
+    assert_eq!(as_dark[0].0, dark[0].0);
+    assert_ne!(dark[..2], dark[2..]);
+    assert_eq!((&light[..2], &light[2..]), (&dark[2..], &dark[2..]));
 }
 
 #[test]

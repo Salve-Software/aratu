@@ -331,16 +331,18 @@ impl Host {
     }
 
     pub(super) fn set_text_color(&mut self, node: usize, color: Rgba) {
-        let Some(label) = self.labels.of_node.get(node) else {
+        let label = self.labels.of_node.get(node);
+        let (Some(label), Some(text)) = (label, &self.labels.system) else {
             return;
         };
         let mounted = self.labels.all[label].as_mut().expect("mounted label");
-        if mounted.paragraph.color() != color {
-            mounted.paragraph.set_color(color);
-            if mounted.paragraph.has_spans() {
-                mounted.shown_for = None;
-                return self.pending.unculled.push(CulledItem::Text(label));
-            }
+        if mounted.paragraph.color() == color {
+            return;
+        }
+        if text.recolor(&mut mounted.paragraph, color) {
+            mounted.shown_for = None;
+            self.pending.unculled.push(CulledItem::Text(label));
+        } else {
             self.labels.recolored.push(label);
         }
     }

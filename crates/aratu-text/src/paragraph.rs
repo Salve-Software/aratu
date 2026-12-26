@@ -165,11 +165,6 @@ impl Paragraph {
         self.content.style.color
     }
 
-    /// Sets the color of the glyphs emitted from now on.
-    pub fn set_color(&mut self, color: Rgba) {
-        self.content.style.color = color;
-    }
-
     /// Returns the width of the widest word, the least that breaks no word.
     pub fn min_width(&self) -> f32 {
         self.lines.widest_word()

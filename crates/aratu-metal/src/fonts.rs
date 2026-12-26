@@ -49,6 +49,7 @@ pub const PLATFORM: Platform = Platform {
     line_breaks: Some(line_breaks),
     word_breaks: Some(word_breaks),
     has_whole_pixel_rows: false,
+    letter_gamma: None,
 };
 
 #[link(name = "CoreText", kind = "framework")]

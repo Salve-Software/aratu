@@ -9,6 +9,7 @@ use aratu_vector::{Affine, Mask, Rasterizer};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::fonts::{ColorFormat, FontInstance, Fonts};
+use crate::tones::{Tone, Tones};
 use crate::words::Glyph;
 use crate::{Ink, PictureDecoder, bitmap, color};
 
@@ -45,7 +46,7 @@ pub(crate) struct GlyphKey {
     font: u16,
     glyph: u16,
     size: u32,
-    subpixel: u8,
+    quarter_and_tone: u8,
 }
 
 impl GlyphKey {
@@ -55,9 +56,17 @@ impl GlyphKey {
             font: glyph.font,
             glyph: glyph.id,
             size: size.to_bits(),
-            subpixel: subpixel.rem_euclid(4) as u8,
+            quarter_and_tone: subpixel.rem_euclid(4) as u8,
         };
         (key, subpixel.div_euclid(4))
+    }
+
+    pub(crate) fn in_tone(self, tone: Tone) -> Self {
+        let quarter_and_tone = self.quarter_and_tone | tone.0 << 2;
+        Self {
+            quarter_and_tone,
+            ..self
+        }
     }
 
     pub(crate) fn is_blank(self) -> bool {
@@ -67,6 +76,21 @@ impl GlyphKey {
     fn size(self) -> f32 {
         f32::from_bits(self.size)
     }
+
+    fn subpixel(self) -> f32 {
+        f32::from(self.quarter_and_tone & 3) / 4.0
+    }
+
+    fn tone(self) -> Tone {
+        Tone(self.quarter_and_tone >> 2)
+    }
+
+    fn plain(self) -> Self {
+        Self {
+            quarter_and_tone: 0,
+            ..self
+        }
+    }
 }
 
 // One write in place of four, for it runs once per glyph drawn.
@@ -74,7 +98,7 @@ impl Hash for GlyphKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
         let glyph = u64::from(self.font) << 16 | u64::from(self.glyph);
         let size = u64::from(self.size) << 32;
-        state.write_u64((glyph | size) ^ u64::from(self.subpixel) << 30);
+        state.write_u64((glyph | size) ^ u64::from(self.quarter_and_tone) << 30);
     }
 }
 
@@ -113,6 +137,7 @@ pub(crate) struct GlyphCache {
     coverage: Vec<u8>,
     known: FxHashMap<GlyphKey, Option<CachedGlyph>>,
     pub decode: Option<PictureDecoder>,
+    pub tones: Option<Tones>,
     color_bytes: usize,
     color_budget: usize,
 }
@@ -124,6 +149,7 @@ impl GlyphCache {
             coverage: Vec::new(),
             known: FxHashMap::default(),
             decode: None,
+            tones: None,
             color_bytes: 0,
             color_budget: COLOR_BUDGET,
         }
@@ -136,6 +162,11 @@ impl GlyphCache {
 
     pub(crate) fn find(&self, key: &GlyphKey) -> Option<&Option<CachedGlyph>> {
         self.known.get(key)
+    }
+
+    pub(crate) fn tone_of(&self, color: Rgba) -> Tone {
+        let tones = self.tones.as_ref();
+        tones.map_or(Tone::default(), |_| Tone::of(color))
     }
 
     #[inline(never)]
@@ -159,10 +190,13 @@ impl GlyphCache {
         } else {
             0.0
         };
-        let across = f32::from(key.subpixel) / 4.0;
-        let map = Affine([1.0, 0.0, lean, -1.0, across, 0.0]);
+        let map = Affine([1.0, 0.0, lean, -1.0, key.subpixel(), 0.0]);
         fonts.draw_glyph(key.font, key.glyph, key.size(), map, &mut self.rasterizer);
-        let cached = store_mask(self.rasterizer.mask(Atlas::LARGEST), &mut scene.atlas)?;
+        let mut mask = self.rasterizer.mask(Atlas::LARGEST);
+        if let (Some(mask), Some(tones)) = (&mut mask, &mut self.tones) {
+            mask.texels = tones.weigh(key.tone(), mask.texels, &mut self.coverage);
+        }
+        let cached = store_mask(mask, &mut scene.atlas)?;
         self.known.insert(key, cached);
         Ok(cached)
     }
@@ -173,15 +207,15 @@ impl GlyphCache {
         key: GlyphKey,
         atlas: &mut Atlas,
     ) -> Result<Option<CachedGlyph>, AtlasFull> {
-        let on_pixel = GlyphKey { subpixel: 0, ..key };
-        let cached = if let Some(known) = self.find(&on_pixel) {
+        let plain = key.plain();
+        let cached = if let Some(known) = self.find(&plain) {
             *known
         } else {
             let of_system = (fonts.platform.draw_symbol, &mut self.coverage);
             let (icons, drawn) = (&fonts.icons, &mut self.rasterizer);
             store_mask(icons.cover(key.glyph, key.size(), drawn, of_system), atlas)?
         };
-        self.known.insert(on_pixel, cached);
+        self.known.insert(plain, cached);
         self.known.insert(key, cached);
         Ok(cached)
     }
@@ -195,7 +229,7 @@ impl GlyphCache {
             font: u16::MAX,
             glyph: thick,
             size: 0,
-            subpixel: 0,
+            quarter_and_tone: 0,
         };
         if let Some(Some(cached)) = self.known.get(&key)
             && let GlyphPixels::Mask(region) = cached.pixels
@@ -224,8 +258,8 @@ impl GlyphCache {
         key: GlyphKey,
         images: &mut Images,
     ) -> Option<CachedGlyph> {
-        let on_pixel = GlyphKey { subpixel: 0, ..key };
-        if let Some(Some(cached)) = self.known.get(&on_pixel)
+        let plain = key.plain();
+        if let Some(Some(cached)) = self.known.get(&plain)
             && let GlyphPixels::Color { .. } = cached.pixels
         {
             return Some(*cached);
@@ -248,7 +282,7 @@ impl GlyphCache {
         if let GlyphPixels::Color { image, .. } = cached.pixels {
             self.color_bytes += images.get(image).map_or(0, Image::byte_len);
         }
-        self.known.insert(on_pixel, Some(cached));
+        self.known.insert(plain, Some(cached));
         Some(cached)
     }
 

@@ -16,6 +16,7 @@ mod style;
 mod system;
 #[cfg(test)]
 mod tests;
+mod tones;
 mod typesetter;
 mod words;
 

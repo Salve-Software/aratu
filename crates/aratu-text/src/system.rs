@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 
 use aratu_fonts::{FontFamily, Platform};
-use aratu_scene::{Image, Rect};
+use aratu_scene::{Image, Rect, Rgba};
 
 use crate::glyph_cache::GlyphCache;
 use crate::icons::Icon;
@@ -11,6 +11,7 @@ use crate::lines::Rows;
 use crate::paragraph::{Change, Paragraph, Position};
 use crate::spans::Span;
 use crate::style::TextStyle;
+use crate::tones::Tones;
 use crate::typesetter::Typesetter;
 
 /// Lays out text. Holds the open fonts, the shaped words and the drawn glyphs.
@@ -46,6 +47,7 @@ impl TextSystem {
     /// Sets the platform that provides fallback fonts and the glyphs Aratu cannot draw.
     pub fn with_platform(mut self, platform: Platform) -> Self {
         self.typesetter.get_mut().fonts.platform = platform;
+        self.glyphs.tones = platform.letter_gamma.map(Tones::new);
         self
     }
 
@@ -119,6 +121,15 @@ impl TextSystem {
         paragraph.content.style = style;
         paragraph.width = None;
         self.lay_out(paragraph);
+    }
+
+    /// Changes the color of a paragraph. Returns whether its glyphs have to be emitted again, as they
+    /// are not those of before in another color.
+    pub fn recolor(&self, paragraph: &mut Paragraph, color: Rgba) -> bool {
+        let before = std::mem::replace(&mut paragraph.content.style.color, color);
+        let has_letters = paragraph.icon().is_none();
+        let has_other_tone = || self.glyphs.tone_of(before) != self.glyphs.tone_of(color);
+        paragraph.has_spans() || has_letters && has_other_tone()
     }
 
     /// Replaces the text of a paragraph. In a long one, only the lines that changed are laid out

@@ -31,6 +31,7 @@ impl Reference {
     fn new() -> Self {
         let ((plans, to_mount), (mounts, seen)) = (channel::<(Plan, bool)>(), channel());
         std::thread::spawn(move || {
+            testing::weigh_letters_as_android();
             for (plan, tells) in to_mount {
                 let mut scene = Scene::new();
                 mount(&mut scene, plan.element(), VIEW.0, VIEW.1, 2.0);
@@ -121,6 +122,7 @@ fn root_of(random: &mut Random) -> Plan {
 
 fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, String> {
     animation::reset();
+    testing::weigh_letters_as_android();
     let (mut plan, mut scene) = (root.clone(), Scene::new());
     let shown = element_ref();
     let element = plan.alone().reference(shown);

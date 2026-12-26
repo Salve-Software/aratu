@@ -10,6 +10,7 @@ use crate::lines::placement::PlacedGlyph;
 use crate::paragraph::Paragraph;
 use crate::spans::{Decoration, span_at};
 use crate::system::TextSystem;
+use crate::tones::Tone;
 use crate::typesetter::Typesetter;
 
 /// How a glyph is drawn: a mask tinted with the color of the text, or an image in its own colors.
@@ -38,15 +39,16 @@ struct Emitter<'a> {
 impl Emitter<'_> {
     #[expect(clippy::inline_always, reason = "it runs once per glyph")]
     #[inline(always)]
-    fn add(&mut self, fonts: &Fonts, placed: PlacedGlyph, color: Rgba) {
+    fn add(&mut self, fonts: &Fonts, placed: PlacedGlyph, (color, tone): (Rgba, Tone)) {
         if placed.key.is_blank() {
             return;
         }
+        let key = placed.key.in_tone(tone);
         let rasterized;
-        let known = match self.glyphs.find(&placed.key) {
+        let known = match self.glyphs.find(&key) {
             Some(known) => known,
             None if self.result.is_err() => return,
-            None => match self.glyphs.rasterize(fonts, placed.key, self.scene) {
+            None => match self.glyphs.rasterize(fonts, key, self.scene) {
                 Ok(raster) => {
                     rasterized = raster;
                     &rasterized
@@ -140,8 +142,9 @@ impl TextSystem {
         let style = paragraph.style();
         let spans = &paragraph.content.spans;
         if spans.is_empty() {
+            let ink = (style.color, emitter.glyphs.tone_of(style.color));
             place_rows(typesetter, paragraph, rows, scale, |fonts, placed| {
-                emitter.add(fonts, placed, style.color);
+                emitter.add(fonts, placed, ink);
             });
             return emitter.result;
         }
@@ -150,7 +153,8 @@ impl TextSystem {
             let span = span_at(spans, placed.byte).copied().unwrap_or_default();
             let color = span.color.unwrap_or(style.color);
             placed.add_decorations(&span, color, &mut bars);
-            emitter.add(fonts, placed, color);
+            let tone = emitter.glyphs.tone_of(color);
+            emitter.add(fonts, placed, (color, tone));
         });
         emitter.result?;
         self.emit_decorations(&bars, paragraph, scale, scene, out)
