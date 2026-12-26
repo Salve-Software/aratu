@@ -74,7 +74,7 @@ impl Host {
     // As many rows again on each side are asked for, so that few frames of a scroll ask.
     fn unknown_kinds(&self) -> Vec<Unknown> {
         let mut unknown = Vec::new();
-        for pane in self.panes.scrollers.iter().copied() {
+        for pane in self.panes.followed.iter().copied() {
             let rows = self.panes[pane].rows.as_ref();
             let Some((rows, kind)) = rows.and_then(|rows| Some((rows, rows.kinds.clone()?))) else {
                 continue;

@@ -1,7 +1,8 @@
 use super::{BLUE, GREEN, RED};
 use crate::host::testing;
 use crate::{
-    Element, Headless, Signal, Stack, column, row, scroll, show, signal, stack, tabs, text,
+    Element, Headless, Signal, Stack, column, horizontal_scroll, row, scroll, show, signal, stack,
+    tabs, text,
 };
 
 const TABS: usize = 6;
@@ -100,4 +101,15 @@ fn a_float_that_grows_goes_over_the_ones_it_covers() {
     is_large.set(true);
     app.settle();
     assert_eq!(color(&app), BLUE);
+}
+
+#[test]
+fn only_what_tells_how_far_it_went_is_followed() {
+    let position = signal(0.0);
+    let app = Headless::new(200.0, 400.0, 1.0, move || {
+        let shelves = (0..10).map(|_| horizontal_scroll().height(20.0).child(row().width(400.0)));
+        scroll().fill().position(position).children(shelves)
+    });
+    assert_eq!(testing::followed_scrollers(), 1);
+    drop(app);
 }

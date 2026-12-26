@@ -195,6 +195,9 @@ impl Host {
             pending[first..].reverse();
             placed += 1;
             self.nodes.frames[node] = frame;
+            if is_new || (frame.w, frame.h) != (before.w, before.h) {
+                self.nodes.note_size(node);
+            }
             self.nodes.touched[node] = Touched::No;
 
             let corner = [frame.x, frame.y].map(|side| (side * scale).round() / scale);

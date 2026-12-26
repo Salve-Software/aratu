@@ -147,7 +147,7 @@ impl Host {
     }
 
     fn indicators(&self) -> impl Iterator<Item = &Indicator> {
-        let panes = self.panes.scrollers.iter();
+        let panes = self.panes.followed.iter();
         let ways = panes.flat_map(|pane| self.panes[*pane].ways());
         ways.filter_map(|way| way.indicator.as_ref())
     }

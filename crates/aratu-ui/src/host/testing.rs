@@ -225,6 +225,10 @@ pub(crate) fn arranged_layers() -> usize {
     ARRANGED.get()
 }
 
+pub(crate) fn followed_scrollers() -> usize {
+    read(|host| host.panes.followed.len())
+}
+
 pub(crate) fn rests() -> bool {
     read(|host| host.rests(host.view))
 }

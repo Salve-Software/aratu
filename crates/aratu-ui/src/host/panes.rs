@@ -71,6 +71,7 @@ pub(super) struct Pane {
     pub(super) keyboard_dismiss: KeyboardDismiss,
     pub(super) stick: Option<StickyRange>,
     pub(super) holds_panes: bool,
+    is_followed: bool,
     is_closed: bool,
 }
 
@@ -208,6 +209,7 @@ impl Pane {
             keyboard_dismiss: KeyboardDismiss::Never,
             stick: None,
             holds_panes: false,
+            is_followed: false,
             is_closed: false,
         }
     }
@@ -243,6 +245,7 @@ pub(super) struct Panes {
     closed: Vec<usize>,
     pub(super) order: Vec<usize>,
     pub(super) scrollers: Vec<usize>,
+    pub(super) followed: Vec<usize>,
     pub(super) measured: Vec<usize>,
     pub(super) marks: PaneMarks,
     pub(super) of_node: Places,
@@ -260,10 +263,18 @@ impl Panes {
         if self.closed.is_empty() {
             return;
         }
-        for listed in [&mut self.order, &mut self.scrollers, &mut self.measured] {
+        let of_scrollers = [&mut self.scrollers, &mut self.followed, &mut self.measured];
+        for listed in of_scrollers.into_iter().chain([&mut self.order]) {
             listed.retain(|pane| !self.all[*pane].is_closed);
         }
         self.free.append(&mut self.closed);
+    }
+
+    // One that has rows or a thumb, or that tells the app how far it went, is looked at in each flush.
+    pub(super) fn follow(&mut self, pane: usize) {
+        if !std::mem::replace(&mut self[pane].is_followed, true) {
+            self.followed.push(pane);
+        }
     }
 
     // Layers are written from the corner of the element they move with, so that moving it writes

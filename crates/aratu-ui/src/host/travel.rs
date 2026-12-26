@@ -48,6 +48,12 @@ impl ScrollSpec {
         !self.only_clips && (axis == self.axis || self.goes_both_ways)
     }
 
+    pub(super) fn is_followed(&self) -> bool {
+        let has_thumb = self.indicator.is_some() || self.indicator_across.is_some();
+        let tells = self.position.is_some() || self.position_across.is_some();
+        has_thumb || tells || self.rows.is_some() || self.pull.is_some() || !self.watches.is_empty()
+    }
+
     pub(super) fn insets_along(&self, axis: Axis) -> [f32; 2] {
         insets_along(axis, self.content_insets.fixed().unwrap_or_default())
     }

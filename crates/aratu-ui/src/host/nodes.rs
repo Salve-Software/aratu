@@ -82,6 +82,7 @@ pub(super) struct Nodes {
     pub(super) freed_count: usize,
     pub(super) sparse_since: Option<Instant>,
     pub(super) measured: FxHashMap<usize, Vec<Signal<[f32; 2]>>>,
+    pub(super) resized: Vec<usize>,
 }
 
 impl Nodes {
@@ -92,6 +93,12 @@ impl Nodes {
         contents: &mut dyn Measure,
     ) {
         self.has_rearranged |= (self.tree).compute(root, [width, height], scale, contents);
+    }
+
+    pub(super) fn note_size(&mut self, node: usize) {
+        if !self.measured.is_empty() && self.measured.contains_key(&node) {
+            self.resized.push(node);
+        }
     }
 }
 
@@ -109,10 +116,18 @@ impl Host {
         last == Some(ROOT) || last == self.overlays.root_node()
     }
 
-    pub(super) fn changed_sizes(&self) -> Vec<(Signal<[f32; 2]>, [f32; 2])> {
-        let sizes = self.nodes.measured.iter().flat_map(|(node, told)| {
-            let Rect { w, h, .. } = self.nodes.frames[*node];
-            told.iter().map(move |told| (*told, [w, h]))
+    pub(super) fn changed_sizes(&mut self) -> Vec<(Signal<[f32; 2]>, [f32; 2])> {
+        let Nodes {
+            measured,
+            resized,
+            frames,
+            ..
+        } = &mut self.nodes;
+        let resized = resized.drain(..);
+        let sizes = resized.filter_map(|node| Some((measured.get(&node)?, frames[node])));
+        let sizes = sizes.flat_map(|(told, Rect { w, h, .. })| {
+            let told = told.iter();
+            told.map(move |told| (*told, [w, h]))
         });
         let is_new = |(told, size): &(Signal<[f32; 2]>, [f32; 2])| {
             told.is_alive() && told.get_untracked() != *size

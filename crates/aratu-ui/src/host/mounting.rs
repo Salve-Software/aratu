@@ -238,6 +238,9 @@ impl Host {
         let (is_locked, read) = locked.split(self.panes[pane].is_locked);
         self.lock_scroll(pane, is_locked);
         bindings.extend(read.map(|read| Binding::Locked(pane, read)));
+        if spec.is_followed() {
+            self.panes.follow(pane);
+        }
         let inside = &mut self.panes[pane];
         inside.way.axis = spec.axis;
         if spec.goes_both_ways {
@@ -396,6 +399,7 @@ impl Host {
         }
         if !handlers.measured.is_empty() {
             self.nodes.measured.insert(node, handlers.measured);
+            self.nodes.resized.push(node);
         }
     }
 

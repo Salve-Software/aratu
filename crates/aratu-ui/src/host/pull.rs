@@ -47,8 +47,8 @@ impl Host {
     }
 
     pub(super) fn changed_pulls(&self) -> Vec<(Signal<f32>, f32)> {
-        let scrollers = self.panes.scrollers.iter();
-        let pulls = scrollers.filter_map(|index| {
+        let followed = self.panes.followed.iter();
+        let pulls = followed.filter_map(|index| {
             let told = self.panes[*index].pull.as_ref()?.told;
             let distance = self.pulled_distance(*index);
             let is_new = told.is_alive() && told.get_untracked() != distance;

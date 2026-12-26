@@ -34,7 +34,7 @@ impl Pane {
 impl Host {
     pub(super) fn edges_near(&self) -> Vec<(Signal<bool>, bool)> {
         let mut told = Vec::new();
-        for &index in &self.panes.scrollers {
+        for &index in &self.panes.followed {
             let pane = &self.panes[index];
             if pane.watches.is_empty() {
                 continue;

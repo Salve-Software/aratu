@@ -96,7 +96,7 @@ impl Host {
 
     fn changed_positions(&mut self) -> SmallVec<[(Signal<f64>, f64); 2]> {
         let mut changed = SmallVec::new();
-        for index in &self.panes.scrollers {
+        for index in &self.panes.followed {
             if self.motions.glides.iter().any(|glide| glide.pane == *index) {
                 continue;
             }

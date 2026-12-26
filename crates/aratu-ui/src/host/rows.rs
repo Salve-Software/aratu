@@ -385,8 +385,8 @@ impl Host {
 
     fn recycle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {
         let mut strays = Vec::new();
-        for at in 0..self.panes.scrollers.len() {
-            let index = self.panes.scrollers[at];
+        for at in 0..self.panes.followed.len() {
+            let index = self.panes.followed[at];
             if let Some(rows) = &mut self.panes[index].rows {
                 rows.settled = true;
             }
