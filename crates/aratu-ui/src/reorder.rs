@@ -12,11 +12,10 @@ use crate::animation::{repeat, spring, spring_then, stop_animation};
 use crate::element::decoration::Shadow;
 use crate::element::lists::overlay;
 use crate::element_ref::{ElementRef, element_ref};
-use crate::host::coordinates::window_frame;
 use crate::host::gestures::pans::{Pan, PanAxis, PanPhase};
 use crate::host::nodes::NodeRef;
 use crate::host::row_places::{
-    color_behind, finish_moving, index_for_row, row_count, row_of, scroll_rows, top_of_row,
+    Ground, finish_moving, ground_of, index_for_row, row_count, row_of, scroll_rows, top_of_row,
 };
 use crate::{Element, Spring, clock, column};
 
@@ -34,8 +33,7 @@ type BuildRow = Rc<dyn Fn(Signal<usize>) -> Element>;
 struct Lifted {
     index: Signal<usize>,
     row: NodeRef,
-    frame: Rect,
-    behind: Rgba,
+    ground: Ground,
 }
 
 struct RowHandle {
@@ -130,25 +128,33 @@ impl Reorder {
             return column();
         };
         self.follow(lifted);
-        let Lifted { frame, behind, .. } = lifted;
-        let (top, rise) = (self.top, self.rise);
-        column()
-            .absolute()
-            .left(frame.x)
-            .top(0.0)
-            .width(frame.w)
-            .height(frame.h)
-            .background(behind)
-            .shadow(move || Shadow {
-                color: Rgba::BLACK.with_opacity(SHADOW_OPACITY * rise.get().clamp(0.0, 1.0)),
-                blur: 18.0,
-                offset: [0.0, 6.0],
-                spread: 0.0,
-            })
-            .offset(move || [0.0, top.get()])
-            .scale(move || 1.0 + (LIFTED_SCALE - 1.0) * rise.get())
-            .accessibility_hidden()
-            .child((self.build)(lifted.index).grow(1.0))
+        let (top, rise, ground) = (self.top, self.rise, lifted.ground);
+        let content = (self.build)(lifted.index).grow(1.0);
+        let row = placed(Rect {
+            y: 0.0,
+            ..ground.row
+        })
+        .offset(move || [0.0, top.get()])
+        .scale(move || 1.0 + (LIFTED_SCALE - 1.0) * rise.get())
+        .accessibility_hidden();
+        if ground.is_whole_row() {
+            return self.raise(row, ground).child(content);
+        }
+        row.child(self.raise(placed(ground.card), ground))
+            .child(column().relative().grow(1.0).child(content))
+    }
+
+    fn raise(&self, element: Element, ground: Ground) -> Element {
+        let rise = self.rise;
+        let shadow = move || Shadow {
+            color: Rgba::BLACK.with_opacity(SHADOW_OPACITY * rise.get().clamp(0.0, 1.0)),
+            blur: 18.0,
+            offset: [0.0, 6.0],
+            spread: 0.0,
+        };
+        let mut raised = element.background(ground.color).shadow(shadow);
+        raised.radii = ground.radii;
+        raised
     }
 
     fn follow(self: &Rc<Self>, lifted: Lifted) {
@@ -189,7 +195,7 @@ impl Reorder {
             held => held,
         };
         match lifted {
-            Some(lifted) if is_moved => self.top.set(lifted.frame.y + pan.by[1]),
+            Some(lifted) if is_moved => self.top.set(lifted.ground.row.y + pan.by[1]),
             Some(lifted) => self.land(lifted, pan.speed[1]),
             None => {}
         }
@@ -197,15 +203,10 @@ impl Reorder {
 
     fn lift(&self, index: Signal<usize>) -> Option<Lifted> {
         let row = row_of(self.list, index)?;
-        let frame = window_frame(row)?;
-        let lifted = Lifted {
-            index,
-            row,
-            frame,
-            behind: color_behind(row),
-        };
+        let ground = ground_of(row)?;
+        let lifted = Lifted { index, row, ground };
         stop_animation(self.top);
-        self.top.set(frame.y);
+        self.top.set(ground.row.y);
         self.is_held.set(true);
         self.lifted.set(Some(lifted));
         spring(self.rise, 1.0, LAND);
@@ -245,7 +246,7 @@ impl Reorder {
         let Some((list, place)) = list.zip(place) else {
             return 0.0;
         };
-        let (top, height) = (self.top.get_untracked(), lifted.frame.h);
+        let (top, height) = (self.top.get_untracked(), lifted.ground.row.h);
         let past_top = list.y + EDGE - top;
         let past_bottom = top + height - (list.y + list.h - EDGE);
         let past = past_bottom.max(0.0) - past_top.max(0.0);
@@ -260,6 +261,10 @@ impl Reorder {
             (past / EDGE).clamp(-1.0, 1.0) * FASTEST_SCROLL
         }
     }
+}
+
+fn placed(Rect { x, y, w, h }: Rect) -> Element {
+    column().absolute().left(x).top(y).width(w).height(h)
 }
 
 struct Ticks {

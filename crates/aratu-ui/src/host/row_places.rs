@@ -1,7 +1,7 @@
 //! Where the rows of a list are in the window, for one that a finger carries over the others.
 
 use aratu_reactive::{Signal, untrack};
-use aratu_scene::Rgba;
+use aratu_scene::{Radii, Rect, Rgba};
 
 use super::environment::window_color;
 use super::nodes::NodeRef;
@@ -41,7 +41,32 @@ impl RowPlaces<'_> {
     }
 }
 
+// What a row stands on: a card that takes most of it, or all of it with the color behind.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Ground {
+    pub(crate) row: Rect,
+    pub(crate) card: Rect,
+    pub(crate) radii: Radii,
+    pub(crate) color: Rgba,
+}
+
+impl Ground {
+    pub(crate) fn is_whole_row(&self) -> bool {
+        self.card == Rect::new(0.0, 0.0, self.row.w, self.row.h)
+    }
+}
+
 impl Host {
+    fn card_in(&self, row: usize) -> Option<usize> {
+        let area = |node: usize| self.nodes.frames[node].w * self.nodes.frames[node].h;
+        let takes_most = |node: &usize| area(*node) > area(row) / 2.0;
+        let mut node = row;
+        while self.boxes.styles[node].fill.0[3] != u8::MAX {
+            node = self.nodes.tree.children(node).find(takes_most)?;
+        }
+        Some(node)
+    }
+
     fn row_places(&self, list: NodeRef) -> Option<RowPlaces<'_>> {
         let frame = self.window_frame(list)?;
         let pane = &self.panes[self.panes.of_node.get(list.node)?];
@@ -66,9 +91,22 @@ pub(crate) fn row_of(list: ElementRef, index: Signal<usize>) -> Option<NodeRef> 
     })
 }
 
-pub(crate) fn color_behind(row: NodeRef) -> Rgba {
-    let painted = read(|host| host.color_behind(Some(row.node)));
-    painted.over(untrack(window_color))
+pub(crate) fn ground_of(row: NodeRef) -> Option<Ground> {
+    let behind = read(|host| host.color_behind(Some(row.node)));
+    let behind = behind.over(untrack(window_color));
+    read(|host| {
+        let whole = host.window_frame(row)?;
+        let card = host.card_in(row.node).map(|card| host.node_ref(card));
+        let around = card.and_then(|card| host.window_frame(card));
+        let style = card.map(|card| host.boxes.styles[card.node]);
+        let frame = around.unwrap_or(whole);
+        Some(Ground {
+            row: whole,
+            card: Rect::new(frame.x - whole.x, frame.y - whole.y, frame.w, frame.h),
+            radii: style.map_or(Radii::NONE, |style| style.radii()),
+            color: style.map_or(behind, |style| style.fill),
+        })
+    })
 }
 
 pub(crate) fn row_count(list: ElementRef) -> usize {

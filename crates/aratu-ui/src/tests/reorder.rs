@@ -1,4 +1,4 @@
-use aratu_scene::{QuadKind, Rect, Rgba, Scene};
+use aratu_scene::{QuadKind, QuadStyle, Radii, Rect, Rgba, Scene};
 use aratu_shell::Pointer;
 
 use super::in_window;
@@ -201,6 +201,33 @@ fn a_row_that_lifts_shows_what_was_behind_it() {
     let quads = front.quads.rects().iter().zip(front.quads.styles());
     let sheet = quads.filter(|(rect, _)| rect.w >= 300.0);
     assert!(sheet.map(|(_, style)| style.fill).any(|fill| fill == PAPER));
+}
+
+#[test]
+fn a_card_that_lifts_has_a_shadow_of_its_own_shape() {
+    let card = |_| {
+        let card = row().grow(1.0).radius(12.0).background(Rgba::WHITE);
+        let icon = row().size(24.0, 24.0).background(mark(1));
+        column().padding(8.0).child(card.child(icon))
+    };
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let rows = list(3, 80.0, card).keys(|index| index);
+        let page = column().fill().background(PAPER);
+        page.child(rows.reorderable(|_, _| {}).height(240.0))
+    });
+    app.press([150.0, 120.0]);
+    app.advance(0.8);
+    let scene = app.scene();
+    let layers = scene.order().iter().map(|layer| &scene[*layer].quads);
+    let boxes = layers.flat_map(|quads| quads.rects().iter().zip(quads.styles()));
+    let boxes: Vec<_> = boxes.collect();
+    let is_shadow = |style: &QuadStyle| matches!(style.kind(), QuadKind::Shadow { .. });
+    let shadow = boxes.iter().find(|(_, style)| is_shadow(style));
+    let (_, shadow) = shadow.expect("a shadow");
+    assert_eq!(shadow.radii(), Radii::all(12.0));
+    let is_sheet = |(rect, style): &(&Rect, &QuadStyle)| rect.w >= 300.0 && style.fill == PAPER;
+    let sheets = boxes.into_iter().filter(is_sheet);
+    assert_eq!(sheets.count(), 1, "the page, and nothing around the card");
 }
 
 #[test]
