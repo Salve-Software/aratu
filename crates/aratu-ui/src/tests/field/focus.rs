@@ -2,7 +2,8 @@ use aratu_scene::Scene;
 
 use super::press;
 use crate::host::keyboard::KeyboardRequest;
-use crate::host::{flush, keyboard, mounting, testing, text_input};
+use crate::host::wishes::take_requests;
+use crate::host::{flush, mounting, testing, text_input};
 use crate::{
     Element, Signal, batch, column, hide_keyboard, mount, show, show_keyboard, signal, text_input,
 };
@@ -30,14 +31,14 @@ fn a_signal_gives_the_focus_and_follows_it() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     let signals = || (first.get(), second.get());
     assert_eq!(focused(), Some(("three".into(), 5)));
-    assert_eq!(keyboard::take_request(), Some(KeyboardRequest::Show));
-    assert_eq!(keyboard::take_request(), None);
+    assert_eq!(take_requests().keyboard, Some(KeyboardRequest::Show));
+    assert_eq!(take_requests().keyboard, None);
 
     press(&mut scene, 100.0, 20.0);
     assert_eq!(focused().map(|(text, _)| text), Some("one".into()));
     assert_eq!(signals(), (true, false));
     assert_eq!(
-        keyboard::take_request(),
+        take_requests().keyboard,
         None,
         "a touch asks for the keyboard itself"
     );
@@ -69,16 +70,16 @@ fn a_field_keeps_its_focus_and_caret_while_the_keyboard_is_hidden() {
     assert_eq!(before, Some(("three".into(), 0)));
 
     hide_keyboard();
-    assert_eq!(keyboard::take_request(), Some(KeyboardRequest::Hide));
+    assert_eq!(take_requests().keyboard, Some(KeyboardRequest::Hide));
     assert_eq!((focused(), is_focused.get()), (before, true));
     text_input::type_text("thirty-");
     assert_eq!(focused(), Some(("thirty-three".into(), 7)));
-    assert_eq!(keyboard::take_request(), None, "it stays hidden");
+    assert_eq!(take_requests().keyboard, None, "it stays hidden");
     assert!(testing::press(&mut scene, 1.0, 20.0), "a touch shows it");
 
     hide_keyboard();
     show_keyboard();
-    assert_eq!(keyboard::take_request(), Some(KeyboardRequest::Show));
+    assert_eq!(take_requests().keyboard, Some(KeyboardRequest::Show));
 }
 
 #[test]
@@ -89,7 +90,7 @@ fn no_keyboard_is_hidden_when_no_field_has_the_focus() {
     mount(&mut scene, screen, 400.0, 200.0, 1.0);
     is_focused.set(false);
     hide_keyboard();
-    assert_eq!(keyboard::take_request(), None);
+    assert_eq!(take_requests().keyboard, None);
 }
 
 #[test]

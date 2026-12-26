@@ -327,7 +327,7 @@ fn a_fling_starts_at_release_even_if_the_last_frame_was_long_ago() {
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(fling(&scene, 90.0));
     let released = scrolled(&mut scene, 1);
-    assert!(scrolling::advance_inertia(30.0, 0.09));
+    assert!(scrolling::advance_inertia(30.0, Some(0.09)));
     let traveled = scrolled(&mut scene, 1) - released;
     assert!((8.0..=11.0).contains(&traveled));
 }

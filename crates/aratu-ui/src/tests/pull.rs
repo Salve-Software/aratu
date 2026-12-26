@@ -92,7 +92,7 @@ fn a_throw_that_reaches_the_start_is_not_a_pull() {
     let mut scene = open(list.pull(pull));
     fling(position, -4_000.0);
     for _ in 0..120 {
-        scrolling::advance_inertia_by(1.0 / 60.0);
+        scrolling::advance_inertia(1.0 / 60.0, None);
         flush(&mut scene);
     }
     assert_eq!((position.get(), most.get()), (0.0, 0.0));

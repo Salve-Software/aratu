@@ -240,16 +240,6 @@ pub(crate) fn pointer_cancel(now: f64) -> bool {
     springs
 }
 
-pub(crate) fn next_long_press() -> Option<f64> {
-    read(|host| {
-        let due = host.pointers.fingers.iter().filter_map(|finger| {
-            let element = finger.aim.long_press.map(|(_, due)| due);
-            element.or(finger.aim.text.map(|(_, due)| due))
-        });
-        due.min_by(f64::total_cmp)
-    })
-}
-
 pub(crate) fn count_hold_from(pointer: Pointer, heard: f64) {
     with(|host| {
         let mut fingers = host.pointers.fingers.iter_mut();
@@ -260,13 +250,12 @@ pub(crate) fn count_hold_from(pointer: Pointer, heard: f64) {
 }
 
 pub(crate) fn fire_long_presses(now: f64) -> bool {
+    let is_due = |aimed: &Option<(NodeRef, f64)>| aimed.is_some_and(|(_, due)| now >= due);
+    let is_held = |finger: &Finger| is_due(&finger.aim.long_press) || is_due(&finger.aim.text);
+    let Some(index) = read(|host| host.pointers.fingers.iter().position(is_held)) else {
+        return false;
+    };
     let held = with(|host| {
-        let is_due = |aimed: &Option<(NodeRef, f64)>| aimed.is_some_and(|(_, due)| now >= due);
-        let mut fingers = host.pointers.fingers.iter();
-        let index = fingers.position(|finger| {
-            let aim = &finger.aim;
-            is_due(&aim.long_press) || is_due(&aim.text)
-        })?;
         if host.pointers.fingers[index].aim.waits_for_lift(now) {
             return None;
         }
@@ -299,6 +288,14 @@ pub(crate) fn fire_long_presses(now: f64) -> bool {
 }
 
 impl Host {
+    pub(super) fn next_long_press(&self) -> Option<f64> {
+        let due = self.pointers.fingers.iter().filter_map(|finger| {
+            let element = finger.aim.long_press.map(|(_, due)| due);
+            element.or(finger.aim.text.map(|(_, due)| due))
+        });
+        due.min_by(f64::total_cmp)
+    }
+
     // Returns whether it goes to a handle of the selected text, which is over the app.
     fn add_finger(&mut self, scene: &Scene, mut finger: Finger) -> bool {
         let is_another = |other: &Finger| other.pointer != finger.pointer;

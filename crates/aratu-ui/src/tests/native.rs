@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{NativeViewFrame, Rect, Scene};
 
 use crate::clock;
+use crate::host::wishes::take_requests;
 use crate::host::{baking, flush, native_views, testing};
 use crate::{
     Element, NativeView, PanAxis, Rgba, column, mount, native, row, scroll, show, signal, text,
@@ -47,8 +48,8 @@ fn directions_around(view: u32) -> Vec<&'static str> {
 }
 
 fn view_changes() -> (Vec<u32>, Vec<u32>) {
-    let (added, removed): (Vec<_>, Vec<_>) = (native_views::take_native_view_changes().into_iter())
-        .partition(|(_, view)| view.is_some());
+    let (added, removed): (Vec<_>, Vec<_>) =
+        (take_requests().native_views.into_iter()).partition(|(_, view)| view.is_some());
     let numbers = |views: Vec<(u32, _)>| views.into_iter().map(|(number, _)| number).collect();
     (numbers(added), numbers(removed))
 }

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene, TexelRegion};
 use aratu_vector::Painted;
 
-use super::{Host, read};
+use super::Host;
 use crate::canvas::Sketch;
 use crate::clock;
 
@@ -126,6 +126,10 @@ impl Host {
         }
     }
 
+    pub(super) fn next_release(&self) -> Option<Instant> {
+        Some(self.pictures.last_sketch.as_ref()?.until)
+    }
+
     pub(super) fn forget_old_sketch(&mut self, scene: &Scene) {
         let now = clock::now();
         self.forget_last_sketch(scene, |last| last.until <= now);
@@ -140,8 +144,4 @@ impl Host {
             scene.images.settle(last.image);
         }
     }
-}
-
-pub(crate) fn next_release() -> Option<Instant> {
-    read(|host| Some(host.pictures.last_sketch.as_ref()?.until))
 }

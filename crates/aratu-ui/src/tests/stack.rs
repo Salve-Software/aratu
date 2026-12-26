@@ -3,6 +3,7 @@ mod set;
 mod transition;
 
 use crate::host::testing;
+use crate::host::wishes::take_requests;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use aratu_scene::Scene;
 use aratu_shell::{BackEdge, BackPreview};
 
 use crate::back::{can_go_back, go_back, preview};
-use crate::host::{access, flush, gestures};
+use crate::host::{flush, gestures};
 use crate::{
     Element, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, saved, signal, stack,
     text,
@@ -363,24 +364,30 @@ fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
 fn another_screen_is_said_once_it_is_there_and_not_for_one_that_stays() {
     let nav = Stack::new(0).swipe_back(true);
     let mut scene = start(nav);
-    assert!(!access::take_screen_change(), "the first one is no news");
+    assert!(
+        !take_requests().shows_another_screen,
+        "the first one is no news"
+    );
     nav.push(1);
     flush(&mut scene);
-    assert!(!access::take_screen_change(), "not on its way");
+    assert!(!take_requests().shows_another_screen, "not on its way");
     settle(&mut scene);
-    assert!(access::take_screen_change(), "once it is there");
-    assert!(!access::take_screen_change(), "and once");
+    assert!(take_requests().shows_another_screen, "once it is there");
+    assert!(!take_requests().shows_another_screen, "and once");
 
     testing::pointer_down(&mut scene, 20.0, 400.0, true, 0.0);
     testing::pointer_move(40.0, 400.0, 0.1);
     testing::pointer_move(140.0, 400.0, 0.2);
     testing::pointer_up(&scene, 140.0, 400.0, 0.5);
     settle(&mut scene);
-    assert!(!access::take_screen_change(), "the same screen came back");
+    assert!(
+        !take_requests().shows_another_screen,
+        "the same screen came back"
+    );
 
     nav.pop();
     settle(&mut scene);
-    assert!(access::take_screen_change(), "the one below");
+    assert!(take_requests().shows_another_screen, "the one below");
 }
 
 #[test]

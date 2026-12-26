@@ -8,6 +8,7 @@ use aratu_scene::{Image, Layer, QuadKind};
 use super::super::{BLUE, GREEN, RED, quad_at};
 use super::{card, screen};
 use crate::host::native_views;
+use crate::host::wishes::take_requests;
 use crate::{
     Element, Headless, ImageSource, Insets, Material, NativeView, Node, Shadow, Signal, column,
     image, list, memo, native, on_cleanup, row, scroll, show, signal, text, text_input,
@@ -284,10 +285,10 @@ fn a_hosted_view_stays_the_one_it_was() {
     let hosted = Node::new(native(NativeView::default()).size(40.0, 40.0));
     all.append(hosted);
     app.settle();
-    assert_eq!(native_views::take_native_view_changes().len(), 1);
+    assert_eq!(take_requests().native_views.len(), 1);
     hosted.describe(native(NativeView::default()).size(60.0, 40.0).radius(5.0));
     app.settle();
-    assert!(native_views::take_native_view_changes().is_empty());
+    assert!(take_requests().native_views.is_empty());
     let layers = app.scene().order().iter().map(|layer| &app.scene()[*layer]);
     let views: Vec<_> = layers.filter_map(Layer::native_view).collect();
     assert_eq!(
@@ -296,7 +297,7 @@ fn a_hosted_view_stays_the_one_it_was() {
     );
     hosted.describe(row().size(60.0, 40.0));
     app.settle();
-    assert_eq!(native_views::take_native_view_changes().len(), 1);
+    assert_eq!(take_requests().native_views.len(), 1);
 }
 
 #[test]
@@ -363,7 +364,7 @@ fn what_a_new_description_reads_counts_before_it_is_drawn() {
 }
 
 fn material_changes() -> Vec<(u32, String)> {
-    let changes = native_views::take_native_view_changes().into_iter();
+    let changes = take_requests().native_views.into_iter();
     changes
         .map(|(number, view)| (number, format!("{view:?}")))
         .collect()

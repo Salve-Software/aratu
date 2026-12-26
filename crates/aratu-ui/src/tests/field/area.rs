@@ -8,6 +8,7 @@ use super::{
     COMMAND, SHIFT, area, boxed, cursor, drawn, field, glyphs, marks, open, press, pressed, typed,
     with,
 };
+use crate::host::wishes::wishes;
 use crate::host::{environment, flush, testing, text_input};
 use crate::{Element, column, mount, row, scroll, signal, text};
 
@@ -213,7 +214,7 @@ fn text_wider_than_its_field_follows_the_caret_inside_it() {
     press(&mut scene, 100.0, 35.0);
     typed(&mut scene, &"wide words ".repeat(8));
 
-    let [x, _, width, _] = text_input::caret().0.expect("a caret");
+    let [x, _, width, _] = wishes().caret.expect("a caret");
     let [left, _, wide, _] = text_input::text_input().expect("a focused field").frame;
     assert!(
         x + width <= left + wide + 0.5 && x > left + wide - 12.0,
@@ -222,7 +223,7 @@ fn text_wider_than_its_field_follows_the_caret_inside_it() {
     assert_eq!(boxed(&scene).h, 36.0, "on one row");
 
     pressed(&mut scene, Key::Home);
-    let [x, ..] = text_input::caret().0.expect("a caret");
+    let [x, ..] = wishes().caret.expect("a caret");
     assert_eq!(x, left, "and back to the start");
 }
 
@@ -236,10 +237,10 @@ fn an_area_with_a_limit_scrolls_inside_it() {
 
     typed(&mut scene, "1\n2\n3\n4\n5\n6");
     assert_eq!(boxed(&scene).h, 76.0, "three rows at most");
-    let [_, y, _, height] = text_input::caret().0.expect("a caret");
+    let [_, y, _, height] = wishes().caret.expect("a caret");
     assert!(y >= 8.0 && y + height <= 68.5, "{y} is in sight");
     with(&mut scene, Key::Up, COMMAND);
-    let [_, y, ..] = text_input::caret().0.expect("a caret");
+    let [_, y, ..] = wishes().caret.expect("a caret");
     assert_eq!(y, 8.0);
 }
 
@@ -253,7 +254,7 @@ fn the_screen_scrolls_to_a_caret_the_keyboard_would_cover() {
             .position(covered),
     );
     press(&mut scene, 60.0, 168.0);
-    let [_, y, ..] = text_input::caret().0.expect("a caret");
+    let [_, y, ..] = wishes().caret.expect("a caret");
     assert_eq!(y, 158.0, "in sight where it is");
 
     environment::set_safe_area(crate::Insets {
@@ -262,7 +263,7 @@ fn the_screen_scrolls_to_a_caret_the_keyboard_would_cover() {
     });
     flush::flush(&mut scene, 400.0, 200.0, 1.0);
 
-    let [_, y, _, height] = text_input::caret().0.expect("a caret");
+    let [_, y, _, height] = wishes().caret.expect("a caret");
     assert!(y + height <= 110.0, "{y} is over the keyboard");
     assert!(y + height > 95.0, "{y} is no further than it takes");
     environment::set_safe_area(crate::Insets::default());

@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 use aratu_layout::Axis;
 use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Track};
 
+use super::Host;
 use super::flush::snap;
 use super::panes::Pane;
 use super::way::Way;
-use super::{Host, read};
 use crate::clock;
 
 const THUMB_INSET: f32 = 2.0;
@@ -201,10 +201,6 @@ fn thumb_rect(axis: Axis, viewport: Rect, position: f64, extent: f64) -> Rect {
         Axis::Vertical => Rect::new(viewport.x + edge, viewport.y + start, THUMB_WIDTH, length),
         Axis::Horizontal => Rect::new(viewport.x + start, viewport.y + edge, length, THUMB_WIDTH),
     }
-}
-
-pub(crate) fn next_indicator_fade() -> Option<Instant> {
-    read(Host::next_indicator_fade)
 }
 
 #[cfg(test)]

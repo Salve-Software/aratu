@@ -15,6 +15,7 @@ use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{Key, Modifiers};
 
 use super::in_window;
+use crate::host::wishes::wishes;
 use crate::host::{flush, testing, text_input};
 use crate::{Element, Signal, column, mount, signal, text_area, text_input};
 
@@ -256,7 +257,7 @@ fn the_caret_stands_after_the_text_and_blinks() {
     let (caret, _) = marks(&scene);
     let shown = glyphs(&scene);
     let end = shown[1].0.x + shown[1].0.w;
-    let (area, blink) = text_input::caret();
+    let (area, blink) = (wishes().caret, testing::next_blink());
 
     assert!(caret.w > 0.0 && caret.h >= 16.0, "{caret:?}");
     assert!((caret.x - end).abs() <= 2.5, "{caret:?} after {end}");

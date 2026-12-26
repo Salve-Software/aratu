@@ -1,10 +1,12 @@
+use std::time::Instant;
+
 use aratu_scene::{Clip, LayerId, MaskPart, Rect, Scene};
 use aratu_shell::{Key, Modifiers, Pointer};
 
 use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
-use super::scrolling::advance_inertia_by;
+use super::scrolling::advance_inertia;
 use super::way::BOTH_AXES;
 use super::{Host, access, culling, read, with};
 use crate::{Node, clock};
@@ -45,6 +47,30 @@ pub(crate) fn set_culling(on: bool) {
     culling::CULLING.set(on);
 }
 
+pub(crate) fn next_blink() -> Option<Instant> {
+    read(|host| host.next_blink(clock::now()))
+}
+
+pub(crate) fn next_glide_event() -> Option<Instant> {
+    read(|host| host.next_glide_event(clock::now()))
+}
+
+pub(crate) fn next_indicator_fade() -> Option<Instant> {
+    read(Host::next_indicator_fade)
+}
+
+pub(crate) fn next_autoscroll() -> Option<Instant> {
+    read(Host::next_autoscroll)
+}
+
+pub(crate) fn next_release() -> Option<Instant> {
+    read(Host::next_release)
+}
+
+pub(crate) fn compact_due() -> Option<Instant> {
+    read(Host::compact_due)
+}
+
 pub(crate) fn mounted_rows() -> Vec<usize> {
     read(|host| {
         let rows = host.panes.all.iter().filter_map(|pane| pane.rows.as_ref());
@@ -70,11 +96,13 @@ pub(crate) fn sharpen_now(scene: &mut Scene) {
 }
 
 pub(crate) fn fade_thumbs_after(scene: &mut Scene, wait: std::time::Duration) {
-    read(|host| host.fade_indicators(scene, clock::now() + wait));
+    with(|host| {
+        host.fade_indicators(scene, clock::now() + wait);
+    });
 }
 
 pub(crate) fn coast(dt: f32) -> bool {
-    advance_inertia_by(dt)
+    advance_inertia(dt, None)
 }
 
 pub(crate) fn scrolled(node: Node) -> Option<[f64; 2]> {

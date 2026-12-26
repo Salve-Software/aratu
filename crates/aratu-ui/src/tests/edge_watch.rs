@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use aratu_scene::Scene;
 
-use crate::host::{baking, flush, glide, testing};
+use crate::host::{baking, flush, testing};
 use crate::{Element, Rgba, Signal, effect, fling, list, mount, row, scroll, signal};
 
 const TALL: f32 = 50.0;
@@ -94,7 +94,7 @@ fn a_glide_wakes_the_app_as_it_passes_and_not_before() {
     let mut wakes = 0;
     while baking::is_baked() {
         let now = Instant::now();
-        let due = glide::next_glide_event().expect("something is on its way");
+        let due = testing::next_glide_event().expect("something is on its way");
         testing::pass(due.saturating_duration_since(now));
         baking::update_signals(Instant::now());
         let passed = position.get() > 500.0;

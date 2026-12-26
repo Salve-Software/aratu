@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 use super::bindings::Binding;
 use super::flush::snap_from;
 use super::panes::Seal;
-use super::{Host, read, with};
+use super::{Host, read};
 use crate::clock;
 use crate::element::props::Prop;
 
@@ -23,7 +23,7 @@ pub(super) struct NativeViews {
     by_node: FxHashMap<usize, MountedView>,
     free_numbers: Vec<u32>,
     next_number: u32,
-    changes: Vec<(u32, Option<NativeView>)>,
+    pub(super) changes: Vec<(u32, Option<NativeView>)>,
 }
 
 impl NativeViews {
@@ -243,10 +243,6 @@ pub(crate) fn can_drag_around(number: u32, travel: [f32; 2]) -> bool {
 
 pub(crate) fn color_under(number: u32) -> Rgba {
     read(|host| host.color_under(number))
-}
-
-pub(crate) fn take_native_view_changes() -> Vec<(u32, Option<NativeView>)> {
-    with(Host::take_native_view_changes)
 }
 
 pub(crate) fn native_view_at(scene: &Scene, x: f32, y: f32) -> Option<(u32, [f32; 2])> {

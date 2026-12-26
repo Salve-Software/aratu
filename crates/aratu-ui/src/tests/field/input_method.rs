@@ -2,6 +2,7 @@ use aratu_scene::{Rect, Scene};
 use aratu_shell::EditState;
 
 use super::{drawn, field, glyphs, marks, press, typed};
+use crate::host::wishes::wishes;
 use crate::host::{flush, testing, text_input};
 use crate::{mount, signal};
 
@@ -73,16 +74,12 @@ fn an_edit_made_here_ends_the_composition() {
     mount(&mut scene, field(value), 400.0, 200.0, 1.0);
     press(&mut scene, 100.0, 35.0);
     restored(&mut scene, "cra", 3, Some(0..3));
-    let before = text_input::fields_revision();
+    let before = wishes().fields_revision;
 
     typed(&mut scene, "b");
 
     assert_eq!(value.get(), "crab");
-    assert_ne!(
-        text_input::fields_revision(),
-        before,
-        "the platform is told"
-    );
+    assert_ne!(wishes().fields_revision, before, "the platform is told");
     let state = text_input::text_input().expect("a focused field").state;
     assert_eq!(state.composing, None);
     assert_eq!(mark(&scene), Rect::default());

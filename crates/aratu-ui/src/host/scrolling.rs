@@ -12,7 +12,7 @@ use super::fields::selection::tell_selections;
 use super::gestures::handlers::press_outside;
 use super::nodes::NodeRef;
 use super::panes::Pane;
-use super::way::BOTH_AXES;
+use super::way::{BOTH_AXES, Way};
 use super::{Host, read, with};
 use crate::clock;
 
@@ -174,8 +174,12 @@ pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool
     with(|host| host.scroll(pane, axis, by) | host.scroll(pane, axis.other(), aside))
 }
 
-pub(crate) fn advance_inertia(dt: f32, now: f64) -> bool {
-    with(|host| host.advance_inertia(dt, Some(now)))
+pub(crate) fn advance_inertia(dt: f32, now: Option<f64>) -> bool {
+    let is_still = |host: &Host| {
+        let mut panes = host.panes.scrollers.iter();
+        panes.all(|pane| host.panes[*pane].ways().all(Way::is_at_rest))
+    };
+    !read(is_still) && with(|host| host.advance_inertia(dt, now))
 }
 
 pub(crate) fn needs_inertia_frames() -> bool {
@@ -192,8 +196,4 @@ pub fn fling(position: Signal<f64>, speed: f32) {
             way.released_at = Some(f64::INFINITY);
         }
     });
-}
-
-pub(crate) fn advance_inertia_by(dt: f32) -> bool {
-    with(|host| host.advance_inertia(dt, None))
 }

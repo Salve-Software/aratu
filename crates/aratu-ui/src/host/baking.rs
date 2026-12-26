@@ -307,8 +307,9 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     }
     let mut trajectories = animation::trajectories();
     trajectories.retain(|(signal, ..)| !only_paints(*signal));
-    let Some(scrolling) = with(|host| host.can_bake().then(|| host.panes_with_inertia()).flatten())
-    else {
+    let find_scrolling =
+        |host: &mut Host| host.can_bake().then(|| host.panes_with_inertia()).flatten();
+    let Some(scrolling) = with(find_scrolling) else {
         return false;
     };
     if trajectories.is_empty() && scrolling.is_empty() {
@@ -408,6 +409,9 @@ fn mount_ahead(scene: &mut Scene) {
 
 pub(crate) fn update_signals(now: Instant) {
     animation::update_baked(now);
+    if read(|host| host.motions.glides.is_empty()) {
+        return;
+    }
     for (position, scrolled) in with(|host| host.update_glides(now)) {
         position.set_untracked(scrolled);
     }

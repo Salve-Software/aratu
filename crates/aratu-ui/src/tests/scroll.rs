@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use aratu_scene::{LayerId, Rect, Scene, ScrollView};
 
 use crate::clock;
-use crate::host::{flush, gestures, indicator, scrolling, testing};
+use crate::host::{flush, gestures, scrolling, testing};
 use crate::{
     Element, Headless, Rgba, Signal, column, horizontal_scroll, mount, row, scroll, show, signal,
 };
@@ -286,7 +286,7 @@ fn a_thumb_fades_a_while_after_its_content_rests() {
     let position = signal(0.0);
     let (mut scene, thumb) = with_thumb(position, 1_000.0);
     assert_eq!(scene[thumb].opacity(), 1.0, "there is more to see");
-    let stay = |after: Instant| indicator::next_indicator_fade().expect("it will fade") - after;
+    let stay = |after: Instant| testing::next_indicator_fade().expect("it will fade") - after;
     let first = stay(Instant::now()).as_millis();
     assert!((500..=1_200).contains(&first), "{first} ms at first");
 
@@ -303,7 +303,7 @@ fn a_thumb_fades_a_while_after_its_content_rests() {
     let shown: Vec<f32> = track.places().iter().map(|place| place.opacity).collect();
     assert_eq!(shown, [1.0, 0.0]);
     assert_eq!(
-        indicator::next_indicator_fade(),
+        testing::next_indicator_fade(),
         None,
         "nothing else to wake for"
     );
@@ -342,7 +342,7 @@ fn a_thumb_that_went_stays_away_while_its_screen_moves() {
 #[test]
 fn a_thumb_with_nothing_to_scroll_asks_for_nothing() {
     let (_scene, _) = with_thumb(signal(0.0), 60.0);
-    assert_eq!(indicator::next_indicator_fade(), None);
+    assert_eq!(testing::next_indicator_fade(), None);
 }
 
 #[test]

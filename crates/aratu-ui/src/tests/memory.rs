@@ -4,7 +4,8 @@ use std::time::Instant;
 use aratu_scene::Scene;
 
 use crate::element::source::Source;
-use crate::host::{access, compact, flush, memory};
+use crate::host::testing;
+use crate::host::{access, flush, memory};
 use crate::{Element, Rgba, Stack, animation, column, mount, row, scroll, stack, text};
 
 const GRAY: Rgba = Rgba::rgb(230, 230, 230);
@@ -19,7 +20,7 @@ fn settle(scene: &mut Scene) {
         flush(scene);
     }
     flush(scene);
-    if let Some(due) = compact::compact_due() {
+    if let Some(due) = testing::compact_due() {
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
         flush(scene);
     }

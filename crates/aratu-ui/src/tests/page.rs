@@ -2,7 +2,8 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{Rect, Scene};
 
-use crate::host::{baking, flush, glide, mounting, scrolling, testing, text_input};
+use crate::host::wishes::wishes;
+use crate::host::{baking, flush, mounting, scrolling, testing, text_input};
 use crate::{
     Element, Rgba, Signal, column, fling, horizontal_scroll, image, mount, row, scroll, signal,
     text, text_area,
@@ -185,7 +186,7 @@ fn a_text_thrown_past_is_in_the_scene_before_it_shows() {
 
     let mut wakes = 0;
     while baking::is_baked() {
-        let due = glide::next_glide_event().expect("something is on its way");
+        let due = testing::next_glide_event().expect("something is on its way");
         let wait = due.saturating_duration_since(Instant::now());
         assert_eq!(
             testing::bare_for(wait),
@@ -259,7 +260,7 @@ fn a_long_area_in_a_page_holds_only_what_is_near_sight() {
     testing::press(&mut scene, 60.0, 300.0);
     text_input::type_text("written here ");
     flush(&mut scene);
-    let caret = text_input::caret().0.expect("a caret");
+    let caret = wishes().caret.expect("a caret");
     assert!((250.0..350.0).contains(&caret[1]), "{caret:?} did not move");
     assert_visible_rows_have_text(&scene, -30_000.0, 3_000);
 }

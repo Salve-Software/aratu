@@ -5,6 +5,7 @@ use aratu_shell::{Key, Modifiers};
 
 use super::SHIFT;
 use crate::host::fields::selection::tell_selections;
+use crate::host::wishes::wishes;
 use crate::host::{testing, text_input};
 use crate::{
     Element, Headless, Node, Selection, Signal, batch, column, effect, element_ref, rich, scope,
@@ -86,10 +87,10 @@ fn the_menu_goes_away_where_the_app_selects() {
     form.app.press(place(1));
     form.app.advance(0.6);
     form.app.lift();
-    assert!(text_input::menu().is_some());
+    assert!(wishes().menu.is_some());
     form.selection.set(over(0, 7));
     form.app.settle();
-    assert_eq!(text_input::menu(), None);
+    assert_eq!(wishes().menu, None);
 }
 
 #[test]
@@ -256,10 +257,10 @@ fn an_app_that_writes_back_what_it_read_leaves_the_keyboard_alone() {
     });
     form.app.compose("cr");
     form.app.compose("cra");
-    let before = (runs.get(), text_input::fields_revision());
+    let before = (runs.get(), wishes().fields_revision);
     form.app.settle();
     form.app.settle();
-    assert_eq!((runs.get(), text_input::fields_revision()), before);
+    assert_eq!((runs.get(), wishes().fields_revision), before);
     assert!(runs.get() <= 1 + 2 * 2, "{} runs", runs.get());
     let state = text_input::text_input().expect("a focused field").state;
     assert_eq!((state.text.as_str(), state.composing), ("cra", Some(0..3)));
@@ -277,11 +278,11 @@ fn an_app_that_insists_on_a_place_that_is_not_there_is_answered_once_a_frame() {
         selection.set(over(9, 9));
     });
     form.app.settle();
-    let revision = text_input::fields_revision();
+    let revision = wishes().fields_revision;
     runs.set(0);
     form.app.settle();
     assert!(runs.get() < 10, "{} runs", runs.get());
-    assert_eq!(text_input::fields_revision(), revision, "nothing to draw");
+    assert_eq!(wishes().fields_revision, revision, "nothing to draw");
     assert_eq!(caret(), 3);
 }
 

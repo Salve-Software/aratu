@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
 
+use super::Host;
 use super::culling::CulledItem;
-use super::{Host, read};
 use crate::{animation, clock};
 
 const SHARPEN_DELAY: Duration = Duration::from_millis(120);
@@ -60,11 +60,6 @@ impl Host {
             }
         }
     }
-}
-
-pub(crate) fn sharpen_due() -> Option<Instant> {
-    let at = read(|host| host.motions.sharpen_at)?;
-    Some(animation::next_wake().map_or(at, |until| at.max(until)))
 }
 
 #[cfg(test)]

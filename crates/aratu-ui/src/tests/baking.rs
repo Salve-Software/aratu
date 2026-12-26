@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{Placement, Scene, Track};
 
-use crate::host::{baking, detail, flush, scrolling};
+use crate::host::wishes::wishes;
+use crate::host::{baking, flush, scrolling};
 use crate::root::Root;
 use crate::{
     Element, Rgba, Signal, Spring, Stack, Transition, animate, animation, clock, column, mount,
@@ -361,7 +362,7 @@ fn a_text_grown_by_baked_motion_is_drawn_for_its_size_once_it_is_over() {
     std::thread::sleep(end.saturating_duration_since(Instant::now()));
     animation::advance_frame(1.0);
     flush(&mut scene);
-    if let Some(due) = detail::sharpen_due() {
+    if let Some(due) = wishes().sharpen_at {
         std::thread::sleep(due.saturating_duration_since(Instant::now()));
         flush(&mut scene);
     }

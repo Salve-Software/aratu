@@ -1,13 +1,15 @@
 use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
-use aratu_shell::{Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Tick, TracePoint};
+use aratu_shell::{
+    Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Tick, TracePoint, View,
+};
 use aratu_text::FontFamily;
 
 use crate::host::keyboard::KeyboardRequest;
 use crate::host::{
-    access, baking, compact, detail, environment, flush, gestures, glide, indicator, keyboard,
-    look_ahead, native_views, pictures, pinches, scrolling, sketches, text_input,
+    access, baking, environment, flush, gestures, keyboard, look_ahead, native_views, pictures,
+    pinches, scrolling, text_input, wishes,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
 use crate::{animation, back, clock, link, saved, task, timer};
@@ -18,6 +20,7 @@ pub(crate) struct ScreenApp<F> {
     font: Option<&'static FontFamily>,
     on_frame: F,
     started: Instant,
+    view: Option<View>,
     caret: Option<[f32; 4]>,
     menu: Option<[f32; 4]>,
     revision: u64,
@@ -32,6 +35,7 @@ impl<F> ScreenApp<F> {
             font,
             on_frame,
             started: clock::now(),
+            view: None,
             caret: None,
             menu: None,
             revision: 0,
@@ -45,11 +49,20 @@ impl<F> ScreenApp<F> {
     }
 
     fn flush(&mut self, cx: &mut Cx) {
-        flush(cx);
+        self.lay_out(cx);
         if let Some(version) = take_new_version() {
             self.replace_root(cx, version);
-            flush(cx);
+            self.lay_out(cx);
         }
+    }
+
+    fn lay_out(&mut self, cx: &mut Cx) {
+        task::run_ready();
+        let view = cx.view;
+        if self.view.replace(view) != Some(view) {
+            set_environment(&view);
+        }
+        flush::flush(cx.scene, view.width, view.height, view.scale);
     }
 
     fn replace_root(&mut self, cx: &mut Cx, version: NewVersion) {
@@ -65,52 +78,54 @@ impl<F> ScreenApp<F> {
         if cx.scene.is_dirty() {
             cx.access_changed();
         }
-        let (caret, blink) = text_input::caret();
-        let (menu, revision) = (text_input::menu(), text_input::fields_revision());
-        if (caret, menu, revision) != (self.caret, self.menu, self.revision) {
-            (self.caret, self.menu, self.revision) = (caret, menu, revision);
+        let wishes = wishes::wishes();
+        let field = (wishes.caret, wishes.menu, wishes.fields_revision);
+        if field != (self.caret, self.menu, self.revision) {
+            (self.caret, self.menu, self.revision) = field;
             cx.set_text_input(text_input::text_input());
         }
-        for (number, view) in native_views::take_native_view_changes() {
-            match view {
-                Some(view) => cx.add_native_view(number, view),
-                None => cx.remove_native_view(number),
-            }
-        }
-        match keyboard::take_request() {
-            Some(KeyboardRequest::Show) => cx.show_keyboard(),
-            Some(KeyboardRequest::Hide) => cx.hide_keyboard(),
-            None => {}
-        }
-        if access::take_screen_change() {
-            cx.screen_changed();
+        if wishes.has_requests {
+            pass_requests(cx);
         }
         let back = back::can_go_back();
         if back != self.back {
             self.back = back;
             cx.set_can_go_back(back);
         }
-        let hold =
-            gestures::next_long_press().map(|due| self.started + Duration::from_secs_f64(due));
-        let rest = animation::next_wake();
-        let wakes = [
-            blink,
-            hold,
-            rest,
-            glide::next_glide_event(),
-            indicator::next_indicator_fade(),
-            detail::sharpen_due(),
-            compact::compact_due(),
-            text_input::next_autoscroll(),
-            sketches::next_release(),
+        let in_app = |due| self.started + Duration::from_secs_f64(due);
+        let still_at = animation::next_wake();
+        let sharpen_at = (wishes.sharpen_at).map(|at| still_at.map_or(at, |still| at.max(still)));
+        let calls = [
+            wishes.next_call,
+            wishes.long_press.map(in_app),
+            still_at,
+            sharpen_at,
             timer::next(),
         ];
-        for at in wakes.into_iter().flatten() {
+        for at in calls.into_iter().flatten() {
             cx.request_frame_at(at);
         }
-        if baking::needs_frames() || look_ahead::is_behind() {
+        if wishes.needs_frame || animation::needs_frames() {
             cx.request_frame();
         }
+    }
+}
+
+fn pass_requests(cx: &mut Cx) {
+    let requests = wishes::take_requests();
+    for (number, view) in requests.native_views {
+        match view {
+            Some(view) => cx.add_native_view(number, view),
+            None => cx.remove_native_view(number),
+        }
+    }
+    match requests.keyboard {
+        Some(KeyboardRequest::Show) => cx.show_keyboard(),
+        Some(KeyboardRequest::Hide) => cx.hide_keyboard(),
+        None => {}
+    }
+    if requests.shows_another_screen {
+        cx.screen_changed();
     }
 }
 
@@ -119,24 +134,24 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         pictures::set_waker(cx.waker());
         task::set_waker(cx.waker());
         environment::set_font(self.font);
-        set_environment(cx);
+        set_environment(&cx.view);
         if let Some(build) = self.build.take() {
             let mount = || Root::mount(cx.scene, build);
             self.root = Some(aratu_shell::trace::in_span(c"mount", mount));
         }
-        flush(cx);
+        self.lay_out(cx);
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
-        let now = self.seconds_at(cx.input_time());
         baking::update_signals(clock::now());
+        let now = self.seconds_at(cx.input_time());
         let moves = matches!(
             input,
             Input::Down { .. } | Input::Scroll { .. } | Input::Pinch { .. }
         );
         if moves && baking::is_baked() {
             baking::unbake();
-            flush(cx);
+            self.lay_out(cx);
         }
         match input {
             Input::Down { x, y, pointer } => {
@@ -255,10 +270,8 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         text_input::autoscroll(clock::now());
         timer::run_due(clock::now());
         let animating = (self.on_frame)(tick);
-        scrolling::advance_inertia(
-            tick.delta.as_secs_f32(),
-            self.started.elapsed().as_secs_f64(),
-        );
+        let now = self.started.elapsed().as_secs_f64();
+        scrolling::advance_inertia(tick.delta.as_secs_f32(), Some(now));
         animation::advance_frame(tick.delta.as_secs_f32());
         self.flush(cx);
         if !animating {
@@ -269,18 +282,12 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     }
 }
 
-fn flush(cx: &mut Cx) {
-    task::run_ready();
-    set_environment(cx);
-    flush::flush(cx.scene, cx.view.width, cx.view.height, cx.view.scale);
-}
-
-fn set_environment(cx: &Cx) {
-    environment::set_window_size([cx.view.width, cx.view.height]);
-    environment::set_bottom_bar(cx.view.bottom_bar);
-    environment::set_safe_area(cx.view.safe_area);
-    environment::set_appearance(cx.view.appearance);
-    environment::set_text_scale(cx.view.text_scale);
-    environment::set_display_scale(cx.view.scale);
-    look_ahead::set_distance(cx.view.drawn_ahead);
+fn set_environment(view: &View) {
+    environment::set_window_size([view.width, view.height]);
+    environment::set_bottom_bar(view.bottom_bar);
+    environment::set_safe_area(view.safe_area);
+    environment::set_appearance(view.appearance);
+    environment::set_text_scale(view.text_scale);
+    environment::set_display_scale(view.scale);
+    look_ahead::set_distance(view.drawn_ahead);
 }

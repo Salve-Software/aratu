@@ -14,7 +14,7 @@ const ROWS_IN_A_FRAME: usize = 4;
 pub(super) struct LookAhead {
     distance: [f32; 2],
     has_opened: bool,
-    is_behind: bool,
+    pub(super) is_behind: bool,
     pub(super) is_due: bool,
     grown_lists: Vec<usize>,
 }

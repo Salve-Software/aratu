@@ -3,9 +3,10 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
 
 use crate::canvas::{Canvas, Path, Stroke, canvas};
+use crate::host::testing;
 use aratu_scene::Scene;
 
-use crate::host::{flush, sketches};
+use crate::host::flush;
 use crate::{
     Corners, Element, Gradient, Headless, Rect, Rgba, Signal, column, mount, row, scroll, signal,
 };
@@ -242,12 +243,12 @@ fn what_was_painted_is_kept_only_while_the_drawing_changes() {
         let side = side.get();
         canvas.fill(&Path::rect(Rect::new(0.0, 0.0, side, side)), RED);
     });
-    assert_eq!(sketches::next_release(), None, "it may never change");
+    assert_eq!(testing::next_release(), None, "it may never change");
     side.set(12.0);
     app.advance(0.01);
-    assert!(sketches::next_release().is_some());
+    assert!(testing::next_release().is_some());
     app.advance(1.5);
-    assert_eq!(sketches::next_release(), None);
+    assert_eq!(testing::next_release(), None);
 }
 
 #[test]

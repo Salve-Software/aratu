@@ -59,10 +59,6 @@ impl Host {
     }
 }
 
-pub(crate) fn take_request() -> Option<KeyboardRequest> {
-    with(|host| host.fields.keyboard_request.take())
-}
-
 // The last request stands where nothing takes them.
 pub(crate) fn is_wanted() -> bool {
     read(|host| {

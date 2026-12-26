@@ -9,7 +9,8 @@ use aratu_image::encode_png;
 use aratu_scene::{Image, ImageStyle, Layer, Rect, Rgba, Scene};
 use aratu_shell::Waker;
 
-use crate::host::{detail, environment, flush, pictures};
+use crate::host::wishes::wishes;
+use crate::host::{environment, flush, pictures};
 use crate::{Element, Fit, Headless, ImageSource, column, image, row, scroll, show, signal};
 
 fn solid(width: u32, height: u32) -> Image {
@@ -244,7 +245,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
                 .expect("the image")
                 .1
                 .width();
-            if detail::sharpen_due().is_none() && width != 0 {
+            if wishes().sharpen_at.is_none() && width != 0 {
                 std::thread::sleep(Duration::from_millis(40));
                 flush::flush(scene, 200.0, 200.0, 1.0);
                 let shown = pictures(scene);
@@ -263,7 +264,7 @@ fn an_image_in_an_element_at_rest_grown_is_made_for_the_size_it_shows() {
     grown.set(2.5);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert!(
-        detail::sharpen_due().is_some(),
+        wishes().sharpen_at.is_some(),
         "it waits to see that it stays"
     );
     assert_eq!(

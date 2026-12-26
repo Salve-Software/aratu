@@ -6,11 +6,11 @@ use aratu_layout::Axis;
 use aratu_reactive::Signal;
 use smallvec::SmallVec;
 
+use super::Host;
 use super::baking::{BAKE_STEP, MAX_BAKED_STEPS};
 use super::elastic::Elastic;
 use super::momentum::Momentum;
 use super::way::Way;
-use super::{Host, read};
 use crate::clock;
 use crate::heights::Heights;
 
@@ -393,8 +393,4 @@ impl Host {
         let (first, last) = rows.heights.visible(top, top + room, rows.gap);
         rows.window.0 <= first && last <= rows.window.1
     }
-}
-
-pub(crate) fn next_glide_event() -> Option<Instant> {
-    read(|host| host.next_glide_event(clock::now()))
 }

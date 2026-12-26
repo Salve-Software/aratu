@@ -539,7 +539,3 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
 pub(crate) fn announce_screen() {
     with(|host| host.accessibility.screen_changed = true);
 }
-
-pub(crate) fn take_screen_change() -> bool {
-    with(|host| std::mem::take(&mut host.accessibility.screen_changed))
-}

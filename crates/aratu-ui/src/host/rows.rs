@@ -14,7 +14,7 @@ use super::pinned::PinnedHeader;
 use super::row_anchor::RowAnchor;
 use super::row_kinds::KnownKinds;
 use super::travel::start_and_length;
-use super::{Host, glide, with};
+use super::{Host, glide, read};
 use crate::element::lists::{Anchor, Keys, RowSpec};
 use crate::element::props::Prop;
 use crate::element::{Element, column};
@@ -564,6 +564,6 @@ pub(super) fn recycle(scene: &mut Scene) -> bool {
         host.recycle_rows(scene, wanted);
     });
     let unsettled =
-        |host: &mut Host| host.pending.lifted || host.pending.layout || host.pending.regions;
-    changed || with(unsettled)
+        |host: &Host| host.pending.lifted || host.pending.layout || host.pending.regions;
+    changed || read(unsettled)
 }

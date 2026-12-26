@@ -1,4 +1,5 @@
 use crate::host::testing;
+use crate::host::wishes::wishes;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -260,7 +261,7 @@ fn a_still_pointer_becomes_a_long_press_and_then_no_tap() {
 
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
     testing::pointer_move(54.0, 33.0, 1.2);
-    assert_eq!(gestures::next_long_press(), Some(1.5));
+    assert_eq!(wishes().long_press, Some(1.5));
     gestures::fire_long_presses(1.4);
     assert_eq!(holds.borrow().len(), 0);
     gestures::fire_long_presses(1.5);
@@ -269,7 +270,7 @@ fn a_still_pointer_becomes_a_long_press_and_then_no_tap() {
     assert_eq!(*presses.borrow(), [true, false]);
     testing::pointer_up(&scene, 54.0, 33.0, 1.7);
     assert_eq!(taps.get(), 0);
-    assert_eq!(gestures::next_long_press(), None);
+    assert_eq!(wishes().long_press, None);
 }
 
 fn holds_and_taps() -> (Seen<()>, Signal<i32>, Scene) {
@@ -285,7 +286,7 @@ fn a_touch_that_the_app_hears_of_late_is_held_from_then_on() {
     let (holds, taps, mut scene) = holds_and_taps();
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
     gestures::count_hold_from(Pointer::Touch(0), 1.6);
-    assert_eq!(gestures::next_long_press(), Some(2.1));
+    assert_eq!(wishes().long_press, Some(2.1));
     gestures::fire_long_presses(1.61);
     testing::pointer_up(&scene, 50.0, 30.0, 1.07);
     assert_eq!((holds.borrow().len(), taps.get()), (0, 1));
@@ -301,7 +302,7 @@ fn a_long_press_that_is_due_while_the_app_is_busy_waits_for_the_lift_once() {
 
     testing::pointer_down(&mut scene, 50.0, 30.0, true, 3.0);
     assert!(!gestures::fire_long_presses(3.9));
-    let due = gestures::next_long_press().expect("the finger is there");
+    let due = wishes().long_press.expect("the finger is there");
     assert!((3.9..4.0).contains(&due), "{due}");
     assert!(gestures::fire_long_presses(due + 0.2));
     assert_eq!(holds.borrow().len(), 1);

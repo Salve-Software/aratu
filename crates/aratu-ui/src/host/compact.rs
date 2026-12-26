@@ -2,8 +2,8 @@
 
 use std::time::{Duration, Instant};
 
+use super::Host;
 use super::culling::CulledItem;
-use super::{Host, read};
 
 const MIN_FREED_SLOTS: usize = 1_024;
 const SPARSE_DELAY: Duration = Duration::from_secs(1);
@@ -111,8 +111,4 @@ fn used_len(vacant: &[bool]) -> usize {
 fn truncate<T>(column: &mut Vec<T>, end: usize) {
     column.truncate(end);
     column.shrink_to_fit();
-}
-
-pub(crate) fn compact_due() -> Option<Instant> {
-    read(Host::compact_due)
 }

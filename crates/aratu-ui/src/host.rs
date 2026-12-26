@@ -76,6 +76,7 @@ pub(crate) mod testing;
 pub(crate) mod text_input;
 mod travel;
 mod way;
+pub(crate) mod wishes;
 
 use std::cell::RefCell;
 

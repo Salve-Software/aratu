@@ -5,6 +5,7 @@ use aratu_shell::HAS_MATERIALS;
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::native_views;
+use crate::host::wishes::take_requests;
 use crate::{Corners, Element, Headless, Material, Rect, column, row, signal, text};
 
 const SIDE: f32 = 200.0;
@@ -21,7 +22,7 @@ fn views(scene: &Scene) -> Vec<NativeViewFrame> {
 }
 
 fn changes() -> Vec<(u32, String)> {
-    let changes = native_views::take_native_view_changes().into_iter();
+    let changes = take_requests().native_views.into_iter();
     changes
         .map(|(number, view)| (number, format!("{view:?}")))
         .collect()

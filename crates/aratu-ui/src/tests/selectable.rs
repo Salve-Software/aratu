@@ -2,7 +2,9 @@ use aratu_scene::{QuadStyle, Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, EditState, Key, Modifiers, Role};
 
 use crate::host::handles::HandleStyle;
-use crate::host::{access, flush, gestures, keyboard, testing, text_input};
+use crate::host::wishes::take_requests;
+use crate::host::wishes::wishes;
+use crate::host::{access, flush, gestures, testing, text_input};
 use crate::{
     Element, Icon, Signal, Span, column, hide_keyboard, mount, rich, signal, span, text, text_area,
 };
@@ -99,11 +101,11 @@ fn a_finger_that_stays_selects_a_word_and_brings_no_keyboard() {
         );
 
         assert_eq!(selected(), (start, end), "{manner:?}");
-        assert!(text_input::menu().is_some(), "copy, for {manner:?}");
+        assert!(wishes().menu.is_some(), "copy, for {manner:?}");
         assert!(text_input::text_input().is_some_and(|input| input.read_only));
         hide_keyboard();
-        assert_eq!(keyboard::take_request(), None);
-        assert_eq!(text_input::caret().1, None, "nothing blinks");
+        assert_eq!(take_requests().keyboard, None);
+        assert_eq!(testing::next_blink(), None, "nothing blinks");
     }
 }
 
@@ -145,11 +147,11 @@ fn two_taps_select_a_word_and_another_takes_it_away() {
     assert_eq!(text_input::text_input(), None, "a tap selects nothing");
     assert!(!tap(&mut scene, point(start + 1), 0.2));
     assert_eq!(selected(), (start, end));
-    assert!(text_input::menu().is_some());
+    assert!(wishes().menu.is_some());
 
     assert!(!tap(&mut scene, point(start + 1), 5.0));
     assert_eq!(text_input::text_input(), None);
-    assert_eq!(text_input::menu(), None);
+    assert_eq!(wishes().menu, None);
 }
 
 #[test]

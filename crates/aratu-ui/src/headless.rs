@@ -383,7 +383,7 @@ impl Headless {
         clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
         gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
-        let coasting = scrolling::advance_inertia_by(dt as f32);
+        let coasting = scrolling::advance_inertia(dt as f32, None);
         animation::advance_by(dt as f32);
         self.flush();
         coasting || animation::is_any_ending() || look_ahead::is_behind()

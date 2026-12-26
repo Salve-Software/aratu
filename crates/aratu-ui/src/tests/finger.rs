@@ -239,7 +239,7 @@ fn a_list_keeps_a_finger_that_scrolls_it_and_a_pinch_its_two() {
     assert!(pinches.borrow().is_empty(), "the first one scrolls");
     hand.up(ONE, [50.0, 60.0]);
     hand.up(TWO, [180.0, 50.0]);
-    scrolling::advance_inertia(5.0, 5.0);
+    scrolling::advance_inertia(5.0, Some(5.0));
     hand.settle();
 
     position.set(0.0);

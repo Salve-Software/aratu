@@ -8,7 +8,7 @@ use aratu_shell::{BackEdge, BackPreview};
 
 use super::{COLORS, WIDTH, flush, moved, screen, settle, shown};
 use crate::back::{go_back, preview};
-use crate::host::access;
+use crate::host::wishes::take_requests;
 use crate::tests::seeds;
 use crate::{
     BackLook, Curve, Headless, Scope, ScreenLook, Stack, StackTransition, Transition, animation,
@@ -131,15 +131,18 @@ fn the_last_screen_leaves_from_over_one_that_was_open() {
 #[test]
 fn another_screen_is_said_once_it_has_come_and_not_one_that_stays() {
     let mut app = App::open(Stack::with_screens(0, [1]));
-    access::take_screen_change();
+    take_requests();
     app.nav.set([0, 2]);
     app.pass(0.01);
-    assert!(!access::take_screen_change(), "not on its way");
+    assert!(!take_requests().shows_another_screen, "not on its way");
     app.settle();
-    assert!(access::take_screen_change(), "as deep as the other was");
+    assert!(
+        take_requests().shows_another_screen,
+        "as deep as the other was"
+    );
     app.nav.set([3, 0, 2]);
     app.pass(0.01);
-    assert!(!access::take_screen_change());
+    assert!(!take_requests().shows_another_screen);
 }
 
 #[test]

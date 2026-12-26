@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::Scene;
 
-use crate::host::{baking, flush, glide, indicator, scrolling, testing};
+use crate::host::{baking, flush, scrolling, testing};
 use crate::{
     Element, Rgba, Signal, column, fling, list, measured_list, mount, row, scroll, signal, text,
 };
@@ -123,11 +123,11 @@ fn a_thumb_is_in_sight_all_along_a_glide() {
     testing::coast(0.0);
     assert!(baking::bake(&mut scene));
 
-    let rest = glide::next_glide_event().expect("something is on its way");
+    let rest = testing::next_glide_event().expect("something is on its way");
     let track = scene[thumb].track().expect("it goes along");
     let shown = track.places().iter().skip(1);
     assert!(shown.clone().count() > 100 && shown.clone().all(|place| place.opacity == 1.0));
-    let stays = indicator::next_indicator_fade().expect("it fades later") - rest;
+    let stays = testing::next_indicator_fade().expect("it fades later") - rest;
     assert!(
         (280..=300).contains(&stays.as_millis()),
         "{stays:?} at rest"
@@ -141,7 +141,7 @@ fn rows_are_mounted_before_they_show_and_seldom() {
     fling(position, 12_000.0);
     testing::coast(0.0);
     assert!(baking::bake(&mut scene));
-    let due = glide::next_glide_event().expect("something is on its way");
+    let due = testing::next_glide_event().expect("something is on its way");
     let ahead = due.saturating_duration_since(Instant::now());
     assert!(
         ahead.as_millis() >= 40,
@@ -151,7 +151,7 @@ fn rows_are_mounted_before_they_show_and_seldom() {
     let (mut wakes, mut gone) = (0, Duration::ZERO);
     while baking::is_baked() {
         let now = Instant::now();
-        let due = glide::next_glide_event().expect("something is on its way");
+        let due = testing::next_glide_event().expect("something is on its way");
         let wait = due.saturating_duration_since(now);
         let bare = testing::bare_for(wait);
         assert_eq!(bare, 0, "steps with a row missing, {gone:?} in");

@@ -1,6 +1,7 @@
 //! System settings as signals.
 
 use std::cell::Cell;
+use std::thread::LocalKey;
 
 use aratu_reactive::{Signal, context, provide, signal, unowned, untrack};
 use aratu_scene::{Rgba, Scene};
@@ -94,11 +95,11 @@ pub(crate) fn window_color() -> Rgba {
 }
 
 pub(super) fn current_text_scale() -> f32 {
-    TEXT_SCALE.with(|scale| untrack(|| scale.get()))
+    TEXT_SCALE.with(|scale| scale.get_untracked())
 }
 
 pub(super) fn current_display_scale() -> f32 {
-    DISPLAY_SCALE.with(|scale| untrack(|| scale.get()))
+    DISPLAY_SCALE.with(|scale| scale.get_untracked())
 }
 
 pub(crate) fn set_font(font: Option<&'static FontFamily>) {
@@ -110,13 +111,24 @@ pub(crate) fn set_font(font: Option<&'static FontFamily>) {
     });
 }
 
-pub(crate) fn set_text_scale(now: f32) {
-    TEXT_SCALE.with(|scale| {
-        if untrack(|| scale.get()) != now {
-            with(|host| host.rescale_text(now));
-            scale.set(now);
+fn set_if_other<T: Clone + PartialEq + 'static>(
+    signal: &'static LocalKey<Signal<T>>,
+    now: T,
+) -> bool {
+    signal.with(|signal| {
+        let is_other = signal.get_untracked() != now;
+        if is_other {
+            signal.set(now);
         }
-    });
+        is_other
+    })
+}
+
+pub(crate) fn set_text_scale(now: f32) {
+    if current_text_scale() != now {
+        with(|host| host.rescale_text(now));
+        TEXT_SCALE.with(|scale| scale.set(now));
+    }
 }
 
 pub(crate) fn set_display_scale(now: f32) {
@@ -127,19 +139,11 @@ pub(crate) fn set_display_scale(now: f32) {
 }
 
 pub(crate) fn set_appearance(now: Appearance) {
-    APPEARANCE.with(|appearance| {
-        if untrack(|| appearance.get()) != now {
-            appearance.set(now);
-        }
-    });
+    set_if_other(&APPEARANCE, now);
 }
 
 pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
-    LIFE.with(|life| {
-        if untrack(|| life.get()) != now {
-            life.set(now);
-        }
-    });
+    set_if_other(&LIFE, now);
     if now == AppState::Hidden {
         free_memory(scene);
     }
@@ -150,31 +154,20 @@ pub(crate) fn free_memory(scene: &mut Scene) {
 }
 
 pub(crate) fn set_window_size(now: [f32; 2]) {
-    WINDOW_SIZE.with(|size| {
-        if untrack(|| size.get()) != now {
-            size.set(now);
-        }
-    });
+    set_if_other(&WINDOW_SIZE, now);
 }
 
 pub(crate) fn set_bottom_bar(inset: f32) {
-    BOTTOM_BAR.with(|bar| {
-        if untrack(|| bar.get()) != inset {
-            bar.set(inset);
-        }
-    });
+    set_if_other(&BOTTOM_BAR, inset);
 }
 
 pub(crate) fn set_safe_area(insets: Insets) {
-    SAFE_AREA.with(|area| {
-        if untrack(|| area.get()) != insets {
-            area.set(insets);
-            with(|host| {
-                let covers_more = insets.bottom > host.fields.keyboard_height;
-                host.fields.revealing |= covers_more && !host.is_dragging();
-                host.fields.keyboard_height = insets.bottom;
-                host.fields.blink_from = clock::now();
-            });
-        }
-    });
+    if set_if_other(&SAFE_AREA, insets) {
+        with(|host| {
+            let covers_more = insets.bottom > host.fields.keyboard_height;
+            host.fields.revealing |= covers_more && !host.is_dragging();
+            host.fields.keyboard_height = insets.bottom;
+            host.fields.blink_from = clock::now();
+        });
+    }
 }
