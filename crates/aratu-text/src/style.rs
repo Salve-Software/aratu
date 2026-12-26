@@ -68,6 +68,8 @@ pub struct TextStyle {
     pub snaps_letters: bool,
     pub line_breaks: LineBreaks,
     pub max_lines: Option<u32>,
+    /// Ends a text that goes on after `max_lines` with an ellipsis, not after its last whole word.
+    pub has_ellipsis: bool,
     pub letter_spacing: f32,
     pub tabular: bool,
 }
@@ -88,6 +90,7 @@ impl TextStyle {
             snaps_letters: false,
             line_breaks: LineBreaks::Greedy,
             max_lines: None,
+            has_ellipsis: true,
             letter_spacing: 0.0,
             tabular: false,
         }

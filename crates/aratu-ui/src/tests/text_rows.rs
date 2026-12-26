@@ -126,11 +126,10 @@ fn letters_that_snap_are_whole_pixels_apart_at_each_scale() {
 
 #[test]
 fn a_text_of_optimal_lines_has_room_for_all_of_them() {
-    let words = "The crabs climb the roots of the mangroves when the tide comes in";
     let shown_in = |width: f32| {
         let lines = column().width(width).align(Align::Start);
         let lines = lines.child(
-            text(words)
+            text(WORDS)
                 .font_size(16.0)
                 .line_height(20.0)
                 .optimal_line_breaks(),
@@ -151,6 +150,36 @@ fn a_text_of_optimal_lines_has_room_for_all_of_them() {
             "{bottom} in {last_row:?}, {width}"
         );
     }
+}
+
+const WORDS: &str = "The crabs climb the roots of the mangroves when the tide comes in";
+
+// The right side of the last letter of each row.
+fn ends_of_rows(app: &Headless) -> Vec<f32> {
+    let layers = app.scene().layers().iter();
+    let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
+    let letters = letters.filter(|rect| rect.w > 0.0);
+    let mut rows = std::collections::BTreeMap::<i32, f32>::new();
+    for letter in letters {
+        let row = ((letter.y + letter.h / 2.0) / 40.0) as i32;
+        let end = rows.entry(row).or_default();
+        *end = end.max(letter.x + letter.w);
+    }
+    rows.into_values().collect()
+}
+
+#[test]
+fn a_text_without_an_ellipsis_ends_after_its_last_whole_word() {
+    let shown = |cut: fn(Element) -> Element| {
+        let words = text(WORDS).font_size(16.0).line_height(40.0);
+        let page = column().width(150.0).child(cut(words));
+        ends_of_rows(&Headless::new(300.0, 400.0, 2.0, move || page))
+    };
+    let whole = shown(|words| words);
+    let cut = shown(|words| words.max_lines(2).without_ellipsis());
+    assert_eq!(cut, whole[..2]);
+    assert_ne!(shown(|words| words.max_lines(2)), cut);
+    assert_eq!(shown(|words| words.max_lines(9).without_ellipsis()), whole);
 }
 
 #[test]

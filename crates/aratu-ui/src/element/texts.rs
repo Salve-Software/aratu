@@ -36,6 +36,7 @@ pub(crate) struct TypefaceSpec {
     pub(crate) snaps_to_last_line: bool,
     pub(crate) snaps_letters: bool,
     pub(crate) line_breaks: LineBreaks,
+    pub(crate) drops_ellipsis: bool,
     pub(crate) tint: Option<Prop<Rgba>>,
     pub(crate) selection_color: Option<Prop<Rgba>>,
 }
@@ -57,6 +58,7 @@ impl TextSpec {
             snaps_letters: face.is_some_and(|face| face.snaps_letters),
             line_breaks: face.map_or(LineBreaks::Greedy, |face| face.line_breaks),
             max_lines: self.max_lines,
+            has_ellipsis: !face.is_some_and(|face| face.drops_ellipsis),
             letter_spacing: face.map_or(0.0, |face| face.letter_spacing),
             tabular: face.is_some_and(|face| face.tabular),
             ..TextStyle::new(self.size, Rgba::TRANSPARENT)
@@ -199,5 +201,10 @@ impl Element {
             text.max_lines = Some(lines.max(1));
         }
         self
+    }
+
+    /// Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.
+    pub fn without_ellipsis(self) -> Self {
+        self.update_typeface(|face| face.drops_ellipsis = true)
     }
 }

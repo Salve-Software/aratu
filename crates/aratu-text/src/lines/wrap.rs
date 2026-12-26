@@ -210,15 +210,18 @@ impl Lines {
         let mut valid_limits = LimitRange::default();
         for (at, line) in self.lines.iter().enumerate() {
             let is_last = at + 1 == self.lines.len();
-            if rows.len() + 1 == most && !(is_last && valid_limits.fits(line.unbroken_width, limit))
-            {
+            let is_most = rows.len() + 1 == most && self.has_ellipsis;
+            if is_most && !(is_last && valid_limits.fits(line.unbroken_width, limit)) {
                 rows.push(line.as_row(self.first_word(at) as u32));
                 return valid_limits.intersect(self.cut_last(line, limit, shaper, rows));
             }
             valid_limits = valid_limits.intersect(self.break_line(at, limit, shaper, rows));
             if rows.len() > most || rows.len() == most && !is_last {
                 rows.truncate(most);
-                return valid_limits.intersect(self.cut_last(line, limit, shaper, rows));
+                if self.has_ellipsis {
+                    return valid_limits.intersect(self.cut_last(line, limit, shaper, rows));
+                }
+                return valid_limits;
             }
         }
         valid_limits

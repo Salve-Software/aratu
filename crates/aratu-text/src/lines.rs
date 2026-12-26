@@ -131,6 +131,7 @@ pub(crate) struct Lines {
     scale: f32,
     space_width: f32,
     max_lines: Option<u32>,
+    has_ellipsis: bool,
     ellipsis_width: f32,
     limit: f32,
     valid_limits: LimitRange,

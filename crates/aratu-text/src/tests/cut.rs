@@ -1,7 +1,7 @@
 use aratu_scene::Scene;
 
 use super::{STYLE, emitted};
-use crate::{TextStyle, TextSystem};
+use crate::{LineBreaks, TextStyle, TextSystem};
 
 #[test]
 fn max_lines_cuts_wrapped_text_with_an_ellipsis() {
@@ -116,12 +116,41 @@ fn the_last_line_holds_all_the_letters_that_fit_before_the_ellipsis() {
 }
 
 #[test]
+fn a_text_cut_with_no_ellipsis_has_the_rows_it_would_have_had() {
+    let mut system = TextSystem::new();
+    let text = "sideways again and again, until the tide is back\nand it goes out";
+    let mut rows_of = |max_lines: Option<u32>, line_breaks: LineBreaks, width: f32| {
+        let style = TextStyle {
+            max_lines,
+            has_ellipsis: false,
+            line_breaks,
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph(text, style);
+        system.set_width(&mut paragraph, Some(width));
+        assert!(!paragraph.lines.ellipsized());
+        paragraph.lines.row_lengths().collect::<Vec<_>>()
+    };
+    for line_breaks in [LineBreaks::Greedy, LineBreaks::Optimal] {
+        for width in (30..400).step_by(7).map(|width| width as f32) {
+            let whole = rows_of(None, line_breaks, width);
+            for most in 1..=4 {
+                let kept = whole.len().min(most);
+                let cut = rows_of(Some(most as u32), line_breaks, width);
+                assert_eq!(cut, whole[..kept], "{most} rows in {width} points");
+            }
+        }
+    }
+}
+
+#[test]
 fn rows_that_are_cut_away_are_never_made() {
     let mut system = TextSystem::new();
     let text = "crab ".repeat(4_000);
-    for max_lines in 1..=3 {
+    for (max_lines, has_ellipsis) in [(1, true), (2, true), (3, true), (1, false), (3, false)] {
         let style = TextStyle {
             max_lines: Some(max_lines),
+            has_ellipsis,
             ..STYLE
         };
         let mut paragraph = system.paragraph(&text, style);

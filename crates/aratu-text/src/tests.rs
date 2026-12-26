@@ -42,6 +42,7 @@ const STYLE: TextStyle = TextStyle {
     snaps_letters: false,
     line_breaks: LineBreaks::Greedy,
     max_lines: None,
+    has_ellipsis: true,
     letter_spacing: 0.0,
     tabular: false,
 };
