@@ -1,9 +1,9 @@
+use aratu_components::{ButtonKind, button, dialog, multiline_text_field, nav_bar};
 use aratu_ui::{Element, Headless, Signal, column, row, signal};
 
 use crate::Done;
 use crate::ink::{bounds, frame, is_white, middle};
 use crate::phone::{Phone, SMALL, USUAL, enlarge, open};
-use aratu_components::{ButtonKind, button, dialog, multiline_text_field, nav_bar};
 
 fn asked(phone: Phone, is_open: Signal<bool>, done: Done) -> Headless {
     open(phone, move || {

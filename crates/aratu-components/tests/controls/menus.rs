@@ -1,9 +1,9 @@
+use aratu_components::{icon_button, menu};
 use aratu_ui::{Element, Headless, Icon, column, element_ref, row, safe_area, signal};
 
 use crate::Done;
 use crate::ink::{bounds, frame, middle};
 use crate::phone::{Phone, SMALL, USUAL, enlarge, open};
-use aratu_components::{icon_button, menu};
 
 const DOTS: Icon = Icon::new("");
 

@@ -1,9 +1,9 @@
+use aratu_components::{Sheet, body, button, sheet, text_field};
 use aratu_ui::{Headless, Signal, column, safe_area, signal};
 
 use crate::Done;
 use crate::ink::{bounds, frame, middle, pixel_at};
 use crate::phone::{USUAL, open};
-use aratu_components::{Sheet, body, button, sheet, text_field};
 
 fn options(is_open: Signal<bool>) -> Sheet {
     sheet(is_open, || column().height(400.0).child(body("Options")))

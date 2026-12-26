@@ -1,8 +1,8 @@
+use aratu_components::{progress_bar, slider};
 use aratu_ui::{Headless, Signal, column, safe_area, signal};
 
 use crate::ink::{frame, is_white, middle, pixel_at};
 use crate::phone::{USUAL, open};
-use aratu_components::{progress_bar, slider};
 
 fn volume(value: Signal<f32>, end: f32) -> Headless {
     open(USUAL, move || {

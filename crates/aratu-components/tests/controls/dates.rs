@@ -1,8 +1,8 @@
+use aratu_components::{Calendar, Date, calendar};
 use aratu_ui::{Headless, column, safe_area, signal};
 
 use crate::ink::{frame, middle};
 use crate::phone::{USUAL, open};
-use aratu_components::{Calendar, Date, calendar};
 
 fn date(year: i32, month: u8, day: u8) -> Date {
     Date::new(year, month, day).expect("a day")

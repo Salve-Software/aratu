@@ -1,7 +1,7 @@
+use aratu_components::wheel;
 use aratu_ui::{Headless, column, safe_area, signal};
 
 use crate::phone::{USUAL, open};
-use aratu_components::wheel;
 
 fn names_wheel(selected: usize, names: &'static [&'static str]) -> Headless {
     open(USUAL, move || {

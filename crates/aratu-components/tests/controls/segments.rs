@@ -1,8 +1,8 @@
+use aratu_components::segmented;
 use aratu_ui::{Headless, Signal, column, safe_area, signal};
 
 use crate::ink::{bounds, frame};
 use crate::phone::{Phone, SMALL, USUAL, enlarge, open};
-use aratu_components::segmented;
 
 fn segments(
     phone: Phone,
