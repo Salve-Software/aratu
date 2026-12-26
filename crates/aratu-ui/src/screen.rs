@@ -143,6 +143,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
                 if gestures::finger_down(cx.scene, pointer, [x, y], now) {
                     cx.show_keyboard();
                 }
+                gestures::count_hold_from(pointer, self.seconds_at(clock::now()));
                 if gestures::is_taken(pointer) {
                     cx.follow_closely(pointer);
                 }

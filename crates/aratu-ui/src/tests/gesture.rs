@@ -3,9 +3,10 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_scene::Scene;
+use aratu_shell::Pointer;
 
 use crate::host::{flush, gestures};
-use crate::{Element, Pan, PanAxis, PanPhase, Rgba, column, mount, row, scroll, signal};
+use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Signal, column, mount, row, scroll, signal};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 
@@ -269,6 +270,41 @@ fn a_still_pointer_becomes_a_long_press_and_then_no_tap() {
     testing::pointer_up(&scene, 54.0, 33.0, 1.7);
     assert_eq!(taps.get(), 0);
     assert_eq!(gestures::next_long_press(), None);
+}
+
+fn holds_and_taps() -> (Seen<()>, Signal<i32>, Scene) {
+    let (holds, mut on_hold) = recorder();
+    let taps = signal(0);
+    let card = row().size(200.0, 60.0).on_long_press(move || on_hold(()));
+    let card = card.on_tap(move || taps.update(|taps| *taps += 1));
+    (holds, taps, screen(column().fill().child(card)))
+}
+
+#[test]
+fn a_touch_that_the_app_hears_of_late_is_held_from_then_on() {
+    let (holds, taps, mut scene) = holds_and_taps();
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
+    gestures::count_hold_from(Pointer::Touch(0), 1.6);
+    assert_eq!(gestures::next_long_press(), Some(2.1));
+    gestures::fire_long_presses(1.61);
+    testing::pointer_up(&scene, 50.0, 30.0, 1.07);
+    assert_eq!((holds.borrow().len(), taps.get()), (0, 1));
+}
+
+#[test]
+fn a_long_press_that_is_due_while_the_app_is_busy_waits_for_the_lift_once() {
+    let (holds, taps, mut scene) = holds_and_taps();
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 1.0);
+    assert!(!gestures::fire_long_presses(1.9), "it may have lifted");
+    testing::pointer_up(&scene, 50.0, 30.0, 1.1);
+    assert_eq!((holds.borrow().len(), taps.get()), (0, 1));
+
+    testing::pointer_down(&mut scene, 50.0, 30.0, true, 3.0);
+    assert!(!gestures::fire_long_presses(3.9));
+    let due = gestures::next_long_press().expect("the finger is there");
+    assert!((3.9..4.0).contains(&due), "{due}");
+    assert!(gestures::fire_long_presses(due + 0.2));
+    assert_eq!(holds.borrow().len(), 1);
 }
 
 #[test]

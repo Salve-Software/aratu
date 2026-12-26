@@ -264,7 +264,7 @@ fn one_finger_at_a_time_takes_a_row() {
     let [one, two] = [0, 1].map(Pointer::Touch);
     gestures::finger_down(&mut scene, one, middle_of(0), 0.0);
     gestures::finger_down(&mut scene, two, middle_of(3), 0.0);
-    while gestures::fire_long_presses(0.6) {}
+    while gestures::fire_long_presses(0.5) {}
     let [x, y] = middle_of(0);
     gestures::finger_move(one, [x, y + 10.0], 0.7);
     gestures::finger_move(two, middle_of(5), 0.8);

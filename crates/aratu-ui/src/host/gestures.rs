@@ -250,6 +250,15 @@ pub(crate) fn next_long_press() -> Option<f64> {
     })
 }
 
+pub(crate) fn count_hold_from(pointer: Pointer, heard: f64) {
+    with(|host| {
+        let mut fingers = host.pointers.fingers.iter_mut();
+        if let Some(finger) = fingers.find(|finger| finger.pointer == pointer) {
+            finger.aim.hold_from(heard);
+        }
+    });
+}
+
 pub(crate) fn fire_long_presses(now: f64) -> bool {
     let held = with(|host| {
         let is_due = |aimed: &Option<(NodeRef, f64)>| aimed.is_some_and(|(_, due)| now >= due);
@@ -258,6 +267,9 @@ pub(crate) fn fire_long_presses(now: f64) -> bool {
             let aim = &finger.aim;
             is_due(&aim.long_press) || is_due(&aim.text)
         })?;
+        if host.pointers.fingers[index].aim.waits_for_lift(now) {
+            return None;
+        }
         let mut finger = host.pointers.fingers.remove(index);
         let aim = std::mem::take(&mut finger.aim);
         let text = aim.text.filter(|_| is_due(&aim.text));

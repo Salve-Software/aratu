@@ -9,6 +9,8 @@ use crate::host::links::LinkRef;
 use crate::host::nodes::NodeRef;
 
 const LONG_PRESS_SECONDS: f64 = 0.5;
+const LATE_SECONDS: f64 = 0.03;
+const WAIT_FOR_LIFT_SECONDS: f64 = 0.05;
 const REPEAT_TAP_SECONDS: f64 = 0.4;
 
 /// Where an element was tapped, relative to its center, in points.
@@ -28,9 +30,34 @@ pub(crate) struct PressTargets {
     pub(crate) link: Option<LinkRef>,
     pub(crate) start: [f32; 2],
     pub(crate) touch: bool,
+    pub(crate) has_waited: bool,
 }
 
 impl PressTargets {
+    fn dues(&mut self) -> impl Iterator<Item = &mut f64> {
+        let aimed = [&mut self.long_press, &mut self.text].into_iter();
+        aimed.flatten().map(|(_, due)| due)
+    }
+
+    // The app may have been busy since the finger went down, which does not hold it.
+    pub(crate) fn hold_from(&mut self, heard: f64) {
+        for due in self.dues() {
+            *due = due.max(heard + LONG_PRESS_SECONDS);
+        }
+    }
+
+    // One that came due while the app was busy waits once for the lift that may be on its way.
+    #[cold]
+    pub(crate) fn waits_for_lift(&mut self, now: f64) -> bool {
+        let is_late = self.dues().any(|due| now - *due > LATE_SECONDS);
+        let waits = is_late && !std::mem::replace(&mut self.has_waited, true);
+        if waits {
+            let least = now + WAIT_FOR_LIFT_SECONDS;
+            self.dues().for_each(|due| *due = due.max(least));
+        }
+        waits
+    }
+
     pub(crate) fn is_past_slop(&self, to: [f32; 2]) -> bool {
         is_past_slop(self.start, to)
     }
@@ -107,6 +134,7 @@ impl Host {
             link,
             start: at,
             touch,
+            has_waited: false,
         }
     }
 
