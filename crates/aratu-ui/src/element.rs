@@ -12,6 +12,7 @@ pub(crate) mod media;
 pub(crate) mod motion;
 mod parts;
 pub(crate) mod props;
+mod signposts;
 pub(crate) mod source;
 pub(crate) mod texts;
 pub(crate) mod words;
