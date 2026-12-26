@@ -238,12 +238,14 @@ fn shortest(root: &Plan, mut story: Vec<Step>) -> Vec<Step> {
     story
 }
 
+const SEEDS_THAT_FAILED_ONCE: [u32; 1] = [701_939];
+
 #[test]
 fn a_tree_changed_by_hand_looks_as_one_described_at_once() {
     let (reference, mut ordered) = (Reference::new(), 0);
     let seeds = seeds(60);
     let count = seeds.end - seeds.start;
-    for seed in seeds {
+    for seed in seeds.chain(SEEDS_THAT_FAILED_ONCE) {
         let mut random = Random::new(seed);
         let root = root_of(&mut random);
         let story = random.story(root.clone(), 30);

@@ -236,6 +236,9 @@ impl Host {
             self.panes[*inner].culls |= starts;
             starts
         });
+        for inner in &inner {
+            self.place_again(*inner);
+        }
         let texts = (0..self.labels.spots.len()).map(CulledItem::Text);
         let images = (0..self.nodes.count).map(CulledItem::Image);
         for item in texts.chain(images) {
