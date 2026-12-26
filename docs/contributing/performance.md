@@ -44,6 +44,10 @@ device, OS, build, date and command, and lives in `docs/benchmarks/`.
   event loop in steady state.
 - **No per-element object.** An element is an index into columns. No `Box<dyn Trait>`, `Rc` or `Arc`
   per node.
+- **No closure that captures `self` in functions that call each other in a circle**, as those of the
+  layout do. LLVM then takes it that any call may change what `self` holds, in all of them. One
+  `unwrap_or_else(|| self.measure())`, in a function that did not even run, made a layout 9% slower.
+  `cargo rustc -p <crate> --release -- --emit=llvm-ir` tells it: `self` has to be `readonly` there.
 - **One draw call per layer.** GPU state changes between layers, never between quads.
 - **Shaders ready before the first frame.** A pipeline is never created during a frame.
 - **Moving many at once is a uniform.** Scroll, pan and group transforms change the layer offset,
