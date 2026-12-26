@@ -14,6 +14,8 @@ mod back_swipe;
     all(target_os = "macos", feature = "wgpu")
 ))]
 mod desktop;
+#[doc(hidden)]
+pub mod driver;
 #[cfg_attr(
     not(any(target_os = "android", target_os = "ios", test)),
     expect(
