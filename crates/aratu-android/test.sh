@@ -59,5 +59,5 @@ drive browser PageTest
 drive components AppearanceTest
 drive chat KeyboardTest
 drive services LinksTest
-drive form TextMenuTest KeysTest
+drive form TextMenuTest KeysTest LifeTest
 drive views TouchTest
