@@ -484,7 +484,8 @@ impl Host {
             }
             return false;
         }
-        self.handlers.taps.contains_key(&node) && !self.is_disabled(node)
+        let is_adjusted = self.handlers.steps.contains_key(&node);
+        self.handlers.taps.contains_key(&node) && !is_adjusted && !self.is_disabled(node)
     }
 }
 

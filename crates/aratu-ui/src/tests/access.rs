@@ -97,6 +97,21 @@ fn a_control_inside_a_row_that_is_tapped_is_read_after_it() {
 }
 
 #[test]
+fn a_reader_moves_a_slider_by_steps_and_does_not_tap_it() {
+    let (steps, taps) = (signal(Vec::new()), signal(0));
+    let app = Headless::new(300.0, 200.0, 1.0, move || {
+        let slider = row().size(200.0, 40.0).accessibility_label("Volume");
+        let slider = slider.on_tap(move || taps.update(|taps| *taps += 1));
+        let step = move |is_up| steps.update(|steps| steps.push(is_up));
+        column().child(slider.on_accessibility_step(step))
+    });
+    let id = app.find("Volume").expect("the slider").id;
+    access::perform(id, AccessAction::Activate);
+    access::perform(id, AccessAction::Adjust(true));
+    assert_eq!((steps.get(), taps.get()), (vec![true], 0));
+}
+
+#[test]
 fn a_field_is_named_by_its_placeholder_and_valued_by_its_text() {
     let mut scene = Scene::new();
     let value = signal(String::from("Ana"));
