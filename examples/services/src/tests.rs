@@ -1,11 +1,18 @@
-use aratu::Headless;
 use aratu::auth::sign_in_with;
 use aratu::system::{Permission, answer_requests_with};
+use aratu::{Error, Headless};
+use support::Arguments;
 
-use super::app;
+use super::run;
+
+fn start() -> Result<(), Error> {
+    run(Arguments::from_script(None))
+}
 
 fn open() -> Headless {
-    Headless::new(390.0, 1600.0, 2.0, app)
+    let mut app = Headless::launch(start);
+    app.set_size(390.0, 1600.0);
+    app
 }
 
 fn is_on(app: &Headless) -> bool {
@@ -22,8 +29,7 @@ fn the_choice_is_there_when_the_app_opens_again() {
     app.tap_at(340.0, y + 5.0);
     assert!(is_on(&app), "tapped at the right of {x}, {y}");
 
-    drop(app);
-    let app = open();
+    app.relaunch(start);
     assert!(is_on(&app));
     assert!(app.find("Opened 2 times").is_some());
 }
