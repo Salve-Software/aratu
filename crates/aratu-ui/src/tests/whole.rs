@@ -1,4 +1,6 @@
-use crate::{Element, Headless, Stack, column, list, scroll, signal, stack, tabs, text};
+use crate::{
+    Align, Element, Headless, Stack, column, list, row, scroll, show, signal, stack, tabs, text,
+};
 
 fn rows() -> Element {
     list(100, 50.0, |_| text("Row"))
@@ -73,4 +75,51 @@ fn a_screen_is_as_large_as_its_stack_or_its_tabs() {
     selected.set(1);
     app.settle();
     assert!(is_in_the_middle(&app));
+}
+
+#[test]
+fn a_list_takes_the_room_that_the_rest_of_its_screen_leaves() {
+    let bar = || column().height(50.0).child(text("Bar"));
+    let titled = || {
+        let title = text("Title").height(50.0);
+        column().child(title).child(rows())
+    };
+    let screens: [(Element, usize); 4] = [
+        (column().child(bar()).child(rows()), 15),
+        (column().child(bar()).child(rows().fill()), 15),
+        (column().child(bar()).child(show(|| true, rows)), 15),
+        (column().child(bar()).child(show(|| true, titled)), 14),
+    ];
+    for (screen, shown) in screens {
+        let mut app = open(|| screen);
+        assert_eq!(count(&app), shown);
+        app.drag([200.0, 700.0], [200.0, 675.0], 0.5);
+        app.settle();
+        assert_eq!(count(&app), shown + 1, "it scrolls");
+    }
+}
+
+#[test]
+fn a_long_text_wraps_beside_what_has_a_size() {
+    let words = "A title that is a lot longer than its line. ".repeat(4);
+    let app = open(|| {
+        let title = column().child(text("Title")).child(text(words));
+        row().child(title).child(text("Edit").size(60.0, 30.0))
+    });
+    let edit = app.find("Edit").expect("the button");
+    assert_eq!(edit.frame, [340.0, 0.0, 60.0, 30.0]);
+}
+
+#[test]
+fn a_long_address_is_broken_and_a_short_word_is_not() {
+    let address = "someone.with.a.long.name@a-company-with-a-longer-one.example.com";
+    let app = open(|| {
+        let badge = row().size(20.0, 20.0).center().child(text("1280"));
+        let contact = row().align(Align::Start);
+        contact.child(text(address)).child(badge)
+    });
+    let frame_of = |label: &str| app.find(label).expect("the text").frame;
+    let ([.., width, height], [.., wide, line]) = (frame_of(address), frame_of("1280"));
+    assert_eq!([width, height], [380.0, 2.0 * line]);
+    assert!(wide > 20.0, "it is in one line, out of its box");
 }

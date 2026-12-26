@@ -19,7 +19,7 @@ pub use cutting::Cutting;
 pub use flow::{AvailableWidth, Measure};
 pub use grid::round_height_up;
 pub use style::{
-    Align, Axis, Justify, Length, Lengths, Scrolls, Side, SpaceFractions, Spaces, Style,
+    Align, Axis, Justify, Length, Lengths, Scrolls, Shrink, Side, SpaceFractions, Spaces, Style,
 };
 pub use style_ref::StyleRef;
 pub use tree::Tree;

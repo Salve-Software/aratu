@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::grid::{Grid, PixelStyle};
 use crate::said_spaces::Said;
-use crate::style::{Align, Axis, Justify, Lengths, Scrolls, Side, Style};
+use crate::style::{Align, Axis, Justify, Lengths, Scrolls, Shrink, Side, Style};
 use crate::tree::NONE;
 
 const SIZES: usize = 2;
@@ -18,7 +18,7 @@ pub(crate) struct Common {
     pub(crate) padding: Cell<[f32; 4]>,
     pub(crate) gaps: Cell<[f32; 2]>,
     pub(crate) grow: f32,
-    pub(crate) shrink: f32,
+    pub(crate) shrink: Shrink,
     rare: u32,
     pub(crate) size_fractions: u8,
     pub(crate) direction: Axis,
@@ -97,6 +97,7 @@ pub(crate) struct Rare {
 }
 
 impl Common {
+    #[inline]
     pub(crate) fn of(style: &Style, rare: u32) -> Self {
         let [width, height, ..] = style.lengths.values;
         Self {
@@ -127,6 +128,16 @@ impl Common {
 
     pub(crate) fn is_sized(&self, axis: usize) -> bool {
         !self.size[axis].is_nan()
+    }
+
+    pub(crate) fn has_height_fraction(&self) -> bool {
+        self.size_fractions & 1 << Axis::Vertical as u8 != 0
+    }
+
+    pub(crate) fn keeps_height_in_column(&self) -> bool {
+        let scrolls = self.scrolls.goes_along(Axis::Vertical);
+        let is_stiff = |factor| factor == 0.0;
+        self.shrink.factor().map_or(!scrolls, is_stiff)
     }
 
     pub(crate) fn stretches(&self, parent: &Self, axis: usize) -> bool {
@@ -266,12 +277,6 @@ impl Styles {
 
     pub(crate) fn of(&self, node: usize) -> PixelStyle<'_> {
         PixelStyle::new(&self.common[node], self)
-    }
-
-    pub(crate) fn is_flexible(&self, node: usize) -> bool {
-        let common = self.common(node);
-        let has_basis = |rare: &Rare| !rare.lengths[Side::Basis as usize - SIZES].is_nan();
-        common.grow > 0.0 || common.shrink > 0.0 || self.rare_of(common).is_some_and(has_basis)
     }
 
     // Whether a node says a length as a fraction, or a ratio.

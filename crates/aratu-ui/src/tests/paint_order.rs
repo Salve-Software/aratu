@@ -94,7 +94,7 @@ fn what_is_inside_a_picture_is_painted_over_it() {
 
 #[test]
 fn a_pile_has_as_many_layers_as_levels_whatever_the_number_of_elements() {
-    let caption = || over(BLUE).child(letters(INK));
+    let caption = || over(BLUE).child(text("M").font_size(40.0));
     let card = |_| {
         let card = row().size(100.0, 50.0);
         card.child(photo().absolute().inset(0.0)).child(caption())

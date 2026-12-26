@@ -1,4 +1,4 @@
-use std::collections::BinaryHeap;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use crate::flow::arranged::answers::Arranged;
 use crate::flow::lines::{Item, Line};
@@ -151,6 +151,7 @@ impl Node {
 pub(crate) struct Found {
     pub to_check: Vec<u32>,
     pub has_rearranged: bool,
+    pub least_heights: BTreeMap<u32, [f32; 2]>,
 }
 
 /// A tree of nodes in columns, indexed by the caller's slots.
@@ -526,6 +527,7 @@ impl Tree {
         }
         flow.layout_root(root, window.map(|side| grid.pixels(side)));
         flow.lay_out_again();
+        flow.found.least_heights.clear();
         (self.strays).retain(|stray| flow.is_still_a_stray(*stray, root));
         (self.changed, self.climbing) = (changed, climbing);
     }

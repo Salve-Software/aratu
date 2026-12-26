@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use super::LiveTree;
 use super::arranged::line::Line;
-use crate::{Align, Arrange, Axis, Justify, Length, Scrolls, Side, Style};
+use crate::{Align, Arrange, Axis, Justify, Length, Scrolls, Shrink, Side, Style};
 
 const SIDES: [Side; 21] = [
     Side::Width,
@@ -124,6 +124,16 @@ impl Grower {
         }
     }
 
+    fn flex(&mut self, style: &mut Style) {
+        style.shrink = 0.0.into();
+        if self.features.contains(&"flex") {
+            style.grow = self.random.pick(&[0.0, 0.0, 0.0, 1.0, 2.0]);
+            let by_factor = [0.0, 1.0, 1.0, 3.0].map(Shrink::from);
+            let shrinks = [&[Shrink::BY_SIZE], &by_factor[..]].concat();
+            style.shrink = self.random.pick(&shrinks);
+        }
+    }
+
     pub(super) fn grow(&mut self, depth: u32) -> Plan {
         let mut plan = Plan::default();
         let style = &mut plan.style;
@@ -171,10 +181,7 @@ impl Grower {
                 Justify::Evenly,
             ]);
         }
-        if self.features.contains(&"flex") {
-            style.grow = self.random.pick(&[0.0, 0.0, 0.0, 1.0, 2.0]);
-            style.shrink = self.random.pick(&[0.0, 1.0, 1.0, 1.0, 3.0]);
-        }
+        self.flex(style);
         if self.has("grow", 4) {
             style.grow = self.random.pick(&[1.0, 2.0]);
         }
@@ -379,7 +386,7 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
         |style| style.set_gaps([0.0; 2]),
         |style| style.reversed = false,
         |style| style.grow = 0.0,
-        |style| style.shrink = 0.0,
+        |style| style.shrink = Shrink::BY_SIZE,
         |style| style.ratio = 0.0,
         |style| style.justify = Justify::Start,
         |style| style.align = Align::Stretch,
@@ -424,7 +431,7 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     out += &lengths.concat();
     let _ = writeln!(
         out,
-        " rules={:?} reversed={} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
+        " rules={:?} reversed={} grow={} shrink={:?} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
          absolute={} max_content={} hidden={} {:?}",
         plan.rules,
         style.reversed,

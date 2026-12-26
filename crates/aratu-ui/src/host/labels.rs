@@ -19,6 +19,7 @@ use crate::rich::Span;
 use crate::{display_scale, text_scale};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
+const WIDEST_WORD_KEPT_WHOLE: f32 = 200.0;
 
 // What the app wrote, before the scale that the user chose, and whether that was a color.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +77,9 @@ impl Measure for TextMeasurer<'_> {
     fn width(&mut self, node: usize, room: AvailableWidth) -> f32 {
         self.measure(node, |text, paragraph| {
             let limit = match room {
-                AvailableWidth::MinContent => Some(paragraph.min_width()),
+                AvailableWidth::MinContent => {
+                    Some(paragraph.min_width().min(WIDEST_WORD_KEPT_WHOLE))
+                }
                 AvailableWidth::MaxContent => None,
                 AvailableWidth::Definite(width) => Some(width),
             };

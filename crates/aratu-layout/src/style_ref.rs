@@ -1,7 +1,9 @@
 //! The style of an element, for the rules that lay it out.
 
 use crate::arrange::{Extent, Room, Size};
-use crate::style::{Align, Axis, Justify, Length, Lengths, Scrolls, Side, Spaces, or_if_nan};
+use crate::style::{
+    Align, Axis, Justify, Length, Lengths, Scrolls, Shrink, Side, Spaces, or_if_nan,
+};
 use crate::styles::{Common, Rare, Styles};
 
 /// The style of an element that is laid out. Lengths are in points, and NaN where the element does not
@@ -218,7 +220,7 @@ impl StyleRef<'_> {
         self.common.grow
     }
 
-    pub fn shrink(&self) -> f32 {
+    pub fn shrink(&self) -> Shrink {
         self.common.shrink
     }
 

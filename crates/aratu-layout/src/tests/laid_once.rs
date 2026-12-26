@@ -94,7 +94,7 @@ fn a_height_in_parts_that_comes_later_is_of_the_height_given_from_above() {
 #[test]
 fn a_box_as_wide_as_it_is_tall_shrinks_by_the_height_that_it_is_stretched_to() {
     let mut group = sized(Axis::Horizontal, &[]);
-    group.shrink = 1.0;
+    group.shrink = 1.0.into();
     let mut half_as_wide = sized(Axis::Horizontal, &[]);
     half_as_wide.set(Side::Height, Length::Fraction(1.0));
     half_as_wide.ratio = 0.5;
@@ -137,5 +137,33 @@ fn rows_by_their_baselines_in_one_another_make_each_item_a_few_times() {
             compute(&mut live);
             assert!(ITEMS.get() <= 3 * parts.len(), "{}", ITEMS.get());
         }
+    }
+}
+
+#[test]
+fn boxes_in_one_another_that_are_too_tall_make_each_item_a_few_times() {
+    let sides = [(Side::Width, 300.0), (Side::Height, 400.0)];
+    let bar = sized(Axis::Horizontal, &[(Side::Height, 2.0)]);
+    let column = sized(Axis::Vertical, &[]);
+    let mut rows = column;
+    rows.scrolls = Scrolls::Vertically;
+    let mut parts: Vec<(Option<usize>, Style, &[f32])> =
+        vec![(None, sized(Axis::Vertical, &sides), &[])];
+    let mut inner = 0;
+    for _ in 0..40 {
+        parts.extend([(Some(inner), bar, &[][..]), (Some(inner), column, &[])]);
+        inner = parts.len() - 1;
+    }
+    let list = parts.len();
+    let row = sized(Axis::Horizontal, &[(Side::Height, 500.0)]);
+    parts.extend([(Some(inner), rows, &[][..]), (Some(list), row, &[])]);
+    let mut live = tree_of(&parts);
+    for height in [500.0, 600.0] {
+        let row = sized(Axis::Horizontal, &[(Side::Height, height)]);
+        live.tree.restyle(list + 1, row);
+        ITEMS.set(0);
+        compute(&mut live);
+        assert_eq!(live.tree.rect(list)[3], 400.0 - 40.0 * 2.0);
+        assert!(ITEMS.get() <= 3 * parts.len(), "{}", ITEMS.get());
     }
 }

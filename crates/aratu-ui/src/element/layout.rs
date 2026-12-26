@@ -104,8 +104,8 @@ impl Element {
         self.in_unit(Side::MaxHeight, Length::Points, pixels)
     }
 
-    /// Takes the whole size of the parent. The root of the app and the screens of a `stack` or `tabs`
-    /// do it by themselves, if they are given no size.
+    /// Takes the whole size of the parent, or what its siblings leave. The root of the app and the
+    /// screens of a `stack` or `tabs` do it by themselves, if they are given no size.
     pub fn fill(self) -> Self {
         self.width_fraction(1.0).height_fraction(1.0)
     }
@@ -134,16 +134,16 @@ impl Element {
         self.layout_prop(factor, |style, factor| style.grow = factor)
     }
 
-    /// Sets how much the element shrinks when its siblings do not fit. The default is 0, as in
-    /// Yoga.
+    /// Sets the share of the element when its line is too full. Without it a size in points is kept,
+    /// and the rest gives way: a text wraps, and what scrolls gets shorter.
     pub fn shrink<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(factor, |style, factor| style.shrink = factor)
+        self.layout_prop(factor, |style, factor| style.shrink = factor.into())
     }
 
     /// Takes a share of the free space of the parent, whatever the size of the content.
     pub fn flex<Kind>(self, share: impl IntoProp<f32, Kind>) -> Self {
         self.layout_prop(share, |style, share| {
-            (style.grow, style.shrink) = (share, 1.0);
+            (style.grow, style.shrink) = (share, 1.0.into());
             style.set(Side::Basis, Length::Points(0.0));
             for least in [Side::MinWidth, Side::MinHeight] {
                 if style.length(least) == Length::Auto {

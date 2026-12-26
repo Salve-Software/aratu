@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use crate::Tree;
 use crate::arrange::{Arrange, Inside};
 use crate::tree::{Marks, NONE};
+use crate::{Axis, Tree};
 
 #[derive(Default)]
 pub(crate) struct Rules {
@@ -276,9 +276,15 @@ impl Tree {
         let axis = self.styles.common(parent).direction as usize;
         facts
             .and_if(self.styles.has_parts(node), Facts::FRACTIONS)
-            .and_if(self.styles.is_flexible(node), Facts::FLEXIBLE[axis])
+            .and_if(self.is_flexible(parent, node), Facts::FLEXIBLE[axis])
             .and_if(has_most, Facts::MOST_IN_FLEXBOX)
             .and_if(self.has_width_by_height(node), Facts::WIDTH_BY_HEIGHT)
+    }
+
+    fn is_flexible(&self, parent: usize, node: usize) -> bool {
+        let (around, own) = (self.styles.of(parent), self.styles.of(node));
+        let keeps_height = around.direction == Axis::Vertical && own.keeps_height_in_column();
+        own.grow > 0.0 || own.has_basis() || (around.shrink_of(own) > 0.0 && !keeps_height)
     }
 
     fn has_width_by_height(&self, node: usize) -> bool {

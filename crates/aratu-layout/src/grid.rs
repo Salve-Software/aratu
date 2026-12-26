@@ -192,9 +192,21 @@ impl<'a> PixelStyle<'a> {
         self.rare().is_some_and(|rare| !rare.lengths[at].is_nan())
     }
 
+    // A child that does not say how much it gives way keeps a size that is in points.
+    pub(crate) fn shrink_of(self, child: PixelStyle<'_>) -> f32 {
+        if let Some(factor) = child.common.shrink.factor() {
+            return factor;
+        }
+        let axis = self.common.direction;
+        let is_fraction = child.common.size_fractions & 1 << axis as usize != 0;
+        let is_in_points = child.common.is_sized(axis as usize) && !is_fraction;
+        let is_held = is_in_points || child.ratio() > 0.0 || self.common.scrolls.goes_along(axis);
+        if is_held { 0.0 } else { 1.0 }
+    }
+
     pub(crate) fn may_follow_height_around(self) -> bool {
         let is_part = |rare: &Rare| rare.fractions != 0 || rare.ratio > 0.0;
-        self.common.size_fractions & 2 != 0 || self.rare().is_some_and(is_part)
+        self.common.has_height_fraction() || self.rare().is_some_and(is_part)
     }
 
     pub(crate) fn ratio(self) -> f32 {

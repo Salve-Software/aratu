@@ -21,14 +21,13 @@ pub(crate) struct Item {
     pub(super) definite: bool,
     pub(super) by_ratio: bool,
     frozen: bool,
-    grow: f32,
-    shrink: f32,
+    factor: f32,
     pads: f32,
     base: f32,
     pub(super) main: f32,
     pub(super) main_margins: f32,
     pub(super) cross_margins: f32,
-    least: f32,
+    pub(super) least: f32,
     most: f32,
     excess: f32,
     pub(super) cross: f32,
@@ -182,8 +181,7 @@ impl Flow<'_> {
             definite: stretched || !down.is_nan(),
             by_ratio: is_by_ratio,
             frozen: false,
-            grow: asks.grow,
-            shrink: asks.shrink,
+            factor: asks.grow,
             pads: pads[0],
             base,
             main,
@@ -239,7 +237,7 @@ impl Flow<'_> {
         }
         let is_definite = !base.is_nan();
         if base.is_nan() {
-            let is_rigid = asks.grow == 0.0 && asks.shrink == 0.0;
+            let is_rigid = asks.grow == 0.0 && asks.keeps_height_in_column();
             base = self.height_of_content(child, wide, is_rigid || inside[1].is_nan());
         }
         let mut floor = limits[0][1];
@@ -259,7 +257,7 @@ impl Flow<'_> {
                 } else {
                     content
                 };
-                base = if asks.shrink == 0.0 {
+                base = if style.shrink_of(asks) == 0.0 {
                     grown.max(base)
                 } else {
                     grown
@@ -276,8 +274,7 @@ impl Flow<'_> {
             definite: is_definite || !whole[1].is_nan(),
             by_ratio: asks.ratio() > 0.0 && !stretched && !asks.is_sized(HORIZONTAL),
             frozen: false,
-            grow: asks.grow,
-            shrink: asks.shrink,
+            factor: asks.grow,
             pads: pads[1],
             base,
             main,
@@ -385,26 +382,28 @@ impl Flow<'_> {
 
     fn flex_items(&mut self, from: usize, to: usize, style: PixelStyle<'_>, room: f32) {
         let mut apart = total_gap(to - from, style.main_gap());
-        let (mut taken, mut grow, mut shrink) = (0.0, 0.0, 0.0);
+        let (mut taken, mut grow) = (0.0, 0.0);
         for item in &self.items[from..to] {
             apart += item.main_margins;
-            (taken, grow, shrink) = (taken + item.main, grow + item.grow, shrink + item.shrink);
+            (taken, grow) = (taken + item.main, grow + item.factor);
         }
         let room = room - apart;
         let grows = room > taken;
-        let is_stiff = if grows { grow == 0.0 } else { shrink == 0.0 };
-        if is_stiff || room.is_nan() || (room - taken).abs() <= EPSILON {
+        if room.is_nan() || (room - taken).abs() <= EPSILON || (grows && grow == 0.0) {
+            return;
+        }
+        if !grows && !self.may_shrink(from..to, style) {
             return;
         }
         let mut first = room;
         for at in from..to {
             let item = self.items[at];
-            let (factor, is_held) = if grows {
-                (item.grow, item.base > item.main)
+            let is_held = if grows {
+                item.base > item.main
             } else {
-                (item.shrink, item.base < item.main)
+                item.base < item.main
             };
-            let is_frozen = factor == 0.0 || is_held;
+            let is_frozen = item.factor == 0.0 || is_held;
             if !is_frozen && item.least.is_nan() {
                 self.items[at].least = self.min_main_size(at, style, grows);
             }
@@ -413,6 +412,17 @@ impl Flow<'_> {
         }
         self.share_room(from..to, grows, room, first);
         self.round_shares(from..to);
+    }
+
+    // Has each item shrink by its factor and not grow, for the few lines that are too full.
+    fn may_shrink(&mut self, items: Range<usize>, style: PixelStyle<'_>) -> bool {
+        let mut shrink = 0.0;
+        for at in items {
+            let asks = self.style(self.items[at].node as usize);
+            self.items[at].factor = style.shrink_of(asks);
+            shrink += self.items[at].factor;
+        }
+        shrink > 0.0
     }
 
     fn share_room(&mut self, items: Range<usize>, grows: bool, room: f32, first: f32) {
@@ -427,10 +437,9 @@ impl Flow<'_> {
                     free -= item.main;
                     continue;
                 }
-                let factor = if grows { item.grow } else { item.shrink };
                 free -= item.base;
-                factors += factor;
-                weights += factor * (item.base - item.pads);
+                factors += item.factor;
+                weights += item.factor * (item.base - item.pads);
             }
             if factors == 0.0 {
                 return;
@@ -441,8 +450,8 @@ impl Flow<'_> {
             let mut excess = 0.0;
             for item in self.items[from..to].iter_mut().filter(|item| !item.frozen) {
                 let share = match grows {
-                    true => item.grow / factors,
-                    false if weights > 0.0 => item.shrink * (item.base - item.pads) / weights,
+                    true => item.factor / factors,
+                    false if weights > 0.0 => item.factor * (item.base - item.pads) / weights,
                     false => 0.0,
                 };
                 let wanted = item.base + free * share;
@@ -470,7 +479,7 @@ impl Flow<'_> {
         }
     }
 
-    fn min_main_size(&mut self, at: usize, style: PixelStyle<'_>, grows: bool) -> f32 {
+    pub(super) fn min_main_size(&mut self, at: usize, style: PixelStyle<'_>, grows: bool) -> f32 {
         let item = self.items[at];
         let (child, asks) = (item.node as usize, self.style(item.node as usize));
         if grows {
@@ -483,10 +492,7 @@ impl Flow<'_> {
         };
         let least = match style.direction {
             Axis::Horizontal => self.min_content_width(child, own, item.most, item.cross),
-            Axis::Vertical => self
-                .content_height(child, item.cross)
-                .min(own)
-                .min(item.most),
+            Axis::Vertical => (self.least_height(child, item.cross).min(own)).min(item.most),
         };
         least.max(item.pads)
     }

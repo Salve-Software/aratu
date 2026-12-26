@@ -9,6 +9,7 @@ mod taffy;
 
 use std::rc::Rc;
 
+use self::arranged::format_differences;
 use self::taffy::{are_near, both_places, differ};
 use crate::grid::Grid;
 use crate::{Arrange, AvailableWidth, Axis, Length, Measure, Side, Style, Tree};
@@ -163,7 +164,7 @@ fn a_tree_that_changed_is_laid_out_as_a_new_one() {
             assert!(
                 is_same,
                 "seed {seed}, step {step}\n{}",
-                format_plan(&plan, 0)
+                format_differences(&plan, &changed, &fresh)
             );
             for _ in 0..grower.random.below(4) {
                 grower.change(&mut plan, &mut live);

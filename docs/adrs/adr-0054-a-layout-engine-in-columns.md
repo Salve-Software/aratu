@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22, amended 2026-12-26
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -85,6 +85,7 @@ says what is expected:
 | An automatic margin across a parent that is too small | is nothing, as in browsers: the box starts where the room does |
 | A limit | is of the box, not of the box with its margins |
 | A margin less than zero | counts whole in the size of a parent sized by its content |
+| A box in a column that is too full | gets as low as what does not scroll in it (ADR-0119) |
 
 ## Alternatives Considered
 
@@ -122,7 +123,7 @@ interleaved, milliseconds; `layout` is the whole update of the frame, with eleme
 | The same, restyled | 1.89 | 0.68 | 8.32 | 8.32 |
 
 A tree costs what it has, not how deep it is: 156 ns a box with every feature on, from 10 to 1,000
-levels. Of 500,000 random trees, the 237,305 that keep to the rules both share came out the same. So
+levels. Of 500,000 random trees, the 193,654 that keep to the rules both share came out the same. So
 did three million with margins.
 
 Placing children by the measure of a box took a third off the layout of 1,000 cards of four boxes:

@@ -130,7 +130,7 @@ impl Flow<'_> {
             let base = or_if_nan(basis, across);
             let mut width = across;
             if width.is_nan() {
-                let is_rigid = base.is_nan() && asks.shrink == 0.0;
+                let is_rigid = base.is_nan() && style.shrink_of(asks) == 0.0;
                 let room = if is_rigid {
                     AvailableWidth::MaxContent
                 } else {
@@ -146,7 +146,7 @@ impl Flow<'_> {
                 } else {
                     width
                 };
-                width = if asks.shrink == 0.0 {
+                width = if style.shrink_of(asks) == 0.0 {
                     width.max(base)
                 } else {
                     width

@@ -250,7 +250,8 @@ fn an_element_that_fills_its_room_is_asked_again_once_that_has_an_end() {
 
 #[test]
 fn an_element_knows_what_was_put_in_it() {
-    let inner = plan(Axis::Horizontal, vec![text(&[20.0])]);
+    let sized = text(&[20.0]).with(Side::Width, Length::Points(20.0));
+    let inner = plan(Axis::Horizontal, vec![sized]);
     let mut story = Story::new(plan(Axis::Vertical, vec![inner]).by(BOTH[0]));
     let known = |story: &Story| story.live.tree.rules.inside(story.plan.node);
     let mut inside = Inside::default();

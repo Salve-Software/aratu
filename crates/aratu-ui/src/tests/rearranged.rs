@@ -43,11 +43,11 @@ impl Screen {
 fn a_part_of_a_height_is_painted_once_that_is_given() {
     let half = row().width(10.0).background(RED);
     let half = half.length(Side::Height, Length::Fraction(0.5));
-    let grows = column().grow(1.0).child(row().height(100.0)).child(half);
+    let grows = column().grow(1.0).child(row().height(40.0)).child(half);
     let mut screen = Screen::new(grows);
-    assert_eq!(screen.painted(), [[0.0, 100.0, 10.0, 0.0]]);
+    assert_eq!(screen.painted(), [[0.0, 40.0, 10.0, 0.0]]);
     screen.around(|around| around.height(100.0));
-    assert_eq!(screen.painted(), [[0.0, 100.0, 10.0, 50.0]]);
+    assert_eq!(screen.painted(), [[0.0, 40.0, 10.0, 50.0]]);
 }
 
 #[test]

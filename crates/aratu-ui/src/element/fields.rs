@@ -267,7 +267,7 @@ fn single_line(mut words: Element) -> Element {
 }
 
 fn auto_height(mut words: Element, least: u32, rows: impl Fn(u32) -> Length + 'static) -> Element {
-    (words.layout.grow, words.layout.shrink) = (1.0, 1.0);
+    (words.layout.grow, words.layout.shrink) = (1.0, 1.0.into());
     words.layout.set(Side::MinWidth, Length::Points(0.0));
     words.update_layout(move |style| style.set(Side::MinHeight, rows(least)));
     words

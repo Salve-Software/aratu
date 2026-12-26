@@ -60,7 +60,7 @@ fn places_with_no_answers_kept(plan: &Plan, window: [f32; 2], grid: Grid) -> Vec
 }
 
 // The places after each box are the ones after the changes and the ones of a new tree.
-fn format_differences(plan: &Plan, changed: &[[f32; 4]], fresh: &[[f32; 4]]) -> String {
+pub(super) fn format_differences(plan: &Plan, changed: &[[f32; 4]], fresh: &[[f32; 4]]) -> String {
     let boxes = format_plan(plan, 0);
     let places = changed.iter().zip(fresh);
     let lines = boxes.lines().zip(places).map(|(line, (changed, fresh))| {

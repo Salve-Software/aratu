@@ -227,6 +227,37 @@ pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
     if size.is_nan() { or } else { size }
 }
 
+/// How much a node shrinks in a line that is too full. One that does not say keeps a size that is in
+/// points, and gives way with any other.
+#[derive(Clone, Copy, Debug)]
+pub struct Shrink(f32);
+
+impl Shrink {
+    pub const BY_SIZE: Self = Self(f32::NAN);
+
+    pub fn factor(self) -> Option<f32> {
+        Some(self.0).filter(|factor| !factor.is_nan())
+    }
+}
+
+impl Default for Shrink {
+    fn default() -> Self {
+        Self::BY_SIZE
+    }
+}
+
+impl From<f32> for Shrink {
+    fn from(factor: f32) -> Self {
+        Self(factor)
+    }
+}
+
+impl PartialEq for Shrink {
+    fn eq(&self, other: &Self) -> bool {
+        self.factor() == other.factor()
+    }
+}
+
 /// The layout style of a node. A ratio of zero is none, `max_content` lets an absolute node be wider
 /// than its parent, and `relative` only says that a node is painted over the ones before it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,7 +265,7 @@ pub struct Style {
     pub lengths: Lengths,
     pub spaces: Spaces,
     pub grow: f32,
-    pub shrink: f32,
+    pub shrink: Shrink,
     pub ratio: f32,
     pub direction: Axis,
     pub reversed: bool,
@@ -266,7 +297,7 @@ impl Style {
             gaps: [0.0; 2],
         },
         grow: 0.0,
-        shrink: 0.0,
+        shrink: Shrink::BY_SIZE,
         ratio: 0.0,
         direction: Axis::Horizontal,
         reversed: false,

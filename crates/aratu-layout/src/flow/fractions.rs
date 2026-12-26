@@ -42,6 +42,7 @@ impl Flow<'_> {
     }
 
     fn forget_answers(&mut self, node: usize) -> (MeasureCache, Option<Answers>) {
+        self.found.least_heights.clear();
         let it = &mut self.nodes[node];
         let answers = std::mem::replace(&mut it.answers, MeasureCache::LOST);
         let place = it.has_rules().then(|| self.rules.place(node));
@@ -73,7 +74,7 @@ impl Flow<'_> {
         self.resolve_gaps(node, inside);
     }
 
-    fn resolve_for_height(&mut self, node: usize, width: f32) {
+    pub(super) fn resolve_for_height(&mut self, node: usize, width: f32) {
         let style = self.style(node);
         let inside = (width - style.padding_size()[0]).max(0.0);
         self.resolve_inside(node, [inside, f32::NAN]);

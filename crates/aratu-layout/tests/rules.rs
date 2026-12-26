@@ -135,7 +135,7 @@ fn a_text_that_shrinks_wraps_in_a_row_that_is_centered() {
     let centered = screen.add(0, row());
     let icon = screen.add(centered, sized(row(), [40.0, 40.0]));
     let shrinks = Style {
-        shrink: 1.0,
+        shrink: 1.0.into(),
         ..column()
     };
     let text = screen.text(centered, shrinks, 50);
@@ -187,7 +187,7 @@ fn a_row_that_scrolls_keeps_to_the_room_there_is() {
     });
     let style = Style {
         scrolls: Scrolls::Horizontally,
-        shrink: 1.0,
+        shrink: 1.0.into(),
         ..row()
     };
     let carousel = screen.add(0, style);

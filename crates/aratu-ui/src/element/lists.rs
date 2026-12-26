@@ -133,7 +133,7 @@ pub(crate) struct RowSpec {
 #[track_caller]
 pub fn scroll() -> Element {
     let mut element = flex(Axis::Vertical);
-    (element.layout.scrolls, element.layout.shrink) = (Scrolls::Vertically, 1.0);
+    element.layout.scrolls = Scrolls::Vertically;
     element.scroll = Some(Box::new(ScrollSpec::new(Axis::Vertical)));
     element
 }

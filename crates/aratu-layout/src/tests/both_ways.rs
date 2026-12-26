@@ -63,7 +63,7 @@ fn what_scrolls_both_ways_gives_way_to_what_is_beside_it() {
     let mut tree = Tree::new();
     let [row, both, wide, beside] = [0, 1, 2, 3];
     let mut column = Style::new(Axis::Vertical);
-    (column.scrolls, column.shrink) = (Scrolls::BothWays, 1.0);
+    (column.scrolls, column.shrink) = (Scrolls::BothWays, 1.0.into());
     column.set(Side::Basis, Length::Points(0.0));
     column.grow = 1.0;
     tree.insert(row, sized(Axis::Horizontal, [200.0, 100.0]), false);
@@ -129,7 +129,7 @@ fn a_row_that_scrolls_both_ways_gives_way_to_what_is_under_it() {
     let mut tree = Tree::new();
     let [column, both, tall, under] = [0, 1, 2, 3];
     let mut row = Style::new(Axis::Horizontal);
-    (row.scrolls, row.shrink) = (Scrolls::BothWays, 1.0);
+    (row.scrolls, row.shrink) = (Scrolls::BothWays, 1.0.into());
     row.set(Side::Basis, Length::Points(0.0));
     row.grow = 1.0;
     tree.insert(column, sized(Axis::Vertical, [100.0, 200.0]), false);

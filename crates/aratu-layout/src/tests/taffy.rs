@@ -23,7 +23,7 @@ struct ParentContext<'a> {
     bends: bool,
 }
 
-fn taffy_style(style: &Style) -> taffy::Style {
+fn taffy_style(style: &Style, around: &Style) -> taffy::Style {
     let limits = |across, down| Size {
         width: taffy_length(style.length(across)),
         height: taffy_length(style.length(down)),
@@ -106,7 +106,7 @@ fn taffy_style(style: &Style) -> taffy::Style {
         },
         flex_basis: taffy_length(style.length(Side::Basis)),
         flex_grow: style.grow,
-        flex_shrink: style.shrink,
+        flex_shrink: shrink_in(around, style),
         aspect_ratio: (style.ratio > 0.0).then_some(style.ratio),
         align_items: align(style.align),
         align_self: style.align_self.map(align),
@@ -130,8 +130,22 @@ pub(super) fn taffy_length<T: TaffyAuto + FromLength + FromPercent>(asked: Lengt
     }
 }
 
-fn build_taffy_tree(plan: &Plan, tree: &mut TaffyTree<Vec<f32>>, all: &mut Vec<taffy::NodeId>) {
-    let style = taffy_style(&plan.style);
+fn shrink_in(around: &Style, style: &Style) -> f32 {
+    let axis = around.direction;
+    let along = style.length([Side::Width, Side::Height][axis as usize]);
+    let is_held = matches!(along, Length::Points(_)) || style.ratio > 0.0;
+    let is_free = is_held || around.scrolls.goes_along(axis);
+    let by_size = if is_free { 0.0 } else { 1.0 };
+    style.shrink.factor().unwrap_or(by_size)
+}
+
+fn build_taffy_tree(
+    plan: &Plan,
+    around: &Style,
+    tree: &mut TaffyTree<Vec<f32>>,
+    all: &mut Vec<taffy::NodeId>,
+) {
+    let style = taffy_style(&plan.style, around);
     let node = if plan.words.is_empty() {
         tree.new_leaf(style)
     } else {
@@ -141,7 +155,7 @@ fn build_taffy_tree(plan: &Plan, tree: &mut TaffyTree<Vec<f32>>, all: &mut Vec<t
     all.push(node);
     for child in &plan.children {
         let at = all.len();
-        build_taffy_tree(child, tree, all);
+        build_taffy_tree(child, &plan.style, tree, all);
         tree.add_child(node, all[at]).expect("a child");
     }
 }
@@ -150,7 +164,7 @@ fn taffy_rects(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
     let mut tree = TaffyTree::new();
     tree.disable_rounding();
     let mut all = Vec::new();
-    build_taffy_tree(plan, &mut tree, &mut all);
+    build_taffy_tree(plan, &Style::default(), &mut tree, &mut all);
     let space = Size {
         width: AvailableSpace::Definite(window[0]),
         height: AvailableSpace::Definite(window[1]),
@@ -229,7 +243,20 @@ fn floats_up_or_down(style: &Style) -> bool {
 }
 
 fn bends(plan: &Plan) -> bool {
-    plan.style.shrink > 0.0 || plan.children.iter().any(bends)
+    plan.style.shrink != 0.0.into() || plan.children.iter().any(bends)
+}
+
+// Whether something in a box can be less tall than it is, for which the box is too, only in ours.
+fn gives_way_inside(plan: &Plan) -> bool {
+    let is_column = plan.style.direction == Axis::Vertical;
+    plan.children.iter().any(|child| {
+        let style = &child.style;
+        let is_as_tall = style.length(Side::Height) == Length::Auto;
+        let is_told = !is_as_tall || style.length(Side::Basis) != Length::Auto;
+        let keeps_height = is_column && shrink_in(&plan.style, style) == 0.0;
+        let is_seen = is_in_flow(style) && !keeps_height;
+        is_seen && (is_told || style.scrolls.goes_along(Axis::Vertical) || gives_way_inside(child))
+    })
 }
 
 fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
@@ -275,17 +302,19 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
     let is_vague_scroll = is_padded_scroll || style.scrolls == Scrolls::Horizontally && !known;
     let has_height = matches!(style.length(Side::Height), Length::Points(_));
     let is_padded_in_parts = Side::PADDINGS.into_iter().any(is_part);
-    let has_missed_padding = is_padded_in_parts && (row || is_set(Side::MaxHeight));
+    let has_limit_down = is_set(Side::MinHeight) || is_set(Side::MaxHeight);
+    let has_missed_padding = is_padded_in_parts && (row || has_limit_down);
     let has_vague_gap = !known && is_part(Side::ColumnGap) || !has_height && is_part(Side::RowGap);
+    let gets_low = above.bends && !row && gives_way_inside(plan);
     let below = ParentContext {
         style,
         known,
         ..above
     };
     !(has_vague_limit || has_vague_width || is_uncapped || is_clamped_early || is_padded_wrap)
-        && !(is_rigid && style.shrink == 0.0)
+        && !(is_rigid && shrink_in(above.style, style) == 0.0)
         && !(is_vague_scroll || is_pulled || is_capped_outside)
-        && !(has_vague_gap || has_missed_padding)
+        && !(has_vague_gap || has_missed_padding || gets_low)
         && plan
             .children
             .iter()
