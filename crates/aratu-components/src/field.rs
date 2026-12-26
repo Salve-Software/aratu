@@ -1,6 +1,9 @@
 //! A text field with a label and an error.
 
-use aratu_ui::{Element, Insets, IntoProp, Keyboard, Signal, column, signal, text, text_input};
+use aratu_ui::{
+    Capitalize, Element, Insets, IntoProp, Keyboard, ReturnKey, Selection, Signal, column, signal,
+    text, text_area, text_input,
+};
 
 use crate::theme;
 
@@ -21,18 +24,29 @@ pub struct TextField {
     is_focused: Signal<bool>,
 }
 
-/// A field for one line of text.
+/// A field for one line of text. The return key goes on to the next field, and ends the last one.
+#[track_caller]
 pub fn text_field(value: Signal<String>) -> TextField {
-    let is_focused = signal(false);
-    TextField {
-        input: text_input(value).focused(is_focused),
-        label: None,
-        error: None,
-        is_focused,
-    }
+    TextField::around(text_input(value))
+}
+
+/// A field for a longer text, three lines tall at first, which grows with it.
+#[track_caller]
+pub fn multiline_text_field(value: Signal<String>) -> TextField {
+    TextField::around(text_area(value).min_lines(3))
 }
 
 impl TextField {
+    fn around(input: Element) -> Self {
+        let is_focused = signal(false);
+        Self {
+            input: input.focused(is_focused),
+            label: None,
+            error: None,
+            is_focused,
+        }
+    }
+
     /// Shows a label over the field.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         let label = label.into();
@@ -51,14 +65,59 @@ impl TextField {
         self
     }
 
+    /// Sets which letters the soft keyboard starts in capitals: those of sentences, if not set.
+    pub fn capitalize(mut self, capitalize: Capitalize) -> Self {
+        self.input = self.input.capitalize(capitalize);
+        self
+    }
+
+    /// Sets whether the system corrects what is typed. It does, unless the keyboard is a special one.
+    pub fn autocorrect(mut self, autocorrect: bool) -> Self {
+        self.input = self.input.autocorrect(autocorrect);
+        self
+    }
+
+    /// Sets what the return key says, such as `ReturnKey::Search`.
+    pub fn return_key(mut self, key: ReturnKey) -> Self {
+        self.input = self.input.return_key(key);
+        self
+    }
+
+    /// Limits how many lines a `multiline_text_field` grows to. It scrolls then.
+    pub fn max_lines(mut self, lines: u32) -> Self {
+        self.input = self.input.max_lines(lines);
+        self
+    }
+
     /// Hides what is typed, for passwords.
     pub fn secure(mut self) -> Self {
         self.input = self.input.secure();
         self
     }
 
+    /// Called with the text on the return key, which then no longer goes on to the next field.
     pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
         self.input = self.input.on_submit(handler);
+        self
+    }
+
+    /// Called with the text when the field is left: by a touch elsewhere, for another field, or as
+    /// its screen closes.
+    pub fn on_blur(mut self, handler: impl FnMut(&str) + 'static) -> Self {
+        self.input = self.input.on_blur(handler);
+        self
+    }
+
+    /// Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
+    pub fn focused(mut self, focused: Signal<bool>) -> Self {
+        self.input = self.input.focused(focused);
+        self.is_focused = focused;
+        self
+    }
+
+    /// Binds what is selected to a signal, both ways.
+    pub fn selection(mut self, selection: Signal<Selection>) -> Self {
+        self.input = self.input.selection(selection);
         self
     }
 
@@ -111,7 +170,7 @@ fn small<Kind>(content: impl IntoProp<String, Kind>) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, Role};
+    use aratu_ui::{Headless, Key, Modifiers, Role};
 
     use super::*;
 
@@ -135,6 +194,32 @@ mod tests {
         app.settle();
         assert_eq!(app.read(), ["Email"]);
         assert_eq!(email.get(), "ana@example.com");
+    }
+
+    #[test]
+    fn a_form_goes_from_field_to_field() {
+        let [name, note] = [signal(String::new()), signal(String::new())];
+        let (writes_note, kept) = (signal(false), signal(String::new()));
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let keep = move |name: &str| kept.set(name.to_owned());
+            let name = text_field(name).label("Name").on_blur(keep);
+            let note = multiline_text_field(note).label("Note");
+            column()
+                .fill()
+                .child(name)
+                .child(note.focused(writes_note).max_lines(4))
+        });
+        app.tap("Name");
+        app.type_text("Ana");
+        assert_eq!((kept.get(), writes_note.get()), (String::new(), false));
+        app.press_key(Key::Enter, Modifiers::default());
+        app.type_text("One\nTwo");
+        assert_eq!((kept.get(), writes_note.get()), ("Ana".into(), true));
+        assert_eq!(note.get(), "One\nTwo");
+        let height = |app: &Headless| app.find("Note").expect("the field").frame[3];
+        assert_eq!(height(&app), 3.0 * LINE_HEIGHT + 26.0);
+        app.type_text("\n3\n4\n5\n6");
+        assert_eq!(height(&app), 4.0 * LINE_HEIGHT + 26.0);
     }
 
     #[test]

@@ -27,7 +27,7 @@ pub use calendar::{Calendar, calendar};
 pub use choice::{Checkbox, checkbox, radio_group, segmented};
 pub use date::Date;
 pub use dialog::{Dialog, dialog};
-pub use field::{TextField, text_field};
+pub use field::{TextField, multiline_text_field, text_field};
 pub use lists::{ListRow, card, list_row, separator};
 pub use menu::{Menu, menu};
 pub use navigation::{NavBar, TabView, nav_bar, tab_view};

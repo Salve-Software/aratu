@@ -708,13 +708,21 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `struct Dialog`: A dialog that is being described. It becomes an element when it is given to a parent.
 - `.message(message: impl Into<String>)`
 - `.action(label: impl Into<String>, kind: ButtonKind, on_tap: impl FnMut())`: Adds a button. The last one is the one that is expected to be tapped.
-- `text_field(value: Signal<String>) -> TextField`: A field for one line of text.
+- `multiline_text_field(value: Signal<String>) -> TextField`: A field for a longer text, three lines tall at first, which grows with it.
+- `text_field(value: Signal<String>) -> TextField`: A field for one line of text. The return key goes on to the next field, and ends the last one.
 - `struct TextField`: A field that is being described. It becomes an element when it is given to a parent.
 - `.label(label: impl Into<String>)`: Shows a label over the field.
 - `.placeholder(placeholder: impl Into<String>)`
 - `.keyboard(keyboard: Keyboard)`
+- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set.
+- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one.
+- `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Search`.
+- `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.
 - `.secure()`: Hides what is typed, for passwords.
-- `.on_submit(handler: impl FnMut(&str))`
+- `.on_submit(handler: impl FnMut(&str))`: Called with the text on the return key, which then no longer goes on to the next field.
+- `.on_blur(handler: impl FnMut(&str))`: Called with the text when the field is left: by a touch elsewhere, for another field, or as its screen closes.
+- `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
+- `.selection(selection: Signal<Selection>)`: Binds what is selected to a signal, both ways.
 - `.error(error: ~Option<String>)`: Shows what is wrong with the value, while `error` has something.
 - `card() -> Element`: A box for things that belong together.
 - `list_row(title: ~String) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
