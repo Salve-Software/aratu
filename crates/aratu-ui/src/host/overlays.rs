@@ -10,6 +10,7 @@ use super::Host;
 pub(super) struct AppOverlays {
     root: Option<OverlayRoot>,
     by_owner: FxHashMap<usize, Vec<usize>>,
+    owner_of: FxHashMap<usize, usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -28,16 +29,32 @@ impl AppOverlays {
     }
 
     pub(super) fn owner(&self, overlay: usize) -> Option<usize> {
-        let mut owners = self.by_owner.iter();
-        owners.find_map(|(owner, owned)| owned.contains(&overlay).then_some(*owner))
+        if self.owner_of.is_empty() {
+            return None;
+        }
+        self.owner_of.get(&overlay).copied()
     }
 
     // For one that goes before what it belongs to.
     pub(super) fn disown(&mut self, overlay: usize) {
-        self.by_owner.retain(|_, owned| {
-            owned.retain(|node| *node != overlay);
-            !owned.is_empty()
-        });
+        let Some(owner) = self.owner_of.remove(&overlay) else {
+            return;
+        };
+        let Some(owned) = self.by_owner.get_mut(&owner) else {
+            return;
+        };
+        owned.retain(|node| *node != overlay);
+        if owned.is_empty() {
+            self.by_owner.remove(&owner);
+        }
+    }
+
+    fn take_owned_by(&mut self, owner: usize) -> Vec<usize> {
+        let owned = self.by_owner.remove(&owner).unwrap_or_default();
+        for overlay in &owned {
+            self.owner_of.remove(overlay);
+        }
+        owned
     }
 
     pub(super) fn owners(&self) -> Vec<usize> {
@@ -78,11 +95,9 @@ impl Host {
     }
 
     pub(super) fn own_overlay(&mut self, owner: usize, overlay: usize) {
-        self.overlays
-            .by_owner
-            .entry(owner)
-            .or_default()
-            .push(overlay);
+        let owned = self.overlays.by_owner.entry(owner).or_default();
+        owned.push(overlay);
+        self.overlays.owner_of.insert(overlay, owner);
         self.nodes.noted[owner] = true;
     }
 
@@ -101,7 +116,7 @@ impl Host {
     }
 
     pub(super) fn take_overlays(&mut self, owner: usize) -> Vec<usize> {
-        let overlays = self.overlays.by_owner.remove(&owner).unwrap_or_default();
+        let overlays = self.overlays.take_owned_by(owner);
         for overlay in &overlays {
             self.nodes.tree.detach(*overlay);
         }
