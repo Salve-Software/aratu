@@ -1,4 +1,5 @@
-"""Writes docs/API.md, the public API with a line for each function, from the sources.
+"""Writes docs/API.md, the public API with a line for each function, from the sources. What each topic
+begins with is in docs/TOPICS.md.
 
     python3 scripts/list_api.py            writes it
     python3 scripts/list_api.py --check    fails if it is not as the sources are
@@ -10,6 +11,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TARGET = ROOT / "docs/API.md"
+FIRST_LINES = ROOT / "docs/TOPICS.md"
 
 INTRODUCTION = """# The public API
 
@@ -51,8 +53,15 @@ CORE = [
     ("arrange", "Layouts by rules of your own, in `aratu::arrange`", "arrange.rs"),
     ("start", "Starting the app", "main run run_with Config Error Backend Report FrameSample Tick"),
 ]
+COMPONENTS = [
+    (
+        "components",
+        "Ready-made controls, with one theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button Button ButtonKind title heading body caption card separator list_row ListRow swipeable swipe_action Swipeable SwipeAction refreshable Refreshable text_field multiline_text_field TextField form Form switch Switch checkbox Checkbox radio_group segmented slider Slider wheel Wheel dialog Dialog sheet Sheet SheetLook menu Menu toast progress_bar spinner Theme Colors set_theme theme",
+    ),
+    ("dates", "Days and times to choose", "calendar Calendar Date time_picker Time"),
+]
 FEATURES = [
-    ("components", "Ready-made controls, with one theme"),
     ("system", "Values on the disk, secrets, links, sharing, photos and the clipboard"),
     ("database", "SQLite, with queries that follow the data"),
     ("notifications", "Notifications that the app shows"),
@@ -74,7 +83,7 @@ UNSHOWN_METHODS = {
     "Image": "shared shared_pixels address byte_len",
 }
 # Said of each control in the sources, and once at the top of its topic.
-OF_ALL_CONTROLS = re.compile(r" (It becomes|They become) an element when (it is|they are) given to a parent\.")
+OF_ALL_CONTROLS = re.compile(r"^[^.]* being described\. (It becomes|They become) an element when (it is|they are) given to a parent\.")
 
 ITEM = re.compile(r"(?:pub (?:(?:const|async|unsafe) )*(fn|struct|enum|trait|type|const|static)|(macro)_rules!) (\w+)")
 METHOD = re.compile(r"    pub (?:const |async )*fn (\w+)")
@@ -154,6 +163,8 @@ def simplified(signature):
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
     text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoItems<T, Kind>", "~Vec<T>")
+    if "<W: Words>" in text:
+        text = text.replace("<W: Words>", "").replace("Option<W>", "Option<text>")
     if "R: Ignorable" in text:
         text = re.sub(r"(, )?R: Ignorable| -> R\b", "", text).replace("<>", "")
     text = re.sub(r"<(\w*Kind(, )?)+>|, \w*Kind(?=>)", "", text)
@@ -234,10 +245,32 @@ class Reader:
         places = [place for place in self.own.methods["Element"] if place[0].name == name]
         return [line for path, at in places for line in self.entry(self.own, "Element", path, at, "Element")]
 
+    def lines_of_modules(self):
+        """The functions of the public modules, such as `theme::accent`."""
+        lines = []
+        for module in re.findall(r"^pub mod (\w+);", "\n".join(self.own.files[self.own.folder / "lib.rs"]), re.M):
+            path = self.own.folder / f"{module}.rs"
+            for name, (kind, file, _) in self.own.items.items():
+                if file == path and kind == "fn" and name not in self.public:
+                    lines += [line.replace("- `", f"- `{module}::", 1) for line in self.lines_of(name, {})]
+        return lines
+
     def missing(self):
         placed = {one for _, _, what in CORE for one in what.split()}
         files = {path.name for path, _ in self.own.methods["Element"]} - {"drafts.rs", "element_ref.rs"}
         return sorted((set(self.public) | files) - placed - UNSHOWN)
+
+
+def first_lines():
+    sections = FIRST_LINES.read_text().split("\n## ")[1:]
+    return {word: lines.strip() for word, lines in (section.split("\n", 1) for section in sections)}
+
+
+def named(names, places):
+    """The names of a crate that a topic has, in the order of the topic, if none is left out."""
+    if missing := sorted(set(names) - {name for _, _, what in places for name in what.split()}):
+        sys.exit(f"in no part of scripts/list_api.py: {' '.join(missing)}")
+    return [(word, about, what.split()) for word, about, what in places]
 
 
 def written():
@@ -245,27 +278,29 @@ def written():
     core = Reader("ui", {**others, "facade": Crate("")})
     if missing := core.missing():
         sys.exit(f"in no part of scripts/list_api.py: {' '.join(missing)}")
-    lines = [INTRODUCTION]
+    topics = []
     for word, about, what in CORE:
-        lines += [f"## {word}: {about}", ""]
-        for one in what.split():
-            lines += core.lines_of_file(one) if one.endswith(".rs") else core.lines_of(one, core.public)
-        lines.append("")
+        lines = [core.lines_of_file(one) if one.endswith(".rs") else core.lines_of(one, core.public) for one in what.split()]
+        topics.append((word, about, [line for some in lines for line in some]))
+    ui = {"ui": core.own, **others}
+    components = Reader("components", ui)
+    for word, about, names in named(components.public, COMPONENTS):
+        lines = [line for name in names for line in components.lines_of(name, components.public)]
+        lines += components.lines_of_modules() if word == "components" else []
+        topics.append((word, f"{about}, in `aratu::components`, with the feature `components`", lines))
     system = Crate("system")
     for word, about in FEATURES:
-        reader = Reader(word, {"ui": core.own, "system": system, **others})
+        reader = Reader(word, {**ui, "system": system})
         root = reader.own.folder / "lib.rs"
         names = [name for name, (_, path, _) in reader.own.items.items() if path == root] + list(reader.public)
-        lines += [f"## {word}: {about}, in `aratu::{word}`, with the feature `{word}`", ""]
-        for name in dict.fromkeys(names):
-            lines += [] if name in UNSHOWN else reader.lines_of(name, reader.public)
-        for module in re.findall(r"^pub mod (\w+);", "\n".join(reader.own.files[root]), re.M):
-            path = reader.own.folder / f"{module}.rs"
-            inside = [name for name, (kind, file, _) in reader.own.items.items() if file == path and kind == "fn" and name not in reader.public]
-            for name in inside:
-                lines += [line.replace("- `", f"- `{module}::", 1) for line in reader.lines_of(name, {})]
-        lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+        shown = [name for name in dict.fromkeys(names) if name not in UNSHOWN]
+        lines = [line for name in shown for line in reader.lines_of(name, reader.public)] + reader.lines_of_modules()
+        topics.append((word, f"{about}, in `aratu::{word}`, with the feature `{word}`", lines))
+    first = first_lines()
+    if first.keys() != {word for word, _, _ in topics}:
+        sys.exit(f"docs/TOPICS.md has other topics: {' '.join(first.keys() ^ {word for word, _, _ in topics})}")
+    parts = [f"## {word}: {about}\n\n{first[word]}\n\n" + "\n".join(lines) for word, about, lines in topics]
+    return "\n\n".join([INTRODUCTION.rstrip(), *parts]) + "\n"
 
 
 def main():

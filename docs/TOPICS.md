@@ -1,0 +1,199 @@
+# What to know of each topic
+
+`scripts/list_api.py` puts these lines before the functions of each topic, in `docs/API.md` and so
+in `aratu docs`. They say what the lines of the functions do not: where to begin, and what goes
+wrong.
+
+## elements
+
+A screen is a tree of elements, which functions return: `column().gap(8.0).child(text("Hi"))`. Look
+in `components` first: pages, buttons, rows of a list, cards and fields are ready-made there. What
+comes and goes is in a `show`, what there is for each item in an `each`, and one of several states,
+such as loading, failed and there, in a `one_of`. A text that is `None` takes no room.
+
+## layout
+
+As flexbox in CSS. `flex(1.0)` takes the room that is left, and the children of a `column` are as
+wide as it is. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
+keyboard by itself. A screen without one takes `.padding_edges(safe_area)`. `aratu docs poster` has
+words over a picture, labels that wrap and a button that stays at the bottom.
+
+## texts
+
+`title`, `heading`, `body` and `caption` of `components` have the sizes and the colors of the theme.
+Letters grow as the user asks the system for, so give a text no height: it wraps, and pushes the
+rest. An icon is an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its
+text, by `include_str!` or written there.
+
+## colors
+
+The colors of the theme are given with no parentheses, and follow light and dark mode then:
+`.background(theme::surface)`. So does one of your own, as
+`light_dark(Rgba::hex(0xffffff), Rgba::hex(0x18201e))`. A color that is read at once stays as it
+was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
+
+## gestures
+
+Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
+`lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
+and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
+`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
+`aratu docs cards` has cards to throw to a side, and `aratu docs ink` a place to sign.
+
+## lists
+
+A `scroll` with `each` is for some hundreds of items, and `list_of` for more, or for rows to drag. A
+row gets a signal of its item in both, and stays with it by its key: its `id`, not its place.
+`list` and `measured_list` give a row its index and use it again for another one: for tens of
+thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
+check. `aratu docs rows` has rows to drag to another place and to swipe away.
+
+## fields
+
+Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
+most of what is here. `text_input` is only the line that is written in, with no box around it. A
+`form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
+of an iPhone has no return key.
+
+## values
+
+Make signals while an element is described: they end with it. A handler, as that of a tap, has no
+scope: an `effect` made there never ends, and `context` finds nothing, so ask for the context
+before. A function that describes an element runs once. What changes on the screen is read in a
+closure or a `memo`. `saved` comes back when the system ended the app out of sight. What has to stay
+is `persisted`, of `system`.
+
+## screens
+
+The screens are the values of an enum, and a function returns the element of each: a `page`, of
+`components`, has the bar with a button to go back. What two screens share, such as what one chooses
+for the other, is a signal made above the `stack`, which both get. `Stack::saved` needs `Serialize`
+and `Deserialize` on the enum: the open screens come back after the system ended the app.
+`aratu docs trip` has a screen that asks another one for something.
+
+## animation
+
+What follows a state: `.rotation(sprung(move || if is_open.get() { PI } else { 0.0 }, MOTION))`.
+What comes and goes: a `transition` on it, in a `show`, an `each` or a list with keys, or `folding`
+for a row that closes. What others push aside: `animate_layout`. One thing on two screens:
+`shared_element`, with the same key on both. An animation begun while the screen is described plays
+as it opens. A `set` of the signal ends it. `aratu docs questions` has cards that open, and
+`aratu docs shared` a picture that grows into a screen.
+
+## async
+
+What is spawned while a screen is described ends with the screen, and in an `effect` when that runs
+again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
+What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
+the first `await`. What takes longer than a frame, such as a large search or a file, goes in
+`background`: `aratu docs search` has one, which each letter that is typed begins again.
+
+## net
+
+`fetch(address).await?.ok()?.json()` is all that most requests need: without `ok`, an error status
+is an answer as any other. What was heard last is `persisted`, for the app to open with it, and to
+have it without a network: `aratu docs server` has such a list, and what it shows while it loads, if
+that failed and if there is nothing. Android needs
+`permissions = ["android.permission.INTERNET"]` under `[package.metadata.aratu.android]` in
+`Cargo.toml`. In a test, `respond_with` answers for the server.
+
+## device
+
+Read these where a signal may be read, and what reads them runs again when they change:
+`memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
+that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
+is `persisted`, of `system`, is written then by itself.
+
+## accessibility
+
+The components say all of this by themselves. An element with `on_tap` is a button, called as the
+texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
+What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
+`aratu docs stars` has all of them.
+
+## tests
+
+`find` takes what a screen reader says: a whole label, or else a part of one, and the first that
+there is. `settle` plays what moves and waits for servers and other threads, but not for `sleep` and
+`after`: that is `advance`. A drag goes from point to point, which the `frame` of what was found
+tells: left, top, width and height. A picture in the middle of a movement is taken before `lift`, or
+after `advance`. `aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
+
+## canvas
+
+Points are counted from the top left corner. The function runs again when a signal that it reads
+changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
+itself. There is no text on a canvas: words go beside it, or over it with `absolute`.
+`aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
+
+## images
+
+`image`, of `elements`, shows a file or an address by itself. This is for the pixels: to cut, to
+turn or to send a photo. It takes longer than a frame, so it goes in `background`:
+`images::encode(&images::decode(&file, Size::Within(1_600, 1_600))?, Format::Jpeg(80))`. A photo of
+the user comes from `pick_photos`, of `system`, or from `camera`.
+
+## nodes
+
+An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know. The rest
+is for who keeps a tree of elements by hand, such as an editor or another framework.
+
+## arrange
+
+Look first whether `wrap`, `flex` and `width_fraction`, of `layout`, are enough. Rules of your own
+are a type that implements `Arrange`: `size` returns how large the element is in some room, and
+`place` gives each child its place. The other functions of the trait have defaults.
+`aratu docs wall` puts each card under the shorter one of two columns.
+
+## start
+
+`aratu new` writes this: `aratu::main!(run)` in `lib.rs`, and a `run` that calls
+`aratu::run(config, app)`. `Theme::default().config()`, of `components`, has the colors of the theme
+for behind the app and its texts.
+
+## components
+
+A control changes a signal of yours: `switch(is_on)`, `text_field(name)`, `sheet(is_open, content)`.
+What its function returns has the functions under its name, and becomes an element when it is given
+to a parent. Those of all elements come after `Element::from(button("Save"))`. The colors of the
+theme are functions, to be given with no parentheses: `.color(theme::accent)`. The name of a control
+prints code that has it, and all of its functions: `aratu docs sheet`.
+
+## dates
+
+`calendar` and `time_picker` change a signal of yours, as all controls do, and speak the language of
+the user. `aratu docs calendar` and `aratu docs time_picker` have code.
+
+## system
+
+`persisted` is all the store of a small app: the same key is the same signal everywhere, and what
+changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
+nothing is shared or copied, and there are no photos to pick.
+
+## database
+
+A query is a signal, which follows what is written through the same database:
+`let notes: Signal<Vec<Note>> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
+`db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
+`Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
+
+## notifications
+
+Ask when the user sees why: `if request_permission().await.is_granted()`. Then
+`Notification::new("High tide").body("At 21:40").id("tide").show_after(Duration::from_hours(1))`,
+which `cancel("tide")` takes back. In a test none is shown.
+
+## camera
+
+`open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
+of yours, and needs `request_permission` first. A test has neither.
+
+## auth
+
+`sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
+`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+
+## web
+
+`Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is
+described: it ends with it.

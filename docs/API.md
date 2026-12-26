@@ -15,6 +15,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## elements: What a screen is made of
 
+A screen is a tree of elements, which functions return: `column().gap(8.0).child(text("Hi"))`. Look
+in `components` first: pages, buttons, rows of a list, cards and fields are ready-made there. What
+comes and goes is in a `show`, what there is for each item in an `each`, and one of several states,
+such as loading, failed and there, in a `one_of`. A text that is `None` takes no room.
+
 - `.child(child: impl Into<Element>)`
 - `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
 - `struct Element`: The description of an element and its children, consumed when it is mounted.
@@ -40,6 +45,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `overlay(when: ~bool, child: impl Fn() -> Element) -> Element`: Mounts `child` over the whole app while `when` is true, for sheets, dialogs and menus. The last one to open is on top. It can be anywhere in the tree, where it takes no space.
 
 ## layout: Sizes, room and places
+
+As flexbox in CSS. `flex(1.0)` takes the room that is left, and the children of a `column` are as
+wide as it is. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
+keyboard by itself. A screen without one takes `.padding_edges(safe_area)`. `aratu docs poster` has
+words over a picture, labels that wrap and a button that stays at the bottom.
 
 - `.length(side: Side, length: ~Length)`: Sets any of the lengths, in points, as a fraction of what it is in or automatic.
 - `.width(pixels: ~f32)`
@@ -95,6 +105,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## texts: Fonts, lines and icons
 
+`title`, `heading`, `body` and `caption` of `components` have the sizes and the colors of the theme.
+Letters grow as the user asks the system for, so give a text no height: it wraps, and pushes the
+rest. An icon is an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its
+text, by `include_str!` or written there.
+
 - `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
 - `.font_size(pixels: f32)`
 - `.color(color: ~Rgba)`
@@ -126,6 +141,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `Icon::system(name: &'static str)`: An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only Apple's systems have them: on others nothing is drawn.
 
 ## colors: Backgrounds, borders, shadows and images
+
+The colors of the theme are given with no parentheses, and follow light and dark mode then:
+`.background(theme::surface)`. So does one of your own, as
+`light_dark(Rgba::hex(0xffffff), Rgba::hex(0x18201e))`. A color that is read at once stays as it
+was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
 
 - `.background(color: ~Rgba)`
 - `.gradient(gradient: ~Gradient)`: Sets a gradient, which replaces the background.
@@ -174,6 +194,12 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## gestures: Taps, drags, pinches and fingers
 
+Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
+`lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
+and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
+`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
+`aratu docs cards` has cards to throw to a side, and `aratu docs ink` a place to sign.
+
 - `.hit_test(finds: ~HitTest)`: Sets what a finger finds in the element and in all that is inside: each box, which is the default, only those that hear of fingers, as in the views of Android, or none.
 - `.measure(size: Signal<[f32; 2]>)`: Tells a signal the size that the layout gives the element, in points.
 - `.on_touch(handler: impl FnMut(Touch))`: Called for each finger that goes down on the element, at once, and with each of its moves. The finger is the element's: it scrolls nothing. What is inside and takes gestures keeps its own.
@@ -204,6 +230,12 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `enum Haptic { Selection, Light, Medium, Heavy, Success, Warning, Error }`: A vibration that goes with something the user did.
 
 ## lists: Scrolling, lists and one child for each item
+
+A `scroll` with `each` is for some hundreds of items, and `list_of` for more, or for rows to drag. A
+row gets a signal of its item in both, and stays with it by its key: its `id`, not its place.
+`list` and `measured_list` give a row its index and use it again for another one: for tens of
+thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
+check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
 - `scroll() -> Element`: A column that scrolls vertically.
 - `horizontal_scroll() -> Element`: A row that scrolls horizontally.
@@ -246,6 +278,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## fields: Texts to write in, and the keyboard
 
+Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
+most of what is here. `text_input` is only the line that is written in, with no box around it. A
+`form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
+of an iPhone has no return key.
+
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
 - `.min_lines(lines: u32)`: Sets the least number of lines a `text_area` is tall.
@@ -272,6 +309,12 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `hide_keyboard()`: Hides the soft keyboard, and the field keeps the focus. A touch in it brings the keyboard back.
 
 ## values: Signals, and what follows them
+
+Make signals while an element is described: they end with it. A handler, as that of a tap, has no
+scope: an `effect` made there never ends, and `context` finds nothing, so ask for the context
+before. A function that describes an element runs once. What changes on the screen is read in a
+closure or a `memo`. `saved` comes back when the system ended the app out of sight. What has to stay
+is `persisted`, of `system`.
 
 - `signal<T>(value: T) -> Signal<T>`
 - `struct Signal`: An observable value; copying the handle does not copy the value.
@@ -309,6 +352,12 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## screens: Going from screen to screen, and back
 
+The screens are the values of an enum, and a function returns the element of each: a `page`, of
+`components`, has the bar with a button to go back. What two screens share, such as what one chooses
+for the other, is a signal made above the `stack`, which both get. `Stack::saved` needs `Serialize`
+and `Deserialize` on the enum: the open screens come back after the system ended the app.
+`aratu docs trip` has a screen that asks another one for something.
+
 - `stack<T: Clone>(stack: Stack<T>, screen: impl Fn(T) -> Element) -> Element`: Shows the screens of a `Stack`. Each stays mounted while it is open, and one without a `background` has the color behind the app, which `Config` has.
 - `struct Stack`: The open screens of a navigation stack. `T` identifies a screen, usually an enum.
 - `Stack::new(root: T)`
@@ -343,6 +392,13 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `enum BackPreview { Began(Option<BackEdge>), Moved { progress: f32, by: f32 }, Cancelled }`: The system's back gesture before it ends: its progress, from 0 to 1, and how far down the finger went, in points. One that a button began has no edge.
 
 ## animation: Movement, and how things enter and leave
+
+What follows a state: `.rotation(sprung(move || if is_open.get() { PI } else { 0.0 }, MOTION))`.
+What comes and goes: a `transition` on it, in a `show`, an `each` or a list with keys, or `folding`
+for a row that closes. What others push aside: `animate_layout`. One thing on two screens:
+`shared_element`, with the same key on both. An animation begun while the screen is described plays
+as it opens. A `set` of the signal ends it. `aratu docs questions` has cards that open, and
+`aratu docs shared` a picture that grows into a screen.
 
 - `.offset(by: ~[f32; 2])`: Moves the element by points, without affecting layout.
 - `.opacity(opacity: ~f32)`: Sets the opacity of the element and its children, from 0 to 1.
@@ -390,6 +446,12 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## async: Futures, other threads and time
 
+What is spawned while a screen is described ends with the screen, and in an `effect` when that runs
+again. What a tap or another handler spawns goes on to its end, also when its screen was closed.
+What it sets there is ignored then, but reading a signal that is gone ends the app: read them before
+the first `await`. What takes longer than a frame, such as a large search or a file, goes in
+`background`: `aratu docs search` has one, which each letter that is typed begins again.
+
 - `spawn(future: impl Future<Output = ()>) -> Task`: Runs a future on the UI thread. One that is spawned while an element is described, or in an `effect`, ends with that. One that a tap or another handler spawns goes on until it is done.
 - `struct Task`: A handle to a spawned future. Dropping it does not cancel the future.
 - `.cancel() -> bool`: Cancels the future. Returns `false` when it had already finished.
@@ -415,6 +477,13 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
 
 ## net: Servers and sockets: `fetch`, and the rest in `aratu::net`
+
+`fetch(address).await?.ok()?.json()` is all that most requests need: without `ok`, an error status
+is an answer as any other. What was heard last is `persisted`, for the app to open with it, and to
+have it without a network: `aratu docs server` has such a list, and what it shows while it loads, if
+that failed and if there is nothing. Android needs
+`permissions = ["android.permission.INTERNET"]` under `[package.metadata.aratu.android]` in
+`Cargo.toml`. In a test, `respond_with` answers for the server.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.
@@ -456,6 +525,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## device: Its settings, its edges and the life of the app
 
+Read these where a signal may be read, and what reads them runs again when they change:
+`memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
+that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
+is `persisted`, of `system`, is written then by itself.
+
 - `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
 - `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
 - `appearance() -> Appearance`: Returns whether the system is in light or dark mode. Reactive.
@@ -474,6 +548,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## accessibility: What a screen reader says, which is also how tests find things
 
+The components say all of this by themselves. An element with `on_tap` is a button, called as the
+texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
+What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
+`aratu docs stars` has all of them.
+
 - `.accessibility_label(label: ~text)`: Sets the name read by assistive technologies, instead of what is inside the element.
 - `.accessibility_role(role: Role)`: Sets the role reported to assistive technologies.
 - `.accessibility_checked(checked: ~bool)`: Reports the element as a switch that is on while `checked` is true.
@@ -487,6 +566,12 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `enum Role { Text, Header, Button, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
 
 ## tests: The app without a window, driven as by a person
+
+`find` takes what a screen reader says: a whole label, or else a part of one, and the first that
+there is. `settle` plays what moves and waits for servers and other threads, but not for `sleep` and
+`after`: that is `advance`. A drag goes from point to point, which the `frame` of what was found
+tells: left, top, width and height. A picture in the middle of a movement is taken before `lift`, or
+after `advance`. `aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
 
 - `struct Headless`: An app without a window, with a clock moved by its methods, for tests. There is one per thread.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
@@ -538,6 +623,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 
+Points are counted from the top left corner. The function runs again when a signal that it reads
+changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
+itself. There is no text on a canvas: words go beside it, or over it with `absolute`.
+`aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
+
 - `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path is painted with. A gradient goes over the box around the path.
 - `struct Canvas`: What the function of a `canvas` draws on, in points from the top left corner. What goes past the edges is cut, and what comes later is above.
 - `.size() -> [f32; 2]`: The width and the height of the element.
@@ -571,6 +661,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## images: Images in memory and their files, in `aratu::images`
 
+`image`, of `elements`, shows a file or an address by itself. This is for the pixels: to cut, to
+turn or to send a photo. It takes longer than a frame, so it goes in `background`:
+`images::encode(&images::decode(&file, Size::Within(1_600, 1_600))?, Format::Jpeg(80))`. A photo of
+the user comes from `pick_photos`, of `system`, or from `camera`.
+
 - `struct Image`: RGBA pixels with premultiplied alpha, in rows without padding.
 - `Image::new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self>`: Returns `None` when a side is zero or the length does not match the size.
 - `.width() -> u32`
@@ -594,6 +689,9 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.of(width: u32, height: u32) -> (u32, u32)`: Returns the decoded size of a `width` by `height` image; it keeps the aspect ratio and never upscales.
 
 ## nodes: Elements that are changed by hand
+
+An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know. The rest
+is for who keeps a tree of elements by hand, such as an editor or another framework.
 
 - `.node(node: Node)`: Adds a node as a child. If it is elsewhere, it moves. When this goes, as the row of a list does, the node leaves it and waits as it is, to be put again or removed.
 - `struct Node`: An element that is put, changed and taken out by hand, and is but a number after `remove`. How it looks and moves takes a value, or a signal or a closure that is followed until the next one.
@@ -637,6 +735,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.intersection(other: Self) -> Option<Self>`: Returns the part in both; `None` when they share no area.
 
 ## arrange: Layouts by rules of your own, in `aratu::arrange`
+
+Look first whether `wrap`, `flex` and `width_fraction`, of `layout`, are enough. Rules of your own
+are a type that implements `Arrange`: `size` returns how large the element is in some room, and
+`place` gives each child its place. The other functions of the trait have defaults.
+`aratu docs wall` puts each card under the shorter one of two columns.
 
 - `trait Arrange`: Rules that lay out the children of an element. They are asked as often as it takes, and only what they get may change what they say.
 - `fn size(&self, room: Room, children: &mut Children<'_>) -> Size;`: Returns the size of the element in some room, from edge to edge. Where it is `AtMost` so much, it is not asked again for less, down to the size that it took: it has to be the same there.
@@ -691,6 +794,10 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## start: Starting the app
 
+`aratu new` writes this: `aratu::main!(run)` in `lib.rs`, and a `run` that calls
+`aratu::run(config, app)`. `Theme::default().config()`, of `components`, has the colors of the theme
+for behind the app and its texts.
+
 - `main!`: Defines the entry points of an app from its `run` function, in the root of its library.
 - `run(config: Config, root: impl FnOnce() -> Element) -> Result<(), Error>`: Mounts the element returned by `root` in a window and runs until it closes.
 - `run_with(config: Config, root: impl FnOnce() -> Element, on_frame: impl FnMut(Tick) -> bool) -> Result<Report, Error>`: Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
@@ -709,9 +816,34 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## components: Ready-made controls, with one theme, in `aratu::components`, with the feature `components`
 
+A control changes a signal of yours: `switch(is_on)`, `text_field(name)`, `sheet(is_open, content)`.
+What its function returns has the functions under its name, and becomes an element when it is given
+to a parent. Those of all elements come after `Element::from(button("Save"))`. The colors of the
+theme are functions, to be given with no parentheses: `.color(theme::accent)`. The name of a control
+prints code that has it, and all of its functions: `aratu docs sheet`.
+
+- `page(title: ~text) -> Page`: A whole screen, as for a `stack`: a `nav_bar` with a title, and its children one below the other in what scrolls. It keeps clear of the edges of the phone and of the keyboard.
+- `struct Page`
+- `.on_back(handler: impl FnMut())`: Has the button to go back do this. Without it, it goes to the screen that is under this one.
+- `.without_back()`: Leaves out the button to go back.
+- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
+- `.gap(points: f32)`: Sets the room between the children, 16 points by default.
+- `.child(child: impl Into<Element>)`
+- `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
+- `.each<T: PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, as `Element::each` does.
+- `.filled_by(content: impl Into<Element>)`: Fills the page from edge to edge, in place of children: with a list, which goes on under what covers its end, or with one of several states, of which some scroll by themselves.
+- `.footer(footer: impl Into<Element>)`: Keeps an element at the bottom, under what scrolls and over the keyboard, as a button to save.
+- `nav_bar(title: ~text) -> NavBar`: The bar at the top of a screen, under the status bar. On a screen that a `stack` has over another one, it has a button to go back.
+- `struct NavBar`
+- `.on_back(handler: impl FnMut())`: Shows a button to go back, which does this and not what the system does to go back.
+- `.without_back()`: Leaves out the button to go back.
+- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
+- `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state.
+- `struct TabView`
+- `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
 - `button(label: ~text) -> Button`
 - `icon_button(image: Icon, label: impl Into<String>, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies.
-- `struct Button`: A button that is being described.
+- `struct Button`
 - `.on_tap(handler: impl FnMut())`
 - `.kind(kind: ButtonKind)`
 - `.small()`
@@ -719,31 +851,39 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `.busy(busy: ~bool)`: Shows a spinner instead of the label while `busy` is true, and ignores taps.
 - `enum ButtonKind { Primary, Secondary, Plain, Danger }`: What a button is for, which gives it its colors.
-- `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
-- `struct Calendar`: A calendar that is being described.
-- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
-- `checkbox(label: impl Into<String>, is_checked: Signal<bool>) -> Checkbox`: A checkbox, with a label that can be tapped too.
-- `radio_group<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among several, one below the other. `selected` is the index of the label.
-- `segmented<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among a few, side by side. `selected` is the index of the label.
-- `struct Checkbox`: A checkbox that is being described.
-- `struct Date`: A day of the Gregorian calendar. Later days are greater.
-- `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
-- `Date::today()`: Returns the day on the clock of the user.
-- `.year() -> i32`
-- `.month() -> u8`: Returns the month, from 1 to 12.
-- `.day() -> u8`: Returns the day of the month, from 1.
-- `.days_since_epoch() -> i32`: Returns the days since 1970-01-01.
-- `Date::from_days_since_epoch(days: i32)`
-- `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
-- `.add_days(days: i32)`
-- `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
-- `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere in the tree, where it takes no space.
-- `struct Dialog`: A dialog that is being described.
-- `.message(message: impl Into<String>)`
-- `.action(label: impl Into<String>, kind: ButtonKind, on_tap: impl FnMut())`: Adds a button. The last one is the one that is expected to be tapped.
-- `multiline_text_field(value: Signal<String>) -> TextField`: A field for a longer text, three lines tall at first, which grows with it.
+- `title(content: ~text) -> Element`: The name of a screen.
+- `heading(content: ~text) -> Element`: The name of a part of a screen.
+- `body(content: ~text) -> Element`
+- `caption(content: ~text) -> Element`: A small text that explains another element.
+- `card() -> Element`: A box for things that belong together.
+- `separator() -> Element`: A thin line between two elements.
+- `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
+- `struct ListRow`
+- `.subtitle(subtitle: ~text)`
+- `.icon(image: Icon)`
+- `.leading(element: impl Into<Element>)`: Puts an element before the title.
+- `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
+- `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
+- `.chevron()`: Shows that a tap opens another screen.
+- `.on_tap(handler: impl FnMut())`
+- `swipeable(content: impl Into<Element>) -> Swipeable`: Content that a drag to a side moves away from the actions there. A drag over most of its width does the first action of the side.
+- `swipe_action(name: ~text, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
+- `struct Swipeable`
+- `.leading(action: SwipeAction)`: Adds an action at the start of the row, for a swipe to the right. The first is at the edge.
+- `.trailing(action: SwipeAction)`: Adds an action at the end of the row, for a swipe to the left. The first is at the edge.
+- `.only_taps()`: Leaves every action to a tap, also after a long drag.
+- `.item<K: PartialEq>(item: impl Fn() -> K)`: Tells which item the row shows. It closes at once when a list uses it for another one.
+- `struct SwipeAction`: An action that is being described, for a side of a `swipeable`.
+- `.icon(icon: Icon)`: Shows an icon above the name.
+- `.color(color: ~Rgba)`: Fills the action with a color instead of the accent of the theme.
+- `.destructive()`: For an action that takes the row away. A long swipe slides the row out with it.
+- `refreshable(content: Element, is_loading: Signal<bool>, on_refresh: impl Fn()) -> Refreshable`: A scroll element or a list that is loaded again when it is pulled down far enough and let go. That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
+- `struct Refreshable`
+- `.color(color: ~Rgba)`: Gives what turns another color than the accent of the theme.
+- `.top(top: ~f32)`: Shows it this far below the top, for content that goes under a header.
 - `text_field(value: Signal<String>) -> TextField`: A field for one line of text. The return key goes on to the next field, and ends the last one.
-- `struct TextField`: A field that is being described.
+- `multiline_text_field(value: Signal<String>) -> TextField`: A field for a longer text, three lines tall at first, which grows with it.
+- `struct TextField`
 - `.label(label: impl Into<String>)`: Shows a label over the field.
 - `.placeholder(placeholder: impl Into<String>)`
 - `.keyboard(keyboard: Keyboard)`
@@ -757,55 +897,33 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected to a signal, both ways.
 - `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
-- `.check<W: Words>(form: Form, problem_in: impl Fn(&str) -> Option<W>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called.
+- `.check(form: Form, problem_in: impl Fn(&str) -> Option<text>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called.
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
 - `struct Form`: The fields that one button sends or saves. Each has a `check`.
 - `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.
-- `card() -> Element`: A box for things that belong together.
-- `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
-- `separator() -> Element`: A thin line between two elements.
-- `struct ListRow`: A row that is being described.
-- `.subtitle(subtitle: ~text)`
-- `.icon(image: Icon)`
-- `.leading(element: impl Into<Element>)`: Puts an element before the title.
-- `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
-- `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
-- `.chevron()`: Shows that a tap opens another screen.
-- `.on_tap(handler: impl FnMut())`
-- `menu(is_open: Signal<bool>, anchor: ElementRef) -> Menu`: A menu over the app while `is_open` is true, next to the element that `anchor` refers to. Any of its items closes it.
-- `struct Menu`: A menu that is being described.
-- `.item(label: impl Into<String>, on_tap: impl FnMut())`
-- `.item_with_icon(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`
-- `.danger_item(label: impl Into<String>, on_tap: impl FnMut())`: Adds an item that deletes something, in the color for that.
-- `nav_bar(title: ~text) -> NavBar`: The bar at the top of a screen, under the status bar. On a screen that a `stack` has over another one, it has a button to go back.
-- `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state.
-- `struct NavBar`: A bar that is being described.
-- `.on_back(handler: impl FnMut())`: Shows a button to go back, which does this and not what the system does to go back.
-- `.without_back()`: Leaves out the button to go back.
-- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
-- `struct TabView`: Tabs that are being described.
-- `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
-- `page(title: ~text) -> Page`: A whole screen, as for a `stack`: a `nav_bar` with a title, and its children one below the other in what scrolls. It keeps clear of the edges of the phone and of the keyboard.
-- `struct Page`: A page that is being described.
-- `.on_back(handler: impl FnMut())`: Has the button to go back do this. Without it, it goes to the screen that is under this one.
-- `.without_back()`: Leaves out the button to go back.
-- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
-- `.gap(points: f32)`: Sets the room between the children, 16 points by default.
-- `.child(child: impl Into<Element>)`
-- `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
-- `.each<T: PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, as `Element::each` does.
-- `.filled_by(content: impl Into<Element>)`: Fills the page from edge to edge, in place of children: with a list, which goes on under what covers its end, or with one of several states, of which some scroll by themselves.
-- `.footer(footer: impl Into<Element>)`: Keeps an element at the bottom, under what scrolls and over the keyboard, as a button to save.
-- `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
-- `spinner() -> Element`: An arc that turns while something of unknown length goes on.
-- `refreshable(content: Element, is_loading: Signal<bool>, on_refresh: impl Fn()) -> Refreshable`: A scroll element or a list that is loaded again when it is pulled down far enough and let go. That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
-- `struct Refreshable`: Content to pull that is being described.
-- `.color(color: ~Rgba)`: Gives what turns another color than the accent of the theme.
-- `.top(top: ~f32)`: Shows it this far below the top, for content that goes under a header.
-- `struct SheetLook { scrim: Rgba, shadow: Option<Shadow>, radius: f32, bottom_radius: f32, margin: f32, top_margin: f32, has_handle: bool, recedes: bool }`: How a sheet looks, apart from what it is made of.
-- `SheetLook::{FLOATING}`
+- `switch(is_on: Signal<bool>) -> Switch`: A switch for a setting that changes at once.
+- `struct Switch`
+- `.label(label: impl Into<String>)`: Names the setting for assistive technologies.
+- `.on_change(handler: impl FnMut(bool))`: Called after the user changes the switch.
+- `checkbox(label: impl Into<String>, is_checked: Signal<bool>) -> Checkbox`: A checkbox, with a label that can be tapped too.
+- `struct Checkbox`
+- `radio_group<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among several, one below the other. `selected` is the index of the label.
+- `segmented<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among a few, side by side. `selected` is the index of the label.
+- `slider(value: Signal<f32>) -> Slider`: A slider for a value from 0 to 1, or in another `range`.
+- `struct Slider`
+- `.range(range: RangeInclusive<f32>)`
+- `.step(step: f32)`: Rounds the value to multiples of `step` from the start of the range.
+- `.label(label: impl Into<String>)`: Names the value for assistive technologies.
+- `.on_release(handler: impl FnMut(f32))`: Called with the value when the user lets it go.
+- `wheel(selected: Signal<usize>, count: usize, text_of: impl Fn(usize) -> String) -> Wheel`: One value among `count`, in a wheel that turns with the finger. `selected` is its index.
+- `struct Wheel`
+- `.label(label: impl Into<String>)`: Names the value for assistive technologies.
+- `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere in the tree, where it takes no space.
+- `struct Dialog`
+- `.message(message: impl Into<String>)`
+- `.action(label: impl Into<String>, kind: ButtonKind, on_tap: impl FnMut())`: Adds a button. The last one is the one that is expected to be tapped.
 - `sheet(is_open: Signal<bool>, content: impl Fn() -> Element) -> Sheet`: Content in a sheet over the app, while `is_open` is true. A drag, a tap outside and going back close it. It can be anywhere in the tree, where it takes no space.
-- `struct Sheet`: A sheet that is being described.
+- `struct Sheet`
 - `.not_dismissible()`: Leaves closing the sheet to its content.
 - `.edge_to_edge()`: Leaves the edges of the sheet to its content, for a list that goes on under them. What covers them is in `safe_area`.
 - `.stops(parts: impl Into<Rc<[f32]>>)`: Sets the heights where the sheet rests, as parts of the window, from the lowest up. A drag takes it from one to another, also on a list inside. Without them it is as tall as its content.
@@ -813,45 +931,21 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.look(look: SheetLook)`
 - `.background(color: ~Rgba)`: Sets its color, which is that of the surfaces of the theme if this is not called.
 - `.material(material: ~Material)`: Shows a material of the system behind it. Its color comes over that at its whole height, and is what shows where the system has no material.
-- `slider(value: Signal<f32>) -> Slider`: A slider for a value from 0 to 1, or in another `range`.
-- `struct Slider`: A slider that is being described.
-- `.range(range: RangeInclusive<f32>)`
-- `.step(step: f32)`: Rounds the value to multiples of `step` from the start of the range.
-- `.label(label: impl Into<String>)`: Names the value for assistive technologies.
-- `.on_release(handler: impl FnMut(f32))`: Called with the value when the user lets it go.
-- `swipe_action(name: ~text, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
-- `swipeable(content: impl Into<Element>) -> Swipeable`: Content that a drag to a side moves away from the actions there. A drag over most of its width does the first action of the side.
-- `struct SwipeAction`: An action that is being described, for a side of a `swipeable`.
-- `.icon(icon: Icon)`: Shows an icon above the name.
-- `.color(color: ~Rgba)`: Fills the action with a color instead of the accent of the theme.
-- `.destructive()`: For an action that takes the row away. A long swipe slides the row out with it.
-- `struct Swipeable`: A row with actions that is being described.
-- `.leading(action: SwipeAction)`: Adds an action at the start of the row, for a swipe to the right. The first is at the edge.
-- `.trailing(action: SwipeAction)`: Adds an action at the end of the row, for a swipe to the left. The first is at the edge.
-- `.only_taps()`: Leaves every action to a tap, also after a long drag.
-- `.item<K: PartialEq>(item: impl Fn() -> K)`: Tells which item the row shows. It closes at once when a list uses it for another one.
-- `switch(is_on: Signal<bool>) -> Switch`: A switch for a setting that changes at once.
-- `struct Switch`: A switch that is being described.
-- `.label(label: impl Into<String>)`: Names the setting for assistive technologies.
-- `.on_change(handler: impl FnMut(bool))`: Called after the user changes the switch.
-- `body(content: ~text) -> Element`
-- `caption(content: ~text) -> Element`: A small text that explains another element.
-- `heading(content: ~text) -> Element`: The name of a part of a screen.
-- `title(content: ~text) -> Element`: The name of a screen.
-- `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
-- `theme() -> Theme`: Returns the current theme. Reactive.
-- `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
+- `struct SheetLook { scrim: Rgba, shadow: Option<Shadow>, radius: f32, bottom_radius: f32, margin: f32, top_margin: f32, has_handle: bool, recedes: bool }`: How a sheet looks, apart from what it is made of.
+- `SheetLook::{FLOATING}`
+- `menu(is_open: Signal<bool>, anchor: ElementRef) -> Menu`: A menu over the app while `is_open` is true, next to the element that `anchor` refers to. Any of its items closes it.
+- `struct Menu`
+- `.item(label: impl Into<String>, on_tap: impl FnMut())`
+- `.item_with_icon(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`
+- `.danger_item(label: impl Into<String>, on_tap: impl FnMut())`: Adds an item that deletes something, in the color for that.
+- `toast(message: Signal<Option<String>>) -> Element`: Shows a message for three seconds each time `message` is set, and then clears it. One in the app is enough, and it can be anywhere in the tree.
+- `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
+- `spinner() -> Element`: An arc that turns while something of unknown length goes on.
 - `struct Theme { light: Colors, dark: Colors, radius: f32 }`
 - `.config() -> Config`: Returns a `Config` with the colors of the theme behind the app, and in the texts and icons that have none of their own.
-- `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
-- `struct Time`: A time of the day, from 00:00 to 23:59.
-- `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.
-- `.hour() -> u8`
-- `.minute() -> u8`
-- `toast(message: Signal<Option<String>>) -> Element`: Shows a message for three seconds each time `message` is set, and then clears it. One in the app is enough, and it can be anywhere in the tree.
-- `wheel(selected: Signal<usize>, count: usize, text_of: impl Fn(usize) -> String) -> Wheel`: One value among `count`, in a wheel that turns with the finger. `selected` is its index.
-- `struct Wheel`: A wheel that is being described.
-- `.label(label: impl Into<String>)`: Names the value for assistive technologies.
+- `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
+- `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
+- `theme() -> Theme`: Returns the current theme. Reactive.
 - `theme::colors() -> Colors`: Returns the colors of the theme for the current appearance. Reactive.
 - `theme::background() -> Rgba`
 - `theme::surface() -> Rgba`
@@ -863,7 +957,36 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `theme::on_accent() -> Rgba`
 - `theme::danger() -> Rgba`
 
+## dates: Days and times to choose, in `aratu::components`, with the feature `components`
+
+`calendar` and `time_picker` change a signal of yours, as all controls do, and speak the language of
+the user. `aratu docs calendar` and `aratu docs time_picker` have code.
+
+- `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
+- `struct Calendar`
+- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
+- `struct Date`: A day of the Gregorian calendar. Later days are greater.
+- `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
+- `Date::today()`: Returns the day on the clock of the user.
+- `.year() -> i32`
+- `.month() -> u8`: Returns the month, from 1 to 12.
+- `.day() -> u8`: Returns the day of the month, from 1.
+- `.days_since_epoch() -> i32`: Returns the days since 1970-01-01.
+- `Date::from_days_since_epoch(days: i32)`
+- `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
+- `.add_days(days: i32)`
+- `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
+- `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
+- `struct Time`: A time of the day, from 00:00 to 23:59.
+- `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.
+- `.hour() -> u8`
+- `.minute() -> u8`
+
 ## system: Values on the disk, secrets, links, sharing, photos and the clipboard, in `aratu::system`, with the feature `system`
+
+`persisted` is all the store of a small app: the same key is the same signal everywhere, and what
+changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
+nothing is shared or copied, and there are no photos to pick.
 
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
@@ -884,6 +1007,11 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
 
+A query is a signal, which follows what is written through the same database:
+`let notes: Signal<Vec<Note>> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
+`db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
+`Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
+
 - `struct Database`: A SQLite database. The clones are of the same one, and it closes with the last of them.
 - `Database::open(name: &str, migrations: &'static [&'static str])`: Opens the database with this file name in the data directory of the app, or creates it. Each migration runs once, in order: a new version of the app adds more at the end.
 - `.execute(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Changes>`: Runs a statement that returns no rows. It runs even if the result is not awaited.
@@ -901,6 +1029,10 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## notifications: Notifications that the app shows, in `aratu::notifications`, with the feature `notifications`
 
+Ask when the user sees why: `if request_permission().await.is_granted()`. Then
+`Notification::new("High tide").body("At 21:40").id("tide").show_after(Duration::from_hours(1))`,
+which `cancel("tide")` takes back. In a test none is shown.
+
 - `struct Notification`: A notification that is being described. Nothing happens until one of the `show` methods.
 - `Notification::new(title: impl Into<String>)`
 - `.body(body: impl Into<String>)`
@@ -915,6 +1047,9 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.is_granted() -> bool`
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
+
+`open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
+of yours, and needs `request_permission` first. A test has neither.
 
 - `enum Error { Closed, Failed }`: Why there is no photo.
 - `enum Facing { Back, Front }`
@@ -934,10 +1069,16 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 
+`sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
+`my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
+
 - `sign_in_with(responder: impl Fn(&str) -> Option<String>)`: Signs in the user of a headless app, for tests: gets the page, and returns the link it ends with. Without it nobody signs in.
 - `async sign_in(url: &str, scheme: &str) -> Option<String>`: Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user leaves. For Android's older browsers, list `scheme` in the links of the app.
 
 ## web: Web pages as elements, in `aratu::web`, with the feature `web`
+
+`Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is
+described: it ends with it.
 
 - `enum Error { NotShown, Script(String) }`: Why a script returned no result.
 - `struct LoadError { url: String, message: String, code: i32 }`: Why a page did not load, as the system says it. Each system has numbers of its own.
