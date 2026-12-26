@@ -13,8 +13,8 @@ use aratu_shell::{Appearance, BackEdge, BackPreview};
 use crate::back::{can_go_back, go_back, preview};
 use crate::host::{environment, flush, gestures};
 use crate::{
-    Element, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, saved, signal, stack,
-    text,
+    Element, Headless, Rgba, Signal, Stack, animation, column, mount, on_cleanup, row, saved,
+    signal, stack, text,
 };
 
 const WIDTH: f32 = 400.0;
@@ -383,6 +383,28 @@ fn a_tap_during_a_transition_does_not_reach_the_screen_below() {
     flush(&mut scene);
     tap(&mut scene, 1.0);
     assert_eq!(taps.get(), 1);
+}
+
+#[test]
+fn a_screen_on_its_way_out_takes_no_taps() {
+    let nav = Stack::with_screens(0, [1]);
+    let taps = signal(0);
+    let mut app = Headless::new(WIDTH, 800.0, 1.0, move || {
+        stack(nav, move |color| {
+            let close = move || {
+                taps.update(|taps| *taps += 1);
+                nav.pop();
+            };
+            screen(color).on_tap(close)
+        })
+    });
+    for _ in 0..3 {
+        app.tap_at(200.0, 400.0);
+    }
+    assert_eq!((taps.get(), nav.depth()), (1, 1));
+    app.settle();
+    app.tap_at(200.0, 400.0);
+    assert_eq!(taps.get(), 2, "the one below is touched again");
 }
 
 #[test]

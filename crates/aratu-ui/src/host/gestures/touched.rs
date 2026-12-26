@@ -25,15 +25,20 @@ impl Host {
         })
     }
 
+    fn finds_every_box(&self) -> bool {
+        let mut asked = self.handlers.hit_tests.values();
+        asked.all(|finds| *finds == HitTest::Boxes)
+    }
+
     pub(crate) fn hit_at(&self, scene: &Scene, x: f32, y: f32) -> Option<Hit> {
-        if self.handlers.hit_tests.is_empty() {
+        if self.finds_every_box() {
             return scene.hit_test(x, y);
         }
         scene.hit_test_where(x, y, |hit| self.is_hit_found(hit))
     }
 
     pub(crate) fn hit_area(&self, scene: &Scene, of: Hit) -> Option<HitArea> {
-        if self.handlers.hit_tests.is_empty() {
+        if self.finds_every_box() {
             return scene.hit_area(of);
         }
         let is_found = self.is_hit_found(of);

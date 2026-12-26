@@ -6,7 +6,7 @@ use super::Stack;
 use super::transition::{StackTransition, Way};
 use crate::back::Visibility;
 use crate::host::environment::window_color;
-use crate::{Element, Rgba, column, row};
+use crate::{Element, HitTest, Rgba, column, row};
 
 pub(super) fn page<T: 'static>(
     stack: Stack<T>,
@@ -64,9 +64,19 @@ pub(super) fn page<T: 'static>(
         on_top && around.as_ref().is_none_or(|around| (around.0)())
     })));
 
+    let touched = move || {
+        let top = (stack.depth.get() - 1) as f32;
+        let is_open = place.get().is_some_and(|place| place.at <= top);
+        if is_open {
+            HitTest::Boxes
+        } else {
+            HitTest::Nothing
+        }
+    };
     let screen = column()
         .absolute()
         .inset(0.0)
+        .hit_test(touched)
         .opacity(move || if parts()[1] < 1.0 { 1.0 } else { 0.0 })
         .look_like([ahead, covered], move || {
             let [arrived, covered] = parts();
