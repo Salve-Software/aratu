@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-25
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -73,9 +73,9 @@ Android 17, Roboto, 2.625 pixels a point:
   four weights.
 - The lines are the same in 38,383 of 38,400 paragraphs of random words: ten sizes from 25.5 to 73.5
   pixels, four weights, 120 to 1,050 pixels of room, whole or cut after one, two or three lines.
-- In 36 texts of six sizes and two weights, 4.1% of the ink is off, where it is 80% without the
-  option. What is left is the gamma of 1.4 that Android gives its letters, which we have not: with
-  it 0.6% would be off.
+- In 36 texts of six sizes and two weights, 4.1% of the ink was off, where it is 80% without the
+  option. Most of that was the weight of the letters, which are now as heavy as those of Android
+  (ADR-0113): 0.6% is left with it.
 
 MacBook M4, `--release`, San Francisco:
 
@@ -96,7 +96,9 @@ MacBook M4, `--release`, San Francisco:
 
 ## References
 
-- [ADR-0023](adr-0023-text-from-cached-words.md), [ADR-0059](adr-0059-one-text-engine-over-harfrust.md),
+- [ADR-0023](adr-0023-text-from-cached-words.md),
+  [ADR-0059](adr-0059-one-text-engine-over-harfrust.md),
   [ADR-0093](adr-0093-rows-as-tall-as-their-font.md),
-  [ADR-0099](adr-0099-words-put-together-from-pairs-of-letters.md)
+  [ADR-0099](adr-0099-words-put-together-from-pairs-of-letters.md),
+  [ADR-0113](adr-0113-letters-as-heavy-as-those-of-android.md)
 - `crates/aratu-text/src/pixel_grid.rs`, `crates/aratu-text/src/lines/optimal.rs`

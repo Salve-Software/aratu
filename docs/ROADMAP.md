@@ -86,6 +86,7 @@ The goals beyond the phases:
 - [x] The system's monospaced, serif and rounded fonts, by what they are (ADR-0059)
 - [x] Bold where a font has none, as Android makes it (ADR-0059)
 - [x] Letters and lines where a `TextView` puts them, for who asks (ADR-0100)
+- [x] Letters on Android as heavy as those of the system, by their color (ADR-0113)
 - [x] Edits of long texts that lay out and show only what they changed (ADR-0023)
 - [x] Only the text and the images near sight in the scene (ADR-0040)
 - [x] Benchmark: a long text, read and written in, against `NSTextView` and labels
