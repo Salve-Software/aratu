@@ -4,6 +4,8 @@ use aratu_scene::{
     Atlas, Clip, Corners, Gradient, LayerId, QuadKind, Radii, Rect, Rgba, RoundCorner, Scene,
 };
 
+use crate::host::testing;
+
 pub(super) type Look = [i64; 11];
 
 #[derive(Debug, PartialEq)]
@@ -98,12 +100,12 @@ pub(super) fn torn_mask(scene: &Scene) -> Option<LayerId> {
     None
 }
 
-// Without what scrolls and is turned: its clip is the box around it, and what is out of sight of the
-// element but not of that box may be drawn or not. A picture of a canvas may be larger than its ink.
-// The window is no clip, for what is out of it may be drawn or not too.
+// Without what is in something that scrolls and is turned: its clip is the box around that, and what is
+// out of sight of the element but not of that box may be drawn or not. A picture of a canvas may be
+// larger than its ink. The window is no clip, for what is out of it may be drawn or not too.
 pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
     let mut marks = Vec::new();
-    let (width, height, _) = crate::host::testing::view();
+    let (width, height, _) = testing::view();
     let window = Rect::new(0.0, 0.0, width, height);
     let is_cut = |clip: &Clip| clip.is_round() || clip.rect.union(window) != clip.rect;
     for id in scene.order() {
@@ -111,7 +113,7 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
         let place = layer.placement();
         let own_clip = place.clip.filter(is_cut);
         let own_clip = own_clip.map(|clip| clip.within(&Clip::from(window)));
-        let is_cut_loosely = own_clip.is_some() && place.transform.matrix[1] != 0.0;
+        let is_cut_loosely = own_clip.is_some() && testing::is_turned(*id);
         let [masks, innermost_shape] = masks_around(scene, *id, window);
         let mut mark = |rect: Rect, kind: i64, style: [f32; 4]| {
             if rect.w <= 0.0 || rect.h <= 0.0 || place.opacity <= 0.0 {

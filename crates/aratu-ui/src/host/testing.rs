@@ -112,6 +112,18 @@ pub(crate) fn painted_frame(node: Node) -> Rect {
     })
 }
 
+// Whether a layer is in anything that is turned, also when a turn back leaves it upright.
+pub(crate) fn is_turned(layer: LayerId) -> bool {
+    with(|host| {
+        let outward = |pane: &usize| (*pane != 0).then(|| host.panes[*pane].parent);
+        let mut around = std::iter::successors(host.panes.of_layer.get(layer), outward);
+        around.any(|pane| {
+            let turn = host.panes[pane].transform_values;
+            turn.is_some_and(|turn| turn.radians != 0.0)
+        })
+    })
+}
+
 // The first element whose box is painted under one that it is in and overlaps, and that one.
 pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
     with(|host| {
