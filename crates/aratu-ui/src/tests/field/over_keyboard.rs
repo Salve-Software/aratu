@@ -55,6 +55,21 @@ fn a_field_comes_over_the_keyboard_with_its_label_and_its_error() {
 }
 
 #[test]
+fn a_field_that_is_shown_later_comes_with_its_label_too() {
+    let mut app = Headless::new(300.0, 600.0, 1.0, || {
+        let room = |height| row().height(height).shrink(0.0);
+        let title = show(true, || labeled("Title", || false));
+        let form = [room(400.0), title, room(900.0)];
+        column().fill().child(scroll().flex(1.0).children(form))
+    });
+    app.tap("Title");
+    keyboard(&mut app, KEYBOARD);
+    app.settle();
+    assert_eq!(ends(&app, "Title:")[0], 600.0 - KEYBOARD - 8.0 - 60.0);
+    assert_eq!(ends(&app, "Title")[1], 600.0 - KEYBOARD - 8.0);
+}
+
+#[test]
 fn what_is_scrolled_away_by_hand_stays_there_while_the_caret_is_seen() {
     let mut app = Headless::new(300.0, 600.0, 1.0, || {
         let room = |height| row().height(height).shrink(0.0);

@@ -88,12 +88,12 @@ impl Host {
     // error, a button after it.
     fn around_field(&self) -> Option<(usize, Rect)> {
         let field = self.editing_field()?;
-        let index = self.pane_of(field);
-        let pane = &self.panes[index];
-        let (way, view) = (
-            pane.way_along(Axis::Vertical)?,
-            self.nodes.frames[pane.node?],
-        );
+        let scroller = self.ancestors(Some(field)).find(|node| {
+            let pane = self.panes.of_node.get(*node);
+            pane.is_some_and(|pane| self.panes.scrollers.contains(&pane))
+        })?;
+        let pane = &self.panes[self.panes.of_node.get(scroller)?];
+        let (way, view) = (pane.way_along(Axis::Vertical)?, self.nodes.frames[scroller]);
         let [start, end] = way.open_part(view, self.keyboard_top_in(pane.parent));
         let room = end - start - 2.0 * REVEAL_MARGIN[Axis::Vertical as usize];
         let others = self.fields.by_node.iter();
@@ -101,10 +101,8 @@ impl Host {
         let of_others: FxHashSet<usize> = others
             .flat_map(|(node, _)| self.ancestors(Some(*node)))
             .collect();
-        let inside = self.ancestors(Some(field)).take_while(|node| {
-            let is_apart = self.panes.of_node.get(*node) == Some(index);
-            !is_apart && !of_others.contains(node)
-        });
+        let around = self.ancestors(Some(field));
+        let inside = around.take_while(|node| *node != scroller && !of_others.contains(node));
         let frames = inside.map(|node| (node, self.nodes.frames[node]));
         frames.take_while(|(_, frame)| frame.h <= room).last()
     }
