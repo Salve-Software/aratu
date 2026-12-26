@@ -58,6 +58,11 @@ fn add_handler(
     on_cleanup(move || HANDLERS.with_borrow_mut(|(_, ways)| ways.retain(|way| way.id != id)));
 }
 
+pub(crate) fn reset() {
+    let gone = HANDLERS.with_borrow_mut(|(_, ways)| std::mem::take(ways));
+    drop(gone);
+}
+
 fn active_handler() -> Option<BackHandler> {
     let ways = HANDLERS.with_borrow(|(_, ways)| ways.clone());
     let open = |way: &BackHandler| {

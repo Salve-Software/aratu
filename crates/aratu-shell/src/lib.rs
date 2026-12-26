@@ -543,6 +543,11 @@ pub trait App {
     fn open_link(&mut self, link: &str) {
         let _ = link;
     }
+
+    /// Called last, on a system where another app may start on this thread.
+    fn end(&mut self, scene: &mut Scene) {
+        let _ = scene;
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

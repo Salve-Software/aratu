@@ -8,8 +8,8 @@ use aratu_text::FontFamily;
 
 use crate::host::keyboard::KeyboardRequest;
 use crate::host::{
-    access, baking, environment, flush, gestures, keyboard, look_ahead, native_views, pinches,
-    rest, scrolling, text_input, wishes,
+    access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, native_views,
+    pinches, rest, scrolling, text_input, wishes,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
 use crate::{animation, back, clock, link, saved, task, timer};
@@ -253,6 +253,13 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         link::open(link);
     }
 
+    fn end(&mut self, scene: &mut Scene) {
+        if let Some(root) = self.root.take() {
+            root.unmount(scene);
+        }
+        forget_app();
+    }
+
     fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
         begin_call();
         baking::unbake();
@@ -280,6 +287,18 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         self.end_call(cx);
         animating
     }
+}
+
+// What belongs to no scope would go on in the next app of this thread.
+fn forget_app() {
+    mounting::reset();
+    rest::forget_waker();
+    task::reset();
+    timer::reset();
+    back::reset();
+    link::reset();
+    saved::reset();
+    environment::reset_app_state();
 }
 
 fn begin_call() {

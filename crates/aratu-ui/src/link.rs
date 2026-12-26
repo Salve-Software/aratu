@@ -33,6 +33,14 @@ pub fn on_link(handler: impl FnMut(&str) + 'static) {
     }
 }
 
+pub(crate) fn reset() {
+    let gone = LINKS.with_borrow_mut(|links| {
+        links.pending.clear();
+        std::mem::take(&mut links.handlers)
+    });
+    drop(gone);
+}
+
 fn handle(handler: &Handler, link: &str) {
     untrack(|| (handler.borrow_mut())(link));
 }

@@ -12,8 +12,8 @@ use aratu_shell::{App, Appearance, Input, Insets, Pointer, View, Waker};
 use crate::host::{access, testing};
 use crate::screen::ScreenApp;
 use crate::{
-    Curve, Element, Node, Rgba, after, animate, animate_by, column, element_ref, on_back, row,
-    scroll, show, signal, text,
+    Curve, Element, Node, Rgba, after, animate, animate_by, column, element_ref, on_back,
+    on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
 };
 
 const VIEW: View = View {
@@ -71,6 +71,11 @@ impl<A: App> Phone<A> {
 
     fn times_woken(&self) -> usize {
         self.wakes.swap(0, Ordering::Relaxed)
+    }
+
+    fn end(self) -> Arc<AtomicUsize> {
+        self.driver.end();
+        self.wakes
     }
 }
 
@@ -191,4 +196,72 @@ fn what_shows_nothing_new_lets_the_app_sleep() {
     assert_eq!(read(), ["a line"]);
     assert_eq!(phone.times_woken(), 0);
     assert!(testing::rests());
+}
+
+struct Guard(Rc<Cell<usize>>);
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+#[test]
+fn an_app_that_ends_lets_go_of_all_that_it_had() {
+    let dropped = Rc::new(Cell::new(0));
+    let guard = || Guard(Rc::clone(&dropped));
+    let held: Vec<Guard> = (0..6).map(|_| guard()).collect();
+    let [in_tree, in_task, in_timer, in_back, in_link, loose] =
+        <[Guard; 6]>::try_from(held).ok().expect("six of them");
+    let count = signal(0);
+    let phone = start(move || {
+        on_cleanup(move || drop(in_tree));
+        spawn(async move {
+            std::future::pending::<()>().await;
+            drop(in_task);
+        });
+        column().fill().child(text(move || count.get().to_string()))
+    });
+    unowned(|| {
+        after(Duration::from_secs(5), move || drop(in_timer));
+        on_back(true, move || {
+            let _ = &in_back;
+        });
+        on_link(move |_| {
+            let _ = &in_link;
+        });
+        spawn(async move {
+            std::future::pending::<()>().await;
+            drop(loose);
+        });
+    });
+    let wakes = phone.end();
+    assert_eq!(dropped.get(), 6);
+    assert_eq!(read(), Vec::<String>::new());
+    wakes.store(0, Ordering::Relaxed);
+    count.set(1);
+    assert_eq!(wakes.load(Ordering::Relaxed), 0, "nobody shows it now");
+}
+
+#[test]
+fn an_app_starts_where_another_ended() {
+    let first = start(|| {
+        let name = saved("name", "Ana".to_owned());
+        column().fill().child(text(move || name.get()))
+    });
+    assert_eq!(read(), ["Ana"]);
+    first.end();
+    let taps = signal(0);
+    let mut second = start(move || {
+        let name = saved("name", "Rui".to_owned());
+        let count = text(move || taps.get().to_string());
+        let count_one = move || taps.update(|taps| *taps += 1);
+        let screen = column().fill().on_tap(count_one);
+        screen.child(text(move || name.get())).child(count)
+    });
+    assert_eq!(read(), ["Rui, 0"]);
+    second.tap(100.0, 100.0);
+    second.draw();
+    assert_eq!(read(), ["Rui, 1"]);
+    assert_eq!(second.driver.take_next_call(), None);
 }

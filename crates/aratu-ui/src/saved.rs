@@ -84,6 +84,10 @@ pub(crate) fn restore(bytes: &[u8]) {
     SAVED.with_borrow_mut(|saved| saved.restored = restored);
 }
 
+pub(crate) fn reset() {
+    drop(SAVED.take());
+}
+
 fn read(bytes: &[u8]) -> Option<HashMap<String, Vec<u8>>> {
     let (&version, mut rest) = bytes.split_first()?;
     if version != FORMAT_VERSION {

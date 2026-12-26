@@ -149,6 +149,10 @@ pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
     }
 }
 
+pub(crate) fn reset_app_state() {
+    set_if_other(&LIFE, AppState::Active);
+}
+
 pub(crate) fn free_memory(scene: &mut Scene) {
     with(|host| host.drop_spares(scene));
 }

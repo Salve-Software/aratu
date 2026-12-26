@@ -75,6 +75,11 @@ impl<A: App> Driver<A> {
         matches!(outcome, FrameOutcome::Drawn { more: true })
     }
 
+    /// Ends the app, as a phone does with its activity.
+    pub fn end(mut self) {
+        self.session.end();
+    }
+
     /// Returns when the app asked to be called, if nothing happens before.
     pub fn take_next_call(&mut self) -> Option<Instant> {
         self.session.take_frame_at()

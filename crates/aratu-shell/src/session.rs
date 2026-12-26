@@ -96,6 +96,10 @@ impl<A: App> Session<A> {
         self.app.open_link(link);
     }
 
+    pub(crate) fn end(&mut self) {
+        self.app.end(&mut self.scene);
+    }
+
     pub(crate) fn input(&mut self, view: View, input: Input, time: Instant) -> bool {
         let _part = trace::span(c"input");
         let mut cx = Cx {

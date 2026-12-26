@@ -60,6 +60,11 @@ pub(crate) fn at(at: Instant, run: impl FnOnce() + 'static) -> Timer {
     timer
 }
 
+pub(crate) fn reset() {
+    let gone = WAITING.with_borrow_mut(|(_, waiting)| std::mem::take(waiting));
+    drop(gone);
+}
+
 pub(crate) fn next() -> Option<Instant> {
     WAITING.with_borrow(|(_, waiting)| waiting.first().map(|timer| timer.at))
 }

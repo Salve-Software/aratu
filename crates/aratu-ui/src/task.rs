@@ -119,6 +119,18 @@ pub(crate) fn set_waker(waker: Waker) {
     *lock(&ready.waker) = Some(waker);
 }
 
+pub(crate) fn reset() {
+    let gone = TASKS.with_borrow_mut(|tasks| {
+        let last = tasks.last;
+        let fresh = Tasks {
+            last,
+            ..Tasks::default()
+        };
+        std::mem::replace(&mut **tasks, fresh)
+    });
+    drop(gone);
+}
+
 pub(crate) fn is_any_ready() -> bool {
     TASKS.with_borrow(|tasks| !lock(&tasks.ready.tasks).is_empty())
 }

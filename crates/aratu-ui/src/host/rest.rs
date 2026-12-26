@@ -88,6 +88,10 @@ pub(crate) fn set_waker(waker: Waker) {
     with(|host| host.waker = Some(waker));
 }
 
+pub(crate) fn forget_waker() {
+    with(|host| host.waker = None);
+}
+
 pub(crate) fn note_change() {
     with(|_| ());
 }
