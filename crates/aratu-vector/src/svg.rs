@@ -221,17 +221,33 @@ impl Drawing {
     }
 }
 
+/// Returns the size that an SVG asks for: its `width` and `height`, or that of its view box. The first
+/// tag of the file is enough.
+pub fn size_of_svg(svg: &str) -> Option<Point> {
+    let root = Tags(svg).find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
+    let sides = [given_side(&root, "width"), given_side(&root, "height")];
+    let of_box = view_box(&root).map(|(_, size)| size);
+    let size = match (sides, of_box) {
+        ([Some(width), Some(height)], _) => [width, height],
+        ([Some(width), None], Some(size)) => [width, width * size[1] / size[0]],
+        ([None, Some(height)], Some(size)) => [height * size[0] / size[1], height],
+        (_, of_box) => of_box?,
+    };
+    is_size(size).then_some(size)
+}
+
 fn view_box(tag: &Tag) -> Option<(Point, Point)> {
     let [x, y, width, height] = Reader::new(tag.get("viewBox")?).numbers()?;
     is_size([width, height]).then_some(([x, y], [width, height]))
 }
 
+fn given_side(svg: &Tag, name: &str) -> Option<f32> {
+    let given = svg.get(name).filter(|value| !value.ends_with('%'));
+    given.and_then(leading_number)
+}
+
 fn given_size(svg: &Tag) -> Option<(Point, Point)> {
-    let side = |name| {
-        let given = svg.get(name).filter(|value| !value.ends_with('%'));
-        given.and_then(leading_number)
-    };
-    let size = [side("width")?, side("height")?];
+    let size = [given_side(svg, "width")?, given_side(svg, "height")?];
     is_size(size).then_some(([0.0; 2], size))
 }
 
@@ -289,6 +305,26 @@ mod tests {
             [mask.width as f32, mask.height as f32],
             mask.texels.to_vec(),
         )
+    }
+
+    #[test]
+    fn an_svg_asks_for_a_size_or_has_that_of_its_view_box() {
+        let size = |attributes: &str| size_of_svg(&format!("<!-- <svg> --><svg {attributes}>"));
+        assert_eq!(size("width='24px' height='16'"), Some([24.0, 16.0]));
+        let boxed = "viewBox='5 5 48 32'";
+        assert_eq!(size(boxed), Some([48.0, 32.0]));
+        assert_eq!(
+            size(&format!("{boxed} width='24' height='24'")),
+            Some([24.0; 2])
+        );
+        assert_eq!(size(&format!("{boxed} height='8'")), Some([12.0, 8.0]));
+        assert_eq!(
+            size(&format!("{boxed} width='12' height='100%'")),
+            Some([12.0, 8.0])
+        );
+        assert_eq!(size("width='24'"), None);
+        assert_eq!(size("width='0' height='9'"), None);
+        assert_eq!(size_of_svg("<svg width='24' height='16"), None, "cut");
     }
 
     #[test]

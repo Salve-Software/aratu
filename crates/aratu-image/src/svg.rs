@@ -1,7 +1,7 @@
 //! Rasterizes SVG at the size it is shown.
 
 use aratu_scene::Image;
-use aratu_vector::{Drawing, Rasterizer};
+use aratu_vector::{Drawing, Rasterizer, size_of_svg};
 
 use crate::{Coverage, Error, Frame, LARGEST, Size};
 
@@ -10,29 +10,30 @@ pub(crate) fn is_svg(bytes: &[u8]) -> bool {
     text.trim_ascii_start().starts_with(b"<")
 }
 
-fn read(bytes: &[u8]) -> Result<Drawing, Error> {
+fn read(bytes: &[u8]) -> Result<(Drawing, [f32; 2]), Error> {
     let svg = str::from_utf8(bytes).map_err(|_| Error::Unknown)?;
-    Drawing::parse(svg).ok_or(Error::Unknown)
+    let read = Drawing::parse(svg).zip(size_of_svg(svg));
+    read.ok_or(Error::Unknown)
 }
 
 pub(crate) fn cover(bytes: &[u8], frame: &Frame) -> Result<Coverage, Error> {
-    let drawing = read(bytes)?;
+    let (drawing, _) = read(bytes)?;
     Ok(frame.coverage(drawing.size, |spot| {
         drawing.cover_box(spot.ends, spot.size, &mut Rasterizer::default())
     }))
 }
 
 pub(crate) fn decode(bytes: &[u8], size: Size) -> Result<Image, Error> {
-    let drawing = read(bytes)?;
-    let [width, height] = rendered_size(drawing.size, size);
+    let (drawing, own) = read(bytes)?;
+    let [width, height] = rendered_size(own, size);
     Image::new(width, height, drawing.paint([width, height])).ok_or(Error::Empty)
 }
 
 pub(crate) fn decode_at(bytes: &[u8], scale: f32) -> Result<(Image, [f32; 2]), Error> {
-    let drawing = read(bytes)?;
-    let [width, height] = scaled(drawing.size, scale);
+    let (drawing, own) = read(bytes)?;
+    let [width, height] = scaled(own, scale);
     let image = Image::new(width, height, drawing.paint([width, height]));
-    Ok((image.ok_or(Error::Empty)?, drawing.size))
+    Ok((image.ok_or(Error::Empty)?, own))
 }
 
 fn rendered_size([width, height]: [f32; 2], size: Size) -> [u32; 2] {
@@ -76,6 +77,23 @@ mod tests {
         let texel = |x: usize, y: usize| &pixels[(y * 100 + x) * 4..][..4];
         assert_eq!(texel(49, 25), [255, 0, 0, 255]);
         assert_eq!(texel(50, 25), [0, 0, 128, 128]);
+    }
+
+    #[test]
+    fn a_drawing_that_asks_for_a_size_has_it() {
+        let svg = b"<svg width='6' viewBox='0 0 20 10'><path d='M0 0h20v10H0z'/></svg>";
+        let image = decode(svg, Size::Whole).expect("a drawing");
+        assert_eq!((image.width(), image.height()), (6, 3));
+        let (image, points) = decode_at(svg, 2.0).expect("a drawing");
+        assert_eq!((image.width(), image.height(), points), (12, 6, [6.0, 3.0]));
+        assert!(
+            image
+                .pixels()
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .all(|alpha| *alpha == 255)
+        );
     }
 
     #[test]
