@@ -126,6 +126,8 @@ fn pass_requests(cx: &mut Cx) {
     }
     if requests.shows_another_screen {
         cx.screen_changed();
+    } else if requests.says_something_else {
+        cx.access_changed();
     }
 }
 

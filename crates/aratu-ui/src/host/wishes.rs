@@ -23,6 +23,7 @@ pub(crate) struct Requests {
     pub(crate) native_views: Vec<(u32, Option<NativeView>)>,
     pub(crate) keyboard: Option<KeyboardRequest>,
     pub(crate) shows_another_screen: bool,
+    pub(crate) says_something_else: bool,
 }
 
 impl Host {
@@ -43,7 +44,8 @@ impl Host {
             needs_frame: !self.rest.holds || self.rest.has_work || self.needs_inertia_frames(),
             has_requests: has_views
                 || self.fields.keyboard_request.is_some()
-                || self.accessibility.screen_changed,
+                || self.accessibility.screen_changed
+                || self.accessibility.changed,
         }
     }
 }
@@ -66,5 +68,6 @@ pub(crate) fn take_requests() -> Requests {
         native_views: host.take_native_view_changes(),
         keyboard: host.fields.keyboard_request.take(),
         shows_another_screen: std::mem::take(&mut host.accessibility.screen_changed),
+        says_something_else: std::mem::take(&mut host.accessibility.changed),
     })
 }

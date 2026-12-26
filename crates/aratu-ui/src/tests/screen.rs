@@ -220,8 +220,13 @@ fn an_app_that_ends_lets_go_of_all_that_it_had() {
             std::future::pending::<()>().await;
             drop(in_task);
         });
-        column().fill().child(text(move || count.get().to_string()))
+        let named = row().size(1.0, 1.0);
+        column()
+            .fill()
+            .child(text(move || count.get().to_string()))
+            .child(named.accessibility_label(move || count.get().to_string()))
     });
+    assert_eq!(read(), ["0", "0"]);
     unowned(|| {
         after(Duration::from_secs(5), move || drop(in_timer));
         on_back(true, move || {
@@ -237,6 +242,7 @@ fn an_app_that_ends_lets_go_of_all_that_it_had() {
     });
     let wakes = phone.end();
     assert_eq!(dropped.get(), 6);
+    assert_eq!(count.readers().map(|readers| readers.len()), Some(0));
     assert_eq!(read(), Vec::<String>::new());
     wakes.store(0, Ordering::Relaxed);
     count.set(1);

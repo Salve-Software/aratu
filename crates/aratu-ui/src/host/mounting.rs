@@ -138,7 +138,7 @@ impl Host {
             self.add_handlers(node, *handlers, bindings);
         }
         if let Some(access) = rare.access {
-            self.accessibility.specs.insert(node, *access);
+            self.accessibility.describe(node, *access);
         }
         match rare.media.map(|media| *media) {
             Some(Media::Image(spec)) => {
@@ -477,7 +477,7 @@ impl Host {
         self.remove_decoration(scene, node);
         self.remove_field(scene, node);
         self.remove_native_view(scene, node);
-        self.accessibility.specs.remove(&node);
+        self.accessibility.forget(node);
         self.remove_handlers(node);
         self.end_layout_animation(node);
         self.exits.transitions.remove(&node);

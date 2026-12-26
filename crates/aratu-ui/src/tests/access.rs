@@ -1,10 +1,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use aratu_scene::{Image, Scene};
-use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role};
+use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, Role, Waker};
 
-use crate::host::{access, flush, testing, text_input};
+use crate::host::{access, flush, rest, testing, text_input, wishes};
 use crate::{
     Headless, Insets, column, horizontal_scroll, image, list, mount, row, scroll, show, signal,
     text, text_area, text_input,
@@ -166,6 +168,30 @@ fn a_name_may_follow_a_signal() {
     assert_eq!(read(&mut scene), [named(Role::Button, "Play")]);
     is_playing.set(true);
     assert_eq!(read(&mut scene), [named(Role::Button, "Pause")]);
+}
+
+#[test]
+fn a_name_that_changes_with_nothing_else_is_told() {
+    let is_playing = signal(false);
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let name = move || String::from(if is_playing.get() { "Pause" } else { "Play" });
+        let button = row().size(40.0, 40.0).accessibility_label(name);
+        column().fill().child(button)
+    });
+    let woken = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&woken);
+    rest::set_waker(Waker::new(move || flag.store(true, Ordering::SeqCst)));
+    app.settle();
+    find("Play");
+    assert!(wishes::take_requests().says_something_else, "it came");
+
+    wishes::end_call();
+    woken.store(false, Ordering::SeqCst);
+    is_playing.set(true);
+    assert!(woken.load(Ordering::SeqCst));
+    assert!(wishes::take_requests().says_something_else);
+    find("Pause");
+    assert!(!wishes::take_requests().says_something_else);
 }
 
 #[test]

@@ -226,9 +226,9 @@ impl Host {
 
     fn renew_access(&mut self, node: usize, access: Option<Box<AccessSpec>>) {
         match access {
-            Some(access) => self.accessibility.specs.insert(node, *access),
-            None => self.accessibility.specs.remove(&node),
-        };
+            Some(access) => self.accessibility.describe(node, *access),
+            None => self.accessibility.forget(node),
+        }
     }
 
     fn renew_motion(

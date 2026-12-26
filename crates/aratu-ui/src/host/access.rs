@@ -1,5 +1,8 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use aratu_layout::Axis;
-use aratu_reactive::untrack;
+use aratu_reactive::{Effect, effect, unowned, untrack};
 use aratu_scene::{Rect, Transform};
 use aratu_shell::{Access, AccessAction, AccessField, AccessScroll, AccessState, Role};
 use rustc_hash::FxHashMap;
@@ -14,7 +17,7 @@ use super::panes::Pane;
 use super::rows::Rows;
 use super::text_input::apply_outcome;
 use super::way::{BOTH_AXES, Way};
-use super::{Host, read, with};
+use super::{Host, keeping_rest, read, with};
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
 use crate::rich::OBJECT;
@@ -118,6 +121,19 @@ pub(super) struct AccessibilityState {
     pub(super) specs: FxHashMap<usize, AccessSpec>,
     pub(super) focus_ring: FocusRing,
     pub(super) screen_changed: bool,
+    pub(super) changed: bool,
+    reads: Option<Effect>,
+}
+
+impl AccessibilityState {
+    pub(super) fn describe(&mut self, node: usize, spec: AccessSpec) {
+        self.specs.insert(node, spec);
+        self.changed = true;
+    }
+
+    pub(super) fn forget(&mut self, node: usize) {
+        self.changed |= self.specs.remove(&node).is_some();
+    }
 }
 
 impl Host {
@@ -258,7 +274,7 @@ impl Host {
             None => (
                 label.unwrap_or_else(|| self.inner_text(node)),
                 spec.and_then(|spec| spec.value.as_ref())
-                    .map_or_else(String::new, untrack),
+                    .map_or_else(String::new, |value| value()),
             ),
         };
         if label.is_empty() && !matches!(role, Role::TextField | Role::NativeView(_)) {
@@ -351,8 +367,9 @@ impl Host {
 
     fn access_state(&self, node: usize) -> AccessState {
         let spec = self.accessibility.specs.get(&node);
-        let read =
-            |of: fn(&AccessSpec) -> Option<&dyn Fn() -> bool>| spec.and_then(of).map(untrack);
+        let read = |of: fn(&AccessSpec) -> Option<&dyn Fn() -> bool>| {
+            spec.and_then(of).map(|state| state())
+        };
         AccessState {
             checked: read(|spec| spec.checked.as_deref()),
             disabled: read(|spec| spec.disabled.as_deref()).unwrap_or(false),
@@ -373,7 +390,7 @@ impl Host {
         let holder = self.holder_of_actions(node);
         let actions = holder.and_then(|holder| self.handlers.named_actions.get(&holder));
         let actions = actions.into_iter().flatten();
-        actions.map(|action| untrack(&action.name)).collect()
+        actions.map(|action| (action.name)()).collect()
     }
 
     pub(super) fn is_disabled(&self, node: usize) -> bool {
@@ -411,7 +428,7 @@ impl Host {
         let label = self.accessibility.specs.get(&node)?.label.as_ref()?;
         Some(match label {
             Prop::Fixed(label) => label.clone(),
-            Prop::Reactive(read) => untrack(read),
+            Prop::Reactive(read) => read(),
         })
     }
 
@@ -473,8 +490,29 @@ impl Host {
     }
 }
 
+// What only a reader is told of changes nothing on the screen, so an effect sees it change.
 pub(crate) fn elements() -> Vec<Access> {
-    read(Host::access_elements)
+    stop_following_reads();
+    let told = Rc::new(Cell::new(None));
+    let first = Rc::clone(&told);
+    let mut is_told = false;
+    let reads = unowned(|| {
+        effect(move || {
+            if std::mem::replace(&mut is_told, true) {
+                with(|host| host.accessibility.changed = true);
+            } else {
+                first.set(Some(read(Host::access_elements)));
+            }
+        })
+    });
+    keeping_rest(|host| host.accessibility.reads = Some(reads));
+    told.take().expect("an effect runs at once")
+}
+
+pub(crate) fn stop_following_reads() {
+    if let Some(reads) = keeping_rest(|host| host.accessibility.reads.take()) {
+        reads.dispose();
+    }
 }
 
 pub(crate) fn perform(id: u64, action: AccessAction) {

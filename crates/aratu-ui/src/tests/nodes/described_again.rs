@@ -431,3 +431,21 @@ fn a_view_of_the_app_and_a_material_take_the_place_of_each_other() {
     assert_eq!(material_changes(), [none(), some()]);
     assert!(here(&app).is_some());
 }
+
+#[test]
+fn what_is_said_of_it_is_told_again_once_that_changes() {
+    let (mut app, all) = screen();
+    let button = || row().height(40.0);
+    let node = Node::new(button().accessibility_label("Play"));
+    all.append(node);
+    app.settle();
+    let mut is_told = |element: Element| {
+        take_requests();
+        node.describe(element);
+        app.settle();
+        take_requests().says_something_else
+    };
+    assert!(is_told(button().accessibility_label("Pause")));
+    assert!(is_told(button()), "it has no name");
+    assert!(!is_told(button()));
+}

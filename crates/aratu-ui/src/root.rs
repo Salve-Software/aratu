@@ -114,6 +114,7 @@ impl Root {
 
     pub(crate) fn unmount(&self, scene: &mut Scene) {
         self.dispose();
+        access::stop_following_reads();
         animation::reset();
         mounting::clear(scene);
     }
