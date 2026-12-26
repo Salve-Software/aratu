@@ -67,6 +67,8 @@ pub struct TextStyle {
     /// Has letters start at whole pixels and be as wide as some, as a `TextView` does.
     pub snaps_letters: bool,
     pub line_breaks: LineBreaks,
+    /// Has the spaces of each row that wraps take what is left of its room.
+    pub justifies: bool,
     pub max_lines: Option<u32>,
     /// Ends a text that goes on after `max_lines` with an ellipsis, not after its last whole word.
     pub has_ellipsis: bool,
@@ -89,6 +91,7 @@ impl TextStyle {
             snaps_to_last_line: false,
             snaps_letters: false,
             line_breaks: LineBreaks::Greedy,
+            justifies: false,
             max_lines: None,
             has_ellipsis: true,
             letter_spacing: 0.0,

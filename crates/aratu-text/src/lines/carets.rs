@@ -4,9 +4,9 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::Lines;
 use super::placement::RowAlignment;
 use super::shaped_row::{self, ShapedRow};
-use super::{Lines, Row};
 use crate::Position;
 use crate::words::Shaper;
 
@@ -40,8 +40,8 @@ fn covered_ranges(clusters: &[Cluster], text: &str, range: &Range<usize>) -> Vec
 }
 
 impl Lines {
-    fn clusters(&self, row: &Row, shaped: &ShapedRow, across: RowAlignment) -> Vec<Cluster> {
-        let mut x = self.row_left(row, across);
+    fn clusters(&self, shaped: &ShapedRow) -> Vec<Cluster> {
+        let mut x = shaped.left;
         let mut clusters: Vec<Cluster> = Vec::with_capacity(shaped.glyphs.len());
         for run in &shaped.runs {
             if run.is_ellipsis {
@@ -80,10 +80,10 @@ impl Lines {
         shaped: &mut ShapedRow,
     ) -> f32 {
         let row = &self.rows[row];
-        self.shape_row(row, shaper, shaped);
-        let clusters = self.clusters(row, shaped, across);
+        self.shape_row(row, across, shaper, shaped);
+        let clusters = self.clusters(shaped);
         let caret = caret_in_clusters(&clusters, shaper.text, at);
-        caret.unwrap_or_else(|| self.row_left(row, across))
+        caret.unwrap_or(shaped.left)
     }
 
     pub(crate) fn position_at(
@@ -97,8 +97,8 @@ impl Lines {
         let index = row.min(self.rows.len() - 1);
         let row = &self.rows[index];
         let next = self.rows.get(index + 1).map(|next| next.start as usize);
-        self.shape_row(row, shaper, shaped);
-        let clusters = self.clusters(row, shaped, across);
+        self.shape_row(row, across, shaper, shaped);
+        let clusters = self.clusters(shaped);
         let position = position_in_clusters(&clusters, shaper.text, x, next);
         position.unwrap_or_else(|| (row.start as usize).into())
     }
@@ -121,17 +121,18 @@ impl Lines {
         shaped: &mut ShapedRow,
     ) -> Vec<[f32; 2]> {
         let row = &self.rows[index];
-        let left = self.row_left(row, across);
         let next = self.rows.get(index + 1).map(|next| next.start as usize);
         let goes_on = next.is_some_and(|next| range.end >= next);
         let edge = across.width.unwrap_or_else(|| self.width());
         let starts_before = range.start <= row.start as usize;
         let runs_one_way = self.level_runs.is_empty();
-        if runs_one_way && starts_before && goes_on {
+        if runs_one_way && starts_before && goes_on && !self.justifies {
+            let left = self.row_left(row.width, row.rtl, across);
             return vec![[left, edge.max(left)]];
         }
-        self.shape_row(row, shaper, shaped);
-        let clusters = self.clusters(row, shaped, across);
+        self.shape_row(row, across, shaper, shaped);
+        let clusters = self.clusters(shaped);
+        let left = shaped.left;
         if runs_one_way {
             let x_at = |byte: usize| {
                 let caret = caret_in_clusters(&clusters, shaper.text, byte.into());
@@ -146,7 +147,7 @@ impl Lines {
             return vec![[from, to.max(from)]];
         }
         let taken = covered_ranges(&clusters, shaper.text, range);
-        let end = row.width + left;
+        let end = left + shaped.width;
         let past = match (goes_on, row.rtl) {
             (false, _) => None,
             (true, true) => Some([0.0, left]),

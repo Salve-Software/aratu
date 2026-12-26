@@ -119,8 +119,12 @@ fn every_caret_of_a_text_that_runs_both_ways_is_found_again() {
     for round in 0..400 {
         let parts = (0..=next(12)).map(|_| words[next(words.len())]);
         let text = parts.collect::<Vec<_>>().join([" ", ""][next(2)]);
-        let align = [Align::Start, Align::Center, Align::End][next(3)];
-        let mut paragraph = system.paragraph(&text, TextStyle { align, ..STYLE });
+        let style = TextStyle {
+            align: [Align::Start, Align::Center, Align::End][next(3)],
+            justifies: next(2) == 1,
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph(&text, style);
         system.set_width(&mut paragraph, Some(60.0 + next(140) as f32));
 
         let bounds = text.grapheme_indices(true).map(|(at, _)| at);

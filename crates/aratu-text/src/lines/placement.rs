@@ -2,8 +2,8 @@
 
 use aratu_scene::Rgba;
 
+use super::Lines;
 use super::shaped_row::ShapedRow;
-use super::{Lines, Row};
 use crate::Align;
 use crate::fonts::Fonts;
 use crate::glyph_cache::{GlyphKey, Subpixels};
@@ -53,13 +53,11 @@ impl Lines {
         &self,
         index: usize,
         shaped: &ShapedRow,
-        across: RowAlignment,
         (row_box, scale): (RowBox, f32),
         fonts: &Fonts,
         mut place: impl FnMut(PlacedGlyph),
     ) {
         let size = self.size;
-        let row = &self.rows[index];
         let baseline = row_box.baseline_in_pixels(index, self.rows.len(), scale);
         let snaps = self.snaps_letters && scale == self.scale;
         let subpixels = if snaps {
@@ -67,7 +65,7 @@ impl Lines {
         } else {
             Subpixels::at_scale(scale)
         };
-        let mut x = self.row_left(row, across);
+        let mut x = shaped.left;
         for run in &shaped.runs {
             let glyphs = &shaped.glyphs[run.glyphs.clone()];
             let is_rtl = run.is_rtl();
@@ -107,17 +105,22 @@ impl Lines {
         }
     }
 
-    pub(super) fn row_left(&self, row: &Row, RowAlignment { align, width }: RowAlignment) -> f32 {
-        let is_centered = match (align, row.rtl) {
+    pub(super) fn room(&self, across: RowAlignment) -> f32 {
+        let given = across.width.map(|width| width.max(0.0));
+        given.unwrap_or_else(|| self.width())
+    }
+
+    pub(super) fn row_left(&self, taken: f32, rtl: bool, across: RowAlignment) -> f32 {
+        let is_centered = match (across.align, rtl) {
             (Align::Start, false) | (Align::End, true) => return 0.0,
             (Align::Center, _) => true,
             (Align::Start, true) | (Align::End, false) => false,
         };
-        let room = width.map_or_else(|| self.width(), |width| width.max(0.0));
+        let room = self.room(across);
         if self.snaps_letters {
-            return self.grid().row_start(room, row.width, is_centered);
+            return self.grid().row_start(room, taken, is_centered);
         }
-        let left = (room - row.width).max(0.0);
+        let left = (room - taken).max(0.0);
         if is_centered { left / 2.0 } else { left }
     }
 }

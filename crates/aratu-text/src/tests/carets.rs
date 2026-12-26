@@ -178,8 +178,12 @@ fn every_caret_is_found_again_where_it_stands() {
     for round in 0..300 {
         let parts = (0..=next(14)).map(|_| words[next(words.len())]);
         let text = parts.collect::<Vec<_>>().join([" ", ""][next(2)]);
-        let align = [Align::Start, Align::Center, Align::End][next(3)];
-        let mut paragraph = system.paragraph(&text, TextStyle { align, ..STYLE });
+        let style = TextStyle {
+            align: [Align::Start, Align::Center, Align::End][next(3)],
+            justifies: next(2) == 1,
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph(&text, style);
         system.set_width(&mut paragraph, Some(30.0 + next(140) as f32));
 
         let bounds = text.grapheme_indices(true).map(|(at, _)| at);

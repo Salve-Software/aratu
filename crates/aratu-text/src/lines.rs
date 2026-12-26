@@ -140,6 +140,7 @@ pub(crate) struct Lines {
     has_plain_endings: bool,
     snaps_letters: bool,
     line_breaks: LineBreaks,
+    justifies: bool,
     measured: [Option<Measurement>; 2],
 }
 
@@ -213,11 +214,13 @@ impl Lines {
         }
     }
 
-    // Other rows might be better in less room, so rows chosen together take all that there is.
+    // Other rows might be better in less room, so rows chosen together take all that there is, as
+    // justified ones do.
     fn width_in(&self, limit: f32, widest: f32) -> f32 {
-        match self.line_breaks {
-            LineBreaks::Greedy => widest,
-            LineBreaks::Optimal => self.unwrapped_width.min(limit),
+        if self.justifies || self.line_breaks == LineBreaks::Optimal {
+            self.unwrapped_width.min(limit)
+        } else {
+            widest
         }
     }
 

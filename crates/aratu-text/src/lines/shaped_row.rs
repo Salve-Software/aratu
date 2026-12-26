@@ -2,6 +2,7 @@
 
 use std::ops::Range;
 
+use super::placement::RowAlignment;
 use super::{Lines, Row, Word};
 use crate::words::{Glyph, Shaper};
 
@@ -23,13 +24,28 @@ impl DirectionRun {
 pub(crate) struct ShapedRow {
     pub(super) glyphs: Vec<Glyph>,
     pub(super) runs: Vec<DirectionRun>,
+    pub(super) left: f32,
+    pub(super) width: f32,
 }
 
 impl Lines {
-    pub(crate) fn shape_row(&self, row: &Row, shaper: &mut Shaper, shaped: &mut ShapedRow) {
+    pub(crate) fn shape_row(
+        &self,
+        row: &Row,
+        across: RowAlignment,
+        shaper: &mut Shaper,
+        shaped: &mut ShapedRow,
+    ) {
         shaped.glyphs.clear();
         shaped.runs.clear();
         let solid_end = self.append_words(row, shaper, &mut shaped.glyphs);
+        shaped.width = row.width;
+        if self.justifies && self.wraps_after(row) {
+            let words = &shaper.text[row.start as usize..solid_end];
+            let left_over = self.room(across) - row.width;
+            shaped.width += self.size * stretch(words, left_over / self.size, &mut shaped.glyphs);
+        }
+        shaped.left = self.row_left(shaped.width, row.rtl, across);
         self.split_directions(row, solid_end, shaped);
         if row.ellipsis {
             let from = shaped.glyphs.len();
@@ -46,6 +62,12 @@ impl Lines {
             };
             shaped.runs.insert(place, ellipsis);
         }
+    }
+
+    fn wraps_after(&self, row: &Row) -> bool {
+        let after = (self.lines).partition_point(|line| line.start <= row.start);
+        let line = &self.lines[after - 1];
+        row.end < line.start + line.length && !row.ellipsis
     }
 
     fn append_words(&self, row: &Row, shaper: &mut Shaper, glyphs: &mut Vec<Glyph>) -> usize {
@@ -129,6 +151,41 @@ impl Lines {
         }
         reorder_visually(runs);
     }
+}
+
+// Shares room between the words of a row, and between ideographs, which have no spaces. Returns the
+// room that it took.
+fn stretch(words: &str, room: f32, glyphs: &mut [Glyph]) -> f32 {
+    let places = stretchable(words, glyphs).count();
+    if places == 0 || room <= 0.0 {
+        return 0.0;
+    }
+    let share = room / places as f32;
+    stretchable(words, glyphs).for_each(|glyph| glyph.advance += share);
+    room
+}
+
+fn stretchable<'a>(words: &'a str, glyphs: &'a mut [Glyph]) -> impl Iterator<Item = &'a mut Glyph> {
+    let mut next = 0;
+    glyphs.iter_mut().filter(move |glyph| {
+        let from = next;
+        next += usize::from(glyph.bytes);
+        let after = words.get(next..).filter(|after| !after.is_empty());
+        glyph.bytes > 0 && after.is_some_and(|after| parts(&words[from..next], after))
+    })
+}
+
+fn parts(letters: &str, after: &str) -> bool {
+    letters == " " || letters.starts_with(is_ideograph) || after.starts_with(is_ideograph)
+}
+
+fn is_ideograph(letter: char) -> bool {
+    let ideographs = [
+        '\u{2e80}'..='\u{9fff}',
+        '\u{f900}'..='\u{faff}',
+        '\u{ff00}'..='\u{ffef}',
+    ];
+    ideographs.iter().any(|range| range.contains(&letter)) || ('\u{20000}'..).contains(&letter)
 }
 
 fn glyphs_over(glyphs: &[Glyph], bytes: usize) -> usize {

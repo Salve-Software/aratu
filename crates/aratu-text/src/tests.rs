@@ -6,6 +6,7 @@ mod families;
 mod fonts;
 mod glyphs;
 mod icons;
+mod justified;
 mod optimal;
 #[cfg(target_os = "macos")]
 mod rows;
@@ -41,6 +42,7 @@ const STYLE: TextStyle = TextStyle {
     snaps_to_last_line: false,
     snaps_letters: false,
     line_breaks: LineBreaks::Greedy,
+    justifies: false,
     max_lines: None,
     has_ellipsis: true,
     letter_spacing: 0.0,

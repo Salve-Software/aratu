@@ -119,8 +119,9 @@ impl Paragraph {
 
     /// Returns the width the rows are aligned in, or `None` when they all start at the left.
     pub fn alignment_width(&self) -> Option<f32> {
-        let from_left = self.content.style.align == Align::Start && !self.lines.has_rtl();
-        self.width.filter(|_| !from_left)
+        let style = &self.content.style;
+        let from_left = style.align == Align::Start && !self.lines.has_rtl();
+        self.width.filter(|_| style.justifies || !from_left)
     }
 
     pub(crate) fn alignment(&self) -> RowAlignment {

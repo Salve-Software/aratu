@@ -211,10 +211,10 @@ fn place_rows(
     let across = paragraph.alignment();
     let (mut shaper, shaped) = typesetter.shaper(&paragraph.content);
     for row in rows {
-        lines.shape_row(lines.row(row), &mut shaper, shaped);
+        lines.shape_row(lines.row(row), across, &mut shaper, shaped);
         let fonts = &*shaper.fonts;
         let place_in = (paragraph.row_box, scale);
-        lines.place_row(row, shaped, across, place_in, fonts, |placed| {
+        lines.place_row(row, shaped, place_in, fonts, |placed| {
             place(fonts, placed);
         });
     }

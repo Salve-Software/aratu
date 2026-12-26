@@ -169,6 +169,25 @@ fn ends_of_rows(app: &Headless) -> Vec<f32> {
 }
 
 #[test]
+fn the_lines_of_a_justified_text_follow_its_width() {
+    let width = signal(180.0);
+    let words = text(WORDS).font_size(16.0).line_height(40.0).justified();
+    let page = column().width(move || width.get()).child(words);
+    let mut app = Headless::new(300.0, 400.0, 2.0, move || page);
+    for wide in [180.0, 181.0, 179.0, 150.0] {
+        width.set(wide);
+        app.settle();
+        let rows = ends_of_rows(&app);
+        let (last, others) = rows.split_last().expect("rows");
+        assert!(others.len() > 1 && *last < wide - 5.0, "{rows:?}");
+        assert!(
+            others.iter().all(|end| (end - wide).abs() < 2.0),
+            "{rows:?}"
+        );
+    }
+}
+
+#[test]
 fn a_text_without_an_ellipsis_ends_after_its_last_whole_word() {
     let shown = |cut: fn(Element) -> Element| {
         let words = text(WORDS).font_size(16.0).line_height(40.0);

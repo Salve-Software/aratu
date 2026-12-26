@@ -46,6 +46,7 @@ impl Lines {
             scale: self.scale,
             snaps_letters: self.snaps_letters,
             line_breaks: self.line_breaks,
+            justifies: self.justifies,
             ..Self::default()
         };
         fresh.add_lines(bytes.start..grown.apply(bytes.end), shaper);
@@ -65,9 +66,10 @@ impl Lines {
         if count != old_rows.len() {
             return Some(Change::All);
         }
+        let may_be_same = self.level_runs.is_empty() && !self.justifies;
         let same = |(before, after): (&Row, &Row)| {
             let alike = before.width == after.width && before.rtl == after.rtl;
-            alike && self.level_runs.is_empty() && old[before.bytes()] == text[after.bytes()]
+            alike && may_be_same && old[before.bytes()] == text[after.bytes()]
         };
         let rows = &self.rows[first..first + count];
         let ahead = old_rows.iter().zip(rows).take_while(|pair| same(*pair));

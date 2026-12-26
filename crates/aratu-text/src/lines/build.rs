@@ -26,6 +26,7 @@ impl Lines {
         self.scale = scale;
         self.snaps_letters = style.snaps_letters;
         self.line_breaks = style.line_breaks;
+        self.justifies = style.justifies;
         (self.max_lines, self.has_ellipsis) = (style.max_lines, style.has_ellipsis);
         let ends_with = style.max_lines.filter(|_| style.has_ellipsis);
         self.ellipsis_width = ends_with.map_or(0.0, |_| shaper.measure_ellipsis());

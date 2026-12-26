@@ -36,6 +36,7 @@ pub(crate) struct TypefaceSpec {
     pub(crate) snaps_to_last_line: bool,
     pub(crate) snaps_letters: bool,
     pub(crate) line_breaks: LineBreaks,
+    pub(crate) justifies: bool,
     pub(crate) drops_ellipsis: bool,
     pub(crate) tint: Option<Prop<Rgba>>,
     pub(crate) selection_color: Option<Prop<Rgba>>,
@@ -57,6 +58,7 @@ impl TextSpec {
             snaps_to_last_line: face.is_some_and(|face| face.snaps_to_last_line),
             snaps_letters: face.is_some_and(|face| face.snaps_letters),
             line_breaks: face.map_or(LineBreaks::Greedy, |face| face.line_breaks),
+            justifies: face.is_some_and(|face| face.justifies),
             max_lines: self.max_lines,
             has_ellipsis: !face.is_some_and(|face| face.drops_ellipsis),
             letter_spacing: face.map_or(0.0, |face| face.letter_spacing),
@@ -193,6 +195,12 @@ impl Element {
     /// does it. By default each line takes all the words that fit in it.
     pub fn optimal_line_breaks(self) -> Self {
         self.update_typeface(|face| face.line_breaks = LineBreaks::Optimal)
+    }
+
+    /// Widens the spaces of each line that wraps, for it to reach both sides. The last line of a
+    /// paragraph is where `text_align` places it.
+    pub fn justified(self) -> Self {
+        self.update_typeface(|face| face.justifies = true)
     }
 
     /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.
