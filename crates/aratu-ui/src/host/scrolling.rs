@@ -47,8 +47,7 @@ impl Host {
     pub(super) fn scroll(&mut self, pane: usize, axis: Axis, by: f32) -> bool {
         let way = self.panes[pane].way_along_mut(axis);
         let has_moved = way.is_some_and(|way| way.go(by));
-        self.pending.scroll |= has_moved;
-        has_moved
+        self.place_again_if(pane, has_moved)
     }
 
     pub(super) fn viewport_along(&self, index: usize, axis: Axis) -> f32 {
@@ -62,21 +61,22 @@ impl Host {
         let viewport = self.viewport_along(index, axis);
         let way = self.panes[index].way_along_mut(axis);
         let has_moved = way.is_some_and(|way| way.drag(by, viewport));
-        self.pending.scroll |= has_moved;
-        has_moved
+        self.place_again_if(index, has_moved)
     }
 
     pub(super) fn scroll_to(&mut self, pane: usize, axis: Axis, to: f64) {
         let way = self.panes[pane].way_along_mut(axis);
-        self.pending.scroll |= way.is_some_and(|way| way.go_to(to));
+        let has_moved = way.is_some_and(|way| way.go_to(to));
+        self.place_again_if(pane, has_moved);
     }
 
     // A position of zero at first is the start of the content, wherever that is.
     pub(super) fn open_at(&mut self, pane: usize, axis: Axis, to: f64) {
         if let Some(way) = self.panes[pane].way_along_mut(axis) {
             let start = way.travel.least;
-            self.pending.scroll |= way.go_to(if to == 0.0 { start } else { to });
+            let has_moved = way.go_to(if to == 0.0 { start } else { to });
             way.published_offset = to;
+            self.place_again_if(pane, has_moved);
         }
     }
 

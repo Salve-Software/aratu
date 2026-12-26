@@ -132,7 +132,7 @@ impl Host {
         for (node, own, stick, lift, height) in places {
             if self.panes[own].stick != Some(stick) {
                 self.panes[own].stick = Some(stick);
-                self.pending.scroll = true;
+                self.place_again(own);
             }
             self.place_row(node, lift, height);
         }

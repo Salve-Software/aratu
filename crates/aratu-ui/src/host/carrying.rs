@@ -104,7 +104,7 @@ impl Host {
             pending[first..].reverse();
         }
         self.pending.lifted = true;
-        self.pending.scroll = true;
+        self.place_again(to);
     }
 
     fn carry_floats_of_region(&mut self, scene: &mut Scene, region: usize, to: usize) {
@@ -176,6 +176,7 @@ impl Host {
     pub(super) fn adopt_pane(&mut self, scene: &mut Scene, pane: usize, to: usize) {
         self.first_layer(scene, to);
         self.panes[pane].parent = to;
+        self.panes[to].holds_panes = true;
         self.raise_in(scene, pane, to);
         self.panes[to].seal = Seal::Closed;
         self.masks.are_due |= self.masks.are_any();
@@ -186,7 +187,7 @@ impl Host {
         if self.panes[pane].is_exiting != is_exiting {
             self.set_exiting(scene, pane, is_exiting);
         }
-        self.pending.scroll = true;
+        self.place_all_in(pane);
     }
 
     // The panes are placed in this order, each after the one that it is in.
@@ -215,6 +216,7 @@ impl Host {
         let inside = |inner: &usize| self.panes[*inner].parent == pane && *inner != pane;
         let inner: Vec<usize> = self.panes.order.iter().copied().filter(inside).collect();
         for inner in inner {
+            self.place_again(inner);
             self.stop_culling_outside(inner);
         }
     }

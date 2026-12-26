@@ -92,7 +92,7 @@ impl Host {
         rows.anchor.asked = Some(asked);
         if !self.lists.anchored.contains(&index) {
             self.lists.anchored.push(index);
-            self.pending.scroll = true;
+            self.place_again(index);
         }
     }
 
@@ -115,7 +115,7 @@ impl Host {
         if rows.is_some_and(|rows| rows.take_anchor(key)) {
             pane.way.stop();
         }
-        self.pending.scroll = true;
+        self.place_again(index);
     }
 
     pub(super) fn hold_row(&mut self, index: usize, node: usize) -> bool {

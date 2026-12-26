@@ -261,7 +261,7 @@ impl Host {
             if to != now.scrolled {
                 self.panes[pane].shift_scroll(to - now.scrolled);
                 self.shift_exiting_from(spacer, axis, to - now.scrolled);
-                self.pending.scroll = true;
+                self.place_again(pane);
             }
             let shifted = to - before.scrolled;
             let mut rows = self.panes[pane].rows.iter().flat_map(|rows| &rows.mounted);

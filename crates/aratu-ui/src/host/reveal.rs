@@ -120,11 +120,12 @@ impl Host {
             self.refresh_travel(index);
             let outer = self.panes[index].parent;
             let covered = self.keyboard_top_in(outer);
+            let mut has_moved = false;
             let pane = &mut self.panes[index];
             if let Some(node) = pane.node {
                 let view = self.nodes.frames[node];
                 for way in pane.ways_mut() {
-                    self.pending.scroll |= way.reveal(part_shown, view, covered);
+                    has_moved |= way.reveal(part_shown, view, covered);
                     let gone = (way.scrolled - way.base) as f32;
                     match way.axis {
                         Axis::Horizontal => part_shown.x -= gone,
@@ -135,6 +136,7 @@ impl Host {
                 part_shown.x += pane.offset[0];
                 part_shown.y += pane.offset[1];
             }
+            self.place_again_if(index, has_moved);
             index = outer;
         }
     }

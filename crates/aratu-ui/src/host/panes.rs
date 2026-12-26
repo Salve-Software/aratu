@@ -1,5 +1,7 @@
 //! Panes: groups of nodes that move and are clipped together, each with layers of its own.
 
+pub(super) mod marks;
+
 use aratu_layout::Axis;
 use aratu_reactive::Scope;
 use aratu_scene::{LayerId, Placement, Rect, Scene};
@@ -21,6 +23,7 @@ use super::way::Way;
 use super::{Host, culling};
 use crate::element::lists::KeyboardDismiss;
 use crate::transition::Presence;
+use marks::PaneMarks;
 
 pub(super) struct Pane {
     pub(super) node: Option<usize>,
@@ -67,6 +70,7 @@ pub(super) struct Pane {
     pub(super) detail: f32,
     pub(super) keyboard_dismiss: KeyboardDismiss,
     pub(super) stick: Option<StickyRange>,
+    pub(super) holds_panes: bool,
     is_closed: bool,
 }
 
@@ -203,6 +207,7 @@ impl Pane {
             detail: 1.0,
             keyboard_dismiss: KeyboardDismiss::Never,
             stick: None,
+            holds_panes: false,
             is_closed: false,
         }
     }
@@ -239,6 +244,7 @@ pub(super) struct Panes {
     pub(super) order: Vec<usize>,
     pub(super) scrollers: Vec<usize>,
     pub(super) measured: Vec<usize>,
+    pub(super) marks: PaneMarks,
     pub(super) of_node: Places,
     pub(super) moved: Places,
     pub(super) of_layer: PaneOfLayer,
@@ -287,7 +293,10 @@ impl Panes {
         let mut has_moved = false;
         for pane in self.moved.get(node).into_iter().chain(inside) {
             let before = std::mem::replace(&mut self[pane].corner, corner);
-            has_moved |= before != corner;
+            if before != corner {
+                self.marks.ask_for_all_in(pane);
+                has_moved = true;
+            }
         }
         has_moved
     }
@@ -337,7 +346,11 @@ impl Host {
         self.panes.painted[at] = 0;
         self.give_layer(layer, pane);
         self.panes[pane].layers.push(layer);
-        self.pending.scroll = true;
+        if self.panes[pane].node.is_some() {
+            self.place_all_in(pane);
+        } else {
+            self.place_again(pane);
+        }
     }
 
     pub(super) fn give_layer(&mut self, layer: LayerId, pane: usize) {
@@ -476,8 +489,10 @@ impl Host {
             self.panes.all.push(pane);
             self.panes.all.len() - 1
         };
+        self.panes.marks.add_new(index);
         if index != parent {
             self.panes[parent].seal = Seal::Closed;
+            self.panes[parent].holds_panes = true;
         }
         self.panes.order.push(index);
         if node.is_some() {
@@ -489,14 +504,14 @@ impl Host {
     pub(super) fn set_offset(&mut self, pane: usize, by: [f32; 2]) {
         if self.panes[pane].offset != by {
             self.panes[pane].offset = by;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 
     pub(super) fn set_opacity(&mut self, pane: usize, opacity: f32) {
         if self.panes[pane].opacity != opacity {
             self.panes[pane].opacity = opacity;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 
@@ -505,7 +520,7 @@ impl Host {
             && turn.scale != by
         {
             turn.scale = by;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 
@@ -514,7 +529,7 @@ impl Host {
             && turn.radians != radians
         {
             turn.radians = radians;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 
@@ -523,14 +538,14 @@ impl Host {
             && turn.slide != by
         {
             turn.slide = by;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 
     pub(super) fn set_clip_radius(&mut self, pane: usize, radius: f32) {
         if self.panes[pane].clip_radius != radius {
             self.panes[pane].clip_radius = radius;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 

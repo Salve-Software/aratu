@@ -74,7 +74,7 @@ impl Host {
             across.scrolled += by;
         }
         pane.needs_travel = true;
-        self.pending.scroll = true;
+        self.place_again(index);
     }
 
     pub(super) fn refresh_travel(&mut self, index: usize) {

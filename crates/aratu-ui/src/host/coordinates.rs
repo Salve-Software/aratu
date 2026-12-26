@@ -6,41 +6,87 @@ use aratu_scene::{Placement, Rect, Scene, ScrollView, Transform};
 use super::indicator::place_thumb;
 use super::nodes::NodeRef;
 use super::panes::Pane;
+use super::panes::marks::Marks;
 use super::way::{BOTH_AXES, Way};
 use super::{Host, read};
 use crate::element::lists::KeyboardDismiss;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static PLACED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl Pane {
+    fn seen_from_inside(&self) -> (Placement, [bool; 2]) {
+        (self.place, self.scrolls())
+    }
+
+    fn may_move_only_what_is_inside(&self) -> bool {
+        let has_sticky_rows = self
+            .rows
+            .as_ref()
+            .is_some_and(|rows| rows.headers.is_some());
+        has_sticky_rows || self.mask.is_some() || self.stretch.is_some()
+    }
+}
+
 impl Host {
     pub(super) fn apply_panes(&mut self, scene: &mut Scene, scale: f32) {
+        self.place_flights_again();
+        self.panes.marks.begin();
         let has_tracks = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             if index == 0 {
                 continue;
             }
-            self.separate_what_closes(scene, index);
-            let viewport = self.resolve_pane(index, scale, true);
-            self.note_scale(index);
-            let pane = &self.panes[index];
-            let corner = self.panes.corner(index);
-            let scroll_view = self.scroll_view_around(index);
-            let stretched = pane.stretched_layers().into_iter().flatten();
-            for layer in pane.layers.iter().chain(stretched) {
-                scene.set_scroll_view(layer, scroll_view);
+            let (goes_along, marks) = (self.panes.goes_along(index), self.panes.marks.now(index));
+            if !(goes_along || marks.has(Marks::ASKED)) {
+                continue;
             }
-            if has_tracks {
-                self.motions.may_retry |= self.place_beside_tracks(scene, pane, corner);
-            } else {
-                let place = pane.placement(corner);
-                (pane.layers.iter()).for_each(|layer| scene[layer].place(place));
-                for (layer, place) in pane.stretched_placements(corner).into_iter().flatten() {
+            let pane = &self.panes[index];
+            let may_stay = pane.holds_panes && !goes_along && !marks.has(Marks::MOVED);
+            let before = may_stay.then(|| pane.seen_from_inside());
+            self.place_pane(scene, index, scale, has_tracks);
+            let pane = &self.panes[index];
+            let stays = before.is_some_and(|before| {
+                pane.seen_from_inside() == before && !pane.may_move_only_what_is_inside()
+            });
+            if pane.holds_panes && !stays {
+                self.panes.marks.mark_now(index, Marks::MOVED);
+            }
+        }
+    }
+
+    fn place_pane(&mut self, scene: &mut Scene, index: usize, scale: f32, has_tracks: bool) {
+        #[cfg(test)]
+        PLACED.set(PLACED.get() + 1);
+        self.separate_what_closes(scene, index);
+        let viewport = self.resolve_pane(index, scale, true);
+        self.note_scale(index);
+        let pane = &self.panes[index];
+        let corner = self.panes.corner(index);
+        let scroll_view = self.scroll_view_around(index);
+        let place = pane.placement(corner);
+        for layer in pane.layers.iter() {
+            scene.set_scroll_view(layer, scroll_view);
+        }
+        if has_tracks {
+            self.motions.may_retry |= self.place_beside_tracks(scene, pane, corner);
+        } else {
+            (pane.layers.iter()).for_each(|layer| scene[layer].place(place));
+        }
+        if pane.stretch.is_some() {
+            for (layer, place) in pane.stretched_placements(corner).into_iter().flatten() {
+                scene.set_scroll_view(layer, scroll_view);
+                if !has_tracks {
                     scene[layer].place(place);
                 }
             }
-            if let Some(viewport) = viewport {
-                let with_thumb = pane.ways().filter(|way| way.indicator.is_some());
-                with_thumb.for_each(|way| place_thumb(scene, (pane, way), viewport, scale));
-            }
+        }
+        if let Some(viewport) = viewport {
+            let with_thumb = pane.ways().filter(|way| way.indicator.is_some());
+            with_thumb.for_each(|way| place_thumb(scene, (pane, way), viewport, scale));
         }
     }
 

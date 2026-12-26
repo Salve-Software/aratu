@@ -38,7 +38,7 @@ impl Host {
             && lag.by != by
         {
             lag.by = by;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 
@@ -79,7 +79,7 @@ impl Host {
     pub(super) fn go_on_lagging(&mut self, pane: usize, before: &EndLag) {
         self.note_spring_in(pane, before.model);
         self.start_lag(pane, f64::from(before.by));
-        self.pending.scroll = true;
+        self.place_again(pane);
     }
 }
 

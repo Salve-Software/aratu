@@ -88,6 +88,7 @@ impl Host {
         let own = self.open_pane(scene, None, around);
         self.panes[around].seal = seal;
         self.panes[around].mask = Some(own);
+        self.place_all_in(around);
         self.panes[own].shape = Some(shape);
         self.masks.pane_of_shape.insert(shape, Some(own));
         self.masks.are_due = true;
@@ -99,6 +100,7 @@ impl Host {
         if let Some(own) = self.masks.pane_of(node) {
             let masked = self.panes[own].parent;
             self.panes[masked].mask.take_if(|mask| *mask == own);
+            self.place_all_in(masked);
             self.close_pane(scene, own);
             self.masks.are_due = true;
         }

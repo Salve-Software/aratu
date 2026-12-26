@@ -81,17 +81,17 @@ impl Host {
         of_box
     }
 
-    pub(super) fn set_layout_shift(&mut self, pane: usize, [x, y, w, h]: [f32; 4]) {
-        let pane = &mut self.panes[pane];
+    pub(super) fn set_layout_shift(&mut self, index: usize, [x, y, w, h]: [f32; 4]) {
+        let pane = &mut self.panes[index];
         let shifted = std::mem::replace(&mut pane.layout_shift, [x, y]) != [x, y];
         let stretched = (pane.stretch.as_mut())
             .is_some_and(|stretch| std::mem::replace(&mut stretch.by, [w, h]) != [w, h]);
-        self.pending.scroll |= shifted || stretched;
+        self.place_again_if(index, shifted || stretched);
     }
 
     pub(super) fn set_closed(&mut self, pane: usize, part: f32) {
-        self.pending.scroll |= self.panes[pane].closed != part;
-        self.panes[pane].closed = part;
+        let before = std::mem::replace(&mut self.panes[pane].closed, part);
+        self.place_again_if(pane, before != part);
     }
 
     pub(super) fn separate_what_closes(&mut self, scene: &mut Scene, pane: usize) {
@@ -122,7 +122,7 @@ impl Host {
             clip: None,
             picture: None,
         }));
-        self.pending.scroll = true;
+        self.place_again(own);
         self.separate_picture(scene, node);
     }
 
@@ -146,7 +146,7 @@ impl Host {
                 by: stretch.drawn,
             });
         }
-        self.pending.scroll = true;
+        self.place_again(own);
     }
 
     pub(super) fn stretched_box(&self, node: usize, scale: f32) -> Rect {

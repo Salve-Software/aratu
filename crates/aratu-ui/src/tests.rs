@@ -48,6 +48,7 @@ mod page;
 mod paint_order;
 mod pane_order;
 mod panes;
+mod placed;
 mod press;
 mod pull;
 mod random;

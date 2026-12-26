@@ -80,6 +80,9 @@ impl Host {
     }
 
     pub(super) fn corners_or_border_changed(&mut self, node: usize) {
-        self.pending.scroll |= self.clips(node);
+        let inside = self.panes.of_node.get(node);
+        if let Some(inside) = inside.filter(|_| self.clips(node)) {
+            self.place_again(inside);
+        }
     }
 }

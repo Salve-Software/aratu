@@ -93,7 +93,7 @@ impl Host {
         let pane = &mut self.panes[own];
         (pane.offset, pane.opacity) = (stance.offset, stance.opacity);
         pane.transform_values = stance.turn;
-        self.pending.scroll = true;
+        self.place_again(own);
         self.follow_in_pane(node, own);
     }
 

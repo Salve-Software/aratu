@@ -169,7 +169,7 @@ impl Host {
     #[cfg(test)]
     pub(super) fn show_indicators(&mut self) {
         self.indicators().for_each(|thumb| thumb.scrolled.set(None));
-        self.pending.scroll = true;
+        self.place_every_pane();
     }
 }
 

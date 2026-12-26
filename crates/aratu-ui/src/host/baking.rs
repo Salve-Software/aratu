@@ -11,6 +11,7 @@ use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
 use super::moving::{Mover, Movers, Moving, Part, end_part};
+use super::panes::marks::Marks;
 use super::scrolling::needs_inertia_frames;
 use super::{Host, keeping_rest, read, with};
 use crate::animation::{self, BakedCourse, Trajectory};
@@ -230,8 +231,10 @@ impl Host {
                     send(thumb.layer, places, path.is_seen);
                 }
             }
+            self.panes.marks.mark_now(path.pane, Marks::ASKED);
         }
         self.pending.scroll = false;
+        self.panes.marks.forget_asked();
     }
 }
 
@@ -403,6 +406,7 @@ pub(crate) fn bake_at_once(scene: &mut Scene) {
 fn mount_ahead(scene: &mut Scene) {
     let (width, height, scale) = with(|host| {
         host.pending.scroll = false;
+        host.panes.marks.forget_asked();
         host.view
     });
     flush(scene, width, height, scale);
@@ -449,7 +453,9 @@ pub(crate) fn unbake_at(now: Instant) {
     }
     let moving = with(|host| {
         let moving = host.motions.played();
-        host.motions.baked.clear();
+        for (pane, _) in host.motions.baked.drain(..) {
+            host.panes.marks.ask_for_all_in(pane);
+        }
         host.pending.scroll |= !moving.is_empty();
         moving
     });

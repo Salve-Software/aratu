@@ -52,6 +52,9 @@ impl Host {
         }
         self.compact_if_due(clock::now());
         let mut placed = 0;
+        if self.view != (width, height, scale) {
+            self.place_every_pane();
+        }
         if self.pending.layout || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
             self.exits.still = self.view != (width, height, scale);
@@ -129,6 +132,7 @@ impl Host {
     // What is clipped along a picture that is whole in its element waits for the size of the image.
     fn follow_pictures(&mut self, scene: &mut Scene, scale: f32) {
         while std::mem::take(&mut self.pictures.reframed) {
+            self.place_every_pane();
             self.apply_panes(scene, scale);
             self.update_culling(scene, scale);
         }
@@ -220,12 +224,14 @@ impl Host {
             }
             if let Some(pane) = self.panes.of_node.get(node) {
                 self.panes[pane].needs_travel = true;
+                self.place_again_if(pane, self.panes[pane].node.is_some());
             }
-            if let Some(pane) = self.panes.moved.get(node)
-                && self.panes[pane].transform_values.is_some()
-            {
-                self.panes[pane].spread = None;
-                self.pending.scroll = true;
+            if let Some(pane) = self.panes.moved.get(node) {
+                let is_turned = self.panes[pane].transform_values.is_some();
+                if is_turned {
+                    self.panes[pane].spread = None;
+                }
+                self.place_again_if(pane, is_turned || frame != before);
             }
         }
         self.nodes.pending = pending;

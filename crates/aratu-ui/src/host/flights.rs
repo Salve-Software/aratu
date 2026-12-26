@@ -40,7 +40,7 @@ impl Host {
             && flight.progress != progress
         {
             flight.progress = progress;
-            self.pending.scroll = true;
+            self.place_again(pane);
         }
     }
 

@@ -170,8 +170,12 @@ impl Host {
         if let Some(elastic) = &mut way.elastic
             && elastic.offset() != 0.0
         {
-            self.pending.scroll |= !dragged;
-            return !dragged && elastic.advance(dt);
+            if dragged {
+                return false;
+            }
+            let goes_on = elastic.advance(dt);
+            self.place_again(index);
+            return goes_on;
         }
         let Some(step) = way.momentum.advance(dt) else {
             return false;
@@ -308,7 +312,7 @@ impl Host {
                     positions.extend(way.position.map(|position| (position, way.scrolled)));
                 }
             }
-            self.pending.scroll = true;
+            self.place_all_in(pane);
         }
         positions
     }
@@ -332,7 +336,9 @@ impl Host {
     pub(super) fn end_glide(&mut self, pane: usize) {
         let before = self.motions.glides.len();
         self.motions.glides.retain(|glide| glide.pane != pane);
-        self.pending.scroll |= self.motions.glides.len() != before;
+        if self.motions.glides.len() != before {
+            self.place_all_in(pane);
+        }
     }
 
     pub(super) fn scroll_range(&self, pane: usize, way: &Way, reach: Duration) -> (f64, f64) {

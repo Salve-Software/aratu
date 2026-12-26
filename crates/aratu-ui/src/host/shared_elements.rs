@@ -115,7 +115,7 @@ impl Host {
         self.set_replaced(node, false);
         if let Some(own) = self.panes.moved.get(node) {
             self.panes[own].flight = None;
-            self.pending.scroll = true;
+            self.place_again(own);
         }
     }
 
@@ -266,6 +266,7 @@ impl Host {
         let ends = |flight: &Flight| flight.is_over() && matches!(flight.from, Origin::Place(_));
         if flight.is_some_and(|flight| ends(flight)) {
             self.panes[own].flight = None;
+            self.panes.marks.ask_for_all_in(own);
             let element = self.shared.elements.get(&node);
             let key = element.and_then(|element| element.key);
             self.shared.changed.extend(key);
@@ -321,6 +322,7 @@ impl Host {
         });
         let Some((from, around)) = left.or(behind) else {
             self.panes[own].flight = None;
+            self.panes.marks.ask_for_all_in(own);
             return None;
         };
         let presences = self.presences_within(own, around);
@@ -342,7 +344,7 @@ impl Host {
             around,
             progress: 1.0,
         }));
-        self.pending.scroll = true;
+        self.place_again(own);
         Some(course)
     }
 
@@ -357,7 +359,7 @@ impl Host {
             && self.panes[own].is_replaced != is_replaced
         {
             self.panes[own].is_replaced = is_replaced;
-            self.pending.scroll = true;
+            self.place_again(own);
         }
     }
 
@@ -407,10 +409,21 @@ impl Host {
         std::iter::successors(next(one), next).any(|node| node == *other)
     }
 
+    // Where one is goes with the place that it comes from, in another pane.
+    pub(super) fn place_flights_again(&mut self) {
+        for node in self.shared.elements.keys() {
+            let own = self.panes.moved.get(*node);
+            if let Some(own) = own.filter(|own| self.panes[*own].flight.is_some()) {
+                self.panes.marks.ask(own);
+            }
+        }
+    }
+
     pub(super) fn place_shared_elements_now(&mut self) {
         if self.shared.elements.is_empty() {
             return;
         }
+        self.panes.marks.ask_for_all_in_those_asked();
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             if index != 0 {

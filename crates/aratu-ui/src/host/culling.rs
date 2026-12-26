@@ -11,6 +11,7 @@ use super::Host;
 use super::flush::intersection;
 use super::labels::{Label, LabelPlace, Spot};
 use super::panes::Pane;
+use super::panes::marks::Marks;
 use super::way::Way;
 
 const MAX_WHOLE_ROWS: usize = 4;
@@ -272,10 +273,15 @@ impl Host {
     }
 
     pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
+        for glide in &self.motions.glides {
+            self.panes.marks.mark_now(glide.pane, Marks::ASKED);
+        }
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             let pane = &self.panes[index];
-            if !pane.culls {
+            let is_redrawn = self.panes.marks.now(pane.parent).has(Marks::REDRAWN);
+            let is_due = is_redrawn || self.panes.marks.now(index).has(Marks::ASKED);
+            if !(pane.culls && (is_due || self.look.is_due)) {
                 continue;
             }
             let is_turned = pane.transform_values.is_some() && pane.spread.is_none();
@@ -285,11 +291,13 @@ impl Host {
             }
             if let Some(area) = self.cull_rect(index) {
                 self.panes[index].drawn_area = Some(area);
+                self.panes.marks.mark_now(index, Marks::REDRAWN);
                 if !self.panes[index].culled_items.is_empty() {
                     self.recull(scene, index, scale);
                 }
             }
         }
+        self.panes.marks.end();
         let mut unculled = std::mem::take(&mut self.pending.unculled);
         for item in unculled.drain(..) {
             self.cull_item(scene, item, scale);

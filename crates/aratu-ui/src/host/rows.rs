@@ -294,17 +294,17 @@ impl Host {
         self.resize_spacer(pane);
     }
 
-    pub(super) fn resize_spacer(&mut self, pane: usize) {
-        let pane = &mut self.panes[pane];
+    pub(super) fn resize_spacer(&mut self, index: usize) {
+        let pane = &mut self.panes[index];
         let Some(rows) = &mut pane.rows else {
             return;
         };
         pane.needs_travel = true;
-        self.pending.scroll = true;
         rows.window = (0, 0);
         rows.pinned_for = None;
         let (spacer, axis) = (rows.spacer, pane.way.axis);
         let extent = rows.heights.extent(rows.gap) as f32;
+        self.place_again(index);
         self.set_length_along(spacer, axis, extent);
     }
 
@@ -407,7 +407,7 @@ impl Host {
             rows.window = (first, last);
             if rebase {
                 pane.way.base = rows.heights.offset(first, rows.gap);
-                self.pending.scroll = true;
+                self.place_again(index);
             }
             self.update_pinned(index, topmost, wanted);
             if settled {

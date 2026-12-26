@@ -328,7 +328,7 @@ impl Host {
         if let Some(way) = self.panes[index].way_along_mut(axis) {
             way.momentum.stop();
             way.scrolled = place;
-            self.pending.scroll = true;
+            self.place_again(index);
         }
     }
 
