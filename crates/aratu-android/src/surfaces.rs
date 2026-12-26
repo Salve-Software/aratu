@@ -7,9 +7,12 @@ use std::ptr::NonNull;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use aratu_scene::Rgba;
+use jni::sys::{JNIEnv, jobject};
+use jni::{jni_sig, jni_str};
 use ndk_sys::{ADataSpace, AHardwareBuffer, ANativeWindow, ARect};
 
 use crate::Window;
+use crate::activity::attached;
 use crate::buffers::{Memory, SharedBuffer};
 use crate::system_functions::find_function;
 
@@ -26,6 +29,7 @@ type SetPosition = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, i3
 type SetScale = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, f32, f32);
 type SetCrop = unsafe extern "C" fn(*mut RawTransaction, *mut RawControl, *const ARect);
 type SetTimeline = unsafe extern "C" fn(*mut RawTransaction, i64);
+type FromJava = unsafe extern "C" fn(*mut JNIEnv, jobject) -> *mut RawControl;
 
 unsafe extern "C" {
     fn ASurfaceControl_createFromWindow(
@@ -131,6 +135,16 @@ fn timeline_setter() -> Option<SetTimeline> {
     *SETTER
 }
 
+// It came with Android 14.
+fn from_java() -> Option<FromJava> {
+    static CONVERTER: LazyLock<Option<FromJava>> = LazyLock::new(|| {
+        let function = find_function(c"ASurfaceControl_fromJava")?;
+        // SAFETY: the NDK declares this function with this signature.
+        Some(unsafe { std::mem::transmute::<*mut c_void, FromJava>(function.as_ptr()) })
+    });
+    *CONVERTER
+}
+
 // Before Android 12 there is no commit callback, and the one for the presented frame stands in.
 fn set_commit_callback() -> SetCallback {
     static SETTER: LazyLock<SetCallback> = LazyLock::new(|| {
@@ -178,6 +192,32 @@ impl SurfaceControl {
     pub fn over_window(window: &Window, name: &CStr) -> io::Result<Self> {
         // SAFETY: the window is alive, and the name is a C string.
         Self::new(unsafe { ASurfaceControl_createFromWindow(window.raw(), name.as_ptr()) })
+    }
+
+    /// Creates a surface that is on no screen until it is put inside of another. Returns `None` before
+    /// Android 14.
+    pub fn off_screen() -> Option<Self> {
+        let from_java = from_java()?;
+        let made = attached(|env| {
+            let kind = jni_str!("android/view/SurfaceControl$Builder");
+            let builder = env.new_object(kind, jni_sig!("()V"), &[])?;
+            let name = env.new_string("aratu")?;
+            env.call_method(
+                &builder,
+                jni_str!("setName"),
+                jni_sig!("(Ljava/lang/String;)Landroid/view/SurfaceControl$Builder;"),
+                &[(&name).into()],
+            )?;
+            let build = jni_sig!("()Landroid/view/SurfaceControl;");
+            let made = env
+                .call_method(&builder, jni_str!("build"), build, &[])?
+                .l()?;
+            // SAFETY: the object is a surface that is valid, and the caller gets a reference.
+            let surface = Self::new(unsafe { from_java(env.get_raw(), made.as_raw()) });
+            env.call_method(&made, jni_str!("release"), jni_sig!("()V"), &[])?;
+            Ok(surface.ok())
+        });
+        made.ok().flatten()
     }
 
     /// Creates a surface inside of another, which moves, cuts and fades it.
@@ -294,6 +334,12 @@ impl SurfaceTransaction {
         }
         memory.shown();
         self.replace_shown(surface, Some(Arc::clone(memory)));
+    }
+
+    /// Puts a surface inside of another, with those that it has.
+    pub fn put_inside(&mut self, surface: &SurfaceControl, parent: &SurfaceControl) {
+        // SAFETY: the transaction and the surfaces are alive.
+        unsafe { ASurfaceTransaction_reparent(self.change(), surface.raw(), parent.raw()) };
     }
 
     /// Takes a surface off the screen, with those inside of it.

@@ -16,6 +16,7 @@ pub(super) type SharedTransaction = Arc<Mutex<SurfaceTransaction>>;
 
 pub(super) struct WindowCompositor {
     window: Option<SurfaceControl>,
+    root: Option<SurfaceControl>,
     transaction: SharedTransaction,
     pub(super) helper: Helper,
 }
@@ -58,13 +59,22 @@ impl WindowCompositor {
         SurfaceTransaction::new().is_some()
     }
 
-    // Before `set_window` it only has buffers.
+    // Before `set_window` it only has buffers, and surfaces after `start_off_screen`.
     pub(super) fn new(looper: ForeignLooper) -> Option<Self> {
         Some(Self {
             window: None,
+            root: None,
             transaction: Arc::new(Mutex::new(SurfaceTransaction::new()?)),
             helper: Helper::new(looper),
         })
+    }
+
+    pub(super) fn start_off_screen(&mut self) -> bool {
+        self.root = SurfaceControl::off_screen();
+        if let Some(root) = &self.root {
+            lock(&self.transaction).set_visible(root, true);
+        }
+        self.root.is_some()
     }
 
     pub(super) fn set_window(&mut self, window: &Window) -> io::Result<()> {
@@ -72,6 +82,9 @@ impl WindowCompositor {
         let mut transaction = lock(&self.transaction);
         transaction.set_order(&surface, 1);
         transaction.set_visible(&surface, true);
+        if let Some(root) = &self.root {
+            transaction.put_inside(root, &surface);
+        }
         self.window = Some(surface);
         Ok(())
     }
@@ -98,8 +111,9 @@ impl Compositor for WindowCompositor {
     }
 
     fn create_group(&mut self) -> io::Result<Group> {
-        let window = self.window.as_ref().ok_or(io::ErrorKind::NotConnected)?;
-        let surface = SurfaceControl::inside(window, c"group")?;
+        let parent = self.root.as_ref().or(self.window.as_ref());
+        let parent = parent.ok_or(io::ErrorKind::NotConnected)?;
+        let surface = SurfaceControl::inside(parent, c"group")?;
         lock(&self.transaction).set_visible(&surface, true);
         Ok(Group {
             surface,

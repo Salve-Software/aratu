@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -50,6 +50,10 @@ winit used underneath.
   `getCurrentWindowMetrics` gives. The thread that draws has made the memory for a window of tiles
   by then, and draws the frame (ADR-0078). When the window comes, the frame only has to be shown. If
   it is another than the one expected, the app is laid out again. Native views wait for the window.
+- **And it is shown before there is one** (version 1.6), from Android 14 on, in surfaces that are on
+  no screen. The compositor takes 14 to 16 ms to get to know the buffers of a frame, on the
+  emulator, and is through with them as the window comes. The surfaces are then put in it, all by
+  the one that holds them. What is drawn after that frame and before the window waits for it.
 
 Since version 1.1 the loop's thread no longer draws: it hands the scene to another (ADR-0037). Since
 version 1.2 that thread also gets the GPU ready, with a Vulkan backend of our own (ADR-0039).
@@ -113,6 +117,11 @@ With the first frame drawn before the window (version 1.5), two builds beside ea
 | Buffers made while the activity starts, 155 of each | 105 to 130 | 97 to 123 | -3.0 ± 1.8 |
 | The app mounted and drawn before the window, 30 of each | 131 | 114 | -15.8 ± 3.6 |
 | Four buffers and the library on a thread, 70 of each | 85 | 80 | -4 ± 2.4 |
+
+With the first frame shown off the screen (version 1.6), 32 starts of each in turns, `am start -W`
+had a median of 86 ms and not 92, and a mean of 87.0 and not 96.8. In 20 traced ones the system was
+told that the window is drawn after 103 ms and not 116. The surface that holds the others stays
+between them and the window, and the thread that draws is known to Java from the start.
 
 From the binding of the process to the first frame on its way to the screen, medians of 7 and 8
 traced starts: 84 ms before, 67 after, and 111 for the same inbox in Views. The size and the edges

@@ -2,6 +2,7 @@
 //! is enough for most screens. One with too much to draw again in each frame goes to Vulkan, which
 //! starts beside the surfaces, and comes back once it is calm (ADR-0078).
 
+use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
@@ -43,6 +44,7 @@ pub(super) struct Canvas {
     tree: Option<SurfaceTree<WindowCompositor>>,
     vulkan: Vulkan,
     native_views: Vec<Hole>,
+    is_shown_off_screen: bool,
     is_window_read: bool,
     lacks_blank_buffer: bool,
     load: Load,
@@ -69,6 +71,7 @@ impl Canvas {
             tree: None,
             vulkan: Vulkan::Off,
             native_views: Vec::new(),
+            is_shown_off_screen: false,
             is_window_read: false,
             lacks_blank_buffer: false,
             load: Load::default(),
@@ -256,7 +259,7 @@ impl Canvas {
         let began = Instant::now();
         let drawn = tree.draw(&mut self.message, self.clear, began);
         if self.window.is_none() {
-            if drawn.is_err() {
+            if drawn.and_then(|_| self.show_off_screen_once()).is_err() {
                 self.tree = None;
                 self.request_full_scene();
             }
@@ -273,6 +276,18 @@ impl Canvas {
             self.start_vulkan_if_needed()?;
         }
         Ok(with)
+    }
+
+    fn show_off_screen_once(&mut self) -> io::Result<()> {
+        let is_shown = std::mem::replace(&mut self.is_shown_off_screen, true);
+        if let Some(tree) = self.tree.as_mut().filter(|_| !is_shown)
+            && tree.compositor_mut().start_off_screen()
+        {
+            let _part = trace::span(c"off screen");
+            tree.show()?;
+            lock(&tree.compositor().transaction()).apply(None);
+        }
+        Ok(())
     }
 
     fn needs_vulkan(&self) -> bool {
