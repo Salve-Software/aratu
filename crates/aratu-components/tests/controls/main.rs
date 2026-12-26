@@ -4,6 +4,7 @@
 mod buttons;
 mod dialogs;
 mod ink;
+mod menus;
 mod phone;
 mod sheets;
 
