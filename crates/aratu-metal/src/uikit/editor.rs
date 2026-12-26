@@ -9,7 +9,7 @@ use objc2::{
     ClassType, MainThreadMarker, MainThreadOnly, class, define_class, extern_class, msg_send, sel,
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
-use objc2_foundation::NSString;
+use objc2_foundation::{NSArray, NSString};
 
 use super::view::{AratuView, EdgeInsets};
 use super::{FieldTraits, Responder, ScrollView, VIEW, View, hidden_keyboard, menu};
@@ -64,6 +64,12 @@ macro_rules! hidden_field {
                 #[unsafe(method(canBecomeFirstResponder))]
                 fn can_become_first_responder(&self) -> bool {
                     is_current(self)
+                }
+
+                // UIKit shows a handle of its own at the start of these, even of a field that is clear.
+                #[unsafe(method_id(selectionRectsForRange:))]
+                fn selection_rects(&self, _range: &AnyObject) -> Retained<NSArray<AnyObject>> {
+                    NSArray::new()
                 }
 
                 #[unsafe(method_id(inputView))]
