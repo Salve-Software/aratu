@@ -69,7 +69,8 @@ host() {
     cargo aratu build android --package "$app" >/dev/null
     "$bin/llvm-strip" -o "$out/libhosted.so" "target/$target/release/lib$app.so"
     apk="$(sh scripts/apk.sh "$out/Hosted.apk" "$here/tests/host/AndroidManifest.xml" \
-        "$out/libhosted.so" "$here/java" "$here/tests/host" crates/aratu-system/java)"
+        "$out/libhosted.so" "$here/java" "$here/tests/host" crates/aratu-system/java \
+        crates/aratu-web/java)"
     "$adb" shell am force-stop dev.aratu.hosted
     "$adb" install -r "$apk" >/dev/null
     for test in "$@"; do
