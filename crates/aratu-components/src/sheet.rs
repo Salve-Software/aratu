@@ -11,8 +11,8 @@ mod tests;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Corners, Element, Insets, IntoProp, Justify, Material, PanAxis, Rgba, Signal, column, memo,
-    on_back, overlay, provide_safe_area, row, show, window_safe_area,
+    Corners, Element, HitTest, Insets, IntoProp, Justify, Material, PanAxis, Rgba, Signal, column,
+    memo, on_back, overlay, provide_safe_area, row, show, window_safe_area,
 };
 
 use crate::theme;
@@ -204,9 +204,18 @@ fn open_sheet(
         .bottom(0.0)
         .justify(Justify::Center)
         .child(panel(rise, dress, inside));
+    let seen = Rc::clone(rise);
+    let is_seen = memo(move || seen.is_in_sight());
     column()
         .absolute()
         .inset(0.0)
+        .hit_test(move || {
+            if is_seen.get() {
+                HitTest::Boxes
+            } else {
+                HitTest::Nothing
+            }
+        })
         .accessibility_modal()
         .child(outside)
         .child(place)
@@ -249,10 +258,14 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
         Some(shadow) => panel.shadow(shadow),
         None => panel,
     };
+    let below = move || lowered.hidden.get() * lowered.shadow_over_top();
     let panel = if look.margin > 0.0 || look.recedes {
+        let lowered = rise();
         panel
-            .offset(move || [0.0, lowered.lowered()])
+            .offset(move || [0.0, lowered.lowered() + below()])
             .scale(move || scaled.scale())
+    } else if look.shadow.is_some() {
+        panel.offset(move || [0.0, below()])
     } else {
         panel
     };

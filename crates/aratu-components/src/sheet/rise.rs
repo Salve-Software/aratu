@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    InnerDrag, Pan, PanPhase, Signal, Spring, effect, signal, spring, spring_from, stop_animation,
-    system_bars, untrack, window_safe_area, window_size,
+    InnerDrag, Pan, PanPhase, Signal, Spring, effect, hide_keyboard, signal, spring, spring_from,
+    stop_animation, system_bars, untrack, window_safe_area, window_size,
 };
 
 use super::look::SheetLook;
@@ -16,6 +16,7 @@ const NEARLY_WHOLE: f32 = 12.0;
 const MOTION: Spring = Spring::new(3.2, 1.0);
 const PROJECTION_SECONDS: f32 = 0.2;
 const RESISTANCE: f32 = 0.08;
+const NEARLY_GONE: f32 = 0.05;
 
 pub(super) struct Rise {
     pub(super) is_open: Signal<bool>,
@@ -76,6 +77,7 @@ impl Rise {
                 }
             }
             if hidden != target {
+                hide_keyboard();
                 spring(rise.hidden, target, MOTION);
             }
         });
@@ -153,7 +155,18 @@ impl Rise {
         let (height, hidden) = (self.height(), self.hidden.get());
         let shape = self.shape();
         let margin = shape.margin * (1.0 - shape.wholeness(height));
-        shape.reach(height) - hidden * (height + margin)
+        shape.reach(height) - hidden * (height + margin + self.shadow_over_top())
+    }
+
+    pub(super) fn shadow_over_top(&self) -> f32 {
+        let shadow = self.look.shadow;
+        shadow.map_or(0.0, |shadow| {
+            (shadow.blur + shadow.spread - shadow.offset[1]).max(0.0)
+        })
+    }
+
+    pub(super) fn is_in_sight(&self) -> bool {
+        self.is_open.get() || self.hidden.get() < 1.0 - NEARLY_GONE
     }
 
     fn held(&self) -> f32 {
@@ -182,7 +195,7 @@ impl Rise {
             let margin = shape.margin * (1.0 - shape.wholeness(height));
             self.part.set(self.stops.first().copied().unwrap_or(0.0));
             self.hidden
-                .set((lowest - shown) / (height + margin).max(1.0));
+                .set((lowest - shown) / (height + margin + self.shadow_over_top()).max(1.0));
         } else {
             let height = self.shape().height_for(shown);
             let whole = self.whole_height().max(1.0);
@@ -234,6 +247,10 @@ impl Rise {
         self.panned.set(0.0);
         self.held.set(None);
         let shown = self.shown();
+        if !self.is_open.get_untracked() {
+            let speed = -speed_up / self.lowest().max(1.0);
+            return spring_from(self.hidden, 1.0, speed, MOTION);
+        }
         let aim = shown + speed_up * PROJECTION_SECONDS;
         let away = |stop: &usize| (self.reach_at(*stop) - aim).abs();
         let stops = 0..self.stops.len().max(1);
