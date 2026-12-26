@@ -15,20 +15,23 @@ use crate::apple;
 const RESPONSE_OK: isize = 1;
 const RECT_EDGE_MAX_Y: usize = 3;
 
-pub(crate) fn open_url(url: &str) {
-    let Some(url) = apple::parse_url(url) else {
-        return;
-    };
-    // SAFETY: `openURL:` takes a URL and returns whether it was opened.
-    let _: bool = unsafe { msg_send![&*workspace(), openURL: &*url] };
+pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
+    let is_open = apple::parse_url(url).filter(has_app).is_some_and(|url| {
+        // SAFETY: `openURL:` takes a URL and returns whether it was opened.
+        unsafe { msg_send![&*workspace(), openURL: &*url] }
+    });
+    sender.send(is_open);
 }
 
 pub(crate) fn can_open_url(url: &str) -> bool {
-    let app_for = |url: Retained<NSURL>| -> Option<Retained<NSURL>> {
-        // SAFETY: the method takes a URL, and returns that of an app or nil.
-        unsafe { msg_send![&*workspace(), URLForApplicationToOpenURL: &*url] }
-    };
-    apple::parse_url(url).and_then(app_for).is_some()
+    apple::parse_url(url).is_some_and(|url| has_app(&url))
+}
+
+fn has_app(url: &Retained<NSURL>) -> bool {
+    // SAFETY: the method takes a URL, and returns that of an app or nil.
+    let app: Option<Retained<NSURL>> =
+        unsafe { msg_send![&*workspace(), URLForApplicationToOpenURL: &**url] };
+    app.is_some()
 }
 
 fn workspace() -> Retained<AnyObject> {
@@ -37,7 +40,7 @@ fn workspace() -> Retained<AnyObject> {
 }
 
 pub(crate) fn open_settings() {
-    open_url("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension");
+    crate::open_url("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension");
 }
 
 pub(crate) fn share_text(text: &str) {
@@ -115,4 +118,21 @@ fn app_name() -> String {
     let executable = std::env::current_exe().unwrap_or_default();
     let name = executable.file_stem().unwrap_or_default();
     name.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    use crate::try_open_url;
+
+    #[test]
+    fn an_address_that_no_app_takes_is_told() {
+        for address in ["aratu-boat:call", "no address"] {
+            let told = pin!(try_open_url(address));
+            let told = told.poll(&mut Context::from_waker(Waker::noop()));
+            assert_eq!(told, Poll::Ready(false), "{address}");
+        }
+    }
 }

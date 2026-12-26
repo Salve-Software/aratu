@@ -15,8 +15,9 @@ import java.io.File;
 final class SystemServices {
     private SystemServices() {}
 
-    static void openUrl(Activity activity, String url) {
-        start(activity, new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+    static boolean openUrl(Activity activity, String url) {
+        Uri address = Uri.parse(url).normalizeScheme();
+        return start(activity, new Intent(Intent.ACTION_VIEW, address));
     }
 
     // Every phone has a browser, and the system does not tell of it unless the manifest asks.
@@ -45,11 +46,13 @@ final class SystemServices {
         start(activity, Intent.createChooser(intent, null));
     }
 
-    private static void start(Activity activity, Intent intent) {
+    private static boolean start(Activity activity, Intent intent) {
         try {
             activity.startActivity(intent);
-        } catch (ActivityNotFoundException missing) {
-            Log.w("Aratu", "no app for " + intent, missing);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException refused) {
+            Log.w("Aratu", "no app for " + intent, refused);
+            return false;
         }
     }
 

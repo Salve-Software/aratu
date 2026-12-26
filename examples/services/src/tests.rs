@@ -36,6 +36,14 @@ fn copying_shows_a_message() {
     assert!(app.find("Copied").is_some());
 }
 
+#[test]
+fn an_address_that_no_app_takes_is_told() {
+    let mut app = open();
+    app.tap("Call a boat");
+    app.settle();
+    assert!(app.find("No app opened it").is_some());
+}
+
 fn count(app: &Headless, text: &str) -> usize {
     app.read()
         .iter()

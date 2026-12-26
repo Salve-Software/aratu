@@ -12,6 +12,7 @@
         <package android:name="dev.aratu.components" />
         <package android:name="dev.aratu.chat" />
         <package android:name="dev.aratu.form" />
+        <package android:name="dev.aratu.services" />
     </queries>
     <application android:label="Aratu tests" />
     <instrumentation
@@ -34,5 +35,8 @@
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
         android:name=".TextMenuTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".LinksTest"
         android:targetPackage="dev.aratu.tests" />
 </manifest>

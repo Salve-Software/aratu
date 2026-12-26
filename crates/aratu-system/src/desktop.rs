@@ -6,7 +6,16 @@ use std::process::Command;
 
 use aratu_ui::ReplySender;
 
-pub(crate) fn open_url(url: &str) {
+// The program that opens an address ends well also where no app takes it.
+pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
+    let url = url.to_owned();
+    std::thread::spawn(move || {
+        let is_asked = ask_to_open(&url);
+        sender.send(is_asked && can_open_url(&url));
+    });
+}
+
+fn ask_to_open(url: &str) -> bool {
     let mut command = if cfg!(windows) {
         let mut command = Command::new("rundll32");
         command.arg("url.dll,FileProtocolHandler");
@@ -14,9 +23,11 @@ pub(crate) fn open_url(url: &str) {
     } else {
         Command::new("xdg-open")
     };
-    if let Err(error) = command.arg(url).spawn() {
+    let asked = command.arg(url).spawn();
+    if let Err(error) = &asked {
         eprintln!("cannot open {url}: {error}");
     }
+    asked.is_ok()
 }
 
 pub(crate) fn can_open_url(url: &str) -> bool {

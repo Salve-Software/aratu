@@ -164,6 +164,10 @@ static void testFirstLaunch(void) {
         return elementLabeled(@"Open a map, There is an app for it") != nil
             && elementLabeled(@"Call a boat, No app for it") != nil;
     });
+    tap(@"Call a boat, No app for it");
+    waitUntil(@"it tells that no app opened the address", ^BOOL {
+        return elementLabeled(@"No app opened it") != nil;
+    });
     tap(@"Copy a text");
     tap(@"Paste");
     waitUntil(@"the text is pasted", ^BOOL { return elementLabeled(@"Aratus pisonii") != nil; });

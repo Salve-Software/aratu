@@ -27,7 +27,7 @@ mod secret;
 
 use std::path::{Path, PathBuf};
 
-use aratu_ui::{Headless, reply};
+use aratu_ui::{Headless, Reply, reply};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -50,9 +50,20 @@ pub use secret::secret;
 
 /// Opens an address in the browser, or in the app that has its scheme.
 pub fn open_url(url: &str) {
+    drop(open(url));
+}
+
+/// Opens an address as `open_url` does, and returns whether an app took it.
+pub async fn try_open_url(url: &str) -> bool {
+    open(url).await.unwrap_or(false)
+}
+
+fn open(url: &str) -> Reply<bool> {
+    let (sender, is_open) = reply();
     if !Headless::is_running() {
-        platform::open_url(url);
+        platform::open_url(url, sender);
     }
+    is_open
 }
 
 /// Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that

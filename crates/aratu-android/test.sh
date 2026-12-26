@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs the tests that need Android, on a device or an emulator: those of what the shell has only
 # there, the conformance tests of the HTTP sender, and those that drive an example: `mail`, `notes`,
-# `browser`, `components` and `chat` as a screen reader does, and `form` and `views` with fingers.
+# `browser`, `components`, `chat` and `services` as a screen reader does, and `form` and `views` with
+# fingers.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -53,5 +54,6 @@ drive notes ActionsTest
 drive browser PageTest
 drive components AppearanceTest
 drive chat KeyboardTest
+drive services LinksTest
 drive form TextMenuTest
 drive views TouchTest

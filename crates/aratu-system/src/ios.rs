@@ -1,10 +1,11 @@
 //! UIKit.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use aratu_metal::pasteboard;
 use aratu_ui::ReplySender;
-use block2::DynBlock;
+use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
@@ -18,19 +19,24 @@ fn application() -> Retained<AnyObject> {
     unsafe { msg_send![class!(UIApplication), sharedApplication] }
 }
 
-pub(crate) fn open_url(url: &str) {
+pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
     let Some(url) = apple::parse_url(url) else {
         return;
     };
     let options = NSDictionary::<NSString, AnyObject>::new();
-    let on_done: Option<&DynBlock<dyn Fn(Bool)>> = None;
-    // SAFETY: the block may be nil.
+    let sender = Cell::new(Some(sender));
+    let on_done = RcBlock::new(move |is_open: Bool| {
+        if let Some(sender) = sender.take() {
+            sender.send(is_open.as_bool());
+        }
+    });
+    // SAFETY: the method copies the block, which takes a boolean, and this is the main thread.
     unsafe {
         let _: () = msg_send![
             &*application(),
             openURL: &*url,
             options: &*options,
-            completionHandler: on_done
+            completionHandler: &*on_done
         ];
     }
 }
@@ -44,7 +50,7 @@ pub(crate) fn can_open_url(url: &str) -> bool {
 }
 
 pub(crate) fn open_settings() {
-    open_url("app-settings:");
+    crate::open_url("app-settings:");
 }
 
 /// Shows a view controller over everything, for the crates with other services.

@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use aratu::components::{ListRow, caption, list_row};
 use aratu::system::{
-    cache_directory, can_open_url, copy, open_url, paste, persisted, pick_photos, share, share_file,
+    cache_directory, can_open_url, copy, open_url, paste, persisted, pick_photos, share,
+    share_file, try_open_url,
 };
 use aratu::{Element, Fit, Haptic, Signal, column, haptic, image, on_cleanup, row, signal, spawn};
 
@@ -28,7 +29,13 @@ const HAPTICS: [(&str, Haptic); 7] = [
 ];
 
 pub(crate) fn sections(message: Message) -> [Element; 5] {
-    [disk(), sharing(), clipboard(message), photos(), vibration()]
+    [
+        disk(),
+        sharing(message),
+        clipboard(message),
+        photos(),
+        vibration(),
+    ]
 }
 
 fn disk() -> Element {
@@ -40,21 +47,27 @@ fn disk() -> Element {
     section("Kept on the disk", [count.into(), choice.into()])
 }
 
-fn for_an_app(title: &'static str, address: &'static str) -> ListRow {
+fn for_an_app(message: Message, title: &'static str, address: &'static str) -> ListRow {
     let told = if can_open_url(address) {
         "There is an app for it"
     } else {
         "No app for it"
     };
     let row = list_row(title).subtitle(told);
-    row.on_tap(move || open_url(address))
+    row.on_tap(move || {
+        spawn(async move {
+            if !try_open_url(address).await {
+                message.set(Some("No app opened it".into()));
+            }
+        });
+    })
 }
 
-fn sharing() -> Element {
+fn sharing(message: Message) -> Element {
     let rows = [
         list_row("Open a page").on_tap(|| open_url("https://www.rust-lang.org")),
-        for_an_app("Open a map", MAP),
-        for_an_app("Call a boat", "aratu-boat:call"),
+        for_an_app(message, "Open a map", MAP),
+        for_an_app(message, "Call a boat", "aratu-boat:call"),
         list_row("Share a link").on_tap(|| share("https://www.rust-lang.org")),
         list_row("Share a file").on_tap(|| {
             let path = cache_directory().join("Shopping list.txt");

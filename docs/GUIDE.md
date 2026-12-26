@@ -341,6 +341,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | know if another app opens an address                | `system::can_open_url`, `opens` in `Cargo.toml`      | `services`     |
+| open an address, and know if an app took it         | `system::open_url`, `system::try_open_url`           | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |
 | show a web page                                     | feature `web`                                        | `browser`      |
 | fade a list out at its ends, or shape a picture     | `mask`                                               | `masks`        |

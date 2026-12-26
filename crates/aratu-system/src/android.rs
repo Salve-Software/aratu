@@ -12,8 +12,18 @@ const SERVICES: &JNIStr = jni_str!("dev/aratu/system/SystemServices");
 const SECRET_STORE: &JNIStr = jni_str!("dev.aratu.system.SecretStore");
 const PHOTO_PICKER: &JNIStr = jni_str!("dev/aratu/system/PhotoPicker");
 
-pub(crate) fn open_url(url: &str) {
-    call(jni_str!("openUrl"), url);
+pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
+    let url = url.to_owned();
+    run_on_main_thread(move |env, activity| {
+        let services = env.find_class(SERVICES)?;
+        let url = env.new_string(url)?;
+        let signature = jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)Z");
+        let arguments = [JValue::Object(activity), JValue::Object(&url)];
+        let is_open =
+            env.call_static_method(services, jni_str!("openUrl"), signature, &arguments)?;
+        sender.send(is_open.z()?);
+        Ok(())
+    });
 }
 
 pub(crate) fn can_open_url(url: &str) -> bool {
