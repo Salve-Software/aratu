@@ -181,6 +181,7 @@ impl Host {
         self.masks.are_due |= self.masks.are_any();
         self.list_after(pane, to);
         self.stop_culling_outside(pane);
+        self.start_culling_inside(pane);
         let is_exiting = self.panes[to].is_exiting;
         if self.panes[pane].is_exiting != is_exiting {
             self.set_exiting(scene, pane, is_exiting);
@@ -215,6 +216,30 @@ impl Host {
         let inner: Vec<usize> = self.panes.order.iter().copied().filter(inside).collect();
         for inner in inner {
             self.stop_culling_outside(inner);
+        }
+    }
+
+    fn start_culling_inside(&mut self, pane: usize) {
+        let around = self.panes[pane].parent;
+        if self.panes[pane].node.is_some() || self.panes[pane].culls || !self.panes[around].culls {
+            return;
+        }
+        let order = self.panes.order.iter().copied();
+        let mut inner: Vec<usize> = order
+            .filter(|inner| self.is_part_of(*inner, pane))
+            .collect();
+        inner.retain(|inner| {
+            let around = self.panes[*inner].parent;
+            let starts = self.panes[*inner].node.is_none() && self.panes[around].culls;
+            self.panes[*inner].culls |= starts;
+            starts
+        });
+        let texts = (0..self.labels.spots.len()).map(CulledItem::Text);
+        let images = (0..self.nodes.count).map(CulledItem::Image);
+        for item in texts.chain(images) {
+            if let Some(own) = self.pane_with(item).filter(|own| inner.contains(own)) {
+                self.track_item(own, item);
+            }
         }
     }
 }
