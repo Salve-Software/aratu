@@ -101,8 +101,8 @@ impl TextField {
         self
     }
 
-    /// Called with the text when the field is left: by a touch elsewhere, for another field, or as
-    /// its screen closes.
+    /// Called with the text when the field is left: by a touch on what has no tap, for another field,
+    /// or as its screen closes.
     pub fn on_blur(mut self, handler: impl FnMut(&str) + 'static) -> Self {
         self.input = self.input.on_blur(handler);
         self

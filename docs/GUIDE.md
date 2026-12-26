@@ -219,8 +219,9 @@ let load = move || {
 };
 ```
 
-A future ends with the element that spawned it: leaving the screen cancels the request. Work that
-takes long goes to another thread with `background`, which is awaited in the same way.
+A future that is spawned while a screen is described ends with it. One that a tap spawns, as here,
+goes on after the screen was left: the items are added, and what it sets on the screen is ignored.
+Work that takes long goes to another thread with `background`, which is awaited in the same way.
 
 On Android the app has to ask for the network in its `Cargo.toml`:
 

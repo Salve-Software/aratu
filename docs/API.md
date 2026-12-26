@@ -217,7 +217,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.both_ways()`: Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall as the tallest if it is `horizontal`.
 - `.sticky_headers()`: Keeps the header of the current section at the top of a `section_list`.
 - `.anchored(anchor: ~Option<Anchor>)`: Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and go and the view changes size, until the content is scrolled. Another anchor takes the list to it.
-- `.keys<K: Hash>(key: impl Fn(usize) -> K)`: Identifies the rows by key, so that each one follows its item when the list changes.
+- `.keys<K: Hash>(key: impl Fn(usize) -> K)`: Identifies the rows by key, so that each one follows its item when the list changes. The row of an item that went reads nothing more, so that `items[index.get()]` needs no check.
 - `.kinds<K: Hash>(kind: impl Fn(usize) -> K)`: Tells the kind of each row, such as a header or a message. A row that scrolls out of sight is used again for others of its kind only, so that what is in it does not have to be built again.
 - `.scroll_indicator(color: Rgba)`: Shows a scroll indicator while the content scrolls.
 - `.scroll_indicator_across(color: Rgba)`: Shows one for the other way of a `both_ways`, while its content goes that way.
@@ -287,13 +287,13 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.get_untracked() -> T`
 - `.with<R>(f: impl FnOnce(&T) -> R) -> R`
 - `.with_untracked<R>(f: impl FnOnce(&T) -> R) -> R`
-- `effect(f: impl FnMut()) -> Effect`
+- `effect(f: impl FnMut()) -> Effect`: Runs `f` now, and again when a signal that it read changes, until what it was made in ends: an element, a scope or another effect. One that is made in a handler, as of a tap, never ends.
 - `saved<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is restored if the system ends the app while it is in the background, and when the app is reloaded in development. If its type changed, it starts as `initial` again.
 - `batch<R>(f: impl FnOnce() -> R) -> R`: Groups several writes; effects run once, at the end.
 - `untrack<R>(f: impl FnOnce() -> R) -> R`: Reads signals without creating a dependency.
 - `unowned<R>(f: impl FnOnce() -> R) -> R`: Runs `f` outside the current scope; what it creates lives until it is disposed.
 - `provide<T>(value: T)`: Makes `value` available through `context` to this scope and the ones inside it.
-- `context<T>() -> Option<Rc<T>>`: Returns the value of this type provided by the nearest enclosing scope.
+- `context<T>() -> Option<Rc<T>>`: Returns the value of this type provided by the nearest enclosing scope. A handler, as of a tap, has none around it: ask for the value before, as the element is described.
 - `on_cleanup(f: impl FnOnce())`: Runs `f` when the current effect or scope runs again or is disposed.
 - `scope<R>(f: impl FnOnce() -> R) -> (Scope, R)`: Runs `f` in a scope of its own, inside the current one, and returns it with what `f` returned.
 - `struct Scope`: Owns everything created inside it; disposing it disposes signals, memos and effects.
@@ -377,7 +377,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## async: Futures, other threads and time
 
-- `spawn(future: impl Future<Output = ()>) -> Task`: Runs a future on the UI thread. It is cancelled when its scope ends.
+- `spawn(future: impl Future<Output = ()>) -> Task`: Runs a future on the UI thread. One that is spawned while an element is described, or in an `effect`, ends with that. One that a tap or another handler spawns goes on until it is done.
 - `struct Task`: A handle to a spawned future. Dropping it does not cancel the future.
 - `.cancel() -> bool`: Cancels the future. Returns `false` when it had already finished.
 - `sleep(delay: Duration) -> Sleep`: Completes after a delay.
@@ -739,7 +739,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.
 - `.secure()`: Hides what is typed, for passwords.
 - `.on_submit(handler: impl FnMut(&str))`: Called with the text on the return key, which then no longer goes on to the next field.
-- `.on_blur(handler: impl FnMut(&str))`: Called with the text when the field is left: by a touch elsewhere, for another field, or as its screen closes.
+- `.on_blur(handler: impl FnMut(&str))`: Called with the text when the field is left: by a touch on what has no tap, for another field, or as its screen closes.
 - `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected to a signal, both ways.
 - `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.

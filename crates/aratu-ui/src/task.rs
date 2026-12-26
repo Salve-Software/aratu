@@ -86,7 +86,8 @@ impl Task {
     }
 }
 
-/// Runs a future on the UI thread. It is cancelled when its scope ends.
+/// Runs a future on the UI thread. One that is spawned while an element is described, or in an
+/// `effect`, ends with that. One that a tap or another handler spawns goes on until it is done.
 pub fn spawn(future: impl Future<Output = ()> + 'static) -> Task {
     let owner = owner();
     let waker = TASKS.with_borrow_mut(|tasks| {

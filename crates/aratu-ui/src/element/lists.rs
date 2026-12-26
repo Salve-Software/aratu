@@ -279,7 +279,8 @@ impl Element {
         self.with_rows("anchored", |rows| rows.anchor = anchor.into_prop().0)
     }
 
-    /// Identifies the rows by key, so that each one follows its item when the list changes.
+    /// Identifies the rows by key, so that each one follows its item when the list changes. The row of
+    /// an item that went reads nothing more, so that `items[index.get()]` needs no check.
     pub fn keys<K: Hash>(self, key: impl Fn(usize) -> K + 'static) -> Self {
         self.with_rows("keys", |rows| {
             rows.keys = Some(Rc::new(move |index| FxBuildHasher.hash_one(key(index))));

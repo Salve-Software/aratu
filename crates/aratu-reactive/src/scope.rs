@@ -60,7 +60,8 @@ pub fn provide<T: 'static>(value: T) {
     runtime::provide(value);
 }
 
-/// Returns the value of this type provided by the nearest enclosing scope.
+/// Returns the value of this type provided by the nearest enclosing scope. A handler, as of a tap,
+/// has none around it: ask for the value before, as the element is described.
 pub fn context<T: 'static>() -> Option<Rc<T>> {
     runtime::context()
 }
