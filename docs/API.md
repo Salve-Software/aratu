@@ -213,6 +213,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `section_list(sections: impl IntoIterator<Item = Section>, row: impl Fn(Memo<SectionRow>) -> Element) -> Element`: A list of sections with headers. See `sticky_headers`.
 - `struct Section { header_height: f32, row_heights: Vec<f32> }`: A header and its rows, with their heights in points.
 - `enum SectionRow { Header { section: usize }, Item { section: usize, index: usize } }`: The section and index that a row of a `section_list` shows.
+- `one_of<T: Clone + PartialEq>(state: impl Fn() -> T, child: impl Fn(T) -> Element) -> Element`: Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew once that is another one. What it shows is as large as the element.
 - `.horizontal()`: Lays the content of a scroll element out from left to right, and scrolls it that way. The heights of a list are widths then, and its rows are as tall as the list.
 - `.both_ways()`: Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall as the tallest if it is `horizontal`.
 - `.sticky_headers()`: Keeps the header of the current section at the top of a `section_list`.

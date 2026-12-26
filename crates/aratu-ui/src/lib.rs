@@ -70,7 +70,7 @@ pub use curve::Curve;
 pub use element::decoration::Shadow;
 pub use element::fields::{text_area, text_input};
 pub use element::lists::{
-    Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, overlay, scroll, show,
+    Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, one_of, overlay, scroll, show,
     variable_list,
 };
 pub use element::media::{ImageSource, image};

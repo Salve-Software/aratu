@@ -1,6 +1,6 @@
-//! The items of an `each`, which its children follow.
+//! The items of an `each`, which its children follow, and one of several states.
 
-use crate::{Element, Headless, Signal, column, effect, on_cleanup, signal, text};
+use crate::{Element, Headless, Signal, column, effect, on_cleanup, one_of, signal, text};
 
 type Items = Signal<Vec<(u32, &'static str)>>;
 
@@ -88,4 +88,56 @@ fn a_value_is_its_own_key() {
         (app.read(), built.get()),
         (vec!["Bia".into(), "Caio".into()], 3)
     );
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum State {
+    Loading,
+    There { is_old: bool },
+}
+
+#[test]
+fn one_of_several_states_is_shown_until_it_is_another_one() {
+    let (state, built) = (signal(State::Loading), signal(0));
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        let shown = move |state| {
+            built.update(|built| *built += 1);
+            match state {
+                State::Loading => text("Loading"),
+                State::There { is_old } => text(if is_old { "Old" } else { "New" }),
+            }
+        };
+        one_of(move || state.get(), shown)
+    });
+    assert_eq!(app.read(), ["Loading"]);
+    for (now, expected) in [
+        (State::There { is_old: true }, ["Old"]),
+        (State::There { is_old: false }, ["New"]),
+    ] {
+        state.set(now);
+        state.update(|_| ());
+        app.settle();
+        assert_eq!(app.read(), expected);
+    }
+    assert_eq!(built.get(), 3, "once for each");
+}
+
+#[test]
+fn what_is_shown_of_several_states_is_as_large_as_its_element() {
+    let height = |is_filling: bool| {
+        let app = Headless::new(300.0, 300.0, 1.0, move || {
+            let line = || column().size(40.0, 20.0).accessibility_label("line");
+            let part = column().accessibility_label("part").child(line());
+            let whole = one_of(|| 1, move |_| column().center().child(line()));
+            let whole = if is_filling { whole.flex(1.0) } else { whole };
+            column().child(whole).child(part)
+        });
+        ["line", "part"].map(|name| app.find(name).expect(name).frame[1])
+    };
+    assert_eq!(
+        height(true),
+        [130.0, 280.0],
+        "in the middle of what is left"
+    );
+    assert_eq!(height(false), [0.0, 20.0]);
 }

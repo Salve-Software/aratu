@@ -121,13 +121,26 @@ impl Element {
 
     // In a column with a height, which already makes it as wide as itself.
     pub(crate) fn filling_screen(self) -> Self {
-        let style = &self.layout;
-        let has_height = style.length(Side::Height) != Length::Auto || style.ratio > 0.0;
-        if has_height || style.grow > 0.0 || style.absolute {
+        if self.has_own_height() {
             self
         } else {
             self.flex(1.0)
         }
+    }
+
+    // In a column that may be as tall as its content.
+    pub(crate) fn filling_rest(self) -> Self {
+        if self.has_own_height() {
+            self
+        } else {
+            self.grow(1.0)
+        }
+    }
+
+    fn has_own_height(&self) -> bool {
+        let style = &self.layout;
+        let is_given = style.length(Side::Height) != Length::Auto || style.ratio > 0.0;
+        is_given || style.grow > 0.0 || style.absolute
     }
 
     pub fn grow<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {

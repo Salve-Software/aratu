@@ -161,6 +161,28 @@ pub fn show<Kind>(
     element
 }
 
+/// Shows what `child` makes of a state, such as one of loading, failed and there, and makes it anew
+/// once that is another one. What it shows is as large as the element.
+#[track_caller]
+pub fn one_of<T: Clone + PartialEq + 'static>(
+    state: impl Fn() -> T + 'static,
+    child: impl Fn(T) -> Element + 'static,
+) -> Element {
+    let last: RefCell<Option<(usize, T)>> = RefCell::new(None);
+    let numbered = move || {
+        let state = state();
+        let number = match &*last.borrow() {
+            Some((number, before)) if *before == state => *number,
+            Some((number, _)) => number + 1,
+            None => 0,
+        };
+        last.replace(Some((number, state.clone())));
+        vec![(number, state)]
+    };
+    let child = move |(_, state)| child(state).filling_rest();
+    flex(Axis::Vertical).each_once(numbered, |(number, _)| *number, child)
+}
+
 /// Mounts `child` over the whole app while `when` is true, for sheets, dialogs and menus. The last
 /// one to open is on top. It can be anywhere in the tree, where it takes no space.
 #[track_caller]
