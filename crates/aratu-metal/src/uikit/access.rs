@@ -301,8 +301,9 @@ impl AratuView {
         if let Some(known) = CACHE.with_borrow(|known| known.order.clone()) {
             return known;
         }
-        let mut items = Vec::new();
-        with_host(|host| items = host.access_items());
+        let Some(items) = ask_host(|host| host.access_items()) else {
+            return NSArray::new();
+        };
         let mut builder = Builder {
             view: self,
             before: CACHE.take(),

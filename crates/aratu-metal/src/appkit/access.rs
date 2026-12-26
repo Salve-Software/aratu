@@ -179,8 +179,9 @@ pub(super) fn elements(view: &AratuView) -> Retained<NSArray<AnyObject>> {
     if let Some(order) = CACHE.with_borrow(|known| known.order.clone()) {
         return order;
     }
-    let mut items = Vec::new();
-    with_host(|host| items = host.access_items());
+    let Some(mut items) = ask_host(|host| host.access_items()) else {
+        return NSArray::new();
+    };
     items.retain(|item| !matches!(item.role, AccessRole::Scroll(_)));
     let mut before = CACHE.take().elements;
     let mut known = ElementCache {
