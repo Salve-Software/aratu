@@ -49,7 +49,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.max_width(pixels: ~f32)`
 - `.min_height(pixels: ~f32)`
 - `.max_height(pixels: ~f32)`
-- `.fill()`: Takes the whole size of the parent.
+- `.fill()`: Takes the whole size of the parent. The root of the app and the screens of a `stack` or `tabs` do it by themselves, if they are given no size.
 - `.grow(factor: ~f32)`
 - `.shrink(factor: ~f32)`: Sets how much the element shrinks when its siblings do not fit. The default is 0, as in Yoga.
 - `.flex(share: ~f32)`: Takes a share of the free space of the parent, whatever the size of the content.

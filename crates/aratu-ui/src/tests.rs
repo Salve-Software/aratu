@@ -74,6 +74,7 @@ mod transform;
 mod transition;
 mod trim;
 mod websocket;
+mod whole;
 
 use aratu_scene::{Layer, QuadStyle, Rect, Scene};
 

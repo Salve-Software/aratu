@@ -24,7 +24,6 @@ pub fn run() -> Result<(), Error> {
 fn app() -> Element {
     let count = persisted("count", 0);
     column()
-        .fill()
         .center()
         .gap(24.0)
         .padding_edges(safe_area)

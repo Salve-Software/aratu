@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -27,6 +27,12 @@ release hands its speed to the spring. Interrupting any of them is setting the n
 **Screens stay mounted under others**, with their state and layout. A covered one is faded out:
 the backends skip its layers, no pointer reaches it, and assistive technologies do not read it. A
 screen is unmounted when it has finished leaving.
+
+**A screen is a whole one by itself** (version 1.4). One with no size of its own is as large as the
+stack, and one with no `background` has the color behind the app, from its `Config`. Before, a list
+given as a screen had no height and showed nothing, and a screen without a color was see-through
+while it slid. The root of the app takes the size of the window, and a screen of `tabs` that of the
+tabs, for the same reason.
 
 **Moving is not layout.** A screen is a pane (ADR-0012), and `slide` moves a pane by multiples of
 its own size, so a transition writes the uniforms of its layers and places no node.

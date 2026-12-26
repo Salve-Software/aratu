@@ -409,7 +409,8 @@ pub(crate) fn copy(mold: &mut Mold) -> NodeRef {
     with(|host| host.copy(mold))
 }
 
-pub(crate) fn describe(node: NodeRef, mut element: Element) {
+pub(crate) fn describe(node: NodeRef, element: Element) {
+    let mut element = filling_if_root(node, element);
     let field = element.extract_field();
     let ended = with_shown(node, |host, node| host.describe(node, &mut element, field));
     if let Some(ended) = ended {
@@ -498,7 +499,16 @@ pub(crate) fn with_layout_of(node: NodeRef) -> Option<Element> {
     with_shown(node, |host, node| host.element_with_layout_of(node))
 }
 
-pub(crate) fn set_layout(node: NodeRef, mut from: Element) {
+fn filling_if_root(node: NodeRef, element: Element) -> Element {
+    if node.node == ROOT {
+        element.filling_window()
+    } else {
+        element
+    }
+}
+
+pub(crate) fn set_layout(node: NodeRef, from: Element) {
+    let mut from = filling_if_root(node, from);
     let rules = from.take_rules();
     with_shown(node, |host, node| {
         host.set_node_layout(node, from.layout, rules);

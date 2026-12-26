@@ -104,9 +104,32 @@ impl Element {
         self.in_unit(Side::MaxHeight, Length::Points, pixels)
     }
 
-    /// Takes the whole size of the parent.
+    /// Takes the whole size of the parent. The root of the app and the screens of a `stack` or `tabs`
+    /// do it by themselves, if they are given no size.
     pub fn fill(self) -> Self {
         self.width_fraction(1.0).height_fraction(1.0)
+    }
+
+    pub(crate) fn filling_window(mut self) -> Self {
+        for side in [Side::Width, Side::Height] {
+            if self.layout.length(side) == Length::Auto && self.layout.ratio == 0.0 {
+                self.layout.set(side, Length::Fraction(1.0));
+            }
+        }
+        self
+    }
+
+    // In a column with a height, which already makes it as wide as itself.
+    pub(crate) fn filling_screen(self) -> Self {
+        let style = &self.layout;
+        let has_height = style.length(Side::Height) != Length::Auto || style.ratio > 0.0;
+        if has_height || style.grow > 0.0 || style.absolute {
+            self
+        } else if self.scroll.is_some() {
+            self.flex(1.0)
+        } else {
+            self.grow(1.0)
+        }
     }
 
     pub fn grow<Kind>(self, factor: impl IntoProp<f32, Kind>) -> Self {

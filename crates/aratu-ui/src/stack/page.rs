@@ -77,7 +77,7 @@ pub(super) fn page<T: 'static>(
     } else {
         screen
     };
-    let content = content();
+    let content = content().filling_screen();
     let can_cover = id != 0 || enters_in_front || back_looks.is_some();
     let screen = if can_cover && content.background.is_none() {
         screen.background(window_color)

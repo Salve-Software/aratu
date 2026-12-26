@@ -8,7 +8,7 @@ use aratu_scene::{Rect, Scene};
 use super::RED;
 use crate::arrange::{Arrange, Children, Extent, Room, Size};
 use crate::host::flush::flush;
-use crate::{Element, ElementRef, column, element_ref, mount, row};
+use crate::{Align, Element, ElementRef, column, element_ref, mount, row};
 
 const VIEW: [f32; 2] = [200.0, 400.0];
 
@@ -20,7 +20,8 @@ struct Screen {
 impl Screen {
     fn new(content: Element) -> Self {
         let (mut scene, around) = (Scene::new(), element_ref());
-        let root = column().child(column().reference(around).child(content));
+        let content = column().reference(around).child(content);
+        let root = row().align(Align::Start).child(content);
         mount(&mut scene, root, VIEW[0], VIEW[1], 1.0);
         Self { scene, around }
     }

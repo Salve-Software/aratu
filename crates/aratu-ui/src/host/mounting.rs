@@ -493,7 +493,8 @@ pub(crate) fn mount(scene: &mut Scene, root: Element) {
     mount_root(scene, root);
 }
 
-pub(crate) fn mount_root(scene: &mut Scene, mut root: Element) {
+pub(crate) fn mount_root(scene: &mut Scene, root: Element) {
+    let mut root = root.filling_window();
     let field = root.extract_field();
     let bindings = with(|host| {
         host.reserve_root();

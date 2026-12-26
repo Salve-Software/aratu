@@ -48,7 +48,7 @@ fn tab(selected: Signal<usize>, index: usize, screen: impl Fn() -> Element + 'st
             .absolute()
             .inset(0.0)
             .opacity(move || if is_selected() { 1.0 } else { 0.0 })
-            .child(screen())
+            .child(screen().filling_screen())
     };
     show(move || is_mounted.get(), content)
         .absolute()
