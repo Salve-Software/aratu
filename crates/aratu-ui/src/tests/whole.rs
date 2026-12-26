@@ -42,7 +42,8 @@ fn what_is_longer_than_a_screen_scrolls_in_it() {
         let rows = scroll().flex(1.0).children(rows);
         column().child(bar).child(rows)
     };
-    let roots: [fn(fn(usize) -> Element) -> Element; 3] = [
+    type Page = fn(usize) -> Element;
+    let roots: [fn(Page) -> Element; 3] = [
         |page| stack(Stack::new(0), page),
         |page| tabs(signal(0), 1, page),
         |page| page(0),
