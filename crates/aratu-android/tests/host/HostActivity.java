@@ -1,7 +1,9 @@
 package dev.aratu.hosted;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.Window;
@@ -12,7 +14,7 @@ import dev.aratu.AratuDelegate;
 
 /**
  * An activity that is not of Aratu, with a button of its own over the app. A long press on it opens
- * another one.
+ * another one. It is dark whatever the system is.
  */
 public final class HostActivity extends Activity {
     private static final int BUTTON_WIDTH_DP = 96;
@@ -20,6 +22,15 @@ public final class HostActivity extends Activity {
 
     private final AratuDelegate delegate = new AratuDelegate(this);
     private int taps;
+
+    // As an app does that lets its user choose a theme.
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        Configuration dark = new Configuration();
+        dark.uiMode = Configuration.UI_MODE_NIGHT_YES;
+        applyOverrideConfiguration(dark);
+    }
 
     @Override
     protected void onCreate(Bundle state) {

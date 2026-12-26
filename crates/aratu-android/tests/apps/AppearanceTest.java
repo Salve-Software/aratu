@@ -4,7 +4,10 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.view.accessibility.AccessibilityNodeInfo;
 
-/** Makes the `components` example light and dark in its settings, with the bars of the system. */
+/**
+ * Makes the `components` example light and dark in its settings and in those of the system, with the
+ * bars of the system.
+ */
 public final class AppearanceTest extends AppTest {
     private static final int DARK = 60;
     private static final int LIGHT = 190;
@@ -16,13 +19,38 @@ public final class AppearanceTest extends AppTest {
 
     @Override
     protected void runTests() {
+        String mode = shell("cmd uimode night").contains("yes") ? "yes" : "no";
+        try {
+            openInMode("no");
+            chooseInApp();
+            followSystem();
+        } finally {
+            shell("cmd uimode night " + mode);
+        }
+    }
+
+    private void openInMode(String night) {
+        shell("cmd uimode night " + night);
         openApp();
         waitFor("the settings", this::openSettings);
+    }
+
+    private void followSystem() {
+        choose("System");
+        waitFor("a light app in a light system", () -> looks(LIGHT, DARK));
+        shell("cmd uimode night yes");
+        waitFor("a dark app in a dark system", () -> looks(DARK, LIGHT));
+        check("the app follows the system", true);
+        openInMode("yes");
+        waitFor("a dark app that opens in a dark system", () -> looks(DARK, LIGHT));
+        check("and starts as the system is", true);
+    }
+
+    private void chooseInApp() {
         choose("Dark");
         waitFor("a dark app with light icons in its bar", () -> looks(DARK, LIGHT));
         choose("Light");
         waitFor("a light app with dark icons in its bar", () -> looks(LIGHT, DARK));
-        choose("System");
     }
 
     private AccessibilityNodeInfo openSettings() {

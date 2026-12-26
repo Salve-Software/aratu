@@ -38,6 +38,7 @@ final class NativeViews {
     final Native app;
     final FrameLayout container;
     final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
+    private final Runnable onConfigurationChanged;
     private final Map<Integer, NativeViewHost> hosts = new ConcurrentHashMap<>();
     private final AccessibilityManager accessibility;
     private final AccessibilityStateChangeListener listener = enabled -> updateTouchableRegion();
@@ -47,9 +48,10 @@ final class NativeViews {
     private NativeViewHost touched;
     private boolean isEditing;
 
-    NativeViews(Activity activity, Native app) {
+    NativeViews(Activity activity, Native app, Runnable onConfigurationChanged) {
         this.activity = activity;
         this.app = app;
+        this.onConfigurationChanged = onConfigurationChanged;
         accessibility = activity.getSystemService(AccessibilityManager.class);
         accessibility.addAccessibilityStateChangeListener(listener);
         container = new Container(activity);
@@ -86,7 +88,7 @@ final class NativeViews {
         @Override
         protected void onConfigurationChanged(Configuration now) {
             super.onConfigurationChanged(now);
-            app.configurationChanged(now.densityDpi, now.isNightModeActive(), now.fontScale);
+            onConfigurationChanged.run();
         }
     }
 

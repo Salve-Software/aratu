@@ -6,6 +6,7 @@ import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.Uri;
@@ -106,9 +107,7 @@ public final class AratuDelegate {
         if (state == null) {
             links.open(linkOf(activity.getIntent()));
         }
-        Configuration configuration = activity.getResources().getConfiguration();
-        app.configurationChanged(configuration.densityDpi, configuration.isNightModeActive(),
-                configuration.fontScale);
+        reportConfiguration();
         if (!runsOnMainThread) {
             new Thread(null, this::runWithLooper, "aratu-app", STACK_BYTES).start();
         }
@@ -118,6 +117,13 @@ public final class AratuDelegate {
         if (runsOnMainThread) {
             app.run();
         }
+    }
+
+    // The activity may be dark or light by a choice of the app, which would then follow itself.
+    void reportConfiguration() {
+        Configuration configuration = activity.getResources().getConfiguration();
+        boolean isSystemDark = Resources.getSystem().getConfiguration().isNightModeActive();
+        app.configurationChanged(configuration.densityDpi, isSystemDark, configuration.fontScale);
     }
 
     private void runWithLooper() {
@@ -145,7 +151,7 @@ public final class AratuDelegate {
         insets = new InsetsController(activity, app, asyncHandler);
         editor = new Editor(activity, app, insets);
         activity.addContentView(editor, new ViewGroup.LayoutParams(1, 1));
-        nativeViews = new NativeViews(activity, app);
+        nativeViews = new NativeViews(activity, app, this::reportConfiguration);
         editor.setOnActiveChanged(nativeViews::setEditing);
         accessView = new AccessView(activity, app, editor);
         input = new InputReader(app);

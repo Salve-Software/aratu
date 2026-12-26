@@ -80,6 +80,9 @@ final class ActivityWatcher implements ActivityLifecycleCallbacks, ComponentCall
         app.memoryLow();
     }
 
+    // An activity with a theme of its own does not change when that of the system does.
     @Override
-    public void onConfigurationChanged(Configuration ofTheApplication) {}
+    public void onConfigurationChanged(Configuration ofTheApplication) {
+        delegate.reportConfiguration();
+    }
 }
