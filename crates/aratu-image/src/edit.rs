@@ -1,8 +1,10 @@
 //! Images made of others: a part of one, one of another size, turned, in a mirror, or over another.
 
+use std::ops::Range;
+
 use aratu_scene::Image;
 
-use crate::resize::{CHANNEL_PAIR, enlarge, shrink};
+use crate::resize::{CHANNEL_PAIR, Part, enlarge_part, shrink_part};
 
 const QUARTER: f32 = 90.0;
 const SQUARE: usize = 32;
@@ -27,14 +29,8 @@ fn of_texels([width, height]: [u32; 2], texels: &[Texel]) -> Image {
 /// Returns the part of an image in an area of its pixels, `[x, y, width, height]`; `None` if the
 /// area has none of them.
 pub fn crop(image: &Image, [x, y, width, height]: [u32; 4]) -> Option<Image> {
-    let kept = |from: u32, length: u32, side: u32| length.min(side.saturating_sub(from));
-    let [wide, tall] = [
-        kept(x, width, image.width()),
-        kept(y, height, image.height()),
-    ];
-    if wide == 0 || tall == 0 {
-        return None;
-    }
+    let size = [image.width(), image.height()];
+    let [x, y, wide, tall] = within([x, y, width, height], size)?;
     let pixels = image.pixels();
     let rows = pixels.chunks_exact(image.width() as usize * 4);
     let [first, length] = [x, wide].map(|side| side as usize * 4);
@@ -48,20 +44,69 @@ pub fn crop(image: &Image, [x, y, width, height]: [u32; 4]) -> Option<Image> {
 /// Returns an image as a whole in another size, which need not have its shape. No side is made
 /// shorter than a pixel.
 pub fn resize(image: &Image, size: [u32; 2]) -> Image {
-    let [width, height] = size.map(|side| side.max(1));
-    let (wide, tall) = (image.width(), image.height());
-    if [wide, tall] == [width, height] {
-        return image.clone();
+    let size = size.map(|side| side.max(1));
+    let [whole, all] = [
+        [0, 0, image.width(), image.height()],
+        [0, 0, size[0], size[1]],
+    ];
+    resize_part(image, whole, size, all).expect("an image has pixels")
+}
+
+/// Returns a part of an image in another size, and of that only what is in a window. Both are areas
+/// as those of `crop`, and `None` is returned if one of them has no pixels.
+pub fn resize_part(
+    image: &Image,
+    part: [u32; 4],
+    size: [u32; 2],
+    window: [u32; 4],
+) -> Option<Image> {
+    let own = [image.width(), image.height()];
+    let [x, y, wide, tall] = within(part, own)?;
+    let [left, top, width, height] = within(window, size)?;
+    if [wide, tall] == size {
+        return match [x + left, y + top, width, height] {
+            [0, 0, ..] if [width, height] == own => Some(image.clone()),
+            shown => crop(image, shown),
+        };
     }
-    let less = [width.min(wide), height.min(tall)];
-    let mut pixels = image.pixels().into_owned();
-    if less != [wide, tall] {
-        pixels = shrink(&pixels, wide, tall, less[0], less[1]);
-    }
-    if less != [width, height] {
-        pixels = enlarge(&pixels, less, [width, height]);
-    }
-    Image::new(width, height, pixels).expect("as many texels as its size says")
+    let pixels = image.pixels();
+    let from = Part::new(&pixels, own[0], [x, y], [wide, tall]);
+    let shown = [left..left + width, top..top + height];
+    let less = [size[0].min(wide), size[1].min(tall)];
+    let made = if less == size {
+        shrink_part(from, size, shown)
+    } else if less == [wide, tall] {
+        enlarge_part(from, size, shown)
+    } else {
+        shrink_and_enlarge(from, [wide, tall], size, shown)
+    };
+    Image::new(width, height, made)
+}
+
+// One side gets shorter, and then the other longer.
+fn shrink_and_enlarge(
+    part: Part,
+    own: [u32; 2],
+    size: [u32; 2],
+    window: [Range<u32>; 2],
+) -> Vec<u8> {
+    let is_less = [0, 1].map(|side| size[side] <= own[side]);
+    let of_axis = |side: usize, shorter: Range<u32>, longer: Range<u32>| {
+        if is_less[side] { shorter } else { longer }
+    };
+    let first = [0, 1].map(|side| of_axis(side, window[side].clone(), 0..own[side]));
+    let between = first.clone().map(|side| side.end - side.start);
+    let less = [0, 1].map(|side| size[side].min(own[side]));
+    let shrunk = shrink_part(part, less, first);
+    let then = [0, 1].map(|side| of_axis(side, 0..between[side], window[side].clone()));
+    let size = [0, 1].map(|side| of_axis(side, 0..between[side], 0..size[side]).end);
+    enlarge_part(Part::whole(&shrunk, between), size, then)
+}
+
+fn within([x, y, width, height]: [u32; 4], [wide, tall]: [u32; 2]) -> Option<[u32; 4]> {
+    let width = width.min(wide.saturating_sub(x));
+    let height = height.min(tall.saturating_sub(y));
+    (width > 0 && height > 0).then_some([x, y, width, height])
 }
 
 /// Returns an image turned to the right. By other than quarters it takes the box around it, whose
@@ -292,6 +337,36 @@ mod tests {
             assert_eq!([resized.width(), resized.height()], size);
             assert_eq!(resized, even(size[0], size[1], [90, 60, 30, 128]));
         }
+    }
+
+    #[test]
+    fn a_window_of_a_resized_part_has_the_pixels_of_the_whole() {
+        let texel = |at: u32| (at * 7919 % 256) as u8;
+        let noise = (0..31 * 23).flat_map(|at| [texel(at), texel(at + 1), texel(at + 2), 255]);
+        let image = Image::new(31, 23, noise.collect::<Vec<u8>>()).expect("an image");
+        let part = [5, 3, 20, 14];
+        let cut = crop(&image, part).expect("a part");
+        for size in [
+            [7, 5],
+            [60, 41],
+            [9, 40],
+            [47, 6],
+            [20, 14],
+            [20, 30],
+            [200, 3],
+        ] {
+            let whole = resize(&cut, size);
+            let all = [0, 0, size[0], size[1]];
+            assert_eq!(resize_part(&image, part, size, all).as_ref(), Some(&whole));
+            let window = [size[0] / 3, size[1] / 4, size[0] / 2, size[1] / 2];
+            let shown = resize_part(&image, part, size, window);
+            assert_eq!(shown, crop(&whole, window), "{size:?}");
+        }
+        assert_eq!(
+            resize_part(&image, [31, 0, 5, 5], [9, 9], [0, 0, 9, 9]),
+            None
+        );
+        assert_eq!(resize_part(&image, part, [9, 9], [9, 0, 1, 1]), None);
     }
 
     #[test]
