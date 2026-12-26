@@ -350,6 +350,8 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | choose the keyboard of a field, and its capitals    | `keyboard`, `capitalize`                             |                |
 | select text in a field, or keep the caret of a mask  | `selection`                                          |                |
 | color the caret and what is selected apart           | `tint`, `selection_color`                            |                |
+| have the lines of a text reach both sides           | `justified`                                          |                |
+| cut a text at a number of lines                     | `max_lines`, `without_ellipsis`                      |                |
 | have a text in the lines a `TextView` would give it | `snap_letters`, `optimal_line_breaks`                |                |
 | lay children out by rules of your own               | `arrange`                                            |                |
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
