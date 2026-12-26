@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -26,8 +26,19 @@ version 1.2 the `selection_color` as it is given, fixed or from a signal. Androi
 colors there: in a Material 3 field on the Android 17 emulator the caret and the handles are
 `#625B71`, and behind what is selected there is `#4F378B` at 60%.
 
+**A tap puts the caret where the platform would**: on Android next to the letter under the finger;
+on iOS, since version 1.3, at the end of the word, or before it if the nearest place is on either
+side of its first letter. In a `UITextField` of iOS 27.0 with "INTERNATIONAL SEA", taps from 9 to
+118 points after the start of the first word all left the caret at its end, and one at 4 points at
+its start; with "WATERMELON SEA" the caret went to the start for taps up to 18 points, past its wide
+first letter. A tap that leaves the caret where it was brings the menu on both.
+
 **A finger that stays does what it does on each platform**: on Android it selects a word, and what
-it passes after that; on iOS it takes the caret along. An element's own `on_long_press` comes first.
+it passes after that; on iOS it takes the caret along, and brings the menu as it lifts only in an
+empty field, where all there is to do is to paste. An element's own `on_long_press` comes first.
+
+**A password is one word.** Two taps in a secure field select it all, and so does a long press on
+Android: where its words end would tell of what is in it.
 
 **The menu and the loupe are the platform's.** The field says where they go and the shell passes it
 on:
@@ -37,7 +48,8 @@ on:
   up, translate, fill in. What an action changes comes back as any edit does. The loupe is a
   `UITextLoupeSession` over the app's view.
 - on Android the menu is an `ActionMode` of the floating kind over the window. Its actions, and the
-  same ones on a keyboard's toolbar, are done in the editor that mirrors the field. The loupe is a
+  same ones on a keyboard's toolbar, are done in the editor that mirrors the field. It offers what
+  that of a `TextView` does, in its order: cut, copy, paste, share and select all. The loupe is a
   `Magnifier`, which copies from the window's surface and does so again on every refresh, as a frame
   comes one or two after the finger moves.
 
@@ -74,6 +86,8 @@ input method is off.
   the user for permission every time, and nothing of the system's would be in it.
 - **Tinting the unseen field clear**, as it was hidden before. With something selected iOS showed
   that field's handles and selection in black over the scene's. It is now transparent as a whole.
+  iOS 27 still showed the ball of its first handle, in blue and larger than ours, so since version
+  1.3 the field also says that nothing of what it selects is on the screen.
 
 ## Consequences
 
@@ -107,6 +121,11 @@ A selectable text that only grows has no scroll element inside, as no area that 
 two, since a scroll element has a layer and what follows it another. Without it, mounting 300
 paragraphs took 1.74 ms selectable against 1.42 ms plain (median of 15 on the Mac), where it had
 taken 3.25 against 1.95 ms.
+
+Since version 1.3 `crates/aratu-metal/tests/fields.m` taps, holds and taps twice in `examples/form`
+on the iOS simulator, and `TextMenuTest` selects a word and shares it on Android. The first of them
+also found that a `UITextField` told of a caret at its end as it got the focus, before the one that
+it was given: what it says while it gets the focus no longer counts.
 
 ## References
 
