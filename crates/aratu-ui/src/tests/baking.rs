@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::f32::consts::TAU;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_scene::{Placement, Scene, Track};
@@ -414,6 +416,53 @@ fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
     clock::set_override(None);
     assert!(second.end() > first.end());
     assert!(near(&expected, &second.places()[0]));
+}
+
+fn bake_loops(seconds: [f32; 2]) -> (Vec<Track>, usize) {
+    let (turns, reads) = (seconds.map(|_| signal(0.0_f32)), Rc::new(Cell::new(0)));
+    let mut scene = Scene::new();
+    let spinners = turns.map(|turn| {
+        let reads = Rc::clone(&reads);
+        let spinner = row().size(20.0, 20.0).background(RED);
+        spinner.offset(move || {
+            reads.set(reads.get() + 1);
+            [turn.get(), 0.0]
+        })
+    });
+    mount(&mut scene, column().children(spinners), 400.0, 800.0, 1.0);
+    for (turn, seconds) in turns.into_iter().zip(seconds) {
+        repeat(turn, 100.0, seconds);
+    }
+    flush(&mut scene);
+    reads.set(0);
+    assert!(baking::bake(&mut scene));
+    let tracks = tracks(&scene).into_iter().map(|(_, track)| track);
+    (tracks.collect(), reads.get())
+}
+
+#[test]
+fn loops_are_worked_out_for_the_turn_that_they_have_in_common() {
+    let seconds = [0.8, 1.2];
+    let (tracks, reads) = bake_loops(seconds);
+    assert_eq!(reads, 2 * (288 + 1), "96 and 144 steps, and the last one");
+    for (track, seconds) in tracks.iter().zip(seconds) {
+        let places = &track.places()[..track.places().len() - 1];
+        assert_eq!(places.len(), 599);
+        for (step, place) in places.iter().enumerate() {
+            let expected = 100.0 * (step as f32 / 120.0 / seconds).fract();
+            let apart = (place.offset[0] - expected).abs();
+            assert!(
+                apart.min(100.0 - apart) < 0.02,
+                "{step}: {expected} and {place:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn loops_that_never_meet_again_are_worked_out_to_the_end() {
+    let (_, reads) = bake_loops([0.8, 0.777]);
+    assert_eq!(reads, 2 * 600);
 }
 
 #[test]

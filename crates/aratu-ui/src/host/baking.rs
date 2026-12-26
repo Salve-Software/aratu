@@ -24,6 +24,7 @@ const MIN_LOOP_STEPS: u32 = 120;
 const UNSEEN_LOOP_SPAN: Duration = Duration::from_hours(1);
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
+const UNSEEN_PART_OF_A_STEP: f64 = 0.01;
 
 type MovingPane = (usize, Rc<Moving>);
 type Course = (Signal<f32>, Trajectory, f64);
@@ -34,6 +35,21 @@ struct PanePath {
     placements: Vec<Placement>,
     stretched: [Vec<Placement>; 2],
     thumbs: [Vec<Placement>; 2],
+}
+
+impl PanePath {
+    fn goes_by_the_clock(&self) -> bool {
+        self.thumbs.iter().any(|places| !places.is_empty())
+    }
+
+    fn repeat_until(&mut self, steps: usize) {
+        for places in std::iter::once(&mut self.placements).chain(&mut self.stretched) {
+            let turn = places.len();
+            while turn > 0 && places.len() < steps {
+                places.extend_from_within(..turn.min(steps - places.len()));
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -311,6 +327,58 @@ fn steps_to_play(courses: &[Course], is_scrolling: bool) -> u32 {
     steps.find(is_over).unwrap_or(MAX_BAKED_STEPS - 1)
 }
 
+fn steps_of_a_turn(courses: &[Course]) -> Option<u32> {
+    courses.iter().try_fold(1, |all, (_, trajectory, _)| {
+        let steps = trajectory.seconds_of_a_turn()? / BAKE_STEP.as_secs_f64();
+        let whole = steps.round();
+        let strayed = (steps - whole).abs() * f64::from(MAX_BAKED_STEPS) / whole;
+        if whole < 1.0 || strayed > UNSEEN_PART_OF_A_STEP {
+            return None;
+        }
+        let mut together = (1..=MAX_BAKED_STEPS / all).map(|times| times * all);
+        together.find(|steps| steps.is_multiple_of(whole as u32))
+    })
+}
+
+// Returns at which step each of them is over. Loops go on as in their first turn.
+fn record_steps(
+    courses: &[Course],
+    moving: &[MovingPane],
+    glides: &[Glide],
+    paths: &mut [PanePath],
+    (start, last): (Instant, u32),
+) -> Vec<Option<u32>> {
+    let mut responses = Responses::default();
+    let mut ends = vec![None; courses.len()];
+    let mut poses = Vec::new();
+    let turn = steps_of_a_turn(courses).filter(|_| glides.is_empty());
+    let mut step = 0;
+    while step <= last {
+        for ((signal, trajectory, elapsed), end) in courses.iter().zip(&mut ends) {
+            let sample = trajectory.sample_shared(elapsed + seconds_after(step), &mut responses);
+            signal.set_untracked(sample.value);
+            if sample.is_over {
+                end.get_or_insert(step);
+            }
+        }
+        for (position, scrolled) in with(|host| host.place_glides(glides, step)) {
+            position.set_untracked(scrolled);
+        }
+        read_poses(moving, &mut poses);
+        let now = start + BAKE_STEP * step;
+        with(|host| host.record_step(&poses, paths, now, step == last));
+        step += 1;
+        let has_turned = turn == Some(step) && step < last;
+        if has_turned && !paths.iter().any(PanePath::goes_by_the_clock) {
+            for path in &mut *paths {
+                path.repeat_until(last as usize);
+            }
+            step = last;
+        }
+    }
+    ends
+}
+
 pub(crate) fn bake(scene: &mut Scene) -> bool {
     if is_baked() {
         return false;
@@ -348,27 +416,10 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     };
     let glides = with(|host| std::mem::take(&mut host.motions.glides));
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
-    let mut responses = Responses::default();
-    let mut ends = vec![None; trajectories.len()];
     for path in &mut paths {
         path.placements.reserve_exact(last as usize + 1);
     }
-    let mut poses = Vec::new();
-    for step in 0..=last {
-        for ((signal, trajectory, elapsed), end) in trajectories.iter().zip(&mut ends) {
-            let sample = trajectory.sample_shared(elapsed + seconds_after(step), &mut responses);
-            signal.set_untracked(sample.value);
-            if sample.is_over {
-                end.get_or_insert(step);
-            }
-        }
-        for (position, scrolled) in with(|host| host.place_glides(&glides, step)) {
-            position.set_untracked(scrolled);
-        }
-        read_poses(&moving, &mut poses);
-        let now = start + BAKE_STEP * step;
-        with(|host| host.record_step(&poses, &mut paths, now, step == last));
-    }
+    let ends = record_steps(&trajectories, &moving, &glides, &mut paths, (start, last));
     let only_loops = trajectories
         .iter()
         .all(|(_, trajectory, _)| trajectory.repeats());

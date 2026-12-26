@@ -41,7 +41,14 @@ pub(crate) struct Sample {
 
 impl Trajectory {
     pub(crate) fn repeats(&self) -> bool {
-        matches!(self.motion, Motion::Loop { .. })
+        self.seconds_of_a_turn().is_some()
+    }
+
+    pub(crate) fn seconds_of_a_turn(&self) -> Option<f64> {
+        match self.motion {
+            Motion::Loop { seconds } => Some(f64::from(seconds)),
+            Motion::Timed { .. } | Motion::Ease { .. } | Motion::Spring { .. } => None,
+        }
     }
 
     pub(crate) fn sample(&self, elapsed: f64) -> Sample {
