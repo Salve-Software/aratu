@@ -13,6 +13,7 @@ pub(crate) type LayoutUpdate = Box<dyn Fn(&mut Style)>;
 #[derive(Default)]
 pub(crate) struct RareLayout {
     pub(crate) updates: Vec<LayoutUpdate>,
+    pub(crate) padding: Option<LayoutUpdate>,
     pub(crate) hidden: Option<Box<dyn Fn() -> bool>>,
     pub(crate) rules: Option<Rc<dyn Arrange>>,
 }
@@ -33,6 +34,43 @@ impl Element {
             Prop::Reactive(value) => self.update_layout(move |style| apply(style, value())),
         }
         self
+    }
+
+    // What is set later counts, also over a padding that follows a signal.
+    fn pad<T: Copy + 'static, Kind>(
+        mut self,
+        value: impl IntoProp<T, Kind>,
+        apply: impl Fn(&mut Style, T) + 'static,
+    ) -> Self {
+        let before = (self.rare_layout.as_mut()).and_then(|rare| rare.padding.take());
+        let value = match value.into_prop().0 {
+            Prop::Fixed(value) if before.is_none() => {
+                apply(&mut self.layout, value);
+                return self;
+            }
+            value => value.reader(),
+        };
+        let update: LayoutUpdate = match before {
+            Some(before) => Box::new(move |style| {
+                before(style);
+                apply(style, value());
+            }),
+            None => Box::new(move |style| apply(style, value())),
+        };
+        self.rare_layout.get_or_insert_default().padding = Some(update);
+        self
+    }
+
+    fn pad_sides<const COUNT: usize, Kind>(
+        self,
+        sides: [Side; COUNT],
+        pixels: impl IntoProp<f32, Kind>,
+    ) -> Self {
+        self.pad(pixels, move |style, pixels| {
+            for side in sides {
+                style.set(side, Length::Points(pixels));
+            }
+        })
     }
 
     fn shift<Kind>(mut self, side: Side, pixels: impl IntoProp<f32, Kind>) -> Self {
@@ -57,6 +95,9 @@ impl Element {
 
     /// Sets any of the lengths, in points, as a fraction of what it is in or automatic.
     pub fn length<Kind>(mut self, side: Side, length: impl IntoProp<Length, Kind>) -> Self {
+        if Side::PADDINGS.contains(&side) {
+            return self.pad(length, move |style, length| style.set(side, length));
+        }
         self.floats |= matches!(side, Side::Left | Side::Top | Side::Right | Side::Bottom);
         match length.into_prop().0 {
             Prop::Fixed(length) => self.layout.set(side, length),
@@ -195,12 +236,40 @@ impl Element {
     }
 
     pub fn padding<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.set_padding([pixels; 4]))
+        self.pad(pixels, |style, pixels| style.set_padding([pixels; 4]))
     }
 
-    /// Sets a padding for each side.
+    /// Sets the padding of the left and of the right. Of two that set the same side, the later one
+    /// counts: `.padding(16.0).padding_top(0.0)`.
+    pub fn padding_horizontal<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.pad_sides([Side::PaddingLeft, Side::PaddingRight], pixels)
+    }
+
+    /// Sets the padding of the top and of the bottom.
+    pub fn padding_vertical<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.pad_sides([Side::PaddingTop, Side::PaddingBottom], pixels)
+    }
+
+    pub fn padding_top<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.pad_sides([Side::PaddingTop], pixels)
+    }
+
+    pub fn padding_right<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.pad_sides([Side::PaddingRight], pixels)
+    }
+
+    pub fn padding_bottom<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.pad_sides([Side::PaddingBottom], pixels)
+    }
+
+    pub fn padding_left<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
+        self.pad_sides([Side::PaddingLeft], pixels)
+    }
+
+    /// Sets the padding of all sides, as those that `safe_area` returns. Sides add up:
+    /// `Insets::horizontal(16.0) + Insets::top(8.0)`.
     pub fn padding_edges<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
-        self.layout_prop(insets, |style, insets| {
+        self.pad(insets, |style, insets| {
             style.set_padding([insets.left, insets.top, insets.right, insets.bottom]);
         })
     }

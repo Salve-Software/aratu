@@ -68,7 +68,13 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 - `.hidden(hidden: ~bool)`: Removes the element from the layout and the screen while true. Said more than once, it is hidden while any of them is.
 - `.wrap()`
 - `.padding(pixels: ~f32)`
-- `.padding_edges(insets: ~Insets)`: Sets a padding for each side.
+- `.padding_horizontal(pixels: ~f32)`: Sets the padding of the left and of the right. Of two that set the same side, the later one counts: `.padding(16.0).padding_top(0.0)`.
+- `.padding_vertical(pixels: ~f32)`: Sets the padding of the top and of the bottom.
+- `.padding_top(pixels: ~f32)`
+- `.padding_right(pixels: ~f32)`
+- `.padding_bottom(pixels: ~f32)`
+- `.padding_left(pixels: ~f32)`
+- `.padding_edges(insets: ~Insets)`: Sets the padding of all sides, as those that `safe_area` returns. Sides add up: `Insets::horizontal(16.0) + Insets::top(8.0)`.
 - `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
 - `.absolute()`: Places the element with `top`, `right`, `bottom` and `left` inside its parent. It covers what is in the flow and is not `relative`, and the absolute elements before it.
 - `.relative()`: Paints the element over the ones before it in the same parent, also over the absolute ones, as in CSS. It stays in the flow.

@@ -214,3 +214,39 @@ fn a_line_is_as_thick_wherever_it_is_and_is_never_lost() {
         assert!(same, "{scale}: {lines:?}");
     }
 }
+
+fn paddings(padded: Element) -> [f32; 4] {
+    let inside = row().grow(1.0).background(RED);
+    let [x, y, width, height] = laid_out(padded.size(200.0, 100.0).child(inside))[0];
+    [x, y, 200.0 - x - width, 100.0 - y - height]
+}
+
+#[test]
+fn a_padding_can_be_set_for_each_side() {
+    let sides = row().padding_left(1.0).padding_top(2.0);
+    let sides = sides.padding_right(3.0).padding_bottom(4.0);
+    assert_eq!(paddings(sides), [1.0, 2.0, 3.0, 4.0]);
+    let both = row().padding_horizontal(12.0).padding_vertical(6.0);
+    assert_eq!(paddings(both), [12.0, 6.0, 12.0, 6.0]);
+}
+
+#[test]
+fn of_two_paddings_of_a_side_the_later_one_counts() {
+    assert_eq!(
+        paddings(row().padding(16.0).padding_top(0.0))[..2],
+        [16.0, 0.0]
+    );
+    let size = signal(16.0);
+    let mut scene = Scene::new();
+    let inside = row().grow(1.0).background(RED);
+    let padded = row().fill().padding(size).padding_top(5.0);
+    mount(&mut scene, padded.child(inside), 200.0, 100.0, 1.0);
+    assert_eq!(boxes(&scene)[0][..2], [16.0, 5.0]);
+    size.set(30.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(
+        boxes(&scene)[0][..2],
+        [30.0, 5.0],
+        "also as a signal changes"
+    );
+}

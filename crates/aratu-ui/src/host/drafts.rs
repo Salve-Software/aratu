@@ -555,7 +555,7 @@ impl Host {
                 .map(|read| Binding::Color(node, ColorOf::Border, read)),
         );
         if let Some(rare) = element.rare_layout.take() {
-            for update in rare.updates {
+            for update in rare.updates.into_iter().chain(rare.padding) {
                 drafts.bind(node, Some(Binding::Layout(node, update)));
             }
             let hidden = rare.hidden.filter(|_| !element.layout.hidden);
