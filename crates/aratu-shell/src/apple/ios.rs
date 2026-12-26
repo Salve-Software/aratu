@@ -85,7 +85,7 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
             let kind = FieldTraits {
                 keyboard: keyboard_type(input.keyboard),
                 capitals: capitalization_type(input.capitalize),
-                corrects: input.keyboard == Keyboard::Text && !input.secure,
+                corrects: input.autocorrect,
                 secure: input.secure,
                 multiline: input.multiline,
                 read_only: input.read_only,

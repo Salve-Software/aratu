@@ -351,6 +351,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | lift a card, or make a hollow in the screen         | `shadow`, `inner_shadow`                             | `drawing`      |
 | lift an image by its shape                          | `drop_shadow`                                        | `masks`        |
 | choose the keyboard of a field, and its capitals    | `keyboard`, `capitalize`                             |                |
+| keep the system from correcting what is typed       | `autocorrect`                                        |                |
 | select text in a field, or keep the caret of a mask  | `selection`                                          |                |
 | color the caret and what is selected apart           | `tint`, `selection_color`                            |                |
 | have the lines of a text reach both sides           | `justified`                                          |                |

@@ -290,6 +290,7 @@ impl Host {
             state: field.edit_state(),
             keyboard: field.keyboard,
             capitalize: field.capitalize,
+            autocorrect: field.autocorrect,
             secure: field.secure,
             multiline: field.multiline,
             read_only: !field.is_editable(),

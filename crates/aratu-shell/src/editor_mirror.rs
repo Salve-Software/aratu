@@ -3,7 +3,7 @@ use crate::{Capitalize, EditState, Keyboard, TextInput};
 #[derive(Debug, Default)]
 pub(crate) struct EditorMirror {
     state: Option<EditState>,
-    kind: (Keyboard, Capitalize, [bool; 3]),
+    kind: (Keyboard, Capitalize, [bool; 4]),
     menu: Option<[f32; 4]>,
     loupe: Option<[f32; 4]>,
 }
@@ -19,7 +19,12 @@ impl EditorMirror {
         let kind = (
             input.keyboard,
             input.capitalize,
-            [input.secure, input.multiline, input.read_only],
+            [
+                input.autocorrect,
+                input.secure,
+                input.multiline,
+                input.read_only,
+            ],
         );
         if self.state.as_ref() == Some(&input.state) && self.kind == kind {
             return None;
@@ -141,6 +146,7 @@ mod tests {
             size: 16.0,
             keyboard: Keyboard::Text,
             capitalize: Capitalize::Sentences,
+            autocorrect: true,
             secure: false,
             multiline: false,
             read_only: false,
@@ -185,6 +191,15 @@ mod tests {
         assert!(
             mirror.changed_input(&without_capitals).is_some(),
             "one with other capitals"
+        );
+        assert!(mirror.changed_input(&input("a")).is_some());
+        let as_typed = TextInput {
+            autocorrect: false,
+            ..input("a")
+        };
+        assert!(
+            mirror.changed_input(&as_typed).is_some(),
+            "one that is not corrected"
         );
         assert!(mirror.changed_input(&input("a")).is_some());
 

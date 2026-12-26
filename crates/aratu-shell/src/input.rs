@@ -118,7 +118,7 @@ pub struct EditState {
     pub composing: Option<Range<usize>>,
 }
 
-/// The kind of text a field takes, which sets its soft keyboard and its autocorrection.
+/// The kind of text a field takes, which sets its soft keyboard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Keyboard {
     #[default]
@@ -149,6 +149,7 @@ pub struct TextInput {
     pub state: EditState,
     pub keyboard: Keyboard,
     pub capitalize: Capitalize,
+    pub autocorrect: bool,
     pub secure: bool,
     pub multiline: bool,
     pub read_only: bool,

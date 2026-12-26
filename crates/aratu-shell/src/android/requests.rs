@@ -25,11 +25,21 @@ fn capitals(capitalize: Capitalize) -> i32 {
     }
 }
 
+fn correction(input: &TextInput) -> i32 {
+    const CORRECT: i32 = 0x8000;
+    const NO_SUGGESTIONS: i32 = 0x8_0000;
+    let is_plain = input.keyboard == Keyboard::Text && !input.secure;
+    match (input.autocorrect, is_plain) {
+        (true, _) => CORRECT,
+        (false, true) => NO_SUGGESTIONS,
+        (false, false) => 0,
+    }
+}
+
 fn input_type(input: &TextInput) -> i32 {
     const TEXT: i32 = 0x1;
     const NUMBER: i32 = 0x2;
     const PHONE: i32 = 0x3;
-    const CORRECT: i32 = 0x8000;
     const DECIMAL: i32 = 0x2000;
     const URI: i32 = 0x10;
     const EMAIL: i32 = 0x20;
@@ -40,7 +50,7 @@ fn input_type(input: &TextInput) -> i32 {
     let kind = match (input.keyboard, input.secure) {
         (Keyboard::Number, true) => NUMBER | NUMERIC_PASSWORD,
         (_, true) => TEXT | PASSWORD,
-        (Keyboard::Text, false) => TEXT | CORRECT,
+        (Keyboard::Text, false) => TEXT,
         (Keyboard::Number, false) => NUMBER,
         (Keyboard::Decimal, false) => NUMBER | DECIMAL,
         (Keyboard::Phone, false) => PHONE,
@@ -51,7 +61,7 @@ fn input_type(input: &TextInput) -> i32 {
         return kind;
     }
     let lines = if input.multiline { MULTI_LINE } else { 0 };
-    kind | capitals(input.capitalize) | lines
+    kind | capitals(input.capitalize) | correction(input) | lines
 }
 
 impl<A: App> Runner<A> {
@@ -116,20 +126,40 @@ mod tests {
     use crate::EditState;
 
     const CAPITALS: i32 = 0x7000;
+    const CORRECTION: i32 = 0x8_8000;
 
-    fn kind_of(keyboard: Keyboard, capitalize: Capitalize, secure: bool) -> i32 {
-        input_type(&TextInput {
+    fn field(keyboard: Keyboard) -> TextInput {
+        TextInput {
             caret: [0.0; 4],
             frame: [0.0; 4],
             size: 16.0,
             state: EditState::default(),
             keyboard,
-            capitalize,
-            secure,
+            capitalize: Capitalize::Never,
+            autocorrect: false,
+            secure: false,
             multiline: false,
             read_only: false,
             menu: None,
             loupe: None,
+        }
+    }
+
+    fn kind_of(keyboard: Keyboard, capitalize: Capitalize, secure: bool) -> i32 {
+        input_type(&TextInput {
+            capitalize,
+            secure,
+            ..field(keyboard)
+        })
+    }
+
+    fn correction_of(input: TextInput) -> [i32; 2] {
+        [true, false].map(|autocorrect| {
+            let input = TextInput {
+                autocorrect,
+                ..input.clone()
+            };
+            input_type(&input) & CORRECTION
         })
     }
 
@@ -159,6 +189,21 @@ mod tests {
             let [plain, words] = [Capitalize::Never, Capitalize::Words]
                 .map(|capitalize| kind_of(keyboard, capitalize, false));
             assert_eq!(words, plain, "{keyboard:?}");
+        }
+    }
+
+    #[test]
+    fn a_keyboard_with_letters_is_told_whether_to_correct() {
+        assert_eq!(correction_of(field(Keyboard::Text)), [0x8000, 0x8_0000]);
+        for keyboard in [Keyboard::Email, Keyboard::Url] {
+            assert_eq!(correction_of(field(keyboard)), [0x8000, 0], "{keyboard:?}");
+        }
+    }
+
+    #[test]
+    fn a_keyboard_of_digits_is_not_told_of_corrections() {
+        for keyboard in [Keyboard::Number, Keyboard::Decimal, Keyboard::Phone] {
+            assert_eq!(correction_of(field(keyboard)), [0, 0], "{keyboard:?}");
         }
     }
 }

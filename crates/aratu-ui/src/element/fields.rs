@@ -25,6 +25,7 @@ pub(crate) struct FieldSpec {
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
     pub(crate) capitalize: Option<Capitalize>,
+    pub(crate) autocorrect: Option<bool>,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
@@ -46,6 +47,7 @@ impl FieldSpec {
             on_submit: None,
             keyboard: Keyboard::Text,
             capitalize: None,
+            autocorrect: None,
             secure: false,
             multiline: false,
             shows_spans: false,
@@ -199,6 +201,15 @@ impl Element {
     pub fn capitalize(mut self, capitalize: Capitalize) -> Self {
         if let Some(field) = &mut self.field {
             field.capitalize = Some(capitalize);
+        }
+        self
+    }
+
+    /// Sets whether the system corrects what is typed. If not set, it does in a field of plain text,
+    /// and not in the others. What is typed in a `secure` field is never corrected.
+    pub fn autocorrect(mut self, autocorrect: bool) -> Self {
+        if let Some(field) = &mut self.field {
+            field.autocorrect = Some(autocorrect);
         }
         self
     }

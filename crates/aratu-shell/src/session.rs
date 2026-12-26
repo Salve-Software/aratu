@@ -752,6 +752,7 @@ mod tests {
                     state: EditState::default(),
                     keyboard: Keyboard::Text,
                     capitalize: Capitalize::Sentences,
+                    autocorrect: true,
                     secure: false,
                     multiline: false,
                     read_only: false,

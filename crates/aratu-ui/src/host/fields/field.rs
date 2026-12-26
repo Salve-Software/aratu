@@ -35,8 +35,8 @@ impl FieldColors {
     }
 }
 
-fn usual_capitals(keyboard: Keyboard, is_secure: bool) -> Capitalize {
-    if keyboard == Keyboard::Text && !is_secure {
+fn usual_capitals(is_plain: bool) -> Capitalize {
+    if is_plain {
         Capitalize::Sentences
     } else {
         Capitalize::Never
@@ -55,6 +55,7 @@ pub(crate) struct Field {
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
     pub(crate) capitalize: Capitalize,
+    pub(crate) autocorrect: bool,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
@@ -75,7 +76,7 @@ impl Field {
         words: usize,
         layer: LayerId,
     ) -> Self {
-        let capitals = usual_capitals(spec.keyboard, spec.secure);
+        let is_plain = spec.keyboard == Keyboard::Text && !spec.secure;
         Self {
             value: spec.target,
             focused: spec.focused,
@@ -87,7 +88,8 @@ impl Field {
             placeholder: spec.placeholder,
             on_submit: spec.on_submit,
             keyboard: spec.keyboard,
-            capitalize: spec.capitalize.unwrap_or(capitals),
+            capitalize: spec.capitalize.unwrap_or(usual_capitals(is_plain)),
+            autocorrect: spec.autocorrect.unwrap_or(is_plain) && !spec.secure,
             secure: spec.secure,
             multiline: spec.multiline,
             shows_spans: spec.shows_spans,
