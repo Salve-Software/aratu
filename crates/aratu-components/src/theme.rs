@@ -127,6 +127,20 @@ pub fn danger() -> Rgba {
     colors().danger
 }
 
+// The ink of the theme on its own colors, and white or black on those that the app gives.
+pub(crate) fn ink_on(color: Rgba) -> Rgba {
+    let colors = colors();
+    if [colors.accent, colors.danger].contains(&color) {
+        return colors.on_accent;
+    }
+    let [red, green, blue, _] = color.0.map(u32::from);
+    if red * 299 + green * 587 + blue * 114 < 128_000 {
+        Rgba::WHITE
+    } else {
+        Rgba::BLACK
+    }
+}
+
 pub(crate) fn radius() -> f32 {
     aratu_ui::untrack(theme).radius
 }

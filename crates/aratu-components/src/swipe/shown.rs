@@ -60,6 +60,10 @@ impl Swipe {
     fn action(self: &Rc<Self>, action: &SwipeAction, place: Place) -> Element {
         let press = signal(0.0);
         let color = Rc::clone(&action.color);
+        let ink = {
+            let color = Rc::clone(&action.color);
+            move || theme::ink_on(color())
+        };
         let name = Rc::clone(&action.name);
         let (run, row_of) = (Rc::clone(&action.run), Rc::clone(self));
         let label = column()
@@ -70,13 +74,13 @@ impl Swipe {
             .children(
                 action
                     .icon
-                    .map(|image| icon(image).font_size(22.0).color(theme::on_accent)),
+                    .map(|image| icon(image).font_size(22.0).color(ink.clone())),
             )
             .child(
                 text(move || name())
                     .font_size(13.0)
                     .max_lines(1)
-                    .color(theme::on_accent),
+                    .color(ink.clone()),
             );
         let justify = if place.way > 0.0 {
             Justify::End
@@ -87,7 +91,7 @@ impl Swipe {
             .absolute()
             .inset(0.0)
             .justify(justify)
-            .background(move || color().mix(theme::on_accent(), press.get() * PRESSED_SHADE))
+            .background(move || color().mix(ink(), press.get() * PRESSED_SHADE))
             .slide([-place.way, 0.0])
             .offset(move || [place.edge(), 0.0])
             .on_press(move |is_down| {

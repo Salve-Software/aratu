@@ -13,6 +13,7 @@ mod rows;
 mod segments;
 mod sheets;
 mod sliders;
+mod swipes;
 mod wheels;
 
 use aratu_ui::{Signal, signal};
