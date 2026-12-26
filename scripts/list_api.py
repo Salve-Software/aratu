@@ -1,0 +1,246 @@
+"""Writes docs/API.md, the public API with a line for each function, from the sources.
+
+    python3 scripts/list_api.py            writes it
+    python3 scripts/list_api.py --check    fails if it is not as the sources are
+"""
+
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TARGET = ROOT / "docs/API.md"
+
+INTRODUCTION = """# The public API
+
+Every public function of Aratu, with what it does. `scripts/list_api.py` makes this file from the
+sources. `aratu docs` prints a part of it by the word that begins its heading.
+
+- `~f32` is a value that may change: an `f32`, a signal or a memo of one, or a closure that returns
+  one, as in `.width(200.0)` and `.width(move || size.get())`. The closure runs again when a signal
+  that it reads changes.
+- A method that returns nothing here returns what it is called on, to go on with, as in
+  `column().gap(8.0).child(text("Hi"))`.
+- Everything is in `aratu`, or in the module that a heading names. Some need a feature of `aratu` in
+  `Cargo.toml`.
+"""
+
+# Each part: its word, what it is about, and what it has: public names, and files of `aratu-ui` whose
+# methods of `Element` belong there.
+CORE = [
+    ("elements", "What a screen is made of", "element.rs Element column row text rich span Span icon image canvas native show overlay content.rs"),
+    ("layout", "Sizes, room and places", "layout.rs Align Justify Side Length Insets"),
+    ("texts", "Fonts, lines and icons", "texts.rs TextAlign Weight FontFamily Icon"),
+    ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource Fit Material MaterialKind"),
+    ("gestures", "Taps, drags, pinches and fingers", "handlers.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
+    ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list measured_list variable_list section_list Section SectionRow lists.rs reorder.rs Anchor KeyboardDismiss fling"),
+    ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Keyboard Capitalize Selection show_keyboard hide_keyboard"),
+    ("values", "Signals, and what follows them", "signal Signal memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
+    ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
+    ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring spring_from animate animate_by repeat stop_animation Animation End Pace Spring Curve"),
+    ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now local_time LocalTime"),
+    ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch net.rs"),
+    ("device", "Its settings, its edges and the life of the app", "app_state AppState appearance Appearance set_appearance safe_area system_bars window_safe_area provide_safe_area window_size display_scale text_scale locale Locale on_link"),
+    ("accessibility", "What a screen reader says, which is also how tests find things", "access.rs Role"),
+    ("tests", "The app without a window, driven as by a person", "Headless Access AccessState Key Modifiers"),
+    ("canvas", "Drawing by hand, in `aratu::canvas`", "canvas.rs"),
+    ("images", "Images in memory and their files, in `aratu::images`", "Image images.rs"),
+    ("nodes", "Elements that are changed by hand", "node.rs Node Template element_ref ElementRef Rect"),
+    ("arrange", "Layouts by rules of your own, in `aratu::arrange`", "arrange.rs"),
+    ("start", "Starting the app", "Config Error Backend Report FrameSample Tick"),
+]
+FEATURES = [
+    ("components", "Ready-made controls, with one theme"),
+    ("system", "Values on the disk, secrets, links, sharing, photos and the clipboard"),
+    ("database", "SQLite, with queries that follow the data"),
+    ("notifications", "Notifications that the app shows"),
+    ("camera", "Photos and a live preview"),
+    ("auth", "Signing in with the browser"),
+    ("web", "Web pages as elements"),
+]
+MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
+BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
+# What is public for the crates of the framework, or for other languages.
+UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "Fixed", "FromSignal", "Reactive", "StyleRef"}
+UNSHOWN_METHODS = {"id", "from_id", "freeze", "readers", "bits", "stops", "along", "is_opaque", "strongest", "style", "shared", "shared_pixels", "address", "byte_len"}
+
+ITEM = re.compile(r"pub (?:(?:const|async|unsafe) )*(fn|struct|enum|trait|type|const|static) (\w+)")
+METHOD = re.compile(r"    pub (?:const |async )*fn (\w+)")
+CONSTANT = re.compile(r"    pub const (\w+):")
+IMPL = re.compile(r"impl(?:<.*?>)? (?!.* for )(\w+)")
+USE = re.compile(r"^pub use ([^;{]*)(?:\{([^}]*)\})?;", re.M)
+HIDDEN_USE = re.compile(r"#\[doc\(hidden\)\]\n(#\[.*\]\n)?pub use [^;]*;")
+
+
+class Crate:
+    def __init__(self, name):
+        self.folder = ROOT / "crates" / f"aratu-{name}" / "src"
+        self.files, self.items, self.methods, self.constants = {}, {}, {}, {}
+        for path in sorted(self.folder.rglob("*.rs")):
+            if "tests" not in path.parts and path.name != "tests.rs":
+                self.files[path] = path.read_text().split("\n#[cfg(test)]\nmod tests {")[0].split("\n")
+                self.read(path)
+
+    def read(self, path):
+        owner = None
+        for at, line in enumerate(self.files[path]):
+            if found := ITEM.match(line):
+                self.items.setdefault(found[2], (found[1], path, at))
+            if found := IMPL.match(line):
+                owner = found[1]
+            elif line == "}":
+                owner = None
+            elif owner and (found := METHOD.match(line)) and found[1] not in UNSHOWN_METHODS:
+                self.methods.setdefault(owner, []).append((path, at))
+            elif owner and (found := CONSTANT.match(line)):
+                self.constants.setdefault(owner, []).append(found[1])
+
+    def doc(self, path, at):
+        """What is said of a declaration, or None if it is hidden."""
+        lines, first = self.files[path], at - 1
+        while lines[first].strip().startswith(("#[", ")]", "///")) or lines[first].strip().endswith('",'):
+            first -= 1
+        block = [line.strip() for line in lines[first + 1 : at]]
+        if any(line.startswith(("#[doc(hidden)]", "#[cfg(test)]")) for line in block):
+            return None
+        said = " ".join(line[3:].strip() for line in block if line.startswith("///"))
+        return said.split(" ```")[0].strip()
+
+    def signature(self, path, at):
+        text = []
+        for line in self.files[path][at:]:
+            text.append(line.strip())
+            if line.rstrip().endswith(("{", ";")):
+                return simplified(" ".join(text))
+
+    def parts(self, path, at):
+        """The public fields of a struct, or the variants of an enum."""
+        lines, is_enum, depth = self.files[path], self.files[path][at].startswith("pub enum"), 0
+        for number, line in enumerate(lines[at + 1 :] if lines[at].endswith("{") else [], at + 1):
+            if line == "}":
+                return
+            code = line.strip()
+            is_part = re.match(r"[A-Z]", code) if is_enum else code.startswith("pub ")
+            if depth == 0 and is_part and self.doc(path, number) is not None:
+                yield re.sub(r"#\[\w+\] ", "", code.removeprefix("pub ")).rstrip(",{ ")
+            depth += code.count("{") - code.count("}")
+
+
+def simplified(signature):
+    text = re.sub(r"\s+", " ", signature).rstrip("{; ").split(" where ")[0]
+    text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
+    text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
+    text = re.sub(r"<(\w*Kind(, )?)+>", "", text)
+    text = re.sub(r",? \)", ")", text.replace("( ", "("))
+    return text.replace(" + 'static", "").replace(": 'static", "").replace("-> Self", "").replace("(mut ", "(").strip()
+
+
+def uses(lines):
+    """What a file makes public of others: the name, the name it has there, and the crate, if another."""
+    for path, inside in USE.findall(HIDDEN_USE.sub("", "\n".join(lines))):
+        crate = re.match(r"aratu_(\w+)::", path)
+        names = inside.split(",") if inside else [path.split("::")[-1]]
+        for name in sorted(names, key=lambda name: name.strip()[:1].isupper()):
+            name, _, shown = name.strip().partition(" as ")
+            if name and name != "*":
+                yield shown or name, name, crate[1] if crate else None
+
+
+class Reader:
+    def __init__(self, name, others):
+        self.own = Crate(name)
+        self.others = others
+        self.public = {shown: (name, crate) for shown, name, crate in uses(self.own.files[self.own.folder / "lib.rs"])}
+
+    def find(self, shown, public):
+        name, crate = public.get(shown, (shown, None))
+        homes = [self.others[crate]] if crate in self.others else [self.own, *self.others.values()]
+        home = next((home for home in homes if name in home.items), None)
+        if home is None:
+            home = next((home for home in self.others.values() if name in home.items), None)
+        if home is None:
+            sys.exit(f"nothing public is called {shown}")
+        return home, name
+
+    def entry(self, home, name, path, at, owner=None):
+        doc = home.doc(path, at)
+        if doc is None:
+            return []
+        signature = home.signature(path, at)
+        if owner:
+            of_value = re.sub(r"\((&?(mut )?)?self(, )?", "(", signature, count=1)
+            prefix = "async " if of_value.startswith("async ") else ""
+            of_value = of_value.removeprefix("async ")
+            signature = f"{prefix}.{of_value}" if "self" in signature.split(")")[0] else f"{owner}::{signature}"
+        return [f"- `{signature}`" + (f": {doc}" if doc else "")]
+
+    def lines_of(self, shown, public):
+        home, name = self.find(shown, public)
+        kind, path, at = home.items[name]
+        if kind == "fn":
+            return self.entry(home, name, path, at)
+        doc = home.doc(path, at)
+        if doc is None or kind not in ("struct", "enum"):
+            return []
+        parts = ", ".join(home.parts(path, at))
+        lines = [f"- `{kind} {shown}{f' {{ {parts} }}' if parts else ''}`" + (f": {doc}" if doc else "")]
+        if constants := home.constants.get(name):
+            lines.append(f"- `{shown}::{{{', '.join(constants)}}}`")
+        if name != "Element":
+            lines += [line for place, number in home.methods.get(name, []) for line in self.entry(home, name, place, number, shown)]
+        return lines
+
+    def lines_of_file(self, name):
+        if name in MODULES:
+            path = self.own.folder / name
+            public = {shown: (name, crate) for shown, name, crate in uses(self.own.files[path])}
+            names = [name for name, (_, file, _) in self.own.items.items() if file == path] + list(public)
+            wanted = [name for name in dict.fromkeys(names) if name not in ("canvas", "fetch", *UNSHOWN)]
+            return [line for name in wanted for line in self.lines_of(name, public)]
+        places = [place for place in self.own.methods["Element"] if place[0].name == name]
+        return [line for path, at in places for line in self.entry(self.own, "Element", path, at, "Element")]
+
+    def missing(self):
+        placed = {one for _, _, what in CORE for one in what.split()}
+        files = {path.name for path, _ in self.own.methods["Element"]} - {"drafts.rs", "element_ref.rs"}
+        return sorted((set(self.public) | files) - placed - UNSHOWN)
+
+
+def written():
+    others = {name: Crate(name) for name in BEHIND}
+    core = Reader("ui", others)
+    if missing := core.missing():
+        sys.exit(f"in no part of scripts/list_api.py: {' '.join(missing)}")
+    lines = [INTRODUCTION]
+    for word, about, what in CORE:
+        lines += [f"## {word}: {about}", ""]
+        for one in what.split():
+            lines += core.lines_of_file(one) if one.endswith(".rs") else core.lines_of(one, core.public)
+        lines.append("")
+    system = Crate("system")
+    for word, about in FEATURES:
+        reader = Reader(word, {"ui": core.own, "system": system, **others})
+        root = reader.own.folder / "lib.rs"
+        names = [name for name, (_, path, _) in reader.own.items.items() if path == root] + list(reader.public)
+        lines += [f"## {word}: {about}, in `aratu::{word}`, with the feature `{word}`", ""]
+        for name in dict.fromkeys(names):
+            lines += reader.lines_of(name, reader.public)
+        for module in re.findall(r"^pub mod (\w+);", "\n".join(reader.own.files[root]), re.M):
+            path = reader.own.folder / f"{module}.rs"
+            inside = [name for name, (kind, file, _) in reader.own.items.items() if file == path and kind == "fn" and name not in reader.public]
+            for name in inside:
+                lines += [line.replace("- `", f"- `{module}::", 1) for line in reader.lines_of(name, {})]
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def main():
+    text = written()
+    if "--check" not in sys.argv:
+        TARGET.write_text(text)
+    elif TARGET.read_text() != text:
+        sys.exit("docs/API.md is not as the sources are: run python3 scripts/list_api.py")
+
+
+if __name__ == "__main__":
+    main()

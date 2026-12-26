@@ -1,0 +1,898 @@
+# The public API
+
+Every public function of Aratu, with what it does. `scripts/list_api.py` makes this file from the
+sources. `aratu docs` prints a part of it by the word that begins its heading.
+
+- `~f32` is a value that may change: an `f32`, a signal or a memo of one, or a closure that returns
+  one, as in `.width(200.0)` and `.width(move || size.get())`. The closure runs again when a signal
+  that it reads changes.
+- A method that returns nothing here returns what it is called on, to go on with, as in
+  `column().gap(8.0).child(text("Hi"))`.
+- Everything is in `aratu`, or in the module that a heading names. Some need a feature of `aratu` in
+  `Cargo.toml`.
+
+## elements: What a screen is made of
+
+- `.child(child: impl Into<Element>)`
+- `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
+- `struct Element`: The description of an element and its children, consumed when it is mounted.
+- `column() -> Element`
+- `row() -> Element`
+- `text(content: ~String) -> Element`
+- `rich(spans: ~Vec<Span>) -> Element`: A text made of spans.
+- `span(words: impl Into<String>) -> Span`: A `Span` with this text.
+- `struct Span`: A part of a `rich` text. Without properties of its own, it has the style of the text.
+- `.bold()`
+- `.weight(weight: Weight)`
+- `.italic()`
+- `.color(color: Rgba)`
+- `.font(family: &'static FontFamily)`
+- `.underline()`
+- `.strike()`: Draws a line through the text.
+- `.on_tap(tap: impl FnMut())`: Makes the span a link.
+- `icon(icon: ~Icon) -> Element`: An icon in one `color`. Its side is the `font_size`, 24 by default.
+- `image(source: ~ImageSource) -> Element`: An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
+- `canvas(draw: impl Fn(&mut Canvas)) -> Element`: An element that the app draws, and draws again when its size or a signal that `draw` read changes.
+- `native(view: NativeView) -> Element`: A `UIView`, `NSView` or Android `View`, created when the element is mounted, with the size of the element. What its events change in the thread of the app is drawn by itself.
+- `show(when: ~bool, child: impl Fn() -> Element) -> Element`: Mounts `child` while `when` is true.
+- `overlay(when: ~bool, child: impl Fn() -> Element) -> Element`: Mounts `child` over the whole app while `when` is true, for sheets, dialogs and menus. The last one to open is on top. It can be anywhere in the tree, where it takes no space.
+
+## layout: Sizes, room and places
+
+- `.length(side: Side, length: ~Length)`: Sets any of the lengths, in points, as a fraction of what it is in or automatic.
+- `.width(pixels: ~f32)`
+- `.height(pixels: ~f32)`
+- `.size(width: f32, height: f32)`
+- `.width_fraction(part: ~f32)`: Sets the width as a fraction of the parent's, from 0 to 1.
+- `.height_fraction(part: ~f32)`: Sets the height as a fraction of the parent's, from 0 to 1.
+- `.min_width(pixels: ~f32)`
+- `.max_width(pixels: ~f32)`
+- `.min_height(pixels: ~f32)`
+- `.max_height(pixels: ~f32)`
+- `.fill()`: Takes the whole size of the parent.
+- `.grow(factor: ~f32)`
+- `.shrink(factor: ~f32)`: Sets how much the element shrinks when its siblings do not fit. The default is 0, as in Yoga.
+- `.flex(share: ~f32)`: Takes a share of the free space of the parent, whatever the size of the content.
+- `.hidden(hidden: ~bool)`: Removes the element from the layout and the screen while true.
+- `.wrap()`
+- `.padding(pixels: ~f32)`
+- `.padding_edges(insets: ~Insets)`: Sets a padding for each side.
+- `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
+- `.absolute()`: Places the element with `top`, `right`, `bottom` and `left` inside its parent. It covers what is in the flow and is not `relative`, and the absolute elements before it.
+- `.relative()`: Paints the element over the ones before it in the same parent, also over the absolute ones, as in CSS. It stays in the flow.
+- `.top(pixels: ~f32)`
+- `.right(pixels: ~f32)`
+- `.bottom(pixels: ~f32)`
+- `.left(pixels: ~f32)`
+- `.inset(pixels: f32)`: Sets the same distance from the four edges of the parent.
+- `.margin(pixels: ~f32)`: Keeps the four sides apart from what is around the element. Less than zero pulls it over its neighbors.
+- `.margin_edges(insets: ~Insets)`: Sets a margin for each side.
+- `.margin_auto()`: Lets the margins take the room that is left, the same on opposite sides.
+- `.gap(pixels: ~f32)`
+- `.column_gap(pixels: ~f32)`: Sets the gap between children side by side, apart from the one between those over others.
+- `.row_gap(pixels: ~f32)`: Sets the gap between children over others, apart from the one between those side by side.
+- `.reverse()`: Lays the children out from the other end, the first one last.
+- `.arrange(rules: Rc<dyn Arrange>)`: Lays out the children by rules of the app, in the place of the ones of rows and columns. A child that they put over another has to be `absolute`.
+- `.align(align: Align)`: Aligns the children across the main axis. By default they fill it.
+- `.align_self(align: Align)`: Aligns this element across the main axis of its parent.
+- `.justify(justify: Justify)`: Distributes the children along the main axis.
+- `.center()`: Centers the children on both axes.
+- `enum Align { Stretch, Start, Center, End, Baseline }`: How children align on the cross axis.
+- `enum Justify { Start, Center, End, SafeEnd, Between, Around, Evenly }`: How children are distributed on the main axis when there is room left. Those that do not fit go past the start with `End`, and past the end with `SafeEnd`.
+- `enum Side { Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Left, Top, Right, Bottom, Basis, MarginLeft, MarginTop, MarginRight, MarginBottom, PaddingLeft, PaddingTop, PaddingRight, PaddingBottom, ColumnGap, RowGap }`: The lengths of a style. A margin that is `Auto` takes what is left of the room. A fraction of a margin or a padding is of the width of the parent, and one of a gap of the element itself.
+- `Side::{MARGINS, PADDINGS, GAPS}`
+- `enum Length { Auto, Points(f32), Fraction(f32) }`: A length: set by the content, in points, or a fraction of the parent.
+- `struct Insets { top: f32, right: f32, bottom: f32, left: f32 }`: Distances from the edges of a rectangle, in points.
+- `Insets::all(value: f32)`
+- `Insets::horizontal(value: f32)`
+- `Insets::vertical(value: f32)`
+- `Insets::top(value: f32)`
+- `Insets::right(value: f32)`
+- `Insets::bottom(value: f32)`
+- `Insets::left(value: f32)`
+
+## texts: Fonts, lines and icons
+
+- `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
+- `.font_size(pixels: f32)`
+- `.color(color: ~Rgba)`
+- `.line_height(pixels: f32)`: Sets the distance between baselines, in points. Without it lines are as tall as their font, as in the system's own texts.
+- `.weight(weight: Weight)`
+- `.bold()`
+- `.italic()`
+- `.letter_spacing(points: f32)`: Adds space between characters, in points; it can be negative.
+- `.tabular_figures()`: Gives all digits the same width, so that a changing number does not move.
+- `.text_align(align: TextAlign)`: Aligns the lines inside the width of the element.
+- `.text_align_vertical(align: TextAlign)`: Places the lines in an element that is taller than them. By default they start at its top.
+- `.line_align(align: TextAlign)`: Places the letters in lines that a `line_height` makes taller than their font. By default they are in the middle.
+- `.snap_lines_to_last()`: Keeps the lines whole pixels above the last one, as a `UILabel` does. By default each is at its nearest pixel, and stays there as others come after it.
+- `.snap_letters()`: Starts each letter at a whole pixel, as a `TextView` does. By default letters stand between pixels too, closer to where their font has them.
+- `.optimal_line_breaks()`: Chooses the lines of a paragraph together, for them to end near each other. A `TextView` does it. By default each line takes all the words that fit in it.
+- `.justified()`: Widens the spaces of each line that wraps, for it to reach both sides. The last line of a paragraph is where `text_align` places it.
+- `.max_lines(lines: u32)`: Limits the number of lines. A text ends with an ellipsis; a field scrolls.
+- `.without_ellipsis()`: Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.
+- `enum TextAlign { Start, Center, End }`: Where a text stands in the room it has: across in the direction of the text, and down from the top.
+- `struct Weight`: A font weight from 100 to 900.
+- `Weight::{THIN, LIGHT, REGULAR, MEDIUM, SEMIBOLD, BOLD, HEAVY, BLACK}`
+- `struct FontFamily`: A font family: files bundled with the app, or a design of the system font.
+- `FontFamily::{MONOSPACED, SERIF, ROUNDED}`
+- `FontFamily::new(files: &'static [&'static [u8]])`: Creates a family from font files, as `include_bytes!` returns them.
+- `.files() -> &'static [&'static [u8]]`
+- `.design() -> Option<Design>`
+- `struct Icon`: An icon, drawn at the size and in the color of the text around it.
+- `Icon::new(svg: &'static str)`: An icon from the text of an SVG file.
+- `Icon::system(name: &'static str)`: An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only Apple's systems have them: on others nothing is drawn.
+
+## colors: Backgrounds, borders, shadows and images
+
+- `.background(color: ~Rgba)`
+- `.gradient(gradient: ~Gradient)`: Sets a gradient, which replaces the background.
+- `.shadow(shadow: ~Shadow)`: Adds a shadow under the element, and under those that it has. It does not receive taps.
+- `.inner_shadow(shadow: ~Shadow)`: Adds a shadow inside of the border, over the background and under what is in the element, as an `inset` one of CSS.
+- `.mask(mask: impl Into<Self>)`: Shows the element only where `mask` is opaque, whatever its color, and as much as it is. It is laid out in a column as large as the element, and takes no touches.
+- `.radius(radius: f32)`
+- `.corners(corners: Corners)`: Sets which corners `radius` rounds.
+- `.corner_radius(corners: Corners, radius: f32)`: Gives some corners another radius than the one `radius` gave to all of them before.
+- `.border(width: f32, color: ~Rgba)`
+- `.border_edges(widths: Insets, color: ~Rgba)`: Adds a border with its own width on each side.
+- `.material(material: ~Material)`: Shows a material of the system behind what is in the element, as round as it is, in the place of its `background`. That is what shows where the system has none, as on Android.
+- `.fit(fit: Fit)`
+- `.pixels_per_point(pixels: f32)`: Sets how many pixels of an image go in a point with `Fit::Center`: 3 for one that was made for screens with as many. It is 1 by default. Drawings and icons have their size in points.
+- `.drop_shadow(shadow: ~Shadow)`: Adds a shadow with the shape of what shows of an image, and not of its box as `shadow` does. The first one goes over the others. What it spreads does not count.
+- `.tint(color: ~Rgba)`: Paints all that shows of an image in one color. In a field, it is the color of the caret, the selection and its handles, which is that of the text by default.
+- `struct Rgba`: An sRGB color with straight alpha, one byte per channel.
+- `Rgba::{TRANSPARENT, BLACK, WHITE}`
+- `Rgba::rgb(r: u8, g: u8, b: u8)`
+- `Rgba::new(r: u8, g: u8, b: u8, a: u8)`
+- `Rgba::hex(rgb: u32)`
+- `.with_opacity(opacity: f32)`: Returns the same color with another opacity, from 0 to 1.
+- `.mix(other: Self, amount: f32)`: Returns the color between this one and another, at `amount` of the way from 0 to 1.
+- `.over(below: Self)`: Returns the color that is seen when this one is painted over another.
+- `light_dark(light: Rgba, dark: Rgba) -> impl Fn() -> Rgba + Copy`: Returns a color for light mode and another for dark mode. Pass it where a color is reactive.
+- `struct Gradient`: A linear gradient, from the top to the bottom by default. Colors are mixed as in CSS: one that fades into `Rgba::TRANSPARENT` keeps its hue.
+- `Gradient::new(stops: impl IntoIterator<Item = impl Into<ColorStop>>)`: Spreads the colors evenly, or puts those that come with a place there, as in `[(0.0, SKY), (0.7, SAND), (1.0, SEA)]`.
+- `.angle(radians: f32)`: Goes at an angle from the way up, clockwise: at 0 to the top, and from corner to corner in between, as in CSS.
+- `.between(start: [f32; 2], end: [f32; 2])`: Goes from one point of the box to another. `[0.0, 0.0]` is its top left corner, and `[1.0, 1.0]` its bottom right one.
+- `.stretched_between(start: [f32; 2], end: [f32; 2])`: Goes from one point to another in a square, which is then stretched into the box, as in a `CAGradientLayer`.
+- `struct ColorStop { color: Rgba, place: Option<f32> }`: A color of a gradient. Those with no place are evenly between the others.
+- `struct Shadow { color: Rgba, blur: f32, offset: [f32; 2], spread: f32 }`: A box shadow, with the meaning its parts have in CSS.
+- `struct Corners`: A set of corners of a box.
+- `Corners::{NONE, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT, TOP, BOTTOM, LEFT, RIGHT, ALL}`
+- `.contains(other: Self) -> bool`
+- `enum ImageSource { Pixels(Image), Static(&'static [u8]), Bytes(Arc<[u8]>), File(PathBuf), Url(Arc<str>), System(Arc<str>, Weight), Drawing(Sketch) }`: The source of an image. Elements with an equal source share the decoded image.
+- `ImageSource::url(address: impl Into<Arc<str>>)`: An image requested over HTTP when it is about to become visible. Its cache is the system's.
+- `ImageSource::system(name: impl Into<Arc<str>>)`: An icon of the system, in black or in the color of its `tint`.
+- `.weight(weight: Weight)`: Makes the lines of an icon of the system as heavy as those of a text. Others stay as they are.
+- `.size_beside_text(font_size: f32) -> Option<[f32; 2]>`: The size in points of an icon of the system beside a text of that size, for boxes that show several in one scale. `None` for other images.
+- `enum Fit { Cover, Contain, Fill, Center }`: How an image is fitted to its box: cropped, letterboxed, stretched, or at its own size in the middle and cropped where it is larger.
+- `struct Material { kind: MaterialKind, tint: Option<Rgba> }`: What the system shows behind its bars, menus and sheets, made of what is under it.
+- `Material::{GLASS, CLEAR_GLASS, BAR, ULTRA_THIN, THIN, REGULAR, THICK}`
+- `.tint(color: Rgba)`: Gives it a color. Over a blur the color is painted, so it has to let some of it through.
+- `enum MaterialKind { Glass, ClearGlass, Bar, UltraThin, Thin, Regular, Thick }`: How a material lets what is under it through.
+
+## gestures: Taps, drags, pinches and fingers
+
+- `.hit_test(finds: ~HitTest)`: Sets what a finger finds in the element and in all that is inside: each box, which is the default, only those that hear of fingers, as in the views of Android, or none.
+- `.measure(size: Signal<[f32; 2]>)`: Tells a signal the size that the layout gives the element, in points.
+- `.on_touch(handler: impl FnMut(Touch))`: Called for each finger that goes down on the element, at once, and with each of its moves. The finger is the element's: it scrolls nothing. What is inside and takes gestures keeps its own.
+- `.on_touch_within(handler: impl FnMut(Touch) -> bool)`: Called for each finger in the element, as it goes down and moves, before it scrolls or taps. `true` takes the finger for the element, except one that stopped a list: it is the list's.
+- `.on_tap(mut handler: impl FnMut())`
+- `.on_tap_at(handler: impl FnMut(TapPosition))`: Like `on_tap`, and tells where the tap was. One of a screen reader is at the center.
+- `.on_double_tap(handler: impl FnMut(TapPosition))`: Called on the second of two quick taps. `on_tap` is called for both.
+- `.on_press(handler: impl FnMut(bool))`: Called with `true` when a pointer goes down on the element, and with `false` when it lifts or leaves.
+- `.on_press_outside(handler: impl FnMut())`: Called when a finger or the mouse goes down outside of the element, or a wheel starts to scroll there, before what is there hears of it. For what goes away then, as a menu.
+- `.on_long_press(handler: impl FnMut())`: Called when a pointer has been held still on the element for half a second. No tap follows.
+- `.on_pan(axis: PanAxis, handler: impl FnMut(Pan))`: Called while a pointer drags the element, if the drag started along `axis`. It cancels taps and scrolling. Drags that start in another direction are for what is around.
+- `.on_held_pan(handler: impl FnMut(Pan))`: Called while a finger that was held on the element for half a second drags it, from the moment that it was, and nothing scrolls. A mouse does not have to wait.
+- `.on_inner_drag(handler: impl FnMut(InnerDrag) -> f32)`: Called while a finger drags a vertical scroll element inside, before its content moves and with what is left of the drag at an end of it. Returns the part it takes, which moves no content.
+- `.contain_drags()`: Keeps the drags and the wheel over the element from moving what is around it. A list at its end or a map inside of a page can use it.
+- `.on_pinch(handler: impl FnMut(Pinch))`: Called while two fingers move, scale or rotate the element.
+- `.zoomable(most: f32)`: Zooms the element up to `most` times with a pinch or a double tap, and pans it while zoomed.
+- `struct TapPosition { about: [f32; 2], size: [f32; 2] }`: Where an element was tapped, relative to its center, in points.
+- `enum PanAxis { Horizontal, Vertical, Left, Right, Up, Down, Any }`: The direction a drag must have to start a pan.
+- `struct Pan { phase: PanPhase, from: [f32; 2], at: [f32; 2], by: [f32; 2], speed: [f32; 2], size: [f32; 2] }`: A pan, in points and points per second. The finger went down at `from` and is `at`, from the top left corner of the element. `by` is how far it went since the drag was taken for a pan.
+- `enum PanPhase { Moved, Released, Cancelled }`
+- `struct Pinch { phase: PanPhase, about: [f32; 2], by: [f32; 2], scale: f32, turn: f32, speed: [f32; 2], size: [f32; 2] }`: A pinch. `about` is relative to the center of the element, in points; `scale`, `turn` and `by` are measured from its start.
+- `enum InnerDrag { Before(f32), Left(f32), Released(f32) }`: A drag of a vertical scroll element, as an element around it is offered it.
+- `struct Touch { phase: TouchPhase, holder: TouchHolder, finger: u32, at: [f32; 2], in_window: [f32; 2], time: Duration, size: [f32; 2] }`: A finger on an element, in points from its top left corner. It has a number for as long as it is down, and `time` is since then.
+- `enum TouchHolder { Nobody, Own, Other }`: Who has a finger, seen from an element that hears of it: nobody yet, the element, or something else that scrolls, pans or took it.
+- `enum TouchPhase { Began, Moved, Ended, Cancelled }`
+- `enum HitTest { Boxes, Listeners, Nothing }`: What a finger finds in an element and in all that is inside of it.
+- `haptic(haptic: Haptic)`: Plays a vibration, on phones that can and whose user allows it.
+- `enum Haptic { Selection, Light, Medium, Heavy, Success, Warning, Error }`: A vibration that goes with something the user did.
+
+## lists: Scrolling, lists and one child for each item
+
+- `scroll() -> Element`: A column that scrolls vertically.
+- `horizontal_scroll() -> Element`: A row that scrolls horizontally.
+- `list(count: ~usize, row_height: f32, row: impl Fn(Signal<usize>) -> Element) -> Element`: A list of `count` rows of the same height. Only the rows near the visible area are mounted.
+- `measured_list(count: ~usize, estimated_height: f32, row: impl Fn(Signal<usize>) -> Element) -> Element`: A list whose rows are measured when they are mounted; until then their height is estimated.
+- `variable_list(heights: ~Vec<f32>, row: impl Fn(Signal<usize>) -> Element) -> Element`: A list with a height for each row. Every height must be positive and finite.
+- `section_list(sections: impl IntoIterator<Item = Section>, row: impl Fn(Memo<SectionRow>) -> Element) -> Element`: A list of sections with headers. See `sticky_headers`.
+- `struct Section { header_height: f32, row_heights: Vec<f32> }`: A header and its rows, with their heights in points.
+- `enum SectionRow { Header { section: usize }, Item { section: usize, index: usize } }`: The section and index that a row of a `section_list` shows.
+- `.horizontal()`: Lays the content of a scroll element out from left to right, and scrolls it that way. The heights of a list are widths then, and its rows are as tall as the list.
+- `.both_ways()`: Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall as the tallest if it is `horizontal`.
+- `.sticky_headers()`: Keeps the header of the current section at the top of a `section_list`.
+- `.anchored(anchor: ~Option<Anchor>)`: Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and go and the view changes size, until the content is scrolled. Another anchor takes the list to it.
+- `.keys<K: Hash>(key: impl Fn(usize) -> K)`: Identifies the rows by key, so that each one follows its item when the list changes.
+- `.kinds<K: Hash>(kind: impl Fn(usize) -> K)`: Tells the kind of each row, such as a header or a message. A row that scrolls out of sight is used again for others of its kind only, so that what is in it does not have to be built again.
+- `.scroll_indicator(color: Rgba)`: Shows a scroll indicator while the content scrolls.
+- `.scroll_indicator_across(color: Rgba)`: Shows one for the other way of a `both_ways`, while its content goes that way.
+- `.overscroll(enabled: bool)`: Enables the elastic effect at the ends of the content. It is on by default on iOS.
+- `.paged()`: Makes the scroll stop at multiples of the size of the element.
+- `.scroll_locked(when: ~bool)`: Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to what is around it, and the app can still scroll it.
+- `.content_insets(insets: ~Insets)`: Has the content rest this far inside of the edges that it scrolls to, and go on under what covers them, as a header or a tab bar. At its start the position is under zero by the first.
+- `.stick_to_end()`: Shows the end of the content first, and follows it as the content grows, until it is scrolled away. What is at the end of the view stays there when the view changes size.
+- `.keyboard_dismiss(dismiss: KeyboardDismiss)`: Sets how dragging the content puts the soft keyboard away. By default it stays.
+- `.position(position: Signal<f64>)`: Binds the scroll offset, in points, to a signal, both ways. An offset past the end is the end.
+- `.position_across(position: Signal<f64>)`: Binds how far the content of a `both_ways` is the other way: sideways, or down if it is `horizontal`.
+- `.near_start(within: f32, is_near: Signal<bool>)`: Tells a signal whether the start of the content is in sight, or no farther than `within` points.
+- `.near_end(within: f32, is_near: Signal<bool>)`: Tells a signal whether the end of the content is in sight, or no farther than `within` points.
+- `.pull(distance: Signal<f32>)`: Tells a signal how far a finger holds the content past its start, in points: less and less for each one that the finger goes, and 0 once it lets go.
+- `.clip()`: Hides what the children have outside of the box of the element, also from touches: past its border and the corners that it rounds. Elements that scroll always do it.
+- `.each<T, K: Hash>(items: impl Fn() -> Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(T) -> Element)`: Adds one child per item, identified by key and kept in the order of the items.
+- `.reorderable(on_move: impl Fn(usize, usize))`: Lets the rows of a list with `keys` be put in another order. One that is held goes with the finger, and `on_move` puts its item at another index, from one to another, when it passes a row.
+- `.reorder_handle()`: Makes an element inside of a row of a `reorderable` list take the row when it is dragged, without a hold.
+- `struct Anchor { row: usize, at: f32 }`: A row that a list keeps in place, and where in the view it is: at the start for 0, at the end for 1.
+- `enum KeyboardDismiss { Never, OnDrag, Interactive }`: What dragging the content of a scroll element does to the soft keyboard.
+- `fling(position: Signal<f64>, speed: f32)`: Scrolls the element bound to `position` by inertia, starting at `speed` points per second.
+
+## fields: Texts to write in, and the keyboard
+
+- `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
+- `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
+- `.min_lines(lines: u32)`: Sets the least number of lines a `text_area` is tall.
+- `.placeholder(text: impl Into<String>)`: Sets the text shown while the field is empty.
+- `.placeholder_color(color: ~Rgba)`: Sets the color of the placeholder. If not set, it is the one of the text, fainter.
+- `.on_submit(handler: impl FnMut(&str))`: Called with the text of the field on Enter, or on Command+Enter in a `text_area`.
+- `.focused(focused: Signal<bool>)`: Binds the focus of the field to a signal, both ways.
+- `.selection(selection: Signal<Selection>)`: Binds what is selected in the field to a signal, both ways. A place that the text does not have becomes the nearest one.
+- `.selection_color(color: ~Rgba)`: Sets the color behind what is selected in a field, or in a text that is `selectable`. If not set, it is the `tint` at a quarter of its opacity.
+- `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field.
+- `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals. If not set, they are those of sentences in a field of plain text, and none in the others.
+- `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. If not set, it does in a field of plain text, and not in the others. What is typed in a `secure` field is never corrected.
+- `.secure()`: Hides the characters of a `text_input`, which can no longer be copied or read aloud.
+- `.read_only()`: Makes the field read-only: its text can still be selected and copied.
+- `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
+- `enum Keyboard { Text, Number, Decimal, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
+- `enum Capitalize { Never, Words, Sentences, Characters }`: The letters that a soft keyboard starts in capitals.
+- `struct Selection { anchor: usize, caret: usize, composing: Option<Range<usize>> }`: What is selected in a field, from `anchor` to `caret`, in bytes of its text.
+- `.range() -> Range<usize>`: Returns what is selected from its start to its end.
+- `show_keyboard()`: Shows the soft keyboard again for the field that has the focus.
+- `hide_keyboard()`: Hides the soft keyboard, and the field keeps the focus. A touch in it brings the keyboard back.
+
+## values: Signals, and what follows them
+
+- `signal<T>(value: T) -> Signal<T>`
+- `struct Signal`: An observable value; copying the handle does not copy the value.
+- `.get() -> T`
+- `.get_untracked() -> T`
+- `.with<R>(f: impl FnOnce(&T) -> R) -> R`
+- `.with_untracked<R>(f: impl FnOnce(&T) -> R) -> R`
+- `.set(value: T)`: Notifies observers only if the value changed.
+- `.update(f: impl FnOnce(&mut T))`: Changes the value in place and always notifies observers.
+- `.is_alive() -> bool`
+- `.set_untracked(value: T)`: Changes the value without notifying observers.
+- `memo<T: PartialEq>(f: impl FnMut() -> T) -> Memo<T>`
+- `struct Memo`: A derived value, recomputed only when one of its dependencies changes.
+- `.get() -> T`
+- `.with<R>(f: impl FnOnce(&T) -> R) -> R`
+- `.with_untracked<R>(f: impl FnOnce(&T) -> R) -> R`
+- `effect(f: impl FnMut()) -> Effect`
+- `saved<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is restored if the system ends the app while it is in the background, and when the app is reloaded in development. If its type changed, it starts as `initial` again.
+- `batch<R>(f: impl FnOnce() -> R) -> R`: Groups several writes; effects run once, at the end.
+- `untrack<R>(f: impl FnOnce() -> R) -> R`: Reads signals without creating a dependency.
+- `unowned<R>(f: impl FnOnce() -> R) -> R`: Runs `f` outside the current scope; what it creates lives until it is disposed.
+- `provide<T>(value: T)`: Makes `value` available through `context` to this scope and the ones inside it.
+- `context<T>() -> Option<Rc<T>>`: Returns the value of this type provided by the nearest enclosing scope.
+- `on_cleanup(f: impl FnOnce())`: Runs `f` when the current effect or scope runs again or is disposed.
+- `scope<R>(f: impl FnOnce() -> R) -> (Scope, R)`: Runs `f` in a scope of its own, inside the current one, and returns it with what `f` returned.
+- `struct Scope`: Owns everything created inside it; disposing it disposes signals, memos and effects.
+- `.run<R>(f: impl FnOnce() -> R) -> R`
+- `.dispose()`
+
+## screens: Going from screen to screen, and back
+
+- `stack<T: Clone>(stack: Stack<T>, screen: impl Fn(T) -> Element) -> Element`: Shows the screens of a `Stack`. Each stays mounted while it is open.
+- `struct Stack`: The open screens of a navigation stack. `T` identifies a screen, usually an enum.
+- `Stack::new(root: T)`
+- `Stack::with_screens(root: T, others: impl IntoIterator<Item = T>)`: Creates a stack that starts with other screens over the first one.
+- `Stack::saved(key: &str, root: T)`: Creates a stack whose open screens are restored like the value of a `saved` signal.
+- `.swipe_back(enabled: bool)`: Enables going back by dragging the screen to the right. It is on by default on iOS.
+- `.back_preview(enabled: bool)`: Moves the screen along with the system's back gesture, before it ends. It is on by default.
+- `.back_look(look: impl Fn(BackGesture) -> Option<BackLook>)`: Sets how screens that are not mounted yet look along the system's back gesture, in place of the transition. With `None` they stay still until it ends.
+- `.transition(transition: StackTransition)`: Sets how screens change, for those that are not mounted yet. They slide by default.
+- `.depth() -> usize`: Returns the number of open screens. Reactive.
+- `.push(screen: T)`: Opens a screen on top of the current one, with an animation.
+- `.pop() -> bool`: Closes the current screen, with an animation. Returns `false` when it is the first one.
+- `.pop_to_root() -> bool`: Goes back to the first screen, with a single animation.
+- `.set(screens: impl IntoIterator<Item = T>)`: Opens these screens in place of those that are open, of which it keeps the ones that it finds again. Another one at the end comes in, or back if it was open, with one animation.
+- `struct StackTransition`: How a screen of a `Stack` takes the place of another.
+- `StackTransition::new(ahead: Transition, covered: Transition)`: `ahead` is the look of a screen before it opens and after it closes, and `covered` its look under another. Only what they do to opacity, scale and place counts.
+- `StackTransition::slide()`: Slides a screen over the one below, which moves aside and darkens. This is the default.
+- `StackTransition::fade()`: Fades a screen in over the one below.
+- `.shade(opacity: f32)`: Darkens the screen below by up to `opacity`, from 0 to 1.
+- `.spring(model: Spring)`: Sets the spring that moves the screens.
+- `.enter(seconds: f32, curve: Curve)`: Sets the time and the curve of the screen that comes, in place of the spring. The one that goes has the same unless `exit` sets its own.
+- `.exit(seconds: f32, curve: Curve)`: Sets the time and the curve of the screen that goes, in place of the spring. The one that comes has the same unless `enter` sets its own.
+- `.enters_in_front()`: Draws the screen that comes over the one that goes also on the way back, where it can be touched at once.
+- `on_back(open: ~bool, go: impl Fn())`: Calls `go` on back while this scope is mounted and visible and `open` is true. The last handler registered has priority.
+- `tabs(selected: Signal<usize>, count: usize, screen: impl Fn(usize) -> Element) -> Element`: Shows one of `count` screens. Each is mounted when it is first selected, and stays mounted to keep its state. Going back from another screen selects the first one.
+- `struct BackLook { leaving: ScreenLook, below: ScreenLook, shade: f32, backdrop: f32 }`: The looks of the screen that a back gesture leaves and of the one below. `shade` is the opacity of black over that one, and `backdrop` of black behind it.
+- `struct BackGesture { progress: f32, completion: f32, edge: BackEdge, by: f32, size: [f32; 2] }`: The system's back gesture over a `Stack`. `progress` goes from 0 to 1 with the finger, `by` is how far down that went, and `completion` goes from 0 to 1 once it lets go. In points.
+- `struct ScreenLook { scale: f32, offset: [f32; 2], opacity: f32, radius: f32 }`: How a screen is scaled about its center, moved, faded and cut along round corners. By default it is as at rest.
+- `enum BackEdge { Left, Right }`: The side of the screen from which the system's back gesture came.
+- `enum BackPreview { Began(Option<BackEdge>), Moved { progress: f32, by: f32 }, Cancelled }`: The system's back gesture before it ends: its progress, from 0 to 1, and how far down the finger went, in points. One that a button began has no edge.
+
+## animation: Movement, and how things enter and leave
+
+- `.offset(by: ~[f32; 2])`: Moves the element by points, without affecting layout.
+- `.opacity(opacity: ~f32)`: Sets the opacity of the element and its children, from 0 to 1.
+- `.scale(by: ~f32)`: Scales the element and its children about its center, without affecting layout.
+- `.scale_axes(by: ~[f32; 2])`: Like `scale`, by one factor across and another down. A factor below zero mirrors the element.
+- `.rotation(radians: ~f32)`: Rotates the element and its children clockwise about its center, without affecting layout.
+- `.slide(by: ~[f32; 2])`: Moves the element by multiples of its own size, without affecting layout.
+- `.animate_layout(model: Spring)`: Animates the element to its new position and size whenever layout changes them.
+- `.shared_element<K: Hash>(key: impl Fn() -> K, model: Spring)`: Shows only the element in front of those with a key. It comes from the place of the one behind it, and goes back, with its transition or its screen, or else with a spring.
+- `.transition(transition: Transition)`: Animates the element as it enters and leaves a `show`, an `each` or a list with keys.
+- `struct Transition`: How the content of `show` or `each` enters and leaves: the state it animates from and to.
+- `Transition::fade()`: Fades the content in and out.
+- `Transition::still()`: No visible change; for content that a box reveals as it opens.
+- `.opacity(opacity: f32)`
+- `.scale(by: f32)`
+- `.offset(by: [f32; 2])`
+- `.slide(by: [f32; 2])`: Moves the content by multiples of its own size.
+- `.height_fraction(part: f32)`: Opens the content from a part of its height, from 0 to 1, and closes it to that. The ones below keep to its edge if they `animate_layout` with the same spring.
+- `.spring(model: Spring)`: Sets the spring of the animation.
+- `spring(signal: Signal<f32>, to: f32, model: Spring)`: Animates a signal with a spring, starting at the speed it already has.
+- `spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring)`: Like `spring`, starting at `speed`, in units per second.
+- `animate(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current animation.
+- `animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animation`: Takes a signal to a value with a spring, or in so many seconds along a curve, as in `(0.3, Curve::EASE_OUT)`. Replaces its current animation, whose speed a spring goes on with.
+- `repeat(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal from its current value to another at a constant speed, over and over. It ends with the signal or with `stop_animation`.
+- `stop_animation(signal: Signal<f32>) -> bool`: Stops the animation of a signal, which keeps its current value. Returns whether there was one.
+- `struct Animation`: An animation that `animate_by` began. It goes on when nobody holds this, which does nothing once it is over.
+- `.on_end(done: impl FnOnce(End))`: Calls `done` once, after the last value is in place. Set it right after `animate_by`.
+- `.pause()`: Holds the signal where it is until `resume`.
+- `.resume()`
+- `.stop()`: Ends it with the signal where it is.
+- `.finish()`: Ends it with the signal where it was going.
+- `.is_running() -> bool`: Returns whether it is not over yet, also while it is paused.
+- `enum End { Finished, Interrupted }`: How an animation ended: where it was going, or before that. Another one of the same signal interrupts it, and so does `stop`.
+- `enum Pace { Spring(Spring), Timed { seconds: f32, curve: Curve } }`: A spring, or a time and the curve along which it passes.
+- `struct Spring`: A spring, given by its frequency and its damping ratio. Below a ratio of 1 it overshoots.
+- `Spring::new(frequency_hz: f32, damping_ratio: f32)`: Creates a spring from its frequency in hertz and its damping ratio, both positive and finite.
+- `struct Curve`: How much of a change is done as its time goes by: a cubic Bézier curve, as in CSS and in `CAMediaTimingFunction`.
+- `Curve::{LINEAR, EASE_IN, EASE_OUT, EASE_IN_OUT}`
+- `Curve::new(x1: f32, y1: f32, x2: f32, y2: f32)`: Creates a curve from its two control points. `x1` and `x2` are between 0 and 1.
+- `.at(part: f32) -> f32`: Returns how much is done after a part of the time. Both go from 0 to 1.
+
+## async: Futures, other threads and time
+
+- `spawn(future: impl Future<Output = ()>) -> Task`: Runs a future on the UI thread. It is cancelled when its scope ends.
+- `struct Task`: A handle to a spawned future. Dropping it does not cancel the future.
+- `.cancel() -> bool`: Cancels the future. Returns `false` when it had already finished.
+- `sleep(delay: Duration) -> Sleep`: Completes after a delay.
+- `struct Sleep`: The future of a `sleep` call.
+- `background<T: Send>(work: impl FnOnce() -> T + Send) -> Background<T>`: Runs `work` on a thread pool. The returned future resolves to its result.
+- `struct Background`: The future of a `background` call. Dropping it cancels the work if it has not started.
+- `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
+- `struct WorkGuard`: Work in progress on a thread of its own. `Headless::settle` waits until the guard is dropped.
+- `listen<T>(handler: impl FnMut(T)) -> Sender<T>`: Calls `handler` on the UI thread with every value sent from any thread, in order, until its scope ends.
+- `struct Sender`: Sends values to the function given to `listen`, from any thread.
+- `.send(value: T)`
+- `reply<T>() -> (ReplySender<T>, Reply<T>)`: Creates a future and the handle that completes it.
+- `struct Reply`: A future completed by its `ReplySender`. It resolves to `None` if the `ReplySender` is dropped first.
+- `struct ReplySender`: Completes a `Reply`, from any thread.
+- `.send(value: T)`
+- `.is_awaited() -> bool`: Returns whether the `Reply` still exists.
+- `after(delay: Duration, run: impl FnOnce()) -> Timer`: Calls `run` after a delay, unless its scope ends first.
+- `struct Timer`: A handle to a scheduled call. Dropping it does not cancel the call.
+- `.cancel() -> bool`: Cancels the call. Returns `false` when it had already run.
+- `now() -> Instant`: Returns the time of the app, to measure how long something takes. In a test it goes on with `Headless::advance`. Other threads have the time of the system.
+- `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. In a headless app it is always 2026-01-15, 10:00.
+- `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
+
+## net: Servers and sockets: `fetch`, and the rest in `aratu::net`
+
+- `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
+- `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests. Without it, every server is unreachable for a headless app.
+- `reach_servers()`: Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for what they answer.
+- `struct Fetch`: The future of a `fetch` call.
+- `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.
+- `async .stream() -> Result<ResponseStream>`: Returns the response as soon as it begins, to read its body as it arrives.
+- `enum Message { Text(String), Binary(Vec<u8>) }`: A message of a WebSocket.
+- `Message::json(value: &impl Serialize) -> Result<Self>`: Creates a text message with a value as JSON.
+- `.parse<T: DeserializeOwned>() -> Result<T>`: Reads the message as JSON.
+- `enum Error { InvalidUrl(String), Unreachable, TimedOut, Untrusted, Json(String), Other(String), Unsupported }`: Why no response arrived. An HTTP error status is a response, not an error.
+- `enum Method { Get, Head, Post, Put, Patch, Delete, Options }`
+- `.name() -> &'static str`
+- `struct Request { method: Method, url: String, headers: Vec<(String, String)>, body: Vec<u8>, timeout: Duration }`: An HTTP request. Cookies are neither stored nor sent unless set as a header.
+- `Request::new(method: Method, url: impl Into<String>)`
+- `Request::get(url: impl Into<String>)`
+- `Request::post(url: impl Into<String>, body: impl Into<Vec<u8>>)`
+- `.header(name: impl Into<String>, value: impl Into<String>)`
+- `.body(body: impl Into<Vec<u8>>)`
+- `.sent_headers() -> impl Iterator<Item = (&str, &str)>`: Returns the headers to send. As in browsers, a range is requested without compression.
+- `.json(value: &impl Serialize) -> Result<Self>`: Sends a value as JSON, with its `Content-Type`.
+- `.timeout(timeout: Duration)`: Fails the request when no data arrives for this long.
+- `struct Response { status: u16, url: String, headers: Headers, body: Vec<u8> }`: An HTTP response, after redirects, with the body decompressed.
+- `.is_ok() -> bool`: Returns whether the status is in the 200 range.
+- `.header(name: &str) -> Option<&str>`: Returns the value of a header; the name is case-insensitive.
+- `.text() -> Result<String, FromUtf8Error>`: Decodes the body as UTF-8.
+- `.json<T: DeserializeOwned>() -> Result<T>`: Reads the body as JSON.
+- `struct ResponseStream { status: u16, url: String, headers: Headers }`: A response whose body is read as it arrives. Dropping it cancels the request.
+- `.is_ok() -> bool`: Returns whether the status is in the 200 range.
+- `async .chunk() -> Result<Option<Vec<u8>>>`: Returns the bytes that arrived since the last call, waiting for some, or `None` at the end of the body. The request pauses while 1 MB of them is unread.
+- `async .line() -> Result<Option<String>>`: Returns the next line of the body without its line break, or `None` at the end.
+- `accept_sockets_with(accept: impl Fn(&Request, WebSocket) -> Result<()>)`: Gives the server's end of every WebSocket of this thread to `accept`, for tests. What it spawns outlives the element that connects. Without it, every server is unreachable for a headless app.
+- `struct WebSocket`: An open WebSocket. Its clones are the same socket, which closes when the last one is dropped.
+- `WebSocket::async connect(request: impl Into<Request>) -> Result<Self>`: Connects to a `ws` or `wss` URL, with the headers and the timeout of the request. On Android the app needs the `INTERNET` permission.
+- `.send(message: impl Into<Message>)`: Sends a message, after the ones before it. One sent after the end is lost.
+- `async .receive() -> Result<Option<Message>>`: Returns the next message, waiting for it, or `None` once either side closed the socket.
+- `.close()`: Closes the socket. What was already received can still be read.
+
+## device: Its settings, its edges and the life of the app
+
+- `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
+- `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
+- `appearance() -> Appearance`: Returns whether the system is in light or dark mode. Reactive.
+- `enum Appearance { Light, Dark }`
+- `set_appearance(choice: Option<Appearance>)`: Makes the app light or dark, whatever the system is, along with what the system shows in it: its bars, menus and dialogs. `None` follows the system, as an app does at first.
+- `safe_area() -> Insets`: Returns the space covered by the system's bars, the notch and the keyboard on each side. Reactive.
+- `system_bars() -> Insets`: Returns the space covered on each side of the window without the keyboard, for a bar that stays under it. Reactive.
+- `window_safe_area() -> Insets`: Returns the space covered on each side of the window, whatever containers cover. Reactive.
+- `provide_safe_area(insets: impl Fn() -> Insets)`: Changes what `safe_area` returns in this scope, for a container that covers some of it itself.
+- `window_size() -> [f32; 2]`: Returns the width and the height of the window, in points. Reactive.
+- `display_scale() -> f32`: Returns how many pixels a point has in the display that the window is in. Reactive.
+- `text_scale() -> f32`: Returns the text scale the user chose in the system. Texts already follow it. Reactive.
+- `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English.
+- `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user.
+- `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
+
+## accessibility: What a screen reader says, which is also how tests find things
+
+- `.accessibility_label(label: ~String)`: Sets the name read by assistive technologies, instead of what is inside the element.
+- `.accessibility_role(role: Role)`: Sets the role reported to assistive technologies.
+- `.accessibility_checked(checked: ~bool)`: Reports the element as a switch that is on while `checked` is true.
+- `.accessibility_disabled(off: ~bool)`: Reports the element as disabled while `off` is true. It cannot be activated then.
+- `.accessibility_selected(picked: ~bool)`: Reports the element as selected while `picked` is true, as a tab.
+- `.accessibility_value(value: ~String)`: Sets the value read by assistive technologies, such as that of a slider.
+- `.on_accessibility_step(step: impl FnMut(bool))`: Called when an assistive technology increases (`true`) or decreases the value of the element.
+- `.accessibility_action(name: ~String, action: impl FnMut())`: Adds an action that assistive technologies offer by its name, such as one that takes a swipe. What is inside of the element offers it, unless it has actions of its own.
+- `.accessibility_modal()`: Hides everything but this element from assistive technologies, for the content of an `overlay` that has to be closed first.
+- `.accessibility_hidden()`: Hides the element and its children from assistive technologies.
+- `enum Role { Text, Header, Button, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
+
+## tests: The app without a window, driven as by a person
+
+- `struct Headless`: An app without a window, with a clock moved by its methods, for tests. There is one per thread.
+- `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
+- `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function, with its `Config`, on a phone of 390 by 844 points whose bars cover 59 at the top and 34 at the bottom. Nothing of the app is on its disk.
+- `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
+- `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it.
+- `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
+- `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
+- `Headless::new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element)`: Mounts `root` in a view of this size, replacing what the thread had mounted.
+- `Headless::is_running() -> bool`: Returns whether this thread has an app without a window.
+- `Headless::open_link(link: &str)`: Opens the app of this thread with a link, as the system does. Before `new`, the app starts with it.
+- `.restart(root: impl FnOnce() -> Element)`: Mounts `root` again with the values that `saved` signals and stacks had, as when the system ends the app in the background and the user comes back to it.
+- `.scene() -> &Scene`
+- `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
+- `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
+- `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
+- `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
+- `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
+- `.set_safe_area(bars: Insets)`: Changes how much of each side the bars of the system cover, which is nothing at first.
+- `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
+- `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them.
+- `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order.
+- `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it.
+- `.tap(label: &str)`: Taps the element with this label.
+- `.tap_at(x: f32, y: f32)`
+- `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
+- `.hold(label: &str)`: Long presses the element with this label.
+- `.drag(from: [f32; 2], to: [f32; 2], seconds: f32)`: Drags a finger from one point to another in `seconds`, and lifts it.
+- `.drag_held(from: [f32; 2], to: [f32; 2], seconds: f32)`: Like `drag`, with the finger held where it goes down for as long as a long press takes.
+- `.press(at: [f32; 2])`: Puts a finger down, which stays there until `lift`.
+- `.move_finger(to: [f32; 2], seconds: f32)`: Moves the finger that is down to another point, in `seconds`.
+- `.lift()`: Lifts the finger that is down.
+- `.pinch(about: [f32; 2], apart: [f32; 2], turn: f32, seconds: f32)`: Pinches with two fingers around a point: `apart` is their distance before and after, `turn` the rotation in radians.
+- `.selected() -> Option<String>`: Returns the selected text, if any.
+- `.is_keyboard_shown() -> bool`: Returns whether a phone would show its soft keyboard now.
+- `.compose(text: &str)`: Writes `text` in the focused field as the input method of a phone, which may still change it with the next `compose`. It is there for good once something else happens.
+- `.type_text(text: &str)`: Types into the focused field.
+- `.press_key(key: Key, modifiers: Modifiers)`
+- `.go_back() -> bool`: Goes back. Returns `false` when the app would be left.
+- `.preview_back(step: BackPreview)`: Does a step of the system's back gesture, which `go_back` completes.
+- `.needs_frames() -> bool`: Returns whether the app has to draw each frame of what moves now. What only moves, fades or turns is played by the compositor, and the app sleeps until its end.
+- `.advance(seconds: f64)`: Advances the clock: animations, scrolling, long presses and timers follow it.
+- `.settle()`: Advances the clock until only repeated animations move and no work is pending on other threads. Timers do not run.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows and `inside` its scroll element. `actions` are the names of what else it does, for `AccessAction::Perform`.
+- `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
+- `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
+- `struct Modifiers { shift: bool, alt: bool, command: bool }`: The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.
+
+## canvas: Drawing by hand, in `aratu::canvas`
+
+- `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path is painted with. A gradient goes over the box around the path.
+- `struct Canvas`: What the function of a `canvas` draws on, in points from the top left corner. What goes past the edges is cut, and what comes later is above.
+- `.size() -> [f32; 2]`: The width and the height of the element.
+- `.fill(path: &Path, paint: impl Into<Paint>)`: Fills the inside of a path.
+- `.stroke(path: &Path, stroke: Stroke, paint: impl Into<Paint>)`: Draws a line along a path.
+- `.clip(path: &Path, draw: impl FnOnce(&mut Self))`: Shows only inside of a path what `draw` draws.
+- `.fade(opacity: f32, draw: impl FnOnce(&mut Self))`: Fades what `draw` draws as one picture, so that nothing shows through its parts.
+- `struct Sketch`: What was drawn on a canvas.
+- `enum Cap { Butt, Round, Square }`
+- `enum Join { Miter, Round, Bevel }`
+- `struct Stroke { width: f32, cap: Cap, join: Join, miter: f32, dashes: Vec<f32>, dash_offset: f32 }`: The style of a stroke. Joins sharper than `miter` are beveled. `dashes` has lengths drawn and skipped in turns; none for a solid line.
+- `Stroke::new(width: f32)`
+- `.rounded()`: Rounds the ends and the corners.
+- `.dashed(lengths: impl Into<Vec<f32>>)`: Draws and skips these lengths in turns.
+- `struct Path`: A line, or the outline of a shape, in points from the top left corner of a canvas. A point that is not a number is left out.
+- `Path::new()`
+- `Path::line(points: impl IntoIterator<Item = Point>)`: A line through points.
+- `Path::curve(points: impl IntoIterator<Item = Point>)`: A smooth line through points, which goes no higher and no lower than them on its way.
+- `Path::rect(rect: Rect)`
+- `Path::rounded_rect(rect: Rect, radius: f32)`
+- `Path::circle(center: Point, radius: f32)`
+- `Path::arc(center: Point, radius: f32, from: f32, sweep: f32)`: A part of a circle, from an angle and as far as `sweep`. Angles are in radians, clockwise from the right.
+- `Path::svg(data: &str)`: The path of an SVG, as in the `d` of its `path`, up to the first mistake in it.
+- `.move_to(to: Point) -> &mut Self`: Starts another line at a point.
+- `.line_to(to: Point) -> &mut Self`: Draws a line to a point. The first one of a path only starts it.
+- `.quad_to(control: Point, to: Point) -> &mut Self`
+- `.cubic_to(first: Point, second: Point, to: Point) -> &mut Self`
+- `.arc_to(center: Point, radius: f32, from: f32, sweep: f32) -> &mut Self`: Draws a line to the start of an arc, and then the arc, with the angles of `Path::arc`.
+- `.close() -> &mut Self`: Goes back to where the line started.
+- `.bounds() -> Rect`: The box around the path, without the width of a stroke.
+
+## images: Images in memory and their files, in `aratu::images`
+
+- `struct Image`: RGBA pixels with premultiplied alpha, in rows without padding.
+- `Image::new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self>`: Returns `None` when a side is zero or the length does not match the size.
+- `.width() -> u32`
+- `.height() -> u32`
+- `.pixels() -> Cow<'_, [u8]>`: Returns the pixels, copied if they are shared with the system.
+- `.rows(region: TexelRegion) -> Option<impl Iterator<Item = &[u8]>>`: Iterates over the rows of a region, unless the pixels are shared with the system.
+- `.write<'a>(region: TexelRegion, rows: impl IntoIterator<Item = &'a [u8]>) -> bool`: Replaces the rows of a region, but not in the copies of this image. Returns whether it could: not if the region goes past the image, or the system that shares it cannot.
+- `enum Format { Png, Jpeg(u8), Heic(u8) }`: How an image is written. The quality of a format that loses some of it goes from 0 to 100.
+- `decode(file: &[u8], size: Size) -> Result<Image, Error>`: Decodes a file, upright and in sRGB, in as many pixels as it has or fewer.
+- `encode(image: &Image, format: Format) -> Result<Vec<u8>, Error>`: Encodes an image. `Error::Unwritable` if the system does not write that format.
+- `blank(size: [u32; 2], color: Rgba) -> Image`: Makes an image of one color. No side is shorter than a pixel.
+- `draw(size: [f32; 2], scale: f32, draw: impl FnOnce(&mut Canvas)) -> Image`: Draws an image as a `canvas` does an element of this size, with `scale` pixels in each point.
+- `crop(image: &Image, [x, y, width, height]: [u32; 4]) -> Option<Image>`: Returns the part of an image in an area of its pixels, `[x, y, width, height]`; `None` if the area has none of them.
+- `draw_over(image: &Image, other: &Image, at: [i32; 2], size: [u32; 2]) -> Image`: Returns an image with another over it, as large as asked, at a place that may be past its sides.
+- `mirror(image: &Image) -> Image`: Returns an image with its left side on the right.
+- `resize(image: &Image, size: [u32; 2]) -> Image`: Returns an image as a whole in another size, which need not have its shape. No side is made shorter than a pixel.
+- `size_of(bytes: &[u8]) -> Option<[f32; 2]>`: Returns the size that an image is seen in, in pixels, or in points if it is an SVG. The first bytes of a file are enough: `None` until they are here, or if they are of no format that is known.
+- `turn(image: &Image, degrees: f32) -> Image`: Returns an image turned to the right. By other than quarters it takes the box around it, whose corners are clear.
+- `enum Error { Unknown, Png(png::DecodingError), Jpeg(String), Empty, Io(std::io::Error), Unwritable }`
+- `enum Size { Whole, Covering(u32, u32), Within(u32, u32) }`: The size to decode to, in pixels: the original, one that covers a box, or one that fits in it.
+- `.of(width: u32, height: u32) -> (u32, u32)`: Returns the decoded size of a `width` by `height` image; it keeps the aspect ratio and never upscales.
+
+## nodes: Elements that are changed by hand
+
+- `.node(node: Node)`: Adds a node as a child. If it is elsewhere, it moves. When this goes, as the row of a list does, the node leaves it and waits as it is, to be put again or removed.
+- `struct Node`: An element that is put, changed and taken out by hand, and is but a number after `remove`. How it looks and moves takes a value, or a signal or a closure that is followed until the next one.
+- `Node::new(element: impl Into<Element>)`: Makes an element, which waits until it is put in another. Its children may be described in it or put later.
+- `Node::build(describe: impl FnOnce() -> Element)`: Makes an element whose description creates signals or effects. They end with it.
+- `.append(child: Self)`: Puts an element as the last one in this. If it is elsewhere, it moves.
+- `.insert_before(child: Self, next: Self)`: Puts an element in this, right before another that is in it.
+- `.remove()`: Takes the element out for good, with all that is in it.
+- `.describe(element: impl Into<Element>)`: Describes the element again. It keeps its place, its children, its focus and how far it scrolled, and all the rest becomes what `element` says. The rows that a list has stay.
+- `.is_alive() -> bool`
+- `.set_text(text: impl Into<String>)`
+- `.set_color(color: ~Rgba)`
+- `.set_tint(color: impl Into<Option<Rgba>>)`: Paints an image in one color, or in its own again. In a field, it is the color of the caret.
+- `.set_background(color: ~Rgba)`: Sets the background, also of an element that had none, or a gradient. A transparent one is as good as none.
+- `.set_border(width: ~f32, color: ~Rgba)`
+- `.set_radius(radius: ~f32)`
+- `.set_corner_radius(corners: Corners, radius: f32)`: Gives some corners another radius than the others have.
+- `.set_layout(change: impl FnOnce(Element) -> Element)`: Changes the layout: `change` gets an element with the current one, and may return it with other properties, or another element whose layout takes its place.
+- `.set_mask(mask: impl Into<Option<Self>>)`: Shows the element only as much as another is opaque over it, as `mask` does. The one that did so before waits as it is, to be put again or removed.
+- `.set_offset(by: ~[f32; 2])`: Moves the element by points, without affecting layout. One that first moves, fades or turns once it is there is painted over the elements after it from then on.
+- `.set_opacity(opacity: ~f32)`: Sets the opacity of the element and of what is in it, from 0 to 1.
+- `.set_scale(by: ~f32)`: Scales the element and what is in it about its center.
+- `.set_scale_axes(by: ~[f32; 2])`: Like `set_scale`, by one factor across and another down.
+- `.set_rotation(radians: ~f32)`: Rotates the element and what is in it clockwise about its center.
+- `.frame() -> Option<Rect>`: Returns where the element is in the window, in points. What changed is laid out first, so it is right before anything is drawn.
+- `.scrolls() -> [bool; 2]`: Returns whether the content has somewhere to go now, across and down. One that was asked to scroll and fits has not.
+- `.nth(place: usize)`: Returns an element inside of a copy of a template, by its place in the order they are described: the copy is at 0, its first child at 1. Their numbers follow each other too.
+- `struct Template`: An element with all that is in it, described once and made many times. A copy costs a part of what describing it again does.
+- `Template::new(element: impl Into<Element>)`: Takes the element as it is described. It panics when something in it cannot be copied: what reads signals, hears gestures or makes its own content. Describe that in the copies.
+- `.copy() -> Node`: Makes a copy, which waits until it is put in another element, as a new node does.
+- `.count() -> usize`: Returns how many elements are in a copy, itself included.
+- `element_ref() -> ElementRef`: Creates a handle for `Element::reference`.
+- `struct ElementRef`: A handle to an element, to ask where it is.
+- `.frame() -> Option<Rect>`: Returns where the element is in the window, in points, while it is mounted.
+- `.node() -> Option<Node>`: Returns the element as a node, to put others in it by hand, while it is mounted.
+- `struct Rect { x: f32, y: f32, w: f32, h: f32 }`: A position and a size in logical pixels, relative to the layer.
+- `Rect::new(x: f32, y: f32, w: f32, h: f32)`
+- `.contains(x: f32, y: f32) -> bool`
+- `.at(x: f32, y: f32)`
+- `.union(other: Self)`: Returns the smallest rectangle with both.
+- `.intersection(other: Self) -> Option<Self>`: Returns the part in both; `None` when they share no area.
+
+## arrange: Layouts by rules of your own, in `aratu::arrange`
+
+- `enum Axis { Horizontal, Vertical }`
+- `Axis::dominant(x: f32, y: f32)`: Returns the axis a movement goes along the most; vertical on a tie.
+- `.other()`
+- `.component(x: f32, y: f32) -> f32`: Returns the component of `(x, y)` along the axis.
+- `struct Child`: A child of an element, for the rules that lay it out.
+- `struct Children`: The children of an element, without the hidden ones.
+- `.first() -> Option<Child>`
+- `.after(child: Child) -> Option<Child>`: Returns the child that comes after another.
+- `.all() -> Vec<Child>`: Returns all of them, for rules that do not go from one to the next.
+- `.is_empty() -> bool`
+- `.scale() -> f32`: Returns how many pixels there are in a point.
+- `.own_style() -> StyleRef<'a>`
+- `.resolve_padding(child: Child, width: f32)`: Makes points of the paddings that a child says as fractions of this width: nothing if it is NaN, for one that is not known. The child has them from then on, also to be measured and placed.
+- `.resolve_gaps(inside: [f32; 2])`: Makes points of the gaps that the element says as fractions of the width and the height in it.
+- `.has_content(child: Child) -> bool`: Whether a child has content of its own, as a text, and no children.
+- `.styles_inside(child: Child) -> impl Iterator<Item = StyleRef<'a>>`: Returns the styles of what is in a child.
+- `.size(child: Child, room: Room) -> Size`: Returns the size of a child in some room, from edge to edge. What the room leaves open is as the child says: its own size, its limits and its ratio. Its margins are no part of it.
+- `.size_in(child: Child, room: Room, whole: [f32; 2]) -> Size`: Returns the size of a child as `size` does, with its fractions of a size, which is NaN where it is not known.
+- `.content_size(child: Child, room: Room) -> Size`: Returns the size of a child for what is in it, whatever it says of its own. For rules that read that from its style.
+- `.measure(child: Child, room: Room) -> Size`: Returns the size of what a child with content of its own has in it, padding excluded, in the room that is left for that.
+- `.content_width(child: Child, room: Room) -> f32`: Returns how wide a child is, as `content_size` does, for rules that do not need its height.
+- `.lay_out(child: Child, room: Room) -> Size`: Returns the size of a child as `content_size` does, for a child that is likely to be placed in that room: what is in it is laid out at once.
+- `.baseline(child: Child, room: Room, size: Size) -> Option<f32>`: Returns how far the first line of text of a child is from its top, if it has one.
+- `.note(child: Child) -> [f32; 4]`: Returns what the rules noted on a child.
+- `.set_note(child: Child, note: [f32; 4])`: Keeps something for each child from `size` to `place`.
+- `.place(child: Child, frame: [f32; 4])`: Gives a child its place in the element and its size: left, top, width and height.
+- `.place_in(child: Child, room: Room, [x, y, width, height]: [f32; 4])`: Gives a child its place, laid out in a room where not all of its size is given. Fractions of a side are of nothing then, and what grows along it does not.
+- `.leave_out(child: Child)`: Has a child take no room, and show nothing, for one that does not fit.
+- `enum Extent { Exact(f32), AtMost(f32), Least, Free }`: How much room there is along an axis, in points.
+- `struct Inside { has_fractions: bool, has_flexible: [bool; 2], has_width_by_height: bool }`: What there is in an element, however deep. It may go on saying so after that is gone.
+- `struct Room`: The room for an element, from edge to edge.
+- `Room::{FREE}`
+- `Room::new(width: Extent, height: Extent)`
+- `Room::of_width(width: f32)`: Returns the room for an element with a width, which is as tall as its content.
+- `.width() -> Extent`
+- `.height() -> Extent`
+- `.signed() -> [f32; 2]`: Returns the width and the height, below zero where that is the most and not what is given.
+- `Room::of_signed([width, height]: [f32; 2])`: Makes a room of what `signed` returns.
+- `struct Size { width: f32, height: f32 }`: A width and a height, in points.
+- `Size::new(width: f32, height: f32)`
+
+## start: Starting the app
+
+- `struct Config { title: String, size: (f32, f32), resizable: bool, background: Rgba, dark_background: Option<Rgba>, largest_text: f32, font: Option<&'static FontFamily>, max_frames: Option<u64>, on_first_frame: Option<fn()>, backend: Backend }`
+- `.background_in(appearance: Appearance) -> Rgba`: Returns the background color for an appearance.
+- `enum Error { EventLoop(winit::error::EventLoopError), Window(winit::error::OsError), Wgpu(aratu_wgpu::Error), WgpuUnavailable, Vulkan(aratu_vulkan::Error), Surfaces(std::io::Error), VulkanUnavailable, Metal(aratu_metal::Error), MetalUnavailable, NoActivity, Painter }`
+- `enum Backend { Auto, Wgpu, Metal, Surface, Vulkan, Layers, Adaptive }`: The backend that draws the window. `Auto` is `Adaptive` on Apple systems and Android, and `Wgpu` elsewhere.
+- `struct Report { frames: usize, wall: Duration, first_work: Duration, first_bytes: u64, work: Percentiles, interval: Percentiles, late_frames: usize, update: Percentiles, upload: Percentiles, mean_update: Duration, mean_upload: Duration, mean_encode: Duration, mean_present: Duration, mean_bytes: f64, max_bytes: u64, draw_calls: u32 }`: A summary of a run: the first frame, and the frames after it.
+- `Report::new(samples: &[FrameSample])`
+- `.fps() -> f64`
+- `.to_json() -> String`: Returns the report as a line of JSON.
+- `struct FrameSample { at: Instant, acquire: Duration, update: Duration, upload: Duration, encode: Duration, present: Duration, bytes_uploaded: u64, buffer_writes: u32, draw_calls: u32 }`: The timings of a frame and what it sent to the GPU.
+- `.work() -> Duration`: Returns the CPU time of the frame, without the wait for vsync.
+- `struct Tick { frame: u64, time: Duration, delta: Duration, previous: Option<FrameSample> }`
+
+## components: Ready-made controls, with one theme, in `aratu::components`, with the feature `components`
+
+- `button(label: ~String) -> Button`
+- `icon_button(image: Icon, label: impl Into<String>, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies.
+- `struct Button`: A button that is being described. It becomes an element when it is given to a parent.
+- `.on_tap(handler: impl FnMut())`
+- `.kind(kind: ButtonKind)`
+- `.small()`
+- `.icon(icon: Icon)`: Shows an icon before the label.
+- `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
+- `.busy(busy: ~bool)`: Shows a spinner instead of the label while `busy` is true, and ignores taps.
+- `enum ButtonKind { Primary, Secondary, Plain, Danger }`: What a button is for, which gives it its colors.
+- `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
+- `struct Calendar`: A calendar that is being described. It becomes an element when it is given to a parent.
+- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
+- `checkbox(label: impl Into<String>, is_checked: Signal<bool>) -> Checkbox`: A checkbox, with a label that can be tapped too.
+- `radio_group<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among several, one below the other. `selected` is the index of the label.
+- `segmented<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among a few, side by side. `selected` is the index of the label.
+- `struct Checkbox`: A checkbox that is being described. It becomes an element when it is given to a parent.
+- `struct Date`: A day of the Gregorian calendar. Later days are greater.
+- `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
+- `Date::today()`: Returns the day on the clock of the user.
+- `.year() -> i32`
+- `.month() -> u8`: Returns the month, from 1 to 12.
+- `.day() -> u8`: Returns the day of the month, from 1.
+- `.days_since_epoch() -> i32`: Returns the days since 1970-01-01.
+- `Date::from_days_since_epoch(days: i32)`
+- `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
+- `.add_days(days: i32)`
+- `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
+- `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere in the tree, where it takes no space.
+- `struct Dialog`: A dialog that is being described. It becomes an element when it is given to a parent.
+- `.message(message: impl Into<String>)`
+- `.action(label: impl Into<String>, kind: ButtonKind, on_tap: impl FnMut())`: Adds a button. The last one is the one that is expected to be tapped.
+- `text_field(value: Signal<String>) -> TextField`: A field for one line of text.
+- `struct TextField`: A field that is being described. It becomes an element when it is given to a parent.
+- `.label(label: impl Into<String>)`: Shows a label over the field.
+- `.placeholder(placeholder: impl Into<String>)`
+- `.keyboard(keyboard: Keyboard)`
+- `.secure()`: Hides what is typed, for passwords.
+- `.on_submit(handler: impl FnMut(&str))`
+- `.error(error: ~Option<String>)`: Shows what is wrong with the value, while `error` has something.
+- `card() -> Element`: A box for things that belong together.
+- `list_row(title: ~String) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
+- `separator() -> Element`: A thin line between two elements.
+- `struct ListRow`: A row that is being described. It becomes an element when it is given to a parent.
+- `.subtitle(subtitle: ~String)`
+- `.icon(image: Icon)`
+- `.leading(element: impl Into<Element>)`: Puts an element before the title.
+- `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
+- `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
+- `.chevron()`: Shows that a tap opens another screen.
+- `.on_tap(handler: impl FnMut())`
+- `menu(is_open: Signal<bool>, anchor: ElementRef) -> Menu`: A menu over the app while `is_open` is true, next to the element that `anchor` refers to. Any of its items closes it.
+- `struct Menu`: A menu that is being described. It becomes an element when it is given to a parent.
+- `.item(label: impl Into<String>, on_tap: impl FnMut())`
+- `.item_with_icon(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`
+- `.danger_item(label: impl Into<String>, on_tap: impl FnMut())`: Adds an item that deletes something, in the color for that.
+- `nav_bar(title: ~String) -> NavBar`: The bar at the top of a screen, under the status bar.
+- `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state.
+- `struct NavBar`: A bar that is being described. It becomes an element when it is given to a parent.
+- `.on_back(handler: impl FnMut())`: Shows a button to go back.
+- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
+- `struct TabView`: Tabs that are being described. They become an element when they are given to a parent.
+- `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
+- `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
+- `spinner() -> Element`: An arc that turns while something of unknown length goes on.
+- `refreshable(content: Element, is_loading: Signal<bool>, on_refresh: impl Fn()) -> Refreshable`: A scroll element or a list that is loaded again when it is pulled down far enough and let go. That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
+- `struct Refreshable`: Content to pull that is being described. It becomes an element when it is given to a parent.
+- `.color(color: ~Rgba)`: Gives what turns another color than the accent of the theme.
+- `.top(top: ~f32)`: Shows it this far below the top, for content that goes under a header.
+- `struct SheetLook { scrim: Rgba, shadow: Option<Shadow>, radius: f32, bottom_radius: f32, margin: f32, top_margin: f32, has_handle: bool, recedes: bool }`: How a sheet looks, apart from what it is made of.
+- `SheetLook::{FLOATING}`
+- `sheet(is_open: Signal<bool>, content: impl Fn() -> Element) -> Sheet`: Content in a sheet over the app, while `is_open` is true. A drag, a tap outside and going back close it. It can be anywhere in the tree, where it takes no space.
+- `struct Sheet`: A sheet that is being described. It becomes an element when it is given to a parent.
+- `.not_dismissible()`: Leaves closing the sheet to its content.
+- `.edge_to_edge()`: Leaves the edges of the sheet to its content, for a list that goes on under them. What covers them is in `safe_area`.
+- `.at_stop(stop: Signal<usize>)`: Ties the stop where the sheet rests, counted from 0, to a signal.
+- `.look(look: SheetLook)`
+- `.background(color: ~Rgba)`: Sets its color, which is that of the surfaces of the theme if this is not called.
+- `.material(material: ~Material)`: Shows a material of the system behind it. Its color comes over that at its whole height, and is what shows where the system has no material.
+- `slider(value: Signal<f32>) -> Slider`: A slider for a value from 0 to 1, or in another `range`.
+- `struct Slider`: A slider that is being described. It becomes an element when it is given to a parent.
+- `.range(range: RangeInclusive<f32>)`
+- `.step(step: f32)`: Rounds the value to multiples of `step` from the start of the range.
+- `.label(label: impl Into<String>)`: Names the value for assistive technologies.
+- `.on_release(handler: impl FnMut(f32))`: Called with the value when the user lets it go.
+- `swipe_action(name: ~String, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
+- `swipeable(content: impl Into<Element>) -> Swipeable`: Content that a drag to a side moves away from the actions there. A drag over most of its width does the first action of the side.
+- `struct SwipeAction`: An action that is being described, for a side of a `swipeable`.
+- `.icon(icon: Icon)`: Shows an icon above the name.
+- `.color(color: ~Rgba)`: Fills the action with a color instead of the accent of the theme.
+- `.destructive()`: For an action that takes the row away. A long swipe slides the row out with it.
+- `struct Swipeable`: A row with actions that is being described. It becomes an element when it is given to a parent.
+- `.leading(action: SwipeAction)`: Adds an action at the start of the row, for a swipe to the right. The first is at the edge.
+- `.trailing(action: SwipeAction)`: Adds an action at the end of the row, for a swipe to the left. The first is at the edge.
+- `.only_taps()`: Leaves every action to a tap, also after a long drag.
+- `.item<K: PartialEq>(item: impl Fn() -> K)`: Tells which item the row shows. It closes at once when a list uses it for another one.
+- `switch(is_on: Signal<bool>) -> Switch`: A switch for a setting that changes at once.
+- `struct Switch`: A switch that is being described. It becomes an element when it is given to a parent.
+- `.label(label: impl Into<String>)`: Names the setting for assistive technologies.
+- `.on_change(handler: impl FnMut(bool))`: Called after the user changes the switch.
+- `body(content: ~String) -> Element`
+- `caption(content: ~String) -> Element`: A small text that explains another element.
+- `heading(content: ~String) -> Element`: The name of a part of a screen.
+- `title(content: ~String) -> Element`: The name of a screen.
+- `set_theme(theme: Theme)`: Changes the theme of every component, also of the mounted ones.
+- `theme() -> Theme`: Returns the current theme. Reactive.
+- `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
+- `struct Theme { light: Colors, dark: Colors, radius: f32 }`
+- `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
+- `struct Time`: A time of the day, from 00:00 to 23:59.
+- `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.
+- `.hour() -> u8`
+- `.minute() -> u8`
+- `toast(message: Signal<Option<String>>) -> Element`: Shows a message for three seconds each time `message` is set, and then clears it. One in the app is enough, and it can be anywhere in the tree.
+- `wheel(selected: Signal<usize>, count: usize, text_of: impl Fn(usize) -> String) -> Wheel`: One value among `count`, in a wheel that turns with the finger. `selected` is its index.
+- `struct Wheel`: A wheel that is being described. It becomes an element when it is given to a parent.
+- `.label(label: impl Into<String>)`: Names the value for assistive technologies.
+- `theme::colors() -> Colors`: Returns the colors of the theme for the current appearance. Reactive.
+- `theme::background() -> Rgba`
+- `theme::surface() -> Rgba`
+- `theme::field() -> Rgba`
+- `theme::border() -> Rgba`
+- `theme::text() -> Rgba`
+- `theme::muted_text() -> Rgba`
+- `theme::accent() -> Rgba`
+- `theme::on_accent() -> Rgba`
+- `theme::danger() -> Rgba`
+
+## system: Values on the disk, secrets, links, sharing, photos and the clipboard, in `aratu::system`, with the feature `system`
+
+- `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
+- `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
+- `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
+- `share(text: &str)`: Lets the user send a text or a link to another app.
+- `share_file(path: impl AsRef<Path>)`: Lets the user send a file to another app. Android only shares those in the directories of the app.
+- `copy(text: &str)`: Puts a text on the clipboard.
+- `async paste() -> Option<String>`: Returns the text on the clipboard, if there is one and the user allows it.
+- `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
+- `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
+- `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
+- `answer_requests_with(answer: Permission)`: Sets the answer to every permission request of this thread in a headless app, for tests. It starts as `Denied`.
+- `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+- `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is kept on the disk, for settings and other small values. The same key gives the same signal everywhere. A value that cannot be read as `T` anymore starts as `initial`.
+- `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+
+## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
+
+- `struct Database`: A SQLite database. The clones are of the same one, and it closes with the last of them.
+- `Database::open(name: &str, migrations: &'static [&'static str])`: Opens the database with this file name in the data directory of the app, or creates it. Each migration runs once, in order: a new version of the app adds more at the end.
+- `.execute(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Changes>`: Runs a statement that returns no rows. It runs even if the result is not awaited.
+- `.query<T: DeserializeOwned + Send>(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Vec<T>>`: Returns the rows of a query. A struct takes the columns by name and a tuple by position, and a list or a struct inside of them is read from JSON.
+- `.transaction<T: Send>(statements: impl FnOnce(&mut Transaction<'_>) -> Result<T, Error> + Send) -> Pending<T>`: Runs several statements on the thread of the database. An error undoes all of them.
+- `.live<T: DeserializeOwned + Send, Kind>(sql: &str, params: impl LiveParams) -> Signal<Vec<T>>`: Returns the rows of a query as a signal that follows the changes made through this database, until its scope ends. The parameters can be a closure that reads signals.
+- `struct Pending`: The result of a statement, for who awaits it.
+- `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
+- `struct Changes { rows: usize, last_inserted_id: i64 }`: What a statement changed.
+- `struct Transaction`: Statements that all happen, or none of them.
+- `.execute(sql: &str, params: impl Into<Params>) -> Result<Changes, Error>`: Runs a statement that returns no rows.
+- `.query<T: DeserializeOwned>(sql: &str, params: impl Into<Params>) -> Result<Vec<T>, Error>`: Returns the rows of a query.
+- `struct Params`: The values for `?1`, `?2` and so on: a tuple, an array, a `Vec`, or `()` for none.
+- `enum Value { Null, Integer(i64), Real(f64), Text(String), Blob(Vec<u8>) }`: A value in the database.
+
+## notifications: Notifications that the app shows, in `aratu::notifications`, with the feature `notifications`
+
+- `struct Notification`: A notification that is being described. Nothing happens until one of the `show` methods.
+- `Notification::new(title: impl Into<String>)`
+- `.body(body: impl Into<String>)`
+- `.link(link: impl Into<String>)`: Opens the app with this link when the notification is tapped. `on_link` gets it.
+- `.show()`: Shows the notification now, also when the app is open.
+- `.show_after(delay: Duration)`: Shows the notification after a delay, even if the app is closed by then. Android can take some minutes more.
+- `permission() -> Permission`: Returns whether the user lets the app show notifications. Reactive: it follows the settings.
+- `async request_permission() -> Permission`: Asks the user to allow notifications, if that is undecided.
+- `cancel(id: &str)`: Removes a notification, shown or waiting for its time.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+
+## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
+
+- `enum Error { Closed, Failed }`: Why there is no photo.
+- `enum Facing { Back, Front }`
+- `permission() -> Permission`: Returns whether the user lets the app use the camera. Reactive: it follows the settings.
+- `async request_permission() -> Permission`: Asks the user to allow the camera, if that is undecided.
+- `async open_camera() -> Option<PathBuf>`: Opens the camera of the system, and returns the photo that the user takes, in the cache directory. Desktops have none.
+- `struct Camera`: A camera with a live preview, which is open while its element is on the screen. It needs the permission, and lives as long as the scope that created it.
+- `Camera::new(facing: Facing)`
+- `.element() -> Element`: Returns the element with the preview, which covers it. Mount only one at a time.
+- `async .take_photo() -> Result<PathBuf, Error>`: Takes a photo of what the preview shows, and writes it in the cache directory.
+- `.facing() -> Facing`
+- `.set_facing(facing: Facing)`
+- `.is_torch_on() -> bool`
+- `.set_torch(is_on: bool)`: Lights the flash all the time, on cameras that have one.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+
+## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
+
+- `sign_in_with(responder: impl Fn(&str) -> Option<String>)`: Signs in the user of a headless app, for tests: gets the page, and returns the link it ends with. Without it nobody signs in.
+- `async sign_in(url: &str, scheme: &str) -> Option<String>`: Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user leaves. For Android's older browsers, list `scheme` in the links of the app.
+
+## web: Web pages as elements, in `aratu::web`, with the feature `web`
+
+- `enum Error { NotShown, Script(String) }`: Why a script returned no result.
+- `struct LoadError { url: String, message: String, code: i32 }`: Why a page did not load, as the system says it. Each system has numbers of its own.
+- `struct Page`: A web page. It lives as long as the scope that created it, and its getters are reactive.
+- `Page::new()`: Creates an empty page.
+- `Page::from_url(url: impl Into<String>)`: Creates a page and loads a URL. iOS and Android only allow `https` by default.
+- `.element() -> Element`: Returns the element that shows the page. Set its size, and mount only one at a time.
+- `.load(url: impl Into<String>)`
+- `.load_html(html: impl Into<String>)`
+- `.go_back()`
+- `.go_forward()`
+- `.reload()`
+- `.stop()`
+- `.evaluate(script: impl AsRef<str>) -> impl Future<Output = Result<String, Error>>`: Runs JavaScript in the page and returns the value of its last expression as JSON. It waits until the page is on the screen.
+- `.url() -> String`
+- `.title() -> String`
+- `.progress() -> f32`: Returns the loaded part of the page, from 0 to 1.
+- `.is_loading() -> bool`
+- `.can_go_back() -> bool`
+- `.can_go_forward() -> bool`
+- `.scroll_offset() -> [f32; 2]`: Returns how far the page is scrolled, across and down. It is followed from the first call on.
+- `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.

@@ -50,6 +50,9 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
   inspector that tells the line of code of each element,
   `aratu build` for devices and for the stores, and `aratu symbolicate` for the reports of crashes.
+- **For apps written with AI.** A new project tells an agent how to work on it, `aratu docs` prints
+  the guide, an example and every public function, and a test uses the app and takes its picture
+  without a window.
 
 ## Example
 

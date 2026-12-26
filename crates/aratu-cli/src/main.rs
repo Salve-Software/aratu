@@ -8,6 +8,7 @@ mod cargo;
 mod command;
 mod desktop;
 mod device;
+mod docs;
 mod doctor;
 mod icon;
 mod new;
@@ -80,6 +81,11 @@ enum Command {
         )]
         symbols: Vec<PathBuf>,
     },
+    #[command(about = "Prints the documentation: the guide, an example and the public API")]
+    Docs {
+        #[arg(help = "A topic, or a word to look for [default: the list of the topics]")]
+        words: Vec<String>,
+    },
     #[command(about = "Lists the devices, simulators and emulators")]
     Devices,
     #[command(about = "Checks the tools that each platform needs")]
@@ -138,6 +144,7 @@ fn execute(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Symbolicate { report, symbols } => symbols::symbolicate(&report, &symbols),
+        Command::Docs { words } => docs::print(&words),
         Command::Devices => {
             for device in device::all() {
                 println!("{device:#}");
