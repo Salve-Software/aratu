@@ -60,9 +60,9 @@ static HidEvent hidEvent(UITouchPhase phase) {
     return hand;
 }
 
-static void sendTouch(UITouch *touch, CGPoint point, UITouchPhase phase) {
+static void sendTouchOf(UITouch *touch, CGPoint point, UITouchPhase phase, NSTimeInterval time) {
     [touch _setLocationInWindow:point resetPrevious:phase == UITouchPhaseBegan];
-    touch.timestamp = NSProcessInfo.processInfo.systemUptime;
+    touch.timestamp = time;
     touch.phase = phase;
     HidEvent hid = hidEvent(phase);
     [touch _setHidEvent:hid];
@@ -74,12 +74,21 @@ static void sendTouch(UITouch *touch, CGPoint point, UITouchPhase phase) {
     CFRelease(hid);
 }
 
-static UITouch *touchDown(UIWindow *window, CGPoint point) {
+static void sendTouch(UITouch *touch, CGPoint point, UITouchPhase phase) {
+    sendTouchOf(touch, point, phase, NSProcessInfo.processInfo.systemUptime);
+}
+
+static UITouch *newTouch(UIWindow *window, CGPoint point) {
     UITouch *touch = [UITouch new];
     touch.window = window;
     touch.view = [window hitTest:point withEvent:nil];
     touch.tapCount = 1;
     [touch _setIsFirstTouchForView:YES];
+    return touch;
+}
+
+static UITouch *touchDown(UIWindow *window, CGPoint point) {
+    UITouch *touch = newTouch(window, point);
     sendTouch(touch, point, UITouchPhaseBegan);
     return touch;
 }
@@ -94,6 +103,28 @@ __attribute__((unused)) static void tap(UIWindow *window, CGPoint point) {
     dispatch_sync(dispatch_get_main_queue(), ^{
         sendTouch(touch, point, UITouchPhaseEnded);
     });
+}
+
+// The first tap may keep the main thread busy: the second gets there late, but says when it was.
+__attribute__((unused)) static void tapTwice(UIWindow *window, CGPoint point) {
+    enum { SHORT_TOUCH = 70, PAUSE = 100, ENDS = 4 };
+    int times[ENDS] = {0, SHORT_TOUCH, SHORT_TOUCH + PAUSE, 2 * SHORT_TOUCH + PAUSE};
+    NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
+    dispatch_time_t first = dispatch_time(DISPATCH_TIME_NOW, 0);
+    dispatch_group_t all = dispatch_group_create();
+    __block UITouch *touch;
+    for (int end = 0; end < ENDS; end++) {
+        BOOL isDown = end % 2 == 0;
+        NSTimeInterval time = start + times[end] / 1000.0;
+        dispatch_time_t due = dispatch_time(first, times[end] * (int64_t)NSEC_PER_MSEC);
+        dispatch_group_enter(all);
+        dispatch_after(due, dispatch_get_main_queue(), ^{
+            touch = isDown ? newTouch(window, point) : touch;
+            sendTouchOf(touch, point, isDown ? UITouchPhaseBegan : UITouchPhaseEnded, time);
+            dispatch_group_leave(all);
+        });
+    }
+    dispatch_group_wait(all, DISPATCH_TIME_FOREVER);
 }
 
 // Moves a finger at an even speed, a step on each frame, and lifts it after resting some frames.
