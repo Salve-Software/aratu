@@ -13,6 +13,7 @@ macOS, iOS and Android.
 | `cargo fmt --check`       | anything that rustfmt would change; there is no `rustfmt.toml`      |
 | `scripts/check_source.py` | what breaks `structure.md` and `comments.md` and clippy cannot see  |
 | `cargo clippy`            | the lints below, for each platform, as most `unsafe` code is in one |
+| `scripts/check_java.sh`   | Java with a warning, or with a method of the JDK that Android lacks |
 | `cargo test`              | see `tests.md`                                                      |
 
 ## Lints

@@ -25,6 +25,11 @@ for target in aarch64-apple-ios-sim aarch64-linux-android; do
         echo "skipped $target, which is not installed"
     fi
 done
+if [ -d "$sdk/platforms" ]; then
+    sh scripts/check_java.sh
+else
+    echo "skipped Java, as there is no Android SDK"
+fi
 
 if [ "${1:-}" != "--lint" ]; then
     cargo test --workspace
