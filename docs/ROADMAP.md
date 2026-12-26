@@ -103,6 +103,7 @@ The goals beyond the phases:
 - [x] A layout engine in columns, which goes up from a change only while the answers change
   (`aratu-layout`, ADR-0054)
 - [x] Alignment, shares, and sizes with limits or as a part of the parent's (ADR-0054)
+- [x] Paddings and gaps as a part of the room around them (ADR-0115)
 - [x] Shadows, gradients, corners apart and borders on some sides (ADR-0053)
 - [x] A radius for each corner (ADR-0101)
 - [x] Gradients of any number of colors, that start and end inside of a box (ADR-0102)
@@ -258,7 +259,6 @@ The goals beyond the phases:
 - [x] Android's `onTrimMemory` (ADR-0047)
 - [x] The backend's textures given back out of sight (ADR-0047)
 - [x] Requests over HTTP by the system, and images from addresses (ADR-0065)
-- [x] HTTP/2 and 3 on Android 14, by the engine of the system (ADR-0114)
 - [ ] The same on Linux and Windows
 - [ ] Aratu inside of any activity or view controller, with an object of its own in the place of
   `NativeActivity`: an app chooses its superclass, and one that exists has a screen made in Aratu

@@ -63,8 +63,9 @@ There are no classes and no macros: a component of your own is a function that r
 
 Sizes are in points. An element takes its content's size, or a share of the free space with `flex`.
 `gap` keeps children apart from each other, `padding` from the edges, and `margin` a single element
-from what is around it. `safe_area` is what the notch, the bars and the keyboard cover, and it
-changes with them:
+from what is around it. With `length`, all of them can be a part of the room around, as in
+`.length(Side::PaddingLeft, Length::Fraction(0.05))`. `safe_area` is what the notch, the bars and
+the keyboard cover, and it changes with them:
 
 ```rust
 let items = scroll()
