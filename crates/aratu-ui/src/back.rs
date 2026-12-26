@@ -13,17 +13,19 @@ pub(crate) struct Visibility(pub(crate) Box<dyn Fn() -> bool>);
 
 pub(crate) struct WayBack(pub(crate) Box<dyn Fn() -> bool>);
 
-#[derive(Clone)]
 struct BackHandler {
     id: u64,
     visibility: Option<Rc<Visibility>>,
-    is_enabled: Rc<dyn Fn() -> bool>,
-    on_back: Rc<dyn Fn()>,
-    on_preview: Option<Rc<dyn Fn(BackPreview)>>,
+    is_enabled: Box<dyn Fn() -> bool>,
+    on_back: Box<dyn Fn()>,
+    on_preview: Option<Box<dyn Fn(BackPreview)>>,
 }
 
+// The number of the last one, and all of them in the order of their numbers.
+type Handlers = (u64, Vec<Rc<BackHandler>>);
+
 thread_local! {
-    static HANDLERS: RefCell<(u64, Vec<BackHandler>)> = const { RefCell::new((0, Vec::new())) };
+    static HANDLERS: RefCell<Handlers> = const { RefCell::new((0, Vec::new())) };
 }
 
 /// Calls `go` on back while this scope is mounted and visible and `open` is true. The last handler
@@ -32,7 +34,7 @@ pub fn on_back<Kind, R: Ignorable>(open: impl IntoProp<bool, Kind>, go: impl Fn(
     let go = move || {
         go();
     };
-    add_handler(open.into_reader().into(), Rc::new(go), None);
+    add_handler(open.into_reader(), Box::new(go), None);
 }
 
 /// Returns whether what is being described is on a screen that a `stack` has over another one, for a
@@ -47,27 +49,34 @@ pub(crate) fn on_back_previewed(
     go: impl Fn() + 'static,
     preview: impl Fn(BackPreview) + 'static,
 ) {
-    add_handler(Rc::new(open), Rc::new(go), Some(Rc::new(preview)));
+    add_handler(Box::new(open), Box::new(go), Some(Box::new(preview)));
 }
 
 fn add_handler(
-    open: Rc<dyn Fn() -> bool>,
-    go: Rc<dyn Fn()>,
-    preview: Option<Rc<dyn Fn(BackPreview)>>,
+    open: Box<dyn Fn() -> bool>,
+    go: Box<dyn Fn()>,
+    preview: Option<Box<dyn Fn(BackPreview)>>,
 ) {
     let id = HANDLERS.with_borrow_mut(|(next, ways)| {
         *next += 1;
-        ways.push(BackHandler {
+        ways.push(Rc::new(BackHandler {
             id: *next,
             visibility: context::<Visibility>(),
             is_enabled: open,
             on_back: go,
             on_preview: preview,
-        });
+        }));
         *next
     });
     rest::note_change();
-    on_cleanup(move || HANDLERS.with_borrow_mut(|(_, ways)| ways.retain(|way| way.id != id)));
+    on_cleanup(move || drop(take_handler(id)));
+}
+
+fn take_handler(id: u64) -> Option<Rc<BackHandler>> {
+    HANDLERS.with_borrow_mut(|(_, ways)| {
+        let at = ways.binary_search_by_key(&id, |way| way.id).ok()?;
+        Some(ways.remove(at))
+    })
 }
 
 pub(crate) fn reset() {
@@ -75,12 +84,21 @@ pub(crate) fn reset() {
     drop(gone);
 }
 
-fn active_handler() -> Option<BackHandler> {
-    let ways = HANDLERS.with_borrow(|(_, ways)| ways.clone());
-    let open = |way: &BackHandler| {
-        way.visibility.as_ref().is_none_or(|seen| (seen.0)()) && (way.is_enabled)()
+// Those of one screen follow each other, and the screen is asked once whether it is visible.
+fn active_handler() -> Option<Rc<BackHandler>> {
+    let mut asked: Option<(*const Visibility, bool)> = None;
+    let mut is_seen = |screen: &Rc<Visibility>| {
+        let known = asked.filter(|(other, _)| *other == Rc::as_ptr(screen));
+        let is_seen = known.map_or_else(|| (screen.0)(), |(_, is_seen)| is_seen);
+        asked = Some((Rc::as_ptr(screen), is_seen));
+        is_seen
     };
-    untrack(|| ways.into_iter().rev().find(open))
+    let mut is_open = |way: &Rc<BackHandler>| {
+        way.visibility.as_ref().is_none_or(&mut is_seen) && (way.is_enabled)()
+    };
+    let count = HANDLERS.with_borrow(|(_, ways)| ways.len());
+    let handler_at = |at| HANDLERS.with_borrow(|(_, ways)| ways.get(at).cloned());
+    untrack(|| (0..count).rev().filter_map(handler_at).find(&mut is_open))
 }
 
 pub(crate) fn can_go_back() -> bool {
@@ -88,7 +106,8 @@ pub(crate) fn can_go_back() -> bool {
 }
 
 pub(crate) fn preview(step: BackPreview) {
-    if let Some(preview) = active_handler().and_then(|way| way.on_preview) {
+    let way = active_handler();
+    if let Some(preview) = way.as_ref().and_then(|way| way.on_preview.as_ref()) {
         preview(step);
     }
 }

@@ -128,7 +128,7 @@ impl Scene {
 
     /// Removes a layer and its content.
     pub fn remove_layer(&mut self, id: LayerId) {
-        let Some(at) = self.order.iter().position(|listed| *listed == id) else {
+        let Some(at) = self.position_from_an_end(id) else {
             return;
         };
         self.order.remove(at);
@@ -137,6 +137,18 @@ impl Scene {
         self.masks.set(id, Masking::default());
         self.free.push(id.0);
         self.reordered = true;
+    }
+
+    // Layers that go together do so from the first or from the last.
+    fn position_from_an_end(&self, id: LayerId) -> Option<usize> {
+        let mut ends = self.order.iter().zip(self.order.iter().rev());
+        let at = ends.position(|(first, last)| *first == id || *last == id)?;
+        let is_from_first = self.order[at] == id;
+        Some(if is_from_first {
+            at
+        } else {
+            self.order.len() - 1 - at
+        })
     }
 
     /// Moves layers right over another, in the order that they have here.

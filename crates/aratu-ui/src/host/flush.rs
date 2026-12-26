@@ -45,6 +45,7 @@ impl Host {
 
     fn flush(&mut self, scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
         self.free_abandoned();
+        self.panes.drop_closed();
         if self.panes.all.is_empty() {
             self.pending.layout = false;
             return 0;

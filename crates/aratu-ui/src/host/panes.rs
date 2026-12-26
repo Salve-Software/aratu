@@ -67,6 +67,7 @@ pub(super) struct Pane {
     pub(super) detail: f32,
     pub(super) keyboard_dismiss: KeyboardDismiss,
     pub(super) stick: Option<StickyRange>,
+    is_closed: bool,
 }
 
 // Whether what comes next in a pane may go to its last layer, under the panes opened since.
@@ -202,6 +203,7 @@ impl Pane {
             detail: 1.0,
             keyboard_dismiss: KeyboardDismiss::Never,
             stick: None,
+            is_closed: false,
         }
     }
 }
@@ -232,7 +234,8 @@ impl PaneOfLayer {
 #[derive(Default)]
 pub(super) struct Panes {
     pub(super) all: Vec<Pane>,
-    pub(super) free: Vec<usize>,
+    free: Vec<usize>,
+    closed: Vec<usize>,
     pub(super) order: Vec<usize>,
     pub(super) scrollers: Vec<usize>,
     pub(super) measured: Vec<usize>,
@@ -245,6 +248,18 @@ pub(super) struct Panes {
 }
 
 impl Panes {
+    // The lists leave out at once all that closed since the last time. Until then each of those is in
+    // them, with nothing in it, and its slot is not taken again.
+    pub(super) fn drop_closed(&mut self) {
+        if self.closed.is_empty() {
+            return;
+        }
+        for listed in [&mut self.order, &mut self.scrollers, &mut self.measured] {
+            listed.retain(|pane| !self.all[*pane].is_closed);
+        }
+        self.free.append(&mut self.closed);
+    }
+
     // Layers are written from the corner of the element they move with, so that moving it writes
     // nothing again.
     pub(super) fn corner(&self, mut pane: usize) -> [f32; 2] {
@@ -531,13 +546,13 @@ impl Host {
         for layer in layers.iter().chain(stretched.into_iter().flatten()) {
             self.remove_layer(scene, layer);
         }
-        self.panes.order.retain(|listed| *listed != pane);
-        self.panes.scrollers.retain(|listed| *listed != pane);
         self.motions.glides.retain(|glide| glide.pane != pane);
-        self.panes.measured.retain(|listed| *listed != pane);
-        self.panes[pane] = Pane::new(None, 0);
+        self.panes[pane] = Pane {
+            is_closed: true,
+            ..Pane::new(None, 0)
+        };
         self.motions.forget(pane);
-        self.panes.free.push(pane);
+        self.panes.closed.push(pane);
         self.cancel_drags_in(pane);
     }
 }

@@ -35,11 +35,14 @@ impl WaitingPanes {
     }
 
     fn remove(&mut self, pane: usize, on: Option<LayerId>) {
-        if let Some(waiting) = self.0.get_mut(&on) {
-            waiting.retain(|other| *other != pane);
-            if waiting.is_empty() {
-                self.0.remove(&on);
-            }
+        let Some(waiting) = self.0.get_mut(&on) else {
+            return;
+        };
+        if let Some(at) = waiting.iter().rposition(|other| *other == pane) {
+            waiting.remove(at);
+        }
+        if waiting.is_empty() {
+            self.0.remove(&on);
         }
     }
 }
