@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -57,8 +57,6 @@ byte that says how.
   that hold the most out of sight, and the scene has all it takes to make that memory again.
 - **Letting go of the window's drawables too.** They are what the system shows of the app while it
   goes, and what it shows first when it comes back.
-- **The Java side for Android's state**, in `onSaveInstanceState`. The activity's saved state
-  already reaches the app's thread, with the main thread waiting for it.
 
 ## Consequences
 
@@ -69,11 +67,10 @@ showed both. On the iOS 27.0 simulator the scene came in as inactive and then ac
 sight and the restoration activity were not checked there, as the device tool could not reach the
 simulator.
 
-Android's `StateSaver::store` asks for bytes that live as long as the event, though it copies them;
-`aratu-android` hands them over under a `SAFETY` that cites the copy, in android-activity 0.6.2.
-Only texts are kept, and a key asked for twice keeps the last signal. Since version 1.1 Android's
-`onTrimMemory` is heard as well, from the level of running low on; sent by `am send-trim-memory`,
-the app let go of its spare images.
+Since version 1.3 Android's state goes to Java as an array, when the activity asks for it on the
+main thread, which waits for the app for 1 s at most (ADR-0117). Only texts are kept, and a key
+asked for twice keeps the last signal. Since version 1.1 Android's `onTrimMemory` is heard as well,
+from the level of running low on; sent by `am send-trim-memory`, the app let go of its spare images.
 
 Since version 1.2, a quad, a picture and a glyph drawn with Vulkan (validation layers on) and with
 Metal held 1,245,184 bytes of the GPU's memory on Vulkan, and none once let go; drawn again after
@@ -89,7 +86,8 @@ and not tried by hand.
 - [ADR-0011](adr-0011-a-uikit-host-of-our-own-on-ios.md),
   [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),
   [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
-  [ADR-0033](adr-0033-an-android-shell-of-our-own.md)
+  [ADR-0033](adr-0033-an-android-shell-of-our-own.md),
+  [ADR-0117](adr-0117-an-app-inside-of-any-activity.md)
 - `crates/aratu-ui/src/saved.rs`, `crates/aratu-shell/src/android.rs`,
   `crates/aratu-shell/src/ios.rs`, `crates/aratu-metal/src/uikit.rs`,
   `crates/aratu-vulkan/src/quads.rs`, `crates/aratu-metal/src/quads.rs`,

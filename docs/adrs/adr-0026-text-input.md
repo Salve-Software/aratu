@@ -96,7 +96,7 @@ code that tells and hears both is the same, on what `UITextInput` gives them.
 
 ### Android (version 1.2)
 
-The input method keeps the text itself there, in the editor of `AratuActivity` (ADR-0030). It sends
+The input method keeps the text itself there, in the `Editor` of `aratu-android` (ADR-0030). It sends
 the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the range
 being composed, and `Cx::set_text_input` gives the shell a `TextInput` with the caret and the same
 state whenever the field, its selection or the focus changes. In a field of one line, line breaks

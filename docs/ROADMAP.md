@@ -260,8 +260,10 @@ The goals beyond the phases:
 - [x] The backend's textures given back out of sight (ADR-0047)
 - [x] Requests over HTTP by the system, and images from addresses (ADR-0065)
 - [ ] The same on Linux and Windows
-- [ ] Aratu inside of any activity or view controller, with an object of its own in the place of
-  `NativeActivity`: an app chooses its superclass, and one that exists has a screen made in Aratu
+- [x] Aratu inside of any activity: an app chooses its superclass, and one that exists has a screen
+  made in Aratu, on a thread of its own or on the main one (ADR-0117)
+- [ ] The same inside of any view controller, on iOS
+- [ ] Several screens of Aratu at once on the main thread of Android, where there is room for one
 
 ## Phase 9 — Template OTA
 

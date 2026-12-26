@@ -162,5 +162,5 @@ of its row, on Android 17 and iOS 27.0.
   [ADR-0036](adr-0036-coasting-told-ahead.md)
 - `crates/aratu-ui/src/host/access.rs`, `crates/aratu-ui/src/host/focus_ring.rs`,
   `crates/aratu-metal/src/uikit/{access,scroller}.rs`, `crates/aratu-metal/src/appkit/access.rs`,
-  `crates/aratu-android/java/dev/aratu/AratuActivity.java`
+  `crates/aratu-android/java/dev/aratu/AccessView.java`
 - `crates/aratu-android/tests/apps`, `crates/aratu-metal/tests/accessibility`

@@ -24,7 +24,7 @@ of Java and resources and a file with elements for `<application>`, and `ios` th
 app wins.
 
 **Java calls closures of Rust.** `aratu_android::callback` returns a `java.util.function.Consumer`
-that owns one, and `AratuActivity` has `startForResult` and `requestPermissions` with a consumer for
+that owns one, and `AratuDelegate` has `startForResult` and `requestPermissions` with a consumer for
 the answer. A service needs no `native` method and no identifiers of its own.
 
 **An answer is a future.** The platform's side gets a `ReplySender`, usable from any thread, and the

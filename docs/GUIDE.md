@@ -299,6 +299,76 @@ names back in the report of a crash, and the bundle has them for the reports of 
 aratu symbolicate crash.txt --symbols shopping.symbols
 ```
 
+## 11. An activity of your own
+
+On Android an app runs in `dev.aratu.AratuActivity`, which `aratu build` puts in the manifest. A
+library of Java or Kotlin may need another one, such as those of AndroidX, and an app that exists
+has its own. Such an activity makes an `AratuDelegate`, and passes some calls on to it:
+
+```java
+public final class ShoppingActivity extends ComponentActivity {
+    private final AratuDelegate delegate = new AratuDelegate(this);
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(null);
+        delegate.onCreate(state);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        delegate.onNewIntent(intent);
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        delegate.onActivityResult(code, result, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        super.onRequestPermissionsResult(code, names, answers);
+        delegate.onRequestPermissionsResult(code, names, answers);
+    }
+
+    @Override
+    public Object getSystemService(String name) {
+        return delegate.getSystemService(name, super.getSystemService(name));
+    }
+}
+```
+
+The last one is for the menus of native views, such as a `Spinner`: without it they are cut where
+the view ends.
+
+The app draws in the whole window, so the activity sets no content, and its theme has no title. A
+view that it adds after `onCreate` is over the app and gets the touches on it, but is not drawn:
+what has to be seen goes in a window of its own, or in the app with `native`.
+
+The app is dark or light as the system is, or as it chooses, whatever the theme of the activity.
+`delegate.setOnAppearanceChanged` tells the activity which, so that its dialogs go along.
+
+The manifest names the library of the app, without its `lib` and `.so`. The build of the activity
+takes that library from `target/aarch64-linux-android/release`, where `aratu build android` leaves
+it, and the folder `java` of `aratu-android` and of the features in use.
+
+```xml
+<application>
+    <meta-data android:name="dev.aratu.library" android:value="shopping" />
+    <meta-data android:name="dev.aratu.main_thread" android:value="true" />
+```
+
+The second line is for code in Java that calls the app and waits for its answer. The app has a
+thread of its own without it, and is on the main thread with it, where a handler that takes long
+holds the views of the system too. `delegate.setRunsOnMainThread(true)` before `onCreate` does the
+same.
+
+The activity itself has `android:hardwareAccelerated="false"`. The app and its dialogs are drawn by
+the GPU all the same, and with it on every start prepares a renderer of views that nobody uses,
+which takes 4 MB.
+
 ## Where to look next
 
 | To                                                  | Use                                                  | Example        |

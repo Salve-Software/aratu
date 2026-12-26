@@ -8,6 +8,8 @@ published version, 0.1.0.
 - **The crate `aratu`**, with all of its features: every public item of its documentation, and the
   names of the features.
 - **`[package.metadata.aratu]`**, and the commands and options of the tool.
+- **`AratuDelegate`, `AratuActivity` and `AratuApplication`** of `dev.aratu`, in Java, and what they
+  read in the manifest.
 - **What an app has kept on a phone.** `saved`, `storage`, `secret` and a database are read by the
   next version of the framework as they were left.
 

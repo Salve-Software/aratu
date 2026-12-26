@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.6
+**Version:** 1.7
 
 ---
 
@@ -20,18 +20,18 @@ swapchain blocking.
 
 ## Decision
 
-`crates/aratu-shell/src/android.rs` polls the activity itself, through `android-activity`, which
-winit used underneath.
+`crates/aratu-shell/src/android.rs` has the loop. It polled the activity through `android-activity`,
+which winit used underneath, and since version 1.7 a looper of the system gives it turns (ADR-0117).
 
-- **The loop ends with the activity.** On `Destroy` it drops the renderer and returns from
-  `android_main`. The next activity in the process starts on a thread of its own, with an app of
-  its own: the UI host lives in thread locals.
+- **The loop ends with the activity**, and drops the renderer. The next activity in the process
+  starts on a thread of its own, with an app of its own: the UI host lives in thread locals.
 - **A frame per vsync.** `aratu_android::Choreographer` asks `AChoreographer` for one tick when a
   frame is wanted, and for none while nothing changes. The first frame of a window does not wait
   for a tick, nor does one the system asks for, as in a rotation.
-- **Input comes from the activity's queue**: one pointer, the wheel, and the keys of a hardware
+- **Input comes from the system as it is**: the fingers, the wheel, and the keys of a hardware
   keyboard through its character map, with dead keys. What the shell does not use goes back to the
-  system, such as the volume keys.
+  system, such as the volume keys. It came from the activity's queue until version 1.7, and comes
+  from a view since (ADR-0117).
 - **The input method, the edges and the way back** come from the Java side as before (ADR-0030).
 - **The window covers the display**, the camera cutout included; the safe area tells where the
   cutout is.
@@ -68,9 +68,9 @@ winit stays on the desktop and is no longer built for Android.
   area, the keyboard and the way back are already outside it: what was left of it here was the
   window handle and the translation of touches.
 - **`GameActivity`.** As in ADR-0030: an AAR and Gradle for what the glue already gives.
-- **Touches delivered by Java.** They would carry their history and let a view tree see them first,
-  which TalkBack needs, at the cost of a call through JNI per event. The input queue stays until
-  there is a reason to pay it.
+- **Touches delivered by Java.** They let a view tree see them first, at the cost of a call through
+  JNI per event. The input queue stayed until there was a reason to pay it, which came with version
+  1.7: a touch takes 0.1 ms to reach the app either way (ADR-0117).
 - **Mounting while the window is made, when Vulkan drew** (version 1.3). Mounting left the way to the
   first frame, and making the swapchain, 30 to 50 ms on the emulator, took its place: 30 cold starts
   of each in turns gave 226 ms with it and 218 without. Surfaces have no swapchain, and version 1.5
@@ -131,5 +131,6 @@ the navigation. In a part of the screen they were not tried.
 ## References
 
 - [ADR-0014](adr-0014-android-through-the-portable-path.md),
-  [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md)
+  [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
+  [ADR-0117](adr-0117-an-app-inside-of-any-activity.md)
 - `crates/aratu-shell/src/android.rs`, `crates/aratu-android/src/choreographer.rs`

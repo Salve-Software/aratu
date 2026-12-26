@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -17,9 +17,10 @@ and from target 35 covers the whole window.
 
 ## Decision
 
-`crates/aratu-android` holds `AratuActivity`, one Java class that extends `NativeActivity`, and the
-bridge to it. The native library still draws, gets touches and keys from the activity's queue and
-runs `android_main` as before; since ADR-0033, with a loop of the shell's own in place of winit's.
+`crates/aratu-android` holds `AratuActivity` and the bridge to it. It was a subclass of
+`NativeActivity`, and since version 1.6 it is an `Activity` with an `AratuDelegate`, which has all
+of what follows and runs in any other activity too (ADR-0117). The native library draws, with a loop
+of the shell's own (ADR-0033).
 
 **An invisible editor.** The activity adds a one-pixel view that is a text editor and owns an
 `Editable`. The input method edits it through a `BaseInputConnection`, and once per batch of edits
@@ -39,12 +40,8 @@ lays out under the bars on every target.
 
 **The bar icons** are dark over a light `Config::background` and light over a dark one.
 
-**The bridge.** Natives are registered from Rust, on the class of the running activity, when the
-event loop starts: the library is loaded by `NativeActivity`, where the virtual machine does not
-look for exported natives. Java passes nothing before the bridge says it is connected. What it hears
-waits in one inbox; consecutive edges or edits replace each other, and the shell's `Waker` wakes the
-loop. In an activity other than this one the bridge does not connect, and the app has no input
-method and no edges but the rectangle the glue names.
+**The bridge.** Natives are registered from Rust as the activity is made. What Java hears waits in an
+inbox of the activity, consecutive edges or edits replace each other, and a bell wakes the loop.
 
 **Going back** (version 1.2). While the app has somewhere to go back to, the activity registers an
 `OnBackInvokedCallback`; when it does not, the system handles the gesture and shows where it leads.
@@ -79,8 +76,7 @@ emoji arrive, and the action key submits; after the app clears the field, the ke
 on the empty text. Gboard committed each key in this field without a composition; the range being
 composed, and the line drawn under it, are covered by tests.
 
-The inbox and the natives are one per process: a second window of the same app would need them per
-activity. This activity is also where TalkBack finds the scene's elements (ADR-0027).
+This activity is also where TalkBack finds the scene's elements (ADR-0027).
 
 Since version 1.5 the examples target API 36, as the stores ask of new apps; the activity already
 drew under the bars and took its insets itself. On the Android 17 emulator the form and Gboard rose
@@ -93,5 +89,6 @@ blinking caret, half a second after a paste. The native arm of the benchmarks st
 
 - [ADR-0014](adr-0014-android-through-the-portable-path.md)
 - [ADR-0026](adr-0026-text-input.md),
-  [ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md)
+  [ADR-0044](adr-0044-the-screen-and-the-keyboard-together.md),
+  [ADR-0117](adr-0117-an-app-inside-of-any-activity.md)
 - `crates/aratu-android/`

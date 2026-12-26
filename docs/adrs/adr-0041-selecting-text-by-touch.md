@@ -134,4 +134,4 @@ it was given: what it says while it gets the focus no longer counts.
 - `crates/aratu-ui/src/host/handles.rs`, `crates/aratu-ui/src/handle_tests.rs`,
   `crates/aratu-ui/src/selectable_tests.rs`, `crates/aratu-metal/src/uikit/menu.rs`,
   `crates/aratu-metal/src/uikit/loupe.rs`, `crates/aratu-metal/src/uikit/editor.rs`,
-  `crates/aratu-android/java/dev/aratu/AratuActivity.java`
+  `crates/aratu-android/java/dev/aratu/AratuDelegate.java`
