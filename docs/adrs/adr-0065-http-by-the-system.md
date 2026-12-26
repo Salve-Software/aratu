@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -29,7 +29,18 @@ arrive and its end to a `Receive`, once each in that order. `fetch` collects the
 writes them to a file that appears once it is complete, and `stream` gives them to the app, as bytes
 or line by line. There is one way to send a request on each platform, not one for each use.
 
-**One contract, checked against a server on the device.** `aratu_net::conformance` has 17 cases, as
+**A body that nobody reads pauses its request** (version 1.3). A `Receive` says when it is full,
+which is asked after each part, and nothing more is read until `RequestHandle::resume`. Only a
+stream is ever full, with 1 MB unread: `LARGEST_UNREAD`, in `aratu-ui`. On Android the request
+leaves its thread meanwhile, so those that pause hold back no others. On Apple systems its task is
+suspended.
+
+**An app sees the headers that the server sent** (version 1.3). `HttpURLConnection` takes
+`Content-Encoding` and `Content-Length` out of a body that it unpacks, so on Android we ask for gzip
+and unpack it. A range is asked for with `Accept-Encoding: identity`, as browsers do, unless the app
+says otherwise: its bytes would be those of the compressed body.
+
+**One contract, checked against a server on the device.** `aratu_net::conformance` has 22 cases, as
 the backends have theirs (ADR-0008). They run on macOS and in the iOS simulator as tests, and on
 Android in an app, `crates/aratu-android/examples/in_app`, as nothing else there has the system's
 connections. They hold both to the same: redirects are followed, also from one scheme to another, a
@@ -59,6 +70,9 @@ then asks as it does on the device, and `Headless::settle` waits for the answers
 - **An image element with an address of its own**, or a loader an app plugs in. An address is one
   more place that bytes come from.
 - **Keeping the bytes of images in memory** next to their pixels. The cache on disk has them.
+- **Reading a body to its end with no pause and one wake** (version 1.3), for an app that wants it
+  whole. On the Android 17 emulator 32 MB took 96 to 136 ms in chunks that the app joins, and 127 to
+  250 that way: the medians of three rounds of each.
 - **Cookies as the system keeps them.** Apple's would be kept and Android's not, and an app that
   sends its own header would find another there.
 
@@ -70,8 +84,16 @@ asked for 394 of them. Thrown back up to its start it asked for none.
 `libmail.so`, which asks for nothing, is 2,797,936 bytes, from 2,707,352 before parts of texts,
 fonts by design, sizes, keys and this.
 
-A body to send is in memory whole, and nothing tells how much of it is gone. A stream that the app
-reads slower than it arrives grows in memory.
+A body to send is in memory whole, and nothing tells how much of it is gone.
+
+Of a body of 32 MB that nobody reads, sent at 64 MB a second, the server could write 791 KB on
+macOS, the same in 20 runs, and 2,047 KB on the Android 17 emulator. Without the pause it wrote all
+of it on both.
+
+`NSURLSession` hands over what it reads until the socket is empty, and only then heeds that its task
+is suspended. A server that sends faster than it reads is not stopped: with one on the same Mac that
+sent as fast as it could, 3 of 6 requests read all of their 512 MB. It also takes a gzip body that
+ends early as complete if the response has as many bytes as it says. On Android that is an error.
 
 `NSURLSession` takes a chunked body that ends without its last chunk as complete. One with a
 `Content-Length` that is cut short is an error on both.
