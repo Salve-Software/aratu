@@ -1,10 +1,11 @@
 //! One screen of a stack, which moves by the position of the stack.
 
-use aratu_reactive::{context, memo, provide};
+use aratu_reactive::{Memo, context, memo, provide};
 
 use super::Stack;
+use super::screens::Place;
 use super::transition::{StackTransition, Way};
-use crate::back::Visibility;
+use crate::back::{Visibility, WayBack};
 use crate::host::environment::window_color;
 use crate::{Element, HitTest, Rgba, column, row};
 
@@ -57,13 +58,7 @@ pub(super) fn page<T: 'static>(
         }
     };
 
-    let around = context::<Visibility>();
-    provide(Visibility(Box::new(move || {
-        let top = (stack.depth.get() - 1) as f32;
-        let on_top = place.get().is_some_and(|place| place.at == top);
-        on_top && around.as_ref().is_none_or(|around| (around.0)())
-    })));
-
+    provide_place(stack, place);
     let touched = move || {
         let top = (stack.depth.get() - 1) as f32;
         let is_open = place.get().is_some_and(|place| place.at <= top);
@@ -113,6 +108,21 @@ pub(super) fn page<T: 'static>(
         page
     };
     page.child(screen)
+}
+
+fn provide_place<T: 'static>(stack: Stack<T>, place: Memo<Option<Place>>) {
+    let around = context::<Visibility>();
+    provide(Visibility(Box::new(move || {
+        let top = (stack.depth.get() - 1) as f32;
+        let on_top = place.get().is_some_and(|place| place.at == top);
+        on_top && around.as_ref().is_none_or(|around| (around.0)())
+    })));
+
+    let around = context::<WayBack>();
+    provide(WayBack(Box::new(move || {
+        let is_over_another = place.get().is_none_or(|place| place.is_over_another);
+        is_over_another || around.as_ref().is_some_and(|around| (around.0)())
+    })));
 }
 
 // It keeps touches from the screen below, which may still be seen.

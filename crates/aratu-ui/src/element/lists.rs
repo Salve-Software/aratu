@@ -5,7 +5,7 @@ use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
 use aratu_layout::{Axis, Justify, Scrolls};
-use aratu_reactive::{Signal, signal};
+use aratu_reactive::{Signal, provide, signal};
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
@@ -13,6 +13,7 @@ use super::props::{IntoProp, Prop};
 use super::source::Source;
 use super::{Element, flex};
 use crate::Insets;
+use crate::back::WayBack;
 use crate::element_ref::ElementRef;
 use crate::headless::device::is_iphone;
 use crate::heights::Heights;
@@ -167,6 +168,10 @@ pub fn overlay<Kind>(
     when: impl IntoProp<bool, Kind>,
     child: impl Fn() -> Element + 'static,
 ) -> Element {
+    let child = move || {
+        provide(WayBack(Box::new(|| false)));
+        child()
+    };
     let mut element = show(when, child).absolute().inset(0.0);
     element.is_over_app = true;
     element

@@ -3,13 +3,15 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_reactive::{context, on_cleanup, untrack};
+use aratu_reactive::{Memo, context, memo, on_cleanup, untrack};
 use aratu_shell::BackPreview;
 
 use crate::IntoProp;
 use crate::host::rest;
 
 pub(crate) struct Visibility(pub(crate) Box<dyn Fn() -> bool>);
+
+pub(crate) struct WayBack(pub(crate) Box<dyn Fn() -> bool>);
 
 #[derive(Clone)]
 struct BackHandler {
@@ -28,6 +30,13 @@ thread_local! {
 /// registered has priority.
 pub fn on_back<Kind>(open: impl IntoProp<bool, Kind>, go: impl Fn() + 'static) {
     add_handler(open.into_reader().into(), Rc::new(go), None);
+}
+
+/// Returns whether what is being described is on a screen that a `stack` has over another one, for a
+/// bar that has a button to go back then.
+pub fn has_way_back() -> Memo<bool> {
+    let way = context::<WayBack>();
+    memo(move || way.as_ref().is_some_and(|way| (way.0)()))
 }
 
 pub(crate) fn on_back_previewed(
@@ -81,7 +90,9 @@ pub(crate) fn preview(step: BackPreview) {
     }
 }
 
-pub(crate) fn go_back() -> bool {
+/// Goes back as the gesture and the button of the system do: by the last `on_back` that is open, or
+/// to the screen below in a `stack`. Returns `false` if there is nowhere to go.
+pub fn go_back() -> bool {
     let way = active_handler();
     if let Some(way) = &way {
         (way.on_back)();

@@ -326,6 +326,8 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.exit(seconds: f32, curve: Curve)`: Sets the time and the curve of the screen that goes, in place of the spring. The one that comes has the same unless `enter` sets its own.
 - `.enters_in_front()`: Draws the screen that comes over the one that goes also on the way back, where it can be touched at once.
 - `on_back(open: ~bool, go: impl Fn())`: Calls `go` on back while this scope is mounted and visible and `open` is true. The last handler registered has priority.
+- `go_back() -> bool`: Goes back as the gesture and the button of the system do: by the last `on_back` that is open, or to the screen below in a `stack`. Returns `false` if there is nowhere to go.
+- `has_way_back() -> Memo<bool>`: Returns whether what is being described is on a screen that a `stack` has over another one, for a bar that has a button to go back then.
 - `tabs(selected: Signal<usize>, count: usize, screen: impl Fn(usize) -> Element) -> Element`: Shows one of `count` screens. Each is mounted when it is first selected, and stays mounted to keep its state. Going back from another screen selects the first one.
 - `struct BackLook { leaving: ScreenLook, below: ScreenLook, shade: f32, backdrop: f32 }`: The looks of the screen that a back gesture leaves and of the one below. `shade` is the opacity of black over that one, and `backdrop` of black behind it.
 - `struct BackGesture { progress: f32, completion: f32, edge: BackEdge, by: f32, size: [f32; 2] }`: The system's back gesture over a `Stack`. `progress` goes from 0 to 1 with the finger, `by` is how far down that went, and `completion` goes from 0 to 1 once it lets go. In points.
