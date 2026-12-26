@@ -37,28 +37,37 @@ impl Element {
     }
 
     // What is set later counts, also over a padding that follows a signal.
+    #[expect(clippy::inline_always, reason = "a fixed padding is one check then")]
+    #[inline(always)]
     fn pad<T: Copy + 'static, Kind>(
         mut self,
         value: impl IntoProp<T, Kind>,
         apply: impl Fn(&mut Style, T) + 'static,
     ) -> Self {
-        let before = (self.rare_layout.as_mut()).and_then(|rare| rare.padding.take());
         let value = match value.into_prop().0 {
-            Prop::Fixed(value) if before.is_none() => {
+            Prop::Fixed(value) if self.has_fixed_padding() => {
                 apply(&mut self.layout, value);
                 return self;
             }
             value => value.reader(),
         };
-        let update: LayoutUpdate = match before {
+        self.pad_later(Box::new(move |style| apply(style, value())));
+        self
+    }
+
+    fn has_fixed_padding(&self) -> bool {
+        (self.rare_layout.as_ref()).is_none_or(|rare| rare.padding.is_none())
+    }
+
+    fn pad_later(&mut self, update: LayoutUpdate) {
+        let rare = self.rare_layout.get_or_insert_default();
+        rare.padding = Some(match rare.padding.take() {
             Some(before) => Box::new(move |style| {
                 before(style);
-                apply(style, value());
+                update(style);
             }),
-            None => Box::new(move |style| apply(style, value())),
-        };
-        self.rare_layout.get_or_insert_default().padding = Some(update);
-        self
+            None => update,
+        });
     }
 
     fn pad_sides<const COUNT: usize, Kind>(

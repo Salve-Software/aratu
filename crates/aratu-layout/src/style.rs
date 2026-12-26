@@ -362,6 +362,7 @@ impl Style {
     }
 
     /// Sets the padding in points, from the left clockwise.
+    #[inline]
     pub fn set_padding(&mut self, padding: [f32; 4]) {
         self.spaces.padding = padding;
         self.space_fractions.0 &= !SpaceFractions::PADDINGS;
