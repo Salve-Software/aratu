@@ -1,0 +1,26 @@
+//! Every control as somebody uses it: twice at once, with large letters, on a small phone, with more in
+//! it than there is room for.
+
+mod buttons;
+mod ink;
+mod phone;
+
+use aratu_ui::{Signal, signal};
+
+// What was done, in its order.
+#[derive(Clone, Copy)]
+struct Done(Signal<Vec<&'static str>>);
+
+impl Done {
+    fn new() -> Self {
+        Self(signal(Vec::new()))
+    }
+
+    fn tell(self, what: &'static str) -> impl Fn() + Copy + 'static {
+        move || self.0.update(|done| done.push(what))
+    }
+
+    fn get(self) -> Vec<&'static str> {
+        self.0.get_untracked()
+    }
+}

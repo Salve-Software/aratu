@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Insets, IntoProp, IntoText, Justify, Rgba, Signal, Weight, animate, icon, row,
+    Element, Icon, Insets, IntoProp, IntoText, Rgba, Signal, TextAlign, Weight, animate, icon, row,
     show, signal, text,
 };
 
@@ -12,6 +12,7 @@ use crate::theme;
 
 pub(crate) const PRESSED_SHADE: f32 = 0.16;
 const RELEASE_SECONDS: f32 = 0.25;
+const PADDING_ABOVE: f32 = 8.0;
 
 /// What a button is for, which gives it its colors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -162,7 +163,7 @@ impl From<Button> for Element {
             .shrink(0.0)
             .center()
             .gap(8.0)
-            .padding_edges(Insets::horizontal(side))
+            .padding_edges(Insets::horizontal(side) + Insets::vertical(PADDING_ABOVE))
             .radius(theme::radius())
             .background(color(ButtonState::fill))
             .on_press(move |is_down| show_press(press, is_down))
@@ -180,14 +181,12 @@ impl From<Button> for Element {
             element = element.child(image.color(color(ButtonState::ink)));
         }
         let label = button.label.font_size(size).weight(Weight::SEMIBOLD);
+        let label = label.text_align(TextAlign::Center);
         element = element.child(label.color(color(ButtonState::ink)));
         if can_be_busy {
-            let arc = move || {
-                let place = row().absolute().inset(0.0).center();
-                let arc = spinner().color(move || kind.colors()[1]);
-                place.justify(Justify::Center).child(arc)
-            };
-            element = element.child(show(condition(ButtonState::is_busy), arc));
+            let arc = move || spinner().color(move || kind.colors()[1]);
+            let arc = show(condition(ButtonState::is_busy), arc);
+            element = element.child(arc.absolute().inset(0.0).center());
         }
         element
     }
