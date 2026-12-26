@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use aratu_ui::{
-    AppState, Headless, Signal, after, app_state, background, code_version, effect, signal, spawn,
-    unowned,
+    AppState, Signal, after, app_state, background, code_version, effect, launch_number, signal,
+    spawn, unowned,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -35,6 +35,7 @@ struct Store {
     entries: HashMap<Key, Entry>,
     has_unwritten: bool,
     file: Option<Arc<StoreFile>>,
+    launch: u32,
 }
 
 struct StoreFile {
@@ -70,14 +71,11 @@ where
 }
 
 fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
-    let open = || {
-        if Headless::is_running() {
-            Store::default()
-        } else {
-            Store::open(data_directory().join("persisted.json"))
-        }
-    };
-    STORE.with_borrow_mut(|store| f(store.get_or_insert_with(open)))
+    let open = || Store::open(data_directory().join("persisted.json"));
+    STORE.with_borrow_mut(|store| {
+        store.take_if(|store| store.launch != launch_number());
+        f(store.get_or_insert_with(open))
+    })
 }
 
 fn watch<T: 'static>(key: Key, signal: Signal<T>) {
@@ -127,6 +125,7 @@ impl Store {
         Self {
             values: serde_json::from_slice(&content).unwrap_or_default(),
             file: Some(Arc::new(file)),
+            launch: launch_number(),
             ..Self::default()
         }
     }
@@ -211,14 +210,34 @@ fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{column, text};
+    use aratu_ui::{Config, Headless, column, text};
     use serde::Deserialize;
 
     use super::*;
 
     fn app_with_file(path: &Path) -> Headless {
+        let app = Headless::new(100.0, 100.0, 1.0, || column().child(text("App")));
         STORE.set(Some(Store::open(path.to_owned())));
-        Headless::new(100.0, 100.0, 1.0, || column().child(text("App")))
+        app
+    }
+
+    #[test]
+    fn each_app_begins_with_nothing_and_finds_its_own_again() {
+        let run = || {
+            aratu_ui::run(Config::default(), || {
+                let books = persisted("books", Vec::<String>::new());
+                let add = move || books.update(|books| books.push("Dune".into()));
+                text(move || format!("{} books", books.with(Vec::len))).on_tap(add)
+            })
+        };
+        let mut app = Headless::launch(run);
+        app.tap("0 books");
+        app.relaunch(run);
+        app.tap("1 books");
+        app.relaunch(run);
+        assert!(app.find("2 books").is_some());
+        drop(app);
+        assert!(Headless::launch(run).find("0 books").is_some());
     }
 
     #[test]

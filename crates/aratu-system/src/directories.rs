@@ -1,6 +1,6 @@
+use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::{env, fs, process};
 
 use aratu_ui::Headless;
 
@@ -20,8 +20,7 @@ pub fn cache_directory() -> PathBuf {
 
 fn directory(kind: &str, known: &OnceLock<PathBuf>, find: fn() -> PathBuf) -> PathBuf {
     if Headless::is_running() {
-        let of_process = env::temp_dir().join(format!("aratu-{}", process::id()));
-        return created(of_process.join(kind));
+        return created(Headless::directory().join(kind));
     }
     known.get_or_init(|| created(find())).clone()
 }
@@ -52,12 +51,12 @@ mod tests {
 
     #[test]
     fn a_headless_app_does_not_touch_those_of_the_user() {
-        let _app = Headless::new(100.0, 100.0, 1.0, || text("App"));
+        let app = Headless::new(100.0, 100.0, 1.0, || text("App"));
         let (data, cache) = (data_directory(), cache_directory());
         assert_ne!(data, cache);
-        for directory in [data, cache] {
-            assert!(directory.starts_with(env::temp_dir()));
-            fs::remove_dir(directory).expect("an empty directory of this test");
-        }
+        assert!(data.is_dir() && cache.is_dir());
+        assert!(data.starts_with(std::env::temp_dir()));
+        drop(app);
+        assert!(!data.exists() && !cache.exists());
     }
 }

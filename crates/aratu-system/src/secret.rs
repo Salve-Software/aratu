@@ -2,16 +2,20 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use aratu_ui::{Headless, Signal, background, effect, signal, spawn, unowned};
+use aratu_ui::{Headless, Signal, background, effect, launch_number, signal, spawn, unowned};
 
+use crate::data_directory;
 #[cfg(target_vendor = "apple")]
 use crate::keychain as store;
 #[cfg(not(target_vendor = "apple"))]
 use crate::platform as store;
 
 type Values = BTreeMap<String, Option<String>>;
+type Signals = BTreeMap<(String, u32), Signal<Option<String>>>;
 
 struct Vault {
     pending: Mutex<Values>,
@@ -24,34 +28,56 @@ static VAULT: Vault = Vault {
 };
 
 thread_local! {
-    static SECRETS: RefCell<BTreeMap<String, Signal<Option<String>>>> =
-        const { RefCell::new(BTreeMap::new()) };
+    static SECRETS: RefCell<Signals> = const { RefCell::new(BTreeMap::new()) };
 }
 
 /// A signal whose value is kept in the keychain or key store of the system, for tokens and
 /// passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
 pub fn secret(key: &str) -> Signal<Option<String>> {
-    if let Some(known) = SECRETS.with_borrow(|secrets| secrets.get(key).copied()) {
+    let place = (key.to_owned(), launch_number());
+    if let Some(known) = SECRETS.with_borrow(|secrets| secrets.get(&place).copied()) {
         return known;
     }
     let stored = if Headless::is_running() {
-        None
+        secrets_of_test().remove(key)
     } else {
         store::read_secret(key)
     };
     let key = key.to_owned();
     unowned(|| {
         let value = signal(stored);
-        SECRETS.with_borrow_mut(|secrets| secrets.insert(key.clone(), value));
+        SECRETS.with_borrow_mut(|secrets| secrets.insert(place, value));
         let mut is_mounting = true;
         effect(move || {
             let value = value.get();
-            if !std::mem::take(&mut is_mounting) && !Headless::is_running() {
+            if std::mem::take(&mut is_mounting) {
+                return;
+            }
+            if Headless::is_running() {
+                keep_in_test(&key, value);
+            } else {
                 VAULT.keep(key.clone(), value);
             }
         });
         value
     })
+}
+
+fn file_of_test() -> PathBuf {
+    data_directory().join("secrets.json")
+}
+
+fn secrets_of_test() -> BTreeMap<String, String> {
+    let json = fs::read(file_of_test()).unwrap_or_default();
+    serde_json::from_slice(&json).unwrap_or_default()
+}
+
+fn keep_in_test(key: &str, value: Option<String>) {
+    let mut secrets = secrets_of_test();
+    secrets.remove(key);
+    secrets.extend(value.map(|value| (key.to_owned(), value)));
+    let json = serde_json::to_vec(&secrets).expect("texts are written as JSON");
+    fs::write(file_of_test(), json).expect("the folder of a test can be written in");
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -75,7 +101,7 @@ impl Vault {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::column;
+    use aratu_ui::{Config, column, text};
 
     use super::*;
 
@@ -109,5 +135,22 @@ mod tests {
         secret("token").set(Some("low tide".into()));
         assert_eq!(secret("token").get().as_deref(), Some("low tide"));
         assert_eq!(secret("other").get(), None);
+    }
+
+    #[test]
+    fn a_secret_is_there_when_the_app_opens_again_until_it_is_deleted() {
+        let run = || {
+            aratu_ui::run(Config::default(), || {
+                let token = secret("token");
+                let next = move || token.update(|it| *it = it.is_none().then(|| "low tide".into()));
+                text(move || token.get().unwrap_or("none".into())).on_tap(next)
+            })
+        };
+        let mut app = Headless::launch(run);
+        app.tap("none");
+        app.relaunch(run);
+        app.tap("low tide");
+        app.relaunch(run);
+        assert!(app.find("none").is_some());
     }
 }
