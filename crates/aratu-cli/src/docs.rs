@@ -1,5 +1,6 @@
 //! Prints the documentation of this version, for who writes an app without the sources at hand.
 
+mod names;
 mod samples;
 mod search;
 
@@ -145,11 +146,13 @@ fn sections(text: &'static str) -> impl Iterator<Item = (&'static str, &'static 
     })
 }
 
+const HOW_TO_ASK: &str = "\
+`aratu docs <topic>` prints one of these, and `aratu docs <word>` all that there is about a word, as
+`aratu docs keyboard`. It knows the names of other kits too, as `aratu docs VStack`.
+";
+
 fn index(topics: &[Topic]) -> String {
-    let mut text =
-        "`aratu docs <topic>` prints one of these, and `aratu docs <word>` all that there \
-                    is about a word,\nas `aratu docs keyboard`.\n\n"
-            .to_owned();
+    let mut text = format!("{HOW_TO_ASK}\n");
     text.extend(topics.iter().map(|topic| {
         let kilobytes = topic.text.len().div_ceil(1024);
         format!("{:15}{} ({kilobytes} KB)\n", topic.word, topic.about)

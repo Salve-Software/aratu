@@ -1,0 +1,185 @@
+# What it is called here
+
+The names of SwiftUI, Compose, Flutter, React Native and the web, and what each leads to in Aratu.
+`aratu docs <word>` looks a word up here too, as in `aratu docs VStack`. A row without a name of its
+own is for what there is not.
+
+| Here | SwiftUI | Compose | Flutter | React Native | the web | To know |
+| --- | --- | --- | --- | --- | --- | --- |
+| `column` | VStack, LazyVStack, Group | Column | Column, Container | View | div, flex-direction, display: flex | |
+| `row` | HStack, LazyHStack | Row | Row | | flex-row, inline-flex | |
+| `absolute` | ZStack, overlay modifier | Box, BoxWithConstraints | Stack, Positioned | absoluteFill, StyleSheet.absoluteFillObject | position, position: absolute, inset | What is `absolute` covers the children before it. A `Stack` is one of screens here. |
+| `relative` | zIndex | zIndex | | zIndex | z-index, position: relative | There are no numbers: a later child is over an earlier one, and `relative` paints one over those before it. |
+| `child` | ViewBuilder, @ViewBuilder | content lambda | child, children | children, Fragment, props.children | | `child` returns the parent: `page = page.child(…)` in a loop. |
+| `Element` | View protocol, some View, body | @Composable, Composable | Widget, StatelessWidget, StatefulWidget, BuildContext | component, JSX, React.FC, props | | A component is a function that returns an `Element`. It runs once: what changes is read in closures. |
+| `justify` | Spacer | Spacer, Arrangement | Spacer, MainAxisAlignment, mainAxisAlignment | justifyContent | justify-content, space-between, space-around, space-evenly, flex-end | A spacer between two of many children is `column().flex(1.0)`. |
+| `align` | HorizontalAlignment, VerticalAlignment, .leading, .trailing | Alignment, verticalAlignment, horizontalAlignment, CenterVertically | CrossAxisAlignment, crossAxisAlignment | alignItems | align-items, center_y, items-center | By default children are as wide as their column, or as tall as their row. |
+| `align_self` | | | Align | alignSelf | align-self | |
+| `center` | | Alignment.Center, contentAlignment | Center | | place-items, place-content, text center | It centers on both axes. In a row, `align(Align::Center)` centers down only. |
+| `gap` | spacing | Arrangement.spacedBy, spacedBy | spacing | | gap, row-gap, column-gap | |
+| `flex` | maxWidth: .infinity, layoutPriority | weight, Modifier.weight | Expanded, Flexible | flex, flex: 1 | flex-grow, flex: 1 | |
+| `shrink` | fixedSize | | | flexShrink | flex-shrink | |
+| `wrap` | FlowLayout | FlowRow, FlowColumn | Wrap | flexWrap | flex-wrap | |
+| | LazyVGrid, LazyHGrid, Grid, GridItem | LazyVerticalGrid, GridCells | GridView, SliverGrid | numColumns | grid, display: grid, grid-template-columns | There is no grid. A few cells are a row that wraps, and many a `list` whose rows have a `row` of cells. |
+| `reverse` | | | | | row-reverse, column-reverse, order | |
+| `size` | frame | Modifier.size | SizedBox, ConstrainedBox, BoxConstraints | | | In points, with a point: `48.0`. |
+| `width_fraction` | containerRelativeFrame | fillMaxWidth | FractionallySizedBox, double.infinity | width: '100%' | width: 100%, percent, percentage, %, vw | A share from 0 to 1, and not a text such as `"50%"`. |
+| `fill` | | fillMaxSize, matchParentSize | SizedBox.expand, StackFit.expand | | height: 100%, 100vh | |
+| `padding_top` | padding(.top) | padding(top) | EdgeInsets.only | paddingTop, paddingBottom, paddingLeft, paddingRight | padding-top, padding-bottom, padding-left, padding-right | There is one for each side. Of two that set the same side the later one counts. |
+| `padding_horizontal` | padding(.horizontal), padding(.vertical) | padding(horizontal) | EdgeInsets.symmetric | paddingHorizontal, paddingVertical | padding-inline, padding-block | |
+| `padding_edges` | safeAreaPadding | PaddingValues | EdgeInsets, Padding | | | It sets all sides, as with what the phone covers: `.padding_edges(safe_area)`. |
+| `margin_edges` | | | margin | marginTop, marginRight, marginBottom, marginLeft, marginHorizontal | margin-top, margin-right, margin-bottom, margin-left, margin-inline | Between children, a `gap` of their parent is less code. |
+| `margin_auto` | | | | | margin: auto, margin: 0 auto | |
+| `offset` | | graphicsLayer, translationX, translationY | Transform.translate, Transform | translateX, translateY, transform | transform, translate | |
+| `measure` | GeometryReader, onGeometryChange, GeometryProxy | onSizeChanged, onGloballyPositioned | LayoutBuilder, RenderBox | onLayout, measureInWindow | ResizeObserver, getBoundingClientRect | |
+| `window_size` | UIScreen.main.bounds | LocalConfiguration, screenWidthDp | MediaQuery, MediaQuery.of | Dimensions, useWindowDimensions | @media, innerWidth, innerHeight | |
+| `safe_area` | safeAreaInset, ignoresSafeArea, safeAreaInsets | WindowInsets, systemBarsPadding, imePadding, statusBarsPadding, navigationBarsPadding | SafeArea, viewInsets, resizeToAvoidBottomInset | useSafeAreaInsets, SafeAreaProvider | env(safe-area-inset-top), safe-area-inset | A `page` keeps clear of it by itself. Else the function is given, `.padding_edges(safe_area)`, which follows the keyboard too. |
+| `scroll` | ScrollView | verticalScroll, rememberScrollState | SingleChildScrollView, CustomScrollView | ScrollView | overflow-y, overflow: scroll, overflow: auto | |
+| `horizontal_scroll` | | horizontalScroll, LazyRow | | horizontal | overflow-x | A long one is `list(…).horizontal()`. |
+| `list_of` | List | LazyColumn, RecyclerView | ListView, ListView.builder, SliverList | FlatList, VirtualizedList, FlashList | ul, virtual list | `list` and `measured_list` give a row its index, for tens of thousands of rows. |
+| `each` | ForEach, Identifiable | items, itemsIndexed, forEach | map toList, ValueKey, Key | map, key, keyExtractor, renderItem | | The child gets a signal of its item, to be read where it is shown. |
+| `section_list` | Section, pinnedViews | stickyHeader | SliverPersistentHeader | SectionList, stickyHeaderIndices | position: sticky, sticky | |
+| `paged` | PageTabViewStyle, scrollTargetBehavior | HorizontalPager, VerticalPager | PageView, PageController | pagingEnabled, carousel, snapToInterval | scroll-snap, scroll-snap-type | |
+| `near_end` | infinite scroll, onScrollTargetVisibilityChange | LazyPagingItems, Paging | | onEndReached, onEndReachedThreshold | IntersectionObserver | An `effect` that reads the signal loads what comes next. |
+| `anchored` | ScrollViewReader, scrollTo, scrollPosition | scrollToItem, animateScrollToItem, rememberLazyListState | Scrollable.ensureVisible, jumpTo | scrollToIndex, scrollToOffset, scrollToEnd, initialScrollIndex | scrollIntoView | |
+| `position` | contentOffset | firstVisibleItemScrollOffset | ScrollController, ScrollNotification | onScroll, useAnimatedScrollHandler | scrollTop, onscroll | |
+| `stick_to_end` | defaultScrollAnchor | reverseLayout | reverse: true | inverted, maintainVisibleContentPosition | | |
+| `content_insets` | contentMargins, contentInset | contentPadding | | contentContainerStyle, contentInset | scroll-padding | |
+| `refreshable` | refreshable, pull to refresh | PullToRefreshBox, SwipeRefresh, pullRefresh | RefreshIndicator | RefreshControl, onRefresh | | |
+| `swipeable` | swipeActions, onDelete | SwipeToDismissBox, SwipeToDismiss | Dismissible, Slidable | Swipeable, swipe to delete | | |
+| `reorderable` | onMove, EditButton | | ReorderableListView | DraggableFlatList | drag and drop, draggable | It is for a `list` with `keys`, and not for a `scroll` with `each`. |
+| `stack` | NavigationStack, NavigationView, NavigationSplitView, navigationDestination | NavHost, NavController, rememberNavController, composable route | Navigator, MaterialPageRoute, GoRouter, MaterialApp | NavigationContainer, createNativeStackNavigator, createStackNavigator, useNavigation, expo-router | router, Routes | A screen is a value of an enum, and not an element. The app has one `Stack`, which it hands to its screens. |
+| `push` | NavigationLink, NavigationPath.append | navigate, navController.navigate | Navigator.push, context.push, pushNamed | navigation.navigate, navigation.push, router.push, Link | a, href, history.pushState | |
+| `go_back` | dismiss, presentationMode, popToRoot | popBackStack, navigateUp | Navigator.pop, maybePop | goBack, navigation.goBack, popToTop | history.back | The bar of a `page` has a button that does it. |
+| `on_back` | | BackHandler, PredictiveBackHandler, OnBackPressedCallback | PopScope, WillPopScope | BackHandler, hardwareBackPress | | |
+| `tab_view` | TabView, tabItem | NavigationBar, BottomNavigation, NavigationBarItem | BottomNavigationBar, CupertinoTabScaffold | createBottomTabNavigator, Tab.Navigator | | `tabs` is the same with a bar of your own. |
+| `page` | NavigationStack content, Form | Scaffold | Scaffold, CupertinoPageScaffold | KeyboardAvoidingView, SafeAreaView | main | A bar with a title and a way back, and what scrolls under it, clear of the notch and of the keyboard. |
+| `nav_bar` | navigationTitle, toolbar, ToolbarItem, navigationBarTitleDisplayMode | TopAppBar, CenterAlignedTopAppBar | AppBar, SliverAppBar | headerRight, headerTitle, options.title | header | A `page` has one, and scrolls what is under it. |
+| `sheet` | presentationDetents, BottomSheet | ModalBottomSheet, BottomSheetScaffold | showModalBottomSheet, DraggableScrollableSheet, showBottomSheet | ActionSheetIOS, bottom-sheet, Drawer | | It is a child of the screen, and `is_open.set(true)` opens it. |
+| `dialog` | alert, confirmationDialog, actionSheet | AlertDialog, Dialog | showDialog, AlertDialog, showCupertinoDialog | Alert, Alert.alert | dialog, confirm, window.confirm | It is a child of the screen, and `is_open.set(true)` opens it. Nothing shows if it is only called. |
+| `overlay` | fullScreenCover, popover | Popup | OverlayEntry, OverlayPortal | Modal, Portal | position: fixed, createPortal, modal | |
+| `menu` | contextMenu, Menu | DropdownMenu, DropdownMenuItem, ExposedDropdownMenuBox | PopupMenuButton, DropdownButton, showMenu | | select, option, dropdown | |
+| `toast` | | Snackbar, SnackbarHost, Toast.makeText | SnackBar, ScaffoldMessenger | ToastAndroid | | |
+| `signal` | @State, State, @Observable, @StateObject, @ObservedObject | remember, mutableStateOf, MutableState, mutableStateListOf, StateFlow | setState, ValueNotifier, ChangeNotifier, notifyListeners, Riverpod | useState, useReducer, useRef, zustand, redux | data-state | Read with `get`, changed with `set` or `update`. Nothing runs again but the closures that read it. |
+| `Signal` | @Binding, Binding, $value | value onValueChange, state hoisting | TextEditingController | value onChangeText, controlled | | A signal is `Copy`: hand it on, and both read and write the same value. |
+| `memo` | computed property | derivedStateOf | | useMemo, useCallback, createSelector | | |
+| `effect` | onChange, onReceive | LaunchedEffect, SideEffect, snapshotFlow | addListener, didUpdateWidget | useEffect, useLayoutEffect, subscribe | | It follows the signals that it reads: there is no list of them. To compute a value, use `memo`. |
+| `on_cleanup` | onDisappear | DisposableEffect, onDispose | dispose, deactivate | componentWillUnmount, useEffect cleanup, unmount | | |
+| `Element` | onAppear | LaunchedEffect(Unit) | | componentDidMount, useFocusEffect, mount | | The function of a screen runs once, as it opens: what is to be done then is written in it. |
+| `context` | @Environment, @EnvironmentObject, environmentObject | CompositionLocal, CompositionLocalProvider, compositionLocalOf | Provider, InheritedWidget, Provider.of, context.watch | useContext, createContext, Context.Provider | | |
+| `persisted` | @AppStorage, AppStorage, UserDefaults | DataStore, SharedPreferences | shared_preferences, Hive | AsyncStorage, MMKV, persist | localStorage, cookie | It is a signal. The same key gives the same one everywhere. |
+| `saved` | @SceneStorage, SceneStorage | rememberSaveable, SavedStateHandle, onSaveInstanceState | RestorationMixin, restorationId | | sessionStorage | It is not on the disk: it only comes back if the system ended the app out of sight. `persisted` is kept. |
+| `secret` | Keychain | EncryptedSharedPreferences, Keystore | flutter_secure_storage | SecureStore, react-native-keychain | | |
+| `Database` | CoreData, SwiftData, @Query, @Model | Room, @Entity, @Dao | sqflite, drift | SQLite, WatermelonDB, Realm | indexedDB | A query is a signal that follows the changes: `database.live("SELECT …", ())`. |
+| `show` | if else in body, conditional | AnimatedVisibility, if in Composable | Visibility, Offstage | conditional rendering, &&, ternary | v-if | An `if` in the function of a screen decides once, as it opens. |
+| `one_of` | switch in body | when in Composable, AnimatedContent | FutureBuilder, AsyncSnapshot | isLoading ternary, Suspense fallback | v-if v-else | It shows one of several states, such as loading, failed and there. |
+| `hidden` | hidden | | | display: none | display: none, visibility, visibility: hidden | |
+| `Element` | ViewModifier, modifier | Modifier | BoxDecoration, decoration | StyleSheet, StyleSheet.create, style, className, tailwind | class, stylesheet, selector | Properties are methods of the element. A style that is used often is a function that takes an element. |
+| `text` | Text, Label | Text, BasicText | Text | Text | span, p, h1, label | |
+| `rich` | AttributedString | AnnotatedString, buildAnnotatedString, SpanStyle | RichText, TextSpan, Text.rich | nested Text | strong, em, b | A `text` has no children. |
+| `font_size` | font, .font(.system(size:)), Font.title | fontSize, sp, TextStyle, Typography | fontSize, TextStyle | fontSize | font-size, rem, em unit, font | It is for a text, and is not handed on by the box around it. The components `title`, `heading`, `body` and `caption` have sizes of the theme. |
+| `weight` | fontWeight | fontWeight, FontWeight | fontWeight, FontWeight.bold | fontWeight | font-weight, bold | |
+| `font` | Font.custom, fontDesign | fontFamily | fontFamily, GoogleFonts | fontFamily, useFonts | font-family, @font-face, monospace | |
+| `color` | foregroundColor, foregroundStyle | contentColor, LocalContentColor | | | color, text-color, fill | |
+| `max_lines` | lineLimit, truncationMode | maxLines, TextOverflow, overflow = Ellipsis | maxLines, TextOverflow.ellipsis | numberOfLines, ellipsizeMode | line-clamp, text-overflow, ellipsis, white-space: nowrap | |
+| `text_align` | multilineTextAlignment | textAlign | textAlign | textAlign | text-align | |
+| `line_height` | lineSpacing | lineHeight | | lineHeight | line-height, leading | It is in points, and not a factor of the size. |
+| `letter_spacing` | kerning, tracking | letterSpacing | letterSpacing | letterSpacing | letter-spacing | |
+| `tabular_figures` | monospacedDigit | | FontFeature.tabularFigures | fontVariant | tabular-nums, font-variant-numeric | |
+| `underline` | strikethrough, underline | TextDecoration, textDecoration | TextDecoration.lineThrough | textDecorationLine | text-decoration, line-through | It is a property of a `span`, in a `rich`. |
+| `selectable` | textSelection | SelectionContainer | SelectableText, SelectionArea | selectable | user-select | |
+| `icon` | Image(systemName:), SF Symbols, systemImage | Icon, Icons.Default, ImageVector | Icon, Icons, CupertinoIcons | Ionicons, MaterialIcons, vector-icons | svg, font-awesome | An icon is the text of an SVG: `const STAR: Icon = Icon::new(include_str!("…/icons/star.svg"));`. `Icon::system` has the ones of Apple, and shows nothing on other systems. |
+| `image` | Image, AsyncImage | Image, AsyncImage, painterResource, Coil | Image, Image.network, Image.asset, CachedNetworkImage | Image, FastImage, expo-image, source={{uri}} | img, src, background-image, picture | It has no size of its own: without one nothing shows. A file of the app is `image(include_bytes!("…/assets/dune.png"))`. |
+| `fit` | scaledToFit, scaledToFill, aspectRatio(contentMode:), resizable | ContentScale, contentScale | BoxFit | resizeMode | object-fit, background-size | |
+| `tint` | renderingMode, tint | colorFilter, ColorFilter.tint | | tintColor | mask-image color | |
+| `canvas` | Canvas, Path, Shape, Chart, Swift Charts | Canvas, drawBehind, drawWithContent, DrawScope | CustomPaint, CustomPainter | Skia, react-native-svg, victory-native | canvas, getContext | |
+| `Rgba` | Color, Color(red:green:blue:), UIColor | Color(0xFF), Color | Color, Colors, Colors.red | #ff0000, PlatformColor | hex color, rgba, rgb, hsl, red | There are no names of colors but `BLACK`, `WHITE` and `TRANSPARENT`. |
+| `light_dark` | colorScheme, Color asset | isSystemInDarkTheme, dynamicColor | Brightness, platformBrightness, ThemeMode | useColorScheme, Appearance | prefers-color-scheme, light-dark(), dark mode, dark: | `appearance()` tells which one it is, in a closure. |
+| `set_appearance` | preferredColorScheme | setDefaultNightMode | | Appearance.setColorScheme, StatusBar, barStyle | | |
+| `theme` | accentColor, Color.accentColor, .primary, .secondary, systemBackground | MaterialTheme, colorScheme.primary, onSurface, lightColorScheme | Theme.of, ThemeData, ColorScheme, primaryColor | useTheme, ThemeProvider | css variables, var(--primary), primary color | Given as a function, `.color(theme::accent)`, a color follows dark mode. |
+| `background` | background, listRowBackground | Modifier.background, containerColor, Surface | ColoredBox, backgroundColor | backgroundColor | background-color, background, bg | |
+| `gradient` | LinearGradient | Brush, Brush.verticalGradient | LinearGradient | expo-linear-gradient | linear-gradient | |
+| `radius` | cornerRadius, clipShape, RoundedRectangle, Capsule, Circle | RoundedCornerShape, CircleShape, clip | BorderRadius, BorderRadius.circular, ClipRRect, ClipOval, CircleAvatar | borderRadius | border-radius, rounded | `corner_radius` takes the corners too, for one that differs. A circle has half of its size as its radius. What is inside is cut with `clip`. |
+| `border` | border, strokeBorder, stroke | BorderStroke, Modifier.border | Border.all, BorderSide | borderWidth, borderColor | border, border-width, border-color, outline | |
+| `border_edges` | | | | borderBottomWidth, borderTopWidth | border-bottom, border-top, border-left, border-right | |
+| `shadow` | shadow | elevation, shadowElevation, tonalElevation | BoxShadow, elevation, Material | elevation, shadowColor, shadowOpacity, shadowRadius | box-shadow, drop-shadow | |
+| `opacity` | | alpha, Modifier.alpha | Opacity, AnimatedOpacity, FadeTransition | | opacity | |
+| `clip` | clipped | clipToBounds | ClipRect, clipBehavior | overflow: hidden | overflow, overflow: hidden | |
+| `material` | .ultraThinMaterial, glassEffect, UIVisualEffectView, blur | Modifier.blur | BackdropFilter, ImageFilter.blur | BlurView | backdrop-filter, filter: blur, blur | It is what the system has behind its bars, and only Apple's has one: elsewhere the `background` shows. What is in an element cannot be blurred. |
+| `button` | Button, buttonStyle | Button, TextButton, OutlinedButton, FilledTonalButton | ElevatedButton, TextButton, FilledButton, CupertinoButton | Button | button, type=submit, btn | Its own properties come first. For those of an element, `Element::from(button("Save")).width(200.0)`. |
+| `icon_button` | | IconButton, IconToggleButton | IconButton | | | |
+| `button` | | FloatingActionButton, FAB, ExtendedFloatingActionButton | FloatingActionButton | | | |
+| `on_tap` | onTapGesture, TapGesture, action | clickable, onClick, combinedClickable | GestureDetector, InkWell, onTap, onPressed | onPress, Pressable, TouchableOpacity, TouchableHighlight, TouchableWithoutFeedback | onclick, click, addEventListener | `on_press` is something else: it is called as a finger goes down, and again as it goes up. |
+| `on_press` | isPressed, ButtonStyle.configuration | interactionSource, collectIsPressedAsState, ripple, indication | onTapDown, onHighlightChanged | onPressIn, onPressOut, activeOpacity | :active, mousedown, mouseup | |
+| | onHover, hoverEffect | hoverable | MouseRegion, Tooltip | onHoverIn | hover, :hover, cursor, title attribute, tooltip | Nothing tells that a mouse is over an element. `on_press` tells that it is held. |
+| `on_long_press` | onLongPressGesture, LongPressGesture | onLongClick | onLongPress | onLongPress, delayLongPress | contextmenu, oncontextmenu | |
+| `on_double_tap` | onTapGesture(count: 2) | onDoubleClick | onDoubleTap | | dblclick, ondblclick | |
+| `on_pan` | DragGesture, gesture | detectDragGestures, draggable, Modifier.draggable | onPanUpdate, onHorizontalDragUpdate, Draggable | PanResponder, Gesture.Pan, PanGestureHandler | dragstart, mousemove | |
+| `on_touch` | | pointerInput, awaitPointerEvent | Listener, onPointerDown | onTouchStart, onStartShouldSetResponder, onResponderMove | touchstart, touchmove, pointerdown, pointermove | |
+| `zoomable` | MagnificationGesture, MagnifyGesture | transformable, detectTransformGestures | InteractiveViewer, ScaleGestureRecognizer | maximumZoomScale, Gesture.Pinch | pinch, touch-action | |
+| `hit_test` | allowsHitTesting, contentShape | | IgnorePointer, AbsorbPointer, HitTestBehavior | pointerEvents, hitSlop | pointer-events, pointer-events: none | |
+| `on_press_outside` | | onDismissRequest | TapRegion, onTapOutside, barrierDismissible | click outside, onRequestClose | | |
+| `haptic` | sensoryFeedback, UIImpactFeedbackGenerator | LocalHapticFeedback, performHapticFeedback, Vibrator | HapticFeedback | Vibration, expo-haptics, Haptics.impactAsync | navigator.vibrate | |
+| `switch` | Toggle | Switch | Switch, SwitchListTile, CupertinoSwitch | Switch | checkbox toggle | |
+| `checkbox` | | Checkbox, TriStateCheckbox | Checkbox, CheckboxListTile | | type=checkbox | |
+| `radio_group` | Picker | RadioButton | Radio, RadioListTile | | type=radio | |
+| `segmented` | SegmentedPickerStyle, .pickerStyle(.segmented) | SegmentedButton, TabRow | SegmentedButton, CupertinoSlidingSegmentedControl, TabBar | SegmentedControl | | |
+| `slider` | Slider | Slider | Slider | Slider | type=range | |
+| | Stepper | | | | | There is no stepper: it is two buttons and a text. |
+| `calendar` | DatePicker | DatePicker, rememberDatePickerState | showDatePicker, CalendarDatePicker | DateTimePicker | type=date | `time_picker` is for the time, and `wheel` for any values. |
+| `text_field` | TextField, textFieldStyle | TextField, OutlinedTextField, BasicTextField | TextField, TextFormField, InputDecoration | TextInput | input, type=text | It takes a `Signal<String>`, which has what is written at any time: `signal(String::new())`. |
+| `multiline_text_field` | TextEditor | | maxLines: null | multiline | textarea | |
+| `secure` | SecureField | PasswordVisualTransformation | obscureText | secureTextEntry | type=password, password | |
+| `error` | | isError, supportingText | errorText | | :invalid | |
+| `form` | | | Form, FormState.validate, GlobalKey<FormState>, TextFormField validator | react-hook-form, Formik, yup | form, checkValidity | Each `text_field` has a `check`, and `form.check()` tells what is wrong and goes to the first field that is. |
+| `Signal` | | onValueChange | onChanged | onChangeText, onChange | oninput, onchange | A field writes in its signal at each key, so what depends on it reads the signal. There is no handler for it. |
+| `on_submit` | | KeyboardActions, onDone | onSubmitted, onFieldSubmitted, onEditingComplete | onSubmitEditing | onsubmit, submit | |
+| `keyboard` | keyboardType, .numberPad, .decimalPad | KeyboardOptions, KeyboardType | TextInputType, keyboardType | keyboardType, inputMode | inputmode, type=number, type=email | |
+| `return_key` | submitLabel | ImeAction, imeAction | textInputAction, TextInputAction | returnKeyType | enterkeyhint | |
+| `capitalize` | textInputAutocapitalization | KeyboardCapitalization | textCapitalization | autoCapitalize | autocapitalize | |
+| | | KeyboardCapitalization.Characters | | textTransform | text-transform, uppercase, capitalize | The words themselves are changed, with `to_uppercase` of Rust. |
+| `focused` | @FocusState, FocusState | FocusRequester, requestFocus, LocalFocusManager | FocusNode, autofocus, FocusScope | ref.focus, autoFocus, onFocus | :focus, focus(), tabindex | A `Signal<bool>`: `set(true)` opens the keyboard. `on_blur` tells that the field was left. |
+| `hide_keyboard` | resignFirstResponder, scrollDismissesKeyboard, endEditing | LocalSoftwareKeyboardController, clearFocus | unfocus | Keyboard.dismiss, keyboardDismissMode, keyboardShouldPersistTaps | blur() | |
+| `text_field` | searchable | SearchBar | SearchDelegate, SearchAnchor | | type=search | |
+| `spinner` | ProgressView | CircularProgressIndicator | CircularProgressIndicator, CupertinoActivityIndicator | ActivityIndicator | loader, loading | In a button, `busy(is_loading)` shows one. |
+| `progress_bar` | | LinearProgressIndicator | LinearProgressIndicator | ProgressBar | progress, meter | From 0 to 1. |
+| `card` | GroupBox, Form | Card, ElevatedCard | Card | | | |
+| `list_row` | LabeledContent, HStack in List | ListItem | ListTile | List.Item | | |
+| `separator` | Divider | Divider, HorizontalDivider | Divider, VerticalDivider | ItemSeparatorComponent | hr | |
+| | badge | Badge, Chip, AssistChip, FilterChip | Chip, Badge, CircleAvatar text | | badge, chip, tag, avatar | It is a small `row` with a radius. |
+| `animate` | withAnimation, easeInOut | animateFloatAsState, animateDpAsState, Animatable, tween | AnimationController, Tween, TweenAnimationBuilder, AnimatedBuilder, CurvedAnimation | Animated, Animated.timing, useSharedValue, withTiming, useAnimatedStyle | transition, animation-duration, ease-in-out | The time is in seconds, and not in milliseconds. |
+| `spring` | .spring(), interpolatingSpring, bouncy | spring, SpringSpec | SpringSimulation, SpringDescription | withSpring, Animated.spring | | |
+| `transition` | transition, AnyTransition, .move(edge:) | fadeIn, slideInVertically, EnterTransition | AnimatedSwitcher, SlideTransition, AnimatedCrossFade | entering, exiting, FadeIn | AnimatePresence, @starting-style | |
+| `animate_layout` | animation(_:value:), contentTransition | animateContentSize, animateItem, LookaheadScope | AnimatedContainer, AnimatedSize, AnimatedPositioned, AnimatedList | LayoutAnimation, Layout animations, LinearTransition | view-transition | |
+| `shared_element` | matchedGeometryEffect, matchedTransitionSource, @Namespace | SharedTransitionLayout, sharedElement, sharedBounds | Hero | sharedTransitionTag | view-transition-name | |
+| `repeat` | repeatForever | rememberInfiniteTransition, infiniteRepeatable | | Animated.loop, withRepeat | @keyframes, animation, infinite | |
+| `scale` | scaleEffect | | Transform.scale, ScaleTransition | | scale | |
+| `rotation` | rotationEffect, .degrees | rotate, rotationZ | Transform.rotate, RotationTransition | rotate: '45deg' | rotate, deg, degrees | It is in radians, and not in degrees. |
+| `Curve` | timingCurve | CubicBezierEasing, FastOutSlowInEasing | Curves, Cubic | Easing, Easing.bezier | cubic-bezier, transition-timing-function | |
+| `spawn` | task, Task, async let | rememberCoroutineScope, launch, viewModelScope, produceState | FutureBuilder, StreamBuilder, async | async await, Promise, useQuery, Suspense | | A handler is no `async` function: it starts one. A future ends with the screen that started it. |
+| `fetch` | URLSession, Alamofire | Retrofit, OkHttp, Ktor | http.get, Dio | axios, XMLHttpRequest | fetch | On Android the app asks for `android.permission.INTERNET` in `[package.metadata.aratu.android]`. |
+| `background` | DispatchQueue.global, Task.detached, actor | Dispatchers.IO, withContext, Dispatchers.Default | compute, Isolate | worklet, Web Worker | | A signal stays on the thread of the app: it is set after the `await`, and not in the work. |
+| `after` | DispatchQueue.main.asyncAfter, Task.sleep | delay, Handler.postDelayed | Future.delayed, Timer | setTimeout | setTimeout | In a test, `advance(0.3)` lets the time pass, and `settle` does not. |
+| `sleep` | Timer.publish, TimelineView | | Timer.periodic | setInterval | setInterval, requestAnimationFrame | |
+| `app_state` | scenePhase, applicationDidEnterBackground | LifecycleEventObserver, onPause, onResume | WidgetsBindingObserver, AppLifecycleState | AppState, AppState.addEventListener | visibilitychange, beforeunload | |
+| `on_link` | onOpenURL, deep link, universal link | intent-filter, onNewIntent, navDeepLink | app_links, uni_links | Linking.getInitialURL, Linking.addEventListener | | `links` in `[package.metadata.aratu]` has the schemes of the app. |
+| `open_url` | openURL, Link, UIApplication.shared.open | LocalUriHandler, Intent.ACTION_VIEW | url_launcher, launchUrl | Linking.openURL, Linking | window.open, target=_blank | |
+| `share` | ShareLink, UIActivityViewController | Intent.ACTION_SEND, ShareCompat | share_plus, Share.share | Share, Share.share | navigator.share | |
+| `copy` | UIPasteboard | LocalClipboardManager, ClipboardManager | Clipboard, Clipboard.setData | Clipboard, expo-clipboard | navigator.clipboard | |
+| `pick_photos` | PhotosPicker, UIImagePickerController, PHPickerViewController | PickVisualMedia, rememberLauncherForActivityResult | image_picker, ImagePicker | expo-image-picker, launchImageLibrary | type=file | |
+| `Camera` | AVCaptureSession, AVFoundation | CameraX, PreviewView | camera, CameraPreview | expo-camera, vision-camera | getUserMedia | |
+| `Notification` | UNUserNotificationCenter, UserNotifications | NotificationManager, NotificationCompat | flutter_local_notifications | expo-notifications, notifee | Notification API | |
+| `Page` | WKWebView, SFSafariViewController | WebView | webview_flutter, WebViewWidget | WebView, react-native-webview | iframe | |
+| `sign_in` | ASWebAuthenticationSession, SignInWithAppleButton | CredentialManager, Custom Tabs | flutter_web_auth | expo-auth-session, OAuth | | |
+| `native` | UIViewRepresentable, UIViewControllerRepresentable | AndroidView | PlatformView, UiKitView | requireNativeComponent, Native Modules | | |
+| `locale` | DateFormatter, Locale.current, .formatted() | DateTimeFormatter, Locale.getDefault | DateFormat, intl | Intl, toLocaleDateString, date-fns | | |
+| `local_time` | Date(), Calendar.current | LocalDateTime.now | DateTime.now | new Date(), Date.now | | |
+| | #if os(iOS) | Build.VERSION | Platform.isIOS, kIsWeb | Platform, Platform.OS, Platform.select | | Rust tells it: `cfg!(target_os = "ios")`. |
+| `accessibility_label` | accessibilityLabel, accessibilityIdentifier | contentDescription, semantics, testTag | Semantics, semanticLabel | accessibilityLabel, testID | aria-label, alt, data-testid | Tests find elements by it: there are no other marks for them. |
+| `accessibility_hidden` | accessibilityHidden | clearAndSetSemantics, invisibleToUser | ExcludeSemantics | accessibilityElementsHidden, importantForAccessibility | aria-hidden | |
+| `Headless` | XCUIApplication, XCTest, ViewInspector, #Preview | composeTestRule, createComposeRule, Espresso, @Preview | WidgetTester, testWidgets, pumpWidget | @testing-library/react-native, Detox, Jest, render | Playwright, Cypress, Puppeteer | |
+| `tap` | XCUIElement.tap | performClick | tester.tap | fireEvent.press, userEvent.press | page.click | |
+| `settle` | waitForExistence, XCTestExpectation | waitForIdle, waitUntil | pumpAndSettle, pump | waitFor, act, findByText | waitForSelector | |
+| `find` | | onNodeWithText, assertIsDisplayed, onNodeWithTag | find.text, findsOneWidget, find.byKey | getByText, queryByText, getByTestId, screen.debug | querySelector, locator | |
+| `type_text` | typeText | performTextInput, performTextReplacement | enterText | fireEvent.changeText, userEvent.type | page.fill, page.type | It goes on after the text that the field has. |
+| `assert_looks_like` | assertSnapshot, SnapshotTesting | Paparazzi, Roborazzi | matchesGoldenFile, golden | toMatchSnapshot, toMatchImageSnapshot | toHaveScreenshot | |

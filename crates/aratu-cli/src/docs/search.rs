@@ -2,18 +2,34 @@
 
 use std::fmt::Write as _;
 
-use super::{Topic, samples};
+use super::{Topic, names, samples};
 
 const MOST_LINES: usize = 40;
 
 pub(super) fn all_about(word: &str, topics: &[Topic]) -> String {
     let words = words_of(word);
-    let found = about(word, topics, |text| has_words(text, &words));
+    let is_own = !definitions(word, topics).is_empty();
+    let mut found = String::new();
+    for name in names::leading_from(word).iter().filter(|_| !is_own) {
+        let _ = writeln!(found, "{}\n", name.told);
+        for line in definitions(name.own, topics) {
+            let _ = writeln!(found, "{line}");
+        }
+        found.push('\n');
+    }
+    if !words.is_empty() {
+        found += &about(word, topics, |text| has_words(text, &words));
+    }
     if found.is_empty() && !words.is_empty() {
         let part = word.to_lowercase();
         return about(word, topics, |text| text.to_lowercase().contains(&part));
     }
     found
+}
+
+pub(super) fn definitions(name: &str, topics: &[Topic]) -> Vec<String> {
+    let (named, _) = lines_about(name, topics, |_| false);
+    named
 }
 
 fn about(word: &str, topics: &[Topic], has_word: impl Fn(&str) -> bool) -> String {
@@ -138,8 +154,9 @@ fn name_of(line: &str) -> Option<&str> {
     }
 }
 
-fn is_same(name: &str, word: &str) -> bool {
-    squeezed(name) == squeezed(word)
+pub(super) fn is_same(name: &str, word: &str) -> bool {
+    let word = squeezed(word);
+    !word.is_empty() && squeezed(name) == word
 }
 
 fn squeezed(name: &str) -> String {
