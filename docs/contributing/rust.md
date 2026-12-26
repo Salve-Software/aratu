@@ -46,6 +46,8 @@ The code must look like any other Rust code. What reads as clever costs the next
   itself guarantees.
 - **Error messages in English, lowercase, no trailing period.**
 - **`Option` for expected absence** (`layer.rect(id)` of a removed quad), `Result` for failure.
+- **Nothing is ignored without a word.** What an app asks for and cannot have ends a debug build with
+  the line of the app and what to do instead (`element/parts.rs`), and does nothing in a release.
 
 ## Data
 

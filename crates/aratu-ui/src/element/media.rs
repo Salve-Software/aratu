@@ -203,39 +203,34 @@ impl Element {
         self
     }
 
-    pub fn fit(mut self, fit: Fit) -> Self {
-        if let Some(Media::Image(picture)) = self.media.as_deref_mut() {
-            picture.fit = fit;
-        }
-        self
+    pub fn fit(self, fit: Fit) -> Self {
+        self.with_picture("fit", |picture| picture.fit = fit)
     }
 
     /// Sets how many pixels of an image go in a point with `Fit::Center`: 3 for one that was made for
     /// screens with as many. It is 1 by default. Drawings and icons have their size in points.
-    pub fn pixels_per_point(mut self, pixels: f32) -> Self {
-        if let Some(Media::Image(picture)) = self.media.as_deref_mut() {
+    pub fn pixels_per_point(self, pixels: f32) -> Self {
+        self.with_picture("pixels_per_point", |picture| {
             picture.pixels_per_point = pixels;
-        }
-        self
+        })
     }
 
     /// Adds a shadow with the shape of what shows of an image, and not of its box as `shadow` does.
     /// The first one goes over the others. What it spreads does not count.
     pub fn drop_shadow<Kind>(self, shadow: impl IntoProp<Shadow, Kind>) -> Self {
-        match self.media.as_deref() {
-            Some(Media::Image(_)) => self.casting(CastBy::Shape, shadow.into_prop().0),
-            _ => self,
-        }
+        let shadow = shadow.into_prop().0;
+        self.with_picture("drop_shadow", |_| ())
+            .casting(CastBy::Shape, shadow)
     }
 
     /// Paints all that shows of an image in one color. In a field, it is the color of the caret, the
     /// selection and its handles, which is that of the text by default.
-    pub fn tint<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+    pub fn tint<Kind>(self, color: impl IntoProp<Rgba, Kind>) -> Self {
         let color = Some(color.into_prop().0);
-        if let Some(Media::Image(picture)) = self.media.as_deref_mut() {
-            picture.tint = color;
-            return self;
+        if self.text.is_some() {
+            self.with_typeface("tint", |face| face.tint = color)
+        } else {
+            self.with_picture("tint", |picture| picture.tint = color)
         }
-        self.update_typeface(|face| face.tint = color)
     }
 }

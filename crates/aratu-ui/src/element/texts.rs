@@ -97,122 +97,96 @@ pub(crate) fn text_element(content: TextContent, size: f32) -> Element {
 }
 
 impl Element {
-    pub(crate) fn update_typeface(mut self, change: impl FnOnce(&mut TypefaceSpec)) -> Self {
-        if let Some(text) = &mut self.text {
-            change(text.typeface.get_or_insert_default());
-        }
-        self
-    }
-
     /// Sets the font family. The system's fonts are used for the characters it lacks.
     pub fn font(self, family: &'static FontFamily) -> Self {
-        self.update_typeface(|face| face.font = Some(family))
+        self.with_typeface("font", |face| face.font = Some(family))
     }
 
-    pub fn font_size(mut self, pixels: f32) -> Self {
-        if let Some(text) = &mut self.text {
-            text.size = pixels;
-        }
-        self
+    pub fn font_size(self, pixels: f32) -> Self {
+        self.with_text("font_size", |text| text.size = pixels)
     }
 
-    pub fn color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
-        if let Some(text) = &mut self.text {
-            text.color = color.into_prop().0;
-        }
-        self
+    pub fn color<Kind>(self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        self.with_text("color", |text| text.color = color.into_prop().0)
     }
 
     /// Sets the distance between baselines, in points. Without it lines are as tall as their font,
     /// as in the system's own texts.
-    pub fn line_height(mut self, pixels: f32) -> Self {
-        if let Some(text) = &mut self.text {
-            text.line_height = Some(pixels);
-        }
-        self
+    pub fn line_height(self, pixels: f32) -> Self {
+        self.with_text("line_height", |text| text.line_height = Some(pixels))
     }
 
-    pub fn weight(mut self, weight: Weight) -> Self {
-        if let Some(text) = &mut self.text {
-            text.weight = weight;
-        }
-        self
+    pub fn weight(self, weight: Weight) -> Self {
+        self.with_text("weight", |text| text.weight = weight)
     }
 
     pub fn bold(self) -> Self {
-        self.weight(Weight::BOLD)
+        self.with_text("bold", |text| text.weight = Weight::BOLD)
     }
 
-    pub fn italic(mut self) -> Self {
-        if let Some(text) = &mut self.text {
-            text.italic = true;
-        }
-        self
+    pub fn italic(self) -> Self {
+        self.with_text("italic", |text| text.italic = true)
     }
 
     /// Adds space between characters, in points; it can be negative.
     pub fn letter_spacing(self, points: f32) -> Self {
-        self.update_typeface(|face| face.letter_spacing = points)
+        self.with_typeface("letter_spacing", |face| face.letter_spacing = points)
     }
 
     /// Gives all digits the same width, so that a changing number does not move.
     pub fn tabular_figures(self) -> Self {
-        self.update_typeface(|face| face.tabular = true)
+        self.with_typeface("tabular_figures", |face| face.tabular = true)
     }
 
     /// Aligns the lines inside the width of the element.
-    pub fn text_align(mut self, align: TextAlign) -> Self {
-        if let Some(text) = &mut self.text {
-            text.align = align;
-        }
-        self
+    pub fn text_align(self, align: TextAlign) -> Self {
+        self.with_text("text_align", |text| text.align = align)
     }
 
     /// Places the lines in an element that is taller than them. By default they start at its top.
     pub fn text_align_vertical(self, align: TextAlign) -> Self {
-        self.update_typeface(|face| face.vertical_align = align)
+        self.with_typeface("text_align_vertical", |face| face.vertical_align = align)
     }
 
     /// Places the letters in lines that a `line_height` makes taller than their font. By default they
     /// are in the middle.
     pub fn line_align(self, align: TextAlign) -> Self {
-        self.update_typeface(|face| face.line_align = Some(align))
+        self.with_typeface("line_align", |face| face.line_align = Some(align))
     }
 
     /// Keeps the lines whole pixels above the last one, as a `UILabel` does. By default each is at
     /// its nearest pixel, and stays there as others come after it.
     pub fn snap_lines_to_last(self) -> Self {
-        self.update_typeface(|face| face.snaps_to_last_line = true)
+        self.with_typeface("snap_lines_to_last", |face| face.snaps_to_last_line = true)
     }
 
     /// Starts each letter at a whole pixel, as a `TextView` does. By default letters stand between
     /// pixels too, closer to where their font has them.
     pub fn snap_letters(self) -> Self {
-        self.update_typeface(|face| face.snaps_letters = true)
+        self.with_typeface("snap_letters", |face| face.snaps_letters = true)
     }
 
     /// Chooses the lines of a paragraph together, for them to end near each other. A `TextView`
     /// does it. By default each line takes all the words that fit in it.
     pub fn optimal_line_breaks(self) -> Self {
-        self.update_typeface(|face| face.line_breaks = LineBreaks::Optimal)
+        self.with_typeface("optimal_line_breaks", |face| {
+            face.line_breaks = LineBreaks::Optimal;
+        })
     }
 
     /// Widens the spaces of each line that wraps, for it to reach both sides. The last line of a
     /// paragraph is where `text_align` places it.
     pub fn justified(self) -> Self {
-        self.update_typeface(|face| face.justifies = true)
+        self.with_typeface("justified", |face| face.justifies = true)
     }
 
     /// Limits the number of lines. A text ends with an ellipsis; a field scrolls.
-    pub fn max_lines(mut self, lines: u32) -> Self {
-        if let Some(text) = &mut self.text {
-            text.max_lines = Some(lines.max(1));
-        }
-        self
+    pub fn max_lines(self, lines: u32) -> Self {
+        self.with_text("max_lines", |text| text.max_lines = Some(lines.max(1)))
     }
 
     /// Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.
     pub fn without_ellipsis(self) -> Self {
-        self.update_typeface(|face| face.drops_ellipsis = true)
+        self.with_typeface("without_ellipsis", |face| face.drops_ellipsis = true)
     }
 }

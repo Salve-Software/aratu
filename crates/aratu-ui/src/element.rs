@@ -10,6 +10,7 @@ pub(crate) mod layout;
 pub(crate) mod lists;
 pub(crate) mod media;
 pub(crate) mod motion;
+mod parts;
 pub(crate) mod props;
 pub(crate) mod source;
 pub(crate) mod texts;

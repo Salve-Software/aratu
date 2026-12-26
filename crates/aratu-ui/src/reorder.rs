@@ -56,9 +56,8 @@ struct Reorder {
 impl Element {
     /// Lets the rows of a list with `keys` be put in another order. One that is held goes with the
     /// finger, and `on_move` puts its item at another index, from one to another, when it passes a row.
-    pub fn reorderable(mut self, on_move: impl Fn(usize, usize) + 'static) -> Self {
-        let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
-        if let Some(rows) = rows {
+    pub fn reorderable(self, on_move: impl Fn(usize, usize) + 'static) -> Self {
+        self.with_rows("reorderable", |rows| {
             let list = element_ref();
             let reorder = Rc::new(Reorder {
                 list,
@@ -71,8 +70,7 @@ impl Element {
             });
             rows.reordered = Some(list);
             rows.build = Rc::new(move |index| Rc::clone(&reorder).row(index));
-        }
-        self
+        })
     }
 
     /// Makes an element inside of a row of a `reorderable` list take the row when it is dragged,

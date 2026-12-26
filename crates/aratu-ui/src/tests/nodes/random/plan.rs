@@ -393,7 +393,7 @@ impl Plan {
         if is_tapped {
             element = element.on_tap(|| {});
         }
-        if is_loud {
+        if is_loud && matches!(self.kind, Kind::Text | Kind::Field) {
             element = element.font_size(21.0).max_lines(1);
         }
         if clips {

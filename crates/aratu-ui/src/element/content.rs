@@ -97,6 +97,10 @@ impl Element {
             self.text.is_none(),
             "a text has no children: put both in a row or a column"
         );
+        debug_assert!(
+            (self.scroll.as_ref()).is_none_or(|scroll| scroll.rows.is_none()),
+            "a list has its rows and no other children: put both in a column"
+        );
         let content = child.content();
         child.floats |= self.may_raise_children && self.raises(&child, content.paints);
         if child.floats {

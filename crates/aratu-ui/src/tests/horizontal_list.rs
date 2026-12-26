@@ -104,7 +104,7 @@ fn a_row_is_held_where_its_anchor_says() {
 }
 
 #[test]
-fn a_scroll_element_may_go_across_too_and_others_stay_as_they_are() {
+fn a_scroll_element_may_go_across_too() {
     let texts = || ["one", "two"].map(|word| text(word).shrink(0.0));
     let places = |root: Element| {
         let app = Headless::new(300.0, 100.0, 1.0, move || column().child(root));
@@ -112,9 +112,7 @@ fn a_scroll_element_may_go_across_too_and_others_stay_as_they_are() {
     };
     let across = places(scroll().horizontal().children(texts()));
     assert_eq!(across, places(horizontal_scroll().children(texts())));
-    let down = places(column().clip().children(texts()));
-    assert_eq!(down, places(column().clip().horizontal().children(texts())));
-    assert!(across[1][0] > 0.0 && down[1][0] == 0.0);
+    assert!(across[1][0] > 0.0);
 }
 
 #[test]

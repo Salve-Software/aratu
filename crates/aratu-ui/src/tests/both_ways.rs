@@ -337,7 +337,7 @@ fn it_stays_where_it_is_while_locked() {
 }
 
 #[test]
-fn what_goes_sideways_only_or_clips_is_not_changed_by_it() {
+fn what_goes_sideways_only_is_not_changed_by_it() {
     let sideways = |root: Element| {
         let (mut app, places) = open(root, [0.0, 0.0]);
         swipe(&mut app, [280.0, 190.0], [-120.0, -90.0]);
@@ -351,9 +351,5 @@ fn what_goes_sideways_only_or_clips_is_not_changed_by_it() {
     assert_eq!(
         sideways(scroll().both_ways().horizontal().fill().children(cells())),
         alone
-    );
-    assert_eq!(
-        sideways(column().fill().clip().both_ways().children(cells())),
-        [0.0, 0.0]
     );
 }

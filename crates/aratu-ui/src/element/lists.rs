@@ -9,6 +9,7 @@ use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashSet};
 
 use super::props::{IntoProp, Prop};
+use super::source::Source;
 use super::{Element, flex};
 use crate::Insets;
 use crate::element_ref::ElementRef;
@@ -245,182 +246,142 @@ impl Element {
     /// Lays the content of a scroll element out from left to right, and scrolls it that way. The heights
     /// of a list are widths then, and its rows are as tall as the list.
     pub fn horizontal(mut self) -> Self {
-        let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
-        if let Some(scroll) = scroll {
+        let mut scrolls = Scrolls::Horizontally;
+        self = self.with_scroll("horizontal", |scroll| {
             scroll.axis = Axis::Horizontal;
-            let scrolls = if scroll.goes_both_ways {
-                Scrolls::BothWays
-            } else {
-                Scrolls::Horizontally
-            };
-            self.layout.direction = Axis::Horizontal;
-            self.layout.scrolls = scrolls;
-        }
+            if scroll.goes_both_ways {
+                scrolls = Scrolls::BothWays;
+            }
+        });
+        self.layout.direction = Axis::Horizontal;
+        self.layout.scrolls = scrolls;
         self
     }
 
     /// Scrolls the other way too, as a table or a map does. All in it is as wide as the widest, or as tall
     /// as the tallest if it is `horizontal`.
     pub fn both_ways(mut self) -> Self {
-        let scroll = self.scroll.as_mut().filter(|scroll| !scroll.only_clips);
-        if let Some(scroll) = scroll {
-            scroll.goes_both_ways = true;
-            self.layout.scrolls = Scrolls::BothWays;
-        }
+        self = self.with_scroll("both_ways", |scroll| scroll.goes_both_ways = true);
+        self.layout.scrolls = Scrolls::BothWays;
         self
     }
 
     /// Keeps the header of the current section at the top of a `section_list`.
-    pub fn sticky_headers(mut self) -> Self {
-        if let Some(rows) = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
-            rows.sticky = true;
-        }
-        self
+    pub fn sticky_headers(self) -> Self {
+        self.with_rows("sticky_headers", |rows| rows.sticky = true)
     }
 
     /// Shows a row of the list wherever it is, and keeps it in place while rows are measured, come and
     /// go and the view changes size, until the content is scrolled. Another anchor takes the list to it.
-    pub fn anchored<Kind>(mut self, anchor: impl IntoProp<Option<Anchor>, Kind>) -> Self {
-        if let Some(rows) = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut()) {
-            rows.anchor = anchor.into_prop().0;
-        }
-        self
+    pub fn anchored<Kind>(self, anchor: impl IntoProp<Option<Anchor>, Kind>) -> Self {
+        self.with_rows("anchored", |rows| rows.anchor = anchor.into_prop().0)
     }
 
     /// Identifies the rows by key, so that each one follows its item when the list changes.
-    pub fn keys<K: Hash>(mut self, key: impl Fn(usize) -> K + 'static) -> Self {
-        let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
-        if let Some(rows) = rows {
+    pub fn keys<K: Hash>(self, key: impl Fn(usize) -> K + 'static) -> Self {
+        self.with_rows("keys", |rows| {
             rows.keys = Some(Rc::new(move |index| FxBuildHasher.hash_one(key(index))));
-        }
-        self
+        })
     }
 
     /// Tells the kind of each row, such as a header or a message. A row that scrolls out of sight is
     /// used again for others of its kind only, so that what is in it does not have to be built again.
-    pub fn kinds<K: Hash>(mut self, kind: impl Fn(usize) -> K + 'static) -> Self {
-        let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
-        if let Some(rows) = rows {
+    pub fn kinds<K: Hash>(self, kind: impl Fn(usize) -> K + 'static) -> Self {
+        self.with_rows("kinds", |rows| {
             rows.kinds = Some(Rc::new(move |index| FxBuildHasher.hash_one(kind(index))));
-        }
-        self
+        })
     }
 
     /// Shows a scroll indicator while the content scrolls.
-    pub fn scroll_indicator(mut self, color: Rgba) -> Self {
-        if let Some(scroll) = &mut self.scroll {
-            scroll.indicator = Some(color);
-        }
-        self
+    pub fn scroll_indicator(self, color: Rgba) -> Self {
+        self.with_scroll("scroll_indicator", |scroll| scroll.indicator = Some(color))
     }
 
     /// Shows one for the other way of a `both_ways`, while its content goes that way.
-    pub fn scroll_indicator_across(mut self, color: Rgba) -> Self {
-        if let Some(scroll) = &mut self.scroll {
+    pub fn scroll_indicator_across(self, color: Rgba) -> Self {
+        self.with_scroll("scroll_indicator_across", |scroll| {
             scroll.indicator_across = Some(color);
-        }
-        self
+        })
     }
 
     /// Enables the elastic effect at the ends of the content. It is on by default on iOS.
-    pub fn overscroll(mut self, enabled: bool) -> Self {
-        if let Some(scroll) = &mut self.scroll {
-            scroll.elastic = enabled;
-        }
-        self
+    pub fn overscroll(self, enabled: bool) -> Self {
+        self.with_scroll("overscroll", |scroll| scroll.elastic = enabled)
     }
 
     /// Makes the scroll stop at multiples of the size of the element.
-    pub fn paged(mut self) -> Self {
-        if let Some(scroll) = &mut self.scroll {
-            scroll.paged = true;
-        }
-        self
+    pub fn paged(self) -> Self {
+        self.with_scroll("paged", |scroll| scroll.paged = true)
     }
 
     /// Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to
     /// what is around it, and the app can still scroll it.
-    pub fn scroll_locked<Kind>(mut self, when: impl IntoProp<bool, Kind>) -> Self {
-        if let Some(scroll) = &mut self.scroll {
-            scroll.locked = when.into_prop().0;
-        }
-        self
+    pub fn scroll_locked<Kind>(self, when: impl IntoProp<bool, Kind>) -> Self {
+        self.with_scroll("scroll_locked", |scroll| scroll.locked = when.into_prop().0)
     }
 
     /// Has the content rest this far inside of the edges that it scrolls to, and go on under what
     /// covers them, as a header or a tab bar. At its start the position is under zero by the first.
-    pub fn content_insets<Kind>(mut self, insets: impl IntoProp<Insets, Kind>) -> Self {
-        if let Some(scroll) = &mut self.scroll {
+    pub fn content_insets<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
+        self.with_scroll("content_insets", |scroll| {
             scroll.content_insets = insets.into_prop().0;
-        }
-        self
+        })
     }
 
     /// Shows the end of the content first, and follows it as the content grows, until it is scrolled
     /// away. What is at the end of the view stays there when the view changes size.
     pub fn stick_to_end(mut self) -> Self {
-        if let Some(scroll) = &mut self.scroll {
-            scroll.sticks_to_end = true;
-            self.layout.justify = Justify::SafeEnd;
-        }
+        self = self.with_scroll("stick_to_end", |scroll| scroll.sticks_to_end = true);
+        self.layout.justify = Justify::SafeEnd;
         self
     }
 
     /// Sets how dragging the content puts the soft keyboard away. By default it stays.
-    pub fn keyboard_dismiss(mut self, dismiss: KeyboardDismiss) -> Self {
-        if let Some(scroll) = &mut self.scroll {
+    pub fn keyboard_dismiss(self, dismiss: KeyboardDismiss) -> Self {
+        self.with_scroll("keyboard_dismiss", |scroll| {
             scroll.keyboard_dismiss = dismiss;
-        }
-        self
+        })
     }
 
     /// Binds the scroll offset, in points, to a signal, both ways. An offset past the end is the end.
-    pub fn position(mut self, position: Signal<f64>) -> Self {
-        if let Some(scroll) = &mut self.scroll {
-            scroll.position = Some(position);
-        }
-        self
+    pub fn position(self, position: Signal<f64>) -> Self {
+        self.with_scroll("position", |scroll| scroll.position = Some(position))
     }
 
     /// Binds how far the content of a `both_ways` is the other way: sideways, or down if it is
     /// `horizontal`.
-    pub fn position_across(mut self, position: Signal<f64>) -> Self {
-        if let Some(scroll) = &mut self.scroll {
+    pub fn position_across(self, position: Signal<f64>) -> Self {
+        self.with_scroll("position_across", |scroll| {
             scroll.position_across = Some(position);
-        }
-        self
+        })
     }
 
     /// Tells a signal whether the start of the content is in sight, or no farther than `within`
     /// points.
     pub fn near_start(self, within: f32, is_near: Signal<bool>) -> Self {
-        self.watch(Edge::Start, within, is_near)
+        self.watch("near_start", Edge::Start, within, is_near)
     }
 
     /// Tells a signal whether the end of the content is in sight, or no farther than `within`
     /// points.
     pub fn near_end(self, within: f32, is_near: Signal<bool>) -> Self {
-        self.watch(Edge::End, within, is_near)
+        self.watch("near_end", Edge::End, within, is_near)
     }
 
     /// Tells a signal how far a finger holds the content past its start, in points: less and less for
     /// each one that the finger goes, and 0 once it lets go.
-    pub fn pull(mut self, distance: Signal<f32>) -> Self {
-        if let Some(scroll) = &mut self.scroll {
-            scroll.pull = Some(distance);
-        }
-        self
+    pub fn pull(self, distance: Signal<f32>) -> Self {
+        self.with_scroll("pull", |scroll| scroll.pull = Some(distance))
     }
 
-    fn watch(mut self, edge: Edge, within: f32, is_near: Signal<bool>) -> Self {
-        if let Some(scroll) = &mut self.scroll {
+    fn watch(self, name: &str, edge: Edge, within: f32, is_near: Signal<bool>) -> Self {
+        self.with_scroll(name, |scroll| {
             scroll.watches.push(EdgeWatch {
                 edge,
                 within: f64::from(within),
                 is_near,
             });
-        }
-        self
+        })
     }
 
     /// Hides what the children have outside of the box of the element, also from touches: past its
@@ -438,7 +399,7 @@ impl Element {
         key: impl Fn(&T) -> K + 'static,
         child: impl Fn(T) -> Element + 'static,
     ) -> Self {
-        let child = Rc::new(child);
+        let (child, source) = (Rc::new(child), self.source);
         let mut known: FxHashSet<u64> = FxHashSet::default();
         let list = move || {
             let items = items();
@@ -447,6 +408,7 @@ impl Element {
             for item in items {
                 let id = FxBuildHasher.hash_one(key(&item));
                 if !seen.insert(id) {
+                    tell_same_key(source);
                     continue;
                 }
                 let is_new = !known.contains(&id);
@@ -463,5 +425,14 @@ impl Element {
             list: Box::new(list),
         });
         self
+    }
+}
+
+fn tell_same_key(source: Source) {
+    if cfg!(debug_assertions) {
+        eprintln!(
+            "an `each` in the element made at {source} has two items with the same key, and shows \
+             the first one only: a key is what an item has for itself, such as its `id`"
+        );
     }
 }

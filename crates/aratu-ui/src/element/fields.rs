@@ -147,119 +147,84 @@ impl Element {
     }
 
     /// Sets the least number of lines a `text_area` is tall.
-    pub fn min_lines(mut self, lines: u32) -> Self {
-        if let Some(field) = &mut self.field {
-            field.min_lines = lines.max(1);
-        }
-        self
+    pub fn min_lines(self, lines: u32) -> Self {
+        self.with_field("min_lines", |field| field.min_lines = lines.max(1))
     }
 
     /// Sets the text shown while the field is empty.
-    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        if let Some(field) = &mut self.field {
-            field.placeholder = text.into();
-        }
-        self
+    pub fn placeholder(self, text: impl Into<String>) -> Self {
+        self.with_field("placeholder", |field| field.placeholder = text.into())
     }
 
     /// Sets the color of the placeholder. If not set, it is the one of the text, fainter.
-    pub fn placeholder_color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
-        if let Some(field) = &mut self.field {
+    pub fn placeholder_color<Kind>(self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        self.with_field("placeholder_color", |field| {
             field.placeholder_color = Some(color.into_prop().0);
-        }
-        self
+        })
     }
 
     /// Called with the text of the field on Enter, or on Command+Enter in a `text_area`. Without it,
     /// Enter goes on to the next field, and ends the last one.
-    pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
-        if let Some(field) = &mut self.field {
+    pub fn on_submit(self, handler: impl FnMut(&str) + 'static) -> Self {
+        self.with_field("on_submit", |field| {
             field.on_submit = Some(Box::new(handler));
-        }
-        self
+        })
     }
 
     /// Called with the text of the field when it loses the focus, also if it goes away.
-    pub fn on_blur(mut self, handler: impl FnMut(&str) + 'static) -> Self {
-        if let Some(field) = &mut self.field {
-            field.on_blur = Some(Box::new(handler));
-        }
-        self
+    pub fn on_blur(self, handler: impl FnMut(&str) + 'static) -> Self {
+        self.with_field("on_blur", |field| field.on_blur = Some(Box::new(handler)))
     }
 
     /// Binds the focus of the field to a signal, both ways.
-    pub fn focused(mut self, focused: Signal<bool>) -> Self {
-        if let Some(field) = &mut self.field {
-            field.focused = Some(focused);
-        }
-        self
+    pub fn focused(self, focused: Signal<bool>) -> Self {
+        self.with_field("focused", |field| field.focused = Some(focused))
     }
 
     /// Binds what is selected in the field to a signal, both ways. A place that the text does not
     /// have becomes the nearest one.
-    pub fn selection(mut self, selection: Signal<Selection>) -> Self {
-        if let Some(field) = &mut self.field {
-            field.selection = Some(selection);
-        }
-        self
+    pub fn selection(self, selection: Signal<Selection>) -> Self {
+        self.with_field("selection", |field| field.selection = Some(selection))
     }
 
     /// Sets the color behind what is selected in a field, or in a text that is `selectable`. If not
     /// set, it is the `tint` at a quarter of its opacity.
     pub fn selection_color<Kind>(self, color: impl IntoProp<Rgba, Kind>) -> Self {
         let color = Some(color.into_prop().0);
-        self.update_typeface(|face| face.selection_color = color)
+        self.with_typeface("selection_color", |face| face.selection_color = color)
     }
 
     /// Sets the kind of soft keyboard shown for the field.
-    pub fn keyboard(mut self, keyboard: Keyboard) -> Self {
-        if let Some(field) = &mut self.field {
-            field.keyboard = keyboard;
-        }
-        self
+    pub fn keyboard(self, keyboard: Keyboard) -> Self {
+        self.with_field("keyboard", |field| field.keyboard = keyboard)
     }
 
     /// Sets which letters the soft keyboard starts in capitals. If not set, they are those of
     /// sentences in a field of plain text, and none in the others.
-    pub fn capitalize(mut self, capitalize: Capitalize) -> Self {
-        if let Some(field) = &mut self.field {
-            field.capitalize = Some(capitalize);
-        }
-        self
+    pub fn capitalize(self, capitalize: Capitalize) -> Self {
+        self.with_field("capitalize", |field| field.capitalize = Some(capitalize))
     }
 
     /// Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the
     /// next field or ends the last one, which it does unless there is an `on_submit`.
-    pub fn return_key(mut self, key: ReturnKey) -> Self {
-        if let Some(field) = &mut self.field {
-            field.return_key = Some(key);
-        }
-        self
+    pub fn return_key(self, key: ReturnKey) -> Self {
+        self.with_field("return_key", |field| field.return_key = Some(key))
     }
 
     /// Sets whether the system corrects what is typed. If not set, it does in a field of plain text,
     /// and not in the others. What is typed in a `secure` field is never corrected.
-    pub fn autocorrect(mut self, autocorrect: bool) -> Self {
-        if let Some(field) = &mut self.field {
-            field.autocorrect = Some(autocorrect);
-        }
-        self
+    pub fn autocorrect(self, autocorrect: bool) -> Self {
+        self.with_field("autocorrect", |field| field.autocorrect = Some(autocorrect))
     }
 
     /// Hides the characters of a `text_input`, which can no longer be copied or read aloud.
-    pub fn secure(mut self) -> Self {
-        if let Some(field) = &mut self.field {
-            field.secure = true;
-        }
-        self
+    pub fn secure(self) -> Self {
+        self.with_field("secure", |field| field.secure = true)
     }
 
     /// Makes the field read-only: its text can still be selected and copied.
-    pub fn read_only(mut self) -> Self {
-        if let Some(field) = &mut self.field {
-            field.target = None;
-        }
-        self
+    pub fn read_only(self) -> Self {
+        self.with_field("read_only", |field| field.target = None)
     }
 
     /// Allows a `text` or a `rich` to be selected and copied.
