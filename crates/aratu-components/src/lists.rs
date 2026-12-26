@@ -1,8 +1,8 @@
 //! Cards, separators and the rows of a list.
 
 use aratu_ui::{
-    Align, Curve, Element, Haptic, Icon, Insets, IntoText, Signal, animate_by, column, haptic,
-    icon, row, signal,
+    Align, Curve, Element, Haptic, Icon, Ignorable, Insets, IntoText, Signal, animate_by, column,
+    haptic, icon, row, signal,
 };
 
 use crate::button::show_press;
@@ -99,8 +99,10 @@ impl ListRow {
         self
     }
 
-    pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
-        self.on_tap = Some(Box::new(handler));
+    pub fn on_tap<R: Ignorable>(mut self, mut handler: impl FnMut() -> R + 'static) -> Self {
+        self.on_tap = Some(Box::new(move || {
+            handler();
+        }));
         self
     }
 }

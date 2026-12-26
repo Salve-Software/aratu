@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Insets, IntoProp, IntoText, Rgba, Signal, TextAlign, Weight, animate, icon, row,
-    show, signal, text,
+    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Rgba, Signal, TextAlign, Weight, animate,
+    icon, row, show, signal, text,
 };
 
 use crate::progress::spinner;
@@ -104,8 +104,10 @@ pub fn button<Kind>(label: impl IntoText<Kind>) -> Button {
 }
 
 impl Button {
-    pub fn on_tap(mut self, handler: impl FnMut() + 'static) -> Self {
-        self.on_tap = Some(Box::new(handler));
+    pub fn on_tap<R: Ignorable>(mut self, mut handler: impl FnMut() -> R + 'static) -> Self {
+        self.on_tap = Some(Box::new(move || {
+            handler();
+        }));
         self
     }
 
@@ -202,10 +204,10 @@ pub(crate) fn show_press(press: Signal<f32>, is_down: bool) {
 
 /// An icon to tap. The label is for assistive technologies.
 #[track_caller]
-pub fn icon_button(
+pub fn icon_button<R: Ignorable>(
     image: Icon,
     label: impl Into<String>,
-    on_tap: impl FnMut() + 'static,
+    on_tap: impl FnMut() -> R + 'static,
 ) -> Element {
     let press = signal(0.0);
     row()

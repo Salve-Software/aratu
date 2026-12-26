@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring, effect, haptic, row,
-    signal, spring,
+    Element, Haptic, Ignorable, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring, effect,
+    haptic, row, signal, spring,
 };
 
 use crate::grab::grab;
@@ -43,8 +43,10 @@ impl Switch {
     }
 
     /// Called after the user changes the switch.
-    pub fn on_change(mut self, handler: impl FnMut(bool) + 'static) -> Self {
-        self.on_change = Some(Box::new(handler));
+    pub fn on_change<R: Ignorable>(mut self, mut handler: impl FnMut(bool) -> R + 'static) -> Self {
+        self.on_change = Some(Box::new(move |is_on| {
+            handler(is_on);
+        }));
         self
     }
 }

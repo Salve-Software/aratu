@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, ElementRef, Icon, Insets, Rect, Rgba, Shadow, Signal, Spring, column, effect, icon,
-    memo, on_back, overlay, row, scroll, signal, spring, text_scale, untrack, window_safe_area,
-    window_size,
+    Element, ElementRef, Icon, Ignorable, Insets, Rect, Rgba, Shadow, Signal, Spring, column,
+    effect, icon, memo, on_back, overlay, row, scroll, signal, spring, text_scale, untrack,
+    window_safe_area, window_size,
 };
 
 use crate::button::show_press;
@@ -45,31 +45,42 @@ pub fn menu(is_open: Signal<bool>, anchor: ElementRef) -> Menu {
 }
 
 impl Menu {
-    pub fn item(self, label: impl Into<String>, on_tap: impl FnMut() + 'static) -> Self {
+    pub fn item<R: Ignorable>(
+        self,
+        label: impl Into<String>,
+        on_tap: impl FnMut() -> R + 'static,
+    ) -> Self {
         self.add(label.into(), None, false, on_tap)
     }
 
-    pub fn item_with_icon(
+    pub fn item_with_icon<R: Ignorable>(
         self,
         icon: Icon,
         label: impl Into<String>,
-        on_tap: impl FnMut() + 'static,
+        on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
         self.add(label.into(), Some(icon), false, on_tap)
     }
 
     /// Adds an item that deletes something, in the color for that.
-    pub fn danger_item(self, label: impl Into<String>, on_tap: impl FnMut() + 'static) -> Self {
+    pub fn danger_item<R: Ignorable>(
+        self,
+        label: impl Into<String>,
+        on_tap: impl FnMut() -> R + 'static,
+    ) -> Self {
         self.add(label.into(), None, true, on_tap)
     }
 
-    fn add(
+    fn add<R: Ignorable>(
         mut self,
         label: String,
         icon: Option<Icon>,
         is_danger: bool,
-        on_tap: impl FnMut() + 'static,
+        mut on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
+        let on_tap = move || {
+            on_tap();
+        };
         if let Some(items) = Rc::get_mut(&mut self.items) {
             items.push(Item {
                 label,

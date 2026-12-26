@@ -5,8 +5,9 @@ use std::f32::consts::TAU;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Icon, IntoProp, Rgba, Shadow, Signal, Spring, column, effect, haptic, icon,
-    memo, repeat, row, show, signal, spring, stop_animation, text_scale, unowned, untrack,
+    Element, Haptic, Icon, Ignorable, IntoProp, Rgba, Shadow, Signal, Spring, column, effect,
+    haptic, icon, memo, repeat, row, show, signal, spring, stop_animation, text_scale, unowned,
+    untrack,
 };
 
 use crate::theme;
@@ -36,15 +37,17 @@ struct Look {
 
 /// A scroll element or a list that is loaded again when it is pulled down far enough and let go.
 /// That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
-pub fn refreshable(
+pub fn refreshable<R: Ignorable>(
     content: Element,
     is_loading: Signal<bool>,
-    on_refresh: impl Fn() + 'static,
+    on_refresh: impl Fn() -> R + 'static,
 ) -> Refreshable {
     Refreshable {
         content,
         is_loading,
-        on_refresh: Box::new(on_refresh),
+        on_refresh: Box::new(move || {
+            on_refresh();
+        }),
         look: Look {
             color: Rc::new(theme::accent),
             top: Rc::new(|| 0.0),

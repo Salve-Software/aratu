@@ -1,8 +1,8 @@
 //! A text field with a label and an error.
 
 use aratu_ui::{
-    Capitalize, Element, Insets, IntoText, Keyboard, ReturnKey, Selection, Signal, column, memo,
-    signal, text, text_area, text_input,
+    Capitalize, Element, Ignorable, Insets, IntoText, Keyboard, ReturnKey, Selection, Signal,
+    column, memo, signal, text, text_area, text_input,
 };
 
 use crate::theme;
@@ -96,14 +96,14 @@ impl TextField {
     }
 
     /// Called with the text on the return key, which then no longer goes on to the next field.
-    pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
+    pub fn on_submit<R: Ignorable>(mut self, handler: impl FnMut(&str) -> R + 'static) -> Self {
         self.input = self.input.on_submit(handler);
         self
     }
 
     /// Called with the text when the field is left: by a touch on what has no tap, for another field,
     /// or as its screen closes.
-    pub fn on_blur(mut self, handler: impl FnMut(&str) + 'static) -> Self {
+    pub fn on_blur<R: Ignorable>(mut self, handler: impl FnMut(&str) -> R + 'static) -> Self {
         self.input = self.input.on_blur(handler);
         self
     }

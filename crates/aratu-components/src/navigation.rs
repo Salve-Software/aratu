@@ -5,8 +5,9 @@ mod title;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Insets, IntoText, Role, Signal, Weight, column, go_back, has_way_back, icon,
-    provide_safe_area, row, safe_area, show, system_bars, tabs, text, text_scale,
+    Element, Icon, Ignorable, Insets, IntoText, Role, Signal, Weight, column, go_back,
+    has_way_back, icon, provide_safe_area, row, safe_area, show, system_bars, tabs, text,
+    text_scale,
 };
 
 use crate::button::icon_button;
@@ -32,11 +33,7 @@ enum Back {
 impl Back {
     fn button(self) -> Element {
         match self {
-            Self::IfThereIsAWay => show(has_way_back(), || {
-                icon_button(BACK, "Back", || {
-                    go_back();
-                })
-            }),
+            Self::IfThereIsAWay => show(has_way_back(), || icon_button(BACK, "Back", go_back)),
             Self::By(handler) => icon_button(BACK, "Back", handler),
             Self::Never => row(),
         }
@@ -64,8 +61,10 @@ pub fn nav_bar<Kind>(title: impl IntoText<Kind>) -> NavBar {
 
 impl NavBar {
     /// Shows a button to go back, which does this and not what the system does to go back.
-    pub fn on_back(mut self, handler: impl FnMut() + 'static) -> Self {
-        self.back = Back::By(Box::new(handler));
+    pub fn on_back<R: Ignorable>(mut self, mut handler: impl FnMut() -> R + 'static) -> Self {
+        self.back = Back::By(Box::new(move || {
+            handler();
+        }));
         self
     }
 
@@ -76,11 +75,11 @@ impl NavBar {
     }
 
     /// Adds an icon at the end of the bar.
-    pub fn action(
+    pub fn action<R: Ignorable>(
         mut self,
         icon: Icon,
         label: impl Into<String>,
-        on_tap: impl FnMut() + 'static,
+        on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
         self.actions.push(icon_button(icon, label, on_tap));
         self

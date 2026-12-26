@@ -5,7 +5,8 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, TapPosition, haptic, row, signal,
+    Element, Haptic, Ignorable, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, TapPosition, haptic,
+    row, signal,
 };
 
 use crate::theme;
@@ -55,8 +56,10 @@ impl Slider {
     }
 
     /// Called with the value when the user lets it go.
-    pub fn on_release(mut self, handler: impl FnMut(f32) + 'static) -> Self {
-        self.on_release = Some(Box::new(handler));
+    pub fn on_release<R: Ignorable>(mut self, mut handler: impl FnMut(f32) -> R + 'static) -> Self {
+        self.on_release = Some(Box::new(move |value| {
+            handler(value);
+        }));
         self
     }
 }

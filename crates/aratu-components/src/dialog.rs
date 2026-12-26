@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, HitTest, Insets, Rgba, Shadow, Signal, Spring, TextAlign, column, effect,
+    Element, HitTest, Ignorable, Insets, Rgba, Shadow, Signal, Spring, TextAlign, column, effect,
     hide_keyboard, memo, on_back, overlay, row, scroll, signal, spring, window_safe_area,
     window_size,
 };
@@ -50,13 +50,15 @@ impl Dialog {
     }
 
     /// Adds a button. The last one is the one that is expected to be tapped.
-    pub fn action(
+    pub fn action<R: Ignorable>(
         mut self,
         label: impl Into<String>,
         kind: ButtonKind,
-        on_tap: impl FnMut() + 'static,
+        mut on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
-        let handler: Handler = Rc::new(RefCell::new(on_tap));
+        let handler: Handler = Rc::new(RefCell::new(move || {
+            on_tap();
+        }));
         self.actions.push((label.into(), kind, handler));
         self
     }

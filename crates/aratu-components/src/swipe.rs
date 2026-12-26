@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, IntoProp, IntoText, PanAxis, Rgba, column, effect, memo, show, signal,
+    Element, Icon, Ignorable, IntoProp, IntoText, PanAxis, Rgba, column, effect, memo, show, signal,
 };
 
 use crate::theme;
@@ -26,13 +26,18 @@ pub struct SwipeAction {
 }
 
 /// Something that a swipe on a row offers. Screen readers offer it by its name.
-pub fn swipe_action<Kind>(name: impl IntoText<Kind>, run: impl Fn() + 'static) -> SwipeAction {
+pub fn swipe_action<Kind, R: Ignorable>(
+    name: impl IntoText<Kind>,
+    run: impl Fn() -> R + 'static,
+) -> SwipeAction {
     SwipeAction {
         name: name.into_text_reader().into(),
         icon: None,
         color: Rc::new(theme::accent),
         is_destructive: false,
-        run: Rc::new(run),
+        run: Rc::new(move || {
+            run();
+        }),
     }
 }
 
