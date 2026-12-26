@@ -22,6 +22,7 @@ impl Headless {
     pub fn launch(run: impl FnOnce() -> Result<(), Error>) -> Self {
         let mut app = Self::begin(PHONE);
         app.phone.has_marks = true;
+        device::set_phone(true);
         app.phone.keyboard = KEYBOARD;
         app.set_safe_area(BARS);
         app.open(run);
@@ -54,7 +55,10 @@ mod tests {
     use aratu_shell::{Appearance, Config};
 
     use super::*;
-    use crate::{column, run, safe_area, saved, signal, system_bars, text, text_scale};
+    use crate::{
+        Stack, column, row, run, safe_area, saved, scroll, signal, stack, system_bars, text,
+        text_scale,
+    };
 
     const NIGHT: Rgba = Rgba::hex(0x0b1220);
 
@@ -98,6 +102,32 @@ mod tests {
         app.set_text_scale(1.5);
         let app = Headless::launch(tide);
         assert!(app.find("in letters of 1").is_some());
+    }
+
+    #[test]
+    fn an_app_opens_on_an_iphone() {
+        let app = || {
+            let screens = Stack::new(0);
+            let page = move |number| {
+                let title = text(format!("Screen {number}")).height(50.0);
+                let rows = (0..number * 40).map(|_| row().height(50.0));
+                let page = scroll().child(title.on_tap(move || screens.push(1)));
+                page.children(rows)
+            };
+            stack(screens, page)
+        };
+        let mut app = Headless::launch(|| run(Config::default(), app));
+        app.tap("Screen 0");
+        app.settle();
+        app.press([200.0, 200.0]);
+        app.move_finger([200.0, 400.0], 0.2);
+        let [_, y, ..] = app.find("Screen 1").expect("the title").frame;
+        assert!(y > 50.0, "a list goes on past its end: {y}");
+        app.lift();
+        app.settle();
+        app.drag([5.0, 400.0], [350.0, 400.0], 0.2);
+        app.settle();
+        assert_eq!(app.read(), ["Screen 0"], "a finger from the edge goes back");
     }
 
     #[test]

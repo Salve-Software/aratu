@@ -13,6 +13,7 @@ use serde::de::DeserializeOwned;
 
 use crate::animation::{move_steadily_then, spring_then};
 use crate::back::on_back_previewed;
+use crate::headless::device::is_iphone;
 use crate::host::{access, text_input};
 use crate::{
     Element, ElementRef, Pan, PanAxis, PanPhase, column, element_ref, saved, stop_animation,
@@ -86,7 +87,7 @@ impl<T: 'static> Stack<T> {
             depth: signal(depth),
             position: signal((depth - 1) as f32),
             grabbed: signal(None),
-            swipe_back: signal(cfg!(target_os = "ios")),
+            swipe_back: signal(is_iphone()),
             back_preview: signal(true),
             back_looks: BackLooks::none(),
             transition: signal(StackTransition::default()),

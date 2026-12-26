@@ -14,6 +14,7 @@ use super::source::Source;
 use super::{Element, flex};
 use crate::Insets;
 use crate::element_ref::ElementRef;
+use crate::headless::device::is_iphone;
 use crate::heights::Heights;
 use crate::host::edge_watch::{Edge, EdgeWatch};
 
@@ -68,7 +69,7 @@ impl ScrollSpec {
             axis,
             goes_both_ways: false,
             only_clips: false,
-            elastic: cfg!(target_os = "ios"),
+            elastic: is_iphone(),
             paged: false,
             locked: Prop::Fixed(false),
             content_insets: Prop::Fixed(Insets::default()),

@@ -11,6 +11,16 @@ use super::Headless;
 thread_local! {
     static FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static LAUNCHES: Cell<u32> = const { Cell::new(0) };
+    static IS_PHONE: Cell<bool> = const { Cell::new(false) };
+}
+
+// The phone that a test opens an app on is one.
+pub(crate) fn is_iphone() -> bool {
+    cfg!(target_os = "ios") || !cfg!(target_os = "android") && IS_PHONE.get()
+}
+
+pub(super) fn set_phone(is_phone: bool) {
+    IS_PHONE.set(is_phone);
 }
 
 /// Returns a number that changes each time that an app without a window is opened, for what is kept

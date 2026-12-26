@@ -63,6 +63,7 @@ impl Headless {
         clock::set_override(Some(epoch));
         device::wipe();
         device::count_launch();
+        device::set_phone(false);
         net::forget_unanswered();
         set_appearance(None);
         mounting::reset();
