@@ -3,7 +3,6 @@ package dev.aratu.tests;
 import android.accessibilityservice.AccessibilityService;
 import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 
 /** Shows and hides the keyboard of the `chat` example, whose field goes up and down with it. */
 public final class KeyboardTest extends AppTest {
@@ -60,16 +59,5 @@ public final class KeyboardTest extends AppTest {
             return isInPlace && (keyboard != null) == isShown ? field : null;
         });
         check(what, true);
-    }
-
-    private Rect keyboard() {
-        for (AccessibilityWindowInfo window : ui.getWindows()) {
-            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
-                Rect bounds = new Rect();
-                window.getBoundsInScreen(bounds);
-                return bounds;
-            }
-        }
-        return null;
     }
 }

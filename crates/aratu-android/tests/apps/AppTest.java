@@ -13,6 +13,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -91,6 +92,18 @@ abstract class AppTest extends Instrumentation {
         AccessibilityServiceInfo service = ui.getServiceInfo();
         service.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
         ui.setServiceInfo(service);
+    }
+
+    // Only after `readAllWindows`.
+    protected Rect keyboard() {
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                Rect bounds = new Rect();
+                window.getBoundsInScreen(bounds);
+                return bounds;
+            }
+        }
+        return null;
     }
 
     protected void send(int action, long start, float x, float y) {

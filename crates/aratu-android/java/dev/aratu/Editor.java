@@ -144,7 +144,14 @@ final class Editor extends View {
         if (active) {
             finish();
             clearFocus();
+            endInputIfSystemKeepsFocus();
             insets.setKeyboardVisible(false);
+        }
+    }
+
+    private void endInputIfSystemKeepsFocus() {
+        if (isFocused()) {
+            inputMethods().restartInput(this);
         }
     }
 
@@ -166,7 +173,7 @@ final class Editor extends View {
     }
 
     void showKeyboard() {
-        if (active && editable) {
+        if (onCheckIsTextEditor()) {
             insets.setKeyboardVisible(true);
         }
     }
@@ -296,12 +303,12 @@ final class Editor extends View {
 
     @Override
     public boolean onCheckIsTextEditor() {
-        return editable;
+        return active && editable;
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo info) {
-        if (!editable) {
+        if (!onCheckIsTextEditor()) {
             return null;
         }
         int action = isMultiline()

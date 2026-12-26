@@ -14,8 +14,8 @@ public final class KeysTest extends AppTest {
 
     @Override
     protected void runTests() {
-        openApp();
-        waitFor("the fields", () -> fields().size() == 2 ? fields().get(0) : null);
+        readAllWindows();
+        openForm();
         fields().get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK);
         waitFor("the focus", () -> fields().get(0).isFocused() ? fields().get(0) : null);
         press(KeyEvent.KEYCODE_MOVE_END);
@@ -40,6 +40,14 @@ public final class KeysTest extends AppTest {
         press(KeyEvent.KEYCODE_ENTER);
         waitFor("the next field", () -> fields().get(1).isFocused() ? fields().get(1) : null);
         check("the key that submits a field goes to the next one", true);
+
+        openForm();
+        check("an app that opens after a key shows no keyboard", keyboard() == null);
+    }
+
+    private void openForm() {
+        openApp();
+        waitFor("the fields", () -> fields().size() == 2 ? fields().get(0) : null);
     }
 
     private List<AccessibilityNodeInfo> fields() {
