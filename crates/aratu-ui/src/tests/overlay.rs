@@ -2,7 +2,7 @@ use crate::host::testing;
 use aratu_scene::{Rect, Scene};
 
 use crate::host::{access, flush, gestures, scrolling};
-use crate::{Rgba, column, mount, row, scroll, signal, text};
+use crate::{Element, Rgba, column, mount, row, scroll, show, signal, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const GREEN: Rgba = Rgba::rgb(0, 255, 0);
@@ -35,6 +35,65 @@ fn an_absolute_element_covers_what_comes_after_it_in_the_flow() {
     assert_eq!(fill_at(&scene, 5.0, 45.0), Some(BLUE), "over the next row");
     assert_eq!(fill_at(&scene, 50.0, 45.0), Some(GREEN));
     assert_eq!(fill_at(&scene, 50.0, 5.0), Some(RED));
+}
+
+fn cover() -> Element {
+    row().absolute().inset(0.0).background(BLUE)
+}
+
+fn relative_card() -> Element {
+    row().size(100.0, 40.0).background(RED).relative()
+}
+
+#[test]
+fn a_relative_element_covers_the_absolute_ones_before_it() {
+    let shows = |children: Vec<Element>| {
+        let mut scene = Scene::new();
+        let root = column().fill().children(children);
+        mount(&mut scene, root, 200.0, 200.0, 1.0);
+        fill_at(&scene, 50.0, 20.0)
+    };
+    let in_flow = || row().size(100.0, 40.0).background(RED);
+    assert_eq!(shows(vec![cover(), relative_card()]), Some(RED));
+    assert_eq!(shows(vec![cover(), in_flow()]), Some(BLUE));
+    assert_eq!(shows(vec![relative_card(), cover()]), Some(BLUE));
+    let shown = show(|| true, relative_card);
+    assert_eq!(shows(vec![cover(), shown]), Some(RED), "where `show` is");
+}
+
+#[test]
+fn the_relative_rows_of_a_list_are_painted_in_its_order() {
+    let (mut scene, order) = (Scene::new(), signal(vec![0, 1]));
+    let row_of = |id| if id == 0 { cover() } else { relative_card() };
+    let root = column().fill().each(move || order.get(), |id| *id, row_of);
+    mount(&mut scene, root, 200.0, 200.0, 1.0);
+    let mut on_top = |ids: Vec<u8>| {
+        order.set(ids);
+        flush::flush(&mut scene, 200.0, 200.0, 1.0);
+        fill_at(&scene, 50.0, 20.0)
+    };
+    assert_eq!(on_top(vec![0, 1]), Some(RED));
+    assert_eq!(on_top(vec![1, 0]), Some(BLUE));
+    assert_eq!(on_top(vec![0, 1]), Some(RED));
+    assert_eq!(on_top(vec![1]), Some(RED));
+    assert_eq!(on_top(vec![0, 2, 1]), Some(RED));
+}
+
+#[test]
+fn what_is_relative_takes_no_layer_with_nothing_before_that_may_cover_it() {
+    let layers = |first: Element| {
+        let mut scene = Scene::new();
+        let rows = (0..100).map(|_| relative_card());
+        let root = column().fill().child(first).children(rows);
+        mount(&mut scene, root, 200.0, 5_000.0, 1.0);
+        scene.order().len()
+    };
+    assert_eq!(layers(relative_card()), 1);
+    assert_eq!(
+        layers(cover()),
+        3,
+        "that of the screen, the cover, the rows"
+    );
 }
 
 #[test]

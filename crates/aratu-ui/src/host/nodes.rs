@@ -10,7 +10,7 @@ use rustc_hash::FxHashMap;
 
 use super::Host;
 use super::columns::{ROOM_AT_FIRST, lengthen};
-use super::drafts::DraftState;
+use super::drafts::state::DraftState;
 use super::rows::give_length;
 use crate::element::source::Source;
 

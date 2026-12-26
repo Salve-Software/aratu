@@ -99,6 +99,7 @@ impl Random {
             align: self.pick(&[Align::Stretch, Align::Start, Align::Center]),
             is_arranged: self.below(6) == 0,
             place: (self.below(5) == 0).then_some(place),
+            is_relative: self.below(2) == 0,
             words: self.below(WORDS.len()),
             ink: self.color(),
             tint: (self.below(3) == 0).then(|| self.color()),

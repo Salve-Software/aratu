@@ -1,6 +1,8 @@
 //! Elements that were given to a parent. They are in the columns of the host already, and wait there
 //! to be mounted with it, so that a screen is never in memory as a tree of descriptions.
 
+pub(super) mod state;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -27,6 +29,7 @@ use crate::element::media::Media;
 use crate::element::motion::{MotionSpec, ScaleProp};
 use crate::element::props::Prop;
 use crate::rich::Span;
+use state::{DraftState, Marks};
 
 // Room for the parts of so many elements stays for the next ones.
 const SPARE_AFTER_MOUNT: usize = 16;
@@ -38,6 +41,10 @@ thread_local! {
 #[derive(Default)]
 pub(crate) struct Children {
     ends: Option<[u32; 2]>,
+}
+
+pub(crate) struct PushedNode {
+    pub(crate) may_cover: bool,
 }
 
 impl Children {
@@ -85,10 +92,12 @@ impl Children {
         self.ends = Some(ends.map(|end| end as u32));
     }
 
-    pub(crate) fn push_node(&mut self, node: NodeRef) {
+    pub(crate) fn push_node(&mut self, node: NodeRef) -> PushedNode {
         let ends = self.ends;
+        let mut pushed = PushedNode { may_cover: false };
         let with_node = with(|host| {
             let node = host.promise(node)?;
+            pushed.may_cover = host.nodes.tree.may_cover(node);
             let Some([first, last]) = ends else {
                 return Some([node as u32; 2]);
             };
@@ -96,6 +105,7 @@ impl Children {
             Some([first, node as u32])
         });
         self.ends = with_node.or(ends);
+        pushed
     }
 }
 
@@ -118,14 +128,6 @@ fn abandon(first: usize) {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-pub(super) struct DraftState {
-    is_waiting: bool,
-    pub(super) has_box: bool,
-    is_by_hand: bool,
-    follows: bool,
-}
-
 #[derive(Default)]
 pub(super) struct RareParts {
     pub(super) is_over_app: bool,
@@ -142,15 +144,6 @@ pub(super) struct RareParts {
     pub(super) each: Option<EachSpec>,
     pub(super) field: Option<Box<FieldSpec>>,
     pub(super) spans: Option<Box<Prop<Vec<Span>>>>,
-}
-
-impl DraftState {
-    pub(super) fn held_by_hand(self) -> Self {
-        Self {
-            is_by_hand: true,
-            ..self
-        }
-    }
 }
 
 impl RareParts {
@@ -216,7 +209,7 @@ pub(super) struct Drafts {
 
 impl Drafts {
     pub(super) fn is_empty(&self) -> bool {
-        !self.states.iter().any(|state| state.is_waiting)
+        !(0..self.states.len()).any(|node| self.is_waiting(node))
     }
 
     #[cfg(test)]
@@ -231,27 +224,50 @@ impl Drafts {
     }
 
     pub(super) fn is_waiting(&self, node: usize) -> bool {
-        self.states[node].is_waiting
+        self.states[node].has_any(Marks::IS_WAITING)
     }
 
     pub(super) fn is_by_hand(&self, node: usize) -> bool {
-        self.states[node].is_by_hand
+        self.states[node].has_any(Marks::IS_BY_HAND)
     }
 
     pub(super) fn follows(&self, node: usize) -> bool {
-        self.states[node].follows
+        self.states[node].has_any(Marks::FOLLOWS)
     }
 
     pub(super) fn expect_to_follow(&mut self, node: usize) {
-        self.states[node].follows = true;
+        self.states[node].add(Marks::FOLLOWS);
     }
 
     pub(super) fn hold_by_hand(&mut self, node: usize) {
-        self.states[node].is_by_hand = true;
+        self.states[node].add(Marks::IS_BY_HAND);
+    }
+
+    pub(super) fn is_raised(&self, node: usize) -> bool {
+        self.states[node].has_any(Marks::IS_RAISED)
+    }
+
+    pub(super) fn raise(&mut self, node: usize, is_raised: bool) {
+        self.states[node].set(Marks::IS_RAISED, is_raised);
+    }
+
+    pub(super) fn has_covers(&self, parent: usize) -> bool {
+        self.states[parent].has_any(Marks::HAS_COVERS)
+    }
+
+    pub(super) fn may_float_by_hand(&self, node: usize) -> bool {
+        const EITHER: Marks = Marks::IS_BY_HAND
+            .and(Marks::IS_RAISED)
+            .and(Marks::HAS_COVERS);
+        self.states[node].has_any(EITHER)
+    }
+
+    pub(super) fn set_has_covers(&mut self, parent: usize, has_covers: bool) {
+        self.states[parent].set(Marks::HAS_COVERS, has_covers);
     }
 
     pub(super) fn give_box(&mut self, node: usize, is_seen: bool) {
-        self.states[node].has_box |= is_seen;
+        self.states[node].add(Marks::HAS_BOX.only_if(is_seen));
     }
 
     pub(super) fn reads(&self, node: usize) -> bool {
@@ -350,7 +366,7 @@ impl Drafts {
     }
 
     pub(super) fn content(&self, node: usize, is_text: bool) -> Content {
-        let has_box = self.states[node].has_box;
+        let has_box = self.states[node].has_any(Marks::HAS_BOX);
         let Some(rare) = self.rare(node) else {
             return Content::of([has_box, false, is_text]);
         };
@@ -396,20 +412,17 @@ impl Drafts {
         }
     }
 
-    pub(super) fn wait(&mut self, node: usize, has_box: bool) {
-        let state = &mut self.states[node];
-        (state.is_waiting, state.has_box) = (true, has_box);
+    pub(super) fn wait(&mut self, node: usize, has_box: bool, has_covers: bool) {
+        let covers = Marks::HAS_COVERS.only_if(has_covers);
+        let marks = Marks::HAS_BOX.only_if(has_box).and(covers);
+        self.states[node].add(Marks::IS_WAITING.and(marks));
     }
 
-    // Those with rare parts have them taken after this.
-    pub(super) fn take(&mut self, node: usize) -> DraftState {
-        let state = self.states[node];
-        self.states[node] = DraftState {
-            is_waiting: false,
-            has_box: false,
-            ..state
-        };
-        state
+    // Returns whether it has a box. Those with rare parts have them taken after this.
+    pub(super) fn take(&mut self, node: usize) -> bool {
+        let has_box = self.states[node].has_any(Marks::HAS_BOX);
+        self.states[node].clear(Marks::IS_WAITING.and(Marks::HAS_BOX));
+        has_box
     }
 
     pub(super) fn take_rare(&mut self, node: usize) -> Option<RareParts> {
@@ -450,12 +463,14 @@ impl Drafts {
 
     pub(super) fn forget_what_was_dropped(&mut self) {
         let states = &self.states;
-        self.bindings.retain(|(node, _)| states[*node].is_waiting);
+        self.bindings
+            .retain(|(node, _)| states[*node].has_any(Marks::IS_WAITING));
     }
 
     pub(super) fn take_mounted_bindings(&mut self) -> Vec<Binding> {
         let states = &self.states;
-        let is_mounted = |(node, _): &mut (usize, Binding)| !states[*node].is_waiting;
+        let is_mounted =
+            |(node, _): &mut (usize, Binding)| !states[*node].has_any(Marks::IS_WAITING);
         let mounted = self.bindings.extract_if(.., is_mounted);
         let mounted = mounted.map(|(_, binding)| binding).collect();
         self.bindings.shrink_to(SPARE_AFTER_MOUNT);
@@ -505,7 +520,7 @@ impl Host {
             (self.drafts.promised).retain(|promised| tree.parent(*promised).is_none());
         }
         let has_box = self.read_own(node, element, field);
-        self.drafts.wait(node, has_box);
+        self.drafts.wait(node, has_box, element.has_floating_child);
     }
 
     // What an element says of itself, apart from its layout and its children. What few of them say
@@ -626,7 +641,7 @@ impl Host {
         self.panes.moved.grow(len);
         self.nodes.free = FreeSlots::new();
         for node in (0..self.nodes.count).rev() {
-            if !self.drafts.states[node].is_waiting {
+            if !self.drafts.is_waiting(node) {
                 self.nodes.tree.detach(node);
                 self.free_label(node);
                 self.nodes.noted[node] = false;

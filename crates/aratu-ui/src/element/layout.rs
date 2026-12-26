@@ -160,10 +160,17 @@ impl Element {
     }
 
     /// Places the element with `top`, `right`, `bottom` and `left` inside its parent. It covers
-    /// what is in the flow, and the absolute elements before it.
+    /// what is in the flow and is not `relative`, and the absolute elements before it.
     pub fn absolute(mut self) -> Self {
         self.layout.absolute = true;
         self.floats = true;
+        self
+    }
+
+    /// Paints the element over the ones before it in the same parent, also over the absolute ones, as
+    /// in CSS. It stays in the flow.
+    pub fn relative(mut self) -> Self {
+        self.layout.relative = true;
         self
     }
 

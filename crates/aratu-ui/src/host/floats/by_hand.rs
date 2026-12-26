@@ -19,14 +19,18 @@ impl Host {
             return false;
         }
         let parent = self.nodes.tree.parent(node);
-        let may_cover = self.nodes.tree.may_cover(node) && !self.is_over_app(node);
-        may_cover || parent.is_some_and(|parent| self.is_picture(parent))
+        let is_over = self.nodes.tree.may_cover(node) || self.drafts.is_raised(node);
+        let is_in_picture = parent.is_some_and(|parent| self.is_picture(parent));
+        is_in_picture || is_over && !self.is_over_app(node)
     }
 
-    pub(crate) fn draft_content(&self, root: usize) -> Content {
+    pub(crate) fn draft_content(&mut self, root: usize) -> Content {
         let (mut all, mut pending) = (Content::default(), vec![(root, false)]);
         while let Some((node, is_in_float)) = pending.pop() {
-            let floats = if self.drafts.is_by_hand(node) {
+            if self.drafts.has_covers(node) {
+                self.raise_relative_children(node);
+            }
+            let floats = if self.drafts.is_by_hand(node) || self.drafts.is_raised(node) {
                 self.floats_by_hand(node)
             } else {
                 self.drafts.floats(node)

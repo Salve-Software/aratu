@@ -1,8 +1,8 @@
 # ADR-0024: Absolute elements paint in one overlay per pane
 
 **Status:** Accepted
-**Date:** 2026-12-20, amended 2026-12-24
-**Version:** 2.1
+**Date:** 2026-12-20, amended 2026-12-26
+**Version:** 2.2
 
 ---
 
@@ -56,6 +56,18 @@ layer:
 The children of an `each` that have a pane each are put in the order of the list when it changes, as
 one that came later was painted over the ones after it.
 
+**What is `relative` may be over what is absolute** (version 2.2, `host/floats/relative.rs`), as in
+CSS. A background that fills its parent and is absolute hid what came after it, unless that was
+absolute as well, and a framework that paints all in the order of the tree, as React Native, could
+not be built over that. An element with `relative()` stays in the flow, and floats as soon as one
+before it in the same parent may cover it. So it costs nothing where nothing covers:
+
+- An element that is described knows it as it gets its children: it notes the first that floats.
+- A node put, changed or taken out by hand asks for a new look at the children of its parent, with
+  the next flush, only if it may cover the ones after it, or if one does and it is relative itself.
+- What `show` shows is taken as if it was in the place of the `show`, and the rows of an `each` in
+  the order of the list.
+
 **A pane has no layer until something is painted in it** (version 2.1, `host/pane_order.rs`). It had
 one from the start, only to keep its place. Now it waits over the layer that was on top when it
 opened, in a list of the panes that wait there, back to front. When its turn comes, its layer goes
@@ -67,6 +79,11 @@ see it.
 
 ## Alternatives Considered
 
+- **The order of the tree for all, with nothing to ask for.** A menu that is absolute goes past the
+  row that it is in, and has to cover the rows after it. Apps would have to say how high each thing
+  is, as with `zIndex` in React Native.
+- **To float all that is relative**, as CSS says it. A tree in which each element asks for it would
+  have the area of each compared after each layout.
 - **A pane per absolute element.** Tree order among siblings, as React Native, SwiftUI and
   Flutter paint, at the cost of a layer per element.
 - **A pane for each absolute element but the first of its parent.** No areas to compare, but a
@@ -101,8 +118,25 @@ The last row was painted wrong before.
 6,000 random piles, changed 30 times each, are painted as a walk through the tree says at each of
 1,024 points (`tests/paint_order/piles.rs`, which runs 60 of them).
 
-Absolute elements paint above later siblings in the flow, as in CSS, not in tree order as in React
-Native. Content in the flow that goes past the box of its element is under the text of the next one,
+Absolute elements paint above later siblings in the flow, as in CSS, unless those are relative.
+One that goes past the box of its parent is also above what comes after the parent and is relative,
+which in CSS would be above it: only the ones before an element in the same parent are looked at.
+
+1,000 cards with words, mounted and then all moved, on a MacBook M4 with `--release`
+(`time_a_thousand_cards`, medians of 31):
+
+| | Mounted, ms | Moved, µs | Layers |
+| --- | ---: | ---: | ---: |
+| Words | 1.02 | 124 | 1 |
+| Words and a badge | 1.20 | 162 | 2 |
+| Words that are relative, over a cover | 1.33 | 220 | 2 |
+| Words that are absolute, over a cover | 1.30 | 221 | 2 |
+
+An element that is not relative costs what it did: describing, mounting and dropping a card took
+13,065 instructions before and 13,064 with it. What is known of a node that waits went from four
+bytes to one.
+
+Content in the flow that goes past the box of its element is under the text of the next one,
 as in CSS too.
 
 Content added in the flow after a nested pane opens a new layer below the overlay. After an element

@@ -176,6 +176,7 @@ impl Media {
 #[track_caller]
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(Axis::Horizontal);
+    element.may_raise_children = true;
     element.media = Some(Box::new(Media::Image(ImageSpec {
         source: source.into_prop().0,
         fit: Fit::Cover,

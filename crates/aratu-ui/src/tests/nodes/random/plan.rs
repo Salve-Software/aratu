@@ -57,6 +57,7 @@ pub(super) struct Look {
     pub(super) align: Align,
     pub(super) is_arranged: bool,
     pub(super) place: Option<[f32; 2]>,
+    pub(super) is_relative: bool,
     pub(super) words: usize,
     pub(super) ink: usize,
     pub(super) tint: Option<usize>,
@@ -123,6 +124,7 @@ impl fmt::Debug for Look {
             (self.is_reversed, " reversed"),
             (self.is_hidden, " hidden"),
             (self.is_arranged, " arranged"),
+            (self.is_relative, " relative"),
             (self.is_raised, " raised"),
             (self.is_shaded, " shaded"),
             (self.is_cut, " cut"),
@@ -222,6 +224,11 @@ impl Look {
         }
     }
 
+    fn may_cover(&self) -> bool {
+        let is_pulled = matches!(self.margin, Length::Points(margin) if margin < 0.0);
+        self.place.is_some() || is_pulled
+    }
+
     pub(super) fn lay_out(&self, mut element: Element) -> Element {
         if let Some(width) = self.size[0] {
             element = element.width(width);
@@ -231,6 +238,9 @@ impl Look {
         }
         if let Some([left, top]) = self.place {
             element = element.absolute().left(left).top(top);
+        }
+        if self.is_relative {
+            element = element.relative();
         }
         let paddings = Side::PADDINGS.map(|side| (side, self.padding));
         let margins = Side::MARGINS.map(|side| (side, self.margin));
@@ -521,11 +531,15 @@ impl Plan {
         }
         let mut whole = around(frames[&self.id]);
         let (mut beside, mut floating): (Vec<Rect>, _) = (Vec::new(), Vec::new());
+        let mut has_covers = false;
         let is_shut = self.kind == Kind::Gate && !self.is_open;
         for child in self.children.iter().filter(|_| !is_shut) {
             let (rect, over) = child.extent(frames)?;
             floating.extend(over);
-            if child.look.place.is_some() || (self.kind == Kind::Picture && child.has_box()) {
+            let is_raised = has_covers && child.look.is_relative;
+            has_covers |= child.look.may_cover();
+            let is_on_picture = self.kind == Kind::Picture && child.has_box();
+            if child.look.place.is_some() || is_raised || is_on_picture {
                 floating.push(rect);
                 continue;
             }

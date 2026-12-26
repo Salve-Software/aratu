@@ -5,7 +5,8 @@ use aratu_scene::QuadStyle;
 use aratu_text::Paragraph;
 
 use super::Host;
-use super::drafts::{DraftState, RareParts};
+use super::drafts::RareParts;
+use super::drafts::state::DraftState;
 use super::environment::{current_display_scale, current_text_scale};
 use super::labels::WrittenSizes;
 use super::nodes::NodeRef;

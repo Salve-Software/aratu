@@ -48,6 +48,8 @@ pub struct Description {
     pub(crate) children: Children,
     pub(crate) inside: Content,
     pub(crate) has_restless_child: bool,
+    pub(crate) has_floating_child: bool,
+    pub(crate) may_raise_children: bool,
     pub(crate) source: Source,
 }
 
@@ -74,6 +76,8 @@ impl Description {
             children: Children::default(),
             inside: Content::default(),
             has_restless_child: false,
+            has_floating_child: false,
+            may_raise_children: false,
             source,
         }
     }
@@ -94,6 +98,8 @@ impl Description {
         self.is_over_app = false;
         self.inside = Content::default();
         self.has_restless_child = false;
+        self.has_floating_child = false;
+        self.may_raise_children = false;
         self.source = source;
     }
 

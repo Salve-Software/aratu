@@ -4,7 +4,6 @@ use aratu_reactive::owner;
 use aratu_scene::Scene;
 
 use super::bindings::{Binding, Motion, bind, scaling};
-use super::drafts::DraftState;
 use super::dynamic::{KeyedChildren, ShowRegion};
 use super::nodes::ROOT;
 use super::panes::{BoxTransform, Seal};
@@ -62,10 +61,10 @@ impl Host {
         node: usize,
         bindings: &mut Vec<Binding>,
     ) {
-        if self.drafts.is_by_hand(node) {
+        if self.drafts.may_float_by_hand(node) {
             self.float_by_hand(node);
         }
-        let DraftState { has_box, .. } = self.drafts.take(node);
+        let has_box = self.drafts.take(node);
         if self.drafts.rare(node).is_some() {
             return self.show_rare(scene, (pane, node), has_box, bindings);
         }
@@ -78,9 +77,14 @@ impl Host {
     }
 
     fn float_by_hand(&mut self, node: usize) {
-        let floats = self.floats_by_hand(node);
-        let floating = floats.then(|| self.draft_content(node));
-        self.drafts.set_floating(node, floating);
+        if self.edits.has_nodes && self.drafts.has_covers(node) {
+            self.raise_relative_children(node);
+        }
+        if self.drafts.is_by_hand(node) || self.drafts.is_raised(node) {
+            let floats = self.floats_by_hand(node);
+            let floating = floats.then(|| self.draft_content(node));
+            self.drafts.set_floating(node, floating);
+        }
     }
 
     fn show_children(

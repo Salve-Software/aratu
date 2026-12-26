@@ -212,7 +212,7 @@ impl Host {
             self.nodes.tree.append(node, words);
         }
         let has_box = self.read_own(node, element, field);
-        self.drafts.wait(node, has_box);
+        self.drafts.wait(node, has_box, false);
         if was_picture != self.drafts.is_picture(node) {
             self.float_children_or_not(node);
         }

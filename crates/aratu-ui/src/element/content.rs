@@ -84,16 +84,23 @@ impl Element {
         !moves && !is_dynamic && !self.has_restless_child
     }
 
+    // A layer paints its boxes under its pictures, and all of it under what floats.
+    fn raises(&self, child: &Self, paints: Paints) -> bool {
+        let is_picture = matches!(self.media.as_deref(), Some(Media::Image(_)));
+        let has_box = matches!(paints, Paints::Boxes | Paints::Mixed);
+        is_picture && has_box || self.has_floating_child && child.layout.relative
+    }
+
     #[track_caller]
     pub(super) fn push(&mut self, mut child: Self) {
         assert!(
             self.text.is_none(),
             "a text has no children: put both in a row or a column"
         );
-        let is_picture = matches!(self.media.as_deref(), Some(Media::Image(_)));
         let content = child.content();
-        child.floats |= is_picture && matches!(content.paints, Paints::Boxes | Paints::Mixed);
+        child.floats |= self.may_raise_children && self.raises(&child, content.paints);
         if child.floats {
+            (self.has_floating_child, self.may_raise_children) = (true, true);
             self.inside.moves |= content.moves;
         } else {
             self.inside.add(content);
@@ -129,6 +136,8 @@ impl Element {
             moves: true,
         });
         self.has_restless_child = true;
-        self.children.push_node(node);
+        if self.children.push_node(node).may_cover {
+            (self.has_floating_child, self.may_raise_children) = (true, true);
+        }
     }
 }

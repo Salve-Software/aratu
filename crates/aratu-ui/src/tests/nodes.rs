@@ -2,6 +2,7 @@ mod animated;
 mod aside;
 mod carried;
 mod content;
+mod covered;
 mod described_again;
 mod following;
 mod overlays;

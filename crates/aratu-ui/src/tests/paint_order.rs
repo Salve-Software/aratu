@@ -1,5 +1,7 @@
 mod piles;
 
+use std::time::{Duration, Instant};
+
 use aratu_scene::{Image, Scene};
 
 use crate::host::{access, flush};
@@ -197,4 +199,49 @@ fn an_absolute_box_that_comes_later_stays_under_the_ones_after_it() {
     shown.set(true);
     flush::flush(&mut scene, SIDE, SIDE, 1.0);
     assert_eq!(painted_at(&scene, 20.0, 25.0), Painted::Box(RED));
+}
+
+#[test]
+#[ignore = "prints timings: cargo test --release -p aratu-ui time_a_thousand_cards -- --ignored --nocapture"]
+fn time_a_thousand_cards() {
+    type Build = fn() -> Element;
+    fn card() -> Element {
+        row().size(300.0, 40.0).shrink(0.0).background(RED)
+    }
+    fn words() -> Element {
+        column().child(text("A card of a long page").font_size(14.0))
+    }
+    let kinds: [(&str, Build); 4] = [
+        ("words", || card().child(words())),
+        ("words and a badge", || {
+            let badge = row().absolute().inset(2.0).width(8.0).background(BLUE);
+            card().child(words()).child(badge)
+        }),
+        ("words over a cover", || {
+            card().child(over(BLUE)).child(words().relative())
+        }),
+        ("absolute words over a cover", || {
+            card().child(over(BLUE)).child(words().absolute())
+        }),
+    ];
+    for (name, card) in kinds {
+        let mut layers = 0;
+        let mut times: Vec<[Duration; 2]> = (0..31)
+            .map(|_| {
+                let (mut scene, top) = (Scene::new(), signal(0.0));
+                let page = move || column().padding(top).children((0..1_000).map(|_| card()));
+                let start = Instant::now();
+                mount(&mut scene, page(), SIDE, SIDE, 1.0);
+                let mounted = start.elapsed();
+                top.set(5.0);
+                let start = Instant::now();
+                flush::flush(&mut scene, SIDE, SIDE, 1.0);
+                layers = scene.order().len();
+                [mounted, start.elapsed()]
+            })
+            .collect();
+        times.sort_unstable();
+        let [mounted, moved] = times[15];
+        println!("{name}: mounted in {mounted:?}, moved in {moved:?}, {layers} layers");
+    }
 }

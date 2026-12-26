@@ -227,8 +227,8 @@ pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
     if size.is_nan() { or } else { size }
 }
 
-/// The layout style of a node. A ratio of zero is none, and `max_content` lets an absolute node be
-/// wider than its parent.
+/// The layout style of a node. A ratio of zero is none, `max_content` lets an absolute node be wider
+/// than its parent, and `relative` only says that a node is painted over the ones before it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub lengths: Lengths,
@@ -244,6 +244,7 @@ pub struct Style {
     pub scrolls: Scrolls,
     pub wraps: bool,
     pub absolute: bool,
+    pub relative: bool,
     pub max_content: bool,
     pub hidden: bool,
     pub space_fractions: SpaceFractions,
@@ -275,6 +276,7 @@ impl Style {
         scrolls: Scrolls::Nowhere,
         wraps: false,
         absolute: false,
+        relative: false,
         max_content: false,
         hidden: false,
         space_fractions: SpaceFractions::NONE,

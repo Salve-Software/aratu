@@ -116,6 +116,7 @@ impl Host {
         };
         let wrapper = region.wrapper;
         self.raise_overlay(scene, wrapper);
+        self.raise_shown(wrapper, child);
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, child, Some(wrapper));
         self.panes.mounting = None;
@@ -169,6 +170,7 @@ impl Host {
             self.free_linked_drafts(node);
             return Vec::new();
         };
+        self.raise_newcomer(container, node);
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, node, Some(container));
         self.panes.mounting = None;
@@ -199,6 +201,9 @@ impl Host {
             .collect();
         self.nodes.tree.set_children(container, children);
         keyed.builders.clear();
+        if self.drafts.has_covers(container) {
+            self.raise_relative_children(container);
+        }
         self.note_moved_elements();
         self.stack_children(scene, pane, container);
         if let Some(overlay) = self.overlay_around(pane) {

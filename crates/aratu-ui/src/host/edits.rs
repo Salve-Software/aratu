@@ -44,6 +44,7 @@ pub(super) struct Edits {
     floated: Vec<NodeRef>,
     pub(super) carried: Vec<NodeRef>,
     stacked: Vec<NodeRef>,
+    reordered: Vec<NodeRef>,
     renewed: Vec<NodeRef>,
     renewals: FxHashMap<usize, Renewal>,
     pub(super) aside: Aside,
@@ -60,8 +61,12 @@ impl Edits {
         let changed = [&self.renewed, &self.unboxed, &self.posed, &self.floated];
         let placed = [&self.arriving, &self.leaving, &self.carried, &self.stacked];
         let mut nodes = changed.iter().chain(&placed);
-        let is_lined = !self.lined.is_empty();
-        is_lined || nodes.any(|nodes| !nodes.is_empty()) || !self.ended.is_empty()
+        let is_ordered = self.lined.is_empty() && self.reordered.is_empty();
+        !is_ordered || nodes.any(|nodes| !nodes.is_empty()) || !self.ended.is_empty()
+    }
+
+    pub(super) fn float_later(&mut self, node: NodeRef) {
+        self.floated.push(node);
     }
 }
 
@@ -117,11 +122,35 @@ impl Host {
             Some(next) => self.nodes.tree.insert_before(next, node),
             None => self.nodes.tree.append(parent, node),
         }
+        self.reorder_around(node);
+        if let Some(before) = was_in.filter(|_| self.nodes.tree.may_cover(node)) {
+            self.raise_later(before);
+        }
         if !(self.drafts.is_waiting(node) && self.drafts.is_waiting(parent)) {
             self.note_put(parent, child, was_in);
         }
         if let Some(before) = was_in {
             self.take_out_if_empty_shape(before);
+        }
+    }
+
+    // A cover is under what is relative and comes after it.
+    fn reorder_around(&mut self, node: usize) {
+        let Some(parent) = self.nodes.tree.parent(node) else {
+            return;
+        };
+        let may_cover = self.nodes.tree.may_cover(node);
+        let has_covers = may_cover || self.drafts.has_covers(parent);
+        self.drafts.set_has_covers(parent, has_covers);
+        let may_rise = has_covers && self.nodes.tree.is_relative(node);
+        if may_cover || may_rise || self.drafts.is_raised(node) {
+            self.raise_later(parent);
+        }
+    }
+
+    fn raise_later(&mut self, parent: usize) {
+        if !self.drafts.is_waiting(parent) {
+            self.edits.reordered.push(self.node_ref(parent));
         }
     }
 
@@ -188,6 +217,9 @@ impl Host {
         assert!(node != ROOT, "the root of the app stays");
         self.expect_no_promise(node);
         let parent = self.nodes.tree.parent(node);
+        if let Some(parent) = parent.filter(|_| self.nodes.tree.may_cover(node)) {
+            self.raise_later(parent);
+        }
         self.nodes.tree.detach(node);
         if self.drafts.is_waiting(node) {
             for shown in self.outermost(node, |it| !self.drafts.is_waiting(it)) {
@@ -213,6 +245,9 @@ impl Host {
         assert!(node != ROOT, "the root of the app stays");
         self.expect_no_promise(node);
         if let Some(parent) = self.nodes.tree.parent(node) {
+            if self.nodes.tree.may_cover(node) {
+                self.raise_later(parent);
+            }
             self.touch(parent);
             self.nodes.tree.detach(node);
             self.take_out_if_empty_shape(parent);
@@ -234,6 +269,7 @@ impl Host {
 
     // What moved out of an element that leaves is painted there until it is carried.
     pub(super) fn apply_edits(&mut self, scene: &mut Scene, work: &mut Vec<DeferredWork>) {
+        self.raise_what_is_relative();
         if self.edits.carried.is_empty() {
             self.remove_leaving(scene);
         }
@@ -277,6 +313,17 @@ impl Host {
         work.extend(self.edits.ended.drain(..).map(DeferredWork::Dispose));
     }
 
+    fn raise_what_is_relative(&mut self) {
+        let mut parents = std::mem::take(&mut self.edits.reordered);
+        parents.sort_unstable_by_key(|parent| parent.node);
+        parents.dedup();
+        for parent in parents {
+            if let Some(parent) = self.live(parent) {
+                self.raise_relative_children(parent);
+            }
+        }
+    }
+
     pub(super) fn scope_by_hand(&mut self, binding: &Binding) -> Option<Scope> {
         if !self.edits.has_nodes {
             return None;
@@ -303,13 +350,19 @@ impl Host {
         if self.hides_when_empty(node) {
             style.hidden = self.nodes.tree.style(node).hidden;
         }
+        let covered = self.nodes.tree.may_cover(node);
         if self.drafts.is_waiting(node) {
-            return self.nodes.tree.restyle(node, style);
+            self.nodes.tree.restyle(node, style);
+        } else {
+            if covered != style.may_cover() {
+                self.edits.floated.push(target);
+            }
+            self.set_layout_style(node, style);
         }
-        if self.nodes.tree.may_cover(node) != style.may_cover() {
-            self.edits.floated.push(target);
+        self.reorder_around(node);
+        if let Some(parent) = self.nodes.tree.parent(node).filter(|_| covered) {
+            self.raise_later(parent);
         }
-        self.set_layout_style(node, style);
     }
 
     fn element_with_layout_of(&self, target: NodeRef) -> Option<Element> {

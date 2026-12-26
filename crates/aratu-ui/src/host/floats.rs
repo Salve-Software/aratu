@@ -3,6 +3,7 @@
 
 mod by_hand;
 mod levels;
+mod relative;
 
 use aratu_scene::{LayerId, Rect, Scene};
 use rustc_hash::{FxHashMap, FxHashSet};

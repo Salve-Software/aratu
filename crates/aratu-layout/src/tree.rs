@@ -229,7 +229,11 @@ impl Tree {
     }
 
     pub fn may_cover(&self, node: usize) -> bool {
-        self.styles.common(node).may_cover
+        self.styles.common(node).stacking.may_cover()
+    }
+
+    pub fn is_relative(&self, node: usize) -> bool {
+        self.styles.common(node).stacking.is_relative()
     }
 
     /// Returns the position in the parent and the size, from the last layout: whole pixels, in points.

@@ -31,7 +31,29 @@ pub(crate) struct Common {
     pub(crate) absolute: bool,
     pub(crate) hidden: bool,
     pub(crate) margins: Margins,
-    pub(crate) may_cover: bool,
+    pub(crate) stacking: Stacking,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stacking(u8);
+
+impl Stacking {
+    const COVERS: u8 = 1;
+    const IS_RELATIVE: u8 = 1 << 1;
+
+    fn of(style: &Style) -> Self {
+        let covers = u8::from(style.may_cover()) * Self::COVERS;
+        let relative = u8::from(style.relative) * Self::IS_RELATIVE;
+        Self(covers | relative)
+    }
+
+    pub(crate) fn may_cover(self) -> bool {
+        self.0 & Self::COVERS != 0
+    }
+
+    pub(crate) fn is_relative(self) -> bool {
+        self.0 & Self::IS_RELATIVE != 0
+    }
 }
 
 // Which margins are automatic, a bit for each side from the left, and whether there is any at all.
@@ -95,7 +117,7 @@ impl Common {
             absolute: style.absolute,
             hidden: style.hidden,
             margins: Margins::of(style),
-            may_cover: style.may_cover(),
+            stacking: Stacking::of(style),
         }
     }
 
@@ -303,6 +325,7 @@ impl Styles {
             scrolls: common.scrolls,
             wraps: common.wraps,
             absolute: common.absolute,
+            relative: common.stacking.is_relative(),
             hidden: common.hidden,
         }
     }
