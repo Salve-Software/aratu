@@ -167,7 +167,7 @@ fn growing_tiles(scenario: &Rc<MountedScenario>, is_more: Signal<bool>) -> Eleme
         }
         _ => row(),
     };
-    tiles().each(order, |at| *at, of)
+    tiles().each_value(order, of)
 }
 
 fn stat(stat: &Stat) -> Element {
@@ -384,7 +384,7 @@ fn item_badges(item_row: &ItemRow) -> Element {
             .collect()
     });
     let badges = row().padding_edges(insets(4.0, 0.0, 0.0, 0.0)).gap(4.0);
-    badges.each(labels, Clone::clone, |(_, label, color)| {
+    badges.each_value(labels, |(_, label, color)| {
         let badge = styled_text(label, 10.0, TEXT_COLOR).padding_edges(symmetric(2.0, 6.0));
         badge.radius(4.0).background(LIGHT_COLORS[color])
     })
@@ -425,7 +425,7 @@ fn items(scenario: &Rc<MountedScenario>, count: usize) -> Element {
         let item_row = ItemRow { scenario, index };
         let kind = item_row.field(|item| item.kind);
         let kind = move || vec![kind()];
-        column().each(kind, |kind| *kind, move |kind| item(&item_row, kind))
+        column().each_value(kind, move |kind| item(&item_row, kind))
     });
     list.grow(1.0)
 }
@@ -468,9 +468,11 @@ pub(crate) fn screen(board: Board) -> Element {
         .each(
             move || board.scenario.get().into_iter().collect(),
             |scenario| scenario.id,
-            move |scenario| match &*scenario.data {
-                Data::List(all) => items(&scenario, all.len()),
-                _ => scrollable_scenario(&scenario, board.is_changed),
+            move |scenario| {
+                scenario.with_untracked(|scenario| match &*scenario.data {
+                    Data::List(all) => items(scenario, all.len()),
+                    _ => scrollable_scenario(scenario, board.is_changed),
+                })
             },
         )
 }

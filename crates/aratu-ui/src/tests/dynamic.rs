@@ -173,9 +173,8 @@ fn bars(items: Signal<Vec<u32>>, built: Rc<Cell<u32>>) -> Element {
     column()
         .fill()
         .child(row().height(5.0).background(BLUE))
-        .each(
+        .each_value(
             move || items.get(),
-            |item| *item,
             move |item| {
                 built.set(built.get() + 1);
                 row().height(10.0 * item as f32).background(RED)
@@ -230,9 +229,8 @@ fn each_keeps_one_child_per_item_in_the_order_of_the_list() {
 fn a_node_slot_used_again_keeps_nothing_of_its_last_use() {
     let mut scene = Scene::new();
     let items = signal(Vec::<u32>::new());
-    let root = column().fill().each(
+    let root = column().fill().each_value(
         move || items.get(),
-        |item| *item,
         |_| {
             row()
                 .height(10.0)
@@ -271,9 +269,8 @@ fn a_child_whose_key_left_stops_reacting_and_frees_its_slots() {
     let runs = Rc::new(Cell::new(0));
     let root = {
         let runs = Rc::clone(&runs);
-        column().fill().each(
+        column().fill().each_value(
             move || items.get(),
-            |item| *item,
             move |_| {
                 let runs = Rc::clone(&runs);
                 row().height(10.0).background(move || {
@@ -312,7 +309,7 @@ fn what_is_shown_or_made_for_each_item_may_be_clipped() {
     let is_shown = signal(true);
     let shown = show(is_shown, wide).size(40.0, 30.0).clip();
     let each = column().size(40.0, 30.0).shrink(0.0).clip();
-    let each = each.each(|| vec![0], |item| *item, move |_| wide());
+    let each = each.each_value(|| vec![0], move |_| wide());
     let mut scene = Scene::new();
     let root = column().fill().child(shown.shrink(0.0)).child(each);
     mount(&mut scene, root, 100.0, 100.0, 1.0);

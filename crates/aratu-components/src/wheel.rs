@@ -148,12 +148,11 @@ impl From<Wheel> for Element {
             .height(ITEM_HEIGHT)
             .radius(theme::radius() - 2.0)
             .background(theme::field);
-        let items = column().clip().absolute().inset(0.0).each(
+        let items = column().clip().absolute().inset(0.0).each_value(
             move || {
                 let (first, end) = shown.get();
                 (first..end).collect()
             },
-            |index| *index,
             item,
         );
         let step = move |is_up: bool| {

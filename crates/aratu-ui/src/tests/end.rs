@@ -99,9 +99,8 @@ fn every_kind_of_list_shows_its_end_first() {
             let height = tall[index.get()];
             tile(items, index).height(height)
         }),
-        scroll().each(
+        scroll().each_value(
             move || items.get(),
-            |id| *id,
             |id| row().height(TALL).shrink(0.0).background(color(id)),
         ),
     ];

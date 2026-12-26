@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -71,21 +71,29 @@ other children.
 - **The children share the pane their container opened**: they do not overlap, so the slot
   order among them does not matter.
 
-1,000 rows of two labels each (`time_keyed_rows`, MacBook M4, `--release`, 3 runs):
+**A child gets a signal of its item** (version 1.2), and not the item. The item with a key can be
+another one by the next time, such as a book with a new title, and its child, which is built once,
+showed the old one. Each app had to look its item up in the list again, in every row. The signal is
+set only if the item is not equal to the last one, so that only what reads it runs. An item that
+changes before its child is built waits in its last form.
 
-| Operation          | Time             |
-| ------------------ | ---------------: |
-| create 1,000       | 17.6 to 18.7 ms  |
-| append 1,000       | 15.3 to 16.0 ms  |
-| replace 1,000      | 15.8 to 18.2 ms  |
-| remove 1,000       | 1.2 to 1.3 ms    |
-| clear              | 0.55 to 0.78 ms  |
-| swap 2 of 1,000    | 127 to 132 µs    |
-| remove 1 of 1,000  | 203 to 215 µs    |
+`each_value(values, child)` is for what never changes: a value is its own key, and another value is
+another child.
 
-The labels are most of the cost of a row: the same 1,000 rows with two colored boxes in place of
-the two labels are created in 1.6 to 1.7 ms. Swapping and removing one still walk the whole list
-once: the list is given as a whole, and its ids are compared as a whole.
+1,000 rows of two labels each (`time_keyed_rows`, MacBook M4, `--release`, 2026-12-26, medians of 10):
+
+| Operation          | `each_value` | `each`   |
+| ------------------ | -----------: | -------: |
+| create 1,000       | 0.99 ms      | 1.07 ms  |
+| append 1,000       | 0.93 ms      | 1.02 ms  |
+| replace 1,000      | 0.99 ms      | 1.05 ms  |
+| remove 1,000       | 0.22 ms      | 0.24 ms  |
+| clear              | 0.16 ms      | 0.17 ms  |
+| swap 2 of 1,000    | 59 µs        | 72 µs    |
+| remove 1 of 1,000  | 82 µs        | 95 µs    |
+
+Swapping and removing one still walk the whole list once: the list is given as a whole, and its ids
+are compared as a whole.
 
 ---
 

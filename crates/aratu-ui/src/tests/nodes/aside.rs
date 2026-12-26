@@ -36,7 +36,7 @@ fn a_node_outlives_the_row_the_item_and_the_view_that_have_it() {
         move |index| row().node([first, second][index.get_untracked()]),
     );
     all.append(Node::new(rows.height(60.0)));
-    let each = column().each(move || items.get(), |item| *item, move |_| row().node(item));
+    let each = column().each_value(move || items.get(), move |_| row().node(item));
     all.append(Node::new(each));
     all.append(Node::new(show(
         move || is_shown.get(),

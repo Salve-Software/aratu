@@ -200,7 +200,7 @@ fn piles_are_painted_in_the_order_of_the_tree_whatever_changes() {
         let mut last_id = 0;
         let mut pieces: Vec<Piece> = (0..4).map(|_| random.piece(&mut last_id, 2)).collect();
         let pile = signal(pieces.clone());
-        let root = column().fill().each(
+        let root = column().fill().each_once(
             move || pile.get(),
             |piece| piece.id,
             move |piece| element(&piece, pile),

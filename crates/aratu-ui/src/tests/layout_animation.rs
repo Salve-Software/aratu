@@ -143,7 +143,7 @@ fn children_that_change_places_cross() {
     let color = |id: i32| if id == 2 { MOVED } else { OTHER };
     let tiles = column()
         .fill()
-        .each(move || order.get(), |id| *id, move |id| tile(color(id)));
+        .each_value(move || order.get(), move |id| tile(color(id)));
     let mut scene = open(tiles);
     assert_eq!(moved(&scene), [0.0, 80.0]);
 
@@ -322,7 +322,7 @@ fn cards_that_change_places_are_not_written_again_at_any_density() {
             card.child(mark.background(OTHER))
         };
         let cards = row().wrap().gap(11.0);
-        let cards = cards.each(move || order.get(), |number| *number, card);
+        let cards = cards.each_value(move || order.get(), card);
         let page = column().fill().padding(7.0).child(cards);
         let mut scene = Scene::new();
         mount(&mut scene, page, 411.43, 700.0, scale);

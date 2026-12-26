@@ -218,7 +218,7 @@ fn what_it_shows_stays_and_follows_the_new_one() {
     };
     let each = move |name| {
         let child = move |item| text(format!("{name} {item}"));
-        column().each(move || items.get(), |item| *item, child)
+        column().each_value(move || items.get(), child)
     };
     let view = move |name| show(move || is_open.get(), move || text(name)).height(20.0);
     let [a_list, some, one] = [rows("row"), each("item"), view("shown")].map(Node::new);

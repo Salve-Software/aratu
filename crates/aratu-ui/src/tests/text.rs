@@ -505,9 +505,8 @@ fn a_new_key_replaces_a_wrapped_label_with_reactive_text() {
     let mut scene = Scene::new();
     let keys = signal(vec![0]);
     let name = signal(String::from("Hi"));
-    let root = column().fill().each(
+    let root = column().fill().each_value(
         move || keys.get(),
-        |key| *key,
         move |key| {
             if key == 0 {
                 text("many old words").width(40.0).font_size(12.0)

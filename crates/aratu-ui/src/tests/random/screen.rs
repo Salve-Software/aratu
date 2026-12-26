@@ -318,7 +318,7 @@ fn map(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
         .content_insets(move || page.with(Page::insets_around))
         .position(down)
         .position_across(across)
-        .each(move || page.get().entries, |entry| *entry, line)
+        .each_value(move || page.get().entries, line)
 }
 
 fn board(page: Signal<Page>, [across, down]: [Signal<f64>; 2]) -> Element {
@@ -340,7 +340,7 @@ fn board(page: Signal<Page>, [across, down]: [Signal<f64>; 2]) -> Element {
         .content_insets(move || page.with(Page::insets_around))
         .position(across)
         .position_across(down)
-        .each(move || page.get().entries, |entry| *entry, pile)
+        .each_value(move || page.get().entries, pile)
 }
 
 fn table(page: Signal<Page>, [down, across]: [Signal<f64>; 2]) -> Element {
@@ -451,7 +451,7 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
                         .font_size(15.0),
                 )
                 .child(pad(page, ink))
-                .each(
+                .each_once(
                     move || page.get().items,
                     |item| item.id,
                     move |spec| item(spec, page),
@@ -479,9 +479,8 @@ pub(super) fn screen(page: Signal<Page>, live: Live) -> Element {
                 .child(table(page, [scrolled[8], scrolled[9]]).flex(1.0))
                 .child(columns(page, [scrolled[12], scrolled[13]]).flex(1.0)),
         )
-        .child(column().shrink(0.0).each(
+        .child(column().shrink(0.0).each_value(
             move || page.get().sections.into_iter().collect::<Vec<_>>(),
-            |shape| *shape,
             move |shape| sections(shape, scrolled[2]),
         ))
         .child(show(

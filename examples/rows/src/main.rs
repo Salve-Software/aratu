@@ -67,9 +67,11 @@ fn item_row(item: &Item) -> Element {
 }
 
 fn screen(items: Signal<Vec<Item>>) -> Element {
-    scroll()
-        .fill()
-        .each(move || items.get(), |item| item.id, |item| item_row(&item))
+    scroll().fill().each(
+        move || items.get(),
+        |item| item.id,
+        |item| item.with_untracked(item_row),
+    )
 }
 
 fn edit_index(frame: u64) -> Option<usize> {

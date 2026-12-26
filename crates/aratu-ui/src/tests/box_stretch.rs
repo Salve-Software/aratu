@@ -535,7 +535,7 @@ fn folding_rows(items: Signal<Vec<u32>>) -> Element {
         let row = row.child(crate::row().grow(1.0)).children(marks);
         row.animate_layout(model()).transition(fold)
     };
-    column().fill().each(move || items.get(), |id| *id, build)
+    column().fill().each_value(move || items.get(), build)
 }
 
 fn assert_folds(scene: &mut Scene, grows: bool) {

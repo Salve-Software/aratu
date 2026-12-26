@@ -318,7 +318,7 @@ fn time_sixty_cards_dealt() {
             .transition(Transition::fade().scale(0.4))
             .child(text(id.to_string()))
     };
-    let grid = row().wrap().each(move || order.get(), |id| *id, card);
+    let grid = row().wrap().each_value(move || order.get(), card);
     let mut scene = Scene::new();
     mount(&mut scene, column().fill().child(grid), 400.0, 800.0, 1.0);
     flush(&mut scene);

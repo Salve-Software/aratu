@@ -39,7 +39,7 @@ fn an_element_that_is_hidden_has_no_size_and_one_that_left_tells_nothing() {
         let item = move |_: usize| -> Element { measured().hidden(hidden) };
         column()
             .fill()
-            .each(move || (0..count.get()).collect(), |at| *at, item)
+            .each_value(move || (0..count.get()).collect(), item)
     });
     assert_eq!(size.get(), [400.0, 40.0]);
     is_hidden.set(true);

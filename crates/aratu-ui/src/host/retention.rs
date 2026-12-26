@@ -16,9 +16,8 @@ fn capacity() -> usize {
 
 fn mount_labels(scene: &mut Scene, count: usize) -> Signal<Vec<usize>> {
     let keys = signal((0..count).collect::<Vec<_>>());
-    let root = scroll().fill().each(
+    let root = scroll().fill().each_value(
         move || keys.get(),
-        |key| *key,
         move |key| {
             let content = if key < count {
                 "abcd".repeat(128)

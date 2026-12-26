@@ -65,7 +65,7 @@ fn a_relative_element_covers_the_absolute_ones_before_it() {
 fn the_relative_rows_of_a_list_are_painted_in_its_order() {
     let (mut scene, order) = (Scene::new(), signal(vec![0, 1]));
     let row_of = |id| if id == 0 { cover() } else { relative_card() };
-    let root = column().fill().each(move || order.get(), |id| *id, row_of);
+    let root = column().fill().each_value(move || order.get(), row_of);
     mount(&mut scene, root, 200.0, 200.0, 1.0);
     let mut on_top = |ids: Vec<u8>| {
         order.set(ids);
@@ -297,7 +297,7 @@ fn what_comes_and_goes_after_an_element_with_a_layer_leaves_none_behind() {
             .child(row().size(10.0, 10.0).background(GREEN))
             .child(text("beside"))
     };
-    let root = column().child(column().each(move || vec![shown.get()], |id| *id, item));
+    let root = column().child(column().each_value(move || vec![shown.get()], item));
     let mut scene = Scene::new();
     mount(&mut scene, root, 200.0, 200.0, 1.0);
     let layers = scene.order().len();

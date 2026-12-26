@@ -117,9 +117,8 @@ fn sent_message(author: String, message: String) -> Element {
 }
 
 fn sent_messages(messages: Signal<Vec<(String, String)>>) -> Element {
-    scroll().grow(1.0).shrink(1.0).gap(6.0).each(
-        move || messages.get().into_iter().enumerate().collect::<Vec<_>>(),
-        |(index, _)| *index,
+    scroll().grow(1.0).shrink(1.0).gap(6.0).each_value(
+        move || messages.get().into_iter().enumerate().collect(),
         |(_, (author, message))| sent_message(author, message),
     )
 }

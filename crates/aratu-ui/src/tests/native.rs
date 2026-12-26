@@ -190,9 +190,8 @@ fn a_view_is_reached_again_once_it_has_glided_to_a_stop() {
 #[test]
 fn views_that_come_and_go_leave_no_layer_behind() {
     let rows = signal(vec![0_u32]);
-    let root = column().children([crate::element::column().each(
+    let root = column().children([crate::element::column().each_value(
         move || rows.get(),
-        |id| *id,
         |_| {
             row()
                 .height(10.0)

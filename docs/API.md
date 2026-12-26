@@ -231,7 +231,8 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.near_end(within: f32, is_near: Signal<bool>)`: Tells a signal whether the end of the content is in sight, or no farther than `within` points.
 - `.pull(distance: Signal<f32>)`: Tells a signal how far a finger holds the content past its start, in points: less and less for each one that the finger goes, and 0 once it lets go.
 - `.clip()`: Hides what the children have outside of the box of the element, also from touches: past its border and the corners that it rounds. Elements that scroll always do it.
-- `.each<T, K: Hash>(items: impl Fn() -> Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(T) -> Element)`: Adds one child per item, identified by key and kept in the order of the items.
+- `.each<T: PartialEq, K: Hash>(items: impl Fn() -> Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, in their order. The key is what an item has for itself, such as its `id`. The child gets a signal of its item, and stays as long as the key does.
+- `.each_value<T: Hash>(values: impl Fn() -> Vec<T>, child: impl Fn(T) -> Element)`: Adds one child for each value, in their order. A value is its own key, as a name or an `id` is: another value is another child.
 - `.reorderable(on_move: impl Fn(usize, usize))`: Lets the rows of a list with `keys` be put in another order. One that is held goes with the finger, and `on_move` puts its item at another index, from one to another, when it passes a row.
 - `.reorder_handle()`: Makes an element inside of a row of a `reorderable` list take the row when it is dragged, without a hold.
 - `struct Anchor { row: usize, at: f32 }`: A row that a list keeps in place, and where in the view it is: at the start for 0, at the end for 1.

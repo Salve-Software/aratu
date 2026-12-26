@@ -397,7 +397,7 @@ pub fn stack<T: Clone + 'static>(
         .fill()
         .reference(stack.container)
         .on_pan(PanAxis::Horizontal, move |pan| stack.follow(pan))
-        .each(
+        .each_once(
             move || stack.in_paint_order(enters_in_front),
             |(id, _)| *id,
             move |(id, value)| page::page(stack, id, || screen(value)),

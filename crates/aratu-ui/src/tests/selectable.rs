@@ -118,7 +118,7 @@ fn a_selection_shows_on_a_card_that_stays_after_another_left() {
             .background(Rgba::WHITE)
             .child(inside.child(words()))
     };
-    let all = column().each(
+    let all = column().each_once(
         move || cards.get(),
         |card| *card as u32,
         move |id| card(&id),

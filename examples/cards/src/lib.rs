@@ -171,11 +171,10 @@ fn toolbar(deck: Deck) -> Element {
 }
 
 fn grid(deck: Deck) -> Element {
-    let cards = row().wrap().gap(10.0).each(
-        move || deck.cards.get(),
-        |number| *number,
-        move |number| card(deck, number),
-    );
+    let cards = row()
+        .wrap()
+        .gap(10.0)
+        .each_value(move || deck.cards.get(), move |number| card(deck, number));
     scroll()
         .grow(1.0)
         .shrink(1.0)

@@ -1,7 +1,7 @@
 //! The first screen: what is left to buy.
 
 use aratu::components::{caption, icon_button, list_row, nav_bar, text_field};
-use aratu::{Element, Icon, Insets, Stack, column, memo, safe_area, scroll, signal};
+use aratu::{Element, Icon, Insets, Signal, Stack, column, memo, safe_area, scroll, signal};
 
 use crate::store::{self, Item};
 use crate::{Screen, item};
@@ -21,7 +21,7 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
         .each(
             visible_items,
             |item| item.id,
-            move |item| row(item.id, screens),
+            move |item| row(item, screens),
         );
     column().fill().child(bar).child(header()).child(items)
 }
@@ -54,8 +54,8 @@ fn visible_items() -> Vec<Item> {
     items
 }
 
-fn row(id: u64, screens: Stack<Screen>) -> Element {
-    let item = memo(move || store::find(id).unwrap_or_default());
+fn row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
+    let id = item.get_untracked().id;
     let edit = icon_button(EDIT, "Edit", move || screens.push(Screen::Item(id)));
     let row = list_row(move || item::title_of(&item.get()))
         .trailing(edit)

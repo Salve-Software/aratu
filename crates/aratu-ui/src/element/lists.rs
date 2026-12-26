@@ -1,12 +1,13 @@
 //! Scrolling elements, lists and conditional children.
 
+use std::cell::RefCell;
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
 use aratu_layout::{Axis, Justify, Scrolls};
-use aratu_reactive::Signal;
+use aratu_reactive::{Signal, signal};
 use aratu_scene::Rgba;
-use rustc_hash::{FxBuildHasher, FxHashSet};
+use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use super::props::{IntoProp, Prop};
 use super::source::Source;
@@ -392,31 +393,75 @@ impl Element {
         self
     }
 
-    /// Adds one child per item, identified by key and kept in the order of the items.
-    pub fn each<T: 'static, K: Hash>(
-        mut self,
+    /// Adds one child for each item, in their order. The key is what an item has for itself, such as
+    /// its `id`. The child gets a signal of its item, and stays as long as the key does.
+    pub fn each<T: PartialEq + 'static, K: Hash>(
+        self,
+        items: impl Fn() -> Vec<T> + 'static,
+        key: impl Fn(&T) -> K + 'static,
+        child: impl Fn(Signal<T>) -> Element + 'static,
+    ) -> Self {
+        let child = Rc::new(child);
+        let shown: Rc<RefCell<ShownItems<T>>> = Rc::default();
+        let last = Rc::clone(&shown);
+        let items = move || {
+            last.borrow_mut().waiting.clear();
+            items()
+        };
+        self.keyed(items, key, move |key, item, is_new| {
+            let held = shown.borrow().signal(key).filter(|_| !is_new);
+            if let Some(held) = held {
+                held.set(item);
+                return None;
+            }
+            shown.borrow_mut().waiting.insert(key, item);
+            let (child, shown) = (Rc::clone(&child), Rc::clone(&shown));
+            is_new.then(|| Box::new(move || child(ShownItems::show(&shown, key))) as BuildOnce)
+        })
+    }
+
+    /// Adds one child for each value, in their order. A value is its own key, as a name or an `id`
+    /// is: another value is another child.
+    pub fn each_value<T: Hash + 'static>(
+        self,
+        values: impl Fn() -> Vec<T> + 'static,
+        child: impl Fn(T) -> Element + 'static,
+    ) -> Self {
+        self.each_once(values, |value| FxBuildHasher.hash_one(value), child)
+    }
+
+    pub(crate) fn each_once<T: 'static, K: Hash>(
+        self,
         items: impl Fn() -> Vec<T> + 'static,
         key: impl Fn(&T) -> K + 'static,
         child: impl Fn(T) -> Element + 'static,
     ) -> Self {
-        let (child, source) = (Rc::new(child), self.source);
+        let child = Rc::new(child);
+        self.keyed(items, key, move |_, item, is_new| {
+            let child = Rc::clone(&child);
+            is_new.then(|| Box::new(move || child(item)) as BuildOnce)
+        })
+    }
+
+    fn keyed<T: 'static, K: Hash>(
+        mut self,
+        items: impl Fn() -> Vec<T> + 'static,
+        key: impl Fn(&T) -> K + 'static,
+        mut build: impl FnMut(u64, T, bool) -> Option<BuildOnce> + 'static,
+    ) -> Self {
+        let source = self.source;
         let mut known: FxHashSet<u64> = FxHashSet::default();
         let list = move || {
             let items = items();
             let mut seen = FxHashSet::with_capacity_and_hasher(items.len(), FxBuildHasher);
             let mut list: KeyedList = Vec::with_capacity(items.len());
             for item in items {
-                let id = FxBuildHasher.hash_one(key(&item));
-                if !seen.insert(id) {
+                let key = FxBuildHasher.hash_one(key(&item));
+                if seen.insert(key) {
+                    list.push((key, build(key, item, !known.contains(&key))));
+                } else {
                     tell_same_key(source);
-                    continue;
                 }
-                let is_new = !known.contains(&id);
-                let build = is_new.then(|| {
-                    let child = Rc::clone(&child);
-                    Box::new(move || child(item)) as BuildOnce
-                });
-                list.push((id, build));
             }
             known = seen;
             list
@@ -425,6 +470,39 @@ impl Element {
             list: Box::new(list),
         });
         self
+    }
+}
+
+// What the children of an `each` show, by their keys. An item waits until its child is built.
+struct ShownItems<T> {
+    waiting: FxHashMap<u64, T>,
+    signals: FxHashMap<u64, Signal<T>>,
+}
+
+impl<T> Default for ShownItems<T> {
+    fn default() -> Self {
+        Self {
+            waiting: FxHashMap::default(),
+            signals: FxHashMap::default(),
+        }
+    }
+}
+
+impl<T: 'static> ShownItems<T> {
+    fn signal(&self, key: u64) -> Option<Signal<T>> {
+        let signal = self.signals.get(&key).copied();
+        signal.filter(|signal| signal.is_alive())
+    }
+
+    fn show(shown: &RefCell<Self>, key: u64) -> Signal<T> {
+        let mut shown = shown.borrow_mut();
+        let item = shown.waiting.remove(&key).expect("an item with its child");
+        let item = signal(item);
+        if shown.signals.len() == shown.signals.capacity() {
+            shown.signals.retain(|_, signal| signal.is_alive());
+        }
+        shown.signals.insert(key, item);
+        item
     }
 }
 

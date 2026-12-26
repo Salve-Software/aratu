@@ -227,7 +227,7 @@ fn what_comes_later_is_seen_through_the_mask_too() {
     let mut app = open(move || {
         let late = show(is_shown, || square(10.0, GREEN));
         let line = |item: u8| square(10.0, Rgba::rgb(item, 7, 7));
-        let many = column().each(move || items.get(), |item| *item, line);
+        let many = column().each_value(move || items.get(), line);
         let masked = column().mask(shape()).child(late).child(many);
         column().child(masked).child(square(5.0, BLUE))
     });
@@ -253,7 +253,7 @@ fn an_element_whose_children_come_from_a_list_keeps_its_mask() {
     let items = signal(vec![1_u8, 2, 3]);
     let many = move || {
         let line = |item: u8| square(10.0, Rgba::rgb(item, 7, 7));
-        column().each(move || items.get(), |item| *item, line)
+        column().each_value(move || items.get(), line)
     };
     let page = element_ref();
     let mut app = open(move || {
@@ -393,13 +393,7 @@ fn what_has_children_of_its_own_gets_a_mask_by_hand() {
     let page = page.node().expect("it is mounted");
     let rows = || list(20, 10.0, |_| square(10.0, RED)).size(50.0, 40.0);
     let shown = || show(|| true, || square(30.0, RED));
-    let each = || {
-        column().each(
-            || vec![30_u8],
-            |side| *side,
-            |side| square(side.into(), RED),
-        )
-    };
+    let each = || column().each_value(|| vec![30_u8], |side| square(side.into(), RED));
     let describe: [fn() -> Element; 3] = [rows, shown, each];
     for describe in describe {
         for is_there in [false, true] {

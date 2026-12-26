@@ -215,12 +215,11 @@ fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale
         .height(CELL_HEIGHT * WEEKS as f32)
         .shrink(0.0)
         .on_pan(PanAxis::Horizontal, pages.clone().drag())
-        .each(
+        .each_value(
             move || {
                 let (first, last) = visible.get();
                 (first..=last).collect()
             },
-            |page| *page,
             page,
         );
     column()

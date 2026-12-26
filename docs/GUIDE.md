@@ -133,15 +133,15 @@ moves and removes only what is different:
 .each(
     visible_items,
     |item| item.id,
-    move |item| row(item.id, screens),
+    move |item| row(item, screens),
 );
 ```
 
-A child is built once for its key, so it reads its item through a signal:
+A child is built once for its key, and gets a signal of its item, which it reads where it shows it:
 
 ```rust
-fn row(id: u64, screens: Stack<Screen>) -> Element {
-    let item = memo(move || store::find(id).unwrap_or_default());
+fn row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
+    let id = item.get_untracked().id;
     let edit = icon_button(EDIT, "Edit", move || screens.push(Screen::Item(id)));
     let row = list_row(move || item::title_of(&item.get()))
         .trailing(edit)

@@ -4,7 +4,7 @@ use aratu_scene::Scene;
 
 use super::glyph_sizes;
 use crate::host::{flush, mounting, scrolling};
-use crate::{Rgba, column, list, row, scroll, signal, text};
+use crate::{Element, Rgba, Signal, column, list, row, scroll, signal, text};
 
 #[test]
 #[ignore = "prints timings: cargo test --release -p aratu-ui time_ -- --ignored --nocapture"]
@@ -39,41 +39,55 @@ fn time_a_label_change() {
 #[test]
 #[ignore = "prints timings; run with --release --ignored --nocapture"]
 fn time_keyed_rows() {
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
-    let items = signal(Vec::<u32>::new());
-    let mut scene = Scene::new();
-    let rows = scroll().fill().each(
-        move || items.get(),
-        |item| *item,
-        |item| {
-            row()
-                .height(24.0)
-                .child(text(format!("{item}")).font_size(14.0))
-                .child(text("a row of the list").font_size(14.0))
-        },
-    );
-    mounting::mount(&mut scene, rows);
-    flush::flush(&mut scene, 432.0, 900.0, 2.0);
-
-    let mut step = |name: &str, list: Vec<u32>| {
-        let start = Instant::now();
-        items.set(list);
-        flush::flush(&mut scene, 432.0, 900.0, 2.0);
-        println!("{name}: {:?}", start.elapsed());
-    };
+    fn line(item: u32) -> Element {
+        row()
+            .height(24.0)
+            .child(text(format!("{item}")).font_size(14.0))
+            .child(text("a row of the list").font_size(14.0))
+    }
     let first: Vec<u32> = (0..1_000).collect();
-    step("create 1,000", first.clone());
-    step("append 1,000", (0..2_000).collect());
-    step("remove 1,000", first.clone());
-    let mut swapped = first.clone();
+    let (mut swapped, mut without) = (first.clone(), first.clone());
     swapped.swap(1, 998);
-    step("swap 2 of 1,000", swapped);
-    let mut without = first.clone();
     without.remove(500);
-    step("remove 1 of 1,000", without);
-    step("replace 1,000", (5_000..6_000).collect());
-    step("clear", Vec::new());
+    let steps = [
+        ("create 1,000", first.clone()),
+        ("append 1,000", (0..2_000).collect()),
+        ("remove 1,000", first),
+        ("swap 2 of 1,000", swapped),
+        ("remove 1 of 1,000", without),
+        ("replace 1,000", (5_000..6_000).collect()),
+        ("clear", Vec::new()),
+    ];
+    let mut times = vec![[const { Vec::new() }; 2]; steps.len()];
+    for round in 0..20 {
+        let items = signal(Vec::<u32>::new());
+        let rows = scroll().fill();
+        let follows = round % 2;
+        let rows = if follows == 1 {
+            let line = |item: Signal<u32>| line(item.get_untracked());
+            rows.each(move || items.get(), |item| *item, line)
+        } else {
+            rows.each_value(move || items.get(), line)
+        };
+        let mut scene = Scene::new();
+        mounting::mount(&mut scene, rows);
+        flush::flush(&mut scene, 432.0, 900.0, 2.0);
+        for ((_, list), times) in steps.iter().zip(&mut times) {
+            let start = Instant::now();
+            items.set(list.clone());
+            flush::flush(&mut scene, 432.0, 900.0, 2.0);
+            times[follows].push(start.elapsed());
+        }
+    }
+    for ((name, _), times) in steps.iter().zip(times) {
+        let [values, items] = times.map(|mut times: Vec<Duration>| {
+            times.sort();
+            times[times.len() / 2]
+        });
+        println!("{name}: {values:?} of values, {items:?} of items that rows follow");
+    }
 }
 
 #[test]
@@ -115,9 +129,8 @@ fn create_and_clear_rows(label: fn(u32) -> String) -> f64 {
 
     let items = signal(Vec::<u32>::new());
     let mut scene = Scene::new();
-    let rows = scroll().fill().each(
+    let rows = scroll().fill().each_value(
         move || items.get(),
-        |item| *item,
         move |item| {
             row()
                 .height(24.0)

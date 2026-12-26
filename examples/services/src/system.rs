@@ -108,9 +108,8 @@ fn photos() -> Element {
         });
     });
     let count = caption(move || format!("{} chosen", chosen.with(Vec::len)));
-    let thumbnails = row().wrap().gap(8.0).each(
+    let thumbnails = row().wrap().gap(8.0).each_value(
         move || chosen.get(),
-        PathBuf::clone,
         |path| image(path).size(96.0, 96.0).fit(Fit::Cover).radius(8.0),
     );
     let result = column()

@@ -11,7 +11,7 @@ pub(crate) fn sample() -> Element {
     let row = move |name| boat(boats, name);
     column()
         .min_height(232.0)
-        .each(move || boats.get(), |name| *name, row)
+        .each_value(move || boats.get(), row)
 }
 
 fn boat(boats: Signal<Vec<&'static str>>, name: &'static str) -> Element {

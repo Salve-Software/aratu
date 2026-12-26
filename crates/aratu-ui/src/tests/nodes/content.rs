@@ -43,7 +43,7 @@ fn what_an_item_reads_ends_with_it() {
         let view = move || column().child(teller("view".into(), &of_view, turn));
         column()
             .child(list(move || count.get(), 20.0, row_of).height(60.0))
-            .child(column().each(move || items.get(), |item| *item, item))
+            .child(column().each_value(move || items.get(), item))
             .child(show(move || is_open.get(), view))
     });
     all.append(node);
@@ -87,7 +87,7 @@ fn what_is_beside_the_items_goes_on_when_the_row_of_the_node_ends() {
             .child(teller("beside".into(), &beside, turn))
             .child(show(|| true, view))
             .child(overlay(|| true, sheet))
-            .each(|| vec![1], |item| *item, |_| row())
+            .each_value(|| vec![1], |_| row())
     });
     all.append(Node::new(show(
         move || is_open.get(),
@@ -106,11 +106,9 @@ fn what_is_beside_the_items_goes_on_when_the_row_of_the_node_ends() {
 fn a_node_beside_the_items_that_went_elsewhere_stays_there() {
     let (mut app, all) = screen();
     let (items, node) = (signal(vec![1, 2]), Node::new(text("node")));
-    let each = column().node(node).each(
-        move || items.get(),
-        |item| *item,
-        |item| text(format!("item {item}")),
-    );
+    let each = column()
+        .node(node)
+        .each_value(move || items.get(), |item| text(format!("item {item}")));
     all.append(Node::new(each));
     app.settle();
     assert_eq!(app.read(), ["node", "item 1", "item 2"]);

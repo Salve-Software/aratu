@@ -78,7 +78,7 @@ fn expect_items_to_open_in_order(item: impl Fn(Signal<[bool; COUNT]>, usize) -> 
     let (items, open) = (signal(vec![0, 1, 2]), signal([false; COUNT]));
     let mut app = Headless::new(SIDE, SIDE, 1.0, move || {
         let item = move |at: usize| item(open, at);
-        column().fill().each(move || items.get(), |at| *at, item)
+        column().fill().each_value(move || items.get(), item)
     });
     for order in [vec![2, 0, 1], vec![1, 2, 0], vec![0, 1, 2], vec![2, 1]] {
         items.set(order.clone());

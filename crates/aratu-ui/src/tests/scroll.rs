@@ -406,7 +406,7 @@ fn a_position_from_before_the_content_was_mounted_is_kept() {
             scroll()
                 .height(50.0)
                 .position(listed)
-                .each(rows, |row| *row, move |_| tall()),
+                .each_value(rows, move |_| tall()),
         )
         .child(
             scroll()

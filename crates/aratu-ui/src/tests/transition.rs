@@ -114,11 +114,7 @@ fn what_is_there_from_the_start_does_not_come() {
     let root = column()
         .fill()
         .child(show(|| true, move || note().transition(fade)))
-        .child(column().each(
-            move || items.get(),
-            |id| *id,
-            move |_| rest().transition(fade),
-        ));
+        .child(column().each_value(move || items.get(), move |_| rest().transition(fade)));
     let mut scene = open(root);
     assert_eq!(drawn(&scene, NOTE), [(0.0, 1.0)]);
     assert_eq!(drawn(&scene, REST), [(50.0, 1.0), (80.0, 1.0)]);
@@ -133,9 +129,8 @@ fn what_is_there_from_the_start_does_not_come() {
 #[test]
 fn a_child_that_leaves_a_list_makes_room_for_the_ones_that_move_up() {
     let items = signal(vec![1, 2, 3]);
-    let list = column().fill().each(
+    let list = column().fill().each_value(
         move || items.get(),
-        |id| *id,
         |id| {
             let tile = if id == 1 { note() } else { rest() };
             tile.animate_layout(Spring::default())
@@ -185,7 +180,7 @@ fn content_that_leaves_and_its_container_may_go_in_the_same_frame() {
         let badge = || note().transition(Transition::fade());
         let item = move |_| column().shrink(0.0).child(show(move || shown.get(), badge));
         let items_of = move || items.get();
-        let list = column().fill().each(items_of, |item| *item, item);
+        let list = column().fill().each_value(items_of, item);
         let mut scene = open(list);
         assert_eq!(drawn(&scene, NOTE).len(), 2);
         batch(|| {
