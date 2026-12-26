@@ -81,9 +81,7 @@ impl From<Refreshable> for Element {
         effect(move || {
             let to = rest();
             for place in [shown, held] {
-                if untrack(|| place.get()) != to {
-                    spring(place, to, MOTION);
-                }
+                spring(place, to, MOTION);
             }
         });
         let content = content.flex(1.0).pull(pull);
@@ -198,6 +196,15 @@ mod tests {
             is_loading,
             calls,
         }
+    }
+
+    #[test]
+    fn nothing_turns_after_an_answer_that_came_at_once() {
+        let mut inbox = inbox();
+        inbox.is_loading.set(true);
+        inbox.is_loading.set(false);
+        inbox.app.settle();
+        assert!(inbox.app.find("Loading").is_none());
     }
 
     #[test]

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use aratu_ui::{
     Element, Insets, Justify, Rgba, Shadow, Signal, Spring, after, effect, memo, overlay, row,
-    signal, spring, text, untrack, window_safe_area,
+    signal, spring, text, window_safe_area,
 };
 
 use crate::theme;
@@ -20,10 +20,7 @@ pub fn toast(message: Signal<Option<String>>) -> Element {
     let last = signal(String::new());
     effect(move || {
         let Some(new) = message.get() else {
-            if untrack(|| shown.get()) != 0.0 {
-                spring(shown, 0.0, MOTION);
-            }
-            return;
+            return spring(shown, 0.0, MOTION);
         };
         last.set(new);
         spring(shown, 1.0, MOTION);

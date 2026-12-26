@@ -190,9 +190,16 @@ pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) {
     start(signal, to, |_| Motion::Loop { seconds });
 }
 
-/// Animates a signal with a spring, starting at the speed it already has.
+/// Animates a signal with a spring, starting at the speed it already has. One that is there and rests
+/// stays as it is.
 pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
-    animate_by(signal, to, model);
+    if signal.get_untracked() != to || is_moving(signal) {
+        animate_by(signal, to, model);
+    }
+}
+
+fn is_moving(signal: Signal<f32>) -> bool {
+    RUNNING.with_borrow(|running| running.iter().any(|animation| animation.signal == signal))
 }
 
 /// Like `spring`, starting at `speed`, in units per second.
@@ -535,6 +542,17 @@ mod tests {
         assert!(advance(0.001));
         assert!(value.get() > at_turn, "momentum carries the value forward");
         assert!(!advance(5.0));
+        assert_eq!(value.get(), 0.0);
+    }
+
+    #[test]
+    fn a_spring_goes_back_from_where_it_was_going_and_rests_where_it_is() {
+        let (value, model) = (signal(0.0), Spring::new(3.0, 1.0));
+        spring(value, 0.0, model);
+        assert!(!needs_frames(), "it is there");
+        spring(value, 1.0, model);
+        spring(value, 0.0, model);
+        while advance(1.0 / 60.0) {}
         assert_eq!(value.get(), 0.0);
     }
 

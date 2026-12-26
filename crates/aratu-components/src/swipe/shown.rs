@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use aratu_ui::{
     Element, Justify, PanAxis, Signal, Spring, after, column, effect, icon, row, signal, spring,
-    text, untrack,
+    text,
 };
 
 use super::SwipeAction;
@@ -22,9 +22,7 @@ impl Swipe {
         let is_far = self.is_far;
         effect(move || {
             let to = if is_far.get() { 1.0 } else { 0.0 };
-            if untrack(|| takeover.get()) != to {
-                spring(takeover, to, TAKEOVER);
-            }
+            spring(takeover, to, TAKEOVER);
         });
         let leaving = Rc::clone(&self);
         effect(move || {

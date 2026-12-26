@@ -35,10 +35,7 @@ fn animated(is_on: impl Fn() -> bool + 'static, motion: Spring) -> Signal<f32> {
     let target = move || if is_on() { 1.0 } else { 0.0 };
     let position = signal(untrack(&target));
     effect(move || {
-        let target = target();
-        if untrack(|| position.get()) != target {
-            spring(position, target, motion);
-        }
+        spring(position, target(), motion);
     });
     position
 }
@@ -130,10 +127,7 @@ pub fn segmented<L: Into<String>>(
     let share = 1.0 / labels.len().max(1) as f32;
     let position = signal(selected.get_untracked() as f32);
     effect(move || {
-        let target = selected.get() as f32;
-        if untrack(|| position.get()) != target {
-            spring(position, target, SLIDE_MOTION);
-        }
+        spring(position, selected.get() as f32, SLIDE_MOTION);
     });
     let thumb = row()
         .absolute()

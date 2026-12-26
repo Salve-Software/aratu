@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring, effect, haptic, row,
-    signal, spring, untrack,
+    signal, spring,
 };
 
 use crate::grab::grab;
@@ -55,10 +55,7 @@ impl From<Switch> for Element {
         let is_on = switch.is_on;
         let position = signal(place_of(is_on.get_untracked()));
         effect(move || {
-            let target = place_of(is_on.get());
-            if untrack(|| position.get()) != target {
-                spring(position, target, MOTION);
-            }
+            spring(position, place_of(is_on.get()), MOTION);
         });
         let mut on_change = switch.on_change;
         let set = Rc::new(RefCell::new(move |now: bool| {

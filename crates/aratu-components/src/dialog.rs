@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Insets, Rgba, Shadow, Signal, Spring, TextAlign, column, effect, memo, on_back,
-    overlay, row, signal, spring, untrack,
+    overlay, row, signal, spring,
 };
 
 use crate::button::{ButtonKind, button};
@@ -63,9 +63,7 @@ impl From<Dialog> for Element {
         let shown = signal(if is_open.get_untracked() { 1.0 } else { 0.0 });
         effect(move || {
             let target = if is_open.get() { 1.0 } else { 0.0 };
-            if untrack(|| shown.get()) != target {
-                spring(shown, target, MOTION);
-            }
+            spring(shown, target, MOTION);
         });
         let is_mounted = memo(move || is_open.get() || shown.get() > 0.0);
         overlay(
@@ -145,6 +143,18 @@ mod tests {
     use aratu_ui::{Headless, text};
 
     use super::*;
+
+    #[test]
+    fn a_dialog_that_is_closed_at_once_does_not_stay() {
+        let is_open = signal(false);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            column().fill().child(dialog(is_open, "Delete the note?"))
+        });
+        is_open.set(true);
+        is_open.set(false);
+        app.settle();
+        assert!(app.find("Delete the note?").is_none());
+    }
 
     #[test]
     fn an_action_runs_and_closes_the_dialog() {
