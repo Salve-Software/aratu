@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1 (2026-12-23: drags, the focus, and the color under a view)
+**Version:** 1.2 (2026-12-26: menus, the back key and the first size of views on Android)
 
 ---
 
@@ -52,10 +52,31 @@ takes the keyboard: on iOS when the hidden field of the app is not the first res
 Android when the view that stands for it loses the focus. An alert only borrows the keyboard. On
 Android a native view gets the focus if it takes it in touch mode, and only at the end of a tap.
 While a field of the app is edited, touches are passed on by the app: the system would give the
-focus to any window that is touched.
+focus to any window that is touched. The keyboard obeys only the window that asked for it, so the
+back key hides that of a native view through the view.
+
+**A view on Android is mounted once its size is known**, which comes with the first frame that has
+it. A web page keeps the zoom that fits its first size: in one that was mounted with 1 by 1 pixels,
+and got its size a frame later, all was 3.8 times as large.
 
 **A view on Android gets the color under it**, from the boxes of the elements that it is in, because
 through the hole nothing of the app can show. A picture or a gradient there is not seen.
+
+**A menu that a view opens on Android is in the window of the activity**: the options of a `Spinner`,
+what an `AutoCompleteTextView` suggests, the handles of selected text. All are a `PopupWindow`, which
+goes in the window of its view, and the surface of an embedded view ends where the view does. So the
+activity answers `getSystemService` through `AratuDelegate`, and a popup gets a `WindowManager` of
+ours. It adds the popup to the window of the activity, at the place of the view in it, and moves it
+when the view moves. The popup finds the parameters that it wrote.
+
+- A popup is told by the stack of the call: the first that is not a `getSystemService` is a method of
+  `PopupWindow`. Others need the class of the system, to which `Window` casts for each dialog.
+- The root of the view answers what is visible of the window as seen from the view, so that a popup
+  finds the room above and below. `PopupWindow` reads the end of the window from the view itself for
+  most menus, which is wrong here, and takes the larger of both rooms. So the room above is told to
+  be at least that below.
+- A popup grows out of its view. It compares both places on the screen in its first layout, in which
+  the view does not know its own. For that moment the popup is where the view thinks that it is.
 
 **`aratu-web`** is a crate on top of this, with `WKWebView` and `WebView`.
 
@@ -66,6 +87,10 @@ through the hole nothing of the app can show. A picture or a gradient there is n
 - **Views over the window.** Nothing of the app could cover them, not even a menu.
 - **A second window surface for what is over the views**, as Flutter does. Two surfaces of the size
   of the screen are drawn and composed all the time. The hole needs one.
+- **A `WindowManager` of ours for all that ask the activity.** `Dialog` and `SurfaceControlViewHost`
+  cast it to a class that is not public, and would throw.
+- **A context for native views, with that service.** Whoever makes a view would have to know of it,
+  and a library that wants an activity gets another object. Popups would still have to be told apart.
 
 ## Consequences
 
@@ -77,6 +102,10 @@ A web page that takes drags in its scripts, but does not scroll, loses them to t
 `contain_drags`. On Android the keyboard shows other keys for some frames while the focus goes from
 a field of the app to one of a web page.
 
+An activity that is not `AratuActivity` has to pass `getSystemService` on, or its menus are cut. The
+menu of a view that is scaled opens where it would without the scale. The tooltips of views and the
+magnifier of selected text are not popups, and stay as the system leaves them in an embedded view.
+
 Android 11 to 13 use other paths in the code, and were not tested: the emulator here has Android 17.
 
 ## References
@@ -86,6 +115,7 @@ Android 11 to 13 use other paths in the code, and were not tested: the emulator 
   [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md)
 - `crates/aratu-ui/src/host/native_views.rs`, `crates/aratu-metal/src/native_views.rs`,
   `crates/aratu-metal/src/uikit/drags.rs`, `crates/aratu-android/java/dev/aratu/NativeViews.java`,
-  `crates/aratu-android/java/dev/aratu/NativeViewRoot.java`, `crates/aratu-web/src/lib.rs`
-- The tests with fingers: `crates/aratu-metal/tests/native_drags.m` and
-  `crates/aratu-android/tests/apps/TouchTest.java`, on the example `views`
+  `crates/aratu-android/java/dev/aratu/NativeViewRoot.java`,
+  `crates/aratu-android/java/dev/aratu/PopupWindows.java`, `crates/aratu-web/src/lib.rs`
+- The tests: `crates/aratu-metal/tests/native_drags.m`, and `TouchTest.java`, `MenuTest.java` and
+  `PageTest.java` in `crates/aratu-android/tests/apps`, on the examples `views` and `browser`

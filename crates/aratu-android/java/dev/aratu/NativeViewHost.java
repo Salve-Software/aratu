@@ -59,6 +59,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         destFrame.set(placements[at + 7], placements[at + 8], placements[at + 9],
                 placements[at + 10]);
         applyGeometry(transaction);
+        views.popups.follow(this);
         if (resized) {
             views.asyncHandler.post(this::resize);
         }
@@ -68,6 +69,10 @@ final class NativeViewHost implements SurfaceHolder.Callback {
 
     synchronized Point positionInWindow() {
         return new Point(destFrame.left - sourceCrop.left, destFrame.top - sourceCrop.top);
+    }
+
+    Rect visibleWindowFrame() {
+        return views.popups.visibleFrameFrom(this);
     }
 
     private boolean isVisible() {

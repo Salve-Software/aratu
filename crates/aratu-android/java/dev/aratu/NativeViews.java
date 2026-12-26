@@ -7,6 +7,7 @@ import android.graphics.Rect;
 import android.graphics.Region;
 import android.os.Build;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
 import android.view.AttachedSurfaceControl;
 import android.view.InputDevice;
@@ -38,6 +39,7 @@ final class NativeViews {
     final Native app;
     final FrameLayout container;
     final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
+    final PopupWindows popups;
     private final Runnable onConfigurationChanged;
     private final Map<Integer, NativeViewHost> hosts = new ConcurrentHashMap<>();
     private final AccessibilityManager accessibility;
@@ -52,6 +54,7 @@ final class NativeViews {
         this.activity = activity;
         this.app = app;
         this.onConfigurationChanged = onConfigurationChanged;
+        popups = new PopupWindows(this);
         accessibility = activity.getSystemService(AccessibilityManager.class);
         accessibility.addAccessibilityStateChangeListener(listener);
         container = new Container(activity);
@@ -107,6 +110,15 @@ final class NativeViews {
         for (Integer number : List.copyOf(hosts.keySet())) {
             remove(number);
         }
+    }
+
+    NativeViewHost hostOf(IBinder window) {
+        for (NativeViewHost host : hosts.values()) {
+            if (window != null && window == host.root.getWindowToken()) {
+                return host;
+            }
+        }
+        return null;
     }
 
     private void closeAfterItsLastFrame(NativeViewHost host) {

@@ -23,6 +23,9 @@
         android:name=".AccessibilityTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".MenuTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".TouchTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation

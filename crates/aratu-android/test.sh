@@ -60,7 +60,7 @@ drive components AppearanceTest
 drive chat KeyboardTest
 drive services LinksTest
 drive form TextMenuTest KeysTest LifeTest
-drive views TouchTest
+drive views TouchTest MenuTest
 
 # The same apps on the main thread, in an activity that is not of Aratu.
 host() {
@@ -81,5 +81,5 @@ host() {
 }
 host mail BackKeyTest AccessibilityTest
 host form HostTest KeysTest LifeTest
-host views TouchTest
+host views TouchTest MenuTest
 host components AppearanceTest

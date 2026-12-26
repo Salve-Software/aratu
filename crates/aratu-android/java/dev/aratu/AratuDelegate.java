@@ -86,6 +86,16 @@ public final class AratuDelegate {
         this.onAppearanceChanged = onAppearanceChanged;
     }
 
+    /**
+     * Returns what an activity answers {@code getSystemService} with, from the answer of its
+     * {@code super}. Menus of native views then open over the window, and are not cut by the view.
+     */
+    public Object getSystemService(String name, Object service) {
+        boolean isForMenu = Context.WINDOW_SERVICE.equals(name) && nativeViews != null
+                && PopupWindows.isAskedByPopup();
+        return isForMenu ? nativeViews.popups : service;
+    }
+
     static void forget(Activity activity) {
         synchronized (DELEGATES) {
             DELEGATES.remove(activity);

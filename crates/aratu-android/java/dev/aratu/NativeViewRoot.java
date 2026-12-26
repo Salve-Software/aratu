@@ -3,6 +3,7 @@ package dev.aratu;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.graphics.PointF;
+import android.graphics.Rect;
 import android.view.ActionMode;
 import android.view.MotionEvent;
 import android.view.View;
@@ -193,6 +194,11 @@ final class NativeViewRoot extends FrameLayout {
     @Override
     public WindowInsets dispatchApplyWindowInsets(WindowInsets empty) {
         return super.dispatchApplyWindowInsets(insets == null ? empty : insets);
+    }
+
+    @Override
+    public void getWindowVisibleDisplayFrame(Rect frame) {
+        frame.set(host.visibleWindowFrame());
     }
 
     @Override

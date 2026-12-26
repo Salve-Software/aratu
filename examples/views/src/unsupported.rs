@@ -9,3 +9,7 @@ pub(crate) fn slider() -> NativeView {
 pub(crate) fn label(_text: &'static str) -> NativeView {
     NativeView::default()
 }
+
+pub(crate) fn menu(_options: &'static [&'static str]) -> NativeView {
+    NativeView::default()
+}

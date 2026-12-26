@@ -3049,6 +3049,7 @@ name = "views"
 version = "0.0.1"
 dependencies = [
  "aratu",
+ "block2 0.6.2",
  "jni",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",

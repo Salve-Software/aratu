@@ -43,6 +43,7 @@ fn app() -> Element {
         .child(greeting())
         .child(page("A page that fits", &paragraphs(1)))
         .child(page("A longer page", &paragraphs(LINES_OF_LONG_PAGE)))
+        .child(output())
         .children((1..=ROWS).map(|row| body(format!("Row {row}")).height(40.0)))
         .padding_edges(|| {
             let sides = Insets {
@@ -60,6 +61,11 @@ fn app() -> Element {
 fn volume() -> Element {
     let slider = native(platform::slider()).height(40.0);
     card().child(heading("Volume")).child(slider)
+}
+
+fn output() -> Element {
+    let menu = native(platform::menu(&["Speaker", "Headphones", "Television"])).height(48.0);
+    card().child(heading("Output")).child(menu)
 }
 
 fn greeting() -> Element {

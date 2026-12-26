@@ -18,6 +18,11 @@ public final class AratuActivity extends Activity {
     }
 
     @Override
+    public Object getSystemService(String name) {
+        return delegate.getSystemService(name, super.getSystemService(name));
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         delegate.onNewIntent(intent);
