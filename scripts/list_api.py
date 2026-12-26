@@ -39,7 +39,7 @@ CORE = [
     ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
     ("values", "Signals, and what follows them", "signal Signal memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
-    ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring spring_from animate animate_by repeat stop_animation Animation End Pace Spring Curve"),
+    ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate animate_by repeat stop_animation Animation End Pace Spring Curve"),
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now local_time LocalTime"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch net.rs"),
     ("device", "Its settings, its edges and the life of the app", "app_state AppState appearance Appearance set_appearance safe_area system_bars window_safe_area provide_safe_area window_size display_scale text_scale locale Locale on_link"),

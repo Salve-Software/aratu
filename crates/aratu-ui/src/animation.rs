@@ -7,12 +7,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use aratu_reactive::{Signal, batch};
+use aratu_reactive::{Signal, batch, effect, signal, untrack};
 
 use crate::host::layout_animation::SpringStart;
 use crate::host::{baking, rest};
 use crate::spring::{Response, Responses};
-use crate::{Curve, Pace, Spring, clock};
+use crate::{Curve, IntoProp, Pace, Spring, clock};
 use control::{Animation, End, animate_by};
 
 const REST_FRACTION: f64 = 1.0 / 4096.0;
@@ -257,6 +257,15 @@ pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
 
 fn is_moving(signal: Signal<f32>) -> bool {
     RUNNING.with_borrow(|running| running.iter().any(|animation| animation.signal == signal))
+}
+
+/// Returns a signal that is where `target` is at first, and follows it with a spring from then on. A
+/// state turns into movement this way: `.rotation(sprung(move || angle_of(state.get()), MOTION))`.
+pub fn sprung<Kind>(target: impl IntoProp<f32, Kind>, model: Spring) -> Signal<f32> {
+    let target = target.into_reader();
+    let value = signal(untrack(&target));
+    effect(move || spring(value, target(), model));
+    value
 }
 
 /// Like `spring`, starting at `speed`, in units per second.
@@ -509,8 +518,6 @@ pub(crate) fn advance(dt: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use aratu_reactive::signal;
-
     use super::*;
 
     #[test]
@@ -617,6 +624,21 @@ mod tests {
         spring(value, 0.0, Spring::new(3.0, 1.0));
         advance(0.01);
         assert!(value.get() < 7.0, "{} is on its way back", value.get());
+    }
+
+    #[test]
+    fn a_sprung_value_begins_where_it_should_be_and_follows_from_then_on() {
+        let is_open = signal(true);
+        let turn = sprung(
+            move || if is_open.get() { 1.0 } else { 0.0 },
+            Spring::new(3.0, 1.0),
+        );
+        assert!(!advance(0.1), "it is there");
+        is_open.set(false);
+        assert!(advance(0.05));
+        assert!((0.01..0.99).contains(&turn.get()), "{}", turn.get());
+        while advance(1.0 / 60.0) {}
+        assert_eq!(turn.get(), 0.0);
     }
 
     #[test]

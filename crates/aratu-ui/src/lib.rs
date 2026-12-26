@@ -61,7 +61,7 @@ pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
 pub use animation::control::{Animation, End, animate_by};
 pub use animation::pace::Pace;
-pub use animation::{animate, repeat, spring, spring_from, stop_animation};
+pub use animation::{animate, repeat, spring, spring_from, sprung, stop_animation};
 pub use back::{go_back, has_way_back, on_back};
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use canvas::canvas;

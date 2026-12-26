@@ -356,6 +356,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.height_fraction(part: f32)`: Opens the content from a part of its height, from 0 to 1, and closes it to that. The ones below keep to its edge if they `animate_layout` with the same spring.
 - `.spring(model: Spring)`: Sets the spring of the animation.
 - `spring(signal: Signal<f32>, to: f32, model: Spring)`: Animates a signal with a spring, starting at the speed it already has. One that is there and rests stays as it is.
+- `sprung(target: ~f32, model: Spring) -> Signal<f32>`: Returns a signal that is where `target` is at first, and follows it with a spring from then on. A state turns into movement this way: `.rotation(sprung(move || angle_of(state.get()), MOTION))`.
 - `spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring)`: Like `spring`, starting at `speed`, in units per second.
 - `animate(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current animation. A `set` on the way ends it there.
 - `animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animation`: Takes a signal to a value with a spring, or in so many seconds along a curve, as in `(0.3, Curve::EASE_OUT)`. Replaces its current animation, whose speed a spring goes on with.
