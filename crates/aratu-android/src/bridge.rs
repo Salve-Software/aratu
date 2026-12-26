@@ -1,4 +1,4 @@
-//! The methods of `AratuActivity`, called from Rust.
+//! The methods of `AratuDelegate`, called from Rust.
 
 use std::time::Instant;
 
@@ -27,10 +27,10 @@ fn int_array<'local>(
     Ok(array)
 }
 
-/// A connected `AratuActivity`.
+/// A connected `AratuDelegate`.
 pub struct Bridge {
     vm: JavaVM,
-    activity: Global<JObject<'static>>,
+    delegate: Global<JObject<'static>>,
     listener: Listener,
 }
 
@@ -45,17 +45,15 @@ impl Bridge {
         // SAFETY: the pointer is the virtual machine of this process, which never ends before it.
         let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
         let raw = app.activity_as_ptr() as jobject;
-        let activity = vm.attach_current_thread(|env| -> jni::errors::Result<_> {
+        let delegate = vm.attach_current_thread(|env| -> jni::errors::Result<_> {
             // SAFETY: `raw` is a global reference to the activity, valid while `app` is.
             let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
-            let activity = env.new_global_ref(activity.as_ref())?;
             natives::register(env, activity.as_ref())?;
-            activity::connect(env, &vm, activity.as_ref())?;
-            Ok(activity)
+            activity::connect(env, &vm, activity.as_ref())
         });
         let bridge = Self {
             vm,
-            activity: activity.ok()?,
+            delegate: delegate.ok()?,
             listener: Listener::new(wake, present_frame),
         };
         bridge.send(jni_str!("connect"), jni_sig!("()V"), &[]);
@@ -70,10 +68,10 @@ impl Bridge {
     /// Gives the input method a field to edit, with an `android.text.InputType`.
     pub fn start_editing(&self, state: &EditorState, input_type: i32, editable: bool) {
         let [anchor, cursor] = state.selection;
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let text = env.new_string(&state.text)?;
             env.call_method(
-                activity,
+                delegate,
                 jni_str!("startEditing"),
                 jni_sig!("(Ljava/lang/String;IIIZ)V"),
                 &[
@@ -149,7 +147,7 @@ impl Bridge {
 
     /// Replaces the accessibility elements of the screen.
     pub fn update_accessibility(&self, items: &[AccessItem], is_new_screen: bool) {
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let numbers = int_array(env, items.iter().flat_map(AccessItem::numbers))?;
             let count = AccessItem::TEXTS * items.len();
             let texts = JObjectArray::<JString>::new(env, count, JString::null())?;
@@ -159,7 +157,7 @@ impl Bridge {
                 env.delete_local_ref(text);
             }
             env.call_method(
-                activity,
+                delegate,
                 jni_str!("updateAccessibility"),
                 jni_sig!("([I[Ljava/lang/String;Z)V"),
                 &[
@@ -184,11 +182,11 @@ impl Bridge {
 
     /// Moves the native views to where the frame just presented has their holes.
     pub fn place_native_views(&self, placements: &[NativeViewPlacement]) {
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let numbers = placements.iter().flat_map(NativeViewPlacement::numbers);
             let numbers = int_array(env, numbers)?;
             env.call_method(
-                activity,
+                delegate,
                 jni_str!("placeNativeViews"),
                 jni_sig!("([I)V"),
                 &[JValue::Object(&numbers)],
@@ -199,13 +197,13 @@ impl Bridge {
 
     /// Tells the native views at rest what is around them. The others get no touches.
     pub fn set_native_view_surroundings(&self, surroundings: &[NativeViewSurroundings]) {
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let numbers = surroundings
                 .iter()
                 .flat_map(NativeViewSurroundings::numbers);
             let numbers = int_array(env, numbers)?;
             env.call_method(
-                activity,
+                delegate,
                 jni_str!("setNativeViewSurroundings"),
                 jni_sig!("([I)V"),
                 &[JValue::Object(&numbers)],
@@ -216,7 +214,7 @@ impl Bridge {
 
     /// Passes a touch on the window to a native view.
     pub fn touch_native_view(&self, number: u32, touch: &Touch) {
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let ids = int_array(env, touch.pointers.iter().map(|pointer| pointer.id))?;
             let coords: Vec<jfloat> = (touch.pointers.iter())
                 .flat_map(|pointer| [pointer.x, pointer.y, pointer.pressure, pointer.size])
@@ -224,7 +222,7 @@ impl Bridge {
             let coord_array = env.new_float_array(coords.len())?;
             coord_array.set_region(env, 0, &coords)?;
             env.call_method(
-                activity,
+                delegate,
                 jni_str!("touchNativeView"),
                 jni_sig!("(IJJI[I[FII)V"),
                 &[
@@ -266,8 +264,8 @@ impl Bridge {
     /// Returns the font scale that the user chose, or 1 if it is unknown.
     pub fn font_scale(&self) -> f32 {
         let mut scale = 1.0;
-        self.call(|env, activity| {
-            let value = env.call_method(activity, jni_str!("fontScale"), jni_sig!("()F"), &[])?;
+        self.call(|env, delegate| {
+            let value = env.call_method(delegate, jni_str!("fontScale"), jni_sig!("()F"), &[])?;
             scale = value.f()?;
             Ok(())
         });
@@ -277,9 +275,9 @@ impl Bridge {
     /// Returns the most frames a second that the display can show, or 0 if it is unknown.
     pub fn highest_refresh_rate(&self) -> f32 {
         let mut rate = 0.0;
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let method = jni_str!("highestRefreshRate");
-            let value = env.call_method(activity, method, jni_sig!("()F"), &[])?;
+            let value = env.call_method(delegate, method, jni_sig!("()F"), &[])?;
             rate = value.f()?;
             Ok(())
         });
@@ -290,9 +288,9 @@ impl Bridge {
     /// and the bottom. All of them are in pixels.
     pub fn expected_window(&self) -> Option<([u32; 2], [i32; 4])> {
         let mut expected = None;
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let method = jni_str!("expectedWindow");
-            let value = env.call_method(activity, method, jni_sig!("()[I"), &[])?;
+            let value = env.call_method(delegate, method, jni_sig!("()[I"), &[])?;
             let array = env.cast_local::<JIntArray>(value.l()?)?;
             let mut numbers = [0; 6];
             array.get_region(env, 0, &mut numbers)?;
@@ -306,9 +304,9 @@ impl Bridge {
     /// Returns the link that opened the app. The next ones are events.
     pub fn take_first_link(&self) -> Option<String> {
         let mut link = None;
-        self.call(|env, activity| {
+        self.call(|env, delegate| {
             let value = env.call_method(
-                activity,
+                delegate,
                 jni_str!("takeFirstLink"),
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
@@ -323,8 +321,8 @@ impl Bridge {
     }
 
     fn send(&self, method: &JNIStr, signature: MethodSignature, arguments: &[JValue]) {
-        self.call(|env, activity| {
-            env.call_method(activity, method, signature, arguments)?;
+        self.call(|env, delegate| {
+            env.call_method(delegate, method, signature, arguments)?;
             Ok(())
         });
     }
@@ -333,6 +331,6 @@ impl Bridge {
     fn call(&self, run: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
         let _ = self
             .vm
-            .attach_current_thread(|env| run(env, self.activity.as_ref()));
+            .attach_current_thread(|env| run(env, self.delegate.as_ref()));
     }
 }

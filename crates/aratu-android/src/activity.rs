@@ -1,4 +1,4 @@
-//! Calls to the activity from any thread, and closures that Java calls back.
+//! Calls to the activity and its delegate from any thread, and closures that Java calls back.
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -13,27 +13,56 @@ pub(crate) type Task = Box<dyn FnOnce(&mut Env, &JObject) -> jni::errors::Result
 struct Connection {
     vm: JavaVM,
     activity: Global<JObject<'static>>,
+    delegate: Global<JObject<'static>>,
 }
 
 static CONNECTION: Mutex<Option<Arc<Connection>>> = Mutex::new(None);
 
-pub(crate) fn connect(env: &mut Env, vm: &JavaVM, activity: &JObject) -> jni::errors::Result<()> {
+// Returns the `AratuDelegate` of the activity, whose methods native code calls.
+pub(crate) fn connect(
+    env: &mut Env,
+    vm: &JavaVM,
+    activity: &JObject,
+) -> jni::errors::Result<Global<JObject<'static>>> {
+    let delegate = delegate_of(env, activity)?;
     let connection = Connection {
         vm: vm.clone(),
         activity: env.new_global_ref(activity)?,
+        delegate: env.new_global_ref(&delegate)?,
     };
     let mut current = CONNECTION.lock().unwrap_or_else(PoisonError::into_inner);
     *current = Some(Arc::new(connection));
-    Ok(())
+    env.new_global_ref(&delegate)
+}
+
+fn delegate_of<'local>(
+    env: &mut Env<'local>,
+    activity: &JObject,
+) -> jni::errors::Result<JObject<'local>> {
+    let class = load_class(env, activity, jni_str!("dev.aratu.AratuDelegate"))?;
+    let of = jni_sig!("(Landroid/content/Context;)Ldev/aratu/AratuDelegate;");
+    env.call_static_method(class, jni_str!("of"), of, &[JValue::Object(activity)])?
+        .l()
+}
+
+fn connection() -> Option<Arc<Connection>> {
+    let current = CONNECTION.lock().unwrap_or_else(PoisonError::into_inner);
+    current.clone()
 }
 
 /// Calls `f` with the activity on this thread. Returns `None` if there is no activity or `f` fails.
 pub fn with_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<T>) -> Option<T> {
-    let current = CONNECTION.lock().unwrap_or_else(PoisonError::into_inner);
-    let connection = Arc::clone(current.as_ref()?);
-    drop(current);
-    let Connection { vm, activity } = &*connection;
+    let connection = connection()?;
+    let Connection { vm, activity, .. } = &*connection;
     vm.attach_current_thread(|env| f(env, activity)).ok()
+}
+
+pub(crate) fn with_delegate<T>(
+    f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<T>,
+) -> Option<T> {
+    let connection = connection()?;
+    let Connection { vm, delegate, .. } = &*connection;
+    vm.attach_current_thread(|env| f(env, delegate)).ok()
 }
 
 /// Finds a class of the app, on any thread, by its name with dots.
@@ -94,19 +123,19 @@ impl NativeClass {
 pub fn run_on_main_thread(
     task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
 ) {
-    with_activity(|env, activity| {
+    with_delegate(|env, delegate| {
         let address = [JValue::Long(leak(task))];
-        env.call_method(activity, jni_str!("postTask"), jni_sig!("(J)V"), &address)?;
+        env.call_method(delegate, jni_str!("postTask"), jni_sig!("(J)V"), &address)?;
         Ok(())
     });
 }
 
 /// Performs a `HapticFeedbackConstants`.
 pub fn perform_haptic(constant: i32) {
-    with_activity(|env, activity| {
+    with_delegate(|env, delegate| {
         let constant = [JValue::Int(constant)];
         env.call_method(
-            activity,
+            delegate,
             jni_str!("performHaptic"),
             jni_sig!("(I)V"),
             &constant,

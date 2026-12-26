@@ -1,6 +1,6 @@
 package dev.aratu;
 
-/** The native methods, registered before native code calls {@link AratuActivity#connect}. */
+/** The native methods, registered before native code calls {@link AratuDelegate#connect}. */
 final class Native {
     private Native() {}
 

@@ -8,7 +8,7 @@ use jni::refs::Global;
 use jni::sys::jint;
 use jni::{Env, jni_sig, jni_str};
 
-use crate::activity::{Task, run_on_main_thread};
+use crate::activity::{Task, run_on_main_thread, with_delegate};
 
 type Factory =
     Box<dyn for<'a> FnOnce(&mut Env<'a>, &JObject<'a>) -> jni::errors::Result<JObject<'a>> + Send>;
@@ -103,17 +103,20 @@ impl NativeView {
             let view = factory(env, &activity)?;
             lock(&handle.0).view = Some(env.new_global_ref(&view)?);
             handle.run_pending(env)?;
-            env.call_method(
-                &activity,
-                jni_str!("addNativeView"),
-                jni_sig!("(IJLandroid/view/View;I)V"),
-                &[
-                    JValue::Int(number as i32),
-                    JValue::Long(serial),
-                    JValue::Object(&view),
-                    JValue::Int(color_under),
-                ],
-            )?;
+            with_delegate(|env, delegate| {
+                env.call_method(
+                    delegate,
+                    jni_str!("addNativeView"),
+                    jni_sig!("(IJLandroid/view/View;I)V"),
+                    &[
+                        JValue::Int(number as i32),
+                        JValue::Long(serial),
+                        JValue::Object(&view),
+                        JValue::Int(color_under),
+                    ],
+                )?;
+                Ok(())
+            });
             Ok(())
         });
     }

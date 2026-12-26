@@ -46,7 +46,7 @@ things live. `scripts/check_source.py` refuses what breaks these limits (`lint.m
 ## Java
 
 - One class per file, `final` and package-private unless the system needs it public.
-- Every `native` method is in `Native`; what native code calls is in `AratuActivity`, one line each.
+- Every `native` method is in `Native`; what native code calls is in `AratuDelegate`, one line each.
 
 ## Moving code
 
