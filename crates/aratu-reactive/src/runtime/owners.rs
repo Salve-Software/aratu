@@ -198,11 +198,7 @@ impl Runtime {
         let mut child = self.families[id.index as usize].first;
         while child != NONE {
             let generation = self.nodes[child as usize].generation;
-            let inside = NodeId {
-                index: child,
-                generation,
-            };
-            self.freeze(inside, kept);
+            self.freeze(NodeId::new(child, generation), kept);
             child = self.families[child as usize].after;
         }
         self.unlink_sources(id.index);

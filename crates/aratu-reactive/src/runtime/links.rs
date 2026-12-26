@@ -147,11 +147,7 @@ impl Runtime {
             source, next_dep, ..
         } = self.links[link as usize];
         let generation = self.nodes[source as usize].generation;
-        let source = NodeId {
-            index: source,
-            generation,
-        };
-        (source, next_dep)
+        (NodeId::new(source, generation), next_dep)
     }
 
     pub(super) fn notify(&mut self, source: u32) {
@@ -178,10 +174,7 @@ impl Runtime {
             if node.kind != Kind::Effect {
                 return None;
             }
-            readers.push(NodeId {
-                index: observer,
-                generation: node.generation,
-            });
+            readers.push(NodeId::new(observer, node.generation));
             link = next_sub;
         }
         Some(readers)
@@ -220,8 +213,8 @@ impl Runtime {
             return false;
         }
         if node.kind == Kind::Effect {
-            let generation = node.generation;
-            self.pending.push(NodeId { index, generation });
+            let id = NodeId::new(index, node.generation);
+            self.pending.push(id);
         }
         true
     }

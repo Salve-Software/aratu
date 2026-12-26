@@ -4,7 +4,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::{
-    Effect, Memo, Signal, batch, effect, memo, owner, provide, runtime, scope, signal, untrack,
+    Effect, Memo, Scope, Signal, batch, effect, memo, owner, provide, runtime, scope, signal,
+    untrack,
 };
 
 fn counter() -> (Rc<Cell<u32>>, impl Fn() + Clone) {
@@ -36,6 +37,24 @@ fn an_effect_runs_once_and_again_when_what_it_read_changes() {
 
     b.set(11);
     assert_eq!(runs.get(), 2, "it never read b");
+}
+
+// To call it is ambiguous, and does not compile, once the type can be sent.
+trait IsNotSent<Kind> {
+    fn is_not_sent() {}
+}
+
+struct Sent;
+
+impl<T> IsNotSent<()> for T {}
+impl<T: Send> IsNotSent<Sent> for T {}
+
+#[test]
+fn nothing_of_a_thread_is_sent_to_another() {
+    <Signal<i32> as IsNotSent<_>>::is_not_sent();
+    <Memo<i32> as IsNotSent<_>>::is_not_sent();
+    <Effect as IsNotSent<_>>::is_not_sent();
+    <Scope as IsNotSent<_>>::is_not_sent();
 }
 
 #[test]

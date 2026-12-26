@@ -1,26 +1,36 @@
+use std::marker::PhantomData;
+
 use super::{Compute, NONE, Runtime, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct NodeId {
     pub(super) index: u32,
     pub(super) generation: u32,
+    thread: StaysOnTheThreadOfTheApp,
 }
 
+// In another thread, which has a runtime of its own, the same number is another node. The compiler
+// tells this name if a signal is sent there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct StaysOnTheThreadOfTheApp(PhantomData<*const ()>);
+
 impl NodeId {
-    pub(super) const NONE: Self = Self {
-        index: NONE,
-        generation: 0,
-    };
+    pub(super) const NONE: Self = Self::new(NONE, 0);
+
+    pub(super) const fn new(index: u32, generation: u32) -> Self {
+        Self {
+            index,
+            generation,
+            thread: StaysOnTheThreadOfTheApp(PhantomData),
+        }
+    }
 
     pub(crate) fn to_bits(self) -> u64 {
         u64::from(self.generation) << 32 | u64::from(self.index)
     }
 
     pub(crate) fn from_bits(bits: u64) -> Self {
-        Self {
-            index: bits as u32,
-            generation: (bits >> 32) as u32,
-        }
+        Self::new(bits as u32, (bits >> 32) as u32)
     }
 }
 
@@ -98,13 +108,10 @@ impl Runtime {
         let id = if let Some(index) = self.free.pop() {
             let generation = self.nodes[index as usize].generation;
             self.nodes[index as usize] = fresh(generation);
-            NodeId { index, generation }
+            NodeId::new(index, generation)
         } else {
             self.nodes.push(fresh(0));
-            NodeId {
-                index: self.nodes.len() as u32 - 1,
-                generation: 0,
-            }
+            NodeId::new(self.nodes.len() as u32 - 1, 0)
         };
         self.adopt(self.context.owner, id.index);
         id
