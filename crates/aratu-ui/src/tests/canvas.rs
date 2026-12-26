@@ -208,6 +208,31 @@ fn a_line_that_is_written_changes_only_a_part_of_its_image() {
 }
 
 #[test]
+fn two_marks_in_opposite_corners_change_two_small_parts_of_an_image() {
+    let by = signal(0.0);
+    let map = canvas(move |canvas| {
+        canvas.fill(&Path::rect(Rect::new(0.0, 0.0, 200.0, 100.0)), BLUE);
+        for [x, y] in [[10.0, 10.0], [170.0, 80.0]] {
+            let mark = Rect::new(x + by.get(), y, 10.0, 10.0);
+            canvas.fill(&Path::rect(mark), RED);
+        }
+    });
+    let mut scene = Scene::new();
+    mount(&mut scene, map.size(200.0, 100.0), 200.0, 100.0, 1.0);
+    let mut move_by = |to| {
+        by.set(to);
+        flush::flush(&mut scene, 200.0, 100.0, 1.0);
+        scene.images.take_updates()
+    };
+    drop(move_by(1.0));
+    let updates = move_by(3.0);
+    let sizes = updates
+        .iter()
+        .map(|(_, region)| [region.width, region.height]);
+    assert_eq!(sizes.collect::<Vec<_>>(), [[12, 10]; 2], "{updates:?}");
+}
+
+#[test]
 fn another_drawing_in_the_same_place_is_a_change_of_the_scene() {
     let color = signal(RED);
     let square = canvas(move |canvas| {

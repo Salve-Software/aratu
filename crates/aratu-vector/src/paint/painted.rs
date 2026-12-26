@@ -2,17 +2,21 @@
 
 use super::canvas::Canvas;
 use crate::bounds::{Bounds, contains, intersection, union, whole_pixels};
-use crate::drawing::{bounds_of, changed_bounds};
+use crate::drawing::{bounds_of, changed_bounds, steps_of};
 use crate::{Affine, Drawing, Rasterizer};
 
 const LEAST_GROWTH: f32 = 64.0;
+const MOST_AREAS: usize = 4;
+// What another area costs, in pixels: the paths that go through it are followed once more.
+const PIXELS_FOR_AN_AREA: f32 = 1_024.0;
+const PIXELS_FOR_A_STEP: f32 = 16.0;
 
 /// The part of a drawing's view that it covers, painted at a scale.
 #[derive(Clone, Debug)]
 pub struct Painted {
     canvas: Canvas,
     scale: f32,
-    changed: Option<Bounds>,
+    changed: Vec<Bounds>,
 }
 
 impl Painted {
@@ -25,7 +29,7 @@ impl Painted {
         Some(Self {
             canvas,
             scale,
-            changed: Some(area),
+            changed: vec![area],
         })
     }
 
@@ -51,17 +55,26 @@ impl Painted {
         } else {
             intersection(grown(area, covered), now.pixels_of_view(&map))?
         };
-        let mut canvas = self.canvas.moved_to(area);
-        let changed = changed_area(before, now, &map).map(whole_pixels);
-        let changed = changed.and_then(|changed| intersection(changed, area));
-        if let Some(changed) = changed {
-            canvas.clear_in(changed);
-            now.paint_in(changed, &map, &mut canvas, rasterizer);
+        let (mut canvas, mut changed) = (self.canvas.moved_to(area), self.changed);
+        changed.clear();
+        let worth = PIXELS_FOR_AN_AREA + PIXELS_FOR_A_STEP * steps_of(&now.items) as f32;
+        for bounds in changes(before, now, &map) {
+            if let Some(bounds) = intersection(whole_pixels(bounds), area) {
+                add_area(&mut changed, bounds, worth);
+            }
+        }
+        for part in &changed {
+            canvas.clear_in(*part);
+            now.paint_in(*part, &map, &mut canvas, rasterizer);
+        }
+        if !is_enough {
+            changed.clear();
+            changed.push(area);
         }
         Some(Self {
             canvas,
-            changed: if is_enough { changed } else { Some(area) },
-            ..self
+            changed,
+            scale: self.scale,
         })
     }
 
@@ -79,11 +92,12 @@ impl Painted {
         [self.canvas.width, height].map(|side| side as u32)
     }
 
-    /// Returns the part that was painted last, in pixels from its corner, and its size.
-    pub fn changed(&self) -> Option<[[u32; 2]; 2]> {
-        let [low, high] = self.changed?;
-        let corner = [0, 1].map(|side| low[side] as u32 - self.corner()[side]);
-        Some([corner, [0, 1].map(|side| (high[side] - low[side]) as u32)])
+    /// Iterates over the parts that were painted last, each in pixels from its corner, and its size.
+    pub fn changed(&self) -> impl Iterator<Item = [[u32; 2]; 2]> {
+        self.changed.iter().map(|[low, high]| {
+            let corner = [0, 1].map(|side| low[side] as u32 - self.corner()[side]);
+            [corner, [0, 1].map(|side| (high[side] - low[side]) as u32)]
+        })
     }
 
     /// Returns premultiplied RGBA rows.
@@ -91,7 +105,7 @@ impl Painted {
         self.canvas.texels.as_flattened()
     }
 
-    /// Iterates over the rows of a part, given as `changed` gives it.
+    /// Iterates over the rows of a part, given as `changed` gives them.
     pub fn rows(&self, [corner, size]: [[u32; 2]; 2]) -> impl Iterator<Item = &[u8]> {
         let [left, top] = corner.map(|side| side as usize);
         let [width, height] = size.map(|side| side as usize);
@@ -133,12 +147,30 @@ fn grown(area: Bounds, covered: Bounds) -> Bounds {
     [low, high]
 }
 
-fn changed_area(before: &Drawing, now: &Drawing, map: &Affine) -> Option<Bounds> {
+fn changes(before: &Drawing, now: &Drawing, map: &Affine) -> impl Iterator<Item = Bounds> {
     let count = before.items.len().max(now.items.len());
     let pairs = (0..count).map(|at| (before.items.get(at), now.items.get(at)));
     let changed = pairs.filter(|(before, now)| before != now);
-    let bounds = changed.filter_map(|(before, now)| changed_bounds(before, now, map));
-    bounds.reduce(union)
+    changed.filter_map(|(before, now)| changed_bounds(before, now, map))
+}
+
+fn add_area(areas: &mut Vec<Bounds>, added: Bounds, worth: f32) {
+    let pixels = |[low, high]: Bounds| (high[0] - low[0]) * (high[1] - low[1]);
+    let mut added = added;
+    loop {
+        let wasted = |area: Bounds| pixels(union(area, added)) - pixels(area) - pixels(added);
+        let nearest = areas
+            .iter()
+            .enumerate()
+            .map(|(at, area)| (at, wasted(*area)));
+        let nearest = nearest.min_by(|(_, one), (_, other)| one.total_cmp(other));
+        match nearest {
+            Some((at, wasted)) if wasted <= worth || areas.len() == MOST_AREAS => {
+                added = union(areas.swap_remove(at), added);
+            }
+            _ => return areas.push(added),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -301,9 +333,9 @@ mod tests {
         };
         let [left, top] = painted.corner().map(|side| side as usize);
         let rows = texels.chunks_exact_mut(VIEW[0]).skip(top);
-        let width = painted.canvas.width;
-        for (row, painted) in rows.zip(painted.canvas.texels.chunks_exact(width)) {
-            row[left..left + width].copy_from_slice(painted);
+        let width = painted.canvas.width.min(VIEW[0] - left);
+        for (row, painted) in rows.zip(painted.canvas.texels.chunks_exact(painted.canvas.width)) {
+            row[left..left + width].copy_from_slice(&painted[..width]);
         }
         texels
     }
@@ -342,7 +374,7 @@ mod tests {
             painted = painted
                 .update(&before, &now, &mut rasterizer)
                 .expect("a line");
-            let [_, [width, height]] = painted.changed().expect("its end");
+            let [_, [width, height]] = painted.changed().next().expect("its end");
             if place == (painted.corner(), painted.size()) {
                 assert!(width * height < 200, "{width} by {height} pixels");
             } else {
@@ -352,6 +384,73 @@ mod tests {
         }
         let anew = Painted::new(&before, 2.0, &mut rasterizer);
         assert_eq!(whole(Some(&painted)), whole(anew.as_ref()));
+    }
+
+    fn dots(size: [f32; 2], places: impl IntoIterator<Item = [f32; 2]>) -> Drawing {
+        let dot = |[x, y]: [f32; 2]| {
+            let corners = [[x + 4.0, y], [x, y + 4.0]].map(PathCommand::Line);
+            Item::Shape(Shape {
+                steps: [PathCommand::Move([x, y])]
+                    .into_iter()
+                    .chain(corners)
+                    .collect(),
+                map: Affine::default(),
+                stroke: None,
+                even_odd: false,
+                paint: Paint::Ink,
+                opacity: 1.0,
+            })
+        };
+        Drawing {
+            size,
+            items: places.into_iter().map(dot).collect(),
+            ..drawing()
+        }
+    }
+
+    fn changes_to(before: &Drawing, now: &Drawing, scale: f32) -> Vec<[[u32; 2]; 2]> {
+        let mut rasterizer = Rasterizer::default();
+        let painted = Painted::new(before, scale, &mut rasterizer).expect("dots");
+        let painted = painted.update(before, now, &mut rasterizer);
+        let painted = painted.expect("dots");
+        let anew = Painted::new(now, scale, &mut rasterizer);
+        assert_eq!(whole(Some(&painted)), whole(anew.as_ref()));
+        painted.changed().collect()
+    }
+
+    #[test]
+    fn what_changes_far_apart_is_painted_apart() {
+        let dots = |places: [[f32; 2]; 4]| dots([60.0, 40.0], places);
+        let corners = [[0.0, 0.0], [10.0, 0.0], [30.0, 20.0], [50.0, 34.0]];
+        let moved = |by: [f32; 4]| [0, 1, 2, 3].map(|at| [corners[at][0] + by[at], corners[at][1]]);
+        let changes = |by: [f32; 4]| changes_to(&dots(corners), &dots(moved(by)), 2.0);
+        assert!(changes([0.0; 4]).is_empty());
+        assert_eq!(changes([1.0, 1.0, 0.0, 0.0]), [[[0, 0], [30, 8]]]);
+        let far = [[[20, 0], [10, 8]], [[98, 68], [10, 8]]];
+        assert_eq!(changes([0.0, 1.0, 0.0, -1.0]), far);
+    }
+
+    #[test]
+    fn a_long_path_is_followed_once_for_what_changes_beside_it() {
+        let drawing = |steps: usize, by: f32| {
+            let places = [[0.0; 2], [196.0, 96.0], [10.0 + by, 0.0], [180.0 + by, 0.0]];
+            let mut drawing = dots([200.0, 100.0], places);
+            drawing.items.extend(signature(steps).items);
+            drawing
+        };
+        let areas = |steps| changes_to(&drawing(steps, 0.0), &drawing(steps, 1.0), 4.0).len();
+        assert_eq!([areas(20), areas(2_000)], [2, 1]);
+    }
+
+    #[test]
+    fn many_changes_are_painted_in_a_few_areas() {
+        let places = |by: f32| {
+            let moved = (0..60).map(move |at| [(at % 12) as f32 * 80.0 + by, at as f32 * 6.0]);
+            [[0.0; 2], [990.0, 390.0]].into_iter().chain(moved)
+        };
+        let [before, now] = [1.0, 2.0].map(|by| dots([1_000.0, 400.0], places(by)));
+        let changes = changes_to(&before, &now, 1.0);
+        assert!((2..=MOST_AREAS).contains(&changes.len()), "{changes:?}");
     }
 
     #[test]

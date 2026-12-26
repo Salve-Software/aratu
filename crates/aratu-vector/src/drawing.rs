@@ -95,6 +95,19 @@ pub(crate) fn changed_bounds(
     bounds.into_iter().flatten().reduce(union)
 }
 
+pub(crate) fn steps_of(items: &[Item]) -> usize {
+    let steps = items.iter().map(|item| match item {
+        Item::Shape(shape) => shape.steps.len(),
+        Item::Group(group) => {
+            let stencils = group.stencils.iter();
+            let stencils = stencils.map(|stencil| steps_of(&stencil.items));
+            steps_of(&group.items) + stencils.sum::<usize>()
+        }
+        Item::Bitmap(_) => 0,
+    });
+    steps.sum()
+}
+
 pub(crate) fn bounds_of(items: &[Item], map: &Affine) -> Option<Bounds> {
     let bounds = items.iter().filter_map(|item| item.bounds(map));
     bounds.reduce(union)

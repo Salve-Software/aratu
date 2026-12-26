@@ -222,9 +222,9 @@ mod tests {
         let mut changed_to = |now: &Drawing| {
             let painted = Painted::new(&before, 2.0, &mut rasterizer).expect("letters");
             let painted = painted.update(&before, now, &mut rasterizer);
-            painted.expect("letters").changed()
+            painted.expect("letters").changed().collect::<Vec<_>>()
         };
-        assert_eq!(changed_to(&same), None, "the same pixels in other memory");
-        assert_eq!(changed_to(&moved), Some([[0, 4], [5, 2]]));
+        assert!(changed_to(&same).is_empty(), "the same in other memory");
+        assert_eq!(changed_to(&moved), [[[0, 4], [5, 2]]]);
     }
 }

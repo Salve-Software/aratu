@@ -7,6 +7,8 @@ use std::sync::Arc;
 use crate::Atlas;
 
 const BAND_ROWS: u32 = 64;
+// Two regions are sent as one if they are this near, for each has work of its own.
+const TEXELS_FOR_A_REGION: u64 = 4_096;
 
 /// A region of a texture, in texels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +31,11 @@ impl TexelRegion {
             width: right - x,
             height: bottom - y,
         }
+    }
+
+    pub(crate) fn is_near(self, other: Self) -> bool {
+        let texels = |region: Self| u64::from(region.width) * u64::from(region.height);
+        texels(self.around(other)) <= texels(self) + texels(other) + TEXELS_FOR_A_REGION
     }
 
     /// Whether the region is all in a texture of this size.

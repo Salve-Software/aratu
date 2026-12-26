@@ -20,7 +20,7 @@ struct SurfacePixels {
 
 struct Spare {
     pixels: Arc<SurfacePixels>,
-    stale: TexelRegion,
+    stale: Vec<TexelRegion>,
 }
 
 // SAFETY: a surface may be used from any thread, and one is only written while nothing shows it.
@@ -35,31 +35,37 @@ impl SharedPixels for SurfacePixels {
 
     fn with_rows(
         self: Arc<Self>,
-        region: TexelRegion,
+        regions: &[TexelRegion],
         rows: &mut dyn Iterator<Item = &[u8]>,
     ) -> Option<Arc<dyn SharedPixels>> {
         let mut spares = std::mem::take(&mut *self.spares());
         let shown = Locked::to_read(&self.surface)?;
-        let (surface, stale) = if let Some(spare) = take_free(&mut spares) {
+        let (surface, mut stale) = if let Some(spare) = take_free(&mut spares) {
             (spare.pixels.surface.clone(), spare.stale)
         } else {
             let whole = shown.whole();
-            (bgra_surface(whole.width, whole.height)?, whole)
+            (bgra_surface(whole.width, whole.height)?, vec![whole])
         };
         let mut texels = Locked::to_write(&surface)?;
-        for (to, from) in texels.rows_mut(stale).zip(shown.rows(stale)) {
-            to.copy_from_slice(from);
+        for region in &stale {
+            for (to, from) in texels.rows_mut(*region).zip(shown.rows(*region)) {
+                to.copy_from_slice(from);
+            }
         }
-        for (to, from) in texels.rows_mut(region).zip(rows) {
-            write_bgra(to, from);
+        for region in regions {
+            for (to, from) in texels.rows_mut(*region).zip(&mut *rows) {
+                write_bgra(to, from);
+            }
         }
         drop((texels, shown));
         for spare in &mut spares {
-            spare.stale = spare.stale.around(region);
+            spare.stale.extend(regions);
         }
+        stale.clear();
+        stale.extend(regions);
         spares.push(Spare {
             pixels: self,
-            stale: region,
+            stale,
         });
         let spares = Mutex::new(spares);
         Some(Arc::new(Self { surface, spares }))
@@ -169,9 +175,15 @@ mod tests {
     }
 
     fn write_step(image: &mut Image, step: u8) {
-        let region = [u16::from(step) * 7 % 31, u16::from(step) * 5 % 23, 9, 7];
-        let row = [step, 100 + step, 200 - step, 255].repeat(9);
-        assert!(image.write(region.into(), [&row[..]; 7]));
+        let at = u16::from(step);
+        let regions = [
+            [at * 7 % 31, at * 5 % 23, 9, 7],
+            [at * 3 % 35, at * 11 % 28, 5, 2],
+        ];
+        let row = |width| [step, 100 + step, 200 - step, 255].repeat(width);
+        let (wide, narrow) = (row(9), row(5));
+        let rows = [&wide[..]; 7].into_iter().chain([&narrow[..]; 2]);
+        assert!(image.write_parts(&regions.map(TexelRegion::from), rows));
     }
 
     fn change(image: &mut Image, step: u8) -> CFRetained<IOSurfaceRef> {

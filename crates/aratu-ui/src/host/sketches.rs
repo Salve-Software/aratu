@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene, TexelRegion};
 use aratu_vector::Painted;
+use smallvec::SmallVec;
 
 use super::Host;
 use crate::canvas::Sketch;
@@ -58,17 +59,16 @@ fn place_of(painted: &Painted) -> Rect {
 }
 
 fn is_updated(scene: &mut Scene, image: ImageId, painted: &Painted) -> bool {
-    let Some(changed) = painted.changed() else {
-        return true;
-    };
-    let [[x, y], [width, height]] = changed;
-    let region = TexelRegion {
+    let regions = painted.changed();
+    let regions = regions.map(|[[x, y], [width, height]]| TexelRegion {
         x,
         y,
         width,
         height,
-    };
-    (scene.images).update(image, region, painted.rows(changed))
+    });
+    let regions: SmallVec<[TexelRegion; 4]> = regions.collect();
+    let rows = painted.changed().flat_map(|part| painted.rows(part));
+    (scene.images).update_parts(image, &regions, rows)
 }
 
 impl Host {

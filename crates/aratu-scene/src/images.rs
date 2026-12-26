@@ -7,18 +7,22 @@ use std::sync::Arc;
 
 use crate::{QuadStyle, TexelRegion};
 
+// A frame that is not drawn leaves the updates of an image for the next one.
+const MOST_REGIONS: usize = 8;
+
 /// The pixels of an image in memory that the system's compositor or the GPU reads in place.
 pub trait SharedPixels: Any + Send + Sync {
     /// Copies them as `Image::new` takes them.
     fn copy(&self) -> Vec<u8>;
 
-    /// Returns the same pixels with other rows in a region, unless it takes a copy of all of them.
+    /// Returns the same pixels with other rows in some regions, one region after the other, unless it
+    /// takes a copy of all of them.
     fn with_rows(
         self: Arc<Self>,
-        region: TexelRegion,
+        regions: &[TexelRegion],
         rows: &mut dyn Iterator<Item = &[u8]>,
     ) -> Option<Arc<dyn SharedPixels>> {
-        let _ = (region, rows);
+        let _ = (regions, rows);
         None
     }
 
@@ -115,13 +119,28 @@ impl Image {
         region: TexelRegion,
         rows: impl IntoIterator<Item = &'a [u8]>,
     ) -> bool {
-        if !region.is_within([self.width, self.height]) {
+        self.write_parts(&[region], rows)
+    }
+
+    /// Like `write`, for several regions at once, whose rows come one region after the other.
+    #[doc(hidden)]
+    pub fn write_parts<'a>(
+        &mut self,
+        regions: &[TexelRegion],
+        rows: impl IntoIterator<Item = &'a [u8]>,
+    ) -> bool {
+        let size = [self.width, self.height];
+        if regions.iter().any(|region| !region.is_within(size)) {
             return false;
         }
+        if regions.is_empty() {
+            return true;
+        }
+        let mut rows = rows.into_iter();
         let pixels = match &mut self.pixels {
             Pixels::Own(pixels) => pixels,
             Pixels::Shared(pixels) => {
-                let changed = Arc::clone(pixels).with_rows(region, &mut rows.into_iter());
+                let changed = Arc::clone(pixels).with_rows(regions, &mut rows);
                 let Some(changed) = changed else {
                     return false;
                 };
@@ -129,11 +148,14 @@ impl Image {
                 return true;
             }
         };
-        let (first, length) = (region.x as usize * 4, region.width as usize * 4);
-        let kept = Arc::make_mut(pixels).chunks_exact_mut(self.width as usize * 4);
-        let kept = kept.skip(region.y as usize).take(region.height as usize);
-        for (kept, row) in kept.zip(rows) {
-            kept[first..first + length].copy_from_slice(row);
+        let pixels = Arc::make_mut(pixels);
+        for region in regions {
+            let (first, length) = (region.x as usize * 4, region.width as usize * 4);
+            let kept = pixels.chunks_exact_mut(self.width as usize * 4);
+            let kept = kept.skip(region.y as usize).take(region.height as usize);
+            for (kept, row) in kept.zip(&mut rows) {
+                kept[first..first + length].copy_from_slice(row);
+            }
         }
         true
     }
@@ -242,19 +264,42 @@ impl Images {
         region: TexelRegion,
         rows: impl IntoIterator<Item = &'a [u8]>,
     ) -> bool {
+        self.update_parts(id, &[region], rows)
+    }
+
+    /// Like `update`, for several regions at once, whose rows come one region after the other.
+    pub fn update_parts<'a>(
+        &mut self,
+        id: ImageId,
+        regions: &[TexelRegion],
+        rows: impl IntoIterator<Item = &'a [u8]>,
+    ) -> bool {
         if self.get(id).is_none() {
             return false;
         }
         let image = self.slots[id.slot as usize].as_mut();
-        if !image.is_some_and(|image| image.write(region, rows)) {
+        if !image.is_some_and(|image| image.write_parts(regions, rows)) {
             return false;
         }
-        let mut updates = self.updates.iter_mut();
-        match updates.find(|(slot, _)| *slot == id.slot) {
-            Some((_, updated)) => *updated = updated.around(region),
-            None => self.updates.push((id.slot, region)),
+        for region in regions {
+            self.note_update(id.slot, *region);
         }
         true
+    }
+
+    fn note_update(&mut self, slot: u32, region: TexelRegion) {
+        let of_image = |(other, _): &&(u32, TexelRegion)| *other == slot;
+        let is_full = self.updates.iter().filter(of_image).count() == MOST_REGIONS;
+        let mut updated = region;
+        while let Some(at) = self
+            .updates
+            .iter()
+            .position(|(other, before)| *other == slot && (is_full || before.is_near(updated)))
+        {
+            let (_, before) = self.updates.swap_remove(at);
+            updated = updated.around(before);
+        }
+        self.updates.push((slot, updated));
     }
 
     /// Frees what is kept to update an image, once it does not change anymore.
@@ -403,6 +448,63 @@ mod tests {
         assert!(images.update(id, region(3, 0, 1, 1), [&[3; 4][..]]));
         assert_eq!(images.take_updates(), [(id.slot(), region(1, 0, 3, 3))]);
         assert!(!images.is_dirty());
+    }
+
+    #[test]
+    fn parts_far_apart_are_updated_apart_until_there_are_many() {
+        let mut images = Images::default();
+        let id = images.insert(opaque(400, 60));
+        let region = |x| TexelRegion::from([x, x / 8, 2, 2]);
+        let rows = [&[7; 8][..]; 4];
+        assert!(images.update_parts(id, &[region(3), region(390)], rows));
+        assert!(images.update_parts(id, &[region(4)], rows));
+        assert!(images.update_parts(id, &[], rows));
+        let joined = TexelRegion::from([3, 0, 3, 2]);
+        let updates = [(id.slot(), region(390)), (id.slot(), joined)];
+        assert_eq!(images.take_updates(), updates);
+        let image = images.get(id).expect("an image");
+        let changed = image
+            .pixels()
+            .chunks_exact(4)
+            .filter(|texel| **texel == [7; 4])
+            .count();
+        assert_eq!(changed, (2 + 3) * 2);
+        for at in 0..40 {
+            images.update_parts(id, &[region(at * 73 % 390)], rows);
+            assert!(images.updates.len() <= MOST_REGIONS);
+        }
+        let past = [region(3), region(399)];
+        assert!(!images.update_parts(id, &past, rows));
+    }
+
+    #[test]
+    fn an_image_in_the_memory_of_the_system_is_written_once_for_all_its_parts() {
+        struct Written(Vec<TexelRegion>);
+
+        impl SharedPixels for Written {
+            fn copy(&self) -> Vec<u8> {
+                vec![0; 400]
+            }
+
+            fn with_rows(
+                self: Arc<Self>,
+                regions: &[TexelRegion],
+                rows: &mut dyn Iterator<Item = &[u8]>,
+            ) -> Option<Arc<dyn SharedPixels>> {
+                assert_eq!(rows.map(<[u8]>::len).collect::<Vec<_>>(), [8, 8, 12]);
+                Some(Arc::new(Self([&self.0[..], regions].concat())))
+            }
+        }
+
+        let mut images = Images::default();
+        let id = images.insert(Image::shared(10, 10, Arc::new(Written(Vec::new()))));
+        let regions = [[0, 0, 2, 2], [7, 5, 3, 1]].map(TexelRegion::from);
+        let rows = [&[1; 8][..], &[2; 8], &[3; 12]];
+        assert!(images.update_parts(id, &regions, rows));
+        assert!(images.update_parts(id, &[], [&[4; 8][..]]));
+        let pixels = images.get(id).and_then(Image::shared_pixels);
+        let written = pixels.and_then(|pixels| pixels.downcast_ref::<Written>());
+        assert_eq!(written.expect("the same").0, regions);
     }
 
     #[test]
