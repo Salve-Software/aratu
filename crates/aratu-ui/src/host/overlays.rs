@@ -32,6 +32,14 @@ impl AppOverlays {
         owners.find_map(|(owner, owned)| owned.contains(&overlay).then_some(*owner))
     }
 
+    // For one that goes before what it belongs to.
+    pub(super) fn disown(&mut self, overlay: usize) {
+        self.by_owner.retain(|_, owned| {
+            owned.retain(|node| *node != overlay);
+            !owned.is_empty()
+        });
+    }
+
     pub(super) fn owners(&self) -> Vec<usize> {
         self.by_owner.keys().copied().collect()
     }

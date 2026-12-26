@@ -402,6 +402,7 @@ impl Host {
     pub(super) fn remove(&mut self, scene: &mut Scene, root: usize) {
         self.leave_shared_elements(root);
         self.nodes.tree.detach(root);
+        self.overlays.disown(root);
         let (mut pending, mut drops_drafts) = (vec![root], false);
         while let Some(node) = pending.pop() {
             pending.extend(self.nodes.tree.children(node));

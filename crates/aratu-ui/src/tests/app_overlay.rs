@@ -198,3 +198,68 @@ fn the_box_of_an_overlay_goes_over_the_others_with_it() {
         assert_eq!(shown, [GREEN, color]);
     }
 }
+
+#[test]
+fn an_overlay_given_as_an_item_or_shown_alone_is_over_the_app() {
+    let places: [fn() -> Element; 3] = [
+        || column().each_value(|| vec![1], |_| sheet()),
+        || column().child(show(true, sheet)),
+        || column().child(sheet()),
+    ];
+    fn sheet() -> Element {
+        overlay(true, || column().fill().child(text("Over the app")))
+    }
+    for place in places {
+        let app = Headless::new(300.0, 600.0, 1.0, move || {
+            let above = row().height(200.0).shrink(0.0);
+            column().padding(40.0).child(above).child(place())
+        });
+        let [x, y, ..] = app.find("Over the app").expect("the sheet").frame;
+        assert_eq!([x, y], [0.0, 0.0]);
+    }
+}
+
+#[test]
+fn a_row_that_comes_in_the_place_of_an_overlay_is_in_the_list() {
+    let shown = signal(vec!["Sheet"]);
+    let mut app = app_with(move || {
+        let item = |name: &'static str| match name {
+            "Sheet" => overlay(true, move || text(name)),
+            _ => text(name).height(20.0),
+        };
+        let list = column().each_value(move || shown.get(), item);
+        column().child(list).child(text("Below"))
+    });
+    let top = |app: &Headless, name: &str| app.find(name).expect("the text").frame[1];
+    for now in [vec!["one"], vec!["two", "one"], vec!["Sheet", "two"]] {
+        shown.set(now.clone());
+        app.settle();
+        let rows = now.iter().filter(|name| **name != "Sheet");
+        let tops: Vec<f32> = rows.map(|name| top(&app, name)).collect();
+        let expected = [0.0, 20.0, 40.0];
+        assert_eq!(tops, expected[..tops.len()]);
+        assert_eq!(top(&app, "Below"), expected[tops.len()]);
+    }
+}
+
+#[test]
+fn overlays_that_are_items_come_and_go() {
+    let shown = signal(vec!["Ana", "Bia"]);
+    let mut app = app_with(move || {
+        let sheet = |name: &'static str| overlay(true, move || text(name));
+        let list = column().each_value(move || shown.get(), sheet);
+        column().child(list).child(text("Below"))
+    });
+    let order: [&[&str]; 5] = [&["Bia"], &[], &["Caio", "Ana"], &["Ana", "Caio"], &[]];
+    for now in order {
+        shown.set(now.to_vec());
+        app.settle();
+        let mut read = app.read();
+        read.retain(|read| read != "Below");
+        read.sort();
+        let mut expected = now.to_vec();
+        expected.sort_unstable();
+        assert_eq!(read, expected);
+        assert_eq!(app.find("Below").expect("the text").frame[1], 0.0);
+    }
+}
