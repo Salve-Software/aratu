@@ -4,7 +4,7 @@ use std::f32::consts::PI;
 use std::rc::Rc;
 
 use aratu::{
-    Align, Corners, Element, Gradient, Insets, IntoProp, Rgba, Shadow, Signal, column,
+    Align, Corners, Element, Gradient, Insets, IntoText, Rgba, Shadow, Signal, column,
     measured_list, row, safe_area, scroll, signal, text,
 };
 
@@ -86,7 +86,7 @@ const fn symmetric(vertical: f32, horizontal: f32) -> Insets {
     insets(vertical, horizontal, vertical, horizontal)
 }
 
-fn styled_text<Kind>(content: impl IntoProp<String, Kind>, size: f32, color: Rgba) -> Element {
+fn styled_text<Kind>(content: impl IntoText<Kind>, size: f32, color: Rgba) -> Element {
     let line_height = (size * 1.4).round();
     let content = text(content).font_size(size);
     content.line_height(line_height).color(color)

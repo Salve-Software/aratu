@@ -4,7 +4,7 @@ use aratu_layout::Axis;
 use aratu_scene::Rgba;
 use aratu_text::{Align as TextAlign, FontFamily, Icon, LineBreaks, TextStyle, Weight};
 
-use super::props::{IntoProp, Prop};
+use super::props::{IntoProp, IntoText, Prop};
 use super::{Element, flex};
 use crate::rich::Span;
 
@@ -69,8 +69,8 @@ impl TextSpec {
 }
 
 #[track_caller]
-pub fn text<Kind>(content: impl IntoProp<String, Kind>) -> Element {
-    text_element(TextContent::Text(content.into_prop().0), 16.0)
+pub fn text<Kind>(content: impl IntoText<Kind>) -> Element {
+    text_element(TextContent::Text(content.into_text().0), 16.0)
 }
 
 /// An icon in one `color`. Its side is the `font_size`, 24 by default.

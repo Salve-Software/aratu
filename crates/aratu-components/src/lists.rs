@@ -1,7 +1,7 @@
 //! Cards, separators and the rows of a list.
 
 use aratu_ui::{
-    Element, Haptic, Icon, Insets, IntoProp, Signal, column, haptic, icon, row, signal,
+    Element, Haptic, Icon, Insets, IntoText, Signal, column, haptic, icon, row, signal,
 };
 
 use crate::button::show_press;
@@ -42,7 +42,7 @@ pub struct ListRow {
 
 /// A row with a title, for a list, a menu or a page of settings.
 #[track_caller]
-pub fn list_row<Kind>(title: impl IntoProp<String, Kind>) -> ListRow {
+pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
     ListRow {
         title: body(title),
         subtitle: None,
@@ -55,7 +55,7 @@ pub fn list_row<Kind>(title: impl IntoProp<String, Kind>) -> ListRow {
 }
 
 impl ListRow {
-    pub fn subtitle<Kind>(mut self, subtitle: impl IntoProp<String, Kind>) -> Self {
+    pub fn subtitle<Kind>(mut self, subtitle: impl IntoText<Kind>) -> Self {
         self.subtitle = Some(caption(subtitle));
         self
     }

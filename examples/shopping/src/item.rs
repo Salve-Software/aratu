@@ -30,7 +30,7 @@ pub(crate) fn screen(screens: Stack<Screen>, id: u64) -> Element {
         .gap(14.0)
         .child(body("How many").flex(1.0))
         .child(small("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))
-        .child(body(move || count.get().to_string()))
+        .child(body(count))
         .child(small("+").on_tap(move || count.update(|count| *count += 1)));
     let fields = card()
         .child(text_field(name).label("Name"))

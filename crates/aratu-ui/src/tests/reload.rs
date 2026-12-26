@@ -149,7 +149,7 @@ fn each_version_of_the_code_has_its_own_number() {
 #[test]
 fn a_root_that_panics_when_it_is_mounted_shows_the_message() {
     let mut app = app_with(|| text("Before"));
-    let result = app.replace_root(|| scroll().child(text(|| panic!("no title"))));
+    let result = app.replace_root(|| scroll().child(text(|| -> String { panic!("no title") })));
     assert_eq!(result, Err("no title".into()));
     assert_eq!(app.read(), ["no title"]);
     app.restart(|| text("After"));

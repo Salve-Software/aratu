@@ -3,7 +3,7 @@
 use aratu_shell::Role;
 
 use super::Element;
-use super::props::{IntoProp, Prop, copied};
+use super::props::{IntoProp, IntoText, Prop, copied};
 use crate::host::gestures::handlers::NamedAction;
 
 #[derive(Default)]
@@ -36,8 +36,8 @@ impl AccessSpec {
 
 impl Element {
     /// Sets the name read by assistive technologies, instead of what is inside the element.
-    pub fn accessibility_label<Kind>(mut self, label: impl IntoProp<String, Kind>) -> Self {
-        self.access.get_or_insert_default().label = Some(label.into_prop().0);
+    pub fn accessibility_label<Kind>(mut self, label: impl IntoText<Kind>) -> Self {
+        self.access.get_or_insert_default().label = Some(label.into_text().0);
         self
     }
 
@@ -66,8 +66,8 @@ impl Element {
     }
 
     /// Sets the value read by assistive technologies, such as that of a slider.
-    pub fn accessibility_value<Kind>(mut self, value: impl IntoProp<String, Kind>) -> Self {
-        self.access.get_or_insert_default().value = Some(value.into_reader());
+    pub fn accessibility_value<Kind>(mut self, value: impl IntoText<Kind>) -> Self {
+        self.access.get_or_insert_default().value = Some(value.into_text_reader());
         self
     }
 
@@ -82,11 +82,11 @@ impl Element {
     /// What is inside of the element offers it, unless it has actions of its own.
     pub fn accessibility_action<Kind>(
         mut self,
-        name: impl IntoProp<String, Kind>,
+        name: impl IntoText<Kind>,
         action: impl FnMut() + 'static,
     ) -> Self {
         let action = NamedAction {
-            name: name.into_reader(),
+            name: name.into_text_reader(),
             run: Box::new(action),
         };
         let handlers = self.handlers.get_or_insert_default();

@@ -14,6 +14,7 @@ mod parts;
 pub(crate) mod props;
 pub(crate) mod source;
 pub(crate) mod texts;
+pub(crate) mod words;
 
 use std::ops::{Deref, DerefMut};
 

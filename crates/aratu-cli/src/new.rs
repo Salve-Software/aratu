@@ -104,7 +104,9 @@ mod tests {
         create(&project, None).expect("a new project");
         let read = |name| fs::read_to_string(project.join(name)).expect(name);
         for (name, _) in FILES {
-            assert!(!read(name).contains('{') || name == "Cargo.toml" || name == "icon.svg");
+            let words = ["{package}", "{name}", "{identifier}", "{framework}"];
+            let left = words.into_iter().find(|word| read(name).contains(word));
+            assert_eq!(left, None, "in {name}");
         }
         for (name, _) in CODE {
             assert!(!read(name).to_lowercase().contains("starter"), "{name}");

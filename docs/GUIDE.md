@@ -83,14 +83,14 @@ a closure that reads some: the closure runs again whenever a signal that it read
 
 ```rust
 .child(small("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))
-.child(body(move || count.get().to_string()))
+.child(body(count))
 .child(small("+").on_tap(move || count.update(|count| *count += 1)));
 ```
 
 Three things to know:
 
 - **The function of a component runs once.** Only its closures run again, so read signals inside of
-  them. `body(count.get().to_string())` would show the first value forever.
+  them. `body(count.get())` would show the first value forever.
 - Signals are `Copy`, and belong to the element that was being built. They end with it.
 - `memo` is a value made from others, computed when one of them changes. `effect` runs code when a
   signal changes, for what is not on the screen.

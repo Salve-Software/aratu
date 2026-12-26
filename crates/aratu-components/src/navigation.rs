@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Insets, IntoProp, Role, Signal, Weight, column, icon, provide_safe_area, row,
+    Element, Icon, Insets, IntoText, Role, Signal, Weight, column, icon, provide_safe_area, row,
     safe_area, system_bars, tabs, text,
 };
 
@@ -30,7 +30,7 @@ pub struct NavBar {
 
 /// The bar at the top of a screen, under the status bar.
 #[track_caller]
-pub fn nav_bar<Kind>(title: impl IntoProp<String, Kind>) -> NavBar {
+pub fn nav_bar<Kind>(title: impl IntoText<Kind>) -> NavBar {
     NavBar {
         title: text(title),
         on_back: None,

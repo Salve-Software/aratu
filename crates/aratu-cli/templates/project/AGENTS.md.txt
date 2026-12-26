@@ -36,9 +36,9 @@ its sources, which you do not need.
 ## What goes wrong most often
 
 - **A text shows its first value forever.** The function that describes an element runs once. What
-  changes is given a signal, or a closure that reads one: `text(move || count.get().to_string())`
-  and not `text(count.get().to_string())`. The same goes for colors, sizes and all that takes a `~`
-  in `aratu docs`.
+  changes is given the signal, or a closure that reads it: `text(count)` or
+  `text(move || format!("{} left", count.get()))`, and not `text(count.get())`. The same goes for
+  colors, sizes and all that takes a `~` in `aratu docs`.
 - **Something is gone when the app is opened again.** `signal` ends with the element that it was
   made in. `saved` only comes back if the system ended the app while it was out of sight. What the
   user would miss goes in `system::persisted`, which is on the disk, or in a `database`.

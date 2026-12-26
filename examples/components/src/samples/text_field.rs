@@ -12,7 +12,7 @@ pub(crate) fn sample() -> Element {
                 .label("Email")
                 .placeholder("ana@example.com")
                 .keyboard(Keyboard::Email)
-                .error(move || is_wrong().then(|| "An email has an @".into())),
+                .error(move || is_wrong().then_some("An email has an @")),
         )
         .child(text_field(password).label("Password").secure())
 }

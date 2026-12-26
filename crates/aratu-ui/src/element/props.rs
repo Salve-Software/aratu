@@ -2,6 +2,8 @@
 
 use aratu_reactive::{Memo, Signal};
 
+use super::words::Words;
+
 pub(crate) enum Prop<T> {
     Fixed(T),
     Reactive(Box<dyn Fn() -> T>),
@@ -54,6 +56,12 @@ pub struct Reactive;
 pub struct FromSignal;
 
 /// A value, a signal, or a closure that reads signals and runs again when they change.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a `{T}`, nor a signal, a memo or a closure that gives one",
+    label = "this takes a `{T}` or what gives one",
+    note = "a number that is an `f32` has a point, as in `8.0`",
+    note = "what changes is a signal, or a closure that reads one: `move || width.get() / 2.0`"
+)]
 pub trait IntoProp<T, Kind>: Sized {
     #[doc(hidden)]
     fn into_prop(self) -> PropBox<T>;
@@ -76,12 +84,6 @@ impl<T> IntoProp<T, Fixed> for T {
     }
 }
 
-impl IntoProp<String, Fixed> for &str {
-    fn into_prop(self) -> PropBox<String> {
-        PropBox(Prop::Fixed(self.to_owned()))
-    }
-}
-
 impl<T, F: Fn() -> T + 'static> IntoProp<T, Reactive> for F {
     fn into_prop(self) -> PropBox<T> {
         PropBox(Prop::Reactive(Box::new(self)))
@@ -100,9 +102,50 @@ impl<T: Clone + 'static> IntoProp<T, FromSignal> for Memo<T> {
     }
 }
 
+/// A text, a number, a signal of one, or a closure that returns one and runs again when a signal that
+/// it reads changes.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` is not a text, nor a signal, a memo or a closure that gives one",
+    label = "this takes a text, a number or what gives one",
+    note = "a function that passes a text on takes it as `impl IntoText<Kind>`"
+)]
+pub trait IntoText<Kind>: Sized {
+    #[doc(hidden)]
+    fn into_text(self) -> PropBox<String>;
+
+    /// Returns a closure that reads the text, for a component that takes any of them.
+    fn into_text_reader(self) -> Box<dyn Fn() -> String> {
+        self.into_text().0.reader()
+    }
+}
+
+impl<T: Words> IntoText<Fixed> for T {
+    fn into_text(self) -> PropBox<String> {
+        PropBox(Prop::Fixed(self.into_words()))
+    }
+}
+
+impl<T: Words, F: Fn() -> T + 'static> IntoText<Reactive> for F {
+    fn into_text(self) -> PropBox<String> {
+        PropBox(Prop::Reactive(Box::new(move || self().into_words())))
+    }
+}
+
+impl<T: Words + Clone + 'static> IntoText<FromSignal> for Signal<T> {
+    fn into_text(self) -> PropBox<String> {
+        PropBox(Prop::Reactive(Box::new(move || self.get().into_words())))
+    }
+}
+
+impl<T: Words + Clone + 'static> IntoText<FromSignal> for Memo<T> {
+    fn into_text(self) -> PropBox<String> {
+        PropBox(Prop::Reactive(Box::new(move || self.get().into_words())))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use crate::{Element, Headless, IntoProp, column, memo, show, signal, text};
+    use crate::{Element, Headless, IntoProp, IntoText, column, memo, show, signal, text};
 
     fn badge<Kind>(count: impl IntoProp<u32, Kind>) -> Element {
         let count = count.into_reader();
@@ -133,6 +176,29 @@ mod tests {
         assert_eq!(
             app.read().join(" "),
             "Mail Bia Hi, Bia BIA 7 new 4 new 8 new"
+        );
+    }
+
+    #[test]
+    fn a_text_is_made_of_words_and_of_numbers() {
+        fn shout<Kind>(words: impl IntoText<Kind>) -> Element {
+            let words = words.into_text_reader();
+            text(move || words().to_uppercase())
+        }
+        let (count, name) = (signal(7), "Ana".to_owned());
+        let half = memo(move || f64::from(count.get()) / 2.0);
+        let app = Headless::new(400.0, 400.0, 1.0, move || {
+            let first = [text(&name), text(&*name), text('é'), text(-3), text(count)];
+            let is_many = move || if count.get() > 5 { "many" } else { "few" };
+            column()
+                .children(first)
+                .child(text(half))
+                .child(text(move || count.get() * 2))
+                .child(shout(is_many))
+        });
+        assert_eq!(
+            app.read(),
+            ["Ana", "Ana", "é", "-3", "7", "3.5", "14", "MANY"]
         );
     }
 }

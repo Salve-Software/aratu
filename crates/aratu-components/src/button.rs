@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Insets, IntoProp, Justify, Rgba, Signal, Weight, animate, icon, row, show,
-    signal, text,
+    Element, Icon, Insets, IntoProp, IntoText, Justify, Rgba, Signal, Weight, animate, icon, row,
+    show, signal, text,
 };
 
 use crate::progress::spinner;
@@ -87,7 +87,7 @@ impl ButtonState {
 }
 
 #[track_caller]
-pub fn button<Kind>(label: impl IntoProp<String, Kind>) -> Button {
+pub fn button<Kind>(label: impl IntoText<Kind>) -> Button {
     Button {
         label: text(label),
         icon: None,

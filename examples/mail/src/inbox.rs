@@ -88,18 +88,18 @@ fn summary(index: Signal<usize>, is_read: impl Fn() -> bool + 'static) -> Elemen
         .radius(4.0)
         .background(ACCENT)
         .hidden(is_read);
-    let sender = text(move || content::sender(index.get()).to_owned())
+    let sender = text(move || content::sender(index.get()))
         .font_size(16.0)
         .bold()
         .color(TITLE_COLOR);
-    let time = text(move || content::time(index.get()).to_owned())
+    let time = text(move || content::time(index.get()))
         .font_size(13.0)
         .color(MUTED_COLOR);
-    let subject = text(move || content::subject(index.get()).to_owned())
+    let subject = text(move || content::subject(index.get()))
         .font_size(14.0)
         .max_lines(1)
         .color(TITLE_COLOR);
-    let preview = text(move || content::preview(index.get()).to_owned())
+    let preview = text(move || content::preview(index.get()))
         .font_size(14.0)
         .max_lines(1)
         .color(MUTED_COLOR);

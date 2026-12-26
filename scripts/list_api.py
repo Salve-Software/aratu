@@ -19,6 +19,8 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `~f32` is a value that may change: an `f32`, a signal or a memo of one, or a closure that returns
   one, as in `.width(200.0)` and `.width(move || size.get())`. The closure runs again when a signal
   that it reads changes.
+- `~text` is a `&str`, a `String`, a number or an `Option` of one, and may change in the same ways:
+  `text("Hi")`, `text(count)`, `text(move || format!("{} left", count.get()))`.
 - A method that returns nothing here returns what it is called on, to go on with, as in
   `column().gap(8.0).child(text("Hi"))`.
 - Everything is in `aratu`, or in the module that a heading names. Some need a feature of `aratu` in
@@ -61,7 +63,7 @@ FEATURES = [
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
 # What is public for the crates of the framework, or for other languages.
-UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "Fixed", "FromSignal", "Reactive", "StyleRef"}
+UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef"}
 UNSHOWN_METHODS = {"id", "from_id", "freeze", "readers", "bits", "stops", "along", "is_opaque", "strongest", "style", "shared", "shared_pixels", "address", "byte_len"}
 
 ITEM = re.compile(r"pub (?:(?:const|async|unsafe) )*(fn|struct|enum|trait|type|const|static) (\w+)")
@@ -130,6 +132,7 @@ def simplified(signature):
     text = re.sub(r"\s+", " ", signature).rstrip("{; ").split(" where ")[0]
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
+    text = text.replace("impl IntoText<Kind>", "~text")
     text = re.sub(r"<(\w*Kind(, )?)+>", "", text)
     text = re.sub(r",? \)", ")", text.replace("( ", "("))
     return text.replace(" + 'static", "").replace(": 'static", "").replace("-> Self", "").replace("(mut ", "(").strip()

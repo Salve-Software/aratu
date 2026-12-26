@@ -109,14 +109,14 @@ fn post(index: Signal<usize>) -> Element {
     let avatar = image(move || AVATARS[index.get() % AVATARS.len()].into())
         .size(AVATAR_SIZE, AVATAR_SIZE)
         .radius(AVATAR_SIZE / 2.0);
-    let name = text(move || NAMES[index.get() % NAMES.len()].to_owned())
+    let name = text(move || NAMES[index.get() % NAMES.len()])
         .font_size(15.0)
         .bold()
         .color(NAME_COLOR);
-    let time = text(move || TIMES[index.get() % TIMES.len()].to_owned())
+    let time = text(move || TIMES[index.get() % TIMES.len()])
         .font_size(13.0)
         .color(MUTED_COLOR);
-    let body = text(move || POSTS[index.get() % POSTS.len()].to_owned())
+    let body = text(move || POSTS[index.get() % POSTS.len()])
         .font_size(15.0)
         .max_lines(2)
         .color(TEXT_COLOR);

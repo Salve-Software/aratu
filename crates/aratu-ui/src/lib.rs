@@ -74,8 +74,9 @@ pub use element::lists::{
     variable_list,
 };
 pub use element::media::{ImageSource, image};
-pub use element::props::{Fixed, FromSignal, IntoProp, Reactive};
+pub use element::props::{Fixed, FromSignal, IntoProp, IntoText, Reactive};
 pub use element::texts::{icon, text};
+pub use element::words::Words;
 pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
 pub use headless::Headless;

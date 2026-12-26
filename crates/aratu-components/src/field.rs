@@ -1,8 +1,8 @@
 //! A text field with a label and an error.
 
 use aratu_ui::{
-    Capitalize, Element, Insets, IntoProp, Keyboard, ReturnKey, Selection, Signal, column, signal,
-    text, text_area, text_input,
+    Capitalize, Element, Insets, IntoText, Keyboard, ReturnKey, Selection, Signal, column, memo,
+    signal, text, text_area, text_input,
 };
 
 use crate::theme;
@@ -20,7 +20,7 @@ const PADDING: Insets = Insets {
 pub struct TextField {
     input: Element,
     label: Option<String>,
-    error: Option<Box<dyn Fn() -> Option<String>>>,
+    error: Option<Box<dyn Fn() -> String>>,
     is_focused: Signal<bool>,
 }
 
@@ -121,9 +121,9 @@ impl TextField {
         self
     }
 
-    /// Shows what is wrong with the value, while `error` has something.
-    pub fn error<Kind>(mut self, error: impl IntoProp<Option<String>, Kind>) -> Self {
-        self.error = Some(error.into_reader());
+    /// Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
+    pub fn error<Kind>(mut self, error: impl IntoText<Kind>) -> Self {
+        self.error = Some(error.into_text_reader());
         self
     }
 }
@@ -131,14 +131,15 @@ impl TextField {
 impl From<TextField> for Element {
     #[track_caller]
     fn from(field: TextField) -> Self {
-        let error = aratu_ui::memo(move || field.error.as_ref().and_then(|error| error()));
+        let error = field.error;
+        let error = memo(move || error.as_ref().map(|error| error()).unwrap_or_default());
         let is_focused = field.is_focused;
         let outline = move || {
             let colors = theme::colors();
-            match (error.with(Option::is_some), is_focused.get()) {
-                (true, _) => colors.danger,
-                (false, true) => colors.accent,
-                (false, false) => colors.border,
+            match (error.with(String::is_empty), is_focused.get()) {
+                (false, _) => colors.danger,
+                (true, true) => colors.accent,
+                (true, false) => colors.border,
             }
         };
         let input = field
@@ -152,9 +153,9 @@ impl From<TextField> for Element {
             .border(1.5, outline)
             .background(theme::surface);
         let label = field.label.map(|label| small(label).color(theme::text));
-        let message = small(move || error.get().unwrap_or_default())
+        let message = small(error)
             .color(theme::danger)
-            .hidden(move || error.with(Option::is_none));
+            .hidden(move || error.with(String::is_empty));
         column()
             .shrink(0.0)
             .gap(6.0)
@@ -164,7 +165,7 @@ impl From<TextField> for Element {
     }
 }
 
-fn small<Kind>(content: impl IntoProp<String, Kind>) -> Element {
+fn small<Kind>(content: impl IntoText<Kind>) -> Element {
     text(content).font_size(14.0)
 }
 
@@ -182,7 +183,7 @@ mod tests {
             let field = text_field(email)
                 .label("Email")
                 .placeholder("you@example.com");
-            let error = move || (!has_at()).then(|| "An email has an @".to_owned());
+            let error = move || (!has_at()).then_some("An email has an @");
             column().fill().padding(20.0).child(field.error(error))
         });
         let field = app.find("Email").expect("a field");

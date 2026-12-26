@@ -132,10 +132,7 @@ fn button(label: &str, on_tap: impl Fn() + 'static) -> Element {
 
 fn card(deck: Deck, number: u32) -> Element {
     let is_pressed = signal(false);
-    let label = text(number.to_string())
-        .font_size(22.0)
-        .bold()
-        .color(Rgba::WHITE);
+    let label = text(number).font_size(22.0).bold().color(Rgba::WHITE);
     column()
         .size(CARD_SIZE, CARD_SIZE)
         .shrink(0.0)

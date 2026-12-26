@@ -8,7 +8,9 @@ mod tests;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use aratu_ui::{Element, Icon, IntoProp, PanAxis, Rgba, column, effect, memo, show, signal};
+use aratu_ui::{
+    Element, Icon, IntoProp, IntoText, PanAxis, Rgba, column, effect, memo, show, signal,
+};
 
 use crate::theme;
 use gesture::Swipe;
@@ -24,12 +26,9 @@ pub struct SwipeAction {
 }
 
 /// Something that a swipe on a row offers. Screen readers offer it by its name.
-pub fn swipe_action<Kind>(
-    name: impl IntoProp<String, Kind>,
-    run: impl Fn() + 'static,
-) -> SwipeAction {
+pub fn swipe_action<Kind>(name: impl IntoText<Kind>, run: impl Fn() + 'static) -> SwipeAction {
     SwipeAction {
-        name: name.into_reader().into(),
+        name: name.into_text_reader().into(),
         icon: None,
         color: Rc::new(theme::accent),
         is_destructive: false,

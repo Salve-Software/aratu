@@ -54,10 +54,7 @@ fn main() -> Result<(), Error> {
 
 fn item_row(item: &Item) -> Element {
     let label = item.label;
-    let id = text(item.id.to_string())
-        .width(60.0)
-        .font_size(14.0)
-        .color(MUTED_COLOR);
+    let id = text(item.id).width(60.0).font_size(14.0).color(MUTED_COLOR);
     row()
         .height(28.0)
         .padding(4.0)

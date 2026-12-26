@@ -284,10 +284,7 @@ fn day_cell(
     } else {
         Weight::REGULAR
     };
-    let number = text(date.day().to_string())
-        .font_size(16.0)
-        .weight(weight)
-        .color(color);
+    let number = text(date.day()).font_size(16.0).weight(weight).color(color);
     let circle = row()
         .size(MARK_SIZE, MARK_SIZE)
         .radius(MARK_SIZE / 2.0)

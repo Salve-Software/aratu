@@ -98,7 +98,7 @@ fn item(index: Signal<usize>) -> Element {
     let title = text(move || format!("Row {}", index.get() + 1))
         .font_size(16.0)
         .color(TEXT_COLOR);
-    let note = text(move || NOTES[index.get() % NOTES.len()].to_owned())
+    let note = text(move || NOTES[index.get() % NOTES.len()])
         .font_size(13.0)
         .color(MUTED_COLOR);
     row()

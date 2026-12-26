@@ -6,6 +6,8 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `~f32` is a value that may change: an `f32`, a signal or a memo of one, or a closure that returns
   one, as in `.width(200.0)` and `.width(move || size.get())`. The closure runs again when a signal
   that it reads changes.
+- `~text` is a `&str`, a `String`, a number or an `Option` of one, and may change in the same ways:
+  `text("Hi")`, `text(count)`, `text(move || format!("{} left", count.get()))`.
 - A method that returns nothing here returns what it is called on, to go on with, as in
   `column().gap(8.0).child(text("Hi"))`.
 - Everything is in `aratu`, or in the module that a heading names. Some need a feature of `aratu` in
@@ -18,7 +20,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `struct Element`: The description of an element and its children, consumed when it is mounted.
 - `column() -> Element`
 - `row() -> Element`
-- `text(content: ~String) -> Element`
+- `text(content: ~text) -> Element`
 - `rich(spans: ~Vec<Span>) -> Element`: A text made of spans.
 - `span(words: impl Into<String>) -> Span`: A `Span` with this text.
 - `struct Span`: A part of a `rich` text. Without properties of its own, it has the style of the text.
@@ -457,14 +459,14 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## accessibility: What a screen reader says, which is also how tests find things
 
-- `.accessibility_label(label: ~String)`: Sets the name read by assistive technologies, instead of what is inside the element.
+- `.accessibility_label(label: ~text)`: Sets the name read by assistive technologies, instead of what is inside the element.
 - `.accessibility_role(role: Role)`: Sets the role reported to assistive technologies.
 - `.accessibility_checked(checked: ~bool)`: Reports the element as a switch that is on while `checked` is true.
 - `.accessibility_disabled(off: ~bool)`: Reports the element as disabled while `off` is true. It cannot be activated then.
 - `.accessibility_selected(picked: ~bool)`: Reports the element as selected while `picked` is true, as a tab.
-- `.accessibility_value(value: ~String)`: Sets the value read by assistive technologies, such as that of a slider.
+- `.accessibility_value(value: ~text)`: Sets the value read by assistive technologies, such as that of a slider.
 - `.on_accessibility_step(step: impl FnMut(bool))`: Called when an assistive technology increases (`true`) or decreases the value of the element.
-- `.accessibility_action(name: ~String, action: impl FnMut())`: Adds an action that assistive technologies offer by its name, such as one that takes a swipe. What is inside of the element offers it, unless it has actions of its own.
+- `.accessibility_action(name: ~text, action: impl FnMut())`: Adds an action that assistive technologies offer by its name, such as one that takes a swipe. What is inside of the element offers it, unless it has actions of its own.
 - `.accessibility_modal()`: Hides everything but this element from assistive technologies, for the content of an `overlay` that has to be closed first.
 - `.accessibility_hidden()`: Hides the element and its children from assistive technologies.
 - `enum Role { Text, Header, Button, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
@@ -677,7 +679,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 ## components: Ready-made controls, with one theme, in `aratu::components`, with the feature `components`
 
-- `button(label: ~String) -> Button`
+- `button(label: ~text) -> Button`
 - `icon_button(image: Icon, label: impl Into<String>, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies.
 - `struct Button`: A button that is being described. It becomes an element when it is given to a parent.
 - `.on_tap(handler: impl FnMut())`
@@ -724,12 +726,12 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.on_blur(handler: impl FnMut(&str))`: Called with the text when the field is left: by a touch elsewhere, for another field, or as its screen closes.
 - `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected to a signal, both ways.
-- `.error(error: ~Option<String>)`: Shows what is wrong with the value, while `error` has something.
+- `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
 - `card() -> Element`: A box for things that belong together.
-- `list_row(title: ~String) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
+- `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
 - `separator() -> Element`: A thin line between two elements.
 - `struct ListRow`: A row that is being described. It becomes an element when it is given to a parent.
-- `.subtitle(subtitle: ~String)`
+- `.subtitle(subtitle: ~text)`
 - `.icon(image: Icon)`
 - `.leading(element: impl Into<Element>)`: Puts an element before the title.
 - `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
@@ -741,7 +743,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.item(label: impl Into<String>, on_tap: impl FnMut())`
 - `.item_with_icon(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`
 - `.danger_item(label: impl Into<String>, on_tap: impl FnMut())`: Adds an item that deletes something, in the color for that.
-- `nav_bar(title: ~String) -> NavBar`: The bar at the top of a screen, under the status bar.
+- `nav_bar(title: ~text) -> NavBar`: The bar at the top of a screen, under the status bar.
 - `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state.
 - `struct NavBar`: A bar that is being described. It becomes an element when it is given to a parent.
 - `.on_back(handler: impl FnMut())`: Shows a button to go back.
@@ -770,7 +772,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.step(step: f32)`: Rounds the value to multiples of `step` from the start of the range.
 - `.label(label: impl Into<String>)`: Names the value for assistive technologies.
 - `.on_release(handler: impl FnMut(f32))`: Called with the value when the user lets it go.
-- `swipe_action(name: ~String, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
+- `swipe_action(name: ~text, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
 - `swipeable(content: impl Into<Element>) -> Swipeable`: Content that a drag to a side moves away from the actions there. A drag over most of its width does the first action of the side.
 - `struct SwipeAction`: An action that is being described, for a side of a `swipeable`.
 - `.icon(icon: Icon)`: Shows an icon above the name.
@@ -785,10 +787,10 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `struct Switch`: A switch that is being described. It becomes an element when it is given to a parent.
 - `.label(label: impl Into<String>)`: Names the setting for assistive technologies.
 - `.on_change(handler: impl FnMut(bool))`: Called after the user changes the switch.
-- `body(content: ~String) -> Element`
-- `caption(content: ~String) -> Element`: A small text that explains another element.
-- `heading(content: ~String) -> Element`: The name of a part of a screen.
-- `title(content: ~String) -> Element`: The name of a screen.
+- `body(content: ~text) -> Element`
+- `caption(content: ~text) -> Element`: A small text that explains another element.
+- `heading(content: ~text) -> Element`: The name of a part of a screen.
+- `title(content: ~text) -> Element`: The name of a screen.
 - `set_theme(theme: Theme)`: Changes the theme of every component, also of the mounted ones.
 - `theme() -> Theme`: Returns the current theme. Reactive.
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.

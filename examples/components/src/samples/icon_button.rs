@@ -10,5 +10,5 @@ pub(crate) fn sample() -> Element {
         .child(icon_button(SHARE, "Share", move || last.set("Shared")))
         .child(icon_button(EDIT, "Edit", move || last.set("Edited")))
         .center()
-        .child(body(move || last.get().to_owned()).flex(1.0))
+        .child(body(last).flex(1.0))
 }
