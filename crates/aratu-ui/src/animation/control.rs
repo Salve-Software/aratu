@@ -12,7 +12,7 @@ use crate::{Pace, clock};
 pub struct Animation(pub(super) u64);
 
 /// How an animation ended: where it was going, or before that. Another one of the same signal
-/// interrupts it, and so does `stop`.
+/// interrupts it, and so do `stop` and a `set` of the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
     Finished,

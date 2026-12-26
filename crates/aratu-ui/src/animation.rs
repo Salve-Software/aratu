@@ -108,6 +108,7 @@ type WhenOver = Box<dyn FnOnce(End)>;
 struct Running {
     number: u64,
     signal: Signal<f32>,
+    written: f32,
     course: Trajectory,
     updated_at: Instant,
     elapsed: f64,
@@ -123,6 +124,7 @@ impl Running {
         Self {
             number: next_number(),
             signal,
+            written: from,
             course: Trajectory { from, to, motion },
             updated_at: clock::now(),
             elapsed: 0.0,
@@ -134,6 +136,61 @@ impl Running {
             baked: None,
             when_over: None,
         }
+    }
+
+    fn is_followed(&self) -> bool {
+        self.signal.is_alive() && self.signal.get_untracked() == self.written
+    }
+
+    fn follow_again(&mut self) {
+        if self.signal.is_alive() {
+            self.written = self.signal.get_untracked();
+        }
+    }
+
+    // Returns whether the signal had the value that the animation gave it last.
+    fn move_to(&mut self, value: f32) -> bool {
+        let before = std::mem::replace(&mut self.written, value);
+        let mut is_followed = false;
+        self.signal.maybe_update(|now| {
+            is_followed = *now == before;
+            let changes = is_followed && *now != value;
+            if changes {
+                *now = value;
+            }
+            changes
+        });
+        is_followed
+    }
+
+    fn advance(&mut self, dt: f32, now: Option<Instant>) -> Option<End> {
+        if self.is_paused {
+            return (!self.is_followed()).then_some(End::Interrupted);
+        }
+        let elapsed = match (now, self.baked) {
+            (Some(now), Some(_)) => self.elapsed_at(now),
+            (Some(now), None) => {
+                let waited = now.saturating_duration_since(self.updated_at);
+                self.elapsed + f64::from(dt).min(waited.as_secs_f64())
+            }
+            _ => self.elapsed + f64::from(dt),
+        };
+        let moment = self.course.sample(elapsed);
+        let is_followed = if self.baked.is_some() {
+            self.is_followed()
+        } else {
+            self.elapsed = elapsed;
+            self.updated_at = now.unwrap_or(self.updated_at);
+            self.velocity = moment.velocity;
+            self.move_to(moment.value)
+        };
+        if !is_followed {
+            return Some(End::Interrupted);
+        }
+        if moment.is_over && self.baked.is_some() {
+            self.signal.update(|value| *value = moment.value);
+        }
+        moment.is_over.then_some(End::Finished)
     }
 
     fn end(self, how: End) {
@@ -179,7 +236,7 @@ fn next_number() -> u64 {
 }
 
 /// Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current
-/// animation.
+/// animation. A `set` on the way ends it there.
 pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
     start(signal, to, |_| Motion::Ease { seconds });
 }
@@ -300,7 +357,8 @@ pub(crate) fn spring_to_rest(aside: &[SpringStart]) {
 fn start(signal: Signal<f32>, to: f32, motion: impl FnOnce(f64) -> Motion) -> Animation {
     baking::unbake();
     let before = take_running(signal);
-    let velocity = before.as_ref().map_or(0.0, |before| before.velocity);
+    let followed = before.as_ref().filter(|before| before.is_followed());
+    let velocity = followed.map_or(0.0, |before| before.velocity);
     let running = Running::new(signal, to, motion(velocity), velocity);
     let animation = Animation(running.number);
     RUNNING.with_borrow_mut(|all| all.push(running));
@@ -348,6 +406,7 @@ pub(crate) fn set_baked(since: Instant, courses: impl Iterator<Item = BakedCours
         for animation in running {
             let course = courses.next_if(|course| course.signal == animation.signal);
             if let Some(course) = course {
+                animation.follow_again();
                 animation.baked = Some(BakedSpan {
                     start: since,
                     duration: course.duration,
@@ -369,7 +428,8 @@ pub(crate) fn unbake(now: Instant) {
             animation.baked = None;
             let moment = animation.course.sample(animation.elapsed);
             animation.velocity = moment.velocity;
-            if animation.signal.is_alive() {
+            if animation.is_followed() {
+                animation.written = moment.value;
                 animation.signal.set_untracked(moment.value);
             }
         }
@@ -377,12 +437,14 @@ pub(crate) fn unbake(now: Instant) {
 }
 
 pub(crate) fn update_baked(now: Instant) {
-    RUNNING.with_borrow(|running| {
-        for animation in running.iter().filter(|animation| animation.baked.is_some()) {
-            if animation.signal.is_alive() {
-                let moment = animation.course.sample(animation.elapsed_at(now));
-                animation.signal.set_untracked(moment.value);
-            }
+    RUNNING.with_borrow_mut(|running| {
+        let baked = running
+            .iter_mut()
+            .filter(|animation| animation.baked.is_some());
+        for animation in baked.filter(|animation| animation.is_followed()) {
+            let moment = animation.course.sample(animation.elapsed_at(now));
+            animation.written = moment.value;
+            animation.signal.set_untracked(moment.value);
         }
     });
 }
@@ -427,34 +489,11 @@ fn advance_at(dt: f32, now: Option<Instant>) {
     batch(|| {
         RUNNING.with_borrow_mut(|running| {
             running.retain_mut(|animation| {
-                if !animation.signal.is_alive() {
-                    over.extend(animation.when_over.take().map(|it| (it, End::Interrupted)));
-                    return false;
+                let end = animation.advance(dt, now);
+                if end.is_some() {
+                    over.extend(animation.when_over.take().zip(end));
                 }
-                if animation.is_paused {
-                    return true;
-                }
-                let elapsed = match (now, animation.baked) {
-                    (Some(now), Some(_)) => animation.elapsed_at(now),
-                    (Some(now), None) => {
-                        let waited = now.saturating_duration_since(animation.updated_at);
-                        animation.elapsed + f64::from(dt).min(waited.as_secs_f64())
-                    }
-                    _ => animation.elapsed + f64::from(dt),
-                };
-                let moment = animation.course.sample(elapsed);
-                if animation.baked.is_none() {
-                    animation.elapsed = elapsed;
-                    animation.updated_at = now.unwrap_or(animation.updated_at);
-                    animation.velocity = moment.velocity;
-                    animation.signal.set(moment.value);
-                } else if moment.is_over {
-                    animation.signal.update(|value| *value = moment.value);
-                }
-                if moment.is_over {
-                    over.extend(animation.when_over.take().map(|it| (it, End::Finished)));
-                }
-                !moment.is_over
+                end.is_none()
             });
         });
     });
@@ -566,6 +605,27 @@ mod tests {
         assert!(!stop_animation(value));
         assert!(!advance(1.0));
         assert_eq!(value.get(), stopped);
+    }
+
+    #[test]
+    fn a_value_that_the_app_sets_stays_and_ends_the_animation() {
+        let (value, end) = (signal(0.0), signal(None));
+        animate_by(value, 100.0, Spring::default()).on_end(move |how| end.set(Some(how)));
+        advance(0.05);
+        value.set(7.0);
+        assert!(!advance(0.1));
+        assert_eq!((value.get(), end.get()), (7.0, Some(End::Interrupted)));
+    }
+
+    #[test]
+    fn a_spring_begins_at_rest_from_a_value_that_the_app_set() {
+        let value = signal(0.0);
+        spring(value, 100.0, Spring::new(3.0, 1.0));
+        advance(0.05);
+        value.set(7.0);
+        spring(value, 0.0, Spring::new(3.0, 1.0));
+        advance(0.01);
+        assert!(value.get() < 7.0, "{} is on its way back", value.get());
     }
 
     #[test]

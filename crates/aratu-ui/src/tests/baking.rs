@@ -223,6 +223,26 @@ fn a_change_of_layout_takes_the_animation_back_from_where_it_is() {
 }
 
 #[test]
+fn a_value_that_the_app_sets_while_a_track_plays_stays() {
+    let away = signal(0.0_f32);
+    let mut scene = Scene::new();
+    let card = row().size(100.0, 40.0).background(RED);
+    let card = card.offset(move || [away.get(), 0.0]);
+    mount(&mut scene, column().fill().child(card), 400.0, 800.0, 1.0);
+    animate(away, 200.0, 4.0);
+    assert!(baking::bake(&mut scene));
+
+    away.set(7.0);
+    flush(&mut scene);
+    animation::advance(0.1);
+    flush(&mut scene);
+
+    let places = scene.layers().iter().map(|layer| layer.offset()[0]);
+    assert_eq!((away.get(), places.fold(0.0, f32::max)), (7.0, 7.0));
+    assert!(!animation::needs_frames());
+}
+
+#[test]
 fn a_spring_aimed_elsewhere_sets_off_from_where_the_track_was() {
     let away = signal(0.0_f32);
     let mut scene = Scene::new();

@@ -355,7 +355,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.spring(model: Spring)`: Sets the spring of the animation.
 - `spring(signal: Signal<f32>, to: f32, model: Spring)`: Animates a signal with a spring, starting at the speed it already has. One that is there and rests stays as it is.
 - `spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring)`: Like `spring`, starting at `speed`, in units per second.
-- `animate(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current animation.
+- `animate(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current animation. A `set` on the way ends it there.
 - `animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animation`: Takes a signal to a value with a spring, or in so many seconds along a curve, as in `(0.3, Curve::EASE_OUT)`. Replaces its current animation, whose speed a spring goes on with.
 - `repeat(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal from its current value to another at a constant speed, over and over. It ends with the signal or with `stop_animation`.
 - `stop_animation(signal: Signal<f32>) -> bool`: Stops the animation of a signal, which keeps its current value. Returns whether there was one.
@@ -366,7 +366,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.stop()`: Ends it with the signal where it is.
 - `.finish()`: Ends it with the signal where it was going.
 - `.is_running() -> bool`: Returns whether it is not over yet, also while it is paused.
-- `enum End { Finished, Interrupted }`: How an animation ended: where it was going, or before that. Another one of the same signal interrupts it, and so does `stop`.
+- `enum End { Finished, Interrupted }`: How an animation ended: where it was going, or before that. Another one of the same signal interrupts it, and so do `stop` and a `set` of the app.
 - `enum Pace { Spring(Spring), Timed { seconds: f32, curve: Curve } }`: A spring, or a time and the curve along which it passes.
 - `struct Spring`: A spring, given by its frequency and its damping ratio. Below a ratio of 1 it overshoots.
 - `Spring::new(frequency_hz: f32, damping_ratio: f32)`: Creates a spring from its frequency in hertz and its damping ratio, both positive and finite.
@@ -541,7 +541,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `struct Path`: A line, or the outline of a shape, in points from the top left corner of a canvas. A point that is not a number is left out.
 - `Path::new()`
 - `Path::line(points: impl IntoIterator<Item = Point>)`: A line through points.
-- `Path::curve(points: impl IntoIterator<Item = Point>)`: A smooth line through points, which goes no higher and no lower than them on its way.
+- `Path::curve(points: impl IntoIterator<Item = Point>)`: A smooth line through points, which goes no higher and no lower than them on its way. Through one point it is a dot, if its ends are round.
 - `Path::rect(rect: Rect)`
 - `Path::rounded_rect(rect: Rect, radius: f32)`
 - `Path::circle(center: Point, radius: f32)`
