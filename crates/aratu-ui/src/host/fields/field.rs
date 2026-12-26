@@ -21,12 +21,19 @@ pub(crate) fn mask(text: &str) -> String {
 pub(crate) struct FieldColors {
     pub(crate) ink: Rgba,
     pub(crate) tint: Option<Rgba>,
+    pub(crate) placeholder: Option<Rgba>,
     pub(crate) selection: Option<Rgba>,
 }
 
 impl FieldColors {
     pub(crate) fn tint(self) -> Rgba {
         self.tint.unwrap_or(self.ink)
+    }
+
+    pub(crate) fn placeholder(self) -> Rgba {
+        let Rgba([red, green, blue, alpha]) = self.ink;
+        let faint = Rgba::new(red, green, blue, (u16::from(alpha) * 2 / 5) as u8);
+        self.placeholder.unwrap_or(faint)
     }
 
     fn selection(self) -> Rgba {

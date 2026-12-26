@@ -22,6 +22,7 @@ pub(crate) struct FieldSpec {
     pub(crate) focused: Option<Signal<bool>>,
     pub(crate) selection: Option<Signal<Selection>>,
     pub(crate) placeholder: String,
+    pub(crate) placeholder_color: Option<Prop<Rgba>>,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
     pub(crate) capitalize: Option<Capitalize>,
@@ -44,6 +45,7 @@ impl FieldSpec {
             focused: None,
             selection: None,
             placeholder: String::new(),
+            placeholder_color: None,
             on_submit: None,
             keyboard: Keyboard::Text,
             capitalize: None,
@@ -152,6 +154,14 @@ impl Element {
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         if let Some(field) = &mut self.field {
             field.placeholder = text.into();
+        }
+        self
+    }
+
+    /// Sets the color of the placeholder. If not set, it is the one of the text, fainter.
+    pub fn placeholder_color<Kind>(mut self, color: impl IntoProp<Rgba, Kind>) -> Self {
+        if let Some(field) = &mut self.field {
+            field.placeholder_color = Some(color.into_prop().0);
         }
         self
     }

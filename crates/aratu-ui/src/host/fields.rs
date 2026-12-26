@@ -81,11 +81,6 @@ impl IndexMut<usize> for Fields {
     }
 }
 
-fn placeholder_color(ink: Rgba) -> Rgba {
-    let Rgba([red, green, blue, alpha]) = ink;
-    Rgba::new(red, green, blue, (u16::from(alpha) * 2 / 5) as u8)
-}
-
 impl Host {
     pub(super) fn add_field(
         &mut self,
@@ -118,9 +113,11 @@ impl Host {
             .and_then(|label| self.labels.spots[label].place);
         let layer = place.expect("mounted label").layer;
         let (tint, selection) = (spec.tint.take(), spec.selection_color.take());
+        let placeholder = spec.placeholder_color.take();
         let colors = FieldColors {
             ink: spec.color,
             tint: first_color(node, ColorOf::Tint, tint, bindings),
+            placeholder: first_color(node, ColorOf::Placeholder, placeholder, bindings),
             selection: first_color(node, ColorOf::Selection, selection, bindings),
         };
         let field = Field::new(spec, colors, inside, words, layer);
@@ -218,6 +215,13 @@ impl Host {
         }
     }
 
+    pub(super) fn set_placeholder_color(&mut self, node: usize, color: Rgba) {
+        if let Some(field) = self.fields.by_node.get_mut(&node) {
+            field.colors.placeholder = Some(color);
+            self.show_field(node);
+        }
+    }
+
     pub(super) fn set_selection_color(&mut self, node: usize, color: Rgba) {
         if let Some(field) = self.fields.by_node.get_mut(&node) {
             field.recolor(FieldColors {
@@ -251,7 +255,7 @@ impl Host {
         let words = field.words;
         let shown = (!field.shows_spans).then(|| field.shown_text());
         let ink = if field.shows_placeholder() {
-            placeholder_color(field.colors.ink)
+            field.colors.placeholder()
         } else {
             field.colors.ink
         };

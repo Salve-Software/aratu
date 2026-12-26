@@ -354,6 +354,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | keep the system from correcting what is typed       | `autocorrect`                                        |                |
 | select text in a field, or keep the caret of a mask  | `selection`                                          |                |
 | color the caret and what is selected apart           | `tint`, `selection_color`                            |                |
+| color what an empty field says                      | `placeholder_color`                                  |                |
 | have the lines of a text reach both sides           | `justified`                                          |                |
 | cut a text at a number of lines                     | `max_lines`, `without_ellipsis`                      |                |
 | have a text in the lines a `TextView` would give it | `snap_letters`, `optimal_line_breaks`                |                |

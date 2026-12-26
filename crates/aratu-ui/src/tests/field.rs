@@ -166,6 +166,29 @@ fn a_field_shows_its_placeholder_faintly_while_empty() {
 }
 
 #[test]
+fn a_placeholder_may_have_a_color_of_its_own() {
+    let (gray, blue) = (Rgba::new(60, 60, 67, 76), Rgba::rgb(0, 0, 255));
+    let (value, color) = (signal(String::new()), signal(gray));
+    let is_all = |scene: &Scene, wanted: Rgba| {
+        let shown = glyphs(scene);
+        !shown.is_empty() && shown.iter().all(|(_, color)| *color == wanted)
+    };
+    let mut scene = Scene::new();
+    let input = text_input(value).placeholder("Search").color(INK);
+    let input = input.placeholder_color(color).size(200.0, 20.0);
+    mount(&mut scene, input, 400.0, 200.0, 1.0);
+    assert!(is_all(&scene, gray));
+
+    color.set(blue);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
+    assert!(is_all(&scene, blue));
+
+    value.set(String::from("crab"));
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
+    assert!(is_all(&scene, INK), "the text has its own color");
+}
+
+#[test]
 fn keys_edit_at_the_cursor() {
     let mut scene = Scene::new();
     let value = signal(String::from("hello"));
