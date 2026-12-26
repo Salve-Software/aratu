@@ -95,6 +95,14 @@ mod tests {
     }
 
     #[test]
+    fn an_app_opens_with_the_usual_letters_after_one_with_large_ones() {
+        let mut app = Headless::launch(tide);
+        app.set_text_scale(1.5);
+        let app = Headless::launch(tide);
+        assert!(app.find("in letters of 1").is_some());
+    }
+
+    #[test]
     fn an_app_that_was_closed_begins_anew() {
         let mut app = Headless::launch(tide);
         app.tap("Tide 0");

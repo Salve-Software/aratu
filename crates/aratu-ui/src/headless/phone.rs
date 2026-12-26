@@ -87,10 +87,16 @@ impl Headless {
     pub(super) fn place_to_touch(&self, label: &str, frame: [f32; 4]) -> [f32; 2] {
         let [x, y, width, height] = frame;
         let seen = height.min(self.size.1 - self.keyboard_height() - y);
+        let is_covered = keyboard::is_wanted() && y < self.size.1;
         assert!(
-            seen >= height / 4.0,
+            seen >= height / 4.0 || !is_covered,
             "{label:?} is under the keyboard. A person drags it away or touches beside the fields: \
              call `hide_keyboard()`, or keep the element over `safe_area`"
+        );
+        assert!(
+            seen >= height / 4.0,
+            "{label:?} is at {frame:?}, below the end of the screen: what is longer than a screen \
+             goes in a `scroll`"
         );
         [x + width / 2.0, y + seen / 2.0]
     }
