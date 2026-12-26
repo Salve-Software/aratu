@@ -258,6 +258,8 @@ The goals beyond the phases:
 - [x] The backend's textures given back out of sight (ADR-0047)
 - [x] Requests over HTTP by the system, and images from addresses (ADR-0065)
 - [ ] The same on Linux and Windows
+- [ ] Aratu inside of any activity or view controller, with an object of its own in the place of
+  `NativeActivity`: an app chooses its superclass, and one that exists has a screen made in Aratu
 
 ## Phase 9 — Template OTA
 
@@ -292,6 +294,7 @@ The goals beyond the phases:
 - [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
 - [x] Sockets that stay open, and answers read as they come (ADR-0065, ADR-0068)
+- [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
 - [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [ ] Purchases inside the app
