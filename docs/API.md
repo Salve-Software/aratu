@@ -274,6 +274,10 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 - `signal<T>(value: T) -> Signal<T>`
 - `struct Signal`: An observable value; copying the handle does not copy the value.
+- `.toggle()`: Turns `true` into `false` and back, in a signal of a `bool`.
+- `.push(item: T)`: Adds an item at the end, in a signal of a `Vec`.
+- `.retain(stays: impl FnMut(&T) -> bool)`: Keeps only the items for which `stays` returns true, in a signal of a `Vec`.
+- `.move_item(from: usize, to: usize)`: Puts an item at another index, in a signal of a `Vec`, as a `reorderable` list asks for.
 - `.get() -> T`
 - `.get_untracked() -> T`
 - `.with<R>(f: impl FnOnce(&T) -> R) -> R`

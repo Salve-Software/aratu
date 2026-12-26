@@ -502,3 +502,23 @@ fn an_effect_may_end_with_what_nobody_needs() {
     fn takes<R: crate::Ignorable>(_: impl FnMut() -> R) {}
     takes(|| unreachable!("it is not called"));
 }
+
+#[test]
+fn a_signal_of_a_list_changes_with_one_call() {
+    let names = signal(vec!["Ana", "Rui", "Eva"]);
+    let (runs, bump) = counter();
+    effect(move || {
+        names.with(Vec::len);
+        bump();
+    });
+    names.push("Leo");
+    names.move_item(3, 0);
+    assert_eq!(names.get(), ["Leo", "Ana", "Rui", "Eva"]);
+    names.retain(|name| *name != "Rui");
+    assert_eq!((names.get(), runs.get()), (vec!["Leo", "Ana", "Eva"], 4));
+    names.retain(|name| *name != "Rui");
+    assert_eq!(runs.get(), 4, "nothing went");
+    let is_open = signal(false);
+    is_open.toggle();
+    assert!(is_open.get());
+}

@@ -3,6 +3,7 @@
 mod effect;
 mod ignorable;
 mod memo;
+mod of_lists;
 mod runtime;
 mod scope;
 mod signal;
