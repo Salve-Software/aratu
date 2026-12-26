@@ -1,13 +1,16 @@
-//! A line that draws itself as its screen opens, and tells its value at the place of a finger.
+//! A line that draws itself as its screen opens, over its hours, and tells its value at a finger.
 
-use aratu::canvas::{Canvas, Path, Stroke};
+use aratu::canvas::{Canvas, Path, Stroke, TextStyle};
 use aratu::prelude::*;
 
 const LEVELS: [f32; 13] = [
     1.1, 0.6, 0.4, 0.9, 1.7, 2.3, 2.4, 1.9, 1.2, 0.7, 0.6, 1.1, 1.8,
 ];
 const HIGHEST: f32 = 2.6;
-const EDGE: f32 = 8.0;
+const EDGE: f32 = 12.0;
+const HOUR: TextStyle = TextStyle::new(12.0)
+    .text_align(TextAlign::Center)
+    .text_align_vertical(TextAlign::End);
 
 pub(crate) fn sample() -> Element {
     let (drawn, touched) = (signal(0.0), signal(None));
@@ -30,8 +33,14 @@ pub(crate) fn sample() -> Element {
 }
 
 fn draw(canvas: &mut Canvas, drawn: f32, touched: Option<usize>) {
-    let [width, height] = canvas.size();
+    let [width, bottom] = canvas.size();
     let step = (width - 2.0 * EDGE) / (LEVELS.len() - 1) as f32;
+    let [_, line] = canvas.measure_text("24h", HOUR);
+    for hour in [0, 6, 12, 18, 24] {
+        let x = EDGE + step * hour as f32 / 2.0;
+        canvas.text(format!("{hour}h"), [x, bottom], HOUR, theme::muted_text());
+    }
+    let height = bottom - line - 4.0;
     let place = |(at, level): (usize, &f32)| {
         let x = EDGE + step * at as f32;
         [x, height * (1.0 - level / HIGHEST)]

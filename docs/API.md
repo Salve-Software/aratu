@@ -632,8 +632,8 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 
 Points are counted from the top left corner. The function runs again when a signal that it reads
 changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
-itself. There is no text on a canvas: words go beside it, or over it with `absolute`.
-`aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
+itself. Letters grow as the user asks the system for, so `measure_text` tells the room for the words
+of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
 
 - `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path or a text is painted with. A gradient goes over the box around it.
 - `struct Canvas`: What the function of a `canvas` draws on, in points from the top left corner. What goes past the edges is cut, and what comes later is above.
