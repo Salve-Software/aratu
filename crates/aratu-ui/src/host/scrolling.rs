@@ -125,15 +125,14 @@ pub(super) fn publish_signals() -> bool {
         let sizes = host.changed_sizes();
         (host.changed_positions(), host.changed_pulls(), sizes, told)
     });
-    let publish_moved = || {
-        for (position, to) in &moved {
-            position.set(*to);
-        }
-    };
-    if moved.len() > 1 {
-        batch(publish_moved);
-    } else {
-        publish_moved();
+    match moved.as_slice() {
+        [] => {}
+        [(position, to)] => position.set(*to),
+        several => batch(|| {
+            for (position, to) in several {
+                position.set(*to);
+            }
+        }),
     }
     for (pull, distance) in &pulled {
         pull.set(*distance);
