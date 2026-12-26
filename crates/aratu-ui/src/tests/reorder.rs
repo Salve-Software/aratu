@@ -1,5 +1,5 @@
 use aratu_scene::{QuadKind, QuadStyle, Radii, Rect, Rgba, Scene};
-use aratu_shell::Pointer;
+use aratu_shell::{Appearance, Pointer};
 
 use super::in_window;
 use crate::host::{flush, gestures};
@@ -7,6 +7,7 @@ use crate::{Element, Headless, Signal, column, list, mount, row, signal, text, v
 
 const ROW: f32 = 40.0;
 const PAPER: Rgba = Rgba::rgb(250, 250, 240);
+const NIGHT: Rgba = Rgba::rgb(20, 24, 23);
 
 type Moves = Signal<Vec<(usize, usize)>>;
 
@@ -228,6 +229,24 @@ fn a_card_that_lifts_has_a_shadow_of_its_own_shape() {
     let is_sheet = |(rect, style): &(&Rect, &QuadStyle)| rect.w >= 300.0 && style.fill == PAPER;
     let sheets = boxes.into_iter().filter(is_sheet);
     assert_eq!(sheets.count(), 1, "the page, and nothing around the card");
+}
+
+#[test]
+fn a_row_that_lifts_in_the_dark_is_lighter_than_the_others() {
+    let mut app = Headless::new(300.0, 240.0, 1.0, move || {
+        let row = |_| row().background(NIGHT);
+        let rows = list(3, 80.0, row).keys(|index| index);
+        rows.reorderable(|_, _| {})
+    });
+    let shade = |app: &mut Headless| app.picture().pixels()[(120 * 300 + 150) * 4];
+    for (appearance, is_lighter) in [(Appearance::Light, false), (Appearance::Dark, true)] {
+        app.set_appearance(appearance);
+        app.press([150.0, 120.0]);
+        app.advance(1.5);
+        assert_eq!(shade(&mut app) > NIGHT.0[0] + 10, is_lighter);
+        app.lift();
+        app.settle();
+    }
 }
 
 #[test]

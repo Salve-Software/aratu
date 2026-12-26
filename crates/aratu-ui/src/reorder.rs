@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use aratu_reactive::{Signal, context, effect, memo, on_cleanup, provide, signal, untrack};
 use aratu_scene::{Rect, Rgba};
-use aratu_shell::{Haptic, haptic};
+use aratu_shell::{Appearance, Haptic, haptic};
 
 use crate::animation::{repeat, spring, spring_then, stop_animation};
 use crate::element::decoration::Shadow;
@@ -17,12 +17,13 @@ use crate::host::nodes::NodeRef;
 use crate::host::row_places::{
     Ground, finish_moving, ground_of, index_for_row, row_count, row_of, scroll_rows, top_of_row,
 };
-use crate::{Element, Spring, clock, column};
+use crate::{Element, Spring, appearance, clock, column};
 
 const MAKE_ROOM: Spring = Spring::new(3.5, 1.0);
 const LAND: Spring = Spring::new(4.0, 1.0);
 const LIFTED_SCALE: f32 = 1.03;
 const SHADOW_OPACITY: f32 = 0.28;
+const LIGHT_IN_THE_DARK: f32 = 0.08;
 const EDGE: f32 = 56.0;
 const FASTEST_SCROLL: f32 = 900.0;
 const LONGEST_STEP: f32 = 0.05;
@@ -69,6 +70,11 @@ impl Element {
             rows.reordered = Some(list);
             rows.build = Rc::new(move |index| Rc::clone(&reorder).row(index));
         })
+    }
+
+    fn rounded(mut self, ground: Ground) -> Self {
+        self.radii = ground.radii;
+        self
     }
 
     /// Makes an element inside of a row of a `reorderable` list take the row when it is dragged,
@@ -137,11 +143,16 @@ impl Reorder {
         .offset(move || [0.0, top.get()])
         .scale(move || 1.0 + (LIFTED_SCALE - 1.0) * rise.get())
         .accessibility_hidden();
+        let light = (appearance() == Appearance::Dark).then(|| {
+            let light = placed(ground.card).rounded(ground);
+            light.background(move || Rgba::WHITE.with_opacity(LIGHT_IN_THE_DARK * rise.get()))
+        });
         if ground.is_whole_row() {
-            return self.raise(row, ground).child(content);
+            return self.raise(row, ground).child(content).children(light);
         }
         row.child(self.raise(placed(ground.card), ground))
             .child(column().relative().grow(1.0).child(content))
+            .children(light.map(Element::relative))
     }
 
     fn raise(&self, element: Element, ground: Ground) -> Element {
@@ -152,9 +163,7 @@ impl Reorder {
             offset: [0.0, 6.0],
             spread: 0.0,
         };
-        let mut raised = element.background(ground.color).shadow(shadow);
-        raised.radii = ground.radii;
-        raised
+        (element.background(ground.color).shadow(shadow)).rounded(ground)
     }
 
     fn follow(self: &Rc<Self>, lifted: Lifted) {
