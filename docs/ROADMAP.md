@@ -258,6 +258,7 @@ The goals beyond the phases:
 - [x] Android's `onTrimMemory` (ADR-0047)
 - [x] The backend's textures given back out of sight (ADR-0047)
 - [x] Requests over HTTP by the system, and images from addresses (ADR-0065)
+- [x] HTTP/2 and 3 on Android 14, by the engine of the system (ADR-0114)
 - [ ] The same on Linux and Windows
 - [ ] Aratu inside of any activity or view controller, with an object of its own in the place of
   `NativeActivity`: an app chooses its superclass, and one that exists has a screen made in Aratu

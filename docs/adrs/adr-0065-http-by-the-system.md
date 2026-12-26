@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -40,13 +40,13 @@ suspended.
 and unpack it. A range is asked for with `Accept-Encoding: identity`, as browsers do, unless the app
 says otherwise: its bytes would be those of the compressed body.
 
-**One contract, checked against a server on the device.** `aratu_net::conformance` has 22 cases, as
+**One contract, checked against a server on the device.** `aratu_net::conformance` has 27 cases, as
 the backends have theirs (ADR-0008). They run on macOS and in the iOS simulator as tests, and on
 Android in an app, `crates/aratu-android/examples/in_app`, as nothing else there has the system's
 connections. They hold both to the same: redirects are followed, also from one scheme to another, a
 POST that is sent elsewhere becomes a GET where browsers have it be, bodies come unpacked, cookies
-are neither kept nor sent, and a time limit is on silence, not on the whole. A response has the
-address that it came from.
+are neither kept nor sent, `Authorization` and `Cookie` only go to the server that they were for,
+and a time limit is on silence, not on the whole. A response has the address that it came from.
 
 **`fetch` is a future**, of an address or a `Request`. Nothing goes before it is awaited. It ends
 with the scope it was spawned in, and so does the request.
@@ -66,7 +66,8 @@ then asks as it does on the device, and `Headless::settle` waits for the answers
   trusts and goes through what the phone does not. It is the way to go for Linux and Windows, which
   have nothing yet.
 - **`HttpEngine`** on Android, which speaks HTTP/2 and 3, and is there from Android 14 on. Android
-  11 to 13 would need the other as well. It fits behind the same function.
+  11 to 13 would need the other as well. It fits behind the same function, and since ADR-0114
+  Android 14 and later send with it.
 - **An image element with an address of its own**, or a loader an app plugs in. An address is one
   more place that bytes come from.
 - **Keeping the bytes of images in memory** next to their pixels. The cache on disk has them.
@@ -106,7 +107,8 @@ Android app needs the `INTERNET` permission.
 - [ADR-0008](adr-0008-one-backend-contract-with-conformance-tests.md),
   [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),
   [ADR-0061](adr-0061-futures-on-the-uis-thread.md)
-- [ADR-0068](adr-0068-websockets-with-a-protocol-of-our-own-on-android.md)
+- [ADR-0068](adr-0068-websockets-with-a-protocol-of-our-own-on-android.md),
+  [ADR-0114](adr-0114-the-http-engine-of-android-14.md)
 - `crates/aratu-net/src/receive.rs`, `crates/aratu-net/src/conformance/requests.rs`,
   `crates/aratu-metal/src/net.rs`, `crates/aratu-android/src/net.rs`,
   `crates/aratu-android/java/dev/aratu/HttpClient.java`, `crates/aratu-ui/src/net.rs`
