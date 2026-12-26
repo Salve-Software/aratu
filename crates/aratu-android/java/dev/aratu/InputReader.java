@@ -97,7 +97,9 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
     public boolean onUnhandledKeyEvent(View view, KeyEvent event) {
         int code = event.getKeyCode();
         if (code == KeyEvent.KEYCODE_BACK) {
-            return goBack(event);
+            return event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()
+                    ? goBack()
+                    : canGoBack;
         }
         boolean isNamed = isNamed(code);
         int typed = isNamed ? 0 : event.getUnicodeChar(
@@ -111,8 +113,8 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
         return true;
     }
 
-    private boolean goBack(KeyEvent event) {
-        if (canGoBack && event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+    boolean goBack() {
+        if (canGoBack) {
             app.backInvoked();
         }
         return canGoBack;

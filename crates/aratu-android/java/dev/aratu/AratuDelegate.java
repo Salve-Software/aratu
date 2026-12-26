@@ -356,6 +356,13 @@ public final class AratuDelegate {
         });
     }
 
+    @SuppressWarnings("deprecation")
+    void goBack() {
+        if (!input.goBack()) {
+            activity.onBackPressed();
+        }
+    }
+
     void postTask(long task) {
         asyncHandler.post(() -> Native.runTask(activity, task));
     }

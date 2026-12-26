@@ -56,6 +56,9 @@ While a field of the app is edited, touches are passed on by the app: the system
 focus to any window that is touched. The keyboard obeys only the window that asked for it, so the
 back key hides that of a native view through the view.
 
+**The back key of Android gets to the app also while a native view has the focus.** The system
+passes it on from the window of the view since Android 15, and before that `BackOfView` does.
+
 **A view on Android is mounted once its size is known**, which comes with the first frame that has
 it. A web page keeps the zoom that fits its first size: in one that was mounted with 1 by 1 pixels,
 and got its size a frame later, all was 3.8 times as large.
@@ -107,7 +110,7 @@ An activity that is not `AratuActivity` has to pass `getSystemService` on, or it
 menu of a view that is scaled opens where it would without the scale. The tooltips of views and the
 magnifier of selected text are not popups, and stay as the system leaves them in an embedded view.
 
-Android 11 to 13 use other paths in the code, and were not tested: the emulator here has Android 17.
+Android 11 to 14 use other paths in the code, and were not tested: the emulator here has Android 17.
 
 ## References
 

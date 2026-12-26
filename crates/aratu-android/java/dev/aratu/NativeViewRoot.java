@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.view.ActionMode;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -29,6 +30,7 @@ final class NativeViewRoot extends FrameLayout {
 
     private final Activity activity;
     private final NativeViewHost host;
+    private final BackOfView back;
     private final ArrayDeque<MotionEvent> heldEvents = new ArrayDeque<>();
     private final Runnable releaseTouches = this::releaseTouches;
     // Longer than the slop of the system, for a view that drags by itself to claim the drag first.
@@ -47,11 +49,23 @@ final class NativeViewRoot extends FrameLayout {
         super(activity);
         this.activity = activity;
         this.host = host;
+        back = new BackOfView(AratuDelegate.of(activity)::goBack);
         ViewConfiguration configuration = ViewConfiguration.get(activity);
         float density = activity.getResources().getDisplayMetrics().density;
         verticalSlop = Math.max(configuration.getScaledTouchSlop(), APP_SLOP_DP * density);
         horizontalSlop = configuration.getScaledPagingTouchSlop();
         addView(view);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        back.listenTo(this);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return super.dispatchKeyEvent(event) || back.take(event);
     }
 
     @Override
