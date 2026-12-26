@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Appearance, Element, Haptic, Icon, Insets, Rgba, Role, Shadow, Signal, Spring, Weight,
-    appearance, column, effect, haptic, icon, row, signal, spring, text, untrack,
+    appearance, column, effect, haptic, icon, row, signal, spring, text, text_scale, untrack,
 };
 
 use crate::text::body;
@@ -71,7 +71,7 @@ impl From<Checkbox> for Element {
                 icon(CHECK)
                     .font_size(18.0)
                     .color(theme::on_accent)
-                    .scale(move || shown.get().max(0.01))
+                    .scale(move || shown.get().max(0.01) / text_scale())
                     .opacity(move || shown.get().clamp(0.0, 1.0)),
             );
         let toggle = move || is_checked.update(|is_checked| *is_checked = !*is_checked);

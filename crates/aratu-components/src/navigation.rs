@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Icon, Insets, IntoText, Role, Signal, Weight, column, icon, provide_safe_area, row,
-    safe_area, system_bars, tabs, text,
+    safe_area, system_bars, tabs, text, text_scale,
 };
 
 use crate::button::icon_button;
@@ -20,7 +20,8 @@ const BACK: Icon = Icon::new(if cfg!(target_os = "android") {
     include_str!("../icons/back.svg")
 });
 const BAR_HEIGHT: f32 = 52.0;
-const TAB_BAR_HEIGHT: f32 = 56.0;
+const TAB_BAR_PADDING: f32 = 19.0;
+const TAB_CONTENT: f32 = 37.0;
 
 /// A bar that is being described. It becomes an element when it is given to a parent.
 #[must_use]
@@ -137,7 +138,7 @@ impl From<TabView> for Element {
         let entries = view.tabs.iter().enumerate();
         let buttons = entries.map(|(index, tab)| tab_button(selected, index, tab));
         let bar = row()
-            .height(TAB_BAR_HEIGHT)
+            .height(tab_bar_height)
             .children(buttons.collect::<Vec<_>>());
         let bar = column()
             .shrink(0.0)
@@ -163,9 +164,14 @@ impl From<TabView> for Element {
     }
 }
 
+// The icon and the name of a tab grow with the texts of the user.
+pub(crate) fn tab_bar_height() -> f32 {
+    TAB_BAR_PADDING + TAB_CONTENT * text_scale()
+}
+
 fn area_over_bar() -> Insets {
     let area = aratu_ui::window_safe_area();
-    let bar = TAB_BAR_HEIGHT + system_bars().bottom;
+    let bar = tab_bar_height() + system_bars().bottom;
     Insets {
         bottom: (area.bottom - bar).max(0.0),
         ..area

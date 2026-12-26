@@ -7,8 +7,10 @@ use aratu_ui::{
     signal, spring, text, window_safe_area,
 };
 
+use crate::navigation::tab_bar_height;
 use crate::theme;
 
+const ABOVE_TABS: f32 = 20.0;
 const VISIBLE: Duration = Duration::from_secs(3);
 const MOTION: Spring = Spring::new(3.5, 0.9);
 
@@ -49,7 +51,7 @@ pub fn toast(message: Signal<Option<String>>) -> Element {
                 .absolute()
                 .left(20.0)
                 .right(20.0)
-                .bottom(|| window_safe_area().bottom + 76.0)
+                .bottom(|| window_safe_area().bottom + tab_bar_height() + ABOVE_TABS)
                 .justify(Justify::Center)
                 .child(bubble)
         },

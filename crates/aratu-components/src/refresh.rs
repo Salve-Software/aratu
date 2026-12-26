@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Icon, IntoProp, Rgba, Shadow, Signal, Spring, column, effect, haptic, icon,
-    memo, repeat, row, show, signal, spring, stop_animation, untrack,
+    memo, repeat, row, show, signal, spring, stop_animation, text_scale, untrack,
 };
 
 use crate::theme;
@@ -145,6 +145,7 @@ fn indicator(shown: Signal<f32>, is_loading: Signal<bool>, look: Look) -> Elemen
     let arc = icon(ARC)
         .font_size(24.0)
         .color(move || color())
+        .scale(move || 1.0 / text_scale())
         .opacity(move || progress().powi(3))
         .rotation(move || turn.get() + progress() * TAU * 0.75)
         .accessibility_label("Loading");

@@ -6,6 +6,7 @@ mod buttons;
 mod dates;
 mod dialogs;
 mod ink;
+mod letters;
 mod menus;
 mod phone;
 mod rows;
