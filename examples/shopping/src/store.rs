@@ -21,7 +21,7 @@ pub(crate) fn hides_bought() -> Signal<bool> {
 }
 
 pub(crate) fn find(id: u64) -> Option<Item> {
-    items().with(|items| items.iter().find(|item| item.id == id).cloned())
+    items().with_untracked(|items| items.iter().find(|item| item.id == id).cloned())
 }
 
 pub(crate) fn add(name: &str) {

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use aratu_reactive::{Scope, Signal, scope, signal, unowned};
+use aratu_reactive::{Scope, Signal, describing, scope, signal, unowned};
 use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -351,7 +351,7 @@ pub(super) fn run_deferred(
                 let build_row = || {
                     scope(|| {
                         let shown = signal(index);
-                        (shown, build(shown))
+                        (shown, describing(|| build(shown)))
                     })
                 };
                 let (scope, (shown, row)) = match owner {
@@ -376,8 +376,8 @@ pub(super) fn run_deferred(
                 animates,
             } => {
                 let (content, element) = match owner {
-                    Some(owner) => owner.run(|| scope(|| build())),
-                    None => unowned(|| scope(|| build())),
+                    Some(owner) => owner.run(|| scope(|| describing(&*build))),
+                    None => unowned(|| scope(|| describing(&*build))),
                 };
                 let transition = element.transition_state().filter(|_| animates);
                 let element = element.into_draft();
@@ -396,8 +396,8 @@ pub(super) fn run_deferred(
                 animates,
             } => {
                 let (content, element) = match owner {
-                    Some(owner) => owner.run(|| scope(build)),
-                    None => unowned(|| scope(build)),
+                    Some(owner) => owner.run(|| scope(|| describing(build))),
+                    None => unowned(|| scope(|| describing(build))),
                 };
                 let transition = element.transition_state().filter(|_| animates);
                 let element = element.into_draft();

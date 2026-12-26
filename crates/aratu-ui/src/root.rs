@@ -4,7 +4,7 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-use aratu_reactive::{Scope, scope};
+use aratu_reactive::{Scope, describing, scope};
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{Config, Error};
 
@@ -94,7 +94,7 @@ pub(crate) struct Root(Scope);
 
 impl Root {
     pub(crate) fn mount(scene: &mut Scene, build: impl FnOnce() -> Element) -> Self {
-        let (scope, ()) = scope(|| mounting::mount(scene, build()));
+        let (scope, ()) = scope(|| mounting::mount(scene, describing(build)));
         Self(scope)
     }
 
@@ -102,7 +102,8 @@ impl Root {
         saved::restore(&saved::save());
         let (scope, ()) = scope(|| ());
         let current_version = CODE_VERSION.replace(next_code_version());
-        let element = catch_unwind(AssertUnwindSafe(|| scope.run(build))).map_err(|panic| {
+        let build = || scope.run(|| describing(build));
+        let element = catch_unwind(AssertUnwindSafe(build)).map_err(|panic| {
             CODE_VERSION.set(current_version);
             scope.dispose();
             message_of(&*panic)

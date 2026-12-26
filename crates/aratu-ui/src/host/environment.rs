@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::thread::LocalKey;
 
-use aratu_reactive::{Signal, context, provide, signal, unowned, untrack};
+use aratu_reactive::{Signal, context, provide, reading, signal, unowned, untrack};
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Config, Insets};
 use aratu_text::FontFamily;
@@ -25,19 +25,21 @@ thread_local! {
 }
 
 /// Returns the width and the height of the window, in points. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn window_size() -> [f32; 2] {
-    WINDOW_SIZE.with(|size| size.get())
+    reading(|| WINDOW_SIZE.with(|size| size.get()))
 }
 
 struct SafeAreaInside(Box<dyn Fn() -> Insets>);
 
 /// Returns the space covered by the system's bars, the notch and the keyboard on each side.
 /// Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn safe_area() -> Insets {
-    match context::<SafeAreaInside>() {
+    reading(|| match context::<SafeAreaInside>() {
         Some(inside) => (inside.0)(),
         None => window_safe_area(),
-    }
+    })
 }
 
 /// Changes what `safe_area` returns in this scope, for a container that covers some of it itself.
@@ -46,27 +48,31 @@ pub fn provide_safe_area(insets: impl Fn() -> Insets + 'static) {
 }
 
 /// Returns the space covered on each side of the window, whatever containers cover. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn window_safe_area() -> Insets {
-    SAFE_AREA.with(|area| area.get())
+    reading(|| SAFE_AREA.with(|area| area.get()))
 }
 
 /// Returns the space covered on each side of the window without the keyboard, for a bar that stays
 /// under it. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn system_bars() -> Insets {
-    Insets {
+    reading(|| Insets {
         bottom: BOTTOM_BAR.with(|bar| bar.get()),
         ..window_safe_area()
-    }
+    })
 }
 
 /// Returns whether the app is active, inactive or hidden. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn app_state() -> AppState {
-    LIFE.with(|life| life.get())
+    reading(|| LIFE.with(|life| life.get()))
 }
 
 /// Returns whether the system is in light or dark mode. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn appearance() -> Appearance {
-    APPEARANCE.with(|appearance| appearance.get())
+    reading(|| APPEARANCE.with(|appearance| appearance.get()))
 }
 
 /// Returns a color for light mode and another for dark mode. Pass it where a color is reactive.
@@ -78,13 +84,15 @@ pub fn light_dark(light: Rgba, dark: Rgba) -> impl Fn() -> Rgba + Copy {
 }
 
 /// Returns the text scale the user chose in the system. Texts already follow it. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn text_scale() -> f32 {
-    TEXT_SCALE.with(|scale| scale.get())
+    reading(|| TEXT_SCALE.with(|scale| scale.get()))
 }
 
 /// Returns how many pixels a point has in the display that the window is in. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn display_scale() -> f32 {
-    DISPLAY_SCALE.with(|scale| scale.get())
+    reading(|| DISPLAY_SCALE.with(|scale| scale.get()))
 }
 
 pub(crate) fn set_colors(config: &Config) {

@@ -1,7 +1,7 @@
 //! The colors and shapes of the components. The functions named after colors are reactive, and
 //! can be given wherever an element takes a color.
 
-use aratu_ui::{Appearance, Config, Rgba, Signal, appearance, signal, unowned};
+use aratu_ui::{Appearance, Config, Rgba, Signal, appearance, reading, signal, unowned};
 
 /// The colors for one appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,11 +78,13 @@ pub fn set_theme(theme: Theme) {
 }
 
 /// Returns the current theme. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn theme() -> Theme {
-    THEME.with(|theme| theme.get())
+    reading(|| THEME.with(|theme| theme.get()))
 }
 
 /// Returns the colors of the theme for the current appearance. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn colors() -> Colors {
     let theme = theme();
     match appearance() {
@@ -91,38 +93,47 @@ pub fn colors() -> Colors {
     }
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn background() -> Rgba {
     colors().background
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn surface() -> Rgba {
     colors().surface
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn field() -> Rgba {
     colors().field
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn border() -> Rgba {
     colors().border
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn text() -> Rgba {
     colors().text
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn muted_text() -> Rgba {
     colors().muted_text
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn accent() -> Rgba {
     colors().accent
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn on_accent() -> Rgba {
     colors().on_accent
 }
 
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn danger() -> Rgba {
     colors().danger
 }

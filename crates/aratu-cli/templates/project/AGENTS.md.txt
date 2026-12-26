@@ -41,7 +41,8 @@ its sources, which you do not need.
 - **A text shows its first value forever.** The function that describes an element runs once. What
   changes is given the signal, or a closure that reads it: `text(count)` or
   `text(move || format!("{} left", count.get()))`, and not `text(count.get())`. The same goes for
-  colors, sizes and all that takes a `~` in `aratu docs`.
+  colors, sizes and all that takes a `~` in `aratu docs`. The terminal, and a test that fails, tell
+  the line. What is meant to be read once is read with `get_untracked`.
 - **Something is gone when the app is opened again.** `signal` ends with the element that it was
   made in. `saved` only comes back if the system ended the app while it was out of sight. What the
   user would miss goes in `system::persisted`, which is on the disk, or in a `database`.

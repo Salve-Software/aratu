@@ -23,7 +23,21 @@ pub fn batch<R>(f: impl FnOnce() -> R) -> R {
 
 /// Reads signals without creating a dependency.
 pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
-    runtime::untrack(f)
+    runtime::once::describing(false, || runtime::untrack(f))
+}
+
+/// Runs the code of an app that describes an element, once. In development, a signal that it reads
+/// and that changes later is told.
+#[doc(hidden)]
+pub fn describing<R>(f: impl FnOnce() -> R) -> R {
+    runtime::once::describing(true, f)
+}
+
+/// Runs a function that reads signals for the code that calls it, whose line is the one to tell.
+#[doc(hidden)]
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn reading<R>(f: impl FnOnce() -> R) -> R {
+    runtime::once::reading(f)
 }
 
 /// Runs `f` outside the current scope; what it creates lives until it is disposed.

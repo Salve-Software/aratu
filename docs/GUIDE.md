@@ -99,7 +99,8 @@ a closure that reads some: the closure runs again whenever a signal that it read
 Three things to know:
 
 - **The function of a component runs once.** Only its closures run again, so read signals inside of
-  them. `body(count.get())` would show the first value forever.
+  them. `body(count.get())` would show the first value forever, and the terminal tells its line once
+  the signal changes. What is meant to be read once is read with `get_untracked`.
 - Signals are `Copy`, and belong to the element that was being built. They end with it.
 - `memo` is a value made from others, computed when one of them changes. `effect` runs code when a
   signal changes, for what is not on the screen.

@@ -156,6 +156,9 @@ pub fn signal<T: 'static>(value: T) -> Signal<T> {
 #[inline]
 #[cfg_attr(debug_assertions, track_caller)]
 pub(super) fn with_value<T: 'static, R>(id: NodeId, tracked: bool, f: impl FnOnce(&T) -> R) -> R {
+    if tracked {
+        runtime::once::note_read(id);
+    }
     let Some(value) = runtime::read(id, tracked) else {
         refuse_to_read(id);
     };

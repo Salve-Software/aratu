@@ -2,6 +2,7 @@
 
 mod links;
 pub(crate) mod nodes;
+pub(crate) mod once;
 mod owners;
 
 use std::any::{Any, TypeId};
@@ -212,6 +213,7 @@ pub(crate) fn write(id: NodeId, value: Value) {
         runtime.notify(id.index);
         runtime.begin_flush()
     });
+    once::tell_change(id);
     if let Some(around) = around {
         flush(around);
     }
