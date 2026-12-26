@@ -25,7 +25,7 @@ static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClien
                 id: jlong,
                 buffer: java.nio.ByteBuffer,
                 count: jint,
-            ) -> jboolean,
+            ) -> jint,
         },
         native_method! {
             static fn ended(id: jlong, error: jint, message: JString),
@@ -167,6 +167,14 @@ fn head_arrived<'local>(
     Ok(())
 }
 
+fn receive(id: jlong, bytes: &[u8]) -> usize {
+    let room = RECEIVERS.with(id, |receiver| {
+        receiver.data(bytes);
+        receiver.room()
+    });
+    room.unwrap_or(0)
+}
+
 fn body_arrived<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
@@ -175,11 +183,8 @@ fn body_arrived<'local>(
     count: jint,
 ) -> jni::errors::Result<jboolean> {
     let bytes = bytes_of(env, &buffer, count)?;
-    let is_full = RECEIVERS.with(id, |receiver| {
-        receiver.data(&bytes);
-        receiver.is_full()
-    });
-    Ok(is_full.unwrap_or(true))
+    let room = receive(id, &bytes);
+    Ok(room == 0)
 }
 
 fn buffer_arrived<'local>(
@@ -188,16 +193,13 @@ fn buffer_arrived<'local>(
     id: jlong,
     buffer: JByteBuffer<'local>,
     count: jint,
-) -> jni::errors::Result<jboolean> {
+) -> jni::errors::Result<jint> {
     let address = env.get_direct_buffer_address(&buffer)?;
     let length = usize::try_from(count).unwrap_or(0);
     // SAFETY: Java has just filled this many bytes of the buffer, and leaves it alone until we return.
     let bytes = unsafe { std::slice::from_raw_parts(address, length) };
-    let is_full = RECEIVERS.with(id, |receiver| {
-        receiver.data(bytes);
-        receiver.is_full()
-    });
-    Ok(is_full.unwrap_or(true))
+    let room = receive(id, bytes);
+    Ok(jint::try_from(room).unwrap_or(jint::MAX))
 }
 
 fn ended<'local>(

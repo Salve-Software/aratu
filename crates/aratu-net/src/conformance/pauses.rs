@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use super::TIMEOUT;
@@ -8,6 +8,7 @@ use super::server::{HUGE, Server};
 use crate::{Receive, RequestHandle, Response, Result, Sender, collect};
 
 const MANY: usize = 20;
+const ROOM: usize = 1 << 20;
 
 struct Valve {
     receiver: Box<dyn Receive>,
@@ -23,8 +24,12 @@ impl Receive for Valve {
         self.receiver.data(bytes);
     }
 
-    fn is_full(&self) -> bool {
-        !self.is_open.load(Ordering::Relaxed)
+    fn room(&self) -> usize {
+        if self.is_open.load(Ordering::Relaxed) {
+            usize::MAX
+        } else {
+            0
+        }
     }
 
     fn end(self: Box<Self>, result: Result<()>) {
@@ -72,4 +77,32 @@ pub fn requests_that_pause_leave_room_for_others(send: Sender) {
     server.written_before_a_stall();
     let response = fetch(send, other.url("/hello").into()).expect("a response");
     assert_eq!(response.body, b"tide");
+}
+
+struct Tank(Arc<AtomicUsize>);
+
+impl Receive for Tank {
+    fn head(&mut self, _response: Response) {}
+
+    fn data(&mut self, bytes: &[u8]) {
+        self.0.fetch_add(bytes.len(), Ordering::Relaxed);
+    }
+
+    fn room(&self) -> usize {
+        ROOM.saturating_sub(self.0.load(Ordering::Relaxed))
+    }
+
+    fn end(self: Box<Self>, _result: Result<()>) {}
+}
+
+/// Checks what a body that nobody reads takes, on a system that reads in parts of a known size.
+pub fn a_receiver_gets_its_room_and_at_most(more: usize, send: Sender) {
+    let server = Server::new();
+    let received = Arc::default();
+    let tank = Box::new(Tank(Arc::clone(&received)));
+    let _request = send(server.url("/huge").into(), tank);
+    server.written_before_a_stall();
+    let received = received.load(Ordering::Relaxed);
+    let most = ROOM + more;
+    assert!((ROOM..=most).contains(&received), "it got {received} bytes");
 }

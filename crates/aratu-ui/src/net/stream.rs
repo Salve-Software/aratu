@@ -13,8 +13,8 @@ struct Arrived {
 }
 
 impl Arrived {
-    fn is_full(&self) -> bool {
-        self.body.len() >= LARGEST_UNREAD
+    fn room(&self) -> usize {
+        LARGEST_UNREAD.saturating_sub(self.body.len())
     }
 }
 
@@ -30,8 +30,8 @@ impl Receive for Receiver {
             .update(|arrived| arrived.body.extend_from_slice(bytes));
     }
 
-    fn is_full(&self) -> bool {
-        self.0.read(Arrived::is_full)
+    fn room(&self) -> usize {
+        self.0.read(Arrived::room)
     }
 
     fn end(self: Box<Self>, result: Result<()>) {
@@ -97,7 +97,7 @@ impl ResponseStream {
         let mut was_full = false;
         let next = self.arrived.wait_for(|arrived| {
             if !arrived.body.is_empty() {
-                was_full = arrived.is_full();
+                was_full = arrived.room() == 0;
                 return Some(Ok(Some(std::mem::take(&mut arrived.body))));
             }
             let end = arrived.end.clone()?;
@@ -168,13 +168,13 @@ mod tests {
     fn a_stream_is_full_with_a_megabyte_unread_and_resumes_once_read() {
         let (mut stream, mut receiver, resumed) = open();
         receiver.data(&vec![7; LARGEST_UNREAD - 1]);
-        assert!(!receiver.is_full());
+        assert_eq!(receiver.room(), 1);
         receiver.data(&[7]);
-        assert!(receiver.is_full());
+        assert_eq!(receiver.room(), 0);
         assert!(resumed.try_recv().is_err());
         let chunk = now(stream.chunk()).expect("a body").expect("a chunk");
         assert_eq!(chunk.len(), LARGEST_UNREAD);
-        assert!(!receiver.is_full());
+        assert_eq!(receiver.room(), LARGEST_UNREAD);
         assert_eq!(resumed.try_iter().count(), 1);
     }
 

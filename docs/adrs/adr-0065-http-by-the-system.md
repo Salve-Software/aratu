@@ -1,8 +1,8 @@
 # ADR-0065: HTTP by the system
 
 **Status:** Accepted
-**Date:** 2026-12-22
-**Version:** 1.4
+**Date:** 2026-12-22, amended 2026-12-26
+**Version:** 1.5
 
 ---
 
@@ -29,11 +29,13 @@ arrive and its end to a `Receive`, once each in that order. `fetch` collects the
 writes them to a file that appears once it is complete, and `stream` gives them to the app, as bytes
 or line by line. There is one way to send a request on each platform, not one for each use.
 
-**A body that nobody reads pauses its request** (version 1.3). A `Receive` says when it is full,
-which is asked after each part, and nothing more is read until `RequestHandle::resume`. Only a
-stream is ever full, with 1 MB unread: `LARGEST_UNREAD`, in `aratu-ui`. On Android the request
-leaves its thread meanwhile, so those that pause hold back no others. On Apple systems its task is
-suspended.
+**A body that nobody reads pauses its request** (version 1.3). A `Receive` says how many more bytes
+it takes, which is asked after each part, and with no room left nothing more is read until
+`RequestHandle::resume`. Only a stream ever runs out of it, with 1 MB unread: `LARGEST_UNREAD`, in
+`aratu-ui`. On Android 14 and later no read is larger than the room (version 1.5), so exactly that
+arrives. Before, the last part of 16 KB may go over it, and on Apple systems all that `NSURLSession`
+has read. On Android the request leaves its thread meanwhile, so those that pause hold back no
+others. On Apple systems its task is suspended.
 
 **An app sees the headers that the server sent** (version 1.3). `HttpURLConnection` takes
 `Content-Encoding` and `Content-Length` out of a body that it unpacks, so on Android we ask for gzip

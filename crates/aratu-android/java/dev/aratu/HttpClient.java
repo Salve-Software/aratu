@@ -61,7 +61,7 @@ final class HttpClient {
 
     static native boolean bodyArrived(long id, byte[] buffer, int count);
 
-    static native boolean bufferArrived(long id, ByteBuffer buffer, int count);
+    static native int bufferArrived(long id, ByteBuffer buffer, int count);
 
     private static native void ended(long id, int error, String message);
 }

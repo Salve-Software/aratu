@@ -56,8 +56,8 @@ impl Receive for Awaited {
         self.receiver.data(bytes);
     }
 
-    fn is_full(&self) -> bool {
-        self.receiver.is_full()
+    fn room(&self) -> usize {
+        self.receiver.room()
     }
 
     fn end(self: Box<Self>, result: Result<()>) {

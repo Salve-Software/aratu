@@ -301,8 +301,8 @@ impl Receive for Parts {
         let _ = self.0.send(Part::Data(bytes.to_vec()));
     }
 
-    fn is_full(&self) -> bool {
-        false
+    fn room(&self) -> usize {
+        usize::MAX
     }
 
     fn end(self: Box<Self>, result: Result<()>) {

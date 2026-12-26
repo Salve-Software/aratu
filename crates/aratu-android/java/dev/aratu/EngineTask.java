@@ -156,7 +156,7 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
         if (isPaused) {
             isPaused = false;
             heard();
-            read(running);
+            read(running, LARGEST_BUFFER);
         }
     }
 
@@ -174,8 +174,9 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
         }
     }
 
-    private void read(UrlRequest from) {
+    private void read(UrlRequest from, int room) {
         buffer.clear();
+        buffer.limit(Math.min(room, buffer.capacity()));
         from.read(buffer);
     }
 
@@ -205,19 +206,21 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
         String[] headers = headersOf(response);
         HttpClient.headArrived(id, response.getHttpStatusCode(), response.getUrl(), headers);
         buffer = ByteBuffer.allocateDirect(FIRST_BUFFER);
-        read(from);
+        read(from, FIRST_BUFFER);
     }
 
     @Override
     public void onReadCompleted(UrlRequest from, UrlResponseInfo response, ByteBuffer filled) {
         heard();
         synchronized (this) {
-            isPaused = HttpClient.bufferArrived(id, filled, filled.position());
-            if (!filled.hasRemaining() && filled.capacity() < LARGEST_BUFFER) {
+            int room = HttpClient.bufferArrived(id, filled, filled.position());
+            isPaused = room == 0;
+            boolean isWhole = filled.position() == filled.capacity();
+            if (isWhole && filled.capacity() < LARGEST_BUFFER) {
                 buffer = ByteBuffer.allocateDirect(4 * filled.capacity());
             }
             if (!isPaused) {
-                read(from);
+                read(from, room);
             }
         }
     }

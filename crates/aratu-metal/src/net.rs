@@ -106,7 +106,7 @@ define_class!(
                 return;
             };
             for_each_part(data, |bytes| receiver.data(bytes));
-            if receiver.is_full() && !transfer.is_suspended {
+            if receiver.room() == 0 && !transfer.is_suspended {
                 transfer.is_suspended = true;
                 task.suspend();
             }

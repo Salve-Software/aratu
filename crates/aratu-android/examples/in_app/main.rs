@@ -5,10 +5,13 @@
 use aratu_android::fonts::PLATFORM;
 use aratu_android::{ActivityEvent, Bridge, Event, Guest, NextTurn, net, with_activity};
 use aratu_fonts::FindBreaks;
+use aratu_net::conformance;
 use aratu_scene::{Rgba, Scene};
 use aratu_text::{Ink, TextStyle, TextSystem};
 use jni::objects::{JObject, JValue};
 use jni::{Env, jni_sig, jni_str};
+
+const PART_BEFORE: usize = 16 << 10;
 
 aratu_android::on_run!(run);
 
@@ -33,8 +36,10 @@ fn run() {
     let tests = std::thread::spawn(|| {
         let report = |name| println!("  {name}");
         aratu_net::request_cases!(cases_in_order(net::send, report));
+        conformance::a_receiver_gets_its_room_and_at_most(0, net::send);
         println!("as before Android 14:");
         aratu_net::request_cases!(cases_in_order(net::send_as_before, report));
+        conformance::a_receiver_gets_its_room_and_at_most(PART_BEFORE - 1, net::send_as_before);
         aratu_net::socket_cases!(cases_in_order(net::websocket::connect, report));
         a_line_without_spaces_may_break_between_its_words();
         words_without_spaces_are_told_apart();
