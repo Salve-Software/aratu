@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_reactive::{on_cleanup, untrack};
+use aratu_reactive::{Ignorable, on_cleanup, untrack};
 
 type Handler = Rc<RefCell<dyn FnMut(&str)>>;
 
@@ -20,8 +20,10 @@ thread_local! {
 
 /// Called with each link the app is opened with, including the one that started it. The last
 /// handler mounted has priority.
-pub fn on_link(handler: impl FnMut(&str) + 'static) {
-    let handler: Handler = Rc::new(RefCell::new(handler));
+pub fn on_link<R: Ignorable>(mut handler: impl FnMut(&str) -> R + 'static) {
+    let handler: Handler = Rc::new(RefCell::new(move |link: &str| {
+        handler(link);
+    }));
     let (id, waiting) = LINKS.with_borrow_mut(|links| {
         links.last_id += 1;
         links.handlers.push((links.last_id, Rc::clone(&handler)));

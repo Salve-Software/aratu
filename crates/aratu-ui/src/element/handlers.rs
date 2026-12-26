@@ -1,6 +1,6 @@
 //! Gesture handlers.
 
-use aratu_reactive::Signal;
+use aratu_reactive::{Ignorable, Signal};
 
 use super::Element;
 use super::props::{IntoProp, Prop, copied};
@@ -81,7 +81,10 @@ impl Element {
 
     /// Called for each finger that goes down on the element, at once, and with each of its moves. The
     /// finger is the element's: it scrolls nothing. What is inside and takes gestures keeps its own.
-    pub fn on_touch(mut self, handler: impl FnMut(Touch) + 'static) -> Self {
+    pub fn on_touch<R: Ignorable>(mut self, mut handler: impl FnMut(Touch) -> R + 'static) -> Self {
+        let handler = move |touch| {
+            handler(touch);
+        };
         self.handlers.get_or_insert_default().touch = Some(Box::new(handler));
         self
     }
@@ -93,54 +96,85 @@ impl Element {
         self
     }
 
-    pub fn on_tap(self, mut handler: impl FnMut() + 'static) -> Self {
+    pub fn on_tap<R: Ignorable>(self, mut handler: impl FnMut() -> R + 'static) -> Self {
         self.on_tap_at(move |_| handler())
     }
 
     /// Like `on_tap`, and tells where the tap was. One of a screen reader is at the center.
-    pub fn on_tap_at(mut self, handler: impl FnMut(TapPosition) + 'static) -> Self {
+    pub fn on_tap_at<R: Ignorable>(
+        mut self,
+        mut handler: impl FnMut(TapPosition) -> R + 'static,
+    ) -> Self {
+        let handler = move |position| {
+            handler(position);
+        };
         self.handlers.get_or_insert_default().tap = Some(Box::new(handler));
         self
     }
 
     /// Called on the second of two quick taps. `on_tap` is called for both.
-    pub fn on_double_tap(mut self, handler: impl FnMut(TapPosition) + 'static) -> Self {
+    pub fn on_double_tap<R: Ignorable>(
+        mut self,
+        mut handler: impl FnMut(TapPosition) -> R + 'static,
+    ) -> Self {
+        let handler = move |position| {
+            handler(position);
+        };
         self.handlers.get_or_insert_default().double_tap = Some(Box::new(handler));
         self
     }
 
     /// Called with `true` when a pointer goes down on the element, and with `false` when it lifts
     /// or leaves.
-    pub fn on_press(mut self, handler: impl FnMut(bool) + 'static) -> Self {
+    pub fn on_press<R: Ignorable>(mut self, mut handler: impl FnMut(bool) -> R + 'static) -> Self {
+        let handler = move |is_down| {
+            handler(is_down);
+        };
         self.handlers.get_or_insert_default().press = Some(Box::new(handler));
         self
     }
 
     /// Called when a finger or the mouse goes down outside of the element, or a wheel starts to scroll
     /// there, before what is there hears of it. For what goes away then, as a menu.
-    pub fn on_press_outside(mut self, handler: impl FnMut() + 'static) -> Self {
+    pub fn on_press_outside<R: Ignorable>(
+        mut self,
+        mut handler: impl FnMut() -> R + 'static,
+    ) -> Self {
+        let handler = move || {
+            handler();
+        };
         self.handlers.get_or_insert_default().press_outside = Some(Box::new(handler));
         self
     }
 
     /// Called when a pointer has been held still on the element for half a second. No tap follows.
-    pub fn on_long_press(mut self, handler: impl FnMut() + 'static) -> Self {
+    pub fn on_long_press<R: Ignorable>(mut self, mut handler: impl FnMut() -> R + 'static) -> Self {
+        let handler = move || {
+            handler();
+        };
         self.handlers.get_or_insert_default().long_press = Some(Box::new(handler));
         self
     }
 
     /// Called while a pointer drags the element, if the drag started along `axis`. It cancels taps and
     /// scrolling. Drags that start in another direction are for what is around.
-    pub fn on_pan(self, axis: PanAxis, handler: impl FnMut(Pan) + 'static) -> Self {
+    pub fn on_pan<R: Ignorable>(
+        self,
+        axis: PanAxis,
+        handler: impl FnMut(Pan) -> R + 'static,
+    ) -> Self {
         self.on_pan_if(axis, |_| true, handler)
     }
 
-    pub(crate) fn on_pan_if(
+    pub(crate) fn on_pan_if<R: Ignorable>(
         mut self,
         axis: PanAxis,
         when: impl Fn([f32; 2]) -> bool + 'static,
-        handler: impl FnMut(Pan) + 'static,
+        mut handler: impl FnMut(Pan) -> R + 'static,
     ) -> Self {
+        let handler = move |pan| {
+            handler(pan);
+        };
         self.handlers.get_or_insert_default().pan = Some(PanSpec {
             axis,
             when: Box::new(when),
@@ -151,7 +185,13 @@ impl Element {
 
     /// Called while a finger that was held on the element for half a second drags it, from the moment
     /// that it was, and nothing scrolls. A mouse does not have to wait.
-    pub fn on_held_pan(mut self, handler: impl FnMut(Pan) + 'static) -> Self {
+    pub fn on_held_pan<R: Ignorable>(
+        mut self,
+        mut handler: impl FnMut(Pan) -> R + 'static,
+    ) -> Self {
+        let handler = move |pan| {
+            handler(pan);
+        };
         self.handlers.get_or_insert_default().held_pan = Some(Box::new(handler));
         self
     }
@@ -171,7 +211,10 @@ impl Element {
     }
 
     /// Called while two fingers move, scale or rotate the element.
-    pub fn on_pinch(mut self, handler: impl FnMut(Pinch) + 'static) -> Self {
+    pub fn on_pinch<R: Ignorable>(mut self, mut handler: impl FnMut(Pinch) -> R + 'static) -> Self {
+        let handler = move |pinch| {
+            handler(pinch);
+        };
         self.handlers.get_or_insert_default().pinch = Some(Box::new(handler));
         self
     }

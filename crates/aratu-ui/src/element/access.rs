@@ -1,5 +1,6 @@
 //! Accessibility properties.
 
+use aratu_reactive::Ignorable;
 use aratu_shell::Role;
 
 use super::Element;
@@ -73,21 +74,30 @@ impl Element {
 
     /// Called when an assistive technology increases (`true`) or decreases the value of the
     /// element.
-    pub fn on_accessibility_step(mut self, step: impl FnMut(bool) + 'static) -> Self {
+    pub fn on_accessibility_step<R: Ignorable>(
+        mut self,
+        mut step: impl FnMut(bool) -> R + 'static,
+    ) -> Self {
+        let step = move |is_up| {
+            step(is_up);
+        };
         self.handlers.get_or_insert_default().step = Some(Box::new(step));
         self
     }
 
     /// Adds an action that assistive technologies offer by its name, such as one that takes a swipe.
     /// What is inside of the element offers it, unless it has actions of its own.
-    pub fn accessibility_action<Kind>(
+    pub fn accessibility_action<Kind, R: Ignorable>(
         mut self,
         name: impl IntoText<Kind>,
-        action: impl FnMut() + 'static,
+        mut action: impl FnMut() -> R + 'static,
     ) -> Self {
+        let run = move || {
+            action();
+        };
         let action = NamedAction {
             name: name.into_text_reader(),
-            run: Box::new(action),
+            run: Box::new(run),
         };
         let handlers = self.handlers.get_or_insert_default();
         handlers.named_actions.push(action);

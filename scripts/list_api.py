@@ -63,7 +63,7 @@ FEATURES = [
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
 # What is public for the crates of the framework, or for other languages.
-UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams"}
+UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored"}
 UNSHOWN_METHODS = {
     "Signal": "id from_id readers",
     "Memo": "id from_id",
@@ -154,9 +154,11 @@ def simplified(signature):
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
     text = text.replace("impl IntoText<Kind>", "~text")
+    if "R: Ignorable" in text:
+        text = re.sub(r"(, )?R: Ignorable| -> R\b", "", text).replace("<>", "")
     text = re.sub(r"<(\w*Kind(, )?)+>", "", text)
     text = re.sub(r",? \)", ")", text.replace("( ", "("))
-    return text.replace(" + 'static", "").replace(": 'static", "").replace("-> Self", "").replace("(mut ", "(").strip()
+    return text.replace(" + 'static", "").replace(": 'static", "").replace("-> Self", "").replace("(mut ", "(").replace(", mut ", ", ").strip()
 
 
 def uses(lines):

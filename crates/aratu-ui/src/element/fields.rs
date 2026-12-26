@@ -3,7 +3,7 @@
 use std::num::NonZeroU32;
 
 use aratu_layout::{Align, Axis, Length, Side};
-use aratu_reactive::{Signal, untrack};
+use aratu_reactive::{Ignorable, Signal, untrack};
 use aratu_scene::Rgba;
 use aratu_shell::{Capitalize, Keyboard, ReturnKey};
 
@@ -170,14 +170,20 @@ impl Element {
 
     /// Called with the text of the field on Enter, or on Command+Enter in a `text_area`. Without it,
     /// Enter goes on to the next field, and ends the last one.
-    pub fn on_submit(self, handler: impl FnMut(&str) + 'static) -> Self {
+    pub fn on_submit<R: Ignorable>(self, mut handler: impl FnMut(&str) -> R + 'static) -> Self {
+        let handler = move |text: &str| {
+            handler(text);
+        };
         self.with_field("on_submit", |field| {
             field.on_submit = Some(Box::new(handler));
         })
     }
 
     /// Called with the text of the field when it loses the focus, also if it goes away.
-    pub fn on_blur(self, handler: impl FnMut(&str) + 'static) -> Self {
+    pub fn on_blur<R: Ignorable>(self, mut handler: impl FnMut(&str) -> R + 'static) -> Self {
+        let handler = move |text: &str| {
+            handler(text);
+        };
         self.with_field("on_blur", |field| field.on_blur = Some(Box::new(handler)))
     }
 

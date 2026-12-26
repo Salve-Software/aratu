@@ -178,7 +178,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.measure(size: Signal<[f32; 2]>)`: Tells a signal the size that the layout gives the element, in points.
 - `.on_touch(handler: impl FnMut(Touch))`: Called for each finger that goes down on the element, at once, and with each of its moves. The finger is the element's: it scrolls nothing. What is inside and takes gestures keeps its own.
 - `.on_touch_within(handler: impl FnMut(Touch) -> bool)`: Called for each finger in the element, as it goes down and moves, before it scrolls or taps. `true` takes the finger for the element, except one that stopped a list: it is the list's.
-- `.on_tap(mut handler: impl FnMut())`
+- `.on_tap(handler: impl FnMut())`
 - `.on_tap_at(handler: impl FnMut(TapPosition))`: Like `on_tap`, and tells where the tap was. One of a screen reader is at the center.
 - `.on_double_tap(handler: impl FnMut(TapPosition))`: Called on the second of two quick taps. `on_tap` is called for both.
 - `.on_press(handler: impl FnMut(bool))`: Called with `true` when a pointer goes down on the element, and with `false` when it lifts or leaves.

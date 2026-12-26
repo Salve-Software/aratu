@@ -1,5 +1,6 @@
 //! Text with several styles, and links inside it.
 
+use aratu_reactive::Ignorable;
 use aratu_scene::Rgba;
 use aratu_text::{FontFamily, Icon, Weight};
 
@@ -83,7 +84,10 @@ impl Span {
     }
 
     /// Makes the span a link.
-    pub fn on_tap(mut self, tap: impl FnMut() + 'static) -> Self {
+    pub fn on_tap<R: Ignorable>(mut self, mut tap: impl FnMut() -> R + 'static) -> Self {
+        let tap = move || {
+            tap();
+        };
         self.tap = Some(Box::new(tap));
         self
     }

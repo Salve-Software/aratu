@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_reactive::{Memo, context, memo, on_cleanup, untrack};
+use aratu_reactive::{Ignorable, Memo, context, memo, on_cleanup, untrack};
 use aratu_shell::BackPreview;
 
 use crate::IntoProp;
@@ -28,7 +28,10 @@ thread_local! {
 
 /// Calls `go` on back while this scope is mounted and visible and `open` is true. The last handler
 /// registered has priority.
-pub fn on_back<Kind>(open: impl IntoProp<bool, Kind>, go: impl Fn() + 'static) {
+pub fn on_back<Kind, R: Ignorable>(open: impl IntoProp<bool, Kind>, go: impl Fn() -> R + 'static) {
+    let go = move || {
+        go();
+    };
     add_handler(open.into_reader().into(), Rc::new(go), None);
 }
 

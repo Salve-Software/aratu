@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use aratu_reactive::{
-    Signal, context, effect, memo, on_cleanup, provide, signal, unowned, untrack,
+    Ignorable, Signal, context, effect, memo, on_cleanup, provide, signal, unowned, untrack,
 };
 use aratu_scene::{Rect, Rgba};
 use aratu_shell::{Appearance, Haptic, haptic};
@@ -57,7 +57,10 @@ struct Reorder {
 impl Element {
     /// Lets the rows of a list with `keys` be put in another order. One that is held goes with the
     /// finger, and `on_move` puts its item at another index, from one to another, when it passes a row.
-    pub fn reorderable(self, on_move: impl Fn(usize, usize) + 'static) -> Self {
+    pub fn reorderable<R: Ignorable>(self, on_move: impl Fn(usize, usize) -> R + 'static) -> Self {
+        let on_move = move |from, to| {
+            on_move(from, to);
+        };
         self.with_rows("reorderable", |rows| {
             let list = element_ref();
             let reorder = Rc::new(Reorder {

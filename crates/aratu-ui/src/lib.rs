@@ -48,8 +48,8 @@ use crate::screen::ScreenApp;
 pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
 pub use aratu_reactive::{
-    Memo, Scope, Signal, batch, context, effect, memo, on_cleanup, provide, scope, signal, unowned,
-    untrack,
+    Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, context, effect, memo, on_cleanup,
+    provide, scope, signal, unowned, untrack,
 };
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{

@@ -1,6 +1,6 @@
 //! Animations that whoever began them can hold, and hears the end of.
 
-use aratu_reactive::Signal;
+use aratu_reactive::{Ignorable, MayBeIgnored, Signal};
 
 use super::{Motion, RUNNING, Running, WhenOver, start};
 use crate::host::{baking, rest};
@@ -29,10 +29,14 @@ pub fn animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animat
     })
 }
 
+impl MayBeIgnored for Animation {}
+
 impl Animation {
     /// Calls `done` once, after the last value is in place. Set it right after `animate_by`.
-    pub fn on_end(self, done: impl FnOnce(End) + 'static) -> Self {
-        let done: WhenOver = Box::new(done);
+    pub fn on_end<R: Ignorable>(self, done: impl FnOnce(End) -> R + 'static) -> Self {
+        let done: WhenOver = Box::new(move |end| {
+            done(end);
+        });
         let too_late = RUNNING.with_borrow_mut(|all| {
             let Some(running) = all.iter_mut().find(|running| running.number == self.0) else {
                 return Some(done);

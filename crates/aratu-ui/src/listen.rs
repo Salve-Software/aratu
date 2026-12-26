@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
-use crate::spawn;
+use crate::{Ignorable, spawn};
 
 struct Queue<T> {
     values: Vec<T>,
@@ -45,7 +45,7 @@ impl<T> Sender<T> {
 
 /// Calls `handler` on the UI thread with every value sent from any thread, in order, until its scope
 /// ends.
-pub fn listen<T: 'static>(mut handler: impl FnMut(T) + 'static) -> Sender<T> {
+pub fn listen<T: 'static, R: Ignorable>(mut handler: impl FnMut(T) -> R + 'static) -> Sender<T> {
     let queue = Arc::new(Mutex::new(Queue {
         values: Vec::new(),
         waker: None,
@@ -56,7 +56,9 @@ pub fn listen<T: 'static>(mut handler: impl FnMut(T) + 'static) -> Sender<T> {
         queue.waker = Some(cx.waker().clone());
         let values = std::mem::take(&mut queue.values);
         drop(queue);
-        values.into_iter().for_each(&mut handler);
+        for value in values {
+            handler(value);
+        }
         Poll::Pending
     }));
     sender

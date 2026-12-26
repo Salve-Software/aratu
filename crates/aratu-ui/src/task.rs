@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake};
 use std::time::{Duration, Instant};
 
-use aratu_reactive::{Scope, batch, on_cleanup, owner, unowned};
+use aratu_reactive::{MayBeIgnored, Scope, batch, on_cleanup, owner, unowned};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
@@ -77,6 +77,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// A handle to a spawned future. Dropping it does not cancel the future.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Task(u64);
+
+impl MayBeIgnored for Task {}
 
 impl Task {
     /// Cancels the future. Returns `false` when it had already finished.

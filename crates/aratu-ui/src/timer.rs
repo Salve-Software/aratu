@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use aratu_reactive::on_cleanup;
+use aratu_reactive::{Ignorable, MayBeIgnored, on_cleanup};
 
 use crate::clock;
 use crate::host::rest;
@@ -24,6 +24,8 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Timer(u64);
 
+impl MayBeIgnored for Timer {}
+
 impl Timer {
     /// Cancels the call. Returns `false` when it had already run.
     pub fn cancel(self) -> bool {
@@ -40,7 +42,10 @@ impl Timer {
 }
 
 /// Calls `run` after a delay, unless its scope ends first.
-pub fn after(delay: Duration, run: impl FnOnce() + 'static) -> Timer {
+pub fn after<R: Ignorable>(delay: Duration, run: impl FnOnce() -> R + 'static) -> Timer {
+    let run = move || {
+        run();
+    };
     let timer = at(clock::now() + delay, run);
     on_cleanup(move || {
         timer.cancel();
