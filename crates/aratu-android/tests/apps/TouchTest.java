@@ -4,6 +4,7 @@ import android.app.UiAutomation;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.SystemClock;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -22,6 +23,8 @@ public final class TouchTest extends AppTest {
     private static final long NODES_TIMEOUT_MILLIS = 3_000;
     private static final long LONGEST_GLIDE_MILLIS = 2_500;
     private static final int DRAGGED = 100;
+    private static final String UNHELD_POINTERS =
+            "mUnbufferedInputSource=" + InputDevice.SOURCE_CLASS_POINTER;
 
     private boolean isDirect;
     private int taps;
@@ -37,6 +40,8 @@ public final class TouchTest extends AppTest {
             waitFor("the list", () -> findText("A longer page"));
         }
         check("the elements are there each time that the app opens", true);
+        check("touches come one by one, and not once a refresh",
+                shell("dumpsys activity " + app).contains(UNHELD_POINTERS));
         waitFor("the pages", this::lineOfLongPage);
         for (boolean isDirect : new boolean[] {false, true}) {
             this.isDirect = isDirect;

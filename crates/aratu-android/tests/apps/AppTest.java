@@ -7,11 +7,15 @@ import android.app.UiAutomation;
 import android.content.Intent;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
@@ -77,6 +81,15 @@ abstract class AppTest extends Instrumentation {
         event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         ui.injectInputEvent(event, true);
         event.recycle();
+    }
+
+    protected String shell(String command) {
+        try (InputStream said = new ParcelFileDescriptor.AutoCloseInputStream(
+                ui.executeShellCommand(command))) {
+            return new String(said.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException unread) {
+            throw new AssertionError(command, unread);
+        }
     }
 
     protected static String textOf(AccessibilityNodeInfo node) {

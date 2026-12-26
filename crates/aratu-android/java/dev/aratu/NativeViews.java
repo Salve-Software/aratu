@@ -52,6 +52,12 @@ final class NativeViews {
         accessibility.addAccessibilityStateChangeListener(listener);
         container = new FrameLayout(activity) {
             @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                holdTouchesUntilRefresh(false);
+            }
+
+            @Override
             protected void onDetachedFromWindow() {
                 accessibility.removeAccessibilityStateChangeListener(listener);
                 super.onDetachedFromWindow();
