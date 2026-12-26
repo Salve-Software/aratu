@@ -418,7 +418,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `enum Message { Text(String), Binary(Vec<u8>) }`: A message of a WebSocket.
 - `Message::json(value: &impl Serialize) -> Result<Self>`: Creates a text message with a value as JSON.
 - `.parse<T: DeserializeOwned>() -> Result<T>`: Reads the message as JSON.
-- `enum Error { InvalidUrl(String), Unreachable, TimedOut, Untrusted, Json(String), Other(String), Unsupported }`: Why no response arrived. An HTTP error status is a response, not an error.
+- `enum Error { InvalidUrl(String), Unreachable, TimedOut, Untrusted, Status(u16), Json(String), Other(String), Unsupported }`: Why no response arrived. An HTTP error status is a response, and an error where `Response::ok` is asked for.
 - `enum Method { Get, Head, Post, Put, Patch, Delete, Options }`
 - `.name() -> &'static str`
 - `struct Request { method: Method, url: String, headers: Vec<(String, String)>, body: Vec<u8>, timeout: Duration }`: An HTTP request. Cookies are neither stored nor sent unless set as a header.
@@ -432,6 +432,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.timeout(timeout: Duration)`: Fails the request when no data arrives for this long.
 - `struct Response { status: u16, url: String, headers: Headers, body: Vec<u8> }`: An HTTP response, after redirects, with the body decompressed.
 - `.is_ok() -> bool`: Returns whether the status is in the 200 range.
+- `.ok() -> Result<Self>`: Returns the response if its status is in the 200 range, and `Error::Status` if it is not, as in `fetch(address).await?.ok()?.json()`.
 - `.header(name: &str) -> Option<&str>`: Returns the value of a header; the name is case-insensitive.
 - `.text() -> Result<String, FromUtf8Error>`: Decodes the body as UTF-8.
 - `.json<T: DeserializeOwned>() -> Result<T>`: Reads the body as JSON.

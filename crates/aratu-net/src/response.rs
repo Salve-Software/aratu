@@ -29,6 +29,16 @@ impl Response {
         (200..300).contains(&self.status)
     }
 
+    /// Returns the response if its status is in the 200 range, and `Error::Status` if it is not, as in
+    /// `fetch(address).await?.ok()?.json()`.
+    pub fn ok(self) -> Result<Self> {
+        if self.is_ok() {
+            Ok(self)
+        } else {
+            Err(Error::Status(self.status))
+        }
+    }
+
     /// Returns the value of a header; the name is case-insensitive.
     pub fn header(&self, name: &str) -> Option<&str> {
         find_header(&self.headers, name)
@@ -62,6 +72,18 @@ mod tests {
         assert_eq!(response.header("etag"), None);
         assert_eq!(response.text().as_deref(), Ok("tide"));
         assert!(!Response::default().is_ok());
+    }
+
+    #[test]
+    fn a_response_with_an_error_status_is_an_error_where_it_is_asked() {
+        let with = |status| Response {
+            status,
+            ..Response::default()
+        };
+        assert_eq!(with(204).ok(), Ok(with(204)));
+        let error = with(404).ok().expect_err("nothing is there");
+        assert_eq!(error, Error::Status(404));
+        assert_eq!(error.to_string(), "the server answered with error 404");
     }
 
     #[test]

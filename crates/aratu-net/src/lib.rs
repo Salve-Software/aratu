@@ -11,7 +11,8 @@ pub use receive::{Callback, Receive, collect, save};
 pub use request::{Method, Request};
 pub use response::{Headers, Response};
 
-/// Why no response arrived. An HTTP error status is a response, not an error.
+/// Why no response arrived. An HTTP error status is a response, and an error where `Response::ok` is
+/// asked for.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     #[error("invalid URL: {0:?}")]
@@ -22,6 +23,8 @@ pub enum Error {
     TimedOut,
     #[error("the connection is not secure")]
     Untrusted,
+    #[error("the server answered with error {0}")]
+    Status(u16),
     #[error("not the expected JSON: {0}")]
     Json(String),
     #[error("the request failed: {0}")]
