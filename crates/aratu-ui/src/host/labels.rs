@@ -10,6 +10,7 @@ use super::Host;
 use super::bindings::{Binding, ColorOf};
 use super::culling::{CulledItem, Instance};
 use super::environment::{current_display_scale, current_text_scale};
+use super::nodes::ROOT;
 use super::places::Places;
 use super::with;
 use crate::element::props::Prop;
@@ -380,16 +381,17 @@ impl Host {
         }
     }
 
-    pub(super) fn lay_out(&mut self, width: f32, height: f32) {
+    pub(super) fn lay_out(&mut self) {
         let mut texts = TextMeasurer {
             label_of: &self.labels.of_node,
             labels: &mut self.labels.all,
             text: self.labels.system.as_mut(),
         };
-        let (tree, scale) = (&mut self.nodes.tree, self.view.2);
-        tree.compute(0, [width, height], scale, &mut texts);
-        if let Some(root) = self.overlays.root_node() {
-            tree.compute(root, [width, height], scale, &mut texts);
+        for root in [Some(ROOT), self.overlays.root_node()]
+            .into_iter()
+            .flatten()
+        {
+            self.nodes.lay_out(root, self.view, &mut texts);
         }
     }
 

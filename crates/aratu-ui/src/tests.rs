@@ -49,6 +49,7 @@ mod panes;
 mod press;
 mod pull;
 mod random;
+mod rearranged;
 mod reload;
 mod reorder;
 mod rich;

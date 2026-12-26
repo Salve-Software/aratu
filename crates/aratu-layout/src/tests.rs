@@ -4,6 +4,7 @@ mod arranged;
 mod both_ways;
 mod laid_once;
 mod plans;
+mod seen;
 mod taffy;
 
 use std::rc::Rc;
@@ -66,6 +67,7 @@ struct LiveTree {
     tree: Tree,
     words: Words,
     free: Vec<usize>,
+    touched: Vec<usize>,
 }
 
 impl LiveTree {
@@ -191,7 +193,9 @@ fn width_of_a_box_that_was_only_measured(rules: Option<&Rc<dyn Arrange>>) -> f32
         tree.arrange(node, rules.cloned());
     }
     tree.insert(content, sized(100.0), false);
-    let compute = |tree: &mut Tree| tree.compute(root, [300.0, 400.0], 1.0, &mut ());
+    let compute = |tree: &mut Tree| {
+        tree.compute(root, [300.0, 400.0], 1.0, &mut ());
+    };
     tree.append(root, around);
     tree.append(around, inside);
     compute(&mut tree);

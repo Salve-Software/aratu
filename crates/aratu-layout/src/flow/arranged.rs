@@ -33,7 +33,7 @@ impl<'a> Flow<'a> {
             arranged: self.arranged,
             items: self.items,
             lines: self.lines,
-            to_check: self.to_check,
+            found: self.found,
             contents: self.contents,
         }
     }
@@ -67,11 +67,11 @@ impl<'a> Flow<'a> {
         });
         let answer = Answer { room, size };
         self.arranged.keep(place, answer);
+        self.nodes[node].answers.lost = true;
         if intent == Intent::LayOut {
             let laid_in = pixels(size, self.styles.grid.scale());
             self.note_inside(node, place, answer, laid_in);
         }
-        self.nodes[node].answers.lost = true;
         size
     }
 
@@ -121,14 +121,15 @@ impl<'a> Flow<'a> {
         Room::new(Extent::Exact(grid.points(width)), height)
     }
 
-    pub(super) fn place_arranged(&mut self, node: usize, at: [f32; 2], size: [f32; 2], room: Room) {
-        self.note_place(node, at, size, room);
-        self.place_inside_arranged(node, size.into(), room);
+    pub(super) fn place_arranged(&mut self, node: usize, place: [f32; 4], room: Room) {
+        let [.., width, height] = place;
+        self.note_place(node, place, room);
+        self.place_inside_arranged(node, Size::new(width, height), room);
     }
 
-    fn note_place(&mut self, node: usize, at: [f32; 2], size: [f32; 2], room: Room) {
+    fn note_place(&mut self, node: usize, place: [f32; 4], room: Room) {
         let it = &mut self.nodes[node];
-        it.place = [at[0], at[1], size[0], size[1]];
+        it.place = place;
         it.definite = room.has_given_height();
         it.fresh = false;
     }
@@ -177,8 +178,12 @@ impl<'a> Flow<'a> {
     fn note_inside(&mut self, node: usize, place: usize, answer: Answer, laid_in: [f32; 2]) {
         self.arranged.note_placed(place, answer);
         let it = &mut self.nodes[node];
-        it.laid_in = laid_in;
-        it.laid = Laid::Given;
+        let was_laid_out = it.is_laid_out();
+        (it.laid_in, it.laid) = (laid_in, Laid::Given);
+        let may_have_been_hidden = laid_in == [0.0; 2];
+        if was_laid_out || may_have_been_hidden {
+            self.note_rearranged(node);
+        }
     }
 
     // The children that rules do not get to know of.
@@ -287,12 +292,13 @@ impl<'a> Flow<'a> {
         let grid = self.styles.grid;
         let at = [x, y].map(|start| grid.round_half_up(start));
         let end = [x + width, y + height].map(|end| grid.round_half_up(end));
-        let size = [end[0] - at[0], end[1] - at[1]];
-        self.note_place(node, at, size, room);
+        let place = [at[0], at[1], end[0] - at[0], end[1] - at[1]];
+        self.note_place(node, place, room);
+        let [.., width, height] = place;
         if self.nodes[node].has_rules {
-            self.place_inside_arranged(node, size.into(), room);
+            self.place_inside_arranged(node, Size::new(width, height), room);
         } else if self.nodes[node].first != NONE {
-            self.place_node(node, at, size, room.has_given_height());
+            self.place_node(node, at, [width, height], room.has_given_height());
         }
     }
 }

@@ -123,10 +123,9 @@ impl Host {
     }
 
     pub(super) fn settle_layout(&mut self) {
-        let (width, height, _) = self.view;
         loop {
             self.pending.layout = false;
-            self.lay_out(width, height);
+            self.lay_out();
             self.measure_rows();
             if !self.pending.layout {
                 return;
@@ -145,6 +144,7 @@ impl Host {
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
         let mut placed = 0;
+        let looks_closer = std::mem::take(&mut self.nodes.has_rearranged) || everything;
         let mut pending = std::mem::take(&mut self.nodes.pending);
         for target in std::mem::take(&mut self.nodes.in_place) {
             let is_shown = self.is_alive(target) && self.is_walked(target.node);
@@ -170,7 +170,8 @@ impl Host {
             let is_new = self.nodes.reach[node] == Reach::Unplaced;
             let is_reached = is_new || around != Reach::Itself;
             let is_touched = |host: &Host| host.nodes.touched[node] != Touched::No;
-            if !(everything || is_reached || is_touched(self) || frame != before) {
+            let is_due = looks_closer && (everything || self.nodes.tree.take_rearranged(node));
+            if !(is_due || is_reached || is_touched(self) || frame != before) {
                 continue;
             }
             let first = pending.len();

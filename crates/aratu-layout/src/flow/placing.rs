@@ -136,7 +136,7 @@ impl Flow<'_> {
     pub(super) fn place_node(&mut self, node: usize, at: [f32; 2], size: [f32; 2], definite: bool) {
         if self.nodes[node].has_rules {
             let room = self.room_of(size, definite);
-            return self.place_arranged(node, at, size, room);
+            return self.place_arranged(node, [at[0], at[1], size[0], size[1]], room);
         }
         let it = &mut self.nodes[node];
         it.place = [at[0], at[1], size[0], size[1]];
@@ -175,12 +175,16 @@ impl Flow<'_> {
         let minds_height = found.minds_height
             || self.is_any_wide_by_height(placing.first_item)
             || self.is_height_told_on(node);
+        if minds_height {
+            self.note_height_minded(node);
+        }
+        let may_have_been_hidden = placing.size == [0.0; 2];
+        if may_have_been_hidden {
+            self.note_rearranged(node);
+        }
         let it = &mut self.nodes[node];
         it.laid_in = placing.size;
         it.laid = Laid::new(placing.is_given, minds_height);
-        if minds_height {
-            self.tell_those_around(node);
-        }
     }
 
     // A column whose height is given gives one to its children, and any of them may mind.
@@ -199,7 +203,11 @@ impl Flow<'_> {
         false
     }
 
-    fn tell_those_around(&mut self, node: usize) {
+    #[cold]
+    fn note_height_minded(&mut self, node: usize) {
+        if self.nodes[node].is_laid_out() {
+            self.note_rearranged(node);
+        }
         let mut above = self.nodes[node].parent;
         while above != NONE && self.styles.common(above as usize).direction == Axis::Vertical {
             let it = &mut self.nodes[above as usize];
@@ -208,7 +216,7 @@ impl Flow<'_> {
             };
             it.laid = laid;
             if !(it.fresh || laid.holds_if(it.definite)) {
-                self.to_check.push(above);
+                self.found.to_check.push(above);
             }
             above = self.nodes[above as usize].parent;
         }
@@ -401,15 +409,20 @@ impl Flow<'_> {
     }
 
     pub(super) fn collapse(&mut self, node: usize) {
-        let it = &mut self.nodes[node];
+        let it = &self.nodes[node];
         if it.has_nothing_to_forget() && !it.has_places_inside() {
             return;
         }
-        if it.has_rules {
+        let [.., width, height] = it.place;
+        let stays_as_large = [width, height] == [0.0; 2];
+        if stays_as_large {
+            self.note_rearranged(node);
+        }
+        if self.nodes[node].has_rules {
             self.arranged.forget(self.rules.place(node));
         }
-        it.forget_places();
-        let mut next = it.first;
+        self.nodes[node].forget_places();
+        let mut next = self.nodes[node].first;
         while next != NONE {
             self.collapse(next as usize);
             next = self.nodes[next as usize].next;

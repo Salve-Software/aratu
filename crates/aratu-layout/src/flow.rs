@@ -11,7 +11,7 @@ use crate::grid::PixelStyle;
 use crate::rules::Rules;
 use crate::style::{Axis, Style};
 use crate::styles::{Common, Styles};
-use crate::tree::{MeasureCache, NONE, Node};
+use crate::tree::{Found, Marks, MeasureCache, NONE, Node};
 use arranged::answers::Arranged;
 use lines::{Item, Line};
 
@@ -40,7 +40,7 @@ pub(crate) struct Flow<'a> {
     pub arranged: &'a mut Arranged,
     pub items: &'a mut Vec<Item>,
     pub lines: &'a mut Vec<Line>,
-    pub to_check: &'a mut Vec<u32>,
+    pub found: &'a mut Found,
     pub contents: &'a mut dyn Measure,
 }
 
@@ -89,16 +89,27 @@ impl<'a> Flow<'a> {
         self.place_node(root, at, [width, height.max(pads[1])], definite);
     }
 
+    fn note_rearranged(&mut self, node: usize) {
+        self.nodes[node].marks.add(Marks::REARRANGED);
+        self.found.has_rearranged = true;
+    }
+
+    fn forget_what_is_inside(&mut self, node: u32) {
+        self.nodes[node as usize].laid_in = Node::NO_SIZE;
+        self.note_rearranged(node as usize);
+    }
+
     pub(crate) fn relayout(&mut self, node: usize) {
         let it = &self.nodes[node];
         if it.fresh {
             return;
         }
-        let [x, y, width, height] = it.place;
+        let place = it.place;
         if it.has_rules {
             let room = self.placed_in(node);
-            return self.place_arranged(node, [x, y], [width, height], room);
+            return self.place_arranged(node, place, room);
         }
+        let [x, y, width, height] = place;
         self.place_node(node, [x, y], [width, height], it.definite);
     }
 

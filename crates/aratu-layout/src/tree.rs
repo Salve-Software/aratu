@@ -40,6 +40,29 @@ impl MeasureCache {
     }
 }
 
+// What is true of a node, a bit for each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Marks(u8);
+
+impl Marks {
+    pub(crate) const QUEUED: Self = Self(1);
+    pub(crate) const REARRANGED: Self = Self(1 << 1);
+
+    pub(crate) fn has(self, mark: Self) -> bool {
+        self.0 & mark.0 != 0
+    }
+
+    pub(crate) fn add(&mut self, mark: Self) {
+        self.0 |= mark.0;
+    }
+
+    pub(crate) fn take(&mut self, mark: Self) -> bool {
+        let had = self.has(mark);
+        self.0 &= !mark.0;
+        had
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Node {
     pub parent: u32,
@@ -57,7 +80,7 @@ pub(crate) struct Node {
     pub definite: bool,
     pub fresh: bool,
     pub laid: Laid,
-    pub queued: bool,
+    pub marks: Marks,
 }
 
 impl Node {
@@ -77,7 +100,7 @@ impl Node {
         definite: false,
         fresh: true,
         laid: Laid::Never,
-        queued: false,
+        marks: Marks(0),
     };
 
     pub(crate) const NO_SIZE: [f32; 2] = [f32::NAN; 2];
@@ -85,6 +108,10 @@ impl Node {
     // One may be measured, for the box that it is in, and not placed.
     pub(crate) fn has_nothing_to_forget(&self) -> bool {
         self.fresh && self.answers.is_empty()
+    }
+
+    pub(crate) fn is_laid_out(&self) -> bool {
+        !self.laid_in[0].is_nan()
     }
 
     pub(crate) fn is_placed_with(&self, size: [f32; 2], definite: bool) -> bool {
@@ -104,6 +131,12 @@ impl Node {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Found {
+    pub to_check: Vec<u32>,
+    pub has_rearranged: bool,
+}
+
 /// A tree of nodes in columns, indexed by the caller's slots.
 #[derive(Default)]
 pub struct Tree {
@@ -116,7 +149,7 @@ pub struct Tree {
     changed: Vec<u32>,
     strays: Vec<u32>,
     climbing: BinaryHeap<(u32, u32)>,
-    to_check: Vec<u32>,
+    found: Found,
 }
 
 impl Tree {
@@ -168,7 +201,8 @@ impl Tree {
         self.nodes.shrink_to_fit();
         self.styles.truncate(len);
         self.changed.shrink_to_fit();
-        (self.items, self.lines, self.to_check) = (Vec::new(), Vec::new(), Vec::new());
+        (self.items, self.lines) = (Vec::new(), Vec::new());
+        self.found.to_check = Vec::new();
         self.rules.truncate(len);
         self.arranged.truncate(len);
         self.climbing = BinaryHeap::new();
@@ -361,8 +395,8 @@ impl Tree {
     /// Marks the content of a node as changed.
     pub fn mark_dirty(&mut self, node: usize) {
         let it = &mut self.nodes[node];
-        if !(it.queued || it.has_nothing_to_forget()) {
-            it.queued = true;
+        if !(it.marks.has(Marks::QUEUED) || it.has_nothing_to_forget()) {
+            it.marks.add(Marks::QUEUED);
             self.changed.push(node as u32);
         }
     }
@@ -385,15 +419,22 @@ impl Tree {
     }
 
     /// Lays out what changed since the last call, in a window of this size and with so many pixels to
-    /// a point.
+    /// a point. Returns whether something moved in a node that stays as it was, for `take_rearranged`.
     pub fn compute(
         &mut self,
         root: usize,
         window: [f32; 2],
         scale: f32,
         contents: &mut dyn Measure,
-    ) {
+    ) -> bool {
         self.compute_on(Grid::new(scale), root, window, contents);
+        std::mem::take(&mut self.found.has_rearranged)
+    }
+
+    /// Whether something may have moved in a node that neither changed nor got another size, since it was
+    /// asked last. If so, the one around it changed, got another size or says the same.
+    pub fn take_rearranged(&mut self, node: usize) -> bool {
+        self.nodes[node].marks.take(Marks::REARRANGED)
     }
 
     fn start_again(&mut self, grid: Grid) {
@@ -420,8 +461,8 @@ impl Tree {
         let mut changed = std::mem::take(&mut self.changed);
         let mut climbing = std::mem::take(&mut self.climbing);
         for node in changed.drain(..) {
-            let is_live = self.nodes.get(node as usize).is_some_and(|it| it.queued);
-            if is_live {
+            let is_live = |it: &Node| it.marks.has(Marks::QUEUED);
+            if self.nodes.get(node as usize).is_some_and(is_live) {
                 climbing.push((self.depth(node), node));
             }
         }
@@ -432,28 +473,28 @@ impl Tree {
             arranged: &mut self.arranged,
             items: &mut self.items,
             lines: &mut self.lines,
-            to_check: &mut self.to_check,
+            found: &mut self.found,
             contents,
         };
         while let Some((depth, node)) = climbing.pop() {
             let it = &mut flow.nodes[node as usize];
-            if !std::mem::take(&mut it.queued) {
+            if !it.marks.take(Marks::QUEUED) {
                 continue;
             }
             it.laid_in = Node::NO_SIZE;
             let parent = it.parent;
             if flow.is_same_size(node as usize) || parent == NONE {
-                flow.to_check.push(node);
+                flow.found.to_check.push(node);
                 continue;
             }
             let above = &mut flow.nodes[parent as usize];
-            if !(above.queued || above.has_nothing_to_forget()) {
-                above.queued = true;
+            if !(above.marks.has(Marks::QUEUED) || above.has_nothing_to_forget()) {
+                above.marks.add(Marks::QUEUED);
                 climbing.push((depth - 1, parent));
             }
         }
         flow.layout_root(root, window.map(|side| grid.pixels(side)));
-        while let Some(node) = flow.to_check.pop() {
+        while let Some(node) = flow.found.to_check.pop() {
             flow.relayout(node as usize);
         }
         (self.strays).retain(|stray| flow.is_still_a_stray(*stray, root));

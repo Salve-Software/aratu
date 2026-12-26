@@ -290,7 +290,7 @@ impl Flow<'_> {
                 };
                 self.place_inside(node, style, placing, found);
                 if !self.nodes[node].fresh {
-                    self.to_check.push(node as u32);
+                    self.found.to_check.push(node as u32);
                 }
             }
             self.items.truncate(from);

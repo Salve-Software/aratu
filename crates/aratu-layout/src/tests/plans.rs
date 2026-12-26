@@ -241,6 +241,7 @@ impl Grower {
         let mut at = self.random.below(count(plan) as u32) as usize;
         let it = nth_node(plan, &mut at).expect("a box that is there");
         let node = it.node;
+        live.touched.push(node);
         let among =
             |live: &mut LiveTree, others: &[Plan], at: usize, child: usize| match others.get(at) {
                 Some(next) => live.tree.insert_before(next.node, child),

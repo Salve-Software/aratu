@@ -1,7 +1,7 @@
 use super::lines::EPSILON;
 use super::{Flow, VERTICAL};
 use crate::style::{Align, Axis};
-use crate::tree::{NONE, Node};
+use crate::tree::NONE;
 
 impl Flow<'_> {
     pub(super) fn baseline_of(&mut self, node: usize, size: [f32; 2], definite: bool) -> f32 {
@@ -27,8 +27,8 @@ impl Flow<'_> {
     }
 
     fn invalidate_ancestors(&mut self, mut above: u32) {
-        while above != NONE && !self.nodes[above as usize].laid_in[0].is_nan() {
-            self.nodes[above as usize].laid_in = Node::NO_SIZE;
+        while above != NONE && self.nodes[above as usize].is_laid_out() {
+            self.forget_what_is_inside(above);
             above = self.nodes[above as usize].parent;
         }
     }

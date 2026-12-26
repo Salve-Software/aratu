@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use aratu_layout::{Arrange, Axis, Style, Tree};
+use aratu_layout::{Arrange, Axis, Measure, Style, Tree};
 use aratu_reactive::Signal;
 use aratu_scene::{FreeSlots, QuadStyle, Rect};
 use rustc_hash::FxHashMap;
@@ -73,6 +73,7 @@ pub(super) struct Nodes {
     pub(super) noted: Vec<bool>,
     pub(super) touched: Vec<Touched>,
     pub(super) in_place: Vec<NodeRef>,
+    pub(super) has_rearranged: bool,
     pub(super) reach: Vec<Reach>,
     pub(super) generations: Vec<u32>,
     pub(super) sources: Vec<Source>,
@@ -81,6 +82,17 @@ pub(super) struct Nodes {
     pub(super) freed_count: usize,
     pub(super) sparse_since: Option<Instant>,
     pub(super) measured: FxHashMap<usize, Vec<Signal<[f32; 2]>>>,
+}
+
+impl Nodes {
+    pub(super) fn lay_out(
+        &mut self,
+        root: usize,
+        (width, height, scale): (f32, f32, f32),
+        contents: &mut dyn Measure,
+    ) {
+        self.has_rearranged |= (self.tree).compute(root, [width, height], scale, contents);
+    }
 }
 
 impl Host {

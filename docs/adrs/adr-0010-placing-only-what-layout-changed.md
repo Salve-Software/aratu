@@ -1,8 +1,8 @@
 # ADR-0010: Placing Only What Layout Changed
 
 **Status:** Accepted, except for where lengths are rounded: ADR-0080
-**Date:** 2026-12-20, amended 2026-12-25
-**Version:** 1.3
+**Date:** 2026-12-20, amended 2026-12-26
+**Version:** 1.4
 
 ---
 
@@ -46,6 +46,12 @@ proportion to the number of tiles, which had nothing to do with the change.
   each child of what it goes through. Of 1,000 rows of 7 elements, one that first fades takes 2.2 µs
   where it took 11.3 (MacBook M4, `--release`, medians of 300), and no row more is visited when
   there are more of them.
+- **The layout tells of a box in which things moved while it stayed as it was** (version 1.4). Half
+  of a height is something only once that height is given, and a padding of 5% follows the width
+  around: neither changes the box. The layout marks each box that it laid out again inside though
+  nothing in it had changed, `Tree::compute` says whether there is any, and only then `place` asks
+  for the marks. Until then such a box had on the screen what it had before, until something else in
+  it changed.
 - **taffy's rounding is turned off** (`disable_rounding`). `place` rounds the edges of the
   accumulated box, only for the nodes it visits, to the physical pixel (`snap`): half a point is one
   pixel on a 2x screen.
@@ -87,7 +93,7 @@ on a text change) and `edges_land_on_device_pixels`.
 - **The skip rule depends on what the layout uses.** It holds for flexbox with dimensions in points
   and percentages of the parent. A new property whose result depends on something else (the window
   size, for example) has to mark the affected nodes, or they are left with the old box and no error
-  at all.
+  at all. In `aratu-layout` a random test walks each tree as `place` does, and finds what was left.
 - **Moving a node still visits all of its descendants**, because their frames are places in the
   page. Nothing is written in the scene if the node has layers of its own (ADR-0080).
 - **The position can now be half a point**, where before it was always whole. Whoever compares
