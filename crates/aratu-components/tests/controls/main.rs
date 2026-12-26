@@ -8,6 +8,7 @@ mod ink;
 mod menus;
 mod phone;
 mod rows;
+mod segments;
 mod sheets;
 mod sliders;
 mod wheels;

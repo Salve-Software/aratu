@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Appearance, Element, Haptic, Icon, Rgba, Role, Shadow, Signal, Spring, Weight, appearance,
-    column, effect, haptic, icon, row, signal, spring, text, untrack,
+    Appearance, Element, Haptic, Icon, Insets, Rgba, Role, Shadow, Signal, Spring, Weight,
+    appearance, column, effect, haptic, icon, row, signal, spring, text, untrack,
 };
 
 use crate::text::body;
@@ -125,9 +125,10 @@ pub fn segmented<L: Into<String>>(
 ) -> Element {
     let labels: Rc<[String]> = labels.into_iter().map(Into::into).collect();
     let share = 1.0 / labels.len().max(1) as f32;
-    let position = signal(selected.get_untracked() as f32);
+    let last = labels.len().saturating_sub(1);
+    let position = signal(selected.get_untracked().min(last) as f32);
     effect(move || {
-        spring(position, selected.get() as f32, SLIDE_MOTION);
+        spring(position, selected.get().min(last) as f32, SLIDE_MOTION);
     });
     let thumb = row()
         .absolute()
@@ -149,7 +150,8 @@ pub fn segmented<L: Into<String>>(
             .font_size(14.0)
             .weight(Weight::SEMIBOLD)
             .color(theme::text)
-            .max_lines(1);
+            .max_lines(1)
+            .min_width(0.0);
         row()
             .absolute()
             .top(0.0)
@@ -158,6 +160,7 @@ pub fn segmented<L: Into<String>>(
             .width_fraction(share)
             .slide([index as f32, 0.0])
             .center()
+            .padding_edges(Insets::horizontal(2.0))
             .on_tap(move || {
                 if selected.get_untracked() != index {
                     haptic(Haptic::Selection);
@@ -169,7 +172,8 @@ pub fn segmented<L: Into<String>>(
             .accessibility_selected(move || selected.get() == index)
             .child(name)
     });
-    let inside = row().flex(1.0).child(thumb).children(segments);
+    let thumb = (!labels.is_empty()).then_some(thumb);
+    let inside = row().flex(1.0).children(thumb).children(segments);
     row()
         .height(40.0)
         .shrink(0.0)
