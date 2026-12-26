@@ -73,6 +73,10 @@ let config = Config {
 ```
 
 Sizes are in points. An element takes its content's size, or a share of the free space with `flex`.
+If there is too little room, a size in points is kept and the rest gives way: a text wraps, and a
+list is as short as the room that is left, and scrolls. The root of the app and the screens of a
+`stack` take all of the room by themselves.
+
 `gap` keeps children apart from each other, `padding` from the edges, and `margin` a single element
 from what is around it. With `length`, all of them can be a part of the room around, as in
 `.length(Side::PaddingLeft, Length::Fraction(0.05))`. `safe_area` is what the notch, the bars and
