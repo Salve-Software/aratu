@@ -817,7 +817,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
-- `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is kept on the disk, for settings and other small values. The same key gives the same signal everywhere. A value that cannot be read as `T` anymore starts as `initial`.
+- `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is kept on the disk. The same key gives the same signal everywhere. What is not read as `T` starts as `initial`: a field that is new in `T` needs a `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
 
 ## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`

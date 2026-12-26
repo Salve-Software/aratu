@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use aratu_ui::{
     AppState, Signal, after, app_state, background, code_version, effect, launch_number, signal,
-    spawn, unowned,
+    spawn, unowned, untrack,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -48,8 +48,8 @@ thread_local! {
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
 }
 
-/// A signal whose value is kept on the disk, for settings and other small values. The same key gives
-/// the same signal everywhere. A value that cannot be read as `T` anymore starts as `initial`.
+/// A signal whose value is kept on the disk. The same key gives the same signal everywhere. What is
+/// not read as `T` starts as `initial`: a field that is new in `T` needs a `#[serde(default)]`.
 pub fn persisted<T>(key: &str, initial: T) -> Signal<T>
 where
     T: Serialize + DeserializeOwned + 'static,
@@ -57,8 +57,7 @@ where
     if let Some(signal) = with_store(|store| store.signal(key)) {
         return signal;
     }
-    let stored = with_store(|store| store.value(key));
-    let value = stored.and_then(|json| serde_json::from_value(json).ok());
+    let value = with_store(|store| store.value(key)).and_then(|json| read(key, json));
     unowned(|| {
         let signal = signal(value.unwrap_or(initial));
         let is_first = with_store(|store| store.add(key, signal));
@@ -68,6 +67,19 @@ where
         watch((key.to_owned(), code_version()), signal);
         signal
     })
+}
+
+fn read<T: DeserializeOwned>(key: &str, json: Value) -> Option<T> {
+    let error = match T::deserialize(&json) {
+        Ok(value) => return Some(value),
+        Err(error) => error,
+    };
+    eprintln!(
+        "what is kept for {key:?} cannot be read, and starts again: {error}. A field that is new \
+         needs `#[serde(default)]`. The old value is kept for \"{key}.unread\"."
+    );
+    with_store(|store| store.values.insert(format!("{key}.unread"), json));
+    None
 }
 
 fn with_store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
@@ -84,9 +96,18 @@ fn watch<T: 'static>(key: Key, signal: Signal<T>) {
         signal.with(|_| ());
         let is_change = !std::mem::take(&mut is_mounting);
         if is_change && with_store(|store| store.mark_changed(&key)) {
-            unowned(|| after(WRITE_DELAY, write_in_background));
+            write_soon();
         }
     });
+}
+
+// A hidden app can end before the delay has passed.
+fn write_soon() {
+    if untrack(app_state) == AppState::Hidden {
+        write_now();
+    } else {
+        unowned(|| after(WRITE_DELAY, write_in_background));
+    }
 }
 
 fn write_in_background() {
@@ -241,6 +262,24 @@ mod tests {
     }
 
     #[test]
+    fn what_an_app_changes_as_it_is_hidden_is_kept() {
+        let run = || {
+            aratu_ui::run(Config::default(), || {
+                let visits = persisted("visits", 0);
+                effect(move || {
+                    if app_state() == AppState::Hidden {
+                        visits.update(|visits| *visits += 1);
+                    }
+                });
+                text(move || format!("Left {} times", visits.get()))
+            })
+        };
+        let mut app = Headless::launch(run);
+        app.relaunch(run);
+        assert!(app.find("Left 1 times").is_some());
+    }
+
+    #[test]
     fn values_are_there_when_the_app_starts_again() {
         let path = std::env::temp_dir().join(format!("persisted-{}.json", std::process::id()));
         let mut app = app_with_file(&path);
@@ -384,6 +423,7 @@ mod tests {
         let _app = app_with_file(Path::new(""));
         with_store(|store| store.values.insert("size".into(), "Huge".into()));
         persisted("size", Size::Small).with(|size| assert_eq!(*size, Size::Small));
+        assert_eq!(persisted("size.unread", String::new()).get(), "Huge");
         with_store(|store| store.values.insert("other".into(), "Large".into()));
         persisted("other", Size::Small).with(|size| assert_eq!(*size, Size::Large));
     }
