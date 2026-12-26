@@ -1,8 +1,8 @@
 # ADR-0054: A layout engine in columns
 
 **Status:** Accepted
-**Date:** 2026-12-22
-**Version:** 1.3
+**Date:** 2026-12-22, amended 2026-12-26
+**Version:** 1.4
 
 ---
 
@@ -45,6 +45,11 @@ row stretches, or that grow or shrink in a column: the height of their content i
 
 A box can be asked about sizes that it does not get, by a window that changes. Those that were on
 the screen are looked at once more at the end of the layout, and get their children back in place.
+
+A baseline is asked of what is placed, for the size that the box may get, and the boxes around are
+laid out again only if that moved anything (version 1.4). They were each time before, so rows by
+their baselines, each the first thing in another, took twice the work for every row around them: ten
+of them made 2,047 items and not 21.
 
 Whether a height is given or is that of the content changes what a part of it is. A box knows if
 anything in it asks for one, so all the others have places that hold for both.

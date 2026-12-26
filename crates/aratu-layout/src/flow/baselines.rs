@@ -49,9 +49,12 @@ impl Flow<'_> {
 
     fn first_child_baseline(&mut self, node: usize, size: [f32; 2], definite: bool) -> f32 {
         let style = self.style(node);
+        let is_as_it_was = self.nodes[node].is_placed_with(size, definite);
         let [x, y, ..] = self.nodes[node].place;
         self.place_node(node, [x, y], size, definite);
-        self.invalidate_ancestors(self.nodes[node].parent);
+        if !is_as_it_was {
+            self.invalidate_ancestors(self.nodes[node].parent);
+        }
         let pads = style.padding_size();
         let inside = [size[0] - pads[0], size[1] - pads[1]];
         let (mut first, mut line_end) = (NONE, f32::NEG_INFINITY);

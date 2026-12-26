@@ -87,6 +87,12 @@ impl Node {
         self.fresh && self.answers.is_empty()
     }
 
+    pub(crate) fn is_placed_with(&self, size: [f32; 2], definite: bool) -> bool {
+        let [.., width, height] = self.place;
+        let is_laid_out = self.laid_in == size && self.laid.holds_if(definite);
+        self.definite == definite && [width, height] == size && (self.first == NONE || is_laid_out)
+    }
+
     pub(crate) fn has_places_inside(&self) -> bool {
         self.laid != Laid::Never
     }

@@ -2,7 +2,7 @@
 
 use super::{LiveTree, Words};
 use crate::flow::lines::ITEMS;
-use crate::{Align, Axis, Length, Side, Style};
+use crate::{Align, Axis, Length, Scrolls, Side, Style};
 
 fn sized(direction: Axis, sides: &[(Side, f32)]) -> Style {
     let mut style = Style::new(direction);
@@ -112,4 +112,29 @@ fn a_box_as_wide_as_it_is_tall_shrinks_by_the_height_that_it_is_stretched_to() {
     ]);
     compute(&mut live);
     assert_eq!(live.tree.rect(1)[2], 97.0 + 66.0);
+}
+
+#[test]
+fn rows_by_their_baselines_in_one_another_make_each_item_a_few_times() {
+    let text = sized(Axis::Vertical, &[]);
+    for scrolls in [Scrolls::Nowhere, Scrolls::BothWays] {
+        let mut row = sized(Axis::Horizontal, &[]);
+        (row.align, row.scrolls) = (Align::Baseline, scrolls);
+        let mut parts: Vec<(Option<usize>, Style, &[f32])> = vec![(None, row, &[])];
+        let mut inner = 0;
+        for _ in 0..12 {
+            parts.extend([(Some(inner), row, &[][..]), (Some(inner), text, &[10.0])]);
+            inner = parts.len() - 2;
+        }
+        parts.push((Some(inner), text, &[20.0]));
+        let mut live = tree_of(&parts);
+        for words in [vec![20.0], vec![30.0]] {
+            let last = parts.len() - 1;
+            live.words.of[last] = words;
+            live.tree.mark_dirty(last);
+            ITEMS.set(0);
+            compute(&mut live);
+            assert!(ITEMS.get() <= 3 * parts.len(), "{}", ITEMS.get());
+        }
+    }
 }
