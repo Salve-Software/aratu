@@ -35,6 +35,28 @@ fn the_root_is_as_large_as_the_window() {
 }
 
 #[test]
+fn what_is_longer_than_a_screen_scrolls_in_it() {
+    let page = |_| {
+        let bar = column().height(50.0).shrink(0.0).child(text("Bar"));
+        let rows = (0..100).map(|_| text("Row").height(50.0).shrink(0.0));
+        let rows = scroll().flex(1.0).children(rows);
+        column().child(bar).child(rows)
+    };
+    let roots: [fn(fn(usize) -> Element) -> Element; 3] = [
+        |page| stack(Stack::new(0), page),
+        |page| tabs(signal(0), 1, page),
+        |page| page(0),
+    ];
+    for root in roots {
+        let app = &mut open(|| root(page));
+        assert_eq!(count(app), 15);
+        app.drag([200.0, 700.0], [200.0, 675.0], 0.5);
+        app.settle();
+        assert_eq!(count(app), 16);
+    }
+}
+
+#[test]
 fn a_screen_is_as_large_as_its_stack_or_its_tabs() {
     let screen = |number: usize| if number == 0 { rows() } else { middle() };
     let screens = Stack::new(0);

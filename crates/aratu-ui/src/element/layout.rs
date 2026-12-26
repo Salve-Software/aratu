@@ -125,10 +125,8 @@ impl Element {
         let has_height = style.length(Side::Height) != Length::Auto || style.ratio > 0.0;
         if has_height || style.grow > 0.0 || style.absolute {
             self
-        } else if self.scroll.is_some() {
-            self.flex(1.0)
         } else {
-            self.grow(1.0)
+            self.flex(1.0)
         }
     }
 
