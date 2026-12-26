@@ -112,6 +112,9 @@ fn find_keys(
 
 pub(super) fn refresh_keys() {
     let mut without_key = with(|host| std::mem::take(&mut host.lists.without_key));
+    if without_key.is_empty() {
+        return;
+    }
     for (pane, node, index) in without_key.drain(..) {
         if let Some(keys) = read(|host| host.keys_of(pane)) {
             let key = untrack(|| keys(index));

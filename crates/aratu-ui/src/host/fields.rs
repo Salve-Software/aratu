@@ -61,6 +61,12 @@ impl Default for Fields {
     }
 }
 
+impl Fields {
+    pub(super) fn has_ties(&self) -> bool {
+        !self.ties.is_empty()
+    }
+}
+
 impl Index<usize> for Fields {
     type Output = Field;
 

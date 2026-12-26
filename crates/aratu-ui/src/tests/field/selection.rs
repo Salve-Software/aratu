@@ -267,7 +267,7 @@ fn an_app_that_writes_back_what_it_read_leaves_the_keyboard_alone() {
 }
 
 #[test]
-fn an_app_that_insists_on_a_place_that_is_not_there_is_answered_once_a_frame() {
+fn an_app_that_insists_on_a_place_that_is_not_there_is_left_alone() {
     let mut form = form("one");
     let selection = form.selection;
     let runs = Rc::new(Cell::new(0));
@@ -281,7 +281,7 @@ fn an_app_that_insists_on_a_place_that_is_not_there_is_answered_once_a_frame() {
     let revision = wishes().fields_revision;
     runs.set(0);
     form.app.settle();
-    assert!(runs.get() < 10, "{} runs", runs.get());
+    assert!(runs.get() < 20, "{} runs", runs.get());
     assert_eq!(wishes().fields_revision, revision, "nothing to draw");
     assert_eq!(caret(), 3);
 }

@@ -33,6 +33,38 @@ pub(super) struct Exits {
     pub(super) still: bool,
 }
 
+pub(super) struct Animations {
+    pub(super) shifted: Vec<SpringStart>,
+    pub(super) coming: Vec<TransitionState>,
+    pub(super) leaving: Vec<(TransitionState, usize)>,
+    pub(super) sprung: Vec<SpringingContent>,
+}
+
+impl Animations {
+    pub(super) fn forget_what_is_gone(&mut self) {
+        self.shifted.retain(|(aside, ..)| aside.is_alive());
+        self.coming.retain(|passage| passage.away.is_alive());
+        (self.leaving).retain(|(passage, _)| passage.away.is_alive());
+    }
+}
+
+impl Exits {
+    pub(super) fn take_animations(&mut self) -> Animations {
+        Animations {
+            shifted: std::mem::take(&mut self.moved),
+            coming: std::mem::take(&mut self.entering),
+            leaving: std::mem::take(&mut self.leaving),
+            sprung: std::mem::take(&mut self.sprung),
+        }
+    }
+
+    pub(super) fn are_pending(&self) -> bool {
+        let passes = !self.entering.is_empty() || !self.leaving.is_empty();
+        let lags = self.sprung.iter().any(SpringingContent::lags);
+        passes || lags || !self.moved.is_empty()
+    }
+}
+
 impl Host {
     pub(super) fn remove_or_exit(
         &mut self,

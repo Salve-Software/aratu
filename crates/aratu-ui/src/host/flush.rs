@@ -8,7 +8,7 @@ use super::culling::CulledItem;
 use super::dynamic::run_deferred;
 use super::end_lag::laggards;
 use super::environment::set_display_scale;
-use super::exits::{animate_in, animate_out};
+use super::exits::{Animations, animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
 use super::nodes::{ROOT, Reach, Touched};
 use super::row_anchor::take_anchors;
@@ -22,6 +22,7 @@ use crate::clock;
 
 const MAX_LINE_THICKNESS: f32 = 8.0;
 const SETTLE_FRAMES: u8 = 2;
+const MOST_PASSES: usize = 8;
 
 #[derive(Default)]
 pub(super) struct PendingWork {
@@ -263,11 +264,6 @@ pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
     Rect { x, y, w, h }
 }
 
-fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
-    take_anchors();
-    with(|host| host.flush(scene, width, height, scale))
-}
-
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     set_display_scale(scale);
     with(|host| host.look.begin_frame());
@@ -276,6 +272,21 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         unbake();
         with(|host| host.motions.skip_frames = SETTLE_FRAMES);
     }
+    let mut placed = 0;
+    for _ in 0..MOST_PASSES {
+        placed += settle(scene, width, height, scale);
+        if !changes_late(scene) {
+            break;
+        }
+    }
+    with(|host| {
+        host.fade_indicators(scene, clock::now());
+        host.look.end_frame();
+    });
+    placed
+}
+
+fn settle(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     let mut placed = 0;
     loop {
         while read(|host| host.pending.regions || host.edits.are_pending()) {
@@ -289,43 +300,55 @@ pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> u
         placed += flush_host(scene, width, height, scale);
         refresh_kinds();
         if !recycle(scene) {
-            break;
+            return placed;
         }
     }
+}
+
+fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+    take_anchors();
+    with(|host| host.flush(scene, width, height, scale))
+}
+
+// What the new places start or tell, which may move them again.
+fn changes_late(scene: &mut Scene) -> bool {
     refresh_keys();
-    let (mut shifted, mut coming, mut leaving) = with(|host| {
+    start_animations() || start_flights(scene) || retry_tracks() || publish_signals()
+}
+
+// Returns whether something is not where it was placed.
+fn start_animations() -> bool {
+    let (is_lifted, animations) = with(|host| {
         host.animate_rows();
-        let exits = &mut host.exits;
-        let shifted = std::mem::take(&mut exits.moved);
-        let coming = std::mem::take(&mut exits.entering);
-        (shifted, coming, std::mem::take(&mut exits.leaving))
+        let animates = host.exits.are_pending();
+        let animations = animates.then(|| host.exits.take_animations());
+        host.exits.sprung.clear();
+        (host.pending.lifted, animations)
     });
-    shifted.retain(|(aside, ..)| aside.is_alive());
-    coming.retain(|passage| passage.away.is_alive());
-    leaving.retain(|(passage, _)| passage.away.is_alive());
-    shifted.extend(laggards());
+    let Some(mut animations) = animations else {
+        return is_lifted;
+    };
+    animations.forget_what_is_gone();
+    let Animations {
+        mut shifted,
+        coming,
+        leaving,
+        sprung,
+    } = animations;
+    shifted.extend(laggards(sprung));
     let animates = !(shifted.is_empty() && coming.is_empty() && leaving.is_empty());
     if animates {
         spring_to_rest(&shifted);
         animate_in(coming);
         animate_out(leaving);
     }
-    if animates || read(|host| host.pending.lifted) {
-        placed += flush_host(scene, width, height, scale);
-    }
-    if start_flights(scene) {
-        placed += flush_host(scene, width, height, scale);
-    }
-    if with(|host| std::mem::take(&mut host.motions.may_retry)) {
+    animates || is_lifted
+}
+
+fn retry_tracks() -> bool {
+    let retries = with(|host| std::mem::take(&mut host.motions.may_retry));
+    if retries {
         unbake();
-        placed += flush_host(scene, width, height, scale);
     }
-    if publish_signals() {
-        placed += flush_host(scene, width, height, scale);
-    }
-    with(|host| {
-        host.fade_indicators(scene, clock::now());
-        host.look.end_frame();
-    });
-    placed
+    retries
 }

@@ -119,11 +119,12 @@ impl Host {
 }
 
 pub(super) fn publish_signals() -> bool {
-    let (moved, pulled, sizes, mut told) = with(|host| {
+    let (moved, pulled, sizes, mut told, has_ties) = with(|host| {
         let mut told = host.changed_focus_signals();
         told.extend(host.edges_near());
-        let sizes = host.changed_sizes();
-        (host.changed_positions(), host.changed_pulls(), sizes, told)
+        let (moved, sizes) = (host.changed_positions(), host.changed_sizes());
+        let has_ties = host.fields.has_ties();
+        (moved, host.changed_pulls(), sizes, told, has_ties)
     });
     match moved.as_slice() {
         [] => {}
@@ -145,7 +146,7 @@ pub(super) fn publish_signals() -> bool {
         signal.set(*is);
     }
     let is_silent = moved.is_empty() && pulled.is_empty() && sizes.is_empty() && told.is_empty();
-    tell_selections() || !is_silent
+    (has_ties && tell_selections()) || !is_silent
 }
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {

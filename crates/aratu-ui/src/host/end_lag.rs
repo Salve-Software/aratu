@@ -20,6 +20,12 @@ pub(super) struct SpringingContent {
     nearer: f32,
 }
 
+impl SpringingContent {
+    pub(super) fn lags(&self) -> bool {
+        self.nearer > 0.0
+    }
+}
+
 impl Pane {
     pub(super) fn overscroll(&self) -> f64 {
         self.way.overscroll() + self.lag.as_ref().map_or(0.0, |lag| f64::from(lag.by))
@@ -77,14 +83,12 @@ impl Host {
     }
 }
 
-pub(super) fn laggards() -> Vec<SpringStart> {
-    let sprung = with(|host| std::mem::take(&mut host.exits.sprung));
-    let lags = sprung.into_iter().filter(|sprung| sprung.nearer > 0.0);
+pub(super) fn laggards(sprung: Vec<SpringingContent>) -> impl Iterator<Item = SpringStart> {
+    let lags = sprung.into_iter().filter(SpringingContent::lags);
     lags.map(|sprung| {
         let signal = lag_of(sprung.pane, sprung.model);
         (signal, sprung.nearer, sprung.model)
     })
-    .collect()
 }
 
 fn lag_of(pane: usize, model: Spring) -> Signal<f32> {
