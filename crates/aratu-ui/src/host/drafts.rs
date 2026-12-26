@@ -554,9 +554,12 @@ impl Host {
             look.border
                 .map(|read| Binding::Color(node, ColorOf::Border, read)),
         );
-        let rare = element.rare_layout.take();
-        for update in rare.into_iter().flat_map(|rare| rare.updates) {
-            drafts.bind(node, Some(Binding::Layout(node, update)));
+        if let Some(rare) = element.rare_layout.take() {
+            for update in rare.updates {
+                drafts.bind(node, Some(Binding::Layout(node, update)));
+            }
+            let hidden = rare.hidden.filter(|_| !element.layout.hidden);
+            drafts.bind(node, hidden.map(|read| Binding::Hidden(node, read)));
         }
         let text = element.text.take();
         let spans = text.and_then(|text| self.shape_label(node, text));

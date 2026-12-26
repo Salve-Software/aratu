@@ -20,7 +20,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `struct Element`: The description of an element and its children, consumed when it is mounted.
 - `column() -> Element`
 - `row() -> Element`
-- `text(content: ~text) -> Element`
+- `text(content: ~text) -> Element`: A line or a paragraph. It takes no room while it is `None`.
 - `rich(spans: ~Vec<Span>) -> Element`: A text made of spans.
 - `span(words: impl Into<String>) -> Span`: A `Span` with this text.
 - `struct Span`: A part of a `rich` text. Without properties of its own, it has the style of the text.
@@ -55,7 +55,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.grow(factor: ~f32)`
 - `.shrink(factor: ~f32)`: Sets the share of the element when its line is too full. Without it a size in points is kept, and the rest gives way: a text wraps, and what scrolls gets shorter.
 - `.flex(share: ~f32)`: Takes a share of the free space of the parent, whatever the size of the content.
-- `.hidden(hidden: ~bool)`: Removes the element from the layout and the screen while true.
+- `.hidden(hidden: ~bool)`: Removes the element from the layout and the screen while true. Said more than once, it is hidden while any of them is.
 - `.wrap()`
 - `.padding(pixels: ~f32)`
 - `.padding_edges(insets: ~Insets)`: Sets a padding for each side.

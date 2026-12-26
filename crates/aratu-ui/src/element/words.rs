@@ -10,9 +10,17 @@ use std::sync::Arc;
     label = "a text is a `String`, a `&str`, a `char`, a number, or an `Option` of one",
     note = "`format!` makes one of a value that has `Display` or `Debug`: `format!(\"{{value}}\")`"
 )]
-pub trait Words {
+pub trait Words: Sized {
+    #[doc(hidden)]
+    const MAY_BE_NONE: bool = false;
+
     #[doc(hidden)]
     fn into_words(self) -> String;
+
+    #[doc(hidden)]
+    fn into_words_if_any(self) -> Option<String> {
+        Some(self.into_words())
+    }
 }
 
 impl Words for String {
@@ -22,8 +30,14 @@ impl Words for String {
 }
 
 impl<T: Words> Words for Option<T> {
+    const MAY_BE_NONE: bool = true;
+
     fn into_words(self) -> String {
         self.map(T::into_words).unwrap_or_default()
+    }
+
+    fn into_words_if_any(self) -> Option<String> {
+        self.and_then(T::into_words_if_any)
     }
 }
 

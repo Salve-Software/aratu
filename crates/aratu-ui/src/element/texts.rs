@@ -6,7 +6,7 @@ use aratu_layout::Axis;
 use aratu_scene::Rgba;
 use aratu_text::{Align as TextAlign, FontFamily, Icon, LineBreaks, TextStyle, Weight};
 
-use super::props::{IntoProp, IntoText, Prop};
+use super::props::{IntoProp, IntoText, Prop, PropBox};
 use super::{Element, flex};
 use crate::rich::Span;
 
@@ -71,9 +71,15 @@ impl TextSpec {
     }
 }
 
+/// A line or a paragraph. It takes no room while it is `None`.
 #[track_caller]
 pub fn text<Kind>(content: impl IntoText<Kind>) -> Element {
-    text_element(TextContent::Text(content.into_text().0), 16.0)
+    let (words, is_none) = content.into_text_if_any();
+    let mut element = text_element(TextContent::Text(words.0), 16.0);
+    if let Some(PropBox(is_none)) = is_none {
+        element.hide_when(is_none);
+    }
+    element
 }
 
 /// An icon in one `color`. Its side is the `font_size`, 24 by default.

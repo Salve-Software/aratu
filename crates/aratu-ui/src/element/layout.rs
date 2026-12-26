@@ -13,6 +13,7 @@ pub(crate) type LayoutUpdate = Box<dyn Fn(&mut Style)>;
 #[derive(Default)]
 pub(crate) struct RareLayout {
     pub(crate) updates: Vec<LayoutUpdate>,
+    pub(crate) hidden: Option<Box<dyn Fn() -> bool>>,
     pub(crate) rules: Option<Rc<dyn Arrange>>,
 }
 
@@ -166,9 +167,26 @@ impl Element {
         })
     }
 
-    /// Removes the element from the layout and the screen while true.
-    pub fn hidden<Kind>(self, hidden: impl IntoProp<bool, Kind>) -> Self {
-        self.layout_prop(hidden, |style, hidden| style.hidden = hidden)
+    /// Removes the element from the layout and the screen while true. Said more than once, it is
+    /// hidden while any of them is.
+    pub fn hidden<Kind>(mut self, hidden: impl IntoProp<bool, Kind>) -> Self {
+        self.hide_when(hidden.into_prop().0);
+        self
+    }
+
+    pub(super) fn hide_when(&mut self, hidden: Prop<bool>) {
+        let hidden = match hidden {
+            Prop::Fixed(hidden) => {
+                self.layout.hidden |= hidden;
+                return;
+            }
+            Prop::Reactive(hidden) => hidden,
+        };
+        let rare = self.rare_layout.get_or_insert_default();
+        rare.hidden = Some(match rare.hidden.take() {
+            Some(before) => Box::new(move || before() || hidden()),
+            None => hidden,
+        });
     }
 
     pub fn wrap(mut self) -> Self {

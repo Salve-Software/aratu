@@ -1,6 +1,6 @@
 //! The effects that update nodes when the signals of their properties change.
 
-use aratu_layout::Axis;
+use aratu_layout::{Axis, Style};
 use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
@@ -26,6 +26,7 @@ const PAINTS: u8 = 1;
 pub(super) enum Binding {
     Rows(usize, RowSources),
     Layout(usize, LayoutUpdate),
+    Hidden(usize, Box<dyn Fn() -> bool>),
     Color(usize, ColorOf, Box<dyn Fn() -> Rgba>),
     Text(usize, Box<dyn Fn() -> String>),
     Icon(usize, Box<dyn Fn() -> Icon>),
@@ -127,6 +128,7 @@ impl Binding {
     pub(super) fn node(&self) -> Option<usize> {
         match self {
             Self::Layout(node, _)
+            | Self::Hidden(node, _)
             | Self::Color(node, ..)
             | Self::Text(node, _)
             | Self::Icon(node, _)
@@ -148,7 +150,7 @@ impl Binding {
     pub(super) fn decides_size(&self) -> bool {
         matches!(
             self,
-            Self::Layout(..) | Self::Text(..) | Self::Icon(..) | Self::Spans(..)
+            Self::Layout(..) | Self::Hidden(..) | Self::Text(..) | Self::Icon(..) | Self::Spans(..)
         )
     }
 
@@ -265,6 +267,11 @@ fn bind_one(binding: Binding) -> Effect {
                 let mut style = read(|host| host.nodes.tree.style(node));
                 restyle(&mut style);
                 with(|host| host.set_layout_style(node, style));
+            }),
+            Binding::Hidden(node, read_hidden) => effect(move || {
+                let hidden = read_hidden();
+                let style = read(|host| host.nodes.tree.style(node));
+                with(|host| host.set_layout_style(node, Style { hidden, ..style }));
             }),
             Binding::Color(node, of, read) => paint(move || {
                 let color = read();

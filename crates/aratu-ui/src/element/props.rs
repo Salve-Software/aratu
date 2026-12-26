@@ -1,6 +1,6 @@
 //! Property values: fixed, signals, or closures that read signals.
 
-use aratu_reactive::{Memo, Signal};
+use aratu_reactive::{Memo, Signal, memo};
 
 use super::words::Words;
 
@@ -113,33 +113,70 @@ pub trait IntoText<Kind>: Sized {
     #[doc(hidden)]
     fn into_text(self) -> PropBox<String>;
 
+    // Whether it is `None` comes with it, if it can be.
+    #[doc(hidden)]
+    fn into_text_if_any(self) -> (PropBox<String>, Option<PropBox<bool>>);
+
     /// Returns a closure that reads the text, for a component that takes any of them.
     fn into_text_reader(self) -> Box<dyn Fn() -> String> {
         self.into_text().0.reader()
     }
 }
 
+fn text_if_any<T: Words>(
+    read: impl Fn() -> T + 'static,
+) -> (PropBox<String>, Option<PropBox<bool>>) {
+    if !T::MAY_BE_NONE {
+        return (read_words(read), None);
+    }
+    let words = memo(move || read().into_words_if_any());
+    let is_none = Prop::Reactive(Box::new(move || words.with(Option::is_none)));
+    (read_words(move || words.get()), Some(PropBox(is_none)))
+}
+
+fn read_words<T: Words>(read: impl Fn() -> T + 'static) -> PropBox<String> {
+    PropBox(Prop::Reactive(Box::new(move || read().into_words())))
+}
+
 impl<T: Words> IntoText<Fixed> for T {
     fn into_text(self) -> PropBox<String> {
         PropBox(Prop::Fixed(self.into_words()))
+    }
+
+    fn into_text_if_any(self) -> (PropBox<String>, Option<PropBox<bool>>) {
+        let words = self.into_words_if_any();
+        let is_none = T::MAY_BE_NONE.then_some(PropBox(Prop::Fixed(words.is_none())));
+        (PropBox(Prop::Fixed(words.unwrap_or_default())), is_none)
     }
 }
 
 impl<T: Words, F: Fn() -> T + 'static> IntoText<Reactive> for F {
     fn into_text(self) -> PropBox<String> {
-        PropBox(Prop::Reactive(Box::new(move || self().into_words())))
+        read_words(self)
+    }
+
+    fn into_text_if_any(self) -> (PropBox<String>, Option<PropBox<bool>>) {
+        text_if_any(self)
     }
 }
 
 impl<T: Words + Clone + 'static> IntoText<FromSignal> for Signal<T> {
     fn into_text(self) -> PropBox<String> {
-        PropBox(Prop::Reactive(Box::new(move || self.get().into_words())))
+        read_words(move || self.get())
+    }
+
+    fn into_text_if_any(self) -> (PropBox<String>, Option<PropBox<bool>>) {
+        text_if_any(move || self.get())
     }
 }
 
 impl<T: Words + Clone + 'static> IntoText<FromSignal> for Memo<T> {
     fn into_text(self) -> PropBox<String> {
-        PropBox(Prop::Reactive(Box::new(move || self.get().into_words())))
+        read_words(move || self.get())
+    }
+
+    fn into_text_if_any(self) -> (PropBox<String>, Option<PropBox<bool>>) {
+        text_if_any(move || self.get())
     }
 }
 
