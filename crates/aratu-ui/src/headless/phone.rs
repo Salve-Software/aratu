@@ -23,6 +23,7 @@ const ABOVE_KEYS: f32 = 51.0;
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Phone {
     pub(super) bars: Insets,
+    pub(super) covered: Insets,
     pub(super) has_marks: bool,
     pub(super) keyboard: f32,
 }
@@ -66,7 +67,8 @@ impl Headless {
     }
 
     pub(super) fn keyboard_height(&self) -> f32 {
-        if keyboard::is_wanted() {
+        let has_keyboard = self.phone.keyboard > 0.0;
+        if has_keyboard && keyboard::is_wanted() {
             self.phone.keyboard
         } else {
             0.0
@@ -79,7 +81,8 @@ impl Headless {
             bottom: bottom.max(self.keyboard_height()),
             ..self.phone.bars
         };
-        if environment::set_safe_area(covered) {
+        let is_told = std::mem::replace(&mut self.phone.covered, covered) == covered;
+        if !is_told && environment::set_safe_area(covered) {
             self.lay_out();
         }
     }

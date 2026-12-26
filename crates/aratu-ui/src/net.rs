@@ -107,6 +107,9 @@ pub(crate) fn forget_unanswered() {
 }
 
 pub(crate) fn answer_all() {
+    if !has_unanswered() {
+        return;
+    }
     let sent = UNANSWERED.take().into_iter();
     for sent in sent.filter(|sent| !sent.is_cancelled.load(Ordering::Relaxed)) {
         answer(sent.request, sent.receiver);
