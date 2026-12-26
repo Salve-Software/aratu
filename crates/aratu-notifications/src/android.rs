@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use aratu_android::{
-    AndroidApp, PermissionState, permission_state, request_permissions, run_on_main_thread,
+    PermissionState, permission_state, request_permissions, run_on_main_thread, sdk_version,
     with_activity,
 };
 use aratu_system::Permission;
@@ -21,7 +21,7 @@ static PERMISSIONS: [&str; 1] = ["android.permission.POST_NOTIFICATIONS"];
 pub(crate) fn prepare() {}
 
 pub(crate) fn permission() -> Permission {
-    if AndroidApp::sdk_version() < FIRST_WITH_PERMISSION {
+    if sdk_version() < FIRST_WITH_PERMISSION {
         return if are_enabled() {
             Permission::Granted
         } else {
@@ -54,7 +54,7 @@ fn are_enabled() -> bool {
 }
 
 pub(crate) fn request_permission(sender: ReplySender<()>) {
-    if AndroidApp::sdk_version() < FIRST_WITH_PERMISSION {
+    if sdk_version() < FIRST_WITH_PERMISSION {
         return sender.send(());
     }
     request_permissions(&PERMISSIONS, || sender.send(()));

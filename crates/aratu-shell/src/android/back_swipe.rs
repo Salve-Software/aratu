@@ -1,6 +1,6 @@
 //! The touches of the system's back gesture.
 
-use aratu_android::{Touch, TouchAction};
+use aratu_android::{BackEvent, Touch, TouchAction};
 
 use super::Runner;
 use super::keyboard::MovingKeyboard;
@@ -10,7 +10,7 @@ use crate::{App, BackEdge, BackPreview, Input};
 const EDGE_LEFT: i32 = 0;
 const EDGE_RIGHT: i32 = 1;
 
-pub(super) fn back_edge(of_event: i32) -> Option<BackEdge> {
+fn back_edge(of_event: i32) -> Option<BackEdge> {
     match of_event {
         EDGE_LEFT => Some(BackEdge::Left),
         EDGE_RIGHT => Some(BackEdge::Right),
@@ -19,7 +19,42 @@ pub(super) fn back_edge(of_event: i32) -> Option<BackEdge> {
 }
 
 impl<A: App> Runner<A> {
-    pub(super) fn start_back_swipe(&mut self, target: BackTarget) {
+    pub(super) fn handle_back_event(&mut self, event: BackEvent) -> Option<Input> {
+        match event {
+            BackEvent::Started { edge, y } => {
+                self.start_back_swipe(BackTarget::Screen);
+                if let Some(swipe) = &mut self.back_swipe {
+                    swipe.began_at(y);
+                }
+                Some(Input::BackPreview(BackPreview::Began(back_edge(edge))))
+            }
+            BackEvent::Progressed { progress, y } => {
+                if let Some(swipe) = &mut self.back_swipe {
+                    swipe.told(progress, y);
+                }
+                self.show_back_progress();
+                None
+            }
+            BackEvent::Cancelled => {
+                self.back_swipe = None;
+                Some(Input::BackPreview(BackPreview::Cancelled))
+            }
+            BackEvent::Invoked => {
+                self.back_swipe = None;
+                Some(Input::Back)
+            }
+            BackEvent::KeyboardStarted => {
+                self.start_back_swipe(BackTarget::Keyboard);
+                None
+            }
+            BackEvent::KeyboardEnded => {
+                self.back_swipe = None;
+                None
+            }
+        }
+    }
+
+    fn start_back_swipe(&mut self, target: BackTarget) {
         let width = self.window.as_ref().map_or(0, |window| window.size()[0]);
         self.back_swipe = Some(BackSwipe::new(target, width as f32, self.finger));
         if self.touched_view.is_none() && self.finger.is_some() {
@@ -27,7 +62,7 @@ impl<A: App> Runner<A> {
         }
     }
 
-    pub(super) fn show_back_progress(&mut self) {
+    fn show_back_progress(&mut self) {
         let Some(swipe) = &self.back_swipe else {
             return;
         };

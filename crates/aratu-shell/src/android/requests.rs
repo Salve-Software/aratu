@@ -1,7 +1,5 @@
 //! Carries out what the app requested from the shell.
 
-use std::sync::Arc;
-
 use aratu_android::EditorState;
 
 use super::Runner;
@@ -76,8 +74,7 @@ impl<A: App> Runner<A> {
         let aids: Vec<EditorOverlay> = aids.unwrap_or_default();
         let shows_keyboard = self.session.take_shows_keyboard();
         let scale = self.scale();
-        self.can_go_back = back.unwrap_or(self.can_go_back);
-        let Some(bridge) = &self.bridge else { return };
+        let bridge = &self.bridge;
         if let Some(inside) = back {
             bridge.set_can_go_back(inside);
         }
@@ -103,7 +100,7 @@ impl<A: App> Runner<A> {
                 EditorOverlay::Menu(None) => bridge.hide_menu(),
                 EditorOverlay::Loupe(Some([x, y, width, height])) => {
                     let middle = [x + width / 2.0, y + height / 2.0].map(|side| side * scale);
-                    let bridge = Arc::clone(bridge);
+                    let bridge = bridge.clone();
                     self.painter.read_window(move || bridge.show_loupe(middle));
                 }
                 EditorOverlay::Loupe(None) => {

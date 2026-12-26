@@ -82,7 +82,7 @@ final class EditorConnection extends BaseInputConnection {
 
     @Override
     public boolean performEditorAction(int action) {
-        Native.textSubmitted();
+        editor.app.textSubmitted();
         return true;
     }
 
@@ -99,7 +99,7 @@ final class EditorConnection extends BaseInputConnection {
                 if (isDown && editor.isMultiline()) {
                     commitText("\n", 1);
                 } else if (isDown) {
-                    Native.textSubmitted();
+                    editor.app.textSubmitted();
                 }
                 return true;
             default:

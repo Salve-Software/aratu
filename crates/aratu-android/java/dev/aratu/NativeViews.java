@@ -35,6 +35,7 @@ final class NativeViews {
     private static final long REMOVAL_DELAY_MILLIS = 200;
 
     final Activity activity;
+    final Native app;
     final FrameLayout container;
     final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private final Map<Integer, NativeViewHost> hosts = new ConcurrentHashMap<>();
@@ -46,26 +47,47 @@ final class NativeViews {
     private NativeViewHost touched;
     private boolean isEditing;
 
-    NativeViews(Activity activity) {
+    NativeViews(Activity activity, Native app) {
         this.activity = activity;
+        this.app = app;
         accessibility = activity.getSystemService(AccessibilityManager.class);
         accessibility.addAccessibilityStateChangeListener(listener);
-        container = new FrameLayout(activity) {
-            @Override
-            protected void onAttachedToWindow() {
-                super.onAttachedToWindow();
-                holdTouchesUntilRefresh(false);
-            }
-
-            @Override
-            protected void onDetachedFromWindow() {
-                accessibility.removeAccessibilityStateChangeListener(listener);
-                super.onDetachedFromWindow();
-            }
-        };
+        container = new Container(activity);
         ViewGroup content = activity.findViewById(android.R.id.content);
         content.addView(container, 0, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private final class Container extends FrameLayout {
+        Container(Activity activity) {
+            super(activity);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            holdTouchesUntilRefresh(false);
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            accessibility.removeAccessibilityStateChangeListener(listener);
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            super.onWindowFocusChanged(hasFocus);
+            if (hasFocus) {
+                returnFocusToTouchedView();
+            }
+        }
+
+        @Override
+        protected void onConfigurationChanged(Configuration now) {
+            super.onConfigurationChanged(now);
+            app.configurationChanged(now.densityDpi, now.isNightModeActive(), now.fontScale);
+        }
     }
 
     void add(int number, long serial, View view, int colorUnder) {
@@ -210,7 +232,7 @@ final class NativeViews {
         }
     }
 
-    void returnFocusToTouchedView() {
+    private void returnFocusToTouchedView() {
         if (touched != null && touched.surfaceView.isFocused()) {
             touched.surfaceView.takeFocus();
         }

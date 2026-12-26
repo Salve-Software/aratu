@@ -12,7 +12,7 @@ use crate::cache::{files_in, remake};
 use crate::command::run;
 use crate::project::Project;
 
-const ENTRY: &[u8] = b"android_main";
+const ENTRY: &[u8] = b"Java_dev_aratu_Native_run";
 
 pub(super) struct Contents {
     pub(super) libraries: Vec<PathBuf>,

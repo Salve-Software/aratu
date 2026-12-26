@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper};
+use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, after_commit};
 
 use super::canvas::Canvas;
 use super::frame_rate::FrameRate;
@@ -35,11 +35,12 @@ impl RenderThread {
         let (ready, looper) = channel();
         let drawing = Arc::clone(&shared);
         let paint = move || {
+            let _leaving = Leaving(Arc::clone(&drawing));
             let looper = ThreadLooper::prepare();
             let _ = ready.send(looper.as_foreign().clone());
             let mut canvas = Canvas::new(Arc::clone(&drawing), looper.as_foreign().clone());
             canvas.prepare_before_the_window(display);
-            let Some(clock) = Choreographer::new() else {
+            let Some(clock) = Choreographer::new(|| ()) else {
                 return;
             };
             let hand = PaintLoop {
@@ -64,6 +65,15 @@ impl RenderThread {
             looper,
             thread,
         })
+    }
+}
+
+struct Leaving(Arc<Shared>);
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        lock(&self.0.state).is_gone = true;
+        self.0.done.notify_all();
     }
 }
 
@@ -231,13 +241,17 @@ impl PaintLoop {
         self.is_playing = self.canvas.is_playing();
         self.rest_work_in = Some(Duration::ZERO);
         self.drew_this_refresh = true;
-        {
+        let on_shown = {
             let mut orders = lock(&self.shared.state);
             orders.finished = asked;
             orders.draws_with_gpu = self.canvas.draws_in_window();
             orders.failure = shown.err().or(orders.failure.take());
-        }
+            orders.on_shown.take_if(|(number, _)| *number <= asked)
+        };
         self.shared.done.notify_all();
+        if let Some((_, then)) = on_shown {
+            after_commit(then);
+        }
         if let Some(began) = began
             && self.canvas.wait_for_gpu().is_ok()
         {
@@ -262,9 +276,6 @@ impl PaintLoop {
         if matches!(with, KeyboardSync::None) && !moves {
             self.queued = queued + 1;
             self.shared.show()?;
-            if lock(&self.shared.state).on_first_frame.is_some() {
-                self.mark_sent(1);
-            }
             return if apart { self.wait_for_gpu() } else { Ok(()) };
         }
         let most = lock(&self.shared.screen).max_queued();
@@ -331,8 +342,7 @@ impl PaintLoop {
     fn wait_while(&self, patience: Duration, waits: impl Fn(&FrameState) -> bool) -> bool {
         let orders = lock(&self.shared.state);
         let held = |orders: &mut FrameState| {
-            let calm = matches!(orders.window, WindowState::Attached) && !orders.quit;
-            calm && !orders.is_urgent && waits(orders)
+            matches!(orders.window, WindowState::Attached) && !orders.quit && waits(orders)
         };
         let waited = self.shared.done.wait_timeout_while(orders, patience, held);
         !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()

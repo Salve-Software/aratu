@@ -4,10 +4,15 @@ import java.util.function.Consumer;
 
 /** The links that open the app. Native code takes the first one, and is told of the others. */
 final class Links {
+    private final Native app;
     private String first;
     private boolean isFirstTaken;
     private String interceptedPrefix;
     private Consumer<String> interceptor;
+
+    Links(Native app) {
+        this.app = app;
+    }
 
     void intercept(String scheme, Consumer<String> onLink) {
         interceptedPrefix = scheme + ":";
@@ -27,7 +32,7 @@ final class Links {
 
     private synchronized void deliver(String link) {
         if (isFirstTaken) {
-            Native.linkOpened(link);
+            app.linkOpened(link);
         } else {
             first = link;
         }

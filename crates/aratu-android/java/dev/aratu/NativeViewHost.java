@@ -141,7 +141,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
                     views.activity, views.activity.getDisplay(), surfaceView.getHostToken());
             viewHost.setView(root, Math.max(width, 1), Math.max(height, 1));
             root.getViewTreeObserver().registerFrameCommitCallback(
-                    () -> Native.nativeViewDrawn(serial));
+                    () -> views.app.nativeViewDrawn(serial));
         }
         surfaceView.setChildSurfacePackage(viewHost.getSurfacePackage());
         restoreGeometry();
@@ -217,7 +217,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
 
     void returnTouch(int action, int finger, long timeMillis, float screenX, float screenY) {
         views.container.getLocationOnScreen(windowOnScreen);
-        Native.touchReturned(action, finger, timeMillis, screenX - windowOnScreen[0],
+        views.app.touchReturned(action, finger, timeMillis, screenX - windowOnScreen[0],
                 screenY - windowOnScreen[1]);
     }
 

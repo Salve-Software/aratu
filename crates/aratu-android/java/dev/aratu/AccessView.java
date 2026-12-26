@@ -36,9 +36,10 @@ final class AccessView extends View {
     private static final int DEFAULT_FOCUS_COLOR = 0xbf39b500;
     private static final int DEFAULT_FOCUS_WIDTH_DP = 4;
 
+    private final Native app;
     private final Editor editor;
     private final AccessibilityManager accessibility;
-    private final AccessibilityStateChangeListener listener = Native::accessibilityChanged;
+    private final AccessibilityStateChangeListener listener;
     private final AccessNodeProvider nodes;
     private AccessItem[] items = {};
     private int focusedId = NO_ID;
@@ -47,18 +48,22 @@ final class AccessView extends View {
     private int traversedId = NO_ID;
     private int traversalPosition;
 
-    AccessView(Context context, Editor editor) {
+    AccessView(Context context, Native app, Editor editor) {
         super(context);
+        this.app = app;
         this.editor = editor;
+        listener = app::accessibilityChanged;
         nodes = new AccessNodeProvider(this, editor);
         editor.setAccessNodes(nodes);
         accessibility = context.getSystemService(AccessibilityManager.class);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 
-    void connect() {
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
         accessibility.addAccessibilityStateChangeListener(listener);
-        Native.accessibilityChanged(accessibility.isEnabled());
+        app.accessibilityChanged(accessibility.isEnabled());
     }
 
     @Override
@@ -114,7 +119,7 @@ final class AccessView extends View {
         if (focusedId != NO_ID && item(focusedId) == null) {
             lostFocus = true;
             focusedId = NO_ID;
-            Native.focusRingChanged(NO_ID, 0, 0);
+            app.focusRingChanged(NO_ID, 0, 0);
         }
         sendContentChanged();
         for (AccessItem item : items) {
@@ -251,23 +256,23 @@ final class AccessView extends View {
                 clearAccessibilityFocus(item);
                 return true;
             case AccessibilityNodeInfo.ACTION_CLICK:
-                Native.accessibilityAction(item.id, ACTIVATE, "");
+                app.accessibilityAction(item.id, ACTIVATE, "");
                 sendLabel(item, AccessibilityEvent.TYPE_VIEW_CLICKED);
                 return true;
             case AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD:
             case android.R.id.accessibilityActionScrollUp:
             case android.R.id.accessibilityActionScrollLeft:
-                Native.accessibilityAction(
+                app.accessibilityAction(
                         item.id, item.isAdjustable() ? DECREMENT : SCROLL_BACKWARD, "");
                 return true;
             case AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:
             case android.R.id.accessibilityActionScrollDown:
             case android.R.id.accessibilityActionScrollRight:
-                Native.accessibilityAction(
+                app.accessibilityAction(
                         item.id, item.isAdjustable() ? INCREMENT : SCROLL_FORWARD, "");
                 return true;
             case android.R.id.accessibilityActionShowOnScreen:
-                Native.accessibilityAction(item.id, REVEAL, "");
+                app.accessibilityAction(item.id, REVEAL, "");
                 return true;
             case AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY:
                 return traverse(item, arguments, true);
@@ -282,7 +287,7 @@ final class AccessView extends View {
     private boolean performNamed(AccessItem item, int index) {
         boolean isThere = index >= 0 && index < item.actions.length;
         if (isThere) {
-            Native.accessibilityAction(item.id, FIRST_NAMED + index, "");
+            app.accessibilityAction(item.id, FIRST_NAMED + index, "");
         }
         return isThere;
     }
@@ -299,7 +304,7 @@ final class AccessView extends View {
     private void clearAccessibilityFocus(AccessItem item) {
         if (focusedId == item.id) {
             focusedId = NO_ID;
-            Native.focusRingChanged(item.id, 0, 0);
+            app.focusRingChanged(item.id, 0, 0);
         }
         sendLabel(item, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);
     }
@@ -308,7 +313,7 @@ final class AccessView extends View {
     private void showFocusRing(AccessItem item) {
         boolean hasSettings = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         float density = getResources().getDisplayMetrics().density;
-        Native.focusRingChanged(
+        app.focusRingChanged(
                 item.id,
                 hasSettings ? accessibility.getAccessibilityFocusColor() : DEFAULT_FOCUS_COLOR,
                 hasSettings
@@ -320,7 +325,7 @@ final class AccessView extends View {
         if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
             CharSequence text = arguments.getCharSequence(
                     AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE);
-            Native.accessibilityAction(item.id, SET_TEXT, text == null ? "" : text.toString());
+            app.accessibilityAction(item.id, SET_TEXT, text == null ? "" : text.toString());
             return true;
         } else if (!item.isFocused()) {
             return false;
@@ -339,7 +344,7 @@ final class AccessView extends View {
             case AccessibilityNodeInfo.ACTION_PASTE:
                 return editor.perform(android.R.id.paste);
             case android.R.id.accessibilityActionImeEnter:
-                Native.textSubmitted();
+                app.textSubmitted();
                 return true;
             default:
                 return false;

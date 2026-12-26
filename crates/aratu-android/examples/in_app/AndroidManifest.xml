@@ -10,11 +10,11 @@
         android:label="Aratu in-app tests"
         android:extractNativeLibs="false"
         android:usesCleartextTraffic="true">
+        <meta-data android:name="dev.aratu.library" android:value="in_app" />
         <activity
             android:name="dev.aratu.AratuActivity"
             android:exported="true"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
-            <meta-data android:name="android.app.lib_name" android:value="in_app" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

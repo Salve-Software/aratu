@@ -143,13 +143,13 @@ pub(super) struct FrameState {
     pub(super) draws_with_gpu: bool,
     pub(super) is_moving: bool,
     pub(super) is_touched: bool,
-    pub(super) is_urgent: bool,
     pub(super) window: WindowState,
     pub(super) size: (u32, u32),
     pub(super) view_events: Vec<(u32, ViewEvent)>,
     pub(super) quit: bool,
+    pub(super) is_gone: bool,
     pub(super) failure: Option<Error>,
-    pub(super) on_first_frame: Option<Box<dyn FnOnce() + Send>>,
+    pub(super) on_shown: Option<(u64, Box<dyn FnOnce() + Send>)>,
     pub(super) window_reader: WindowReader,
     timelines: Timelines,
 }
@@ -178,6 +178,19 @@ pub(super) struct Shared {
 }
 
 impl Shared {
+    pub(super) fn wait_while(
+        &self,
+        mut orders: MutexGuard<'_, FrameState>,
+        is_busy: impl Fn(&FrameState) -> bool,
+    ) {
+        while is_busy(&orders) && !orders.is_gone {
+            orders = self
+                .done
+                .wait(orders)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
     pub(super) fn heard(&self, refresh: &Refresh) {
         let numbered = refresh.deadlines.iter().flat_map(|known| known.timelines);
         let numbered = numbered.flatten().map(|known| Timeline {
@@ -249,11 +262,7 @@ pub(super) fn notify_collected(shared: Arc<Shared>, sent: u64, times: usize) {
         let mut orders = lock(&shared.state);
         orders.marks_collected = orders.marks_collected.max(sent);
         orders.collected_at = Some(Instant::now());
-        let first = orders.on_first_frame.take();
         drop(orders);
         shared.done.notify_all();
-        if let Some(first) = first {
-            first();
-        }
     });
 }

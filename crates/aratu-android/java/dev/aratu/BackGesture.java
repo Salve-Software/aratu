@@ -27,15 +27,15 @@ final class BackGesture {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE;
     }
 
-    static BackGesture forNavigation(Activity activity) {
+    static BackGesture forNavigation(Activity activity, Native app) {
         OnBackInvokedCallback callback =
-                hasProgress() ? new PreviewCallback() : Native::backInvoked;
+                hasProgress() ? new PreviewCallback(app) : app::backInvoked;
         return new BackGesture(activity, OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
     }
 
-    static BackGesture forKeyboard(Activity activity, InsetsController insets) {
+    static BackGesture forKeyboard(Activity activity, Native app, InsetsController insets) {
         OnBackInvokedCallback callback = hasProgress()
-                ? new KeyboardCallback(insets)
+                ? new KeyboardCallback(app, insets)
                 : () -> insets.setKeyboardVisible(false);
         return new BackGesture(activity, OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback);
     }
@@ -50,55 +50,63 @@ final class BackGesture {
     }
 
     private static final class KeyboardCallback implements OnBackAnimationCallback {
+        private final Native app;
         private final InsetsController insets;
 
-        KeyboardCallback(InsetsController insets) {
+        KeyboardCallback(Native app, InsetsController insets) {
+            this.app = app;
             this.insets = insets;
         }
 
         @Override
         public void onBackStarted(BackEvent event) {
             insets.holdKeyboard();
-            Native.keyboardBackStarted();
+            app.keyboardBackStarted();
         }
 
         @Override
         public void onBackProgressed(BackEvent event) {
-            Native.backProgressed(event.getProgress(), event.getTouchY());
+            app.backProgressed(event.getProgress(), event.getTouchY());
         }
 
         @Override
         public void onBackCancelled() {
-            Native.keyboardBackEnded();
+            app.keyboardBackEnded();
             insets.releaseKeyboard(true);
         }
 
         @Override
         public void onBackInvoked() {
-            Native.keyboardBackEnded();
+            app.keyboardBackEnded();
             insets.setKeyboardVisible(false);
         }
     }
 
     private static final class PreviewCallback implements OnBackAnimationCallback {
+        private final Native app;
+
+        PreviewCallback(Native app) {
+            this.app = app;
+        }
+
         @Override
         public void onBackStarted(BackEvent event) {
-            Native.backStarted(event.getSwipeEdge(), event.getTouchY());
+            app.backStarted(event.getSwipeEdge(), event.getTouchY());
         }
 
         @Override
         public void onBackProgressed(BackEvent event) {
-            Native.backProgressed(event.getProgress(), event.getTouchY());
+            app.backProgressed(event.getProgress(), event.getTouchY());
         }
 
         @Override
         public void onBackCancelled() {
-            Native.backCancelled();
+            app.backCancelled();
         }
 
         @Override
         public void onBackInvoked() {
-            Native.backInvoked();
+            app.backInvoked();
         }
     }
 }

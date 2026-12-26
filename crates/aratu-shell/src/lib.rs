@@ -52,8 +52,9 @@ use std::time::{Duration, Instant};
 use aratu_scene::{HitArea, Rgba, Scene};
 
 pub use appearance::{Appearance, chosen_appearance, set_appearance};
+#[doc(hidden)]
 #[cfg(target_os = "android")]
-pub use aratu_android::AndroidApp;
+pub use aratu_android::on_run;
 pub use aratu_fonts::FontFamily;
 pub use haptic::{Haptic, haptic};
 pub use input::{
@@ -64,29 +65,17 @@ pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use stats::{FrameSample, Report};
 
-/// Sets the activity to run in. An Android entry point calls it before `run`.
-#[cfg(target_os = "android")]
-pub fn set_activity(activity: AndroidApp) {
-    android::set_activity(activity);
-}
-
 /// Defines the entry point of an Android app from its `run` function. It is empty on other systems.
 #[macro_export]
 macro_rules! android_main {
     ($run:expr) => {
         #[cfg(target_os = "android")]
-        #[allow(
-            unsafe_code,
-            reason = "the activity finds the entry point by its exported name"
-        )]
-        #[unsafe(no_mangle)]
-        fn android_main(activity: $crate::AndroidApp) {
-            $crate::set_activity(activity);
+        $crate::on_run!(|| {
             let run = $run;
             if let Err(error) = run() {
                 eprintln!("{}: {error}", env!("CARGO_PKG_NAME"));
             }
-        }
+        });
     };
 }
 
@@ -593,7 +582,7 @@ pub enum Error {
     #[error("the Metal backend only exists on Apple platforms")]
     MetalUnavailable,
     #[cfg(target_os = "android")]
-    #[error("no activity to run in: call `set_activity` before `run`")]
+    #[error("no activity to run in: an `AratuDelegate` runs the app of its activity")]
     NoActivity,
     #[cfg(target_os = "android")]
     #[error("the thread that draws stopped")]

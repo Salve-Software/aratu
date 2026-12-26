@@ -13,10 +13,10 @@ java = "java"
 aratu-fonts.workspace = true
 aratu-net.workspace = true
 aratu-scene.workspace = true
-android-activity = { version = "0.6.2", features = ["native-activity"] }
 jni.workspace = true
 libc = "0.2"
 ndk = { version = "0.9.0", features = ["api-level-30", "nativewindow"] }
+ndk-context = "0.1.1"
 ndk-sys = { version = "0.6.0", features = ["bitmap"] }
 raw-window-handle.workspace = true
 sys-locale = "0.3.2"

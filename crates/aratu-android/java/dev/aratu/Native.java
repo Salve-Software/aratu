@@ -1,58 +1,102 @@
 package dev.aratu;
 
-/** The native methods, registered before native code calls {@link AratuDelegate#connect}. */
+import android.app.Activity;
+import android.view.Surface;
+
+/**
+ * The app of native code, and what its activity tells it. The library exports {@code open}, which
+ * registers the others, and {@code run}, which returns when the app has ended.
+ */
 final class Native {
-    private Native() {}
+    // Native code knows the app by it.
+    private final long number;
 
-    static native void touched(int action, int device, int source, long downTimeMillis, int[] ids,
-            long[] times, float[] values);
+    Native(Activity activity, AratuDelegate delegate, byte[] savedState) {
+        number = open(activity, delegate, savedState);
+    }
 
-    static native void wheelTurned(float x, float y, float across, float down, long time);
+    private static native long open(Activity activity, AratuDelegate delegate, byte[] savedState);
 
-    static native void keyPressed(
-            int code, int character, boolean hasShift, boolean hasAlt, boolean hasControl);
+    native void run();
 
-    static native void insetsChanged(int[] insets, int bottomBar);
+    // Native code calls this in each callback of the looper. It finds the classes of the app only
+    // from a method of the app.
+    static void turn() {
+        takeTurn();
+    }
 
-    static native void keyboardMoving(int[] insets, long[] times, float[] curve);
-
-    static native void presentKeyboardFrame(long vsync);
-
-    static native void textEdited(
-            String text, int anchor, int cursor, int composingStart, int composingEnd);
-
-    static native void textSubmitted();
-
-    static native void focusLost();
-
-    static native void menuClosed();
-
-    static native void backStarted(int edge, float y);
-
-    static native void keyboardBackStarted();
-
-    static native void keyboardBackEnded();
-
-    static native void backProgressed(float progress, float y);
-
-    static native void backCancelled();
-
-    static native void backInvoked();
-
-    static native void memoryLow();
-
-    static native void linkOpened(String link);
-
-    static native void accessibilityChanged(boolean enabled);
-
-    static native void accessibilityAction(int id, int action, String text);
-
-    static native void focusRingChanged(int id, int color, int width);
-
-    static native void nativeViewDrawn(long serial);
-
-    static native void touchReturned(
-            int action, int finger, long timeMillis, float x, float y);
+    private static native void takeTurn();
 
     static native void runTask(Object argument, long task);
+
+    native void started();
+
+    native void resumed();
+
+    native void paused();
+
+    native void stopped();
+
+    native void destroyed();
+
+    native byte[] saveState();
+
+    native void configurationChanged(int density, boolean isDark, float fontScale);
+
+    native void memoryLow();
+
+    native void surfaceCreated(Surface surface);
+
+    native void surfaceChanged(Surface surface);
+
+    native void surfaceRedrawNeeded();
+
+    native void surfaceDestroyed();
+
+    native void touched(int action, int device, int source, long downTimeMillis, int[] ids,
+            long[] times, float[] values);
+
+    native void wheelTurned(float x, float y, float across, float down, long time);
+
+    native void keyPressed(
+            int code, int character, boolean hasShift, boolean hasAlt, boolean hasControl);
+
+    native void insetsChanged(int[] insets, int bottomBar);
+
+    native void keyboardMoving(int[] insets, long[] times, float[] curve);
+
+    native void presentKeyboardFrame(long vsync);
+
+    native void textEdited(
+            String text, int anchor, int cursor, int composingStart, int composingEnd);
+
+    native void textSubmitted();
+
+    native void focusLost();
+
+    native void menuClosed();
+
+    native void backStarted(int edge, float y);
+
+    native void keyboardBackStarted();
+
+    native void keyboardBackEnded();
+
+    native void backProgressed(float progress, float y);
+
+    native void backCancelled();
+
+    native void backInvoked();
+
+    native void linkOpened(String link);
+
+    native void accessibilityChanged(boolean enabled);
+
+    native void accessibilityAction(int id, int action, String text);
+
+    native void focusRingChanged(int id, int color, int width);
+
+    native void nativeViewDrawn(long serial);
+
+    native void touchReturned(int action, int finger, long timeMillis, float x, float y);
 }

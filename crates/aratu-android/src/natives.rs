@@ -1,32 +1,60 @@
 //! The implementation of the methods of `Native`, in Java.
-#![expect(
-    clippy::unnecessary_wraps,
-    reason = "`native_method!` only takes functions that return a `Result`"
-)]
 
+mod input;
+
+use std::ffi::c_void;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use jni::objects::{JClass, JFloatArray, JIntArray, JLongArray, JObject, JString};
-use jni::refs::LoaderContext;
+use jni::errors::{Result, ThrowRuntimeExAndDefault};
+use jni::ids::JFieldID;
+use jni::objects::{JByteArray, JClass, JFloatArray, JIntArray, JLongArray, JObject, JString};
+use jni::signature::{Primitive, ReturnType};
 use jni::sys::{jboolean, jfloat, jint, jlong};
-use jni::{Env, NativeMethod, jni_str, native_method};
+use jni::{Env, EnvUnowned, NativeMethod, jni_sig, jni_str, native_method};
 
 use crate::activity;
-use crate::bridge::NANOS_PER_MILLI;
 use crate::choreographer::instant;
-use crate::events::{self, AccessAction, EditorState, Event, KeyboardMotion};
-use crate::input::{InputEvent, KeyPress, Keycode, Touch, TouchAction, TouchPointer, Wheel};
-use crate::native_views::{ReturnedTouch, TouchPhase};
+use crate::events::{
+    AccessAction, ActivityEvent, BackEvent, EditorState, Event, KeyboardMotion, WindowEvent,
+};
+use crate::inbox::{Configuration, Inbox};
+use crate::window::Window;
+use crate::{context, output, turns};
+use input::{key_pressed, touch_returned, touched, wheel_turned};
 
+const MEDIUM_DPI: f32 = 160.0;
 // The numbers of `AccessView`, from which on an action is one of the element's own.
 const FIRST_NAMED_ACTION: jint = 7;
-// The numbers of `InputReader`: what it tells of a finger now, and of one at an earlier time.
-const VALUES_NOW: usize = 4;
-const VALUES_BEFORE: usize = 2;
 
-const NATIVES: [NativeMethod; 24] = [
+const _: NativeMethod = native_method! {
+    java_type = "dev.aratu.Native",
+    static extern fn open(
+        activity: android.app.Activity,
+        delegate: dev.aratu.AratuDelegate,
+        saved_state: jbyte[],
+    ) -> jlong,
+};
+
+const NATIVES: [NativeMethod; 36] = [
+    native_method! { static fn take_turn() },
+    native_method! { static fn run_task(argument: JObject, task: jlong) },
+    native_method! { fn started() },
+    native_method! { fn resumed() },
+    native_method! { fn paused() },
+    native_method! { fn stopped() },
+    native_method! { fn destroyed() },
+    native_method! { fn save_state() -> jbyte[] },
     native_method! {
-        static fn touched(
+        fn configuration_changed(density: jint, is_dark: jboolean, font_scale: jfloat)
+    },
+    native_method! { fn memory_low() },
+    native_method! { fn surface_created(surface: android.view.Surface) },
+    native_method! { fn surface_changed(surface: android.view.Surface) },
+    native_method! { fn surface_redraw_needed() },
+    native_method! { fn surface_destroyed() },
+    native_method! {
+        fn touched(
             action: jint,
             device: jint,
             source: jint,
@@ -34,199 +62,217 @@ const NATIVES: [NativeMethod; 24] = [
             ids: jint[],
             times: jlong[],
             values: jfloat[],
-        ),
+        )
     },
     native_method! {
-        static fn wheel_turned(x: jfloat, y: jfloat, across: jfloat, down: jfloat, time: jlong),
+        fn wheel_turned(x: jfloat, y: jfloat, across: jfloat, down: jfloat, time: jlong)
     },
     native_method! {
-        static fn key_pressed(
+        fn key_pressed(
             code: jint,
             character: jint,
             has_shift: jboolean,
             has_alt: jboolean,
             has_control: jboolean,
-        ),
+        )
     },
+    native_method! { fn insets_changed(insets: jint[], bottom_bar: jint) },
+    native_method! { fn keyboard_moving(insets: jint[], times: jlong[], curve: jfloat[]) },
+    native_method! { fn present_keyboard_frame(vsync: jlong) },
     native_method! {
-        static fn insets_changed(insets: jint[], bottom_bar: jint),
-    },
-    native_method! {
-        static fn keyboard_moving(insets: jint[], times: jlong[], curve: jfloat[]),
-    },
-    native_method! {
-        static fn present_keyboard_frame(vsync: jlong),
-    },
-    native_method! {
-        static fn text_edited(
+        fn text_edited(
             text: JString,
             anchor: jint,
             cursor: jint,
             composing_start: jint,
             composing_end: jint,
-        ),
+        )
     },
+    native_method! { fn text_submitted() },
+    native_method! { fn focus_lost() },
+    native_method! { fn menu_closed() },
+    native_method! { fn back_started(edge: jint, y: jfloat) },
+    native_method! { fn keyboard_back_started() },
+    native_method! { fn keyboard_back_ended() },
+    native_method! { fn back_progressed(progress: jfloat, y: jfloat) },
+    native_method! { fn back_cancelled() },
+    native_method! { fn back_invoked() },
+    native_method! { fn link_opened(link: JString) },
+    native_method! { fn accessibility_changed(enabled: jboolean) },
+    native_method! { fn accessibility_action(id: jint, action: jint, text: JString) },
+    native_method! { fn focus_ring_changed(id: jint, color: jint, width: jint) },
+    native_method! { fn native_view_drawn(serial: jlong) },
     native_method! {
-        static fn text_submitted(),
-    },
-    native_method! {
-        static fn focus_lost(),
-    },
-    native_method! {
-        static fn menu_closed(),
-    },
-    native_method! {
-        static fn back_started(edge: jint, y: jfloat),
-    },
-    native_method! {
-        static fn keyboard_back_started(),
-    },
-    native_method! {
-        static fn keyboard_back_ended(),
-    },
-    native_method! {
-        static fn back_progressed(progress: jfloat, y: jfloat),
-    },
-    native_method! {
-        static fn back_cancelled(),
-    },
-    native_method! {
-        static fn back_invoked(),
-    },
-    native_method! {
-        static fn memory_low(),
-    },
-    native_method! {
-        static fn link_opened(link: JString),
-    },
-    native_method! {
-        static fn accessibility_changed(enabled: jboolean),
-    },
-    native_method! {
-        static fn accessibility_action(id: jint, action: jint, text: JString),
-    },
-    native_method! {
-        static fn focus_ring_changed(id: jint, color: jint, width: jint),
-    },
-    native_method! {
-        static fn native_view_drawn(serial: jlong),
-    },
-    native_method! {
-        static fn touch_returned(
-            action: jint,
-            finger: jint,
-            time_millis: jlong,
-            x: jfloat,
-            y: jfloat,
-        ),
-    },
-    native_method! {
-        static fn run_task(argument: JObject, task: jlong),
+        fn touch_returned(action: jint, finger: jint, time_millis: jlong, x: jfloat, y: jfloat)
     },
 ];
 
-pub(crate) fn register(env: &mut Env, activity: &JObject) -> jni::errors::Result<()> {
-    let loader = LoaderContext::FromObject(activity);
-    let class = loader.load_class(env, jni_str!("dev.aratu.Native"), true)?;
-    // SAFETY: `native_method!` checks each signature, and the class declares these methods.
-    unsafe { env.register_native_methods(&class, &NATIVES) }
+static NUMBER: OnceLock<JFieldID> = OnceLock::new();
+
+fn open<'local>(
+    env: &mut Env<'local>,
+    class: JClass<'local>,
+    activity: JObject<'local>,
+    delegate: JObject<'local>,
+    saved_state: JByteArray<'local>,
+) -> Result<jlong> {
+    output::send_to_log();
+    context::tell_other_crates(env, &activity)?;
+    if NUMBER.get().is_none() {
+        // SAFETY: `native_method!` checks each signature, and the class declares these methods.
+        unsafe { env.register_native_methods(&class, &NATIVES)? };
+        turns::find_methods(env, &class)?;
+        let _ = NUMBER.set(env.get_field_id(&class, jni_str!("number"), jni_sig!("J"))?);
+    }
+    let saved = if saved_state.is_null() {
+        None
+    } else {
+        Some(env.convert_byte_array(&saved_state)?)
+    };
+    let (activity, delegate) = (env.new_global_ref(activity)?, env.new_global_ref(delegate)?);
+    let number = Inbox::open(activity, delegate, saved);
+    Ok(number.expect("descriptors for the app"))
 }
 
-#[expect(clippy::too_many_arguments, reason = "it is called from Java")]
-fn touched<'local>(
+fn inbox_of(env: &mut Env, app: &JObject) -> Result<Option<Arc<Inbox>>> {
+    let Some(field) = NUMBER.get() else {
+        return Ok(None);
+    };
+    let kind = ReturnType::Primitive(Primitive::Long);
+    // SAFETY: the field is a `long` of this class.
+    let number = unsafe { env.get_field_unchecked(app, field, kind)? };
+    Ok(Inbox::numbered(number.j()?))
+}
+
+fn tell(env: &mut Env, app: &JObject, event: Event) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, app)? {
+        inbox.push(event);
+    }
+    Ok(())
+}
+
+macro_rules! tells {
+    ($($name:ident => $event:expr;)*) => {
+        $(fn $name<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
+            tell(env, &app, $event)
+        })*
+    };
+}
+
+tells! {
+    started => Event::Activity(ActivityEvent::Started);
+    paused => Event::Activity(ActivityEvent::Paused);
+    stopped => Event::Activity(ActivityEvent::Stopped);
+    memory_low => Event::MemoryLow;
+    surface_redraw_needed => Event::Window(WindowEvent::RedrawNeeded);
+    text_submitted => Event::TextSubmitted;
+    focus_lost => Event::FocusLost;
+    menu_closed => Event::MenuClosed;
+    keyboard_back_started => Event::Back(BackEvent::KeyboardStarted);
+    keyboard_back_ended => Event::Back(BackEvent::KeyboardEnded);
+    back_cancelled => Event::Back(BackEvent::Cancelled);
+    back_invoked => Event::Back(BackEvent::Invoked);
+}
+
+fn take_turn<'local>(env: &mut Env<'local>, _class: JClass<'local>) -> Result<()> {
+    turns::take_turn(env)
+}
+
+fn run_task<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
-    action: jint,
-    device: jint,
-    source: jint,
-    down_time_millis: jlong,
-    ids: JIntArray<'local>,
-    times: JLongArray<'local>,
-    values: JFloatArray<'local>,
-) -> jni::errors::Result<()> {
-    let mut finger_ids = vec![0; ids.len(env)?];
-    ids.get_region(env, 0, &mut finger_ids)?;
-    let mut time_values = vec![0; times.len(env)?];
-    times.get_region(env, 0, &mut time_values)?;
-    let mut numbers = vec![0.0; values.len(env)?];
-    values.get_region(env, 0, &mut numbers)?;
-    let (now, before) = numbers.split_at(finger_ids.len() * VALUES_NOW);
-    let pointers = finger_ids.iter().zip(now.chunks_exact(VALUES_NOW));
-    let pointers = pointers.map(|(id, values)| TouchPointer {
-        id: *id,
-        x: values[0],
-        y: values[1],
-        pressure: values[2],
-        size: values[3],
-    });
-    events::push(Event::Input(InputEvent::Touched(Touch {
-        action,
-        device,
-        source,
-        down_time_millis,
-        time_nanos: time_values.remove(0),
-        pointers: pointers.collect(),
-        earlier_times: time_values,
-        earlier_places: before.as_chunks::<VALUES_BEFORE>().0.to_vec(),
-    })));
+    argument: JObject<'local>,
+    task: jlong,
+) -> Result<()> {
+    activity::run_task(env, &argument, task)
+}
+
+fn resumed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, &app)? {
+        inbox.come_to_front();
+        inbox.push(Event::Activity(ActivityEvent::Resumed));
+    }
     Ok(())
 }
 
-fn wheel_turned<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-    x: jfloat,
-    y: jfloat,
-    across: jfloat,
-    down: jfloat,
-    time: jlong,
-) -> jni::errors::Result<()> {
-    events::push(Event::Input(InputEvent::WheelTurned(Wheel {
-        at: [x, y],
-        turned: [across, down],
-        time: instant(time),
-    })));
+fn destroyed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, &app)? {
+        inbox.close();
+    }
     Ok(())
 }
 
-fn key_pressed<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-    code: jint,
-    character: jint,
-    has_shift: jboolean,
-    has_alt: jboolean,
-    has_control: jboolean,
-) -> jni::errors::Result<()> {
-    events::push(Event::Input(InputEvent::KeyPressed(KeyPress {
-        code: Keycode::from(code),
-        character: char::from_u32(character as u32).filter(|typed| *typed != '\0'),
-        has_shift,
-        has_alt,
-        has_control,
-    })));
+fn save_state<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<JByteArray<'local>> {
+    let state = inbox_of(env, &app)?.and_then(|inbox| inbox.ask_for_state());
+    match state {
+        Some(state) => env.byte_array_from_slice(&state),
+        None => Ok(JByteArray::null()),
+    }
+}
+
+fn configuration_changed<'local>(
+    env: &mut Env<'local>,
+    app: JObject<'local>,
+    density: jint,
+    is_dark: jboolean,
+    font_scale: jfloat,
+) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, &app)? {
+        inbox.configure(Configuration {
+            display_scale: density as f32 / MEDIUM_DPI,
+            is_dark,
+            font_scale,
+        });
+    }
+    Ok(())
+}
+
+fn surface_created<'local>(
+    env: &mut Env<'local>,
+    app: JObject<'local>,
+    surface: JObject<'local>,
+) -> Result<()> {
+    surface_changed(env, app, surface)
+}
+
+fn surface_changed<'local>(
+    env: &mut Env<'local>,
+    app: JObject<'local>,
+    surface: JObject<'local>,
+) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, &app)?
+        && let Some(window) = Window::from_surface(env, &surface)
+    {
+        inbox.set_window(window);
+    }
+    Ok(())
+}
+
+fn surface_destroyed<'local>(env: &mut Env<'local>, app: JObject<'local>) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, &app)? {
+        inbox.lose_window();
+    }
     Ok(())
 }
 
 fn insets_changed<'local>(
     env: &mut Env<'local>,
-    _class: JClass<'local>,
+    app: JObject<'local>,
     insets: JIntArray<'local>,
     bottom_bar: jint,
-) -> jni::errors::Result<()> {
+) -> Result<()> {
     let mut sides = [0; 4];
     insets.get_region(env, 0, &mut sides)?;
-    events::push(Event::InsetsChanged(sides, bottom_bar));
-    Ok(())
+    tell(env, &app, Event::InsetsChanged(sides, bottom_bar))
 }
 
 fn keyboard_moving<'local>(
     env: &mut Env<'local>,
-    _class: JClass<'local>,
+    app: JObject<'local>,
     insets: JIntArray<'local>,
     times: JLongArray<'local>,
     curve: JFloatArray<'local>,
-) -> jni::errors::Result<()> {
+) -> Result<()> {
     let mut inset_values = [0; 3];
     insets.get_region(env, 0, &mut inset_values)?;
     let mut time_values = [0; 3];
@@ -235,7 +281,7 @@ fn keyboard_moving<'local>(
     curve.get_region(env, 0, &mut points)?;
     let [from, to, min_inset] = inset_values;
     let [start, duration, refresh_period] = time_values;
-    events::push(Event::KeyboardMoving(KeyboardMotion {
+    let motion = KeyboardMotion {
         from,
         to: (to >= 0).then_some(to),
         min_inset,
@@ -243,8 +289,8 @@ fn keyboard_moving<'local>(
         duration: duration_of(duration),
         refresh_period: duration_of(refresh_period),
         curve: points,
-    }));
-    Ok(())
+    };
+    tell(env, &app, Event::KeyboardMoving(motion))
 }
 
 fn duration_of(nanos: jlong) -> Duration {
@@ -252,130 +298,81 @@ fn duration_of(nanos: jlong) -> Duration {
 }
 
 fn present_keyboard_frame<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
+    env: &mut Env<'local>,
+    app: JObject<'local>,
     vsync: jlong,
-) -> jni::errors::Result<()> {
-    events::present_keyboard_frame((vsync != 0).then(|| instant(vsync)));
+) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, &app)? {
+        inbox.show_keyboard_frame((vsync != 0).then(|| instant(vsync)));
+    }
     Ok(())
 }
 
 fn text_edited<'local>(
     env: &mut Env<'local>,
-    _class: JClass<'local>,
+    app: JObject<'local>,
     text: JString<'local>,
     anchor: jint,
     cursor: jint,
     composing_start: jint,
     composing_end: jint,
-) -> jni::errors::Result<()> {
+) -> Result<()> {
     let composing = [composing_start, composing_end];
     let is_composing = composing.iter().all(|offset| *offset >= 0);
-    events::push(Event::TextEdited(EditorState {
+    let state = EditorState {
         text: text.try_to_string(env)?,
         selection: [anchor, cursor],
         composing: is_composing.then_some(composing),
-    }));
-    Ok(())
-}
-
-fn text_submitted<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-) -> jni::errors::Result<()> {
-    events::push(Event::TextSubmitted);
-    Ok(())
-}
-
-fn focus_lost<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    events::push(Event::FocusLost);
-    Ok(())
-}
-
-fn menu_closed<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    events::push(Event::MenuClosed);
-    Ok(())
+    };
+    tell(env, &app, Event::TextEdited(state))
 }
 
 fn back_started<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
+    env: &mut Env<'local>,
+    app: JObject<'local>,
     edge: jint,
     y: jfloat,
-) -> jni::errors::Result<()> {
-    events::push(Event::BackStarted { edge, y });
-    Ok(())
-}
-
-fn keyboard_back_started<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-) -> jni::errors::Result<()> {
-    events::push(Event::KeyboardBackStarted);
-    Ok(())
-}
-
-fn keyboard_back_ended<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-) -> jni::errors::Result<()> {
-    events::push(Event::KeyboardBackEnded);
-    Ok(())
+) -> Result<()> {
+    tell(env, &app, Event::Back(BackEvent::Started { edge, y }))
 }
 
 fn back_progressed<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
+    env: &mut Env<'local>,
+    app: JObject<'local>,
     progress: jfloat,
     y: jfloat,
-) -> jni::errors::Result<()> {
-    events::push(Event::BackProgressed { progress, y });
-    Ok(())
-}
-
-fn back_cancelled<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-) -> jni::errors::Result<()> {
-    events::push(Event::BackCancelled);
-    Ok(())
-}
-
-fn back_invoked<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    events::push(Event::BackInvoked);
-    Ok(())
-}
-
-fn memory_low<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    events::push(Event::MemoryLow);
-    Ok(())
+) -> Result<()> {
+    tell(
+        env,
+        &app,
+        Event::Back(BackEvent::Progressed { progress, y }),
+    )
 }
 
 fn link_opened<'local>(
     env: &mut Env<'local>,
-    _class: JClass<'local>,
+    app: JObject<'local>,
     link: JString<'local>,
-) -> jni::errors::Result<()> {
-    events::push(Event::LinkOpened(link.try_to_string(env)?));
-    Ok(())
+) -> Result<()> {
+    let link = link.try_to_string(env)?;
+    tell(env, &app, Event::LinkOpened(link))
 }
 
 fn accessibility_changed<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
+    env: &mut Env<'local>,
+    app: JObject<'local>,
     enabled: jboolean,
-) -> jni::errors::Result<()> {
-    events::push(Event::AccessibilityChanged { enabled });
-    Ok(())
+) -> Result<()> {
+    tell(env, &app, Event::AccessibilityChanged { enabled })
 }
 
 fn accessibility_action<'local>(
     env: &mut Env<'local>,
-    _class: JClass<'local>,
+    app: JObject<'local>,
     id: jint,
     action: jint,
     text: JString<'local>,
-) -> jni::errors::Result<()> {
+) -> Result<()> {
     let action = match action {
         0 => AccessAction::Activate,
         1 => AccessAction::ScrollBackward,
@@ -389,59 +386,40 @@ fn accessibility_action<'local>(
             Err(_) => return Ok(()),
         },
     };
-    events::push(Event::AccessibilityAction { id, action });
-    Ok(())
+    tell(env, &app, Event::AccessibilityAction { id, action })
 }
 
 fn focus_ring_changed<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
+    env: &mut Env<'local>,
+    app: JObject<'local>,
     id: jint,
     color: jint,
     width: jint,
-) -> jni::errors::Result<()> {
-    events::push(Event::FocusRingChanged { id, color, width });
-    Ok(())
+) -> Result<()> {
+    tell(env, &app, Event::FocusRingChanged { id, color, width })
 }
 
 fn native_view_drawn<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-    serial: jlong,
-) -> jni::errors::Result<()> {
-    events::push(Event::NativeViewDrawn { serial });
-    Ok(())
-}
-
-fn touch_returned<'local>(
-    _env: &mut Env<'local>,
-    _class: JClass<'local>,
-    action: jint,
-    finger: jint,
-    time_millis: jlong,
-    x: jfloat,
-    y: jfloat,
-) -> jni::errors::Result<()> {
-    let phase = match TouchAction::of(action) {
-        Some(TouchAction::Down { .. }) => TouchPhase::Down,
-        Some(TouchAction::Up { .. }) => TouchPhase::Up,
-        Some(TouchAction::Moved) => TouchPhase::Move,
-        Some(TouchAction::Cancelled) | None => TouchPhase::Cancel,
-    };
-    events::push(Event::TouchReturned(ReturnedTouch {
-        phase,
-        finger: finger as u32,
-        at: [x, y],
-        time: instant(time_millis * NANOS_PER_MILLI),
-    }));
-    Ok(())
-}
-
-fn run_task<'local>(
     env: &mut Env<'local>,
-    _class: JClass<'local>,
-    argument: JObject<'local>,
-    task: jlong,
-) -> jni::errors::Result<()> {
-    activity::run_task(env, &argument, task)
+    app: JObject<'local>,
+    serial: jlong,
+) -> Result<()> {
+    tell(env, &app, Event::NativeViewDrawn { serial })
+}
+
+/// Runs the app of an activity on this thread, for `on_run!`. Both pointers are those that Java
+/// gives to a method of `Native`.
+#[doc(hidden)]
+pub unsafe fn run_app(env: *mut c_void, app: *mut c_void, run: impl FnOnce()) {
+    // SAFETY: the caller has it from Java, for this call.
+    let mut env = unsafe { EnvUnowned::from_raw(env.cast()) };
+    let ran = env.with_env(|env| -> Result<()> {
+        // SAFETY: as above.
+        let app = unsafe { JObject::from_raw(env, app.cast()) };
+        if let Some(inbox) = inbox_of(env, &app)? {
+            inbox.run_app(run);
+        }
+        Ok(())
+    });
+    ran.resolve::<ThrowRuntimeExAndDefault>();
 }

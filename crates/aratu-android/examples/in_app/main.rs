@@ -1,19 +1,33 @@
 //! Runs inside an app, on a device or an emulator, the tests of what only an app can call: HTTP,
 //! WebSockets, the dictionaries that tell the words of a language apart, and the system's own texts.
 #![cfg(target_os = "android")]
-#![expect(unsafe_code, reason = "the activity finds `android_main` by its name")]
 
 use aratu_android::fonts::PLATFORM;
-use aratu_android::{AndroidApp, Bridge, MainEvent, PollEvent, net, with_activity};
+use aratu_android::{ActivityEvent, Bridge, Event, Guest, NextTurn, net, with_activity};
 use aratu_fonts::FindBreaks;
 use aratu_scene::{Rgba, Scene};
 use aratu_text::{Ink, TextStyle, TextSystem};
 use jni::objects::{JObject, JValue};
 use jni::{Env, jni_sig, jni_str};
 
-#[unsafe(no_mangle)]
-extern "Rust" fn android_main(app: AndroidApp) {
-    let bridge = Bridge::connect(&app, || (), |_| ()).expect("an `AratuActivity`");
+aratu_android::on_run!(run);
+
+struct UntilDestroyed(Bridge);
+
+impl Guest for UntilDestroyed {
+    fn take_turn(&mut self) -> NextTurn {
+        let mut events = Vec::new();
+        self.0.take_events(&mut events);
+        if events.contains(&Event::Activity(ActivityEvent::Destroyed)) {
+            NextTurn::Never
+        } else {
+            NextTurn::WhenCalled
+        }
+    }
+}
+
+fn run() {
+    let bridge = Bridge::of_this_thread().expect("an activity");
     let tests = std::thread::spawn(|| {
         let report = |name| println!("  {name}");
         aratu_net::request_cases!(cases_in_order(net::send, report));
@@ -26,13 +40,8 @@ extern "Rust" fn android_main(app: AndroidApp) {
         letters_are_as_heavy_as_the_systems();
         println!("ok");
     });
-    let mut is_destroyed = false;
-    while !is_destroyed {
-        app.poll_events(None, |event| {
-            is_destroyed = matches!(event, PollEvent::Main(MainEvent::Destroy));
-        });
-    }
-    drop((tests, bridge));
+    let _ = bridge.run(UntilDestroyed(bridge.clone()));
+    drop(tests);
 }
 
 fn parts(text: &str, find_breaks: Option<FindBreaks>) -> Vec<&str> {

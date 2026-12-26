@@ -112,9 +112,7 @@ impl<A: App> Runner<A> {
     }
 
     fn drive_keyboard(&self, height: i32, part: f32, over: bool) -> KeyboardSync {
-        let Some(bridge) = self.bridge.clone() else {
-            return KeyboardSync::None;
-        };
+        let bridge = self.bridge.clone();
         KeyboardSync::Driven {
             refresh: self.refresh_period.length(),
             moves: Box::new(move || bridge.move_keyboard(height, part, over)),
@@ -181,8 +179,6 @@ impl<A: App> Runner<A> {
             _ => return,
         };
         self.keyboard_drag = None;
-        if let Some(bridge) = &self.bridge {
-            bridge.move_keyboard(end, 1.0, true);
-        }
+        self.bridge.move_keyboard(end, 1.0, true);
     }
 }

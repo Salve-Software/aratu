@@ -1,6 +1,5 @@
-//! The events of the Java side, queued until the shell takes them.
+//! What the activity tells the app.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::input::InputEvent;
@@ -40,9 +39,52 @@ pub enum AccessAction {
     Named(usize),
 }
 
+/// What happens to the activity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityEvent {
+    Started,
+    Resumed,
+    Paused,
+    Stopped,
+    /// The system waits for the state of the app, to give it back some day.
+    StateNeeded,
+    Destroyed,
+}
+
+/// What happens to the window of the activity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowEvent {
+    Came,
+    Resized,
+    /// The system waits for a frame. It goes on with `Bridge::window_drawn`.
+    RedrawNeeded,
+    Went,
+}
+
+/// What the back gesture of the system does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BackEvent {
+    Started {
+        edge: i32,
+        y: f32,
+    },
+    Progressed {
+        progress: f32,
+        y: f32,
+    },
+    Cancelled,
+    Invoked,
+    /// It is about to close the keyboard. It progresses as the other one does.
+    KeyboardStarted,
+    KeyboardEnded,
+}
+
 /// An event of the activity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    Activity(ActivityEvent),
+    Window(WindowEvent),
+    ConfigurationChanged,
     Input(InputEvent),
     InsetsChanged([i32; 4], i32),
     KeyboardMoving(KeyboardMotion),
@@ -50,12 +92,7 @@ pub enum Event {
     TextSubmitted,
     FocusLost,
     MenuClosed,
-    BackStarted { edge: i32, y: f32 },
-    KeyboardBackStarted,
-    KeyboardBackEnded,
-    BackProgressed { progress: f32, y: f32 },
-    BackCancelled,
-    BackInvoked,
+    Back(BackEvent),
     MemoryLow,
     LinkOpened(String),
     AccessibilityChanged { enabled: bool },
@@ -66,81 +103,16 @@ pub enum Event {
 }
 
 impl Event {
-    fn replaces(&self, earlier: &Self) -> bool {
+    pub(crate) fn replaces(&self, earlier: &Self) -> bool {
         matches!(
             (self, earlier),
             (Self::InsetsChanged(..), Self::InsetsChanged(..))
                 | (Self::TextEdited(_), Self::TextEdited(_))
+                | (Self::ConfigurationChanged, Self::ConfigurationChanged)
+                | (
+                    Self::Window(WindowEvent::Resized),
+                    Self::Window(WindowEvent::Resized)
+                )
         )
-    }
-}
-
-type Wake = Arc<dyn Fn() + Send + Sync>;
-type PresentFrame = Arc<dyn Fn(Option<Instant>) + Send + Sync>;
-
-struct Queue {
-    listener: u64,
-    events: Vec<Event>,
-    wake: Option<Wake>,
-    present_frame: Option<PresentFrame>,
-}
-
-// The native methods of a class get no context, so the process has one queue.
-static QUEUE: Mutex<Queue> = Mutex::new(Queue {
-    listener: 0,
-    events: Vec::new(),
-    wake: None,
-    present_frame: None,
-});
-
-fn queue() -> MutexGuard<'static, Queue> {
-    QUEUE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-// An activity that comes while the last one goes is the only one that takes the events.
-pub(crate) struct Listener(u64);
-
-impl Listener {
-    pub(crate) fn new(
-        wake: impl Fn() + Send + Sync + 'static,
-        present_frame: impl Fn(Option<Instant>) + Send + Sync + 'static,
-    ) -> Self {
-        let mut queue = queue();
-        let listener = queue.listener + 1;
-        *queue = Queue {
-            listener,
-            events: Vec::new(),
-            wake: Some(Arc::new(wake)),
-            present_frame: Some(Arc::new(present_frame)),
-        };
-        Self(listener)
-    }
-
-    pub(crate) fn take(&self) -> Vec<Event> {
-        let mut queue = queue();
-        if queue.listener == self.0 {
-            std::mem::take(&mut queue.events)
-        } else {
-            Vec::new()
-        }
-    }
-}
-
-pub(crate) fn push(event: Event) {
-    let wake = {
-        let mut queue = queue();
-        queue.events.pop_if(|earlier| event.replaces(earlier));
-        queue.events.push(event);
-        queue.wake.clone()
-    };
-    if let Some(wake) = wake {
-        wake();
-    }
-}
-
-pub(crate) fn present_keyboard_frame(vsync: Option<Instant>) {
-    let present_frame = queue().present_frame.clone();
-    if let Some(present_frame) = present_frame {
-        present_frame(vsync);
     }
 }

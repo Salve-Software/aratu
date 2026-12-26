@@ -8,36 +8,47 @@ mod breaks;
 mod bridge;
 mod buffers;
 mod choreographer;
+mod context;
 mod events;
 pub mod fonts;
 pub mod images;
+mod inbox;
 mod input;
 pub mod locale;
 mod memory;
 mod native_views;
 mod natives;
 pub mod net;
+mod output;
 mod permissions;
 mod surfaces;
 mod system_functions;
 pub mod trace;
+mod turns;
+mod wakes;
 mod window;
 
 pub use access::{AccessItem, AccessRole};
 pub use activity::{callback, load_class, perform_haptic, run_on_main_thread, with_activity};
-pub use android_activity::{AndroidApp, MainEvent, PollEvent};
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, Deadlines, Refresh, Timeline, instant};
-pub use events::{AccessAction, EditorState, Event, KeyboardMotion};
+pub use context::sdk_version;
+pub use events::{
+    AccessAction, ActivityEvent, BackEvent, EditorState, Event, KeyboardMotion, WindowEvent,
+};
+pub use inbox::Configuration;
 pub use input::{InputEvent, KeyPress, Keycode, Touch, TouchAction, TouchPointer, Wheel};
 pub use memory::release_unused_memory;
 pub use native_views::{
     NativeView, NativeViewPlacement, NativeViewSurroundings, ReturnedTouch, TouchPhase, ViewHandle,
 };
+#[doc(hidden)]
+pub use natives::run_app;
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use permissions::{PermissionState, open_settings, permission_state, request_permissions};
 pub use surfaces::{SurfaceControl, SurfaceTransaction, after_commit};
+pub use turns::{Guest, NextTurn, give_turn};
 pub use window::Window;
 
 /// Runs a function on the main thread as soon as the process starts, before the activity, with the
@@ -57,15 +68,18 @@ macro_rules! on_launch {
     };
 }
 
-/// Returns whether the system is in dark mode.
-pub fn is_dark(app: &AndroidApp) -> bool {
-    app.config().ui_mode_night() == ndk::configuration::UiModeNight::Yes
-}
-
-/// Saves the state that the activity gets back if the system ends the process.
-pub fn save_state(saver: &android_activity::StateSaver<'_>, state: &[u8]) {
-    // SAFETY: android-activity 0.6.2 copies the bytes before `store` returns, although it asks for
-    // a longer lifetime.
-    let state = unsafe { std::slice::from_raw_parts(state.as_ptr(), state.len()) };
-    saver.store(state);
+/// Defines the function that runs the app of an activity, on a thread with a looper.
+#[macro_export]
+macro_rules! on_run {
+    ($function:expr) => {
+        #[allow(unsafe_code, reason = "Java finds the function by its exported name")]
+        #[unsafe(no_mangle)]
+        extern "system" fn Java_dev_aratu_Native_run(
+            env: *mut core::ffi::c_void,
+            app: *mut core::ffi::c_void,
+        ) {
+            // SAFETY: Java calls this method of `Native`, with these pointers.
+            unsafe { $crate::run_app(env, app, $function) };
+        }
+    };
 }

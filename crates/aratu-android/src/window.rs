@@ -9,13 +9,14 @@ use raw_window_handle::{
 use crate::activity::{load_class, with_activity};
 
 /// The surface of the window of an activity.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Window(NativeWindow);
 
 impl Window {
-    /// Returns the window of `app`, if it is open.
-    pub fn of(app: &android_activity::AndroidApp) -> Option<Self> {
-        app.native_window().map(Self)
+    pub(crate) fn from_surface(env: &Env, surface: &JObject) -> Option<Self> {
+        // SAFETY: the environment is the one of this thread, and Java gives a `Surface`.
+        let window = unsafe { NativeWindow::from_surface(env.get_raw().cast(), surface.as_raw()) };
+        window.map(Self)
     }
 
     /// Returns the width and the height in pixels.
@@ -28,9 +29,7 @@ impl Window {
     pub fn show_blank(&self) -> bool {
         let shown = with_activity(|env, activity| {
             let copy = self.copy(env, activity)?;
-            // SAFETY: the environment is the one of this thread, and `copy` is a `Surface`.
-            let window = unsafe { NativeWindow::from_surface(env.get_raw().cast(), copy.as_raw()) };
-            let is_shown = window.is_some_and(|window| draw_blank(&window));
+            let is_shown = Self::from_surface(env, &copy).is_some_and(|copy| draw_blank(&copy.0));
             env.call_method(&copy, jni_str!("release"), jni_sig!("()V"), &[])?;
             Ok(is_shown)
         });

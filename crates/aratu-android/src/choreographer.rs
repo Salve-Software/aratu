@@ -76,10 +76,10 @@ fn deadline_functions() -> Option<DeadlineFunctions> {
     *FUNCTIONS
 }
 
-#[derive(Default)]
 struct Vsync {
     is_requested: Cell<bool>,
     latest: Cell<Option<Refresh>>,
+    then: fn(),
 }
 
 impl Vsync {
@@ -89,23 +89,28 @@ impl Vsync {
             time: instant(time),
             deadlines,
         }));
+        (self.then)();
     }
 }
 
-/// The refreshes of the display, for a thread that polls its looper.
+/// The refreshes of the display, for a thread with a looper.
 pub struct Choreographer {
     instance: NonNull<AChoreographer>,
     vsync: Rc<Vsync>,
 }
 
 impl Choreographer {
-    /// Returns `None` if the thread has no looper.
-    pub fn new() -> Option<Self> {
+    /// Calls `then` with each refresh. Returns `None` if the thread has no looper.
+    pub fn new(then: fn()) -> Option<Self> {
         // SAFETY: it has no arguments, and returns null on a thread without a looper.
         let instance = unsafe { ndk_sys::AChoreographer_getInstance() };
         Some(Self {
             instance: NonNull::new(instance)?,
-            vsync: Rc::default(),
+            vsync: Rc::new(Vsync {
+                is_requested: Cell::new(false),
+                latest: Cell::new(None),
+                then,
+            }),
         })
     }
 

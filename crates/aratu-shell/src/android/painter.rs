@@ -9,11 +9,11 @@ mod render_thread;
 pub(super) mod state;
 mod takeover;
 
-use std::sync::{Arc, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use aratu_android::{ForeignLooper, Refresh, Window};
+use aratu_android::{ForeignLooper, Refresh, Window, after_commit};
 use aratu_render::{ChangeTracker, FrameStart, SyncStats, Viewport, WindowRenderer};
 use aratu_scene::{Rgba, Scene};
 
@@ -21,11 +21,8 @@ use crate::view_placement::ViewPlacement;
 use crate::{Backend, Error};
 use render_thread::{PREWARMED, RenderThread};
 use state::{
-    FrameState, KeyboardSync, PresentTrigger, Shared, TimedFrame, ViewEvent, WindowReader,
-    WindowState, lock,
+    KeyboardSync, PresentTrigger, Shared, TimedFrame, ViewEvent, WindowReader, WindowState, lock,
 };
-
-const MAX_SYSTEM_WAIT: Duration = Duration::from_millis(250);
 
 pub(super) fn drawn_ahead(backend: Backend, window: [u32; 2]) -> [u32; 2] {
     if canvas::draws_surfaces(backend) {
@@ -43,6 +40,25 @@ pub(super) struct Painter {
     keyboard: KeyboardSync,
     looper: ForeignLooper,
     thread: Option<JoinHandle<()>>,
+}
+
+#[derive(Clone)]
+pub(super) struct WindowTaker {
+    shared: Arc<Shared>,
+    looper: ForeignLooper,
+}
+
+impl WindowTaker {
+    pub(super) fn take_window(&self) {
+        let mut orders = lock(&self.shared.state);
+        if !matches!(orders.window, WindowState::Detached) {
+            orders.window = WindowState::Detaching;
+            self.looper.wake();
+            self.shared.wait_while(orders, |orders| {
+                !matches!(orders.window, WindowState::Detached)
+            });
+        }
+    }
 }
 
 impl Painter {
@@ -73,17 +89,27 @@ impl Painter {
         PresentTrigger(Arc::clone(&self.shared))
     }
 
-    fn is_gone(&self) -> bool {
-        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    pub(super) fn window_taker(&self) -> WindowTaker {
+        WindowTaker {
+            shared: Arc::clone(&self.shared),
+            looper: self.looper.clone(),
+        }
     }
 
     pub(super) fn failure(&self) -> Option<Error> {
-        let failure = lock(&self.shared.state).failure.take();
-        failure.or_else(|| self.is_gone().then_some(Error::Painter))
+        let mut orders = lock(&self.shared.state);
+        let failure = orders.failure.take();
+        failure.or_else(|| orders.is_gone.then_some(Error::Painter))
     }
 
-    pub(super) fn on_first_frame(&self, then: impl FnOnce() + Send + 'static) {
-        lock(&self.shared.state).on_first_frame = Some(Box::new(then));
+    pub(super) fn once_shown(&self, then: impl FnOnce() + Send + 'static) {
+        let mut orders = lock(&self.shared.state);
+        if orders.finished < orders.requested {
+            orders.on_shown = Some((orders.requested, Box::new(then)));
+        } else {
+            drop(orders);
+            after_commit(then);
+        }
     }
 
     // Surfaces leave the window blank, so the scene goes to it before anyone reads its pixels.
@@ -143,28 +169,6 @@ impl Painter {
         self.looper.wake();
     }
 
-    pub(super) fn detach_window(&self) {
-        let mut orders = lock(&self.shared.state);
-        if !matches!(orders.window, WindowState::Detached) {
-            orders.window = WindowState::Detaching;
-            self.looper.wake();
-            self.wait_while(orders, |orders| {
-                !matches!(orders.window, WindowState::Detached)
-            });
-        }
-    }
-
-    fn wait_while(
-        &self,
-        mut orders: MutexGuard<'_, FrameState>,
-        busy: impl Fn(&FrameState) -> bool,
-    ) {
-        while busy(&orders) && !self.is_gone() {
-            let waited = self.shared.done.wait_timeout(orders, MAX_SYSTEM_WAIT);
-            (orders, _) = waited.unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
     pub(super) fn begin_refresh(&mut self, refresh: Instant, with: KeyboardSync) {
         lock(&self.shared.state).refresh = Some(refresh);
         self.keyboard = with;
@@ -215,17 +219,6 @@ impl Painter {
         lock(&self.shared.state).is_touched = true;
         self.looper.wake();
     }
-
-    pub(super) fn wait_for_frame(&self) {
-        let done = &self.shared.done;
-        let mut orders = lock(&self.shared.state);
-        orders.is_urgent = true;
-        done.notify_all();
-        let waited = done.wait_timeout_while(orders, MAX_SYSTEM_WAIT, |orders| {
-            orders.finished < orders.requested
-        });
-        waited.unwrap_or_else(PoisonError::into_inner).0.is_urgent = false;
-    }
 }
 
 impl Drop for Painter {
@@ -251,7 +244,7 @@ impl WindowRenderer for Painter {
 
     fn begin_frame(&mut self) -> FrameStart {
         let orders = lock(&self.shared.state);
-        self.wait_while(orders, |orders| {
+        self.shared.wait_while(orders, |orders| {
             matches!(orders.window, WindowState::Attaching(..))
         });
         match lock(&self.shared.state).window {

@@ -30,6 +30,7 @@ final class Editor extends View {
 
     final Editable content = Editable.Factory.getInstance().newEditable("");
     final TextMenu menu = new TextMenu(this);
+    final Native app;
     private final InsetsController insets;
     private AccessibilityNodeProvider accessNodes;
     private Consumer<Boolean> onActiveChanged = active -> {};
@@ -42,8 +43,9 @@ final class Editor extends View {
     private int reportedComposingStart = -1;
     private int reportedComposingEnd = -1;
 
-    Editor(Context context, InsetsController insets) {
+    Editor(Context context, Native app, InsetsController insets) {
         super(context);
+        this.app = app;
         this.insets = insets;
         setFocusable(true);
         setFocusableInTouchMode(true);
@@ -159,7 +161,7 @@ final class Editor extends View {
         super.onFocusChanged(hasFocus, direction, previous);
         if (!hasFocus && active) {
             finish();
-            Native.focusLost();
+            app.focusLost();
         }
     }
 
@@ -248,7 +250,7 @@ final class Editor extends View {
         markReported();
         inputMethods().updateSelection(this, reportedAnchor, reportedCursor,
                 reportedComposingStart, reportedComposingEnd);
-        Native.textEdited(reportedText, reportedAnchor, reportedCursor, reportedComposingStart,
+        app.textEdited(reportedText, reportedAnchor, reportedCursor, reportedComposingStart,
                 reportedComposingEnd);
     }
 

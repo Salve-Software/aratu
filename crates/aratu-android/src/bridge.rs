@@ -1,20 +1,22 @@
-//! The methods of `AratuDelegate`, called from Rust.
+//! The activity of an app, as the app sees it.
 
+use std::sync::Arc;
 use std::time::Instant;
 
-use android_activity::AndroidApp;
 use jni::objects::{JIntArray, JObject, JObjectArray, JString, JValue};
-use jni::refs::Global;
 use jni::signature::MethodSignature;
 use jni::strings::JNIStr;
-use jni::sys::{jfloat, jint, jobject};
-use jni::{Env, JavaVM, jni_sig, jni_str};
+use jni::sys::{jfloat, jint};
+use jni::{Env, jni_sig, jni_str};
 
 use crate::access::AccessItem;
-use crate::events::{EditorState, Event, Listener};
+use crate::activity::attached;
+use crate::events::{EditorState, Event};
+use crate::inbox::{Configuration, Inbox};
 use crate::input::Touch;
 use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings};
-use crate::{activity, natives};
+use crate::turns::{self, Guest};
+use crate::window::Window;
 
 pub(crate) const NANOS_PER_MILLI: i64 = 1_000_000;
 
@@ -28,42 +30,65 @@ fn int_array<'local>(
     Ok(array)
 }
 
-/// A connected `AratuDelegate`.
-pub struct Bridge {
-    vm: JavaVM,
-    delegate: Global<JObject<'static>>,
-    listener: Listener,
-}
+/// The activity that an app runs in, with its `AratuDelegate`.
+#[derive(Clone)]
+pub struct Bridge(Arc<Inbox>);
 
 impl Bridge {
-    /// Connects to the activity of the app. `wake` runs after each event, and `present_frame` when
-    /// the keyboard is about to move, with the vsync if it is known; both on other threads.
-    pub fn connect(
-        app: &AndroidApp,
-        wake: impl Fn() + Send + Sync + 'static,
-        present_frame: impl Fn(Option<Instant>) + Send + Sync + 'static,
-    ) -> Option<Self> {
-        // SAFETY: the pointer is the virtual machine of this process, which never ends before it.
-        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
-        let raw = app.activity_as_ptr() as jobject;
-        let delegate = vm.attach_current_thread(|env| -> jni::errors::Result<_> {
-            // SAFETY: `raw` is a global reference to the activity, valid while `app` is.
-            let activity = unsafe { env.as_cast_raw::<Global<JObject>>(&raw)? };
-            natives::register(env, activity.as_ref())?;
-            activity::connect(env, &vm, activity.as_ref())
-        });
-        let bridge = Self {
-            vm,
-            delegate: delegate.ok()?,
-            listener: Listener::new(wake, present_frame),
-        };
-        bridge.send(jni_str!("connect"), jni_sig!("()V"), &[]);
-        Some(bridge)
+    /// Returns the activity whose app runs on this thread.
+    pub fn of_this_thread() -> Option<Self> {
+        Inbox::of_this_thread().map(Self)
     }
 
-    /// Returns the events since the last call.
-    pub fn take_events(&self) -> Vec<Event> {
-        self.listener.take()
+    /// Gives an app its turns on this thread, and returns it once it has ended.
+    pub fn run<G: Guest + 'static>(&self, app: G) -> std::io::Result<G> {
+        turns::run(Arc::clone(&self.0), app)
+    }
+
+    /// Returns a function that asks for a turn of the app soon, from any thread.
+    pub fn waker(&self) -> impl Fn() + Send + Sync + use<> {
+        let bell = Arc::clone(&self.0.bell);
+        move || bell.ring()
+    }
+
+    /// Puts the events since the last call in `events`, which comes empty.
+    pub fn take_events(&self, events: &mut Vec<Event>) {
+        self.0.take_events(events);
+    }
+
+    pub fn configuration(&self) -> Configuration {
+        self.0.configuration()
+    }
+
+    /// Returns what the app saved the last time that it ran, if the system ended it.
+    pub fn saved_state(&self) -> Option<Vec<u8>> {
+        self.0.saved_state()
+    }
+
+    /// Answers the event that asks for the state of the app.
+    pub fn save_state(&self, state: Vec<u8>) {
+        self.0.save_state(state);
+    }
+
+    /// Calls `f` with the window, if there is one. The system does not take it away meanwhile.
+    pub fn with_window<T>(&self, f: impl FnOnce(&Window) -> T) -> Option<T> {
+        self.0.with_window(f)
+    }
+
+    /// Calls `let_go` on the main thread when the window goes. It has to wait until nobody draws.
+    pub fn on_window_lost(&self, let_go: impl Fn() + Send + Sync + 'static) {
+        self.0.on_window_lost(Arc::new(let_go));
+    }
+
+    /// Calls `show` on the main thread when the keyboard is about to move, with the vsync if it is
+    /// known.
+    pub fn on_keyboard_frame(&self, show: impl Fn(Option<Instant>) + Send + Sync + 'static) {
+        self.0.on_keyboard_frame(Arc::new(show));
+    }
+
+    /// Tells the system that the frame that it waited for is on the screen.
+    pub fn window_drawn(&self) {
+        self.send(jni_str!("windowDrawn"), jni_sig!("()V"), &[]);
     }
 
     /// Gives the input method a field to edit, with an `android.text.InputType`.
@@ -247,30 +272,10 @@ impl Bridge {
         self.send(jni_str!("setCanGoBack"), jni_sig!("(Z)V"), &can_go_back);
     }
 
-    /// Reports the first frame on the screen, until which the system keeps the splash screen.
-    pub fn first_frame_shown(&self) {
-        self.send(jni_str!("firstFrameShown"), jni_sig!("()V"), &[]);
-    }
-
-    pub fn leave_app(&self) {
-        self.send(jni_str!("leaveApp"), jni_sig!("()V"), &[]);
-    }
-
     /// Sets the theme of the native views and dialogs made from now on, and the icons of the bars.
     pub fn set_appearance(&self, is_dark: bool, has_dark_bar_icons: bool) {
         let appearance = [is_dark, has_dark_bar_icons].map(JValue::Bool);
         self.send(jni_str!("setAppearance"), jni_sig!("(ZZ)V"), &appearance);
-    }
-
-    /// Returns the font scale that the user chose, or 1 if it is unknown.
-    pub fn font_scale(&self) -> f32 {
-        let mut scale = 1.0;
-        self.call(|env, delegate| {
-            let value = env.call_method(delegate, jni_str!("fontScale"), jni_sig!("()F"), &[])?;
-            scale = value.f()?;
-            Ok(())
-        });
-        scale
     }
 
     /// Returns the most frames a second that the display can show, or 0 if it is unknown.
@@ -330,8 +335,6 @@ impl Bridge {
 
     // A call only fails after the activity is destroyed, when there is nothing left to do.
     fn call(&self, run: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
-        let _ = self
-            .vm
-            .attach_current_thread(|env| run(env, self.delegate.as_ref()));
+        let _ = attached(|env| run(env, &self.0.delegate));
     }
 }

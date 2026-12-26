@@ -1,15 +1,12 @@
 //! When each frame begins, and the moves of the fingers that go with it.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use aratu_android::Refresh;
 
 use super::Runner;
 use crate::frame_pacer::{Begin, Deadlines, Following, FrameTimes};
 use crate::{App, Input, Pointer, TracePoint};
-
-// The loop waits for whole milliseconds, and a frame begins early rather than late.
-const SHORTEST_WAIT: Duration = Duration::from_millis(1);
 
 pub(super) fn deadlines_of(refresh: &Refresh) -> Option<Deadlines> {
     let deadlines = refresh.deadlines?;
@@ -80,10 +77,10 @@ impl<A: App> Runner<A> {
         self.pacer.next_frame(now, self.following())
     }
 
-    pub(super) fn time_until_frame(&self) -> Option<Duration> {
+    pub(super) fn next_frame_at(&self) -> Option<Instant> {
         match self.begin? {
-            Begin::Now => Some(Duration::ZERO),
-            Begin::Late(frame) => Some(frame.begins.saturating_duration_since(Instant::now())),
+            Begin::Now => Some(Instant::now()),
+            Begin::Late(frame) => Some(frame.begins),
             Begin::WithRefresh => None,
         }
     }
@@ -118,10 +115,7 @@ impl<A: App> Runner<A> {
         }
         match self.begin? {
             Begin::Now => Some(FrameTimes::of_refresh(now)),
-            Begin::Late(frame) => {
-                let is_due = frame.begins < now + SHORTEST_WAIT;
-                is_due.then(|| self.pacer.begin_late(frame, now))
-            }
+            Begin::Late(frame) => (frame.begins <= now).then(|| self.pacer.begin_late(frame, now)),
             Begin::WithRefresh => {
                 let refresh = refresh?;
                 let begin = self.next_beginning(now);

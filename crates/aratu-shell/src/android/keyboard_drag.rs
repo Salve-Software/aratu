@@ -56,15 +56,14 @@ impl<A: App> Runner<A> {
     }
 
     fn hold_keyboard(&mut self, pointer: Pointer, reach: f32, y: f32) {
-        let (Some(bridge), Some(window), Some(insets)) = (&self.bridge, &self.window, self.insets)
-        else {
+        let (Some(window), Some(insets)) = (&self.window, self.insets) else {
             return;
         };
         let [_, height] = window.size();
         let whole = insets[3];
         let top = (height as i32 - whole) as f32 - reach * self.scale();
         self.keyboard_drag = Some(KeyboardDrag::new(pointer, whole, top.max(y)));
-        bridge.hold_keyboard();
+        self.bridge.hold_keyboard();
     }
 
     fn throw_keyboard(&mut self, pointer: Pointer, time: Instant) {
@@ -72,19 +71,15 @@ impl<A: App> Runner<A> {
         let Some(drag) = drag else { return };
         let release = drag.release(time, SLOW_POINTS_PER_SECOND * self.scale());
         self.thrown_at = Some(release.speed);
-        if let Some(bridge) = &self.bridge {
-            bridge.release_keyboard(release.is_shown);
-        }
+        self.bridge.release_keyboard(release.is_shown);
         if !release.is_shown {
             self.dispatch(Input::FocusLost);
         }
     }
 
     fn put_keyboard_back(&mut self) {
-        if self.keyboard_drag.take().is_some()
-            && let Some(bridge) = &self.bridge
-        {
-            bridge.release_keyboard(true);
+        if self.keyboard_drag.take().is_some() {
+            self.bridge.release_keyboard(true);
         }
     }
 }

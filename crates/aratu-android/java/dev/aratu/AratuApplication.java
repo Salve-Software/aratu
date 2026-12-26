@@ -3,13 +3,8 @@ package dev.aratu;
 import android.app.ActivityManager;
 import android.app.ActivityManager.RunningAppProcessInfo;
 import android.app.Application;
-import android.app.NativeActivity;
-import android.content.ComponentName;
 import android.content.Context;
-import android.content.pm.PackageManager;
-import android.content.pm.PackageManager.NameNotFoundException;
 import android.graphics.Rect;
-import android.os.Bundle;
 import android.view.WindowManager;
 
 /**
@@ -34,29 +29,12 @@ public final class AratuApplication extends Application {
         if (process.importance > RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
             return;
         }
-        String library = nativeLibrary(context);
-        if (library != null) {
-            launch(library, context.getSystemService(WindowManager.class));
-        }
-    }
-
-    private static String nativeLibrary(Context context) {
         try {
-            Bundle metadata = context.getPackageManager().getActivityInfo(
-                    new ComponentName(context, AratuActivity.class),
-                    PackageManager.GET_META_DATA).metaData;
-            return metadata == null ? null : metadata.getString(NativeActivity.META_DATA_LIB_NAME);
-        } catch (NameNotFoundException missing) {
-            return null;
-        }
-    }
-
-    private static void launch(String library, WindowManager windows) {
-        try {
-            System.loadLibrary(library);
+            NativeLibrary.load(context);
+            WindowManager windows = context.getSystemService(WindowManager.class);
             Rect display = windows.getMaximumWindowMetrics().getBounds();
             launched(display.width(), display.height());
-        } catch (UnsatisfiedLinkError reportedByActivity) {}
+        } catch (IllegalStateException | UnsatisfiedLinkError reportedByActivity) {}
     }
 
     private static native void launched(int displayWidth, int displayHeight);

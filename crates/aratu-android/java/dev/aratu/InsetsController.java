@@ -35,6 +35,7 @@ final class InsetsController {
     private static final int CURVE_POINTS = 129;
 
     private final Activity activity;
+    private final Native app;
     private final Window window;
     private final Handler asyncHandler;
     private final List<WindowInsetsAnimation> animations = new ArrayList<>();
@@ -43,14 +44,14 @@ final class InsetsController {
     private BackGesture backGesture;
     private boolean isKeyboardControllable;
     private boolean keyboardVisible;
-    private boolean connected;
 
-    InsetsController(Activity activity, Handler asyncHandler) {
+    InsetsController(Activity activity, Native app, Handler asyncHandler) {
         this.activity = activity;
+        this.app = app;
         this.asyncHandler = asyncHandler;
         window = activity.getWindow();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backGesture = BackGesture.forKeyboard(activity, this);
+            backGesture = BackGesture.forKeyboard(activity, app, this);
         }
         window.getDecorView().setOnApplyWindowInsetsListener((view, all) -> {
             update(all);
@@ -70,11 +71,6 @@ final class InsetsController {
         Insets bars = window.getWindowInsets().getInsets(BAR_TYPES);
         return new int[] {bounds.width(), bounds.height(),
                 bars.left, bars.top, bars.right, bars.bottom};
-    }
-
-    void connect() {
-        connected = true;
-        reportInsetsAtRest();
     }
 
     boolean isKeyboardVisible() {
@@ -118,7 +114,7 @@ final class InsetsController {
         if (control != null) {
             control.move(inset, progress, finished);
         } else {
-            Native.presentKeyboardFrame(0);
+            app.presentKeyboardFrame(0);
         }
     }
 
@@ -130,14 +126,14 @@ final class InsetsController {
     }
 
     private void reportInsetsAtRest() {
-        if (connected && insets != null && control == null && animations.isEmpty()) {
+        if (insets != null && control == null && animations.isEmpty()) {
             send(insets);
         }
     }
 
     private void send(Insets insets) {
         int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
-        Native.insetsChanged(sides, bottomBarInset());
+        app.insetsChanged(sides, bottomBarInset());
     }
 
     private int bottomBarInset() {
@@ -158,7 +154,7 @@ final class InsetsController {
             curve[point] = interpolator == null ? time : interpolator.getInterpolation(time);
         }
         long[] times = {startMillis * 1_000_000, durationMillis * 1_000_000, refreshPeriodNanos()};
-        Native.keyboardMoving(new int[] {from, to, bottomBarInset()}, times, curve);
+        app.keyboardMoving(new int[] {from, to, bottomBarInset()}, times, curve);
     }
 
     private void requestKeyboard(boolean visible) {
@@ -192,7 +188,7 @@ final class InsetsController {
         public WindowInsetsAnimation.Bounds onStart(
                 WindowInsetsAnimation animation, WindowInsetsAnimation.Bounds bounds) {
             boolean movesKeyboard = (animation.getTypeMask() & WindowInsets.Type.ime()) != 0;
-            if (connected && movesKeyboard && animation.getDurationMillis() > 0) {
+            if (movesKeyboard && animation.getDurationMillis() > 0) {
                 boolean isShowing = insets.bottom > bottomBarInset();
                 int hidden = bounds.getLowerBound().bottom;
                 int shown = bounds.getUpperBound().bottom;
@@ -223,8 +219,8 @@ final class InsetsController {
                     reportMotion(
                             time - Math.round((double) progress * keyboard.getDurationMillis()));
                 }
-                Native.presentKeyboardFrame(time * 1_000_000);
-            } else if (connected && control == null && !animations.isEmpty()) {
+                app.presentKeyboardFrame(time * 1_000_000);
+            } else if (control == null && !animations.isEmpty()) {
                 send(all.getInsets(TRACKED_TYPES));
             }
             return all;
@@ -273,7 +269,7 @@ final class InsetsController {
         }
 
         private void goToTarget() {
-            if (connected && (isMoving || inset != insetWhen(targetVisible))) {
+            if (isMoving || inset != insetWhen(targetVisible)) {
                 animate();
             } else {
                 finish();
@@ -328,7 +324,7 @@ final class InsetsController {
         }
 
         void move(int inset, float progress, boolean finished) {
-            Native.presentKeyboardFrame(0);
+            app.presentKeyboardFrame(0);
             if (controller == null || !controller.isReady()) {
                 return;
             }

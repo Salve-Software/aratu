@@ -77,7 +77,7 @@ final class TextMenu extends ActionMode.Callback2 {
     public void onDestroyActionMode(ActionMode closed) {
         if (mode == closed) {
             mode = null;
-            Native.menuClosed();
+            editor.app.menuClosed();
         }
     }
 }

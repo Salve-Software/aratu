@@ -15,8 +15,13 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
     private static final int VALUES_NOW = 4;
     private static final int VALUES_BEFORE = 2;
 
+    private final Native app;
     private int accent;
     private boolean canGoBack;
+
+    InputReader(Native app) {
+        this.app = app;
+    }
 
     void listenTo(View view) {
         view.setOnTouchListener(this);
@@ -52,7 +57,7 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
                 values[at++] = event.getHistoricalY(finger, sample);
             }
         }
-        Native.touched(event.getAction(), event.getDeviceId(), event.getSource(),
+        app.touched(event.getAction(), event.getDeviceId(), event.getSource(),
                 event.getDownTime(), ids, times, values);
         return true;
     }
@@ -75,7 +80,7 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
         boolean isWheel = event.getActionMasked() == MotionEvent.ACTION_SCROLL
                 && event.isFromSource(InputDevice.SOURCE_CLASS_POINTER);
         if (isWheel) {
-            Native.wheelTurned(event.getX(), event.getY(),
+            app.wheelTurned(event.getX(), event.getY(),
                     event.getAxisValue(MotionEvent.AXIS_HSCROLL),
                     event.getAxisValue(MotionEvent.AXIS_VSCROLL), nanosOf(event));
         }
@@ -102,7 +107,7 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
 
     private boolean goBack(KeyEvent event) {
         if (canGoBack && event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-            Native.backInvoked();
+            app.backInvoked();
         }
         return canGoBack;
     }
@@ -114,7 +119,7 @@ final class InputReader implements View.OnTouchListener, View.OnGenericMotionLis
         }
         int accented = KeyEvent.getDeadChar(accent, typed);
         accent = 0;
-        Native.keyPressed(event.getKeyCode(), accented == 0 ? typed : accented,
+        app.keyPressed(event.getKeyCode(), accented == 0 ? typed : accented,
                 event.isShiftPressed(), event.isAltPressed(), event.isCtrlPressed());
     }
 

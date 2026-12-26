@@ -1,68 +1,45 @@
 //! Calls to the activity and its delegate from any thread, and closures that Java calls back.
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::cell::OnceCell;
+use std::sync::OnceLock;
 
 use jni::objects::{JClass, JObject, JValue};
 use jni::refs::{Global, LoaderContext};
-use jni::strings::JNIStr;
+use jni::strings::{JNIStr, JNIString};
 use jni::sys::jlong;
+use jni::vm::AttachConfig;
 use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str};
+
+use crate::inbox::Inbox;
 
 pub(crate) type Task = Box<dyn FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send>;
 
-struct Connection {
-    vm: JavaVM,
-    activity: Global<JObject<'static>>,
-    delegate: Global<JObject<'static>>,
-}
-
-static CONNECTION: Mutex<Option<Arc<Connection>>> = Mutex::new(None);
-
-// Returns the `AratuDelegate` of the activity, whose methods native code calls.
-pub(crate) fn connect(
-    env: &mut Env,
-    vm: &JavaVM,
-    activity: &JObject,
-) -> jni::errors::Result<Global<JObject<'static>>> {
-    let delegate = delegate_of(env, activity)?;
-    let connection = Connection {
-        vm: vm.clone(),
-        activity: env.new_global_ref(activity)?,
-        delegate: env.new_global_ref(&delegate)?,
-    };
-    let mut current = CONNECTION.lock().unwrap_or_else(PoisonError::into_inner);
-    *current = Some(Arc::new(connection));
-    env.new_global_ref(&delegate)
-}
-
-fn delegate_of<'local>(
-    env: &mut Env<'local>,
-    activity: &JObject,
-) -> jni::errors::Result<JObject<'local>> {
-    let class = load_class(env, activity, jni_str!("dev.aratu.AratuDelegate"))?;
-    let of = jni_sig!("(Landroid/content/Context;)Ldev/aratu/AratuDelegate;");
-    env.call_static_method(class, jni_str!("of"), of, &[JValue::Object(activity)])?
-        .l()
-}
-
-fn connection() -> Option<Arc<Connection>> {
-    let current = CONNECTION.lock().unwrap_or_else(PoisonError::into_inner);
-    current.clone()
-}
-
-/// Calls `f` with the activity on this thread. Returns `None` if there is no activity or `f` fails.
+/// Calls `f` with the activity on this thread: that of its app, or else the last one in front.
+/// Returns `None` if there is no activity or `f` fails.
 pub fn with_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<T>) -> Option<T> {
-    let connection = connection()?;
-    let Connection { vm, activity, .. } = &*connection;
-    vm.attach_current_thread(|env| f(env, activity)).ok()
+    let inbox = Inbox::of_this_thread_or_in_front()?;
+    attached(|env| f(env, &inbox.activity)).ok()
 }
 
 pub(crate) fn with_delegate<T>(
     f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<T>,
 ) -> Option<T> {
-    let connection = connection()?;
-    let Connection { vm, delegate, .. } = &*connection;
-    vm.attach_current_thread(|env| f(env, delegate)).ok()
+    let inbox = Inbox::of_this_thread_or_in_front()?;
+    attached(|env| f(env, &inbox.delegate)).ok()
+}
+
+// The virtual machine renames a thread that does not tell its name.
+pub(crate) fn attached<T>(
+    f: impl FnOnce(&mut Env) -> jni::errors::Result<T>,
+) -> jni::errors::Result<T> {
+    let name = OnceCell::new();
+    let config = || {
+        let name = name.get_or_init(|| std::thread::current().name().map(JNIString::from));
+        let config = AttachConfig::new();
+        name.iter()
+            .fold(config, |config, name| config.thread_name(name))
+    };
+    JavaVM::singleton()?.attach_current_thread_with_config(config, None, f)
 }
 
 /// Finds a class of the app, on any thread, by its name with dots.

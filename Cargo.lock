@@ -160,7 +160,6 @@ dependencies = [
 name = "aratu-android"
 version = "0.0.1"
 dependencies = [
- "android-activity",
  "aratu-fonts",
  "aratu-net",
  "aratu-scene",
@@ -168,6 +167,7 @@ dependencies = [
  "jni",
  "libc",
  "ndk",
+ "ndk-context",
  "ndk-sys",
  "raw-window-handle",
  "sys-locale",

@@ -77,9 +77,9 @@ impl<A: App> Runner<A> {
 
     pub(super) fn send_access_changes(&mut self) {
         let scale = self.scale();
-        let Some(bridge) = self.bridge.as_ref().filter(|_| self.has_screen_reader()) else {
+        if !self.has_screen_reader() {
             return;
-        };
+        }
         if let Some(elements) = self.session.access_changes(Instant::now()) {
             let ids = self.access_ids.assign(elements);
             let items: Vec<AccessItem> = elements
@@ -87,7 +87,8 @@ impl<A: App> Runner<A> {
                 .zip(ids)
                 .map(|(access, id)| to_item(access, id, scale))
                 .collect();
-            bridge.update_accessibility(&items, self.session.take_screen_change());
+            let is_new_screen = self.session.take_screen_change();
+            self.bridge.update_accessibility(&items, is_new_screen);
         }
     }
 

@@ -1,11 +1,11 @@
 package dev.aratu;
 
 import android.app.Activity;
-import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.net.Uri;
@@ -28,37 +28,34 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Runs an app inside of an activity, which makes it in its {@code onCreate} and passes its calls on.
+ * Runs an app inside of an activity, which makes it a field and passes on the calls that are its
+ * methods here, after its own {@code super}. It hears of the rest by itself.
  *
- * <p>Native code calls the package-private methods, from a thread of its own. The public ones are
- * for the main thread.
+ * <p>Native code calls the package-private methods, from any thread. The public ones are for the
+ * main thread.
  */
 public final class AratuDelegate {
-    private static final long FIRST_FRAME_TIMEOUT_MILLIS = 2000;
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
+    private static final long STACK_BYTES = 2 << 20;
     private static final Map<Activity, AratuDelegate> DELEGATES = new HashMap<>();
 
     private final Activity activity;
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private final ActivityRequests requests;
-    private final Links links = new Links();
-    private final InputReader input = new InputReader();
+    private Native app;
+    private Links links;
+    private WindowSurface surface;
+    private InputReader input;
     private InsetsController insets;
     private Editor editor;
     private NativeViews nativeViews;
     private AccessView accessView;
     private Loupe loupe;
     private BackGesture backGesture;
-    private boolean connected;
-    private boolean firstFrameShown;
-    private Runnable onWindowDrawn;
 
     public AratuDelegate(Activity activity) {
         this.activity = activity;
         requests = new ActivityRequests(activity);
-        synchronized (DELEGATES) {
-            DELEGATES.put(activity, this);
-        }
     }
 
     /** Returns the delegate of the activity that a context belongs to, or null if it has none. */
@@ -73,28 +70,54 @@ public final class AratuDelegate {
         }
     }
 
-    void readIntent(Bundle state) {
+    static void forget(Activity activity) {
+        synchronized (DELEGATES) {
+            DELEGATES.remove(activity);
+        }
+    }
+
+    /** Starts the app, which draws in the whole window. The activity sets no content of its own. */
+    public void onCreate(Bundle state) {
+        synchronized (DELEGATES) {
+            DELEGATES.put(activity, this);
+        }
+        setDevelopmentEnvironment(activity.getIntent());
+        NativeLibrary.load(activity);
+        app = new Native(activity, this,
+                state == null ? null : state.getByteArray(ActivityWatcher.SAVED_STATE));
+        links = new Links(app);
         if (state == null) {
             links.open(linkOf(activity.getIntent()));
         }
-        setDevelopmentEnvironment(activity.getIntent());
+        Configuration configuration = activity.getResources().getConfiguration();
+        app.configurationChanged(configuration.densityDpi, configuration.isNightModeActive(),
+                configuration.fontScale);
+        new Thread(null, this::runApp, "aratu-app", STACK_BYTES).start();
+        takeWindow();
+        addViews();
+        ActivityWatcher.watch(activity, app, nativeViews);
     }
 
-    public void onCreate(Bundle state) {
-        drawEdgeToEdge();
-        leaveFrameRateToNativeCode();
-        insets = new InsetsController(activity, asyncHandler);
-        editor = new Editor(activity, insets);
+    private void runApp() {
+        Looper.prepare();
+        app.run();
+        activity.runOnUiThread(activity::finish);
+    }
+
+    private void addViews() {
+        insets = new InsetsController(activity, app, asyncHandler);
+        editor = new Editor(activity, app, insets);
         activity.addContentView(editor, new ViewGroup.LayoutParams(1, 1));
-        nativeViews = new NativeViews(activity);
+        nativeViews = new NativeViews(activity, app);
         editor.setOnActiveChanged(nativeViews::setEditing);
-        accessView = new AccessView(activity, editor);
+        accessView = new AccessView(activity, app, editor);
+        input = new InputReader(app);
         input.listenTo(accessView);
         activity.addContentView(accessView, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         loupe = new Loupe(activity.getWindow().getDecorView());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backGesture = BackGesture.forNavigation(activity);
+            backGesture = BackGesture.forNavigation(activity, app);
         }
     }
 
@@ -117,19 +140,19 @@ public final class AratuDelegate {
 
     // The format is translucent from the start because changing it later replaces the surface.
     @SuppressWarnings("deprecation")
-    private void drawEdgeToEdge() {
+    private void takeWindow() {
         Window window = activity.getWindow();
-        window.setDecorFitsSystemWindows(false);
+        surface = new WindowSurface(app, asyncHandler);
+        window.takeSurface(surface);
         window.setFormat(PixelFormat.TRANSLUCENT);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        window.setDecorFitsSystemWindows(false);
         WindowManager.LayoutParams attributes = window.getAttributes();
         attributes.layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         window.setAttributes(attributes);
-    }
-
-    private void leaveFrameRateToNativeCode() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            activity.getWindow().setFrameRatePowerSavingsBalanced(false);
+            window.setFrameRatePowerSavingsBalanced(false);
         }
     }
 
@@ -141,6 +164,14 @@ public final class AratuDelegate {
     public void onNewIntent(Intent intent) {
         activity.setIntent(intent);
         links.open(linkOf(intent));
+    }
+
+    public void onActivityResult(int code, int result, Intent data) {
+        requests.finish(code, result, data);
+    }
+
+    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
+        requests.answerPermissions(code, names, answers);
     }
 
     /** Gives the links with this scheme to the consumer instead of the app, until it is null. */
@@ -167,75 +198,8 @@ public final class AratuDelegate {
                 Uri.fromParts("package", activity.getPackageName(), null)));
     }
 
-    public void onActivityResult(int code, int result, Intent data) {
-        requests.finish(code, result, data);
-    }
-
-    public void onRequestPermissionsResult(int code, String[] names, int[] answers) {
-        requests.answerPermissions(code, names, answers);
-    }
-
-    public void onWindowFocusChanged(boolean hasFocus) {
-        if (hasFocus) {
-            nativeViews.returnFocusToTouchedView();
-        }
-    }
-
-    public void onStart() {
-        nativeViews.onAppVisibilityChanged(true);
-    }
-
-    public void onStop() {
-        nativeViews.onAppVisibilityChanged(false);
-    }
-
-    public void onDestroy() {
-        synchronized (DELEGATES) {
-            DELEGATES.remove(activity);
-        }
-    }
-
-    public void onTrimMemory(int level) {
-        if (connected && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            Native.memoryLow();
-        }
-    }
-
-    void surfaceCreated() {
-        firstFrameShown = false;
-    }
-
-    // The system keeps the splash screen until the window reports that it was drawn.
-    void surfaceRedrawn(Runnable finished) {
-        if (firstFrameShown) {
-            finished.run();
-            return;
-        }
-        onWindowDrawn = finished;
-        asyncHandler.postDelayed(this::reportWindowDrawn, FIRST_FRAME_TIMEOUT_MILLIS);
-    }
-
-    private void reportWindowDrawn() {
-        Runnable finished = onWindowDrawn;
-        onWindowDrawn = null;
-        if (finished != null) {
-            finished.run();
-        }
-    }
-
-    void connect() {
-        activity.runOnUiThread(() -> {
-            connected = true;
-            insets.connect();
-            accessView.connect();
-        });
-    }
-
-    void firstFrameShown() {
-        asyncHandler.post(() -> {
-            firstFrameShown = true;
-            reportWindowDrawn();
-        });
+    void windowDrawn() {
+        asyncHandler.post(surface::reportDrawn);
     }
 
     void startEditing(String text, int anchor, int cursor, int inputType, boolean editable) {
@@ -300,10 +264,6 @@ public final class AratuDelegate {
                 activity.getWindowManager().getCurrentWindowMetrics());
     }
 
-    float fontScale() {
-        return activity.getResources().getConfiguration().fontScale;
-    }
-
     float highestRefreshRate() {
         Display display = activity.getDisplay();
         Display.Mode current = display.getMode();
@@ -341,11 +301,6 @@ public final class AratuDelegate {
                 backGesture.setEnabled(canGoBack);
             }
         });
-    }
-
-    @SuppressWarnings("deprecation")
-    void leaveApp() {
-        activity.runOnUiThread(activity::onBackPressed);
     }
 
     void postTask(long task) {

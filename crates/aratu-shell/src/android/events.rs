@@ -4,10 +4,8 @@ use aratu_android::{AccessAction as NativeAction, Event};
 use aratu_scene::Rgba;
 
 use super::Runner;
-use super::back_swipe::back_edge;
 use crate::access_ids::AccessIds;
-use crate::back_swipe::BackTarget;
-use crate::{AccessAction, App, BackPreview, EditState, Input, Key, Modifiers};
+use crate::{AccessAction, App, EditState, Input, Key, Modifiers};
 
 fn to_access_action(action: NativeAction) -> AccessAction {
     match action {
@@ -23,20 +21,31 @@ fn to_access_action(action: NativeAction) -> AccessAction {
 }
 
 impl<A: App> Runner<A> {
-    pub(super) fn take_java_events(&mut self) {
-        let events = match &self.bridge {
-            Some(bridge) => bridge.take_events(),
-            None => return,
-        };
-        for event in events {
+    pub(super) fn take_events(&mut self) {
+        let mut events = std::mem::take(&mut self.events);
+        self.bridge.take_events(&mut events);
+        for event in events.drain(..) {
             if let Some(input) = self.handle_event(event) {
                 self.dispatch(input);
             }
         }
+        self.events = events;
     }
 
     fn handle_event(&mut self, event: Event) -> Option<Input> {
         match event {
+            Event::Activity(event) => {
+                self.handle_activity_event(event);
+                None
+            }
+            Event::Window(event) => {
+                self.handle_window_event(event);
+                None
+            }
+            Event::ConfigurationChanged => {
+                self.configure();
+                None
+            }
             Event::Input(event) => {
                 self.handle_input(event);
                 None
@@ -70,36 +79,7 @@ impl<A: App> Runner<A> {
                 self.mirror.menu_closed();
                 Some(Input::MenuClosed)
             }
-            Event::BackStarted { edge, y } => {
-                self.start_back_swipe(BackTarget::Screen);
-                if let Some(swipe) = &mut self.back_swipe {
-                    swipe.began_at(y);
-                }
-                Some(Input::BackPreview(BackPreview::Began(back_edge(edge))))
-            }
-            Event::KeyboardBackStarted => {
-                self.start_back_swipe(BackTarget::Keyboard);
-                None
-            }
-            Event::BackProgressed { progress, y } => {
-                if let Some(swipe) = &mut self.back_swipe {
-                    swipe.told(progress, y);
-                }
-                self.show_back_progress();
-                None
-            }
-            Event::KeyboardBackEnded => {
-                self.back_swipe = None;
-                None
-            }
-            Event::BackCancelled => {
-                self.back_swipe = None;
-                Some(Input::BackPreview(BackPreview::Cancelled))
-            }
-            Event::BackInvoked => {
-                self.back_swipe = None;
-                Some(Input::Back)
-            }
+            Event::Back(event) => self.handle_back_event(event),
             Event::MemoryLow => Some(Input::LowMemory),
             Event::LinkOpened(link) => {
                 self.session.open_link(&link);

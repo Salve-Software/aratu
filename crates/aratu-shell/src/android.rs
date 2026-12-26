@@ -12,11 +12,14 @@ mod painter;
 mod requests;
 
 use aratu_render::WindowRenderer;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use aratu_android::{AndroidApp, Bridge, Choreographer, MainEvent, PollEvent, Window};
+use aratu_android::{
+    ActivityEvent, Bridge, Choreographer, Configuration, Event, Guest, NextTurn, Window,
+    WindowEvent, give_turn,
+};
 use aratu_scene::Rgba;
 
 use crate::access_ids::AccessIds;
@@ -37,100 +40,14 @@ use keyboard::MovingKeyboard;
 use native_views::to_native_placements;
 use painter::{Painter, drawn_ahead};
 
-const MEDIUM_DPI: f32 = 160.0;
-
 aratu_android::on_launch!(Painter::prewarm);
 
-static ACTIVITY: RwLock<Option<AndroidApp>> = RwLock::new(None);
-
-pub(crate) fn set_activity(activity: AndroidApp) {
-    if let Ok(mut current) = ACTIVITY.write() {
-        *current = Some(activity);
-    }
-}
-
-pub(crate) fn run(config: Config, app: impl App) -> Result<Report, Error> {
-    let activity = ACTIVITY.read().ok().and_then(|current| current.clone());
-    let activity = activity.ok_or(Error::NoActivity)?;
-    let painter = Painter::start(config.backend)?;
-    let clock = Choreographer::new().ok_or(Error::NoActivity)?;
-    let woken = Arc::new(AtomicBool::new(false));
-    let waker = {
-        let (woken, looper) = (woken.clone(), activity.create_waker());
-        Waker::new(move || {
-            woken.store(true, Ordering::Release);
-            looper.wake();
-        })
-    };
-    let mut session = Session::new(config, app, waker);
-    let (looper, cue) = (activity.create_waker(), painter.present_trigger());
-    let show = move |refresh| cue.keyboard_moved(refresh);
-    let bridge = Bridge::connect(&activity, move || looper.wake(), show);
-    if let Some(link) = bridge.as_ref().and_then(Bridge::take_first_link) {
-        session.open_link(&link);
-    }
-    let bridge = bridge.map(Arc::new);
-    if let Some(bridge) = bridge.clone() {
-        painter
-            .set_view_placer(move |views| bridge.place_native_views(&to_native_placements(views)));
-    }
-    let mut runner = Runner {
-        activity: activity.clone(),
-        bridge,
-        clock,
-        session,
-        window: None,
-        painter,
-        insets: None,
-        bottom_bar: None,
-        last_view: None,
-        begin: None,
-        is_frame_wanted: false,
-        pacer: FramePacer::default(),
-        trails: FingerTrails::default(),
-        keyboard: None,
-        keyboard_drag: None,
-        thrown_at: None,
-        drawn_for: Instant::now(),
-        refresh_period: RefreshPeriod::default(),
-        mirror: EditorMirror::default(),
-        can_go_back: false,
-        back_swipe: None,
-        finger: None,
-        started: false,
-        running: true,
-        wake_at: None,
-        is_reader_on: false,
-        access_ids: AccessIds::default(),
-        surroundings: SurroundingsOfViews::default(),
-        touched_view: None,
-        views_to_change: Vec::new(),
-        failure: None,
-        text_scale: 1.0,
-        chosen_appearance: chosen_appearance(),
-    };
+pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
+    let bridge = Bridge::of_this_thread().ok_or(Error::NoActivity)?;
+    let mut runner = Runner::new(bridge.clone(), config, app)?;
     runner.update_appearance();
-    runner.text_scale = runner
-        .bridge
-        .as_ref()
-        .map_or(1.0, |bridge| bridge.font_scale());
-    while runner.running {
-        activity.poll_events(runner.poll_timeout(), |event| {
-            if let PollEvent::Main(event) = event {
-                runner.handle_main_event(&event);
-            }
-        });
-        runner.take_java_events();
-        if woken.swap(false, Ordering::Acquire) {
-            runner.dispatch(Input::Woken);
-        }
-        if runner.is_due() {
-            runner.run_due();
-        }
-        runner.follow_choice_of_appearance();
-        runner.begin_frame_if_due();
-        runner.send_access_changes();
-    }
+    runner.start_before_the_window();
+    let mut runner = bridge.run(runner).map_err(|_| Error::NoActivity)?;
     runner.close();
     match runner.failure {
         Some(error) => Err(error),
@@ -144,8 +61,10 @@ fn is_light(Rgba([red, green, blue, _]): Rgba) -> bool {
 }
 
 struct Runner<A> {
-    activity: AndroidApp,
-    bridge: Option<Arc<Bridge>>,
+    bridge: Bridge,
+    configuration: Configuration,
+    events: Vec<Event>,
+    woken: Arc<AtomicBool>,
     clock: Choreographer,
     session: Session<A>,
     window: Option<Window>,
@@ -163,10 +82,10 @@ struct Runner<A> {
     drawn_for: Instant,
     refresh_period: RefreshPeriod,
     mirror: EditorMirror,
-    can_go_back: bool,
     back_swipe: Option<BackSwipe>,
     finger: Option<[f32; 2]>,
     started: bool,
+    was_in_front: bool,
     running: bool,
     wake_at: Option<Instant>,
     is_reader_on: bool,
@@ -175,20 +94,99 @@ struct Runner<A> {
     touched_view: Option<u32>,
     views_to_change: Vec<NativeViewChange>,
     failure: Option<Error>,
-    text_scale: f32,
     chosen_appearance: Option<Appearance>,
 }
 
+impl<A: App> Guest for Runner<A> {
+    fn take_turn(&mut self) -> NextTurn {
+        self.take_events();
+        if self.woken.swap(false, Ordering::Acquire) {
+            self.dispatch(Input::Woken);
+        }
+        if self.is_due() {
+            self.run_due();
+        }
+        self.follow_choice_of_appearance();
+        self.begin_frame_if_due();
+        self.send_access_changes();
+        if self.running {
+            self.next_turn()
+        } else {
+            NextTurn::Never
+        }
+    }
+}
+
 impl<A: App> Runner<A> {
-    fn poll_timeout(&self) -> Option<Duration> {
-        let news_at = self
-            .session
-            .next_access_change()
-            .filter(|_| self.has_screen_reader());
-        let next = [self.wake_at, news_at].into_iter().flatten().min();
-        let next = next
-            .map(|next| next.saturating_duration_since(Instant::now()) + Duration::from_millis(1));
-        next.into_iter().chain(self.time_until_frame()).min()
+    fn new(bridge: Bridge, config: Config, app: A) -> Result<Self, Error> {
+        let painter = Painter::start(config.backend)?;
+        let clock = Choreographer::new(give_turn).ok_or(Error::NoActivity)?;
+        let woken = Arc::new(AtomicBool::new(false));
+        let waker = {
+            let (woken, wake) = (Arc::clone(&woken), bridge.waker());
+            Waker::new(move || {
+                woken.store(true, Ordering::Release);
+                wake();
+            })
+        };
+        let mut session = Session::new(config, app, waker);
+        if let Some(link) = bridge.take_first_link() {
+            session.open_link(&link);
+        }
+        if let Some(saved) = bridge.saved_state() {
+            session.restore_state(&saved);
+        }
+        let (cue, taker) = (painter.present_trigger(), painter.window_taker());
+        bridge.on_keyboard_frame(move |refresh| cue.keyboard_moved(refresh));
+        bridge.on_window_lost(move || taker.take_window());
+        let views = bridge.clone();
+        painter.set_view_placer(move |placements| {
+            views.place_native_views(&to_native_placements(placements));
+        });
+        Ok(Self {
+            configuration: bridge.configuration(),
+            bridge,
+            events: Vec::new(),
+            woken,
+            clock,
+            session,
+            window: None,
+            painter,
+            insets: None,
+            bottom_bar: None,
+            last_view: None,
+            begin: None,
+            is_frame_wanted: false,
+            pacer: FramePacer::default(),
+            trails: FingerTrails::default(),
+            keyboard: None,
+            keyboard_drag: None,
+            thrown_at: None,
+            drawn_for: Instant::now(),
+            refresh_period: RefreshPeriod::default(),
+            mirror: EditorMirror::default(),
+            back_swipe: None,
+            finger: None,
+            started: false,
+            was_in_front: false,
+            running: true,
+            wake_at: None,
+            is_reader_on: false,
+            access_ids: AccessIds::default(),
+            surroundings: SurroundingsOfViews::default(),
+            touched_view: None,
+            views_to_change: Vec::new(),
+            failure: None,
+            chosen_appearance: chosen_appearance(),
+        })
+    }
+
+    fn next_turn(&self) -> NextTurn {
+        let news_at = self.session.next_access_change();
+        let news_at = news_at.filter(|_| self.has_screen_reader());
+        let times = [self.wake_at, news_at, self.next_frame_at()];
+        let next = times.into_iter().flatten().min();
+        next.map_or(NextTurn::WhenCalled, NextTurn::At)
     }
 
     fn is_due(&mut self) -> bool {
@@ -203,28 +201,11 @@ impl<A: App> Runner<A> {
     }
 
     fn scale(&self) -> f32 {
-        let density = self.activity.config().density();
-        density.map_or(1.0, |dpi| dpi as f32 / MEDIUM_DPI)
-    }
-
-    fn insets_in(&self, [width, height]: [i32; 2]) -> [i32; 4] {
-        self.insets.unwrap_or_else(|| {
-            let rect = self.activity.content_rect();
-            if rect.right > rect.left && rect.bottom > rect.top {
-                [
-                    rect.left,
-                    rect.top,
-                    width - rect.right,
-                    height - rect.bottom,
-                ]
-            } else {
-                [0; 4]
-            }
-        })
+        self.configuration.display_scale
     }
 
     fn system_appearance(&self) -> Appearance {
-        if aratu_android::is_dark(&self.activity) {
+        if self.configuration.is_dark {
             Appearance::Dark
         } else {
             Appearance::Light
@@ -239,9 +220,8 @@ impl<A: App> Runner<A> {
     fn update_appearance(&self) {
         let appearance = self.appearance();
         let background = self.session.config().background_in(appearance);
-        if let Some(bridge) = &self.bridge {
-            bridge.set_appearance(appearance == Appearance::Dark, is_light(background));
-        }
+        let is_dark = appearance == Appearance::Dark;
+        self.bridge.set_appearance(is_dark, is_light(background));
     }
 
     fn follow_choice_of_appearance(&mut self) {
@@ -255,7 +235,7 @@ impl<A: App> Runner<A> {
     fn view(&self, size: [u32; 2]) -> View {
         let scale = self.scale();
         let [width, height] = size.map(|side| side as f32 / scale);
-        let mut covered = self.insets_in(size.map(|side| side as i32));
+        let mut covered = self.insets.unwrap_or_default();
         let bottom_bar = self.bottom_bar.unwrap_or(covered[3]);
         if let Some(moving) = &self.keyboard {
             covered[3] = moving.inset_at(self.drawn_for);
@@ -273,68 +253,71 @@ impl<A: App> Runner<A> {
             },
             bottom_bar: bottom_bar.max(0) as f32 / scale,
             appearance: self.appearance(),
-            text_scale: self.session.config().text_scale_in(self.text_scale),
+            text_scale: self
+                .session
+                .config()
+                .text_scale_in(self.configuration.font_scale),
             drawn_ahead: drawn_ahead(self.session.config().backend, size)
                 .map(|side| side as f32 / scale),
         }
     }
 
-    fn handle_main_event(&mut self, event: &MainEvent) {
+    fn configure(&mut self) {
+        self.configuration = self.bridge.configuration();
+        self.update_appearance();
+        self.resize();
+    }
+
+    fn handle_window_event(&mut self, event: WindowEvent) {
         match event {
-            MainEvent::InitWindow { .. } => self.open(),
-            MainEvent::TerminateWindow { .. } => self.close(),
-            MainEvent::WindowResized { .. } | MainEvent::ContentRectChanged { .. } => {
-                self.resize();
-            }
-            MainEvent::ConfigChanged { .. } => {
-                self.update_appearance();
-                if let Some(bridge) = &self.bridge {
-                    self.text_scale = bridge.font_scale();
-                }
-                self.resize();
-            }
-            MainEvent::RedrawNeeded { .. } => {
+            WindowEvent::Came => self.open(),
+            WindowEvent::Resized => self.resize(),
+            WindowEvent::RedrawNeeded => {
                 self.resize();
                 self.draw();
-                self.painter.wait_for_frame();
+                let bridge = self.bridge.clone();
+                self.painter.once_shown(move || bridge.window_drawn());
             }
-            MainEvent::Start | MainEvent::Pause => {
-                self.dispatch(Input::AppState(AppState::Inactive));
-            }
-            MainEvent::Resume { loader, .. } => {
-                if !self.started
-                    && let Some(saved) = loader.load()
-                {
-                    self.session.restore_state(&saved);
-                }
-                self.dispatch(Input::AppState(AppState::Active));
-                if !self.started {
-                    self.start_before_the_window();
-                }
-            }
-            MainEvent::SaveState { saver, .. } if self.started => {
-                aratu_android::save_state(saver, &self.session.save_state());
-            }
-            MainEvent::Stop => self.dispatch(Input::AppState(AppState::Hidden)),
-            MainEvent::LowMemory => self.dispatch(Input::LowMemory),
-            MainEvent::Destroy => self.running = false,
-            _ => {}
+            WindowEvent::Went => self.close(),
         }
+    }
+
+    fn handle_activity_event(&mut self, event: ActivityEvent) {
+        let state = match event {
+            ActivityEvent::Resumed => {
+                self.was_in_front = true;
+                AppState::Active
+            }
+            ActivityEvent::Started if !self.was_in_front => return,
+            ActivityEvent::Started | ActivityEvent::Paused => AppState::Inactive,
+            ActivityEvent::Stopped => AppState::Hidden,
+            ActivityEvent::StateNeeded => return self.save_state(),
+            ActivityEvent::Destroyed => {
+                self.running = false;
+                return;
+            }
+        };
+        self.dispatch(Input::AppState(state));
+    }
+
+    fn save_state(&mut self) {
+        let saved = if self.started {
+            self.session.save_state()
+        } else {
+            self.bridge.saved_state().unwrap_or_default()
+        };
+        self.bridge.save_state(saved);
     }
 
     // The system takes a while to make the window. The first frame is drawn meanwhile.
     fn start_before_the_window(&mut self) {
-        let expected = self
-            .bridge
-            .as_ref()
-            .and_then(|bridge| bridge.expected_window());
-        let Some((size, insets)) = expected else {
+        let Some((size, insets)) = self.bridge.expected_window() else {
             return;
         };
+        self.insets = Some(insets);
         if size.contains(&0) || !self.painter.await_window(size) {
             return;
         }
-        self.insets.get_or_insert(insets);
         let view = self.view(size);
         self.start(view);
         self.draw_in(view);
@@ -348,27 +331,23 @@ impl<A: App> Runner<A> {
     }
 
     fn open(&mut self) {
-        let Some(window) = Window::of(&self.activity) else {
-            return;
-        };
-        if let Some(bridge) = self.bridge.clone() {
-            self.painter
-                .on_first_frame(move || bridge.first_frame_shown());
+        let highest_rate = self.bridge.highest_refresh_rate();
+        let painter = &self.painter;
+        self.window = self.bridge.with_window(|window| {
+            painter.attach_window(window.clone(), highest_rate);
+            window.clone()
+        });
+        if let Some(window) = &self.window {
+            let view = self.view(window.size());
+            self.start(view);
+            self.draw_in(view);
         }
-        let bridge = self.bridge.as_ref();
-        let highest_rate = bridge.map_or(0.0, |bridge| bridge.highest_refresh_rate());
-        self.painter.attach_window(window.clone(), highest_rate);
-        let view = self.view(window.size());
-        self.window = Some(window);
-        self.start(view);
-        self.draw_in(view);
     }
 
     fn close(&mut self) {
         self.finish_keyboard();
-        if self.window.take().is_some() {
-            self.painter.detach_window();
-        }
+        self.window = None;
+        self.painter.window_taker().take_window();
     }
 
     fn resize(&mut self) {
@@ -425,12 +404,7 @@ impl<A: App> Runner<A> {
             FrameOutcome::Drawn { more: true } => self.request_next_frame(),
             FrameOutcome::Retry => self.request_frame(),
             FrameOutcome::Drawn { more: false } | FrameOutcome::Skipped => {}
-            FrameOutcome::Finished => {
-                self.running = false;
-                if let Some(bridge) = &self.bridge {
-                    bridge.leave_app();
-                }
-            }
+            FrameOutcome::Finished => self.running = false,
         }
         self.apply_requests();
     }

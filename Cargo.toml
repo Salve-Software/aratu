@@ -118,9 +118,6 @@ strip = true
 [profile.ship.package.jni]
 opt-level = "s"
 
-[profile.ship.package.android-activity]
-opt-level = "s"
-
 [profile.ship.package.aratu-android]
 opt-level = "s"
 

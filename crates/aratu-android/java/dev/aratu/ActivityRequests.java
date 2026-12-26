@@ -21,7 +21,8 @@ final class ActivityRequests {
     private final Activity activity;
     private final SparseArray<Consumer<Intent>> results = new SparseArray<>();
     private final SparseArray<Consumer<Boolean>> permissions = new SparseArray<>();
-    private int lastCode;
+    // Far from the codes that an activity chooses for its own requests.
+    private int lastCode = 0x4152;
 
     ActivityRequests(Activity activity) {
         this.activity = activity;

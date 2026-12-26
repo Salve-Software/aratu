@@ -44,8 +44,7 @@ fn to_argb(Rgba([red, green, blue, alpha]): Rgba) -> i32 {
 
 impl<A: App> Runner<A> {
     pub(super) fn update_native_views(&mut self) {
-        let appearance = self.appearance();
-        let Some(bridge) = &self.bridge else { return };
+        let (appearance, bridge) = (self.appearance(), &self.bridge);
         for (number, view) in self.views_to_change.drain(..) {
             if let Some(view) = view {
                 let color_under = to_argb(self.session.color_under(number, appearance));
@@ -60,11 +59,11 @@ impl<A: App> Runner<A> {
     pub(super) fn update_surroundings(&mut self, is_idle: bool) {
         let scale = self.scale();
         let surroundings = self.surroundings_at_rest();
-        let Some(bridge) = &self.bridge else { return };
         if let Some(changed) = self.surroundings.update(surroundings, is_idle) {
             let changed = changed.iter();
             let changed = changed.map(|around| to_native_surroundings(around, scale));
-            bridge.set_native_view_surroundings(&changed.collect::<Vec<_>>());
+            let changed: Vec<_> = changed.collect();
+            self.bridge.set_native_view_surroundings(&changed);
         }
     }
 
@@ -91,10 +90,10 @@ impl<A: App> Runner<A> {
             let view = self.session.native_view_at(position);
             self.touched_view = view.map(|(number, _)| number);
         }
-        let (Some(number), Some(bridge)) = (self.touched_view, &self.bridge) else {
+        let Some(number) = self.touched_view else {
             return false;
         };
-        bridge.touch_native_view(number, touch);
+        self.bridge.touch_native_view(number, touch);
         if matches!(
             action,
             TouchAction::Up { is_last: true, .. } | TouchAction::Cancelled
@@ -105,8 +104,8 @@ impl<A: App> Runner<A> {
     }
 
     pub(super) fn cancel_native_touch(&mut self, touch: &Touch) {
-        if let (Some(number), Some(bridge)) = (self.touched_view.take(), &self.bridge) {
-            bridge.touch_native_view(number, &touch.cancelled());
+        if let Some(number) = self.touched_view.take() {
+            self.bridge.touch_native_view(number, &touch.cancelled());
         }
     }
 
