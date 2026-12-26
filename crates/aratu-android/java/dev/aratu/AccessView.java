@@ -332,9 +332,12 @@ final class AccessView extends View {
             app.accessibilityAction(item.id, SET_TEXT, text == null ? "" : text.toString());
             return true;
         } else if (!item.isFocused()) {
-            return false;
+            return action == AccessibilityNodeInfo.ACTION_FOCUS && focus(item);
         }
         switch (action) {
+            case AccessibilityNodeInfo.ACTION_CLEAR_FOCUS:
+                app.focusLost();
+                return true;
             case AccessibilityNodeInfo.ACTION_SET_SELECTION:
                 String start = AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT;
                 String end = AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT;
@@ -353,6 +356,11 @@ final class AccessView extends View {
             default:
                 return false;
         }
+    }
+
+    private boolean focus(AccessItem item) {
+        app.accessibilityAction(item.id, ACTIVATE, "");
+        return item.isEnabled();
     }
 
     private boolean traverse(AccessItem item, Bundle arguments, boolean forward) {

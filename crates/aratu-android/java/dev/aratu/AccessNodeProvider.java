@@ -178,7 +178,10 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
         node.setText(isEmpty ? item.label : item.value);
         node.addAction(AccessibilityAction.ACTION_SET_TEXT);
         if (item.isFocused()) {
+            node.addAction(AccessibilityAction.ACTION_CLEAR_FOCUS);
             describeSelection(node, item);
+        } else if (item.isEnabled()) {
+            node.addAction(AccessibilityAction.ACTION_FOCUS);
         }
     }
 

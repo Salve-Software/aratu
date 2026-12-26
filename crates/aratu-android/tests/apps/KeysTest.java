@@ -16,7 +16,8 @@ public final class KeysTest extends AppTest {
     protected void runTests() {
         readAllWindows();
         openForm();
-        fields().get(0).performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        check("a field takes the focus from a service",
+                fields().get(0).performAction(AccessibilityNodeInfo.ACTION_FOCUS));
         waitFor("the focus", () -> fields().get(0).isFocused() ? fields().get(0) : null);
         press(KeyEvent.KEYCODE_MOVE_END);
         while (!textOf(fields().get(0)).isEmpty() && !fields().get(0).isShowingHintText()) {
@@ -40,6 +41,10 @@ public final class KeysTest extends AppTest {
         press(KeyEvent.KEYCODE_ENTER);
         waitFor("the next field", () -> fields().get(1).isFocused() ? fields().get(1) : null);
         check("the key that submits a field goes to the next one", true);
+        fields().get(1).performAction(AccessibilityNodeInfo.ACTION_CLEAR_FOCUS);
+        waitFor("no focus", () -> fields().get(1).isFocused() ? null : fields().get(1));
+        waitFor("no keyboard", () -> keyboard() == null ? fields().get(1) : null);
+        check("a service may take the focus away", true);
 
         openForm();
         check("an app that opens after a key shows no keyboard", keyboard() == null);
