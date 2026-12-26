@@ -30,6 +30,11 @@ import java.util.function.Supplier;
  */
 abstract class AppTest extends Instrumentation {
     protected static final long TIMEOUT_MILLIS = 8_000;
+    protected static final long FRAME_MILLIS = 16;
+    protected static final long SETTLING_MILLIS = 400;
+    private static final int STEPS = 12;
+    private static final int RESTING_STEPS = 12;
+    private static final long TAP_MILLIS = 50;
     private static final long REPLACEMENT_MILLIS = 700;
 
     private static final String HOST = "dev.aratu.hosted";
@@ -116,6 +121,36 @@ abstract class AppTest extends Instrumentation {
         event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
         ui.injectInputEvent(event, true);
         event.recycle();
+    }
+
+    protected void tap(Rect target) {
+        long start = SystemClock.uptimeMillis();
+        send(MotionEvent.ACTION_DOWN, start, target.exactCenterX(), target.exactCenterY());
+        SystemClock.sleep(TAP_MILLIS);
+        send(MotionEvent.ACTION_UP, start, target.exactCenterX(), target.exactCenterY());
+    }
+
+    protected void drag(float x, float y, float across, float down, boolean rests) {
+        long start = SystemClock.uptimeMillis();
+        send(MotionEvent.ACTION_DOWN, start, x, y);
+        for (int step = 1; step <= STEPS + (rests ? RESTING_STEPS : 0); step++) {
+            SystemClock.sleep(FRAME_MILLIS);
+            float part = Math.min((float) step / STEPS, 1);
+            send(MotionEvent.ACTION_MOVE, start, x + across * part, y + down * part);
+        }
+        send(MotionEvent.ACTION_UP, start, x + across, y + down);
+    }
+
+    protected int toPixels(int points) {
+        return Math.round(points * density());
+    }
+
+    protected int toPoints(int pixels) {
+        return Math.round(pixels / density());
+    }
+
+    private float density() {
+        return getContext().getResources().getDisplayMetrics().density;
     }
 
     protected String shell(String command) {

@@ -16,10 +16,6 @@ import java.util.function.IntSupplier;
  */
 public final class TouchTest extends AppTest {
     private static final int OPENINGS = 6;
-    private static final int STEPS = 12;
-    private static final int RESTING_STEPS = 12;
-    private static final long FRAME_MILLIS = 16;
-    private static final long SETTLING_MILLIS = 400;
     private static final long NODES_TIMEOUT_MILLIS = 3_000;
     private static final long LONGEST_GLIDE_MILLIS = 2_500;
     private static final int DRAGGED = 100;
@@ -178,31 +174,11 @@ public final class TouchTest extends AppTest {
         check(what + " (" + last + ")", last >= least && last <= most);
     }
 
-    private float density() {
-        return getContext().getResources().getDisplayMetrics().density;
-    }
-
-    private int toPixels(int points) {
-        return Math.round(points * density());
-    }
-
-    private int toPoints(int pixels) {
-        return Math.round(pixels / density());
-    }
-
     private void drag(Point from, int across, int down, boolean rests) {
         if (isDirect) {
             connect(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
         }
-        long start = SystemClock.uptimeMillis();
-        send(MotionEvent.ACTION_DOWN, start, from.x, from.y);
-        for (int step = 1; step <= STEPS + (rests ? RESTING_STEPS : 0); step++) {
-            SystemClock.sleep(FRAME_MILLIS);
-            float part = Math.min((float) step / STEPS, 1);
-            send(MotionEvent.ACTION_MOVE, start, from.x + toPixels(across) * part,
-                    from.y + toPixels(down) * part);
-        }
-        send(MotionEvent.ACTION_UP, start, from.x + toPixels(across), from.y + toPixels(down));
+        drag(from.x, from.y, toPixels(across), toPixels(down), rests);
         SystemClock.sleep(SETTLING_MILLIS);
         if (isDirect) {
             connect(0);
