@@ -5,8 +5,8 @@ use std::time::Duration;
 use aratu::web::Page;
 use aratu::{
     Config, Corners, Element, Error, Icon, Insets, Justify, Keyboard, Rgba, Shadow, Signal, Spring,
-    TextAlign, Transition, Weight, column, icon, light_dark, row, safe_area, show, signal, spawn,
-    text, text_input,
+    TextAlign, Transition, Weight, column, icon, light_dark, on_back, row, safe_area, show, signal,
+    spawn, text, text_input,
 };
 use support::{Arguments, script};
 
@@ -336,15 +336,17 @@ fn sheet_over_scrim(browser: Browser) -> Element {
 }
 
 fn screen(browser: Browser) -> Element {
-    let sheet = show(
-        move || browser.has_sheet.get(),
-        move || sheet_over_scrim(browser),
-    );
+    let Browser {
+        page, has_sheet, ..
+    } = browser;
+    on_back(move || page.can_go_back(), move || page.go_back());
+    on_back(has_sheet, move || has_sheet.set(false));
+    let sheet = show(move || has_sheet.get(), move || sheet_over_scrim(browser));
     column()
         .fill()
         .child(toolbar(browser))
-        .child(progress_bar(browser.page))
-        .child(page_with_what_is_over_it(browser.page))
+        .child(progress_bar(page))
+        .child(page_with_what_is_over_it(page))
         .child(sheet.absolute().inset(0.0))
 }
 
@@ -372,6 +374,11 @@ mod tests {
         app.settle();
         assert!(app.find("Counting its words").is_some());
         app.tap("Done");
+        app.settle();
+        assert!(app.find("Done").is_none());
+        app.tap("More");
+        app.settle();
+        assert!(app.go_back());
         app.settle();
         assert!(app.find("Done").is_none());
     }
