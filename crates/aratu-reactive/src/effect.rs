@@ -1,3 +1,4 @@
+use crate::Ignorable;
 use crate::runtime;
 use crate::runtime::nodes::{Kind, NodeId};
 
@@ -37,7 +38,7 @@ impl Effect {
 
 /// Runs `f` now, and again when a signal that it read changes, until what it was made in ends: an
 /// element, a scope or another effect. One that is made in a handler, as of a tap, never ends.
-pub fn effect(mut f: impl FnMut() + 'static) -> Effect {
+pub fn effect<R: Ignorable>(mut f: impl FnMut() -> R + 'static) -> Effect {
     let compute = Box::new(move |_| {
         f();
         false

@@ -1,6 +1,7 @@
 //! Fine-grained signals: when a value changes, only the code that read it runs again.
 
 mod effect;
+mod ignorable;
 mod memo;
 mod runtime;
 mod scope;
@@ -9,6 +10,7 @@ mod signal;
 mod tests;
 
 pub use effect::{Effect, effect};
+pub use ignorable::{Ignorable, MayBeIgnored};
 pub use memo::{Memo, memo};
 pub use scope::{Scope, context, on_cleanup, owner, provide, scope};
 pub use signal::{Signal, signal};

@@ -488,3 +488,17 @@ fn a_signal_names_the_effects_that_read_it_and_not_through_a_memo() {
     assert_eq!(doubled.get(), 10);
     assert_eq!(source.readers(), None);
 }
+
+#[test]
+fn an_effect_may_end_with_what_nobody_needs() {
+    let count = signal(1);
+    effect(move || count.get() == 1);
+    effect(move || {
+        if count.get() == 0 {
+            return;
+        }
+        count.get_untracked();
+    });
+    fn takes<R: crate::Ignorable>(_: impl FnMut() -> R) {}
+    takes(|| unreachable!("it is not called"));
+}
