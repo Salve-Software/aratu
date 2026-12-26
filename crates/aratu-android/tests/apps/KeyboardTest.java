@@ -1,7 +1,6 @@
 package dev.aratu.tests;
 
 import android.accessibilityservice.AccessibilityService;
-import android.accessibilityservice.AccessibilityServiceInfo;
 import android.graphics.Rect;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -16,9 +15,7 @@ public final class KeyboardTest extends AppTest {
 
     @Override
     protected void runTests() {
-        AccessibilityServiceInfo service = ui.getServiceInfo();
-        service.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
-        ui.setServiceInfo(service);
+        readAllWindows();
         startApp();
         click(waitFor("the field", this::field));
         waitForKeyboard("the keyboard comes up as the app opens, under the field", true);

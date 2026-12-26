@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Rect;
 import android.text.Editable;
 import android.text.InputType;
@@ -24,6 +25,9 @@ import java.util.function.Consumer;
  * code and mirrors this one.
  */
 final class Editor extends View {
+    // As much as a `TextView` shares: there is little room between two processes.
+    private static final int MAX_SHARED_LENGTH = 100_000;
+
     final Editable content = Editable.Factory.getInstance().newEditable("");
     final TextMenu menu = new TextMenu(this);
     private final InsetsController insets;
@@ -173,7 +177,7 @@ final class Editor extends View {
 
     boolean canPerform(int actionId) {
         boolean hasSelection = active && selectionStart() < selectionEnd();
-        if (actionId == android.R.id.copy) {
+        if (actionId == android.R.id.copy || actionId == android.R.id.shareText) {
             return hasSelection && !isPassword();
         } else if (actionId == android.R.id.cut) {
             return hasSelection && !isPassword() && editable;
@@ -202,19 +206,34 @@ final class Editor extends View {
             String pasted = clip.getItemAt(0).coerceToText(getContext()).toString();
             content.replace(start, end, pasted);
             Selection.setSelection(content, start + pasted.length());
+        } else if (actionId == android.R.id.cut) {
+            copy(start, end);
+            content.delete(start, end);
         } else {
-            String selected = content.subSequence(start, end).toString();
-            clipboard().setPrimaryClip(ClipData.newPlainText(null, selected));
-            if (actionId == android.R.id.cut) {
-                content.delete(start, end);
+            if (actionId == android.R.id.copy) {
+                copy(start, end);
             } else {
-                Selection.setSelection(content, end);
+                share(start, end);
             }
+            Selection.setSelection(content, end);
         }
         BaseInputConnection.removeComposingSpans(content);
         reportChanges();
         inputMethods().restartInput(this);
         return true;
+    }
+
+    private void copy(int start, int end) {
+        String selected = content.subSequence(start, end).toString();
+        clipboard().setPrimaryClip(ClipData.newPlainText(null, selected));
+    }
+
+    private void share(int start, int end) {
+        int last = Math.min(end, start + MAX_SHARED_LENGTH);
+        Intent intent = new Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, content.subSequence(start, last).toString());
+        getContext().startActivity(Intent.createChooser(intent, null));
     }
 
     void reportChanges() {

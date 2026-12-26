@@ -4,7 +4,6 @@ import android.app.UiAutomation;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.os.SystemClock;
-import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -180,13 +179,5 @@ public final class TouchTest extends AppTest {
     private void connect(int flags) {
         ui = getUiAutomation(flags);
         SystemClock.sleep(SETTLING_MILLIS);
-    }
-
-    private void send(int action, long start, float x, float y) {
-        MotionEvent event = MotionEvent.obtain(
-                start, SystemClock.uptimeMillis(), action, x, y, 0);
-        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
-        ui.injectInputEvent(event, true);
-        event.recycle();
     }
 }

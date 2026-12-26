@@ -1,5 +1,6 @@
 package dev.aratu;
 
+import android.content.res.Resources;
 import android.graphics.Rect;
 import android.view.ActionMode;
 import android.view.Menu;
@@ -45,12 +46,18 @@ final class TextMenu extends ActionMode.Callback2 {
         addIfPossible(menu, android.R.id.cut, android.R.string.cut);
         addIfPossible(menu, android.R.id.copy, android.R.string.copy);
         addIfPossible(menu, android.R.id.paste, android.R.string.paste);
+        addIfPossible(menu, android.R.id.shareText, titleOfShare());
         addIfPossible(menu, android.R.id.selectAll, android.R.string.selectAll);
         return menu.size() > 0;
     }
 
+    // The system has the word in the language of the user, but no public name for it.
+    private static int titleOfShare() {
+        return Resources.getSystem().getIdentifier("share", "string", "android");
+    }
+
     private void addIfPossible(Menu menu, int id, int title) {
-        if (editor.canPerform(id)) {
+        if (title != Resources.ID_NULL && editor.canPerform(id)) {
             menu.add(Menu.NONE, id, menu.size(), title)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
         }

@@ -1,5 +1,6 @@
 package dev.aratu.tests;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
@@ -7,6 +8,8 @@ import android.content.Intent;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.ArrayList;
@@ -61,6 +64,21 @@ abstract class AppTest extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
     }
 
+    // `ui.getWindows()` tells then of the keyboard, and of what is over the app.
+    protected void readAllWindows() {
+        AccessibilityServiceInfo service = ui.getServiceInfo();
+        service.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        ui.setServiceInfo(service);
+    }
+
+    protected void send(int action, long start, float x, float y) {
+        MotionEvent event = MotionEvent.obtain(
+                start, SystemClock.uptimeMillis(), action, x, y, 0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        ui.injectInputEvent(event, true);
+        event.recycle();
+    }
+
     protected static String textOf(AccessibilityNodeInfo node) {
         return String.valueOf(node.getText());
     }
@@ -85,7 +103,7 @@ abstract class AppTest extends Instrumentation {
         return found;
     }
 
-    private static void collect(AccessibilityNodeInfo node,
+    protected static void collect(AccessibilityNodeInfo node,
             Predicate<AccessibilityNodeInfo> predicate, List<AccessibilityNodeInfo> found) {
         if (predicate.test(node)) {
             found.add(node);
