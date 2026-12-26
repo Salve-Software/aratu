@@ -16,6 +16,9 @@ python3 bench/agents/report.py /tmp/agents/one <transcript.jsonl>
 
 A second run, `two`, begins in some seconds. Another version of Aratu needs a folder of its own.
 
+There are two requests: `bookshelf`, with a list, a form and what is kept on the disk, and `harbors`,
+with a server, gestures, and a chart that is drawn by hand.
+
 It tells how long the agent took, how much it read, how often it compiled and what the compiler said.
 The transcript has a line of JSON for each message, with the names of the tools that the agent used:
 `steps_of` in `report.py` reads those of one agent, and others need another one. Read what it says that
