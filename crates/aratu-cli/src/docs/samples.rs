@@ -1,0 +1,89 @@
+//! Code to begin from: the screens of `examples/samples`, and the controls of the gallery.
+
+#[derive(Clone, Copy)]
+pub(super) struct Sample {
+    pub(super) name: &'static str,
+    pub(super) code: &'static str,
+}
+
+macro_rules! samples_in {
+    ($folder:literal: $($name:literal)*) => {
+        &[$(Sample {
+            name: $name,
+            code: include_str!(concat!("../../../../examples/", $folder, "/", $name, ".rs")),
+        }),*]
+    };
+}
+
+pub(super) const SCREENS: &[Sample] = samples_in!(
+    "samples/src/samples":
+    "rows" "form" "trip" "server" "search" "cards" "questions" "shared" "chart" "ink" "poster"
+    "stars" "wall"
+);
+
+pub(super) const CONTROLS: &[Sample] = samples_in!(
+    "components/src/samples":
+    "button" "calendar" "card" "checkbox" "dialog" "floating" "icon_button" "list_row" "menu"
+    "nav_bar" "progress_bar" "radio_group" "refresh" "reorder" "segmented" "sheet" "slider"
+    "spinner" "stops" "swipe" "switch" "tab_view" "text" "text_field" "theme" "time_picker" "toast"
+    "wheel"
+);
+
+const TESTS: Sample = Sample {
+    name: "rows_test",
+    code: include_str!("../../../../examples/samples/src/tests/rows.rs"),
+};
+
+pub(super) fn all() -> impl Iterator<Item = Sample> {
+    let screens = SCREENS.iter().chain(CONTROLS).copied();
+    screens.chain([TESTS])
+}
+
+impl Sample {
+    pub(super) fn about(self) -> String {
+        let lines = self.code.lines();
+        let lines = lines.map_while(|line| line.strip_prefix("//! "));
+        lines.collect::<Vec<_>>().join(" ")
+    }
+
+    pub(super) fn text(self) -> String {
+        format!("// {}.rs\n\n{}\n", self.name, self.code.trim_end())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn every_sample_can_be_printed() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        for (folder, printed) in [
+            ("samples/src/samples", SCREENS),
+            ("components/src/samples", CONTROLS),
+        ] {
+            let files = fs::read_dir(examples.join(folder)).expect("the samples");
+            let names = files.map(|file| {
+                let path = file.expect("a file").path();
+                let name = path.file_stem().expect("a name");
+                name.to_string_lossy().into_owned()
+            });
+            let mut names: Vec<_> = names.collect();
+            let mut printed: Vec<_> = printed.iter().map(|sample| sample.name).collect();
+            names.sort_unstable();
+            printed.sort_unstable();
+            assert_eq!(printed, names);
+        }
+    }
+
+    #[test]
+    fn a_screen_says_what_it_is() {
+        for sample in SCREENS {
+            let about = sample.about();
+            assert!((20..200).contains(&about.len()), "{}: {about}", sample.name);
+        }
+    }
+}

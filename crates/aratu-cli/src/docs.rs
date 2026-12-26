@@ -1,11 +1,19 @@
 //! Prints the documentation of this version, for who writes an app without the sources at hand.
 
+mod samples;
+mod search;
+
 use std::io::{self, Write};
 
 use anyhow::{Result, bail};
 
+use samples::{CONTROLS, SCREENS};
+
 const GUIDE: &str = include_str!("../../../docs/GUIDE.md");
 const API: &str = include_str!("../../../docs/API.md");
+const CHANGING_VALUES: &str = "`~f32` takes a value, a signal, or a closure that reads signals and \
+runs again when they change:\n`.width(move || size.get())`. What returns nothing here returns what \
+it is called on, to go on with.";
 const FIRST_OF_PUBLISHING: &str = "10. Build it";
 const AFTER_PUBLISHING: &str = "Where to look next";
 const EXAMPLE: [(&str, &str); 8] = [
@@ -47,6 +55,7 @@ struct Topic {
     word: &'static str,
     about: &'static str,
     text: String,
+    is_code: bool,
 }
 
 pub(crate) fn print(words: &[String]) -> Result<()> {
@@ -56,9 +65,13 @@ pub(crate) fn print(words: &[String]) -> Result<()> {
         text = index(&topics);
     }
     for word in words {
-        let word = word.to_lowercase();
-        let topic = topics.iter().find(|topic| topic.word == word);
-        let found = topic.map_or_else(|| lines_with(&word, &topics), |topic| topic.text.clone());
+        let topic = topics
+            .iter()
+            .find(|topic| topic.word == word.to_lowercase());
+        let found = topic.map_or_else(
+            || search::all_about(word, &topics),
+            |topic| topic.text.clone(),
+        );
         if found.is_empty() {
             bail!("nothing about {word:?}; `aratu docs` lists what there is");
         }
@@ -85,24 +98,40 @@ fn topics() -> Vec<Topic> {
             word: "guide",
             about: "How an app is made: screens, signals, storage, lists, servers, tests",
             text: joined(guide),
+            is_code: false,
         },
         Topic {
             word: "example",
             about: "The whole code of a small app: a list, a form, settings and their tests",
             text: files.concat(),
+            is_code: true,
         },
         Topic {
             word: "publishing",
             about: "Building for the stores, and an activity of your own on Android",
             text: joined(publishing),
+            is_code: false,
         },
     ];
     topics.extend(sections(API).filter_map(|(heading, text)| {
         let (word, about) = heading.split_once(": ")?;
-        let text = text.to_owned();
-        Some(Topic { word, about, text })
+        Some(Topic {
+            word,
+            about,
+            text: with_values_explained(text),
+            is_code: false,
+        })
     }));
     topics
+}
+
+fn with_values_explained(section: &str) -> String {
+    match section.split_once("\n- `") {
+        Some((first, functions)) if functions.contains('~') => {
+            format!("{first}\n{CHANGING_VALUES}\n\n- `{functions}")
+        }
+        _ => section.to_owned(),
+    }
 }
 
 fn sections(text: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -118,23 +147,21 @@ fn sections(text: &'static str) -> impl Iterator<Item = (&'static str, &'static 
 
 fn index(topics: &[Topic]) -> String {
     let mut text =
-        "`aratu docs <topic>` prints one of these, and `aratu docs <word>` each line of them \
-                    with a word.\n\n"
+        "`aratu docs <topic>` prints one of these, and `aratu docs <word>` all that there \
+                    is about a word,\nas `aratu docs keyboard`.\n\n"
             .to_owned();
     text.extend(topics.iter().map(|topic| {
         let kilobytes = topic.text.len().div_ceil(1024);
         format!("{:15}{} ({kilobytes} KB)\n", topic.word, topic.about)
     }));
-    text
-}
-
-fn lines_with(word: &str, topics: &[Topic]) -> String {
-    let lines = topics.iter().flat_map(|topic| {
-        let lines = topic.text.lines();
-        let found = lines.filter(|line| line.to_lowercase().contains(word));
-        found.map(|line| format!("{}: {}\n", topic.word, line.trim()))
-    });
-    lines.collect()
+    text += "\nScreens to begin from. `aratu docs <name>` prints the code of one:\n\n";
+    text.extend(
+        SCREENS
+            .iter()
+            .map(|sample| format!("{:15}{}\n", sample.name, sample.about())),
+    );
+    let controls: Vec<_> = CONTROLS.iter().map(|sample| sample.name).collect();
+    text + "\nAnd code with each control, printed by its name: " + &controls.join(", ") + ".\n"
 }
 
 #[cfg(test)]
@@ -165,9 +192,40 @@ mod tests {
     }
 
     #[test]
-    fn a_word_that_is_no_topic_finds_the_lines_with_it() {
-        let found = lines_with("keyboard", &topics());
-        assert!(found.contains("fields: - `.keyboard(keyboard: Keyboard)`"));
-        assert_eq!(lines_with("zzz", &topics()), "");
+    fn what_the_docs_say_to_print_can_be_printed() {
+        let topics = topics();
+        let texts = topics.iter().map(|topic| topic.text.as_str());
+        let new_project = include_str!("../templates/project/AGENTS.md.txt");
+        for text in texts.chain([new_project]) {
+            for quote in text.split("`aratu docs ").skip(1) {
+                let words = quote.split('`').next().unwrap_or("");
+                let words = words.split(' ').filter(|word| !word.starts_with('<'));
+                for word in words {
+                    let is_topic = topics.iter().any(|topic| topic.word == word);
+                    assert!(
+                        is_topic || !search::all_about(word, &topics).is_empty(),
+                        "{word}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_sample_has_the_name_of_a_topic() {
+        let topics = topics();
+        for sample in samples::all() {
+            assert!(topics.iter().all(|topic| topic.word != sample.name));
+        }
+    }
+
+    #[test]
+    fn a_topic_says_what_a_changing_value_is_if_it_has_one() {
+        let topics = topics();
+        let has_it = |word| {
+            let topic = topics.iter().find(|topic| topic.word == word).unwrap();
+            topic.text.contains(CHANGING_VALUES)
+        };
+        assert!(has_it("layout") && !has_it("net"));
     }
 }
