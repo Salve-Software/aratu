@@ -27,9 +27,13 @@ public final class LifeTest extends AppTest {
             ui.setRotation(UiAutomation.ROTATION_UNFREEZE);
         }
 
+        check("the threads that draw run ahead of others",
+                runsAhead("aratu-app") && runsAhead("aratu-render"));
         leave();
+        check("and that of the app does not while it is away", !runsAhead("aratu-app"));
         comeBackToApp();
         expect("and after the app was away", NAME);
+        check("and does again", runsAhead("aratu-app"));
 
         String process = shell("pidof " + app);
         leave();
@@ -66,6 +70,11 @@ public final class LifeTest extends AppTest {
     private void leave() {
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
         SystemClock.sleep(LEAVING_MILLIS);
+    }
+
+    private boolean runsAhead(String thread) {
+        String threads = shell("ps -T -o NI,CMD -p " + shell("pidof " + app).trim());
+        return threads.lines().anyMatch(line -> line.trim().matches("-10 +" + thread));
     }
 
     private AccessibilityNodeInfo field() {

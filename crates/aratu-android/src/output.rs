@@ -7,13 +7,18 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Once;
 use std::thread;
 
+use crate::threads::ThreadRole;
+
 const TAG: &CStr = c"RustStdoutStderr";
 
 pub(crate) fn send_to_log() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         if let Some(printed) = take_output() {
-            let forward = || forward(BufReader::new(printed));
+            let forward = || {
+                ThreadRole::Works.take();
+                forward(BufReader::new(printed));
+            };
             let _ = thread::Builder::new()
                 .name("aratu-log".into())
                 .spawn(forward);

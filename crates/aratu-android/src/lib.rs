@@ -23,6 +23,7 @@ mod output;
 mod permissions;
 mod surfaces;
 mod system_functions;
+mod threads;
 pub mod trace;
 mod turns;
 mod wakes;
@@ -48,6 +49,7 @@ pub use natives::run_app;
 pub use ndk::looper::{ForeignLooper, Poll, ThreadLooper};
 pub use permissions::{PermissionState, open_settings, permission_state, request_permissions};
 pub use surfaces::{SurfaceControl, SurfaceTransaction, after_commit};
+pub use threads::{ThreadRole, start_only_threads_that_work};
 pub use turns::{Guest, NextTurn, give_turn};
 pub use window::Window;
 

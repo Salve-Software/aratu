@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use aratu_android::{
-    ActivityEvent, Bridge, Choreographer, Configuration, Event, Guest, NextTurn, Window,
-    WindowEvent, give_turn,
+    ActivityEvent, Bridge, Choreographer, Configuration, Event, Guest, NextTurn, ThreadRole,
+    Window, WindowEvent, give_turn, start_only_threads_that_work,
 };
 use aratu_scene::Rgba;
 
@@ -46,6 +46,8 @@ aratu_android::on_launch!(Painter::prewarm);
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
     let bridge = Bridge::of_this_thread().ok_or(Error::NoActivity)?;
+    start_only_threads_that_work();
+    take_role_of_thread(&bridge, AppState::Active);
     let mut runner = Runner::new(bridge.clone(), config, app)?;
     let outcome = Rc::clone(&runner.outcome);
     runner.update_appearance();
@@ -53,6 +55,19 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
     let ran = bridge.run(Box::new(runner));
     ran.map_err(|_| Error::NoActivity)?;
     outcome.take().unwrap_or_else(|| Ok(Report::default()))
+}
+
+// As the system does with the main thread.
+fn take_role_of_thread(bridge: &Bridge, state: AppState) {
+    if bridge.is_on_main_thread() {
+        return;
+    }
+    let role = if state == AppState::Hidden {
+        ThreadRole::Works
+    } else {
+        ThreadRole::Draws
+    };
+    role.take();
 }
 
 // On the main thread `run` has returned long before.
@@ -327,6 +342,7 @@ impl<A: App> Runner<A> {
                 return;
             }
         };
+        take_role_of_thread(&self.bridge, state);
         self.dispatch(Input::AppState(state));
     }
 

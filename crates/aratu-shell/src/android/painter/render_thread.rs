@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper};
+use aratu_android::{Choreographer, ForeignLooper, Poll, ThreadLooper, ThreadRole};
 
 use super::canvas::Canvas;
 use super::frame_rate::FrameRate;
@@ -35,6 +35,7 @@ impl RenderThread {
         let (ready, looper) = channel();
         let drawing = Arc::clone(&shared);
         let paint = move || {
+            ThreadRole::Draws.take();
             let _leaving = Leaving(Arc::clone(&drawing));
             let looper = ThreadLooper::prepare();
             let _ = ready.send(looper.as_foreign().clone());

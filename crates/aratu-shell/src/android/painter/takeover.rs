@@ -4,7 +4,7 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
-use aratu_android::Window;
+use aratu_android::{ThreadRole, Window};
 use aratu_render::SceneMirror;
 use aratu_scene::Rgba;
 use aratu_vulkan::{Acquired, Frame, Gpu, QuadRenderer, RenderSurface};
@@ -78,6 +78,7 @@ impl TakeOver {
     pub(super) fn prepare_apart(self) -> Option<Receiver<Result<Prepared, Error>>> {
         let (send, receive) = channel();
         let work = move || {
+            ThreadRole::Works.take();
             let _is_awaited = send.send(self.prepare());
         };
         let thread = thread::Builder::new().name("aratu-vulkan".into());

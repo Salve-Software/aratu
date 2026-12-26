@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -39,6 +39,12 @@ window (ADR-0033). Until version 1.1 the thread ended with the window and anothe
 next (ADR-0039). A frame the system waits for, as in a rotation, is waited for as well. While the
 sizes of the surface and of the last sync differ nothing is drawn.
 
+**Both threads run ahead of the others** (version 1.3). They have a niceness of -10, as the system
+gives the main thread of the app in front and its own thread that draws, and that of the app has 0
+while the app is out of sight. Linux gives a new thread the niceness of the one that starts it. The
+app's thread asks for 0 instead (`SCHED_RESET_ON_FORK`), so images are decoded, and work of the app
+is done, behind what draws. The thread that draws ahead has -2, as the system's helpers.
+
 ## Alternatives Considered
 
 - **A copy of what changed, sent to the thread.** The drawing thread would own every buffer and no
@@ -51,10 +57,10 @@ sizes of the surface and of the last sync differ nothing is drawn.
 - **The same thread on Apple systems**, for the scenes that go to Metal. The compositor already
   moves the calm ones, and the busy ones change on every frame anyway. It can come later, since
   `Painter` needs from a backend only what `QuadRenderer` has.
-- **Raising the priority of both threads**, as the system does for its own (`PRIORITY_DISPLAY`).
-  With eight threads busy in the app, 135 and 125 intervals between frames had medians of 40 and 44
-  ms without and with it: no gain on the emulator, where the host's GPU sets the pace. To be
-  measured on a phone.
+- **One priority for all threads**, until version 1.3. With eight threads busy in the app, 135 and
+  125 intervals between frames had medians of 40 and 44 ms without and with a higher one: there was
+  no gain on the emulator when each frame went to the host's GPU. The processor draws since
+  (ADR-0078).
 
 ## Consequences
 
@@ -75,6 +81,17 @@ With nothing holding the app, the two are alike: 2,220 (2,170 to 2,270) against 
 Memory grew by 4 MB (34.5 against 30.4 MB of PSS), in the native heap: the emulator's Vulkan driver
 keeps a stream to the host for each thread that calls it. Since version 1.2 only one does.
 
+With the higher priorities of version 1.3 the two threads wait less for a processor. A list was
+thrown at 120 Hz in an app with six more threads that never rest, on the four processors of the
+emulator. Medians of four rounds of 2 s, in turns, before and after:
+
+| | Waiting, ms in a second | The wait that 99% of them do not pass, ms |
+| --- | ---: | ---: |
+| The app's thread | 56.2 → 22.5 | 3.6 → 1.5 |
+| The one that draws | 27.3 → 23.3 | 2.4 → 0.7 |
+
+Both versions showed 120 frames a second, as each took 1 ms or so.
+
 Leaving and coming back in the middle of a fling, three times, turning to landscape and back, and
 going back out of the app and opening it again went well in the same process.
 
@@ -88,4 +105,5 @@ waits for the app: only what is known ahead is free of it.
   [ADR-0036](adr-0036-coasting-told-ahead.md)
 - [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),
   [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md)
+- `crates/aratu-android/src/threads.rs`
 - `crates/aratu-shell/src/android/painter.rs`, `crates/aratu-vulkan/src/quads.rs`

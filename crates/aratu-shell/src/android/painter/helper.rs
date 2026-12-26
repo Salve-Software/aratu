@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, SendError, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aratu_android::{ForeignLooper, SharedBuffer};
+use aratu_android::{ForeignLooper, SharedBuffer, ThreadRole};
 use aratu_surfaces::Errand;
 
 use super::compositor::Pixels;
@@ -52,6 +52,7 @@ impl Helper {
             let ((errands, asked), (finish, done)) = (channel(), channel());
             let looper = looper.clone();
             let help = move || {
+                ThreadRole::DrawsAhead.take();
                 for errand in asked {
                     if finish
                         .send(in_span(c"ahead", || do_errand(errand)))
