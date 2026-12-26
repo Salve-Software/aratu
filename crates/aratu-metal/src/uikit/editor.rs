@@ -182,6 +182,7 @@ pub(super) fn let_go_of_focus() {
 pub(super) fn take_focus() {
     if let Some(editor) = CURRENT.with_borrow(Clone::clone) {
         editor.take_focus();
+        editor.reload_keyboard();
     }
 }
 
@@ -221,10 +222,8 @@ pub(super) fn report_changes() {
     let Some(editor) = CURRENT.with_borrow(Clone::clone) else {
         return;
     };
-    // SAFETY: `UIResponder` has `isFirstResponder`, which takes nothing.
-    let editing: bool = unsafe { msg_send![&*editor.field, isFirstResponder] };
     let now = editor.content();
-    if !editing || hidden_keyboard::is_quiet() || *editor.reported.borrow() == now {
+    if !editor.has_focus() || hidden_keyboard::is_quiet() || *editor.reported.borrow() == now {
         return;
     }
     editor.reported.replace(now.clone());
@@ -297,21 +296,30 @@ impl Editor {
             if now.text != field.text || now.selection != selection {
                 self.select(selection);
             }
-            if !hidden_keyboard::is_leaving() {
-                let _: bool = msg_send![native, becomeFirstResponder];
-            }
+        }
+        if !self.has_focus() && !hidden_keyboard::is_leaving() {
+            self.take_focus();
         }
     }
 
-    // UIKit may put the caret at the end of the field that gets the focus.
+    fn has_focus(&self) -> bool {
+        // SAFETY: `UIResponder` has `isFirstResponder`, which takes nothing.
+        unsafe { msg_send![&*self.field, isFirstResponder] }
+    }
+
+    // UIKit puts the caret at the end of a field that gets the focus, and tells of it.
     fn take_focus(&self) {
         let selection = self.reported.borrow().selection;
-        // SAFETY: `UIResponder` has both methods, which take nothing.
-        unsafe {
-            let _: bool = msg_send![&*self.field, becomeFirstResponder];
-            let _: () = msg_send![&*self.field, reloadInputViews];
-        }
-        self.select(selection);
+        hidden_keyboard::quietly(|| {
+            // SAFETY: `UIResponder` has `becomeFirstResponder`, which takes nothing.
+            let _: bool = unsafe { msg_send![&*self.field, becomeFirstResponder] };
+            self.select(selection);
+        });
+    }
+
+    fn reload_keyboard(&self) {
+        // SAFETY: `UIResponder` has `reloadInputViews`, which takes nothing.
+        let _: () = unsafe { msg_send![&*self.field, reloadInputViews] };
     }
 
     fn set_traits(&self, kind: FieldTraits) {

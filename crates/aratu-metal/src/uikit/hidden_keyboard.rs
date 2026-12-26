@@ -71,8 +71,8 @@ pub(super) fn view_instead() -> Option<Retained<AnyObject>> {
     is_hidden.then(|| NOTHING.with(|nothing| nothing.get_or_init(empty).clone()))
 }
 
-fn quietly(change_focus: fn()) {
-    IS_QUIET.set(true);
+pub(super) fn quietly(change_focus: impl FnOnce()) {
+    let was_quiet = IS_QUIET.replace(true);
     change_focus();
-    IS_QUIET.set(false);
+    IS_QUIET.set(was_quiet);
 }
