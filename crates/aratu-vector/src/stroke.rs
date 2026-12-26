@@ -87,7 +87,7 @@ impl Stroke {
 }
 
 #[derive(Clone, Copy)]
-struct Segment {
+pub(crate) struct Segment {
     from: Point,
     to: Point,
     ways: [Point; 2],
@@ -114,6 +114,16 @@ pub fn stroke_path(
     tolerance: f32,
     out: &mut impl FnMut(PathCommand),
 ) {
+    stroke_with(&mut Vec::new(), steps, stroke, tolerance, out);
+}
+
+pub(crate) fn stroke_with(
+    memory: &mut Vec<Segment>,
+    steps: &[PathCommand],
+    stroke: &Stroke,
+    tolerance: f32,
+    out: &mut impl FnMut(PathCommand),
+) {
     let half = stroke.width / 2.0;
     if half.is_nan() || half <= 0.0 {
         return;
@@ -127,7 +137,7 @@ pub fn stroke_path(
         tolerance,
         at: [0.0; 2],
         way: None,
-        segments: Vec::new(),
+        segments: mem::take(memory),
         draws: false,
         out,
     };
@@ -150,6 +160,7 @@ pub fn stroke_path(
         }
     }
     stroker.finish_subpath(false);
+    *memory = stroker.segments;
 }
 
 fn turn_angle(a: Point, b: Point, c: Point, d: Point) -> f32 {
@@ -433,6 +444,22 @@ mod tests {
         let steps = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]].map(PathCommand::Line);
         super::stroke_path(&steps, &round, 0.01, &mut |_| commands += 1);
         assert!((500..5_000).contains(&commands), "{commands} commands");
+    }
+
+    #[test]
+    fn the_next_stroke_has_the_memory_of_the_last() {
+        let steps: Vec<_> = (0..200)
+            .map(|at| PathCommand::Line([at as f32, (at % 2) as f32]))
+            .collect();
+        let mut memory = Vec::new();
+        let mut places = Vec::new();
+        for _ in 0..2 {
+            stroke_with(&mut memory, &steps, &Stroke::new(1.0), 0.01, &mut |_| {});
+            assert!(memory.is_empty());
+            places.push((memory.as_ptr(), memory.capacity()));
+        }
+        assert!(places[0].1 >= 199);
+        assert_eq!(places[0], places[1]);
     }
 
     #[test]

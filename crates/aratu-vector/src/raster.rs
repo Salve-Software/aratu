@@ -1,8 +1,11 @@
 //! Rasterizes outlines by accumulating the signed area each edge covers.
 
+use std::mem;
+
 use crate::bounds::{Bounds, EVERYWHERE, around, pixel_box, union};
 use crate::path::PathCommand;
-use crate::{Affine, Point};
+use crate::stroke::{Segment, stroke_with};
+use crate::{Affine, Point, Stroke};
 
 /// The most a flattened curve deviates from the real one, in pixels.
 pub const TOLERANCE: f32 = 0.02;
@@ -36,6 +39,7 @@ pub struct Rasterizer {
     start: Point,
     at: Point,
     edges: Vec<[Point; 2]>,
+    segments: Vec<Segment>,
     outlines: Vec<OutlineRange>,
     changes: Vec<f32>,
     texels: Vec<u8>,
@@ -101,6 +105,14 @@ impl Rasterizer {
             }
             PathCommand::Close => self.line(self.start),
         }
+    }
+
+    pub(crate) fn push_stroke(&mut self, steps: &[PathCommand], stroke: &Stroke, tolerance: f32) {
+        let mut memory = mem::take(&mut self.segments);
+        stroke_with(&mut memory, steps, stroke, tolerance, &mut |step| {
+            self.push(step);
+        });
+        self.segments = memory;
     }
 
     /// Returns the bounding box of the outline; `None` when it is empty.
@@ -196,7 +208,7 @@ impl Rasterizer {
     }
 
     fn line(&mut self, to: Point) {
-        let from = std::mem::replace(&mut self.at, to);
+        let from = mem::replace(&mut self.at, to);
         let edges = &mut self.edges;
         let mut push = |from: Point, to: Point| {
             if from[1] != to[1] {

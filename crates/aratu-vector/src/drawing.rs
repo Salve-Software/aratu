@@ -2,7 +2,7 @@
 
 use crate::bounds::{Bounds, EVERYWHERE, around, intersection, union};
 use crate::raster::TOLERANCE;
-use crate::{Affine, Bitmap, PathCommand, Point, Rasterizer, Shader, Stroke, stroke_path};
+use crate::{Affine, Bitmap, PathCommand, Point, Rasterizer, Shader, Stroke};
 
 /// What an SVG draws inside its view box, from back to front.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -178,9 +178,7 @@ impl Shape {
             None => (self.steps.iter()).for_each(|step| rasterizer.push(*step)),
             Some(line) => {
                 let tolerance = TOLERANCE / map.growth().max(f32::EPSILON);
-                stroke_path(&self.steps, line, tolerance, &mut |step| {
-                    rasterizer.push(step);
-                });
+                rasterizer.push_stroke(&self.steps, line, tolerance);
             }
         }
         rasterizer.end(self.even_odd, self.opacity);
