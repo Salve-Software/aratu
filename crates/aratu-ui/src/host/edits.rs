@@ -24,6 +24,7 @@ use super::dynamic::DeferredWork;
 use super::nodes::{NodeRef, ROOT};
 use super::templates::Mold;
 use super::{Host, read, with};
+use crate::element::content::NO_CHILDREN;
 use crate::element::props::Prop;
 use crate::element::{Element, blank};
 use aside::Aside;
@@ -173,10 +174,7 @@ impl Host {
 
     fn expect_a_place(&self, parent: usize, node: usize, next: Option<usize>) {
         self.expect_no_promise(node);
-        assert!(
-            self.labels.of_node.get(parent).is_none(),
-            "a text has no children: put both in a row or a column"
-        );
+        assert!(self.labels.of_node.get(parent).is_none(), "{NO_CHILDREN}");
         assert!(
             !self.has_children_of_its_own(parent),
             "what is in a list, in `show` or in `each` is its own"

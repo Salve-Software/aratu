@@ -107,30 +107,35 @@ impl From<&Path> for ImageSource {
     }
 }
 
+#[diagnostic::do_not_recommend]
 impl IntoProp<ImageSource, Fixed> for Image {
     fn into_prop(self) -> PropBox<ImageSource> {
         PropBox(Prop::Fixed(self.into()))
     }
 }
 
+#[diagnostic::do_not_recommend]
 impl IntoProp<ImageSource, Fixed> for &'static [u8] {
     fn into_prop(self) -> PropBox<ImageSource> {
         PropBox(Prop::Fixed(self.into()))
     }
 }
 
+#[diagnostic::do_not_recommend]
 impl<const N: usize> IntoProp<ImageSource, Fixed> for &'static [u8; N] {
     fn into_prop(self) -> PropBox<ImageSource> {
         PropBox(Prop::Fixed(self.into()))
     }
 }
 
+#[diagnostic::do_not_recommend]
 impl IntoProp<ImageSource, Fixed> for Arc<[u8]> {
     fn into_prop(self) -> PropBox<ImageSource> {
         PropBox(Prop::Fixed(self.into()))
     }
 }
 
+#[diagnostic::do_not_recommend]
 impl IntoProp<ImageSource, Fixed> for PathBuf {
     fn into_prop(self) -> PropBox<ImageSource> {
         PropBox(Prop::Fixed(self.into()))

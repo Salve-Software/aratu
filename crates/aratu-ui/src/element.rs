@@ -26,6 +26,7 @@ use source::Source;
 use texts::TextContent;
 
 /// The description of an element and its children, consumed when it is mounted.
+#[must_use = "an element shows once it is a `child` of another one, which is what `child` returns"]
 pub struct Element(Box<Description>);
 
 #[doc(hidden)]

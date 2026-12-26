@@ -37,7 +37,8 @@ impl Element {
 
     pub(crate) fn with_rows(mut self, name: &str, change: impl FnOnce(&mut RowSpec)) -> Self {
         let is_there = (self.scroll.as_ref()).is_some_and(|scroll| scroll.rows.is_some());
-        self.expect_part(is_there, name, "a list");
+        let owners = "a `list_of`, a `list` or another list, and not for an `each`";
+        self.expect_part(is_there, name, owners);
         let rows = self.scroll.as_mut().and_then(|scroll| scroll.rows.as_mut());
         rows.map(change);
         self
@@ -69,30 +70,30 @@ mod tests {
     #[test]
     #[should_panic(expected = "`font_size` is for a `text`, a `rich`, an `icon` or a field")]
     fn a_box_has_no_letters() {
-        column().child(text("Low tide")).font_size(20.0);
+        let _ = column().child(text("Low tide")).font_size(20.0);
     }
 
     #[test]
     #[should_panic(expected = "the element made at crates/aratu-ui/src/element/parts.rs:")]
     fn the_line_is_told() {
-        row().color(Rgba::BLACK);
+        let _ = row().color(Rgba::BLACK);
     }
 
     #[test]
     #[should_panic(expected = "`focused` is for a `text_input` or a `text_area`")]
     fn a_text_is_not_written_in() {
-        text("Low tide").focused(signal(true));
+        let _ = text("Low tide").focused(signal(true));
     }
 
     #[test]
     #[should_panic(expected = "a list has its rows and no other children")]
     fn a_list_has_only_rows() {
-        list(3, 40.0, |_| row()).child(text("Low tide"));
+        let _ = list(3, 40.0, |_| row()).child(text("Low tide"));
     }
 
     #[test]
     #[should_panic(expected = "`position` is for a `scroll` or a list")]
     fn a_box_that_clips_does_not_scroll() {
-        column().clip().position(signal(0.0));
+        let _ = column().clip().position(signal(0.0));
     }
 }

@@ -6,6 +6,10 @@ use super::{Element, blank};
 use crate::host::masks::style_of_shape;
 use crate::host::nodes::NodeRef;
 
+pub(crate) const NO_CHILDREN: &str = "a text has no children: put both in a `row` or a `column`, or \
+                                      make one text of parts, `rich([span(\"Page \"), \
+                                      span(\"120\").bold()])`";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Paints {
     #[default]
@@ -93,10 +97,7 @@ impl Element {
 
     #[track_caller]
     pub(super) fn push(&mut self, mut child: Self) {
-        assert!(
-            self.text.is_none(),
-            "a text has no children: put both in a row or a column"
-        );
+        assert!(self.text.is_none(), "{NO_CHILDREN}");
         debug_assert!(
             (self.scroll.as_ref()).is_none_or(|scroll| scroll.rows.is_none()),
             "a list has its rows and no other children: put both in a column"
@@ -130,10 +131,7 @@ impl Element {
 
     #[track_caller]
     pub(crate) fn push_node(&mut self, node: NodeRef) {
-        assert!(
-            self.text.is_none(),
-            "a text has no children: put both in a row or a column"
-        );
+        assert!(self.text.is_none(), "{NO_CHILDREN}");
         self.inside.add(Content {
             paints: Paints::Mixed,
             has_layers: true,

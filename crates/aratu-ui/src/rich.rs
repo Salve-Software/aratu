@@ -93,6 +93,7 @@ impl Span {
     }
 }
 
+#[diagnostic::do_not_recommend]
 impl<const N: usize> IntoProp<Vec<Span>, Fixed> for [Span; N] {
     fn into_prop(self) -> PropBox<Vec<Span>> {
         PropBox(Prop::Fixed(self.into()))
