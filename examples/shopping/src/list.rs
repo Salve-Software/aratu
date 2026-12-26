@@ -14,7 +14,7 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
     let items = list_of(
         visible_items,
         |item| item.id,
-        move |item| row(item, screens),
+        move |item| item_row(item, screens),
     );
     page("Shopping")
         .action(SETTINGS, "Settings", open_settings)
@@ -49,7 +49,7 @@ fn visible_items() -> Vec<Item> {
     items
 }
 
-fn row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
+fn item_row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
     let id = item.get_untracked().id;
     let edit = icon_button(EDIT, "Edit", move || screens.push(Screen::Item(id)));
     let row = list_row(move || item::title_of(&item.get()))

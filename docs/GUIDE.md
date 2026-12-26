@@ -143,14 +143,14 @@ moves and removes only what is different, and it mounts only the rows near the v
 let items = list_of(
     visible_items,
     |item| item.id,
-    move |item| row(item, screens),
+    move |item| item_row(item, screens),
 );
 ```
 
 A row is built once for its key, and gets a signal of its item, which it reads where it shows it:
 
 ```rust
-fn row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
+fn item_row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
     let id = item.get_untracked().id;
     let edit = icon_button(EDIT, "Edit", move || screens.push(Screen::Item(id)));
     let row = list_row(move || item::title_of(&item.get()))
