@@ -18,7 +18,9 @@ use objc2_foundation::{NSArray, NSString};
 use super::scroller::Scroller;
 use super::view::AratuView;
 use super::{VIEW, editor};
-use crate::host::{AccessItem, AccessRole, ScrollRange, ask_host, notify_host, with_host};
+use crate::host::{
+    AccessItem, AccessRole, FieldAccess, ScrollRange, ask_host, notify_host, with_host,
+};
 
 // `RTLD_DEFAULT` on Apple systems.
 const RTLD_DEFAULT: *mut c_void = -2_isize as *mut c_void;
@@ -54,10 +56,9 @@ fn traits_of(item: &AccessItem) -> u64 {
         AccessRole::Text => TEXT,
         AccessRole::Header => HEADER,
         AccessRole::Image => IMAGE,
-        AccessRole::Field(field) => editor::access_traits(field),
         AccessRole::Toggle => BUTTON | toggle_trait(),
         AccessRole::Slider => STEPS,
-        AccessRole::Scroll(_) | AccessRole::NativeView(_) => 0,
+        AccessRole::Field(_) | AccessRole::Scroll(_) | AccessRole::NativeView(_) => 0,
     };
     let off = if item.enabled { 0 } else { OFF };
     kind | off | if item.selected { PICKED } else { 0 }
@@ -122,6 +123,7 @@ struct ElementState {
     id: u64,
     index: Cell<usize>,
     frame: Cell<CGRect>,
+    field: Cell<Option<FieldAccess>>,
 }
 
 extern_class!(
@@ -145,6 +147,14 @@ define_class!(
             let mut done = false;
             with_host(|host| done = host.access_activated(self.ivars().id));
             done
+        }
+
+        // The fields of UIKit know their traits only a while after a reader has first asked.
+        #[unsafe(method(accessibilityTraits))]
+        fn traits(&self) -> u64 {
+            // SAFETY: this is the getter of the superclass.
+            let own: u64 = unsafe { msg_send![super(self), accessibilityTraits] };
+            own | self.ivars().field.get().map_or(0, editor::access_traits)
         }
 
         #[unsafe(method(accessibilityFrame))]
@@ -194,6 +204,10 @@ impl AccessElement {
 
     fn update(&self, item: &AccessItem, index: usize, container: &AnyObject) {
         self.ivars().index.set(index);
+        self.ivars().field.set(match item.role {
+            AccessRole::Field(field) => Some(field),
+            _ => None,
+        });
         let [x, y, width, height] = item.frame.map(CGFloat::from);
         self.ivars().frame.set(CGRect {
             origin: CGPoint { x, y },

@@ -85,7 +85,7 @@ static void runTests(void) {
     waitUntil(@"the form is open", ^BOOL {
         return elementLabeled(@"Your name") != nil;
     });
-    check(@"a field is one to a reader too", ^BOOL {
+    waitUntil(@"a field is one to a reader too", ^BOOL {
         UIAccessibilityTraits field = [UITextField new].accessibilityTraits;
         return field != 0 && traitsOf(@"Your name") == field;
     });
