@@ -279,9 +279,10 @@ impl Host {
         for at in 0..self.panes.order.len() {
             let index = self.panes.order[at];
             let pane = &self.panes[index];
-            let is_redrawn = self.panes.marks.now(pane.parent).has(Marks::REDRAWN);
-            let is_due = is_redrawn || self.panes.marks.now(index).has(Marks::ASKED);
-            if !(pane.culls && (is_due || self.look.is_due)) {
+            let is_redrawn = |pane: usize| self.panes.marks.now(pane).has(Marks::REDRAWN);
+            let is_asked = |pane: usize| self.panes.marks.now(pane).has(Marks::ASKED);
+            let is_due = || self.look.is_due || is_asked(index) || is_redrawn(pane.parent);
+            if !(pane.culls && is_due()) {
                 continue;
             }
             let is_turned = pane.transform_values.is_some() && pane.spread.is_none();

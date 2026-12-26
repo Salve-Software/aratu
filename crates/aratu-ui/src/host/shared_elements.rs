@@ -66,6 +66,10 @@ struct Course {
 }
 
 impl SharedElements {
+    pub(super) fn is_empty(&self) -> bool {
+        self.elements.is_empty()
+    }
+
     pub(super) fn nodes(&self) -> impl Iterator<Item = usize> + '_ {
         self.elements.keys().copied()
     }
@@ -426,7 +430,7 @@ impl Host {
     }
 
     pub(super) fn place_shared_elements_now(&mut self) {
-        if self.shared.elements.is_empty() {
+        if self.shared.is_empty() {
             return;
         }
         self.panes.marks.ask_for_all_in_those_asked();

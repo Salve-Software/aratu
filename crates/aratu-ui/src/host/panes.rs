@@ -299,6 +299,10 @@ impl Panes {
         self.moved.get(node).is_some() || self.of_node.get(node).is_some_and(scrolls)
     }
 
+    pub(super) fn are_any_of(&self, node: usize) -> bool {
+        self.moved.has(node) || self.of_node.has(node)
+    }
+
     pub(super) fn set_corner(&mut self, node: usize, corner: [f32; 2]) -> bool {
         let inside = self
             .of_node
@@ -313,6 +317,22 @@ impl Panes {
             }
         }
         has_moved
+    }
+}
+
+impl Host {
+    pub(super) fn follow_placed(&mut self, node: usize, has_moved: bool) {
+        if let Some(pane) = self.panes.of_node.get(node) {
+            self.panes[pane].needs_travel = true;
+            self.place_again_if(pane, self.panes[pane].node.is_some());
+        }
+        if let Some(pane) = self.panes.moved.get(node) {
+            let is_turned = self.panes[pane].transform_values.is_some();
+            if is_turned {
+                self.panes[pane].spread = None;
+            }
+            self.place_again_if(pane, is_turned || has_moved);
+        }
     }
 }
 

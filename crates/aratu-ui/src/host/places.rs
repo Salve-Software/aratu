@@ -16,6 +16,10 @@ impl Places {
         known(self.0[node])
     }
 
+    pub(crate) fn has(&self, node: usize) -> bool {
+        self.0[node] != NOWHERE
+    }
+
     // For a column that is not as long as the others.
     pub(crate) fn find(&self, node: usize) -> Option<usize> {
         known(*self.0.get(node)?)

@@ -37,6 +37,9 @@ impl AppOverlays {
 
     // For one that goes before what it belongs to.
     pub(super) fn disown(&mut self, overlay: usize) {
+        if self.owner_of.is_empty() {
+            return;
+        }
         let Some(owner) = self.owner_of.remove(&overlay) else {
             return;
         };

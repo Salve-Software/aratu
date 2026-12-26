@@ -96,7 +96,7 @@ impl Nodes {
     }
 
     pub(super) fn note_size(&mut self, node: usize) {
-        if !self.measured.is_empty() && self.measured.contains_key(&node) {
+        if self.measured.contains_key(&node) {
             self.resized.push(node);
         }
     }
@@ -117,6 +117,9 @@ impl Host {
     }
 
     pub(super) fn changed_sizes(&mut self) -> Vec<(Signal<[f32; 2]>, [f32; 2])> {
+        if self.nodes.resized.is_empty() {
+            return Vec::new();
+        }
         let Nodes {
             measured,
             resized,

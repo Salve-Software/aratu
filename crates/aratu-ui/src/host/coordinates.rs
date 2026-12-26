@@ -32,8 +32,12 @@ impl Pane {
 
 impl Host {
     pub(super) fn apply_panes(&mut self, scene: &mut Scene, scale: f32) {
-        self.place_flights_again();
-        self.place_needed_while_hidden();
+        if !self.shared.is_empty() {
+            self.place_flights_again();
+        }
+        if !self.shared.is_empty() || self.fields.focused.is_some() {
+            self.place_needed_while_hidden();
+        }
         self.panes.marks.begin();
         let has_tracks = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
         for at in 0..self.panes.order.len() {

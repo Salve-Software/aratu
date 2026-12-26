@@ -160,6 +160,7 @@ impl Host {
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
         let mut placed = 0;
+        let tells_sizes = !self.nodes.measured.is_empty();
         let looks_closer = std::mem::take(&mut self.nodes.has_rearranged) || everything;
         let mut pending = std::mem::take(&mut self.nodes.pending);
         for target in std::mem::take(&mut self.nodes.in_place) {
@@ -195,18 +196,21 @@ impl Host {
             pending[first..].reverse();
             placed += 1;
             self.nodes.frames[node] = frame;
-            if is_new || (frame.w, frame.h) != (before.w, before.h) {
+            let is_resized = || (frame.w, frame.h) != (before.w, before.h);
+            if tells_sizes && (is_new || is_resized()) {
                 self.nodes.note_size(node);
             }
             self.nodes.touched[node] = Touched::No;
 
             let corner = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
-            let has_moved = self.panes.set_corner(node, corner);
+            let has_panes = self.panes.are_any_of(node);
+            let has_moved = has_panes && self.panes.set_corner(node, corner);
             self.pending.scroll |= has_moved;
-            let is_carried = around == Reach::All && !self.panes.has_corner(node);
+            let has_corner = has_panes && self.panes.has_corner(node);
+            let is_carried = around == Reach::All && !has_corner;
             self.nodes.reach[node] = if has_moved || is_carried {
                 Reach::All
-            } else if (frame.w, frame.h) != (before.w, before.h) {
+            } else if is_resized() {
                 Reach::Children
             } else {
                 Reach::Itself
@@ -225,16 +229,8 @@ impl Host {
             if self.pictures.of_node.get(node).is_some() {
                 self.place_item(scene, CulledItem::Image(node), scale);
             }
-            if let Some(pane) = self.panes.of_node.get(node) {
-                self.panes[pane].needs_travel = true;
-                self.place_again_if(pane, self.panes[pane].node.is_some());
-            }
-            if let Some(pane) = self.panes.moved.get(node) {
-                let is_turned = self.panes[pane].transform_values.is_some();
-                if is_turned {
-                    self.panes[pane].spread = None;
-                }
-                self.place_again_if(pane, is_turned || frame != before);
+            if has_panes {
+                self.follow_placed(node, frame != before);
             }
         }
         self.nodes.pending = pending;
