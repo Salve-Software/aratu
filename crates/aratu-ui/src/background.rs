@@ -10,6 +10,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use crate::host::environment;
+
 type Job = Box<dyn FnOnce() + Send>;
 
 struct Queue {
@@ -118,7 +120,11 @@ enum Slot<T> {
 
 /// Runs `work` on a thread pool. The returned future resolves to its result.
 pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Background<T> {
-    POOL.run(work)
+    let font = environment::font_of_app();
+    POOL.run(move || {
+        environment::set_font_of_work(font);
+        work()
+    })
 }
 
 /// The future of a `background` call. Dropping it cancels the work if it has not started.

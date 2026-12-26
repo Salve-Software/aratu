@@ -76,11 +76,13 @@ pub fn blank(size: [u32; 2], color: Rgba) -> Image {
     Image::new(width, height, texels).expect("as many texels as its size says")
 }
 
-/// Draws an image as a `canvas` does an element of this size, with `scale` pixels in each point.
+/// Draws an image as a `canvas` does an element of this size, with `scale` pixels in each point. Its
+/// texts have the size that is written, whatever text size the user chose.
 pub fn draw(size: [f32; 2], scale: f32, draw: impl FnOnce(&mut Canvas)) -> Image {
     let pixels = size.map(|side| ((side * scale).round() as u32).max(1));
-    let sketch = Sketch::new(size, draw);
     let [width, height] = pixels;
+    let scale = (width as f32 / size[0]).min(height as f32 / size[1]);
+    let sketch = Sketch::of_image(size, scale, draw);
     let texels = sketch.drawing.paint(pixels);
     Image::new(width, height, texels).unwrap_or_else(|| blank(pixels, Rgba::TRANSPARENT))
 }

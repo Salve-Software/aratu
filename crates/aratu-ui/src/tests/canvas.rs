@@ -1,3 +1,5 @@
+mod texts;
+
 use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;

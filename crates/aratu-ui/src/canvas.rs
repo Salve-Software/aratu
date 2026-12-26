@@ -1,12 +1,15 @@
 //! Elements that the app draws: charts, rings, signatures.
 
+mod kept;
 mod path;
+mod text_style;
+mod texts;
 
 use std::cell::Cell;
 use std::sync::Arc;
 
 use aratu_image::Fit;
-use aratu_reactive::signal;
+use aratu_reactive::{owner, signal};
 use aratu_scene::{Gradient, Rect, Rgba};
 use aratu_vector::{
     Affine, Color, ColorStops, Drawing, Group, Item, Shader, Shape, Spread, Stencil, StencilKind,
@@ -14,11 +17,17 @@ use aratu_vector::{
 
 use crate::element::Element;
 use crate::element::media::{ImageSource, image};
+use crate::element::words::Words;
+use kept::{Density, Kept, Target};
 
 pub use aratu_vector::{Cap, Join, Stroke};
 pub use path::Path;
+pub use text_style::TextStyle;
 
-/// What a path is painted with. A gradient goes over the box around the path.
+// The gray that Android weighs the letters of a gradient for.
+const GRAY_OF_A_GRADIENT: Rgba = Rgba::rgb(0x7f, 0x80, 0x7f);
+
+/// What a path or a text is painted with. A gradient goes over the box around it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Paint {
     Color(Rgba),
@@ -43,6 +52,8 @@ pub struct Canvas {
     size: [f32; 2],
     items: Vec<Item>,
     gradients: Vec<aratu_vector::Gradient>,
+    target: Target,
+    kept: Option<Box<Kept>>,
 }
 
 impl Canvas {
@@ -59,6 +70,28 @@ impl Canvas {
     /// Draws a line along a path.
     pub fn stroke(&mut self, path: &Path, stroke: Stroke, paint: impl Into<Paint>) {
         self.add(path, Some(stroke), paint.into());
+    }
+
+    /// Writes a text or a number at a point, in a size such as `12.0` or in a `TextStyle`. It grows
+    /// with the text size of the user, so take the room for it from `measure_text`, not a number.
+    pub fn text(
+        &mut self,
+        text: impl Words,
+        at: [f32; 2],
+        style: impl Into<TextStyle>,
+        paint: impl Into<Paint>,
+    ) {
+        let (style, paint) = (style.into(), paint.into());
+        if at.iter().all(|side| side.is_finite()) {
+            text.read(|text| self.write(text, at, &style, paint));
+        }
+    }
+
+    /// Returns the width and the height that a text takes in the text size of the user, before it
+    /// is drawn: the room for it beside a chart, or whether it would touch the label before it.
+    pub fn measure_text(&mut self, text: impl Words, style: impl Into<TextStyle>) -> [f32; 2] {
+        let style = style.into();
+        text.read(|text| self.with_kept(|_, kept| kept.size_of(text, &style)))
     }
 
     /// Shows only inside of a path what `draw` draws.
@@ -89,12 +122,41 @@ impl Canvas {
     }
 
     fn add(&mut self, path: &Path, stroke: Option<Stroke>, paint: Paint) {
-        let (paint, opacity) = match paint {
-            Paint::Color(color) => solid(color),
-            Paint::Gradient(gradient) => self.gradient_over(path.bounds(), &gradient),
-        };
+        let (paint, opacity) = self.paint_over(|| path.bounds(), paint);
         self.items
             .push(Item::Shape(shape(path, stroke, paint, opacity)));
+    }
+
+    fn write(&mut self, text: &str, at: [f32; 2], style: &TextStyle, paint: Paint) {
+        let ink = match paint {
+            Paint::Color(color) => color,
+            Paint::Gradient(_) => GRAY_OF_A_GRADIENT,
+        };
+        self.with_kept(|canvas, kept| {
+            if let Some(letters) = kept.letters((text, style, ink), at) {
+                let paint = canvas.paint_over(|| letters.rect_in_points, paint);
+                canvas.items.extend(letters.painted_with(paint));
+            }
+        });
+    }
+
+    fn with_kept<R>(&mut self, f: impl FnOnce(&mut Self, &mut Kept) -> R) -> R {
+        let make = || Box::new(Kept::new(self.target, self.size));
+        let mut kept = self.kept.take().unwrap_or_else(make);
+        let result = f(self, &mut kept);
+        self.kept = Some(kept);
+        result
+    }
+
+    fn paint_over(
+        &mut self,
+        area: impl FnOnce() -> Rect,
+        paint: Paint,
+    ) -> (aratu_vector::Paint, f32) {
+        match paint {
+            Paint::Color(color) => solid(color),
+            Paint::Gradient(gradient) => self.gradient_over(area(), &gradient),
+        }
     }
 
     fn gradient_over(&mut self, rect: Rect, gradient: &Gradient) -> (aratu_vector::Paint, f32) {
@@ -159,6 +221,7 @@ fn premultiplied(color: Rgba) -> Color {
 pub struct Sketch {
     pub(crate) id: u64,
     pub(crate) drawing: Arc<Drawing>,
+    pub(crate) density: Option<Density>,
 }
 
 impl PartialEq for Sketch {
@@ -170,7 +233,16 @@ impl PartialEq for Sketch {
 impl Eq for Sketch {}
 
 impl Sketch {
-    pub(crate) fn new(size: [f32; 2], draw: impl FnOnce(&mut Canvas)) -> Self {
+    pub(crate) fn of_image(size: [f32; 2], scale: f32, draw: impl FnOnce(&mut Canvas)) -> Self {
+        Self::new(size, Target::Image { scale }, &Cell::default(), draw)
+    }
+
+    fn new(
+        size: [f32; 2],
+        target: Target,
+        kept: &Cell<Option<Box<Kept>>>,
+        draw: impl FnOnce(&mut Canvas),
+    ) -> Self {
         thread_local! {
             static LAST: Cell<u64> = const { Cell::new(0) };
         }
@@ -178,10 +250,17 @@ impl Sketch {
             size,
             items: Vec::new(),
             gradients: Vec::new(),
+            target,
+            kept: kept.take(),
         };
+        if let Some(kept) = &mut canvas.kept {
+            kept.begin(size);
+        }
         if size.iter().all(|side| *side > 0.0) {
             draw(&mut canvas);
         }
+        let density = canvas.kept.as_mut().and_then(|kept| kept.end());
+        kept.set(canvas.kept);
         let id = LAST.get() + 1;
         LAST.set(id);
         Self {
@@ -192,6 +271,7 @@ impl Sketch {
                 items: canvas.items,
                 gradients: canvas.gradients,
             }),
+            density,
         }
     }
 }
@@ -201,6 +281,7 @@ impl Sketch {
 #[track_caller]
 pub fn canvas(draw: impl Fn(&mut Canvas) + 'static) -> Element {
     let size = signal([0.0; 2]);
-    let source = move || ImageSource::Drawing(Sketch::new(size.get(), &draw));
+    let (target, kept) = (Target::Element { scope: owner() }, Cell::default());
+    let source = move || ImageSource::Drawing(Sketch::new(size.get(), target, &kept, &draw));
     image(source).fit(Fit::Fill).measure(size)
 }

@@ -635,11 +635,13 @@ changes, and only what differs is painted. `clip` shows a part of a drawing, as 
 itself. There is no text on a canvas: words go beside it, or over it with `absolute`.
 `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
 
-- `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path is painted with. A gradient goes over the box around the path.
+- `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path or a text is painted with. A gradient goes over the box around it.
 - `struct Canvas`: What the function of a `canvas` draws on, in points from the top left corner. What goes past the edges is cut, and what comes later is above.
 - `.size() -> [f32; 2]`: The width and the height of the element.
 - `.fill(path: &Path, paint: impl Into<Paint>)`: Fills the inside of a path.
 - `.stroke(path: &Path, stroke: Stroke, paint: impl Into<Paint>)`: Draws a line along a path.
+- `.text(text: impl Words, at: [f32; 2], style: impl Into<TextStyle>, paint: impl Into<Paint>)`: Writes a text or a number at a point, in a size such as `12.0` or in a `TextStyle`. It grows with the text size of the user, so take the room for it from `measure_text`, not a number.
+- `.measure_text(text: impl Words, style: impl Into<TextStyle>) -> [f32; 2]`: Returns the width and the height that a text takes in the text size of the user, before it is drawn: the room for it beside a chart, or whether it would touch the label before it.
 - `.clip(path: &Path, draw: impl FnOnce(&mut Self))`: Shows only inside of a path what `draw` draws.
 - `.fade(opacity: f32, draw: impl FnOnce(&mut Self))`: Fades what `draw` draws as one picture, so that nothing shows through its parts.
 - `struct Sketch`: What was drawn on a canvas.
@@ -665,6 +667,20 @@ itself. There is no text on a canvas: words go beside it, or over it with `absol
 - `.arc_to(center: Point, radius: f32, from: f32, sweep: f32) -> &mut Self`: Draws a line to the start of an arc, and then the arc, with the angles of `Path::arc`.
 - `.close() -> &mut Self`: Goes back to where the line started.
 - `.bounds() -> Rect`: The box around the path, without the width of a stroke.
+- `struct TextStyle`: How a text on a canvas looks and lies to its point, by the names that a `text` element has for it. A size alone is a style too, and one that is used again may be a `const`.
+- `TextStyle::new(size: f32)`: A size in points, before the text size that the user chose in the system. The text starts at its point, on its baseline.
+- `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
+- `.weight(weight: Weight)`
+- `.bold()`
+- `.italic()`
+- `.letter_spacing(points: f32)`: Adds space between characters, in points; it can be negative.
+- `.tabular_figures()`: Gives all digits the same width, so that a changing number does not move.
+- `.line_height(points: f32)`: Sets the distance between baselines, in points. Without it lines are as tall as their font.
+- `.text_align(align: TextAlign)`: Places the left side, the middle or the right side of the text at its point: `Start`, `Center` or `End`, also of a text that is written from right to left.
+- `.text_align_vertical(align: TextAlign)`: Places the top, the middle or the bottom of the text at its point, not the baseline of its first line: with `Start` it is under the point, and with `End` over it.
+- `.max_width(points: f32)`: Wraps the lines that would be wider than this, in points.
+- `.max_lines(lines: u32)`: Limits the number of lines. A text that goes on ends with an ellipsis.
+- `.without_ellipsis()`: Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.
 
 ## images: Images in memory and their files, in `aratu::images`
 
@@ -684,7 +700,7 @@ the user comes from `pick_photos`, of `system`, or from `camera`.
 - `decode(file: &[u8], size: Size) -> Result<Image, Error>`: Decodes a file, upright and in sRGB, in as many pixels as it has or fewer.
 - `encode(image: &Image, format: Format) -> Result<Vec<u8>, Error>`: Encodes an image. `Error::Unwritable` if the system does not write that format.
 - `blank(size: [u32; 2], color: Rgba) -> Image`: Makes an image of one color. No side is shorter than a pixel.
-- `draw(size: [f32; 2], scale: f32, draw: impl FnOnce(&mut Canvas)) -> Image`: Draws an image as a `canvas` does an element of this size, with `scale` pixels in each point.
+- `draw(size: [f32; 2], scale: f32, draw: impl FnOnce(&mut Canvas)) -> Image`: Draws an image as a `canvas` does an element of this size, with `scale` pixels in each point. Its texts have the size that is written, whatever text size the user chose.
 - `crop(image: &Image, [x, y, width, height]: [u32; 4]) -> Option<Image>`: Returns the part of an image in an area of its pixels, `[x, y, width, height]`; `None` if the area has none of them.
 - `draw_over(image: &Image, other: &Image, at: [i32; 2], size: [u32; 2]) -> Image`: Returns an image with another over it, as large as asked, at a place that may be past its sides.
 - `mirror(image: &Image) -> Image`: Returns an image with its left side on the right.

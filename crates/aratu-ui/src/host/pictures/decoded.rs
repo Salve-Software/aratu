@@ -121,7 +121,7 @@ impl ImageKey {
             ImageSource::Url(url) => Origin::Url(Arc::clone(url)),
             ImageSource::System(name, weight) => Origin::System(Arc::clone(name), *weight),
             ImageSource::Drawing(sketch) => {
-                Origin::Canvas(sketch.id, scale_in(frame, scale).to_bits())
+                Origin::Canvas(sketch.id, scale_in([frame.w, frame.h], scale).to_bits())
             }
         };
         let shading = (!blurs.is_empty()).then(|| {
@@ -446,6 +446,9 @@ impl Host {
 
     pub(crate) fn drop_spares(&mut self, scene: &mut Scene) {
         self.forget_last_sketch(scene, |_| true);
+        if let Some(text) = &mut self.labels.system {
+            text.forget_drawn();
+        }
         self.pictures.decoded.trim_spares_to(scene, 0);
     }
 

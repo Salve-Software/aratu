@@ -43,6 +43,10 @@ fn draw(canvas: &mut Canvas, ink: &[[f32; 2]]) {
         let dot = Path::circle(*end, 5.0);
         canvas.fade(0.5, |canvas| canvas.fill(&dot, Rgba::rgb(200, 0, 60)));
     }
+    let [wide, _] = canvas.measure_text(ink.len(), 11.0);
+    let green = Rgba::rgb(0, 90, 0);
+    canvas.text(ink.len(), [2.0, 12.0], 11.0, green);
+    canvas.text("points", [wide + 5.0, 12.0], 9.0, green);
 }
 
 pub(super) fn draw_with_finger(scene: &mut Scene, random: &mut Random) -> &'static str {

@@ -21,6 +21,11 @@ pub trait Words: Sized {
     fn into_words_if_any(self) -> Option<String> {
         Some(self.into_words())
     }
+
+    #[doc(hidden)]
+    fn read<R>(self, read: impl FnOnce(&str) -> R) -> R {
+        read(&self.into_words())
+    }
 }
 
 impl Words for String {
@@ -39,9 +44,30 @@ impl<T: Words> Words for Option<T> {
     fn into_words_if_any(self) -> Option<String> {
         self.and_then(T::into_words_if_any)
     }
+
+    fn read<R>(self, read: impl FnOnce(&str) -> R) -> R {
+        match self {
+            Some(words) => words.read(read),
+            None => read(""),
+        }
+    }
 }
 
 macro_rules! words {
+    ($($kind:ty),*) => {
+        $(impl Words for $kind {
+            fn into_words(self) -> String {
+                self.to_string()
+            }
+
+            fn read<R>(self, read: impl FnOnce(&str) -> R) -> R {
+                read(&self)
+            }
+        })*
+    };
+}
+
+macro_rules! numbers {
     ($($kind:ty),*) => {
         $(impl Words for $kind {
             fn into_words(self) -> String {
@@ -58,9 +84,8 @@ words!(
     Cow<'_, str>,
     Box<str>,
     Rc<str>,
-    Arc<str>,
-    char
+    Arc<str>
 );
-words!(
-    i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f32, f64
+numbers!(
+    char, i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f32, f64
 );

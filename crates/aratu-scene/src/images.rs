@@ -101,6 +101,15 @@ impl Image {
         }
     }
 
+    /// Returns the pixels to keep them, copied only if they are shared with the system.
+    #[doc(hidden)]
+    pub fn own_pixels(&self) -> Arc<Vec<u8>> {
+        match &self.pixels {
+            Pixels::Own(pixels) => Arc::clone(pixels),
+            Pixels::Shared(pixels) => Arc::new(pixels.copy()),
+        }
+    }
+
     /// Iterates over the rows of a region, unless the pixels are shared with the system.
     pub fn rows(&self, region: TexelRegion) -> Option<impl Iterator<Item = &[u8]>> {
         let Pixels::Own(pixels) = &self.pixels else {

@@ -17,7 +17,7 @@ mod tree;
 pub use arrange::{Arrange, Child, Children, Extent, Inside, Room, Size};
 pub use cutting::Cutting;
 pub use flow::{AvailableWidth, Measure};
-pub use grid::round_height_up;
+pub use grid::{round_height_up, round_width_up};
 pub use style::{
     Align, Axis, Justify, Length, Lengths, Scrolls, Shrink, Side, SpaceFractions, Spaces, Style,
 };

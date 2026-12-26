@@ -6,15 +6,15 @@ use aratu_scene::{Image, ImageId, Radii, Rect, Scene, TexelRegion};
 use aratu_vector::Painted;
 use smallvec::SmallVec;
 
-use super::Host;
+use super::{Host, with};
 use crate::canvas::Sketch;
 use crate::clock;
 
 const LONGEST: f32 = 4_096.0;
 const KEPT_FOR: Duration = Duration::from_secs(1);
 
-pub(super) fn scale_in(frame: Rect, scale: f32) -> f32 {
-    scale.min(LONGEST / frame.w.max(frame.h))
+pub(crate) fn scale_in([width, height]: [f32; 2], scale: f32) -> f32 {
+    scale.min(LONGEST / width.max(height))
 }
 
 pub(super) fn part_of(frame: Rect, part: Rect) -> Rect {
@@ -71,6 +71,14 @@ fn is_updated(scene: &mut Scene, image: ImageId, painted: &Painted) -> bool {
     (scene.images).update_parts(image, &regions, rows)
 }
 
+// Has the canvases drawn again whose texts were made for another scale than they are painted at.
+pub(super) fn tell_densities() {
+    let densities = with(|host| std::mem::take(&mut host.pictures.densities));
+    for (asked, density) in &densities {
+        asked.set(*density);
+    }
+}
+
 impl Host {
     pub(super) fn paint_sketch(
         &mut self,
@@ -79,6 +87,9 @@ impl Host {
         sketch: &Sketch,
         scale: f32,
     ) -> Option<(ImageId, Rect)> {
+        if let Some(density) = sketch.density.filter(|density| density.made_for != scale) {
+            self.pictures.densities.push((density.asked, scale));
+        }
         let was_shown = self.pictures.was_shown(node);
         let rasterizer = &mut self.pictures.rasterizer;
         let painted = Painted::new(&sketch.drawing, scale, rasterizer)?;

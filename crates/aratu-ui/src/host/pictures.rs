@@ -8,7 +8,7 @@ mod shapes;
 use std::rc::Rc;
 
 use aratu_image::{Fit, Frame, OwnSize};
-use aratu_reactive::untrack;
+use aratu_reactive::{Signal, untrack};
 use aratu_scene::{
     GlyphId, GlyphStyle, ImageId, ImageStyle, Layer, LayerId, PictureId, Radii, Rect, Rgba, Scene,
 };
@@ -130,6 +130,7 @@ pub(super) struct Pictures {
     decoded: DecodedImages,
     pub(super) rasterizer: Rasterizer,
     pub(super) last_sketch: Option<LastSketch>,
+    pub(super) densities: Vec<(Signal<f32>, f32)>,
 }
 
 impl Pictures {

@@ -9,7 +9,7 @@ use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSyste
 use super::Host;
 use super::bindings::{Binding, ColorOf};
 use super::culling::{CulledItem, Instance};
-use super::environment::{current_display_scale, current_text_scale};
+use super::environment::{current_display_scale, current_text_scale, font_of_app};
 use super::nodes::ROOT;
 use super::places::Places;
 use super::with;
@@ -464,6 +464,16 @@ pub(crate) fn height_of_rows(written: TextStyle, count: u32) -> f32 {
     let style = WrittenStyle::of(written, true).scaled(written, by);
     let row = with(|host| host.text().line_height(style));
     round_height_up(row * count as f32, pixels)
+}
+
+pub(crate) fn with_text_system<R>(f: impl FnOnce(&mut TextSystem) -> R) -> R {
+    with(|host| f(host.text()))
+}
+
+pub(crate) fn text_system_apart(scale: f32) -> TextSystem {
+    let mut text = text_system(font_of_app());
+    text.set_scale(scale);
+    text
 }
 
 fn text_system(font: Option<&'static FontFamily>) -> TextSystem {

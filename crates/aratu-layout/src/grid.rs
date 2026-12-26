@@ -19,6 +19,12 @@ pub fn round_height_up(points: f32, scale: f32) -> f32 {
     grid.points(grid.pixels_that_fit_height(points))
 }
 
+/// Rounds a width in points up to whole pixels, as a layout does with those that texts measure.
+pub fn round_width_up(points: f32, scale: f32) -> f32 {
+    let grid = Grid::new(scale);
+    grid.points(grid.pixels_that_fit_width(points))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Grid {
     scale: f32,

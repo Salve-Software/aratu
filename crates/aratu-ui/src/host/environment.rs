@@ -9,7 +9,7 @@ use aratu_shell::{AppState, Appearance, Config, Insets};
 use aratu_text::FontFamily;
 
 use super::reveal::Reveal;
-use super::with;
+use super::{read, with};
 use crate::clock;
 
 thread_local! {
@@ -20,6 +20,7 @@ thread_local! {
     static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static DISPLAY_SCALE: Signal<f32> = unowned(|| signal(1.0));
+    static FONT_OF_WORK: Cell<Option<Option<&'static FontFamily>>> = const { Cell::new(None) };
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
     static TEXT_COLORS: Cell<[Option<Rgba>; 2]> = const { Cell::new([None; 2]) };
 }
@@ -135,6 +136,16 @@ pub(super) fn current_text_scale() -> f32 {
 
 pub(super) fn current_display_scale() -> f32 {
     DISPLAY_SCALE.with(|scale| scale.get_untracked())
+}
+
+// A thread that works for the app is told of it by `set_font_of_work`.
+pub(crate) fn font_of_app() -> Option<&'static FontFamily> {
+    let told = FONT_OF_WORK.get();
+    told.unwrap_or_else(|| read(|host| host.labels.font))
+}
+
+pub(crate) fn set_font_of_work(font: Option<&'static FontFamily>) {
+    FONT_OF_WORK.set(Some(font));
 }
 
 pub(crate) fn set_font(font: Option<&'static FontFamily>) {
