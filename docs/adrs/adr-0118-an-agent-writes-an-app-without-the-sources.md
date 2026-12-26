@@ -1,0 +1,85 @@
+# ADR-0118: An agent writes an app without reading the sources
+
+**Status:** Accepted
+**Date:** 2026-12-26
+**Version:** 1.0
+
+---
+
+## Context
+
+Many apps are written with a coding agent today. The compiler of Rust tells it what it did wrong,
+which is a good start. But no model knows a new framework from its training.
+
+To see what that costs, three models got a new project of `aratu new`, the crates as crates.io would
+have them, and a request for a small app (`docs/benchmarks/2026-12-26-agents.md`). All three
+finished it, and hardly ever used a function that does not exist. What cost them was reading: 2.5 to
+8 minutes of it before the first line of code, and up to 557,000 tokens in all. They had to find out
+by themselves that there are components, that these are a feature which is off, that `saved` is not
+a disk, and how an app is tested.
+
+## Decision
+
+**The tool has the documentation, and prints the part that is asked for.** `aratu docs` lists the
+topics with their sizes, `aratu docs lists` prints one, and any other word finds the lines with it.
+There is the guide, the whole code of the app that the guide builds, and every public function by
+topic. It is text of the version that is installed, for any agent that can run a command, and for
+people.
+
+**`docs/API.md` is made from the sources**, by `scripts/list_api.py`: one line for each function,
+with its signature and the first words of its documentation. A type that takes a value, a signal or
+a closure is written `~f32`, which is said once at the top. The check of the repository fails if the
+file is old, or if something public is in no topic.
+
+**A new project has an `AGENTS.md`** of 50 lines: what to read first, what is where, how to know
+that the app works, and what goes wrong most often. It goes into the context of every task, so it
+has only what is needed in most.
+
+**What `aratu new` writes is an example of the repository**, `examples/starter`, which is built,
+linted and tested with the others. It uses the components and keeps a value on the disk, so that
+nobody has to find out that these exist.
+
+**A test has a phone, and not a view.** `Headless::launch(run)` opens the app by the function that
+opens its window otherwise, with its colors, the bars of a phone and an empty disk. `relaunch(run)`
+closes it as a phone does and opens it again. `save_picture` writes what is on the screen, which an
+agent can look at. It compiles and runs in about a second, without a simulator.
+
+**What goes wrong is made right in the framework before it is explained.** The screens of a stack
+have a color of their own now, and a change to a signal of a closed screen does nothing (ADR-0006),
+where there could have been two more lines in `AGENTS.md`.
+
+**Each change is measured with new agents** and the same request, by `bench/agents`.
+
+## Alternatives Considered
+
+- **A server of the Model Context Protocol with the documentation.** Each agent has to be told to
+  use it, each in its own way, and it does what a command does.
+- **A skill or a plugin.** It works in one agent.
+- **A page on the web, as `llms.txt`.** It is of one version, which is not the one that is
+  installed, and an agent that may not use the network has none.
+- **All of it in `AGENTS.md`.** The functions alone are 90 KB, about 25,000 tokens in every task,
+  also in one that changes a color.
+- **What `cargo doc` writes.** It is HTML, in thousands of files. The agents read the sources
+  instead.
+- **Names as in other frameworks**, so that what a model guesses is right. There is not one to
+  follow: SwiftUI, Compose, Flutter and CSS each have their own. Guesses were rare, and the compiler
+  names the nearest function.
+
+## Consequences
+
+The same request with the documentation: 4.2 and 4.6 minutes in place of 18.2 and 9.3, with the
+first code after 1.6 and 2.1 minutes. Neither agent had to read the framework to find a function.
+
+- The tool includes files from outside of its folder, `docs/` and `examples/`. `cargo package` does
+  not take them: they have to be copied into the crate before it is published.
+- `aratu docs` tells of the version of the tool, which may not be that of the project. Both come
+  from one release, and nothing checks it yet.
+- Everything public needs a topic, and a first sentence that says enough by itself.
+- What is measured depends on the models, which change, and on chance: minutes of difference between
+  two runs say nothing.
+
+## References
+
+- ADR-0006 (signals), ADR-0070 (components)
+- `docs/benchmarks/2026-12-26-agents.md`, `bench/agents/README.md`
+- [AGENTS.md](https://agents.md), the name that most agents look for

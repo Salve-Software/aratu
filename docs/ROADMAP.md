@@ -299,6 +299,7 @@ The goals beyond the phases:
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
 - [x] Sockets that stay open, and answers read as they come (ADR-0065, ADR-0068)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
+- [ ] The picture of an element, such as a card or a receipt, for an app that shares it
 - [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [ ] Purchases inside the app
@@ -340,3 +341,25 @@ only if it passes. The last screen at startup, in phase 6, belongs to them too.
 - [ ] The cost of a frame as a test of the app: a change that makes a screen cost more fails its
   tests. It counts bytes, layers and draw calls, not time.
   Passes if it gives the same counts in 100 runs, and catches a cost added on purpose
+
+## Phase 16 — Apps written with a coding agent
+
+Many apps are written with a coding agent today, and no model knows a new framework from its
+training. So the tool, the documentation and the errors teach it (ADR-0118). Each change is measured
+with agents that know nothing of Aratu, and the same requests (`bench/agents`).
+
+- [x] A baseline: agents that know nothing of Aratu make the same app
+  (`docs/benchmarks/2026-12-26-agents.md`)
+- [x] `aratu new` writes what an agent has to know, and tests that use the app and take its picture
+- [x] Documentation by topic, for the terminal: `aratu docs`
+- [ ] Errors that teach. What the compiler, the tool and the running app say has the way out in it.
+  Passes if a small model repairs each of 20 common mistakes with its first change
+- [ ] A test shows what a phone shows: the keyboard over the fields, the middle of a transition, what
+  is cut or out of reach. The explorer of phase 15 builds on it.
+  Passes if an agent finds 4 of 5 planted mistakes of layout by itself
+- [ ] What agents stumble over is made right in the framework: fields that tell when they are left and
+  go on to the next, errors that stay over the keyboard, lists that tell loading from empty
+- [ ] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation.
+  Passes if a small model finishes each in ten minutes, without reading the sources
+- [ ] The first build of a new project: 66 s on an M4.
+  Passes if it takes 30
