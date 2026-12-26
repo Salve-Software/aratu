@@ -61,12 +61,10 @@ fn call_send(
 ) -> jni::errors::Result<()> {
     let method = env.new_string(request.method.name())?;
     let url = env.new_string(&request.url)?;
-    let headers = JObjectArray::<JString>::new(env, 2 * request.headers.len(), JString::null())?;
-    let words = request
-        .headers
-        .iter()
-        .flat_map(|(name, value)| [name, value]);
-    for (index, word) in words.enumerate() {
+    let words = request.sent_headers().flat_map(<[&str; 2]>::from);
+    let words: Vec<_> = words.collect();
+    let headers = JObjectArray::<JString>::new(env, words.len(), JString::null())?;
+    for (index, word) in words.into_iter().enumerate() {
         let word = env.new_string(word)?;
         headers.set_element(env, index, &word)?;
         env.delete_local_ref(word);

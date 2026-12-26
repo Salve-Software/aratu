@@ -142,8 +142,8 @@ fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     let url_request = NSMutableURLRequest::requestWithURL(&url);
     url_request.setHTTPMethod(&NSString::from_str(request.method.name()));
     url_request.setTimeoutInterval(request.timeout.as_secs_f64());
-    for (name, value) in &request.headers {
-        let [name, value] = [name, value].map(|text| NSString::from_str(text));
+    for (name, value) in request.sent_headers() {
+        let [name, value] = [name, value].map(NSString::from_str);
         url_request.addValue_forHTTPHeaderField(&value, &name);
     }
     if !request.body.is_empty() {

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::response::find_header;
 use crate::{Error, Result};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_mins(1);
@@ -71,6 +72,15 @@ impl Request {
         self
     }
 
+    /// Returns the headers to send. As in browsers, a range is requested without compression.
+    pub fn sent_headers(&self) -> impl Iterator<Item = (&str, &str)> {
+        let has = |name| find_header(&self.headers, name).is_some();
+        let is_plain_range = has("Range") && !has("Accept-Encoding");
+        let own = self.headers.iter();
+        let own = own.map(|(name, value)| (name.as_str(), value.as_str()));
+        own.chain(is_plain_range.then_some(("Accept-Encoding", "identity")))
+    }
+
     /// Sends a value as JSON, with its `Content-Type`.
     pub fn json(self, value: &impl Serialize) -> Result<Self> {
         let body = serde_json::to_vec(value).map_err(|error| Error::Json(error.to_string()))?;
@@ -113,6 +123,18 @@ mod tests {
         let same = Request::get("https://tide.example");
         assert_eq!(Request::from("https://tide.example"), same);
         assert_eq!(same.timeout, DEFAULT_TIMEOUT);
+    }
+
+    #[test]
+    fn only_a_range_that_does_not_say_its_encoding_refuses_compression() {
+        let request = Request::get("https://tide.example").header("X-Note", "low");
+        assert!(request.sent_headers().eq([("X-Note", "low")]));
+        let range = request.header("range", "bytes=0-3");
+        let encoding = range.sent_headers().last();
+        assert_eq!(encoding, Some(("Accept-Encoding", "identity")));
+        let own = range.header("accept-encoding", "gzip");
+        assert_eq!(own.sent_headers().last(), Some(("accept-encoding", "gzip")));
+        assert_eq!(own.sent_headers().count(), 3);
     }
 
     #[test]

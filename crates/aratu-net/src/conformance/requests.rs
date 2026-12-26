@@ -107,8 +107,28 @@ pub fn a_304_that_repeats_a_length_has_no_body(send: Sender) {
 pub fn a_compressed_body_is_decompressed(send: Sender) {
     let server = Server::new();
     let response = fetch(send, server.url("/packed").into()).expect("a response");
+    assert_eq!(response.header("Content-Encoding"), Some("gzip"));
     let text = response.text().expect("a text");
     assert_eq!(text, "low tide, high tide, low tide, high tide");
+}
+
+pub fn a_compressed_body_cut_short_is_an_error(send: Sender) {
+    let server = Server::new();
+    let result = fetch(send, server.url("/packed/half").into());
+    assert!(result.is_err(), "{result:?}");
+}
+
+pub fn a_range_is_requested_without_compression(send: Sender) {
+    let server = Server::new();
+    let request = Request::get(server.url("/hello")).header("Range", "bytes=0-3");
+    fetch(send, request).expect("a response");
+    fetch(send, server.url("/hello").into()).expect("a response");
+    let received = server.received();
+    let accepts_gzip = received.iter().map(|request| {
+        let encodings = request.header("accept-encoding").unwrap_or("");
+        encodings.contains("gzip")
+    });
+    assert!(accepts_gzip.eq([false, true]), "{received:?}");
 }
 
 pub fn a_large_body_arrives_complete(send: Sender) {

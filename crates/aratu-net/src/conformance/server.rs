@@ -120,6 +120,14 @@ fn serve_half(writer: &mut TcpStream, halfway: &Barrier) -> io::Result<()> {
     Ok(())
 }
 
+fn serve_packed_half(writer: &mut TcpStream) -> io::Result<()> {
+    let length = GZIPPED.len();
+    let head =
+        format!("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {length}\r\n\r\n");
+    writer.write_all(head.as_bytes())?;
+    writer.write_all(&GZIPPED[..length / 2])
+}
+
 fn serve_unchanged(writer: &mut TcpStream) -> io::Result<()> {
     writer.write_all(b"HTTP/1.1 304 Not Modified\r\nContent-Length: 1000000\r\n\r\n")
 }
@@ -165,6 +173,7 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
                 continue;
             }
             "/broken" => return serve_half(&mut writer, &shared.halfway),
+            "/packed/half" => return serve_packed_half(&mut writer),
             "/unchanged" => {
                 serve_unchanged(&mut writer)?;
                 continue;

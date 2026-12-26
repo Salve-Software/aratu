@@ -23,6 +23,8 @@ macro_rules! request_cases {
             a_redirect_is_followed
             a_304_that_repeats_a_length_has_no_body
             a_compressed_body_is_decompressed
+            a_compressed_body_cut_short_is_an_error
+            a_range_is_requested_without_compression
             a_large_body_arrives_complete
             many_requests_run_at_once
             a_cacheable_response_is_not_requested_again

@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.net.HttpURLConnection;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -19,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPInputStream;
 
 /** Sends HTTP requests for native code with {@link HttpURLConnection}, one thread for each. */
 final class HttpClient {
@@ -136,6 +138,9 @@ final class HttpClient {
             for (int at = 0; at + 1 < headers.length; at += 2) {
                 request.addRequestProperty(headers[at], headers[at + 1]);
             }
+            if (request.getRequestProperty("Accept-Encoding") == null) {
+                request.setRequestProperty("Accept-Encoding", "gzip");
+            }
             connection = request;
             if (isCancelled) {
                 throw new IOException("cancelled");
@@ -186,7 +191,25 @@ final class HttpClient {
             InputStream body = response.getResponseCode() >= 400
                     ? response.getErrorStream()
                     : response.getInputStream();
-            return body == null ? new ByteArrayInputStream(new byte[0]) : body;
+            if (body == null) {
+                return new ByteArrayInputStream(new byte[0]);
+            }
+            return isWholeGzip(response) ? unpack(body) : body;
+        }
+
+        private static boolean isWholeGzip(HttpURLConnection response) throws IOException {
+            return "gzip".equalsIgnoreCase(response.getContentEncoding())
+                    && response.getResponseCode() != HttpURLConnection.HTTP_PARTIAL;
+        }
+
+        private static InputStream unpack(InputStream packed) throws IOException {
+            PushbackInputStream body = new PushbackInputStream(packed);
+            int first = body.read();
+            if (first < 0) {
+                return body;
+            }
+            body.unread(first);
+            return new GZIPInputStream(body, BUFFER_BYTES);
         }
 
         private static void readBody(HttpURLConnection response, BodyReader reader)
