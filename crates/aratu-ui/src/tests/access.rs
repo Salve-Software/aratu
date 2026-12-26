@@ -499,6 +499,23 @@ fn what_is_in_a_row_offers_its_actions_by_name() {
 }
 
 #[test]
+fn what_is_in_a_row_offers_the_actions_of_all_that_is_around_it() {
+    let done = signal(Vec::new());
+    let app = Headless::new(300.0, 200.0, 1.0, move || {
+        let tell = move |what| move || done.update(|done: &mut Vec<&str>| done.push(what));
+        let swiped = row().accessibility_action("Delete", tell("deleted"));
+        let moved = row().accessibility_action("Move down", tell("moved"));
+        let list = scroll().accessibility_action("Turn", tell("turned"));
+        list.child(moved.child(swiped.child(text("Tide"))))
+    });
+    let tide = app.find("Tide").expect("the text");
+    assert_eq!(tide.actions, ["Delete", "Move down"]);
+    access::perform(tide.id, AccessAction::Perform(1));
+    access::perform(tide.id, AccessAction::Perform(0));
+    assert_eq!(done.get(), ["moved", "deleted"]);
+}
+
+#[test]
 fn an_element_that_is_disabled_offers_no_actions() {
     let app = Headless::new(300.0, 400.0, 1.0, || {
         let button = row().size(80.0, 40.0).accessibility_label("Save");

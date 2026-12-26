@@ -1,8 +1,8 @@
-use aratu_ui::{Appearance, Rgba, column, safe_area};
+use aratu_components::{list_row, swipe_action, swipeable};
+use aratu_ui::{Appearance, Element, Rgba, Signal, column, list, safe_area, signal};
 
 use crate::ink::{Pixel, frame, middle, pixels};
 use crate::phone::{USUAL, open};
-use aratu_components::{list_row, swipe_action, swipeable};
 
 fn luminance(pixel: Pixel) -> f32 {
     let linear = |channel: u8| {
@@ -39,4 +39,26 @@ fn the_name_of_an_action_can_be_read_on_a_color_of_the_app() {
         let best = best.fold(1.0, f32::max);
         assert!(best >= 4.5, "{appearance:?}: a contrast of {best:.2}");
     }
+}
+
+#[test]
+fn a_row_that_is_swiped_is_also_moved_by_a_screen_reader() {
+    let boats = signal(vec!["Albatross", "Barnacle", "Curlew"]);
+    let name = move |index| boats.with(|boats| boats[index]);
+    let mut app = open(USUAL, move || {
+        let row = move |index: Signal<usize>| {
+            let delete = swipe_action("Delete", || {});
+            let content = list_row(move || name(index.get()));
+            Element::from(swipeable(content).trailing(delete))
+        };
+        let rows = list(move || boats.with(Vec::len), 50.0, row).keys(name);
+        rows.reorderable(move |from, to| {
+            boats.update(|boats| {
+                let boat = boats.remove(from);
+                boats.insert(to, boat);
+            });
+        })
+    });
+    app.act("Albatross", "Move down");
+    assert_eq!(boats.get(), ["Barnacle", "Albatross", "Curlew"]);
 }

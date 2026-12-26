@@ -376,18 +376,28 @@ impl Host {
         }
     }
 
-    fn holder_of_actions(&self, node: usize) -> Option<usize> {
-        if self.handlers.named_actions.is_empty() || self.is_disabled(node) {
-            return None;
+    // Its own, or all of what is around it up to what scrolls: a row that is swiped is in one that is
+    // moved.
+    fn actions_around(&self, node: usize) -> Vec<(usize, usize)> {
+        let named = &self.handlers.named_actions;
+        let mut found = Vec::new();
+        if named.is_empty() || self.is_disabled(node) {
+            return found;
         }
-        let mut around = self.ancestors(Some(node));
-        around.find(|node| self.handlers.named_actions.contains_key(node))
+        for around in self.ancestors(Some(node)) {
+            let is_whole = named.contains_key(&node) || self.panes.of_node.get(around).is_some();
+            if !found.is_empty() && is_whole {
+                break;
+            }
+            let own = named.get(&around).map_or(0, Vec::len);
+            found.extend((0..own).map(|at| (around, at)));
+        }
+        found
     }
 
     fn action_names(&self, node: usize) -> Vec<String> {
-        let holder = self.holder_of_actions(node);
-        let actions = holder.and_then(|holder| self.handlers.named_actions.get(&holder));
-        let actions = actions.into_iter().flatten();
+        let actions = self.actions_around(node).into_iter();
+        let actions = actions.map(|(holder, at)| &self.handlers.named_actions[&holder][at]);
         actions.map(|action| (action.name)()).collect()
     }
 
@@ -549,14 +559,15 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
             }
         }
         AccessAction::Perform(index) => {
-            let holder = read(|host| {
+            let action = read(|host| {
                 let is_there = host.is_there(target);
-                let holder = host.holder_of_actions(target.node).filter(|_| is_there);
-                holder.map(|holder| host.node_ref(holder))
+                let action = host.actions_around(target.node).into_iter().nth(index);
+                let action = action.filter(|_| is_there);
+                action.map(|(holder, at)| (host.node_ref(holder), at))
             });
-            if let Some(holder) = holder {
+            if let Some((holder, at)) = action {
                 let run = |actions: &mut Vec<NamedAction>| {
-                    if let Some(action) = actions.get_mut(index) {
+                    if let Some(action) = actions.get_mut(at) {
                         (action.run)();
                     }
                 };
