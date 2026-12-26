@@ -8,6 +8,7 @@ mod menus;
 mod phone;
 mod rows;
 mod sheets;
+mod sliders;
 
 use aratu_ui::{Signal, signal};
 

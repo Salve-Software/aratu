@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, haptic, row, signal,
+    Element, Haptic, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, TapPosition, haptic, row, signal,
 };
 
 use crate::theme;
@@ -80,7 +80,12 @@ impl Scale {
     }
 
     fn fraction_of(self, value: f32) -> f32 {
-        ((value - self.start) / (self.end - self.start)).clamp(0.0, 1.0)
+        let length = self.end - self.start;
+        if length > 0.0 {
+            ((value - self.start) / length).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     }
 }
 
@@ -100,7 +105,7 @@ impl From<Slider> for Element {
                 on_release(value.get_untracked());
             }
         };
-        let release_step = release.clone();
+        let (release_step, release_tap) = (release.clone(), release.clone());
 
         let mut start = None;
         let drag = move |pan: Pan| {
@@ -116,6 +121,11 @@ impl From<Slider> for Element {
                 start = None;
                 release();
             }
+        };
+        let jump = move |TapPosition { about, size }: TapPosition| {
+            let length = (size[0] - KNOB_SIZE).max(1.0);
+            value.set(scale.value_at(about[0] / length + 0.5));
+            release_tap();
         };
         let step = move |is_up: bool| {
             let by = scale
@@ -138,6 +148,7 @@ impl From<Slider> for Element {
         };
         let press = signal(false);
         let knob = row()
+            .relative()
             .size(KNOB_SIZE, KNOB_SIZE)
             .radius(KNOB_SIZE / 2.0)
             .background(Rgba::WHITE)
@@ -153,6 +164,7 @@ impl From<Slider> for Element {
             .shrink(0.0)
             .center()
             .on_pan(PanAxis::Horizontal, drag)
+            .on_tap_at(jump)
             .on_press(move |is_down| press.set(is_down))
             .on_accessibility_step(step)
             .accessibility_label(slider.label)

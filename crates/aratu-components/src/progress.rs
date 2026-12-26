@@ -26,10 +26,11 @@ pub fn spinner() -> Element {
 /// A bar filled up to a fraction, from 0 to 1.
 #[track_caller]
 pub fn progress_bar<Kind>(fraction: impl IntoProp<f32, Kind>) -> Element {
-    let fraction: Rc<dyn Fn() -> f32> = fraction.into_reader().into();
-    let read = Rc::clone(&fraction);
+    let fraction = fraction.into_reader();
+    let part: Rc<dyn Fn() -> f32> = Rc::new(move || part_of_whole(fraction()));
+    let read = Rc::clone(&part);
     let filled = row()
-        .width_fraction(move || fraction().clamp(0.0, 1.0))
+        .width_fraction(move || part())
         .radius(BAR_HEIGHT / 2.0)
         .background(theme::accent);
     row()
@@ -38,6 +39,15 @@ pub fn progress_bar<Kind>(fraction: impl IntoProp<f32, Kind>) -> Element {
         .radius(BAR_HEIGHT / 2.0)
         .background(theme::field)
         .accessibility_label("Progress")
-        .accessibility_value(move || format!("{:.0}%", read().clamp(0.0, 1.0) * 100.0))
+        .accessibility_value(move || format!("{:.0}%", read() * 100.0))
         .child(filled)
+}
+
+// Nothing of nothing is not a number.
+fn part_of_whole(fraction: f32) -> f32 {
+    if fraction.is_nan() {
+        0.0
+    } else {
+        fraction.clamp(0.0, 1.0)
+    }
 }
