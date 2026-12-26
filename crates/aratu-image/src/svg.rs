@@ -16,6 +16,12 @@ fn read(bytes: &[u8]) -> Result<(Drawing, [f32; 2]), Error> {
     read.ok_or(Error::Unknown)
 }
 
+pub(crate) fn size_of(bytes: &[u8]) -> Option<[f32; 2]> {
+    let whole = str::from_utf8(bytes);
+    let whole = whole.or_else(|cut| str::from_utf8(&bytes[..cut.valid_up_to()]));
+    size_of_svg(whole.ok()?)
+}
+
 pub(crate) fn cover(bytes: &[u8], frame: &Frame) -> Result<Coverage, Error> {
     let (drawing, _) = read(bytes)?;
     Ok(frame.coverage(drawing.size, |spot| {

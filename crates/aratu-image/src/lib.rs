@@ -3,6 +3,7 @@
 
 mod coverage;
 mod decoder;
+mod header;
 mod jpeg;
 mod own_size;
 mod resize;
@@ -16,6 +17,7 @@ use aratu_scene::Image;
 
 pub use coverage::{Coverage, Fit, Frame, Spot, cover, is_quick_to_cover};
 pub use decoder::{Decoded, Decoder, Form, Made, Request, Source, Submitter};
+pub use header::size_of;
 pub use own_size::{Middle, OwnSize};
 pub use shade::{Shade, Shading};
 
