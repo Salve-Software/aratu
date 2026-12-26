@@ -475,9 +475,10 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 
 - `struct Headless`: An app without a window, with a clock moved by its methods, for tests. There is one per thread.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
-- `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function, with its `Config`, on a phone of 390 by 844 points whose bars cover 59 at the top and 34 at the bottom. Nothing of the app is on its disk.
+- `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
-- `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it.
+- `.set_keyboard(height: f32)`: Gives the phone a soft keyboard of this height, in points. It covers the bottom of the app while a field is written in. An app that was opened by `launch` has one.
+- `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
 - `Headless::new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element)`: Mounts `root` in a view of this size, replacing what the thread had mounted.

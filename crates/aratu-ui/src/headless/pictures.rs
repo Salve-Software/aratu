@@ -16,7 +16,8 @@ const WRITE_PICTURES: &str = "ARATU_WRITE_PICTURES";
 const SLACK: u8 = 2;
 
 impl Headless {
-    /// Returns what is on the screen, drawn by the processor. Native views are not in it.
+    /// Returns what is on the screen, drawn by the processor. Native views are not in it, and for
+    /// the keyboard of a phone there are plain keys.
     pub fn picture(&mut self) -> Image {
         self.flush();
         let (width, height, scale) = self.size;
@@ -31,7 +32,8 @@ impl Headless {
         let [light, dark] = self.backgrounds;
         let is_dark = appearance() == Appearance::Dark;
         (self.raster).draw(&mut bitmap, if is_dark { dark } else { light });
-        Image::new(width, height, bitmap.as_bytes()).expect("a screen with a size")
+        let pixels = self.draw_phone(bitmap.as_bytes().to_vec());
+        Image::new(width, height, pixels).expect("a screen with a size")
     }
 
     /// Writes what is on the screen to a PNG file, and makes its folder.

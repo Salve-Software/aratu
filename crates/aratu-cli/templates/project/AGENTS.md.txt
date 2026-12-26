@@ -25,8 +25,9 @@ its sources, which you do not need.
 
 - `cargo check` as you write, and `cargo test` when something is done.
 - In a test, `Headless::launch(run)` is the app on a phone. `tap`, `type_text`, `find` and `go_back`
-  use it by what a screen reader would say, and `settle` waits until nothing moves. `relaunch(run)`
-  closes the app and opens it again, to see that what was kept is still there.
+  use it by what a screen reader would say, and `settle` waits until nothing moves. A keyboard comes
+  while a field is written in, and what is under it cannot be tapped. `relaunch(run)` closes the app
+  and opens it again, to see that what was kept is still there.
 - **Look at it.** The test `pictures` writes what is on the screen in `target/pictures`, light and
   dark. Take a picture of each screen that you make, and open the file. A test that passes does not
   tell that a screen is ugly, or that a text is cut.

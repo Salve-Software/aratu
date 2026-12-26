@@ -2,6 +2,7 @@
 
 pub(crate) mod device;
 mod launch;
+mod phone;
 mod pictures;
 
 use std::cell::RefCell;
@@ -22,6 +23,7 @@ use crate::host::{
 use crate::root::Root;
 use crate::screen::forget_app;
 use crate::{Element, animation, back, background, clock, link, task, timer};
+use phone::Phone;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
 const HOLD_SECONDS: f64 = 0.6;
@@ -43,6 +45,7 @@ pub struct Headless {
     largest_text: f32,
     raster: Raster,
     finger: [f32; 2],
+    phone: Phone,
 }
 
 impl Headless {
@@ -81,6 +84,7 @@ impl Headless {
             largest_text: f32::INFINITY,
             raster: Raster::default(),
             finger: [0.0; 2],
+            phone: Phone::default(),
         }
     }
 
@@ -166,7 +170,7 @@ impl Headless {
 
     /// Changes how much of each side the bars of the system cover, which is nothing at first.
     pub fn set_safe_area(&mut self, bars: Insets) {
-        environment::set_safe_area(bars);
+        self.phone.bars = bars;
         environment::set_bottom_bar(bars.bottom);
         self.flush();
     }
@@ -204,8 +208,7 @@ impl Headless {
         let Some(found) = self.find(label) else {
             panic!("no {label:?} among {:?}", self.read());
         };
-        let [x, y, width, height] = found.frame;
-        [x + width / 2.0, y + height / 2.0]
+        self.place_to_touch(label, found.frame)
     }
 
     /// Taps the element with this label.
@@ -429,6 +432,7 @@ impl Headless {
         task::run_ready();
         environment::set_appearance(chosen_appearance().unwrap_or(self.appearance));
         self.lay_out();
+        self.cover_app();
     }
 
     fn lay_out(&mut self) {

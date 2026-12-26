@@ -14,11 +14,15 @@ const BARS: Insets = Insets {
     bottom: 34.0,
 };
 
+const KEYBOARD: f32 = 336.0;
+
 impl Headless {
-    /// Opens the app by its `run` function, with its `Config`, on a phone of 390 by 844 points whose
-    /// bars cover 59 at the top and 34 at the bottom. Nothing of the app is on its disk.
+    /// Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the
+    /// top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
     pub fn launch(run: impl FnOnce() -> Result<(), Error>) -> Self {
         let mut app = Self::begin(PHONE);
+        app.phone.has_marks = true;
+        app.phone.keyboard = KEYBOARD;
         app.set_safe_area(BARS);
         app.open(run);
         app

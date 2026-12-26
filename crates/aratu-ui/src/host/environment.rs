@@ -166,8 +166,9 @@ pub(crate) fn set_bottom_bar(inset: f32) {
     set_if_other(&BOTTOM_BAR, inset);
 }
 
-pub(crate) fn set_safe_area(insets: Insets) {
-    if set_if_other(&SAFE_AREA, insets) {
+pub(crate) fn set_safe_area(insets: Insets) -> bool {
+    let is_other = set_if_other(&SAFE_AREA, insets);
+    if is_other {
         with(|host| {
             let covers_more = insets.bottom > host.fields.keyboard_height;
             if covers_more && !host.is_dragging() {
@@ -177,4 +178,5 @@ pub(crate) fn set_safe_area(insets: Insets) {
             host.fields.blink_from = clock::now();
         });
     }
+    is_other
 }

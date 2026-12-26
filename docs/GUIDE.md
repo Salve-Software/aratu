@@ -235,9 +235,11 @@ fn what_is_bought_can_be_hidden() {
 ```
 
 `Headless::launch(run)` opens it by the function that opens a window otherwise, on a phone of 390 by
-844 points with nothing on its disk. `app.relaunch(run)` closes it and opens it again, where what was
-kept has to be found. It finds elements by what a screen reader would say, so an app that is tested
-this way is also one that can be used with VoiceOver and TalkBack.
+844 points with nothing on its disk. A keyboard covers the bottom while a field is written in, and
+`tap` refuses what is under it, as nobody could touch that. `app.relaunch(run)` closes the app and
+opens it again, where what was kept has to be found. `app.save_picture(file)` writes what is on the
+screen. Elements are found by what a screen reader would say, so an app that is tested this way is
+also one that can be used with VoiceOver and TalkBack.
 
 `net::respond_with` answers for the servers, and `net::reach_servers` lets a test ask real ones.
 `Headless::open_link` opens the app with a link. Measure time with `now()`, not with
