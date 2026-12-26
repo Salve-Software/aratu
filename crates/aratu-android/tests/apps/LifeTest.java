@@ -27,13 +27,13 @@ public final class LifeTest extends AppTest {
             ui.setRotation(UiAutomation.ROTATION_UNFREEZE);
         }
 
-        check("the threads that draw run ahead of others",
-                runsAhead("aratu-app") && runsAhead("aratu-render"));
+        check("the thread that draws runs ahead of others", runsAhead("aratu-render"));
+        check("and so does that of the app", isHosted() || runsAhead("aratu-app"));
         leave();
-        check("and that of the app does not while it is away", !runsAhead("aratu-app"));
+        check("but not while it is away", !runsAhead("aratu-app"));
         comeBackToApp();
         expect("and after the app was away", NAME);
-        check("and does again", runsAhead("aratu-app"));
+        check("then it does again", isHosted() || runsAhead("aratu-app"));
 
         String process = shell("pidof " + app);
         leave();

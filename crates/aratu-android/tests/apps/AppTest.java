@@ -69,6 +69,10 @@ abstract class AppTest extends Instrumentation {
         }
     }
 
+    protected boolean isHosted() {
+        return app.equals(HOST);
+    }
+
     protected void openApp() {
         startApp();
         SystemClock.sleep(REPLACEMENT_MILLIS);
