@@ -32,6 +32,7 @@ pub(crate) struct Drag {
     pub(crate) down: [f32; 2],
     pub(crate) origin: [f32; 2],
     pub(crate) last: [f32; 2],
+    pub(super) told: [f32; 2],
     pub(crate) target: Option<DragTarget>,
     is_past_slop: bool,
     stopped: Option<usize>,
@@ -47,6 +48,7 @@ impl Drag {
             down: at,
             origin: at,
             last: at,
+            told: at,
             target: None,
             is_past_slop: false,
             stopped: None,
@@ -282,7 +284,7 @@ impl Host {
                 )
             }
             Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
-                let moved = self.pan(PanPhase::Moved, target.element, &drag, now);
+                let moved = self.pan(PanPhase::Moved, target.element, &mut drag, now);
                 DragOutcome::Panned(target, moved)
             }
             _ => return DragOutcome::Dragged,
@@ -302,7 +304,8 @@ impl Host {
                 }
             }
             if target.is_some() || drag.stopped.is_none() {
-                (drag.target, drag.origin, drag.last) = (target, to, to);
+                drag.target = target;
+                [drag.origin, drag.last, drag.told] = [to; 3];
             }
         }
         if let Some(DragTarget::Pane(pane)) = drag.target {
@@ -355,12 +358,12 @@ impl Host {
             element,
             was_held: true,
         };
-        let drag = Drag {
+        let mut drag = Drag {
             target: Some(DragTarget::Pan(target)),
             is_past_slop: true,
             ..Drag::new(finger.hit, None, finger.at, now)
         };
-        let began = self.pan(PanPhase::Moved, element, &drag, now);
+        let began = self.pan(PanPhase::Moved, element, &mut drag, now);
         finger.drag = Some(drag);
         Some((target, began))
     }
@@ -401,14 +404,14 @@ impl Host {
     }
 
     pub(crate) fn drag_end(&mut self, drag: Option<Drag>, now: f64) -> DragEnd {
-        let Some(drag) = drag else {
+        let Some(mut drag) = drag else {
             return DragEnd::default();
         };
         match drag.target {
             Some(DragTarget::Pan(target)) if self.is_alive(target.element) => DragEnd {
                 panned: Some((
                     target,
-                    self.pan(PanPhase::Released, target.element, &drag, now),
+                    self.pan(PanPhase::Released, target.element, &mut drag, now),
                 )),
                 ..DragEnd::default()
             },
@@ -421,14 +424,14 @@ impl Host {
     }
 
     pub(crate) fn drag_cancel(&mut self, drag: Option<Drag>, now: f64) -> DragEnd {
-        let Some(drag) = drag else {
+        let Some(mut drag) = drag else {
             return DragEnd::default();
         };
         match drag.target {
             Some(DragTarget::Pan(target)) if self.is_alive(target.element) => DragEnd {
                 panned: Some((
                     target,
-                    self.pan(PanPhase::Cancelled, target.element, &drag, 0.0),
+                    self.pan(PanPhase::Cancelled, target.element, &mut drag, 0.0),
                 )),
                 ..DragEnd::default()
             },

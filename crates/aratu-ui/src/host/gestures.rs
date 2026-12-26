@@ -465,8 +465,8 @@ impl Host {
     ) {
         let second = usize::from(events.released[0].is_some());
         events.released[second] = std::mem::take(&mut finger.aim).press;
-        let drag = finger.drag.take();
-        let panned = drag.as_ref().and_then(|drag| match drag.target {
+        let mut drag = finger.drag.take();
+        let panned = drag.as_mut().and_then(|drag| match drag.target {
             Some(DragTarget::Pan(target)) if self.is_alive(target.element) => {
                 let mut pan = self.pan(PanPhase::Released, target.element, drag, now);
                 pan.speed = [0.0, 0.0];

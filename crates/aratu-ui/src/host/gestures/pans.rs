@@ -38,14 +38,15 @@ pub enum PanPhase {
     Cancelled,
 }
 
-/// A pan, in points and points per second. The finger went down at `from` and is `at`, from the top
-/// left corner of the element. `by` is how far it went since the drag was taken for a pan.
+/// A pan, in points and points a second. The finger went down at `from` and is `at`, in the element.
+/// It went `by` since the drag was taken for a pan, and `step` since the handler was called last.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pan {
     pub phase: PanPhase,
     pub from: [f32; 2],
     pub at: [f32; 2],
     pub by: [f32; 2],
+    pub step: [f32; 2],
     pub speed: [f32; 2],
     pub size: [f32; 2],
 }
@@ -83,10 +84,14 @@ impl Host {
         }
     }
 
-    pub(crate) fn pan(&self, phase: PanPhase, target: NodeRef, drag: &Drag, now: f64) -> Pan {
+    pub(crate) fn pan(&self, phase: PanPhase, target: NodeRef, drag: &mut Drag, now: f64) -> Pan {
         let space = self.containing_pane(target.node);
-        let from = self.to_pane(space, drag.origin);
         let to = self.to_pane(space, drag.last);
+        let since = |point: [f32; 2]| {
+            let [x, y] = self.to_pane(space, point);
+            [to[0] - x, to[1] - y]
+        };
+        let told = std::mem::replace(&mut drag.told, drag.last);
         let frame = self.nodes.frames[target.node];
         let own = self.panes.moved.get(target.node).unwrap_or(space);
         let on_element = |point: [f32; 2]| {
@@ -97,7 +102,8 @@ impl Host {
             phase,
             from: on_element(drag.down),
             at: on_element(drag.last),
-            by: [to[0] - from[0], to[1] - from[1]],
+            by: since(drag.origin),
+            step: since(told),
             speed: match phase {
                 PanPhase::Cancelled => [0.0, 0.0],
                 _ => self.velocity_in(space, &drag.trail, now),

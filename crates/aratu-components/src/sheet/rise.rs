@@ -30,7 +30,6 @@ pub(super) struct Rise {
     opens_at_first: bool,
     aim: Cell<Option<usize>>,
     held: Cell<Option<f32>>,
-    panned: Cell<f32>,
 }
 
 fn keyboard_height() -> f32 {
@@ -60,7 +59,6 @@ impl Rise {
             opens_at_first,
             aim: Cell::new(None),
             held: Cell::new(None),
-            panned: Cell::new(0.0),
         }
     }
 
@@ -206,8 +204,7 @@ impl Rise {
 
     pub(super) fn pan(&self, pan: Pan) {
         untrack(|| {
-            let by = pan.by[1] - self.panned.replace(pan.by[1]);
-            self.hold(self.held() - by);
+            self.hold(self.held() - pan.step[1]);
             match pan.phase {
                 PanPhase::Moved => {}
                 PanPhase::Released => self.settle(-pan.speed[1]),
@@ -244,7 +241,6 @@ impl Rise {
     }
 
     fn settle(&self, speed_up: f32) {
-        self.panned.set(0.0);
         self.held.set(None);
         let shown = self.shown();
         if !self.is_open.get_untracked() {

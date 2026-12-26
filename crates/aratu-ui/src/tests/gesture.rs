@@ -81,6 +81,8 @@ fn a_pan_reports_its_travel_from_where_it_was_recognized() {
         (PanPhase::Released, [20.0, 4.0]),
     ];
     assert_eq!(moves(&seen), expected);
+    let steps: Vec<_> = seen.borrow().iter().map(|pan| pan.step).collect();
+    assert_eq!(steps, [[0.0, 0.0], [20.0, 4.0], [0.0, 0.0]]);
     let Pan { speed, size, .. } = seen.borrow()[2];
     assert_eq!(size, [200.0, 60.0]);
     assert!(

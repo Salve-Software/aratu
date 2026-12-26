@@ -192,7 +192,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.zoomable(most: f32)`: Zooms the element up to `most` times with a pinch or a double tap, and pans it while zoomed.
 - `struct TapPosition { about: [f32; 2], size: [f32; 2] }`: Where an element was tapped, relative to its center, in points.
 - `enum PanAxis { Horizontal, Vertical, Left, Right, Up, Down, Any }`: The direction a drag must have to start a pan.
-- `struct Pan { phase: PanPhase, from: [f32; 2], at: [f32; 2], by: [f32; 2], speed: [f32; 2], size: [f32; 2] }`: A pan, in points and points per second. The finger went down at `from` and is `at`, from the top left corner of the element. `by` is how far it went since the drag was taken for a pan.
+- `struct Pan { phase: PanPhase, from: [f32; 2], at: [f32; 2], by: [f32; 2], step: [f32; 2], speed: [f32; 2], size: [f32; 2] }`: A pan, in points and points a second. The finger went down at `from` and is `at`, in the element. It went `by` since the drag was taken for a pan, and `step` since the handler was called last.
 - `enum PanPhase { Moved, Released, Cancelled }`
 - `struct Pinch { phase: PanPhase, about: [f32; 2], by: [f32; 2], scale: f32, turn: f32, speed: [f32; 2], size: [f32; 2] }`: A pinch. `about` is relative to the center of the element, in points; `scale`, `turn` and `by` are measured from its start.
 - `enum InnerDrag { Before(f32), Left(f32), Released(f32) }`: A drag of a vertical scroll element, as an element around it is offered it.
