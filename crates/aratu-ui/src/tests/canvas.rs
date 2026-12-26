@@ -181,6 +181,36 @@ fn canvases_that_change_in_turns_do_not_mix_their_pictures() {
 }
 
 #[test]
+fn a_canvas_that_comes_after_another_shows_its_own_drawing() {
+    let bar = |place: Signal<f32>| {
+        let bar = canvas(move |canvas| {
+            canvas.fill(&Path::rect(Rect::new(0.0, 0.0, 60.0, 20.0)), BLUE);
+            let bar = Rect::new(place.get(), 0.0, 6.0, 20.0);
+            canvas.fill(&Path::rect(bar), RED);
+        });
+        bar.size(60.0, 20.0)
+    };
+    let are_shown = [signal(true), signal(false)];
+    let places = [signal(0.0), signal(0.0)];
+    let mut app = show(move || {
+        let shown = |at: usize| crate::show(are_shown[at], move || bar(places[at]));
+        column().child(shown(0)).child(shown(1))
+    });
+    for to in [20.0, 40.0] {
+        places[0].set(to);
+        app.advance(0.01);
+    }
+    for (at, is_shown) in [(0, false), (1, true)] {
+        are_shown[at].set(is_shown);
+        app.advance(0.01);
+    }
+    places[1].set(40.0);
+    app.advance(0.01);
+    let colors = [43.0, 3.0].map(|x| at(&mut app, [x, 10.0]));
+    assert_eq!(colors, [RED.0, BLUE.0]);
+}
+
+#[test]
 fn a_line_that_is_written_changes_only_a_part_of_its_image() {
     let count = signal(1);
     let pad = canvas(move |canvas| {

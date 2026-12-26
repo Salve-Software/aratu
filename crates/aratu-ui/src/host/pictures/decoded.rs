@@ -353,7 +353,7 @@ impl Host {
             return false;
         };
         let image = (*image, *part);
-        let Some((image, part)) = self.repaint_sketch(scene, node, image, &sketch) else {
+        let Some((image, part)) = self.repaint_sketch(scene, image, &sketch) else {
             return false;
         };
         let entries = &mut self.pictures.decoded.entries;

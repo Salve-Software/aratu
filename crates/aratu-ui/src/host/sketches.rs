@@ -33,7 +33,6 @@ pub(super) fn radii_in(frame: Rect, part: Rect, radii: Radii) -> Radii {
 }
 
 pub(super) struct LastSketch {
-    node: usize,
     sketch: Sketch,
     image: ImageId,
     painted: Painted,
@@ -41,9 +40,8 @@ pub(super) struct LastSketch {
 }
 
 impl LastSketch {
-    fn new(node: usize, sketch: &Sketch, image: ImageId, painted: Painted) -> Self {
+    fn new(sketch: &Sketch, image: ImageId, painted: Painted) -> Self {
         Self {
-            node,
             sketch: sketch.clone(),
             image,
             painted,
@@ -97,7 +95,7 @@ impl Host {
         let (image, part) = (scene.images.insert(image), place_of(&painted));
         if was_shown {
             self.forget_last_sketch(scene, |_| true);
-            let last = LastSketch::new(node, sketch, image, painted);
+            let last = LastSketch::new(sketch, image, painted);
             self.pictures.last_sketch = Some(last);
         }
         Some((image, part))
@@ -107,11 +105,10 @@ impl Host {
     pub(super) fn repaint_sketch(
         &mut self,
         scene: &mut Scene,
-        node: usize,
         (image, part): (ImageId, Rect),
         sketch: &Sketch,
     ) -> Option<(ImageId, Rect)> {
-        self.forget_last_sketch(scene, |last| last.node != node);
+        self.forget_last_sketch(scene, |last| last.image != image);
         let last = self.pictures.last_sketch.take()?;
         let (before, now) = (&last.sketch.drawing, &sketch.drawing);
         let rasterizer = &mut self.pictures.rasterizer;
@@ -124,7 +121,7 @@ impl Host {
             scene.images.remove(image);
             scene.images.insert(other)
         };
-        self.pictures.last_sketch = Some(LastSketch::new(node, sketch, image, painted));
+        self.pictures.last_sketch = Some(LastSketch::new(sketch, image, painted));
         Some((image, place))
     }
 
