@@ -262,16 +262,46 @@ fn on_ios_a_finger_that_stays_takes_the_caret_along() {
     };
     assert_eq!(loupe(), text_input::caret().0, "a loupe over the caret");
     up(&mut scene, point(20));
-    assert_eq!(loupe(), None);
-    assert!(text_input::menu().is_some());
+    assert_eq!((loupe(), text_input::menu()), (None, None));
 
-    down(&mut scene, point(20));
-    up(&mut scene, point(20));
-    assert_eq!(text_input::menu(), None, "a tap on the caret puts it away");
-    let again = point(20);
-    testing::pointer_down(&mut scene, again[0], again[1], true, 5.0);
-    testing::pointer_up(&scene, again[0], again[1], 5.1);
-    assert!(text_input::menu().is_some(), "and brings it");
+    let mut tap = |at: f64| {
+        let [x, y] = point(20);
+        testing::pointer_down(&mut scene, x, y, true, at);
+        testing::pointer_up(&scene, x, y, at + 0.1);
+        text_input::menu().is_some()
+    };
+    assert!(tap(5.0), "a tap on the caret brings the menu");
+    assert!(!tap(10.0), "and puts it away");
+}
+
+#[test]
+fn on_ios_a_finger_that_stays_in_an_empty_field_leaves_the_menu() {
+    let mut scene = open(area(signal(String::new())), HandleStyle::Pins);
+    stay(&mut scene, point(0));
+    assert_eq!(text_input::menu(), None);
+    up(&mut scene, point(0));
+    assert!(text_input::menu().is_some(), "there may be what to paste");
+}
+
+#[test]
+fn on_ios_a_tap_in_a_word_puts_the_caret_at_its_end() {
+    let (mut scene, _) = opened(HandleStyle::Pins);
+    let mut time = 0.0;
+    let mut caret_after_tap = |byte: usize| {
+        let [x, y] = point(byte);
+        time += 10.0;
+        testing::pointer_down(&mut scene, x, y, true, time);
+        testing::pointer_up(&scene, x, y, time + 0.1);
+        flush(&mut scene);
+        selected()
+    };
+    let (start, end) = word("climb");
+    for byte in start..=end {
+        let edge = if byte <= start + 1 { start } else { end };
+        assert_eq!(caret_after_tap(byte), (edge, edge), "a tap at {byte}");
+    }
+    let last = TEXT.len();
+    assert_eq!(caret_after_tap(last), (last, last), "after the full stop");
 }
 
 #[test]

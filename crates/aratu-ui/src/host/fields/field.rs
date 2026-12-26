@@ -165,6 +165,23 @@ impl Field {
         }
     }
 
+    // UIKit puts the caret at the end of a word that is tapped, or before it at its first letter.
+    pub(crate) fn edge_near(&self, at: Position) -> Position {
+        let word = self.word_at(at.byte);
+        let letters = &self.editing.text[word.clone()];
+        let first = letters.graphemes(true).next().map_or(0, str::len);
+        if at.byte >= word.end || letters.trim().is_empty() {
+            at
+        } else if at.byte <= word.start + first {
+            word.start.into()
+        } else {
+            Position {
+                byte: word.end,
+                upstream: true,
+            }
+        }
+    }
+
     pub(crate) fn select(&mut self, anchor: usize, cursor: usize) {
         (self.editing.anchor, self.editing.cursor) = (anchor, cursor);
         self.upstream = cursor > anchor;

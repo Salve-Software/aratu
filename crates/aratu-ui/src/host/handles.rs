@@ -378,11 +378,22 @@ impl Host {
     pub(super) fn release_handle(&mut self) -> Option<bool> {
         self.fields.handles.autoscroll = None;
         let grab = self.fields.handles.grab.take()?;
-        let tapped = !grab.moved && !self.fields.handles.shows_menu;
-        self.fields.handles.shows_menu = self.has_selection() || grab.from_long_press || tapped;
+        let brings_menu = if grab.from_long_press {
+            self.offers_menu_after_hold()
+        } else {
+            !grab.moved && !self.fields.handles.shows_menu
+        };
+        self.fields.handles.shows_menu = self.has_selection() || brings_menu;
         self.fields.handles.touched = clock::now();
         self.fields_changed();
         Some(grab.from_long_press)
+    }
+
+    // UIKit moves the caret with a finger that stays, and then only offers to paste in an empty field.
+    fn offers_menu_after_hold(&self) -> bool {
+        let is_empty = |node: usize| self.fields[node].editing.text.is_empty();
+        let style = self.fields.handles.style;
+        style == HandleStyle::Drops || self.editing_field().is_some_and(is_empty)
     }
 
     pub(super) fn long_press_text(&mut self, node: usize, at: [f32; 2]) {

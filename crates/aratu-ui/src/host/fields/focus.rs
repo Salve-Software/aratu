@@ -6,6 +6,7 @@ use aratu_text::Position;
 
 use super::selection::Tie;
 use crate::host::Host;
+use crate::host::handles::HandleStyle;
 use crate::host::keyboard::KeyboardRequest;
 
 impl Host {
@@ -43,6 +44,7 @@ impl Host {
             return false;
         };
         let at = self.position_under(node, at);
+        let by_words = touch && self.fields.handles.style == HandleStyle::Pins;
         let field = &mut self.fields[node];
         field.end_composition();
         if touch && presses == 1 && !field.is_editable() {
@@ -62,6 +64,7 @@ impl Host {
                 field.editing.select(line);
             }
             _ => {
+                let at = if by_words { field.edge_near(at) } else { at };
                 field.editing.place(at.byte, false);
                 field.upstream = at.upstream;
             }
