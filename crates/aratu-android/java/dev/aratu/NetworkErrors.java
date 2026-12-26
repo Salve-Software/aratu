@@ -30,7 +30,8 @@ final class NetworkErrors {
         } else if (exception instanceof SocketTimeoutException) {
             return TIMED_OUT;
         } else if (exception instanceof SSLException
-                || exception instanceof UnknownServiceException) {
+                || exception instanceof UnknownServiceException
+                || String.valueOf(exception.getMessage()).startsWith("Cleartext HTTP traffic")) {
             return UNTRUSTED;
         }
         return OTHER;
