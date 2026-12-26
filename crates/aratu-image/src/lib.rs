@@ -37,6 +37,8 @@ pub enum Error {
     Empty,
     #[error("the file cannot be read: {0}")]
     Io(#[from] std::io::Error),
+    #[error("this system writes no image in that format")]
+    Unwritable,
 }
 
 /// The largest side of a decoded image, which every GPU accepts as a texture.
@@ -54,13 +56,17 @@ impl Size {
     /// Returns the decoded size of a `width` by `height` image; it keeps the aspect ratio and never
     /// upscales.
     pub fn of(self, width: u32, height: u32) -> (u32, u32) {
+        self.of_up_to(LARGEST, width, height)
+    }
+
+    fn of_up_to(self, largest: u32, width: u32, height: u32) -> (u32, u32) {
         let part = |to: u32, of: u32| f64::from(to) / f64::from(of);
         let scale = match self {
             Self::Whole => 1.0,
             Self::Covering(across, down) => part(across, width).max(part(down, height)),
             Self::Within(across, down) => part(across, width).min(part(down, height)),
         };
-        let scale = scale.min(part(LARGEST, width.max(height)));
+        let scale = scale.min(part(largest, width.max(height)));
         if scale >= 1.0 {
             return (width, height);
         }
@@ -74,10 +80,25 @@ pub type System = fn(&[u8], &dyn Fn(u32, u32) -> (u32, u32)) -> Option<Image>;
 
 /// Decodes PNG and SVG, and delegates every other format to `system`.
 pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
+    decode_up_to(LARGEST, bytes, size, system)
+}
+
+/// Decodes an image that no GPU has to take, which may have a side of any length.
+pub fn decode_whole(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
+    decode_up_to(u32::MAX, bytes, size, system)
+}
+
+fn decode_up_to(
+    largest: u32,
+    bytes: &[u8],
+    size: Size,
+    system: Option<System>,
+) -> Result<Image, Error> {
     if svg::is_svg(bytes) {
         return svg::decode(bytes, size);
     }
-    let (image, _) = read(bytes, &|width, height| size.of(width, height), system)?;
+    let size = |width, height| size.of_up_to(largest, width, height);
+    let (image, _) = read(bytes, &size, system)?;
     Ok(image)
 }
 
@@ -295,6 +316,12 @@ mod tests {
             (4_096, 1_024)
         );
         assert_eq!(Size::Within(9_000, 9_000).of(6_000, 6_000), (4_096, 4_096));
+        let row = png(5_000, 1, png::ColorType::Grayscale, &[9; 5_000]);
+        let widths = [decode, decode_whole].map(|decode| {
+            let image = decode(&row, Size::Whole, None);
+            image.expect("a PNG").width()
+        });
+        assert_eq!(widths, [4_096, 5_000], "but for one that none has to take");
     }
 
     #[test]

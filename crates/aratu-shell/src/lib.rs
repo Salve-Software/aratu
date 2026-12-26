@@ -642,6 +642,32 @@ pub fn image_decoder() -> Option<ImageDecoder> {
     None
 }
 
+/// Encodes an image, with a quality from 0 to 100.
+pub type ImageEncoder = fn(&aratu_scene::Image, u8) -> Option<Vec<u8>>;
+
+/// The formats that the platform writes images in.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ImageEncoders {
+    pub jpeg: Option<ImageEncoder>,
+    pub heic: Option<ImageEncoder>,
+}
+
+/// Returns the image encoders of the platform.
+pub fn image_encoders() -> ImageEncoders {
+    #[cfg(target_vendor = "apple")]
+    return ImageEncoders {
+        jpeg: Some(aratu_metal::image_files::encode_jpeg),
+        heic: Some(aratu_metal::image_files::encode_heic),
+    };
+    #[cfg(target_os = "android")]
+    return ImageEncoders {
+        jpeg: Some(aratu_android::images::encode_jpeg),
+        heic: None,
+    };
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    ImageEncoders::default()
+}
+
 /// Moves the pixels of an image to where the system's compositor and the GPU read them, if there is
 /// such a place here.
 pub fn share_image(image: aratu_scene::Image) -> aratu_scene::Image {

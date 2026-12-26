@@ -170,7 +170,7 @@ impl PartialEq for Sketch {
 impl Eq for Sketch {}
 
 impl Sketch {
-    fn new(size: [f32; 2], draw: impl FnOnce(&mut Canvas)) -> Self {
+    pub(crate) fn new(size: [f32; 2], draw: impl FnOnce(&mut Canvas)) -> Self {
         thread_local! {
             static LAST: Cell<u64> = const { Cell::new(0) };
         }

@@ -13,6 +13,7 @@ mod element_ref;
 mod headless;
 mod heights;
 mod host;
+pub mod images;
 mod link;
 mod listen;
 mod locale;
