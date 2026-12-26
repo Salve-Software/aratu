@@ -56,6 +56,9 @@ impl Way {
 
 impl Host {
     pub(super) fn reveal_writing(&mut self) {
+        if self.fields.focused.is_none() && self.fields.revealing == Reveal::Nothing {
+            return;
+        }
         let wanted = std::mem::take(&mut self.fields.revealing);
         let has_grown = |(around, height): (NodeRef, f32)| {
             self.is_alive(around) && self.nodes.frames[around.node].h > height

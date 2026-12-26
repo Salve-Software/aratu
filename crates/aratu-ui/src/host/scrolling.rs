@@ -120,12 +120,12 @@ impl Host {
 }
 
 pub(super) fn publish_signals() -> bool {
-    let (moved, pulled, sizes, mut told, has_ties) = with(|host| {
+    let (moved, pulled, sizes, mut told, [has_ties, has_blurs]) = with(|host| {
         let mut told = host.changed_focus_signals();
         told.extend(host.edges_near());
         let (moved, sizes) = (host.changed_positions(), host.changed_sizes());
-        let has_ties = host.fields.has_ties();
-        (moved, host.changed_pulls(), sizes, told, has_ties)
+        let of_fields = [host.fields.has_ties(), host.fields.has_blurs()];
+        (moved, host.changed_pulls(), sizes, told, of_fields)
     });
     match moved.as_slice() {
         [] => {}
@@ -147,7 +147,7 @@ pub(super) fn publish_signals() -> bool {
         signal.set(*is);
     }
     let is_silent = moved.is_empty() && pulled.is_empty() && sizes.is_empty() && told.is_empty();
-    let has_blurred = tell_blurs();
+    let has_blurred = has_blurs && tell_blurs();
     (has_ties && tell_selections()) || has_blurred || !is_silent
 }
 

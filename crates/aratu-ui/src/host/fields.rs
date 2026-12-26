@@ -13,7 +13,6 @@ use std::time::Instant;
 use aratu_reactive::Signal;
 use aratu_scene::{Rgba, Scene};
 use rustc_hash::FxHashMap;
-use smallvec::SmallVec;
 
 use super::Host;
 use super::bindings::{Binding, ColorOf, first_color};
@@ -35,7 +34,7 @@ pub(super) struct Fields {
     pub(super) focused: Option<usize>,
     pub(super) reported: Option<Option<usize>>,
     pub(super) abandoned: Option<Signal<bool>>,
-    left: SmallVec<[usize; 2]>,
+    left: Vec<usize>,
     gone: Vec<(Submit, String)>,
     is_order_known: bool,
     leads_on: bool,
@@ -58,7 +57,7 @@ impl Default for Fields {
             focused: None,
             reported: Some(None),
             abandoned: None,
-            left: SmallVec::new(),
+            left: Vec::new(),
             gone: Vec::new(),
             is_order_known: true,
             leads_on: false,
@@ -78,6 +77,10 @@ impl Default for Fields {
 impl Fields {
     pub(super) fn has_ties(&self) -> bool {
         !self.ties.is_empty()
+    }
+
+    pub(super) fn has_blurs(&self) -> bool {
+        !self.left.is_empty() || !self.gone.is_empty()
     }
 }
 
