@@ -21,6 +21,8 @@ run_inside() {
     xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
         -target arm64-apple-ios17.0-simulator -framework UIKit -framework CoreGraphics \
         -framework WebKit "$2" -o "$library"
+    # An app comes back to the screen where it was left.
+    xcrun simctl uninstall booted "dev.aratu.$example"
     xcrun simctl install booted "$app"
     SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$library" xcrun simctl launch --console \
         --terminate-running-process booted "dev.aratu.$example" | tee "$out/$example.txt"

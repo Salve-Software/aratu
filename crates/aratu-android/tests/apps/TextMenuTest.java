@@ -15,6 +15,7 @@ import java.util.List;
 public final class TextMenuTest extends AppTest {
     private static final String WORD = "tide";
     private static final long HOLD_MILLIS = 800;
+    private static final long SHEET_MILLIS = 800;
 
     public TextMenuTest() {
         super("dev.aratu.form");
@@ -40,9 +41,18 @@ public final class TextMenuTest extends AppTest {
             return root == null || app.contentEquals(root.getPackageName()) ? null : root;
         });
         waitFor("the word that they get", () -> findInAll(WORD));
-        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
-        waitFor("the app again", () -> findFirst(AccessibilityNodeInfo::isEditable));
+        waitFor("the app again", this::goBackToField);
         check("the menu is gone", findInAll("Cut") == null);
+    }
+
+    // A sheet that is still coming in does not hear of the way back.
+    private AccessibilityNodeInfo goBackToField() {
+        AccessibilityNodeInfo field = findFirst(AccessibilityNodeInfo::isEditable);
+        if (field == null) {
+            ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+            SystemClock.sleep(SHEET_MILLIS);
+        }
+        return field;
     }
 
     private void hold(Rect field) {
