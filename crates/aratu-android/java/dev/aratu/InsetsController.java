@@ -6,6 +6,7 @@ import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.view.Display;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
@@ -158,7 +159,10 @@ final class InsetsController {
     }
 
     private void requestKeyboard(boolean visible) {
-        WindowInsetsController bars = window.getInsetsController();
+        View focused = window.getCurrentFocus();
+        WindowInsetsController bars = focused instanceof NativeViewSurface
+                ? ((NativeViewSurface) focused).keyboardController()
+                : window.getInsetsController();
         if (bars != null && visible) {
             bars.show(WindowInsets.Type.ime());
         } else if (bars != null) {

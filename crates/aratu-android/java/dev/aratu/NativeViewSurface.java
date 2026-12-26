@@ -5,6 +5,7 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.view.WindowInsetsController;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 
@@ -29,6 +30,11 @@ final class NativeViewSurface extends SurfaceView {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         requestApplyInsets();
+    }
+
+    // The keyboard obeys the window that it is for, which is that of the view.
+    WindowInsetsController keyboardController() {
+        return host.root.getWindowInsetsController();
     }
 
     void takeFocus() {

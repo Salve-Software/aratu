@@ -167,9 +167,10 @@ abstract class AppTest extends Instrumentation {
     }
 
     protected void press(int key, int meta) {
-        long now = SystemClock.uptimeMillis();
+        long start = SystemClock.uptimeMillis();
         for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
-            ui.injectInputEvent(new KeyEvent(now, now, action, key, 0, meta), true);
+            ui.injectInputEvent(
+                    new KeyEvent(start, SystemClock.uptimeMillis(), action, key, 0, meta), true);
         }
     }
 
