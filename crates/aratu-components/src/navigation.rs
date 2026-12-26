@@ -68,6 +68,7 @@ impl From<NavBar> for Element {
             .weight(Weight::SEMIBOLD)
             .color(theme::text)
             .max_lines(1)
+            .min_width(0.0)
             .accessibility_role(Role::Header);
         let centered = row()
             .absolute()
@@ -209,6 +210,22 @@ mod tests {
     use super::*;
 
     const NO_ICON: Icon = Icon::new("");
+
+    #[test]
+    fn a_long_title_stays_between_the_buttons() {
+        let titles = [
+            "The harbors of the islands in the north of the bay",
+            &"o".repeat(80),
+        ];
+        for title in titles {
+            let bar = nav_bar(title).on_back(|| {});
+            let bar = bar.action(NO_ICON, "Share", || {});
+            let bar = bar.action(NO_ICON, "Edit", || {});
+            let app = Headless::new(320.0, 600.0, 1.0, move || column().child(bar));
+            let [x, _, width, _] = app.find(title).expect("the title").frame;
+            assert!(x >= 100.0 && x + width <= 220.0, "{title}: {x}, {width}");
+        }
+    }
 
     #[test]
     fn the_bar_changes_the_visible_tab() {
