@@ -56,10 +56,13 @@ let fields = card()
     .child(text_field(name).label("Name"))
     .child(stepper)
     .child(button("Remove").kind(ButtonKind::Danger).on_tap(remove));
+page("Item").child(fields).into()
 ```
 
-There are no classes and no macros: a component of your own is a function that returns an `Element`.
-`examples/components` is a gallery with all the ready-made ones, each beside its code.
+A `page` is a whole screen: a bar with a title, and its children in what scrolls. It keeps clear of
+the notch, of the bars of the system and of the keyboard. There are no classes and no macros: a
+component of your own is a function that returns an `Element`. `examples/components` is a gallery
+with all the ready-made ones, each beside its code.
 
 The components have the colors of a theme, for light and for dark mode. `Config` takes them for what
 is behind the app, and for texts with no color of their own:
@@ -79,17 +82,8 @@ list is as short as the room that is left, and scrolls. The root of the app and 
 
 `gap` keeps children apart from each other, `padding` from the edges, and `margin` a single element
 from what is around it. With `length`, all of them can be a part of the room around, as in
-`.length(Side::PaddingLeft, Length::Fraction(0.05))`. `safe_area` is what the notch, the bars and
-the keyboard cover, and it changes with them:
-
-```rust
-let items = scroll()
-    .flex(1.0)
-    .padding_edges(|| Insets {
-        top: 0.0,
-        ..safe_area()
-    })
-```
+`.length(Side::PaddingLeft, Length::Fraction(0.05))`. A screen that is no `page` keeps clear of what
+the phone covers with `.padding_edges(safe_area)`, which changes as the keyboard comes and goes.
 
 ## 4. Change it
 
@@ -141,18 +135,18 @@ Tokens and passwords go in `secret`, which the system encrypts.
 
 ## 6. Show a list
 
-`each` makes one child for each item, and tells them apart by a key. When the items change, it adds,
-moves and removes only what is different:
+`list_of` makes a row for each item, and tells them apart by a key. When the items change, it adds,
+moves and removes only what is different, and it mounts only the rows near the visible part:
 
 ```rust
-.each(
+let items = list_of(
     visible_items,
     |item| item.id,
     move |item| row(item, screens),
 );
 ```
 
-A child is built once for its key, and gets a signal of its item, which it reads where it shows it:
+A row is built once for its key, and gets a signal of its item, which it reads where it shows it:
 
 ```rust
 fn row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
@@ -163,7 +157,17 @@ fn row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
         .on_tap(move || store::edit(id, |item| item.is_bought = !item.is_bought));
 ```
 
-For more than some hundreds of rows use `list`, which mounts only the ones near the visible part.
+The list goes under the edge of the phone, and rests clear of it, because it fills its page:
+
+```rust
+page("Shopping")
+    .action(SETTINGS, "Settings", open_settings)
+    .filled_by(column().child(header()).child(items.flex(1.0)))
+    .into()
+```
+
+`each` does the same for the children of any element, all of them mounted, as for the photos of a
+card.
 
 ## 7. Go from screen to screen
 
@@ -181,15 +185,16 @@ fn app() -> Element {
     let screens = Stack::saved("screens", Screen::List);
     stack(screens, move |screen| match screen {
         Screen::List => list::screen(screens),
-        Screen::Item(id) => item::screen(screens, id),
-        Screen::Settings => settings::screen(screens),
+        Screen::Item(id) => item::screen(id),
+        Screen::Settings => settings::screen(),
     })
 }
 ```
 
-`screens.push` opens one and `screens.pop` goes back. The gestures and buttons of each phone work by
-themselves. `saved` keeps the open screens when the system ends the app out of sight, and also when
-`aratu run` reloads it, so you stay where you are while you work.
+`screens.push` opens one, and `go_back` leaves it. The button in the bar of a `page` does that too,
+and so do the gestures and buttons of each phone. `saved` keeps the open screens when the system
+ends the app out of sight, and also when `aratu run` reloads it, so you stay where you are while you
+work.
 
 ## 8. Ask a server
 

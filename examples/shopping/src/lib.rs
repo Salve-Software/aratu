@@ -33,7 +33,7 @@ fn app() -> Element {
     let screens = Stack::saved("screens", Screen::List);
     stack(screens, move |screen| match screen {
         Screen::List => list::screen(screens),
-        Screen::Item(id) => item::screen(screens, id),
-        Screen::Settings => settings::screen(screens),
+        Screen::Item(id) => item::screen(id),
+        Screen::Settings => settings::screen(),
     })
 }

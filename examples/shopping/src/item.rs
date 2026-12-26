@@ -1,9 +1,8 @@
 //! One item: its name, how many, and a way to remove it.
 
-use aratu::components::{ButtonKind, body, button, card, nav_bar, text_field};
-use aratu::{Element, Stack, column, effect, row, signal};
+use aratu::components::{ButtonKind, body, button, card, page, text_field};
+use aratu::{Element, effect, go_back, row, signal};
 
-use crate::Screen;
 use crate::store::{self, Item};
 
 pub(crate) fn title_of(item: &Item) -> String {
@@ -13,7 +12,7 @@ pub(crate) fn title_of(item: &Item) -> String {
     }
 }
 
-pub(crate) fn screen(screens: Stack<Screen>, id: u64) -> Element {
+pub(crate) fn screen(id: u64) -> Element {
     let item = store::find(id).unwrap_or_default();
     let (name, count) = (signal(item.name), signal(item.count));
     effect(move || {
@@ -22,7 +21,7 @@ pub(crate) fn screen(screens: Stack<Screen>, id: u64) -> Element {
     });
     let remove = move || {
         store::remove(id);
-        screens.pop();
+        go_back();
     };
     let small = |label: &str| button(label).small().kind(ButtonKind::Secondary);
     let stepper = row()
@@ -36,11 +35,5 @@ pub(crate) fn screen(screens: Stack<Screen>, id: u64) -> Element {
         .child(text_field(name).label("Name"))
         .child(stepper)
         .child(button("Remove").kind(ButtonKind::Danger).on_tap(remove));
-    let bar = nav_bar("Item").on_back(move || {
-        screens.pop();
-    });
-    column()
-        .fill()
-        .child(bar)
-        .child(column().padding(16.0).child(fields))
+    page("Item").child(fields).into()
 }

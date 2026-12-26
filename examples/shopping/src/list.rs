@@ -1,7 +1,7 @@
 //! The first screen: what is left to buy.
 
-use aratu::components::{caption, icon_button, list_row, nav_bar, text_field};
-use aratu::{Element, Icon, Insets, Signal, Stack, column, memo, safe_area, scroll, signal};
+use aratu::components::{caption, icon_button, list_row, page, text_field};
+use aratu::{Element, Icon, Signal, Stack, column, list_of, memo, signal};
 
 use crate::store::{self, Item};
 use crate::{Screen, item};
@@ -10,20 +10,16 @@ const SETTINGS: Icon = Icon::new(include_str!("../icons/settings.svg"));
 const EDIT: Icon = Icon::new(include_str!("../icons/edit.svg"));
 
 pub(crate) fn screen(screens: Stack<Screen>) -> Element {
-    let bar =
-        nav_bar("Shopping").action(SETTINGS, "Settings", move || screens.push(Screen::Settings));
-    let items = scroll()
-        .flex(1.0)
-        .padding_edges(|| Insets {
-            top: 0.0,
-            ..safe_area()
-        })
-        .each(
-            visible_items,
-            |item| item.id,
-            move |item| row(item, screens),
-        );
-    column().fill().child(bar).child(header()).child(items)
+    let open_settings = move || screens.push(Screen::Settings);
+    let items = list_of(
+        visible_items,
+        |item| item.id,
+        move |item| row(item, screens),
+    );
+    page("Shopping")
+        .action(SETTINGS, "Settings", open_settings)
+        .filled_by(column().child(header()).child(items.flex(1.0)))
+        .into()
 }
 
 fn header() -> Element {
@@ -39,7 +35,6 @@ fn header() -> Element {
             }
         });
     column()
-        .shrink(0.0)
         .padding(16.0)
         .gap(10.0)
         .child(field)

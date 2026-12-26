@@ -1,25 +1,16 @@
 //! Settings, and a list imported from an address.
 
-use aratu::components::{button, caption, card, list_row, nav_bar, text_field};
+use aratu::components::{button, caption, card, list_row, page, text_field};
 use aratu::net::Result;
-use aratu::{Element, Keyboard, Stack, column, fetch, signal, spawn};
+use aratu::{Element, Keyboard, fetch, signal, spawn};
 
-use crate::{Screen, store};
+use crate::store;
 
-pub(crate) fn screen(screens: Stack<Screen>) -> Element {
-    let bar = nav_bar("Settings").on_back(move || {
-        screens.pop();
-    });
+pub(crate) fn screen() -> Element {
     let general = card()
         .padding(0.0)
         .child(list_row("Hide what is bought").switch(store::hides_bought()));
-    column().fill().child(bar).child(
-        column()
-            .padding(16.0)
-            .gap(16.0)
-            .child(general)
-            .child(import_card()),
-    )
+    page("Settings").child(general).child(import_card()).into()
 }
 
 fn import_card() -> Element {

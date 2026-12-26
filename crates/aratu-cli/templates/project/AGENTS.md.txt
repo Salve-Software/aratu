@@ -10,9 +10,11 @@ its sources, which you do not need.
 
 1. `aratu docs guide`, `aratu docs example` and `aratu docs components`, before you write anything:
    how an app is made, the whole code of one, and the ready-made controls. 6,000 words in all.
-2. `aratu docs` lists the other topics, such as `layout`, `texts`, `colors`, `lists`, `fields`,
-   `screens`, `animation` and `tests`. Each has every function that there is, with what it does.
-3. `aratu docs <word>` finds the lines with a word, as in `aratu docs keyboard`.
+2. `aratu docs` lists the rest. The topics, such as `layout`, `lists`, `screens`, `animation` and
+   `tests`, have every function that there is, with what it does and what to know first. The screens,
+   such as `rows`, `form`, `server` and `chart`, are code to begin from: print those that are like
+   what you have to make.
+3. `aratu docs <word>` prints what there is about a word, as in `aratu docs keyboard`.
 
 ## What is where
 
@@ -43,9 +45,9 @@ its sources, which you do not need.
 - **Something is gone when the app is opened again.** `signal` ends with the element that it was
   made in. `saved` only comes back if the system ended the app while it was out of sight. What the
   user would miss goes in `system::persisted`, which is on the disk, or in a `database`.
-- **A row shows the old item.** A child of `each` is built once and gets a signal of its item, to be
-  read where it is shown: `text(move || book.with(|book| book.title.clone()))`. The key is the `id`
-  of the item, not its place in the list.
-- **The bars or the keyboard cover something.** `safe_area` is what they cover, also while they move.
-  `nav_bar` keeps clear of the top by itself.
+- **A row shows the old item.** A row of `list_of` or `each` is built once and gets a signal of its
+  item, to be read where it is shown: `text(move || book.get().title)`. The key is the `id` of the
+  item, not its place in the list.
+- **The bars or the keyboard cover something.** Make each screen a `page`, which keeps clear of them
+  and scrolls. For one that is not, `safe_area` is what they cover, also while they move.
 - **Clones everywhere.** Signals, memos and stacks are `Copy`: `move ||` is all that a handler needs.
