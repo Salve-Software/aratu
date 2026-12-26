@@ -339,6 +339,7 @@ fn a_curve_stays_between_the_points_it_goes_through() {
     assert_eq!((x, w), (0.0, 60.0));
     let still = Path::curve([[1.0, 2.0]; 3]);
     assert_eq!(still.bounds(), Rect::new(1.0, 2.0, 0.0, 0.0));
+    assert_eq!(still, Path::line([[1.0, 2.0]; 2]), "a dot, as a line is");
     assert_eq!(Path::curve([]), Path::new());
 }
 

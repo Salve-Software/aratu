@@ -31,7 +31,8 @@ impl Path {
         path
     }
 
-    /// A smooth line through points, which goes no higher and no lower than them on its way.
+    /// A smooth line through points, which goes no higher and no lower than them on its way. Through
+    /// one point it is a dot, if its ends are round.
     pub fn curve(points: impl IntoIterator<Item = Point>) -> Self {
         let mut points: Vec<Point> = points
             .into_iter()
@@ -39,6 +40,9 @@ impl Path {
             .collect();
         points.dedup();
         let mut path = Self::line(points.first().copied());
+        if let [only] = points[..] {
+            path.line_to(only);
+        }
         let slopes = slopes_through(&points);
         for (ends, slopes) in points.windows(2).zip(slopes.windows(2)) {
             let third = distance(ends[0], ends[1]) / 3.0;
