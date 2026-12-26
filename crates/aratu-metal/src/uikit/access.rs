@@ -15,9 +15,9 @@ use objc2::{MainThreadMarker, MainThreadOnly, define_class, extern_class, msg_se
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
-use super::VIEW;
 use super::scroller::Scroller;
 use super::view::AratuView;
+use super::{VIEW, editor};
 use crate::host::{AccessItem, AccessRole, ScrollRange, ask_host, notify_host, with_host};
 
 // `RTLD_DEFAULT` on Apple systems.
@@ -54,7 +54,7 @@ fn traits_of(item: &AccessItem) -> u64 {
         AccessRole::Text => TEXT,
         AccessRole::Header => HEADER,
         AccessRole::Image => IMAGE,
-        AccessRole::Field => 0,
+        AccessRole::Field(field) => editor::access_traits(field),
         AccessRole::Toggle => BUTTON | toggle_trait(),
         AccessRole::Slider => STEPS,
         AccessRole::Scroll(_) | AccessRole::NativeView(_) => 0,

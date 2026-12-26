@@ -13,7 +13,7 @@ use objc2_foundation::{NSArray, NSString};
 
 use super::view::{AratuView, EdgeInsets};
 use super::{FieldTraits, Responder, ScrollView, VIEW, View, hidden_keyboard, menu};
-use crate::host::{FieldText, notify_host};
+use crate::host::{FieldAccess, FieldText, notify_host};
 
 const RETURN: isize = 0x28;
 const ESCAPE: isize = 0x29;
@@ -195,6 +195,45 @@ pub(super) fn field_and_menu(
         .menu
         .get_or_init(|| menu::add_interaction(&field, view));
     Some((field, menu.clone()?))
+}
+
+// The traits that tell a reader of a field have no public names, so UIKit's own fields are asked.
+// Before there is a reader they answer nothing.
+pub(super) fn access_traits(of: FieldAccess) -> u64 {
+    let edited = CURRENT.with_borrow(|editor| {
+        let editor = editor.as_ref().filter(|_| of.is_edited);
+        editor.map(|editor| editor.field.clone())
+    });
+    let field = edited.unwrap_or_else(|| field_like(of));
+    // SAFETY: every object answers this in UIKit, with a 64-bit integer.
+    unsafe { msg_send![&*field, accessibilityTraits] }
+}
+
+fn field_like(of: FieldAccess) -> Retained<AnyObject> {
+    thread_local! {
+        static FIELDS: [OnceCell<Retained<AnyObject>>; 3] = const { [const { OnceCell::new() }; 3] };
+    }
+    let kind = if of.is_multiline {
+        2
+    } else {
+        usize::from(of.is_secure)
+    };
+    FIELDS.with(|fields| {
+        let field = fields[kind].get_or_init(|| {
+            let class = if of.is_multiline {
+                TextView::class()
+            } else {
+                TextField::class()
+            };
+            // SAFETY: both are views with this setter, made with `new` on the main thread.
+            unsafe {
+                let field: Retained<AnyObject> = msg_send![class, new];
+                let _: () = msg_send![&*field, setSecureTextEntry: of.is_secure];
+                field
+            }
+        });
+        field.clone()
+    })
 }
 
 fn is_current(field: &AnyObject) -> bool {

@@ -13,13 +13,14 @@ use objc2_app_kit::{
     NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityCheckBoxRole,
     NSAccessibilityCustomAction, NSAccessibilityElement, NSAccessibilityGroupRole,
     NSAccessibilityImageRole, NSAccessibilityLayoutChangedNotification,
-    NSAccessibilityPostNotification, NSAccessibilityRole, NSAccessibilitySliderRole,
-    NSAccessibilityStaticTextRole, NSAccessibilityTextFieldRole, NSView,
+    NSAccessibilityPostNotification, NSAccessibilityRole, NSAccessibilitySecureTextFieldSubrole,
+    NSAccessibilitySliderRole, NSAccessibilityStaticTextRole, NSAccessibilityTextAreaRole,
+    NSAccessibilityTextFieldRole, NSView,
 };
 use objc2_foundation::{NSArray, NSNumber, NSPoint, NSRect, NSSize, NSString, ns_string};
 
 use super::{AratuView, VIEW};
-use crate::host::{AccessItem, AccessRole, after_host, ask_host, with_host};
+use crate::host::{AccessItem, AccessRole, FieldAccess, after_host, ask_host, with_host};
 
 #[derive(Default)]
 struct ElementCache {
@@ -67,7 +68,8 @@ fn role(kind: AccessRole) -> &'static NSAccessibilityRole {
             AccessRole::Text => NSAccessibilityStaticTextRole,
             AccessRole::Header => ns_string!("AXHeading"),
             AccessRole::Image => NSAccessibilityImageRole,
-            AccessRole::Field => NSAccessibilityTextFieldRole,
+            AccessRole::Field(field) if field.is_multiline => NSAccessibilityTextAreaRole,
+            AccessRole::Field(_) => NSAccessibilityTextFieldRole,
             AccessRole::Toggle => NSAccessibilityCheckBoxRole,
             AccessRole::Slider => NSAccessibilitySliderRole,
             AccessRole::Scroll(_) | AccessRole::NativeView(_) => NSAccessibilityGroupRole,
@@ -148,7 +150,15 @@ impl Element {
             Some(on) => NSNumber::new_i32(i32::from(on)).into(),
             None => NSString::from_str(&item.value).into(),
         };
+        let field = match item.role {
+            AccessRole::Field(field) => field,
+            _ => FieldAccess::default(),
+        };
+        // SAFETY: AppKit's constant, there for as long as the process runs.
+        let secure = unsafe { NSAccessibilitySecureTextFieldSubrole };
         self.setAccessibilityRole(Some(role(item.role)));
+        self.setAccessibilitySubrole(field.is_secure.then_some(secure));
+        self.setAccessibilityFocused(field.is_edited);
         self.setAccessibilityLabel(Some(&NSString::from_str(&item.label)));
         // SAFETY: a value is a string, or a number for what is on or off.
         unsafe { self.setAccessibilityValue(Some(&value)) };

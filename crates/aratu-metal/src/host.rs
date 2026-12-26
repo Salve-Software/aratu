@@ -77,11 +77,19 @@ pub enum AccessRole {
     Text,
     Header,
     Image,
-    Field,
+    Field(FieldAccess),
     Toggle,
     Slider,
     Scroll(ScrollRange),
     NativeView(u32),
+}
+
+/// What a reader is told of a text field, besides its text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FieldAccess {
+    pub is_multiline: bool,
+    pub is_secure: bool,
+    pub is_edited: bool,
 }
 
 /// How far a scroll element is scrolled, and how far it can be, in points.

@@ -10,8 +10,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use aratu_metal::host::{
-    self, AccessItem, AccessRole, FieldText, Geometry, Host, KeyPress, ScrollRange, Touch,
-    TouchPhase,
+    self, AccessItem, AccessRole, FieldAccess, FieldText, Geometry, Host, KeyPress, ScrollRange,
+    Touch, TouchPhase,
 };
 use aratu_metal::{
     AdaptiveBackend, FrameClock, LayerBackend, MountedView, SceneView, SurfaceBackend,
@@ -303,14 +303,20 @@ fn to_role(access: &Access) -> AccessRole {
             is_list: scroll.rows.is_some(),
         });
     }
+    if let Some(field) = access.field {
+        return AccessRole::Field(FieldAccess {
+            is_multiline: field.multiline,
+            is_secure: field.secure,
+            is_edited: field.selection.is_some(),
+        });
+    }
     match access.role {
-        Role::TextField => AccessRole::Field,
         _ if access.state.adjustable => AccessRole::Slider,
         _ if access.state.checked.is_some() => AccessRole::Toggle,
         Role::Button => AccessRole::Button,
         Role::Header => AccessRole::Header,
         Role::Image => AccessRole::Image,
-        Role::Text | Role::Scroll => AccessRole::Text,
+        Role::Text | Role::TextField | Role::Scroll => AccessRole::Text,
         Role::NativeView(number) => AccessRole::NativeView(number),
     }
 }

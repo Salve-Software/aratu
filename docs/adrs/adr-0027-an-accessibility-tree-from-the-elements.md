@@ -1,8 +1,8 @@
 # ADR-0027: An accessibility tree from the elements
 
 **Status:** Accepted
-**Date:** 2026-12-20, amended 2026-12-25
-**Version:** 1.10
+**Date:** 2026-12-20, amended 2026-12-26
+**Version:** 1.11
 
 ---
 
@@ -106,6 +106,13 @@ The name goes with the element, and the number of the action in its list comes b
 a `UIAccessibilityCustomAction` for each, macOS an `NSAccessibilityCustomAction`, and TalkBack an
 `AccessibilityAction` with a label. `components::swipeable` adds one for each of its actions.
 
+**Fields** (version 1.11). VoiceOver tells a field, and one that is written in or hides its text, by
+traits that have no public names. So UIKit's own fields are asked for theirs: the one that the
+keyboard writes in, or one of the same kind that is never shown. They have none before there is a
+reader. On macOS a field has the role of a text area if it takes several lines, the subrole of a
+secure one if it hides what it holds, and says whether it has the focus. On Android a service may
+give a field the focus and take it away.
+
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
@@ -143,8 +150,7 @@ Since version 1.2 the readers also find `mail`'s flag read as a switch that is o
 activated, and its answer's send off until something is written. Not there: what a new screen is
 called when it opens beyond its first element, steps by line and by page, and a reading order other
 than that of the tree. Since version 1.3 the Android reader finds its focus at
-the start of the message it opens. A field has no text field trait on iOS, so it is announced by its
-name and what it holds alone. There is no macOS bridge yet.
+the start of the message it opens.
 
 Since version 1.5 a text that is selected but not written is read as a text: TalkBack gets an
 `android.widget.TextView` that is not editable, VoiceOver static text whose activation focuses

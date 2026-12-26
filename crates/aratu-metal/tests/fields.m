@@ -1,5 +1,5 @@
-// Tests the `form` example from inside its process: where taps put the caret, what they select, and
-// that nothing of the hidden field of UIKit is seen.
+// Tests the `form` example from inside its process: where taps put the caret, what they select, what
+// a reader is told, and that nothing of the hidden field of UIKit is seen.
 #import "app_test.h"
 #import "touches.h"
 
@@ -77,9 +77,17 @@ static BOOL hasForeignHandle(CGPoint in) {
     return abs(beside - empty) > 3;
 }
 
+static UIAccessibilityTraits traitsOf(NSString *label) {
+    return elementLabeled(label).accessibilityTraits;
+}
+
 static void runTests(void) {
     waitUntil(@"the form is open", ^BOOL {
         return elementLabeled(@"Your name") != nil;
+    });
+    check(@"a field is one to a reader too", ^BOOL {
+        UIAccessibilityTraits field = [UITextField new].accessibilityTraits;
+        return field != 0 && traitsOf(@"Your name") == field;
     });
     hold(inFirstWord(@"Your name"));
     check(@"a finger that stays in an empty field may paste", ^BOOL {
@@ -90,6 +98,10 @@ static void runTests(void) {
     });
     waitUntil(@"the words get to the field", ^BOOL {
         return [[elementLabeled(@"Your name") accessibilityValue] isEqualToString:WORDS];
+    });
+    check(@"a reader hears which one is written in", ^BOOL {
+        return traitsOf(@"Your name") == editor().accessibilityTraits
+            && traitsOf(@"Your name") != traitsOf(@"A message");
     });
     tap(window(), inFirstWord(@"A message"));
     usleep(SETTLING);
