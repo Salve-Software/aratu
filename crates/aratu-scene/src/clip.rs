@@ -107,7 +107,8 @@ impl Clip {
     }
 
     pub fn is_round(&self) -> bool {
-        self.bends != [Bend::NONE; 4]
+        let radii = self.bends.iter().fold(0, |all, bend| all | bend.radius);
+        radii != 0
     }
 
     /// Returns which corners are round, in sight at least in part.
