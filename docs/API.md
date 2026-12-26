@@ -776,6 +776,17 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
 - `struct TabView`: Tabs that are being described.
 - `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
+- `page(title: ~text) -> Page`: A whole screen, as for a `stack`: a `nav_bar` with a title, and its children one below the other in what scrolls. It keeps clear of the edges of the phone and of the keyboard.
+- `struct Page`: A page that is being described.
+- `.on_back(handler: impl FnMut())`: Has the button to go back do this. Without it, it goes to the screen that is under this one.
+- `.without_back()`: Leaves out the button to go back.
+- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
+- `.gap(points: f32)`: Sets the room between the children, 16 points by default.
+- `.child(child: impl Into<Element>)`
+- `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
+- `.each<T: PartialEq, K: Hash>(items: impl Fn() -> Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, as `Element::each` does.
+- `.filled_by(content: impl Into<Element>)`: Fills the page from edge to edge, in place of children: with a list, which goes on under what covers its end, or with one of several states, of which some scroll by themselves.
+- `.footer(footer: impl Into<Element>)`: Keeps an element at the bottom, under what scrolls and over the keyboard, as a button to save.
 - `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
 - `spinner() -> Element`: An arc that turns while something of unknown length goes on.
 - `refreshable(content: Element, is_loading: Signal<bool>, on_refresh: impl Fn()) -> Refreshable`: A scroll element or a list that is loaded again when it is pulled down far enough and let go. That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.

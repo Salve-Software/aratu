@@ -8,6 +8,7 @@ mod dialogs;
 mod ink;
 mod letters;
 mod menus;
+mod pages;
 mod phone;
 mod rows;
 mod segments;
