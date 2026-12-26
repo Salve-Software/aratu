@@ -142,6 +142,9 @@ pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
         receiver.end(Err(Error::InvalidUrl(request.url)));
         return RequestHandle::done();
     };
+    if !request.body.is_empty() {
+        url_request.setHTTPBody(Some(&NSData::from_vec(request.body)));
+    }
     let task = session().dataTaskWithRequest(&url_request);
     let transfer = Arc::new(Mutex::new(Transfer {
         receiver: Some(receiver),
@@ -189,9 +192,6 @@ fn url_request(request: &Request) -> Option<Retained<NSMutableURLRequest>> {
     for (name, value) in request.sent_headers() {
         let [name, value] = [name, value].map(NSString::from_str);
         url_request.addValue_forHTTPHeaderField(&value, &name);
-    }
-    if !request.body.is_empty() {
-        url_request.setHTTPBody(Some(&NSData::with_bytes(&request.body)));
     }
     Some(url_request)
 }
