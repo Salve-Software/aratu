@@ -33,7 +33,11 @@ fn to_item(access: &Access, id: i32, scale: f32) -> AccessItem {
             .and_then(|scroll| scroll.rows)
             .map(|rows| rows as i32),
         row_index: access.index.map(|index| index as i32),
-        label: access.label.clone(),
+        label: if access.hint.is_empty() {
+            access.label.clone()
+        } else {
+            format!("{}, {}", access.label, access.hint)
+        },
         value: access.value.clone(),
         actions: access.actions.clone(),
     }

@@ -295,7 +295,7 @@ pub enum Role {
 }
 
 /// An accessibility element. `row` identifies the item it shows and `inside` its scroll element.
-/// `actions` are the names of what else it does, for `AccessAction::Perform`.
+/// `hint` is what an empty field shows, and `actions` the names for `AccessAction::Perform`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
@@ -304,6 +304,7 @@ pub struct Access {
     pub role: Role,
     pub label: String,
     pub value: String,
+    pub hint: String,
     pub field: Option<AccessField>,
     pub scroll: Option<AccessScroll>,
     pub scroller: Option<usize>,

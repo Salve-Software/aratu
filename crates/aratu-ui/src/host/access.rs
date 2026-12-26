@@ -238,6 +238,7 @@ impl Host {
             role,
             label: String::new(),
             value: String::new(),
+            hint: String::new(),
             field: None,
             scroll: None,
             scroller: context.scroller,
@@ -258,15 +259,19 @@ impl Host {
         let label = self.given_name(node);
         let field = self.fields.by_node.get(&node);
         let field = field.filter(|field| field.is_editable());
-        let (label, value) = match field.filter(|_| role == Role::TextField) {
+        let (label, value, hint) = match field.filter(|_| role == Role::TextField) {
             Some(field) => {
-                let label = label.unwrap_or_else(|| field.placeholder().to_owned());
-                (label, field.masked_text())
+                let (shown, value) = (field.placeholder().to_owned(), field.masked_text());
+                match label.filter(|label| *label != shown) {
+                    Some(label) if field.shows_placeholder() => (label, value, shown),
+                    label => (label.unwrap_or(shown), value, String::new()),
+                }
             }
             None => (
                 label.unwrap_or_else(|| self.inner_text(node)),
                 spec.and_then(|spec| spec.value.as_ref())
                     .map_or_else(String::new, |value| value()),
+                String::new(),
             ),
         };
         if label.is_empty() && !matches!(role, Role::TextField | Role::NativeView(_)) {
@@ -276,6 +281,7 @@ impl Host {
         Some(Access {
             label,
             value,
+            hint,
             field: field.map(|field| AccessField {
                 selection: is_focused.then(|| field.selection_in_utf16()),
                 secure: field.is_secure(),

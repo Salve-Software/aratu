@@ -486,6 +486,7 @@ mod tests {
             role: scroll.map_or(Role::Text, |_| Role::Scroll),
             label: String::new(),
             value: String::new(),
+            hint: String::new(),
             field: None,
             scroll,
             scroller: inside,

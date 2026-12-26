@@ -492,7 +492,11 @@ impl<A: App> Host for State<A> {
             frame: access.frame,
             role: to_role(&access),
             label: access.label,
-            value: access.value,
+            value: if access.value.is_empty() {
+                access.hint
+            } else {
+                access.value
+            },
             enabled: !access.state.disabled,
             selected: access.state.selected,
             checked: access.state.checked,

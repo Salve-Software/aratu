@@ -495,7 +495,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
 - `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them.
 - `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order.
-- `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it.
+- `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it. An empty field is also found by its placeholder.
 - `.tap(label: &str)`: Taps the element with this label.
 - `.tap_at(x: f32, y: f32)`
 - `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
@@ -516,7 +516,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.needs_frames() -> bool`: Returns whether the app has to draw each frame of what moves now. What only moves, fades or turns is played by the compositor, and the app sleeps until its end.
 - `.advance(seconds: f64)`: Advances the clock: animations, scrolling, long presses and timers follow it.
 - `.settle()`: Advances the clock until only repeated animations move and no work is pending on other threads. Timers do not run.
-- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows and `inside` its scroll element. `actions` are the names of what else it does, for `AccessAction::Perform`.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows and `inside` its scroll element. `hint` is what an empty field shows, and `actions` the names for `AccessAction::Perform`.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
 - `struct Modifiers { shift: bool, alt: bool, command: bool }`: The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.

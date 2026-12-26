@@ -111,6 +111,25 @@ fn a_field_is_named_by_its_placeholder_and_valued_by_its_text() {
 }
 
 #[test]
+fn a_field_with_a_label_tells_its_placeholder_while_it_is_empty() {
+    let title = signal(String::new());
+    let mut app = Headless::new(300.0, 200.0, 1.0, move || {
+        let field = text_input(title).placeholder("Moby Dick").width(200.0);
+        column().child(field.accessibility_label("Title"))
+    });
+    let field = app.find("Moby").expect("a field by its placeholder");
+    assert_eq!(
+        [&field.label, &field.value, &field.hint],
+        ["Title", "", "Moby Dick"]
+    );
+    app.tap("Moby Dick");
+    app.type_text("Emma");
+    assert!(app.find("Moby Dick").is_none());
+    let field = app.find("Title").expect("a field by its label");
+    assert_eq!([&field.value, &field.hint], ["Emma", ""]);
+}
+
+#[test]
 fn a_given_name_and_role_take_the_place_of_the_natural_ones() {
     let mut scene = Scene::new();
     let pixels = Image::new(1, 1, vec![255; 4]).expect("one texel");

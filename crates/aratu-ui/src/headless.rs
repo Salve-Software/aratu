@@ -193,12 +193,15 @@ impl Headless {
         own.map(|element| element.label).collect()
     }
 
-    /// Returns the first visible element whose label is `label`, or else contains it.
+    /// Returns the first visible element whose label is `label`, or else contains it. An empty field
+    /// is also found by its placeholder.
     pub fn find(&self, label: &str) -> Option<Access> {
         let mut elements = self.elements();
-        let exact = elements.iter().position(|element| element.label == label);
-        let contains = |element: &Access| element.label.contains(label);
-        let at = exact.or_else(|| elements.iter().position(contains))?;
+        let is_it = |element: &Access| element.label == label || element.hint == label;
+        let has_it =
+            |element: &Access| element.label.contains(label) || element.hint.contains(label);
+        let exact = elements.iter().position(is_it);
+        let at = exact.or_else(|| elements.iter().position(has_it))?;
         Some(elements.swap_remove(at))
     }
 

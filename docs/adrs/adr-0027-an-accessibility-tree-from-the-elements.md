@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20, amended 2026-12-26
-**Version:** 1.11
+**Version:** 1.12
 
 ---
 
@@ -33,7 +33,9 @@ waits for the screen to rest sees it rest.
 `on_tap` is a button named by the texts inside it, joined with commas, which are not read again.
 What has a name of its own gives that, and what would not be read by itself gives nothing, as one
 that is hidden or not seen (version 1.10). A field is named by its placeholder and valued by its
-text. `accessibility_label`, `accessibility_role` and `accessibility_hidden` change or drop what an
+text. One with a label of its own tells its placeholder while it is empty, as the systems' own
+fields do: as its value on Apple's systems, and in its hint on Android (version 1.12).
+`accessibility_label`, `accessibility_role` and `accessibility_hidden` change or drop what an
 element exposes; an image is read only when named. Frames add the shift of each pane on the way down
 and are cut by it, and an element with no size, or out of sight, is left out. Activating a button
 runs its tap; activating a field focuses it; a page is 85% of what shows.

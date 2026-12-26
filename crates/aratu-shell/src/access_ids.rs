@@ -44,6 +44,7 @@ mod tests {
             role: Role::Text,
             label: String::new(),
             value: String::new(),
+            hint: String::new(),
             field: None,
             scroll: None,
             scroller: None,
