@@ -67,6 +67,10 @@ pub(crate) fn next_autoscroll() -> Option<Instant> {
     read(Host::next_autoscroll)
 }
 
+pub(crate) fn last_pictures() -> usize {
+    read(|host| host.pictures.last_sketches.len())
+}
+
 pub(crate) fn next_release() -> Option<Instant> {
     read(Host::next_release)
 }

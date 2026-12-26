@@ -12,6 +12,7 @@ use crate::clock;
 
 const LONGEST: f32 = 4_096.0;
 const KEPT_FOR: Duration = Duration::from_secs(1);
+const BYTES_OF_A_PHONE_SCREEN: usize = 16 << 20;
 
 pub(crate) fn scale_in([width, height]: [f32; 2], scale: f32) -> f32 {
     scale.min(LONGEST / width.max(height))
@@ -94,9 +95,7 @@ impl Host {
         let image = self.image_of(&painted)?;
         let (image, part) = (scene.images.insert(image), place_of(&painted));
         if was_shown {
-            self.forget_last_sketch(scene, |_| true);
-            let last = LastSketch::new(sketch, image, painted);
-            self.pictures.last_sketch = Some(last);
+            self.keep_sketch(scene, LastSketch::new(sketch, image, painted));
         }
         Some((image, part))
     }
@@ -108,8 +107,8 @@ impl Host {
         (image, part): (ImageId, Rect),
         sketch: &Sketch,
     ) -> Option<(ImageId, Rect)> {
-        self.forget_last_sketch(scene, |last| last.image != image);
-        let last = self.pictures.last_sketch.take()?;
+        let lasts = &mut self.pictures.last_sketches;
+        let last = lasts.remove(lasts.iter().position(|last| last.image == image)?);
         let (before, now) = (&last.sketch.drawing, &sketch.drawing);
         let rasterizer = &mut self.pictures.rasterizer;
         let painted = last.painted.update(before, now, rasterizer)?;
@@ -121,8 +120,20 @@ impl Host {
             scene.images.remove(image);
             scene.images.insert(other)
         };
-        self.pictures.last_sketch = Some(LastSketch::new(sketch, image, painted));
+        self.keep_sketch(scene, LastSketch::new(sketch, image, painted));
         Some((image, place))
+    }
+
+    fn keep_sketch(&mut self, scene: &Scene, sketch: LastSketch) {
+        let lasts = &mut self.pictures.last_sketches;
+        lasts.push(sketch);
+        let bytes_of = |last: &LastSketch| last.painted.bytes().len();
+        let mut bytes: usize = lasts.iter().map(bytes_of).sum();
+        while bytes > BYTES_OF_A_PHONE_SCREEN && lasts.len() > 1 {
+            let oldest = lasts.remove(0);
+            bytes -= bytes_of(&oldest);
+            scene.images.settle(oldest.image);
+        }
     }
 
     fn image_of(&self, painted: &Painted) -> Option<Image> {
@@ -135,21 +146,27 @@ impl Host {
     }
 
     pub(super) fn next_release(&self) -> Option<Instant> {
-        Some(self.pictures.last_sketch.as_ref()?.until)
+        Some(self.pictures.last_sketches.first()?.until)
     }
 
-    pub(super) fn forget_old_sketch(&mut self, scene: &Scene) {
-        let now = clock::now();
-        self.forget_last_sketch(scene, |last| last.until <= now);
+    pub(super) fn forget_old_sketches(&mut self, scene: &Scene) {
+        if !self.pictures.last_sketches.is_empty() {
+            let now = clock::now();
+            self.forget_sketches(scene, |last| last.until <= now);
+        }
     }
 
-    pub(super) fn forget_last_sketch(
+    pub(super) fn forget_sketches(
         &mut self,
         scene: &Scene,
-        is_forgotten: impl FnOnce(&mut LastSketch) -> bool,
+        is_forgotten: impl Fn(&LastSketch) -> bool,
     ) {
-        if let Some(last) = self.pictures.last_sketch.take_if(is_forgotten) {
-            scene.images.settle(last.image);
-        }
+        self.pictures.last_sketches.retain(|last| {
+            let is_kept = !is_forgotten(last);
+            if !is_kept {
+                scene.images.settle(last.image);
+            }
+            is_kept
+        });
     }
 }

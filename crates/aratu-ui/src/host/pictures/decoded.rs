@@ -445,7 +445,7 @@ impl Host {
     }
 
     pub(crate) fn drop_spares(&mut self, scene: &mut Scene) {
-        self.forget_last_sketch(scene, |_| true);
+        self.forget_sketches(scene, |_| true);
         if let Some(text) = &mut self.labels.system {
             text.forget_drawn();
         }

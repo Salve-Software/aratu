@@ -122,7 +122,7 @@ impl Host {
         }
         self.take_decoded(scene, scale);
         self.follow_pictures(scene, scale);
-        self.forget_old_sketch(scene);
+        self.forget_old_sketches(scene);
         self.place_fields(scene, scale);
         self.place_focus_ring(scene, scale);
         self.tell_masks(scene);

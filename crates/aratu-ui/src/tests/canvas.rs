@@ -158,26 +158,77 @@ fn a_part_that_moves_leaves_the_rest_as_if_it_were_drawn_anew() {
 fn canvases_that_change_in_turns_do_not_mix_their_pictures() {
     let bar = |place: Signal<f32>| {
         let bar = canvas(move |canvas| {
-            let bar = Rect::new(place.get(), 0.0, 6.0, 20.0);
+            let bar = Rect::new(place.get(), 0.0, 6.0, 6.0);
             canvas.fill(&Path::rect(bar), RED);
         });
-        bar.size(60.0, 20.0)
+        bar.size(60.0, 6.0)
     };
-    let both = move |places: [Signal<f32>; 2]| {
-        let [above, below] = places.map(bar);
-        show(move || column().child(above).child(below))
-    };
-    let places = [signal(0.0), signal(0.0)];
-    let mut app = both(places);
+    let all = move |places: [Signal<f32>; 6]| show(move || column().children(places.map(bar)));
+    let places = [0.0; 6].map(signal);
+    let mut app = all(places);
     let mut turns = Vec::new();
-    for step in 1..9 {
-        places[step % 2].set(step as f32 * 6.0);
+    for step in 1..30_usize {
+        for turn in [step % 2, step % 3, step * 5 % 6] {
+            places[turn].set((step * 7 % 50 + turn) as f32);
+        }
         app.advance(0.01);
         turns.push((places.map(Signal::get), app.picture()));
     }
     for (places, picture) in turns {
-        assert_eq!(picture, both(places.map(signal)).picture(), "{places:?}");
+        assert_eq!(picture, all(places.map(signal)).picture(), "{places:?}");
     }
+}
+
+#[test]
+fn canvases_that_change_together_are_each_painted_in_part() {
+    let place = signal(0.0);
+    let chart = move |_| {
+        let chart = canvas(move |canvas| {
+            canvas.fill(&Path::rect(Rect::new(0.0, 0.0, 60.0, 10.0)), BLUE);
+            let mark = Rect::new(place.get(), 2.0, 4.0, 6.0);
+            canvas.fill(&Path::rect(mark), RED);
+        });
+        chart.size(60.0, 10.0)
+    };
+    let mut scene = Scene::new();
+    let charts = column().children([0, 1, 2].map(chart));
+    mount(&mut scene, charts, 60.0, 40.0, 1.0);
+    let mut move_to = |to: f32| {
+        place.set(to);
+        flush::flush(&mut scene, 60.0, 40.0, 1.0);
+        scene.images.take_updates()
+    };
+    drop(move_to(1.0));
+    for to in [2.0, 3.0, 5.0] {
+        let updates = move_to(to);
+        let sizes = updates.iter().map(|(_, part)| [part.width, part.height]);
+        let small = sizes.filter(|[width, height]| *width <= 6 && *height == 6);
+        assert_eq!((updates.len(), small.count()), (3, 3), "{updates:?}");
+    }
+}
+
+#[test]
+fn no_more_of_the_last_pictures_are_kept_than_a_screen_takes() {
+    let place = signal(0.0);
+    let map = move |_| {
+        let map = canvas(move |canvas| {
+            let mark = |x: f32, y: f32| Path::rect(Rect::new(x, y, 10.0, 10.0));
+            canvas.fill(&mark(place.get(), 0.0), RED);
+            canvas.fill(&mark(1_990.0, 990.0), RED);
+        });
+        map.size(2_000.0, 1_000.0)
+    };
+    let size = [2_000.0, 3_000.0];
+    let maps = move || column().children([0, 1, 2].map(map));
+    let mut app = Headless::new(size[0], size[1], 1.0, maps);
+    assert_eq!(testing::last_pictures(), 0, "they may never change");
+    for to in [1.0, 2.0, 3.0] {
+        place.set(to);
+        app.advance(0.01);
+        assert_eq!(testing::last_pictures(), 2);
+    }
+    app.advance(1.5);
+    assert_eq!(testing::last_pictures(), 0);
 }
 
 #[test]

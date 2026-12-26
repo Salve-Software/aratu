@@ -129,7 +129,7 @@ pub(super) struct Pictures {
     pub(super) free: Vec<usize>,
     decoded: DecodedImages,
     pub(super) rasterizer: Rasterizer,
-    pub(super) last_sketch: Option<LastSketch>,
+    pub(super) last_sketches: Vec<LastSketch>,
     pub(super) densities: Vec<(Signal<f32>, f32)>,
 }
 
