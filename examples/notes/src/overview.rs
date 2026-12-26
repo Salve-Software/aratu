@@ -6,8 +6,7 @@ use aratu::components::{
     caption, list_row, nav_bar, separator, swipe_action, swipeable, text_field,
 };
 use aratu::{
-    Element, Icon, Insets, Signal, Spring, Stack, Transition, column, list, memo, safe_area, saved,
-    show, spawn,
+    Element, Icon, Insets, Signal, Spring, Stack, column, list, memo, safe_area, saved, show, spawn,
 };
 
 use crate::Screen;
@@ -75,8 +74,7 @@ fn rows(notes: Signal<Vec<Note>>, store: Rc<Notes>, screens: Stack<Screen>) -> E
         let row = swipeable(content)
             .trailing(delete.icon(DELETE).destructive())
             .item(move || note().id);
-        let fold = Transition::still().height_fraction(0.0).spring(SPRING);
-        Element::from(row).animate_layout(SPRING).transition(fold)
+        Element::from(row).folding(SPRING)
     };
     list(move || notes.with(Vec::len), ROW_HEIGHT, row)
         .keys(move |index| notes.with(|notes| notes.get(index).map(|note| note.id)))

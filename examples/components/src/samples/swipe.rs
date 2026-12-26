@@ -1,5 +1,5 @@
 use aratu::components::{list_row, swipe_action, swipeable, theme};
-use aratu::{Element, Icon, Signal, Spring, Transition, column, memo, signal};
+use aratu::{Element, Icon, Signal, Spring, column, memo, signal};
 
 const STAR: Icon = Icon::new(include_str!("../../icons/star.svg"));
 const ARCHIVE: Icon = Icon::new(include_str!("../../icons/archive.svg"));
@@ -29,6 +29,5 @@ fn boat(boats: Signal<Vec<&'static str>>, name: &'static str) -> Element {
                 .icon(ARCHIVE)
                 .color(theme::muted_text),
         );
-    let fold = Transition::still().height_fraction(0.0).spring(SPRING);
-    Element::from(row).animate_layout(SPRING).transition(fold)
+    Element::from(row).folding(SPRING)
 }

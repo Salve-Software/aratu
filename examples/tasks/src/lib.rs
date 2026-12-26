@@ -9,9 +9,8 @@ use std::time::Duration;
 
 use aratu::components::{swipe_action, swipeable};
 use aratu::{
-    Align, Config, Element, Error, Icon, Insets, Memo, Rgba, Role, Signal, Spring, Transition,
-    batch, column, icon, light_dark, measured_list, memo, rich, row, safe_area, signal, span, text,
-    text_input,
+    Align, Config, Element, Error, Icon, Insets, Memo, Rgba, Role, Signal, Spring, batch, column,
+    icon, light_dark, measured_list, memo, rich, row, safe_area, signal, span, text, text_input,
 };
 use support::{Arguments, script};
 
@@ -82,8 +81,7 @@ fn task_row(tasks: Tasks, index: Signal<usize>) -> Element {
     let delete = swipe_action("Delete", move || tasks.remove(id())).icon(DELETE);
     let row = column().child(task_content(tasks, task)).child(separator());
     let row = swipeable(row).trailing(delete.destructive()).item(id);
-    let fold = Transition::still().height_fraction(0.0).spring(SPRING);
-    Element::from(row).animate_layout(SPRING).transition(fold)
+    Element::from(row).folding(SPRING)
 }
 
 fn task_content(tasks: Tasks, task: Memo<Task>) -> Element {
