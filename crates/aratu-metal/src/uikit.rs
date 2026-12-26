@@ -34,12 +34,13 @@ pub use menu::{hide_menu, show_menu};
 pub use pen::set_shows_sooner;
 pub use scenes::run;
 
-/// How UIKit edits a field: its `UIKeyboardType`, its `UITextAutocapitalizationType`,
-/// autocorrection, secure entry and lines.
+/// How UIKit edits a field: its `UIKeyboardType`, its `UITextAutocapitalizationType`, its
+/// `UIReturnKeyType`, autocorrection, secure entry and lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FieldTraits {
     pub keyboard: isize,
     pub capitals: isize,
+    pub return_key: isize,
     pub corrects: bool,
     pub secure: bool,
     pub multiline: bool,

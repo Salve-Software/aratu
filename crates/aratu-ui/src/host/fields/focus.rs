@@ -5,6 +5,7 @@ use aratu_scene::Scene;
 use aratu_text::Position;
 
 use super::selection::Tie;
+use crate::element::fields::Submit;
 use crate::host::Host;
 use crate::host::handles::HandleStyle;
 use crate::host::keyboard::KeyboardRequest;
@@ -69,9 +70,19 @@ impl Host {
                 field.upstream = at.upstream;
             }
         }
-        self.fields.focused = Some(node);
+        self.set_focused(Some(node));
         self.show_edit(node);
         true
+    }
+
+    fn set_focused(&mut self, now: Option<usize>) -> bool {
+        let before = std::mem::replace(&mut self.fields.focused, now);
+        let is_other = before != now;
+        if is_other {
+            self.fields.left.extend(before);
+            self.fields.is_order_known = false;
+        }
+        is_other
     }
 
     pub(crate) fn select_to(&mut self, node: usize, to: Position) {
@@ -85,7 +96,7 @@ impl Host {
 
     pub(crate) fn leave_field(&mut self) {
         self.hide_handles();
-        if self.fields.focused.take().is_some() {
+        if self.set_focused(None) {
             self.fields_changed();
         }
     }
@@ -112,6 +123,27 @@ impl Host {
         changes.chain(left).collect()
     }
 
+    // Each with its place in the tree, or none if it is no longer there.
+    pub(crate) fn take_blurs(&mut self) -> Vec<(Option<usize>, Submit, String)> {
+        let left = std::mem::take(&mut self.fields.left).into_iter();
+        let blurs = left.filter_map(|node| {
+            let is_back = self.fields.focused == Some(node);
+            let field = self.fields.by_node.get_mut(&node).filter(|_| !is_back)?;
+            let blur = field.on_blur.take()?;
+            Some((Some(node), blur, field.editing.text.clone()))
+        });
+        let mut blurs: Vec<_> = blurs.collect();
+        let gone = self.fields.gone.drain(..);
+        blurs.extend(gone.map(|(blur, text)| (None, blur, text)));
+        blurs
+    }
+
+    pub(crate) fn restore_blur(&mut self, node: usize, blur: Submit) {
+        if let Some(field) = self.fields.by_node.get_mut(&node) {
+            field.on_blur = Some(blur);
+        }
+    }
+
     pub(crate) fn focus_field(&mut self, node: usize) {
         if !self.fields.by_node.contains_key(&node) {
             return;
@@ -125,7 +157,7 @@ impl Host {
             let end = field.editing.text.len();
             field.editing.place(end, false);
         }
-        self.fields.focused = Some(node);
+        self.set_focused(Some(node));
         self.request_keyboard(KeyboardRequest::Show);
         self.show_edit(node);
     }

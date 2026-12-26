@@ -219,16 +219,8 @@ impl Host {
     }
 
     fn collect_rows(&self, rows: &Rows, context: AccessContext, elements: &mut Vec<Access>) {
-        let pinned = rows.pinned.iter().map(|pin| (pin.shows, pin.node));
-        let mounted = rows.mounted.iter().map(|row| (row.shown_index, row.node));
-        let mut in_order: Vec<(usize, usize)> = Vec::new();
-        for (index, node) in pinned.chain(mounted) {
-            if let Err(place) = in_order.binary_search_by_key(&index, |(index, _)| *index) {
-                in_order.insert(place, (index, node));
-            }
-        }
         let first_row = context.row.wrapping_mul(1_000_003);
-        for (index, node) in in_order {
+        for (index, node) in rows.in_order() {
             let context = AccessContext {
                 row: first_row.wrapping_add(index as u64 + 1),
                 index: u32::try_from(index).ok(),
@@ -432,7 +424,7 @@ impl Host {
         })
     }
 
-    fn is_read(&self, node: usize) -> bool {
+    pub(super) fn is_read(&self, node: usize) -> bool {
         let spec = self.accessibility.specs.get(&node);
         let is_hidden = spec.is_some_and(|spec| spec.hidden);
         let own = self.panes.moved.get(node);

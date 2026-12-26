@@ -245,18 +245,21 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.min_lines(lines: u32)`: Sets the least number of lines a `text_area` is tall.
 - `.placeholder(text: impl Into<String>)`: Sets the text shown while the field is empty.
 - `.placeholder_color(color: ~Rgba)`: Sets the color of the placeholder. If not set, it is the one of the text, fainter.
-- `.on_submit(handler: impl FnMut(&str))`: Called with the text of the field on Enter, or on Command+Enter in a `text_area`.
+- `.on_submit(handler: impl FnMut(&str))`: Called with the text of the field on Enter, or on Command+Enter in a `text_area`. Without it, Enter goes on to the next field, and ends the last one.
+- `.on_blur(handler: impl FnMut(&str))`: Called with the text of the field when it loses the focus, also if it goes away.
 - `.focused(focused: Signal<bool>)`: Binds the focus of the field to a signal, both ways.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected in the field to a signal, both ways. A place that the text does not have becomes the nearest one.
 - `.selection_color(color: ~Rgba)`: Sets the color behind what is selected in a field, or in a text that is `selectable`. If not set, it is the `tint` at a quarter of its opacity.
 - `.keyboard(keyboard: Keyboard)`: Sets the kind of soft keyboard shown for the field.
 - `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals. If not set, they are those of sentences in a field of plain text, and none in the others.
+- `.return_key(key: ReturnKey)`: Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the next field or ends the last one, which it does unless there is an `on_submit`.
 - `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. If not set, it does in a field of plain text, and not in the others. What is typed in a `secure` field is never corrected.
 - `.secure()`: Hides the characters of a `text_input`, which can no longer be copied or read aloud.
 - `.read_only()`: Makes the field read-only: its text can still be selected and copied.
 - `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
 - `enum Keyboard { Text, Number, Decimal, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
 - `enum Capitalize { Never, Words, Sentences, Characters }`: The letters that a soft keyboard starts in capitals.
+- `enum ReturnKey { Return, Next, Done, Go, Search, Send }`: What the return key of a soft keyboard says that it does.
 - `struct Selection { anchor: usize, caret: usize, composing: Option<Range<usize>> }`: What is selected in a field, from `anchor` to `caret`, in bytes of its text.
 - `.range() -> Range<usize>`: Returns what is selected from its start to its end.
 - `show_keyboard()`: Shows the soft keyboard again for the field that has the focus.

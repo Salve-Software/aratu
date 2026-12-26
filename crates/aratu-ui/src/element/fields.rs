@@ -3,7 +3,7 @@
 use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::{Signal, untrack};
 use aratu_scene::Rgba;
-use aratu_shell::{Capitalize, Keyboard};
+use aratu_shell::{Capitalize, Keyboard, ReturnKey};
 
 use super::lists::{horizontal_scroll, scroll};
 use super::props::{IntoProp, Prop};
@@ -24,8 +24,10 @@ pub(crate) struct FieldSpec {
     pub(crate) placeholder: String,
     pub(crate) placeholder_color: Option<Prop<Rgba>>,
     pub(crate) on_submit: Option<Submit>,
+    pub(crate) on_blur: Option<Submit>,
     pub(crate) keyboard: Keyboard,
     pub(crate) capitalize: Option<Capitalize>,
+    pub(crate) return_key: Option<ReturnKey>,
     pub(crate) autocorrect: Option<bool>,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
@@ -47,8 +49,10 @@ impl FieldSpec {
             placeholder: String::new(),
             placeholder_color: None,
             on_submit: None,
+            on_blur: None,
             keyboard: Keyboard::Text,
             capitalize: None,
+            return_key: None,
             autocorrect: None,
             secure: false,
             multiline: false,
@@ -166,10 +170,19 @@ impl Element {
         self
     }
 
-    /// Called with the text of the field on Enter, or on Command+Enter in a `text_area`.
+    /// Called with the text of the field on Enter, or on Command+Enter in a `text_area`. Without it,
+    /// Enter goes on to the next field, and ends the last one.
     pub fn on_submit(mut self, handler: impl FnMut(&str) + 'static) -> Self {
         if let Some(field) = &mut self.field {
             field.on_submit = Some(Box::new(handler));
+        }
+        self
+    }
+
+    /// Called with the text of the field when it loses the focus, also if it goes away.
+    pub fn on_blur(mut self, handler: impl FnMut(&str) + 'static) -> Self {
+        if let Some(field) = &mut self.field {
+            field.on_blur = Some(Box::new(handler));
         }
         self
     }
@@ -211,6 +224,15 @@ impl Element {
     pub fn capitalize(mut self, capitalize: Capitalize) -> Self {
         if let Some(field) = &mut self.field {
             field.capitalize = Some(capitalize);
+        }
+        self
+    }
+
+    /// Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the
+    /// next field or ends the last one, which it does unless there is an `on_submit`.
+    pub fn return_key(mut self, key: ReturnKey) -> Self {
+        if let Some(field) = &mut self.field {
+            field.return_key = Some(key);
         }
         self
     }

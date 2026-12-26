@@ -12,6 +12,7 @@ use super::fields::selection::tell_selections;
 use super::gestures::handlers::press_outside;
 use super::nodes::NodeRef;
 use super::panes::Pane;
+use super::text_input::tell_blurs;
 use super::way::{BOTH_AXES, Way};
 use super::{Host, read, with};
 use crate::clock;
@@ -146,7 +147,8 @@ pub(super) fn publish_signals() -> bool {
         signal.set(*is);
     }
     let is_silent = moved.is_empty() && pulled.is_empty() && sizes.is_empty() && told.is_empty();
-    (has_ties && tell_selections()) || !is_silent
+    let has_blurred = tell_blurs();
+    (has_ties && tell_selections()) || has_blurred || !is_silent
 }
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {

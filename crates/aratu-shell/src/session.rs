@@ -369,7 +369,7 @@ impl<A: App> Session<A> {
 mod tests {
     use super::*;
     use crate::{
-        AccessScroll, AccessState, Appearance, Capitalize, EditState, Keyboard, Role,
+        AccessScroll, AccessState, Appearance, Capitalize, EditState, Keyboard, ReturnKey, Role,
         scroller_around,
     };
     use aratu_render::SyncStats;
@@ -756,6 +756,7 @@ mod tests {
                     state: EditState::default(),
                     keyboard: Keyboard::Text,
                     capitalize: Capitalize::Sentences,
+                    return_key: ReturnKey::Return,
                     autocorrect: true,
                     secure: false,
                     multiline: false,

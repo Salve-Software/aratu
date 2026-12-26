@@ -177,6 +177,7 @@ impl Host {
             return;
         }
         self.fields.stale = false;
+        self.look_for_next_field();
         let (mut selection, mut mark) = self.highlights();
         let shows = self.blink_count(clock::now()).is_multiple_of(2) && selection.is_empty();
         let caret = self.editing_field().filter(|_| shows);

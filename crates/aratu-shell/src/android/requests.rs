@@ -4,7 +4,7 @@ use aratu_android::EditorState;
 
 use super::Runner;
 use crate::editor_mirror::EditorOverlay;
-use crate::{App, Capitalize, Keyboard, TextInput};
+use crate::{App, Capitalize, Keyboard, ReturnKey, TextInput};
 
 fn editor_state(input: &TextInput) -> EditorState {
     EditorState {
@@ -62,6 +62,17 @@ fn input_type(input: &TextInput) -> i32 {
     kind | capitals(input.capitalize) | correction(input) | lines
 }
 
+// One of the `IME_ACTION_` constants of `EditorInfo`.
+fn action(key: ReturnKey) -> i32 {
+    match key {
+        ReturnKey::Go => 2,
+        ReturnKey::Search => 3,
+        ReturnKey::Send => 4,
+        ReturnKey::Next => 5,
+        ReturnKey::Return | ReturnKey::Done => 6,
+    }
+}
+
 impl<A: App> Runner<A> {
     pub(super) fn apply_requests(&mut self) {
         if let Some(at) = self.session.take_frame_at() {
@@ -82,7 +93,8 @@ impl<A: App> Runner<A> {
             Some(Some(input)) => {
                 if let Some(input) = self.mirror.changed_input(&input) {
                     let state = editor_state(input);
-                    bridge.start_editing(&state, input_type(input), !input.read_only);
+                    let kind = [input_type(input), action(input.return_key)];
+                    bridge.start_editing(&state, kind, !input.read_only);
                 }
             }
             Some(None) => {
@@ -133,6 +145,7 @@ mod tests {
             state: EditState::default(),
             keyboard,
             capitalize: Capitalize::Never,
+            return_key: ReturnKey::Return,
             autocorrect: false,
             secure: false,
             multiline: false,

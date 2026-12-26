@@ -1,9 +1,9 @@
-use crate::{Capitalize, EditState, Keyboard, TextInput};
+use crate::{Capitalize, EditState, Keyboard, ReturnKey, TextInput};
 
 #[derive(Debug, Default)]
 pub(crate) struct EditorMirror {
     state: Option<EditState>,
-    kind: (Keyboard, Capitalize, [bool; 4]),
+    kind: (Keyboard, Capitalize, ReturnKey, [bool; 4]),
     menu: Option<[f32; 4]>,
     loupe: Option<[f32; 4]>,
 }
@@ -19,6 +19,7 @@ impl EditorMirror {
         let kind = (
             input.keyboard,
             input.capitalize,
+            input.return_key,
             [
                 input.autocorrect,
                 input.secure,
@@ -146,6 +147,7 @@ mod tests {
             size: 16.0,
             keyboard: Keyboard::Text,
             capitalize: Capitalize::Sentences,
+            return_key: ReturnKey::Return,
             autocorrect: true,
             secure: false,
             multiline: false,
@@ -191,6 +193,15 @@ mod tests {
         assert!(
             mirror.changed_input(&without_capitals).is_some(),
             "one with other capitals"
+        );
+        assert!(mirror.changed_input(&input("a")).is_some());
+        let leads_on = TextInput {
+            return_key: ReturnKey::Next,
+            ..input("a")
+        };
+        assert!(
+            mirror.changed_input(&leads_on).is_some(),
+            "one with another return key"
         );
         assert!(mirror.changed_input(&input("a")).is_some());
         let as_typed = TextInput {

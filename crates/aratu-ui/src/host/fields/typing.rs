@@ -156,6 +156,10 @@ impl Host {
     }
 
     pub(crate) fn apply_key(&mut self, key: Key, modifiers: Modifiers) -> EditOutcome {
+        if key == Key::Tab {
+            self.go_by_tab(modifiers.shift);
+            return EditOutcome::default();
+        }
         let Some(node) = self.fields.focused else {
             return EditOutcome::default();
         };
@@ -290,6 +294,7 @@ impl Host {
             state: field.edit_state(),
             keyboard: field.keyboard,
             capitalize: field.capitalize,
+            return_key: self.return_key(field),
             autocorrect: field.autocorrect,
             secure: field.secure,
             multiline: field.multiline,
@@ -299,9 +304,15 @@ impl Host {
         })
     }
 
+    // A field that has nothing to do with it goes on to the next one, or ends.
     pub(crate) fn take_submit(&mut self, node: usize) -> Option<(Submit, String)> {
         let field = self.fields.by_node.get_mut(&node)?;
-        let handler = field.on_submit.take()?;
+        let Some(handler) = field.on_submit.take() else {
+            if !field.multiline {
+                self.end_field();
+            }
+            return None;
+        };
         Some((handler, field.editing.text.clone()))
     }
 

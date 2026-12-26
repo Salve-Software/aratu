@@ -97,20 +97,27 @@ impl Bridge {
         self.send(jni_str!("windowDrawn"), jni_sig!("()V"), &[]);
     }
 
-    /// Gives the input method a field to edit, with an `android.text.InputType`.
-    pub fn start_editing(&self, state: &EditorState, input_type: i32, editable: bool) {
+    /// Gives the input method a field to edit, with an `android.text.InputType` and the
+    /// `IME_ACTION_` of `EditorInfo` that its return key does.
+    pub fn start_editing(
+        &self,
+        state: &EditorState,
+        [input_type, action]: [i32; 2],
+        editable: bool,
+    ) {
         let [anchor, cursor] = state.selection;
         self.call(|env, delegate| {
             let text = env.new_string(&state.text)?;
             env.call_method(
                 delegate,
                 jni_str!("startEditing"),
-                jni_sig!("(Ljava/lang/String;IIIZ)V"),
+                jni_sig!("(Ljava/lang/String;IIIIZ)V"),
                 &[
                     JValue::Object(&text),
                     JValue::Int(anchor),
                     JValue::Int(cursor),
                     JValue::Int(input_type),
+                    JValue::Int(action),
                     JValue::Bool(editable),
                 ],
             )?;

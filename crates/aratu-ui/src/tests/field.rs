@@ -3,6 +3,7 @@ mod capitals;
 mod corrections;
 mod focus;
 mod input_method;
+mod next;
 mod secure;
 mod selection;
 mod selection_color;

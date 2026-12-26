@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use aratu_reactive::Signal;
 use aratu_scene::{LayerId, Rgba, Scene};
-use aratu_shell::{Capitalize, EditState, Keyboard};
+use aratu_shell::{Capitalize, EditState, Keyboard, ReturnKey};
 use aratu_text::Position;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -60,8 +60,10 @@ pub(crate) struct Field {
     pub(crate) marked: Option<Range<usize>>,
     placeholder: String,
     pub(crate) on_submit: Option<Submit>,
+    pub(crate) on_blur: Option<Submit>,
     pub(crate) keyboard: Keyboard,
     pub(crate) capitalize: Capitalize,
+    pub(crate) return_key: Option<ReturnKey>,
     pub(crate) autocorrect: bool,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
@@ -84,6 +86,7 @@ impl Field {
         layer: LayerId,
     ) -> Self {
         let is_plain = spec.keyboard == Keyboard::Text && !spec.secure;
+        let is_handled = spec.on_submit.is_some() || spec.multiline;
         Self {
             value: spec.target,
             focused: spec.focused,
@@ -93,7 +96,9 @@ impl Field {
             composing: String::new(),
             marked: None,
             placeholder: spec.placeholder,
+            return_key: spec.return_key.or(is_handled.then_some(ReturnKey::Return)),
             on_submit: spec.on_submit,
+            on_blur: spec.on_blur,
             keyboard: spec.keyboard,
             capitalize: spec.capitalize.unwrap_or(usual_capitals(is_plain)),
             autocorrect: spec.autocorrect.unwrap_or(is_plain) && !spec.secure,

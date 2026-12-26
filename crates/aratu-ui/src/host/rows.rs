@@ -88,6 +88,18 @@ pub(super) struct Lists {
 }
 
 impl Rows {
+    pub(super) fn in_order(&self) -> Vec<(usize, usize)> {
+        let pinned = self.pinned.iter().map(|pin| (pin.shows, pin.node));
+        let mounted = self.mounted.iter().map(|row| (row.shown_index, row.node));
+        let mut in_order: Vec<(usize, usize)> = Vec::new();
+        for (index, node) in pinned.chain(mounted) {
+            if let Err(place) = in_order.binary_search_by_key(&index, |(index, _)| *index) {
+                in_order.insert(place, (index, node));
+            }
+        }
+        in_order
+    }
+
     // Those that show a row that is of another kind by now, and that no other row took.
     fn take_strays(&mut self, near: Range<usize>) -> Vec<(usize, Scope)> {
         if self.kinds.is_none() {

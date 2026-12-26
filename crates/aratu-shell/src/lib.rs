@@ -59,7 +59,7 @@ pub use aratu_fonts::FontFamily;
 pub use haptic::{Haptic, haptic};
 pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
-    TextInput, TracePoint,
+    ReturnKey, TextInput, TracePoint,
 };
 pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};

@@ -36,6 +36,7 @@ final class Editor extends View {
     private Consumer<Boolean> onActiveChanged = active -> {};
     private boolean active;
     private int inputType = InputType.TYPE_CLASS_TEXT;
+    private int action = EditorInfo.IME_ACTION_DONE;
     private boolean editable = true;
     private String reportedText = "";
     private int reportedAnchor;
@@ -112,11 +113,13 @@ final class Editor extends View {
         reportChanges();
     }
 
-    void start(String text, int anchor, int cursor, int inputType, boolean editable) {
+    void start(String text, int anchor, int cursor, int inputType, int action, boolean editable) {
         boolean changed = !text.contentEquals(content)
                 || inputType != this.inputType
+                || action != this.action
                 || editable != this.editable;
         this.inputType = inputType;
+        this.action = action;
         this.editable = editable;
         if (changed) {
             content.replace(0, content.length(), text);
@@ -311,11 +314,8 @@ final class Editor extends View {
         if (!onCheckIsTextEditor()) {
             return null;
         }
-        int action = isMultiline()
-                ? EditorInfo.IME_FLAG_NO_ENTER_ACTION
-                : EditorInfo.IME_ACTION_DONE;
         info.inputType = inputType;
-        info.imeOptions = action
+        info.imeOptions = (isMultiline() ? EditorInfo.IME_FLAG_NO_ENTER_ACTION : action)
                 | EditorInfo.IME_FLAG_NO_FULLSCREEN
                 | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
         info.initialSelStart = Selection.getSelectionStart(content);

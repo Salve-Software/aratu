@@ -19,7 +19,8 @@ mod mac {
     use std::rc::Rc;
 
     use aratu_shell::{
-        App, Capitalize, Config, Cx, EditState, Input, Key, Keyboard, Pointer, TextInput, Tick,
+        App, Capitalize, Config, Cx, EditState, Input, Key, Keyboard, Pointer, ReturnKey,
+        TextInput, Tick,
     };
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
@@ -89,6 +90,7 @@ mod mac {
             },
             keyboard: Keyboard::Text,
             capitalize: Capitalize::Sentences,
+            return_key: ReturnKey::Return,
             autocorrect: true,
             secure: false,
             multiline: false,

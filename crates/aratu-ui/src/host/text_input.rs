@@ -57,6 +57,16 @@ pub(super) fn apply_outcome(edited: EditOutcome) {
     }
 }
 
+pub(super) fn tell_blurs() -> bool {
+    let blurs = with(Host::take_blurs);
+    let has_any = !blurs.is_empty();
+    for (node, mut handler, text) in blurs {
+        handler(&text);
+        node.inspect(|node| with(|host| host.restore_blur(*node, handler)));
+    }
+    has_any
+}
+
 pub(crate) fn text_input() -> Option<TextInput> {
     read(Host::text_input)
 }

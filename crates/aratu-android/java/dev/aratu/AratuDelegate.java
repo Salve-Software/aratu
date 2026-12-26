@@ -258,8 +258,10 @@ public final class AratuDelegate {
         HttpClient.prepare(activity.getApplicationContext());
     }
 
-    void startEditing(String text, int anchor, int cursor, int inputType, boolean editable) {
-        activity.runOnUiThread(() -> editor.start(text, anchor, cursor, inputType, editable));
+    void startEditing(String text, int anchor, int cursor, int inputType, int action,
+            boolean editable) {
+        activity.runOnUiThread(
+                () -> editor.start(text, anchor, cursor, inputType, action, editable));
     }
 
     void stopEditing() {

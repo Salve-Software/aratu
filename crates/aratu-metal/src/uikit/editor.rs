@@ -375,6 +375,7 @@ impl Editor {
             }
             let _: () = msg_send![native, setKeyboardType: kind.keyboard];
             let _: () = msg_send![native, setAutocapitalizationType: kind.capitals];
+            let _: () = msg_send![native, setReturnKeyType: kind.return_key];
             let _: () = msg_send![native, setAutocorrectionType: correction];
             let _: () = msg_send![native, setSecureTextEntry: kind.secure];
             let _: () = msg_send![native, reloadInputViews];

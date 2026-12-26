@@ -8,7 +8,7 @@ use aratu_metal::uikit::{self, FieldTraits};
 use super::State;
 use crate::editor_mirror::{EditorMirror, EditorOverlay};
 use crate::stats::Report;
-use crate::{App, Capitalize, Config, Error, Keyboard, Pointer, TextInput, TracePoint};
+use crate::{App, Capitalize, Config, Error, Keyboard, Pointer, ReturnKey, TextInput, TracePoint};
 
 #[derive(Default)]
 pub(super) struct DrawingFingers {
@@ -74,6 +74,17 @@ fn capitalization_type(capitalize: Capitalize) -> isize {
     }
 }
 
+fn return_key_type(key: ReturnKey) -> isize {
+    match key {
+        ReturnKey::Return => 0,
+        ReturnKey::Go => 1,
+        ReturnKey::Next => 4,
+        ReturnKey::Search => 6,
+        ReturnKey::Send => 7,
+        ReturnKey::Done => 9,
+    }
+}
+
 fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
     match edit {
         Some(Some(input)) => {
@@ -85,6 +96,7 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
             let kind = FieldTraits {
                 keyboard: keyboard_type(input.keyboard),
                 capitals: capitalization_type(input.capitalize),
+                return_key: return_key_type(input.return_key),
                 corrects: input.autocorrect,
                 secure: input.secure,
                 multiline: input.multiline,

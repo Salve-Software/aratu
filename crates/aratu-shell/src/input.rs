@@ -140,6 +140,18 @@ pub enum Capitalize {
     Characters,
 }
 
+/// What the return key of a soft keyboard says that it does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReturnKey {
+    #[default]
+    Return,
+    Next,
+    Done,
+    Go,
+    Search,
+    Send,
+}
+
 /// The focused text field, as given to the platform's text input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
@@ -149,6 +161,7 @@ pub struct TextInput {
     pub state: EditState,
     pub keyboard: Keyboard,
     pub capitalize: Capitalize,
+    pub return_key: ReturnKey,
     pub autocorrect: bool,
     pub secure: bool,
     pub multiline: bool,
