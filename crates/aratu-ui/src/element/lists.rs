@@ -9,7 +9,7 @@ use aratu_reactive::{Signal, provide, signal};
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
-use super::props::{IntoProp, Prop};
+use super::props::{IntoProp, Prop, copied};
 use super::source::Source;
 use super::{Element, flex};
 use crate::Insets;
@@ -44,7 +44,8 @@ pub(crate) struct ScrollSpec {
     pub(crate) elastic: bool,
     pub(crate) paged: bool,
     pub(crate) locked: Prop<bool>,
-    pub(crate) content_insets: Prop<Insets>,
+    pub(crate) content_insets: Option<Prop<Insets>>,
+    pub(crate) insets_within: Option<ReadInsets>,
     pub(crate) sticks_to_end: bool,
     pub(crate) keyboard_dismiss: KeyboardDismiss,
     pub(crate) indicator: Option<Rgba>,
@@ -73,7 +74,8 @@ impl ScrollSpec {
             elastic: is_iphone(),
             paged: false,
             locked: Prop::Fixed(false),
-            content_insets: Prop::Fixed(Insets::default()),
+            content_insets: None,
+            insets_within: None,
             sticks_to_end: false,
             keyboard_dismiss: KeyboardDismiss::Never,
             indicator: None,
@@ -97,13 +99,16 @@ impl ScrollSpec {
         }
         Ok(Self {
             locked: self.locked.copied()?,
-            content_insets: self.content_insets.copied()?,
+            content_insets: copied(self.content_insets.as_ref())?,
+            insets_within: self.insets_within.clone(),
             watches: Vec::new(),
             rows: None,
             ..*self
         })
     }
 }
+
+pub(crate) type ReadInsets = Rc<dyn Fn() -> Insets>;
 
 type BuildOnce = Box<dyn FnOnce() -> Element>;
 
@@ -354,8 +359,18 @@ impl Element {
     /// covers them, as a header or a tab bar. At its start the position is under zero by the first.
     pub fn content_insets<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
         self.with_scroll("content_insets", |scroll| {
-            scroll.content_insets = insets.into_prop().0;
+            scroll.content_insets = Some(insets.into_prop().0);
         })
+    }
+
+    /// Gives `content_insets` to what scrolls down in the element, however deep, if it has none of its
+    /// own, as to a list that is there only at times. The element clips what is in it.
+    pub fn content_insets_within<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
+        let mut element = self.clip();
+        if let Some(scroll) = &mut element.scroll {
+            scroll.insets_within = Some(insets.into_reader().into());
+        }
+        element
     }
 
     /// Shows the end of the content first, and follows it as the content grows, until it is scrolled

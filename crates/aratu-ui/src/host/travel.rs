@@ -8,6 +8,7 @@ use super::Host;
 use super::way::{BOTH_AXES, Way};
 use crate::Insets;
 use crate::element::lists::ScrollSpec;
+use crate::element::props::Prop;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Travel {
@@ -55,7 +56,8 @@ impl ScrollSpec {
     }
 
     pub(super) fn insets_along(&self, axis: Axis) -> [f32; 2] {
-        insets_along(axis, self.content_insets.fixed().unwrap_or_default())
+        let fixed = self.content_insets.as_ref().and_then(Prop::fixed);
+        insets_along(axis, fixed.unwrap_or_default())
     }
 
     pub(super) fn starts_at(&self) -> [f64; 2] {

@@ -261,7 +261,11 @@ impl Host {
         inside.keyboard_dismiss = spec.keyboard_dismiss;
         inside.way.position = spec.position;
         inside.watches = spec.watches.as_slice().into();
-        let insets = std::mem::replace(&mut spec.content_insets, Prop::Fixed(Insets::default()));
+        self.panes
+            .set_insets_within(pane, spec.insets_within.take());
+        let insets = spec.content_insets.take();
+        let insets = insets.or_else(|| self.panes.insets_around(pane));
+        let insets = insets.unwrap_or(Prop::Fixed(Insets::default()));
         let (insets, read) = insets.split(Insets::default());
         self.set_content_insets(pane, insets);
         bindings.extend(read.map(|read| Binding::ContentInsets(pane, read)));

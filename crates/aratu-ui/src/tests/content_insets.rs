@@ -9,7 +9,7 @@ use aratu_shell::AccessAction;
 use crate::host::{access, flush, mounting, testing};
 use crate::{
     Element, Headless, Insets, Section, SectionRow, Signal, column, effect, fling,
-    horizontal_scroll, list, row, scroll, section_list, signal, text, text_input,
+    horizontal_scroll, list, one_of, row, scroll, section_list, signal, text, text_input,
 };
 
 const VIEW: f32 = 300.0;
@@ -433,4 +433,49 @@ fn the_thumb_goes_from_bar_to_bar() {
     let strip = horizontal_scroll().fill().content_insets(sides).child(wide);
     let [first, last] = ends_of(strip, 0);
     assert_eq!([first[0], last[1]], [22.0, 168.0]);
+}
+
+#[test]
+fn what_scrolls_takes_the_insets_of_what_is_around_it() {
+    let (is_loading, bars, position) = (signal(true), signal(BARS), signal(0.0));
+    let mut app = open(|| {
+        let shelf = || {
+            horizontal_scroll()
+                .shrink(0.0)
+                .child(row().size(400.0, LINE))
+        };
+        let inner = || scroll().height(LINE).shrink(0.0).child(text("last"));
+        let rows = move || {
+            let lines = scroll().position(position).children(lines(9));
+            lines.child(shelf()).child(inner())
+        };
+        let content = move |is_loading| if is_loading { text("Wait") } else { rows() };
+        let content = one_of(move || is_loading.get(), content).flex(1.0);
+        column().fill().child(content).content_insets_within(bars)
+    });
+    is_loading.set(false);
+    app.settle();
+    assert_eq!(top_of(&app, "line 0"), HEADER);
+    let mut top_at_the_end = || {
+        position.set(10_000.0);
+        app.settle();
+        top_of(&app, "last")
+    };
+    assert_eq!(
+        top_at_the_end(),
+        VIEW - TABS - LINE,
+        "at the top of its own"
+    );
+    bars.set(Insets::bottom(100.0));
+    assert_eq!(top_at_the_end(), VIEW - 100.0 - LINE);
+}
+
+#[test]
+fn what_has_insets_of_its_own_keeps_them() {
+    let app = open(|| {
+        let own = scroll().content_insets(Insets::top(10.0));
+        let content = own.children(lines(20));
+        column().fill().child(content).content_insets_within(BARS)
+    });
+    assert_eq!(top_of(&app, "line 0"), 10.0);
 }

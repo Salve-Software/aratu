@@ -63,6 +63,11 @@ impl Pane {
         BOTH_AXES.map(moves)
     }
 
+    pub(super) fn may_go_down(&self) -> bool {
+        let is_scroller = self.node.is_some() && !self.only_clips;
+        is_scroller && self.way_along(Axis::Vertical).is_some()
+    }
+
     pub(super) fn is_past_an_end(&self) -> bool {
         self.ways().any(|way| way.overscroll() != 0.0)
     }

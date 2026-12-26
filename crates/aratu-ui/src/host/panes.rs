@@ -3,6 +3,8 @@
 mod hidden;
 pub(super) mod marks;
 
+use std::rc::Rc;
+
 use aratu_layout::Axis;
 use aratu_reactive::Scope;
 use aratu_scene::{LayerId, Placement, Rect, Scene};
@@ -22,7 +24,9 @@ use super::pull::Pull;
 use super::rows::Rows;
 use super::way::Way;
 use super::{Host, culling};
-use crate::element::lists::KeyboardDismiss;
+use crate::Insets;
+use crate::element::lists::{KeyboardDismiss, ReadInsets};
+use crate::element::props::Prop;
 use crate::transition::Presence;
 use marks::PaneMarks;
 
@@ -250,6 +254,7 @@ pub(super) struct Panes {
     pub(super) scrollers: Vec<usize>,
     pub(super) followed: Vec<usize>,
     pub(super) measured: Vec<usize>,
+    insets_within: FxHashMap<usize, ReadInsets>,
     pub(super) marks: PaneMarks,
     pub(super) of_node: Places,
     pub(super) moved: Places,
@@ -278,6 +283,27 @@ impl Panes {
         if !std::mem::replace(&mut self[pane].is_followed, true) {
             self.followed.push(pane);
         }
+    }
+
+    pub(super) fn set_insets_within(&mut self, pane: usize, insets: Option<ReadInsets>) {
+        if let Some(insets) = insets {
+            self.insets_within.insert(pane, insets);
+        } else if !self.insets_within.is_empty() {
+            self.insets_within.remove(&pane);
+        }
+    }
+
+    // Those of what is around what scrolls, up to what scrolls the same way.
+    pub(super) fn insets_around(&self, pane: usize) -> Option<Prop<Insets>> {
+        if self.insets_within.is_empty() || !self[pane].may_go_down() {
+            return None;
+        }
+        let outward = |pane: &usize| Some(self[*pane].parent).filter(|_| *pane != 0);
+        let mut around = std::iter::successors(outward(&pane), outward);
+        let ends =
+            |pane: &usize| self.insets_within.contains_key(pane) || self[*pane].may_go_down();
+        let insets = Rc::clone(self.insets_within.get(&around.find(ends)?)?);
+        Some(Prop::Reactive(Box::new(move || insets())))
     }
 
     // Layers are written from the corner of the element they move with, so that moving it writes
@@ -596,6 +622,7 @@ impl Host {
             self.remove_layer(scene, layer);
         }
         self.motions.glides.retain(|glide| glide.pane != pane);
+        self.panes.set_insets_within(pane, None);
         self.panes[pane] = Pane {
             is_closed: true,
             ..Pane::new(None, 0)

@@ -226,6 +226,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `.paged()`: Makes the scroll stop at multiples of the size of the element.
 - `.scroll_locked(when: ~bool)`: Keeps fingers and wheels from scrolling the element while `when` is true. Their drags go to what is around it, and the app can still scroll it.
 - `.content_insets(insets: ~Insets)`: Has the content rest this far inside of the edges that it scrolls to, and go on under what covers them, as a header or a tab bar. At its start the position is under zero by the first.
+- `.content_insets_within(insets: ~Insets)`: Gives `content_insets` to what scrolls down in the element, however deep, if it has none of its own, as to a list that is there only at times. The element clips what is in it.
 - `.stick_to_end()`: Shows the end of the content first, and follows it as the content grows, until it is scrolled away. What is at the end of the view stays there when the view changes size.
 - `.keyboard_dismiss(dismiss: KeyboardDismiss)`: Sets how dragging the content puts the soft keyboard away. By default it stays.
 - `.position(position: Signal<f64>)`: Binds the scroll offset, in points, to a signal, both ways. An offset past the end is the end.
