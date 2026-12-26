@@ -32,6 +32,28 @@ pub fn animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animat
 impl MayBeIgnored for Animation {}
 
 impl Animation {
+    /// Has a spring begin at this speed, in units a second, as that of a finger that threw it. Set it
+    /// right after `animate_by`.
+    pub fn from_speed(self, speed: f32) -> Self {
+        self.change(|running| {
+            if let Motion::Spring { velocity, .. } = &mut running.course.motion {
+                *velocity = f64::from(speed);
+                running.velocity = *velocity;
+            }
+        });
+        self
+    }
+
+    /// Calls `done` once the signal is where it was going, and not if something interrupts it. Set it
+    /// right after `animate_by`.
+    pub fn then<R: Ignorable>(self, done: impl FnOnce() -> R + 'static) -> Self {
+        self.on_end(move |end| {
+            if end == End::Finished {
+                done();
+            }
+        })
+    }
+
     /// Calls `done` once, after the last value is in place. Set it right after `animate_by`.
     pub fn on_end<R: Ignorable>(self, done: impl FnOnce(End) -> R + 'static) -> Self {
         let done: WhenOver = Box::new(move |end| {

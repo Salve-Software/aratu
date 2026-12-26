@@ -362,6 +362,8 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 - `repeat(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal from its current value to another at a constant speed, over and over. It ends with the signal or with `stop_animation`.
 - `stop_animation(signal: Signal<f32>) -> bool`: Stops the animation of a signal, which keeps its current value. Returns whether there was one.
 - `struct Animation`: An animation that `animate_by` began. It goes on when nobody holds this, which does nothing once it is over.
+- `.from_speed(speed: f32)`: Has a spring begin at this speed, in units a second, as that of a finger that threw it. Set it right after `animate_by`.
+- `.then(done: impl FnOnce())`: Calls `done` once the signal is where it was going, and not if something interrupts it. Set it right after `animate_by`.
 - `.on_end(done: impl FnOnce(End))`: Calls `done` once, after the last value is in place. Set it right after `animate_by`.
 - `.pause()`: Holds the signal where it is until `resume`.
 - `.resume()`

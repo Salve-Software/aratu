@@ -7,7 +7,7 @@ use aratu_scene::Scene;
 
 use super::RED;
 use crate::host::{baking, flush};
-use crate::{Curve, End, Signal, animate_by, animation, clock, column, mount, signal};
+use crate::{Curve, End, Signal, Spring, animate_by, animation, clock, column, mount, signal};
 
 const FAR: f32 = 300.0;
 
@@ -128,4 +128,35 @@ fn a_long_animation_is_played_in_pieces() {
     assert_eq!((pieces, ends.take()), (3, vec![End::Finished]));
     let seconds = (now - start).as_secs_f32();
     assert!((12.0..12.5).contains(&seconds), "{seconds}");
+}
+
+#[test]
+fn what_follows_an_animation_comes_only_if_it_gets_there() {
+    let (by, gone) = (signal(0.0), signal(0));
+    let throw = move || {
+        let count = move || gone.update(|gone| *gone += 1);
+        animate_by(by, 1.0, (0.2, Curve::LINEAR)).then(count)
+    };
+    throw();
+    animation::advance(0.1);
+    by.update(|by| *by -= 0.1);
+    animation::advance(0.3);
+    assert_eq!(gone.get(), 0, "a finger caught it");
+    throw();
+    animation::advance(0.3);
+    assert_eq!(gone.get(), 1);
+}
+
+#[test]
+fn a_spring_goes_on_at_the_speed_of_the_finger() {
+    let farthest = |speed: f32| {
+        let by = signal(0.0);
+        animate_by(by, 1.0, Spring::new(2.0, 1.0)).from_speed(speed);
+        (0..120).fold(0.0_f32, |most, _| {
+            animation::advance(1.0 / 120.0);
+            most.max(by.get())
+        })
+    };
+    assert!(farthest(0.0) <= 1.0);
+    assert!(farthest(40.0) > 1.5, "thrown past its end");
 }

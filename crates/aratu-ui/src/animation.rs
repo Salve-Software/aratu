@@ -261,8 +261,7 @@ fn is_moving(signal: Signal<f32>) -> bool {
 
 /// Like `spring`, starting at `speed`, in units per second.
 pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
-    let velocity = f64::from(speed);
-    start(signal, to, |_| Motion::Spring { model, velocity });
+    animate_by(signal, to, model).from_speed(speed);
 }
 
 // Calls `done` only if the signal gets there.
@@ -281,7 +280,7 @@ pub(crate) fn animate_then(
     pace: impl Into<Pace>,
     done: impl FnOnce() + 'static,
 ) {
-    animate_by(signal, to, pace).on_end(once_there(done));
+    animate_by(signal, to, pace).then(done);
 }
 
 pub(crate) fn spring_then(
@@ -295,15 +294,7 @@ pub(crate) fn spring_then(
         model,
         velocity: speed.map_or(velocity, f64::from),
     };
-    start(signal, to, motion).on_end(once_there(done));
-}
-
-fn once_there(done: impl FnOnce() + 'static) -> impl FnOnce(End) + 'static {
-    move |end| {
-        if end == End::Finished {
-            done();
-        }
-    }
+    start(signal, to, motion).then(done);
 }
 
 /// Stops the animation of a signal, which keeps its current value. Returns whether there was one.
