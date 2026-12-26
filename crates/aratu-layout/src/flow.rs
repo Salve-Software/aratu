@@ -3,6 +3,7 @@
 
 pub(crate) mod arranged;
 mod baselines;
+mod fractions;
 pub(crate) mod lines;
 mod placing;
 mod sizes;
@@ -66,6 +67,7 @@ impl<'a> Flow<'a> {
             let around = PixelStyle::new(&around, self.styles);
             return self.place_absolute(root, style, around, window);
         }
+        self.resolve_padding(root, window[0]);
         let (pads, margins) = (style.padding_size(), style.margins(window[0]));
         let least = style.apply_ratio(style.least(window));
         let most = style.apply_ratio(style.most(window));
@@ -99,13 +101,26 @@ impl<'a> Flow<'a> {
         self.note_rearranged(node as usize);
     }
 
-    pub(crate) fn relayout(&mut self, node: usize) {
+    // One may ask for it itself, while it is not done.
+    pub(crate) fn lay_out_again(&mut self) {
+        while let Some(node) = self.found.to_check.pop() {
+            let others = self.found.to_check.len();
+            self.relayout(node as usize);
+            for at in (others..self.found.to_check.len()).rev() {
+                if self.found.to_check[at] == node {
+                    self.found.to_check.remove(at);
+                }
+            }
+        }
+    }
+
+    fn relayout(&mut self, node: usize) {
         let it = &self.nodes[node];
         if it.fresh {
             return;
         }
         let place = it.place;
-        if it.has_rules {
+        if it.has_rules() {
             let room = self.placed_in(node);
             return self.place_arranged(node, place, room);
         }
@@ -114,7 +129,7 @@ impl<'a> Flow<'a> {
     }
 
     pub(crate) fn is_same_size(&mut self, node: usize) -> bool {
-        if self.nodes[node].has_rules {
+        if self.nodes[node].has_rules() {
             return self.is_arranged_the_same(node);
         }
         let it = &mut self.nodes[node];

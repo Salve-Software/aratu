@@ -1,17 +1,22 @@
 //! The styles of a tree. What most boxes say is in a column, and the rest is apart, for those that
-//! say any of it.
+//! say any of it. A padding or a gap that is a fraction is in points in the column, for what it was
+//! last of.
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
 
 use crate::grid::{Grid, PixelStyle};
+use crate::said_spaces::Said;
 use crate::style::{Align, Axis, Justify, Lengths, Scrolls, Side, Style};
 use crate::tree::NONE;
 
 const SIZES: usize = 2;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Common {
     pub(crate) size: [f32; SIZES],
-    pub(crate) padding: [f32; 4],
-    pub(crate) gaps: [f32; 2],
+    pub(crate) padding: Cell<[f32; 4]>,
+    pub(crate) gaps: Cell<[f32; 2]>,
     pub(crate) grow: f32,
     pub(crate) shrink: f32,
     rare: u32,
@@ -38,7 +43,7 @@ impl Margins {
 
     fn of(style: &Style) -> Self {
         let first = Side::MarginLeft as usize;
-        if style.lengths.given >> first == 0 {
+        if style.lengths.given & 0b1111 << first == 0 {
             return Self::default();
         }
         let margins = style.lengths.values[first..].iter().enumerate();
@@ -74,8 +79,8 @@ impl Common {
         let [width, height, ..] = style.lengths.values;
         Self {
             size: [width, height],
-            padding: style.padding,
-            gaps: style.gaps,
+            padding: Cell::new(style.spaces.padding),
+            gaps: Cell::new(style.spaces.gaps),
             grow: style.grow,
             shrink: style.shrink,
             rare,
@@ -110,15 +115,29 @@ impl Common {
 }
 
 impl Rare {
+    const ANY_PADDING: u16 = 1 << (Style::LENGTHS - SIZES);
+    const ANY_GAP: u16 = Self::ANY_PADDING << 1;
+
     fn of(style: &Style) -> Self {
         let [_, _, lengths @ ..] = style.lengths.values;
+        let spaces = style.space_fractions;
+        let padding = u16::from(spaces.has_padding()) * Self::ANY_PADDING;
+        let gaps = u16::from(spaces.has_gaps()) * Self::ANY_GAP;
         Self {
             lengths,
-            fractions: style.lengths.fractions >> SIZES,
+            fractions: style.lengths.fractions >> SIZES | padding | gaps,
             given: style.lengths.given,
             ratio: style.ratio,
             max_content: style.max_content,
         }
+    }
+
+    pub(crate) fn has_padding_fractions(&self) -> bool {
+        self.fractions & Self::ANY_PADDING != 0
+    }
+
+    pub(crate) fn has_gap_fractions(&self) -> bool {
+        self.fractions & Self::ANY_GAP != 0
     }
 }
 
@@ -127,8 +146,10 @@ pub(crate) struct Styles {
     common: Vec<Common>,
     rare: Vec<Rare>,
     vacant: Vec<u32>,
+    pub(crate) said_spaces: BTreeMap<usize, Said>,
     pub(crate) grid: Grid,
-    pub(crate) has_ratios: bool,
+    pub(crate) may_mind_height: bool,
+    pub(crate) has_parts_to_note: bool,
 }
 
 impl Styles {
@@ -137,8 +158,12 @@ impl Styles {
             return self.set(node, style);
         }
         self.reach(node);
-        let rare = self.keep_rare(NONE, style);
-        self.common.push(Common::of(style, rare));
+        if style.has_rare() {
+            let rare = self.keep(NONE, Rare::of(style));
+            self.common.push(Common::of(style, rare));
+            return self.keep_said_spaces(node, style);
+        }
+        self.common.push(Common::of(style, NONE));
     }
 
     pub(crate) fn reserve(&mut self, nodes: usize) {
@@ -164,20 +189,18 @@ impl Styles {
     }
 
     pub(crate) fn set(&mut self, node: usize, style: &Style) {
-        let rare = self.keep_rare(self.common[node].rare, style);
-        self.common[node] = Common::of(style, rare);
-    }
-
-    fn keep_rare(&mut self, before: u32, style: &Style) -> u32 {
-        if style.has_rare_lengths() || style.ratio != 0.0 || style.max_content {
-            return self.keep(before, Rare::of(style));
+        let before = self.common[node].rare;
+        if style.has_rare() {
+            let rare = self.keep(before, Rare::of(style));
+            self.common[node] = Common::of(style, rare);
+            return self.keep_said_spaces(node, style);
         }
         self.vacate(before);
-        NONE
+        self.common[node] = Common::of(style, NONE);
     }
 
     fn keep(&mut self, before: u32, rare: Rare) -> u32 {
-        self.has_ratios |= rare.ratio > 0.0;
+        self.may_mind_height |= rare.ratio > 0.0;
         let place = if before == NONE {
             self.vacant.pop()
         } else {
@@ -203,6 +226,7 @@ impl Styles {
     }
 
     pub(crate) fn truncate(&mut self, len: usize) {
+        self.said_spaces.split_off(&len);
         self.common.truncate(len);
         self.common.shrink_to_fit();
         self.vacant.sort_unstable();
@@ -259,15 +283,16 @@ impl Styles {
         lengths.fractions = common.size_fractions.into();
         if let Some(rare) = rare {
             lengths.values[SIZES..].copy_from_slice(&rare.lengths);
-            lengths.fractions |= rare.fractions << SIZES;
+            lengths.fractions |= (rare.fractions & (Rare::ANY_PADDING - 1)) << SIZES;
             lengths.given = rare.given;
         }
+        let (spaces, space_fractions) = self.spaces_as_said(node);
         Style {
             lengths,
             ratio: rare.map_or(0.0, |rare| rare.ratio),
             max_content: rare.is_some_and(|rare| rare.max_content),
-            padding: common.padding,
-            gaps: common.gaps,
+            spaces,
+            space_fractions,
             grow: common.grow,
             shrink: common.shrink,
             direction: common.direction,
@@ -286,6 +311,7 @@ impl Styles {
         self.common.capacity() * size_of::<Common>()
             + self.rare.capacity() * size_of::<Rare>()
             + self.vacant.capacity() * size_of::<u32>()
+            + self.said_spaces.len() * size_of::<(usize, Said)>()
     }
 }
 

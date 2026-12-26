@@ -49,9 +49,9 @@ pub(super) enum Kind {
 pub(super) struct Look {
     pub(super) size: [Option<f32>; 2],
     pub(super) grow: f32,
-    pub(super) padding: f32,
+    pub(super) padding: Length,
     pub(super) margin: Length,
-    pub(super) gap: f32,
+    pub(super) gap: Length,
     pub(super) is_reversed: bool,
     pub(super) is_hidden: bool,
     pub(super) align: Align,
@@ -109,7 +109,7 @@ impl fmt::Debug for Look {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [width, height] = self.size;
         write!(to, "{width:?} x {height:?} grow {}", self.grow)?;
-        write!(to, " pad {} gap {}", self.padding, self.gap)?;
+        write!(to, " pad {:?} gap {:?}", self.padding, self.gap)?;
         write!(to, " apart {:?}", self.margin)?;
         write!(to, " {:?} at {:?}", self.align, self.place)?;
         write!(to, " fill {:?} line {:?}", self.background, self.border)?;
@@ -232,8 +232,13 @@ impl Look {
         if let Some([left, top]) = self.place {
             element = element.absolute().left(left).top(top);
         }
-        for side in Side::MARGINS {
-            element = element.length(side, self.margin);
+        let paddings = Side::PADDINGS.map(|side| (side, self.padding));
+        let margins = Side::MARGINS.map(|side| (side, self.margin));
+        for (side, length) in paddings.into_iter().chain(margins) {
+            element = element.length(side, length);
+        }
+        for side in Side::GAPS {
+            element = element.length(side, self.gap);
         }
         if self.is_reversed {
             element = element.reverse();
@@ -241,8 +246,7 @@ impl Look {
         if self.is_hidden && element.show.is_none() {
             element = element.hidden(true);
         }
-        let element = element.grow(self.grow).padding(self.padding);
-        element.gap(self.gap).align(self.align)
+        element.grow(self.grow).align(self.align)
     }
 }
 

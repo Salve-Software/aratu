@@ -109,7 +109,9 @@ impl Space {
     ) -> [f32; 2] {
         let room = self.room_for(children, child, main, line);
         let edges = edges_of(children.style(child));
-        let Size { width, height } = if !self.rules.is_at_once {
+        let is_to_be_padded =
+            self.whole[0].is_nan() && children.style(child).has_padding_fractions();
+        let Size { width, height } = if !self.rules.is_at_once || is_to_be_padded {
             children.content_size(child, room)
         } else if children.has_content(child) {
             let [width, height] = inside(room, edges);
@@ -144,8 +146,16 @@ impl Space {
             })
     }
 
+    fn resolve_fractions(&self, children: &mut Children<'_>, width: f32) {
+        children.resolve_gaps(self.whole);
+        for child in children.all() {
+            children.resolve_padding(child, width);
+        }
+    }
+
     // Notes the size of each child, and returns the size of all.
     fn solve(&self, children: &mut Children<'_>) -> [f32; 2] {
+        self.resolve_fractions(children, self.whole[0]);
         let (main, cross) = (self.main(), self.cross());
         let line = match self.inner[cross] {
             Extent::Exact(size) => Extent::Exact(size),
@@ -200,8 +210,8 @@ impl Arrange for Line {
         true
     }
 
-    fn is_same_if_given(&self, _: Axis, _: StyleRef<'_>, inside: Inside) -> bool {
-        !inside.has_fractions
+    fn is_same_if_given(&self, _: Axis, own: StyleRef<'_>, inside: Inside) -> bool {
+        !(inside.has_fractions || own.has_gap_fractions())
     }
 
     fn is_as_wide_at_any_height(&self, _: StyleRef<'_>) -> bool {
@@ -215,6 +225,7 @@ impl Arrange for Line {
         let (main, cross) = (space.main(), space.cross());
         let [left, top, ..] = own.padding();
         let line = (size[cross] - space.edges[cross]).max(0.0);
+        space.resolve_fractions(children, (size[0] - space.edges[0]).max(0.0));
         let mut along = [left, top][main];
         for child in Space::in_line(children) {
             let style = children.style(child);

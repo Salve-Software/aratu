@@ -41,8 +41,8 @@ pub enum Length {
     Fraction(f32),
 }
 
-/// The lengths of a style. In each pair, the horizontal one comes first. A margin that is `Auto`
-/// takes what is left of the room, and a fraction is of the width of the parent.
+/// The lengths of a style. A margin that is `Auto` takes what is left of the room. A fraction of a
+/// margin or a padding is of the width of the parent, and one of a gap of the element itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Side {
@@ -61,6 +61,12 @@ pub enum Side {
     MarginTop,
     MarginRight,
     MarginBottom,
+    PaddingLeft,
+    PaddingTop,
+    PaddingRight,
+    PaddingBottom,
+    ColumnGap,
+    RowGap,
 }
 
 impl Side {
@@ -70,6 +76,13 @@ impl Side {
         Self::MarginRight,
         Self::MarginBottom,
     ];
+    pub const PADDINGS: [Self; 4] = [
+        Self::PaddingLeft,
+        Self::PaddingTop,
+        Self::PaddingRight,
+        Self::PaddingBottom,
+    ];
+    pub const GAPS: [Self; 2] = [Self::ColumnGap, Self::RowGap];
 }
 
 /// Which ways a box scrolls what is in it. One that goes both ways has as much room inside as its
@@ -165,17 +178,61 @@ impl PartialEq for Lengths {
     }
 }
 
+/// The paddings and the gaps of a style, by `Side`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spaces {
+    pub(crate) padding: [f32; 4],
+    pub(crate) gaps: [f32; 2],
+}
+
+impl Spaces {
+    pub(crate) fn at(&mut self, at: usize) -> &mut f32 {
+        match at.checked_sub(4) {
+            Some(axis) => &mut self.gaps[axis],
+            None => &mut self.padding[at],
+        }
+    }
+}
+
+/// Which paddings and gaps of a style are fractions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpaceFractions(u8);
+
+impl SpaceFractions {
+    const NONE: Self = Self(0);
+    const PADDINGS: u8 = 0b1111;
+
+    pub(crate) fn has_any(self) -> bool {
+        self != Self::NONE
+    }
+
+    pub(crate) fn has(self, at: usize) -> bool {
+        self.0 & 1 << at != 0
+    }
+
+    pub(crate) fn has_padding(self) -> bool {
+        self.0 & Self::PADDINGS != 0
+    }
+
+    pub(crate) fn has_gaps(self) -> bool {
+        self.0 & !Self::PADDINGS != 0
+    }
+
+    fn set(&mut self, at: usize, is_fraction: bool) {
+        self.0 = self.0 & !(1 << at) | u8::from(is_fraction) << at;
+    }
+}
+
 pub(crate) fn or_if_nan(size: f32, or: f32) -> f32 {
     if size.is_nan() { or } else { size }
 }
 
-/// The layout style of a node. The padding is left, top, right and bottom, the gaps between columns and
-/// rows, a ratio of zero is none, and `max_content` lets an absolute node be wider than its parent.
+/// The layout style of a node. A ratio of zero is none, and `max_content` lets an absolute node be
+/// wider than its parent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub lengths: Lengths,
-    pub padding: [f32; 4],
-    pub gaps: [f32; 2],
+    pub spaces: Spaces,
     pub grow: f32,
     pub shrink: f32,
     pub ratio: f32,
@@ -189,6 +246,7 @@ pub struct Style {
     pub absolute: bool,
     pub max_content: bool,
     pub hidden: bool,
+    pub space_fractions: SpaceFractions,
 }
 
 impl Default for Style {
@@ -202,8 +260,10 @@ impl Style {
 
     pub(crate) const DEFAULT: Self = Self {
         lengths: Lengths::UNSET,
-        padding: [0.0; 4],
-        gaps: [0.0; 2],
+        spaces: Spaces {
+            padding: [0.0; 4],
+            gaps: [0.0; 2],
+        },
         grow: 0.0,
         shrink: 0.0,
         ratio: 0.0,
@@ -217,6 +277,7 @@ impl Style {
         absolute: false,
         max_content: false,
         hidden: false,
+        space_fractions: SpaceFractions::NONE,
     };
 
     pub fn new(direction: Axis) -> Self {
@@ -228,8 +289,14 @@ impl Style {
 
     pub fn length(&self, side: Side) -> Length {
         let at = side as usize;
-        let value = self.lengths.values[at];
-        match self.lengths.fractions & 1 << at != 0 {
+        let (value, is_fraction) = match at.checked_sub(Self::LENGTHS) {
+            None => {
+                let is_fraction = self.lengths.fractions & 1 << at != 0;
+                (self.lengths.values[at], is_fraction)
+            }
+            Some(at) => (*{ self.spaces }.at(at), self.space_fractions.has(at)),
+        };
+        match is_fraction {
             true => Length::Fraction(value),
             false if value.is_nan() => Length::Auto,
             false => Length::Points(value),
@@ -243,6 +310,12 @@ impl Style {
             Length::Points(points) => (points, false),
             Length::Fraction(part) => (part, true),
         };
+        if let Some(at) = at.checked_sub(Self::LENGTHS) {
+            *self.spaces.at(at) = or_if_nan(value, 0.0);
+            self.space_fractions.set(at, is_fraction);
+            self.lengths.given |= u16::from(is_fraction) << Self::LENGTHS;
+            return;
+        }
         let Lengths {
             values,
             fractions,
@@ -255,6 +328,26 @@ impl Style {
         *given = *given & !(1 << at) | u16::from(is_given) << at;
     }
 
+    /// Sets the padding in points, from the left clockwise.
+    pub fn set_padding(&mut self, padding: [f32; 4]) {
+        self.spaces.padding = padding;
+        self.space_fractions.0 &= !SpaceFractions::PADDINGS;
+    }
+
+    /// Sets in points what is between columns, and between rows.
+    pub fn set_gaps(&mut self, gaps: [f32; 2]) {
+        self.spaces.gaps = gaps;
+        self.space_fractions.0 &= SpaceFractions::PADDINGS;
+    }
+
+    /// Returns what is between columns, and between rows. A fraction counts for nothing.
+    pub fn gaps(&self) -> [f32; 2] {
+        Side::GAPS.map(|side| match self.length(side) {
+            Length::Points(points) => points,
+            Length::Auto | Length::Fraction(_) => 0.0,
+        })
+    }
+
     /// Whether it may be over its neighbors: absolute, moved by an inset, or pulled by a margin that
     /// is less than zero.
     pub fn may_cover(&self) -> bool {
@@ -264,6 +357,10 @@ impl Style {
         let insets = 0b1111 << Side::Left as usize;
         let margins = &self.lengths.values[Side::MarginLeft as usize..];
         self.lengths.given & insets != 0 || margins.iter().any(|margin| *margin < 0.0)
+    }
+
+    pub(crate) fn has_rare(&self) -> bool {
+        self.has_rare_lengths() || self.ratio != 0.0 || self.max_content
     }
 
     // Whether it says more of its lengths than its size.
@@ -306,5 +403,24 @@ mod tests {
         assert_eq!(style.length(Side::MarginLeft), Length::Points(0.0));
         style.set(Side::MarginLeft, Length::Auto);
         assert_eq!(style.length(Side::MarginLeft), Length::Auto);
+    }
+
+    #[test]
+    fn a_padding_in_points_takes_the_place_of_fractions() {
+        let mut style = Style::default();
+        let sides = [Side::PaddingLeft, Side::PaddingBottom, Side::RowGap];
+        let lengths = |style: &Style| sides.map(|side| style.length(side));
+        for side in sides {
+            style.set(side, Length::Fraction(0.5));
+        }
+        style.set(Side::PaddingTop, Length::Points(7.0));
+        assert_eq!(lengths(&style), [Length::Fraction(0.5); 3]);
+        assert_eq!(style.gaps(), [0.0; 2]);
+        assert!(style.has_rare_lengths());
+        style.set_padding([1.0, 2.0, 3.0, 4.0]);
+        let [left, bottom] = [1.0, 4.0].map(Length::Points);
+        assert_eq!(lengths(&style), [left, bottom, Length::Fraction(0.5)]);
+        style.set(Side::RowGap, Length::Auto);
+        assert_eq!(style.length(Side::RowGap), Length::Points(0.0));
     }
 }

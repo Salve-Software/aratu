@@ -5,7 +5,7 @@ use taffy::prelude::{
     JustifyContent, LengthPercentage, LengthPercentageAuto, Position, Rect, Size, TaffyAuto,
     TaffyTree, length, percent,
 };
-use taffy::style::Overflow;
+use taffy::style::{CompactLength, Overflow};
 
 use super::plans::Plan;
 use super::{LINE, longest_word, places, wrap_words};
@@ -36,7 +36,12 @@ fn taffy_style(style: &Style) -> taffy::Style {
         Align::End => AlignItems::FLEX_END,
         Align::Baseline => AlignItems::BASELINE,
     };
-    let [left, top, right, bottom] = style.padding.map(LengthPercentage::length);
+    let space = |side| match style.length(side) {
+        Length::Fraction(part) => LengthPercentage::percent(part),
+        Length::Points(points) => LengthPercentage::length(points),
+        Length::Auto => LengthPercentage::length(0.0),
+    };
+    let [left, top, right, bottom] = Side::PADDINGS.map(space);
     let overflow = |axis: Axis| {
         if style.scrolls.goes_along(axis) {
             Overflow::Scroll
@@ -96,8 +101,8 @@ fn taffy_style(style: &Style) -> taffy::Style {
             bottom,
         },
         gap: Size {
-            width: LengthPercentage::length(style.gaps[0]),
-            height: LengthPercentage::length(style.gaps[1]),
+            width: space(Side::ColumnGap),
+            height: space(Side::RowGap),
         },
         flex_basis: taffy_length(style.length(Side::Basis)),
         flex_grow: style.grow,
@@ -173,7 +178,13 @@ fn taffy_rects(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
             },
         );
         if words.is_some() {
-            let top = style.padding.top.into_raw().value();
+            let top = style.padding.top.into_raw();
+            let whole = if top.tag() == CompactLength::PERCENT_TAG {
+                input.parent_size.width.unwrap_or(0.0)
+            } else {
+                1.0
+            };
+            let top = top.value() * whole;
             output.baselines = taffy::Baselines::from_first(Some(top + LINE * 0.75));
         }
         output
@@ -188,8 +199,8 @@ fn taffy_rects(plan: &Plan, window: [f32; 2]) -> Vec<[f32; 4]> {
         .collect()
 }
 
-fn padding_size(style: &Style) -> [f32; 2] {
-    let [left, top, right, bottom] = style.padding;
+fn padding_size(style: &Style, width: f32) -> [f32; 2] {
+    let [left, top, right, bottom] = sides(style, Side::PADDINGS, width);
     [left + right, top + bottom]
 }
 
@@ -204,8 +215,8 @@ fn is_in_flow(style: &Style) -> bool {
     !style.absolute && !style.hidden
 }
 
-fn margins(style: &Style, width: f32) -> [f32; 4] {
-    Side::MARGINS.map(|side| match style.length(side) {
+fn sides(style: &Style, sides: [Side; 4], width: f32) -> [f32; 4] {
+    sides.map(|side| match style.length(side) {
         Length::Auto => 0.0,
         Length::Points(points) => points,
         Length::Fraction(part) => part * width,
@@ -233,7 +244,10 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
         [Side::Height, Side::MinHeight, Side::MaxHeight]
     };
     let has_vague_limit = is_part(Side::MinHeight) || is_part(Side::MaxHeight);
-    let mut across = widths.into_iter().chain(Side::MARGINS);
+    let mut across = widths
+        .into_iter()
+        .chain(Side::MARGINS)
+        .chain(Side::PADDINGS);
     let has_vague_width = !above.known && across.any(is_part);
     let is_over = match (style.length(Side::Height), style.length(Side::MaxHeight)) {
         (Length::Points(height), Length::Points(most)) => height > most,
@@ -251,13 +265,18 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
         Length::Points(_) => true,
         Length::Fraction(_) => above.known,
     };
-    let [left, top, right, bottom] = margins(style, 1.0);
+    let [left, top, right, bottom] = sides(style, Side::MARGINS, 1.0);
     let margin = if row { left + right } else { top + bottom };
     let is_pulled = style.grow > 0.0 && margin < 0.0;
     let is_capped_outside = margin != 0.0 && is_set(along[2]);
-    let is_padded_wrap = style.wraps && !known && padding_size(style)[0] > 0.0;
-    let is_padded_scroll = above.bends && style.scrolls.is_any() && padding_size(style) != [0.0; 2];
+    let is_padded_wrap = style.wraps && !known && padding_size(style, 1.0)[0] > 0.0;
+    let is_padded_scroll =
+        above.bends && style.scrolls.is_any() && padding_size(style, 1.0) != [0.0; 2];
     let is_vague_scroll = is_padded_scroll || style.scrolls == Scrolls::Horizontally && !known;
+    let has_height = matches!(style.length(Side::Height), Length::Points(_));
+    let is_padded_in_parts = Side::PADDINGS.into_iter().any(is_part);
+    let has_missed_padding = is_padded_in_parts && (row || is_set(Side::MaxHeight));
+    let has_vague_gap = !known && is_part(Side::ColumnGap) || !has_height && is_part(Side::RowGap);
     let below = ParentContext {
         style,
         known,
@@ -266,15 +285,16 @@ fn is_reliable_in_taffy(plan: &Plan, above: ParentContext) -> bool {
     !(has_vague_limit || has_vague_width || is_uncapped || is_clamped_early || is_padded_wrap)
         && !(is_rigid && style.shrink == 0.0)
         && !(is_vague_scroll || is_pulled || is_capped_outside)
+        && !(has_vague_gap || has_missed_padding)
         && plan
             .children
             .iter()
             .all(|child| is_reliable_in_taffy(child, below))
 }
 
-fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) -> bool {
+fn breaks_own_rules(plan: &Plan, around: f32, places: &mut impl Iterator<Item = [f32; 4]>) -> bool {
     let style = &plan.style;
-    let [across, down] = padding_size(style);
+    let [across, down] = padding_size(style, around);
     let [_, _, width, height] = places.next().expect("a place for each");
     let is_cut = width < across + longest_word(&plan.words) - 0.01 || height < down - 0.01;
     let mut is_odd = is_cut && !style.hidden;
@@ -286,8 +306,8 @@ fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) ->
         } else {
             width - across
         };
-        let [left, top, right, bottom] = margins(&child.style, inside);
-        let pads = padding_size(&child.style);
+        let [left, top, right, bottom] = sides(&child.style, Side::MARGINS, inside);
+        let pads = padding_size(&child.style, inside);
         let main = style.direction as usize;
         let outer = [left + wide + right, top + tall + bottom];
         let is_swallowed = is_in_flow(&child.style) && outer[main] < pads[main] - 0.01;
@@ -301,13 +321,17 @@ fn breaks_own_rules(plan: &Plan, places: &mut impl Iterator<Item = [f32; 4]>) ->
         let is_as_tall_as_needed = style.absolute && !has_height(style);
         let is_too_short = is_as_tall_as_needed && y + tall + bottom > height + 0.01;
         is_odd |= is_swallowed | sticks_out | (is_too_short && is_in_flow(&child.style));
-        is_odd |= child_breaks_own_rules(child, &mut own);
+        is_odd |= child_breaks_own_rules(child, inside, &mut own);
     }
     is_odd
 }
 
-fn child_breaks_own_rules(plan: &Plan, places: &mut dyn Iterator<Item = [f32; 4]>) -> bool {
-    breaks_own_rules(plan, &mut { places })
+fn child_breaks_own_rules(
+    plan: &Plan,
+    around: f32,
+    places: &mut dyn Iterator<Item = [f32; 4]>,
+) -> bool {
+    breaks_own_rules(plan, around, &mut { places })
 }
 
 pub(super) fn are_near(some: &[[f32; 4]], others: &[[f32; 4]]) -> bool {
@@ -340,5 +364,5 @@ pub(super) fn differ(plan: &Plan, window: [f32; 2]) -> bool {
         return false;
     }
     let [ours, theirs] = both_places(&plan, window);
-    !are_near(&ours, &theirs) && !breaks_own_rules(&plan, &mut theirs.into_iter())
+    !are_near(&ours, &theirs) && !breaks_own_rules(&plan, window[0], &mut theirs.into_iter())
 }

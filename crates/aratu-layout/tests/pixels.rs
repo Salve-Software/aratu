@@ -64,14 +64,14 @@ fn in_first_line(tree: &Tree, count: usize) -> usize {
 
 #[test]
 fn boxes_of_one_size_are_the_same_wherever_they_are() {
-    let grid = Style {
+    let mut grid = Style {
         wraps: true,
-        gaps: [11.0; 2],
-        padding: [7.0; 4],
         justify: Justify::Center,
         align: Align::Start,
         ..row()
     };
+    grid.set_gaps([11.0; 2]);
+    grid.set_padding([7.0; 4]);
     let mut tree = screen(grid, [sized(row(), [66.0, 66.0]); 23]);
     tree.compute(0, WINDOW, SCALE, &mut Texts);
     for node in 1..=23 {
@@ -120,12 +120,12 @@ fn a_text_gets_all_the_width_it_asks_for() {
 fn as_many_boxes_fit_in_a_line_as_an_app_works_out() {
     for count in 2..9 {
         for (gap, padding) in [(8.0, 16.0), (12.0, 17.0), (11.0, 13.0), (0.0, 0.5)] {
-            let page = Style {
+            let mut page = Style {
                 wraps: true,
-                gaps: [gap; 2],
-                padding: [padding; 4],
                 ..row()
             };
+            page.set_gaps([gap; 2]);
+            page.set_padding([padding; 4]);
             let gaps = gap * (count - 1) as f32;
             let width = (WINDOW[0] - 2.0 * padding - gaps) / count as f32;
             let mut tree = screen(page, vec![sized(row(), [width, 40.0]); 2 * count]);

@@ -123,8 +123,16 @@ impl Flow<'_> {
 
     pub(super) fn is_any_wide_by_height(&self, from: usize) -> bool {
         let looks = |item: &Item| self.nodes[item.node as usize].looks;
-        let may_any_look = self.styles.has_ratios || !self.rules.is_empty();
-        may_any_look && self.items[from..].iter().any(looks)
+        self.may_mind_height() && self.items[from..].iter().any(looks)
+    }
+
+    fn may_mind_height(&self) -> bool {
+        self.styles.may_mind_height || !self.rules.is_empty()
+    }
+
+    pub(super) fn minds_own_height(&self, node: usize, first_item: usize) -> bool {
+        self.may_mind_height()
+            && (self.is_any_wide_by_height(first_item) || self.styles.has_gap_fractions(node))
     }
 
     fn row_item(

@@ -16,7 +16,8 @@ fn a_column_is_as_wide_inside_as_the_widest_of_its_children() {
     let mut tree = Tree::new();
     let [root, column, cells, line, half, one, other] = [0, 1, 2, 3, 4, 5, 6];
     let mut both = sized(Axis::Vertical, [100.0, 50.0]);
-    (both.scrolls, both.padding) = (Scrolls::BothWays, [10.0, 0.0, 5.0, 0.0]);
+    both.scrolls = Scrolls::BothWays;
+    both.set_padding([10.0, 0.0, 5.0, 0.0]);
     let mut part = sized(Axis::Vertical, [0.0, 30.0]);
     part.set(Side::Width, Length::Fraction(0.5));
     let cell = sized(Axis::Vertical, [80.0, 20.0]);
@@ -83,7 +84,8 @@ fn a_row_is_as_tall_inside_as_the_tallest_of_its_children() {
     let mut tree = Tree::new();
     let [root, row, cells, line, half, one, other] = [0, 1, 2, 3, 4, 5, 6];
     let mut both = sized(Axis::Horizontal, [50.0, 100.0]);
-    (both.scrolls, both.padding) = (Scrolls::BothWays, [0.0, 10.0, 0.0, 5.0]);
+    both.scrolls = Scrolls::BothWays;
+    both.set_padding([0.0, 10.0, 0.0, 5.0]);
     let mut part = sized(Axis::Vertical, [30.0, 0.0]);
     part.set(Side::Height, Length::Fraction(0.5));
     let cell = sized(Axis::Vertical, [20.0, 80.0]);

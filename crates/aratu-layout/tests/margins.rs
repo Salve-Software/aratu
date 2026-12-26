@@ -76,11 +76,9 @@ fn tree_of(screen: Style, boxes: impl IntoIterator<Item = Style>) -> Tree {
 
 #[test]
 fn margins_keep_a_box_apart_from_what_is_around_it() {
-    let screen = Style {
-        gaps: [10.0; 2],
-        padding: [5.0; 4],
-        ..row()
-    };
+    let mut screen = row();
+    screen.set_gaps([10.0; 2]);
+    screen.set_padding([5.0; 4]);
     let grows = Style { grow: 1.0, ..row() };
     let middle = apart(sized([50.0, 30.0]), [1.0, 2.0, 3.0, 4.0]);
     let [first, middle, last] = laid_out(
@@ -255,10 +253,7 @@ fn margins_count_for_boxes_on_one_baseline() {
         ..column()
     };
     let mut tree = tree_of(screen, [by_baseline, sized([10.0, 10.0])]);
-    let tall = Style {
-        padding: [0.0, 30.0, 0.0, 0.0],
-        ..row()
-    };
+    let tall = with(row(), [(Side::PaddingTop, Length::Points(30.0))]);
     for (node, style) in [(3, tall), (4, apart(row(), [0.0, 5.0, 0.0, 40.0]))] {
         let mut style = style;
         style.set(Side::Width, Length::Points(400.0));

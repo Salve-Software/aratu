@@ -122,7 +122,8 @@ impl Element {
         words.background = Some(Prop::Fixed(Rgba::TRANSPARENT));
         let is_edited = field.target.is_some();
         if is_edited {
-            words.layout.padding[2] = CARET_WIDTH;
+            let caret = Length::Points(CARET_WIDTH);
+            words.layout.set(Side::PaddingRight, caret);
         }
         let shown = match (field.multiline, most) {
             (false, _) => single_line(words),

@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use aratu_layout::{Align, Length};
+use aratu_layout::{Align, Length, Side};
 use aratu_scene::Rect;
 
 use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
@@ -28,7 +28,7 @@ pub(super) enum Step {
     Line(u32, (f32, usize)),
     Round(u32, f32),
     RoundLast(u32, f32),
-    Pad(u32, f32),
+    Pad(u32, Length),
     LayOut(u32, Look),
     Describe(u32, Kind, Look, Option<Stance>),
     Open(u32, bool),
@@ -74,7 +74,12 @@ impl Random {
             ]
             .map(|sizes| self.pick(sizes)),
             grow: self.pick(&[0.0, 0.0, 1.0]),
-            padding: self.pick(&[0.0, 3.0, 8.5]),
+            padding: self.pick(&[
+                Length::Points(0.0),
+                Length::Points(3.0),
+                Length::Points(8.5),
+                Length::Fraction(0.05),
+            ]),
             margin: self.pick(&[
                 Length::Points(0.0),
                 Length::Points(0.0),
@@ -83,7 +88,12 @@ impl Random {
                 Length::Points(-3.0),
                 Length::Auto,
             ]),
-            gap: self.pick(&[0.0, 0.0, 5.0]),
+            gap: self.pick(&[
+                Length::Points(0.0),
+                Length::Points(0.0),
+                Length::Points(5.0),
+                Length::Fraction(0.1),
+            ]),
             is_reversed: self.below(8) == 0,
             is_hidden: self.below(12) == 0,
             align: self.pick(&[Align::Stretch, Align::Start, Align::Center]),
@@ -553,7 +563,10 @@ impl Live {
             Step::RoundLast(id, radius) => {
                 self.nodes[id].set_corner_radius(Corners::BOTTOM_RIGHT, *radius);
             }
-            Step::Pad(id, by) => self.nodes[id].set_layout(|layout| layout.padding(*by)),
+            Step::Pad(id, by) => self.nodes[id].set_layout(|layout| {
+                let sides = Side::PADDINGS.into_iter();
+                sides.fold(layout, |layout, side| layout.length(side, *by))
+            }),
             Step::LayOut(id, _) => {
                 let it = plan.with_id(*id).expect("one that is there");
                 self.nodes[id].set_layout(|_| it.look.lay_out(it.bare()));

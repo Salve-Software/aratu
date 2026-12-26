@@ -3,7 +3,7 @@ use super::placing::Placing;
 use super::{AvailableWidth, Flow, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::style::{Axis, Scrolls, or_if_nan};
-use crate::tree::{NONE, Node};
+use crate::tree::{Marks, NONE, Node};
 
 impl Flow<'_> {
     pub(super) fn cached_width(
@@ -49,7 +49,11 @@ impl Flow<'_> {
     }
 
     pub(super) fn content_width(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
-        if self.nodes[node].has_rules {
+        let ways = self.nodes[node].ways;
+        if ways.are_any() {
+            if !ways.has(Marks::RULES) {
+                return self.width_with_fractions(node, room, height);
+            }
             return self.arranged_width(node, room, height);
         }
         if let Some(width) = self.cached_width(node, room, height) {
@@ -159,7 +163,7 @@ impl Flow<'_> {
         }
     }
 
-    fn widest_child(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
+    pub(super) fn widest_child(&mut self, node: usize, room: AvailableWidth, height: f32) -> f32 {
         let mut widest = 0.0_f32;
         let mut next = self.nodes[node].first;
         while next != NONE {
@@ -194,8 +198,7 @@ impl Flow<'_> {
     pub(super) fn width_inside(&mut self, node: usize, style: PixelStyle<'_>, room: f32) -> f32 {
         let goes_both_ways = style.scrolls == Scrolls::BothWays;
         if goes_both_ways && style.direction == Axis::Vertical {
-            let widest = self.widest_child(node, AvailableWidth::MaxContent, f32::NAN);
-            return room.max(widest);
+            return room.max(self.widest_inside(node));
         }
         room
     }
@@ -244,21 +247,27 @@ impl Flow<'_> {
 
     // Also places the children, if this is most likely the size that the node gets.
     pub(super) fn height_of_content(&mut self, node: usize, width: f32, is_final: bool) -> f32 {
-        if self.nodes[node].has_rules {
+        let ways = self.nodes[node].ways;
+        if ways.are_any() {
+            if !ways.has(Marks::RULES) {
+                return self.height_with_fractions(node, width, is_final);
+            }
             return self.arranged_height(node, width);
         }
         let heights = &self.nodes[node].answers.heights;
         if let Some([_, height]) = heights.iter().find(|[asked, _]| *asked == width) {
             return *height;
         }
+        let Node {
+            measured, first, ..
+        } = self.nodes[node];
         let style = self.style(node);
         let pads = style.padding_size();
         let inside = self.width_inside(node, style, (width - pads[0]).max(0.0));
-        let it = &self.nodes[node];
-        let height = if it.measured {
+        let height = if measured {
             let height = self.contents.height(node, self.styles.grid.points(inside));
             self.styles.grid.pixels_that_fit_height(height)
-        } else if it.first == NONE {
+        } else if first == NONE {
             0.0
         } else {
             let (from, lines) = (self.items.len(), self.lines.len());

@@ -7,7 +7,7 @@ use super::LiveTree;
 use super::arranged::line::Line;
 use crate::{Align, Arrange, Axis, Justify, Length, Scrolls, Side, Style};
 
-const SIDES: [Side; 15] = [
+const SIDES: [Side; 21] = [
     Side::Width,
     Side::Height,
     Side::MinWidth,
@@ -23,6 +23,12 @@ const SIDES: [Side; 15] = [
     Side::MarginTop,
     Side::MarginRight,
     Side::MarginBottom,
+    Side::PaddingLeft,
+    Side::PaddingTop,
+    Side::PaddingRight,
+    Side::PaddingBottom,
+    Side::ColumnGap,
+    Side::RowGap,
 ];
 
 #[derive(Clone, Debug, Default)]
@@ -55,9 +61,22 @@ impl Random {
     }
 }
 
-pub(super) const FEATURES: [&str; 14] = [
-    "align", "justify", "parts", "limits", "flex", "wrap", "apart", "hidden", "moved", "floats",
-    "scroll", "baseline", "margins", "reversed",
+pub(super) const FEATURES: [&str; 15] = [
+    "align",
+    "justify",
+    "parts",
+    "limits",
+    "flex",
+    "wrap",
+    "apart",
+    "hidden",
+    "moved",
+    "floats",
+    "scroll",
+    "baseline",
+    "margins",
+    "reversed",
+    "spaces in parts",
 ];
 
 pub(super) const NOT_IN_TAFFY: [&str; 4] = ["ratio", "piles", "content", "both ways"];
@@ -84,6 +103,14 @@ impl Grower {
             Length::Fraction(self.random.pick(&[0.25, 0.5, 1.0]))
         } else {
             Length::Points(self.random.between(least, most))
+        }
+    }
+
+    fn space(&mut self) -> Length {
+        if self.has("spaces in parts", 3) {
+            Length::Fraction(self.random.pick(&[0.05, 0.125, 0.25]))
+        } else {
+            Length::Points(self.random.between(0, 12))
         }
     }
 
@@ -118,11 +145,12 @@ impl Grower {
                 }
             }
         }
-        if self.random.one_in(3) {
-            style.padding = [0; 4].map(|_| self.random.between(0, 12));
-        }
-        if self.random.one_in(3) {
-            style.gaps = [0; 2].map(|_| self.random.between(0, 12));
+        for sides in [&Side::PADDINGS[..], &Side::GAPS] {
+            if self.random.one_in(3) {
+                for side in sides {
+                    style.set(*side, self.space());
+                }
+            }
         }
         let aligns = [Align::Stretch, Align::Start, Align::Center, Align::End];
         if self.has("align", 2) {
@@ -347,8 +375,8 @@ fn shrink_candidates(plan: &Plan) -> Vec<Plan> {
         resets.push(style);
     }
     let simpler: [fn(&mut Style); 14] = [
-        |style| style.padding = [0.0; 4],
-        |style| style.gaps = [0.0; 2],
+        |style| style.set_padding([0.0; 4]),
+        |style| style.set_gaps([0.0; 2]),
         |style| style.reversed = false,
         |style| style.grow = 0.0,
         |style| style.shrink = 0.0,
@@ -396,12 +424,10 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     out += &lengths.concat();
     let _ = writeln!(
         out,
-        " rules={:?} reversed={} padding={:?} gaps={:?} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
+        " rules={:?} reversed={} grow={} shrink={} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
          absolute={} max_content={} hidden={} {:?}",
         plan.rules,
         style.reversed,
-        style.padding,
-        style.gaps,
         style.grow,
         style.shrink,
         style.ratio,

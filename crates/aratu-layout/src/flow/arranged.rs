@@ -194,6 +194,7 @@ impl<'a> Flow<'a> {
             if self.styles.common(child).hidden {
                 self.collapse(child);
             } else if self.nodes[child].covers {
+                self.resolve_padding(child, size[0]);
                 self.place_node(child, [0.0; 2], size, true);
             }
             next = self.nodes[child].next;
@@ -223,7 +224,7 @@ impl<'a> Flow<'a> {
     }
 
     pub(crate) fn width_in(&mut self, node: usize, room: Room) -> f32 {
-        if self.nodes[node].has_rules {
+        if self.nodes[node].has_rules() {
             let place = self.rules.place(node);
             if self.relies_on(node, place, Claims::IS_AS_WIDE_AT_ANY_HEIGHT) {
                 let room = room.with_endless_height();
@@ -235,7 +236,7 @@ impl<'a> Flow<'a> {
 
     pub(crate) fn size_in(&mut self, node: usize, room: Room, intent: Intent) -> Size {
         let it = &self.nodes[node];
-        if it.has_rules {
+        if it.has_rules() {
             return self.arranged_size(node, room, intent);
         }
         let grid = self.styles.grid;
@@ -261,7 +262,7 @@ impl<'a> Flow<'a> {
     }
 
     pub(crate) fn baseline_in(&mut self, node: usize, room: Room, size: Size) -> Option<f32> {
-        if self.nodes[node].has_rules {
+        if self.nodes[node].has_rules() {
             let place = self.rules.place(node);
             if self.noted_size(node, place, room).is_none() {
                 self.solve(node, place, room, Intent::Measure);
@@ -295,7 +296,7 @@ impl<'a> Flow<'a> {
         let place = [at[0], at[1], end[0] - at[0], end[1] - at[1]];
         self.note_place(node, place, room);
         let [.., width, height] = place;
-        if self.nodes[node].has_rules {
+        if self.nodes[node].has_rules() {
             self.place_inside_arranged(node, Size::new(width, height), room);
         } else if self.nodes[node].first != NONE {
             self.place_node(node, at, [width, height], room.has_given_height());

@@ -3,7 +3,7 @@ use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::laid::Laid;
 use crate::style::{Align, Axis, Justify, or_if_nan};
-use crate::tree::NONE;
+use crate::tree::{Marks, NONE};
 
 struct InsetArea {
     ends: [f32; 2],
@@ -134,7 +134,11 @@ pub(super) struct Placing {
 
 impl Flow<'_> {
     pub(super) fn place_node(&mut self, node: usize, at: [f32; 2], size: [f32; 2], definite: bool) {
-        if self.nodes[node].has_rules {
+        let ways = self.nodes[node].ways;
+        if ways.are_any() {
+            if !ways.has(Marks::RULES) {
+                return self.place_with_fractions(node, at, size, definite);
+            }
             let room = self.room_of(size, definite);
             return self.place_arranged(node, [at[0], at[1], size[0], size[1]], room);
         }
@@ -173,7 +177,7 @@ impl Flow<'_> {
             self.place_absolute_children(node, style, placing.size);
         }
         let minds_height = found.minds_height
-            || self.is_any_wide_by_height(placing.first_item)
+            || self.minds_own_height(node, placing.first_item)
             || self.is_height_told_on(node);
         if minds_height {
             self.note_height_minded(node);
@@ -195,7 +199,7 @@ impl Flow<'_> {
         let mut next = self.nodes[node].first;
         while next != NONE {
             let child = &self.nodes[next as usize];
-            if child.has_rules || child.laid.minds_height() {
+            if child.has_rules() || child.laid.minds_height() {
                 return true;
             }
             next = child.next;
@@ -231,9 +235,9 @@ impl Flow<'_> {
         } = placing;
         let cross = 1 - style.direction as usize;
         let count = self.lines.len() - lines;
-        let gap = style.cross_gap();
+        let (gap, pads) = (style.cross_gap(), style.pads());
         let free = inside[cross] - placing.taken;
-        let mut across = style.pad_before(cross);
+        let mut across = pads[cross];
         let mut start = from;
         for at in lines..lines + count {
             let line = self.lines[at];
@@ -243,7 +247,7 @@ impl Flow<'_> {
                 inside[cross]
             };
             let [top, bottom] = [across, across + room].map(f32::round);
-            self.place_line(start, line, style, inside, [top, bottom - top]);
+            self.place_line(start, line, style, [inside, [top, bottom - top]], pads);
             across += room + gap;
             start = line.end;
         }
@@ -254,8 +258,8 @@ impl Flow<'_> {
         from: usize,
         line: Line,
         style: PixelStyle<'_>,
-        inside: [f32; 2],
-        [across, room]: [f32; 2],
+        [inside, [across, room]]: [[f32; 2]; 2],
+        pads: [f32; 4],
     ) {
         let main = style.direction as usize;
         let (count, gap) = (line.end - from, style.main_gap());
@@ -273,7 +277,6 @@ impl Flow<'_> {
                 0.0,
             )
         };
-        let pads = style.pads();
         let whole = pads[main] + inside[main] + pads[main + 2];
         let mut along = lead
             + if style.reversed {
@@ -350,6 +353,7 @@ impl Flow<'_> {
         style: PixelStyle<'_>,
         whole: [f32; 2],
     ) {
+        self.resolve_padding(child, whole[0]);
         let pads = asks.padding_size();
         let (before, after) = (asks.insets_before(whole), asks.insets_after(whole));
         let least = asks.apply_ratio(asks.least(whole));
@@ -418,7 +422,7 @@ impl Flow<'_> {
         if stays_as_large {
             self.note_rearranged(node);
         }
-        if self.nodes[node].has_rules {
+        if self.nodes[node].has_rules() {
             self.arranged.forget(self.rules.place(node));
         }
         self.nodes[node].forget_places();

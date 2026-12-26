@@ -49,6 +49,17 @@ fn a_part_of_a_height_is_painted_once_that_is_given() {
     assert_eq!(screen.painted(), [[0.0, 100.0, 10.0, 50.0]]);
 }
 
+#[test]
+fn a_padding_that_follows_the_width_around_moves_what_is_in_it() {
+    let padded = column().size(80.0, 80.0);
+    let padded = padded.length(Side::PaddingLeft, Length::Fraction(0.1));
+    let mut screen = Screen::new(padded.child(row().size(10.0, 10.0).background(RED)));
+    for (width, left) in [(100.0, 10.0), (150.0, 15.0), (120.0, 12.0)] {
+        screen.around(|around| around.width(width));
+        assert_eq!(screen.painted(), [[left, 0.0, 10.0, 10.0]]);
+    }
+}
+
 // Puts what is in it at the bottom of a height that it is given, and at the top of its own.
 struct Sinks;
 

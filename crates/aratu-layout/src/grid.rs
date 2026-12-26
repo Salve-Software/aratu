@@ -206,14 +206,15 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn pads(self) -> [f32; 4] {
-        if self.common.padding.map(f32::to_bits) == [0; 4] {
+        let padding = || self.common.padding.get();
+        if padding().map(f32::to_bits) == [0; 4] {
             return [0.0; 4];
         }
-        self.common.padding.map(|side| self.grid().pixels(side))
+        padding().map(|side| self.grid().pixels(side))
     }
 
     pub(crate) fn pad_before(self, axis: usize) -> f32 {
-        self.grid().pixels(self.common.padding[axis])
+        self.grid().pixels(self.common.padding.get()[axis])
     }
 
     pub(crate) fn padding_size(self) -> [f32; 2] {
@@ -227,13 +228,13 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn main_gap(self) -> f32 {
-        self.grid()
-            .pixels(self.common.gaps[self.common.direction as usize])
+        let gaps = self.common.gaps.get();
+        self.grid().pixels(gaps[self.common.direction as usize])
     }
 
     pub(crate) fn cross_gap(self) -> f32 {
-        self.grid()
-            .pixels(self.common.gaps[1 - self.common.direction as usize])
+        let gaps = self.common.gaps.get();
+        self.grid().pixels(gaps[1 - self.common.direction as usize])
     }
 
     pub(crate) fn width_by_ratio(self, height: f32) -> f32 {
@@ -256,6 +257,9 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn relative_offset(self, whole: [f32; 2]) -> [f32; 2] {
+        if self.rare().is_none() {
+            return [0.0; 2];
+        }
         let (before, after) = (self.insets_before(whole), self.insets_after(whole));
         [0, 1].map(|axis| or_if_nan(before[axis], or_if_nan(-after[axis], 0.0)))
     }
@@ -282,6 +286,7 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn main_gap_rounded_by(self) -> f32 {
-        self.is_rounded_by(self.common.gaps[self.common.direction as usize], false, 0.0)
+        let gaps = self.common.gaps.get();
+        self.is_rounded_by(gaps[self.common.direction as usize], false, 0.0)
     }
 }

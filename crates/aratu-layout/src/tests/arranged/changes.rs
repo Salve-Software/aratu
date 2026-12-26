@@ -279,7 +279,7 @@ fn a_child_grows_into_what_its_margins_take_from_a_box_that_has_only_its_padding
             child.style.set(side, Length::Points(margin));
         }
         let mut inner = plan(Axis::Vertical, vec![child]);
-        inner.style.padding = [0.0, 15.5, 0.0, 5.5];
+        inner.style.set_padding([0.0, 15.5, 0.0, 5.5]);
         let screen = plan(Axis::Vertical, vec![inner]).by(rules);
         let screen = screen.with(Side::Width, Length::Points(300.0));
         let mut story = Story::new(screen.with(Side::Height, Length::Points(400.0)));

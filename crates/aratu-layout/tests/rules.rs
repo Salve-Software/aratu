@@ -99,6 +99,16 @@ fn with(mut style: Style, side: Side, length: Length) -> Style {
     style
 }
 
+fn spaced(mut style: Style, gaps: [f32; 2]) -> Style {
+    style.set_gaps(gaps);
+    style
+}
+
+fn padded(mut style: Style, padding: [f32; 4]) -> Style {
+    style.set_padding(padding);
+    style
+}
+
 fn sized(style: Style, [width, height]: [f32; 2]) -> Style {
     let style = with(style, Side::Width, Length::Points(width));
     with(style, Side::Height, Length::Points(height))
@@ -106,10 +116,7 @@ fn sized(style: Style, [width, height]: [f32; 2]) -> Style {
 
 #[test]
 fn children_that_grow_share_the_room_that_is_left() {
-    let mut screen = Screen::new(Style {
-        gaps: [10.0; 2],
-        ..row()
-    });
+    let mut screen = Screen::new(spaced(row(), [10.0; 2]));
     let fixed = screen.add(0, sized(row(), [50.0, 30.0]));
     let one = screen.add(0, Style { grow: 1.0, ..row() });
     let three = screen.add(0, Style { grow: 3.0, ..row() });
@@ -212,10 +219,7 @@ fn a_box_out_of_the_flow_goes_by_its_insets() {
 
 #[test]
 fn a_hidden_box_leaves_no_room_and_has_no_size() {
-    let mut screen = Screen::new(Style {
-        gaps: [10.0; 2],
-        ..column()
-    });
+    let mut screen = Screen::new(spaced(column(), [10.0; 2]));
     let hidden = screen.add(0, sized(column(), [50.0, 50.0]));
     let inside = screen.text(hidden, column(), 3);
     let after = screen.text(0, column(), 3);
@@ -273,11 +277,7 @@ fn a_part_of_a_parent_as_wide_as_its_content_is_of_the_width_it_ends_with() {
 fn a_stretched_box_is_not_less_than_its_padding() {
     let mut screen = Screen::new(column());
     let narrow = screen.add(0, sized(column(), [10.0, 50.0]));
-    let padded = Style {
-        padding: [20.0, 0.0, 15.0, 0.0],
-        ..column()
-    };
-    let padded = screen.add(narrow, padded);
+    let padded = screen.add(narrow, padded(column(), [20.0, 0.0, 15.0, 0.0]));
     screen.lay_out();
     assert_eq!(screen.tree.rect(padded), [0.0, 0.0, 35.0, 0.0]);
 }
@@ -288,15 +288,7 @@ fn texts_that_share_a_row_may_sit_on_one_baseline() {
         align: Align::Baseline,
         ..row()
     });
-    let padding = [0.0, 12.0, 0.0, 0.0];
-    let low = screen.text(
-        0,
-        Style {
-            padding,
-            ..column()
-        },
-        2,
-    );
+    let low = screen.text(0, padded(column(), [0.0, 12.0, 0.0, 0.0]), 2);
     let high = screen.text(0, column(), 2);
     screen.lay_out();
     assert_eq!(screen.tree.rect(low), [0.0, 0.0, 20.0, 32.0]);
@@ -346,13 +338,7 @@ fn list(cards: usize) -> (Screen, Vec<usize>) {
     });
     let texts = (0..cards)
         .map(|_| {
-            let card = screen.add(
-                0,
-                Style {
-                    gaps: [4.0; 2],
-                    ..column()
-                },
-            );
+            let card = screen.add(0, spaced(column(), [4.0; 2]));
             let title = screen.add(card, row());
             screen.text(title, column(), 5);
             screen.text(card, column(), 40)
@@ -409,12 +395,11 @@ fn a_slot_used_again_knows_nothing_of_the_box_that_had_it() {
 
 #[test]
 fn a_reversed_row_starts_at_its_other_end() {
-    let mut screen = Screen::new(Style {
+    let reversed = Style {
         reversed: true,
-        gaps: [10.0; 2],
-        padding: [1.0, 2.0, 3.0, 4.0],
-        ..row()
-    });
+        ..spaced(row(), [10.0; 2])
+    };
+    let mut screen = Screen::new(padded(reversed, [1.0, 2.0, 3.0, 4.0]));
     let first = screen.add(0, sized(row(), [50.0, 30.0]));
     let apart = with(
         sized(row(), [50.0, 30.0]),
@@ -437,8 +422,7 @@ fn gaps_between_lines_are_apart_from_those_in_a_line() {
         Style {
             wraps: true,
             align: Align::Start,
-            gaps: [20.0, 6.0],
-            ..with(row(), Side::Width, Length::Points(130.0))
+            ..spaced(with(row(), Side::Width, Length::Points(130.0)), [20.0, 6.0])
         },
     );
     let boxes = [50.0; 3].map(|width| screen.add(grid, sized(row(), [width, 30.0])));

@@ -271,6 +271,19 @@ impl<'a> Children<'a> {
         self.flow.styles.said_by(child.node())
     }
 
+    /// Makes points of the paddings that a child says as fractions of this width: nothing if it is NaN,
+    /// for one that is not known. The child has them from then on, also to be measured and placed.
+    pub fn resolve_padding(&mut self, child: Child, width: f32) {
+        self.flow
+            .resolve_padding(child.node(), width * self.flow.styles.grid.scale());
+    }
+
+    /// Makes points of the gaps that the element says as fractions of the width and the height in it.
+    pub fn resolve_gaps(&mut self, inside: [f32; 2]) {
+        let inside = inside.map(|side| side * self.scale());
+        self.flow.resolve_gaps(self.node, inside);
+    }
+
     /// Whether a child has content of its own, as a text, and no children.
     pub fn has_content(&self, child: Child) -> bool {
         self.flow.nodes[child.node()].measured

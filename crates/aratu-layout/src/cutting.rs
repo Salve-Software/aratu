@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use crate::rules::Facts;
+use crate::said_spaces::Said;
 use crate::styles::{Common, Rare};
 use crate::tree::{NONE, Node};
 use crate::{Arrange, Tree};
@@ -13,6 +14,7 @@ pub struct Cutting {
     cuts: Vec<Cut>,
     rules: Vec<(usize, Rc<dyn Arrange>)>,
     facts: Vec<Facts>,
+    said_spaces: Vec<(usize, Said)>,
 }
 
 struct Cut {
@@ -67,7 +69,7 @@ impl Tree {
         }
         let place_of = |node: u32| places.get(node as usize).copied().unwrap_or(NONE);
         let cuts = order.iter().map(|node| {
-            let common = *self.styles.common(*node);
+            let common = self.styles.common(*node).clone();
             Cut {
                 node: self.nodes[*node].with_links(place_of),
                 rare: self.styles.rare_of(&common).copied(),
@@ -78,8 +80,14 @@ impl Tree {
             let rules = self.rules.get(*node)?;
             Some((place, rules.clone()))
         });
+        let said_spaces = order.iter().enumerate();
+        let said_spaces = said_spaces.filter_map(|(place, node)| {
+            let said = self.styles.said_spaces_of(*node)?;
+            Some((place, *said))
+        });
         Cutting {
             cuts: cuts.collect(),
+            said_spaces: said_spaces.collect(),
             rules: rules.collect(),
             facts: self.rules.facts(order),
         }
@@ -90,7 +98,11 @@ impl Tree {
         self.reach(at + cutting.len());
         for (place, cut) in cutting.cuts.iter().enumerate() {
             self.nodes[at + place] = cut.node.with_links(|link| link + at as u32);
-            self.styles.copy(at + place, cut.common, cut.rare);
+            self.styles.copy(at + place, cut.common.clone(), cut.rare);
+        }
+        for (place, said) in &cutting.said_spaces {
+            self.styles.plant_said_spaces(at + place, *said);
+            self.note_fractions(at + place);
         }
         if self.rules.is_empty() || cutting.facts.is_empty() {
             for (place, rules) in &cutting.rules {
@@ -113,6 +125,7 @@ mod tests {
         style.set(Side::Width, Length::Points(width));
         if width > 2.0 {
             style.set(Side::MarginTop, Length::Fraction(0.5));
+            style.set(Side::PaddingTop, Length::Fraction(0.25));
         }
         style
     }

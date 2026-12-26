@@ -54,7 +54,7 @@ impl Element {
         self
     }
 
-    /// Sets any of the lengths, in points, as a fraction of the parent's or automatic.
+    /// Sets any of the lengths, in points, as a fraction of what it is in or automatic.
     pub fn length<Kind>(mut self, side: Side, length: impl IntoProp<Length, Kind>) -> Self {
         self.floats |= matches!(side, Side::Left | Side::Top | Side::Right | Side::Bottom);
         match length.into_prop().0 {
@@ -143,13 +143,13 @@ impl Element {
     }
 
     pub fn padding<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.padding = [pixels; 4])
+        self.layout_prop(pixels, |style, pixels| style.set_padding([pixels; 4]))
     }
 
     /// Sets a padding for each side.
     pub fn padding_edges<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
         self.layout_prop(insets, |style, insets| {
-            style.padding = [insets.left, insets.top, insets.right, insets.bottom];
+            style.set_padding([insets.left, insets.top, insets.right, insets.bottom]);
         })
     }
 
@@ -223,17 +223,17 @@ impl Element {
     }
 
     pub fn gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.gaps = [pixels; 2])
+        self.layout_prop(pixels, |style, pixels| style.set_gaps([pixels; 2]))
     }
 
     /// Sets the gap between children side by side, apart from the one between those over others.
     pub fn column_gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.gaps[0] = pixels)
+        self.in_unit(Side::ColumnGap, Length::Points, pixels)
     }
 
     /// Sets the gap between children over others, apart from the one between those side by side.
     pub fn row_gap<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.layout_prop(pixels, |style, pixels| style.gaps[1] = pixels)
+        self.in_unit(Side::RowGap, Length::Points, pixels)
     }
 
     /// Lays the children out from the other end, the first one last.

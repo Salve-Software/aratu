@@ -126,7 +126,7 @@ impl Host {
             );
             list.set(self.node_ref(node));
         }
-        let gap = self.nodes.tree.style(node).gaps[axis as usize].max(0.0);
+        let gap = self.nodes.tree.style(node).gaps()[axis as usize].max(0.0);
         let (heights, read) = spec.heights.split(Heights::Variable(Vec::new()));
         bindings.extend(binding_of_rows(pane, read, [&spec.keys, &spec.kinds]));
         if matches!(heights, Heights::Measured(_)) || self.panes[pane].across.is_some() {

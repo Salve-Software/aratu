@@ -29,6 +29,11 @@ impl MeasureCache {
         lost: false,
     };
 
+    pub(crate) const LOST: Self = Self {
+        lost: true,
+        ..Self::NONE
+    };
+
     pub(crate) fn is_empty(&self) -> bool {
         let first = [
             self.widest[0],
@@ -45,8 +50,15 @@ impl MeasureCache {
 pub(crate) struct Marks(u8);
 
 impl Marks {
+    pub(crate) const RULES: Self = Self(1);
+    pub(crate) const FRACTIONS: Self = Self(1 << 1);
+
     pub(crate) const QUEUED: Self = Self(1);
     pub(crate) const REARRANGED: Self = Self(1 << 1);
+
+    pub(crate) fn are_any(self) -> bool {
+        self.0 != 0
+    }
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
@@ -75,7 +87,7 @@ pub(crate) struct Node {
     pub answers: MeasureCache,
     pub measured: bool,
     pub covers: bool,
-    pub has_rules: bool,
+    pub ways: Marks,
     pub looks: bool,
     pub definite: bool,
     pub fresh: bool,
@@ -95,7 +107,7 @@ impl Node {
         answers: MeasureCache::NONE,
         measured: false,
         covers: false,
-        has_rules: false,
+        ways: Marks(0),
         looks: false,
         definite: false,
         fresh: true,
@@ -104,6 +116,10 @@ impl Node {
     };
 
     pub(crate) const NO_SIZE: [f32; 2] = [f32::NAN; 2];
+
+    pub(crate) fn has_rules(&self) -> bool {
+        self.ways.has(Marks::RULES)
+    }
 
     // One may be measured, for the box that it is in, and not placed.
     pub(crate) fn has_nothing_to_forget(&self) -> bool {
@@ -149,7 +165,7 @@ pub struct Tree {
     changed: Vec<u32>,
     strays: Vec<u32>,
     climbing: BinaryHeap<(u32, u32)>,
-    found: Found,
+    pub(crate) found: Found,
 }
 
 impl Tree {
@@ -237,6 +253,11 @@ impl Tree {
         (self.pads(node)).map(|pixels| self.styles.grid.points(pixels))
     }
 
+    /// Returns what is between the columns and between the rows of a node.
+    pub fn gaps(&self, node: usize) -> [f32; 2] {
+        self.styles.common(node).gaps.get()
+    }
+
     /// Returns where the content of a node is in it, padding excluded, and its size.
     pub fn content_rect(&self, node: usize) -> [f32; 4] {
         let [_, _, width, height] = self.nodes[node].place;
@@ -317,7 +338,10 @@ impl Tree {
     // One that was laid out keeps its place in a parent that was not, until that one is. A hidden
     // one never is.
     fn note_stray(&mut self, child: usize, parent: usize) {
-        self.note_parts(child);
+        if self.styles.has_parts_to_note {
+            self.forget_padding(child);
+            self.note_parts(child);
+        }
         if self.nodes[parent].fresh && !self.nodes[child].fresh {
             self.strays.push(child as u32);
         }
@@ -466,6 +490,9 @@ impl Tree {
                 climbing.push((self.depth(node), node));
             }
         }
+        if self.styles.has_said_spaces() {
+            self.note_fractions(root);
+        }
         let mut flow = Flow {
             nodes: &mut self.nodes,
             styles: &self.styles,
@@ -494,9 +521,7 @@ impl Tree {
             }
         }
         flow.layout_root(root, window.map(|side| grid.pixels(side)));
-        while let Some(node) = flow.found.to_check.pop() {
-            flow.relayout(node as usize);
-        }
+        flow.lay_out_again();
         (self.strays).retain(|stray| flow.is_still_a_stray(*stray, root));
         (self.changed, self.climbing) = (changed, climbing);
     }

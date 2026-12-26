@@ -57,7 +57,7 @@ fn has_plain_ratio(plan: &Plan) -> bool {
         Side::MaxWidth,
         Side::MaxHeight,
     ];
-    let has_limits = limits.into_iter().any(says) || plan.style.padding != [0.0; 4];
+    let has_limits = limits.into_iter().any(says) || plan.style.spaces.padding != [0.0; 4];
     plan.style.ratio == 0.0 || has_one_side && !has_limits
 }
 

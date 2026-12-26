@@ -17,7 +17,7 @@ pub(crate) struct Arranged {
 // The notes on the children are of the last answer. `placed` is the one for the room that the node is
 // in, which may have got another size than that.
 #[derive(Clone, Copy, Default)]
-struct Answers {
+pub(crate) struct Answers {
     last: Option<Answer>,
     before: Option<Answer>,
     placed: Option<Answer>,
@@ -123,6 +123,27 @@ impl Arranged {
         if let Some(answers) = self.answers.get_mut(place) {
             *answers = Answers::default();
         }
+    }
+
+    pub(crate) fn lose(&mut self, place: usize) -> Answers {
+        let Some(answers) = self.answers.get_mut(place) else {
+            return Answers::default();
+        };
+        let now = Answers {
+            placed: answers.placed,
+            has_lost: true,
+            ..Answers::default()
+        };
+        std::mem::replace(answers, now)
+    }
+
+    pub(crate) fn give_back_without_notes(&mut self, place: usize, answers: Answers) {
+        self.answers[place] = Answers {
+            last: None,
+            before: answers.last.or(answers.before),
+            has_lost: true,
+            ..answers
+        };
     }
 
     pub(crate) fn forget_all(&mut self) {

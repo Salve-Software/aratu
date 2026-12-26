@@ -6,7 +6,7 @@ use crate::tree::NONE;
 impl Flow<'_> {
     pub(super) fn baseline_of(&mut self, node: usize, size: [f32; 2], definite: bool) -> f32 {
         let style = self.style(node);
-        if self.nodes[node].has_rules {
+        if self.nodes[node].has_rules() {
             return self.baseline_of_arranged(node, size, definite);
         }
         self.nodes[node].answers.lost = true;

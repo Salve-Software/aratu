@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::Tree;
 use crate::arrange::{Arrange, Inside};
-use crate::tree::{NONE, Node};
+use crate::tree::{Marks, NONE};
 
 #[derive(Default)]
 pub(crate) struct Rules {
@@ -162,7 +162,8 @@ impl Tree {
         let rules = rules.filter(|_| !self.nodes[node].measured);
         if let Some(rules) = rules {
             self.rules.keep(node, rules);
-            self.nodes[node].has_rules = true;
+            self.nodes[node].ways.add(Marks::RULES);
+            self.styles.has_parts_to_note = true;
         }
         let not_noted: Vec<usize> = if is_first {
             (0..self.nodes.len()).collect()
@@ -172,6 +173,7 @@ impl Tree {
         for node in not_noted {
             self.note_parts(node);
         }
+        self.forget_paddings_in(node);
         self.mark_dirty(node);
         self.mark_parent(node);
     }
@@ -185,7 +187,7 @@ impl Tree {
         self.rules.note(at, facts);
         for (place, rules) in rules {
             self.rules.keep(at + place, Rc::clone(rules));
-            self.nodes[at + place].has_rules = true;
+            self.nodes[at + place].ways.add(Marks::RULES);
         }
     }
 
@@ -195,7 +197,7 @@ impl Tree {
     }
 
     pub(crate) fn drop_rules(&mut self, node: usize) {
-        if std::mem::take(&mut self.nodes[node].has_rules) {
+        if self.nodes[node].ways.take(Marks::RULES) {
             let place = self.rules.vacate(node);
             self.arranged.forget(place);
         }
@@ -224,26 +226,28 @@ impl Tree {
     // Tells all around a node what they have in them because of it. Only rules ask for that.
     #[inline]
     pub(crate) fn note_parts(&mut self, node: usize) {
-        if !self.rules.is_empty() {
+        if self.styles.has_parts_to_note {
             self.note_parts_above(node);
         }
     }
 
     #[inline]
     pub(crate) fn note_parts_of_children(&mut self, node: usize) {
-        if self.rules.is_empty() {
+        if !self.styles.has_parts_to_note {
             return;
         }
         let mut child = self.nodes[node].first;
         while child != NONE {
+            self.forget_padding(child as usize);
             self.note_parts_above(child as usize);
             child = self.nodes[child as usize].next;
         }
     }
 
     fn note_parts_above(&mut self, node: usize) {
+        self.note_fractions(node);
         let mut above = self.nodes[node].parent;
-        if above == NONE {
+        if above == NONE || self.rules.is_empty() {
             return;
         }
         if self.nodes[node].covers || self.styles.common(node).hidden {
@@ -258,19 +262,17 @@ impl Tree {
             if *around == before {
                 return;
             }
-            let Node {
-                parent, has_rules, ..
-            } = self.nodes[above as usize];
-            if has_rules {
+            let around = self.nodes[above as usize];
+            if around.has_rules() {
                 self.mark_dirty(above as usize);
             }
-            above = parent;
+            above = around.parent;
         }
     }
 
     fn facts_for(&mut self, parent: usize, node: usize) -> Facts {
         let facts = self.rules.of_node(node).facts.for_those_around();
-        let has_most = self.styles.has_most(node) && !self.nodes[parent].has_rules;
+        let has_most = self.styles.has_most(node) && !self.nodes[parent].has_rules();
         let axis = self.styles.common(parent).direction as usize;
         facts
             .and_if(self.styles.has_parts(node), Facts::FRACTIONS)

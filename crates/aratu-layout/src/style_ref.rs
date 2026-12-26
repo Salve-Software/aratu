@@ -1,7 +1,7 @@
 //! The style of an element, for the rules that lay it out.
 
 use crate::arrange::{Extent, Room, Size};
-use crate::style::{Align, Axis, Justify, Length, Scrolls, Side, or_if_nan};
+use crate::style::{Align, Axis, Justify, Length, Lengths, Scrolls, Side, Spaces, or_if_nan};
 use crate::styles::{Common, Rare, Styles};
 
 /// The style of an element that is laid out. Lengths are in points, and NaN where the element does not
@@ -23,6 +23,7 @@ impl Styles {
 }
 
 impl StyleRef<'_> {
+    /// Returns one of the lengths. A padding and a gap are in points, as `padding` and `gaps` tell.
     pub fn length(&self, side: Side) -> Length {
         let at = side as usize;
         let (value, is_fraction) = if at < Self::SIZES {
@@ -30,13 +31,14 @@ impl StyleRef<'_> {
                 self.common.size[at],
                 self.common.size_fractions & 1 << at != 0,
             )
+        } else if let Some(space) = at.checked_sub(Side::PaddingLeft as usize) {
+            let (padding, gaps) = (self.padding(), self.gaps());
+            (*Spaces { padding, gaps }.at(space), false)
         } else if let Some(rare) = self.rare {
             let at = at - Self::SIZES;
             (rare.lengths[at], rare.fractions & 1 << at != 0)
-        } else if Side::MARGINS.contains(&side) {
-            (0.0, false)
         } else {
-            (f32::NAN, false)
+            (Lengths::UNSET.values[at], false)
         };
         match is_fraction {
             true => Length::Fraction(value),
@@ -190,14 +192,26 @@ impl StyleRef<'_> {
         self.common.size_fractions != 0 || self.rare.is_some_and(|rare| rare.fractions != 0)
     }
 
-    /// Returns the padding from the left clockwise.
-    pub fn padding(&self) -> [f32; 4] {
-        self.common.padding
+    /// Whether it says any of its paddings as a fraction of the width around it.
+    pub fn has_padding_fractions(&self) -> bool {
+        self.rare.is_some_and(Rare::has_padding_fractions)
     }
 
-    /// Returns what is between columns, and between rows.
+    /// Whether it says any of its gaps as a fraction of the room in it.
+    pub fn has_gap_fractions(&self) -> bool {
+        self.rare.is_some_and(Rare::has_gap_fractions)
+    }
+
+    /// Returns the padding from the left clockwise. A fraction in it is what `resolve_padding` made of
+    /// it, and nothing before.
+    pub fn padding(&self) -> [f32; 4] {
+        self.common.padding.get()
+    }
+
+    /// Returns what is between columns, and between rows. A fraction is what `resolve_gaps` made of
+    /// it, and nothing before.
     pub fn gaps(&self) -> [f32; 2] {
-        self.common.gaps
+        self.common.gaps.get()
     }
 
     pub fn grow(&self) -> f32 {

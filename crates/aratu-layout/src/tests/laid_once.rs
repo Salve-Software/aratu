@@ -37,7 +37,8 @@ fn compute(live: &mut LiveTree) {
 fn a_list_of_cards_makes_each_item_once() {
     let page = sized(Axis::Vertical, &[(Side::Width, 300.0)]);
     let mut card = sized(Axis::Horizontal, &[]);
-    (card.align, card.padding) = (Align::Center, [8.0; 4]);
+    card.align = Align::Center;
+    card.set_padding([8.0; 4]);
     let texts = sized(Axis::Vertical, &[(Side::Width, 100.0)]);
     let text = sized(Axis::Vertical, &[]);
     let mut parts: Vec<(Option<usize>, Style, &[f32])> = vec![(None, page, &[])];
