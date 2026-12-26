@@ -83,10 +83,10 @@ impl Host {
 
     fn scroller_from(&self, scene: &Scene, layer: LayerId, [x, y]: [f32; 2]) -> Option<usize> {
         let pane = &self.panes[self.panes.of_layer.get(layer)?];
-        let is_there = pane.place.clip.is_some_and(|clip| clip.contains(x, y));
-        let is_seen = pane.place.opacity > 0.0 && scene[layer].hit_testable();
+        let node = pane.node.filter(|_| !pane.only_clips)?;
         let is_lowest = pane.layers.first == Some(layer);
-        let is_touched = is_there && is_seen && is_lowest && !pane.only_clips;
-        pane.node.filter(|node| is_touched && self.is_found(*node))
+        let is_seen = pane.place.opacity > 0.0 && scene[layer].hit_testable();
+        let is_there = || pane.place.clip.is_some_and(|clip| clip.contains(x, y));
+        (is_lowest && is_seen && is_there() && self.is_found(node)).then_some(node)
     }
 }

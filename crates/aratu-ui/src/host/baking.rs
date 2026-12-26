@@ -108,15 +108,21 @@ impl Host {
         })
     }
 
+    // What is hidden all the way has no path. It is placed once it shows.
     fn moving_paths(&mut self, scene: &mut Scene, moved: &[usize]) -> Option<Vec<PanePath>> {
+        let mut is_moving = vec![false; self.panes.all.len()];
         for pane in moved {
             self.first_layer(scene, *pane);
+            is_moving[*pane] = true;
         }
-        let mut is_moving = vec![false; self.panes.all.len()];
+        self.place_needed_while_hidden();
+        let mut is_hidden = vec![false; self.panes.all.len()];
         let mut paths = Vec::new();
         for &pane in &self.panes.order {
-            is_moving[pane] =
-                moved.contains(&pane) || (pane != 0 && is_moving[self.panes[pane].parent]);
+            let (around, is_moved) = (self.panes[pane].parent, is_moving[pane]);
+            let hides = self.panes[pane].shown_opacity() == 0.0 && !is_moved;
+            is_hidden[pane] = (hides || is_hidden[around]) && !self.panes.marks.is_needed(pane);
+            is_moving[pane] = (is_moved || is_moving[around]) && !is_hidden[pane];
             if is_moving[pane] {
                 paths.push(PanePath {
                     pane,
@@ -231,6 +237,7 @@ impl Host {
                     send(thumb.layer, places, path.is_seen);
                 }
             }
+            self.panes[path.pane].is_put_away = false;
             self.panes.marks.mark_now(path.pane, Marks::ASKED);
         }
         self.pending.scroll = false;

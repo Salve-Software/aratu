@@ -1,10 +1,11 @@
 use super::{BLUE, GREEN, RED};
 use crate::host::testing;
 use crate::{
-    Element, Headless, Signal, Stack, column, horizontal_scroll, row, scroll, show, signal, stack,
-    tabs, text,
+    Element, Headless, Insets, Signal, Stack, column, element_ref, horizontal_scroll, row, scroll,
+    show, signal, stack, tabs, text,
 };
 
+const FRAME: f64 = 1.0 / 120.0;
 const TABS: usize = 6;
 
 fn count(what: fn() -> usize, work: impl FnOnce()) -> usize {
@@ -69,6 +70,98 @@ fn only_the_element_that_moves_is_placed() {
         app.settle();
     });
     assert_eq!(placed, 1);
+}
+
+// The `show` that each is in goes along.
+#[test]
+fn a_screen_that_moves_leaves_the_tabs_that_are_hidden() {
+    let placed = [1, TABS].map(|opened| {
+        let App {
+            mut app, screens, ..
+        } = with_tabs(opened);
+        screens.push(1);
+        app.advance(FRAME);
+        count(testing::placed_panes, || app.advance(FRAME))
+    });
+    assert_eq!(placed[1] - placed[0], TABS - 1);
+}
+
+#[test]
+fn the_way_of_a_screen_is_played_with_every_tab_opened() {
+    let App {
+        mut app, screens, ..
+    } = with_tabs(TABS);
+    screens.push(1);
+    app.advance(FRAME);
+    assert!(!app.needs_frames());
+}
+
+#[test]
+fn a_hidden_tab_is_in_its_place_once_it_shows() {
+    let App {
+        mut app,
+        screens,
+        selected,
+        ..
+    } = with_tabs(TABS);
+    screens.push(1);
+    app.advance(3.0 * FRAME);
+    app.set_size(240.0, 380.0);
+    app.set_safe_area(Insets::all(10.0));
+    app.settle();
+    screens.pop();
+    app.advance(3.0 * FRAME);
+    selected.set(4);
+    app.settle();
+
+    let mut anew = with_tabs(TABS);
+    anew.app.set_size(240.0, 380.0);
+    anew.app.set_safe_area(Insets::all(10.0));
+    anew.selected.set(4);
+    anew.app.settle();
+    let shown = |app: &Headless| {
+        let all = app.elements().into_iter();
+        all.map(|one| (one.label, one.frame)).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&app), shown(&anew.app));
+    let drawn = |app: &Headless| {
+        let points = (0..12).map(|at| app.scene().hit_test(15.0, 45.0 + 30.0 * at as f32));
+        points.map(|hit| hit.is_some()).collect::<Vec<_>>()
+    };
+    assert_eq!(drawn(&app), drawn(&anew.app));
+}
+
+#[test]
+fn a_handle_knows_where_a_hidden_element_went() {
+    let (by, handle) = (signal(0.0), element_ref());
+    let mut app = Headless::new(200.0, 400.0, 1.0, move || {
+        let inside = row().size(20.0, 20.0).background(RED).reference(handle);
+        let inside = inside.offset(|| [5.0, 0.0]);
+        let hidden = column().opacity(|| 0.0).child(inside);
+        column().offset(move || [by.get(), 0.0]).child(hidden)
+    });
+    let left = || handle.frame().map(|frame| frame.x);
+    assert_eq!(left(), Some(5.0));
+    by.set(40.0);
+    let placed = count(testing::placed_panes, || app.settle());
+    assert_eq!(placed, 1, "what is hidden stays");
+    assert_eq!(left(), Some(45.0));
+}
+
+#[test]
+fn an_element_that_is_shown_before_its_place_is_asked_for_shows_with_all_in_it() {
+    let (is_shown, handle) = (signal(false), element_ref());
+    let mut app = Headless::new(200.0, 400.0, 1.0, move || {
+        let mark = row().size(20.0, 20.0).background(RED).reference(handle);
+        let mark = mark.offset(|| [5.0, 0.0]);
+        let opacity = move || if is_shown.get() { 1.0 } else { 0.0 };
+        column().fill().child(column().opacity(opacity).child(mark))
+    });
+    assert!(app.scene().hit_test(10.0, 5.0).is_none());
+    is_shown.set(true);
+    assert_eq!(handle.frame().map(|frame| frame.x), Some(5.0));
+    app.settle();
+    assert!(app.scene().hit_test(10.0, 5.0).is_some());
 }
 
 #[test]

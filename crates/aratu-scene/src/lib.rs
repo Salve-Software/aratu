@@ -344,13 +344,15 @@ impl Scene {
 
     /// Returns the topmost quad at a point among those that `is_found` accepts.
     pub fn hit_test_where(&self, x: f32, y: f32, is_found: impl Fn(Hit) -> bool) -> Option<Hit> {
-        let now = Instant::now();
+        let (now, has_masks) = (Instant::now(), self.has_masks());
         self.order.iter().rev().find_map(|id| {
             let layer = &self.layers[id.index()];
             let place = layer.placement_at(now);
+            if !layer.hit_testable() || place.opacity <= 0.0 {
+                return None;
+            }
             let cut = place.clip.is_some_and(|clip| !clip.contains(x, y));
-            let is_hidden = place.opacity <= 0.0 || self.is_hidden_by_its_mask(*id, now);
-            if !layer.hit_testable() || is_hidden || cut {
+            if cut || has_masks && self.is_hidden_by_its_mask(*id, now) {
                 return None;
             }
             let [x, y] = place.transform.invert([x, y])?;

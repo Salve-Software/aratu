@@ -65,6 +65,12 @@ struct Course {
     spring: Option<Spring>,
 }
 
+impl SharedElements {
+    pub(super) fn nodes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.elements.keys().copied()
+    }
+}
+
 impl SharedElement {
     fn progress(&self) -> Motion {
         let (away, follows) = (self.away, self.follows);

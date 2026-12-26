@@ -8,7 +8,7 @@ use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::panes::marks::Marks;
 use super::way::{BOTH_AXES, Way};
-use super::{Host, read};
+use super::{Host, keeping_rest};
 use crate::element::lists::KeyboardDismiss;
 
 #[cfg(test)]
@@ -33,6 +33,7 @@ impl Pane {
 impl Host {
     pub(super) fn apply_panes(&mut self, scene: &mut Scene, scale: f32) {
         self.place_flights_again();
+        self.place_needed_while_hidden();
         self.panes.marks.begin();
         let has_tracks = !self.motions.baked.is_empty() || !self.motions.glides.is_empty();
         for at in 0..self.panes.order.len() {
@@ -41,7 +42,8 @@ impl Host {
                 continue;
             }
             let (goes_along, marks) = (self.panes.goes_along(index), self.panes.marks.now(index));
-            if !(goes_along || marks.has(Marks::ASKED)) {
+            let is_due = marks.has(Marks::ASKED) || goes_along && !self.stays_hidden(index);
+            if !is_due {
                 continue;
             }
             let pane = &self.panes[index];
@@ -88,6 +90,7 @@ impl Host {
             let with_thumb = pane.ways().filter(|way| way.indicator.is_some());
             with_thumb.for_each(|way| place_thumb(scene, (pane, way), viewport, scale));
         }
+        self.panes[index].is_put_away = place.opacity == 0.0 && !has_tracks;
     }
 
     // One whose content all fits takes nothing along.
@@ -268,5 +271,8 @@ pub(super) fn to_edge(value: f64, scale: f32, at_rest: bool) -> f32 {
 }
 
 pub(crate) fn window_frame(target: NodeRef) -> Option<Rect> {
-    read(|host| host.window_frame(target))
+    keeping_rest(|host| {
+        host.place_hidden(target);
+        host.window_frame(target)
+    })
 }

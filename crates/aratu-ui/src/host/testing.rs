@@ -204,7 +204,8 @@ pub(crate) fn sunken_box(scene: &Scene) -> Option<[Node; 2]> {
 
 pub(crate) fn layer_out_of_its_scroll_view(scene: &Scene) -> Option<LayerId> {
     let is_out = |layer: &&LayerId| {
-        let Some(view) = scene.scroll_view(**layer) else {
+        let is_seen = scene[**layer].placement().opacity > 0.0;
+        let Some(view) = scene.scroll_view(**layer).filter(|_| is_seen) else {
             return false;
         };
         let [own, around] = [**layer, view.base].map(|layer| scene[layer].clip());

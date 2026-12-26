@@ -1,5 +1,6 @@
 //! Panes: groups of nodes that move and are clipped together, each with layers of its own.
 
+mod hidden;
 pub(super) mod marks;
 
 use aratu_layout::Axis;
@@ -71,6 +72,7 @@ pub(super) struct Pane {
     pub(super) keyboard_dismiss: KeyboardDismiss,
     pub(super) stick: Option<StickyRange>,
     pub(super) holds_panes: bool,
+    pub(super) is_put_away: bool,
     is_followed: bool,
     is_closed: bool,
 }
@@ -209,6 +211,7 @@ impl Pane {
             keyboard_dismiss: KeyboardDismiss::Never,
             stick: None,
             holds_panes: false,
+            is_put_away: false,
             is_followed: false,
             is_closed: false,
         }

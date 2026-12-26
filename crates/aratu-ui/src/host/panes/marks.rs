@@ -1,5 +1,5 @@
 //! Which panes have to be placed again, so that the others cost nothing: those that were asked for, as
-//! by a scroll, a pose or the layout, and those in one that moved. What is drawn of the texts
+//! by a scroll, a pose or the layout, and those that show in one that moved. What is drawn of the texts
 //! and images of a pane is looked at again if it was asked for, or if the one around is redrawn.
 
 use super::Panes;
@@ -13,6 +13,7 @@ impl Marks {
     pub(crate) const ASKED: Self = Self(1);
     pub(crate) const MOVED: Self = Self(1 << 1);
     pub(crate) const REDRAWN: Self = Self(1 << 2);
+    pub(crate) const NEEDED: Self = Self(1 << 3);
 
     pub(crate) fn has(self, mark: Self) -> bool {
         self.0 & mark.0 != 0
@@ -46,6 +47,17 @@ impl PaneMarks {
     pub(crate) fn ask_for_all_in(&mut self, pane: usize) {
         self.asked[pane].add(Marks::ASKED);
         self.asked[pane].add(Marks::MOVED);
+    }
+
+    pub(super) fn need(&mut self, pane: usize) -> bool {
+        let is_new = !self.asked[pane].has(Marks::NEEDED);
+        self.asked[pane].add(Marks::ASKED);
+        self.asked[pane].add(Marks::NEEDED);
+        is_new
+    }
+
+    pub(crate) fn is_needed(&self, pane: usize) -> bool {
+        self.asked[pane].has(Marks::NEEDED)
     }
 
     pub(crate) fn begin(&mut self) {
