@@ -14,6 +14,7 @@ mod fence;
 pub mod fonts;
 mod gpu;
 pub mod host;
+pub mod image_files;
 pub mod images;
 #[cfg(target_os = "macos")]
 mod layer_offscreen;
