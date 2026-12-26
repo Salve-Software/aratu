@@ -23,6 +23,9 @@ macro_rules! request_cases {
             every_method_is_sent
             an_error_status_is_a_response
             a_redirect_is_followed
+            a_redirect_makes_a_get_of_a_post_unless_it_says_not_to
+            a_redirect_without_an_end_is_an_error
+            credentials_do_not_follow_a_redirect_to_another_server
             a_304_that_repeats_a_length_has_no_body
             a_compressed_body_is_decompressed
             a_compressed_body_cut_short_is_an_error

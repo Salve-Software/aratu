@@ -99,6 +99,10 @@ impl Server {
         }
     }
 
+    pub(super) fn port(&self) -> u16 {
+        self.port
+    }
+
     pub(super) fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
@@ -186,6 +190,11 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
             ),
             "/echo" => ("201 Created", String::new(), request.body.clone()),
             "/moved" => ("302 Found", "Location: /hello\r\n".into(), Vec::new()),
+            "/moved/as-it-is" => {
+                let headers = "Location: /hello\r\n".into();
+                ("307 Temporary Redirect", headers, Vec::new())
+            }
+            "/around" => ("302 Found", "Location: /around\r\n".into(), Vec::new()),
             "/packed" => (
                 "200 OK",
                 "Content-Encoding: gzip\r\n".into(),
@@ -216,7 +225,13 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
                 serve_unchanged(&mut writer)?;
                 continue;
             }
-            _ => ("404 Not Found", String::new(), b"nothing here".to_vec()),
+            path => match path.strip_prefix("/moved/to/") {
+                Some(port) => {
+                    let headers = format!("Location: http://127.0.0.1:{port}/hello\r\n");
+                    ("302 Found", headers, Vec::new())
+                }
+                None => ("404 Not Found", String::new(), b"nothing here".to_vec()),
+            },
         };
         let length = body.len();
         let head = format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {length}\r\n\r\n");

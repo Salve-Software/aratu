@@ -24,7 +24,6 @@ import java.util.zip.GZIPInputStream;
  */
 final class ConnectionTask implements HttpTask, Runnable {
     private static final int MAX_THREADS = 16;
-    private static final int MAX_REDIRECTS = 20;
     private static final long CACHE_BYTES = 64L << 20;
     private static final int BUFFER_BYTES = 16 << 10;
 
@@ -109,7 +108,10 @@ final class ConnectionTask implements HttpTask, Runnable {
     private void begin() throws IOException {
         installCache(context);
         HttpURLConnection response = connect();
-        for (int count = 0; count < MAX_REDIRECTS && followRedirect(response); count++) {
+        for (int count = 0; followRedirect(response); count++) {
+            if (count == HttpRequest.MAX_REDIRECTS) {
+                throw new IOException("too many redirects");
+            }
             response = connect();
         }
         int status = response.getResponseCode();

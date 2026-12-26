@@ -1,5 +1,6 @@
 //! HTTP requests and WebSockets through `NSURLSession`.
 
+mod redirect;
 pub mod websocket;
 
 use std::cell::RefCell;
@@ -14,8 +15,8 @@ use objc2::runtime::{Bool, NSObject, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, define_class, msg_send};
 use objc2_foundation::{
     NSData, NSError, NSHTTPCookieAcceptPolicy, NSHTTPURLResponse, NSMutableURLRequest,
-    NSObjectProtocol, NSRange, NSString, NSURL, NSURLCache, NSURLResponse, NSURLSession,
-    NSURLSessionConfiguration, NSURLSessionDataDelegate, NSURLSessionDataTask,
+    NSObjectProtocol, NSRange, NSString, NSURL, NSURLCache, NSURLRequest, NSURLResponse,
+    NSURLSession, NSURLSessionConfiguration, NSURLSessionDataDelegate, NSURLSessionDataTask,
     NSURLSessionDelegate, NSURLSessionResponseDisposition, NSURLSessionTask,
     NSURLSessionTaskDelegate,
 };
@@ -26,6 +27,7 @@ const DISK_CACHE_BYTES: usize = 64 << 20;
 struct Transfer {
     receiver: Option<Box<dyn Receive>>,
     is_suspended: bool,
+    has_left_its_server: bool,
 }
 
 type SharedTransfer = Arc<Mutex<Transfer>>;
@@ -44,6 +46,23 @@ define_class!(
 
     // SAFETY: the method has the signature of the protocol.
     unsafe impl NSURLSessionTaskDelegate for ResponseDelegate {
+        #[unsafe(method(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:))]
+        fn will_redirect(
+            &self,
+            _session: &NSURLSession,
+            task: &NSURLSessionTask,
+            response: &NSHTTPURLResponse,
+            request: &NSURLRequest,
+            answer: &DynBlock<dyn Fn(*mut NSURLRequest)>,
+        ) {
+            let mut transfer = lock(self.ivars());
+            transfer.has_left_its_server |= redirect::leaves_server(response, request);
+            let keeps_credentials = !transfer.has_left_its_server;
+            drop(transfer);
+            let next = redirect::restored(request, task.originalRequest(), keeps_credentials);
+            answer.call((Retained::as_ptr(&next).cast_mut().cast(),));
+        }
+
         #[unsafe(method(URLSession:task:didCompleteWithError:))]
         fn did_complete(
             &self,
@@ -127,6 +146,7 @@ pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
     let transfer = Arc::new(Mutex::new(Transfer {
         receiver: Some(receiver),
         is_suspended: false,
+        has_left_its_server: false,
     }));
     let delegate = ResponseDelegate::new(Arc::clone(&transfer));
     task.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));

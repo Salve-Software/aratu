@@ -94,6 +94,54 @@ pub fn a_redirect_is_followed(send: Sender) {
     assert_eq!(response.url, server.url("/hello"));
 }
 
+pub fn a_redirect_makes_a_get_of_a_post_unless_it_says_not_to(send: Sender) {
+    let server = Server::new();
+    for path in ["/moved", "/moved/as-it-is"] {
+        let request = Request::post(server.url(path), "low")
+            .header("Content-Type", "text/plain")
+            .header("X-Note", "six");
+        fetch(send, request).expect("a response");
+    }
+    let received = server.received();
+    let arrived = received.iter().filter(|request| request.path() == "/hello");
+    let arrived = arrived.map(|request| {
+        assert_eq!(request.header("x-note"), Some("six"));
+        let method = request.line.split(' ').next().unwrap_or("");
+        (method, request.header("content-type"), &*request.body)
+    });
+    let expected = [
+        ("GET", None, &b""[..]),
+        ("POST", Some("text/plain"), &b"low"[..]),
+    ];
+    assert!(arrived.eq(expected), "{received:?}");
+}
+
+pub fn a_redirect_without_an_end_is_an_error(send: Sender) {
+    let server = Server::new();
+    let result = fetch(send, server.url("/around").into());
+    assert!(result.is_err(), "{result:?}");
+}
+
+pub fn credentials_do_not_follow_a_redirect_to_another_server(send: Sender) {
+    let [server, other] = [Server::new(), Server::new()];
+    let ask = |target: &Server| {
+        let request = Request::get(server.url(&format!("/moved/to/{}", target.port())))
+            .header("Authorization", "Bearer low")
+            .header("Cookie", "own=1")
+            .header("X-Note", "six");
+        fetch(send, request).expect("a response");
+        let received = target.received();
+        let last = received.last().expect("a request").clone();
+        assert_eq!(
+            (last.path(), last.header("x-note")),
+            ("/hello", Some("six"))
+        );
+        ["authorization", "cookie"].map(|name| last.header(name).is_some())
+    };
+    assert_eq!(ask(&server), [true, true]);
+    assert_eq!(ask(&other), [false, false]);
+}
+
 pub fn a_304_that_repeats_a_length_has_no_body(send: Sender) {
     let server = Server::new();
     let request = Request::get(server.url("/unchanged")).header("If-None-Match", "\"a\"");
