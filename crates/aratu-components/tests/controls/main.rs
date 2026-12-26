@@ -2,6 +2,7 @@
 //! it than there is room for.
 
 mod buttons;
+mod dates;
 mod dialogs;
 mod ink;
 mod menus;

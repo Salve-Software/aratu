@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Rgba, Role, Signal,
-    Spring, TextAlign, Weight, column, effect, haptic, icon, locale, memo, row, show, signal,
-    spring, spring_from, stop_animation, text, untrack,
+    Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo, row, show,
+    signal, spring, spring_from, stop_animation, text, untrack,
 };
 
 use crate::button::{icon_button, show_press};
@@ -96,6 +96,34 @@ impl Pages {
         self.position.set(page as f32);
     }
 
+    // A tap on a day changes no month, and neither does an arrow the day.
+    fn follow(&self, selected: Signal<Option<Date>>) {
+        let pages = self.clone();
+        let mut known = selected.get_untracked();
+        effect(move || {
+            let day = selected.get();
+            if std::mem::replace(&mut known, day) != day
+                && let Some(day) = day
+            {
+                pages.show(day.month_index() - pages.origin);
+            }
+        });
+    }
+
+    fn show(&self, page: i32) {
+        let by = page - self.target.get_untracked();
+        if by.abs() <= 1 {
+            self.turn(by);
+        } else {
+            self.jump_to(page);
+        }
+    }
+
+    fn can_turn(&self, by: i32) -> bool {
+        let now = self.target.get();
+        self.limit(now + by) != now
+    }
+
     fn drag(self) -> impl FnMut(Pan) {
         let mut start = None;
         move |pan| {
@@ -120,6 +148,7 @@ impl From<Calendar> for Element {
         let Calendar { selected, range } = calendar;
         let locale = Rc::new(locale());
         let pages = Pages::new(selected, range);
+        pages.follow(selected);
         let is_choosing_month = signal(false);
         let days = {
             let (pages, locale) = (pages.clone(), Rc::clone(&locale));
@@ -174,17 +203,18 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
                 .max_lines(1),
         )
         .child(arrow);
-    let (before, after) = (pages.clone(), pages.clone());
+    let turn = |image: Icon, name: &str, by: i32| {
+        let [turned, seen, told] = [(); 3].map(|()| pages.clone());
+        icon_button(image, name, move || turned.turn(by))
+            .opacity(move || if seen.can_turn(by) { 1.0 } else { 0.3 })
+            .accessibility_disabled(move || !told.can_turn(by))
+    };
     row()
         .center()
         .child(title)
         .child(row().flex(1.0))
-        .child(icon_button(PREVIOUS, "Previous month", move || {
-            before.turn(-1);
-        }))
-        .child(icon_button(NEXT, "Next month", move || {
-            after.turn(1);
-        }))
+        .child(turn(PREVIOUS, "Previous month", -1))
+        .child(turn(NEXT, "Next month", 1))
 }
 
 fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale>) -> Element {
@@ -314,11 +344,19 @@ fn month_and_year(pages: &Pages, locale: &Rc<Locale>) -> Element {
     let (first_year, last_year) = (pages.range.start().year(), pages.range.end().year());
     let month = signal(usize::from(shown.month()) - 1);
     let year = signal((shown.year() - first_year) as usize);
-    let pages = pages.clone();
+    let show = move |shown: Date| {
+        batch(|| {
+            month.set(usize::from(shown.month()) - 1);
+            year.set((shown.year() - first_year) as usize);
+        });
+    };
+    let (turned, followed) = (pages.clone(), pages.clone());
     effect(move || {
         let index = (first_year + year.get() as i32) * 12 + month.get() as i32;
-        pages.jump_to(index - pages.origin);
+        turned.jump_to(index - turned.origin);
+        show(month_at(turned.origin + turned.target.get_untracked()));
     });
+    effect(move || show(month_at(followed.origin + followed.target.get())));
     let names = Rc::clone(locale);
     let months = wheel(month, 12, move |month| names.months[month].clone()).label("Month");
     let years = wheel(year, (last_year - first_year + 1) as usize, move |year| {
