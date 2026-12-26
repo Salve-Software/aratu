@@ -1,6 +1,7 @@
 mod carets;
 mod cut;
 mod damaged;
+mod drawn;
 mod edits;
 mod families;
 mod fonts;

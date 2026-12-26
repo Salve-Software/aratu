@@ -52,6 +52,20 @@ fn dark_letters_have_lighter_edges_than_light_ones() {
 }
 
 #[test]
+fn letters_drawn_into_memory_have_the_tone_of_their_color() {
+    let ink = |mut system: TextSystem, color| {
+        let paragraph = system.paragraph("Sage&", TextStyle { color, ..STYLE });
+        let area = [[-100; 2], [1_000; 2]];
+        let drawn = system.draw(&paragraph, 0..1, 1.0, area, Vec::new());
+        drawn.levels.into_iter().map(u32::from).sum::<u32>()
+    };
+    let dark = ink(as_on_android(), Rgba::BLACK);
+    let light = ink(as_on_android(), Rgba::WHITE);
+    let plain = ink(TextSystem::new(), Rgba::BLACK);
+    assert!(dark * 21 < plain * 20 && plain * 21 < light * 20);
+}
+
+#[test]
 fn colors_of_one_tone_share_their_letters() {
     let (mut system, mut scene) = (as_on_android(), Scene::new());
     let mut regions = |color| regions(&mut system, &mut scene, color);

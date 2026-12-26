@@ -5,6 +5,7 @@ use std::ops::Range;
 use aratu_fonts::{FontFamily, Platform};
 use aratu_scene::{Image, Rect, Rgba};
 
+use crate::drawn::Apart;
 use crate::glyph_cache::GlyphCache;
 use crate::icons::Icon;
 use crate::lines::Rows;
@@ -18,6 +19,7 @@ use crate::typesetter::Typesetter;
 pub struct TextSystem {
     pub(crate) typesetter: RefCell<Typesetter>,
     pub(crate) glyphs: GlyphCache,
+    pub(crate) apart: Option<Box<Apart>>,
     rows: Rows,
 }
 
@@ -40,6 +42,7 @@ impl TextSystem {
         Self {
             typesetter: RefCell::new(Typesetter::new()),
             glyphs: GlyphCache::new(),
+            apart: None,
             rows: Rows::new(),
         }
     }
@@ -91,6 +94,14 @@ impl TextSystem {
     /// Replaces the text and the style of a paragraph and removes its width limit.
     pub fn reset(&mut self, paragraph: &mut Paragraph, text: impl Into<String>, style: TextStyle) {
         self.set_spans(paragraph, text, Vec::new(), style);
+    }
+
+    /// Like `reset`, in the memory of the text that the paragraph had.
+    pub fn rewrite(&mut self, paragraph: &mut Paragraph, text: &str, style: TextStyle) {
+        let mut own = std::mem::take(&mut paragraph.content.text).into_owned();
+        own.clear();
+        own.push_str(text);
+        self.reset(paragraph, own, style);
     }
 
     /// Replaces the content of a paragraph with styled spans, each with the byte offset where it

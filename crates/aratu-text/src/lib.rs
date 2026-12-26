@@ -3,6 +3,7 @@
 mod bitmap;
 mod breaks;
 mod color;
+mod drawn;
 mod emit;
 mod fonts;
 mod glyph_cache;
@@ -22,6 +23,7 @@ mod words;
 
 pub use aratu_fonts::FontFamily;
 
+pub use drawn::{DrawnText, PixelArea};
 pub use emit::{EmittedGlyph, Ink};
 pub use icons::Icon;
 pub use paragraph::{Change, Paragraph, Position};
