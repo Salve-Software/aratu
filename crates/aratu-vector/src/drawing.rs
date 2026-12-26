@@ -2,7 +2,7 @@
 
 use crate::bounds::{Bounds, EVERYWHERE, around, intersection, union};
 use crate::raster::TOLERANCE;
-use crate::{Affine, PathCommand, Point, Rasterizer, Shader, Stroke, stroke_path};
+use crate::{Affine, Bitmap, PathCommand, Point, Rasterizer, Shader, Stroke, stroke_path};
 
 /// What an SVG draws inside its view box, from back to front.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -17,6 +17,7 @@ pub struct Drawing {
 pub enum Item {
     Shape(Shape),
     Group(Group),
+    Bitmap(Bitmap),
 }
 
 /// Items that are painted over each other first, and then cut and faded as one picture.
@@ -74,6 +75,7 @@ impl Item {
         match self {
             Self::Shape(shape) => shape.bounds(map),
             Self::Group(group) => group.bounds(map),
+            Self::Bitmap(bitmap) => bitmap.bounds(map),
         }
     }
 }
@@ -115,6 +117,7 @@ pub(crate) fn outline_items(
             let area = group.area_in(map, area);
             area.is_none_or(|area| outline_items(&group.items, map, area, rasterizer))
         }
+        Item::Bitmap(_) => false,
     })
 }
 

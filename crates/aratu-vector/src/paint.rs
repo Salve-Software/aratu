@@ -12,7 +12,8 @@ use crate::bounds::{Bounds, EVERYWHERE, intersection, whole_pixels};
 use crate::drawing::{bounds_of, fit_transform, outline_items};
 use crate::raster::Mask;
 use crate::{
-    Affine, Drawing, Gradient, Group, Item, Paint, Point, Rasterizer, Shape, Stencil, StencilKind,
+    Affine, Bitmap, Drawing, Gradient, Group, Item, Paint, Point, Rasterizer, Shape, Stencil,
+    StencilKind, Texels,
 };
 
 // Groups in groups hold a canvas each. A drawing gets this many times its size for them.
@@ -131,6 +132,7 @@ impl<'a> Painter<'a> {
             match item {
                 Item::Shape(shape) => self.paint_shape(shape, area, canvas),
                 Item::Group(group) => self.paint_group(group, area, canvas),
+                Item::Bitmap(bitmap) => self.paint_bitmap(bitmap, area, canvas),
             }
         }
     }
@@ -195,21 +197,75 @@ impl<'a> Painter<'a> {
         }
     }
 
+    fn paint_bitmap(&mut self, bitmap: &Bitmap, area: Bounds, canvas: &mut Canvas) {
+        let Some(bounds) = bitmap.bounds(&self.map) else {
+            return;
+        };
+        let Some(shown) = intersection(bounds, whole_pixels(area)) else {
+            return;
+        };
+        let (corner, [width, _]) = (shown[0].map(|side| side as i32), Canvas::size(shown));
+        match &bitmap.texels {
+            Texels::Coverage {
+                levels,
+                paint,
+                opacity,
+            } => {
+                let brush = self.brush_with(*paint, |painter, of_box| {
+                    Some(if of_box {
+                        over_box(bounds)
+                    } else {
+                        painter.map
+                    })
+                });
+                let Some(brush) = brush else {
+                    return;
+                };
+                let rows = bitmap.rows_in(levels, 1, (bounds, shown));
+                let mask = self.rasterizer.hold_rows(corner, width, rows, *opacity);
+                canvas.fill(&mask, &brush);
+            }
+            Texels::Colors(texels) => {
+                canvas.blend_rows(
+                    corner,
+                    width,
+                    bitmap.rows_in(texels, 4, (bounds, shown)),
+                    1.0,
+                );
+            }
+        }
+    }
+
     fn brush(&mut self, shape: &Shape) -> Option<Brush<'a>> {
-        let gradient = match shape.paint {
+        self.brush_with(shape.paint, |painter, of_box| {
+            let there = painter.map.after(&shape.map);
+            if !of_box {
+                return Some(there);
+            }
+            let bounds = path_bounds(shape, painter.rasterizer)?;
+            Some(there.after(&over_box(bounds)))
+        })
+    }
+
+    fn brush_with(
+        &mut self,
+        paint: Paint,
+        place: impl FnOnce(&mut Self, bool) -> Option<Affine>,
+    ) -> Option<Brush<'a>> {
+        let gradient = match paint {
             Paint::Ink => return Some(Brush::Solid([0, 0, 0])),
             Paint::Color(color) => return Some(Brush::Solid(color)),
             Paint::Gradient(gradient) => self.gradients.get(usize::from(gradient))?,
         };
-        let mut there = self.map.after(&shape.map);
-        if gradient.of_box {
-            let [low, high] = path_bounds(shape, self.rasterizer)?;
-            let size = [high[0] - low[0], high[1] - low[1]];
-            there = there.after(&Affine([size[0], 0.0, 0.0, size[1], low[0], low[1]]));
-        }
+        let there = place(self, gradient.of_box)?;
         let back = there.after(&gradient.map).inverse()?;
         Some(Brush::Shader(&gradient.shader, back))
     }
+}
+
+fn over_box([low, high]: Bounds) -> Affine {
+    let [width, height] = [0, 1].map(|side| high[side] - low[side]);
+    Affine([width, 0.0, 0.0, height, low[0], low[1]])
 }
 
 fn path_bounds(shape: &Shape, rasterizer: &mut Rasterizer) -> Option<Bounds> {

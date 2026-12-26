@@ -165,11 +165,13 @@ fn push_group(mut group: Group, out: &mut Vec<Item>) {
         return;
     }
     if group.area.is_none() && group.stencils.is_empty() {
-        if let [only] = &mut group.items[..] {
-            match only {
-                Item::Shape(shape) => shape.opacity *= group.opacity,
-                Item::Group(inner) => inner.opacity *= group.opacity,
-            }
+        let own = match &mut group.items[..] {
+            [Item::Shape(shape)] => Some(&mut shape.opacity),
+            [Item::Group(inner)] => Some(&mut inner.opacity),
+            _ => None,
+        };
+        if let Some(own) = own {
+            *own *= group.opacity;
             group.opacity = 1.0;
         }
         if group.opacity >= 1.0 {
@@ -292,7 +294,7 @@ mod tests {
         items
             .map(|item| match item {
                 Item::Shape(shape) => shape,
-                Item::Group(group) => panic!("not only shapes: {group:?}"),
+                other => panic!("not only shapes: {other:?}"),
             })
             .collect()
     }

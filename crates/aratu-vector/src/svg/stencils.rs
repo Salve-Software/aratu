@@ -122,6 +122,7 @@ fn geometry_bounds(items: &[Item], back: &Affine) -> Option<Bounds> {
     let bounds = items.iter().filter_map(|item| match item {
         Item::Shape(shape) => shape_bounds(shape, back),
         Item::Group(group) => geometry_bounds(&group.items, back),
+        Item::Bitmap(_) => None,
     });
     bounds.reduce(union)
 }

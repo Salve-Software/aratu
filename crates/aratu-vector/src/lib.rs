@@ -1,6 +1,7 @@
 //! Vector graphics: SVG parsing, strokes, gradients and an antialiased rasterizer.
 
 mod affine;
+mod bitmap;
 mod bounds;
 mod drawing;
 mod numbers;
@@ -12,6 +13,7 @@ mod stroke;
 mod svg;
 
 pub use affine::Affine;
+pub use bitmap::{Bitmap, Texels};
 pub use drawing::{Drawing, Gradient, Group, Item, Paint, Shape, Stencil, StencilKind};
 pub use paint::Painted;
 pub use path::{PathCommand, parse_path};

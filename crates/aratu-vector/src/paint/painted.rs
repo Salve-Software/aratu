@@ -143,10 +143,12 @@ fn changed_area(before: &Drawing, now: &Drawing, map: &Affine) -> Option<Bounds>
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::{
-        ColorStops, Gradient, Group, Item, Paint, PathCommand, Shader, Shape, Spread, Stencil,
-        StencilKind, Stroke,
+        Bitmap, ColorStops, Gradient, Group, Item, Paint, PathCommand, Shader, Shape, Spread,
+        Stencil, StencilKind, Stroke, Texels,
     };
 
     struct Dice(u32);
@@ -192,9 +194,32 @@ mod tests {
             }
         }
 
+        fn bitmap(&mut self) -> Bitmap {
+            let size = [0, 1].map(|_| 1 + self.below(30));
+            let count = (size[0] * size[1]) as usize;
+            let texels = if self.below(2) == 0 {
+                Texels::Colors(Arc::new([0, 90, 40, 120].repeat(count)))
+            } else {
+                let Shape { paint, opacity, .. } = self.shape();
+                Texels::Coverage {
+                    levels: Arc::new((0..count).map(|_| self.below(256) as u8).collect()),
+                    paint,
+                    opacity,
+                }
+            };
+            Bitmap {
+                at: self.point(),
+                size,
+                texels,
+                text: None,
+            }
+        }
+
         fn item(&mut self) -> Item {
-            if self.below(4) > 0 {
-                return Item::Shape(self.shape());
+            match self.below(6) {
+                0 => return Item::Bitmap(self.bitmap()),
+                1 => {}
+                _ => return Item::Shape(self.shape()),
             }
             let stencil = Stencil {
                 items: vec![Item::Shape(self.shape())],

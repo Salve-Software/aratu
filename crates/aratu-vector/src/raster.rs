@@ -159,12 +159,33 @@ impl Rasterizer {
 
     pub(crate) fn hold_mask(
         &mut self,
-        [left, top]: [i32; 2],
+        corner: [i32; 2],
         width: usize,
         texels: impl Iterator<Item = u8>,
     ) -> Mask<'_> {
         self.texels.clear();
         self.texels.extend(texels);
+        self.held(corner, width)
+    }
+
+    pub(crate) fn hold_rows<'r>(
+        &mut self,
+        corner: [i32; 2],
+        width: usize,
+        rows: impl Iterator<Item = &'r [u8]>,
+        opacity: f32,
+    ) -> Mask<'_> {
+        self.texels.clear();
+        rows.for_each(|row| self.texels.extend_from_slice(row));
+        if opacity < 1.0 {
+            for level in &mut self.texels {
+                *level = (f32::from(*level) * opacity + 0.5) as u8;
+            }
+        }
+        self.held(corner, width)
+    }
+
+    fn held(&self, [left, top]: [i32; 2], width: usize) -> Mask<'_> {
         Mask {
             left,
             top,

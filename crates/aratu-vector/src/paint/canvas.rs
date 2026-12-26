@@ -75,14 +75,29 @@ impl Canvas {
     }
 
     pub(super) fn blend(&mut self, layer: &Self, opacity: f32) {
-        let opacity = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let above = layer.texels.chunks_exact(layer.width);
-        for (above, below) in above.zip(self.rows(layer.corner, layer.width)) {
-            for (above, below) in above.iter().zip(below) {
+        self.blend_rows(
+            layer.corner,
+            layer.width,
+            above.map(<[_]>::as_flattened),
+            opacity,
+        );
+    }
+
+    pub(super) fn blend_rows<'t>(
+        &mut self,
+        corner: [i32; 2],
+        width: usize,
+        above: impl Iterator<Item = &'t [u8]>,
+        opacity: f32,
+    ) {
+        let opacity = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        for (above, below) in above.zip(self.rows(corner, width)) {
+            for (above, below) in above.as_chunks::<4>().0.iter().zip(below) {
                 let above = above.map(|channel| share(channel, opacity));
                 let keep = 255 - above[3];
                 for (above, below) in above.into_iter().zip(below) {
-                    *below = above + share(*below, keep);
+                    *below = above.saturating_add(share(*below, keep));
                 }
             }
         }
