@@ -10,6 +10,10 @@ use crate::project::{check_identifier_for_both, default_identifier, title_of};
 
 const FILES: [(&str, &str); 4] = [
     (
+        "AGENTS.md",
+        include_str!("../templates/project/AGENTS.md.txt"),
+    ),
+    (
         "Cargo.toml",
         include_str!("../templates/project/Cargo.toml.txt"),
     ),
@@ -18,13 +22,19 @@ const FILES: [(&str, &str); 4] = [
         include_str!("../templates/project/gitignore.txt"),
     ),
     ("icon.svg", include_str!("../templates/project/icon.svg")),
+];
+const CODE: [(&str, &str); 3] = [
     (
         "src/lib.rs",
-        include_str!("../templates/project/lib.rs.txt"),
+        include_str!("../../../examples/starter/src/lib.rs"),
     ),
     (
         "src/main.rs",
-        include_str!("../templates/project/main.rs.txt"),
+        include_str!("../../../examples/starter/src/main.rs"),
+    ),
+    (
+        "src/tests.rs",
+        include_str!("../../../examples/starter/src/tests.rs"),
     ),
 ];
 
@@ -38,13 +48,22 @@ pub(crate) fn create(path: &Path, identifier: Option<String>) -> Result<()> {
         bail!("{} already exists", path.display());
     }
 
-    for (name, template) in FILES {
+    let title = title_of(package);
+    let files = FILES.map(|(name, template)| {
         let content = template
             .replace("{package}", package)
-            .replace("{library}", &package.replace('-', "_"))
-            .replace("{name}", &title_of(package))
+            .replace("{name}", &title)
             .replace("{identifier}", &identifier)
             .replace("{framework}", &framework_dependency());
+        (name, content)
+    });
+    let code = CODE.map(|(name, example)| {
+        let content = example
+            .replace("Starter", &title)
+            .replace("starter", &package.replace('-', "_"));
+        (name, content)
+    });
+    for (name, content) in files.into_iter().chain(code) {
         let file = path.join(name);
         fs::create_dir_all(file.parent().unwrap_or(path))?;
         fs::write(&file, content).with_context(|| file.display().to_string())?;
@@ -68,15 +87,33 @@ fn check_package(name: &str) -> Result<()> {
 fn framework_dependency() -> String {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("aratu");
     if checkout.is_dir() {
-        format!("{{ path = '{}' }}", checkout.display())
+        format!("path = '{}'", checkout.display())
     } else {
-        format!("{:?}", env!("CARGO_PKG_VERSION"))
+        format!("version = {:?}", env!("CARGO_PKG_VERSION"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_project_has_its_own_names_everywhere() {
+        let folder = std::env::temp_dir().join(format!("aratu-new-{}", std::process::id()));
+        let project = folder.join("low-tide");
+        create(&project, None).expect("a new project");
+        let read = |name| fs::read_to_string(project.join(name)).expect(name);
+        for (name, _) in FILES {
+            assert!(!read(name).contains('{') || name == "Cargo.toml" || name == "icon.svg");
+        }
+        for (name, _) in CODE {
+            assert!(!read(name).to_lowercase().contains("starter"), "{name}");
+        }
+        assert!(read("src/lib.rs").contains("title(\"Low Tide\")"));
+        assert!(read("src/main.rs").contains("low_tide::run()"));
+        assert!(read("AGENTS.md").starts_with("# Working on Low Tide\n"));
+        fs::remove_dir_all(folder).expect("the folder of this test");
+    }
 
     #[test]
     fn a_name_is_one_that_cargo_and_the_file_systems_take() {

@@ -1,3 +1,3 @@
 fn main() -> Result<(), aratu::Error> {
-    {library}::run()
+    starter::run()
 }

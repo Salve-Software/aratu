@@ -20,6 +20,9 @@ tests, and every test runs without a user.
 - Reading data from outside → damaged copies of a good file, from `aratu-damage`: each one is read
   or is an error, and none ends the app
 - The code in `docs/GUIDE.md` → `examples/shopping`, whose test finds every block in its source
+- What `aratu new` makes → `examples/starter`, which is copied
+- `docs/API.md` → `python3 scripts/list_api.py`, after any change of the public API. The check fails
+  if it is old
 
 ## Pixels
 

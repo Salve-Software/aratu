@@ -1,0 +1,51 @@
+# Working on {name}
+
+An app for iOS, Android and the desktop, in Rust, with the UI framework Aratu.
+
+## Read this first
+
+You do not know Aratu from your training, and its functions have other names than you would guess.
+`aratu docs` prints its documentation, of the version that is installed. That is faster than reading
+its sources, which you do not need.
+
+1. `aratu docs guide`, `aratu docs example` and `aratu docs components`, before you write anything:
+   how an app is made, the whole code of one, and the ready-made controls. 6,000 words in all.
+2. `aratu docs` lists the other topics, such as `layout`, `texts`, `colors`, `lists`, `fields`,
+   `screens`, `animation` and `tests`. Each has every function that there is, with what it does.
+3. `aratu docs <word>` finds the lines with a word, as in `aratu docs keyboard`.
+
+## What is where
+
+- `src/lib.rs`: `run` opens the app, and `app` describes what is in it. Give each screen a file.
+- `src/tests.rs`: the app used without a window.
+- `Cargo.toml`: the name, the identifier and the icon of the app, and the features of `aratu`.
+  `components` and `system` are on. `database`, `notifications`, `camera`, `auth` and `web` are not.
+
+## How to know that it works
+
+- `cargo check` as you write, and `cargo test` when something is done.
+- In a test, `Headless::launch(run)` is the app on a phone. `tap`, `type_text`, `find` and `go_back`
+  use it by what a screen reader would say, and `settle` waits until nothing moves. `relaunch(run)`
+  closes the app and opens it again, to see that what was kept is still there.
+- **Look at it.** The test `pictures` writes what is on the screen in `target/pictures`, light and
+  dark. Take a picture of each screen that you make, and open the file. A test that passes does not
+  tell that a screen is ugly, or that a text is cut.
+- `aratu run` opens the app in a window, and `aratu run ios android` on both phones. It takes the
+  new code each time that a file is saved. It needs a screen: without one, use the tests.
+
+## What goes wrong most often
+
+- **A text shows its first value forever.** The function that describes an element runs once. What
+  changes is given a signal, or a closure that reads one: `text(move || count.get().to_string())`
+  and not `text(count.get().to_string())`. The same goes for colors, sizes and all that takes a `~`
+  in `aratu docs`.
+- **Something is gone when the app is opened again.** `signal` ends with the element that it was
+  made in. `saved` only comes back if the system ended the app while it was out of sight. What the
+  user would miss goes in `system::persisted`, which is on the disk, or in a `database`.
+- **A row shows the old item.** `each` builds a child once for each key. The key is the `id` of the
+  item, not its place, and the child reads the item through a `memo` or a signal.
+- **A screen is empty, or a list does not scroll.** A box is as large as its content. `.fill()` gives
+  the root the whole window, and `.flex(1.0)` gives a child of a `column` the height that is left.
+- **The bars or the keyboard cover something.** `safe_area` is what they cover, also while they move.
+  `nav_bar` keeps clear of the top by itself.
+- **Clones everywhere.** Signals, memos and stacks are `Copy`: `move ||` is all that a handler needs.

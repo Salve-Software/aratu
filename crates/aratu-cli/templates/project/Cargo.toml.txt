@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-aratu = {framework}
+aratu = { {framework}, features = ["components", "system"] }
+serde = { version = "1", features = ["derive"] }
 
 [package.metadata.aratu]
 name = "{name}"
