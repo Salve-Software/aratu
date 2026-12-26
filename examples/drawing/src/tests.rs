@@ -1,4 +1,4 @@
-use aratu::Headless;
+use aratu::{Headless, images};
 
 use super::*;
 
@@ -10,24 +10,44 @@ fn value(app: &Headless, label: &str) -> String {
     app.find(label).expect("the drawing").value
 }
 
+fn ends_of_the_lines(app: &Headless) -> [f32; 2] {
+    let chart = app.find("Chart of the tide").expect("the chart");
+    let [x, _, width, _] = chart.frame;
+    let mut beside = 0.0;
+    images::draw([1.0; 2], 2.0, |canvas| {
+        beside = canvas.measure_text("3 m", 12.0)[0];
+    });
+    [x + beside + 8.0, x + width]
+}
+
 #[test]
 fn the_chart_tells_the_tide_at_the_hour_under_the_finger() {
     let mut app = open();
     assert!(value(&app, "Chart of the tide").ends_with("at 09:30"));
-    let [x, y, width, height] = app
+    let [_, y, _, height] = app
         .find("Chart of the tide")
         .map(|chart| chart.frame)
         .expect("the chart");
-    let middle = y + height / 2.0;
-    app.tap_at(x + width / 2.0, middle);
+    let [left, right] = ends_of_the_lines(&app);
+    let at = |part: f32| [left + (right - left) * part, y + height / 2.0];
+    app.tap_at(at(0.5)[0], at(0.5)[1]);
     assert!(value(&app, "Chart of the tide").ends_with("at 12:00"));
-    app.drag([x + width / 2.0, middle], [x + width * 0.75, middle], 0.4);
+    app.drag(at(0.5), at(0.75), 0.4);
     assert!(value(&app, "Chart of the tide").ends_with("at 18:00"));
-    app.drag([x + width / 2.0, middle], [x + width + 40.0, middle], 0.4);
+    app.drag(at(0.5), at(1.1), 0.4);
     assert!(
         value(&app, "Chart of the tide").ends_with("at 24:00"),
         "no later"
     );
+}
+
+#[test]
+fn the_chart_grows_with_the_letters_of_its_axes() {
+    let mut app = open();
+    let height = |app: &Headless| app.find("Chart of the tide").expect("the chart").frame[3];
+    assert_eq!(height(&app), 180.0);
+    app.set_text_scale(2.0);
+    assert_eq!(height(&app), 210.0);
 }
 
 #[test]

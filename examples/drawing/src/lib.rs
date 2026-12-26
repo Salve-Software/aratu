@@ -71,8 +71,12 @@ fn card(title: &'static str, beside: impl Into<Element>) -> Element {
         .gap(12.0)
         .padding(16.0)
         .radius(18.0)
-        .background(light_dark(Rgba::WHITE, Rgba::hex(0x18201e)))
+        .background(card_color())
         .child(top.child(beside))
+}
+
+fn card_color() -> impl Fn() -> Rgba + Copy {
+    light_dark(Rgba::WHITE, Rgba::hex(0x18201e))
 }
 
 fn text_color() -> impl Fn() -> Rgba + Copy {
