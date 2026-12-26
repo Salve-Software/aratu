@@ -47,6 +47,18 @@ fn a_secure_field_edits_the_character_under_its_mark() {
 }
 
 #[test]
+fn two_taps_select_a_whole_password_and_tell_no_word_of_it() {
+    let mut scene = Scene::new();
+    let value = signal(String::from("low tide, late"));
+    mount(&mut scene, password(value), 400.0, 200.0, 1.0);
+    for _ in 0..2 {
+        press(&mut scene, 40.0, 35.0);
+    }
+    let state = text_input::text_input().expect("a focused field").state;
+    assert_eq!((state.anchor, state.cursor), (0, value.get().len()));
+}
+
+#[test]
 fn a_secure_field_is_neither_copied_nor_read_out() {
     let mut scene = Scene::new();
     let value = signal(String::from("abc"));

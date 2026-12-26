@@ -54,7 +54,7 @@ impl Host {
         }
         match presses {
             2 => {
-                let word = field.editing.word_at(at.byte);
+                let word = field.word_at(at.byte);
                 field.editing.select(word);
             }
             3.. => {

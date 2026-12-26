@@ -156,8 +156,13 @@ impl Field {
         }
     }
 
+    // The words of a password are not told.
     pub(crate) fn word_at(&self, at: usize) -> Range<usize> {
-        self.editing.word_at(at)
+        if self.secure {
+            0..self.editing.text.len()
+        } else {
+            self.editing.word_at(at)
+        }
     }
 
     pub(crate) fn select(&mut self, anchor: usize, cursor: usize) {

@@ -493,12 +493,13 @@ fn a_single_line_field_and_a_secure_one_are_selected_too() {
         let value = signal("crab mud".to_owned());
         let field = text_input(value).font_size(16.0).tint(TINT);
         let field = if secure { field.secure() } else { field };
+        let word = if secure { (0, 8) } else { (5, 8) };
         let mut scene = open(
             column().fill().padding(20.0).child(field.width(200.0)),
             HandleStyle::Drops,
         );
         stay(&mut scene, point(6));
-        assert_eq!(selected(), (5, 8));
+        assert_eq!(selected(), word);
         up(&mut scene, point(6));
         assert!(text_input::menu().is_some() && handles(&scene).len() == 4);
     }
