@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.9
+**Version:** 1.10
 
 ---
 
@@ -40,10 +40,10 @@ grapheme, by word with alt, by line with command, and extend with shift; command
 select all, copy, cut and paste. A press focuses the field under it and places the cursor; a press
 elsewhere takes the focus away, unless something there takes taps, so that writing goes on after a
 button. A finger presses when it lifts without having dragged. A composition shows at the cursor
-until it commits and is not written to the value. Enter calls `on_submit`. A value set from outside
-replaces the edit and puts the cursor at its end. The selection, the caret and the line under a
-composition are quads of the text's own layer, made the first time each is needed. The caret blinks
-every 530 ms, solid while typing, on frames asked for by time.
+until it commits and is not written to the value. Enter calls `on_submit` if there is one. A value
+set from outside replaces the edit and puts the cursor at its end. The selection, the caret and the
+line under a composition are quads of the text's own layer, made the first time each is needed. The
+caret blinks every 530 ms, solid while typing, on frames asked for by time.
 
 `keyboard(kind)` asks for the keys that suit what the field takes (text, number, decimal, phone,
 e-mail, URL), and `secure()` shows a dot per grapheme, keeps the value out of the accessibility
@@ -72,6 +72,25 @@ between.
 scroll element around the caret, from the inside out, moves as little as brings it into sight, and
 above the keyboard (`reveal.rs`). Someone who scrolls away from it is left alone.
 
+### From field to field (version 1.10)
+
+**Enter goes on to the next field, and ends the last one**, unless the field has an `on_submit`.
+That is what Android does by itself, and what every form on iOS writes by hand. Tab goes on too,
+back with shift, around at the ends, and selects what is there. The order is that of the tree, as it
+is read: the rows of a list by their index, and no field that is read only, hidden, in a screen
+under another, or behind a dialog. The return key of the soft keyboard says what it does (`Next`,
+`Done`), and `return_key` says something else, such as `Search`.
+
+**`on_blur` gives the text of a field that is left**, also of one that goes away while it is written
+in, such as with its screen. The keyboards for numbers have no return key on iOS, so an app that
+keeps what was typed there needs to hear of it.
+
+**What belongs to a field comes over the keyboard with it.** When a field gets the focus, or the
+keyboard comes, the most that is around the field with no other field in it is brought into sight,
+if it fits: a label above, an error or a button below. It is found in the tree, so that a field with
+its label and its error is one whoever made it. An error that comes later makes room for itself.
+Typing only follows the caret, so that a page moved by hand stays.
+
 ### iOS (version 1.3)
 
 A transparent `UITextField` sits over the text of the focused field, with the same font size, and
@@ -96,12 +115,12 @@ code that tells and hears both is the same, on what `UITextInput` gives them.
 
 ### Android (version 1.2)
 
-The input method keeps the text itself there, in the `Editor` of `aratu-android` (ADR-0030). It sends
-the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the range
-being composed, and `Cx::set_text_input` gives the shell a `TextInput` with the caret and the same
-state whenever the field, its selection or the focus changes. In a field of one line, line breaks
-become spaces, as in a paste. A press on a focused field asks for the keyboard again, in case the
-user put it away.
+The input method keeps the text itself there, in the `Editor` of `aratu-android` (ADR-0030). It
+sends the field's whole state as `Input::Edit`, an `EditState` with the text, the selection and the
+range being composed, and `Cx::set_text_input` gives the shell a `TextInput` with the caret and the
+same state whenever the field, its selection or the focus changes. In a field of one line, line
+breaks become spaces, as in a paste. A press on a focused field asks for the keyboard again, in case
+the user put it away.
 
 A line runs under what is being composed on every platform, both under text the input method
 marked in the field and under a composition shown at the cursor.

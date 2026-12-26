@@ -8,6 +8,7 @@ use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Insets};
 use aratu_text::FontFamily;
 
+use super::reveal::Reveal;
 use super::with;
 use crate::clock;
 
@@ -169,7 +170,9 @@ pub(crate) fn set_safe_area(insets: Insets) {
     if set_if_other(&SAFE_AREA, insets) {
         with(|host| {
             let covers_more = insets.bottom > host.fields.keyboard_height;
-            host.fields.revealing |= covers_more && !host.is_dragging();
+            if covers_more && !host.is_dragging() {
+                host.fields.revealing = Reveal::Field;
+            }
             host.fields.keyboard_height = insets.bottom;
             host.fields.blink_from = clock::now();
         });

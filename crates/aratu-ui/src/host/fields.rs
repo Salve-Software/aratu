@@ -21,6 +21,8 @@ use super::edits::describing::Words;
 use super::handles::Handles;
 use super::keyboard::KeyboardRequest;
 use super::labels::Label;
+use super::nodes::NodeRef;
+use super::reveal::Reveal;
 use crate::clock;
 use crate::element::fields::{FieldSpec, Submit};
 use crate::element::props::Prop;
@@ -42,7 +44,8 @@ pub(super) struct Fields {
     pub(super) stale: bool,
     pub(super) revision: u64,
     pub(super) selecting: Option<usize>,
-    pub(super) revealing: bool,
+    pub(super) revealing: Reveal,
+    pub(super) revealed: Option<(NodeRef, f32)>,
     pub(super) keyboard_height: f32,
     pub(super) handles: Handles,
 }
@@ -64,7 +67,8 @@ impl Default for Fields {
             stale: false,
             revision: 0,
             selecting: None,
-            revealing: false,
+            revealing: Reveal::Nothing,
+            revealed: None,
             keyboard_height: 0.0,
             handles: Handles::default(),
         }
@@ -173,7 +177,9 @@ impl Host {
         }
         self.show_field(node);
         self.fields.stale = true;
-        self.fields.revealing |= self.fields.focused == Some(node);
+        if self.fields.focused == Some(node) {
+            self.fields.revealing = Reveal::Field;
+        }
     }
 
     pub(super) fn follow_spans(&mut self, words: usize) {
@@ -285,7 +291,7 @@ impl Host {
 
     pub(super) fn show_edit(&mut self, node: usize) {
         self.fields.blink_from = clock::now();
-        self.fields.revealing = true;
+        self.fields.revealing = self.fields.revealing.max(Reveal::Caret);
         self.show_field(node);
     }
 

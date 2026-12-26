@@ -11,6 +11,7 @@ use super::environment::set_display_scale;
 use super::exits::{Animations, animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
 use super::nodes::{ROOT, Reach, Touched};
+use super::reveal::Reveal;
 use super::row_anchor::take_anchors;
 use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
@@ -52,7 +53,9 @@ impl Host {
         if self.pending.layout || self.view != (width, height, scale) {
             let rescaled = self.view.2 != scale;
             self.exits.still = self.view != (width, height, scale);
-            self.fields.revealing |= self.exits.still;
+            if self.exits.still {
+                self.fields.revealing = Reveal::Field;
+            }
             self.view = (width, height, scale);
             if rescaled {
                 self.place_rows_again();
@@ -68,9 +71,7 @@ impl Host {
             placed = self.place(scene, scale, false);
         }
         self.pile_floats(scene);
-        if std::mem::take(&mut self.fields.revealing) && self.fields.focused.is_some() {
-            self.reveal_caret();
-        }
+        self.reveal_writing();
         let moved = std::mem::take(&mut self.pending.scroll);
         if moved {
             self.apply_panes(scene, scale);

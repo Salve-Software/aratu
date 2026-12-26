@@ -9,6 +9,7 @@ use crate::element::fields::Submit;
 use crate::host::Host;
 use crate::host::handles::HandleStyle;
 use crate::host::keyboard::KeyboardRequest;
+use crate::host::reveal::Reveal;
 
 impl Host {
     pub(crate) fn field_at(&self, scene: &Scene, x: f32, y: f32) -> Option<usize> {
@@ -81,6 +82,8 @@ impl Host {
         if is_other {
             self.fields.left.extend(before);
             self.fields.is_order_known = false;
+            self.fields.revealing = Reveal::Field;
+            self.fields.revealed = None;
         }
         is_other
     }

@@ -1,24 +1,42 @@
-//! Scrolls to make the caret or an element visible.
+//! Scrolls to make the caret, what is around its field, or an element visible.
 
 use aratu_layout::Axis;
 use aratu_scene::Rect;
+use rustc_hash::FxHashSet;
 
 use super::Host;
+use super::nodes::NodeRef;
 use super::travel::start_and_length;
 use super::way::Way;
 
 const REVEAL_MARGIN: [f32; 2] = [0.0, 8.0];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Reveal {
+    #[default]
+    Nothing,
+    Caret,
+    Field,
+}
+
 impl Way {
-    // Has a part of the content in the view, which something covers from a height on.
-    fn reveal(&mut self, part: Rect, view: Rect, covered: f32) -> bool {
-        let [from, length] = start_and_length(self.axis, part);
+    // Between the insets of the content, and over what covers the view from a height on.
+    fn open_part(&self, view: Rect, covered: f32) -> [f32; 2] {
         let [start, room] = start_and_length(self.axis, view);
         let [before, after] = self.content_insets;
-        let (start, room) = (start + before, room - before - after);
+        let end = start + room - after;
+        match self.axis {
+            Axis::Horizontal => [start + before, end],
+            Axis::Vertical => [start + before, end.min(covered)],
+        }
+    }
+
+    fn reveal(&mut self, part: Rect, view: Rect, covered: f32) -> bool {
+        let [from, length] = start_and_length(self.axis, part);
+        let [start, end] = self.open_part(view, covered);
         let end = match self.axis {
-            Axis::Horizontal => start + room,
-            Axis::Vertical => (start + room).min(covered).max(start + length),
+            Axis::Horizontal => end,
+            Axis::Vertical => end.max(start + length),
         };
         let margin = REVEAL_MARGIN[self.axis as usize];
         let margin = margin.min((end - start - length) / 2.0).max(0.0);
@@ -37,11 +55,62 @@ impl Way {
 }
 
 impl Host {
-    pub(super) fn reveal_caret(&mut self) {
+    pub(super) fn reveal_writing(&mut self) {
+        let wanted = std::mem::take(&mut self.fields.revealing);
+        let has_grown = |(around, height): (NodeRef, f32)| {
+            self.is_alive(around) && self.nodes.frames[around.node].h > height
+        };
+        let around = self
+            .fields
+            .revealed
+            .filter(|_| self.fields.focused.is_some());
+        let wanted = match around {
+            Some(around) if has_grown(around) => Reveal::Field,
+            _ => wanted,
+        };
+        if wanted == Reveal::Nothing {
+            return;
+        }
         if let Some((layer, caret)) = self.caret_rect() {
             let pane = self.panes.of_layer.get(layer).unwrap_or(0);
             self.reveal_rect(pane, caret);
         }
+        if wanted == Reveal::Field {
+            let around = self.around_field();
+            self.fields.revealed = around.map(|(node, frame)| (self.node_ref(node), frame.h));
+            if let Some((node, frame)) = around {
+                self.reveal_rect(self.pane_of(node), frame);
+            }
+        }
+    }
+
+    // The most around the field that has no other one and fits over the keyboard: its label, its
+    // error, a button after it.
+    fn around_field(&self) -> Option<(usize, Rect)> {
+        let field = self.editing_field()?;
+        let index = self.pane_of(field);
+        let pane = &self.panes[index];
+        let (way, view) = (
+            pane.way_along(Axis::Vertical)?,
+            self.nodes.frames[pane.node?],
+        );
+        let [start, end] = way.open_part(view, self.keyboard_top_in(pane.parent));
+        let room = end - start - 2.0 * REVEAL_MARGIN[Axis::Vertical as usize];
+        let others = self.fields.by_node.iter();
+        let others = others.filter(|(node, other)| **node != field && other.is_editable());
+        let of_others: FxHashSet<usize> = others
+            .flat_map(|(node, _)| self.ancestors(Some(*node)))
+            .collect();
+        let inside = self.ancestors(Some(field)).take_while(|node| {
+            let is_apart = self.panes.of_node.get(*node) == Some(index);
+            !is_apart && !of_others.contains(node)
+        });
+        let frames = inside.map(|node| (node, self.nodes.frames[node]));
+        frames.take_while(|(_, frame)| frame.h <= room).last()
+    }
+
+    fn keyboard_top_in(&self, pane: usize) -> f32 {
+        self.view.1 - self.fields.keyboard_height - self.panes[pane].place.offset[1]
     }
 
     pub(super) fn reveal_rect(&mut self, pane: usize, mut part_shown: Rect) {
@@ -49,8 +118,7 @@ impl Host {
         while index != 0 {
             self.refresh_travel(index);
             let outer = self.panes[index].parent;
-            let covered =
-                self.view.1 - self.fields.keyboard_height - self.panes[outer].place.offset[1];
+            let covered = self.keyboard_top_in(outer);
             let pane = &mut self.panes[index];
             if let Some(node) = pane.node {
                 let view = self.nodes.frames[node];

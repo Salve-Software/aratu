@@ -265,7 +265,7 @@ fn the_screen_scrolls_to_a_caret_the_keyboard_would_cover() {
 
     let [_, y, _, height] = wishes().caret.expect("a caret");
     assert!(y + height <= 110.0, "{y} is over the keyboard");
-    assert!(y + height > 95.0, "{y} is no further than it takes");
+    assert!(y + height > 90.0, "{y} is no further than the field takes");
     environment::set_safe_area(crate::Insets::default());
 }
 
