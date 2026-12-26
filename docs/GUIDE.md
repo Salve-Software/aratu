@@ -37,8 +37,8 @@ something on the screen is, type `i` and Enter in the terminal and tap it: the a
 its padding and the line of the code that makes it.
 
 The app is a library, so that phones can load it. `src/lib.rs` has its entry point, and `Cargo.toml`
-its name, identifier and icon. This app uses the ready-made components and the disk, which are
-features, and `serde` for what is kept:
+its name, identifier and icon. The ready-made components and the disk are features, and `serde` is
+for what is kept:
 
 ```toml
 [dependencies]
@@ -216,8 +216,8 @@ permissions = ["android.permission.INTERNET"]
 
 ## 9. Test it
 
-`Headless` runs the app without a window, and is driven like a user. Servers and permissions answer
-what the test tells them:
+`Headless` is the app on a phone without a screen, used as a person would. Servers and permissions
+answer what the test tells them:
 
 ```rust
 #[test]
@@ -234,8 +234,10 @@ fn what_is_bought_can_be_hidden() {
 }
 ```
 
-It finds elements by what a screen reader would say, so an app that is tested this way is also one
-that can be used with VoiceOver and TalkBack.
+`Headless::launch(run)` opens it by the function that opens a window otherwise, on a phone of 390 by
+844 points with nothing on its disk. `app.relaunch(run)` closes it and opens it again, where what was
+kept has to be found. It finds elements by what a screen reader would say, so an app that is tested
+this way is also one that can be used with VoiceOver and TalkBack.
 
 `net::respond_with` answers for the servers, and `net::reach_servers` lets a test ask real ones.
 `Headless::open_link` opens the app with a link. Measure time with `now()`, not with

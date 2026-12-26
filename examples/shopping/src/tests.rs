@@ -1,10 +1,10 @@
 use aratu::net::{Response, respond_with};
 use aratu::{Headless, Key, Modifiers};
 
-use super::app;
+use super::run;
 
 fn open() -> Headless {
-    Headless::new(390.0, 844.0, 2.0, app)
+    Headless::launch(run)
 }
 
 fn add(app: &mut Headless, name: &str) {
@@ -30,6 +30,9 @@ fn an_item_is_added_edited_and_bought() {
     app.tap("3 × Milk");
     app.settle();
     assert!(app.find("1 to buy").is_some());
+
+    app.relaunch(run);
+    assert!(app.find("3 × Milk").is_some());
 }
 
 #[test]
