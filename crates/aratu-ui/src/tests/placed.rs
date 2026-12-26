@@ -165,6 +165,26 @@ fn an_element_that_is_shown_before_its_place_is_asked_for_shows_with_all_in_it()
 }
 
 #[test]
+fn an_element_that_was_shown_only_between_two_frames_stays_hidden() {
+    let (is_shown, by, handle) = (signal(false), signal(0.0), element_ref());
+    let mut app = Headless::new(200.0, 400.0, 1.0, move || {
+        let mark = row().size(20.0, 20.0).background(RED).reference(handle);
+        let mark = mark.offset(move || [by.get(), 0.0]);
+        let between = column().offset(|| [1.0, 0.0]).child(mark);
+        let opacity = move || if is_shown.get() { 1.0 } else { 0.0 };
+        column()
+            .fill()
+            .child(column().opacity(opacity).child(between))
+    });
+    is_shown.set(true);
+    assert!(handle.frame().is_some());
+    is_shown.set(false);
+    by.set(5.0);
+    app.settle();
+    assert!(app.scene().hit_test(10.0, 5.0).is_none());
+}
+
+#[test]
 fn a_text_that_changes_arranges_no_layers() {
     let App {
         mut app,

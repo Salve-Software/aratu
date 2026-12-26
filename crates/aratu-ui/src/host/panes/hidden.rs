@@ -6,9 +6,11 @@ use crate::host::Host;
 use crate::host::nodes::NodeRef;
 
 impl Host {
-    pub(crate) fn stays_hidden(&self, pane: usize) -> bool {
-        let is_put_away = self.panes[pane].is_put_away;
-        is_put_away && self.opacity_around(pane) * self.panes[pane].shown_opacity() == 0.0
+    // Its place may have been asked for while it was to show, and is what those in it go by.
+    pub(crate) fn stays_hidden(&self, index: usize) -> bool {
+        let pane = &self.panes[index];
+        let is_hidden = pane.is_put_away && pane.place.opacity == 0.0;
+        is_hidden && self.opacity_around(index) * pane.shown_opacity() == 0.0
     }
 
     // Others go by where a shared element is, and the system by where the field that is written in is.

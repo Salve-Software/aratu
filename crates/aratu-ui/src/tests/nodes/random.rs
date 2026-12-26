@@ -238,7 +238,7 @@ fn shortest(root: &Plan, mut story: Vec<Step>) -> Vec<Step> {
     story
 }
 
-const SEEDS_THAT_FAILED_ONCE: [u32; 1] = [701_939];
+const SEEDS_THAT_FAILED_ONCE: [u32; 2] = [701_939, 733_809];
 
 #[test]
 fn a_tree_changed_by_hand_looks_as_one_described_at_once() {
