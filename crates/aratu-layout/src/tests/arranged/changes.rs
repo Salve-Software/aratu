@@ -270,3 +270,19 @@ fn an_element_knows_what_was_put_in_it() {
     inside.has_width_by_height = true;
     assert_eq!(known(&story), inside);
 }
+
+#[test]
+fn a_child_grows_into_what_its_margins_take_from_a_box_that_has_only_its_padding() {
+    for rules in BOTH {
+        let mut child = text(&[200.0, 200.0]).growing();
+        for (side, margin) in [(Side::MarginTop, -11.0), (Side::MarginBottom, -10.0)] {
+            child.style.set(side, Length::Points(margin));
+        }
+        let mut inner = plan(Axis::Vertical, vec![child]);
+        inner.style.padding = [0.0, 15.5, 0.0, 5.5];
+        let screen = plan(Axis::Vertical, vec![inner]).by(rules);
+        let screen = screen.with(Side::Width, Length::Points(300.0));
+        let mut story = Story::new(screen.with(Side::Height, Length::Points(400.0)));
+        assert_eq!(story.live.tree.rect(story.plan.at(&[0, 0]).node)[3], 21.0);
+    }
+}

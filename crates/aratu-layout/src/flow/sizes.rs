@@ -274,6 +274,7 @@ impl Flow<'_> {
                     let mains = self.items[from..].iter().map(Item::outer_main);
                     let gaps = total_gap(self.items.len() - from, style.main_gap());
                     let height = mains.sum::<f32>() + gaps;
+                    is_final &= height >= 0.0;
                     let taken = is_final.then(|| self.push_lines(from, style, f32::NAN));
                     (height, taken.unwrap_or_default())
                 }
