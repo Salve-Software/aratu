@@ -289,6 +289,7 @@ impl Host {
             size: label.paragraph.font_size(),
             state: field.edit_state(),
             keyboard: field.keyboard,
+            capitalize: field.capitalize,
             secure: field.secure,
             multiline: field.multiline,
             read_only: !field.is_editable(),

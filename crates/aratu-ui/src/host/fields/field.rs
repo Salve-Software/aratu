@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use aratu_reactive::Signal;
 use aratu_scene::{LayerId, Rgba, Scene};
-use aratu_shell::{EditState, Keyboard};
+use aratu_shell::{Capitalize, EditState, Keyboard};
 use aratu_text::Position;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -22,6 +22,14 @@ fn selection_color(tint: Rgba) -> Rgba {
     Rgba::new(red, green, blue, 64)
 }
 
+fn usual_capitals(keyboard: Keyboard, is_secure: bool) -> Capitalize {
+    if keyboard == Keyboard::Text && !is_secure {
+        Capitalize::Sentences
+    } else {
+        Capitalize::Never
+    }
+}
+
 pub(crate) struct Field {
     pub(crate) value: Option<Signal<String>>,
     pub(crate) focused: Option<Signal<bool>>,
@@ -33,6 +41,7 @@ pub(crate) struct Field {
     placeholder: String,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
+    pub(crate) capitalize: Capitalize,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
@@ -55,6 +64,7 @@ impl Field {
         layer: LayerId,
     ) -> Self {
         let color = tint.unwrap_or(spec.color);
+        let capitals = usual_capitals(spec.keyboard, spec.secure);
         Self {
             value: spec.target,
             focused: spec.focused,
@@ -66,6 +76,7 @@ impl Field {
             placeholder: spec.placeholder,
             on_submit: spec.on_submit,
             keyboard: spec.keyboard,
+            capitalize: spec.capitalize.unwrap_or(capitals),
             secure: spec.secure,
             multiline: spec.multiline,
             shows_spans: spec.shows_spans,

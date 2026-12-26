@@ -347,6 +347,7 @@ aratu symbolicate crash.txt --symbols shopping.symbols
 | round one corner more than another                  | `corner_radius`                                      |                |
 | lift a card, or make a hollow in the screen         | `shadow`, `inner_shadow`                             | `drawing`      |
 | lift an image by its shape                          | `drop_shadow`                                        | `masks`        |
+| choose the keyboard of a field, and its capitals    | `keyboard`, `capitalize`                             |                |
 | select text in a field, or keep the caret of a mask  | `selection`                                          |                |
 | have a text in the lines a `TextView` would give it | `snap_letters`, `optimal_line_breaks`                |                |
 | lay children out by rules of your own               | `arrange`                                            |                |

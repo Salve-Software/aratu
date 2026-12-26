@@ -3,7 +3,7 @@
 use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::{Signal, untrack};
 use aratu_scene::Rgba;
-use aratu_shell::Keyboard;
+use aratu_shell::{Capitalize, Keyboard};
 
 use super::lists::{horizontal_scroll, scroll};
 use super::props::Prop;
@@ -24,6 +24,7 @@ pub(crate) struct FieldSpec {
     pub(crate) placeholder: String,
     pub(crate) on_submit: Option<Submit>,
     pub(crate) keyboard: Keyboard,
+    pub(crate) capitalize: Option<Capitalize>,
     pub(crate) secure: bool,
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
@@ -43,6 +44,7 @@ impl FieldSpec {
             placeholder: String::new(),
             on_submit: None,
             keyboard: Keyboard::Text,
+            capitalize: None,
             secure: false,
             multiline: false,
             shows_spans: false,
@@ -175,6 +177,15 @@ impl Element {
     pub fn keyboard(mut self, keyboard: Keyboard) -> Self {
         if let Some(field) = &mut self.field {
             field.keyboard = keyboard;
+        }
+        self
+    }
+
+    /// Sets which letters the soft keyboard starts in capitals. If not set, they are those of
+    /// sentences in a field of plain text, and none in the others.
+    pub fn capitalize(mut self, capitalize: Capitalize) -> Self {
+        if let Some(field) = &mut self.field {
+            field.capitalize = Some(capitalize);
         }
         self
     }

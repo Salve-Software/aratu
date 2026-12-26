@@ -6,7 +6,7 @@ use aratu_android::EditorState;
 
 use super::Runner;
 use crate::editor_mirror::EditorOverlay;
-use crate::{App, Keyboard, TextInput};
+use crate::{App, Capitalize, Keyboard, TextInput};
 
 fn editor_state(input: &TextInput) -> EditorState {
     EditorState {
@@ -16,11 +16,19 @@ fn editor_state(input: &TextInput) -> EditorState {
     }
 }
 
+fn capitals(capitalize: Capitalize) -> i32 {
+    match capitalize {
+        Capitalize::Never => 0,
+        Capitalize::Characters => 0x1000,
+        Capitalize::Words => 0x2000,
+        Capitalize::Sentences => 0x4000,
+    }
+}
+
 fn input_type(input: &TextInput) -> i32 {
     const TEXT: i32 = 0x1;
     const NUMBER: i32 = 0x2;
     const PHONE: i32 = 0x3;
-    const CAPITALIZE_SENTENCES: i32 = 0x4000;
     const CORRECT: i32 = 0x8000;
     const DECIMAL: i32 = 0x2000;
     const URI: i32 = 0x10;
@@ -32,18 +40,18 @@ fn input_type(input: &TextInput) -> i32 {
     let kind = match (input.keyboard, input.secure) {
         (Keyboard::Number, true) => NUMBER | NUMERIC_PASSWORD,
         (_, true) => TEXT | PASSWORD,
-        (Keyboard::Text, false) => TEXT | CAPITALIZE_SENTENCES | CORRECT,
+        (Keyboard::Text, false) => TEXT | CORRECT,
         (Keyboard::Number, false) => NUMBER,
         (Keyboard::Decimal, false) => NUMBER | DECIMAL,
         (Keyboard::Phone, false) => PHONE,
         (Keyboard::Email, false) => TEXT | EMAIL,
         (Keyboard::Url, false) => TEXT | URI,
     };
-    if input.multiline && kind & CLASS == TEXT {
-        kind | MULTI_LINE
-    } else {
-        kind
+    if kind & CLASS != TEXT {
+        return kind;
     }
+    let lines = if input.multiline { MULTI_LINE } else { 0 };
+    kind | capitals(input.capitalize) | lines
 }
 
 impl<A: App> Runner<A> {
@@ -98,6 +106,59 @@ impl<A: App> Runner<A> {
             Some(true) => bridge.show_keyboard(),
             Some(false) => bridge.hide_keyboard(),
             None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::EditState;
+
+    const CAPITALS: i32 = 0x7000;
+
+    fn kind_of(keyboard: Keyboard, capitalize: Capitalize, secure: bool) -> i32 {
+        input_type(&TextInput {
+            caret: [0.0; 4],
+            frame: [0.0; 4],
+            size: 16.0,
+            state: EditState::default(),
+            keyboard,
+            capitalize,
+            secure,
+            multiline: false,
+            read_only: false,
+            menu: None,
+            loupe: None,
+        })
+    }
+
+    #[test]
+    fn a_keyboard_with_letters_is_told_of_the_capitals() {
+        for (capitalize, flag) in [
+            (Capitalize::Never, 0),
+            (Capitalize::Characters, 0x1000),
+            (Capitalize::Words, 0x2000),
+            (Capitalize::Sentences, 0x4000),
+        ] {
+            for (keyboard, secure) in [
+                (Keyboard::Text, false),
+                (Keyboard::Text, true),
+                (Keyboard::Email, false),
+                (Keyboard::Url, false),
+            ] {
+                let kind = kind_of(keyboard, capitalize, secure);
+                assert_eq!(kind & CAPITALS, flag, "{keyboard:?} {capitalize:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_keyboard_of_digits_is_not_told_of_capitals() {
+        for keyboard in [Keyboard::Number, Keyboard::Decimal, Keyboard::Phone] {
+            let [plain, words] = [Capitalize::Never, Capitalize::Words]
+                .map(|capitalize| kind_of(keyboard, capitalize, false));
+            assert_eq!(words, plain, "{keyboard:?}");
         }
     }
 }

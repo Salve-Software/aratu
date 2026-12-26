@@ -130,6 +130,16 @@ pub enum Keyboard {
     Url,
 }
 
+/// The letters that a soft keyboard starts in capitals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Capitalize {
+    #[default]
+    Never,
+    Words,
+    Sentences,
+    Characters,
+}
+
 /// The focused text field, as given to the platform's text input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextInput {
@@ -138,6 +148,7 @@ pub struct TextInput {
     pub size: f32,
     pub state: EditState,
     pub keyboard: Keyboard,
+    pub capitalize: Capitalize,
     pub secure: bool,
     pub multiline: bool,
     pub read_only: bool,

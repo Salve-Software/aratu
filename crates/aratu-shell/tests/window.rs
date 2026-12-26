@@ -18,7 +18,9 @@ mod mac {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use aratu_shell::{App, Config, Cx, EditState, Input, Key, Keyboard, Pointer, TextInput, Tick};
+    use aratu_shell::{
+        App, Capitalize, Config, Cx, EditState, Input, Key, Keyboard, Pointer, TextInput, Tick,
+    };
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType};
     use objc2_foundation::{NSPoint, NSSize, NSString};
@@ -86,6 +88,7 @@ mod mac {
                 composing: None,
             },
             keyboard: Keyboard::Text,
+            capitalize: Capitalize::Sentences,
             secure: false,
             multiline: false,
             read_only: false,
