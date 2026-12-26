@@ -1,0 +1,43 @@
+//! The samples. Each has a file, which is also what `aratu docs` prints with its topic.
+
+mod cards;
+mod chart;
+mod form;
+mod ink;
+mod poster;
+mod questions;
+mod rows;
+mod search;
+mod server;
+mod shared;
+mod stars;
+pub(crate) mod trip;
+mod wall;
+
+use aratu::Element;
+
+#[derive(Clone, Copy)]
+pub(crate) struct Sample {
+    pub(crate) name: &'static str,
+    pub(crate) build: fn() -> Element,
+}
+
+const fn sample(name: &'static str, build: fn() -> Element) -> Sample {
+    Sample { name, build }
+}
+
+pub(crate) const SAMPLES: [Sample; 13] = [
+    sample("Poster", poster::sample),
+    sample("Rows", rows::sample),
+    sample("Form", form::sample),
+    sample("Trip", trip::sample),
+    sample("Server", server::sample),
+    sample("Search", search::sample),
+    sample("Cards", cards::sample),
+    sample("Questions", questions::sample),
+    sample("Shared", shared::sample),
+    sample("Chart", chart::sample),
+    sample("Ink", ink::sample),
+    sample("Stars", stars::sample),
+    sample("Wall", wall::sample),
+];
