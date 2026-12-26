@@ -110,12 +110,13 @@ impl From<Wheel> for Element {
         };
         turning.follow_selection();
         let position = turning.position;
+        let count = wheel.count;
         let reach = (VISIBLE_ITEMS / 2.0).ceil();
         let shown = memo(move || {
             let middle = position.get();
             let first = (middle - reach).floor().max(0.0) as usize;
-            let end = ((middle + reach).ceil() + 1.0).clamp(0.0, last + 1.0) as usize;
-            (first, end)
+            let end = ((middle + reach).ceil() + 1.0).max(0.0) as usize;
+            (first, end.min(count))
         });
 
         let top = ITEM_HEIGHT * (VISIBLE_ITEMS - 1.0) / 2.0;
@@ -171,7 +172,12 @@ impl From<Wheel> for Element {
             .on_pan(PanAxis::Vertical, turning.drag())
             .on_accessibility_step(step)
             .accessibility_label(wheel.label)
-            .accessibility_value(move || text_of(selected.get()))
+            .accessibility_value(move || {
+                if count == 0 {
+                    return String::new();
+                }
+                text_of(selected.get().min(count - 1))
+            })
             .child(middle)
             .child(items)
     }

@@ -9,6 +9,7 @@ mod phone;
 mod rows;
 mod sheets;
 mod sliders;
+mod wheels;
 
 use aratu_ui::{Signal, signal};
 
