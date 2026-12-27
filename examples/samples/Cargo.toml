@@ -14,5 +14,8 @@ identifier = "dev.aratu.samples"
 aratu = { workspace = true, features = ["components", "system"] }
 serde = { workspace = true, features = ["derive"] }
 
+[dev-dependencies]
+aratu = { workspace = true, features = ["explorer"] }
+
 [lints]
 workspace = true

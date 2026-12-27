@@ -1,6 +1,7 @@
 //! A grid of pictures. One that is tapped grows into a screen of its own, and goes back with it.
 
 use aratu::prelude::*;
+use serde::{Deserialize, Serialize};
 
 const GROW: Spring = Spring::new(2.6, 1.0);
 const SKIES: [(&str, u32, u32); 6] = [
@@ -12,14 +13,14 @@ const SKIES: [(&str, u32, u32); 6] = [
     ("Night", 0x0b1026, 0x3a4a7a),
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 enum Screen {
     Grid,
     Sky(usize),
 }
 
 pub(crate) fn sample() -> Element {
-    let screens = Stack::new(Screen::Grid);
+    let screens = Stack::saved("skies", Screen::Grid);
     stack(screens, move |screen| match screen {
         Screen::Grid => grid(screens),
         Screen::Sky(number) => sky(number),

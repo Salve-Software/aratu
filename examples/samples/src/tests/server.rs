@@ -6,12 +6,12 @@ use aratu::prelude::*;
 
 use super::{in_light_and_dark, open, run_one, save};
 
-const HARBORS: &str = r#"[
+pub(super) const HARBORS: &str = r#"[
     {"id": 1, "name": "Santos", "level": 1.4},
     {"id": 2, "name": "Paraty", "level": 0.9}
 ]"#;
 
-fn answer_with(status: u16, body: &'static str) -> Rc<Cell<u32>> {
+pub(super) fn answer_with(status: u16, body: &'static str) -> Rc<Cell<u32>> {
     let asked = Rc::new(Cell::new(0));
     let count = Rc::clone(&asked);
     respond_with(move |request| {

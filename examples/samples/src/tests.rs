@@ -12,10 +12,13 @@ mod stars;
 mod trip;
 mod wall;
 
+use aratu::explorer::Explorer;
 use aratu::prelude::*;
 
 use super::run;
 use super::samples::SAMPLES;
+
+const STEPS_FOR_EACH: usize = 300;
 
 fn run_one(name: &str) -> Result<(), aratu::Error> {
     let sample = SAMPLES.into_iter().find(|sample| sample.name == name);
@@ -90,4 +93,18 @@ fn expect_between(app: &Headless, name: &str, [left, right]: [f32; 2]) {
         let label = &element.label;
         assert!(fits, "{name}: {label:?} from {x} to {}", x + width);
     }
+}
+
+#[test]
+fn nothing_is_wrong_with_any_sample_on_any_phone() {
+    let told = SAMPLES.into_iter().map(|sample| {
+        let explorer = Explorer::new(move || {
+            server::answer_with(200, server::HARBORS);
+            run_one(sample.name)
+        });
+        (sample.name, explorer.steps(STEPS_FOR_EACH).report())
+    });
+    let wrong = told.filter(|(_, report)| !report.findings.is_empty());
+    let wrong: Vec<String> = wrong.map(|it| format!("{}: {}", it.0, it.1)).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
