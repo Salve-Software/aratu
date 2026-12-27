@@ -197,9 +197,15 @@ fn a_boat_is_put_in_another_place_by_its_handle() {
     assert_eq!(place(&app, "Curlew")[1], first);
 }
 
+fn explorer(run: impl Fn() -> Result<(), aratu::Error> + Send + Sync + 'static) -> Explorer {
+    Explorer::new(run)
+        .allow(Rule::LoadsForever, "samples/empty_state.rs")
+        .allow(Rule::LoadsForever, "samples/spinner.rs")
+}
+
 #[test]
 fn nothing_is_wrong_on_any_phone() {
-    aratu::explorer::explore(|| run(Arguments::from_script(None)));
+    explorer(|| run(Arguments::from_script(None))).explore();
 }
 
 #[test]
@@ -210,9 +216,7 @@ fn nothing_is_wrong_with_any_component_on_any_phone() {
             let screens = Stack::new(Screen::Sample(sample.name.into()));
             sample_screen(screens, *sample, signal(None))
         };
-        let explorer = Explorer::new(move || aratu::run(Theme::default().config(), open))
-            .allow(Rule::LoadsForever, "samples/empty_state.rs")
-            .allow(Rule::LoadsForever, "samples/spinner.rs");
+        let explorer = explorer(move || aratu::run(Theme::default().config(), open));
         (sample.name, explorer.steps(STEPS_FOR_EACH).report())
     });
     let wrong = told.filter(|(_, report)| !report.findings.is_empty());
