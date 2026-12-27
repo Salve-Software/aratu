@@ -1,7 +1,7 @@
 //! Calls to the activity and its delegate from any thread, and closures that Java calls back.
 
 use std::cell::OnceCell;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use jni::errors::ThrowRuntimeExAndDefault;
 use jni::objects::{JClass, JObject, JValue};
@@ -11,7 +11,7 @@ use jni::sys::jlong;
 use jni::vm::AttachConfig;
 use jni::{Env, EnvUnowned, JavaVM, NativeMethod, jni_sig, jni_str};
 
-use crate::inbox::Inbox;
+use crate::inbox::{Inbox, acting_for};
 use crate::turns::raw_env;
 
 const LOCAL_REFERENCES: usize = 16;
@@ -106,9 +106,20 @@ pub fn run_on_main_thread(
     task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
 ) {
     if is_main_thread() {
-        return run_at_once(task);
+        run_at_once(Box::new(task));
+    } else {
+        post(Box::new(task));
     }
-    with_delegate(|env, delegate| {
+}
+
+fn post(task: Task) {
+    let Some(inbox) = Inbox::of_this_thread_or_in_front() else {
+        return;
+    };
+    let app = Arc::clone(&inbox);
+    let task: Task = Box::new(|env, activity| acting_for(Some(app), || task(env, activity)));
+    let _ = attached(|env| {
+        let delegate: &JObject = &inbox.delegate;
         let address = [JValue::Long(leak(task))];
         env.call_method(delegate, jni_str!("postTask"), jni_sig!("(J)V"), &address)?;
         Ok(())
@@ -121,7 +132,7 @@ fn is_main_thread() -> bool {
 }
 
 // What it throws goes on to the Java code beneath, as from a method of its own.
-fn run_at_once(task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()>) {
+fn run_at_once(task: Task) {
     let (Some(inbox), Some(env)) = (Inbox::of_this_thread_or_in_front(), raw_env()) else {
         return;
     };
@@ -189,15 +200,19 @@ pub fn callback<'local>(
     env: &mut Env<'local>,
     f: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
 ) -> jni::errors::Result<JObject<'local>> {
+    consumer(env, Box::new(f))
+}
+
+fn consumer<'local>(env: &mut Env<'local>, f: Task) -> jni::errors::Result<JObject<'local>> {
     let class = env.find_class(jni_str!("dev/aratu/NativeCallback"))?;
+    let app = Inbox::of_this_thread_or_in_front().map(|inbox| inbox.number);
+    let f: Task =
+        Box::new(move |env, value| acting_for(app.and_then(Inbox::numbered), || f(env, value)));
     env.new_object(class, jni_sig!("(J)V"), &[JValue::Long(leak(f))])
 }
 
-fn leak(
-    task: impl FnOnce(&mut Env, &JObject) -> jni::errors::Result<()> + Send + 'static,
-) -> jlong {
-    let task: Box<Task> = Box::new(Box::new(task));
-    Box::into_raw(task).expose_provenance() as jlong
+fn leak(task: Task) -> jlong {
+    Box::into_raw(Box::new(task)).expose_provenance() as jlong
 }
 
 pub(crate) fn run_task(

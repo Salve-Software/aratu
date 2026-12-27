@@ -71,6 +71,14 @@ static OPEN: Mutex<Vec<Arc<Inbox>>> = Mutex::new(Vec::new());
 
 thread_local! {
     static OWN: RefCell<Option<Arc<Inbox>>> = const { RefCell::new(None) };
+    static ACTS_FOR: RefCell<Option<Arc<Inbox>>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn acting_for<R>(app: Option<Arc<Inbox>>, act: impl FnOnce() -> R) -> R {
+    let around = ACTS_FOR.replace(app);
+    let done = act();
+    ACTS_FOR.set(around);
+    done
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -113,7 +121,9 @@ impl Inbox {
     }
 
     pub(crate) fn of_this_thread_or_in_front() -> Option<Arc<Self>> {
-        Self::of_this_thread().or_else(|| lock(&OPEN).last().cloned())
+        let own = ACTS_FOR.with_borrow(Clone::clone);
+        own.or_else(Self::of_this_thread)
+            .or_else(|| lock(&OPEN).last().cloned())
     }
 
     pub(crate) fn run_app(
