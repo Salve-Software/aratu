@@ -1,12 +1,16 @@
 //! Whether there is a network, as the system tells it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::future::{Future, poll_fn};
+use std::pin::pin;
 use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::task::{Poll, Waker};
+use std::time::Duration;
 
 use aratu_reactive::{Signal, reading, signal, unowned};
 
 use super::{server, websocket};
-use crate::{Headless, Sender, listen};
+use crate::{Headless, Sender, listen, sleep};
 
 struct Network {
     is_there: bool,
@@ -21,10 +25,11 @@ static NETWORK: Mutex<Network> = Mutex::new(Network {
 thread_local! {
     static IS_ONLINE: Signal<bool> = unowned(|| signal(true));
     static IS_FOLLOWED: Cell<bool> = const { Cell::new(false) };
+    static WAITING: RefCell<Vec<Waker>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a
-/// screen says, and not to refuse a request.
+/// screen says: send a request all the same, or have it wait with `Fetch::wait_for_network`.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn is_online() -> bool {
     follow();
@@ -35,7 +40,7 @@ fn lock() -> MutexGuard<'static, Network> {
     NETWORK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn follow() {
+pub(super) fn follow() {
     static WATCH: Once = Once::new();
     if Headless::is_running() || IS_FOLLOWED.replace(true) {
         return;
@@ -77,6 +82,23 @@ fn set_online(is_there: bool) {
             is_online.set(is_there);
         }
     });
+    WAITING.take().into_iter().for_each(Waker::wake);
+}
+
+pub(super) async fn becomes(is_there: bool, within: Duration) -> bool {
+    let mut is_over = pin!(sleep(within));
+    let look = poll_fn(|cx| {
+        if IS_ONLINE.with(|is_online| is_online.get_untracked()) == is_there {
+            return Poll::Ready(true);
+        }
+        WAITING.with_borrow_mut(|waiting| {
+            if !waiting.iter().any(|waker| waker.will_wake(cx.waker())) {
+                waiting.push(cx.waker().clone());
+            }
+        });
+        is_over.as_mut().poll(cx).map(|()| false)
+    });
+    look.await
 }
 
 pub(crate) fn forget() {

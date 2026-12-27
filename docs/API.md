@@ -590,9 +590,10 @@ ends, and messages to send once more. In a test, `respond_with` answers for the 
 app has no network without `permissions = ["android.permission.INTERNET"]` under
 `[package.metadata.aratu.android]` in `Cargo.toml`, where `aratu new` writes it.
 
-`is_online()` is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`. Send
-a request all the same: the system is wrong at times, and one with no network fails at once with
-`Error::Unreachable`. In a test, `app.set_online(false)` takes the network away.
+With no network a request fails at once, with `Error::Unreachable`. One that has to arrive some time
+waits instead, and is sent when there is one: `fetch(request).wait_for_network().await`. `is_online()`
+is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`, and not to refuse a
+request: the system is wrong at times. In a test, `app.set_online(false)` takes the network away.
 
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
@@ -600,8 +601,9 @@ typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")`
 bytes)`. `fetch` takes them all.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
-- `is_online() -> bool`: Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a screen says, and not to refuse a request.
+- `is_online() -> bool`: Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a screen says: send a request all the same, or have it wait with `Fetch::wait_for_network`.
 - `struct Fetch`: The future of a `fetch` call.
+- `.wait_for_network()`: Waits while there is no network, instead of failing with `Error::Unreachable`, and sends the request once it is back. One that is a `POST` or a `PATCH` does not reach a server twice.
 - `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.
 - `async .stream() -> Result<ResponseStream>`: Returns the response as soon as it begins, to read its body as it arrives.
 - `enum Message { Text(String), Binary(Vec<u8>) }`: A message of a WebSocket.

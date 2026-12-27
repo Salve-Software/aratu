@@ -2,6 +2,7 @@
 
 mod mailbox;
 pub(crate) mod network;
+mod retry;
 pub(crate) mod server;
 mod stream;
 mod websocket;
@@ -21,6 +22,7 @@ pub use stream::ResponseStream;
 pub use websocket::{WebSocket, accept_sockets_with};
 
 use crate::{WorkGuard, reply, work_guard};
+use retry::{Retry, WaitForNetwork};
 
 struct Awaited {
     receiver: Box<dyn Receive>,
@@ -56,6 +58,24 @@ pub(crate) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandl
     server::send(request, receiver)
 }
 
+struct Asked {
+    request: Request,
+    retry: Option<Box<dyn Retry>>,
+}
+
+impl Asked {
+    async fn answer<T>(mut self, ask: impl AsyncFn(Request) -> Result<T>) -> Result<T> {
+        while let Some(retry) = &mut self.retry {
+            let answer = ask(self.request.clone()).await;
+            match &answer {
+                Err(error) if retry.goes_again(error).await => {}
+                _ => return answer,
+            }
+        }
+        ask(self.request).await
+    }
+}
+
 async fn whole(
     request: Request,
     receiver: impl FnOnce(Callback) -> Box<dyn Receive>,
@@ -71,7 +91,10 @@ async fn whole(
 /// `INTERNET` permission.
 pub fn fetch(request: impl Into<Request>) -> Fetch {
     Fetch {
-        unsent: Some(request.into()),
+        unsent: Some(Asked {
+            request: request.into(),
+            retry: None,
+        }),
         response: None,
     }
 }
@@ -79,26 +102,37 @@ pub fn fetch(request: impl Into<Request>) -> Fetch {
 /// The future of a `fetch` call.
 #[must_use = "nothing is sent before it is awaited"]
 pub struct Fetch {
-    unsent: Option<Request>,
+    unsent: Option<Asked>,
     response: Option<Pin<Box<dyn Future<Output = Result<Response>>>>>,
 }
 
 impl Fetch {
-    fn into_request(self) -> Result<Request> {
+    fn into_asked(self) -> Result<Asked> {
         let sent = || Error::Other("the request was sent already".into());
         self.unsent.ok_or_else(sent)
+    }
+
+    /// Waits while there is no network, instead of failing with `Error::Unreachable`, and sends the
+    /// request once it is back. One that is a `POST` or a `PATCH` does not reach a server twice.
+    pub fn wait_for_network(mut self) -> Self {
+        if let Some(Asked { request, retry }) = &mut self.unsent {
+            *retry = Some(Box::new(WaitForNetwork::new(request.method)));
+        }
+        self
     }
 
     /// Writes the body of a successful response to a file, which appears once it is complete. The
     /// response comes without it.
     pub async fn save_to(self, file: impl Into<PathBuf>) -> Result<Response> {
         let file = file.into();
-        whole(self.into_request()?, |callback| save(file, callback)).await
+        let to_file = |callback| save(file.clone(), callback);
+        let asked = self.into_asked()?;
+        asked.answer(|request| whole(request, to_file)).await
     }
 
     /// Returns the response as soon as it begins, to read its body as it arrives.
     pub async fn stream(self) -> Result<ResponseStream> {
-        ResponseStream::open(self.into_request()?).await
+        self.into_asked()?.answer(ResponseStream::open).await
     }
 }
 
@@ -106,8 +140,9 @@ impl Future for Fetch {
     type Output = Result<Response>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if let Some(request) = self.unsent.take() {
-            self.response = Some(Box::pin(whole(request, collect)));
+        if let Some(asked) = self.unsent.take() {
+            let answer = asked.answer(|request| whole(request, collect));
+            self.response = Some(Box::pin(answer));
         }
         match &mut self.response {
             Some(response) => response.as_mut().poll(cx),

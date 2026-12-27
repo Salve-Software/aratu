@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use aratu_net::{Error, Receive, Request, RequestHandle, Response, Result};
 
-use super::network;
+use super::{network, retry};
 use crate::clock;
 
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
@@ -226,7 +226,7 @@ pub(crate) fn has_unanswered() -> bool {
         let sent = server.sent.iter().map(|sent| &sent.asker);
         let mut askers = sent.chain(server.answers.iter().map(|answer| &answer.asker));
         askers.any(Asker::is_waiting)
-    })
+    }) || retry::is_any_pausing()
 }
 
 fn take_unanswered() -> (Vec<Sent>, Vec<Answer>) {
