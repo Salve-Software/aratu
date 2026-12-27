@@ -105,6 +105,11 @@ pub(crate) fn can_go_back() -> bool {
     active_handler().is_some()
 }
 
+/// Returns whether the next `go_back` goes to the screen below in a `stack`.
+pub fn is_over_another_screen() -> bool {
+    active_handler().is_some_and(|way| way.on_preview.is_some())
+}
+
 pub(crate) fn preview(step: BackPreview) {
     let way = active_handler();
     if let Some(preview) = way.as_ref().and_then(|way| way.on_preview.as_ref()) {

@@ -69,6 +69,8 @@ pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 pub use animation::control::{Animation, End, animate};
 pub use animation::pace::{IntoPace, Pace};
 pub use animation::{repeat, spring, spring_from, sprung, stop_animation};
+#[doc(hidden)]
+pub use back::is_over_another_screen;
 pub use back::{go_back, has_way_back, on_back};
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use canvas::canvas;
@@ -106,7 +108,11 @@ pub use host::gestures::targets::TapPosition;
 pub use host::gestures::touched::HitTest;
 pub use host::gestures::touches::{Touch, TouchHolder, TouchPhase};
 #[doc(hidden)]
-pub use host::inspector::{Gesture, Inspected, InspectedScroll, inspect, inspect_screen};
+pub use host::inspector::looks::{InspectedLine, Looks};
+#[doc(hidden)]
+pub use host::inspector::{
+    Gesture, Inspected, InspectedScroll, inspect, inspect_screen, touched_at,
+};
 pub use host::keyboard::{hide_keyboard, show_keyboard};
 pub use host::pictures::ahead::preload_image;
 pub use host::pinches::Pinch;

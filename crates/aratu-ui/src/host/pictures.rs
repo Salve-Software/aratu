@@ -254,6 +254,17 @@ impl Host {
         Some(shown.pane)
     }
 
+    pub(super) fn layer_of_image(&self, node: usize) -> Option<LayerId> {
+        let shown = self.pictures.shown[self.pictures.of_node.get(node)?].as_ref()?;
+        Some(shown.layer)
+    }
+
+    pub(super) fn is_canvas(&self, node: usize) -> bool {
+        let index = self.pictures.of_node.get(node);
+        let shown = index.and_then(|at| self.pictures.shown[at].as_ref());
+        shown.is_some_and(|shown| matches!(shown.source, ImageSource::Drawing(_)))
+    }
+
     // What is written on a canvas, which nothing but its pixels has otherwise.
     pub(super) fn texts_on(&self, node: usize) -> Vec<&str> {
         let index = self.pictures.of_node.get(node);

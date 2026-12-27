@@ -447,7 +447,7 @@ impl Host {
 pub(super) struct Instance<S> {
     pub(super) slot: SlotId<S>,
     offset: [f32; 2],
-    row: u32,
+    pub(super) row: u32,
 }
 
 fn masks(emitted: &[EmittedGlyph]) -> impl Iterator<Item = (&EmittedGlyph, GlyphStyle)> {

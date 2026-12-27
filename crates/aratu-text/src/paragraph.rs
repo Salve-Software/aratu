@@ -161,6 +161,11 @@ impl Paragraph {
         self.lines.rows()
     }
 
+    /// Returns the byte that a row begins with.
+    pub fn start_of_row(&self, row: usize) -> usize {
+        self.lines.start_of_row(row)
+    }
+
     /// Returns how many bytes of the text are shown, if `max_lines` cuts it.
     pub fn cut_at(&self) -> Option<usize> {
         let end = self.lines.end_of_rows();

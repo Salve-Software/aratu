@@ -1,9 +1,11 @@
 //! What is on the screen, for the inspector of an app in development and for tools that judge a screen.
 
+pub(crate) mod looks;
+
 use std::panic::Location;
 
 use aratu_layout::Axis;
-use aratu_scene::Rect;
+use aratu_scene::{Rect, Scene};
 use aratu_shell::AccessScroll;
 
 use super::access::{AccessContext, scroll_state};
@@ -11,6 +13,7 @@ use super::gestures::handlers::GestureHandlers;
 use super::gestures::pans::PanAxis;
 use super::panes::Pane;
 use super::{Host, read};
+use looks::{Looks, Painting};
 
 /// An element on the screen, as the inspector shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,19 +26,26 @@ pub struct Inspected {
     pub text: String,
     /// In the window.
     pub frame: Rect,
+    /// Whether it is out of the flow of the others.
+    pub is_absolute: bool,
+    /// What it is cut off by, as is all that it paints.
+    pub clip: Option<Rect>,
     /// The part of the frame that nothing around it cuts off. Another element may be over it.
     pub in_sight: Option<Rect>,
     /// At the left, the top, the right and the bottom.
     pub padding: [f32; 4],
     pub gap: f32,
     pub font_size: Option<f32>,
-    /// Where the letters of a text are, which may go past its frame.
-    pub letters: Option<Rect>,
+    pub looks: Looks,
+    /// Where the next letter goes, if it is written in.
+    pub caret: Option<Rect>,
     /// How many bytes of a text are shown, if `max_lines` cuts it.
     pub cut_at: Option<usize>,
     pub hears: Vec<Gesture>,
     /// By `accessibility_hidden`, of the element or of what it is in.
     pub is_hidden_from_readers: bool,
+    /// Whether a dialog is open, and it is not in it.
+    pub is_behind_modal: bool,
     pub scroll: Option<InspectedScroll>,
     pub source: Option<&'static Location<'static>>,
 }
@@ -69,12 +79,14 @@ struct Around {
     context: AccessContext,
     parent: Option<usize>,
     is_hidden: bool,
+    is_in_modal: bool,
 }
 
 const NOTHING_AROUND: Around = Around {
     context: AccessContext::SCREEN,
     parent: None,
     is_hidden: false,
+    is_in_modal: false,
 };
 
 /// Returns the elements at a point of the window, each inside of the one before.
@@ -94,13 +106,22 @@ pub fn inspect(x: f32, y: f32) -> Vec<Inspected> {
 
 /// Returns all elements of the screen, each after the one that it is in and in the order in which they are
 /// read, with those that are out of sight or behind others.
-pub fn inspect_screen() -> Vec<Inspected> {
+pub fn inspect_screen(scene: &Scene) -> Vec<Inspected> {
+    let painting = Painting::of(scene);
     read(|host| {
         let mut found = Vec::new();
         for (node, around) in host.roots() {
-            host.inspect_inside(node, around, &mut found);
+            host.inspect_inside(node, around, &painting, &mut found);
         }
         found
+    })
+}
+
+/// Returns the `id` of the element that a finger finds at a point of the window.
+pub fn touched_at(scene: &Scene, [x, y]: [f32; 2]) -> Option<u64> {
+    read(|host| {
+        let node = host.node_at(scene, x, y)?;
+        Some(host.node_ref(node).id())
     })
 }
 
@@ -154,6 +175,7 @@ impl Host {
         Some(Around {
             context: moved.map_or(around.context, |pane| self.context_in(pane, around.context)),
             is_hidden: around.is_hidden || spec.is_some_and(|spec| spec.hidden),
+            is_in_modal: around.is_in_modal || self.modal_node() == Some(node),
             ..around
         })
     }
@@ -178,7 +200,7 @@ impl Host {
             return false;
         };
         let depth = path.len();
-        let element = self.inspected(node, own);
+        let element = self.inspected(node, own, None);
         let is_there = (element.in_sight).is_some_and(|seen| seen.contains(at[0], at[1]));
         path.push(element);
         let inside = self.around_children(node, own, depth);
@@ -191,51 +213,63 @@ impl Host {
         false
     }
 
-    fn inspect_inside(&self, node: usize, around: Around, found: &mut Vec<Inspected>) {
+    fn inspect_inside(
+        &self,
+        node: usize,
+        around: Around,
+        painting: &Painting<'_>,
+        found: &mut Vec<Inspected>,
+    ) {
         let Some(own) = self.around_element(node, around) else {
             return;
         };
         let inside = self.around_children(node, own, found.len());
-        found.push(self.inspected(node, own));
+        found.push(self.inspected(node, own, Some(painting)));
         let rows = self
             .list_with_rows_in(node)
             .and_then(|list| list.rows.as_ref());
         if let Some(rows) = rows {
             for (_, row) in rows.in_order() {
-                self.inspect_inside(row, inside, found);
+                self.inspect_inside(row, inside, painting, found);
             }
         } else {
             for child in self.nodes.tree.children(node) {
-                self.inspect_inside(child, inside, found);
+                self.inspect_inside(child, inside, painting, found);
             }
         }
     }
 
-    fn inspected(&self, node: usize, own: Around) -> Inspected {
+    fn inspected(&self, node: usize, own: Around, painting: Option<&Painting<'_>>) -> Inspected {
         let Around {
             context,
             parent,
             is_hidden,
+            is_in_modal,
         } = own;
         let style = self.nodes.tree.style(node);
         let place = self.labels.of_node.get(node);
         let label = place.and_then(|label| self.labels.all[label].as_ref());
-        let bounds = place.map(|label| self.labels.spots[label].bounds);
         let frame = self.frame_from_start(node);
+        let is_focused = self.fields.focused == Some(node);
+        let caret = is_focused.then(|| self.caret_area()).flatten();
         Inspected {
             id: self.node_ref(node).id(),
             parent,
             kind: self.kind_of(node),
             text: label.map_or_else(String::new, |label| label.paragraph.text().to_owned()),
             frame: context.bounds(frame),
+            is_absolute: style.absolute,
+            clip: context.clip(),
             in_sight: context.visible_part(frame),
             padding: self.nodes.tree.padding(node),
             gap: self.nodes.tree.gaps(node)[style.direction as usize],
             font_size: label.map(|label| label.paragraph.style().size),
-            letters: bounds.map(|bounds| context.bounds(bounds)),
+            looks: painting.map_or_else(Looks::default, |painting| self.looks_of(node, painting)),
+            caret: caret.map(|[x, y, w, h]| Rect::new(x, y, w, h)),
             cut_at: label.and_then(|label| label.paragraph.cut_at()),
             hears: self.handlers.heard_by(node),
             is_hidden_from_readers: is_hidden,
+            is_behind_modal: !is_in_modal && self.modal_node().is_some(),
             scroll: self.scroll_of(node),
             source: self.nodes.sources[node].place(),
         }
@@ -279,6 +313,8 @@ impl Host {
             "field"
         } else if self.labels.of_node.get(node).is_some() {
             "text"
+        } else if self.is_canvas(node) {
+            "canvas"
         } else if self.pictures.of_node.get(node).is_some() {
             "image"
         } else if self.native_views.number(node).is_some() {

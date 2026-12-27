@@ -58,6 +58,10 @@ impl AccessContext {
         self.transform.bounds(frame.at(frame.x + x, frame.y + y))
     }
 
+    pub(super) fn clip(&self) -> Option<Rect> {
+        self.clip
+    }
+
     pub(super) fn visible_part(&self, frame: Rect) -> Option<Rect> {
         if frame.w <= 0.0 || frame.h <= 0.0 {
             return None;
