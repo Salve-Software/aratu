@@ -1,18 +1,29 @@
 //! Compiles a program in C and one in C++ against the header, and runs them.
 
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+fn files_in(directory: &Path) -> impl Iterator<Item = PathBuf> {
+    let files = std::fs::read_dir(directory).into_iter().flatten();
+    files.flatten().map(|file| file.path())
+}
+
+// It is beside this test, or since Rust 1.100 in the folder of another unit of this crate.
 fn library() -> PathBuf {
     let test = std::env::current_exe().expect("this test");
     let directory = test.parent().expect("its directory");
-    let files = std::fs::read_dir(directory).expect("the built files");
+    let units = directory.ancestors().nth(2).expect("the built units");
+    let others = files_in(units).map(|unit| unit.join("out"));
+    let directories = iter::once(directory.to_owned()).chain(others);
     let is_library = |file: &PathBuf| {
         let name = file.file_stem().unwrap_or_default().to_string_lossy();
         name.starts_with("libaratu_reactive_c") && file.extension() == Some("a".as_ref())
     };
-    let mut files = files.flatten().map(|file| file.path());
-    files.find(is_library).expect("the static library")
+    let files = directories.flat_map(|directory| files_in(&directory).collect::<Vec<_>>());
+    let date_of = |file: &PathBuf| file.metadata().and_then(|file| file.modified()).ok();
+    let newest = files.filter(is_library).max_by_key(date_of);
+    newest.expect("the static library")
 }
 
 fn run(compiler: &str, standard: &str, source: &str) {
