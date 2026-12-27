@@ -1,13 +1,9 @@
-//! Makes images smaller by the mean of what a texel covers, and larger between texels.
+//! Makes images smaller by the mean of what a texel covers, and larger between texels. A smaller one
+//! is made of rows that come one after another, so that the large one need never be in memory.
 
 use std::ops::Range;
 
-// Selects two of the four channels of a texel, so that both are summed in one operation.
-pub(crate) const CHANNEL_PAIR: u32 = 0x00FF_00FF;
-// The most texels whose 8-bit channels add up in 16 bits without overflow.
-const MAX_BATCH: usize = 256;
-
-type Texel = [u8; 4];
+pub(crate) type Texel = [u8; 4];
 
 #[derive(Clone, Copy)]
 pub(crate) struct Part<'a> {
@@ -37,76 +33,163 @@ impl<'a> Part<'a> {
     }
 }
 
-struct Coverage {
-    from: usize,
-    first: u32,
-    whole: usize,
-    last: u32,
-    scale: f32,
+const SHARE_BITS: u32 = 15;
+const ALL_SHARES: u64 = 1 << SHARE_BITS;
+const BITS_BELOW_A_LEVEL: u32 = 8;
+
+struct Shares {
+    firsts: Vec<usize>,
+    at_once: usize,
+    all: Vec<u16>,
 }
 
-struct CoverageTable {
-    spans: Vec<Coverage>,
-    one: u32,
-}
-
-impl CoverageTable {
+impl Shares {
+    // A texel of the large image has `to` parts, and one of the small image `from` of them.
     fn new(from: u32, to: u32, window: Range<u32>) -> Self {
-        let ratio = f64::from(from) / f64::from(to);
-        let one = (1 << 24) / (ratio.ceil() as u32 + 1);
-        let share = |part: f64| (part * f64::from(one)).round() as u32;
-        let span = |out: u32| {
-            let start = f64::from(out) * ratio;
-            let end = (start + ratio).min(f64::from(from));
-            let (texel, past) = (start.floor(), end.floor());
-            let whole = (past - texel - 1.0).max(0.0) as usize;
-            let first = share((texel + 1.0).min(end) - start);
-            let last = share(if past > texel { end - past } else { 0.0 });
-            let total = first + whole as u32 * one + last;
-            Coverage {
-                from: texel as usize,
-                first,
-                whole,
-                last,
-                scale: 1.0 / total as f32,
-            }
+        let (from, to) = (u64::from(from), u64::from(to));
+        let covered = |out: u32| {
+            let start = u64::from(out) * from;
+            (start / to, (start + from).div_ceil(to))
         };
-        Self {
-            spans: window.map(span).collect(),
-            one,
-        }
-    }
-}
-
-fn widen(pair: u32) -> u64 {
-    u64::from(pair & 0xFFFF) | u64::from(pair >> 16) << 32
-}
-
-fn shrink_row(source: &[Texel], across: &CoverageTable, row: &mut [[f32; 4]]) {
-    for (out, span) in row.iter_mut().zip(&across.spans) {
-        let whole = &source[span.from + 1..][..span.whole];
-        let (mut even, mut odd) = (0, 0);
-        for some in whole.chunks(MAX_BATCH) {
-            let (mut evens, mut odds) = (0, 0);
-            for texel in some {
-                let texel = u32::from_le_bytes(*texel);
-                evens += texel & CHANNEL_PAIR;
-                odds += texel >> 8 & CHANNEL_PAIR;
+        let counts = window.clone().map(covered).map(|(first, end)| end - first);
+        let at_once = counts.max().unwrap_or(1) as usize;
+        let mut all = Vec::with_capacity(window.len() * at_once);
+        let mut firsts = Vec::with_capacity(window.len());
+        for out in window {
+            let (start, (first, _)) = (u64::from(out) * from, covered(out));
+            let until = |texel: u64| {
+                let parts = ((texel + 1) * to).min(start + from) - start;
+                (parts * ALL_SHARES + from / 2) / from
+            };
+            let mut before = 0;
+            for texel in first..first + at_once as u64 {
+                let share = until(texel) - before;
+                before += share;
+                all.push(share as u16);
             }
-            even += widen(evens);
-            odd += widen(odds);
+            firsts.push(first as usize);
         }
-        even *= u64::from(across.one);
-        odd *= u64::from(across.one);
-        let end = (span.from + 1 + span.whole).min(source.len() - 1);
-        for (texel, share) in [(span.from, span.first), (end, span.last)] {
-            let texel = u32::from_le_bytes(source[texel]);
-            even += widen(texel & CHANNEL_PAIR) * u64::from(share);
-            odd += widen(texel >> 8 & CHANNEL_PAIR) * u64::from(share);
+        Self {
+            firsts,
+            at_once,
+            all,
         }
-        let sums = [even, odd, even >> 32, odd >> 32];
-        *out = sums.map(|sum| sum as u32 as f32 * span.scale);
     }
+
+    fn of(&self, out: usize) -> Option<(usize, &[u16])> {
+        let first = *self.firsts.get(out)?;
+        Some((first, &self.all[out * self.at_once..][..self.at_once]))
+    }
+}
+
+pub(crate) struct Shrinker {
+    across: Shares,
+    down: Shares,
+    columns: Range<usize>,
+    sums: Vec<[u32; 4]>,
+    means: Vec<[u16; 4]>,
+    row: usize,
+    made: usize,
+    shrunk: Vec<Texel>,
+}
+
+impl Shrinker {
+    pub(crate) fn new(from: [u32; 2], to: [u32; 2], window: [Range<u32>; 2]) -> Self {
+        let count = window[0].len() * window[1].len();
+        let [columns, rows] = window;
+        let mut across = Shares::new(from[0], to[0], columns);
+        let left = across.firsts.first().copied().unwrap_or_default();
+        let last = across.firsts.last().copied().unwrap_or_default();
+        across.firsts.iter_mut().for_each(|first| *first -= left);
+        let columns = left..(last + across.at_once).min(from[0] as usize);
+        let with_some_past_the_side = columns.len() + across.at_once;
+        Self {
+            down: Shares::new(from[1], to[1], rows),
+            sums: vec![[0; 4]; columns.len()],
+            means: vec![[0; 4]; with_some_past_the_side],
+            across,
+            columns,
+            row: 0,
+            made: 0,
+            shrunk: Vec::with_capacity(count),
+        }
+    }
+
+    pub(crate) fn push(&mut self, row: &[Texel]) {
+        let row = &row[self.columns.clone()];
+        while let Some((first, shares)) = self.down.of(self.made) {
+            let Some(at) = self.row.checked_sub(first) else {
+                break;
+            };
+            add_row(&mut self.sums, row, shares[at]);
+            if shares.get(at + 1).is_some_and(|next| *next > 0) {
+                break;
+            }
+            self.finish_row();
+        }
+        self.row += 1;
+    }
+
+    pub(crate) fn finish(self) -> Vec<u8> {
+        self.shrunk.into_flattened()
+    }
+
+    fn finish_row(&mut self) {
+        let sums = self.sums.as_flattened_mut().iter_mut();
+        for (mean, sum) in self.means.as_flattened_mut().iter_mut().zip(sums) {
+            *mean = rounded(std::mem::take(sum), SHARE_BITS - BITS_BELOW_A_LEVEL) as u16;
+        }
+        let (means, across, into) = (&self.means, &self.across, &mut self.shrunk);
+        match across.at_once {
+            2 => squeeze_unrolled::<2>(means, across, into),
+            3 => squeeze_unrolled::<3>(means, across, into),
+            4 => squeeze_unrolled::<4>(means, across, into),
+            _ => squeeze(means, across, into),
+        }
+        self.made += 1;
+    }
+}
+
+fn rounded(sum: u32, bits: u32) -> u32 {
+    (sum + (1 << (bits - 1))) >> bits
+}
+
+fn add_row(sums: &mut [[u32; 4]], row: &[Texel], share: u16) {
+    let sums = sums.as_flattened_mut().iter_mut();
+    for (sum, channel) in sums.zip(row.as_flattened()) {
+        *sum += u32::from(*channel) * u32::from(share);
+    }
+}
+
+fn squeeze_unrolled<const AT_ONCE: usize>(
+    means: &[[u16; 4]],
+    across: &Shares,
+    into: &mut Vec<Texel>,
+) {
+    let shares = across.all.as_chunks::<AT_ONCE>().0;
+    into.extend(across.firsts.iter().zip(shares).map(|(first, shares)| {
+        let covered = means[*first..].first_chunk::<AT_ONCE>();
+        mean_of(covered.expect("texels past the side"), shares)
+    }));
+}
+
+fn squeeze(means: &[[u16; 4]], across: &Shares, into: &mut Vec<Texel>) {
+    let shares = across.all.chunks_exact(across.at_once);
+    into.extend(across.firsts.iter().zip(shares).map(|(first, shares)| {
+        let covered = &means[*first..][..shares.len()];
+        mean_of(covered, shares)
+    }));
+}
+
+#[inline]
+fn mean_of(texels: &[[u16; 4]], shares: &[u16]) -> Texel {
+    let mut sum = [0; 4];
+    for (texel, share) in texels.iter().zip(shares) {
+        for (sum, channel) in sum.iter_mut().zip(texel) {
+            *sum += u32::from(*channel) * u32::from(*share);
+        }
+    }
+    sum.map(|sum| rounded(sum, SHARE_BITS + BITS_BELOW_A_LEVEL) as u8)
 }
 
 pub(crate) fn shrink(
@@ -121,39 +204,11 @@ pub(crate) fn shrink(
 }
 
 pub(crate) fn shrink_part(part: Part, to: [u32; 2], window: [Range<u32>; 2]) -> Vec<u8> {
-    let [columns, rows] = window;
-    let (to_width, to_height) = (columns.len(), rows.len());
-    let across = CoverageTable::new(part.size[0], to[0], columns);
-    let down = CoverageTable::new(part.size[1], to[1], rows);
-    let mut squeezed = (usize::MAX, vec![[0.0; 4]; to_width]);
-    let mut sums = vec![[0.0; 4]; to_width];
-    let mut shrunk = Vec::with_capacity(to_width * to_height * 4);
-    for span in &down.spans {
-        sums.fill([0.5; 4]);
-        for at in 0..span.whole + 2 {
-            let share = match at {
-                0 => span.first,
-                at if at > span.whole => span.last,
-                _ => down.one,
-            };
-            if share == 0 {
-                continue;
-            }
-            let row = span.from + at;
-            if squeezed.0 != row {
-                shrink_row(part.row(row), &across, &mut squeezed.1);
-                squeezed.0 = row;
-            }
-            let share = share as f32 * span.scale;
-            for (sum, row) in sums.iter_mut().zip(&squeezed.1) {
-                for (sum, value) in sum.iter_mut().zip(row) {
-                    *sum += value * share;
-                }
-            }
-        }
-        shrunk.extend(sums.iter().flatten().map(|sum| *sum as u8));
+    let mut shrinker = Shrinker::new(part.size, to, window);
+    for row in 0..part.size[1] as usize {
+        shrinker.push(part.row(row));
     }
-    shrunk
+    shrinker.finish()
 }
 
 struct Between {
@@ -266,20 +321,23 @@ mod tests {
     }
 
     #[test]
-    fn every_source_texel_is_counted_once() {
+    fn every_source_texel_counts_the_same_and_each_mean_has_all_its_shares() {
         for (from, to) in [(7, 3), (100, 33), (1000, 999), (5, 1), (4096, 1), (6, 6)] {
-            let CoverageTable { spans, one } = CoverageTable::new(from, to, 0..to);
-            let mut counted = vec![0_u64; from as usize + 1];
-            for span in &spans {
-                counted[span.from] += u64::from(span.first);
-                counted[span.from + 1..][..span.whole]
-                    .iter_mut()
-                    .for_each(|texel| *texel += u64::from(one));
-                counted[span.from + 1 + span.whole] += u64::from(span.last);
+            let shares = Shares::new(from, to, 0..to);
+            let mut counted = vec![0_u64; from as usize + shares.at_once];
+            for out in 0..to as usize {
+                let (first, shares) = shares.of(out).expect("a texel");
+                let all: u64 = shares.iter().map(|share| u64::from(*share)).sum();
+                assert_eq!(all, ALL_SHARES, "{out} of {from} to {to}");
+                for (counted, share) in counted[first..].iter_mut().zip(shares) {
+                    *counted += u64::from(*share);
+                }
             }
-            assert_eq!(counted[from as usize], 0, "{from} to {to}: past the last");
-            for texel in &counted[..from as usize] {
-                assert!(texel.abs_diff(u64::from(one)) <= 2, "{from} to {to}");
+            let (within, past) = counted.split_at(from as usize);
+            let even = ALL_SHARES * u64::from(to) / u64::from(from);
+            assert!(past.iter().all(|counted| *counted == 0), "{from} to {to}");
+            for counted in within {
+                assert!(counted.abs_diff(even) <= 2, "{counted}, {from} to {to}");
             }
         }
     }

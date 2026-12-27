@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use aratu_scene::Image;
 
-use crate::resize::{CHANNEL_PAIR, Part, enlarge_part, shrink_part};
+use crate::resize::{Part, enlarge_part, shrink_part};
 
 const QUARTER: f32 = 90.0;
 const SQUARE: usize = 32;
@@ -12,6 +12,7 @@ const SQUARE: usize = 32;
 const PART_BITS: u32 = 8;
 const PART_MASK: i32 = 0xff;
 const WHOLE: f32 = 256.0;
+const EVERY_OTHER_CHANNEL: u32 = 0x00FF_00FF;
 const HALVES: u32 = 0x0080_0080;
 
 type Texel = [u8; 4];
@@ -213,8 +214,8 @@ impl Sampled<'_> {
 
 fn mix(one: u32, other: u32, part: u32) -> u32 {
     let channels = |shift: u32| {
-        let [one, other] = [one, other].map(|texel| texel >> shift & CHANNEL_PAIR);
-        (one * (256 - part) + other * part + HALVES) >> 8 & CHANNEL_PAIR
+        let [one, other] = [one, other].map(|texel| texel >> shift & EVERY_OTHER_CHANNEL);
+        (one * (256 - part) + other * part + HALVES) >> 8 & EVERY_OTHER_CHANNEL
     };
     channels(0) | channels(8) << 8
 }
