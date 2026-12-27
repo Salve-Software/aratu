@@ -40,6 +40,7 @@ own is for what there is not.
 | `each` | ForEach, Identifiable | items, itemsIndexed, forEach | map toList, ValueKey, Key | map, key, keyExtractor, renderItem | | The child gets a signal of its item, to be read where it is shown. |
 | `section_list` | Section, pinnedViews | stickyHeader | SliverPersistentHeader | SectionList, stickyHeaderIndices | position: sticky, sticky | |
 | `paged` | PageTabViewStyle, scrollTargetBehavior | HorizontalPager, VerticalPager | PageView, PageController | pagingEnabled, carousel, snapToInterval | scroll-snap, scroll-snap-type | |
+| `in_sight` | onScrollVisibilityChange, onDisappear | onVisibilityChanged, onFirstVisible | VisibilityDetector | onViewableItemsChanged, viewabilityConfig | IntersectionObserver, checkVisibility | It is asked of an `element_ref`, which `reference` gives to the element: `let is_seen = film.in_sight(0.5);`. |
 | `near_end` | infinite scroll, onScrollTargetVisibilityChange | LazyPagingItems, Paging | | onEndReached, onEndReachedThreshold | IntersectionObserver | An `effect` that reads the signal loads what comes next. |
 | `anchored` | ScrollViewReader, scrollPosition | scrollToItem, rememberLazyListState | Scrollable.ensureVisible | scrollToIndex, initialScrollIndex | scrollIntoView | |
 | `scroll_to` | scrollTo, setContentOffset | animateScrollTo, animateScrollToItem, smoothScrollToPosition | animateTo, jumpTo | scrollToOffset, scrollToEnd | scrollTo, behavior: smooth | `position.set` is there at once. Past the end is the end: `f64::MAX`. |

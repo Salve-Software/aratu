@@ -983,8 +983,17 @@ the user comes from `pick_photos`, of `system`, or from `camera`.
 
 ## nodes: Elements that are changed by hand
 
-An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know. The rest
-is for who keeps a tree of elements by hand, such as an editor or another framework.
+An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know, and with
+`in_sight` whether it is on the screen, as to count who saw it or to stop what moves:
+
+```rust
+let card = element_ref();
+let is_seen = card.in_sight(0.5);
+effect(move || if is_seen.get() { seen.update(|seen| *seen += 1) });
+```
+
+`.reference(card)` makes it that of an element. The rest is for who keeps a tree of elements by hand, such
+as an editor or another framework.
 
 - `.node(node: Node)`: Adds a node as a child. If it is elsewhere, it moves. When this goes, as the row of a list does, the node leaves it and waits as it is, to be put again or removed.
 - `struct Node`: An element that is put, changed and taken out by hand, and is but a number after `remove`. How it looks and moves takes a value, or a signal or a closure that is followed until the next one.
@@ -1020,6 +1029,7 @@ is for who keeps a tree of elements by hand, such as an editor or another framew
 - `struct ElementRef`: A handle to an element, to ask where it is.
 - `.frame() -> Option<Rect>`: Returns where the element is in the window, in points, while it is mounted.
 - `.node() -> Option<Node>`: Returns the element as a node, to put others in it by hand, while it is mounted.
+- `.in_sight(part: f32) -> Signal<bool>`: Returns a signal that tells whether at least this part of the element is on the screen: 0.5 is half of it, and 0.0 is any of it. What only covers it, such as a dialog, does not count.
 - `struct Rect { x: f32, y: f32, w: f32, h: f32 }`: A position and a size in logical pixels, relative to the layer.
 - `Rect::new(x: f32, y: f32, w: f32, h: f32)`
 - `.contains(x: f32, y: f32) -> bool`

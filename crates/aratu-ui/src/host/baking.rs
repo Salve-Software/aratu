@@ -418,7 +418,10 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
         host.place_focus_ring(scene, host.view.2);
     });
     update_signals(start);
-    with(|host| host.come_to_rest(start, host.next_indicator_fade()));
+    with(|host| {
+        host.come_to_rest(start, host.next_indicator_fade());
+        host.wake_as_sight_changes(scene, start);
+    });
     true
 }
 

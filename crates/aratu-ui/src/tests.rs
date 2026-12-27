@@ -75,6 +75,7 @@ mod scroll;
 mod scroll_to;
 mod selectable;
 mod shared_elements;
+mod sight;
 mod stack;
 mod sticky;
 mod taller;

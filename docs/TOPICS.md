@@ -295,8 +295,17 @@ the user comes from `pick_photos`, of `system`, or from `camera`.
 
 ## nodes
 
-An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know. The rest
-is for who keeps a tree of elements by hand, such as an editor or another framework.
+An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know, and with
+`in_sight` whether it is on the screen, as to count who saw it or to stop what moves:
+
+```rust
+let card = element_ref();
+let is_seen = card.in_sight(0.5);
+effect(move || if is_seen.get() { seen.update(|seen| *seen += 1) });
+```
+
+`.reference(card)` makes it that of an element. The rest is for who keeps a tree of elements by hand, such
+as an editor or another framework.
 
 ## arrange
 

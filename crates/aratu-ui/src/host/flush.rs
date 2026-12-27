@@ -18,6 +18,7 @@ use super::row_kinds::refresh_kinds;
 use super::rows::recycle;
 use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
+use super::sight::tell_sight;
 use super::{Host, keeping_rest, read, with};
 use crate::animation::spring_to_rest;
 use crate::{clock, work};
@@ -368,6 +369,7 @@ fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize
             host.end_search();
         }
         host.come_to_rest(now, next_fade);
+        host.wake_as_sight_changes(scene, now);
         if !has_settled {
             host.give_up();
         }
@@ -402,7 +404,11 @@ fn flush_host(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
 // What the new places start or tell, which may move them again.
 fn changes_late(scene: &mut Scene) -> bool {
     refresh_keys();
-    start_animations() || start_flights(scene) || retry_tracks() || publish_signals()
+    start_animations()
+        || start_flights(scene)
+        || retry_tracks()
+        || publish_signals()
+        || tell_sight(scene)
 }
 
 // Returns whether something is not where it was placed.
