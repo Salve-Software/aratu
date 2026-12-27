@@ -10,14 +10,19 @@ use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use objc2_app_kit::{
-    NSAccessibility, NSAccessibilityButtonRole, NSAccessibilityCheckBoxRole,
-    NSAccessibilityCustomAction, NSAccessibilityElement, NSAccessibilityGroupRole,
-    NSAccessibilityImageRole, NSAccessibilityLayoutChangedNotification,
-    NSAccessibilityPostNotification, NSAccessibilityRole, NSAccessibilitySecureTextFieldSubrole,
-    NSAccessibilitySliderRole, NSAccessibilityStaticTextRole, NSAccessibilityTextAreaRole,
-    NSAccessibilityTextFieldRole, NSView,
+    NSAccessibility, NSAccessibilityAnnouncementKey,
+    NSAccessibilityAnnouncementRequestedNotification, NSAccessibilityButtonRole,
+    NSAccessibilityCheckBoxRole, NSAccessibilityCustomAction, NSAccessibilityElement,
+    NSAccessibilityGroupRole, NSAccessibilityImageRole, NSAccessibilityLayoutChangedNotification,
+    NSAccessibilityPostNotification, NSAccessibilityPostNotificationWithUserInfo,
+    NSAccessibilityPriorityKey, NSAccessibilityPriorityLevel, NSAccessibilityRole,
+    NSAccessibilitySecureTextFieldSubrole, NSAccessibilitySliderRole,
+    NSAccessibilityStaticTextRole, NSAccessibilityTextAreaRole, NSAccessibilityTextFieldRole,
+    NSApplication, NSView,
 };
-use objc2_foundation::{NSArray, NSNumber, NSPoint, NSRect, NSSize, NSString, ns_string};
+use objc2_foundation::{
+    NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, ns_string,
+};
 
 use super::{AratuView, VIEW};
 use crate::host::{AccessItem, AccessRole, FieldAccess, after_host, ask_host, with_host};
@@ -56,6 +61,28 @@ pub fn announce_changes() {
             unsafe {
                 NSAccessibilityPostNotification(&view, NSAccessibilityLayoutChangedNotification);
             }
+        }
+    });
+}
+
+/// Has VoiceOver say a text.
+pub fn announce(text: &str) {
+    let text = NSString::from_str(text);
+    let priority = NSNumber::new_isize(NSAccessibilityPriorityLevel::Medium.0);
+    after_host(move || {
+        let Some(mtm) = MainThreadMarker::new() else {
+            return;
+        };
+        let app = NSApplication::sharedApplication(mtm);
+        // SAFETY: the names are AppKit's constants, and the values are what each of them takes.
+        unsafe {
+            let names = [NSAccessibilityAnnouncementKey, NSAccessibilityPriorityKey];
+            let values: [&AnyObject; 2] = [&text, &priority];
+            NSAccessibilityPostNotificationWithUserInfo(
+                &app,
+                NSAccessibilityAnnouncementRequestedNotification,
+                Some(&NSDictionary::from_slices(&names, &values)),
+            );
         }
     });
 }

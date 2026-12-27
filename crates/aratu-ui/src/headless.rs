@@ -195,6 +195,11 @@ impl Headless {
         own.map(|element| element.label).collect()
     }
 
+    /// Returns what `announce` or a toast had a screen reader say since this was last called.
+    pub fn announced(&mut self) -> Vec<String> {
+        access::take_announced()
+    }
+
     /// Returns the first visible element whose label is `label`, or else contains it. An empty field
     /// is also found by its placeholder.
     pub fn find(&self, label: &str) -> Option<Access> {

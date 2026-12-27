@@ -30,7 +30,9 @@ mod wakes;
 mod window;
 
 pub use access::{AccessItem, AccessRole};
-pub use activity::{callback, load_class, perform_haptic, run_on_main_thread, with_activity};
+pub use activity::{
+    announce, callback, load_class, perform_haptic, run_on_main_thread, with_activity,
+};
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, Deadlines, Refresh, Timeline, instant};

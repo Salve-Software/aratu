@@ -146,6 +146,20 @@ pub fn perform_haptic(constant: i32) {
     });
 }
 
+/// Has TalkBack say a text.
+pub fn announce(text: &str) {
+    with_delegate(|env, delegate| {
+        let text = env.new_string(text)?;
+        env.call_method(
+            delegate,
+            jni_str!("announce"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&text)],
+        )?;
+        Ok(())
+    });
+}
+
 /// Returns a `java.util.function.Consumer` that passes its first value to `f`, on the thread that
 /// calls it. Only for the main thread, where the classes of the app can be found.
 pub fn callback<'local>(

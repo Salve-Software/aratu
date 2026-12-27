@@ -179,6 +179,7 @@ own is for what there is not.
 | | #if os(iOS) | Build.VERSION | Platform.isIOS, kIsWeb | Platform, Platform.OS, Platform.select | | Rust tells it: `cfg!(target_os = "ios")`. |
 | `accessibility_label` | accessibilityLabel, accessibilityIdentifier | contentDescription, semantics, testTag | Semantics, semanticLabel | accessibilityLabel, testID | aria-label, alt, data-testid | Tests find elements by it: there are no other marks for them. |
 | `accessibility_hidden` | accessibilityHidden | clearAndSetSemantics, invisibleToUser | ExcludeSemantics | accessibilityElementsHidden, importantForAccessibility | aria-hidden | |
+| `announce` | UIAccessibility.post, AccessibilityNotification.Announcement | announceForAccessibility, liveRegion | SemanticsService.announce | AccessibilityInfo.announceForAccessibility, accessibilityLiveRegion | aria-live, role="status", role="alert" | A `toast` does it by itself. |
 | `Headless` | XCUIApplication, XCTest, ViewInspector, #Preview | composeTestRule, createComposeRule, Espresso, @Preview | WidgetTester, testWidgets, pumpWidget | @testing-library/react-native, Detox, Jest, render | Playwright, Cypress, Puppeteer | |
 | `tap` | XCUIElement.tap | performClick | tester.tap | fireEvent.press, userEvent.press | page.click | |
 | `settle` | waitForExistence, XCTestExpectation | waitForIdle, waitUntil | pumpAndSettle, pump | waitFor, act, findByText | waitForSelector | |

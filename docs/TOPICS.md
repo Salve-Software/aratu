@@ -125,7 +125,7 @@ is `persisted`, of `system`, is written then by itself.
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
 texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
-`aratu docs stars` has all of them.
+`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`.
 
 ## tests
 

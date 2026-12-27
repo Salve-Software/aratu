@@ -86,6 +86,7 @@ pub use element_ref::{ElementRef, element_ref};
 pub use headless::Headless;
 #[doc(hidden)]
 pub use headless::device::launch_number;
+pub use host::access::announce;
 pub use host::environment::{
     app_state, appearance, display_scale, light_dark, provide_safe_area, safe_area, system_bars,
     text_scale, window_safe_area, window_size,

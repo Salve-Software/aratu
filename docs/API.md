@@ -578,7 +578,7 @@ is `persisted`, of `system`, is written then by itself.
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
 texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
-`aratu docs stars` has all of them.
+`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`.
 
 - `.accessibility_label(label: ~text)`: Sets the name read by assistive technologies, instead of what is inside the element.
 - `.accessibility_role(role: Role)`: Sets the role reported to assistive technologies.
@@ -591,6 +591,7 @@ What is dragged or drawn needs a label, a value, and steps or named actions for 
 - `.accessibility_modal()`: Hides everything but this element from assistive technologies, for the content of an `overlay` that has to be closed first.
 - `.accessibility_hidden()`: Hides the element and its children from assistive technologies.
 - `enum Role { Text, Header, Button, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
+- `announce(text: impl Into<String>)`: Has a screen reader say what a person who looks at the screen would notice, such as that a message was sent. A `toast` does it by itself. Nothing is said while no screen reader is on.
 
 ## tests: The app without a window, driven as by a person
 
@@ -622,6 +623,7 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
 - `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them.
 - `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order.
+- `.announced() -> Vec<String>`: Returns what `announce` or a toast had a screen reader say since this was last called.
 - `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it. An empty field is also found by its placeholder.
 - `.tap(label: &str)`: Taps the element with this label.
 - `.tap_at(x: f32, y: f32)`

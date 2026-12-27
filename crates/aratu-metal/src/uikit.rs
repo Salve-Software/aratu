@@ -24,7 +24,9 @@ use objc2::{MainThreadOnly, extern_class};
 use crate::host::with_host;
 use view::AratuView;
 
-pub use access::{access_changed, announce_changes, announce_screen, is_screen_reader_on};
+pub use access::{
+    access_changed, announce, announce_changes, announce_screen, is_screen_reader_on,
+};
 pub use appearance::update_appearance;
 pub use editor::{edit, stop_editing};
 pub use hidden_keyboard::{hide_keyboard, show_keyboard};

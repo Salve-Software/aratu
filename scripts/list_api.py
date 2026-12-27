@@ -46,7 +46,7 @@ CORE = [
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now local_time LocalTime"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch net.rs"),
     ("device", "Its settings, its edges and the life of the app", "app_state AppState appearance Appearance set_appearance safe_area system_bars window_safe_area provide_safe_area window_size display_scale text_scale locale Locale on_link"),
-    ("accessibility", "What a screen reader says, which is also how tests find things", "access.rs Role"),
+    ("accessibility", "What a screen reader says, which is also how tests find things", "access.rs Role announce"),
     ("tests", "The app without a window, driven as by a person", "Headless Access AccessState Key Modifiers"),
     ("canvas", "Drawing by hand, in `aratu::canvas`", "canvas.rs"),
     ("images", "Images in memory and their files, in `aratu::images`", "Image images.rs"),

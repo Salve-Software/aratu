@@ -33,7 +33,9 @@ use crate::host::{
     notify_host, set_host, with_host,
 };
 
-pub use access::{access_changed, announce_changes, announce_screen, is_screen_reader_on};
+pub use access::{
+    access_changed, announce, announce_changes, announce_screen, is_screen_reader_on,
+};
 
 const POINTS_PER_WHEEL_LINE: f64 = 40.0;
 const BACK_BUTTON: isize = 3;

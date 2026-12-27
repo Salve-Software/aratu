@@ -18,6 +18,7 @@ use super::rows::Rows;
 use super::text_input::apply_outcome;
 use super::way::{BOTH_AXES, Way};
 use super::{Host, keeping_rest, read, with};
+use crate::clock;
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
 use crate::rich::OBJECT;
@@ -122,6 +123,7 @@ pub(super) struct AccessibilityState {
     pub(super) focus_ring: FocusRing,
     pub(super) screen_changed: bool,
     pub(super) changed: bool,
+    announced: Vec<String>,
     has_what_takes_no_fingers: bool,
     reads: Option<Effect>,
 }
@@ -610,6 +612,17 @@ pub(crate) fn announce_screen() {
     with(|host| host.accessibility.screen_changed = true);
 }
 
+/// Has a screen reader say what a person who looks at the screen would notice, such as that a message
+/// was sent. A `toast` does it by itself. Nothing is said while no screen reader is on.
+pub fn announce(text: impl Into<String>) {
+    let text = text.into();
+    if clock::is_overridden() {
+        with(|host| host.accessibility.announced.push(text));
+    } else {
+        aratu_shell::announce(&text);
+    }
+}
+
 pub(crate) fn leave_disabled_field() {
     with(|host| {
         let focused = host.fields.focused;
@@ -617,4 +630,8 @@ pub(crate) fn leave_disabled_field() {
             host.leave_field();
         }
     });
+}
+
+pub(crate) fn take_announced() -> Vec<String> {
+    with(|host| std::mem::take(&mut host.accessibility.announced))
 }

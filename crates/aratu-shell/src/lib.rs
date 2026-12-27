@@ -4,6 +4,7 @@
 mod access_ids;
 #[cfg(target_os = "android")]
 mod android;
+mod announcement;
 mod appearance;
 #[cfg(target_vendor = "apple")]
 mod apple;
@@ -51,6 +52,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
+pub use announcement::announce;
 pub use appearance::{Appearance, chosen_appearance, set_appearance};
 #[doc(hidden)]
 #[cfg(target_os = "android")]

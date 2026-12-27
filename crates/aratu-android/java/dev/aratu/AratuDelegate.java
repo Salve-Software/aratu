@@ -313,6 +313,11 @@ public final class AratuDelegate {
                 () -> activity.getWindow().getDecorView().performHapticFeedback(constant));
     }
 
+    void announce(String text) {
+        activity.runOnUiThread(
+                () -> activity.getWindow().getDecorView().announceForAccessibility(text));
+    }
+
     String takeFirstLink() {
         return links.takeFirst();
     }

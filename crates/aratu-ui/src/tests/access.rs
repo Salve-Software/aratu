@@ -10,7 +10,8 @@ use aratu_shell::{Access, AccessAction, AccessField, Role, Waker};
 
 use crate::host::{access, flush, rest, text_input, wishes};
 use crate::{
-    Headless, column, image, list, mount, row, scroll, show, signal, text, text_area, text_input,
+    Headless, announce, column, image, list, mount, row, scroll, show, signal, text, text_area,
+    text_input,
 };
 
 fn read(scene: &mut Scene) -> Vec<(Role, String, String)> {
@@ -51,6 +52,17 @@ fn texts_are_read_in_order_where_they_are() {
     let [x, y, _, height] = find("Title").frame;
     assert_eq!((x, y, height), (10.0, 10.0, 25.0));
     assert_eq!(find("Body").frame[1], 39.0, "below the title and the gap");
+}
+
+#[test]
+fn what_is_announced_is_told_once() {
+    let mut app = Headless::new(300.0, 400.0, 1.0, || {
+        column().child(text("Send").on_tap(|| announce("Message sent")))
+    });
+    assert!(app.announced().is_empty());
+    app.tap("Send");
+    assert_eq!(app.announced(), ["Message sent"]);
+    assert!(app.announced().is_empty());
 }
 
 #[test]

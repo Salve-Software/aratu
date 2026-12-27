@@ -13,7 +13,7 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, extern_class, msg_send};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
-use objc2_foundation::{NSArray, NSString};
+use objc2_foundation::{NSArray, NSAttributedString, NSDictionary, NSNumber, NSString};
 
 use super::scroller::Scroller;
 use super::view::AratuView;
@@ -79,6 +79,8 @@ unsafe extern "C" {
     static UIAccessibilityLayoutChangedNotification: u32;
     static UIAccessibilityScreenChangedNotification: u32;
     static UIAccessibilityPageScrolledNotification: u32;
+    static UIAccessibilityAnnouncementNotification: u32;
+    static UIAccessibilitySpeechAttributeQueueAnnouncement: &'static NSString;
 }
 
 /// Discards the cached elements.
@@ -102,6 +104,22 @@ pub fn announce_screen() {
 pub fn announce_changes() {
     // SAFETY: a UIKit function called on the main thread; the argument is optional.
     unsafe { UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, None) }
+}
+
+/// Has VoiceOver say a text, once it is through with what it is saying.
+pub fn announce(text: &str) {
+    let text = NSString::from_str(text);
+    let is_queued = NSNumber::new_bool(true);
+    // SAFETY: a constant of UIKit, whose value is a number that says yes or no.
+    let text = unsafe {
+        let queued = UIAccessibilitySpeechAttributeQueueAnnouncement;
+        let attributes = NSDictionary::<NSString, AnyObject>::from_slices(&[queued], &[&is_queued]);
+        NSAttributedString::new_with_attributes(&text, &attributes)
+    };
+    // SAFETY: a UIKit function called on the main thread, and the argument is a text.
+    unsafe {
+        UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, Some(&text));
+    }
 }
 
 thread_local! {
