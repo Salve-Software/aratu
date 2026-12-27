@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 
 use aratu_image::{Coverage, Decoder, Fit, Form, Made, Middle, Shade, Shading, Size};
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene};
+use aratu_shell::Waker;
 use aratu_text::Weight;
 use rustc_hash::FxHashMap;
 
@@ -142,6 +143,15 @@ impl ImageKey {
         }
     }
 
+    pub(super) fn covering(source: &ImageSource, size: [f32; 2], density: f32) -> Self {
+        let [across, down] = size.map(|side| in_steps(side, density));
+        Self {
+            origin: origin_of(source, size, density),
+            form: Form::Colors(Size::Covering(across, down)),
+            shading: None,
+        }
+    }
+
     pub(super) fn has_origin_of(&self, other: &Self) -> bool {
         self.origin == other.origin
     }
@@ -231,6 +241,13 @@ impl DecodedImages {
             self.keep_at_most(scene, MOST_KEPT);
         } else {
             self.entries.remove(&key);
+        }
+    }
+
+    pub(super) fn load_ahead(&mut self, key: ImageKey, source: ImageSource, waker: Option<&Waker>) {
+        if !self.entries.contains_key(&key) {
+            let loaded = self.ask(&key, source, waker);
+            self.entries.insert(key, CachedImage::new(loaded, 0));
         }
     }
 
@@ -446,6 +463,10 @@ impl Host {
                 Ok(Made::Coverage(coverage)) => coverage.into(),
                 Err(_) => LoadState::Failed,
             };
+            if entry.users == 0 {
+                images.put_away(scene, key);
+                continue;
+            }
             let waiting = if entry.state.is_ready() {
                 std::mem::take(&mut entry.waiting)
             } else {

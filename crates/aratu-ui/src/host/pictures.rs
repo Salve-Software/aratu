@@ -1,5 +1,6 @@
 //! The elements that show an image, and where each of them does.
 
+pub(crate) mod ahead;
 pub(crate) mod decoded;
 mod fitting;
 mod loading;
@@ -26,6 +27,7 @@ use super::places::Places;
 use super::sketches::{LastSketch, part_of, radii_in};
 use crate::element::media::{ImageSource, ImageSpec, ImageState};
 use crate::element::props::Prop;
+use ahead::Preload;
 use decoded::{DecodedImages, ImageKey, Texels};
 use fitting::{fitted, may_leave_room, painted_in};
 use shades::Shades;
@@ -137,6 +139,7 @@ pub(super) struct Pictures {
     pub(super) last_sketches: Vec<LastSketch>,
     pub(super) densities: Vec<(Signal<f32>, f32)>,
     states: Vec<(Signal<ImageState>, ImageState)>,
+    preloads: Vec<Preload>,
 }
 
 impl Pictures {

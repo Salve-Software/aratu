@@ -154,8 +154,9 @@ The colors of the theme are given with no parentheses, and follow light and dark
 `light_dark(Rgba::hex(0xffffff), Rgba::hex(0x18201e))`. A color that is read at once stays as it
 was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
 
-An image has a size, shows its `background` until it is there, and has over it what is its child. One
-from a server tells a signal how far it is, which asks for it again once that is `Loading`:
+An image has a size, shows its `background` until it is there, and has over it what is its child. The
+one of the next page can be loaded ahead, with `preload_image`. One from a server tells a signal how
+far it is, which asks for it again once that is `Loading`:
 
 ```rust
 let state = signal(ImageState::Loading);
@@ -210,6 +211,7 @@ image(ImageSource::url(photo))
 - `.weight(weight: Weight)`: Makes the lines of an icon of the system as heavy as those of a text. Others stay as they are.
 - `.size_beside_text(font_size: f32) -> Option<[f32; 2]>`: The size in points of an icon of the system beside a text of that size, for boxes that show several in one scale. `None` for other images.
 - `enum ImageState { Loading, Shown, Failed }`: Whether an image is there, as `image_state` tells.
+- `preload_image(source: impl Into<ImageSource>, size: [f32; 2])`: Loads an image before anything shows it, such as that of the next page, for a box of `size` points. An element that shows it then has it at once.
 - `enum Fit { Cover, Contain, Fill, Center }`: How an image is fitted to its box: cropped, letterboxed, stretched, or at its own size in the middle and cropped where it is larger.
 - `struct Material { kind: MaterialKind, tint: Option<Rgba> }`: What the system shows behind its bars, menus and sheets, made of what is under it.
 - `Material::{GLASS, CLEAR_GLASS, BAR, ULTRA_THIN, THIN, REGULAR, THICK}`

@@ -11,8 +11,8 @@ use aratu_image::encode_png;
 
 use crate::net::{self, Error, Request, Response};
 use crate::{
-    Element, Headless, Image, ImageSource, column, fetch, image, list, row, show, signal, spawn,
-    text,
+    Element, Headless, Image, ImageSource, column, fetch, image, list, preload_image, row, show,
+    signal, spawn, text,
 };
 
 fn png(side: u32) -> Vec<u8> {
@@ -272,6 +272,49 @@ fn a_test_that_settles_has_the_images_of_its_server() {
     });
     app.settle();
     assert_eq!(pictures(&app), 4);
+}
+
+#[test]
+fn an_image_that_was_loaded_ahead_is_there_in_the_first_frame() {
+    let requested = with_images();
+    let is_next = signal(false);
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        column().child(show(is_next, || photo(1).size(50.0, 50.0)))
+    });
+    for _ in 0..2 {
+        preload_image(ImageSource::url("https://tide.example/1.png"), [50.0, 50.0]);
+    }
+    app.settle();
+    assert_eq!((pictures(&app), requested.borrow().len()), (0, 1));
+    is_next.set(true);
+    app.advance(0.001);
+    assert_eq!((pictures(&app), requested.borrow().len()), (1, 1));
+}
+
+#[test]
+fn an_image_that_is_shown_while_it_is_loaded_ahead_is_asked_for_once() {
+    let requested = with_images();
+    let mut app = Headless::new(300.0, 400.0, 1.0, || {
+        preload_image(ImageSource::url("https://tide.example/1.png"), [50.0, 50.0]);
+        column().child(photo(1).size(50.0, 50.0))
+    });
+    app.settle();
+    assert_eq!((pictures(&app), requested.borrow().len()), (1, 1));
+}
+
+#[test]
+fn an_image_that_could_not_be_loaded_ahead_is_asked_for_when_it_is_shown() {
+    let requested = with_images();
+    let is_next = signal(false);
+    let missing = || ImageSource::url("https://tide.example/missing");
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        column().child(show(is_next, move || image(missing()).size(50.0, 50.0)))
+    });
+    preload_image(missing(), [50.0, 50.0]);
+    app.settle();
+    is_next.set(true);
+    app.settle();
+    assert_eq!((pictures(&app), requested.borrow().len()), (0, 2));
 }
 
 fn wait_for(app: &mut Headless, count: usize) {

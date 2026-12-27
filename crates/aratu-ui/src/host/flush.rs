@@ -120,6 +120,7 @@ impl Host {
         if self.is_due_to_sharpen(clock::now()) {
             self.sharpen(scene, scale);
         }
+        self.start_preloads(scale);
         self.take_decoded(scene, scale);
         self.follow_pictures(scene, scale);
         self.forget_old_sketches(scene);

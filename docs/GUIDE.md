@@ -413,6 +413,7 @@ which takes 4 MB.
 | show the system's icons in one scale, as in a bar   | `ImageSource::size_beside_text`                      |                |
 | show an image at its own size                       | `Fit::Center`, `pixels_per_point`                    |                |
 | show a button where an image did not come           | `image_state`                                        |                |
+| have the picture of the next page before it opens   | `preload_image`                                      |                |
 | cut, scale or turn a photo, and write it to a file  | `images`, `background`                               |                |
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
 | draw a chart, a ring or a shape of your own         | `canvas`, `text`, `measure_text`, `image`            | `drawing`      |
