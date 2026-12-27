@@ -467,6 +467,12 @@ pub(crate) fn next_wake() -> Option<Instant> {
     })
 }
 
+// The app is woken a little later, or once all are over.
+#[cfg(test)]
+pub(crate) fn first_end() -> Option<Instant> {
+    RUNNING.with_borrow(|running| running.iter().filter_map(Running::wake_at).min())
+}
+
 pub(crate) fn advance_frame(dt: f32) {
     let now = clock::now();
     if has_due_piece(now) {

@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use aratu_scene::Scene;
+
 use super::{FRAME_SECONDS, Headless};
 use crate::host::{baking, gestures, scrolling, wishes};
 use crate::{animation, clock, timer};
@@ -46,10 +48,23 @@ impl Headless {
         wait.map_or(f64::INFINITY, |wait| wait.as_secs_f64().max(FRAME_SECONDS))
     }
 
+    pub(crate) fn end_call(&mut self) {
+        self.flush();
+    }
+
     // As a finger does.
     pub(crate) fn take_back(&mut self) {
         baking::update_signals(clock::now());
         baking::unbake();
         self.flush();
+    }
+
+    pub(crate) fn see_played<Seen>(&mut self, see: impl FnOnce(&Scene) -> Seen) -> Option<Seen> {
+        self.flush();
+        baking::bake_at_once(&mut self.scene);
+        let seen = baking::is_baked().then(|| see(&self.scene));
+        baking::unbake();
+        self.lay_out();
+        seen
     }
 }

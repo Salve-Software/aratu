@@ -41,10 +41,17 @@ after any change to the backend: the software drivers find what a real GPU toler
 
 ## Incremental against from scratch
 
-What is updated by small changes must end up equal to what is built at once. Two tests make random
-changes and compare: `tests/random.rs` in `aratu-ui`, with the same screen mounted again, and
-`random_changes_look_as_if_drawn_anew`, with the pixels of a new backend. A failure prints its seed.
-A new feature of the host or of a backend adds its changes to them.
+What is updated by small changes must end up equal to what is built at once. Tests make random
+changes and compare. In `aratu-ui`: `tests/random.rs` with the same screen mounted again,
+`tests/nodes/random.rs` with a tree described at once that leaves nothing out, `tests/walk.rs` with
+an app that opens where a walk by finger and by code ended, and `tests/measured_rows.rs` with rows
+that are measured alone. `random_changes_look_as_if_drawn_anew` has the pixels of a new backend. A
+failure prints its seed, and `FIRST_SEED` and `SEEDS` run others. A new feature of the host or of a
+backend adds its changes to them.
+
+A walk also has the app sleep while the compositor plays what moves, as on a phone, and expects no
+jump when a finger takes that back. `Headless::play` does it in other tests: what is thrown, slides
+or flies is right in each frame of the app and may still be wrong as it is played.
 
 ## Apps without a window
 

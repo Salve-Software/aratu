@@ -504,6 +504,11 @@ pub(crate) fn images_in_use() -> usize {
 }
 
 #[cfg(test)]
+pub(crate) fn images_done() -> usize {
+    count(|image| !matches!(image.state, LoadState::Decoding(_)))
+}
+
+#[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicBool;
 
