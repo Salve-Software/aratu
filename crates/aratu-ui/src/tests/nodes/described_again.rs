@@ -10,8 +10,9 @@ use super::{card, screen};
 use crate::host::wishes::take_requests;
 use crate::host::{native_views, testing};
 use crate::{
-    Element, Headless, ImageSource, Insets, Material, NativeView, Node, Shadow, Signal, column,
-    image, list, memo, native, on_cleanup, row, scroll, show, signal, text, text_input,
+    Element, Headless, ImageSource, Insets, Material, NativeView, Node, Shadow, Signal, Spring,
+    animate, column, image, list, memo, native, on_cleanup, row, scroll, show, signal, text,
+    text_input,
 };
 
 fn fill(app: &Headless, y: f32) -> crate::Rgba {
@@ -531,4 +532,28 @@ fn what_is_described_hidden_while_it_is_empty_stays_so_once_it_is_not() {
     is_there.set(true);
     app.settle();
     assert!(app.read().is_empty(), "{:?}", app.read());
+}
+
+#[test]
+fn what_floats_in_it_is_cut_at_a_border_that_comes_while_something_moves() {
+    let (mut app, all) = screen();
+    let shared = row()
+        .size(20.0, 20.0)
+        .shared_element(|| "mark", Spring::default());
+    let by = signal(0.0);
+    all.append(Node::new(shared.offset(move || [by.get(), 0.0])));
+    let rows = Node::new(scroll().height(100.0));
+    rows.append(card(300.0));
+    rows.append(Node::new(column().absolute().inset(0.0).background(GREEN)));
+    all.append(rows);
+    app.settle();
+    animate(by, 90.0, 1.0);
+    app.play(0.2);
+    rows.describe(scroll().height(100.0).border(4.0, BLUE));
+    app.take_back();
+    app.settle();
+    let floats = |layer: &&Layer| layer.quads.styles().iter().any(|style| style.fill == GREEN);
+    let layer = app.scene().layers().iter().find(floats).expect("its layer");
+    let clip = layer.placement().clip.expect("the scroll cuts it").rect;
+    assert_eq!([clip.x, clip.w, clip.h], [4.0, 392.0, 92.0]);
 }

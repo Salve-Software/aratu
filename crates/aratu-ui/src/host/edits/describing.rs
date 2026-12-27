@@ -91,6 +91,7 @@ impl Host {
         self.set_node_layout(target, element.layout, rules);
         let (label, is_noted) = (self.labels.of_node.take(node), self.nodes.noted[node]);
         let has_box = self.read_own(node, element, field);
+        self.corners_or_border_changed(node);
         self.nodes.noted[node] |= is_noted;
         if let Some(label) = label {
             self.rewrite_label(node, label);
