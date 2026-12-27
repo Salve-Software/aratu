@@ -109,6 +109,11 @@ impl Host {
         let selection = spec.selection.take();
         bindings.extend(selection.map(|selection| Binding::Selection(node, selection)));
         self.tie_selection(node, selection);
+        let (is_revealed, read) = spec
+            .revealed
+            .take()
+            .map_or((false, None), |it| it.split(false));
+        bindings.extend(read.map(|read| Binding::Revealed(node, read)));
         bindings.extend(
             spec.reactive_color
                 .take()
@@ -134,7 +139,8 @@ impl Host {
             placeholder: first_color(node, ColorOf::Placeholder, placeholder, bindings),
             selection: first_color(node, ColorOf::Selection, selection, bindings),
         };
-        let field = Field::new(spec, colors, inside, words, layer);
+        let mut field = Field::new(spec, colors, inside, words, layer);
+        field.revealed = is_revealed;
         self.fields.by_node.insert(node, field);
         self.fields.is_order_known = false;
         if !is_followed {
@@ -280,6 +286,16 @@ impl Host {
                 ..field.colors
             });
             self.fields_changed();
+        }
+    }
+
+    pub(super) fn reveal_password(&mut self, node: usize, is_revealed: bool) {
+        let Some(field) = self.fields.by_node.get_mut(&node) else {
+            return;
+        };
+        if std::mem::replace(&mut field.revealed, is_revealed) != is_revealed {
+            self.fields.revealing = self.fields.revealing.max(Reveal::Caret);
+            self.show_field(node);
         }
     }
 

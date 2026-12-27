@@ -141,6 +141,7 @@ own is for what there is not.
 | `text_field` | TextField, textFieldStyle | TextField, OutlinedTextField, BasicTextField | TextField, TextFormField, InputDecoration | TextInput | input, type=text | It takes a `Signal<String>`, which has what is written at any time: `signal(String::new())`. |
 | `multiline_text_field` | TextEditor | | maxLines: null | multiline | textarea | |
 | `secure` | SecureField | PasswordVisualTransformation | obscureText | secureTextEntry | type=password, password | |
+| `revealed` | SecureField toggle, eye button | VisualTransformation.None, passwordVisible, trailingIcon | obscureText toggle, suffixIcon, visibility_off | secureTextEntry toggle, eye icon, showPassword | show password, type=text toggle | `text_field(password).secure()` has an eye that does it. This is for a `text_input` of your own. |
 | `error` | | isError, supportingText | errorText | | :invalid | |
 | `form` | | | Form, FormState.validate, GlobalKey<FormState>, TextFormField validator | react-hook-form, Formik, yup | form, checkValidity | Each `text_field` has a `check`, and `form.check()` tells what is wrong and goes to the first field that is. |
 | `Signal` | | onValueChange | onChanged | onChangeText, onChange | oninput, onchange | A field writes in its signal at each key, so what depends on it reads the signal. There is no handler for it. |

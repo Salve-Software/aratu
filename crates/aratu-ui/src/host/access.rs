@@ -310,7 +310,7 @@ impl Host {
             hint,
             field: field.map(|field| AccessField {
                 selection: is_focused.then(|| field.selection_in_utf16()),
-                secure: field.is_secure(),
+                secure: field.is_masked(),
                 multiline: field.is_multiline(),
             }),
             state: self.access_state(node),

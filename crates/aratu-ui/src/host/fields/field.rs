@@ -66,6 +66,7 @@ pub(crate) struct Field {
     pub(crate) return_key: Option<ReturnKey>,
     pub(crate) autocorrect: bool,
     pub(crate) secure: bool,
+    pub(crate) revealed: bool,
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
     pub(crate) colors: FieldColors,
@@ -104,6 +105,7 @@ impl Field {
             capitalize: spec.capitalize.unwrap_or(usual_capitals(is_plain)),
             autocorrect: spec.autocorrect.unwrap_or(is_plain) && !spec.secure,
             secure: spec.secure,
+            revealed: false,
             multiline: spec.multiline,
             shows_spans: spec.shows_spans,
             colors,
@@ -153,8 +155,8 @@ impl Field {
         &self.placeholder
     }
 
-    pub(crate) fn is_secure(&self) -> bool {
-        self.secure
+    pub(crate) fn is_masked(&self) -> bool {
+        self.secure && !self.revealed
     }
 
     pub(crate) fn is_multiline(&self) -> bool {
@@ -242,7 +244,7 @@ impl Field {
     }
 
     fn masked(&self, text: &str) -> String {
-        if self.secure {
+        if self.is_masked() {
             mask(text)
         } else {
             text.to_owned()
@@ -250,7 +252,7 @@ impl Field {
     }
 
     pub(crate) fn to_shown(&self, at: usize) -> usize {
-        if self.secure {
+        if self.is_masked() {
             self.editing.text[..at].graphemes(true).count() * MASK_CHARACTER.len()
         } else {
             at
@@ -261,7 +263,7 @@ impl Field {
         if self.editing.text.is_empty() {
             return 0;
         }
-        if self.secure {
+        if self.is_masked() {
             self.editing
                 .text
                 .grapheme_indices(true)

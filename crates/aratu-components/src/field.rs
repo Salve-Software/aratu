@@ -1,6 +1,7 @@
-//! A text field with a label and an error, and one for a search.
+//! A text field with a label and an error, one for a password, and one for a search.
 
 mod search;
+mod secret;
 
 use aratu_ui::{
     Capitalize, Element, Ignorable, Insets, IntoProp, IntoText, Keyboard, Phrase, ReturnKey,
@@ -31,6 +32,7 @@ pub struct TextField {
     disabled: Option<Condition>,
     on_submit: Option<Submit>,
     is_search: bool,
+    is_secret: bool,
 }
 
 type Submit = Box<dyn FnMut(&str)>;
@@ -80,6 +82,7 @@ impl TextField {
             disabled: None,
             on_submit: None,
             is_search: false,
+            is_secret: false,
         }
     }
 
@@ -131,9 +134,11 @@ impl TextField {
         self
     }
 
-    /// Hides what is typed, for passwords.
+    /// Hides what is typed, for passwords. An eye at the end of the field shows it, until it is tapped
+    /// again or the app is left.
     pub fn secure(mut self) -> Self {
         self.input = self.input.secure();
+        self.is_secret = true;
         self
     }
 
@@ -282,6 +287,9 @@ impl From<TextField> for Element {
         let input = disabled.tell(disabled.keep_fingers_out(input));
         let input = if is_search {
             search::around(input, field.value, is_focused, &disabled)
+        } else if field.is_secret {
+            let is_shown = signal(false);
+            secret::around(input.revealed(is_shown), is_shown, PADDING, &disabled)
         } else {
             input.padding_edges(PADDING)
         };

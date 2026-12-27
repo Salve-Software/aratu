@@ -79,7 +79,8 @@ one on a tab do so by themselves.
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
 `form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key.
+of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
+it, which a test finds as "Show password".
 
 ## values
 

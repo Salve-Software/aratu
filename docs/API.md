@@ -324,7 +324,8 @@ one on a tab do so by themselves.
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
 most of what is here. `text_input` is only the line that is written in, with no box around it. A
 `form`, of `components`, checks its fields together: `aratu docs form` has one. The number keyboard
-of an iPhone has no return key.
+of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
+it, which a test finds as "Show password".
 
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
@@ -341,6 +342,7 @@ of an iPhone has no return key.
 - `.return_key(key: ReturnKey)`: Sets what the return key of the soft keyboard says. If not set, it says that it goes on to the next field or ends the last one, which it does unless there is an `on_submit`.
 - `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. If not set, it does in a field of plain text, and not in the others. What is typed in a `secure` field is never corrected.
 - `.secure()`: Hides the characters of a `text_input`, which can no longer be copied or read aloud.
+- `.revealed(revealed: ~bool)`: Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen reader. The caret stays where it is, and the keyboard still takes it for a password.
 - `.read_only()`: Makes the field read-only: its text can still be selected and copied.
 - `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
 - `enum Keyboard { Text, Number, Decimal, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
@@ -1093,7 +1095,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Search`.
 - `.min_lines(lines: u32)`: Sets how many lines a `multiline_text_field` is tall at first, as 1 for a message.
 - `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.
-- `.secure()`: Hides what is typed, for passwords.
+- `.secure()`: Hides what is typed, for passwords. An eye at the end of the field shows it, until it is tapped again or the app is left.
 - `.on_submit(handler: impl FnMut(&str))`: Called with the text on the return key, which then no longer goes on to the next field.
 - `.on_blur(handler: impl FnMut(&str))`: Called with the text when the field is left: by a touch on what has no tap, for another field, or as its screen closes.
 - `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.

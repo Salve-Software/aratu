@@ -36,6 +36,7 @@ pub(super) enum Binding {
     ImageState(usize, Signal<ImageState>),
     Field(usize, Box<dyn Fn() -> String>),
     Selection(usize, Signal<Selection>),
+    Revealed(usize, Box<dyn Fn() -> bool>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
     Gradient(usize, Box<dyn Fn() -> Gradient>),
     Shadow((usize, usize), Box<dyn Fn() -> Shadow>),
@@ -139,6 +140,7 @@ impl Binding {
             | Self::ImageState(node, _)
             | Self::Field(node, _)
             | Self::Selection(node, _)
+            | Self::Revealed(node, _)
             | Self::FieldInk(node, _)
             | Self::Gradient(node, _)
             | Self::Shadow((node, _), _)
@@ -300,6 +302,7 @@ fn bind_one(binding: Binding) -> Effect {
             with(|host| host.set_field_value(node, text));
         }),
         Binding::Selection(node, selection) => bind_selection(node, selection),
+        Binding::Revealed(node, read) => bind_revealed(node, read),
         Binding::FieldInk(node, inks) => effect(move || {
             let ink = inks();
             with(|host| host.set_field_color(node, ink));
@@ -362,6 +365,13 @@ fn bind_one(binding: Binding) -> Effect {
             with(|host| host.set_hit_test(node, finds));
         }),
     }
+}
+
+fn bind_revealed(node: usize, read: Box<dyn Fn() -> bool>) -> Effect {
+    effect(move || {
+        let is_revealed = read();
+        with(|host| host.reveal_password(node, is_revealed));
+    })
 }
 
 fn bind_selection(node: usize, selection: Signal<Selection>) -> Effect {

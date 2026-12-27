@@ -32,6 +32,7 @@ pub(crate) struct FieldSpec {
     pub(crate) return_key: Option<ReturnKey>,
     pub(crate) autocorrect: Option<bool>,
     pub(crate) secure: bool,
+    pub(crate) revealed: Option<Prop<bool>>,
     pub(crate) multiline: bool,
     pub(crate) shows_spans: bool,
     pub(crate) min_lines: u32,
@@ -57,6 +58,7 @@ impl FieldSpec {
             return_key: None,
             autocorrect: None,
             secure: false,
+            revealed: None,
             multiline: false,
             shows_spans: false,
             min_lines: 1,
@@ -237,6 +239,14 @@ impl Element {
     /// Hides the characters of a `text_input`, which can no longer be copied or read aloud.
     pub fn secure(self) -> Self {
         self.with_field("secure", |field| field.secure = true)
+    }
+
+    /// Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen
+    /// reader. The caret stays where it is, and the keyboard still takes it for a password.
+    pub fn revealed<Kind>(self, revealed: impl IntoProp<bool, Kind>) -> Self {
+        self.with_field("revealed", |field| {
+            field.revealed = Some(revealed.into_prop().0);
+        })
     }
 
     /// Makes the field read-only: its text can still be selected and copied.
