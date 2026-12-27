@@ -5,7 +5,6 @@ use std::rc::Rc;
 use aratu_ui::images::blank;
 use aratu_ui::{
     Element, ImageSource, IntoProp, IntoText, Rgba, Weight, icon, image, memo, row, show, text,
-    text_scale,
 };
 
 use crate::fixed::is_fixed;
@@ -83,20 +82,13 @@ impl From<Avatar> for Element {
         let person = ink.clone();
         let figure = move || {
             let figure = icon(icons::PERSON).font_size(size * FIGURE);
-            figure.color(person.clone())
+            figure.max_text_scale(1.0).color(person.clone())
         };
         let words = move |letters: Element| {
-            let letters = letters.font_size(size * LETTERS).weight(Weight::SEMIBOLD);
-            letters.color(ink).max_lines(1)
+            let letters = letters.font_size(size * LETTERS).max_text_scale(1.0);
+            letters.weight(Weight::SEMIBOLD).color(ink).max_lines(1)
         };
-        let room = move || size * text_scale();
-        let inside = row()
-            .width(room)
-            .height(room)
-            .shrink(0.0)
-            .center()
-            .scale(|| 1.0 / text_scale())
-            .accessibility_hidden();
+        let inside = row().center().accessibility_hidden();
         let inside = if avatar.has_fixed_name {
             let letters = first_letters(&name());
             inside.child(if letters.is_empty() {

@@ -13,7 +13,6 @@ use aratu_ui::{
 use crate::button::{icon_button, show_press};
 use crate::grab::grab;
 use crate::icons;
-use crate::text::capped_size;
 use crate::theme;
 use crate::wheel::wheel;
 
@@ -161,19 +160,18 @@ impl From<Calendar> for Element {
         pages.follow(selected);
         let is_choosing_month = signal(false);
         let header = header(&pages, is_choosing_month);
-        let shown = move || (is_choosing_month.get(), capped_size(12.0, MOST_GROWTH));
-        let page = move |(is_choosing, letters)| {
+        let page = move |is_choosing| {
             if is_choosing {
                 month_and_year(&pages, &locale)
             } else {
-                month_pages(selected, &pages, &locale, letters)
+                month_pages(selected, &pages, &locale)
             }
         };
         column()
             .shrink(0.0)
             .gap(4.0)
             .child(header)
-            .child(one_of(shown, page))
+            .child(one_of(move || is_choosing_month.get(), page))
     }
 }
 
@@ -213,6 +211,7 @@ fn header(pages: &Pages, is_choosing_month: Signal<bool>) -> Element {
         .child(
             text(name)
                 .font_size(17.0)
+                .max_text_scale(MOST_GROWTH)
                 .weight(Weight::SEMIBOLD)
                 .color(theme::text)
                 .max_lines(2),
@@ -232,18 +231,14 @@ fn header(pages: &Pages, is_choosing_month: Signal<bool>) -> Element {
         .child(turn(icons::RIGHT, Phrase::NextMonth, 1))
 }
 
-fn month_pages(
-    selected: Signal<Option<Date>>,
-    pages: &Pages,
-    locale: &Rc<Locale>,
-    letters: f32,
-) -> Element {
+fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale>) -> Element {
     let first = usize::from(locale.first_weekday);
     let weekdays = (0..7).map(|at| {
         text(locale.weekdays[(first + at) % 7].clone())
             .flex(1.0)
             .text_align(TextAlign::Center)
-            .font_size(letters)
+            .font_size(12.0)
+            .max_text_scale(MOST_GROWTH)
             .weight(Weight::SEMIBOLD)
             .color(theme::muted_text)
             .max_lines(1)
@@ -345,6 +340,7 @@ fn day_cell(
     };
     let number = text(number(date.day(), 0))
         .font_size(16.0)
+        .max_text_scale(MOST_GROWTH)
         .weight(weight)
         .color(color);
     let circle = row()

@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Ignorable, IntoProp, Phrase, Rgba, Shadow, Signal, Spring, column, effect,
-    haptic, icon, memo, repeat, row, show, signal, spring, spring_from, stop_animation, text_scale,
-    unowned, untrack,
+    haptic, icon, memo, repeat, row, show, signal, spring, spring_from, stop_animation, unowned,
+    untrack,
 };
 
 use crate::progress::{ARC, clockwise};
@@ -156,8 +156,8 @@ fn indicator(shown: Signal<f32>, is_loading: Signal<bool>, look: Look) -> Elemen
     let progress = move || (shown.get() / FAR_ENOUGH).clamp(0.0, 1.0);
     let arc = icon(ARC)
         .font_size(24.0)
+        .max_text_scale(1.0)
         .color(move || color())
-        .scale(move || 1.0 / text_scale())
         .opacity(move || progress().powi(3))
         .rotation(move || turn.get() + progress() * TAU * 0.75)
         .accessibility_label(|| Phrase::Loading.text());

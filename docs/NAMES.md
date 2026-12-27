@@ -87,6 +87,7 @@ own is for what there is not.
 | `font` | Font.custom, fontDesign | fontFamily | fontFamily, GoogleFonts | fontFamily, useFonts | font-family, @font-face, monospace | |
 | `color` | foregroundColor, foregroundStyle | contentColor, LocalContentColor | | | color, text-color, fill | |
 | `max_lines` | lineLimit, truncationMode | maxLines, TextOverflow, overflow = Ellipsis | maxLines, TextOverflow.ellipsis | numberOfLines, ellipsizeMode | line-clamp, text-overflow, ellipsis, white-space: nowrap | |
+| `max_text_scale` | dynamicTypeSize, maximumContentSizeCategory | LocalDensity, fontScale | TextScaler.clamp, withClampedTextScaling | maxFontSizeMultiplier, allowFontScaling | text-size-adjust | For what has no room to grow, such as an icon in a bar. The components do it by themselves. |
 | `text_align` | multilineTextAlignment | textAlign | textAlign | textAlign | text-align | |
 | `line_height` | lineSpacing | lineHeight | | lineHeight | line-height, leading | It is in points, and not a factor of the size. |
 | `letter_spacing` | kerning, tracking | letterSpacing | letterSpacing | letterSpacing | letter-spacing | |

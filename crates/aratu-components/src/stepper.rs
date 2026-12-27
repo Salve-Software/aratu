@@ -12,7 +12,7 @@ use aratu_ui::{
     column, effect, haptic, icon, row, signal, text, untrack,
 };
 
-use crate::button::show_press;
+use crate::button::{MOST_GROWTH_IN_A_CIRCLE, show_press};
 use crate::disabled::{Condition, Disabled};
 use crate::icons;
 use crate::theme;
@@ -240,6 +240,7 @@ fn side_button<T: Number>(count: &Rc<Count<T>>, way: Way, label: Option<String>)
         }
     };
     let image = icon(image).font_size(18.0).color(theme::text);
+    let image = image.max_text_scale(MOST_GROWTH_IN_A_CIRCLE);
     row()
         .width(HEIGHT)
         .center()

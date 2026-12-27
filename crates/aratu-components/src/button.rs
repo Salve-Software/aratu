@@ -13,6 +13,7 @@ use crate::theme;
 pub(crate) const PRESSED_SHADE: f32 = 0.16;
 const RELEASE_SECONDS: f32 = 0.25;
 const PADDING_ABOVE: f32 = 8.0;
+pub(crate) const MOST_GROWTH_IN_A_CIRCLE: f32 = 1.4;
 
 /// What a button is for, which gives it its colors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -208,6 +209,11 @@ impl From<Button> for Element {
         }
         if let Some(image) = button.icon {
             let image = icon(image).font_size(size + 4.0);
+            let image = if button.label.is_some() {
+                image
+            } else {
+                image.max_text_scale(MOST_GROWTH_IN_A_CIRCLE)
+            };
             element = element.child(image.color(color(ButtonState::ink)));
         }
         if let Some(label) = button.label {
@@ -241,6 +247,10 @@ pub fn icon_button<IconKind, LabelKind, R: Ignorable>(
     on_tap: impl FnMut() -> R + 'static,
 ) -> Element {
     let press = signal(0.0);
+    let image = icon(image)
+        .font_size(24.0)
+        .max_text_scale(MOST_GROWTH_IN_A_CIRCLE)
+        .color(theme::text);
     row()
         .size(44.0, 44.0)
         .shrink(0.0)
@@ -250,7 +260,7 @@ pub fn icon_button<IconKind, LabelKind, R: Ignorable>(
         .on_press(move |is_down| show_press(press, is_down))
         .on_tap(on_tap)
         .accessibility_label(label)
-        .child(icon(image).font_size(24.0).color(theme::text))
+        .child(image)
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use crate::theme;
 use title::BarParts;
 
 const BAR_HEIGHT: f32 = 52.0;
+const MOST_GROWTH: f32 = 1.4;
 const TAB_BAR_PADDING: f32 = 19.0;
 const TAB_CONTENT: f32 = 37.0;
 
@@ -96,6 +97,7 @@ impl From<NavBar> for Element {
         let title = bar
             .title
             .font_size(17.0)
+            .max_text_scale(MOST_GROWTH)
             .weight(Weight::SEMIBOLD)
             .color(theme::text)
             .max_lines(1)
@@ -201,9 +203,9 @@ impl From<TabView> for Element {
     }
 }
 
-// The icon and the name of a tab grow with the texts of the user.
+// The icon and the name of a tab grow with the texts of the user, but not so far that five names touch.
 pub(crate) fn tab_bar_height() -> f32 {
-    TAB_BAR_PADDING + TAB_CONTENT * text_scale()
+    TAB_BAR_PADDING + TAB_CONTENT * text_scale().min(MOST_GROWTH)
 }
 
 fn area_over_bar() -> Insets {
@@ -226,9 +228,11 @@ fn tab_button(selected: Signal<usize>, index: usize, tab: &Tab) -> Element {
     };
     let name = text(tab.label.clone())
         .font_size(11.0)
+        .max_text_scale(MOST_GROWTH)
         .weight(Weight::SEMIBOLD)
         .color(color)
         .max_lines(1);
+    let image = icon(tab.icon).font_size(24.0).max_text_scale(MOST_GROWTH);
     column()
         .flex(1.0)
         .center()
@@ -236,7 +240,7 @@ fn tab_button(selected: Signal<usize>, index: usize, tab: &Tab) -> Element {
         .accessibility_label(tab.label.clone())
         .accessibility_role(Role::Button)
         .accessibility_selected(move || selected.get() == index)
-        .child(icon(tab.icon).font_size(24.0).color(color))
+        .child(image.color(color))
         .child(name)
 }
 

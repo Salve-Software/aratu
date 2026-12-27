@@ -114,9 +114,10 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 
 `title`, `heading`, `body` and `caption` of `components` have the sizes and the colors of the theme.
 Letters grow as the user asks the system for, so give a text no height: it wraps, and pushes the
-rest. The usual icons are there, as `icon(icons::STAR)`, and `components` lists them. Another one is
-an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its text, by
-`include_str!` or written there. `icons::STAR.filled()` is the star that was given.
+rest. Only what has no room to grow, such as an icon in a bar of your own, gets a bound, with
+`.max_text_scale(1.4)`. The usual icons are there, as `icon(icons::STAR)`, and `components` lists
+them. Another one is an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes
+its text, by `include_str!` or written there. `icons::STAR.filled()` is the star that was given.
 
 - `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
 - `.font_size(pixels: f32)`
