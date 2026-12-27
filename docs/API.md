@@ -611,11 +611,11 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
-- `Headless::new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element)`: Mounts `root` in a view of this size, replacing what the thread had mounted.
-- `Headless::is_running() -> bool`: Returns whether this thread has an app without a window.
-- `Headless::open_link(link: &str)`: Opens the app of this thread with a link, as the system does. Before `new`, the app starts with it.
-- `.restart(root: impl FnOnce() -> Element)`: Mounts `root` again with the values that `saved` signals and stacks had, as when the system ends the app in the background and the user comes back to it.
-- `.scene() -> &Scene`
+- `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them.
+- `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order.
+- `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it. An empty field is also found by its placeholder.
+- `.announced() -> Vec<String>`: Returns what `announce` or a toast had a screen reader say since this was last called.
+- `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
@@ -623,13 +623,8 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
 - `.set_safe_area(bars: Insets)`: Changes how much of each side the bars of the system cover, which is nothing at first.
 - `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
-- `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them.
-- `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order.
-- `.announced() -> Vec<String>`: Returns what `announce` or a toast had a screen reader say since this was last called.
-- `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it. An empty field is also found by its placeholder.
 - `.tap(label: &str)`: Taps the element with this label.
 - `.tap_at(x: f32, y: f32)`
-- `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
 - `.hold(label: &str)`: Long presses the element with this label.
 - `.drag(from: [f32; 2], to: [f32; 2], seconds: f32)`: Drags a finger from one point to another in `seconds`, and lifts it.
 - `.drag_held(from: [f32; 2], to: [f32; 2], seconds: f32)`: Like `drag`, with the finger held where it goes down for as long as a long press takes.
@@ -642,6 +637,11 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.compose(text: &str)`: Writes `text` in the focused field as the input method of a phone, which may still change it with the next `compose`. It is there for good once something else happens.
 - `.type_text(text: &str)`: Types into the focused field.
 - `.press_key(key: Key, modifiers: Modifiers)`
+- `Headless::new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element)`: Mounts `root` in a view of this size, replacing what the thread had mounted.
+- `Headless::is_running() -> bool`: Returns whether this thread has an app without a window.
+- `Headless::open_link(link: &str)`: Opens the app of this thread with a link, as the system does. Before `new`, the app starts with it.
+- `.restart(root: impl FnOnce() -> Element)`: Mounts `root` again with the values that `saved` signals and stacks had, as when the system ends the app in the background and the user comes back to it.
+- `.scene() -> &Scene`
 - `.go_back() -> bool`: Goes back. Returns `false` when the app would be left.
 - `.preview_back(step: BackPreview)`: Does a step of the system's back gesture, which `go_back` completes.
 - `.needs_frames() -> bool`: Returns whether the app has to draw each frame of what moves now. What only moves, fades or turns is played by the compositor, and the app sleeps until its end.

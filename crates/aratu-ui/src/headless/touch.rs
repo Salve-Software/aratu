@@ -1,0 +1,135 @@
+//! The fingers of who uses the app.
+
+use aratu_shell::{Access, Pointer};
+
+use super::{FRAME_SECONDS, Headless};
+use crate::host::{gestures, keyboard};
+
+const HOLD_SECONDS: f64 = 0.6;
+const TOUCH: Pointer = Pointer::Touch(0);
+
+impl Headless {
+    fn center_of(&self, label: &str) -> [f32; 2] {
+        self.place_to_touch(label, self.found(label).frame)
+    }
+
+    /// Taps the element with this label.
+    pub fn tap(&mut self, label: &str) {
+        let Access { id, frame, .. } = self.found(label);
+        let [x, y] = self.place_to_touch(label, frame);
+        if self.tapped.replace(id) != Some(id) {
+            gestures::end_streak();
+        }
+        self.tap_at(x, y);
+    }
+
+    pub fn tap_at(&mut self, x: f32, y: f32) {
+        gestures::finger_down(&mut self.scene, TOUCH, [x, y], self.clock);
+        self.flush();
+        self.advance(0.05);
+        self.finger = [x, y];
+        self.lift();
+    }
+
+    /// Long presses the element with this label.
+    pub fn hold(&mut self, label: &str) {
+        let place = self.center_of(label);
+        self.press(place);
+        self.advance(HOLD_SECONDS);
+        self.lift();
+    }
+
+    /// Drags a finger from one point to another in `seconds`, and lifts it.
+    pub fn drag(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
+        self.press(from);
+        self.move_finger(to, seconds);
+        self.lift();
+    }
+
+    /// Like `drag`, with the finger held where it goes down for as long as a long press takes.
+    pub fn drag_held(&mut self, from: [f32; 2], to: [f32; 2], seconds: f32) {
+        self.press(from);
+        self.advance(HOLD_SECONDS);
+        self.move_finger(to, seconds);
+        self.lift();
+    }
+
+    /// Puts a finger down, which stays there until `lift`.
+    pub fn press(&mut self, at: [f32; 2]) {
+        self.finger = at;
+        gestures::finger_down(&mut self.scene, TOUCH, at, self.clock);
+        self.flush();
+    }
+
+    /// Moves the finger that is down to another point, in `seconds`.
+    pub fn move_finger(&mut self, to: [f32; 2], seconds: f32) {
+        let steps = (f64::from(seconds) / FRAME_SECONDS).ceil().max(2.0) as u32;
+        let from = self.finger;
+        for step in 1..=steps {
+            self.advance(FRAME_SECONDS);
+            let part = step as f32 / steps as f32;
+            self.finger = [0, 1].map(|at| from[at] + (to[at] - from[at]) * part);
+            gestures::finger_move(TOUCH, self.finger, self.clock);
+            self.flush();
+        }
+    }
+
+    /// Lifts the finger that is down.
+    pub fn lift(&mut self) {
+        let lifted = gestures::finger_up(&self.scene, TOUCH, self.finger, self.clock);
+        if lifted.focuses_field {
+            keyboard::show_keyboard();
+        }
+        self.flush();
+    }
+
+    /// Pinches with two fingers around a point: `apart` is their distance before and after, `turn`
+    /// the rotation in radians.
+    pub fn pinch(&mut self, about: [f32; 2], apart: [f32; 2], turn: f32, seconds: f32) {
+        let steps = (f64::from(seconds) / FRAME_SECONDS).ceil().max(2.0) as u32;
+        let at = |part: f32, side: f32| {
+            let reach = side * (apart[0] + (apart[1] - apart[0]) * part) / 2.0;
+            let (down, across) = (turn * part).sin_cos();
+            [about[0] + reach * across, about[1] + reach * down]
+        };
+        let fingers = [(TOUCH, -1.0), (Pointer::Touch(1), 1.0)];
+        for (finger, side) in fingers {
+            gestures::finger_down(&mut self.scene, finger, at(0.0, side), self.clock);
+        }
+        for step in 1..=steps {
+            self.advance(FRAME_SECONDS);
+            for (finger, side) in fingers {
+                gestures::finger_move(finger, at(step as f32 / steps as f32, side), self.clock);
+            }
+            self.flush();
+        }
+        for (finger, side) in fingers {
+            gestures::finger_up(&self.scene, finger, at(1.0, side), self.clock);
+        }
+        self.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Headless, Signal, list, text};
+
+    #[test]
+    fn a_finger_scrolls_a_list_and_the_list_coasts() {
+        let mut app = Headless::new(400.0, 800.0, 1.0, || {
+            let row = |index: Signal<usize>| text(move || format!("Row {}", index.get()));
+            list(1_000, 50.0, row).fill()
+        });
+        assert_eq!(app.read()[0], "Row 0");
+
+        app.drag([200.0, 700.0], [200.0, 200.0], 0.1);
+        app.settle();
+
+        let first = &app.read()[0];
+        let row: usize = first["Row ".len()..].parse().expect("a number");
+        assert!(
+            row > 15,
+            "ten rows under the finger and more after it: {first}"
+        );
+    }
+}
