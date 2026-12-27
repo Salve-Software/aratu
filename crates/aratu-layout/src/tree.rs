@@ -443,6 +443,18 @@ impl Tree {
         self.styles.clear(node);
     }
 
+    /// Takes a node out of the layout with all that is in it, or back into it. Returns whether that is new.
+    pub fn hide(&mut self, node: usize, is_hidden: bool) -> bool {
+        if self.styles.common(node).hidden == is_hidden {
+            return false;
+        }
+        self.styles.hide(node, is_hidden);
+        self.note_parts(node);
+        self.mark_dirty(node);
+        self.mark_parent(node);
+        true
+    }
+
     /// Marks the content of a node as changed.
     pub fn mark_dirty(&mut self, node: usize) {
         let it = &mut self.nodes[node];

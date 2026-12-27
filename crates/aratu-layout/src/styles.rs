@@ -268,6 +268,10 @@ impl Styles {
         }
     }
 
+    pub(crate) fn hide(&mut self, node: usize, is_hidden: bool) {
+        self.common[node].hidden = is_hidden;
+    }
+
     pub(crate) fn join(&mut self, node: usize, joins: Joins) {
         let margins = &mut self.common[node].margins;
         *margins = Margins(margins.0 & !(Margins::JOIN | Margins::COVER)).and(joins);

@@ -225,11 +225,10 @@ impl Host {
             let region = pane.and_then(|pane| self.panes[pane].region.as_mut());
             region.is_some_and(|region| region.hide(is_hidden))
         };
-        let style = Style {
-            hidden: is_hidden || is_empty,
-            ..self.nodes.tree.style(node)
-        };
-        self.set_layout_style(node, style);
+        if self.nodes.tree.hide(node, is_hidden || is_empty) {
+            self.pending.layout = true;
+            self.touch(node);
+        }
     }
 
     pub(super) fn touch(&mut self, node: usize) {
