@@ -3,6 +3,7 @@
 use super::direction::runs_against;
 use super::{Languages, plurals, shown_among};
 use crate::Words;
+use crate::written::numbers::write_count;
 
 const FIRST_VALUE: char = '\u{1}';
 const LAST_VALUE: char = '\u{8}';
@@ -88,7 +89,7 @@ impl Translations {
         fill(text, shown.is_rtl, |place, filled| {
             match place.checked_sub(1) {
                 Some(place) => others[place].write_in(filled),
-                None => count.write_words(filled),
+                None => write_count(count, filled),
             }
         })
     }

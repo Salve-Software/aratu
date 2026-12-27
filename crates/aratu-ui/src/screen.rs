@@ -13,9 +13,8 @@ use crate::host::{
 };
 use crate::net::network;
 use crate::root::{Build, NewVersion, Root, take_new_version};
-use crate::{
-    animation, back, clock, language, link, locale, phrases, place, root, saved, task, timer, today,
-};
+use crate::written::relative;
+use crate::{animation, back, clock, language, link, place, root, saved, task, timer, today};
 
 pub(crate) struct ScreenApp<F> {
     build: Option<Build>,
@@ -318,9 +317,8 @@ pub(crate) fn forget_unowned() {
     saved::reset();
     environment::reset_app_state();
     language::forget();
-    locale::forget_read();
-    phrases::forget_language();
     today::forget();
+    relative::forget();
     place::forget();
     network::forget();
 }

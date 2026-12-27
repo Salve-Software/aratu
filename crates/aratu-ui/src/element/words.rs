@@ -1,9 +1,10 @@
 //! What is a text by itself.
 
 use std::borrow::Cow;
-use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::Arc;
+
+use crate::written::numbers::write_plainly;
 
 /// A text or a number, which an element shows as it is written.
 #[diagnostic::on_unimplemented(
@@ -93,7 +94,7 @@ macro_rules! numbers {
             }
 
             fn write_words(&self, text: &mut String) {
-                let _ = write!(text, "{self}");
+                write_plainly(&self.to_string(), text);
             }
         })*
     };

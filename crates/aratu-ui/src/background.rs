@@ -10,6 +10,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use crate::host::environment;
+use crate::language::{self, user};
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -120,8 +121,11 @@ enum Slot<T> {
 /// Runs `work` on a thread pool. The returned future resolves to its result.
 pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Background<T> {
     let font = environment::font_of_app();
+    let (languages, locale) = (language::of_app(), user::locale_of_test());
     POOL.run(move || {
         environment::set_font_of_work(font);
+        user::set_for_work(locale);
+        language::set_of_app(languages);
         work()
     })
 }

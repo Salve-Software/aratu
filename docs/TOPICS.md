@@ -158,21 +158,24 @@ A user changes the language in the settings of the phone, where each app has its
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,
 and when the app is opened again on another day. Keep a `Date` and a `Time` as they are, in `persisted`
 or in a column: they are texts there, `2026-03-09` and `07:30`, and sort. So what was done on which
-day is a set of days, and nothing has to be cleared at night. `locale().months` and `.weekdays` have
-the names for a date that is written out, and `day.weekday()` is 0 on a Monday.
+day is a set of days, and nothing has to be cleared at night. `day.weekday()` is 0 on a Monday.
+
+Never put a date, a price or a number with decimals together by `format!`: each language has another
+order and other signs. Name the parts, and they are written as the user does: `day.written("EEEE d MMMM")`
+is "Thursday, January 15" and "quinta-feira, 15 de janeiro". `EEE` and `MMM` are short, `EEEEE` is a letter
+for the top of a calendar, and `d M y` is "1/15/2026". `day.written_from_today("EEE d MMM")` is "Today",
+"Yesterday" or that day, and `time.written()` is "7:30 AM" or "07:30", as the clock of the user is.
+
+`sent.written_briefly()` is what a list of messages shows: the time today, "Yesterday", the weekday, and
+then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time passes. `number(1234.5, 1)`,
+`percent(0.25)` and `money(9.9, "EUR")`, by the letters of the currency, have the signs of the language.
+
+A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
 `persisted` and in a column. A later one is greater. `sent.date()` and `sent.time()` are what the clock of
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
-now, and `Moment::at(day, time)` for a meeting that the user planned:
-
-```rust
-let came = |sent: Moment| match Date::today().days_since_epoch() - sent.date().days_since_epoch() {
-    0 => sent.time().to_string(),
-    1 => "Yesterday".to_owned(),
-    _ => sent.date().to_string(),
-};
-```
+now, and `Moment::at(day, time)` for a meeting that the user planned.
 
 A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it to São Paulo.
 

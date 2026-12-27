@@ -560,26 +560,29 @@ A user changes the language in the settings of the phone, where each app has its
 - `words!`: Makes a function of each word that the app says, which returns it in the language of its user. A word that is missing in one of the languages in `Cargo.toml` does not compile, nor one without its values.
 - `languages!`: The languages in the `Cargo.toml` of the app, for its `Config`: `languages: aratu::languages!()`.
 
-## dates: Days, times of a day, and the language they are written in
+## dates: Days, times, numbers and money as the user writes them
 
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,
 and when the app is opened again on another day. Keep a `Date` and a `Time` as they are, in `persisted`
 or in a column: they are texts there, `2026-03-09` and `07:30`, and sort. So what was done on which
-day is a set of days, and nothing has to be cleared at night. `locale().months` and `.weekdays` have
-the names for a date that is written out, and `day.weekday()` is 0 on a Monday.
+day is a set of days, and nothing has to be cleared at night. `day.weekday()` is 0 on a Monday.
+
+Never put a date, a price or a number with decimals together by `format!`: each language has another
+order and other signs. Name the parts, and they are written as the user does: `day.written("EEEE d MMMM")`
+is "Thursday, January 15" and "quinta-feira, 15 de janeiro". `EEE` and `MMM` are short, `EEEEE` is a letter
+for the top of a calendar, and `d M y` is "1/15/2026". `day.written_from_today("EEE d MMM")` is "Today",
+"Yesterday" or that day, and `time.written()` is "7:30 AM" or "07:30", as the clock of the user is.
+
+`sent.written_briefly()` is what a list of messages shows: the time today, "Yesterday", the weekday, and
+then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time passes. `number(1234.5, 1)`,
+`percent(0.25)` and `money(9.9, "EUR")`, by the letters of the currency, have the signs of the language.
+
+A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
 `persisted` and in a column. A later one is greater. `sent.date()` and `sent.time()` are what the clock of
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
-now, and `Moment::at(day, time)` for a meeting that the user planned:
-
-```rust
-let came = |sent: Moment| match Date::today().days_since_epoch() - sent.date().days_since_epoch() {
-    0 => sent.time().to_string(),
-    1 => "Yesterday".to_owned(),
-    _ => sent.date().to_string(),
-};
-```
+now, and `Moment::at(day, time)` for a meeting that the user planned.
 
 A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it to São Paulo.
 
@@ -598,11 +601,14 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
 - `.add_days(days: i32)`
 - `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
+- `.written(parts: &str) -> String`: Writes some parts of the day as the language of the user does: `EEEE d MMMM` is "Thursday, January 15" or "quinta-feira, 15 de janeiro". `MMM` is a short month, `M` a number, and `y` the year.
+- `.written_from_today(parts: &str) -> String`: Returns "Today", "Yesterday" or "Tomorrow" in the language of the user, and else what `written` does. Reactive: what reads it follows at midnight.
 - `struct Time`: A time of the day, from 00:00 to 23:59. It is kept, written and read as `07:30`.
 - `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.
 - `Time::now()`: Returns the time on the clock of the user.
 - `.hour() -> u8`
 - `.minute() -> u8`
+- `.written() -> String`: Writes the time as the clock of the user shows it: "07:30" or "7:30 AM".
 - `struct Moment`: A moment, as servers tell it: it is read from `2026-03-09T18:04:00Z`, and kept and sent as such a text. Later ones are greater, and `later - earlier` is a `Duration`, as of an `Instant`.
 - `Moment::now()`: Returns the moment that it is now. In a test it goes on with `advance`.
 - `Moment::at(day: Date, time: Time)`: Returns when the clock of the user shows this time on this day, to send it to a server.
@@ -613,9 +619,15 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `Moment::from_unix_millis(millis: i64)`: For a server that counts milliseconds, as JavaScript does.
 - `.unix_seconds() -> i64`
 - `.unix_millis() -> i64`
+- `.written(parts: &str) -> String`: Writes the day and the time where the user is, in the order of the language, as `d MMM H:mm`. The hours are those of the clock of the user, "7:30 PM" or "19:30". Reactive, as `date`.
+- `.written_briefly() -> String`: Writes when something came, as a list of messages does: the time today, "Yesterday", the weekday within a week, and else the day. Reactive: what reads it follows at midnight.
+- `.written_from_now() -> String`: Writes how far it is from now: "3 minutes ago", "Yesterday", "2 weeks ago" or "In 1 hour". Reactive: what reads it goes on as time passes.
+- `number(value: impl Into<Amount>, decimals: u8) -> String`: Writes a number with so many decimals as the user does: "1,234.5", "1.234,5" or "١٬٢٣٤٫٥".
+- `percent(part: impl Into<Amount>) -> String`: Writes a part of one as a percentage, with no decimals: 0.25 is "25%" or "25 %".
+- `money(amount: impl Into<Amount>, currency: &str) -> String`: Writes an amount of money by the three letters of its currency, with as many decimals as that has: "€9.90" or "9,90 €", and "¥1,200". It changes nothing into another currency.
 - `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at 10:00, and `Headless::set_local_time` changes that.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
-- `locale() -> Locale`: Returns how dates and times are written for the user, in the language of the app if it told which it has. In a headless app it is English, until `Headless::set_locale` says another.
+- `locale() -> Locale`: Returns how dates and times are written for the user, in the language of the app if it told which it has. In a test it is English, until `Headless::set_locale` says another.
 - `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user, or in those of a tag, as `Locale::from("pt-BR")`. On Linux and Windows they are in English.
 
 ## net: Servers and sockets: `fetch`, and the rest in `aratu::net`

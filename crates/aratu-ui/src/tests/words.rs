@@ -1,4 +1,7 @@
-use crate::{Config, Headless, Locale, column, locale, run, signal, text, write_words};
+use crate::{
+    Config, Date, Headless, Locale, background, column, locale, number, run, signal, spawn, text,
+    write_words,
+};
 
 write_words! { (crate) ("en", "pt-BR", "ru", "ar")
     save { en: "Save", pt-BR: "Salvar", ru: "Сохранить", ar: "حفظ" }
@@ -68,7 +71,7 @@ fn what_is_counted_has_the_form_of_its_number() {
     );
     assert_eq!(
         forms("pt-BR", &[0, 1_000_000]),
-        ["0 livro em № 1", "1000000 livros em № 1"]
+        ["0 livro em № 1", "1.000.000 livros em № 1"]
     );
     assert_eq!(
         forms("ru", &[21, 3, 11]),
@@ -118,6 +121,35 @@ fn days_are_in_the_language_of_the_app_and_not_of_the_phone() {
     assert_eq!((locale().tag, locale().first_weekday), ("en-DE".into(), 6));
     assert_eq!(of_another_crate::close(), "Schließen", "it has other ones");
     assert_eq!(save(), "Save");
+}
+
+#[test]
+fn what_works_on_another_thread_speaks_the_language_of_the_app() {
+    let said = signal(Vec::new());
+    for tag in ["pt-BR", "en", "ar-EG"] {
+        Headless::set_locale(tag);
+        let mut app = Headless::new(400.0, 400.0, 1.0, move || {
+            spawn(async move {
+                let work = || format!("{} {}", save(), Date::today().written("MMMM"));
+                let made = background(work).await;
+                said.update(|said| said.push(made));
+            });
+            text(save())
+        });
+        app.settle();
+    }
+    let [portuguese, english, arabic] = &said.get()[..] else {
+        panic!("{:?}", said.get());
+    };
+    assert!(portuguese.starts_with("Salvar "), "{portuguese}");
+    assert!(english.starts_with("Save "), "{english}");
+    assert!(arabic.starts_with("حفظ "), "{arabic}");
+}
+
+#[test]
+fn a_test_that_opens_no_app_says_words_in_english() {
+    assert_eq!((save(), books(2, "A")), ("Save", "2 books in A".into()));
+    assert_eq!(number(1_234.5, 1), "1,234.5");
 }
 
 #[test]

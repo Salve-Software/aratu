@@ -91,6 +91,7 @@ mod websocket;
 mod whole;
 mod words;
 mod work;
+mod written;
 
 use aratu_scene::{Layer, QuadStyle, Rect, Scene};
 

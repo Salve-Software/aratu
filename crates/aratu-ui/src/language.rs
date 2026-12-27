@@ -4,13 +4,14 @@ pub(crate) mod direction;
 #[doc(hidden)]
 pub mod plurals;
 pub(crate) mod translations;
+pub(crate) mod user;
 
 use std::cell::{Cell, RefCell};
 
-use crate::{locale, phrases};
+use crate::phrases;
 use direction::is_right_to_left;
 
-type Languages = &'static [&'static str];
+pub(crate) type Languages = &'static [&'static str];
 
 #[derive(Clone, Copy)]
 struct Shown {
@@ -32,14 +33,20 @@ thread_local! {
 
 pub(crate) fn set_of_app(languages: Languages) {
     if OF_APP.replace(languages) != languages {
-        locale::forget_read();
+        user::forget_locale();
         phrases::forget_language();
     }
+}
+
+pub(crate) fn of_app() -> Languages {
+    OF_APP.get()
 }
 
 pub(crate) fn forget() {
     OF_APP.set(&[]);
     CHOICES.take();
+    user::forget_locale();
+    phrases::forget_language();
 }
 
 pub(crate) fn tag_of_app() -> Option<String> {
@@ -62,7 +69,7 @@ fn with_choice<R>(languages: Languages, read: impl FnOnce(&Choice) -> R) -> R {
     CHOICES.with_borrow_mut(|choices| {
         let known = choices.iter().position(|choice| choice.among == languages);
         let at = known.unwrap_or_else(|| {
-            choices.push(Choice::of(languages, &locale::languages_of_user()));
+            choices.push(Choice::of(languages, &user::languages_of_user()));
             choices.len() - 1
         });
         read(&choices[at])

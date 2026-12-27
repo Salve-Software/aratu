@@ -47,6 +47,7 @@ mod timer;
 mod today;
 mod transition;
 mod work;
+mod written;
 mod zoom;
 
 use std::cell::Cell;
@@ -163,6 +164,9 @@ pub use template::Template;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 pub use work::FrameWork;
+#[doc(hidden)]
+pub use written::numbers::{Amount, localized};
+pub use written::numbers::{money, number, percent};
 
 thread_local! {
     static LAST_MOUNTED: Cell<Option<Scope>> = const { Cell::new(None) };
