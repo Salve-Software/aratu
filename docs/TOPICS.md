@@ -217,9 +217,12 @@ nothing is shared or copied, and there are no photos to pick.
 ## database
 
 A query is a signal, which follows what is written through the same database:
-`let notes: Signal<Vec<Note>> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
+`let notes: Live<Note> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
 `db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
 `Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
+`list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
+says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
+moment whenever the disk is slow.
 
 ## notifications
 

@@ -131,7 +131,7 @@ fn a_statement_tells_what_it_changed() {
 fn a_live_query_follows_the_changes() {
     let mut app = app();
     let database = Database::open("test", NOTES);
-    let notes: Signal<Vec<Note>> = database.live("SELECT * FROM notes ORDER BY id", ());
+    let notes: Live<Note> = database.live("SELECT * FROM notes ORDER BY id", ());
     assert!(notes.get().is_empty());
     let runs = signal(0);
     aratu_ui::effect(move || {
@@ -175,10 +175,76 @@ fn the_first_rows_of_a_slow_disk_come_after_the_first_frame() {
 }
 
 #[test]
+fn rows_that_are_on_their_way_are_not_taken_for_none() {
+    let mut app = app();
+    let database = Database::open("notes.db", NOTES);
+    delay_first_rows();
+    let notes: Live<Note> = database.live("SELECT * FROM notes", ());
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let telling = Rc::clone(&told);
+    aratu_ui::effect(move || {
+        let state = (notes.is_loading(), notes.is_empty());
+        telling.borrow_mut().push(state);
+    });
+    app.settle();
+    database.execute("INSERT INTO notes (title) VALUES ('Milk')", ());
+    app.settle();
+    let states = [(true, false), (false, true), (false, false)];
+    assert_eq!(*told.borrow(), states);
+}
+
+#[test]
+fn a_live_query_tells_why_it_failed_and_goes_on_when_it_can() {
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let prices: Live<i64> = database.live("SELECT cents FROM prices", ());
+    let error = prices.error();
+    assert!(matches!(error, Some(Error::Sql(_))), "{error:?}");
+    assert!(!prices.is_loading() && !prices.is_empty(), "nobody knows");
+
+    database.execute("CREATE TABLE prices (cents INTEGER)", ());
+    app.settle();
+    assert_eq!((prices.error(), prices.is_empty()), (None, true));
+    database.execute("INSERT INTO prices VALUES (250)", ());
+    app.settle();
+    assert_eq!(prices.get(), [250], "it follows a table that came later");
+
+    database.execute("ALTER TABLE prices RENAME TO old_prices", ());
+    app.settle();
+    assert!(prices.error().is_some());
+    assert_eq!(prices.get(), [250], "what was read stays");
+    database.execute("ALTER TABLE old_prices RENAME TO prices", ());
+    app.settle();
+    assert_eq!(prices.error(), None, "the rows are the same as before");
+}
+
+#[test]
+fn a_row_that_panics_while_it_is_read_does_not_end_the_database() {
+    #[derive(Clone, Debug)]
+    struct Price;
+
+    impl<'de> Deserialize<'de> for Price {
+        fn deserialize<D: serde::Deserializer<'de>>(_: D) -> Result<Self, D::Error> {
+            panic!("a mistake in the test")
+        }
+    }
+
+    let mut app = app();
+    let database = Database::open("test", NOTES);
+    let insert = "INSERT INTO notes (title) VALUES (?1)";
+    let first = database.execute(insert, ("Milk",));
+    wait(&mut app, first).expect("a note");
+    let prices: Live<Price> = database.live("SELECT title FROM notes", ());
+    assert_eq!(prices.error(), Some(Error::Panicked));
+    let second = wait(&mut app, database.execute(insert, ("Bread",)));
+    assert_eq!(second.map(|changes| changes.rows), Ok(1));
+}
+
+#[test]
 fn a_live_query_sees_what_a_cascade_and_a_trigger_change() {
     let mut app = app();
     let database = Database::open("test", NOTES);
-    let tags: Signal<Vec<String>> = database.live("SELECT name FROM tags", ());
+    let tags: Live<String> = database.live("SELECT name FROM tags", ());
     database.execute("INSERT INTO notes (title) VALUES ('Milk')", ());
     database.execute("INSERT INTO tags VALUES (1, 'food')", ());
     app.settle();
@@ -204,7 +270,7 @@ fn a_live_query_follows_its_parameters() {
     let database = Database::open("test", NOTES);
     database.execute("INSERT INTO notes (title) VALUES ('Milk'), ('Bread')", ());
     let search = signal(String::new());
-    let titles: Signal<Vec<String>> = database.live(
+    let titles: Live<String> = database.live(
         "SELECT title FROM notes WHERE title LIKE '%' || ?1 || '%' ORDER BY id",
         move || (search.get(),),
     );
@@ -219,7 +285,7 @@ fn a_live_query_follows_its_parameters() {
 fn a_transaction_that_fails_changes_nothing() {
     let mut app = app();
     let database = Database::open("test", NOTES);
-    let notes: Signal<Vec<Note>> = database.live("SELECT * FROM notes", ());
+    let notes: Live<Note> = database.live("SELECT * FROM notes", ());
     let insert = "INSERT INTO notes (title) VALUES (?1)";
     let failed = database.transaction::<()>(move |notes| {
         notes.execute(insert, ("Milk",))?;
@@ -247,7 +313,7 @@ fn a_transaction_that_fails_changes_nothing() {
 fn a_burst_of_changes_runs_a_live_query_once_or_little_more() {
     let mut app = app();
     let database = Database::open("test", NOTES);
-    let count: Signal<Vec<i64>> = database.live("SELECT count(*) FROM notes", ());
+    let count: Live<i64> = database.live("SELECT count(*) FROM notes", ());
     let runs = signal(0);
     aratu_ui::effect(move || {
         count.with(|_| ());
@@ -299,6 +365,8 @@ fn a_database_that_does_not_open_answers_with_the_reason() {
     let database = Database::open("test", &["CREATE TABLE"]);
     let answer = wait(&mut app, database.execute("SELECT 1", ()));
     assert!(matches!(answer, Err(Error::Open(_))), "{answer:?}");
+    let error = database.live::<Note, _>("SELECT * FROM notes", ()).error();
+    assert!(matches!(error, Some(Error::Open(_))), "{error:?}");
 }
 
 #[test]
@@ -348,8 +416,7 @@ fn time_the_steps_of_a_list_of_notes() {
 
     let mut app = app();
     let database = Database::open("test", NOTES);
-    let notes: Signal<Vec<Note>> =
-        database.live("SELECT * FROM notes ORDER BY id DESC LIMIT 100", ());
+    let notes: Live<Note> = database.live("SELECT * FROM notes ORDER BY id DESC LIMIT 100", ());
     app.settle();
     let mut latencies = Vec::new();
     for number in 0..500 {

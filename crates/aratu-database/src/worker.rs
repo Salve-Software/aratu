@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -14,10 +15,32 @@ const LONGEST_BURST: Duration = Duration::from_millis(8);
 
 pub(crate) type Job = Box<dyn FnOnce(&mut Worker) + Send>;
 
+type Run = Box<dyn FnMut(Result<&mut Store, Error>) + Send>;
+
 pub(crate) struct LiveQuery {
-    pub(crate) id: u64,
-    pub(crate) tables: BTreeSet<String>,
-    pub(crate) run: Box<dyn FnMut(&mut Store)>,
+    id: u64,
+    sql: Arc<str>,
+    tables: BTreeSet<String>,
+    run: Run,
+}
+
+impl LiveQuery {
+    pub(crate) fn new(
+        id: u64,
+        sql: Arc<str>,
+        run: impl FnMut(Result<&mut Store, Error>) + Send + 'static,
+    ) -> Self {
+        Self {
+            id,
+            sql,
+            tables: BTreeSet::new(),
+            run: Box::new(run),
+        }
+    }
+
+    fn follow_tables(&mut self, store: &mut Store) {
+        self.tables = store.tables_read_by(&self.sql).unwrap_or_default();
+    }
 }
 
 pub(crate) struct Worker {
@@ -67,8 +90,11 @@ impl Worker {
         let changed = store.take_changed();
         let is_new_schema = changed.contains("sqlite_master");
         for query in &mut self.live {
+            if is_new_schema {
+                query.follow_tables(store);
+            }
             if is_new_schema || !query.tables.is_disjoint(&changed) {
-                (query.run)(store);
+                (query.run)(Ok(store));
             }
         }
     }
@@ -82,10 +108,15 @@ impl Worker {
         self.guards.push(guard);
     }
 
-    pub(crate) fn add_live(&mut self, mut query: LiveQuery) {
-        if let Ok(store) = &mut self.store {
-            (query.run)(store);
-            self.live.push(query);
+    pub(crate) fn set_live(&mut self, mut query: LiveQuery) {
+        self.remove_live(query.id);
+        match &mut self.store {
+            Ok(store) => {
+                query.follow_tables(store);
+                (query.run)(Ok(store));
+                self.live.push(query);
+            }
+            Err(error) => (query.run)(Err(error.clone())),
         }
     }
 

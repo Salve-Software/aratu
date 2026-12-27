@@ -13,7 +13,7 @@ pub enum Error {
     Row(String),
     #[error("{0}")]
     Cancelled(String),
-    #[error("the transaction panicked")]
+    #[error("what was run on the thread of the database panicked")]
     Panicked,
     #[error("the database is closed")]
     Closed,

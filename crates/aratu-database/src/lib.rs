@@ -1,6 +1,7 @@
 //! SQLite on a thread of its own, with queries whose results follow the changes of the tables.
 
 mod error;
+mod first_answer;
 mod live;
 mod row;
 mod store;
@@ -17,11 +18,11 @@ use std::task::{Context, Poll};
 use std::thread;
 
 use aratu_system::data_directory;
-use aratu_ui::{Reply, Signal, reply, work_guard};
+use aratu_ui::{Reply, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
-pub use live::{LiveParams, delay_first_rows};
+pub use live::{Live, LiveParams, delay_first_rows};
 use store::Store;
 pub use store::{Changes, Transaction};
 pub use value::{Params, Value};
@@ -70,13 +71,13 @@ impl Database {
         self.run(move |store| store.transaction(statements))
     }
 
-    /// Returns the rows of a query as a signal that follows the changes made through this database,
-    /// until its scope ends. The parameters can be a closure that reads signals.
+    /// Returns the rows of a query, which follow the changes made through this database until the scope
+    /// ends. The parameters can be a closure that reads signals.
     pub fn live<T: DeserializeOwned + Send + 'static, Kind>(
         &self,
         sql: &str,
         params: impl LiveParams<Kind>,
-    ) -> Signal<Vec<T>> {
+    ) -> Live<T> {
         live::live(self, sql, params.into_closure())
     }
 

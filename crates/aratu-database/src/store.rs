@@ -107,8 +107,12 @@ impl Store {
         let before = self.connection.total_changes();
         let result = run(&mut self.connection)?;
         let has_changed = self.connection.total_changes() != before;
-        if has_changed || tables.written.contains(SCHEMA_TABLE) {
+        let is_new_schema = tables.written.contains(SCHEMA_TABLE);
+        if has_changed || is_new_schema {
             self.changed.extend(tables.written.iter().cloned());
+        }
+        if is_new_schema {
+            self.statements.clear();
         }
         Ok((result, has_changed))
     }

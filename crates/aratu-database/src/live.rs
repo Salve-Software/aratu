@@ -1,25 +1,24 @@
-//! Queries whose results follow the changes of the tables.
+//! Queries whose rows follow the changes of the tables.
 
+use std::fmt;
+use std::ops::Deref;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use aratu_ui::{
-    Fixed, Headless, Reactive, Signal, effect, has_slow_disk, listen, on_cleanup, set_slow_disk,
-    signal,
+    Fixed, FromSignal, IntoItems, Items, Reactive, Signal, batch, effect, listen, on_cleanup,
+    set_slow_disk, signal,
 };
 use serde::de::DeserializeOwned;
 
+use crate::first_answer::FirstAnswer;
 use crate::store::{RowsHasher, Store};
 use crate::worker::LiveQuery;
-use crate::{Database, Params};
-
-// About a frame: a list is there the first time it is drawn, unless the database is busy.
-const FIRST_ROWS_TIMEOUT: Duration = Duration::from_millis(12);
-const TIMEOUT_IN_TESTS: Duration = Duration::from_secs(1);
+use crate::{Database, Error, Params};
 
 /// Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On
-/// a phone that happens when the disk takes more than 12 ms.
+/// a phone that happens when the disk is slow.
 pub fn delay_first_rows() {
     set_slow_disk(true);
 }
@@ -43,57 +42,123 @@ impl<P: Into<Params>, F: Fn() -> P + 'static> LiveParams<Reactive> for F {
     }
 }
 
-enum State<T> {
-    Awaited,
-    Arrived(Vec<T>),
-    Late,
+type Answer<T> = Result<Vec<T>, Error>;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Progress {
+    Loading,
+    Read,
+    Failed(Error),
 }
 
-struct FirstRows<T> {
-    state: Mutex<State<T>>,
-    arrived: Condvar,
+/// The rows of a query, which `list_of` and `each` take: a signal, so `get` and `with` read them. It also
+/// tells apart that there are none, that they are on their way, and that they cannot be read.
+pub struct Live<T: 'static> {
+    rows: Signal<Vec<T>>,
+    progress: Signal<Progress>,
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
+impl<T> Live<T> {
+    fn new() -> Self {
+        Self {
+            rows: signal(Vec::new()),
+            progress: signal(Progress::Loading),
+        }
+    }
 
-impl<T> FirstRows<T> {
-    fn new() -> Arc<Self> {
-        let state = if has_slow_disk() {
-            State::Late
-        } else {
-            State::Awaited
-        };
-        Arc::new(Self {
-            state: Mutex::new(state),
-            arrived: Condvar::new(),
+    /// Returns whether the query was read and has no rows, for a page to say that there is nothing yet.
+    /// While the rows are on their way it is not known, so it is `false`. Reactive.
+    pub fn is_empty(self) -> bool {
+        let is_read = self.progress.with(|progress| *progress == Progress::Read);
+        is_read && self.rows.with(Vec::is_empty)
+    }
+
+    /// Returns whether the first rows are still on their way. On most phones they are there in the first
+    /// frame, and later when the disk is slow. Reactive.
+    pub fn is_loading(self) -> bool {
+        self.progress
+            .with(|progress| *progress == Progress::Loading)
+    }
+
+    /// Returns why the rows could not be read the last time. Those from before are still there. Reactive.
+    pub fn error(self) -> Option<Error> {
+        self.progress.with(|progress| match progress {
+            Progress::Failed(error) => Some(error.clone()),
+            Progress::Loading | Progress::Read => None,
         })
     }
 
-    fn offer(&self, rows: Vec<T>) -> Result<(), Vec<T>> {
-        let mut state = lock(&self.state);
-        if !matches!(*state, State::Awaited) {
-            return Err(rows);
-        }
-        *state = State::Arrived(rows);
-        self.arrived.notify_one();
-        Ok(())
+    fn take(self, answer: Answer<T>) {
+        batch(|| {
+            let progress = match answer {
+                Ok(new) => {
+                    self.rows.update(|rows| *rows = new);
+                    Progress::Read
+                }
+                Err(error) => Progress::Failed(error),
+            };
+            let is_new = self.progress.with_untracked(|before| *before != progress);
+            if is_new {
+                self.progress.set(progress);
+            }
+        });
+    }
+}
+
+impl<T> Clone for Live<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Live<T> {}
+
+impl<T> fmt::Debug for Live<T> {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.debug_struct("Live").finish_non_exhaustive()
+    }
+}
+
+impl<T> Deref for Live<T> {
+    type Target = Signal<Vec<T>>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.rows
+    }
+}
+
+impl<T: Clone + 'static> IntoItems<T, FromSignal> for Live<T> {
+    fn into_items(self) -> Items<T> {
+        self.rows.into_items()
     }
 
-    fn wait(&self) -> Vec<T> {
-        let state = lock(&self.state);
-        let is_awaited = |state: &mut State<T>| matches!(state, State::Awaited);
-        let timeout = if Headless::is_running() {
-            TIMEOUT_IN_TESTS
-        } else {
-            FIRST_ROWS_TIMEOUT
-        };
-        let waited = (self.arrived).wait_timeout_while(state, timeout, is_awaited);
-        let (mut state, _) = waited.unwrap_or_else(PoisonError::into_inner);
-        match std::mem::replace(&mut *state, State::Late) {
-            State::Arrived(rows) => rows,
-            State::Awaited | State::Late => Vec::new(),
+    fn into_item_reader(self) -> impl Fn() -> Vec<T> + 'static {
+        self.rows.into_item_reader()
+    }
+}
+
+struct Query<T> {
+    sql: Arc<str>,
+    params: Params,
+    last_hash: Option<u64>,
+    deliver: Box<dyn Fn(Answer<T>) + Send>,
+}
+
+impl<T: DeserializeOwned> Query<T> {
+    fn run(&mut self, store: Result<&mut Store, Error>) {
+        let mut hasher = RowsHasher::default();
+        let answer = store.and_then(|store| {
+            let read = || store.query(&self.sql, &self.params, |row| hasher.add(row));
+            catch_unwind(AssertUnwindSafe(read)).unwrap_or(Err(Error::Panicked))
+        });
+        if let Err(error) = &answer {
+            eprintln!("the live query `{}` failed: {error}", self.sql);
+        }
+        let hash = answer.is_ok().then(|| hasher.finish());
+        let is_the_same = hash.is_some() && hash == self.last_hash;
+        self.last_hash = hash;
+        if !is_the_same {
+            (self.deliver)(answer);
         }
     }
 }
@@ -102,69 +167,36 @@ pub(crate) fn live<T: DeserializeOwned + Send + 'static>(
     database: &Database,
     sql: &str,
     params: Box<dyn Fn() -> Params>,
-) -> Signal<Vec<T>> {
+) -> Live<T> {
     static LAST_ID: AtomicU64 = AtomicU64::new(0);
     let id = LAST_ID.fetch_add(1, Ordering::Relaxed);
-    let first = FirstRows::new();
-    let rows = signal(Vec::new());
-    let sender = listen(move |new| rows.update(|rows| *rows = new));
+    let live = Live::new();
+    let first = FirstAnswer::new();
+    let later = listen(move |answer| live.take(answer));
 
-    let deliver = {
-        let first = Arc::clone(&first);
-        move |rows| {
-            if let Err(rows) = first.offer(rows) {
-                sender.send(rows);
-            }
-        }
-    };
     let sql: Arc<str> = sql.into();
-    let watcher = database.clone();
+    let (watcher, awaited) = (database.clone(), Arc::clone(&first));
     effect(move || {
-        let (sql, params, deliver) = (Arc::clone(&sql), params(), deliver.clone());
-        watcher.send(move |worker| {
-            worker.remove_live(id);
-            let mut last_hash = None;
-            let tables = worker.store.as_mut().ok();
-            let tables = tables.and_then(|store| store.tables_read_by(&sql).ok());
-            worker.add_live(LiveQuery {
-                id,
-                tables: tables.unwrap_or_default(),
-                run: Box::new(move |store| {
-                    if let Some(rows) = changed_rows(store, &sql, &params, &mut last_hash) {
-                        deliver(rows);
-                    }
-                }),
-            });
-        });
+        let (awaited, later) = (Arc::clone(&awaited), later.clone());
+        let deliver = move |answer| {
+            if let Err(answer) = awaited.offer(answer) {
+                later.send(answer);
+            }
+        };
+        let mut query = Query {
+            sql: Arc::clone(&sql),
+            params: params(),
+            last_hash: None,
+            deliver: Box::new(deliver),
+        };
+        let query = LiveQuery::new(id, Arc::clone(&sql), move |store| query.run(store));
+        watcher.send(move |worker| worker.set_live(query));
     });
     let watcher = database.clone();
     on_cleanup(move || watcher.send(move |worker| worker.remove_live(id)));
 
-    let first = first.wait();
-    if !first.is_empty() {
-        rows.set_untracked(first);
+    if let Some(answer) = first.wait() {
+        live.take(answer);
     }
-    rows
-}
-
-fn changed_rows<T: DeserializeOwned>(
-    store: &mut Store,
-    sql: &str,
-    params: &Params,
-    last_hash: &mut Option<u64>,
-) -> Option<Vec<T>> {
-    let mut hasher = RowsHasher::default();
-    let rows = store.query(sql, params, |row| hasher.add(row));
-    match rows {
-        Ok(rows) => {
-            let hash = Some(hasher.finish());
-            let is_changed = *last_hash != hash;
-            *last_hash = hash;
-            is_changed.then_some(rows)
-        }
-        Err(error) => {
-            eprintln!("the live query `{sql}` failed: {error}");
-            None
-        }
-    }
+    live
 }

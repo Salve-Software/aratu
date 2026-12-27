@@ -5,6 +5,7 @@ use std::rc::Rc;
 use aratu::components::{
     caption, icons, list_row, page, separator, swipe_action, swipeable, text_field,
 };
+use aratu::database::Live;
 use aratu::{Element, Signal, Spring, Stack, column, list_of, saved, show, spawn};
 
 use crate::Screen;
@@ -26,7 +27,6 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
         });
     };
     let field = text_field(search).placeholder("Search");
-    let is_empty = move || notes.with(Vec::is_empty);
     let content = column()
         .child(
             column()
@@ -34,7 +34,7 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
                 .padding_vertical(8.0)
                 .child(field),
         )
-        .child(show(is_empty, move || nothing(search)))
+        .child(show(move || notes.is_empty(), move || nothing(search)))
         .child(rows.flex(1.0));
     page("Notes")
         .action(icons::ADD, "New note", add)
@@ -53,7 +53,7 @@ fn nothing(search: Signal<String>) -> Element {
     column().padding(32.0).center().child(caption(reason))
 }
 
-fn rows(notes: Signal<Vec<Note>>, store: Rc<Notes>, screens: Stack<Screen>) -> Element {
+fn rows(notes: Live<Note>, store: Rc<Notes>, screens: Stack<Screen>) -> Element {
     let row = move |note: Signal<Note>| {
         let id = note.get_untracked().id;
         let content = list_row(move || title_of(&note.get()))

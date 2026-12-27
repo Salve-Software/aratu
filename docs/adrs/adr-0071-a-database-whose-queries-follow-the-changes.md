@@ -1,8 +1,8 @@
 # ADR-0071: A database whose queries follow the changes
 
 **Status:** Accepted
-**Date:** 2026-12-22
-**Version:** 1.0
+**Date:** 2026-12-22, amended 2026-12-27
+**Version:** 1.1
 
 ---
 
@@ -20,7 +20,8 @@ nobody awaits them. The journal is WAL with `synchronous=NORMAL`, so that a writ
 the disk.
 
 **A query can be a signal.** `database.live("select … where list = ?", move || [list.get()])` gives
-a `Signal<Vec<T>>` that follows the tables and the signals of its parameters until its scope ends.
+the rows as a `Live<T>`, a signal of a `Vec<T>` that follows the tables and the signals of its
+parameters until its scope ends.
 
 **SQLite says which tables a statement uses.** Its authorizer is called for each table that a
 statement reads or writes while it is prepared, triggers and views included. Those sets are kept by
@@ -31,7 +32,13 @@ burst of writes, for up to 8 ms.
 the signal changes only when the hash does.
 
 **The first rows are there on the first frame.** Asking for a live query waits for up to 12 ms,
-about a frame. A list of 100 notes takes 0.26 ms, and an app does not flash an empty list.
+about a frame. A list of 100 notes takes 0.26 ms. While an app opens it waits for up to 100 ms, as
+until the first frame its user sees the launch screen of the system.
+
+**What is not known is not told.** If the rows come later all the same, `is_loading` tells so, and
+`is_empty` is false until the query was read, so that no page says for a moment that there is
+nothing yet. A query that fails keeps the rows that it had, and `error` has the reason until it can
+be read again.
 
 **Rows become structures by `serde`**, the columns by name, with JSON inside a column for lists and
 structures. The migrations are scripts in a constant, and `user_version` counts those that ran.
@@ -47,6 +54,10 @@ link. There it is built for size and without what no app of ours can use.
   a database during the build.
 - **Comparing the rows as values** needs `PartialEq` on every structure and a copy of the last rows.
 - **A pool of connections.** WAL allows reads during a write. Nothing measured needs it.
+- **`Signal<Option<Vec<T>>>`** for rows that are on their way. Each reader would have to unwrap it,
+  and a list would not take it.
+- **Waiting for as long as it takes.** A migration of a large table can take seconds, and the system
+  ends an app that does not answer.
 
 ## Consequences
 
@@ -66,8 +77,10 @@ SQLite adds this much to an app for Android, by how it is built:
 
 The tool uses the fourth. An app that needs full-text search has to build it by itself.
 
-A live query runs whole again after any write to its tables. A list of 100,000 rows should have a
-`limit`.
+- A live query runs whole again after any write to its tables. A list of 100,000 rows should have a
+  `limit`.
+- A function that takes a `Signal<Vec<T>>` does not take a `Live<T>`. The signal is `*notes`.
+- An app whose disk is slow opens up to 100 ms later than it could, and is whole when it does.
 
 ## References
 

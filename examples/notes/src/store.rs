@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use aratu::database::{Database, Error};
+use aratu::database::{Database, Error, Live};
 use aratu::{Signal, context};
 use serde::Deserialize;
 
@@ -33,7 +33,7 @@ impl Notes {
     }
 
     // Without the one that is empty: it is being written, or the app was closed over it.
-    pub(crate) fn matching(&self, search: Signal<String>) -> Signal<Vec<Note>> {
+    pub(crate) fn matching(&self, search: Signal<String>) -> Live<Note> {
         self.0.live(
             "SELECT id, title, body FROM notes
             WHERE (title LIKE '%' || ?1 || '%' OR body LIKE '%' || ?1 || '%')
@@ -43,7 +43,7 @@ impl Notes {
         )
     }
 
-    pub(crate) fn find(&self, id: i64) -> Signal<Vec<Note>> {
+    pub(crate) fn find(&self, id: i64) -> Live<Note> {
         let sql = "SELECT id, title, body FROM notes WHERE id = ?1";
         self.0.live(sql, (id,))
     }

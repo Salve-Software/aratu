@@ -1174,19 +1174,26 @@ nothing is shared or copied, and there are no photos to pick.
 ## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
 
 A query is a signal, which follows what is written through the same database:
-`let notes: Signal<Vec<Note>> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
+`let notes: Live<Note> = db.live("SELECT id, title FROM notes ORDER BY title", ());`
 `db.execute("INSERT INTO notes (title) VALUES (?1)", ("Groceries",));`
 `Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
+`list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
+says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
+moment whenever the disk is slow.
 
 - `struct Database`: A SQLite database. The clones are of the same one, and it closes with the last of them.
 - `Database::open(name: &str, migrations: &'static [&'static str])`: Opens the database with this file name in the data directory of the app, or creates it. Each migration runs once, in order: a new version of the app adds more at the end.
 - `.execute(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Changes>`: Runs a statement that returns no rows. It runs even if the result is not awaited.
 - `.query<T: DeserializeOwned + Send>(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Vec<T>>`: Returns the rows of a query. A struct takes the columns by name and a tuple by position, and a list or a struct inside of them is read from JSON.
 - `.transaction<T: Send>(statements: impl FnOnce(&mut Transaction<'_>) -> Result<T, Error> + Send) -> Pending<T>`: Runs several statements on the thread of the database. An error undoes all of them.
-- `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Signal<Vec<T>>`: Returns the rows of a query as a signal that follows the changes made through this database, until its scope ends. The parameters can be a closure that reads signals.
+- `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Live<T>`: Returns the rows of a query, which follow the changes made through this database until the scope ends. The parameters can be a closure that reads signals.
 - `struct Pending`: The result of a statement, for who awaits it.
 - `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
-- `delay_first_rows()`: Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On a phone that happens when the disk takes more than 12 ms.
+- `delay_first_rows()`: Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On a phone that happens when the disk is slow.
+- `struct Live`: The rows of a query, which `list_of` and `each` take: a signal, so `get` and `with` read them. It also tells apart that there are none, that they are on their way, and that they cannot be read.
+- `.is_empty() -> bool`: Returns whether the query was read and has no rows, for a page to say that there is nothing yet. While the rows are on their way it is not known, so it is `false`. Reactive.
+- `.is_loading() -> bool`: Returns whether the first rows are still on their way. On most phones they are there in the first frame, and later when the disk is slow. Reactive.
+- `.error() -> Option<Error>`: Returns why the rows could not be read the last time. Those from before are still there. Reactive.
 - `struct Changes { rows: usize, last_inserted_id: i64 }`: What a statement changed.
 - `struct Transaction`: Statements that all happen, or none of them.
 - `.execute(sql: &str, params: impl Into<Params>) -> Result<Changes, Error>`: Runs a statement that returns no rows.

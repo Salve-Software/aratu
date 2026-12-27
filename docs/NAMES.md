@@ -72,7 +72,8 @@ own is for what there is not.
 | `persisted` | @AppStorage, AppStorage, UserDefaults | DataStore, SharedPreferences | shared_preferences, Hive | AsyncStorage, MMKV, persist | localStorage, cookie | It is a signal. The same key gives the same one everywhere. |
 | `saved` | @SceneStorage, SceneStorage | rememberSaveable, SavedStateHandle, onSaveInstanceState | RestorationMixin, restorationId | | sessionStorage | It is not on the disk: it only comes back if the system ended the app out of sight. `persisted` is kept. |
 | `secret` | Keychain | EncryptedSharedPreferences, Keystore | flutter_secure_storage | SecureStore, react-native-keychain | | |
-| `Database` | CoreData, SwiftData, @Query, @Model | Room, @Entity, @Dao | sqflite, drift | SQLite, WatermelonDB, Realm | indexedDB | A query is a signal that follows the changes: `database.live("SELECT …", ())`. |
+| `Database` | CoreData, SwiftData, @Model | Room, @Entity, @Dao | sqflite, drift | SQLite, WatermelonDB, Realm | indexedDB | A query is a signal that follows the changes: `database.live("SELECT …", ())`. |
+| `Live` | @Query, @FetchRequest, NSFetchedResultsController | Flow, LiveData, PagingSource | watch, StreamBuilder | useLiveQuery, observe | liveQuery | The rows of `Database::live`. |
 | `show` | if else in body, conditional | AnimatedVisibility, if in Composable | Visibility, Offstage | conditional rendering, &&, ternary | v-if | An `if` in the function of a screen decides once, as it opens. |
 | `one_of` | switch in body | when in Composable, AnimatedContent | FutureBuilder, AsyncSnapshot | isLoading ternary, Suspense fallback | v-if v-else | It shows one of several states, such as loading, failed and there. |
 | `hidden` | hidden | | | display: none | display: none, visibility, visibility: hidden | |
