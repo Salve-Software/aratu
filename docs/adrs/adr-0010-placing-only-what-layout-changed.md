@@ -101,6 +101,14 @@ on a text change) and `edges_land_on_device_pixels`.
 
 ---
 
+## Prior Art
+
+- [Inside Flutter](https://docs.flutter.dev/resources/inside-flutter): a layout that goes no further
+  down where a child is not dirty and gets the constraints that it had. Here, what comes after the
+  layout stops in the same way.
+
+---
+
 ## References
 
 - `crates/aratu-ui/src/host.rs`

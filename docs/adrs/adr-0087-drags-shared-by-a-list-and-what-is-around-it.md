@@ -64,6 +64,12 @@ Only a finger is shared. A wheel scrolls the list at any stop.
 
 Drags of a scroll element that goes from side to side are told to nobody.
 
+## Prior Art
+
+- [`NestedScrollConnection`](https://developer.android.com/reference/kotlin/androidx/compose/ui/input/nestedscroll/NestedScrollConnection)
+  in Compose: what is around a list is asked before it scrolls, after it did, and before it is
+  thrown.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

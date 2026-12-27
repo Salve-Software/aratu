@@ -74,6 +74,13 @@ ends where the next one starts, so rows of 48.3 pixels are 48 or 49 tall.
 - An app that adds up lengths of its own to fill a line gets a line that is up to a pixel for each
   box too long. It is cut or shrunk by as much.
 
+## Prior Art
+
+- [`Constraints`](https://developer.android.com/reference/kotlin/androidx/compose/ui/unit/Constraints)
+  in Compose: a layout that counts in pixels.
+- [Point scale factor](https://www.yogalayout.dev/docs/getting-started/configuring-yoga#point-scale-factor)
+  in Yoga: a layout in points, whose edges are then rounded to pixels.
+
 ## References
 
 - [ADR-0010](adr-0010-placing-only-what-layout-changed.md),

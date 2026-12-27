@@ -259,10 +259,22 @@ offscreen pass, which nothing has asked for yet.
 
 ---
 
+## Prior Art
+
+- [`OverScroller`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/OverScroller.java)
+  of Android: the curve by which a list slows down there.
+- [ScrollMechanics](https://github.com/super-ultra/ScrollMechanics): the elastic edge of a scroll
+  view of iOS as a formula, with a resistance of 0.55.
+- [Inside look at modern web browser, part 4](https://developer.chrome.com/blog/inside-browser-part4),
+  by Mariko Kosaka: a page that scrolls by layers that are rasterized already, with no work of the
+  page.
+- [`RecyclerView`](https://developer.android.com/develop/ui/views/layout/recyclerview) of Android: a
+  list that makes only the rows it needs, and shows another item in the one that scrolled away.
+
+---
+
 ## References
 
 - ADR-0002, ADR-0008, ADR-0010, ADR-0011, ADR-0019, ADR-0020, ADR-0021, ADR-0022
-- [AOSP
-  OverScroller](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/widget/OverScroller.java)
 - `crates/aratu-ui/src/host.rs` (`Pane`), `crates/aratu-scene/src/layer.rs` (`Layer::clip`)
 - `examples/list`

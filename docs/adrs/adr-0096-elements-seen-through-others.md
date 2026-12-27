@@ -95,6 +95,11 @@ Fourteen cases are compared on every backend, and masks in one another change at
 27,500 random stories of nodes, and 2,500 screens that change at random, look as what is described
 at once.
 
+## Prior Art
+
+- [CSS Masking](https://drafts.csswg.org/css-masking-1/): an element seen as much as another image
+  is opaque.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

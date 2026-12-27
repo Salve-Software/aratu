@@ -57,6 +57,13 @@ in two `show`, one for each kind. Medians of 5 runs of 650 frames in turns, no w
 - A list keeps a few more rows mounted: those of the kinds that are not in sight.
 - A list with many kinds that seldom come again mounts one row for each of them, as with any pool.
 
+## Prior Art
+
+- [`dequeueReusableCell`](<https://developer.apple.com/documentation/uikit/uitableview/dequeuereusablecell(withidentifier:)>)
+  of UIKit, and
+  [`getItemViewType`](https://developer.android.com/reference/androidx/recyclerview/widget/RecyclerView.Adapter)
+  of Android: cells used again by their kind.
+
 ## References
 
 - [ADR-0019](adr-0019-reactive-list-counts.md), [ADR-0064](adr-0064-rows-told-apart-by-keys.md),

@@ -59,6 +59,10 @@ The random screens (`crates/aratu-ui/src/tests/random.rs`) have a horizontal lis
 
 There is no direction from right to left yet, as in the rest of the layout.
 
+## Prior Art
+
+- [`max-content`](https://drafts.csswg.org/css-sizing-3/#max-content) in CSS.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

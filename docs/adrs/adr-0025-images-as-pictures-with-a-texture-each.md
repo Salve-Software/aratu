@@ -136,6 +136,11 @@ An image is lent as it leaves the scene, and the compositor may still show it fo
 the system took its memory in that time, the picture would be empty in the last frame of its way out.
 Android has no such memory for an app, so there the images past the 16 MB are still let go.
 
+## Prior Art
+
+- [`object-fit`](https://drafts.csswg.org/css-images-3/#the-object-fit) of CSS: `cover`, `contain`
+  and `fill`.
+
 ## References
 
 - [ADR-0002](adr-0002-columnar-scene-with-dirty-pages.md)

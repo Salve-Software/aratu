@@ -66,6 +66,12 @@ and the empty layer left alone, the difference in syncing was about twice as lar
 Only for `section_list`, whose heights are known; not for lists that measure their rows (ADR-0022),
 nor across.
 
+## Prior Art
+
+- [`UITableView.Style.plain`](https://developer.apple.com/documentation/uikit/uitableview/style-swift.enum/plain),
+  and [sticky headers](https://developer.android.com/develop/ui/compose/lists) in Compose: headers
+  that stay while their section is there.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

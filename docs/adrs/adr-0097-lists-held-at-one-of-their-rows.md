@@ -69,6 +69,11 @@ compares 4,000 stories of lists that are measured with new lists held at the sam
 An item that comes back after it was let go is not held again until the app names another one, or
 none, in between.
 
+## Prior Art
+
+- [`scrollPosition(id:anchor:)`](<https://developer.apple.com/documentation/swiftui/view/scrollposition(id:anchor:)>)
+  in SwiftUI: a scroll view tied to the name of what it shows, and to a place in the view.
+
 ## References
 
 - [ADR-0022](adr-0022-measured-list-heights.md), [ADR-0064](adr-0064-rows-told-apart-by-keys.md),

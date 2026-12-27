@@ -73,6 +73,11 @@ MacBook M4, `--release`, medians:
   to the compositor.
 - Shadows and the box of the card itself are not cut: they are of the element and not in it.
 
+## Prior Art
+
+- [Corner clipping](https://drafts.csswg.org/css-backgrounds-3/#corner-clipping) in CSS: what a box
+  cuts, it cuts along its round corners.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),
