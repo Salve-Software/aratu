@@ -1375,11 +1375,16 @@ or a `button`, has its padding.
 - `theme::on_accent() -> Rgba`
 - `theme::danger() -> Rgba`
 
-## system: Values on the disk, secrets, links, sharing, photos and the clipboard, in `aratu::system`, with the feature `system`
+## system: Values on the disk, secrets, links, sharing, photos, files and the clipboard, in `aratu::system`, with the feature `system`
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
+
+`pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
+They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
+`save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
+to another app. None of them needs a permission.
 
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
@@ -1401,11 +1406,17 @@ Android opens the page of the app in its store, which is only right after a tap 
 - `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
+- `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
+- `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
+- `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
+- `save_files_with(is_saved: impl Fn(&str) -> bool)`: Decides by its name whether the user of a headless app keeps a file of `save_file`, for tests. Without it they keep all.
+- `saved_files() -> Vec<PathBuf>`: Returns the files that the user of a headless app kept, in order, for tests.
 - `answer_requests_with(answer: Permission)`: Sets how the user answers when a headless app requests a permission, for tests: `Denied` at first. An answer stays, as on a phone, until the app comes back from `open_settings`.
 - `copied() -> Option<String>`: Returns the text on the clipboard of a headless app, for tests. A test puts one there with `copy`, as another app would.
 - `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.

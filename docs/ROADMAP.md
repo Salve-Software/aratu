@@ -337,7 +337,8 @@ The goals beyond the phases:
 - [ ] The picture of an element, such as a card or a receipt, for an app that shares it
 - [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
-- [ ] Files that the user picks or saves, where the phone is, and whether its owner holds it
+- [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
+- [ ] Where the phone is, and whether its owner holds it
 - [ ] Links of the web that open the app, by App Links and Universal Links
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use aratu_metal::pasteboard;
 use aratu_ui::ReplySender;
+use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{
@@ -50,6 +51,41 @@ pub(crate) fn text_items(text: &str) -> Retained<NSArray<AnyObject>> {
 pub(crate) fn file_items(path: &Path) -> Retained<NSArray<AnyObject>> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
     NSArray::from_retained_slice(&[url.into()])
+}
+
+pub(crate) fn paths_of(urls: &NSArray<NSURL>) -> Vec<PathBuf> {
+    let paths = urls.iter().filter_map(|url| url.path());
+    paths.map(|path| path.to_string().into()).collect()
+}
+
+pub(crate) fn content_types(kinds: &[&str]) -> Retained<NSArray<AnyObject>> {
+    load_framework("UniformTypeIdentifiers");
+    let kinds = if kinds.is_empty() { &["*/*"] } else { kinds };
+    let types: Vec<_> = kinds.iter().filter_map(|kind| content_type(kind)).collect();
+    NSArray::from_retained_slice(&types)
+}
+
+fn content_type(kind: &str) -> Option<Retained<AnyObject>> {
+    let class = AnyClass::get(c"UTType")?;
+    let group = match kind {
+        "*/*" => Some("public.item"),
+        "audio/*" => Some("public.audio"),
+        "image/*" => Some("public.image"),
+        "text/*" => Some("public.text"),
+        "video/*" => Some("public.movie"),
+        _ => None,
+    };
+    let name = NSString::from_str(group.unwrap_or(kind.trim_start_matches('.')));
+    // SAFETY: the class methods take a text, and return a type or nil.
+    unsafe {
+        if group.is_some() {
+            msg_send![class, typeWithIdentifier: &*name]
+        } else if kind.contains('/') {
+            msg_send![class, typeWithMIMEType: &*name]
+        } else {
+            msg_send![class, typeWithFilenameExtension: &*name]
+        }
+    }
 }
 
 pub(crate) fn paste(sender: ReplySender<Option<String>>) {

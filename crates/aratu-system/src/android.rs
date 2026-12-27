@@ -2,15 +2,18 @@
 
 use std::path::{Path, PathBuf};
 
-use aratu_android::{callback, load_class, run_on_main_thread, with_activity};
+use aratu_android::{callback, load_class, run_on_main_thread, text_array, with_activity};
 use aratu_ui::ReplySender;
 use jni::objects::{JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
 
+use crate::files;
+
 const SERVICES: &JNIStr = jni_str!("dev/aratu/system/SystemServices");
 const SECRET_STORE: &JNIStr = jni_str!("dev.aratu.system.SecretStore");
 const PHOTO_PICKER: &JNIStr = jni_str!("dev/aratu/system/PhotoPicker");
+const DOCUMENTS: &JNIStr = jni_str!("dev/aratu/system/Documents");
 
 pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
     let url = url.to_owned();
@@ -144,6 +147,53 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
             JValue::Object(&on_picked),
         ];
         env.call_static_method(picker, jni_str!("pick"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
+pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
+    let kinds: Vec<String> = kinds.iter().map(ToString::to_string).collect();
+    let folder = files::directory().to_string_lossy().into_owned();
+    run_on_main_thread(move |env, activity| {
+        let on_picked = callback(env, |env, paths| {
+            sender.send(to_paths(env, paths)?);
+            Ok(())
+        })?;
+        let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
+        let (kinds, folder) = (text_array(env, &kinds)?, env.new_string(folder)?);
+        let documents = env.find_class(DOCUMENTS)?;
+        let signature = jni_sig!(
+            "(Landroid/app/Activity;[Ljava/lang/String;ZLjava/lang/String;Ljava/util/function/Consumer;)V"
+        );
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Object(&kinds),
+            JValue::Bool(are_several),
+            JValue::Object(&folder),
+            JValue::Object(&on_picked),
+        ];
+        env.call_static_method(documents, jni_str!("pick"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
+pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
+    let path = path.to_string_lossy().into_owned();
+    run_on_main_thread(move |env, activity| {
+        let on_saved = callback(env, |_, place| {
+            sender.send(!place.is_null());
+            Ok(())
+        })?;
+        let path = env.new_string(path)?;
+        let documents = env.find_class(DOCUMENTS)?;
+        let signature =
+            jni_sig!("(Landroid/app/Activity;Ljava/lang/String;Ljava/util/function/Consumer;)V");
+        let arguments = [
+            JValue::Object(activity),
+            JValue::Object(&path),
+            JValue::Object(&on_saved),
+        ];
+        env.call_static_method(documents, jni_str!("save"), signature, &arguments)?;
         Ok(())
     });
 }

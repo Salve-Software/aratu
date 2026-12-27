@@ -69,6 +69,14 @@ pub(crate) fn pick_photos(_limit: usize, sender: ReplySender<Vec<PathBuf>>) {
     sender.send(Vec::new());
 }
 
+pub(crate) fn pick_files(_: &[&str], _are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
+    sender.send(Vec::new());
+}
+
+pub(crate) fn save_file(_path: &Path, sender: ReplySender<bool>) {
+    sender.send(false);
+}
+
 pub(crate) fn read_secret(_key: &str) -> Option<String> {
     None
 }

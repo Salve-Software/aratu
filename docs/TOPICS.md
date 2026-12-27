@@ -354,6 +354,11 @@ or a `button`, has its padding.
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
 
+`pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
+They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
+`save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
+to another app. None of them needs a permission.
+
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
 

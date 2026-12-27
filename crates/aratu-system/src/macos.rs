@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::{fs, io, thread};
 
 use aratu_metal::pasteboard;
 use aratu_ui::ReplySender;
@@ -11,7 +12,7 @@ use objc2::{class, msg_send};
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSBundle, NSSearchPathDirectory, NSString, NSURL};
 
-use crate::apple;
+use crate::{apple, files};
 
 const RESPONSE_OK: isize = 1;
 const RECT_EDGE_MAX_Y: usize = 3;
@@ -117,12 +118,21 @@ pub(crate) fn paste(sender: ReplySender<Option<String>>) {
 }
 
 pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
-    let kinds = NSArray::from_retained_slice(&[NSString::from_str("public.image")]);
+    let mut photos = pick(&["image/*"], limit > 1);
+    photos.truncate(limit);
+    files::take_all(photos, copy_file, sender);
+}
+
+pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
+    files::take_all(pick(kinds, are_several), copy_file, sender);
+}
+
+fn pick(kinds: &[&str], are_several: bool) -> Vec<PathBuf> {
     // SAFETY: the panel has these methods, and runs on the main thread until the user closes it.
     let urls: Option<Retained<NSArray<NSURL>>> = unsafe {
         let panel: Retained<AnyObject> = msg_send![class!(NSOpenPanel), openPanel];
-        let _: () = msg_send![&*panel, setAllowsMultipleSelection: limit > 1];
-        let _: () = msg_send![&*panel, setAllowedFileTypes: &*kinds];
+        let _: () = msg_send![&*panel, setAllowsMultipleSelection: are_several];
+        let _: () = msg_send![&*panel, setAllowedContentTypes: &*apple::content_types(kinds)];
         let response: isize = msg_send![&*panel, runModal];
         if response == RESPONSE_OK {
             msg_send![&*panel, URLs]
@@ -130,9 +140,30 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
             None
         }
     };
-    let urls = urls.iter().flat_map(|urls| urls.iter());
-    let paths = urls.filter_map(|url| Some(url.path()?.to_string().into()));
-    sender.send(paths.take(limit).collect());
+    urls.map(|urls| apple::paths_of(&urls)).unwrap_or_default()
+}
+
+pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    // SAFETY: the panel has these methods, and runs on the main thread until the user closes it.
+    let place: Option<Retained<NSURL>> = unsafe {
+        let panel: Retained<AnyObject> = msg_send![class!(NSSavePanel), savePanel];
+        let _: () = msg_send![&*panel, setNameFieldStringValue: &*NSString::from_str(&name)];
+        let response: isize = msg_send![&*panel, runModal];
+        if response == RESPONSE_OK {
+            msg_send![&*panel, URL]
+        } else {
+            None
+        }
+    };
+    let place = place.and_then(|url| url.path());
+    let (path, place) = (path.to_owned(), place.map(|place| place.to_string()));
+    let copy = move |place: String| copy_file(&path, Path::new(&place)).is_ok();
+    thread::spawn(move || sender.send(place.is_some_and(copy)));
+}
+
+fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
+    fs::copy(from, to).map(drop)
 }
 
 pub(crate) fn data_directory() -> PathBuf {
@@ -159,7 +190,10 @@ mod tests {
     use std::task::{Context, Poll, Waker};
     use std::time::{Duration, Instant};
 
-    use objc2::sel;
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{msg_send, sel};
+    use objc2_foundation::NSString;
 
     use super::keep_awake;
     use crate::{apple, try_open_url};
@@ -193,6 +227,29 @@ mod tests {
     fn the_class_that_asks_for_a_rating_is_found_when_it_is_needed() {
         let controller = apple::review_controller().expect("the class of StoreKit");
         assert!(controller.metaclass().responds_to(sel!(requestReview)));
+    }
+
+    #[test]
+    fn a_kind_of_file_is_an_extension_or_a_type() {
+        let name = |of: Retained<AnyObject>| -> Retained<NSString> {
+            // SAFETY: a type has the getter, which returns a text.
+            unsafe { msg_send![&*of, identifier] }
+        };
+        let types = |kinds: &[&str]| -> Vec<String> {
+            let types = apple::content_types(kinds);
+            types.iter().map(|of| name(of).to_string()).collect()
+        };
+        let pictures = types(&["pdf", ".PNG", "image/*", "text/csv"]);
+        let csv = "public.comma-separated-values-text";
+        assert_eq!(
+            pictures,
+            ["com.adobe.pdf", "public.png", "public.image", csv]
+        );
+        assert_eq!(
+            types(&["video/*", "audio/*"]),
+            ["public.movie", "public.audio"]
+        );
+        assert_eq!(types(&[]), ["public.item"]);
     }
 
     #[test]

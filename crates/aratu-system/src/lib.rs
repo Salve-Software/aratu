@@ -1,4 +1,4 @@
-//! What an app asks of the system: links, sharing, the clipboard, photos, its directories, values
+//! What an app asks of the system: links, sharing, the clipboard, photos, files, its directories, values
 //! kept on the disk and secrets. Nothing here needs a permission; the crates that do share
 //! `Permission`. Linux and Windows have only links and directories.
 #![cfg_attr(
@@ -15,6 +15,9 @@ mod awake;
 mod desktop;
 mod directories;
 #[cfg(target_os = "ios")]
+mod document_picker;
+mod files;
+#[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_vendor = "apple")]
 mod keychain;
@@ -25,6 +28,7 @@ mod persisted;
 #[cfg(target_os = "ios")]
 mod photo_picker;
 mod secret;
+mod test_files;
 mod test_phone;
 
 use std::path::{Path, PathBuf};
@@ -45,6 +49,7 @@ use macos as platform;
 pub use apple::load_framework;
 pub use awake::{is_kept_awake, keep_awake};
 pub use directories::{cache_directory, data_directory};
+pub use files::{pick_file, pick_files, save_file};
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
 pub use ios::{key_window, present};
@@ -53,6 +58,7 @@ pub use permission::{Permission, open_settings};
 pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
 pub use secret::secret;
+pub use test_files::{pick_files_with, save_files_with, saved_files};
 #[doc(hidden)]
 pub use test_phone::copy_photo;
 pub use test_phone::{

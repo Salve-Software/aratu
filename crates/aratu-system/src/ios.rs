@@ -13,7 +13,7 @@ use objc2::{Message, class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
-use crate::{apple, photo_picker};
+use crate::{apple, document_picker, photo_picker};
 
 fn application() -> Retained<AnyObject> {
     // SAFETY: the shared application exists while the app runs.
@@ -207,6 +207,14 @@ pub(crate) fn paste(sender: ReplySender<Option<String>>) {
 
 pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
     photo_picker::show(limit, sender);
+}
+
+pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<Vec<PathBuf>>) {
+    document_picker::pick(kinds, are_several, sender);
+}
+
+pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
+    document_picker::save(path, sender);
 }
 
 pub(crate) fn data_directory() -> PathBuf {
