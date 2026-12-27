@@ -42,7 +42,7 @@ fn app() -> Element {
 ## 2. On iOS
 
 ```sh
-aratu build ios --framework
+aratu build ios --library
 ```
 
 It prints the place of `Notes.xcframework`, for phones and simulators, and which keys the `Info.plist`

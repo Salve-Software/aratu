@@ -1,4 +1,4 @@
-//! The `AndroidManifest.xml` of an app.
+//! The `AndroidManifest.xml` of an app, and that of one which another app shows.
 
 use std::collections::BTreeSet;
 
@@ -7,18 +7,17 @@ use super::{MIN_SDK, TARGET_SDK};
 use crate::project::{Orientation, Project};
 
 const TEMPLATE: &str = include_str!("../../templates/AndroidManifest.xml");
+const LIBRARY: &str = include_str!("../../templates/LibraryManifest.xml");
 const LINK_FILTER: &str = include_str!("../../templates/link-filter.xml");
 const INTERNET: &str = "android.permission.INTERNET";
 // The HTTP engine of the system needs both.
 const NETWORK_STATE: &str = "android.permission.ACCESS_NETWORK_STATE";
+const FILLED_BY_GRADLE: &str = "${applicationId}";
 
 pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     let mut permissions = project.permissions.clone();
     if is_debuggable {
         permissions.insert(INTERNET.into());
-    }
-    if permissions.contains(INTERNET) {
-        permissions.insert(NETWORK_STATE.into());
     }
     TEMPLATE
         .replace("{elements}", &project.application_elements)
@@ -29,12 +28,28 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{version}", &project.version.to_string())
         .replace("{min_sdk}", &MIN_SDK.to_string())
         .replace("{target_sdk}", &TARGET_SDK.to_string())
-        .replace("{permissions}", &permission_elements(&permissions))
+        .replace("{permissions}", &permission_elements(permissions))
         .replace("{queries}", &queries(&project.opens))
         .replace("{links}", &link_filters(&project.links))
         .replace("{languages}", &language_attributes(project))
         .replace("{name}", &label(project))
         .replace("{debuggable}", &is_debuggable.to_string())
+        .replace("{library}", &project.library())
+}
+
+pub(super) fn render_library(project: &Project) -> String {
+    let elements = &project.application_elements;
+    let elements = elements.replace("{identifier}", FILLED_BY_GRADLE);
+    LIBRARY
+        .replace("{elements}", &elements)
+        .replace("{orientation}", orientation_attribute(project))
+        .replace("{identifier}", &project.identifiers.android)
+        .replace("{min_sdk}", &MIN_SDK.to_string())
+        .replace(
+            "{permissions}",
+            &permission_elements(project.permissions.clone()),
+        )
+        .replace("{queries}", &queries(&project.opens))
         .replace("{library}", &project.library())
 }
 
@@ -69,7 +84,10 @@ fn orientation_attribute(project: &Project) -> &'static str {
     }
 }
 
-fn permission_elements(permissions: &BTreeSet<String>) -> String {
+fn permission_elements(mut permissions: BTreeSet<String>) -> String {
+    if permissions.contains(INTERNET) {
+        permissions.insert(NETWORK_STATE.into());
+    }
     let element = |name: &String| {
         format!(
             "    <uses-permission android:name=\"{}\" />\n",
@@ -168,10 +186,36 @@ mod tests {
         assert!(render(&project, false).contains(NETWORK_STATE));
     }
 
-    fn handled_changes() -> Vec<&'static str> {
-        let handled = TEMPLATE.split("android:configChanges=\"").nth(1);
+    #[test]
+    fn a_library_adds_what_it_needs_to_the_app_around_and_opens_only_from_there() {
+        let mut project = project("shopping-list");
+        project.permissions.insert(INTERNET.into());
+        project.opens.insert("maps".into());
+        project.orientation = Orientation::Portrait;
+        project.application_elements =
+            "<provider android:authorities=\"{identifier}.shared\" />\n".into();
+        let manifest = render_library(&project);
+        assert!(manifest.contains("package=\"com.example.shoppinglist\""));
+        assert!(manifest.contains("<provider android:authorities=\"${applicationId}.shared\" />"));
+        assert!(
+            manifest.contains("android:name=\"dev.aratu.library\" android:value=\"shopping_list\"")
+        );
+        assert!(manifest.contains(NETWORK_STATE) && manifest.contains("android:scheme=\"maps\""));
+        assert!(manifest.contains("android:exported=\"false\""));
+        assert!(manifest.contains("android:screenOrientation=\"portrait\" />"));
+        assert!(!manifest.contains("LAUNCHER") && !manifest.contains("dev.aratu.AratuApplication"));
+        assert!(!manifest.replace("${", "").contains('{'), "{manifest}");
+        assert_eq!(changes_in(LIBRARY), changes_in(TEMPLATE));
+    }
+
+    fn changes_in(manifest: &str) -> Vec<&str> {
+        let handled = manifest.split("android:configChanges=\"").nth(1);
         let handled = handled.and_then(|rest| rest.split('"').next());
         handled.expect("the changes").split('|').collect()
+    }
+
+    fn handled_changes() -> Vec<&'static str> {
+        changes_in(TEMPLATE)
     }
 
     #[test]
@@ -222,7 +266,7 @@ mod tests {
     #[test]
     fn each_permission_has_an_element() {
         let permissions = BTreeSet::from(["a.B".into(), "a.C".into()]);
-        let elements = permission_elements(&permissions);
+        let elements = permission_elements(permissions);
         assert_eq!(elements.lines().count(), 2);
         assert!(elements.contains("<uses-permission android:name=\"a.C\" />"));
     }

@@ -27,15 +27,23 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
         remake(&record, inputs, || draw_icon(source, &directory))?;
         compiled.push(compile_directory(&directory, "icon", sdk, parts)?);
     }
-    for (number, directory) in project.resources.iter().enumerate() {
-        let name = format!("resources-{number}");
-        compiled.push(compile_directory(directory, &name, sdk, parts)?);
-    }
+    compiled.extend(compile_those_of_crates(project, sdk, parts)?);
     let directory = parts.join("languages");
     if languages::write(project, &directory)? {
         compiled.push(compile_directory(&directory, "names", sdk, parts)?);
     }
     Ok(compiled)
+}
+
+pub(super) fn compile_those_of_crates(
+    project: &Project,
+    sdk: &Sdk,
+    parts: &Path,
+) -> Result<Vec<PathBuf>> {
+    let compile = |(number, directory): (usize, &PathBuf)| {
+        compile_directory(directory, &format!("resources-{number}"), sdk, parts)
+    };
+    project.resources.iter().enumerate().map(compile).collect()
 }
 
 fn draw_icon(source: &Path, directory: &Path) -> Result<()> {

@@ -1,5 +1,6 @@
-//! Android: the toolchain of cargo, the APK and the bundle.
+//! Android: the toolchain of cargo, the APK, the bundle, and the library for another app.
 
+mod aar;
 mod apk;
 mod bundle;
 pub(crate) mod device;
@@ -87,6 +88,7 @@ pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result
     match to {
         Destination::Devices => apk::pack(project, &sdk, &contents, directory),
         Destination::Store => bundle::pack(project, &sdk, &contents, &[names], directory),
+        Destination::AnotherApp => aar::pack(project, &sdk, &contents, directory),
     }
 }
 

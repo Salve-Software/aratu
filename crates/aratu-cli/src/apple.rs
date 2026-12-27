@@ -2,7 +2,7 @@
 
 mod bundle;
 mod entitlements;
-pub(crate) mod framework;
+mod framework;
 mod icon;
 mod languages;
 mod privacy;
@@ -83,6 +83,7 @@ pub(crate) fn build(
     profile: &str,
 ) -> Result<PathBuf> {
     let system = match (platform, to) {
+        (_, Destination::AnotherApp) => return framework::build(project, profile),
         (Platform::Ios, Destination::Devices) => System::Simulator,
         (Platform::Ios, Destination::Store) => System::Phone,
         (_, Destination::Devices) => System::Mac,
@@ -94,8 +95,8 @@ pub(crate) fn build(
     keep_symbols(project, &executable, directory)?;
     let bundle = bundle::create(project, &executable, system, directory)?;
     match to {
-        Destination::Devices => Ok(bundle),
         Destination::Store => store::pack(project, &bundle, directory),
+        Destination::Devices | Destination::AnotherApp => Ok(bundle),
     }
 }
 

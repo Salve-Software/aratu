@@ -197,6 +197,10 @@ impl Project {
         self.package.replace('-', "_")
     }
 
+    pub(crate) fn library_directory(&self) -> PathBuf {
+        self.target_directory.join("library")
+    }
+
     pub(crate) fn build_number(&self) -> u64 {
         let version = &self.version;
         version.major * 1_000_000 + version.minor * 1_000 + version.patch

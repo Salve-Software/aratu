@@ -21,7 +21,7 @@ keyboard, tasks and timers.
 
 ### A view controller, in a framework
 
-`aratu build ios --framework` makes an `.xcframework` for phones and simulators, with one public class,
+`aratu build ios --library` makes an `.xcframework` for phones and simulators, with one public class,
 `AratuViewController`. It is written in Objective-C (`crates/aratu-metal/objc/`) and compiled with the
 library: a class that Rust registers as the program runs has no symbol to link to, and so no name in
 Swift. The controller makes the view, tells it whether it can be seen and what is around it, and closes

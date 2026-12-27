@@ -32,17 +32,14 @@ pub(crate) fn build(project: &Project, profile: &str) -> Result<PathBuf> {
             create.arg("-debug-symbols").arg(fs::canonicalize(symbols)?);
         }
     }
-    let made = directory_of(project).join(format!("{}.xcframework", project.framework));
+    let made = project.library_directory();
+    let made = made.join(format!("{}.xcframework", project.framework));
     if made.exists() {
         fs::remove_dir_all(&made)?;
     }
     run(create.arg("-output").arg(&made))?;
     status("Info.plist", needs(project));
     Ok(made)
-}
-
-fn directory_of(project: &Project) -> PathBuf {
-    project.target_directory.join("framework")
 }
 
 fn sdk_of(system: System) -> (&'static str, &'static str) {
@@ -108,7 +105,7 @@ fn compile_controller(project: &Project, system: System) -> Result<Vec<PathBuf>>
         };
         format!("{processor}-apple-ios{OLDEST_IOS}-simulator")
     };
-    let work = directory_of(project).join(sdk);
+    let work = project.library_directory().join(sdk);
     fs::create_dir_all(&work)?;
     let mut objects = Vec::new();
     for source in sources(project, "m")? {

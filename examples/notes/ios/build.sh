@@ -5,7 +5,7 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../../.."
 
-framework="$(cargo aratu build ios --framework --package notes)"
+framework="$(cargo aratu build ios --library --package notes)"
 slice="$(ls -d "$framework"/ios-*-simulator)"
 app="$(dirname "$framework")/Trip.app"
 rm -rf "$app"

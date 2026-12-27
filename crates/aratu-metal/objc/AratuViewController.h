@@ -8,7 +8,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// another screen it goes on, without drawing. Several of them can be open at once.
 ///
 /// What it needs is in the Info.plist of this app: `CADisableMinimumFrameDurationOnPhone`, set to true, for
-/// 120 frames a second on an iPhone, and the usage descriptions that `aratu build ios --framework` lists.
+/// 120 frames a second on an iPhone, and the usage descriptions that `aratu build ios --library` lists.
 @interface AratuViewController : UIViewController
 
 - (instancetype)init;

@@ -77,9 +77,9 @@ enum Command {
         #[arg(
             long,
             conflicts_with = "store",
-            help = "Build an `.xcframework`, for an app in Swift or Objective-C to show this one"
+            help = "Build what another app shows this one with: an `.aar` or an `.xcframework`"
         )]
-        framework: bool,
+        library: bool,
     },
     #[command(about = "Puts the names of functions in the report of a crash")]
     Symbolicate {
@@ -115,6 +115,7 @@ enum Platform {
 enum Destination {
     Devices,
     Store,
+    AnotherApp,
 }
 
 fn main() -> ExitCode {
@@ -144,19 +145,15 @@ fn execute(command: Command) -> Result<()> {
             package,
             profile,
             store,
-            framework,
+            library,
         } => {
             let project = Project::load(package.as_deref())?;
-            let to = if store {
-                Destination::Store
-            } else {
-                Destination::Devices
+            let to = match (store, library) {
+                (true, _) => Destination::Store,
+                (_, true) => Destination::AnotherApp,
+                _ => Destination::Devices,
             };
-            let path = if framework {
-                build::build_framework(&project, platform, &profile)?
-            } else {
-                build::build(&project, platform, to, &profile)?
-            };
+            let path = build::build(&project, platform, to, &profile)?;
             println!("{}", path.display());
             Ok(())
         }
