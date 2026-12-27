@@ -1,6 +1,8 @@
 //! `UIImagePickerController`, which has the interface of the camera app.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
+use std::thread;
 
 use aratu_ui::ReplySender;
 use block2::DynBlock;
@@ -15,7 +17,7 @@ const SOURCE_CAMERA: isize = 1;
 const JPEG_QUALITY: f64 = 0.9;
 const ORIGINAL_IMAGE: &str = "UIImagePickerControllerOriginalImage";
 
-type PathSender = ReplySender<Option<std::path::PathBuf>>;
+type PathSender = ReplySender<Option<PathBuf>>;
 
 #[link(name = "UIKit", kind = "framework")]
 unsafe extern "C-unwind" {
@@ -37,15 +39,9 @@ define_class!(
         #[unsafe(method(imagePickerController:didFinishPickingMediaWithInfo:))]
         fn did_finish(&self, picker: &AnyObject, information: &AnyObject) {
             let key = NSString::from_str(ORIGINAL_IMAGE);
-            // SAFETY: the dictionary has the photo under this key, and the function returns an
-            // object that is autoreleased, or null.
-            let photo = unsafe {
-                let image: Option<Retained<AnyObject>> =
-                    msg_send![information, objectForKey: &*key];
-                let jpeg = image.map(|image| UIImageJPEGRepresentation(&image, JPEG_QUALITY));
-                jpeg.and_then(|jpeg| Retained::retain_autoreleased(jpeg))
-            };
-            self.finish(picker, photo.map(|photo| photo.to_vec()));
+            // SAFETY: the dictionary has the photo under this key.
+            let photo = unsafe { msg_send![information, objectForKey: &*key] };
+            self.finish(picker, photo);
         }
 
         #[unsafe(method(imagePickerControllerDidCancel:))]
@@ -56,16 +52,32 @@ define_class!(
 );
 
 impl CameraDelegate {
-    fn finish(&self, picker: &AnyObject, photo: Option<Vec<u8>>) {
+    fn finish(&self, picker: &AnyObject, photo: Option<Retained<AnyObject>>) {
         let on_done: Option<&DynBlock<dyn Fn()>> = None;
         // SAFETY: the picker is a view controller, and the block may be nil.
         unsafe {
             let _: () = msg_send![picker, dismissViewControllerAnimated: true, completion: on_done];
         }
+        let photo = photo.map(Photo);
         if let Some(sender) = self.ivars().take() {
-            sender.send(photo.and_then(|photo| save(&photo)));
+            thread::spawn(move || sender.send(photo.and_then(Photo::save)));
         }
         DELEGATE.set(None);
+    }
+}
+
+struct Photo(Retained<AnyObject>);
+
+// SAFETY: a `UIImage` never changes, and any thread may read it.
+unsafe impl Send for Photo {}
+
+impl Photo {
+    fn save(self) -> Option<PathBuf> {
+        // SAFETY: the function returns an object that is autoreleased, or null.
+        let jpeg = unsafe {
+            Retained::retain_autoreleased(UIImageJPEGRepresentation(&self.0, JPEG_QUALITY))
+        };
+        save(&jpeg?.to_vec())
     }
 }
 
