@@ -222,7 +222,7 @@ A query is a signal, which follows what is written through the same database:
 `Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
 `list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
 says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
-moment whenever the disk is slow.
+moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
 
 ## notifications
 

@@ -1179,7 +1179,7 @@ A query is a signal, which follows what is written through the same database:
 `Note` derives `Clone`, `PartialEq` and `Deserialize`. Open the database once, above the `stack`.
 `list_of(notes, |note| note.id, note_row)` shows them, and `show(move || notes.is_empty(), no_notes)`
 says that there are none, once that is known: with `notes.get().is_empty()` a page would say so for a
-moment whenever the disk is slow.
+moment whenever the disk is slow. `aratu docs logbook` is a whole screen.
 
 - `struct Database`: A SQLite database. The clones are of the same one, and it closes with the last of them.
 - `Database::open(name: &str, migrations: &'static [&'static str])`: Opens the database with this file name in the data directory of the app, or creates it. Each migration runs once, in order: a new version of the app adds more at the end.

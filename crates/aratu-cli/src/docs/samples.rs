@@ -17,8 +17,8 @@ macro_rules! samples_in {
 
 pub(super) const SCREENS: &[Sample] = samples_in!(
     "samples/src/samples":
-    "rows" "form" "trip" "server" "search" "cards" "questions" "shared" "chart" "ink" "poster"
-    "stars" "wall"
+    "rows" "form" "trip" "server" "search" "logbook" "cards" "questions" "shared" "chart" "ink"
+    "poster" "stars" "wall"
 );
 
 pub(super) const CONTROLS: &[Sample] = samples_in!(

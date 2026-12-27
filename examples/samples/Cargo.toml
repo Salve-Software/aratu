@@ -11,7 +11,7 @@ name = "Samples"
 identifier = "dev.aratu.samples"
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "system"] }
+aratu = { workspace = true, features = ["components", "database", "system"] }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]

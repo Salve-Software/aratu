@@ -2,6 +2,7 @@ mod cards;
 mod chart;
 mod form;
 mod ink;
+mod logbook;
 mod poster;
 mod questions;
 mod rows;
