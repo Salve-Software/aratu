@@ -51,6 +51,9 @@ image(ImageSource::url(photo))
 
 ## gestures
 
+What is tapped and is no button or row shows it with `.fade_on_press()`, as
+`card().fade_on_press().on_tap(open)`.
+
 Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.

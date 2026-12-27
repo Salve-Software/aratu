@@ -113,8 +113,9 @@ own is for what there is not.
 | `button` | Button, buttonStyle | Button, TextButton, OutlinedButton, FilledTonalButton | ElevatedButton, TextButton, FilledButton, CupertinoButton | Button | button, type=submit, btn | Its own properties come first. For those of an element, `Element::from(button("Save")).width(200.0)`. |
 | `icon_button` | | IconButton, IconToggleButton | IconButton | | | |
 | `button` | | FloatingActionButton, FAB, ExtendedFloatingActionButton | FloatingActionButton | | | |
-| `on_tap` | onTapGesture, TapGesture, action | clickable, onClick, combinedClickable | GestureDetector, InkWell, onTap, onPressed | onPress, Pressable, TouchableOpacity, TouchableHighlight, TouchableWithoutFeedback | onclick, click, addEventListener | `on_press` is something else: it is called as a finger goes down, and again as it goes up. |
-| `on_press` | isPressed, ButtonStyle.configuration | interactionSource, collectIsPressedAsState, ripple, indication | onTapDown, onHighlightChanged | onPressIn, onPressOut, activeOpacity | :active, mousedown, mouseup | |
+| `on_tap` | onTapGesture, TapGesture, action | clickable, onClick, combinedClickable | GestureDetector, InkWell, onTap, onPressed | onPress, Pressable, TouchableOpacity, TouchableHighlight, TouchableWithoutFeedback | onclick, click, addEventListener | `on_press` is something else: it is called as a finger goes down, and again as it goes up. Nothing shows the tap by itself: see `fade_on_press`. |
+| `on_press` | isPressed, ButtonStyle.configuration | interactionSource, collectIsPressedAsState | onTapDown, onHighlightChanged | onPressIn, onPressOut | mousedown, mouseup | |
+| `fade_on_press` | buttonStyle | ripple, indication | splashColor, highlightColor | activeOpacity, android_ripple | :active | For what you make to be tapped, such as a card: `card().fade_on_press().on_tap(open)`. Buttons and rows show it by themselves. |
 | | onHover, hoverEffect | hoverable | MouseRegion, Tooltip | onHoverIn | hover, :hover, cursor, title attribute, tooltip | Nothing tells that a mouse is over an element. `on_press` tells that it is held. |
 | `on_long_press` | onLongPressGesture, LongPressGesture | onLongClick | onLongPress | onLongPress, delayLongPress | contextmenu, oncontextmenu | |
 | `on_double_tap` | onTapGesture(count: 2) | onDoubleClick | onDoubleTap | | dblclick, ondblclick | |

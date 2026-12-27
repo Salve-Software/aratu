@@ -34,6 +34,36 @@ fn a_press_goes_down_and_up_around_its_tap() {
     assert_eq!(taps.get(), 1);
 }
 
+fn faded(app: &Headless) -> f32 {
+    let layers = app.scene().layers().iter();
+    let opacities = layers.map(|layer| layer.placement().opacity);
+    opacities.fold(1.0, f32::min)
+}
+
+#[test]
+fn a_card_fades_while_a_finger_is_on_it() {
+    for hears_first in [false, true] {
+        let (seen, on_press) = recorder();
+        let mut app = Headless::new(200.0, 200.0, 1.0, move || {
+            let card = row().size(100.0, 40.0).background(RED).on_tap(|| ());
+            column().child(if hears_first {
+                card.on_press(on_press).fade_on_press()
+            } else {
+                card.fade_on_press().on_press(on_press)
+            })
+        });
+        app.press([50.0, 20.0]);
+        app.advance(0.04);
+        assert!(faded(&app) > 0.9, "as when a scroll begins");
+        app.advance(0.2);
+        assert_eq!(faded(&app), 0.5);
+        app.lift();
+        app.settle();
+        assert_eq!(faded(&app), 1.0);
+        assert_eq!(*seen.borrow(), [true, false]);
+    }
+}
+
 #[test]
 fn an_element_with_only_on_press_takes_the_press() {
     let mut scene = Scene::new();

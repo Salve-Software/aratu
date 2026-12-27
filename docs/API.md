@@ -222,6 +222,9 @@ image(ImageSource::url(photo))
 
 ## gestures: Taps, drags, pinches and fingers
 
+What is tapped and is no button or row shows it with `.fade_on_press()`, as
+`card().fade_on_press().on_tap(open)`.
+
 Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
@@ -245,6 +248,7 @@ can be off for a while with all that is in it: `form.disabled(is_sending)`.
 - `.on_inner_drag(handler: impl FnMut(InnerDrag) -> f32)`: Called while a finger drags a vertical scroll element inside, before its content moves and with what is left of the drag at an end of it. Returns the part it takes, which moves no content.
 - `.contain_drags()`: Keeps the drags and the wheel over the element from moving what is around it. A list at its end or a map inside of a page can use it.
 - `.on_pinch(handler: impl FnMut(Pinch))`: Called while two fingers move, scale or rotate the element.
+- `.fade_on_press()`: Fades the element while a finger is on it, as what can be tapped does. The buttons and rows of `components` show it by themselves.
 - `.disabled(disabled: ~bool)`: Turns the element and all that is in it off while `disabled` is true: it takes no taps, drags nor text, a screen reader says so, and it is faded. What scrolls still does.
 - `.zoomable(most: f32)`: Zooms the element up to `most` times with a pinch or a double tap, and pans it while zoomed.
 - `struct TapPosition { about: [f32; 2], size: [f32; 2] }`: Where an element was tapped, relative to its center, in points.

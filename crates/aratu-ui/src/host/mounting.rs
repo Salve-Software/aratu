@@ -348,14 +348,14 @@ impl Host {
     pub(super) fn add_handlers(
         &mut self,
         node: usize,
-        handlers: Handlers,
+        mut handlers: Handlers,
         bindings: &mut Vec<Binding>,
     ) {
+        if let Some(press) = handlers.take_press() {
+            self.handlers.presses.insert(node, press);
+        }
         if let Some(tap) = handlers.tap {
             self.handlers.taps.insert(node, tap);
-        }
-        if let Some(press) = handlers.press {
-            self.handlers.presses.insert(node, press);
         }
         if let Some(press) = handlers.press_outside {
             self.handlers.presses_outside.insert(node, press);

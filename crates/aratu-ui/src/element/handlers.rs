@@ -20,6 +20,7 @@ use crate::host::pinches::{Pinch, PinchHandler};
 pub(crate) struct Handlers {
     pub(crate) tap: Option<PositionedTapHandler>,
     pub(crate) press: Option<PressHandler>,
+    pub(crate) press_look: Option<PressHandler>,
     pub(crate) press_outside: Option<TapHandler>,
     pub(crate) long_press: Option<PositionedTapHandler>,
     pub(crate) double_tap: Option<PositionedTapHandler>,
@@ -51,9 +52,21 @@ impl Handlers {
         })
     }
 
+    pub(crate) fn take_press(&mut self) -> Option<PressHandler> {
+        let (mut look, mut heard) = match (self.press_look.take(), self.press.take()) {
+            (Some(look), Some(heard)) => (look, heard),
+            (look, heard) => return look.or(heard),
+        };
+        Some(Box::new(move |is_down| {
+            look(is_down);
+            heard(is_down);
+        }))
+    }
+
     pub(crate) fn need_hit_area(&self) -> bool {
         self.tap.is_some()
             || self.press.is_some()
+            || self.press_look.is_some()
             || self.press_outside.is_some()
             || self.long_press.is_some()
             || self.double_tap.is_some()
