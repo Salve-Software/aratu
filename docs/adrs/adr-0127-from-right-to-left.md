@@ -76,8 +76,9 @@ not. The spinner turns clockwise in each language, and hours are at the left of 
 ### Positive
 
 - An app is right in Arabic without a line written for it. The shopping example has one test for it.
-- The random trees of the tests are mirrored in one of three, turn around in the middle, and have
-  elements that run their own way. Another test lays 60 random screens over their own mirror image.
+- The random screens and walks of the tests are mirrored in one of three, half of the random trees
+  have elements that run their own way, and all of them turn around in the middle. Another test lays
+  60 random screens over their own mirror image.
 - An app from left to right pays nothing: a frame that scrolls takes as many instructions as before,
   give or take 0.2%, and mounting an element 0.2% fewer. The first version took 1.5% more for that
   frame, and 3% for one with a new row. Since then `Host::place` is compiled twice, once without the

@@ -237,7 +237,7 @@ impl Host {
     ) -> bool {
         let before = self.mirror.take(node);
         let has_box = self.read_own(node, element, field);
-        if self.mirror.own(node) != before {
+        if self.mirror.was_any && self.mirror.own(node) != before {
             self.turn_around();
         }
         has_box

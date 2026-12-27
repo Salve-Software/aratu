@@ -15,8 +15,10 @@ use super::panes::BoxTransform;
 #[derive(Default)]
 pub(super) struct Mirror {
     pub(super) is_any: bool,
+    pub(super) was_any: bool,
     is_app: bool,
     own: ByNode<bool>,
+    ran_both_ways: bool,
     pub(super) is_turned: bool,
 }
 
@@ -24,6 +26,8 @@ impl Mirror {
     pub(super) fn set(&mut self, node: usize, is_mirrored: bool) {
         self.own.insert(node, is_mirrored);
         self.is_any |= is_mirrored;
+        self.was_any |= is_mirrored;
+        self.ran_both_ways |= is_mirrored != self.is_app;
     }
 
     pub(super) fn own(&self, node: usize) -> Option<bool> {
@@ -38,19 +42,13 @@ impl Mirror {
         self.own.truncate(nodes);
     }
 
-    pub(super) fn runs_both_ways(&self) -> bool {
-        self.is_any && !self.own.is_empty()
-    }
-
     pub(super) fn take(&mut self, node: usize) -> Option<bool> {
         self.own.remove(node)
     }
 
-    // What was in the last one that is mirrored may have moved out of it before.
     pub(super) fn forget(&mut self, node: usize) {
         if !self.own.is_empty() && self.take(node) == Some(true) {
             self.is_any = self.is_app || self.any_own();
-            self.is_turned |= !self.is_any;
         }
     }
 }
@@ -69,6 +67,8 @@ impl Host {
     pub(super) fn mirror_app(&mut self, is_mirrored: bool) {
         if self.mirror.is_app != is_mirrored {
             self.mirror.is_app = is_mirrored;
+            self.mirror.was_any |= is_mirrored;
+            self.mirror.ran_both_ways |= self.nodes.count > 1;
             self.turn_around();
         }
     }
@@ -81,6 +81,13 @@ impl Host {
         self.mirror.is_any = self.mirror.is_app || self.mirror.any_own();
         self.mirror.is_turned = true;
         self.pending.layout = true;
+    }
+
+    // It may have run the other way where it was, or while it was nowhere.
+    pub(super) fn turn_what_comes_back(&mut self) {
+        if self.mirror.ran_both_ways {
+            self.turn_around();
+        }
     }
 
     #[inline]

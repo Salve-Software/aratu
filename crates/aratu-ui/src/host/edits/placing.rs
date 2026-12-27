@@ -45,6 +45,7 @@ impl Host {
     fn bring(&mut self, scene: &mut Scene, target: NodeRef, parent: usize) {
         let node = target.node;
         self.edits.aside.forget(node);
+        self.turn_what_comes_back();
         if self.is_aside(node) {
             self.set_shared_elements_aside(node);
         } else {

@@ -163,6 +163,7 @@ impl Host {
             }
             self.nodes.tree.append(root.node, overlay);
             self.carry(scene, overlay, root.pane);
+            self.turn_what_comes_back();
             self.touch(root.node);
         }
     }

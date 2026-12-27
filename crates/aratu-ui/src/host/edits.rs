@@ -279,8 +279,6 @@ impl Host {
         self.raise_what_is_relative();
         if self.edits.carried.is_empty() {
             self.remove_leaving(scene);
-        } else if self.mirror.runs_both_ways() {
-            self.turn_around();
         }
         self.place_put(scene, work);
         self.remove_leaving(scene);

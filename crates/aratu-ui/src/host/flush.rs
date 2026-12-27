@@ -172,7 +172,7 @@ impl Host {
     }
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
-        if self.mirror.is_any || self.mirror.is_turned {
+        if self.mirror.was_any {
             self.place_nodes::<true>(scene, scale, everything)
         } else {
             self.place_nodes::<false>(scene, scale, everything)
