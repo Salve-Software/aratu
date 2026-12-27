@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 aratu-scene.workspace = true
+aratu-svg.workspace = true
 aratu-vector.workspace = true
 png.workspace = true
 thiserror.workspace = true

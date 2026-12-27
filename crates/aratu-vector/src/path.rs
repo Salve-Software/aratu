@@ -1,4 +1,4 @@
-//! Parses SVG path data.
+//! Paths, and how SVG writes them.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
@@ -67,7 +67,8 @@ pub fn parse_path(data: &str, out: &mut Vec<PathCommand>) {
     }
 }
 
-pub(crate) fn flatten_path(steps: &[PathCommand], parts: f32, mut line: impl FnMut(Point, Point)) {
+/// Tells a path as lines, with each curve in so many `parts`.
+pub fn flatten_path(steps: &[PathCommand], parts: f32, mut line: impl FnMut(Point, Point)) {
     let mut start = [0.0; 2];
     let mut at = start;
     for step in steps {
@@ -221,7 +222,7 @@ fn push_arc(
     }
 }
 
-pub(crate) fn push_ellipse([x, y]: Point, [across, down]: Point, out: &mut Vec<PathCommand>) {
+pub fn push_ellipse([x, y]: Point, [across, down]: Point, out: &mut Vec<PathCommand>) {
     let right = [x + across, y];
     out.push(PathCommand::Move(right));
     let left = [x - across, y];
@@ -230,12 +231,8 @@ pub(crate) fn push_ellipse([x, y]: Point, [across, down]: Point, out: &mut Vec<P
     out.push(PathCommand::Close);
 }
 
-pub(crate) fn push_rect(
-    [x, y]: Point,
-    [width, height]: Point,
-    round: Point,
-    out: &mut Vec<PathCommand>,
-) {
+/// Adds a box whose corners are quarters of an ellipse with the radii of `round`.
+pub fn push_rect([x, y]: Point, [width, height]: Point, round: Point, out: &mut Vec<PathCommand>) {
     let [across, down] = [round[0].min(width / 2.0), round[1].min(height / 2.0)];
     let (right, bottom) = (x + width, y + height);
     if across <= 0.0 || down <= 0.0 {

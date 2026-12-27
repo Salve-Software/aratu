@@ -2,36 +2,40 @@
 
 use crate::Point;
 
-pub(crate) type Bounds = [Point; 2];
+/// The lowest corner and the highest one.
+pub type Bounds = [Point; 2];
 
 pub(crate) const EVERYWHERE: Bounds = [[f32::NEG_INFINITY; 2], [f32::INFINITY; 2]];
 
-pub(crate) fn around(points: impl IntoIterator<Item = Point>) -> Option<Bounds> {
+/// Returns the box around points; `None` without any.
+pub fn around(points: impl IntoIterator<Item = Point>) -> Option<Bounds> {
     let mut points = points.into_iter();
     let first = points.next()?;
     Some(points.fold([first; 2], |bounds, point| union(bounds, [point; 2])))
 }
 
-pub(crate) fn union([low, high]: Bounds, [other_low, other_high]: Bounds) -> Bounds {
+pub fn union([low, high]: Bounds, [other_low, other_high]: Bounds) -> Bounds {
     [
         [low[0].min(other_low[0]), low[1].min(other_low[1])],
         [high[0].max(other_high[0]), high[1].max(other_high[1])],
     ]
 }
 
-pub(crate) fn intersection(one: Bounds, other: Bounds) -> Option<Bounds> {
+/// Returns what two boxes have in common; `None` if that has no area.
+pub fn intersection(one: Bounds, other: Bounds) -> Option<Bounds> {
     let low = [0, 1].map(|side| one[0][side].max(other[0][side]));
     let high = [0, 1].map(|side| one[1][side].min(other[1][side]));
     (low[0] < high[0] && low[1] < high[1]).then_some([low, high])
 }
 
-pub(crate) fn contains([low, high]: Bounds, inner: Bounds, slack: f32) -> bool {
+/// Whether a box reaches past another by no more than `slack` on any side.
+pub fn contains([low, high]: Bounds, inner: Bounds, slack: f32) -> bool {
     let is_past =
         |side: usize| low[side] > inner[0][side] + slack || high[side] < inner[1][side] - slack;
     !is_past(0) && !is_past(1)
 }
 
-pub(crate) fn wider([low, high]: Bounds, by: Point) -> Bounds {
+pub fn wider([low, high]: Bounds, by: Point) -> Bounds {
     [
         [0, 1].map(|side| low[side] - by[side]),
         [0, 1].map(|side| high[side] + by[side]),

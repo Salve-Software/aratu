@@ -113,7 +113,8 @@ fn collect_texts<'a>(items: &'a [Item], texts: &mut Vec<&'a str>) {
 }
 
 impl Item {
-    pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
+    /// Returns the box around what it paints, or a somewhat larger one.
+    pub fn bounds(&self, map: &Affine) -> Option<Bounds> {
         match self {
             Self::Shape(shape) => shape.bounds(map),
             Self::Group(group) => group.bounds(map),
@@ -199,7 +200,8 @@ impl Group {
         }
     }
 
-    pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
+    /// Returns the box around what it paints, or a somewhat larger one.
+    pub fn bounds(&self, map: &Affine) -> Option<Bounds> {
         let area = self.area_in(map, EVERYWHERE)?;
         let painted = match &self.filter {
             Some(filter) => filter.area_in(map),
@@ -213,7 +215,8 @@ impl Group {
 }
 
 impl Shape {
-    pub(crate) fn as_box(&self) -> Option<Bounds> {
+    /// Returns the upright box that it fills in one color; `None` if it is anything else.
+    pub fn as_box(&self) -> Option<Bounds> {
         use PathCommand::{Close, Line, Move};
         let [Move(a), Line(b), Line(c), Line(d), rest @ ..] = &self.steps[..] else {
             return None;
@@ -278,7 +281,8 @@ impl Shape {
         self.reached(known.flat_map(PathCommand::points), map)
     }
 
-    pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
+    /// Returns the box around the points of its path and the width of its stroke.
+    pub fn bounds(&self, map: &Affine) -> Option<Bounds> {
         self.reached(self.steps.iter().flat_map(PathCommand::points), map)
     }
 
@@ -300,7 +304,8 @@ impl Shape {
     }
 }
 
-pub(crate) fn fit_transform(origin: Point, size: Point, [width, height]: Point) -> Affine {
+/// Returns the map that shows a box as large as it fits, in the middle of a room.
+pub fn fit_transform(origin: Point, size: Point, [width, height]: Point) -> Affine {
     let by = (width / size[0]).min(height / size[1]);
     let left = (width - by * size[0]) / 2.0 - by * origin[0];
     let top = (height - by * size[1]) / 2.0 - by * origin[1];

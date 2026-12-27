@@ -701,6 +701,8 @@ sign.
 - `enum Cap { Butt, Round, Square }`
 - `enum Join { Miter, Round, Bevel }`
 - `struct Stroke { width: f32, cap: Cap, join: Join, miter: f32, dashes: Vec<f32>, dash_offset: f32 }`: The style of a stroke. Joins sharper than `miter` are beveled. `dashes` has lengths drawn and skipped in turns; none for a solid line.
+- `.dash_count(steps: &[PathCommand]) -> usize`: Returns how many dashes and gaps go on a path, or none if they are too many to cut.
+- `.scale_dashes(steps: &[PathCommand], path_length_given: f32)`: Makes the lengths of its dashes parts of a path that is said to be so long.
 - `Stroke::new(width: f32)`
 - `.rounded()`: Rounds the ends and the corners.
 - `.dashed(lengths: impl Into<Vec<f32>>)`: Draws and skips these lengths in turns.

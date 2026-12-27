@@ -1,4 +1,4 @@
-//! Parses the subset of SVG used by icons and illustrations: shapes, strokes, groups and gradients.
+//! Reads the part of SVG that icons, illustrations and the tools that export them use.
 
 mod colors;
 mod defined;
@@ -10,16 +10,15 @@ mod style;
 mod tags;
 mod values;
 
+use aratu_vector::bounds::Bounds;
+use aratu_vector::numbers::{Reader, leading_number};
+use aratu_vector::{Affine, Drawing, Group, Item, Paint, Point, Shape, StencilKind, push_rect};
+
 use defined::Definitions;
 use shapes::read_shape;
 use style::{Effects, PaintStyle};
 use tags::{Kind, Tag, Tags};
 use values::parse_length;
-
-use crate::bounds::Bounds;
-use crate::numbers::{Reader, leading_number};
-use crate::path::push_rect;
-use crate::{Affine, Drawing, Group, Item, Paint, Point, Shape, StencilKind};
 
 const MAX_DEPTH: u32 = 48;
 const MAX_TAGS: u32 = 20_000;
@@ -200,35 +199,33 @@ fn is_definition(tag: &str) -> bool {
     )
 }
 
-impl Drawing {
-    /// Parses an SVG; `None` when it is not valid or has no size.
-    pub fn parse(svg: &str) -> Option<Self> {
-        let mut tags = Tags(svg);
-        let root = tags.find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
-        let (origin, size) = view_box(&root).or_else(|| given_size(&root))?;
-        let defined = Definitions::read(svg);
-        let gradients = defined.gradients(size);
-        let mut items = Vec::new();
-        let mut reader = SvgReader {
-            defined,
-            view: [origin, [origin[0] + size[0], origin[1] + size[1]]],
-            tags_left: MAX_TAGS,
-            steps_left: MAX_STEPS,
-        };
-        let around = PaintStyle::new(Affine::default(), size);
-        reader.read_element(root, &mut tags, &around, 0, &mut items);
-        Some(Self {
-            origin,
-            size,
-            items,
-            gradients,
-        })
-    }
+/// Parses an SVG; `None` when it is not valid or has no size.
+pub fn parse(svg: &str) -> Option<Drawing> {
+    let mut tags = Tags(svg);
+    let root = tags.find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
+    let (origin, size) = view_box(&root).or_else(|| given_size(&root))?;
+    let defined = Definitions::read(svg);
+    let gradients = defined.gradients(size);
+    let mut items = Vec::new();
+    let mut reader = SvgReader {
+        defined,
+        view: [origin, [origin[0] + size[0], origin[1] + size[1]]],
+        tags_left: MAX_TAGS,
+        steps_left: MAX_STEPS,
+    };
+    let around = PaintStyle::new(Affine::default(), size);
+    reader.read_element(root, &mut tags, &around, 0, &mut items);
+    Some(Drawing {
+        origin,
+        size,
+        items,
+        gradients,
+    })
 }
 
 /// Returns the size that an SVG asks for: its `width` and `height`, or that of its view box. The first
 /// tag of the file is enough.
-pub fn size_of_svg(svg: &str) -> Option<Point> {
+pub fn size_of(svg: &str) -> Option<Point> {
     let root = Tags(svg).find(|tag| tag.name == "svg" && tag.kind != Kind::Close)?;
     let sides = [given_side(&root, "width"), given_side(&root, "height")];
     let of_box = view_box(&root).map(|(_, size)| size);
@@ -275,9 +272,9 @@ fn solid_box(corner: Point, size: Point, map: Affine) -> Shape {
 
 #[cfg(test)]
 mod tests {
+    use aratu_vector::{Cap, Join, Rasterizer, fit_transform};
+
     use super::*;
-    use crate::drawing::fit_transform;
-    use crate::{Cap, Join, Rasterizer};
 
     const CHECK: &str = r#"<?xml version="1.0"?>
         <!-- a > in a comment, and a <path d="M0 0"/> -->
@@ -289,7 +286,7 @@ mod tests {
 
     fn read(inside: &str) -> Vec<Item> {
         let svg = format!("<svg viewBox='0 0 10 10'>{inside}</svg>");
-        Drawing::parse(&svg).expect("a drawing").items
+        parse(&svg).expect("a drawing").items
     }
 
     fn read_shapes(inside: &str) -> Vec<Shape> {
@@ -314,7 +311,7 @@ mod tests {
 
     #[test]
     fn an_svg_asks_for_a_size_or_has_that_of_its_view_box() {
-        let size = |attributes: &str| size_of_svg(&format!("<!-- <svg> --><svg {attributes}>"));
+        let size = |attributes: &str| size_of(&format!("<!-- <svg> --><svg {attributes}>"));
         assert_eq!(size("width='24px' height='16'"), Some([24.0, 16.0]));
         let boxed = "viewBox='5 5 48 32'";
         assert_eq!(size(boxed), Some([48.0, 32.0]));
@@ -329,12 +326,12 @@ mod tests {
         );
         assert_eq!(size("width='24'"), None);
         assert_eq!(size("width='0' height='9'"), None);
-        assert_eq!(size_of_svg("<svg width='24' height='16"), None, "cut");
+        assert_eq!(size_of("<svg width='24' height='16"), None, "cut");
     }
 
     #[test]
     fn an_icon_of_lines_is_read_with_what_its_root_says() {
-        let check = Drawing::parse(CHECK).expect("a drawing");
+        let check = parse(CHECK).expect("a drawing");
         assert_eq!((check.origin, check.size), ([0.0; 2], [24.0; 2]));
         let [Item::Shape(shape)] = &check.items[..] else {
             panic!("one shape: {check:?}")
@@ -517,7 +514,7 @@ mod tests {
         let svg = "<svg viewBox='0 0 30 40'><rect x='10%' width='100%' height='50%'/>
             <line x2='50%' y2='50%' stroke='red'/><circle cx='50%' cy='50%' r='10%'/>
             <svg width='50%' height='50%'><rect width='100%' height='100%'/></svg></svg>";
-        let items = Drawing::parse(svg).expect("a drawing").items;
+        let items = parse(svg).expect("a drawing").items;
         let bounds = items.iter().map(|item| {
             let bounds = item.bounds(&Affine::default()).expect("a shape");
             bounds.map(|corner| corner.map(f32::round))
@@ -551,7 +548,7 @@ mod tests {
 
     #[test]
     fn a_box_is_told_by_its_view_or_by_its_sides() {
-        let size = |tag: &str| Drawing::parse(tag).map(|drawing| (drawing.origin, drawing.size));
+        let size = |tag: &str| parse(tag).map(|drawing| (drawing.origin, drawing.size));
         let view = "<svg viewBox='-2 -4,20 10' width='100%'/>";
         assert_eq!(size(view), Some(([-2.0, -4.0], [20.0, 10.0])));
         assert_eq!(
@@ -567,7 +564,7 @@ mod tests {
         ] {
             assert_eq!(size(none), None, "{none:?}");
         }
-        let wide = Drawing::parse(view).expect("a drawing");
+        let wide = parse(view).expect("a drawing");
         let map = fit_transform(wide.origin, wide.size, [40.0, 40.0]);
         assert_eq!(map.apply([-2.0, -4.0]), [0.0, 10.0]);
         assert_eq!(map.apply([18.0, 6.0]), [40.0, 30.0]);
@@ -582,7 +579,7 @@ mod tests {
             "<svg viewBox='0 0 9 9'><path d=M0 fill/><rect width>",
             "<svg viewBox='0 0 9 9'><path d='M\u{e9}0'/><\u{e9}>",
         ] {
-            let read = Drawing::parse(svg).expect("its box");
+            let read = parse(svg).expect("its box");
             assert!(read.items.is_empty(), "{svg}: {read:?}");
         }
     }

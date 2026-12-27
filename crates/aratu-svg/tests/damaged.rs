@@ -1,7 +1,7 @@
 //! A damaged SVG is refused or drawn in part: it never panics nor takes long.
 
 use aratu_damage::read_damaged_text;
-use aratu_vector::{Drawing, Rasterizer};
+use aratu_vector::Rasterizer;
 
 const EVERYTHING: &str = r##"<?xml version="1.0"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
@@ -41,10 +41,10 @@ const EVERYTHING: &str = r##"<?xml version="1.0"?>
 
 #[test]
 fn a_damaged_drawing_is_painted_or_refused() {
-    let whole = Drawing::parse(EVERYTHING).expect("a drawing");
+    let whole = aratu_svg::parse(EVERYTHING).expect("a drawing");
     assert_eq!((whole.items.len(), whole.gradients.len()), (11, 2));
     read_damaged_text(EVERYTHING, |copy| {
-        let Some(drawing) = Drawing::parse(copy) else {
+        let Some(drawing) = aratu_svg::parse(copy) else {
             return;
         };
         assert_eq!(drawing.paint([32, 24]).len(), 32 * 24 * 4);

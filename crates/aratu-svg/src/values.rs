@@ -1,7 +1,7 @@
 //! The values of attributes: lengths, fractions, references and transforms.
 
-use crate::numbers::{Reader, leading_number};
-use crate::{Affine, Point};
+use aratu_vector::numbers::{Reader, leading_number};
+use aratu_vector::{Affine, Point};
 
 pub(super) fn parse_length(value: &str, whole: f32) -> Option<f32> {
     let length = leading_number(value)?;

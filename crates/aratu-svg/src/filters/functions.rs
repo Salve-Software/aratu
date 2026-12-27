@@ -1,13 +1,13 @@
 //! The filters that CSS writes as functions, such as `drop-shadow(0 2px 4px #0004) blur(1px)`. They
 //! show wherever they reach, and mix colors as these are written.
 
+use aratu_vector::bounds::wider;
+use aratu_vector::numbers::leading_number;
+use aratu_vector::{Affine, Filter, Group, Step};
+
 use super::super::colors::{CssColor, parse_color};
 use super::super::style::PaintStyle;
 use super::{BLACK, Steps, color_of};
-use crate::bounds::wider;
-use crate::filter::{Filter, Step};
-use crate::numbers::leading_number;
-use crate::{Affine, Group};
 
 pub(super) fn read(value: &str, group: &Group, style: &PaintStyle) -> Option<Filter> {
     let mut steps = Steps::new(style.map);

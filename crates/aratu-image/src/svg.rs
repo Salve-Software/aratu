@@ -1,7 +1,7 @@
 //! Rasterizes SVG at the size it is shown.
 
 use aratu_scene::Image;
-use aratu_vector::{Drawing, Rasterizer, size_of_svg};
+use aratu_vector::{Drawing, Rasterizer};
 
 use crate::{Coverage, Error, Frame, LARGEST, Size};
 
@@ -12,14 +12,14 @@ pub(crate) fn is_svg(bytes: &[u8]) -> bool {
 
 fn read(bytes: &[u8]) -> Result<(Drawing, [f32; 2]), Error> {
     let svg = str::from_utf8(bytes).map_err(|_| Error::Unknown)?;
-    let read = Drawing::parse(svg).zip(size_of_svg(svg));
+    let read = aratu_svg::parse(svg).zip(aratu_svg::size_of(svg));
     read.ok_or(Error::Unknown)
 }
 
 pub(crate) fn size_of(bytes: &[u8]) -> Option<[f32; 2]> {
     let whole = str::from_utf8(bytes);
     let whole = whole.or_else(|cut| str::from_utf8(&bytes[..cut.valid_up_to()]));
-    size_of_svg(whole.ok()?)
+    aratu_svg::size_of(whole.ok()?)
 }
 
 pub(crate) fn cover(bytes: &[u8], frame: &Frame) -> Result<Coverage, Error> {

@@ -3,12 +3,13 @@
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
+use aratu_vector::{Affine, Color, ColorStops, Gradient, Paint, Point, Shader, Spread};
+
 use super::MAX_DEPTH;
 use super::colors::{CssColor, parse_color};
 use super::rules::Rules;
 use super::tags::{Kind, Tag, Tags};
 use super::values::{diagonal, parse_fraction, parse_length, parse_reference, parse_transform};
-use crate::{Affine, Color, ColorStops, Gradient, Paint, Point, Shader, Spread};
 
 pub(super) struct Definitions<'a> {
     svg: &'a str,

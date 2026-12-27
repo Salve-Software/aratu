@@ -1,7 +1,8 @@
 //! The colors of CSS: hexadecimal digits, functions and names.
 
+use aratu_vector::numbers::leading_number;
+
 use super::values::{parse_fraction, parse_length};
-use crate::numbers::leading_number;
 
 const NAMED_COLORS: &str = "\
     aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff \

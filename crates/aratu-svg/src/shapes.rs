@@ -1,10 +1,10 @@
 //! The paths of the basic shapes.
 
+use aratu_vector::numbers::Reader;
+use aratu_vector::{PathCommand, Point, parse_path, push_ellipse, push_rect};
+
 use super::tags::Tag;
 use super::values::{diagonal, parse_length};
-use crate::numbers::Reader;
-use crate::path::{push_ellipse, push_rect};
-use crate::{PathCommand, Point, parse_path};
 
 pub(super) fn read_shape(tag: &Tag, viewport: Point, out: &mut Vec<PathCommand>) {
     let [across, down] = viewport;

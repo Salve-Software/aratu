@@ -95,7 +95,8 @@ impl Segment {
 }
 
 impl Stroke {
-    pub(crate) fn dash_count(&self, steps: &[PathCommand]) -> usize {
+    /// Returns how many dashes and gaps go on a path, or none if they are too many to cut.
+    pub fn dash_count(&self, steps: &[PathCommand]) -> usize {
         let period: f32 = self.dashes.iter().sum();
         if period.is_nan() || period <= 0.0 {
             return 0;
@@ -105,7 +106,8 @@ impl Stroke {
         if count > MAX_DASHES { 0 } else { count }
     }
 
-    pub(crate) fn scale_dashes(&mut self, steps: &[PathCommand], path_length_given: f32) {
+    /// Makes the lengths of its dashes parts of a path that is said to be so long.
+    pub fn scale_dashes(&mut self, steps: &[PathCommand], path_length_given: f32) {
         let by = path_length(steps) / path_length_given;
         self.dash_offset *= by;
         for length in &mut self.dashes {

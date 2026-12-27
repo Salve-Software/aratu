@@ -1,13 +1,13 @@
 //! Reads what cuts a group.
 
+use aratu_vector::bounds::{Bounds, around, contains, intersection, union};
+use aratu_vector::{Affine, Group, Item, Paint, Point, Shape, Stencil, StencilKind, flatten_path};
+
 use super::defined::Named;
 use super::style::PaintStyle;
 use super::tags::Tag;
 use super::values::parse_length;
 use super::{MAX_DEPTH, SvgReader, solid_box};
-use crate::bounds::{Bounds, around, contains, intersection, union};
-use crate::path::flatten_path;
-use crate::{Affine, Group, Item, Paint, Point, Shape, Stencil, StencilKind};
 
 const PARTS_OF_A_CURVE: f32 = 16.0;
 const OF_BOX: &str = "objectBoundingBox";
@@ -143,14 +143,16 @@ fn shape_bounds(shape: &Shape, back: &Affine) -> Option<Bounds> {
 
 #[cfg(test)]
 mod tests {
+    use aratu_vector::{PathCommand, push_rect};
+
     use super::*;
-    use crate::{Drawing, PathCommand};
+    use crate::parse;
 
     const SHAPES: &str = "<path d='M0 0h20v20H0z'/><path d='M0 0h20v9H0z'/>";
 
     fn read(inside: &str) -> Vec<Item> {
         let svg = format!("<svg viewBox='0 0 20 20'>{inside}</svg>");
-        Drawing::parse(&svg).expect("a drawing").items
+        parse(&svg).expect("a drawing").items
     }
 
     fn group(inside: &str) -> Group {
@@ -349,7 +351,7 @@ mod tests {
         let svg = "<svg viewBox='0 0 20 20' fill='none' stroke='#fff'>
             <g stroke-width='3' display='none'><mask id='a'><path d='M0 0h9'/></mask></g>
             <g fill='red' stroke='none' mask='url(#a)'><path d='M0 0h9v9z'/></g></svg>";
-        let items = Drawing::parse(svg).expect("a drawing").items;
+        let items = parse(svg).expect("a drawing").items;
         let [Item::Group(group)] = &items[..] else {
             panic!("not a group: {items:?}")
         };
@@ -377,7 +379,7 @@ mod tests {
             opacity: 1.0,
         };
         let mut corners = Vec::new();
-        crate::path::push_rect([0.0; 2], [4.0; 2], [0.0; 2], &mut corners);
+        push_rect([0.0; 2], [4.0; 2], [0.0; 2], &mut corners);
         let solid = Shape {
             steps: corners.clone(),
             ..whole.clone()

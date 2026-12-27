@@ -122,7 +122,8 @@ impl Filter {
         crate::bounds::around(corners.map(|corner| map.apply(corner)))
     }
 
-    pub(crate) fn reach(&self) -> Point {
+    /// Returns how far from what the group painted its steps can show something.
+    pub fn reach(&self) -> Point {
         let mut known: Vec<Point> = Vec::with_capacity(self.steps.len());
         for step in &self.steps {
             let of = |source| match source {

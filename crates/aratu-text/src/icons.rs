@@ -58,7 +58,7 @@ impl Icon {
     fn look(self, weight: Weight) -> Look {
         match self.source {
             Source::Svg(svg) => {
-                let drawing = Drawing::parse(svg).unwrap_or_default();
+                let drawing = aratu_svg::parse(svg).unwrap_or_default();
                 Look::Drawing(if self.is_filled {
                     drawing.filled()
                 } else {

@@ -56,12 +56,14 @@ impl Affine {
         ]))
     }
 
-    pub(crate) fn stretch(&self) -> Point {
+    /// Returns how much longer each axis gets.
+    pub fn stretch(&self) -> Point {
         let [a, b, c, d, ..] = self.0;
         [a.hypot(b), c.hypot(d)]
     }
 
-    pub(crate) fn apply_to_way(&self, [x, y]: Point) -> Point {
+    /// Maps a distance, which has no place.
+    pub fn apply_to_way(&self, [x, y]: Point) -> Point {
         let [a, b, c, d, ..] = self.0;
         [a * x + c * y, b * x + d * y]
     }

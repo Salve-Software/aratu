@@ -262,7 +262,8 @@ small scenes and in the list.
 | `aratu-reactive-c` | the same with an interface in C, for other languages and frameworks |
 | `aratu-text` | shaping, line breaking and glyph rasterization |
 | `aratu-fonts` | font files, and the font functions of each platform |
-| `aratu-vector` | paths, strokes, SVG and gradients |
+| `aratu-vector` | paths, strokes, gradients and filters, painted by the CPU |
+| `aratu-svg` | SVG files, read into drawings |
 | `aratu-image` | image decoding on worker threads |
 | `aratu-net` | the HTTP and WebSocket interface, its protocol and its conformance tests |
 | `aratu-scene` | the retained scene and what changed in it |

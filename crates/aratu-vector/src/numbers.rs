@@ -1,12 +1,13 @@
-//! Parses the number lists of SVG attributes.
+//! Numbers as SVG writes them, one after another with little between them.
 
-pub(crate) struct Reader<'a> {
+/// Takes numbers, letters and flags from the start of a text.
+pub struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> Reader<'a> {
-    pub(crate) fn new(text: &'a str) -> Self {
+    pub fn new(text: &'a str) -> Self {
         Self {
             bytes: text.as_bytes(),
             at: 0,
@@ -23,30 +24,32 @@ impl<'a> Reader<'a> {
         Some(byte)
     }
 
-    pub(crate) fn skip_separators(&mut self) {
+    pub fn skip_separators(&mut self) {
         while self
             .next_if(|byte| byte.is_ascii_whitespace() || byte == b',')
             .is_some()
         {}
     }
 
-    pub(crate) fn is_at_end(&mut self) -> bool {
+    pub fn is_at_end(&mut self) -> bool {
         self.skip_separators();
         self.peek().is_none()
     }
 
-    pub(crate) fn command(&mut self) -> Option<u8> {
+    /// Takes one letter.
+    pub fn command(&mut self) -> Option<u8> {
         self.skip_separators();
         self.next_if(|byte| byte.is_ascii_alphabetic())
     }
 
-    pub(crate) fn flag(&mut self) -> Option<bool> {
+    /// Takes a single `0` or `1`, also of what would be a longer number.
+    pub fn flag(&mut self) -> Option<bool> {
         self.skip_separators();
         self.next_if(|byte| matches!(byte, b'0' | b'1'))
             .map(|byte| byte == b'1')
     }
 
-    pub(crate) fn number(&mut self) -> Option<f32> {
+    pub fn number(&mut self) -> Option<f32> {
         self.skip_separators();
         let start = self.at;
         let negative = self.next_if(|byte| matches!(byte, b'+' | b'-')) == Some(b'-');
@@ -88,7 +91,7 @@ impl<'a> Reader<'a> {
         Some(if negative { -value } else { value })
     }
 
-    pub(crate) fn numbers<const N: usize>(&mut self) -> Option<[f32; N]> {
+    pub fn numbers<const N: usize>(&mut self) -> Option<[f32; N]> {
         let mut numbers = [0.0; N];
         for number in &mut numbers {
             *number = self.number()?;
@@ -97,7 +100,8 @@ impl<'a> Reader<'a> {
     }
 }
 
-pub(crate) fn leading_number(text: &str) -> Option<f32> {
+/// Returns the number that a text starts with, such as the 24 of `24px`.
+pub fn leading_number(text: &str) -> Option<f32> {
     Reader::new(text).number()
 }
 

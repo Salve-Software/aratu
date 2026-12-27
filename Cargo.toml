@@ -31,6 +31,7 @@ aratu-raster = { path = "crates/aratu-raster" }
 aratu-render = { path = "crates/aratu-render" }
 aratu-shell = { path = "crates/aratu-shell" }
 aratu-surfaces = { path = "crates/aratu-surfaces" }
+aratu-svg = { path = "crates/aratu-svg" }
 aratu-system = { path = "crates/aratu-system" }
 aratu-text = { path = "crates/aratu-text" }
 aratu-ui = { path = "crates/aratu-ui" }

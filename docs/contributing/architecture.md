@@ -13,11 +13,12 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-reactive`      | signals, memos, effects, scopes                               |                      |
 | `aratu-reactive-c`    | the signals with an interface in C, for other languages       | reactive             |
 | `aratu-layout`        | incremental flexbox, in columns                               |                      |
-| `aratu-vector`        | paths, strokes, gradients and SVG, rasterized to coverage     |                      |
+| `aratu-vector`        | paths, strokes, gradients and filters, painted by the CPU     |                      |
+| `aratu-svg`           | SVG files read into the drawings of `aratu-vector`            | vector               |
 | `aratu-net`           | HTTP types, and the conformance tests of a sender             |                      |
 | `aratu-fonts`         | mapped font files, and the font functions of a platform       | scene, vector        |
-| `aratu-text`          | shaping, line breaking, glyphs rasterized into the atlas      | scene, fonts, image  |
-| `aratu-image`         | image decoding on worker threads                              | scene, vector        |
+| `aratu-text`          | shaping, line breaking, glyphs rasterized into the atlas      | scene, fonts, svg    |
+| `aratu-image`         | image decoding on worker threads                              | scene, svg           |
 | `aratu-render`        | the renderer and its WGSL shaders, for any GPU API            | scene                |
 | `aratu-raster`        | a scene drawn by the processor, into memory                   | render               |
 | `aratu-surfaces`      | a scene as surfaces that the system's compositor moves        | raster               |

@@ -180,7 +180,7 @@ mod tests {
     use super::*;
     use crate::{
         Bitmap, ColorStops, Combine, Filter, Gradient, Group, Item, Paint, PathCommand, Shader,
-        Shape, Source, Spread, Stencil, StencilKind, Step, Stroke, Texels,
+        Shape, Source, Spread, Stencil, StencilKind, Step, Stroke, Texels, parse_path,
     };
 
     struct Dice(u32);
@@ -523,9 +523,24 @@ mod tests {
 
     #[test]
     fn only_the_part_that_is_covered_is_painted() {
-        let svg = "<svg viewBox='0 0 40 30'><path d='M10 5h8v4h-8z' fill='#ff0000'/>
-            <path d='M35 28h20v20h-20z'/></svg>";
-        let mut drawing = Drawing::parse(svg).expect("a drawing");
+        let filled = |data, paint| {
+            let mut steps = Vec::new();
+            parse_path(data, &mut steps);
+            Item::Shape(Shape {
+                steps,
+                map: Affine::default(),
+                stroke: None,
+                even_odd: false,
+                paint,
+                opacity: 1.0,
+            })
+        };
+        let red = filled("M10 5h8v4h-8z", Paint::Color([255, 0, 0]));
+        let mut drawing = Drawing {
+            size: [40.0, 30.0],
+            items: vec![red, filled("M35 28h20v20h-20z", Paint::Ink)],
+            ..Drawing::default()
+        };
         let mut rasterizer = Rasterizer::default();
         let mut paint = |drawing: &Drawing| Painted::new(drawing, 2.0, &mut rasterizer);
         let both = paint(&drawing).expect("two boxes");

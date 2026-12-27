@@ -282,6 +282,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-damage",
  "aratu-scene",
+ "aratu-svg",
  "aratu-vector",
  "png",
  "thiserror 2.0.21",
@@ -413,6 +414,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-svg"
+version = "0.0.1"
+dependencies = [
+ "aratu-damage",
+ "aratu-vector",
+]
+
+[[package]]
 name = "aratu-system"
 version = "0.0.1"
 dependencies = [
@@ -436,6 +445,7 @@ dependencies = [
  "aratu-fonts",
  "aratu-image",
  "aratu-scene",
+ "aratu-svg",
  "aratu-vector",
  "harfrust",
  "read-fonts",
@@ -471,9 +481,6 @@ dependencies = [
 [[package]]
 name = "aratu-vector"
 version = "0.0.1"
-dependencies = [
- "aratu-damage",
-]
 
 [[package]]
 name = "aratu-vulkan"

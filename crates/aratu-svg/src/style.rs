@@ -1,12 +1,14 @@
 //! How the shapes of an SVG look: what each tag inherits and what it sets.
 
+use aratu_vector::numbers::leading_number;
+use aratu_vector::{
+    Affine, Cap, Item, Join, Paint, PathCommand, Point, Shape, Stroke, fit_transform,
+};
+
 use super::defined::Definitions;
 use super::tags::Tag;
 use super::values::{parse_dashes, parse_fraction, parse_reference, parse_transform};
 use super::{solid_box, view_box};
-use crate::drawing::fit_transform;
-use crate::numbers::leading_number;
-use crate::{Affine, Cap, Item, Join, Paint, PathCommand, Point, Shape, Stroke};
 
 pub(super) struct Effects<'a> {
     pub opacity: f32,

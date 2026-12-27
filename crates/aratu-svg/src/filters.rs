@@ -5,7 +5,10 @@ mod functions;
 #[cfg(test)]
 mod tests;
 
-use channels::{color_matrix, tables};
+use aratu_vector::numbers::{Reader, leading_number};
+use aratu_vector::{
+    Affine, Blend, Color, Combine, Filter, Group, Item, Point, Share, Source, Step,
+};
 
 use super::SvgReader;
 use super::colors::{CssColor, parse_color};
@@ -14,9 +17,7 @@ use super::stencils::{region, units};
 use super::style::PaintStyle;
 use super::tags::{Kind, Tag, Tags};
 use super::values::{parse_fraction, parse_reference};
-use crate::filter::{Blend, Combine, Filter, Share, Source, Step};
-use crate::numbers::{Reader, leading_number};
-use crate::{Affine, Color, Group, Item, Point};
+use channels::{color_matrix, tables};
 
 const MOST_STEPS: usize = 64;
 const BLACK: CssColor = CssColor {

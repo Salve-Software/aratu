@@ -1,4 +1,6 @@
-use crate::{Drawing, Rasterizer};
+use aratu_vector::Rasterizer;
+
+use crate::parse;
 
 const SRGB: &str = "color-interpolation-filters='sRGB'";
 const CARD: &str = "<rect x='20' y='20' width='60' height='60' fill='#D9D9D9'/>";
@@ -14,7 +16,7 @@ impl Painted {
 
 fn paint(definitions: &str, body: &str) -> Painted {
     let svg = format!("<svg viewBox='0 0 100 100'>{definitions}{body}</svg>");
-    Painted(Drawing::parse(&svg).expect("a drawing").paint([100; 2]))
+    Painted(parse(&svg).expect("a drawing").paint([100; 2]))
 }
 
 fn filtered(more: &str, steps: &str, body: &str) -> Painted {
@@ -213,7 +215,7 @@ fn an_icon_with_a_shadow_covers_what_that_does() {
     let svg = "<svg viewBox='0 0 24 24'><filter id='f' x='0' y='0' width='24' height='24'
         filterUnits='userSpaceOnUse'><feDropShadow dy='6' stdDeviation='0'
         flood-opacity='.5'/></filter><path d='M4 4H20V12H4Z' filter='url(#f)'/></svg>";
-    let icon = Drawing::parse(svg).expect("an icon");
+    let icon = parse(svg).expect("an icon");
     let mut rasterizer = Rasterizer::default();
     let mask = icon.cover([0.0; 2], [24.0; 2], 64, &mut rasterizer);
     let mask = mask.expect("something");

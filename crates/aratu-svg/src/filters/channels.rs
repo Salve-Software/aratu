@@ -1,7 +1,8 @@
 //! What becomes of the channels of a color, by a matrix or one by one.
 
+use aratu_vector::numbers::{Reader, leading_number};
+
 use super::super::tags::Tag;
-use crate::numbers::{Reader, leading_number};
 
 const KEPT: [[f32; 5]; 4] = [
     [1.0, 0.0, 0.0, 0.0, 0.0],
