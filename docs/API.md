@@ -869,7 +869,8 @@ A control changes a signal of yours: `switch(is_on)`, `text_field(name)`, `sheet
 What its function returns has the functions under its name, and becomes an element when it is given
 to a parent. Those of all elements come after `Element::from(button("Save"))`. The colors of the
 theme are functions, to be given with no parentheses: `.color(theme::accent)`. The name of a control
-prints code that has it, and all of its functions: `aratu docs sheet`.
+prints code that has it, and all of its functions: `aratu docs sheet`. A page that is loading, that
+failed or that has nothing yet is a `loading_state`, an `error_state` or an `empty_state`.
 
 - `page(title: ~text) -> Page`: A whole screen, as for a `stack`: a `nav_bar` with a title, and its children one below the other in what scrolls. It keeps clear of the edges of the phone and of the keyboard.
 - `struct Page`

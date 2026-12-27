@@ -58,8 +58,9 @@ own is for what there is not.
 | `sheet` | presentationDetents, BottomSheet | ModalBottomSheet, BottomSheetScaffold | showModalBottomSheet, DraggableScrollableSheet, showBottomSheet | ActionSheetIOS, bottom-sheet, Drawer | | It is a child of the screen, and `is_open.set(true)` opens it. |
 | `dialog` | alert, confirmationDialog, actionSheet | AlertDialog, Dialog | showDialog, AlertDialog, showCupertinoDialog | Alert, Alert.alert | dialog, confirm, window.confirm | It is a child of the screen, and `is_open.set(true)` opens it. Nothing shows if it is only called. |
 | `overlay` | fullScreenCover, popover | Popup | OverlayEntry, OverlayPortal | Modal, Portal | position: fixed, createPortal, modal | |
-| `menu` | contextMenu, Menu | DropdownMenu, DropdownMenuItem, ExposedDropdownMenuBox | PopupMenuButton, DropdownButton, showMenu | | select, option, dropdown | |
-| `toast` | | Snackbar, SnackbarHost, Toast.makeText | SnackBar, ScaffoldMessenger | ToastAndroid | | |
+| `menu` | Menu | DropdownMenu, DropdownMenuItem, ExposedDropdownMenuBox | PopupMenuButton, DropdownButton, showMenu | | select, option, dropdown | |
+| `context_menu` | contextMenu | combinedClickable menu | CupertinoContextMenu | ContextMenu, long press menu | contextmenu, oncontextmenu | It takes what is held, and its items: `context_menu(row).item("Copy", copy)`. |
+| `toast` | | Snackbar, SnackbarHost, Toast.makeText, SnackbarResult.ActionPerformed | SnackBar, SnackBarAction, ScaffoldMessenger | ToastAndroid | | With a button, a signal of `Toast::new("Deleted").action("Undo", undo)`. |
 | `signal` | @State, State, @Observable, @StateObject, @ObservedObject | remember, mutableStateOf, MutableState, mutableStateListOf, StateFlow | setState, ValueNotifier, ChangeNotifier, notifyListeners, Riverpod | useState, useReducer, useRef, zustand, redux | data-state | Read with `get`, changed with `set` or `update`. Nothing runs again but the closures that read it. |
 | `Signal` | @Binding, Binding, $value | value onValueChange, state hoisting | TextEditingController | value onChangeText, controlled | | A signal is `Copy`: hand it on, and both read and write the same value. |
 | `memo` | computed property | derivedStateOf | | useMemo, useCallback, createSelector | | |
@@ -127,7 +128,7 @@ own is for what there is not.
 | `radio_group` | Picker | RadioButton | Radio, RadioListTile | | type=radio | |
 | `segmented` | SegmentedPickerStyle, .pickerStyle(.segmented) | SegmentedButton, TabRow | SegmentedButton, CupertinoSlidingSegmentedControl, TabBar | SegmentedControl | | |
 | `slider` | Slider | Slider | Slider | Slider | type=range | |
-| | Stepper | | | | | There is no stepper: it is two buttons and a text. |
+| `stepper` | Stepper, stepperStyle | | | | type=number, spinbutton | It takes a signal of any number, and has a `range` and a `step`. |
 | `calendar` | DatePicker | DatePicker, rememberDatePickerState | showDatePicker, CalendarDatePicker | DateTimePicker | type=date | `time_picker` is for the time, and `wheel` for any values. |
 | `text_field` | TextField, textFieldStyle | TextField, OutlinedTextField, BasicTextField | TextField, TextFormField, InputDecoration | TextInput | input, type=text | It takes a `Signal<String>`, which has what is written at any time: `signal(String::new())`. |
 | `multiline_text_field` | TextEditor | | maxLines: null | multiline | textarea | |
@@ -142,13 +143,16 @@ own is for what there is not.
 | | | KeyboardCapitalization.Characters | | textTransform | text-transform, uppercase, capitalize | The words themselves are changed, with `to_uppercase` of Rust. |
 | `focused` | @FocusState, FocusState | FocusRequester, requestFocus, LocalFocusManager | FocusNode, autofocus, FocusScope | ref.focus, autoFocus, onFocus | :focus, focus(), tabindex | A `Signal<bool>`: `set(true)` opens the keyboard. `on_blur` tells that the field was left. |
 | `hide_keyboard` | resignFirstResponder, scrollDismissesKeyboard, endEditing | LocalSoftwareKeyboardController, clearFocus | unfocus | Keyboard.dismiss, keyboardDismissMode, keyboardShouldPersistTaps | blur() | |
-| `text_field` | searchable | SearchBar | SearchDelegate, SearchAnchor | | type=search | |
+| `search_field` | searchable, UISearchBar | SearchBar, DockedSearchBar | SearchDelegate, SearchAnchor | | type=search | A `text_field` with a magnifier and a button that clears it. |
 | `spinner` | ProgressView | CircularProgressIndicator | CircularProgressIndicator, CupertinoActivityIndicator | ActivityIndicator | loader, loading | In a button, `busy(is_loading)` shows one. |
 | `progress_bar` | | LinearProgressIndicator | LinearProgressIndicator | ProgressBar | progress, meter | From 0 to 1. |
 | `card` | GroupBox, Form | Card, ElevatedCard | Card | | | |
 | `list_row` | LabeledContent, HStack in List | ListItem | ListTile | List.Item | | |
 | `separator` | Divider | Divider, HorizontalDivider | Divider, VerticalDivider | ItemSeparatorComponent | hr | |
-| | badge | Badge, Chip, AssistChip, FilterChip | Chip, Badge, CircleAvatar text | | badge, chip, tag, avatar | It is a small `row` with a radius. |
+| `badge` | badge | Badge, BadgedBox | Badge | tabBarBadge | badge | A count for what is new, which is not there at 0. `badge(3).on(icon_button(…))` puts it on a corner. |
+| `avatar` | | | CircleAvatar | Avatar | avatar | The letters of a name, until there is an `image`. |
+| | | Chip, AssistChip, FilterChip | Chip | | chip, tag, pill | It is a small `row` with a radius. |
+| `empty_state` | ContentUnavailableView | | | ListEmptyComponent | empty state, placeholder | `loading_state` and `error_state` go with it: a `one_of` shows one of them or the list. |
 | `animate` | withAnimation, easeInOut | animateFloatAsState, animateDpAsState, Animatable, tween | AnimationController, Tween, TweenAnimationBuilder, AnimatedBuilder, CurvedAnimation | Animated, Animated.timing, useSharedValue, withTiming, useAnimatedStyle | transition, animation-duration, ease-in-out | The time is in seconds, and not in milliseconds. |
 | `spring` | .spring(), interpolatingSpring, bouncy | spring, SpringSpec | SpringSimulation, SpringDescription | withSpring, Animated.spring | | |
 | `transition` | transition, AnyTransition, .move(edge:) | fadeIn, slideInVertically, EnterTransition | AnimatedSwitcher, SlideTransition, AnimatedCrossFade | entering, exiting, FadeIn | AnimatePresence, @starting-style | |
