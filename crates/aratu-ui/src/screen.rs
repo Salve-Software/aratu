@@ -12,7 +12,7 @@ use crate::host::{
     pinches, rest, scrolling, text_input, wishes,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
-use crate::{animation, back, clock, link, saved, task, timer};
+use crate::{animation, back, clock, link, phrases, saved, task, timer};
 
 pub(crate) struct ScreenApp<F> {
     build: Option<Build>,
@@ -301,6 +301,7 @@ pub(crate) fn forget_app() {
     link::reset();
     saved::reset();
     environment::reset_app_state();
+    phrases::forget_language();
 }
 
 fn begin_call() {

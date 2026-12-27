@@ -19,7 +19,7 @@ use crate::host::nodes::NodeRef;
 use crate::host::row_places::{
     Ground, finish_moving, ground_of, index_for_row, row_count, row_of, scroll_rows, top_of_row,
 };
-use crate::{Element, Spring, appearance, clock, column};
+use crate::{Element, Phrase, Spring, appearance, clock, column};
 
 const MAKE_ROOM: Spring = Spring::new(3.5, 1.0);
 const LAND: Spring = Spring::new(4.0, 1.0);
@@ -109,8 +109,8 @@ impl Reorder {
             .animate_layout_or(MAKE_ROOM)
             .fade_too(move || if is_lifted.get() { 0.0 } else { 1.0 })
             .on_held_pan(move |pan| dragged.drag(index, pan))
-            .accessibility_action("Move up", move || above.step(index, false))
-            .accessibility_action("Move down", move || below.step(index, true))
+            .accessibility_action(|| Phrase::MoveUp.text(), move || above.step(index, false))
+            .accessibility_action(|| Phrase::MoveDown.text(), move || below.step(index, true))
             .child(overlay(is_lifted, move || copied.lifted_row()))
     }
 

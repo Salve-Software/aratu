@@ -21,6 +21,7 @@ mod locale;
 mod native;
 pub mod net;
 mod node;
+mod phrases;
 mod reorder;
 mod rich;
 mod root;
@@ -107,6 +108,8 @@ pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::native;
 pub use net::fetch;
 pub use node::Node;
+#[doc(hidden)]
+pub use phrases::Phrase;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
 pub use root::{code_version, reload};
