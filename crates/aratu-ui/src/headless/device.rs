@@ -1,6 +1,7 @@
-//! What an app without a window has of its own: a folder, which goes with it, and how often it was
-//! opened.
+//! The phone of an app without a window: a folder, which goes with it, a clipboard, what other crates
+//! keep of it, and how often the app was opened.
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -16,6 +17,8 @@ thread_local! {
     static FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static LAUNCHES: Cell<u32> = const { Cell::new(0) };
     static IS_PHONE: Cell<bool> = const { Cell::new(false) };
+    static CLIPBOARD: RefCell<Option<String>> = const { RefCell::new(None) };
+    static KEPT: RefCell<Vec<Box<dyn Any>>> = const { RefCell::new(Vec::new()) };
 }
 
 // The phone that a test opens an app on is one.
@@ -31,6 +34,33 @@ pub(super) fn set_phone(is_phone: bool) {
 /// between two launches.
 pub fn launch_number() -> u32 {
     LAUNCHES.get()
+}
+
+/// Gives what a crate keeps of the phone of a headless app, which is the default on each new phone.
+pub fn on_test_phone<T: Default + 'static, R>(f: impl FnOnce(&mut T) -> R) -> R {
+    KEPT.with_borrow_mut(|kept| {
+        let known = kept.iter().position(|one| one.is::<T>());
+        let at = known.unwrap_or_else(|| {
+            kept.push(Box::new(T::default()));
+            kept.len() - 1
+        });
+        f(kept[at].downcast_mut().expect("found by its type"))
+    })
+}
+
+/// Returns the text on the clipboard of the phone of a headless app.
+pub fn test_clipboard() -> Option<String> {
+    CLIPBOARD.with_borrow(Clone::clone)
+}
+
+/// Puts a text on the clipboard of the phone of a headless app.
+pub fn set_test_clipboard(text: &str) {
+    CLIPBOARD.set(Some(text.to_owned()));
+}
+
+pub(super) fn begin_new_phone() {
+    let gone = (CLIPBOARD.take(), KEPT.take());
+    drop(gone);
 }
 
 pub(super) fn count_launch() {

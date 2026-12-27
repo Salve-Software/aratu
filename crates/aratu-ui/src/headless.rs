@@ -61,6 +61,7 @@ impl Headless {
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
         device::wipe();
+        device::begin_new_phone();
         device::count_launch();
         device::set_phone(false);
         net::forget_unanswered();

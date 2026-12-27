@@ -8,6 +8,8 @@ use aratu_shell::{EditState, Key, Modifiers, TextInput};
 use super::fields::selection::tell_selections;
 use super::fields::typing::EditOutcome;
 use super::{Host, read, with};
+use crate::clock;
+use crate::headless::device::{set_test_clipboard, test_clipboard};
 
 pub(crate) fn leave_field() {
     with(Host::leave_field);
@@ -15,13 +17,29 @@ pub(crate) fn leave_field() {
 
 pub(crate) fn key(key: Key, modifiers: Modifiers) {
     if key == Key::Character('v') && modifiers.command {
-        if let Some(pasted) = aratu_shell::clipboard::read() {
+        if let Some(pasted) = read_clipboard() {
             type_text(&pasted);
         }
         return;
     }
     let edited = with(|host| host.apply_key(key, modifiers));
     apply_outcome(edited);
+}
+
+fn read_clipboard() -> Option<String> {
+    if clock::is_overridden() {
+        test_clipboard()
+    } else {
+        aratu_shell::clipboard::read()
+    }
+}
+
+fn write_clipboard(text: &str) {
+    if clock::is_overridden() {
+        set_test_clipboard(text);
+    } else {
+        aratu_shell::clipboard::write(text);
+    }
 }
 
 pub(crate) fn type_text(text: &str) {
@@ -41,7 +59,7 @@ pub(crate) fn restore(state: EditState) {
 
 pub(super) fn apply_outcome(edited: EditOutcome) {
     if let Some(copied) = edited.copy.filter(|copied| !copied.is_empty()) {
-        aratu_shell::clipboard::write(&copied);
+        write_clipboard(&copied);
     }
     if let Some((value, text)) = edited.write {
         batch(|| {

@@ -148,6 +148,33 @@ mod tests {
     }
 
     #[test]
+    fn what_a_field_copies_is_pasted_in_another_one_of_the_same_phone() {
+        let command = Modifiers {
+            command: true,
+            ..Modifiers::default()
+        };
+        let mut app = form();
+        app.tap("Title");
+        app.type_text("Dune");
+        app.press_key(Key::Character('a'), command);
+        app.press_key(Key::Character('c'), command);
+        app.tap("Author");
+        app.press_key(Key::Character('v'), command);
+        assert_eq!(
+            app.find("Author").map(|field| field.value),
+            Some("Dune".into())
+        );
+        drop(app);
+        let mut app = form();
+        app.tap("Title");
+        app.press_key(Key::Character('v'), command);
+        assert_eq!(
+            app.find("Title").map(|field| field.value),
+            Some(String::new())
+        );
+    }
+
+    #[test]
     fn a_field_takes_what_is_typed() {
         let name = signal(String::new());
         let mut app = Headless::new(400.0, 800.0, 1.0, move || {
