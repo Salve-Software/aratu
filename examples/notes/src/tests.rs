@@ -1,3 +1,4 @@
+use aratu::database::delay_first_rows;
 use aratu::{Error, Headless};
 use support::Arguments;
 
@@ -92,4 +93,38 @@ fn an_empty_note_is_not_kept_by_an_app_that_is_closed() {
     app.relaunch(start);
     app.settle();
     assert!(app.find("No notes yet").is_some(), "{:?}", app.read());
+}
+
+fn title_in_editor(app: &Headless) -> Option<String> {
+    app.find("Title").map(|field| field.value)
+}
+
+#[test]
+fn a_note_is_whole_in_its_editor_also_when_the_disk_is_slow() {
+    delay_first_rows();
+    let mut app = Headless::launch(start);
+    write_note(&mut app, "Groceries", "Mangoes");
+    app.tap("Groceries");
+    app.settle();
+    assert_eq!(title_in_editor(&app).as_deref(), Some("Groceries"));
+    app.tap("Title");
+    app.type_text(" today");
+    app.go_back();
+    app.settle();
+    assert!(
+        app.find("Groceries today, Mangoes").is_some(),
+        "{:?}",
+        app.read()
+    );
+}
+
+#[test]
+fn a_note_is_still_open_once_the_system_ended_the_app() {
+    let mut app = Headless::launch(start);
+    write_note(&mut app, "Groceries", "Mangoes");
+    app.tap("Groceries");
+    app.settle();
+    app.restart(start);
+    app.settle();
+    assert_eq!(title_in_editor(&app).as_deref(), Some("Groceries"));
 }
