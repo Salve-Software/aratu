@@ -38,6 +38,7 @@ mod template;
 #[cfg(test)]
 mod tests;
 mod timer;
+mod today;
 mod transition;
 mod work;
 mod zoom;

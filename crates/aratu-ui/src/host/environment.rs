@@ -10,7 +10,7 @@ use aratu_text::FontFamily;
 
 use super::reveal::Reveal;
 use super::{baking, read, with};
-use crate::clock;
+use crate::{clock, today};
 
 thread_local! {
     static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
@@ -194,6 +194,7 @@ pub(crate) fn set_appearance(now: Appearance) {
 pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
     if untrack(app_state) == AppState::Hidden && now != AppState::Hidden {
         baking::unbake();
+        today::look_at_the_clock();
     }
     set_if_other(&LIFE, now);
     if now == AppState::Hidden {

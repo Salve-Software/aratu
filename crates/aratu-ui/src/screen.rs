@@ -12,7 +12,7 @@ use crate::host::{
     pinches, rest, scrolling, text_input, wishes,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
-use crate::{animation, back, clock, link, phrases, saved, task, timer};
+use crate::{animation, back, clock, link, phrases, saved, task, timer, today};
 
 pub(crate) struct ScreenApp<F> {
     build: Option<Build>,
@@ -312,10 +312,12 @@ pub(crate) fn forget_unowned() {
     saved::reset();
     environment::reset_app_state();
     phrases::forget_language();
+    today::forget();
 }
 
 fn begin_call() {
     rest::begin_call();
+    today::tell_if_another_began();
     baking::update_signals(clock::now());
 }
 

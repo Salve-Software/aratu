@@ -524,7 +524,7 @@ and speak the language of the user: `aratu docs calendar` and `aratu docs time_p
 
 - `struct Date`: A day of the Gregorian calendar. Later days are greater. It is kept, written and read as `2026-03-09`.
 - `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
-- `Date::today()`: Returns the day on the clock of the user.
+- `Date::today()`: Returns the day on the clock of the user. Reactive: what reads it follows when another day begins, at midnight or while nobody used the app.
 - `.year() -> i32`
 - `.month() -> u8`: Returns the month, from 1 to 12.
 - `.day() -> u8`: Returns the day of the month, from 1.

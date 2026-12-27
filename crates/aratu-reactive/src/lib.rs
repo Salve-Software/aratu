@@ -29,6 +29,12 @@ pub fn untrack<R>(f: impl FnOnce() -> R) -> R {
     runtime::once::describing(false, || runtime::untrack(f))
 }
 
+/// Returns whether what is read now is followed, as by an effect.
+#[doc(hidden)]
+pub fn is_tracking() -> bool {
+    runtime::is_tracking()
+}
+
 /// Runs the code of an app that describes an element, once. In development, a signal that it reads
 /// and that changes later is told.
 #[doc(hidden)]

@@ -5,7 +5,7 @@ use aratu_shell::{AppState, Appearance, Insets, Locale};
 
 use super::Headless;
 use crate::host::{environment, look_ahead};
-use crate::{Date, Time, locale};
+use crate::{Date, Time, locale, today};
 
 impl Headless {
     /// Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(),
@@ -18,6 +18,7 @@ impl Headless {
     /// the app shows then.
     pub fn set_local_time(&mut self, day: Date, time: Time) {
         locale::set_local_time_of_test(day, time);
+        today::look_at_the_clock();
         self.flush();
     }
 
@@ -77,7 +78,9 @@ impl Headless {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Date, Headless, Locale, Time, display_scale, local_time, locale, row, text};
+    use crate::{
+        Date, Headless, Locale, Time, column, display_scale, local_time, locale, row, signal, text,
+    };
 
     #[test]
     fn a_display_with_fewer_pixels_has_smaller_pictures() {
@@ -93,7 +96,7 @@ mod tests {
         let mut app = Headless::new(40.0, 30.0, 1.0, || row().fill());
         assert_eq!(shown(), ("2026-01-15".into(), "10:00".into()));
         app.advance(59.0);
-        assert_eq!((Time::now().minute(), local_time().second()), (0, 59));
+        assert_eq!((Time::now().minute(), local_time().second), (0, 59));
         app.advance(1.5);
         assert_eq!(shown().1, "10:01");
 
@@ -105,6 +108,35 @@ mod tests {
 
         let _another_phone = Headless::new(40.0, 30.0, 1.0, || row().fill());
         assert_eq!(shown(), ("2026-01-15".into(), "10:00".into()));
+    }
+
+    #[test]
+    fn what_reads_the_day_follows_when_another_one_begins() {
+        let runs = signal(0);
+        let mut app = Headless::new(300.0, 100.0, 1.0, move || {
+            let shown = move || {
+                runs.set(runs.get_untracked() + 1);
+                format!("Today is {}", Date::today())
+            };
+            column()
+                .child(text(shown))
+                .child(text(Date::today().to_string()))
+        });
+        assert_eq!(app.read(), ["Today is 2026-01-15", "2026-01-15"]);
+
+        let late = Time::new(23, 59).expect("a time of the day");
+        app.set_local_time(Date::today(), late);
+        app.advance(58.0);
+        assert_eq!(runs.get(), 1, "it is the same day");
+        app.advance(3.0);
+        assert_eq!(app.read(), ["Today is 2026-01-16", "2026-01-15"]);
+
+        app.set_local_time(Date::today().add_days(1), Time::default());
+        assert_eq!(app.read()[0], "Today is 2026-01-17");
+        app.set_local_time(Date::today(), late);
+        app.advance(61.0);
+        assert_eq!(app.read()[0], "Today is 2026-01-18", "each midnight");
+        assert_eq!(runs.get(), 4);
     }
 
     #[test]

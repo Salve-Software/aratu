@@ -391,6 +391,10 @@ pub(crate) fn batch<R>(f: impl FnOnce() -> R) -> R {
     result
 }
 
+pub(crate) fn is_tracking() -> bool {
+    with(|runtime| runtime.context.observer != NodeId::NONE)
+}
+
 pub(crate) fn untrack<R>(f: impl FnOnce() -> R) -> R {
     let owner = with(|runtime| runtime.context.owner);
     within(owner, f)

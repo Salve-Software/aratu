@@ -3,10 +3,12 @@
 use std::fmt;
 use std::str::FromStr;
 
+use aratu_reactive::is_tracking;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::locale::{LocalTime, local_time};
+use crate::today;
 
 const DAYS_PER_ERA: i32 = 146_097;
 // From March 1 of the year 0 to January 1 of 1970.
@@ -28,8 +30,12 @@ impl Date {
         is_day.then_some(Self { year, month, day })
     }
 
-    /// Returns the day on the clock of the user.
+    /// Returns the day on the clock of the user. Reactive: what reads it follows when another day
+    /// begins, at midnight or while nobody used the app.
     pub fn today() -> Self {
+        if is_tracking() {
+            today::follow();
+        }
         local_time().into()
     }
 
