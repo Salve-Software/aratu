@@ -7,7 +7,7 @@ use aratu_scene::Scene;
 use super::Host;
 use super::bindings::Binding;
 use super::dynamic::DeferredWork;
-use super::rows::{give_length, make_absolute};
+use super::rows::{Rows, give_length, make_absolute};
 use crate::element::{Element, column};
 
 pub(super) struct PinnedHeader {
@@ -29,6 +29,14 @@ pub(super) fn pinned_copy(header: Element) -> Element {
     let mut copy = column().child(header).offset([0.0, 0.0]);
     copy.floats = true;
     copy
+}
+
+impl Rows {
+    pub(super) fn take_pinned_past(&mut self, count: usize) -> Vec<(usize, Scope)> {
+        let past = |pin: &mut PinnedHeader| pin.shows >= count;
+        let past = self.pinned.extract_if(.., past);
+        past.map(|pin| (pin.node, pin.scope)).collect()
+    }
 }
 
 impl Host {

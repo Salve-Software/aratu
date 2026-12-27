@@ -4,7 +4,10 @@ use aratu_scene::Scene;
 use aratu_shell::Access;
 
 use crate::host::{access, baking, flush, gestures, testing};
-use crate::{Element, Rgba, Section, SectionRow, Signal, mount, row, section_list, signal, text};
+use crate::{
+    Element, Headless, Node, Rgba, Section, SectionRow, Signal, column, mount, row, section_list,
+    signal, text,
+};
 
 const VIEW: (f32, f32) = (200.0, 300.0);
 const SECTION: f64 = 170.0;
@@ -190,4 +193,23 @@ fn moving_layers(sticky: bool) -> usize {
 #[test]
 fn the_header_at_the_top_stands_still_in_the_scene() {
     assert_eq!(moving_layers(true), moving_layers(false));
+}
+
+#[test]
+fn a_list_described_again_with_no_sections_has_no_header_at_its_top() {
+    let list = |count: usize| {
+        let sections = (0..count).map(|_| Section {
+            header_height: 20.0,
+            row_heights: vec![30.0; 5],
+        });
+        let list = section_list(sections, |entry| text(move || format!("{:?}", entry.get())));
+        list.sticky_headers().fill()
+    };
+    let shown = Node::new(list(2));
+    let mut app = Headless::new(VIEW.0, VIEW.1, 1.0, move || column().node(shown));
+    app.settle();
+    assert!(!app.read().is_empty());
+    shown.describe(list(0));
+    app.settle();
+    assert!(app.read().is_empty(), "{:?}", app.read());
 }

@@ -340,7 +340,7 @@ impl Host {
             return;
         };
         rows.trim = false;
-        let mut removed = Vec::new();
+        let mut removed = rows.take_pinned_past(rows.heights.count());
         rows.mounted.retain(|row| {
             if row.shown_index < rows.heights.count() {
                 return true;
