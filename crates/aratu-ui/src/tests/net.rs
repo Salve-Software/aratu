@@ -264,6 +264,16 @@ fn an_image_is_requested_once_it_is_near_the_viewport() {
     assert!(requested.borrow().len() <= first + 10);
 }
 
+#[test]
+fn a_test_that_settles_has_the_images_of_its_server() {
+    let _requested = with_images();
+    let mut app = Headless::new(300.0, 400.0, 1.0, || {
+        column().children((0..4).map(|at| photo(at).size(50.0, 50.0)))
+    });
+    app.settle();
+    assert_eq!(pictures(&app), 4);
+}
+
 fn wait_for(app: &mut Headless, count: usize) {
     for _ in 0..2_000 {
         app.advance(0.01);

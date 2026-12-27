@@ -6,6 +6,7 @@ use std::mem::discriminant;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use aratu_image::{
     Coverage, Decoder, Fit, Form, Made, Middle, Request, Shade, Shading, Size, Source,
@@ -53,12 +54,15 @@ enum LoadState {
     Failed,
 }
 
+// The request, which ends with it, and whether it was answered.
+type Asked = (RequestHandle, Arc<AtomicBool>);
+
 struct CachedImage {
     state: LoadState,
     part: Option<Rect>,
     points: Option<[f32; 2]>,
     shades: Vec<Rc<Shade>>,
-    asked: Option<RequestHandle>,
+    asked: Option<Asked>,
     users: usize,
     waiting: Vec<usize>,
 }
@@ -212,15 +216,11 @@ impl DecodedImages {
         LoadState::Decoding(id)
     }
 
-    fn fetch(
-        &mut self,
-        id: u64,
-        url: &str,
-        key: &ImageKey,
-        waker: Option<&Waker>,
-    ) -> RequestHandle {
+    fn fetch(&mut self, id: u64, url: &str, key: &ImageKey, waker: Option<&Waker>) -> Asked {
         let decoder = self.decoder(waker).submitter();
         let (form, shading) = (key.form.clone(), key.shading.clone());
+        let is_answered = Arc::new(AtomicBool::new(false));
+        let answered = Arc::clone(&is_answered);
         let callback = move |result: aratu_net::Result<Response>| {
             let response = result.ok().filter(Response::is_ok);
             let bytes = response.map_or_else(Vec::new, |response| response.body);
@@ -230,9 +230,11 @@ impl DecodedImages {
                 form,
                 shading,
             });
+            answered.store(true, Ordering::Relaxed);
         };
         let receiver = aratu_net::collect(Box::new(callback));
-        crate::net::send(aratu_net::Request::get(url), receiver)
+        let request = crate::net::send(aratu_net::Request::get(url), receiver);
+        (request, is_answered)
     }
 
     pub(super) fn release(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
@@ -495,7 +497,8 @@ impl Host {
 
 pub(crate) fn is_any_decoding() -> bool {
     let is_decoding = |image: &CachedImage| {
-        let is_here = image.asked.is_none();
+        let asked = image.asked.as_ref();
+        let is_here = asked.is_none_or(|(_, answered)| answered.load(Ordering::Relaxed));
         is_here && matches!(image.state, LoadState::Decoding(_))
     };
     read(|host| host.pictures.decoded.entries.values().any(is_decoding))
