@@ -124,6 +124,7 @@ impl Host {
             None => self.nodes.tree.append(parent, node),
         }
         self.reorder_around(node);
+        self.join_around(node);
         if let Some(before) = was_in.filter(|_| self.nodes.tree.may_cover(node)) {
             self.raise_later(before);
         }
@@ -131,6 +132,7 @@ impl Host {
             self.note_put(parent, child, was_in);
         }
         if let Some(before) = was_in {
+            self.join_anew(before);
             self.take_out_if_empty_shape(before);
         }
     }
@@ -242,6 +244,7 @@ impl Host {
             self.pending.layout = true;
         }
         if let Some(parent) = parent {
+            self.join_anew(parent);
             self.take_out_if_empty_shape(parent);
         }
     }

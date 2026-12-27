@@ -128,6 +128,7 @@ impl Host {
         self.panes.mounting = Some(scope);
         let bindings = self.mount_draft(scene, pane, child, Some(wrapper));
         self.panes.mounting = None;
+        self.join_around(child);
         if let Some(region) = &mut self.panes[pane].region {
             region.mounted = Some((child, scope));
             let is_hidden = region.is_hidden;
@@ -136,6 +137,18 @@ impl Host {
         self.pending.layout = true;
         self.touch(child);
         Some(bindings)
+    }
+
+    pub(super) fn join_around(&mut self, mut changed: usize) {
+        while let Some(around) = self.nodes.tree.follow_child(changed) {
+            changed = around;
+        }
+    }
+
+    pub(super) fn join_anew(&mut self, container: usize) {
+        if self.nodes.tree.follow_children(container) {
+            self.join_around(container);
+        }
     }
 
     fn unmount_region(&mut self, scene: &mut Scene, pane: usize, work: &mut Vec<DeferredWork>) {
@@ -211,6 +224,7 @@ impl Host {
         let children: Vec<usize> = (shape.into_iter().chain(fixed)).chain(listed).collect();
         self.nodes.tree.set_children(container, children);
         keyed.builders.clear();
+        self.join_anew(container);
         if self.drafts.has_covers(container) {
             self.raise_relative_children(container);
         }

@@ -226,6 +226,7 @@ impl Host {
             region.is_some_and(|region| region.hide(is_hidden))
         };
         if self.nodes.tree.hide(node, is_hidden || is_empty) {
+            self.join_around(node);
             self.pending.layout = true;
             self.touch(node);
         }

@@ -14,7 +14,8 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 ## layout
 
 As flexbox in CSS. `flex(1.0)` takes the room that is left, and the children of a `column` are as
-wide as it is. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
+wide as it is. What has to cover the padding of its column, as a photo at the top of a card, is
+`.edge_to_edge()`. A `page`, of `components`, scrolls and keeps clear of the notch, the bars and the
 keyboard by itself. A screen without one takes `.padding_edges(safe_area)`. `aratu docs poster` has
 words over a picture, labels that wrap and a button that stays at the bottom.
 

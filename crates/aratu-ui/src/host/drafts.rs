@@ -6,7 +6,7 @@ pub(super) mod state;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use aratu_layout::{Arrange, Style};
+use aratu_layout::{Arrange, Joins, Style};
 use aratu_scene::{FreeSlots, QuadStyle, Rgba};
 
 use super::bindings::{Binding, ColorOf, Pose};
@@ -44,13 +44,21 @@ pub(crate) struct Children {
     ends: Option<[u32; 2]>,
 }
 
+#[derive(Default)]
 pub(crate) struct PushedNode {
     pub(crate) may_cover: bool,
+    pub(crate) may_join: bool,
 }
 
 impl Children {
     pub(crate) fn is_empty(&self) -> bool {
         self.ends.is_none()
+    }
+
+    pub(crate) fn end_in_no_row(&self) -> bool {
+        self.ends.is_none_or(|[_, last]| {
+            with(|host| host.nodes.tree.joins(last as usize)) == Joins::Neighbors
+        })
     }
 
     pub(crate) fn take_ends(&mut self) -> Option<[usize; 2]> {
@@ -95,10 +103,11 @@ impl Children {
 
     pub(crate) fn push_node(&mut self, node: NodeRef) -> PushedNode {
         let ends = self.ends;
-        let mut pushed = PushedNode { may_cover: false };
+        let mut pushed = PushedNode::default();
         let with_node = with(|host| {
             let node = host.promise(node)?;
-            pushed.may_cover = host.nodes.tree.may_cover(node);
+            let tree = &host.nodes.tree;
+            (pushed.may_cover, pushed.may_join) = (tree.may_cover(node), tree.may_join(node));
             let Some([first, last]) = ends else {
                 return Some([node as u32; 2]);
             };
@@ -536,16 +545,43 @@ impl Host {
     ) {
         let is_text = element.text.is_some();
         self.nodes.tree.insert(node, element.layout, is_text);
-        if let Some(rules) = element.take_rules() {
-            self.nodes.tree.arrange(node, Some(rules));
+        if element.rare_layout.is_some() {
+            self.write_rare_layout(node, element);
         }
         if !is_text && let Some(ends) = element.children.take_ends() {
             let tree = &mut self.nodes.tree;
             tree.adopt(node, ends);
             (self.drafts.promised).retain(|promised| tree.parent(*promised).is_none());
         }
+        if element.edges.may_join() {
+            self.lie_as_said(node, element);
+        }
         let has_box = self.read_own(node, element, field);
         self.drafts.wait(node, has_box, element.has_floating_child);
+    }
+
+    #[inline(never)]
+    fn write_rare_layout(&mut self, node: usize, element: &mut Element) {
+        if let Some(rules) = element.take_rules() {
+            self.nodes.tree.arrange(node, Some(rules));
+        }
+        self.keep_padding_as_said(node, element);
+    }
+
+    pub(super) fn keep_padding_as_said(&mut self, node: usize, element: &Element) {
+        if element.keeps_padding() {
+            self.nodes.tree.keep_padding(node);
+        }
+    }
+
+    #[inline(never)]
+    pub(super) fn lie_as_said(&mut self, node: usize, element: &Element) {
+        let tree = &mut self.nodes.tree;
+        if element.edges.go_by_children() && element.shows_only_children() {
+            tree.join_as_children(node);
+        } else {
+            tree.join(node, element.edges.joins());
+        }
     }
 
     // What an element says of itself, apart from its layout and its children. What few of them say

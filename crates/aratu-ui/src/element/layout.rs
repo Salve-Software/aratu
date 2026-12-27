@@ -6,6 +6,7 @@ use aratu_layout::{Align, Arrange, Justify, Length, Side, Style};
 use aratu_shell::Insets;
 
 use super::Element;
+use super::edges::ReadColor;
 use super::props::{IntoProp, Prop};
 
 pub(crate) type LayoutUpdate = Box<dyn Fn(&mut Style)>;
@@ -14,8 +15,10 @@ pub(crate) type LayoutUpdate = Box<dyn Fn(&mut Style)>;
 pub(crate) struct RareLayout {
     pub(crate) updates: Vec<LayoutUpdate>,
     pub(crate) padding: Option<LayoutUpdate>,
+    pub(crate) sides_follow: bool,
     pub(crate) hidden: Option<Box<dyn Fn() -> bool>>,
     pub(crate) rules: Option<Rc<dyn Arrange>>,
+    pub(crate) color_of_lines: Option<ReadColor>,
 }
 
 impl Element {
@@ -42,6 +45,7 @@ impl Element {
     fn pad<T: Copy + 'static, Kind>(
         mut self,
         value: impl IntoProp<T, Kind>,
+        is_beside: bool,
         apply: impl Fn(&mut Style, T) + 'static,
     ) -> Self {
         let value = match value.into_prop().0 {
@@ -52,10 +56,13 @@ impl Element {
             value => value.reader(),
         };
         self.pad_later(Box::new(move |style| apply(style, value())));
+        if let Some(rare) = &mut self.rare_layout {
+            rare.sides_follow |= is_beside;
+        }
         self
     }
 
-    fn has_fixed_padding(&self) -> bool {
+    pub(super) fn has_fixed_padding(&self) -> bool {
         (self.rare_layout.as_ref()).is_none_or(|rare| rare.padding.is_none())
     }
 
@@ -75,7 +82,8 @@ impl Element {
         sides: [Side; COUNT],
         pixels: impl IntoProp<f32, Kind>,
     ) -> Self {
-        self.pad(pixels, move |style, pixels| {
+        let is_beside = |side: &Side| matches!(side, Side::PaddingLeft | Side::PaddingRight);
+        self.pad(pixels, sides.iter().any(is_beside), move |style, pixels| {
             for side in sides {
                 style.set(side, Length::Points(pixels));
             }
@@ -105,7 +113,10 @@ impl Element {
     /// Sets any of the lengths, in points, as a fraction of what it is in or automatic.
     pub fn length<Kind>(mut self, side: Side, length: impl IntoProp<Length, Kind>) -> Self {
         if Side::PADDINGS.contains(&side) {
-            return self.pad(length, move |style, length| style.set(side, length));
+            let is_beside = matches!(side, Side::PaddingLeft | Side::PaddingRight);
+            return self.pad(length, is_beside, move |style, length| {
+                style.set(side, length);
+            });
         }
         self.floats |= matches!(side, Side::Left | Side::Top | Side::Right | Side::Bottom);
         match length.into_prop().0 {
@@ -246,7 +257,9 @@ impl Element {
     }
 
     pub fn padding<Kind>(self, pixels: impl IntoProp<f32, Kind>) -> Self {
-        self.pad(pixels, |style, pixels| style.set_padding([pixels; 4]))
+        self.pad(pixels, true, |style, pixels| {
+            style.set_padding([pixels; 4]);
+        })
     }
 
     /// Sets the padding of the left and of the right. Of two that set the same side, the later one
@@ -279,7 +292,7 @@ impl Element {
     /// Sets the padding of all sides, as those that `safe_area` returns. Sides add up:
     /// `Insets::horizontal(16.0) + Insets::top(8.0)`.
     pub fn padding_edges<Kind>(self, insets: impl IntoProp<Insets, Kind>) -> Self {
-        self.pad(insets, |style, insets| {
+        self.pad(insets, true, |style, insets| {
             style.set_padding([insets.left, insets.top, insets.right, insets.bottom]);
         })
     }

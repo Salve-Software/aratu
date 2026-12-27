@@ -14,6 +14,7 @@ mod disabled;
 mod drafts;
 mod dynamic;
 mod edge_watch;
+mod edges;
 mod empty_parts;
 mod end;
 mod environment;

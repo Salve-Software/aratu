@@ -6,6 +6,7 @@ pub(crate) mod decoration;
 mod description;
 mod direction;
 mod disabled;
+mod edges;
 pub(crate) mod fields;
 pub(crate) mod handlers;
 pub(crate) mod layout;

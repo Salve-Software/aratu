@@ -77,6 +77,10 @@ impl Element {
         content
     }
 
+    pub(crate) fn shows_only_children(&self) -> bool {
+        self.background.is_none() && self.border.0 == 0.0 && self.decoration.is_none()
+    }
+
     pub(crate) fn only_fades(&self) -> bool {
         let fades = |motion: &MotionSpec| motion.opacity.is_some() || motion.faded.is_some();
         self.motion.as_deref().is_some_and(fades) && self.stays_in_place()
@@ -102,6 +106,9 @@ impl Element {
             (self.scroll.as_ref()).is_none_or(|scroll| scroll.rows.is_none()),
             "a list has its rows and no other children: put both in a column"
         );
+        if child.edges.may_join() {
+            self.fit_row(&mut child);
+        }
         let content = child.content();
         child.floats |= self.may_raise_children && self.raises(&child, content.paints);
         if child.floats {
@@ -138,8 +145,12 @@ impl Element {
             moves: true,
         });
         self.has_restless_child = true;
-        if self.children.push_node(node).may_cover {
+        let pushed = self.children.push_node(node);
+        if pushed.may_cover {
             (self.has_floating_child, self.may_raise_children) = (true, true);
+        }
+        if pushed.may_join {
+            self.edges.follow_children();
         }
     }
 }

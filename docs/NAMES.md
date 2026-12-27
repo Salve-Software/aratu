@@ -161,6 +161,7 @@ own is for what there is not.
 | `card` | GroupBox, Form | Card, ElevatedCard | Card | | | |
 | `list_row` | LabeledContent, HStack in List, role: .destructive | ListItem | ListTile | List.Item | | With `.switch(is_on)`, `.value(..)`, `.stepper(..)`, `.badge(..)`, `.chevron()` and `.danger()`. |
 | `separator` | Divider | Divider, HorizontalDivider | Divider, VerticalDivider | ItemSeparatorComponent | hr | |
+| `edge_to_edge` | listRowInsets | | | | full-bleed, negative margin | It takes an element over the padding of the column around it, as a photo at the top of a card that clips: `card().clip()`. |
 | `badge` | badge | Badge, BadgedBox | Badge | tabBarBadge | badge | A count for what is new, which is not there at 0. `badge(3).on(icon_button(…))` puts it on a corner. |
 | `avatar` | | | CircleAvatar | Avatar | avatar | The letters of a name, until there is an `image`. |
 | | | Chip, AssistChip, FilterChip | Chip | | chip, tag, pill | It is a small `row` with a radius. |

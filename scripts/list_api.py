@@ -34,7 +34,7 @@ sources. `aratu docs` prints a part of it by the word that begins its heading.
 # methods of `Element` belong there.
 CORE = [
     ("elements", "What a screen is made of", "element.rs Element column row text rich span Span icon image canvas native show overlay content.rs"),
-    ("layout", "Sizes, room and places", "layout.rs Align Justify Side Length Insets"),
+    ("layout", "Sizes, room and places", "layout.rs edges.rs Align Justify Side Length Insets"),
     ("texts", "Fonts, lines and icons", "texts.rs TextAlign Weight FontFamily Icon"),
     ("colors", "Backgrounds, borders, shadows and images", "decoration.rs media.rs Rgba light_dark Gradient ColorStop Shadow Corners ImageSource ImageState preload_image Fit Material MaterialKind"),
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs pressed.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
