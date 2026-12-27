@@ -1,9 +1,12 @@
 //! `AVQueuePlayer`, on iOS and macOS. A loop is a queue that gets a copy of its item before each end.
 
+mod audio_thread;
 mod failure;
 mod film;
 pub(crate) mod framework;
 mod observer;
+#[cfg(target_os = "ios")]
+pub(crate) mod session;
 mod time;
 
 use std::ffi::c_void;
@@ -20,10 +23,21 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 use crate::engine::SystemEngine;
 use crate::event::{Error, Event, Tell};
 use crate::source::Place;
-pub(crate) use crate::unsupported::{controls, session, sounds};
+pub(crate) use crate::unsupported::{controls, sounds};
 use framework::{load_players, text};
 use observer::Observer;
 use time::MediaTime;
+
+#[cfg(target_os = "macos")]
+pub(crate) mod session {
+    use crate::session::{News, TellNews};
+
+    pub(crate) fn ask(tell: TellNews) {
+        tell(News::Granted);
+    }
+
+    pub(crate) fn leave() {}
+}
 
 const ADVANCE_AT_END: isize = 0;
 const PAUSE_AT_END: isize = 1;
