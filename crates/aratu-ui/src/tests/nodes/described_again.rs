@@ -449,3 +449,40 @@ fn what_is_said_of_it_is_told_again_once_that_changes() {
     assert!(is_told(button()), "it has no name");
     assert!(!is_told(button()));
 }
+
+#[test]
+fn what_has_children_of_its_own_is_hidden_as_it_was_described_last() {
+    let list = || column().each(|| vec![1], |it| *it, |_| text("an item"));
+    let note = || show(|| true, || text("a note"));
+    let (items, shown) = (Node::new(list()), Node::new(note()));
+    let (mut app, all) = screen();
+    all.append(items);
+    all.append(shown);
+    app.settle();
+    assert_eq!(app.read(), ["an item", "a note"]);
+    items.describe(list().hidden(true));
+    shown.describe(note().hidden(true));
+    app.settle();
+    assert!(app.read().is_empty(), "{:?}", app.read());
+    items.describe(list());
+    shown.describe(note());
+    app.settle();
+    assert_eq!(app.read(), ["an item", "a note"]);
+    items.set_layout(|it| it.hidden(true));
+    app.settle();
+    assert_eq!(app.read(), ["a note"]);
+}
+
+#[test]
+fn what_is_shown_at_times_stays_hidden_when_it_is_asked_where_it_is() {
+    let (mut app, all) = screen();
+    let note = Node::new(show(|| true, || text("a note")).hidden(true));
+    all.append(note);
+    note.frame();
+    app.settle();
+    assert!(app.read().is_empty());
+    note.describe(show(|| true, || text("a note")).hidden(true));
+    note.frame();
+    app.settle();
+    assert!(app.read().is_empty());
+}

@@ -207,7 +207,8 @@ impl Host {
             self.set_scroll(inside, scroll, bindings);
         }
         if let Some(region) = region {
-            self.panes[inside].region = Some(Box::new(ShowRegion::new(node, region.build)));
+            let shown = ShowRegion::new(node, region.build, region.is_hidden);
+            self.panes[inside].region = Some(Box::new(shown));
             bindings.push(Binding::Shown(inside, region.when));
         }
         if keyed.is_some() {

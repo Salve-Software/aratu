@@ -216,9 +216,19 @@ impl Host {
         lengthen(&mut self.drafts.states, len, DraftState::default());
     }
 
-    pub(super) fn hide(&mut self, node: usize, hidden: bool) {
-        let style = self.nodes.tree.style(node);
-        self.set_layout_style(node, Style { hidden, ..style });
+    pub(super) fn hide(&mut self, node: usize, is_hidden: bool) {
+        let is_empty = if self.drafts.is_waiting(node) {
+            self.drafts.hide_if_shown_at_times(node, is_hidden)
+        } else {
+            let pane = self.panes.of_node.get(node);
+            let region = pane.and_then(|pane| self.panes[pane].region.as_mut());
+            region.is_some_and(|region| region.hide(is_hidden))
+        };
+        let style = Style {
+            hidden: is_hidden || is_empty,
+            ..self.nodes.tree.style(node)
+        };
+        self.set_layout_style(node, style);
     }
 
     pub(super) fn touch(&mut self, node: usize) {

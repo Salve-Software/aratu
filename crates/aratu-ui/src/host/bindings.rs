@@ -1,6 +1,6 @@
 //! The effects that update nodes when the signals of their properties change.
 
-use aratu_layout::{Axis, Style};
+use aratu_layout::Axis;
 use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
@@ -272,8 +272,7 @@ fn bind_one(binding: Binding) -> Effect {
         }),
         Binding::Hidden(node, read_hidden) => effect(move || {
             let hidden = read_hidden();
-            let style = read(|host| host.nodes.tree.style(node));
-            with(|host| host.set_layout_style(node, Style { hidden, ..style }));
+            with(|host| host.hide(node, hidden));
         }),
         Binding::Color(node, of, read) => paint(move || {
             let color = read();

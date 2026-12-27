@@ -402,6 +402,12 @@ impl Drafts {
         self.rare(node).is_some_and(is_region)
     }
 
+    pub(super) fn hide_if_shown_at_times(&mut self, node: usize, is_hidden: bool) -> bool {
+        let rare = self.rare.get_mut(node);
+        let show = rare.and_then(|rare| rare.show.as_mut());
+        show.map(|show| show.is_hidden = is_hidden).is_some()
+    }
+
     pub(super) fn clips(&self, node: usize) -> bool {
         self.rare(node).is_some_and(|rare| rare.scroll.is_some())
     }
@@ -560,7 +566,10 @@ impl Host {
             for update in rare.updates.into_iter().chain(rare.padding) {
                 drafts.bind(node, Some(Binding::Layout(node, update)));
             }
-            let hidden = rare.hidden.filter(|_| !element.layout.hidden);
+            let is_shown_at_times = element.show.is_some();
+            let hidden = rare
+                .hidden
+                .filter(|_| is_shown_at_times || !element.layout.hidden);
             drafts.bind(node, hidden.map(|read| Binding::Hidden(node, read)));
         }
         let text = element.text.take();

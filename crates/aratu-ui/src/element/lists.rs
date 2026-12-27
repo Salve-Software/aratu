@@ -120,6 +120,7 @@ pub(crate) struct EachSpec {
 pub(crate) struct ShowSpec {
     pub(crate) when: Box<dyn Fn() -> bool>,
     pub(crate) build: Rc<dyn Fn() -> Element>,
+    pub(crate) is_hidden: bool,
 }
 
 pub(crate) type Keys = Rc<dyn Fn(usize) -> u64>;
@@ -162,6 +163,7 @@ pub fn show<Kind>(
     element.show = Some(Box::new(ShowSpec {
         when: when.into_reader(),
         build: Rc::new(child),
+        is_hidden: false,
     }));
     element
 }

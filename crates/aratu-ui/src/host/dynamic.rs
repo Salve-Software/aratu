@@ -53,6 +53,7 @@ pub(super) struct ShowRegion {
     build: Rc<dyn Fn() -> Element>,
     pub(super) wrapper: usize,
     is_shown: bool,
+    is_hidden: bool,
     settled: bool,
     mounted: Option<(usize, Scope)>,
 }
@@ -75,14 +76,21 @@ impl KeyedChildren {
 }
 
 impl ShowRegion {
-    pub(super) fn new(wrapper: usize, build: Rc<dyn Fn() -> Element>) -> Self {
+    pub(super) fn new(wrapper: usize, build: Rc<dyn Fn() -> Element>, is_hidden: bool) -> Self {
         Self {
             build,
             wrapper,
             is_shown: false,
+            is_hidden,
             settled: false,
             mounted: None,
         }
+    }
+
+    // Returns whether it is empty.
+    pub(super) fn hide(&mut self, is_hidden: bool) -> bool {
+        self.is_hidden = is_hidden;
+        self.mounted.is_none()
     }
 }
 
@@ -122,8 +130,9 @@ impl Host {
         self.panes.mounting = None;
         if let Some(region) = &mut self.panes[pane].region {
             region.mounted = Some((child, scope));
+            let is_hidden = region.is_hidden;
+            self.hide(wrapper, is_hidden);
         }
-        self.hide(wrapper, false);
         self.touch(child);
         Some(bindings)
     }
@@ -135,10 +144,10 @@ impl Host {
         let Some((child, scope)) = region.mounted.take() else {
             return;
         };
-        let wrapper = region.wrapper;
+        let (wrapper, is_hidden) = (region.wrapper, region.is_hidden);
         let container = self.nodes.tree.parent(wrapper).unwrap_or(wrapper);
         self.remove_or_exit(scene, (child, scope), container, work);
-        self.hide(wrapper, true);
+        self.hide(wrapper, is_hidden);
         self.touch(wrapper);
         self.wait_again(scene, pane);
     }

@@ -226,11 +226,12 @@ impl Element {
 
     pub(super) fn hide_when(&mut self, hidden: Prop<bool>) {
         let hidden = match hidden {
-            Prop::Fixed(hidden) => {
-                self.layout.hidden |= hidden;
+            Prop::Fixed(false) => return,
+            Prop::Fixed(true) if self.show.is_none() => {
+                self.layout.hidden = true;
                 return;
             }
-            Prop::Reactive(hidden) => hidden,
+            hidden => hidden.reader(),
         };
         let rare = self.rare_layout.get_or_insert_default();
         rare.hidden = Some(match rare.hidden.take() {

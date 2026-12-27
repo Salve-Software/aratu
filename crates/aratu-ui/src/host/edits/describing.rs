@@ -83,6 +83,9 @@ impl Host {
         }
         self.forget_what_it_follows(node);
         self.edits.lined.retain(|(lined, _)| *lined != target);
+        if element.show.is_some() {
+            self.hide(node, false);
+        }
         let words = words.map(|new| self.swap_words(node, new));
         let rules = element.take_rules();
         self.set_node_layout(target, element.layout, rules);

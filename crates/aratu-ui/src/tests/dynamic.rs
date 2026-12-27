@@ -5,7 +5,7 @@ use aratu_scene::{QuadStyle, Rect, Scene};
 
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::{flush, mounting};
-use crate::{Element, Signal, column, list, mount, row, scroll, show, signal};
+use crate::{Element, Headless, Signal, column, list, mount, row, scroll, show, signal, text};
 
 pub(super) fn framed(between: Element) -> Element {
     column()
@@ -330,4 +330,31 @@ fn what_is_shown_or_made_for_each_item_may_be_clipped() {
     flush::flush(&mut scene, 100.0, 100.0, 1.0);
     assert!(is_green(&scene, 39.0, 29.0), "the other one went up");
     assert!(!is_green(&scene, 39.0, 31.0));
+}
+
+#[test]
+fn what_is_shown_at_times_may_be_hidden_at_others() {
+    let (is_there, is_hidden) = (signal(false), signal(true));
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        let note = show(is_there, || text("a note")).hidden(is_hidden);
+        let never = show(is_there, || text("never")).hidden(true);
+        column().child(note).child(never).child(text("the end"))
+    });
+    let turns = [
+        (true, true),
+        (true, false),
+        (true, true),
+        (false, true),
+        (false, false),
+        (true, false),
+    ];
+    for (there, hidden) in turns {
+        is_there.set(there);
+        is_hidden.set(hidden);
+        app.settle();
+        let is_read = app.read().contains(&"a note".to_owned());
+        assert_eq!(is_read, there && !hidden, "there {there}, hidden {hidden}");
+        assert_eq!(app.read().last().map(String::as_str), Some("the end"));
+        assert_eq!(app.read().len(), 1 + usize::from(is_read));
+    }
 }
