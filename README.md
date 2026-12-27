@@ -293,3 +293,12 @@ small scenes and in the list.
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to build, check and send a change. Design decisions are
 in [`docs/adrs/`](docs/adrs), and code conventions in [`docs/contributing/`](docs/contributing).
+
+## License
+
+Aratu is licensed under either the [MIT license](LICENSE-MIT) or the
+[Apache License, version 2.0](LICENSE-APACHE), at your option.
+
+Unless you explicitly state otherwise, any contribution that you intentionally submit for inclusion
+in Aratu, as defined in the Apache License, is licensed under both, without any additional terms or
+conditions.
