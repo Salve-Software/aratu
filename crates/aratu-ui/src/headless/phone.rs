@@ -120,22 +120,30 @@ impl Headless {
         }
     }
 
+    fn height_in_sight(&self, [_, y, _, height]: [f32; 4]) -> f32 {
+        height.min(self.size.1 - self.keyboard_height() - y)
+    }
+
+    pub(super) fn is_touchable(&self, frame: [f32; 4]) -> bool {
+        self.height_in_sight(frame) >= frame[3] / 4.0
+    }
+
     #[track_caller]
     pub(super) fn place_to_touch(&self, label: &str, frame: [f32; 4]) -> [f32; 2] {
-        let [x, y, width, height] = frame;
-        let seen = height.min(self.size.1 - self.keyboard_height() - y);
+        let [x, y, width, _] = frame;
+        let is_touchable = self.is_touchable(frame);
         let is_covered = keyboard::is_wanted() && y < self.size.1;
         assert!(
-            seen >= height / 4.0 || !is_covered,
+            is_touchable || !is_covered,
             "{label:?} is under the keyboard. A person drags it away or touches beside the fields: \
              call `hide_keyboard()`, or keep the element over `safe_area`"
         );
         assert!(
-            seen >= height / 4.0,
+            is_touchable,
             "{label:?} is at {frame:?}, below the end of the screen: what is longer than a screen \
              goes in a `scroll`"
         );
-        [x + width / 2.0, y + seen / 2.0]
+        [x + width / 2.0, y + self.height_in_sight(frame) / 2.0]
     }
 
     pub(super) fn draw_phone(&self, pixels: Vec<u8>) -> Vec<u8> {

@@ -693,7 +693,7 @@ pass.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
 - `.restart(run: impl FnOnce() -> Result<(), Error>)`: Ends the app in the background, as the system does to free memory, and opens it again. `saved` signals and stacks have their values, and what `relaunch` keeps is there too.
-- `.scroll_to(label: &str)`: Scrolls with a finger until the element with this label is in sight, as a person does before a `tap`. It goes through a list to its end and back to find it.
+- `.scroll_to(label: &str)`: Scrolls with a finger until the element with this label is in sight, as `tap` does by itself. It goes through a list to its end and back to find a row that is not made yet.
 - `.set_keyboard(height: f32)`: Gives the phone a soft keyboard of this height, in points. It covers the bottom of the app while a field is written in. An app that was opened by `launch` has one.
 - `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
@@ -716,7 +716,7 @@ pass.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
 - `.set_safe_area(bars: Insets)`: Changes how much of each side the bars of the system cover, which is nothing at first.
 - `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
-- `.tap(label: &str)`: Taps the element with this label.
+- `.tap(label: &str)`: Taps the element with this label. A finger scrolls to one that is out of sight before.
 - `.tap_at(x: f32, y: f32)`
 - `.hold(label: &str)`: Long presses the element with this label.
 - `.drag(from: [f32; 2], to: [f32; 2], seconds: f32)`: Drags a finger from one point to another in `seconds`, and lifts it.

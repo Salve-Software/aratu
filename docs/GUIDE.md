@@ -259,8 +259,9 @@ fn what_is_bought_can_be_hidden() {
 
 `Headless::launch(run)` opens it by the function that opens a window otherwise, on a phone of 390 by
 844 points with nothing on its disk. A keyboard covers the bottom while a field is written in, and
-`tap` refuses what is under it, as nobody could touch that. What is further down takes
-`app.scroll_to("Save")` first. `app.relaunch(run)` closes the app and opens it again, where what was
+`tap` refuses what is under it, as nobody could touch that. A finger scrolls to what is further
+down before it taps it, and `app.scroll_to("Row 300")` looks for a row of a long list, which is made
+as it comes in sight. `app.relaunch(run)` closes the app and opens it again, where what was
 kept has to be found, and `app.restart(run)` does it as the system ends an app that nobody looks at.
 `app.save_picture(file)` writes what is on the screen. Elements are found by what a screen reader
 would say, so an app that is tested this way is also one that can be used with VoiceOver and

@@ -1,8 +1,8 @@
 # ADR-0121: A test does what a person can
 
 **Status:** Accepted
-**Date:** 2026-12-26
-**Version:** 1.0
+**Date:** 2026-12-26, amended 2026-12-27
+**Version:** 1.1
 
 ---
 
@@ -17,9 +17,10 @@ calls nothing as it ends a process. A slow server, a photo, or what was shared c
 
 ## Decision
 
-**`tap` touches what a finger could, and says why it cannot.** An element may be under the keyboard,
-out of sight, or under another one, whose line is told. It does not scroll by itself: `scroll_to`
-does, and the message of `tap` names it.
+**`tap` touches what a finger could, and says why it cannot.** To what is further down the page, or
+under the keyboard, a finger scrolls first. An element may still be in a box that cuts it off, or
+under another one, whose line is told. A row that is not made yet is not looked for: the message of
+`tap` names `scroll_to`.
 
 **`scroll_to` has a finger.** It presses, drags and lifts, in as many drags as it takes, and goes
 down where the drag is the page's: beside a map, and not on it. So it fails where a person would, on
@@ -48,10 +49,12 @@ the future, so a test answers by the same `reply()` as the system.
 
 ## Alternatives Considered
 
-- **`tap` scrolls by itself**, as in Playwright and XCUITest. The test is a line shorter. But `find`
-  and `read` tell what is in sight, so a test could tap what it cannot find, and what it found
-  before would be gone. And a row is made as it comes near: a label with a mistake would go through
-  each list of the screen before the test fails. Espresso and Compose have a call for it, too.
+- **`tap` does not scroll**, as in version 1.0, in Espresso and in Compose. `find` and `read` tell
+  what is in sight, so a test can now tap what it cannot find, and what it found before may have
+  moved. But in three of eight trial apps tests failed for it, and got a `scroll_to` before each tap
+  that needed one. A person who looks for a button does that without a thought, too.
+- **`tap` looks for rows that are not made yet**, as `scroll_to` does. A label with a mistake would go
+  through each list of the screen before the test fails.
 - **Scrolling as a screen reader does**, by an action, or to a position. It is quicker, and it works
   on a page that no finger can move.
 - **Cleanups run as an app is closed**, as they did. It is tidy, and iOS never does it. Android does

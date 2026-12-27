@@ -11,7 +11,8 @@ const TOUCH: Pointer = Pointer::Touch(0);
 
 impl Headless {
     #[track_caller]
-    fn touchable(&self, label: &str) -> (u64, [f32; 2]) {
+    fn touchable(&mut self, label: &str) -> (u64, [f32; 2]) {
+        self.bring_in_sight(label);
         let Access { id, frame, .. } = self.found(label);
         let place = self.place_to_touch(label, frame);
         if let Some(line) = line_of_cover(&self.scene, id, place) {
@@ -24,7 +25,7 @@ impl Headless {
         (id, place)
     }
 
-    /// Taps the element with this label.
+    /// Taps the element with this label. A finger scrolls to one that is out of sight before.
     #[track_caller]
     pub fn tap(&mut self, label: &str) {
         let (id, [x, y]) = self.touchable(label);

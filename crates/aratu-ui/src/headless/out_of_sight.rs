@@ -80,6 +80,13 @@ fn fit(text: &str, label: &str) -> Option<Fit> {
     are_words.then_some(Fit::Words).or_else(is_part)
 }
 
+fn find_anywhere(label: &str) -> Option<Access> {
+    let is_it = |text: &str| fit(text, label) >= Some(Fit::Words);
+    access::elements_anywhere().into_iter().find(|element| {
+        element.role != Role::Scroll && (is_it(&element.label) || is_it(&element.hint))
+    })
+}
+
 fn distance_in_words([across, down]: [f32; 2]) -> String {
     let (points, to) = match (down.abs() >= across.abs(), down > 0.0, across > 0.0) {
         (true, true, _) => (down, "further down"),
@@ -91,8 +98,8 @@ fn distance_in_words([across, down]: [f32; 2]) -> String {
 }
 
 impl Headless {
-    /// Scrolls with a finger until the element with this label is in sight, as a person does before a
-    /// `tap`. It goes through a list to its end and back to find it.
+    /// Scrolls with a finger until the element with this label is in sight, as `tap` does by itself.
+    /// It goes through a list to its end and back to find a row that is not made yet.
     #[track_caller]
     pub fn scroll_to(&mut self, label: &str) {
         let mut target = self.search(label);
@@ -119,6 +126,21 @@ impl Headless {
             target = found;
         }
         panic!("{label:?} is still out of sight after {MOST_DRAGS} drags");
+    }
+
+    #[track_caller]
+    pub(super) fn bring_in_sight(&mut self, label: &str) {
+        let found = self.find(label);
+        if found
+            .as_ref()
+            .is_some_and(|found| self.is_touchable(found.frame))
+        {
+            return;
+        }
+        let hidden = found.or_else(|| find_anywhere(label));
+        if hidden.is_some_and(|element| way_to_show(element.id).is_some()) {
+            self.scroll_to(label);
+        }
     }
 
     // The one that fits best, and the first of those in sight if several do.
@@ -212,12 +234,7 @@ impl Headless {
     }
 
     pub(super) fn why_not_found(&self, label: &str) -> String {
-        let anywhere = access::elements_anywhere();
-        let out_of_sight = anywhere.iter().find(|element| {
-            let is_it = |text: &str| fit(text, label) >= Some(Fit::Words);
-            element.role != Role::Scroll && (is_it(&element.label) || is_it(&element.hint))
-        });
-        if let Some(element) = out_of_sight {
+        if let Some(element) = find_anywhere(label) {
             let there = way_to_show(element.id).map(|way| distance_in_words(way.by));
             return match there {
                 Some(there) => format!(
@@ -298,12 +315,21 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_goes_to_what_is_out_of_sight() {
+        let taps = signal(Vec::new());
+        let mut app = open(move || page(taps));
+        app.tap("Save");
+        app.tap("First");
+        assert_eq!(taps.get(), ["Save", "First"]);
+    }
+
+    #[test]
     #[should_panic(
         expected = "\"Save\" is out of sight, 700 points further down. A person scrolls there \
                     first, as `app.scroll_to(\"Save\")` does"
     )]
-    fn a_tap_out_of_sight_tells_the_way() {
-        open(|| page(signal(Vec::new()))).tap("Save");
+    fn what_a_screen_reader_does_out_of_sight_tells_the_way() {
+        open(|| page(signal(Vec::new()))).act("Save", "Archive");
     }
 
     #[test]
