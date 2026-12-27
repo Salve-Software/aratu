@@ -6,6 +6,7 @@ use aratu_layout::Axis;
 use aratu_scene::Rect;
 
 use super::access::AccessContext;
+use super::panes::Pane;
 use super::{Host, read};
 
 /// An element on the screen, as the inspector shows it.
@@ -59,7 +60,7 @@ impl Host {
         }
         let depth = path.len();
         path.push(self.inspected(node, context));
-        let visible = context.visible_part(self.nodes.frames[node]);
+        let visible = context.visible_part(self.frame_from_start(node));
         let inside = self.panes.of_node.get(node);
         let inside = inside.map_or(context, |pane| self.context_in(pane, context));
         let children: Vec<usize> = self.nodes.tree.children(node).collect();
@@ -83,11 +84,28 @@ impl Host {
         Inspected {
             kind: self.kind_of(node),
             text: label.map_or_else(String::new, |label| label.paragraph.text().to_owned()),
-            frame: context.bounds(self.nodes.frames[node]),
+            frame: context.bounds(self.frame_from_start(node)),
             padding: self.nodes.tree.padding(node),
             gap: self.nodes.tree.gaps(node)[style.direction as usize],
             font_size: label.map(|label| label.paragraph.style().size),
             source: self.nodes.sources[node].place,
+        }
+    }
+
+    // The rows of a long list are placed from one near sight, and what holds all of them is not.
+    fn frame_from_start(&self, node: usize) -> Rect {
+        let frame = self.nodes.frames[node];
+        let list = self.nodes.tree.parent(node);
+        let pane = list.and_then(|list| self.panes.of_node.get(list));
+        let pane = pane.map(|pane| &self.panes[pane]);
+        let is_spacer = |pane: &&Pane| (pane.rows.as_ref()).is_some_and(|rows| rows.spacer == node);
+        let Some(pane) = pane.filter(is_spacer) else {
+            return frame;
+        };
+        let base = pane.way.base as f32;
+        match pane.way.axis {
+            Axis::Horizontal => frame.at(frame.x - base, frame.y),
+            Axis::Vertical => frame.at(frame.x, frame.y - base),
         }
     }
 
@@ -105,7 +123,7 @@ impl Host {
             "material"
         } else if pane.is_some_and(|pane| pane.rows.is_some()) {
             "list"
-        } else if pane.is_some_and(|pane| pane.node.is_some()) {
+        } else if pane.is_some_and(|pane| pane.node.is_some() && !pane.only_clips) {
             "scroll"
         } else if self.nodes.tree.style(node).direction == Axis::Horizontal {
             "row"

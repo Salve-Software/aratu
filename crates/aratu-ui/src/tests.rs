@@ -28,6 +28,8 @@ mod icon;
 mod image;
 mod ink;
 mod inner_drags;
+#[cfg(feature = "inspector")]
+mod inspector;
 mod items;
 mod key;
 mod keyboard;
