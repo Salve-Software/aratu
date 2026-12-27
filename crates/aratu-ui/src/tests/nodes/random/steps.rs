@@ -363,7 +363,7 @@ impl Random {
             scale,
             letters,
             is_dark: !asks(1),
-            is_mirrored: self.below(3) == 0,
+            is_mirrored: self.tries_all && self.below(3) == 0,
             preferences: Preferences {
                 reduced_motion: asks(2),
                 added_weight: if asks(4) { Preferences::BOLD_TEXT } else { 0 },
