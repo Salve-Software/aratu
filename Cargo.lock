@@ -323,6 +323,10 @@ version = "0.0.1"
 dependencies = [
  "aratu-system",
  "aratu-ui",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
  "thiserror 2.0.21",
 ]
 
