@@ -167,6 +167,7 @@ fn rows_that_snap_to_the_last_one_are_in_the_pixels_of_a_label() {
             height,
             baseline: height - size * DESCENT_ON_IOS,
             snaps_to_last: true,
+            ..RowBox::default()
         };
         let own = [0, 1, 2, 3, 4].map(|row| row_box.baseline_in_pixels(row, 5, 3.0));
         assert_eq!(own, baselines, "at {size}");
@@ -179,6 +180,7 @@ fn rows_stay_in_their_pixels_as_others_come_after_them() {
         height: 11.0 * HEIGHT_ON_IOS,
         baseline: 10.474,
         snaps_to_last: false,
+        ..RowBox::default()
     };
     let snapped = RowBox {
         snaps_to_last: true,

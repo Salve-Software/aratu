@@ -175,8 +175,9 @@ impl Label {
             self.paragraph.min_width()
         };
         let down = rows as f32 * self.paragraph.line_height();
-        let [x, y] = self.origin;
-        Rect::new(x, y, frame.w.max(across), frame.h.max(down))
+        let ([x, y], [above, below]) = (self.origin, self.paragraph.overhang());
+        let height = frame.h.max(down) + above + below;
+        Rect::new(x, y - above, frame.w.max(across), height)
     }
 
     fn visible_rows(&self, bounds: Rect, area: Option<Rect>) -> Range<usize> {
@@ -189,9 +190,10 @@ impl Label {
             return 0..rows;
         }
         let height = self.paragraph.line_height();
+        let [above, below] = self.paragraph.overhang();
         let row = |y: f32| ((y - self.origin[1]) / height).max(0.0);
-        let first = row(area.y).floor() as usize;
-        let last = row(area.y + area.h).ceil() as usize;
+        let first = row(area.y - below).floor() as usize;
+        let last = row(area.y + area.h + above).ceil() as usize;
         first.min(rows)..last.min(rows)
     }
 }

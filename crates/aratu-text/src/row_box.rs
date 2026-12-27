@@ -7,6 +7,7 @@ use crate::typesetter::Typesetter;
 
 // A height in whole pixels, turned into points and back, may be a little over what it was.
 const LESS_ROUNDING_ERROR: f32 = 1.0 - 1.0 / 1_048_576.0;
+const LEAST_OVERHANG: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Reach {
@@ -33,6 +34,7 @@ pub(crate) struct RowBox {
     pub height: f32,
     pub baseline: f32,
     pub snaps_to_last: bool,
+    pub overhang: [u8; 2],
 }
 
 impl RowBox {
@@ -53,10 +55,13 @@ impl RowBox {
 
     fn around([ascent, descent]: [f32; 2], height: f32, style: &TextStyle) -> Self {
         let extra = height - ascent - descent;
+        let baseline = extra * style.line_align.part_before() + ascent;
+        let past = |by: f32| (by - LEAST_OVERHANG).max(0.0).ceil() as u8;
         Self {
             height,
-            baseline: extra * style.line_align.part_before() + ascent,
+            baseline,
             snaps_to_last: style.snaps_to_last_line,
+            overhang: [past(ascent - baseline), past(baseline + descent - height)],
         }
     }
 

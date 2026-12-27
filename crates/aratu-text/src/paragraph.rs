@@ -145,6 +145,12 @@ impl Paragraph {
         self.row_box.height
     }
 
+    /// Returns how far letters go over the first row and under the last one, in points: nowhere, but
+    /// where a `line_height` is less than the font is tall.
+    pub fn overhang(&self) -> [f32; 2] {
+        self.row_box.overhang.map(f32::from)
+    }
+
     /// Returns the distance from the top to the first baseline, in points.
     pub fn baseline(&self) -> f32 {
         self.row_box.baseline

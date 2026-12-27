@@ -4,8 +4,8 @@ use aratu_scene::Scene;
 
 use crate::host::flush;
 use crate::{
-    Align, Element, Headless, TextAlign, column, horizontal_scroll, mount, row, signal, text,
-    text_area,
+    Align, Element, Headless, TextAlign, column, horizontal_scroll, mount, row, scroll, signal,
+    text, text_area,
 };
 
 fn heights(app: &Headless) -> Vec<f32> {
@@ -15,6 +15,12 @@ fn heights(app: &Headless) -> Vec<f32> {
 
 fn in_a_column(children: Vec<Element>) -> impl FnOnce() -> Element {
     || column().fill().children(children)
+}
+
+fn letters(app: &Headless) -> usize {
+    let layers = app.scene().layers().iter();
+    let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
+    letters.filter(|rect| rect.w > 0.0).count()
 }
 
 fn is_whole(pixels: f32) -> bool {
@@ -211,11 +217,6 @@ fn letters_wider_than_their_element_show_where_that_is_out_of_sight() {
     let page = horizontal_scroll().size(100.0, 300.0).position(at);
     let page = page.child(narrow).child(row().width(900.0).shrink(0.0));
     let mut app = Headless::new(300.0, 300.0, 1.0, in_a_column(vec![page]));
-    let letters = |app: &Headless| {
-        let layers = app.scene().layers().iter();
-        let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
-        letters.filter(|rect| rect.w > 0.0).count()
-    };
     assert_eq!(letters(&app), 5);
     at.set(20.0);
     app.settle();
@@ -223,6 +224,22 @@ fn letters_wider_than_their_element_show_where_that_is_out_of_sight() {
     at.set(200.0);
     app.settle();
     assert_eq!(letters(&app), 0);
+}
+
+#[test]
+fn letters_taller_than_their_line_show_where_that_is_out_of_sight() {
+    let drawn = |rows: usize, above: f32, at: f64| {
+        let low = text(vec!["M"; rows].join("\n")).font_size(120.0);
+        let page = scroll().size(300.0, 60.0).position(signal(at));
+        let page = page.child(row().height(above).shrink(0.0));
+        let page = page.child(low.line_height(10.0).shrink(0.0));
+        let page = page.child(row().height(900.0).shrink(0.0));
+        letters(&Headless::new(300.0, 300.0, 1.0, in_a_column(vec![page])))
+    };
+    assert_eq!(drawn(1, 80.0, 0.0), 1, "its line is under the view");
+    assert_eq!(drawn(1, 80.0, 105.0), 1, "its line is over the view");
+    assert_eq!(drawn(1, 400.0, 0.0), 0);
+    assert!((2..9).contains(&drawn(9, 80.0, 0.0)), "those that reach it");
 }
 
 #[test]
