@@ -7,8 +7,8 @@ use crate::native::NativeViewChange;
 use crate::stats::{FrameSample, Report};
 use crate::trace::{self, in_span};
 use crate::{
-    Access, AccessAction, App, Appearance, Config, Cx, Input, Pointer, Requests, TextInput, Tick,
-    TracePoint, View, Waker,
+    Access, AccessAction, App, Appearance, Config, Cx, Input, Pointer, Preferences, Requests,
+    TextInput, Tick, TracePoint, View, Waker,
 };
 
 const ACCESS_INTERVAL: Duration = Duration::from_millis(100);
@@ -110,6 +110,10 @@ impl<A: App> Session<A> {
     )]
     pub(crate) fn open_link(&mut self, link: &str) {
         self.app.open_link(link);
+    }
+
+    pub(crate) fn set_preferences(&mut self, now: Preferences) {
+        self.app.set_preferences(now);
     }
 
     pub(crate) fn end(&mut self) {

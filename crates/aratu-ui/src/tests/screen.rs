@@ -7,13 +7,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use aratu_shell::driver::Driver;
-use aratu_shell::{App, Appearance, Input, Insets, Pointer, TracePoint, View, Waker};
+use aratu_shell::{App, Appearance, Input, Insets, Pointer, Preferences, TracePoint, View, Waker};
 
 use crate::host::{access, testing};
 use crate::screen::ScreenApp;
 use crate::{
     Curve, Element, Node, Rgba, Transition, after, animate, column, element_ref, is_opening, list,
-    on_back, on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
+    on_back, on_cleanup, on_link, prefers_reduced_motion, row, saved, scroll, show, signal, spawn,
+    text, unowned,
 };
 
 const VIEW: View = View {
@@ -352,4 +353,34 @@ fn what_is_drawn_ahead_of_a_finger_goes_on_until_it_rests() {
     assert_eq!(frame_seen(&mut phone, Some(32), 44), (true, 10.0));
     assert_eq!(frame_seen(&mut phone, None, 52), (true, 17.0));
     assert_eq!(frame_seen(&mut phone, None, 60), (false, 0.0));
+}
+
+#[test]
+fn an_app_hears_what_its_user_set_before_it_opens_and_while_it_runs() {
+    let calm = Preferences {
+        reduced_motion: true,
+        ..Preferences::NONE
+    };
+    let words = || {
+        if prefers_reduced_motion() {
+            "calm"
+        } else {
+            "usual"
+        }
+    };
+    let heard = signal(Vec::new());
+    let root = move || {
+        heard.update(|heard| heard.push(words()));
+        text(words)
+    };
+    let mut app = ScreenApp::new(Box::new(root), None, |_| false);
+    app.set_preferences(calm);
+    let mut driver = Driver::new(app, VIEW, Waker::new(|| ()));
+    assert_eq!((heard.get(), read()), (vec!["calm"], vec!["calm".into()]));
+
+    driver.set_preferences(Preferences::NONE);
+    assert_eq!((heard.get(), read()), (vec!["calm"], vec!["usual".into()]));
+    assert!(!driver.frame(), "one is enough");
+    driver.set_preferences(Preferences::NONE);
+    assert!(!driver.input(Input::Woken), "nothing changed");
 }

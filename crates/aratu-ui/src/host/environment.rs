@@ -5,7 +5,7 @@ use std::thread::LocalKey;
 
 use aratu_reactive::{Signal, context, provide, reading, signal, unowned, untrack};
 use aratu_scene::{Rgba, Scene};
-use aratu_shell::{AppState, Appearance, Config, Insets};
+use aratu_shell::{AppState, Appearance, Config, Insets, Preferences};
 use aratu_text::FontFamily;
 
 use super::mirror::turned_insets;
@@ -19,12 +19,20 @@ thread_local! {
     static BOTTOM_BAR: Signal<f32> = unowned(|| signal(0.0));
     static WINDOW_SIZE: Signal<[f32; 2]> = unowned(|| signal([0.0; 2]));
     static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
-    static APPEARANCE: Signal<Appearance> = unowned(|| signal(Appearance::Light));
+    static SCHEME: Signal<Scheme> = unowned(|| signal(Scheme::default()));
+    static PREFERENCES: Signal<Preferences> = unowned(|| signal(Preferences::NONE));
     static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static DISPLAY_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static FONT_OF_WORK: Cell<Option<Option<&'static FontFamily>>> = const { Cell::new(None) };
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
     static TEXT_COLORS: Cell<[Option<Rgba>; 2]> = const { Cell::new([None; 2]) };
+}
+
+/// What the colors of an app go by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Scheme {
+    pub appearance: Appearance,
+    pub has_more_contrast: bool,
 }
 
 /// Returns the width and the height of the window, in points. Reactive.
@@ -88,7 +96,13 @@ pub fn app_state() -> AppState {
 /// Returns whether the system is in light or dark mode. Reactive.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn appearance() -> Appearance {
-    reading(|| APPEARANCE.with(|appearance| appearance.get()))
+    reading(scheme).appearance
+}
+
+/// Returns `appearance` and `prefers_more_contrast`, for no more than one of them. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn scheme() -> Scheme {
+    reading(|| SCHEME.with(|scheme| scheme.get()))
 }
 
 /// Returns a color for light mode and another for dark mode. Pass it where a color is reactive.
@@ -103,6 +117,37 @@ pub fn light_dark(light: Rgba, dark: Rgba) -> impl Fn() -> Rgba + Copy {
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn text_scale() -> f32 {
     reading(|| TEXT_SCALE.with(|scale| scale.get()))
+}
+
+fn preferences() -> Preferences {
+    PREFERENCES.with(|preferences| preferences.get())
+}
+
+/// Returns whether the user asked for less motion. What Aratu moves follows it already: it is for
+/// what a `canvas` draws over and over. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn prefers_reduced_motion() -> bool {
+    reading(preferences).reduced_motion
+}
+
+/// Returns whether the user asked for bold letters. Texts already are heavier. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn prefers_bold_text() -> bool {
+    reading(preferences).added_weight > 0
+}
+
+/// Returns whether the user asked for more contrast, for the colors that are not from the theme of
+/// the components. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn prefers_more_contrast() -> bool {
+    reading(scheme).has_more_contrast
+}
+
+/// Returns whether the user asked for nothing to shine through. A `material` is a color already.
+/// Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn prefers_reduced_transparency() -> bool {
+    reading(preferences).reduced_transparency
 }
 
 /// Returns how many pixels a point has in the display that the window is in. Reactive.
@@ -143,6 +188,10 @@ fn readable_on(Rgba([red, green, blue, _]): Rgba) -> Rgba {
 pub(crate) fn window_color() -> Rgba {
     let [light, dark] = WINDOW_COLORS.get();
     light_dark(light, dark)()
+}
+
+fn current_scheme() -> Scheme {
+    SCHEME.with(|scheme| scheme.get_untracked())
 }
 
 pub(super) fn current_text_scale() -> f32 {
@@ -203,9 +252,27 @@ pub(crate) fn set_display_scale(now: f32) {
 }
 
 pub(crate) fn set_appearance(now: Appearance) {
-    if set_if_other(&APPEARANCE, now) {
+    let scheme = current_scheme();
+    if scheme.appearance != now {
+        let now = Scheme {
+            appearance: now,
+            ..scheme
+        };
+        SCHEME.with(|scheme| scheme.set(now));
         renew_text_color();
     }
+}
+
+pub(crate) fn set_preferences(now: Preferences) {
+    if untrack(preferences) == now {
+        return;
+    }
+    let scheme = Scheme {
+        has_more_contrast: now.more_contrast,
+        ..current_scheme()
+    };
+    set_if_other(&SCHEME, scheme);
+    set_if_other(&PREFERENCES, now);
 }
 
 // iOS drops what its compositor plays while an app is out of sight, so it is sent again. Images that

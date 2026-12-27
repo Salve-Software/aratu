@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 use aratu_shell::{
-    Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Tick, TracePoint, View,
+    Access, AccessAction, App, Cx, Haptic, Input, Key, Pointer, Preferences, Tick, TracePoint, View,
 };
 use aratu_text::FontFamily;
 
@@ -259,6 +259,10 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
     fn open_link(&mut self, link: &str) {
         link::open(link);
+    }
+
+    fn set_preferences(&mut self, now: Preferences) {
+        environment::set_preferences(now);
     }
 
     fn end(&mut self, scene: &mut Scene) {

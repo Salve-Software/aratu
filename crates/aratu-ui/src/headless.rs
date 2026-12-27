@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 
 use aratu_raster::Raster;
 use aratu_scene::Scene;
-use aratu_shell::{Appearance, BackPreview, Config, Insets, chosen_appearance, set_appearance};
+use aratu_shell::{
+    Appearance, BackPreview, Config, Insets, Preferences, chosen_appearance, set_appearance,
+};
 
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
@@ -43,6 +45,7 @@ pub struct Headless {
     frame: f64,
     epoch: Instant,
     appearance: Appearance,
+    preferences: Preferences,
     config: Option<Config>,
     raster: Raster,
     finger: [f32; 2],
@@ -79,6 +82,8 @@ impl Headless {
         environment::set_window_size([size.0, size.1]);
         environment::set_appearance(Appearance::Light);
         environment::set_text_scale(1.0);
+        let preferences = settings::preferences_at_first();
+        environment::set_preferences(preferences);
         environment::set_display_scale(size.2);
         environment::set_colors(&Config::default());
         environment::set_safe_area(Insets::default());
@@ -90,6 +95,7 @@ impl Headless {
             frame: FRAME_SECONDS,
             epoch,
             appearance: Appearance::Light,
+            preferences,
             config: None,
             raster: Raster::default(),
             finger: [0.0; 2],

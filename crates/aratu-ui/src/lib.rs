@@ -71,7 +71,7 @@ pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKin
 pub use aratu_shell::{
     Access, AccessScroll, AccessState, AppState, Appearance, BackEdge, BackPreview, Backend,
     Capitalize, Config, Error, FrameSample, Haptic, Insets, Key, Keyboard, Modifiers, NativeView,
-    Report, ReturnKey, Role, Tick, android_main, haptic, set_appearance,
+    Preferences, Report, ReturnKey, Role, Tick, android_main, haptic, set_appearance,
 };
 pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 
@@ -112,9 +112,10 @@ pub use headless::device::{
 pub use held::{Held, hold_while};
 pub use host::access::announce;
 #[doc(hidden)]
-pub use host::environment::runs_from_right;
+pub use host::environment::{Scheme, runs_from_right, scheme};
 pub use host::environment::{
-    app_state, appearance, display_scale, is_right_to_left, light_dark, provide_safe_area,
+    app_state, appearance, display_scale, is_right_to_left, light_dark, prefers_bold_text,
+    prefers_more_contrast, prefers_reduced_motion, prefers_reduced_transparency, provide_safe_area,
     safe_area, system_bars, text_scale, window_safe_area, window_size,
 };
 pub use host::gestures::inner_drags::InnerDrag;

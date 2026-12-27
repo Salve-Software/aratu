@@ -1,13 +1,23 @@
 //! What the user and the phone set around an app, which the app hears of.
 
+use std::cell::Cell;
+
 use aratu_scene::Rgba;
-use aratu_shell::{AppState, Appearance, Insets, Locale};
+use aratu_shell::{AppState, Appearance, Insets, Locale, Preferences};
 
 use super::Headless;
 use crate::host::{environment, look_ahead};
 use crate::language::{self, user};
 use crate::net::network;
 use crate::{Date, Time, locale, place, today};
+
+thread_local! {
+    static AT_FIRST: Cell<Preferences> = const { Cell::new(Preferences::NONE) };
+}
+
+pub(super) fn preferences_at_first() -> Preferences {
+    AT_FIRST.get()
+}
 
 impl Headless {
     /// Sets the language and the region of the user, as `Headless::set_locale("pt-BR")`, for the apps
@@ -20,6 +30,12 @@ impl Headless {
     /// that has no words in Arabic yet as it will be.
     pub fn set_right_to_left(is_mirrored: bool) {
         language::set_direction_in_test(is_mirrored);
+    }
+
+    /// Sets what the user asked of all apps, as `Preferences { reduced_motion: true,
+    /// ..Preferences::NONE }`, for the apps that this thread opens from then on.
+    pub fn set_preferences(preferences: Preferences) {
+        AT_FIRST.set(preferences);
     }
 
     /// Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what
@@ -84,6 +100,44 @@ impl Headless {
         let most = self.config.as_ref();
         environment::set_text_scale(most.map_or(scale, |config| config.text_scale_in(scale)));
         self.flush();
+    }
+
+    fn ask(&mut self, preferences: Preferences) {
+        self.preferences = preferences;
+        environment::set_preferences(preferences);
+        self.flush();
+    }
+
+    /// Changes whether the user asked for less motion, as in the settings of the phone.
+    pub fn set_reduced_motion(&mut self, is_reduced: bool) {
+        self.ask(Preferences {
+            reduced_motion: is_reduced,
+            ..self.preferences
+        });
+    }
+
+    /// Changes whether the user asked for bold letters. A label may be cut only with them.
+    pub fn set_bold_text(&mut self, is_bold: bool) {
+        self.ask(Preferences {
+            added_weight: if is_bold { Preferences::BOLD_TEXT } else { 0 },
+            ..self.preferences
+        });
+    }
+
+    /// Changes whether the user asked for more contrast.
+    pub fn set_more_contrast(&mut self, is_more: bool) {
+        self.ask(Preferences {
+            more_contrast: is_more,
+            ..self.preferences
+        });
+    }
+
+    /// Changes whether the user asked for nothing to shine through.
+    pub fn set_reduced_transparency(&mut self, is_reduced: bool) {
+        self.ask(Preferences {
+            reduced_transparency: is_reduced,
+            ..self.preferences
+        });
     }
 
     /// Changes how much of each side the bars of the system cover, which is nothing at first.

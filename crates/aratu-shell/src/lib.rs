@@ -41,6 +41,7 @@ mod keyboard_drag;
 mod locale;
 mod native;
 mod network;
+mod preferences;
 mod session;
 mod stats;
 #[cfg(any(target_os = "android", test))]
@@ -75,6 +76,7 @@ pub use input::{
 pub use locale::{LocalTime, Locale, languages_of_user, local_time, locale, utc_offset_at};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use network::watch_network;
+pub use preferences::Preferences;
 pub use stats::{FrameSample, Report};
 
 /// Defines the entry point of an Android app from its `run` function. It is empty on other systems.
@@ -589,6 +591,11 @@ pub trait App {
     /// Called with each link the app is opened with, before `start` for the first one.
     fn open_link(&mut self, link: &str) {
         let _ = link;
+    }
+
+    /// Called before `start`, and as the user sets something else for all apps. A frame follows it.
+    fn set_preferences(&mut self, now: Preferences) {
+        let _ = now;
     }
 
     /// Called last, on a system where another app may start on this thread.

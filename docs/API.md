@@ -752,6 +752,12 @@ with them, so what is laid out by it does not jump.
 - `window_size() -> [f32; 2]`: Returns the width and the height of the window, in points. Reactive.
 - `display_scale() -> f32`: Returns how many pixels a point has in the display that the window is in. Reactive.
 - `text_scale() -> f32`: Returns the text scale the user chose in the system. Texts already follow it. Reactive.
+- `prefers_reduced_motion() -> bool`: Returns whether the user asked for less motion. What Aratu moves follows it already: it is for what a `canvas` draws over and over. Reactive.
+- `prefers_bold_text() -> bool`: Returns whether the user asked for bold letters. Texts already are heavier. Reactive.
+- `prefers_more_contrast() -> bool`: Returns whether the user asked for more contrast, for the colors that are not from the theme of the components. Reactive.
+- `prefers_reduced_transparency() -> bool`: Returns whether the user asked for nothing to shine through. A `material` is a color already. Reactive.
+- `struct Preferences { reduced_motion: bool, added_weight: i16, more_contrast: bool, reduced_transparency: bool }`: What the user asked of all apps, in the settings of the system. `added_weight` is how much heavier letters are than an app wrote them, in the units of a font's weight.
+- `Preferences::{NONE, BOLD_TEXT}`
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
 ## accessibility: What a screen reader says, which is also how tests find things
@@ -805,6 +811,7 @@ pass.
 - `.decrease(label: &str)`: Decreases the value of the element with this label by one step, as a screen reader does.
 - `Headless::set_locale(locale: impl Into<Locale>)`: Sets the language and the region of the user, as `Headless::set_locale("pt-BR")`, for the apps that this thread opens from then on.
 - `Headless::set_right_to_left(is_mirrored: bool)`: Mirrors the apps that this thread opens from then on, or not, whatever their language is: to see one that has no words in Arabic yet as it will be.
+- `Headless::set_preferences(preferences: Preferences)`: Sets what the user asked of all apps, as `Preferences { reduced_motion: true, ..Preferences::NONE }`, for the apps that this thread opens from then on.
 - `.set_local_time(day: Date, time: Time)`: Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what the app shows then.
 - `.set_utc_offset(hours: f32)`: Takes the phone to a place whose clocks are so many hours ahead of UTC, as -3.0 for São Paulo. It is 0 at first.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
@@ -814,6 +821,10 @@ pass.
 - `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for the next launch. Without one every request, socket and image fails, and what is on its way is lost.
 - `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
+- `.set_reduced_motion(is_reduced: bool)`: Changes whether the user asked for less motion, as in the settings of the phone.
+- `.set_bold_text(is_bold: bool)`: Changes whether the user asked for bold letters. A label may be cut only with them.
+- `.set_more_contrast(is_more: bool)`: Changes whether the user asked for more contrast.
+- `.set_reduced_transparency(is_reduced: bool)`: Changes whether the user asked for nothing to shine through.
 - `.set_safe_area(bars: Insets)`: Changes how much of each side the bars of the system cover, which is nothing at first.
 - `.set_drawn_ahead(distance: [f32; 2])`: Changes how far past the window, across and down, a backend draws what may come in sight.
 - `.tap(label: &str)`: Taps the element with this label. A finger scrolls to one that is out of sight before.

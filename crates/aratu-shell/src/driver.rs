@@ -6,7 +6,7 @@ use aratu_render::{ChangeTracker, FrameStart, SceneChanges, SyncStats, Viewport,
 use aratu_scene::{Rgba, Scene};
 
 use crate::session::{FrameOutcome, Session};
-use crate::{App, Config, Input, Pointer, TracePoint, View, Waker};
+use crate::{App, Config, Input, Pointer, Preferences, TracePoint, View, Waker};
 
 #[derive(Default)]
 struct Unseen {
@@ -71,6 +71,12 @@ impl<A: App> Driver<A> {
     /// Moves a finger that is followed closely. Returns whether the app needs a frame after it.
     pub fn trace(&mut self, pointer: Pointer, points: &[TracePoint]) -> bool {
         self.session.trace(self.view, pointer, points)
+    }
+
+    /// Sets something for all apps, as the user does in the settings of a phone.
+    pub fn set_preferences(&mut self, now: Preferences) {
+        self.session.set_preferences(now);
+        self.input(Input::Resize);
     }
 
     /// Sets when the next frame will be on the screen.
