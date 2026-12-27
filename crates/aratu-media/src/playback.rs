@@ -68,6 +68,7 @@ pub(crate) struct Playback {
     is_waiting: bool,
     is_lost: bool,
     is_interrupted: bool,
+    may_be_heard: bool,
     has_begun: bool,
     shows_film: bool,
     position: Duration,
@@ -87,6 +88,7 @@ impl Playback {
             is_waiting: false,
             is_lost: false,
             is_interrupted: false,
+            may_be_heard: false,
             has_begun: false,
             shows_film: false,
             position: Duration::ZERO,
@@ -128,7 +130,28 @@ impl Playback {
     }
 
     fn is_let_play(&self) -> bool {
-        self.stage == Stage::Ready && self.is_playing()
+        self.stage == Stage::Ready && self.is_playing() && (self.is_silent() || self.may_be_heard)
+    }
+
+    fn is_silent(&self) -> bool {
+        self.settings.volume <= 0.0
+    }
+
+    // While it loads, the music of another app goes on.
+    pub(crate) fn wants_to_be_heard(&self) -> bool {
+        let has_something = matches!(self.stage, Stage::Ready | Stage::Lost) || self.is_lost;
+        self.is_wanted && has_something && !self.is_silent()
+    }
+
+    pub(crate) fn may_be_heard(&self) -> bool {
+        self.may_be_heard
+    }
+
+    pub(crate) fn let_be_heard(&mut self, may_be_heard: bool) {
+        let before = std::mem::replace(&mut self.may_be_heard, may_be_heard);
+        if may_be_heard && !before {
+            self.play_if_ready();
+        }
     }
 
     pub(crate) fn has_film(&self) -> bool {
@@ -217,6 +240,25 @@ impl Playback {
         if self.stage == Stage::Ready && self.is_playing() {
             self.look();
             self.engine.pause();
+        }
+    }
+
+    pub(crate) fn interrupt(&mut self) {
+        self.stop();
+        self.is_interrupted = self.is_wanted;
+        self.may_be_heard = false;
+    }
+
+    pub(crate) fn go_on(&mut self) {
+        self.may_be_heard = true;
+        if std::mem::take(&mut self.is_interrupted) {
+            self.play_if_ready();
+        }
+    }
+
+    pub(crate) fn stay_stopped(&mut self) {
+        if std::mem::take(&mut self.is_interrupted) {
+            self.is_wanted = false;
         }
     }
 

@@ -15,10 +15,10 @@ use aratu_ui::{
 };
 
 use crate::engine::Engine;
-use crate::event::{Error, Loaded, Told};
+use crate::event::{Error, Event, Loaded, Told};
 use crate::playback::{Playback, PlayerState, Settings, Shown};
 use crate::source::{Place, write_once};
-use crate::{MediaSource, test_phone};
+use crate::{MediaSource, session, test_phone};
 use network::Tries;
 use ticks::Ticks;
 
@@ -27,6 +27,8 @@ const FASTEST: f32 = 4.0;
 // A row that is flung past is gone before, and asks for nothing.
 const PAUSE_BEFORE_LOADING: Duration = Duration::from_millis(200);
 const PAUSE_AFTER_AIMING: Duration = Duration::from_millis(100);
+// The system stops a player for a call, and tells of the call at about the same time.
+const PAUSE_FOR_A_REASON: Duration = Duration::from_secs(1);
 
 /// Plays an address, a file, or bytes that are in the app. It ends with the screen or the scope that made
 /// it, and what it returns is reactive.
@@ -50,6 +52,7 @@ struct Inner {
     tries: Tries,
     opening: Cell<Option<Timer>>,
     aiming: Cell<Option<Timer>>,
+    is_heard: Cell<bool>,
 }
 
 impl PartialEq for Player {
@@ -112,6 +115,7 @@ impl Player {
             tries: Tries::default(),
             opening: Cell::default(),
             aiming: Cell::default(),
+            is_heard: Cell::default(),
         });
         let player = Self {
             state: signal(state),
@@ -124,7 +128,10 @@ impl Player {
             awaits_network: signal(false),
             inner: signal(Rc::clone(&inner)),
         };
-        on_cleanup(move || inner.end());
+        on_cleanup(move || {
+            inner.end();
+            session::leave(player);
+        });
         hears.set(Some(player));
         player.follow_app();
         player
@@ -158,6 +165,7 @@ impl Player {
             self.change(Playback::begin_loading_again);
             self.open();
         }
+        self.ask_anew_to_be_heard();
         self.change(Playback::play);
         self.open_at_once();
     }
@@ -324,6 +332,7 @@ impl Player {
     pub(crate) fn change(self, change: impl FnOnce(&mut Playback)) {
         let Some(inner) = self.inner() else { return };
         change(&mut inner.playback.borrow_mut());
+        self.ask_to_be_heard(&inner);
         let (shown, awaits_network) = {
             let playback = inner.playback.borrow();
             (playback.shown(), playback.awaits_network())
@@ -342,12 +351,41 @@ impl Player {
         self.keep_trying(&inner);
     }
 
+    fn ask_to_be_heard(self, inner: &Inner) {
+        let wants_to_be = inner.playback.borrow().wants_to_be_heard();
+        if inner.is_heard.replace(wants_to_be) == wants_to_be {
+            return;
+        }
+        if !wants_to_be {
+            session::leave(self);
+        }
+        let may_be = wants_to_be && session::join(self);
+        inner.playback.borrow_mut().let_be_heard(may_be);
+    }
+
+    fn ask_anew_to_be_heard(self) {
+        let may_be_heard = self.with_playback(Playback::may_be_heard);
+        if let Some(inner) = self.inner().filter(|_| may_be_heard == Some(false)) {
+            inner.is_heard.set(false);
+        }
+    }
+
     fn hear(self, Told { load, event }: Told) {
         let is_wanted = self.with_playback(|playback| playback.engine.has_loaded(load));
         if is_wanted != Some(true) {
             return;
         }
+        let was_stopped = event == Event::Stopped;
         self.change(|playback| playback.hear(event));
+        if was_stopped {
+            unowned(|| {
+                after(PAUSE_FOR_A_REASON, move || {
+                    if !session::is_interrupted() {
+                        self.change(Playback::stay_stopped);
+                    }
+                })
+            });
+        }
     }
 
     fn open_soon(self) {

@@ -9,6 +9,7 @@ use aratu_ui::{Timer, after, is_online, launch_number, now, on_test_phone, unown
 
 use crate::MediaSource;
 use crate::event::{Error, Event, Loaded, Tell, Told};
+use crate::session::{News, TellNews};
 use crate::source::extension_of;
 
 const USUAL_LENGTH: Duration = Duration::from_mins(1);
@@ -48,11 +49,35 @@ pub fn played() -> Vec<MediaSource> {
     on_test_phone(|phone: &mut Phone| phone.played.clone())
 }
 
+/// Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it.
+pub fn begin_call() {
+    on_test_phone(|phone: &mut Phone| {
+        phone.is_in_call = true;
+        phone.tell(News::Interrupted);
+    });
+}
+
+/// Ends the call of a headless app, for tests: what stopped for it goes on.
+pub fn end_call() {
+    on_test_phone(|phone: &mut Phone| {
+        phone.is_in_call = false;
+        phone.tell(News::MayGoOn);
+    });
+}
+
+/// Pulls out the headphones of a headless app, for tests, or begins the music of another app. Either stops
+/// what is heard of this one.
+pub fn pull_headphones() {
+    on_test_phone(|phone: &mut Phone| phone.tell(News::Stopped));
+}
+
 #[derive(Default)]
 struct Phone {
     players: Vec<TestPlayer>,
     played: Vec<MediaSource>,
     last_number: u32,
+    is_in_call: bool,
+    session: Option<TellNews>,
 }
 
 struct TestPlayer {
@@ -73,6 +98,12 @@ struct TestPlayer {
 }
 
 impl Phone {
+    fn tell(&self, news: News) {
+        if let Some(tell) = &self.session {
+            tell(news);
+        }
+    }
+
     fn playing(&self) -> Vec<Playing> {
         let players = self
             .players
@@ -148,6 +179,20 @@ fn with_player<R: Default>(number: u32, f: impl FnOnce(&mut TestPlayer) -> R) ->
         let player = players.find(|player| player.number == number);
         player.map(f).unwrap_or_default()
     })
+}
+
+pub(crate) fn ask_to_be_heard(tell: TellNews) -> bool {
+    on_test_phone(|phone: &mut Phone| {
+        phone.session = Some(tell);
+        if phone.is_in_call {
+            phone.tell(News::Interrupted);
+        }
+        !phone.is_in_call
+    })
+}
+
+pub(crate) fn leave_session() {
+    on_test_phone(|phone: &mut Phone| phone.session = None);
 }
 
 pub(crate) fn note_played(played: Option<MediaSource>) {

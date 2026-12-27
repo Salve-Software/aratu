@@ -18,3 +18,13 @@ impl SystemEngine for Engine {
         });
     }
 }
+
+pub(crate) mod session {
+    use crate::session::{News, TellNews};
+
+    pub(crate) fn ask(tell: TellNews) {
+        tell(News::Granted);
+    }
+
+    pub(crate) fn leave() {}
+}
