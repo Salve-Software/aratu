@@ -1,5 +1,6 @@
 //! Queries whose results follow the changes of the tables.
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -14,6 +15,16 @@ use crate::{Database, Params};
 // About a frame: a list is there the first time it is drawn, unless the database is busy.
 const FIRST_ROWS_TIMEOUT: Duration = Duration::from_millis(12);
 const TIMEOUT_IN_TESTS: Duration = Duration::from_secs(1);
+
+thread_local! {
+    static ARE_LATE_IN_TESTS: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On
+/// a phone that happens when the disk takes more than 12 ms.
+pub fn delay_first_rows() {
+    ARE_LATE_IN_TESTS.set(true);
+}
 
 /// Fixed parameters, or a closure that reads signals.
 pub trait LiveParams<Kind> {
@@ -51,8 +62,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<T> FirstRows<T> {
     fn new() -> Arc<Self> {
+        let state = if ARE_LATE_IN_TESTS.get() {
+            State::Late
+        } else {
+            State::Awaited
+        };
         Arc::new(Self {
-            state: Mutex::new(State::Awaited),
+            state: Mutex::new(state),
             arrived: Condvar::new(),
         })
     }

@@ -1142,6 +1142,7 @@ A query is a signal, which follows what is written through the same database:
 - `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Signal<Vec<T>>`: Returns the rows of a query as a signal that follows the changes made through this database, until its scope ends. The parameters can be a closure that reads signals.
 - `struct Pending`: The result of a statement, for who awaits it.
 - `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
+- `delay_first_rows()`: Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On a phone that happens when the disk takes more than 12 ms.
 - `struct Changes { rows: usize, last_inserted_id: i64 }`: What a statement changed.
 - `struct Transaction`: Statements that all happen, or none of them.
 - `.execute(sql: &str, params: impl Into<Params>) -> Result<Changes, Error>`: Runs a statement that returns no rows.

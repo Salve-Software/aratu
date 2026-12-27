@@ -21,7 +21,7 @@ use aratu_ui::{Reply, Signal, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
-pub use live::LiveParams;
+pub use live::{LiveParams, delay_first_rows};
 use store::Store;
 pub use store::{Changes, Transaction};
 pub use value::{Params, Value};

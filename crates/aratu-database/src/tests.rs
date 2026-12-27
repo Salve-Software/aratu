@@ -157,6 +157,24 @@ fn a_live_query_follows_the_changes() {
 }
 
 #[test]
+fn the_first_rows_of_a_slow_disk_come_after_the_first_frame() {
+    let mut app = app();
+    let database = Database::open("notes.db", NOTES);
+    let insert = database.execute("INSERT INTO notes (title) VALUES (?1)", ("low",));
+    wait(&mut app, insert).expect("a note");
+    let count = |database: &Database| {
+        let notes = database.live::<Note, _>("SELECT * FROM notes", ());
+        (notes.with(Vec::len), notes)
+    };
+    assert_eq!(count(&database).0, 1);
+    delay_first_rows();
+    let (first, notes) = count(&database);
+    assert_eq!(first, 0);
+    app.settle();
+    assert_eq!(notes.with(Vec::len), 1);
+}
+
+#[test]
 fn a_live_query_sees_what_a_cascade_and_a_trigger_change() {
     let mut app = app();
     let database = Database::open("test", NOTES);
