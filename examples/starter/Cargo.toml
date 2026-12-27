@@ -14,5 +14,8 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 [dependencies]
 aratu = { workspace = true, features = ["components", "system"] }
 
+[dev-dependencies]
+aratu = { workspace = true, features = ["explorer"] }
+
 [lints]
 workspace = true

@@ -7,6 +7,9 @@ edition = "2024"
 aratu = { {framework}, features = ["components", "system"] }
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+aratu = { {framework}, features = ["explorer"] }
+
 [package.metadata.aratu]
 name = "{name}"
 identifier = "{identifier}"

@@ -27,6 +27,10 @@ its sources, which you do not need.
 ## How to know that it works
 
 - `cargo check` as you write, and `cargo test` when something is done.
+- The test `explorer` uses the app by itself, on phones and in ways that you did not think of, and
+  says what is wrong: the line, what to do, and a test that shows it. **An app is done when it
+  passes.** Run `cargo test explorer` after each screen, repair what it says, and run it again. If the
+  app asks a server, answer for it there too: `explore(|| { serve(); run() })`.
 - In a test, `Headless::launch(run)` is the app on a phone. `tap`, `type_text`, `find` and `go_back`
   use it by what a screen reader would say, and `settle` waits until nothing moves. A keyboard comes
   while a field is written in, and what is under it cannot be tapped. `relaunch(run)` closes the app

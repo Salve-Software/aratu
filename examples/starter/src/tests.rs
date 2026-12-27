@@ -11,6 +11,12 @@ fn taps_are_counted_and_kept() {
     assert!(app.find("Tapped 2 times").is_some());
 }
 
+// Uses the app by itself, and says what is wrong and where.
+#[test]
+fn explorer() {
+    explorer::explore(run);
+}
+
 // Look at what it writes in `target/pictures`: it is what a phone shows.
 #[test]
 fn pictures() {
