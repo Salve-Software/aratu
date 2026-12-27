@@ -14,9 +14,12 @@ fn numbered(region: u64) -> [u16; 4] {
     [16, 0, 32, 48].map(|bits| (region >> bits) as u16)
 }
 
+// Regions, from the tallest to the lowest, and where each of them goes.
+type Places = Vec<(u64, [u16; 4])>;
+
 /// Where each region moved when the atlas was packed.
 #[derive(Debug)]
-pub struct RegionMoves(Vec<(u64, [u16; 4])>);
+pub struct RegionMoves(Places);
 
 impl RegionMoves {
     /// Returns the new place of a region, or `None` if it was dropped.
@@ -185,17 +188,9 @@ impl Atlas {
     }
 
     fn pack(&mut self, sides: [u32; 2], need: [u32; 2], used: &[u64]) -> Option<RegionMoves> {
-        let [width, height] = sides;
-        let mut shelves = Shelves::new(width, height);
-        let mut moves = Vec::with_capacity(used.len());
-        for region in used.iter().rev() {
-            let [_, _, wide, tall] = numbered(*region).map(u32::from);
-            moves.push((*region, shelves.allocate(wide, tall)?));
-        }
-        if !shelves.fits(need) {
-            return None;
-        }
-        let mut texels = AtlasTexels::new(width);
+        let beside = placed(sides, used).filter(|(shelves, _)| shelves.fits(need));
+        let (shelves, mut moves) = beside.or_else(|| placed_around(need, sides, used))?;
+        let mut texels = AtlasTexels::new(sides[0]);
         for (from, to) in &moves {
             let [x, y, wide, _] = to.map(u32::from);
             for (y, row) in (y..).zip(self.texels.rows(numbered(*from).into())) {
@@ -229,6 +224,28 @@ impl Atlas {
             }
         });
     }
+}
+
+fn placed([width, height]: [u32; 2], regions: &[u64]) -> Option<(Shelves, Places)> {
+    let mut shelves = Shelves::new(width, height);
+    let places = regions.iter().rev().map(|region| {
+        let [_, _, wide, tall] = numbered(*region).map(u32::from);
+        Some((*region, shelves.allocate(wide, tall)?))
+    });
+    let places = places.collect::<Option<Places>>()?;
+    Some((shelves, places))
+}
+
+// A region that is taller than most in use may only fit if it has its shelf before them.
+fn placed_around(need: [u32; 2], sides: [u32; 2], used: &[u64]) -> Option<(Shelves, Places)> {
+    let needed = region_key([0, 0, need[0] as u16, need[1] as u16]);
+    let shorter = used.partition_point(|region| *region < needed);
+    let mut all = used.to_vec();
+    all.insert(shorter, needed);
+    let (mut shelves, mut places) = placed(sides, &all)?;
+    let (_, room) = places.remove(used.len() - shorter);
+    shelves.release(room);
+    Some((shelves, places))
 }
 
 fn padded_area([width, height]: [u32; 2]) -> u64 {
@@ -382,6 +399,24 @@ mod tests {
         assert!(!atlas.grow_for([4097, 10]));
         assert!(atlas.make_room([4097, 10], &[]).is_none());
         assert!(atlas.is_empty());
+    }
+
+    #[test]
+    fn a_region_taller_than_all_in_use_finds_room_beside_them() {
+        let mut atlas = Atlas::new(1024, 4096);
+        let used = [
+            filled(&mut atlas, 120, 790, 1),
+            filled(&mut atlas, 240, 1620, 2),
+        ];
+        let room = atlas.make_room([304, 2048], &in_order(&used));
+        let Some(AtlasChange::Packed(moves)) = room else {
+            panic!("most of the atlas is empty: {room:?}");
+        };
+        assert!(atlas.allocate(304, 2048).is_some());
+        for (from, value) in used.iter().zip(1..) {
+            let to = moves.get(*from).expect("it is in use");
+            assert!(holds(&atlas, to, value));
+        }
     }
 
     #[test]
