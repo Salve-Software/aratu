@@ -279,18 +279,19 @@ pub(crate) fn fire_long_presses(now: f64) -> bool {
         let element = element.map(|(target, _)| target);
         let element = element.filter(|target| host.is_there(*target));
         let dragged = element.and_then(|element| host.drag_after_hold(&mut finger, element, now));
+        let held = element.and_then(|target| Some((target, host.tap_position(target, aim.start)?)));
         host.pointers.fingers.insert(index, finger);
-        Some((element, aim.press, dragged))
+        Some((held, aim.press, dragged))
     });
-    let Some((target, pressed, dragged)) = held else {
+    let Some((held, pressed, dragged)) = held else {
         return false;
     };
     dispatch(GestureEvents::of_finger(pressed, dragged));
-    if let Some(target) = target {
+    if let Some((target, place)) = held {
         call(
             target,
             |host| &mut host.handlers.long_presses,
-            |hold| hold(),
+            |hold| hold(place),
         );
     }
     true

@@ -60,7 +60,7 @@ pub(crate) struct GestureHandlers {
     pub(crate) presses: FxHashMap<usize, PressHandler>,
     pub(crate) presses_outside: FxHashMap<usize, TapHandler>,
     pub(crate) links: FxHashMap<usize, Vec<Link>>,
-    pub(crate) long_presses: FxHashMap<usize, TapHandler>,
+    pub(crate) long_presses: FxHashMap<usize, PositionedTapHandler>,
     pub(crate) double_taps: FxHashMap<usize, PositionedTapHandler>,
     pub(crate) steps: FxHashMap<usize, StepHandler>,
     pub(crate) named_actions: FxHashMap<usize, Vec<NamedAction>>,

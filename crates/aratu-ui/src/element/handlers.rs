@@ -21,7 +21,7 @@ pub(crate) struct Handlers {
     pub(crate) tap: Option<PositionedTapHandler>,
     pub(crate) press: Option<PressHandler>,
     pub(crate) press_outside: Option<TapHandler>,
-    pub(crate) long_press: Option<TapHandler>,
+    pub(crate) long_press: Option<PositionedTapHandler>,
     pub(crate) double_tap: Option<PositionedTapHandler>,
     pub(crate) pan: Option<PanSpec>,
     pub(crate) held_pan: Option<PanHandler>,
@@ -148,9 +148,17 @@ impl Element {
     }
 
     /// Called when a pointer has been held still on the element for half a second. No tap follows.
-    pub fn on_long_press<R: Ignorable>(mut self, mut handler: impl FnMut() -> R + 'static) -> Self {
-        let handler = move || {
-            handler();
+    pub fn on_long_press<R: Ignorable>(self, mut handler: impl FnMut() -> R + 'static) -> Self {
+        self.on_long_press_at(move |_| handler())
+    }
+
+    /// Like `on_long_press`, and tells where the pointer went down, for what opens there.
+    pub fn on_long_press_at<R: Ignorable>(
+        mut self,
+        mut handler: impl FnMut(TapPosition) -> R + 'static,
+    ) -> Self {
+        let handler = move |position| {
+            handler(position);
         };
         self.handlers.get_or_insert_default().long_press = Some(Box::new(handler));
         self

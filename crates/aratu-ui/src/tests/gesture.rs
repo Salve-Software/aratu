@@ -7,7 +7,9 @@ use aratu_scene::Scene;
 use aratu_shell::Pointer;
 
 use crate::host::{flush, gestures};
-use crate::{Element, Pan, PanAxis, PanPhase, Rgba, Signal, column, mount, row, scroll, signal};
+use crate::{
+    Element, Headless, Pan, PanAxis, PanPhase, Rgba, Signal, column, mount, row, scroll, signal,
+};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 
@@ -273,6 +275,20 @@ fn a_still_pointer_becomes_a_long_press_and_then_no_tap() {
     testing::pointer_up(&scene, 54.0, 33.0, 1.7);
     assert_eq!(taps.get(), 0);
     assert_eq!(wishes().long_press, None);
+}
+
+#[test]
+fn a_long_press_tells_where_the_finger_went_down() {
+    let place = signal(None);
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let card = row().size(200.0, 60.0);
+        let card = card.on_long_press_at(move |at| place.set(Some(at)));
+        column().fill().padding(20.0).child(card)
+    });
+    app.press([40.0, 70.0]);
+    app.advance(0.6);
+    let held = place.get().expect("a long press");
+    assert_eq!((held.about, held.size), ([-80.0, 20.0], [200.0, 60.0]));
 }
 
 fn holds_and_taps() -> (Seen<()>, Signal<i32>, Scene) {

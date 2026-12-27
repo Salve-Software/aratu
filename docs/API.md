@@ -217,6 +217,7 @@ and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes al
 - `.on_press(handler: impl FnMut(bool))`: Called with `true` when a pointer goes down on the element, and with `false` when it lifts or leaves.
 - `.on_press_outside(handler: impl FnMut())`: Called when a finger or the mouse goes down outside of the element, or a wheel starts to scroll there, before what is there hears of it. For what goes away then, as a menu.
 - `.on_long_press(handler: impl FnMut())`: Called when a pointer has been held still on the element for half a second. No tap follows.
+- `.on_long_press_at(handler: impl FnMut(TapPosition))`: Like `on_long_press`, and tells where the pointer went down, for what opens there.
 - `.on_pan(axis: PanAxis, handler: impl FnMut(Pan))`: Called while a pointer drags the element, if the drag started along `axis`. It cancels taps and scrolling. Drags that start in another direction are for what is around.
 - `.on_held_pan(handler: impl FnMut(Pan))`: Called while a finger that was held on the element for half a second drags it, from the moment that it was, and nothing scrolls. A mouse does not have to wait.
 - `.on_inner_drag(handler: impl FnMut(InnerDrag) -> f32)`: Called while a finger drags a vertical scroll element inside, before its content moves and with what is left of the drag at an end of it. Returns the part it takes, which moves no content.
