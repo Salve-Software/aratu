@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::thread::LocalKey;
 
-use aratu_reactive::{Signal, context, provide, reading, signal, unowned, untrack};
+use aratu_reactive::{Signal, context, provide, reading, signal_per_app, untrack};
 use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Config, Insets, Preferences};
 use aratu_text::FontFamily;
@@ -14,15 +14,15 @@ use super::{Host, baking, less_motion, read, rest, with};
 use crate::{clock, place, today};
 
 thread_local! {
-    static IS_RIGHT_TO_LEFT: Signal<bool> = unowned(|| signal(false));
-    static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
-    static BOTTOM_BAR: Signal<f32> = unowned(|| signal(0.0));
-    static WINDOW_SIZE: Signal<[f32; 2]> = unowned(|| signal([0.0; 2]));
-    static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
-    static SCHEME: Signal<Scheme> = unowned(|| signal(Scheme::default()));
-    static PREFERENCES: Signal<Preferences> = unowned(|| signal(Preferences::NONE));
-    static USER_LETTERS: Signal<UserLetters> = unowned(|| signal(UserLetters::AS_WRITTEN));
-    static DISPLAY_SCALE: Signal<f32> = unowned(|| signal(1.0));
+    static IS_RIGHT_TO_LEFT: Signal<bool> = signal_per_app(|| false);
+    static SAFE_AREA: Signal<Insets> = signal_per_app(Insets::default);
+    static BOTTOM_BAR: Signal<f32> = signal_per_app(|| 0.0);
+    static WINDOW_SIZE: Signal<[f32; 2]> = signal_per_app(|| [0.0; 2]);
+    static LIFE: Signal<AppState> = signal_per_app(|| AppState::Active);
+    static SCHEME: Signal<Scheme> = signal_per_app(Scheme::default);
+    static PREFERENCES: Signal<Preferences> = signal_per_app(|| Preferences::NONE);
+    static USER_LETTERS: Signal<UserLetters> = signal_per_app(|| UserLetters::AS_WRITTEN);
+    static DISPLAY_SCALE: Signal<f32> = signal_per_app(|| 1.0);
     static FONT_OF_WORK: Cell<Option<Option<&'static FontFamily>>> = const { Cell::new(None) };
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
     static TEXT_COLORS: Cell<[Option<Rgba>; 2]> = const { Cell::new([None; 2]) };
