@@ -378,6 +378,9 @@ with agents that know nothing of Aratu, and the same requests (`bench/agents`).
   and go on to the next, errors that stay over the keyboard, lists that tell loading from empty, a
   field for a part of a value, icons
 - [ ] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation.
-  Passes if a small model finishes each in ten minutes, without reading the sources
+  Passes if a small model finishes each in ten minutes, without reading the sources. Two of four
+  pass: it takes 13.1 minutes for reminders with a calendar and 10.8 for a chat
+- [ ] A field for a number, with its range, and a `calendar` that shows something for each day, which
+  take 45 to 150 lines by hand
 - [ ] The first build of a new project: 77 s on an M4 with a browser open, and it was 128
   (ADR-0125). `aratu-ui` waits 18 s for the crates that shape text alone. Passes if it takes 30
