@@ -10,7 +10,7 @@ use aratu::system::{
     Permission, Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with,
     shared,
 };
-use aratu::{AppState, Error, Headless, Rgba};
+use aratu::{AppState, Date, Error, Headless, Rgba, Time};
 use support::Arguments;
 
 use super::run;
@@ -148,6 +148,19 @@ fn a_notification_is_shown_in_its_time_or_cancelled() {
     assert!(app.find("Opened by aratu-services://tide").is_some());
     app.tap("Cancel it");
     assert_eq!(notified(), []);
+}
+
+#[test]
+fn a_reminder_comes_back_each_morning() {
+    answer_requests_with(Permission::Granted);
+    let mut app = open();
+    app.tap("Show notifications");
+    app.settle();
+    app.tap("Notify each day at 7:00");
+    let hours = || notified()[0].waits.as_secs().div_ceil(3_600);
+    assert_eq!(hours(), 21, "it is 10:00");
+    app.set_local_time(Date::today().add_days(1), Time::default());
+    assert_eq!(hours(), 7);
 }
 
 #[test]

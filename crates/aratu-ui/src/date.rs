@@ -116,8 +116,12 @@ pub struct Time {
 
 impl Time {
     /// Returns `None` past 23:59.
-    pub fn new(hour: u8, minute: u8) -> Option<Self> {
-        (hour < 24 && minute < 60).then_some(Self { hour, minute })
+    pub const fn new(hour: u8, minute: u8) -> Option<Self> {
+        if hour < 24 && minute < 60 {
+            Some(Self { hour, minute })
+        } else {
+            None
+        }
     }
 
     /// Returns the time on the clock of the user.
