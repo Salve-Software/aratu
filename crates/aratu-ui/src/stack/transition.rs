@@ -160,6 +160,14 @@ impl StackTransition {
         self
     }
 
+    pub(super) fn is_essential(&self) -> bool {
+        self.ahead.is_essential() || self.covered.is_essential()
+    }
+
+    pub(super) fn moves(&self) -> bool {
+        self.ahead.moves() || self.covered.moves()
+    }
+
     pub(super) fn depends_on_way(&self) -> bool {
         self.enters_in_front || matches!(self.pace, Pace::Timed { .. })
     }

@@ -13,7 +13,7 @@ use aratu_reactive::{Signal, batch, effect, signal, untrack};
 use crate::host::layout_animation::SpringStart;
 use crate::host::{baking, less_motion};
 use crate::spring::{Response, Responses};
-use crate::{Curve, IntoPace, IntoProp, Spring, clock};
+use crate::{Curve, IntoProp, Spring, clock};
 use control::{Animation, End, animate};
 
 const REST_FRACTION: f64 = 1.0 / 4096.0;
@@ -291,24 +291,6 @@ pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
 }
 
 // Calls `done` only if the signal gets there.
-pub(crate) fn move_steadily_then(
-    signal: Signal<f32>,
-    to: f32,
-    seconds: f32,
-    done: impl FnOnce() + 'static,
-) {
-    animate_then(signal, to, (seconds, Curve::LINEAR), done);
-}
-
-pub(crate) fn animate_then(
-    signal: Signal<f32>,
-    to: f32,
-    pace: impl IntoPace,
-    done: impl FnOnce() + 'static,
-) {
-    animate(signal, to, pace).then(done);
-}
-
 pub(crate) fn spring_then(
     signal: Signal<f32>,
     to: f32,

@@ -46,6 +46,11 @@ impl Animation {
         self
     }
 
+    pub(crate) fn thrown(self) -> Self {
+        self.change(|running| running.is_thrown = true);
+        self
+    }
+
     /// Has it play also for a user who asked for less motion. Without this, what moves in under a second
     /// is there at once and a loop that moves rests; what fades, loads or tells the time still plays.
     pub fn essential(self) -> Self {

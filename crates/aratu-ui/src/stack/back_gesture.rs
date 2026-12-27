@@ -6,8 +6,7 @@ use aratu_reactive::{Signal, batch, signal, untrack};
 use aratu_shell::BackEdge;
 
 use super::back_look::{AppLook, BackGesture, BackLook, ScreenLook};
-use crate::animation::animate_then;
-use crate::{Curve, stop_animation};
+use crate::{Curve, animate, stop_animation};
 
 const SECONDS_TO_SETTLE: f32 = 0.18;
 const CURVE_TO_SETTLE: Curve = Curve::new(0.1, 0.1, 0.0, 1.0);
@@ -133,7 +132,7 @@ impl BackLooks {
     fn settle(self, gesture: BackGesture, phase: Phase, done: impl FnOnce() + 'static) {
         self.held.set(Some(Held { gesture, phase }));
         let pace = (SECONDS_TO_SETTLE, CURVE_TO_SETTLE);
-        animate_then(self.settled, 1.0, pace, done);
+        animate(self.settled, 1.0, pace).then(done).thrown();
     }
 
     // Returns whether the finger had let go, so that the screen has to close.

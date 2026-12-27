@@ -12,17 +12,20 @@ struct Moved {
     place: f32,
 }
 
-// Where the stack is when a screen is on top, and whether it comes over another one.
+// Where the stack is when a screen is on top, whether it comes over another one, and whether it fades in
+// its place, for a user who asked for less motion.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Place {
     pub(super) at: f32,
     pub(super) is_over_another: bool,
+    pub(super) fades: bool,
 }
 
 pub(super) struct Screens<T> {
     entries: Vec<Entry<T>>,
     next: u32,
     moved: Option<Moved>,
+    pub(super) fade: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +41,7 @@ impl<T> Screens<T> {
             entries: Vec::new(),
             next: 0,
             moved: None,
+            fade: false,
         };
         for screen in screens {
             all.add(screen);
@@ -74,6 +78,7 @@ impl<T> Screens<T> {
         Some(Place {
             at,
             is_over_another: at != 0.0 || is_first_one_new,
+            fades: self.fade,
         })
     }
 

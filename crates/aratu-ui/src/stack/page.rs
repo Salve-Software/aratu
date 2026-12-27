@@ -1,13 +1,125 @@
 //! One screen of a stack, which moves by the position of the stack.
 
-use aratu_reactive::{Memo, context, memo, provide};
+use aratu_reactive::{Memo, Signal, context, memo, provide};
 
 use super::Stack;
+use super::back_gesture::BackLooks;
+use super::back_look::ScreenLook;
 use super::screens::Place;
-use super::transition::{StackTransition, Way};
+use super::transition::{Pace, StackTransition, Way};
 use crate::back::{Visibility, WayBack};
 use crate::host::environment::window_color;
 use crate::{Element, HitTest, Rgba, column, row};
+
+// How far a screen has come from ahead and gone under the next one. One that fades is there meanwhile.
+#[derive(Clone, Copy)]
+struct Parts {
+    arrived: f32,
+    covered: f32,
+    opacity: f32,
+}
+
+impl Parts {
+    const THERE: Self = Self {
+        arrived: 1.0,
+        covered: 0.0,
+        opacity: 1.0,
+    };
+    const AWAY: Self = Self {
+        arrived: 0.0,
+        ..Self::THERE
+    };
+}
+
+#[derive(Clone, Copy)]
+struct Passage {
+    place: Memo<Option<Place>>,
+    position: Signal<f32>,
+    depth: Signal<usize>,
+    way: Option<Signal<Way>>,
+    pace: Pace,
+    enters_in_front: bool,
+    back_looks: Option<BackLooks>,
+}
+
+impl Passage {
+    #[expect(clippy::inline_always, reason = "it runs in each frame of a change")]
+    #[inline(always)]
+    fn way(&self) -> Way {
+        self.way.map_or(Way::Dragged, Signal::get)
+    }
+
+    #[expect(clippy::inline_always, reason = "it runs in each frame of a change")]
+    #[inline(always)]
+    fn look(&self) -> Option<ScreenLook> {
+        self.back_looks?.screen(self.place.get()?.at)
+    }
+
+    fn top(&self) -> f32 {
+        (self.depth.get() - 1) as f32
+    }
+
+    fn is_covered(&self) -> bool {
+        self.place.get().is_some_and(|place| place.at < self.top())
+    }
+
+    #[expect(clippy::inline_always, reason = "it runs in each frame of a change")]
+    #[inline(always)]
+    fn presence_of(&self, arrived: f32, covered: f32) -> f32 {
+        if !self.enters_in_front || self.way() != Way::Closing {
+            arrived
+        } else if self.is_covered() {
+            1.0
+        } else {
+            1.0 - covered
+        }
+    }
+
+    fn presence(&self) -> f32 {
+        let parts = self.parts();
+        self.presence_of(parts.arrived, parts.covered)
+    }
+
+    #[expect(clippy::inline_always, reason = "it runs in each frame of a change")]
+    #[inline(always)]
+    fn parts(&self) -> Parts {
+        let Some(place) = self.place.get() else {
+            return Parts::AWAY;
+        };
+        if self.look().is_some() {
+            return Parts::THERE;
+        }
+        let past = self.position.get() - place.at;
+        let covered = self.pace.part_covered(self.way(), past.clamp(0.0, 1.0));
+        let arrived = if place.is_over_another {
+            let part = (past + 1.0).clamp(0.0, 1.0);
+            self.pace.part_arrived(self.way(), part)
+        } else {
+            1.0
+        };
+        if place.fades {
+            return self.fade(arrived, covered, past < 1.0);
+        }
+        Parts {
+            arrived,
+            covered,
+            opacity: if covered < 1.0 { 1.0 } else { 0.0 },
+        }
+    }
+
+    #[cold]
+    fn fade(&self, arrived: f32, covered: f32, is_seen: bool) -> Parts {
+        let opacity = if is_seen {
+            self.presence_of(arrived, covered)
+        } else {
+            0.0
+        };
+        Parts {
+            opacity,
+            ..Parts::THERE
+        }
+    }
+}
 
 pub(super) fn page<T: 'static>(
     stack: Stack<T>,
@@ -16,7 +128,7 @@ pub(super) fn page<T: 'static>(
 ) -> Element {
     let place = memo(move || stack.screens.with(|screens| screens.place(id)));
     let transition = stack.transition.get_untracked();
-    let depends_on_way = transition.depends_on_way();
+    let way = transition.depends_on_way().then_some(stack.way);
     let StackTransition {
         ahead,
         covered,
@@ -24,46 +136,20 @@ pub(super) fn page<T: 'static>(
         enters_in_front,
         pace,
     } = transition;
-    let way = move || {
-        if depends_on_way {
-            stack.way.get()
-        } else {
-            Way::Dragged
-        }
-    };
     let back_looks = stack.back_looks.if_set();
-    let look = move || back_looks?.screen(place.get()?.at);
-    let parts = move || {
-        let Some(place) = place.get() else {
-            return [0.0, 0.0];
-        };
-        if look().is_some() {
-            return [1.0, 0.0];
-        }
-        let past = stack.position.get() - place.at;
-        let covered = pace.part_covered(way(), past.clamp(0.0, 1.0));
-        if place.is_over_another {
-            let arrived = pace.part_arrived(way(), (past + 1.0).clamp(0.0, 1.0));
-            [arrived, covered]
-        } else {
-            [1.0, covered]
-        }
-    };
-    let top = move || (stack.depth.get() - 1) as f32;
-    let is_covered = move || place.get().is_some_and(|place| place.at < top());
-    let presence = move || {
-        if !enters_in_front || way() != Way::Closing {
-            parts()[0]
-        } else if is_covered() {
-            1.0
-        } else {
-            1.0 - parts()[1]
-        }
+    let passage = Passage {
+        place,
+        position: stack.position,
+        depth: stack.depth,
+        way,
+        pace,
+        enters_in_front,
+        back_looks,
     };
 
     provide_place(stack, place);
     let touched = move || {
-        let is_open = place.get().is_some_and(|place| place.at <= top());
+        let is_open = place.get().is_some_and(|place| place.at <= passage.top());
         if is_open {
             HitTest::Boxes
         } else {
@@ -74,13 +160,13 @@ pub(super) fn page<T: 'static>(
         .absolute()
         .inset(0.0)
         .hit_test(touched)
-        .opacity(move || if parts()[1] < 1.0 { 1.0 } else { 0.0 })
+        .opacity(move || passage.parts().opacity)
         .look_like([ahead, covered], move || {
-            let [arrived, covered] = parts();
-            [1.0 - arrived, covered]
+            let parts = passage.parts();
+            [1.0 - parts.arrived, parts.covered]
         });
     let screen = if back_looks.is_some() {
-        screen.look_as(move || look().unwrap_or_default())
+        screen.look_as(move || passage.look().unwrap_or_default())
     } else {
         screen
     };
@@ -91,13 +177,11 @@ pub(super) fn page<T: 'static>(
     } else {
         screen
     };
-    let screen = screen.screen(presence).child(content);
+    let screen = (screen.screen(move || passage.presence())).child(content);
 
     let shade_now = move || {
-        let told = place
-            .get()
-            .and_then(|place| back_looks?.black_behind(place.at));
-        told.unwrap_or_else(|| match presence() {
+        let told = back_looks.and_then(|looks| looks.black_behind(place.get()?.at));
+        told.unwrap_or_else(|| match passage.presence() {
             presence if presence < 1.0 => shade * presence,
             _ => 0.0,
         })

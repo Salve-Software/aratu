@@ -80,7 +80,11 @@ impl Transition {
         self
     }
 
-    fn moves(&self) -> bool {
+    pub(crate) fn is_essential(&self) -> bool {
+        self.is_essential
+    }
+
+    pub(crate) fn moves(&self) -> bool {
         self.height != 1.0 || self.scale != 1.0 || [self.offset, self.slide] != [[0.0; 2]; 2]
     }
 

@@ -11,14 +11,14 @@ use aratu_shell::{BackEdge, BackPreview};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::animation::{move_steadily_then, spring_then};
 use crate::back::on_back_previewed;
 use crate::headless::device::is_iphone;
 use crate::host::environment::is_right_to_left;
-use crate::host::{access, text_input};
+use crate::host::{access, less_motion, text_input};
 use crate::start::add_to_tab;
 use crate::{
-    Element, ElementRef, Pan, PanAxis, PanPhase, column, element_ref, saved, stop_animation,
+    Animation, Curve, Element, ElementRef, Pan, PanAxis, PanPhase, animate, column, element_ref,
+    saved, stop_animation,
 };
 use back_gesture::BackLooks;
 use back_look::{AppLook, BackGesture, BackLook};
@@ -156,9 +156,8 @@ impl<T: 'static> Stack<T> {
         }
         text_input::leave_field();
         batch(|| {
-            self.grabbed.set(None);
             self.depth.set(depth - 1);
-            self.animate_to((depth - 2) as f32, None);
+            self.let_go_to((depth - 2) as f32);
         });
         true
     }
@@ -216,15 +215,21 @@ impl<T: 'static> Stack<T> {
         });
     }
 
-    fn drop_closed(self) {
+    // The next change says anew whether it fades, unless one is still on its way.
+    fn drop_closed(self, is_at_rest: bool) {
         let depth = self.depth.get_untracked();
-        let is_settled = |screens: &Screens<T>| screens.count() == depth && !screens.has_moved();
+        let is_settled = |screens: &Screens<T>| {
+            screens.count() == depth && !screens.has_moved() && !(is_at_rest && screens.fade)
+        };
         if !self.screens.with_untracked(is_settled) {
-            self.screens.update(|screens| screens.drop_closed(depth));
+            self.screens.update(|screens| {
+                screens.drop_closed(depth);
+                screens.fade &= !is_at_rest;
+            });
         }
     }
 
-    fn animate_to(self, to: f32, speed: Option<f32>) {
+    fn animate_to(self, to: f32, speed: Option<f32>) -> Animation {
         let from = self.position.get_untracked();
         let transition = self.transition.get_untracked();
         if speed.is_none() && transition.depends_on_way() && is_at_rest(from) {
@@ -235,20 +240,55 @@ impl<T: 'static> Stack<T> {
             };
             self.way.set(way);
         }
-        let done = move || self.settle();
+        let is_less_asked = less_motion::is_asked();
+        if is_less_asked && speed.is_none() && is_at_rest(from) {
+            self.fade(transition.moves() && !transition.is_essential());
+        }
         let pace = transition.pace;
         let is_dragged = speed.is_some() || self.way.get_untracked() == Way::Dragged;
-        match pace.seconds().filter(|_| !is_dragged) {
+        let animation = match pace.seconds().filter(|_| !is_dragged) {
             Some(seconds) => {
                 let left = (to - from).abs().min(1.0);
-                move_steadily_then(self.position, to, seconds * left, done);
+                animate(self.position, to, (seconds * left, Curve::LINEAR))
             }
-            None => spring_then(self.position, to, speed, pace.spring(), done),
+            None if is_less_asked && self.fades() => {
+                animate(self.position, to, pace.spring().without_bounce())
+            }
+            None => animate(self.position, to, pace.spring()),
+        };
+        if let Some(speed) = speed {
+            animation.from_speed(speed);
+        }
+        if transition.is_essential() {
+            animation.essential();
+        }
+        animation.then(move || self.settle())
+    }
+
+    fn fades(self) -> bool {
+        self.screens.with_untracked(|screens| screens.fade)
+    }
+
+    fn fade(self, fades: bool) {
+        if self.fades() != fades {
+            self.screens.update(|screens| screens.fade = fades);
+        }
+    }
+
+    // Goes on from where a finger or the back gesture has the screen, if one does.
+    fn let_go_to(self, to: f32) {
+        let goes_on = less_motion::is_asked()
+            && self.grabbed.get_untracked().is_some()
+            && !is_at_rest(self.position.get_untracked());
+        self.grabbed.set(None);
+        let animation = self.animate_to(to, None);
+        if goes_on {
+            animation.thrown();
         }
     }
 
     fn settle(self) {
-        self.drop_closed();
+        self.drop_closed(true);
         let depth = self.depth.get_untracked();
         let top = self.screens.with_untracked(|screens| screens.top(depth));
         if self.shown.get_untracked() != top {
@@ -263,9 +303,10 @@ impl<T: 'static> Stack<T> {
         } else {
             text_input::leave_field();
             stop_animation(self.position);
-            self.drop_closed();
             let from = self.position.get_untracked();
-            if is_at_rest(from) {
+            let is_at_rest = is_at_rest(from);
+            self.drop_closed(is_at_rest);
+            if is_at_rest {
                 self.way.set(Way::Dragged);
             }
             self.grabbed.set(Some(from));
@@ -290,10 +331,7 @@ impl<T: 'static> Stack<T> {
                 let from = self.grab();
                 self.position.set((from - progress).clamp(below, above));
             }
-            BackPreview::Cancelled => {
-                self.grabbed.set(None);
-                self.animate_to(above, None);
-            }
+            BackPreview::Cancelled => self.let_go_to(above),
         }
     }
 
