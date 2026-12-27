@@ -43,10 +43,8 @@ fn what_an_app_wrote_is_there_when_it_opens_again() {
             let notes = database.live::<Note, _>("SELECT * FROM notes", ());
             let add = move || {
                 let count = notes.with(Vec::len);
-                drop(database.execute(
-                    "INSERT INTO notes (title) VALUES (?1)",
-                    (count.to_string(),),
-                ));
+                let insert = "INSERT INTO notes (title) VALUES (?1)";
+                database.execute(insert, (count.to_string(),))
             };
             text(move || format!("{} notes", notes.with(Vec::len))).on_tap(add)
         })

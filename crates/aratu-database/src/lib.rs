@@ -18,7 +18,7 @@ use std::task::{Context, Poll};
 use std::thread;
 
 use aratu_system::data_directory;
-use aratu_ui::{Reply, reply, work_guard};
+use aratu_ui::{MayBeIgnored, Reply, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
@@ -111,9 +111,12 @@ impl Database {
     }
 }
 
-/// The result of a statement, for who awaits it.
+/// The result of a statement, for who awaits it. A handler may end with it: the statement runs all the
+/// same.
 #[derive(Debug)]
 pub struct Pending<T>(Reply<Result<T, Error>>);
+
+impl<T> MayBeIgnored for Pending<T> {}
 
 impl<T> Future for Pending<T> {
     type Output = Result<T, Error>;

@@ -1187,7 +1187,7 @@ moment whenever the disk is slow.
 - `.query<T: DeserializeOwned + Send>(sql: impl Into<String>, params: impl Into<Params>) -> Pending<Vec<T>>`: Returns the rows of a query. A struct takes the columns by name and a tuple by position, and a list or a struct inside of them is read from JSON.
 - `.transaction<T: Send>(statements: impl FnOnce(&mut Transaction<'_>) -> Result<T, Error> + Send) -> Pending<T>`: Runs several statements on the thread of the database. An error undoes all of them.
 - `.live<T: DeserializeOwned + Send>(sql: &str, params: impl LiveParams) -> Live<T>`: Returns the rows of a query, which follow the changes made through this database until the scope ends. The parameters can be a closure that reads signals.
-- `struct Pending`: The result of a statement, for who awaits it.
+- `struct Pending`: The result of a statement, for who awaits it. A handler may end with it: the statement runs all the same.
 - `enum Error { Open(String), Sql(String), Constraint(String), Row(String), Cancelled(String), Panicked, Closed }`: Why the database refused something.
 - `delay_first_rows()`: Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On a phone that happens when the disk is slow.
 - `struct Live`: The rows of a query, which `list_of` and `each` take: a signal, so `get` and `with` read them. It also tells apart that there are none, that they are on their way, and that they cannot be read.
