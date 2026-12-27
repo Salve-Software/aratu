@@ -1,8 +1,8 @@
 # ADR-0044: The screen and the keyboard go together
 
 **Status:** Accepted
-**Date:** 2026-12-21, amended 2026-12-25
-**Version:** 2.1, a keyboard that the app hides
+**Date:** 2026-12-21, amended 2026-12-25 and 2026-12-27
+**Version:** 2.2, a keyboard that costs nothing before it comes
 
 ---
 
@@ -30,6 +30,10 @@ returns. While the scene is on Metal the layout follows frame by frame, as befor
 
 UIKit says all this from inside the call that gives or takes the focus, so those calls are made once
 the app's own is over.
+
+The pinned view is made as UIKit first says that a keyboard comes (version 2.2). The first use of the
+guide in a window loads the code of the keyboard, and an app did that as it opened, for a keyboard that
+might never come.
 
 **Android: the app moves the keyboard.** As a field is entered or left, and as the user goes back,
 the activity asks for the keyboard with `controlWindowInsetsAnimation`, and nobody else moves it
@@ -178,6 +182,10 @@ and a bar pinned to `keyboardLayoutGuide`: the bar was a touch behind the keyboa
 frames, and in 11 of 110 of UIKit's. Another process shows the keyboard, and a frame may fall
 between the two. The messages stayed within a pixel of the bar in all of them.
 `crates/aratu-metal/tests/keyboard_drag.m` checks the layout after each touch.
+
+With the pinned view made at the first keyboard (version 2.2), `examples/mail` on the same simulator was
+idle 299 ms after its code was loaded, and 332 ms before (medians of 9 launches each, in turns). The view
+was as high as one of UIKit's own in each of the 33 frames of that first slide in `examples/chat`.
 
 Hidden and shown by the app three times each (version 2.1), on the same simulator: the field and the
 keyboard were both on their way in 93 frames, at the same part of it but for 1.6 of 2,622 pixels.

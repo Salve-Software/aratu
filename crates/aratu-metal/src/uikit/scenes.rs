@@ -140,7 +140,6 @@ define_class!(
                 VIEW.set(view.clone());
                 if let Some(view) = &view {
                     let _: () = msg_send![&**view, setMultipleTouchEnabled: true];
-                    view.add_probe();
                     listen_to_status_bar(view);
                     recognize_drags(view, mtm);
                 }
