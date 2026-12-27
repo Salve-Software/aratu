@@ -5,7 +5,7 @@ mod title;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Ignorable, Insets, IntoText, Role, Signal, Weight, column, go_back,
+    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Role, Signal, Weight, column, go_back,
     has_way_back, icon, provide_safe_area, row, safe_area, show, system_bars, tabs, text,
     text_scale,
 };
@@ -74,14 +74,19 @@ impl NavBar {
         self
     }
 
-    /// Adds an icon at the end of the bar.
-    pub fn action<R: Ignorable>(
-        mut self,
-        icon: Icon,
-        label: impl Into<String>,
+    /// Adds an icon to tap at the end of the bar, as an `icon_button`.
+    pub fn action<IconKind, LabelKind, R: Ignorable>(
+        self,
+        icon: impl IntoProp<Icon, IconKind>,
+        label: impl IntoText<LabelKind>,
         on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
-        self.actions.push(icon_button(icon, label, on_tap));
+        self.trailing(icon_button(icon, label, on_tap))
+    }
+
+    /// Adds an element at the end of the bar, such as an `icon_button` with a `badge` on it.
+    pub fn trailing(mut self, element: impl Into<Element>) -> Self {
+        self.actions.push(element.into());
         self
     }
 }

@@ -875,7 +875,8 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `struct Page`
 - `.on_back(handler: impl FnMut())`: Has the button to go back do this. Without it, it goes to the screen that is under this one.
 - `.without_back()`: Leaves out the button to go back.
-- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
+- `.action(icon: ~Icon, label: impl IntoText, on_tap: impl FnMut())`: Adds an icon to tap at the end of the bar, as an `icon_button`.
+- `.trailing(element: impl Into<Element>)`: Adds an element at the end of the bar, such as a small `button`.
 - `.gap(points: f32)`: Sets the room between the children, 16 points by default.
 - `.child(child: impl Into<Element>)`
 - `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
@@ -886,12 +887,13 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `struct NavBar`
 - `.on_back(handler: impl FnMut())`: Shows a button to go back, which does this and not what the system does to go back.
 - `.without_back()`: Leaves out the button to go back.
-- `.action(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`: Adds an icon at the end of the bar.
+- `.action(icon: ~Icon, label: impl IntoText, on_tap: impl FnMut())`: Adds an icon to tap at the end of the bar, as an `icon_button`.
+- `.trailing(element: impl Into<Element>)`: Adds an element at the end of the bar, such as an `icon_button` with a `badge` on it.
 - `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state.
 - `struct TabView`
 - `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
 - `button(label: ~text) -> Button`
-- `icon_button(image: Icon, label: impl Into<String>, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies.
+- `icon_button(image: ~Icon, label: impl IntoText, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies. Both can follow a signal, as in a button that plays and pauses.
 - `struct Button`
 - `.on_tap(handler: impl FnMut())`
 - `.kind(kind: ButtonKind)`

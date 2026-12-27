@@ -3,8 +3,8 @@
 use std::hash::Hash;
 
 use aratu_ui::{
-    Element, Icon, Ignorable, Insets, IntoItems, IntoText, KeyboardDismiss, Signal, column,
-    safe_area, scroll,
+    Element, Icon, Ignorable, Insets, IntoItems, IntoProp, IntoText, KeyboardDismiss, Signal,
+    column, safe_area, scroll,
 };
 
 use crate::navigation::{NavBar, nav_bar};
@@ -50,14 +50,20 @@ impl Page {
         self
     }
 
-    /// Adds an icon at the end of the bar.
-    pub fn action<R: Ignorable>(
+    /// Adds an icon to tap at the end of the bar, as an `icon_button`.
+    pub fn action<IconKind, LabelKind, R: Ignorable>(
         mut self,
-        icon: Icon,
-        label: impl Into<String>,
+        icon: impl IntoProp<Icon, IconKind>,
+        label: impl IntoText<LabelKind>,
         on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
         self.bar = self.bar.action(icon, label, on_tap);
+        self
+    }
+
+    /// Adds an element at the end of the bar, such as a small `button`.
+    pub fn trailing(mut self, element: impl Into<Element>) -> Self {
+        self.bar = self.bar.trailing(element);
         self
     }
 

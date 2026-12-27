@@ -205,11 +205,12 @@ pub(crate) fn show_press(press: Signal<f32>, is_down: bool) {
     }
 }
 
-/// An icon to tap. The label is for assistive technologies.
+/// An icon to tap. The label is for assistive technologies. Both can follow a signal, as in a button
+/// that plays and pauses.
 #[track_caller]
-pub fn icon_button<R: Ignorable>(
-    image: Icon,
-    label: impl Into<String>,
+pub fn icon_button<IconKind, LabelKind, R: Ignorable>(
+    image: impl IntoProp<Icon, IconKind>,
+    label: impl IntoText<LabelKind>,
     on_tap: impl FnMut() -> R + 'static,
 ) -> Element {
     let press = signal(0.0);
@@ -221,7 +222,7 @@ pub fn icon_button<R: Ignorable>(
         .background(move || theme::text().with_opacity(press.get() * 0.1))
         .on_press(move |is_down| show_press(press, is_down))
         .on_tap(on_tap)
-        .accessibility_label(label.into())
+        .accessibility_label(label)
         .child(icon(image).font_size(24.0).color(theme::text))
 }
 
