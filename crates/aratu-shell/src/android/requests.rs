@@ -38,6 +38,7 @@ fn input_type(input: &TextInput) -> i32 {
     const TEXT: i32 = 0x1;
     const NUMBER: i32 = 0x2;
     const PHONE: i32 = 0x3;
+    const SIGNED: i32 = 0x1000;
     const DECIMAL: i32 = 0x2000;
     const URI: i32 = 0x10;
     const EMAIL: i32 = 0x20;
@@ -51,6 +52,7 @@ fn input_type(input: &TextInput) -> i32 {
         (Keyboard::Text, false) => TEXT,
         (Keyboard::Number, false) => NUMBER,
         (Keyboard::Decimal, false) => NUMBER | DECIMAL,
+        (Keyboard::SignedNumber, false) => NUMBER | SIGNED | DECIMAL,
         (Keyboard::Phone, false) => PHONE,
         (Keyboard::Email, false) => TEXT | EMAIL,
         (Keyboard::Url, false) => TEXT | URI,
@@ -193,9 +195,16 @@ mod tests {
         }
     }
 
+    const OF_DIGITS: [Keyboard; 4] = [
+        Keyboard::Number,
+        Keyboard::Decimal,
+        Keyboard::SignedNumber,
+        Keyboard::Phone,
+    ];
+
     #[test]
     fn a_keyboard_of_digits_is_not_told_of_capitals() {
-        for keyboard in [Keyboard::Number, Keyboard::Decimal, Keyboard::Phone] {
+        for keyboard in OF_DIGITS {
             let [plain, words] = [Capitalize::Never, Capitalize::Words]
                 .map(|capitalize| kind_of(keyboard, capitalize, false));
             assert_eq!(words, plain, "{keyboard:?}");
@@ -212,7 +221,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_of_digits_is_not_told_of_corrections() {
-        for keyboard in [Keyboard::Number, Keyboard::Decimal, Keyboard::Phone] {
+        for keyboard in OF_DIGITS {
             assert_eq!(correction_of(field(keyboard)), [0, 0], "{keyboard:?}");
         }
     }

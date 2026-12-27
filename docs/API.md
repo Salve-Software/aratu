@@ -350,7 +350,7 @@ it, which a test finds as "Show password".
 - `.revealed(revealed: ~bool)`: Shows the characters of a `secure` field while `revealed` is true, on the screen and to a screen reader. The caret stays where it is, and the keyboard still takes it for a password.
 - `.read_only()`: Makes the field read-only: its text can still be selected and copied.
 - `.selectable()`: Allows a `text` or a `rich` to be selected and copied.
-- `enum Keyboard { Text, Number, Decimal, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
+- `enum Keyboard { Text, Number, Decimal, SignedNumber, Phone, Email, Url }`: The kind of text a field takes, which sets its soft keyboard.
 - `enum Capitalize { Never, Words, Sentences, Characters }`: The letters that a soft keyboard starts in capitals.
 - `enum ReturnKey { Return, Next, Done, Go, Search, Send }`: What the return key of a soft keyboard says that it does.
 - `struct Selection { anchor: usize, caret: usize, composing: Option<Range<usize>> }`: What is selected in a field, from `anchor` to `caret`, in bytes of its text.

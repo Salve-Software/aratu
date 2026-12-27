@@ -30,6 +30,7 @@ fn what_is_not_plain_text_has_no_capitals() {
     for keyboard in [
         Keyboard::Number,
         Keyboard::Decimal,
+        Keyboard::SignedNumber,
         Keyboard::Phone,
         Keyboard::Email,
         Keyboard::Url,

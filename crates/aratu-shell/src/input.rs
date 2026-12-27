@@ -127,6 +127,7 @@ pub enum Keyboard {
     Text,
     Number,
     Decimal,
+    SignedNumber,
     Phone,
     Email,
     Url,

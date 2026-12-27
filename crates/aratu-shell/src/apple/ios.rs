@@ -62,6 +62,7 @@ impl<A: App> State<A> {
 fn keyboard_type(keyboard: Keyboard) -> isize {
     match keyboard {
         Keyboard::Text => 0,
+        Keyboard::SignedNumber => 2,
         Keyboard::Url => 3,
         Keyboard::Number => 4,
         Keyboard::Phone => 5,
