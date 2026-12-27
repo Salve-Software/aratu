@@ -1,6 +1,7 @@
 //! What the user reads, and how days are written for them: by the system, or by a test.
 
 use std::cell::{Cell, OnceCell, RefCell};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use aratu_shell::Locale;
@@ -22,14 +23,21 @@ thread_local! {
     static READ: RefCell<OnceCell<(Locale, WrittenBy)>> = const { RefCell::new(OnceCell::new()) };
 }
 
-// Cargo has the programs of tests in this folder. What they say must not depend on whose computer it is,
-// also in a test that opens no app.
 static IS_TEST_PROGRAM: LazyLock<bool> = LazyLock::new(|| {
     let program = std::env::current_exe().unwrap_or_default();
-    program
-        .parent()
-        .is_some_and(|folder| folder.ends_with("deps"))
+    is_built_for_tests(&program)
 });
+
+// Cargo has them in `deps`, and since Rust 1.100 in `<hash>/out`, with the hash at the end of their name.
+fn is_built_for_tests(program: &Path) -> bool {
+    let Some(folder) = program.parent() else {
+        return false;
+    };
+    let name = program.file_stem().unwrap_or_default().to_string_lossy();
+    let unit = folder.parent().and_then(Path::file_name);
+    let is_of_unit = unit.is_some_and(|hash| name.ends_with(&*hash.to_string_lossy()));
+    folder.ends_with("deps") || folder.ends_with("out") && is_of_unit
+}
 
 fn is_of_test() -> bool {
     let is_test_program = || cfg!(debug_assertions) && *IS_TEST_PROGRAM;
@@ -100,4 +108,24 @@ fn read_locale() -> (Locale, WrittenBy) {
         tag => WrittenBy::SystemFor(tag.to_owned()),
     };
     (locale, by)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_programs_of_tests_are_told_from_apps() {
+        let is_for_tests = |program: &str| is_built_for_tests(Path::new(program));
+        assert!(is_for_tests("target/debug/deps/tide-1f74032801b3892c"));
+        assert!(is_for_tests(
+            "target/debug/build/tide/1f74032801b3892c/out/tide-1f74032801b3892c"
+        ));
+        assert!(!is_for_tests("target/debug/tide"));
+        assert!(!is_for_tests("target/debug/examples/tide"));
+        assert!(!is_for_tests(
+            "target/debug/build/tide/1f74032801b3892c/out/tide"
+        ));
+        assert!(!is_for_tests("/Applications/Tide.app/Contents/MacOS/tide"));
+    }
 }
