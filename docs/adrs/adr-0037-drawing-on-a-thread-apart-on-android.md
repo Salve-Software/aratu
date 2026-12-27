@@ -100,6 +100,11 @@ going back out of the app and opening it again went well in the same process.
 A change made while a layer moves shows with the next frame, as before. A finger that drags still
 waits for the app: only what is known ahead is free of it.
 
+## Prior Art
+
+- [Inside look at modern web browser, part 4](https://developer.chrome.com/blog/inside-browser-part4),
+  by Mariko Kosaka: a thread that goes on making frames without the one that runs the page.
+
 ## References
 
 - [ADR-0033](adr-0033-an-android-shell-of-our-own.md),

@@ -212,6 +212,11 @@ surfaces of an hour before, with 3 repetitions:
 - The blank buffer takes 5.2 MB of graphics memory on a window of 1080 by 2424, and a tile 2.8. A
   swapchain takes 31.
 
+## Prior Art
+
+- [How cc works](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/how_cc_works.md): the
+  layers of a page as tiles, each with a content of its own.
+
 ## References
 
 - [ADR-0009](adr-0009-presenting-through-compositor-layers.md),

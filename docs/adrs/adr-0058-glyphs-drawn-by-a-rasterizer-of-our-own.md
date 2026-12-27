@@ -80,6 +80,14 @@ sends it, from 1.18 to 1.08 MB (`xz`).
 
 Text on a display of one pixel to the point has softer stems than with the font's instructions.
 
+## Prior Art
+
+- [How the stb_truetype Anti-Aliased Software Rasterizer v2
+  Works](https://nothings.org/gamedev/rasterize/), by Sean Barrett: the exact area of each pixel
+  that is covered, from the signed areas of the edges.
+- [font-rs](https://github.com/raphlinus/font-rs), by Raph Levien: edges that go at once into a
+  dense buffer, and one sum over it. Here the sum goes down the columns.
+
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md),

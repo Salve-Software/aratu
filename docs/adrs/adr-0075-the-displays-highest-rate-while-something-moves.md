@@ -71,6 +71,12 @@ the compositor's own trace: with the frame made for it in 292 of 302 passes at 1
   other element, but what it moves after the finger is gone has half a second of it.
 - Not seen on a phone, where the rate also depends on the maker.
 
+## Prior Art
+
+- [Optimizing the Metal pipeline to maintain 120 FPS in GPUI](https://zed.dev/blog/120fps), by Zed:
+  frames drawn again for a second after the last input, for the display not to slow down. On Android
+  it is enough to ask.
+
 ## References
 
 - [ADR-0033](adr-0033-an-android-shell-of-our-own.md),

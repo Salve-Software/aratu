@@ -80,6 +80,11 @@ takes 1.1 ms:
 - A radius of more than 64 points that changes a little in each frame moves in steps of 1/8 of a
   point, which move its arc by 1/20.
 
+## Prior Art
+
+- [Overlapping curves](https://drafts.csswg.org/css-backgrounds-3/#corner-overlap) in CSS: radii
+  that do not fit are all made smaller by the same part.
+
 ## References
 
 - [ADR-0053](adr-0053-shadows-and-gradients-in-the-one-quad.md),

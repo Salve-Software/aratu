@@ -93,6 +93,16 @@ it went to 38,176.
 
 ---
 
+## Prior Art
+
+- [Leveraging Rust and the GPU to render user interfaces at 120
+  FPS](https://zed.dev/blog/videogame), by Zed: each glyph rasterized once, in variants for the
+  parts of a pixel that it may stand at, and drawn from an atlas.
+- [Adventures in Text Rendering](https://www.warp.dev/blog/adventures-text-rendering-kerning-glyph-atlases),
+  by Warp: why a few variants of each glyph are enough.
+
+---
+
 ## References
 
 - `crates/aratu-text/`, `crates/aratu-scene/src/atlas.rs`

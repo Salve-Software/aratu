@@ -100,6 +100,11 @@ A test runs the renderer on a GPU made up in memory, whose frames are done as la
 reads. The pixel tests pass on Metal, on macOS and in the iOS simulator, on the IOSurface target, on
 wgpu, and on three Vulkan drivers with the validation layer on.
 
+## Prior Art
+
+- [Naga](https://github.com/gfx-rs/wgpu/tree/trunk/naga), which translates the one module of
+  shaders.
+
 ## References
 
 - [ADR-0005](adr-0005-direct-metal-backend-on-apple-platforms.md),

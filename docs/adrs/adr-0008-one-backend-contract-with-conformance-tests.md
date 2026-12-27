@@ -62,6 +62,13 @@ Twelve cases today, eight for quads and four for glyphs, passing on both backend
 
 ---
 
+## Prior Art
+
+- [WebGPU Conformance Test Suite](https://github.com/gpuweb/cts): one suite that every
+  implementation runs, in place of tests of its own.
+
+---
+
 ## References
 
 - `crates/aratu-render/`, `crates/aratu-metal/tests/quads.rs`, `crates/aratu-wgpu/tests/quads.rs`

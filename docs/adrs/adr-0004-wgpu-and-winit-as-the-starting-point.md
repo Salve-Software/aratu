@@ -74,6 +74,13 @@ a staging buffer per write and command translation.
 
 ---
 
+## Prior Art
+
+- [wgpu](https://github.com/gfx-rs/wgpu) and [winit](https://github.com/rust-windowing/winit), on
+  which the first version stood.
+
+---
+
 ## References
 
 - `crates/aratu-render/src/gpu.rs`, `crates/aratu-shell/src/lib.rs`

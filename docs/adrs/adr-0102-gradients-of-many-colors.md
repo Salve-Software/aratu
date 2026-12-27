@@ -86,6 +86,13 @@ Painted by the processor, a box of 1,080 x 2,400 pixels, the best of 40:
 - To mount a card of four boxes takes 15,409 instructions and not 15,353, and to change a color 442
   and not 441.
 
+## Prior Art
+
+- [Color stops](https://drafts.csswg.org/css-images-3/#color-stop-fixup) in CSS: where a color with
+  no place goes, and colors mixed with their alpha.
+- [`Ramps`](https://docs.rs/vello_encoding/latest/vello_encoding/struct.Ramps.html) of Vello: the
+  colors of all gradients in one image, a row for each.
+
 ## References
 
 - [ADR-0053](adr-0053-shadows-and-gradients-in-the-one-quad.md),
