@@ -105,8 +105,8 @@ impl Painter {
 
     pub(super) fn once_shown(&self, then: impl FnOnce() + Send + 'static) {
         let mut orders = lock(&self.shared.state);
-        if orders.finished < orders.requested {
-            orders.on_shown = Some((orders.requested, Box::new(then)));
+        if orders.frames.has_undrawn() {
+            orders.frames.on_shown = Some((orders.frames.requested, Box::new(then)));
         } else {
             let is_of_gpu = orders.draws_with_gpu;
             drop(orders);
@@ -172,7 +172,7 @@ impl Painter {
     }
 
     pub(super) fn begin_refresh(&mut self, refresh: Instant, with: KeyboardSync) {
-        lock(&self.shared.state).refresh = Some(refresh);
+        lock(&self.shared.state).times.refresh = Some(refresh);
         self.keyboard = with;
     }
 
@@ -189,20 +189,20 @@ impl Painter {
 
     pub(super) fn is_behind(&self) -> bool {
         let orders = lock(&self.shared.state);
-        orders.started < orders.requested
+        orders.frames.started < orders.frames.requested
     }
 
     pub(super) fn frame_latency(&self) -> Duration {
         let orders = lock(&self.shared.state);
-        orders.draw_time + orders.present_time
+        orders.times.draws_in + orders.times.presents_in
     }
 
     pub(super) fn announce_frame(&self, begins: Option<Instant>) {
-        lock(&self.shared.state).owed = Some(begins.unwrap_or_else(Instant::now));
+        lock(&self.shared.state).times.owed = Some(begins.unwrap_or_else(Instant::now));
     }
 
     pub(super) fn time_frame(&self, began: Instant) {
-        lock(&self.shared.state).began = Some(began);
+        lock(&self.shared.state).times.began = Some(began);
     }
 
     pub(super) fn draws_with_gpu(&self) -> bool {
@@ -210,7 +210,7 @@ impl Painter {
     }
 
     pub(super) fn take_timed_frame(&self) -> Option<TimedFrame> {
-        lock(&self.shared.state).timed.take()
+        lock(&self.shared.state).times.timed.take()
     }
 
     pub(super) fn keep_rate_high(&self) {
@@ -286,8 +286,8 @@ impl WindowRenderer for Painter {
     fn present(&mut self) {
         {
             let mut orders = lock(&self.shared.state);
-            orders.requested += 1;
-            orders.owed = None;
+            orders.frames.requested += 1;
+            orders.times.owed = None;
         }
         self.looper.wake();
     }

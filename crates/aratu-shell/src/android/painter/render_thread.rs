@@ -205,7 +205,7 @@ impl PaintLoop {
             self.shared.done.notify_all();
         }
         let size = orders.size;
-        let next = (!orders.quit).then_some((orders.finished < orders.requested, orders.owed));
+        let next = (!orders.quit).then_some((orders.frames.has_undrawn(), orders.times.owed));
         let events = std::mem::take(&mut orders.view_events);
         let is_moving = std::mem::take(&mut orders.is_moving);
         let is_touched = std::mem::take(&mut orders.is_touched);
@@ -230,8 +230,8 @@ impl PaintLoop {
         let _part = trace::span(c"draw");
         let (asked, began) = {
             let mut orders = lock(&self.shared.state);
-            orders.started = orders.requested;
-            (orders.requested, orders.began.take())
+            orders.frames.started = orders.frames.requested;
+            (orders.frames.requested, orders.times.began.take())
         };
         let drawn = in_span(c"render", || self.canvas.draw());
         let shown = if self.canvas.has_window() {
@@ -244,19 +244,18 @@ impl PaintLoop {
         self.drew_this_refresh = true;
         let on_shown = {
             let mut orders = lock(&self.shared.state);
-            orders.finished = asked;
             orders.draws_with_gpu = self.canvas.draws_in_window();
             orders.failure = shown.err().or(orders.failure.take());
-            orders.on_shown.take_if(|(number, _)| *number <= asked)
+            orders.frames.finish(asked)
         };
         self.shared.done.notify_all();
-        if let Some((_, then)) = on_shown {
+        if let Some(then) = on_shown {
             once_taken(self.canvas.draws_in_window(), then);
         }
         if let Some(began) = began
             && self.canvas.wait_for_gpu().is_ok()
         {
-            lock(&self.shared.state).timed = Some(TimedFrame {
+            lock(&self.shared.state).times.timed = Some(TimedFrame {
                 began,
                 ready: Instant::now(),
                 is_queued: self.canvas.draws_in_window(),
@@ -298,7 +297,7 @@ impl PaintLoop {
             }
             KeyboardSync::Observed(from) => {
                 let mut orders = lock(&self.shared.state);
-                let from = from.checked_sub(orders.present_time).unwrap();
+                let from = from.checked_sub(orders.times.presents_in).unwrap();
                 orders.held = Some(HeldFrame::Observed(from));
                 from.saturating_duration_since(Instant::now()) + MAX_COLLECT_WAIT
             }
@@ -312,14 +311,14 @@ impl PaintLoop {
     fn mark_sent(&self, times: usize) {
         let sent = {
             let mut orders = lock(&self.shared.state);
-            orders.marks_sent += 1;
-            orders.marks_sent
+            orders.marks.sent += 1;
+            orders.marks.sent
         };
         notify_collected(Arc::clone(&self.shared), sent, times);
     }
 
     fn avoid_collection(&self, refresh: Duration) {
-        let Some(collected) = lock(&self.shared.state).collected_at else {
+        let Some(collected) = lock(&self.shared.state).marks.collected_at else {
             return;
         };
         let since = collected.elapsed().as_nanos() % refresh.as_nanos().max(1);
@@ -331,7 +330,7 @@ impl PaintLoop {
 
     fn wait_for_collection(&mut self) {
         let is_late = self.wait_while(self.collect_timeout, |orders| {
-            orders.marks_collected < orders.marks_sent
+            orders.marks.collected < orders.marks.sent
         });
         self.collect_timeout = if is_late {
             MAX_COLLECT_WAIT
@@ -353,8 +352,8 @@ impl PaintLoop {
         let _part = trace::span(c"gpu");
         self.canvas.wait_for_gpu()?;
         let mut orders = lock(&self.shared.state);
-        if let Some(started) = orders.refresh.take() {
-            orders.draw_time = smoothed(orders.draw_time, started.elapsed());
+        if let Some(started) = orders.times.refresh.take() {
+            orders.times.draws_in = smoothed(orders.times.draws_in, started.elapsed());
         }
         Ok(())
     }

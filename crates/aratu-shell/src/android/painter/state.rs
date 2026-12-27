@@ -124,33 +124,63 @@ pub(crate) struct TimedFrame {
     pub(crate) is_queued: bool,
 }
 
+pub(super) type OnShown = Box<dyn FnOnce() + Send>;
+
 #[derive(Default)]
-pub(super) struct FrameState {
-    pub(super) backend: Backend,
+pub(super) struct FrameNumbers {
     pub(super) requested: u64,
     pub(super) started: u64,
     pub(super) finished: u64,
+    pub(super) on_shown: Option<(u64, OnShown)>,
+}
+
+impl FrameNumbers {
+    pub(super) fn has_undrawn(&self) -> bool {
+        self.finished < self.requested
+    }
+
+    pub(super) fn finish(&mut self, number: u64) -> Option<OnShown> {
+        self.finished = number;
+        let due = self.on_shown.take_if(|(awaited, _)| *awaited <= number);
+        due.map(|(_, then)| then)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct FrameTimes {
     pub(super) refresh: Option<Instant>,
-    pub(super) draw_time: Duration,
-    pub(super) present_time: Duration,
-    pub(super) held: Option<HeldFrame>,
-    pub(super) marks_sent: u64,
-    pub(super) marks_collected: u64,
-    pub(super) collected_at: Option<Instant>,
+    pub(super) draws_in: Duration,
+    pub(super) presents_in: Duration,
     pub(super) owed: Option<Instant>,
     pub(super) began: Option<Instant>,
     pub(super) timed: Option<TimedFrame>,
+}
+
+// Told by the compositor each time that it has collected what was sent before.
+#[derive(Default)]
+pub(super) struct Marks {
+    pub(super) sent: u64,
+    pub(super) collected: u64,
+    pub(super) collected_at: Option<Instant>,
+}
+
+#[derive(Default)]
+pub(super) struct FrameState {
+    pub(super) backend: Backend,
+    pub(super) frames: FrameNumbers,
+    pub(super) times: FrameTimes,
+    pub(super) marks: Marks,
+    pub(super) held: Option<HeldFrame>,
     pub(super) draws_with_gpu: bool,
     pub(super) is_moving: bool,
     pub(super) is_touched: bool,
     pub(super) window: WindowState,
+    pub(super) window_reader: WindowReader,
     pub(super) size: (u32, u32),
     pub(super) view_events: Vec<(u32, ViewEvent)>,
     pub(super) quit: bool,
     pub(super) is_gone: bool,
     pub(super) failure: Option<Error>,
-    pub(super) on_shown: Option<(u64, Box<dyn FnOnce() + Send>)>,
-    pub(super) window_reader: WindowReader,
     timelines: Timelines,
 }
 
@@ -205,7 +235,7 @@ impl Shared {
     pub(super) fn show(&self) -> Result<(), aratu_vulkan::Error> {
         let timeline = {
             let orders = lock(&self.state);
-            let is_free = orders.on_shown.is_none();
+            let is_free = orders.frames.on_shown.is_none();
             is_free.then(|| orders.timelines.number_at(Instant::now()))
         };
         lock(&self.screen).show_with(timeline.flatten(), RenderSurface::present)
@@ -224,7 +254,7 @@ impl Shared {
         let shown = screen.show_with(timeline, RenderSurface::present_awaited);
         lock(&self.placements).apply();
         let mut orders = lock(&self.state);
-        orders.present_time = smoothed(orders.present_time, began.elapsed());
+        orders.times.presents_in = smoothed(orders.times.presents_in, began.elapsed());
         orders.failure = shown.err().map(Error::from).or(orders.failure.take());
         drop(orders);
         self.done.notify_all();
@@ -273,8 +303,8 @@ pub(super) fn notify_collected(shared: Arc<Shared>, sent: u64, times: usize) {
             return notify_collected(shared, sent, times - 1);
         }
         let mut orders = lock(&shared.state);
-        orders.marks_collected = orders.marks_collected.max(sent);
-        orders.collected_at = Some(Instant::now());
+        orders.marks.collected = orders.marks.collected.max(sent);
+        orders.marks.collected_at = Some(Instant::now());
         drop(orders);
         shared.done.notify_all();
     });
