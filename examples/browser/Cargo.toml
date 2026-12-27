@@ -15,7 +15,7 @@ icon = "../../crates/aratu-cli/templates/project/icon.svg"
 android.permissions = ["android.permission.INTERNET"]
 
 [dependencies]
-aratu = { workspace = true, features = ["web"] }
+aratu = { workspace = true, features = ["components", "web"] }
 support = { path = "../support" }
 
 [lints]
