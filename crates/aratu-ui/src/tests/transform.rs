@@ -334,6 +334,11 @@ fn spin_frames(rest: std::time::Duration) -> (f64, f64) {
     (median(&mut effects), median(&mut placing))
 }
 
+fn letters_drawn(scene: &Scene) -> usize {
+    let layers = scene.order().iter();
+    layers.map(|layer| scene[*layer].glyphs.len()).sum()
+}
+
 #[test]
 fn what_is_in_a_turned_element_shows_wherever_that_is() {
     let glyphs = |height: f32, is_absolute: bool| {
@@ -351,14 +356,47 @@ fn what_is_in_a_turned_element_shows_wherever_that_is() {
         mount(&mut scene, page.position(at), 200.0, 40.0, 1.0);
         at.set(30.0);
         flush::flush(&mut scene, 200.0, 40.0, 1.0);
-        let layers = scene.order().iter();
-        layers
-            .map(|layer| scene[*layer].glyphs.len())
-            .sum::<usize>()
+        letters_drawn(&scene)
     };
     let every = [(0.0, true), (8.0, true), (0.0, false), (8.0, false)];
     assert_eq!(
         every.map(|(height, is_absolute)| glyphs(height, is_absolute)),
         [4; 4]
     );
+}
+
+#[test]
+fn what_moves_far_in_a_scaled_element_shows_where_it_is_then() {
+    let by = signal([0.0, 0.0]);
+    let mark = text("mark").offset(by);
+    let card = column().size(40.0, 20.0).scale(0.9).child(mark);
+    let page = scroll().child(row().height(3_000.0)).child(card);
+    let mut scene = Scene::new();
+    mount(&mut scene, page.size(200.0, 100.0), 200.0, 100.0, 1.0);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(letters_drawn(&scene), 0, "it is far below");
+    by.set([0.0, -3_260.0]);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(letters_drawn(&scene), 4);
+}
+
+#[test]
+fn an_element_shows_to_its_ends_when_it_is_turned_or_grown_many_times() {
+    let drawn = |turn: f32, grown: f32| {
+        let end = text("mark").absolute().right(0.0);
+        let bar = row()
+            .absolute()
+            .top(3_000.0)
+            .left(-400.0)
+            .size(1_000.0, 20.0);
+        let bar = bar.rotation(turn).scale(grown).child(end);
+        let page = scroll().child(row().height(6_000.0)).child(bar);
+        let at = signal(3_010.0 + f64::from(grown) * 480.0 - 50.0);
+        let mut scene = Scene::new();
+        let page = page.size(200.0, 100.0).position(at);
+        mount(&mut scene, page, 200.0, 100.0, 1.0);
+        flush::flush(&mut scene, 200.0, 100.0, 1.0);
+        letters_drawn(&scene)
+    };
+    assert_eq!([drawn(FRAC_PI_2, 1.0), drawn(FRAC_PI_2, 4.0)], [4, 4]);
 }

@@ -168,7 +168,7 @@ impl Host {
         let frame = self.painted_frame(node);
         let outer = self.panes[around].place;
         let pane = &mut self.panes[index];
-        pane.widen_stride([left - to.place.x, top - to.place.y]);
+        let goes_farther = pane.widen_stride([left - to.place.x, top - to.place.y]);
         let [x, y] = outer.offset;
         pane.place = Placement {
             offset: [x + left - frame.x, y + top - frame.y],
@@ -179,6 +179,9 @@ impl Host {
             },
             ..outer
         };
+        if goes_farther {
+            self.forget_spreads_around(index);
+        }
         [width - frame.w, height - frame.h]
     }
 }

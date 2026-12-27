@@ -152,12 +152,12 @@ impl Host {
         pane.place.opacity = opacity * pane.shown_opacity();
         pane.place.clip = outer.clip;
         let turned = pane.transform_values.zip(frame);
-        let [wide, tall] = turned.map_or([0.0, 0.0], |(turn, frame)| {
-            [turn.slide[0] * frame.w, turn.slide[1] * frame.h]
-        });
-        let [x, y] = pane.shift();
-        let by = [x + wide, y + tall];
-        pane.widen_stride([by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)]);
+        let by = pane.moved_by(frame);
+        let stray = [by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)];
+        let goes_farther = match turned {
+            Some((turn, frame)) => pane.follow_turn(turn, frame, stray),
+            None => pane.widen_stride(stray),
+        };
         let edge = |value: f64| to_edge(value, scale, at_rest);
         let [across, down] = by.map(|by| edge(f64::from(by)));
         let [left, top] = outer.offset;
@@ -178,6 +178,9 @@ impl Host {
         }
         if let Some(frame) = frame.filter(|_| pane.mask.is_some()) {
             pane.cut_along(frame);
+        }
+        if goes_farther {
+            self.forget_spreads_around(index);
         }
     }
 

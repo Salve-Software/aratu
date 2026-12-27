@@ -4,14 +4,14 @@ use std::ops::Range;
 use std::time::Duration;
 
 use aratu_layout::Axis;
-use aratu_scene::{GlyphStyle, ImageStyle, Layer, LazyStore, Rect, Scene, SlotId};
+use aratu_scene::{GlyphStyle, ImageStyle, Layer, LazyStore, Rect, Scene, SlotId, Transform};
 use aratu_text::{Change, EmittedGlyph, Ink};
 
 use super::Host;
 use super::flush::intersection;
 use super::labels::{Label, LabelPlace, Spot};
-use super::panes::Pane;
 use super::panes::marks::Marks;
+use super::panes::{BoxTransform, Pane};
 use super::way::Way;
 
 const MAX_WHOLE_ROWS: usize = 4;
@@ -91,13 +91,38 @@ fn stretched(rect: Rect, axis: Axis, back: f32, on: f32) -> Rect {
     }
 }
 
+impl BoxTransform {
+    // Whether it may take a box out of three times that box.
+    fn goes_far(&self) -> bool {
+        let is_large = |by: &f32| !(-1.0..=2.0).contains(by);
+        self.radians != 0.0 || self.scale.iter().any(is_large)
+    }
+}
+
 impl Pane {
-    pub(super) fn widen_stride(&mut self, by: [f32; 2]) {
+    // Returns whether its content may be farther from where the layout has it than before.
+    pub(super) fn widen_stride(&mut self, by: [f32; 2]) -> bool {
+        let mut is_wider = false;
         for (stray, by) in self.strides.iter_mut().zip(by) {
             if self.culls && by.abs() > *stray {
                 *stray = by.abs().max(MIN_STRIDE).log2().ceil().exp2();
+                is_wider = true;
             }
         }
+        is_wider
+    }
+
+    pub(super) fn follow_turn(&mut self, turn: BoxTransform, frame: Rect, by: [f32; 2]) -> bool {
+        if !(self.culls && turn.goes_far()) {
+            return self.widen_stride(by);
+        }
+        let spread = self.spread.unwrap_or(frame);
+        let middle = [frame.x + frame.w / 2.0, frame.y + frame.h / 2.0];
+        let turned = Transform::around_axes(middle, turn.scale, turn.radians);
+        let (shown, near) = (turned.bounds(spread), thrice(spread));
+        let across = (near.x - shown.x).max(shown.x + shown.w - near.x - near.w);
+        let down = (near.y - shown.y).max(shown.y + shown.h - near.y - near.h);
+        self.widen_stride([by[0].abs() + across.max(0.0), by[1].abs() + down.max(0.0)])
     }
 }
 
@@ -279,11 +304,50 @@ impl Host {
             own.is_some_and(|own| self.is_inside(own, index))
         };
         let leaving = self.exiting_nodes().filter(is_in_it);
-        let mut pending = Vec::new();
         let extents = std::iter::once(carried)
             .chain(leaving)
-            .filter_map(|node| self.extent_of_all_in(node, &mut pending));
-        extents.reduce(Rect::union).unwrap_or_default()
+            .filter_map(|node| self.reach_of_all_in(node));
+        let frame = self.nodes.frames[carried];
+        extents.fold(frame, Rect::union)
+    }
+
+    // Where the layout has it, and as far from there as what is moved in it goes.
+    fn reach_of_all_in(&self, root: usize) -> Option<Rect> {
+        let extent = self.extent_of_all_in(root, &mut Vec::new());
+        let own = self.panes.moved.get(root);
+        if !own.is_some_and(|own| self.panes[own].holds_panes) {
+            return extent;
+        }
+        let (mut reach, mut pending) = (extent, vec![root]);
+        while let Some(node) = pending.pop() {
+            let inner = self.panes.moved.get(node).filter(|_| node != root);
+            let [across, down] = inner.map_or([0.0; 2], |inner| self.panes[inner].strides);
+            if [across, down] == [0.0, 0.0] {
+                let inside = self.panes.of_node.get(node);
+                if inside.is_none_or(|pane| self.panes[pane].node.is_none()) {
+                    pending.extend(self.nodes.tree.children(node));
+                }
+                continue;
+            }
+            let farthest = self.reach_of_all_in(node).map(|area| {
+                let area = stretched(area, Axis::Horizontal, across, across);
+                stretched(area, Axis::Vertical, down, down)
+            });
+            reach = reach.into_iter().chain(farthest).reduce(Rect::union);
+        }
+        reach
+    }
+
+    // What is turned around a pane has the farthest that the content of that goes in its spread.
+    pub(super) fn forget_spreads_around(&mut self, pane: usize) {
+        let mut around = self.panes[pane].parent;
+        while around != 0 {
+            if self.panes[around].spread.take().is_some() {
+                self.panes.marks.mark_now(around, Marks::ASKED);
+                self.panes.marks.ask(around);
+            }
+            around = self.panes[around].parent;
+        }
     }
 
     pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
@@ -299,9 +363,15 @@ impl Host {
             if !(pane.culls && is_due()) {
                 continue;
             }
-            let is_turned = pane.transform_values.is_some() && pane.spread.is_none();
-            if let Some(turned) = pane.carried.filter(|_| is_turned) {
-                self.panes[index].spread = Some(self.extent_in_pane(index, turned));
+            let turn = pane.transform_values.filter(|_| pane.spread.is_none());
+            if let Some((turn, turned)) = turn.zip(pane.carried) {
+                let (spread, frame) = (
+                    self.extent_in_pane(index, turned),
+                    self.nodes.frames[turned],
+                );
+                let pane = &mut self.panes[index];
+                pane.spread = Some(spread);
+                pane.follow_turn(turn, frame, pane.moved_by(Some(frame)));
             }
             if let Some(area) = self.cull_rect(index) {
                 self.panes[index].drawn_area = Some(area);

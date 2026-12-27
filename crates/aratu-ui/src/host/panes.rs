@@ -157,6 +157,14 @@ impl Pane {
         [x + across, y + down]
     }
 
+    pub(super) fn moved_by(&self, frame: Option<Rect>) -> [f32; 2] {
+        let [x, y] = self.shift();
+        let slide = self.transform_values.zip(frame);
+        slide.map_or([x, y], |(BoxTransform { slide, .. }, frame)| {
+            [x + slide[0] * frame.w, y + slide[1] * frame.h]
+        })
+    }
+
     pub(super) fn shown_opacity(&self) -> f32 {
         if self.is_replaced { 0.0 } else { self.opacity }
     }
