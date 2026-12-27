@@ -14,6 +14,7 @@ mod field;
 mod fixed;
 mod form;
 mod grab;
+pub mod icons;
 mod lists;
 mod menu;
 mod name;

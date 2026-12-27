@@ -114,8 +114,9 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 
 `title`, `heading`, `body` and `caption` of `components` have the sizes and the colors of the theme.
 Letters grow as the user asks the system for, so give a text no height: it wraps, and pushes the
-rest. An icon is an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its
-text, by `include_str!` or written there.
+rest. The usual icons are there, as `icon(icons::STAR)`, and `components` lists them. Another one is
+an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its text, by
+`include_str!` or written there. `icons::STAR.filled()` is the star that was given.
 
 - `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
 - `.font_size(pixels: f32)`
@@ -155,9 +156,9 @@ The colors of the theme are given with no parentheses, and follow light and dark
 `light_dark(Rgba::hex(0xffffff), Rgba::hex(0x18201e))`. A color that is read at once stays as it
 was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
 
-An image has a size, shows its `background` until it is there, and has over it what is its child. The
-one of the next page can be loaded ahead, with `preload_image`. One from a server tells a signal how
-far it is, which asks for it again once that is `Loading`:
+An image has a size, shows its `background` until it is there, and has over it what is its child.
+The one of the next page can be loaded ahead, with `preload_image`. One from a server tells a signal
+how far it is, which asks for it again once that is `Loading`:
 
 ```rust
 let state = signal(ImageState::Loading);
@@ -1063,6 +1064,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `struct Colors { background: Rgba, surface: Rgba, field: Rgba, border: Rgba, text: Rgba, muted_text: Rgba, accent: Rgba, on_accent: Rgba, danger: Rgba }`: The colors for one appearance.
 - `set_theme(theme: Theme)`: Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 - `theme() -> Theme`: Returns the current theme. Reactive.
+- `icons::{ADD, ARCHIVE, BACK, BELL, BOOK, BOOKMARK, CALENDAR, CAMERA, CARD, CART, CHART, CHAT, CHECK, CIRCLE, CIRCLE_CHECK, CLOCK, CLOSE, CLOUD, COPY, DELETE, DOWN, DOWNLOAD, EDIT, EYE, EYE_OFF, FILTER, FLAG, FOLDER, GLOBE, GRIP, HEART, HELP, HOME, INFO, LEFT, LINK, LIST, LOCK, MAIL, MAP, MENU, MICROPHONE, MINUS, MOON, MORE, MUSIC, NOTE, PAUSE, PEOPLE, PERSON, PHONE, PHOTO, PIN, PLAY, RAIN, REDO, REFRESH, REPLY, RIGHT, SEARCH, SEND, SETTINGS, SHARE, SIGN_OUT, SMILE, SORT, STAR, STOP, SUN, TAG, UNDO, UP, UPLOAD, WARNING}`: Icons that most apps need, in one style: lines of two points in a square of 24.
 - `theme::colors() -> Colors`: Returns the colors of the theme for the current appearance. Reactive.
 - `theme::background() -> Rgba`
 - `theme::surface() -> Rgba`

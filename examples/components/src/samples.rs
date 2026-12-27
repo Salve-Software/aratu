@@ -11,6 +11,7 @@ mod dialog;
 mod disabled;
 mod empty_state;
 mod floating;
+mod icon;
 mod icon_button;
 mod list_row;
 mod menu;
@@ -159,6 +160,12 @@ const WORDS: &[Sample] = &[
         "The sizes of a screen, in the colors of the theme.",
         include_str!("samples/text.rs"),
         text::sample,
+    ),
+    sample(
+        "Icon",
+        "The usual ones are there, in the color and at the size of what is around them.",
+        include_str!("samples/icon.rs"),
+        icon::sample,
     ),
     sample(
         "Text field",

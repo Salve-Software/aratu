@@ -412,7 +412,7 @@ which takes 4 MB.
 | say how screens follow the back gesture of Android  | `Stack::back_look`, `BackLook`                       |                |
 | fill a bar from nothing, or mirror an element       | `scale_axes`                                         |                |
 | start with several screens, or replace them         | `Stack::with_screens`, `Stack::set`                  |                |
-| show an icon, yours or one of Apple's systems       | `icon`, `Icon::new`, `Icon::system`                  | `components`   |
+| show an icon of ours, of yours or of Apple          | `icon`, `icons::STAR`, `Icon::new`, `Icon::system`   | `components`   |
 | show an image in one color                          | `image`, `tint`, `ImageSource::system`               |                |
 | show the system's icons in one scale, as in a bar   | `ImageSource::size_beside_text`                      |                |
 | show an image at its own size                       | `Fit::Center`, `pixels_per_point`                    |                |

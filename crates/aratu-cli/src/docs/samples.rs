@@ -24,9 +24,10 @@ pub(super) const SCREENS: &[Sample] = samples_in!(
 pub(super) const CONTROLS: &[Sample] = samples_in!(
     "components/src/samples":
     "avatar" "badge" "button" "calendar" "card" "checkbox" "context_menu" "dialog" "disabled"
-    "empty_state" "floating" "icon_button" "list_row" "menu" "nav_bar" "progress_bar" "radio_group"
-    "refresh" "reorder" "search_field" "segmented" "sheet" "slider" "spinner" "stepper" "stops"
-    "swipe" "switch" "tab_view" "text" "text_field" "theme" "time_picker" "toast" "wheel"
+    "empty_state" "floating" "icon" "icon_button" "list_row" "menu" "nav_bar" "progress_bar"
+    "radio_group" "refresh" "reorder" "search_field" "segmented" "sheet" "slider" "spinner"
+    "stepper" "stops" "swipe" "switch" "tab_view" "text" "text_field" "theme" "time_picker" "toast"
+    "wheel"
 );
 
 const TESTS: Sample = Sample {

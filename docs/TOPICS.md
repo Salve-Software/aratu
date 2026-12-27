@@ -22,8 +22,9 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 
 `title`, `heading`, `body` and `caption` of `components` have the sizes and the colors of the theme.
 Letters grow as the user asks the system for, so give a text no height: it wraps, and pushes the
-rest. An icon is an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its
-text, by `include_str!` or written there.
+rest. The usual icons are there, as `icon(icons::STAR)`, and `components` lists them. Another one is
+an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes its text, by
+`include_str!` or written there. `icons::STAR.filled()` is the star that was given.
 
 ## colors
 
@@ -32,9 +33,9 @@ The colors of the theme are given with no parentheses, and follow light and dark
 `light_dark(Rgba::hex(0xffffff), Rgba::hex(0x18201e))`. A color that is read at once stays as it
 was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
 
-An image has a size, shows its `background` until it is there, and has over it what is its child. The
-one of the next page can be loaded ahead, with `preload_image`. One from a server tells a signal how
-far it is, which asks for it again once that is `Loading`:
+An image has a size, shows its `background` until it is there, and has over it what is its child.
+The one of the next page can be loaded ahead, with `preload_image`. One from a server tells a signal
+how far it is, which asks for it again once that is `Loading`:
 
 ```rust
 let state = signal(ImageState::Loading);

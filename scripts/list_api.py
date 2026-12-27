@@ -90,6 +90,7 @@ ITEM = re.compile(r"(?:pub (?:(?:const|async|unsafe) )*(fn|struct|enum|trait|typ
 METHOD = re.compile(r"    pub (?:const |async )*fn (\w+)")
 RULE = re.compile(r"    fn (\w+)")
 CONSTANT = re.compile(r"    pub const (\w+):")
+MADE = re.compile(r'^    ([A-Z][A-Z_]*) "', re.M)
 IMPL = re.compile(r"impl(?:<.*?>)? (?!.* for )(\w+)")
 USE = re.compile(r"^pub use ([^;{]*)(?:\{([^}]*)\})?;", re.M)
 HIDDEN_USE = re.compile(r"#\[doc\(hidden\)\]\n(#\[.*\]\n)?pub use [^;]*;")
@@ -247,13 +248,16 @@ class Reader:
         return [line for path, at in places for line in self.entry(self.own, "Element", path, at, "Element")]
 
     def lines_of_modules(self):
-        """The functions of the public modules, such as `theme::accent`."""
+        """What is in the public modules, such as `theme::accent` and `icons::STAR`."""
         lines = []
         for module in re.findall(r"^pub mod (\w+);", "\n".join(self.own.files[self.own.folder / "lib.rs"]), re.M):
             path = self.own.folder / f"{module}.rs"
             for name, (kind, file, _) in self.own.items.items():
                 if file == path and kind == "fn" and name not in self.public:
                     lines += [line.replace("- `", f"- `{module}::", 1) for line in self.lines_of(name, {})]
+            about = self.own.files[path][0].removeprefix("//! ")
+            if constants := MADE.findall("\n".join(self.own.files[path])):
+                lines.append(f"- `{module}::{{{', '.join(constants)}}}`: {about}")
         return lines
 
     def missing(self):
