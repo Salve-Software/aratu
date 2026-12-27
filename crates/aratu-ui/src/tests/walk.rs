@@ -103,6 +103,7 @@ fn first_other_pixel(here: &Image, anew: &Image) -> Option<String> {
 
 fn open(place: &Place) -> (App, Headless) {
     let ([width, height], app) = (place.window, App::at(place));
+    Headless::set_right_to_left(place.is_mirrored);
     let mut phone = Headless::new(width, height, place.scale, || app.root());
     phone.set_text_scale(place.letters);
     phone.set_safe_area(place.bars);
@@ -138,7 +139,7 @@ fn open_all(places: &Receiver<Place>, seen: &Sender<Seen>) {
 
 impl Walk {
     fn begin(seed: u32) -> Self {
-        let place = Place::first(seed as usize % 4);
+        let place = Place::first(seed as usize % 4, seed % 3 == 1);
         let (app, phone) = open(&place);
         Self {
             app,
@@ -293,6 +294,8 @@ impl Walk {
         self.phone.set_safe_area(self.place.bars);
         self.place.is_dark = self.random.below(3) == 0;
         self.phone.set_appearance(self.place.appearance());
+        self.place.is_mirrored ^= self.random.below(4) == 0;
+        Headless::set_right_to_left(self.place.is_mirrored);
     }
 
     fn act_by_code(&mut self) -> &'static str {

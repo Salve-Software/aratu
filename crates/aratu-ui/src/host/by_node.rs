@@ -19,6 +19,10 @@ impl<T> Default for ByNode<T> {
 }
 
 impl<T> ByNode<T> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+
     pub(crate) fn holds(&self, node: usize) -> bool {
         self.places.find(node).is_some()
     }

@@ -99,7 +99,7 @@ impl Host {
         }
         for (place, rare) in &mold.rare {
             if let Ok(rare) = rare.copied() {
-                self.drafts.give_rare(first + place, rare);
+                self.give_rare(first + place, rare);
             }
         }
         self.edits.has_nodes = true;

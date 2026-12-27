@@ -6,6 +6,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::Host;
 use super::flush::intersection;
+use super::mirror::turned;
 use super::nodes::NodeRef;
 use crate::Spring;
 use crate::element::motion::{LayoutShift, MotionSpec};
@@ -100,8 +101,14 @@ impl Host {
         if [moved, grown] == [[0.0; 2]; 2] || self.shows_another_row(node) {
             return;
         }
+        let moved = if self.starts_at_right(node) == self.is_mirrored(node) {
+            moved
+        } else {
+            turned(moved)
+        };
         let [x, y] = shift.offset.map(Signal::get_untracked);
-        let was = was.at(frame.x - moved[0] + x, frame.y - moved[1] + y);
+        let [across, down] = self.turned_in(node, [x - moved[0], y - moved[1]]);
+        let was = was.at(frame.x + across, frame.y + down);
         if self.is_in_sight(node, was) || self.is_in_sight(node, frame) {
             self.note_spring(node, spring);
             if grown != [0.0; 2] {

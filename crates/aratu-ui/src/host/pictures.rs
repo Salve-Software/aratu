@@ -328,8 +328,7 @@ impl Host {
             return;
         };
         let frame = self.nodes.frames[node];
-        let look = &self.boxes.styles[node];
-        let radii = look.radii();
+        let radii = self.radii_of(node);
         let blurs = self.blurs_of_shape(node);
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         let mut density = scale * detail;
@@ -431,7 +430,7 @@ impl Host {
         let shown = self.pictures.shown[index].as_ref()?;
         let decoded = &self.pictures.decoded;
         let part = shown.key.as_ref().and_then(|key| decoded.part(key));
-        let (frame, look) = (self.nodes.frames[node], &self.boxes.styles[node]);
+        let (frame, look) = (self.nodes.frames[node], self.look_of(node));
         let radii = look.radii();
         let radii = part.map_or(radii, |part| radii_in(frame, part, radii));
         let fit = part.map_or(shown.fit, |_| Fit::Fill);

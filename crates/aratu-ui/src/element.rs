@@ -4,6 +4,7 @@ pub(crate) mod access;
 pub(crate) mod content;
 pub(crate) mod decoration;
 mod description;
+mod direction;
 mod disabled;
 pub(crate) mod fields;
 pub(crate) mod handlers;

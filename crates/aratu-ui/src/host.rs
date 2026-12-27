@@ -44,6 +44,7 @@ pub(crate) mod masks;
 mod measure;
 #[cfg(test)]
 pub(crate) mod memory;
+mod mirror;
 mod momentum;
 pub(crate) mod mounting;
 mod moving;
@@ -96,6 +97,7 @@ use gestures::handlers::GestureHandlers;
 use labels::Labels;
 use look_ahead::LookAhead;
 use masks::Masks;
+use mirror::Mirror;
 use native_views::NativeViews;
 use nodes::Nodes;
 use overlays::AppOverlays;
@@ -118,6 +120,7 @@ pub(crate) struct Host {
     overlays: AppOverlays,
     floats: Floats,
     masks: Masks,
+    mirror: Mirror,
     motions: Motions,
     lists: Lists,
     look: LookAhead,

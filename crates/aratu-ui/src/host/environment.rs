@@ -8,11 +8,13 @@ use aratu_scene::{Rgba, Scene};
 use aratu_shell::{AppState, Appearance, Config, Insets};
 use aratu_text::FontFamily;
 
+use super::mirror::turned_insets;
 use super::reveal::Reveal;
-use super::{baking, read, rest, with};
+use super::{Host, baking, read, rest, with};
 use crate::{clock, place, today};
 
 thread_local! {
+    static IS_RIGHT_TO_LEFT: Signal<bool> = unowned(|| signal(false));
     static SAFE_AREA: Signal<Insets> = unowned(|| signal(Insets::default()));
     static BOTTOM_BAR: Signal<f32> = unowned(|| signal(0.0));
     static WINDOW_SIZE: Signal<[f32; 2]> = unowned(|| signal([0.0; 2]));
@@ -29,6 +31,19 @@ thread_local! {
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn window_size() -> [f32; 2] {
     reading(|| WINDOW_SIZE.with(|size| size.get()))
+}
+
+/// Returns whether the app runs from right to left, because its language does. Reactive.
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn is_right_to_left() -> bool {
+    reading(|| IS_RIGHT_TO_LEFT.with(|is| is.get()))
+}
+
+/// Returns what `is_right_to_left` does, for a component that asks once: the signal takes 160
+/// instructions more.
+#[doc(hidden)]
+pub fn runs_from_right() -> bool {
+    read(Host::is_app_mirrored)
 }
 
 struct SafeAreaInside(Box<dyn Fn() -> Insets>);
@@ -224,7 +239,18 @@ pub(crate) fn set_bottom_bar(inset: f32) {
     set_if_other(&BOTTOM_BAR, inset);
 }
 
-pub(crate) fn set_safe_area(insets: Insets) -> bool {
+pub(crate) fn set_right_to_left(now: bool) {
+    if set_if_other(&IS_RIGHT_TO_LEFT, now) {
+        with(|host| host.mirror_app(now));
+        let insets = SAFE_AREA.with(|area| area.get_untracked());
+        set_if_other(&SAFE_AREA, turned_insets(insets));
+    }
+}
+
+pub(crate) fn set_safe_area(mut insets: Insets) -> bool {
+    if insets.left != insets.right && untrack(is_right_to_left) {
+        insets = turned_insets(insets);
+    }
     let is_other = set_if_other(&SAFE_AREA, insets);
     if is_other {
         with(|host| {

@@ -561,8 +561,25 @@ word says `accept(terms: Span)`, and `rich(words::accept(span(words::terms()).on
 `words::items(2)` is what a test looks for in any.
 A user changes the language in the settings of the phone, where each app has its own.
 
+An app in Arabic, Hebrew, Persian or Urdu is mirrored by itself, and there is nothing to write for it.
+`left` is where a line begins, which is at the right there: so it is for `padding_left`, `Corners::LEFT`,
+`offset` and a `transition`, and the `x` that a handler tells counts from the right. Rows, what scrolls
+across, sliders and the screens of a `stack` follow, and so do `icons::BACK` and those like it. What an
+`image` shows stays as it is, and so does a telephone number. A `canvas` is drawn from its left side, and
+what a finger does on it is told from there.
+
+What has a left side of its own says `.left_to_right()`, for all that is in it: a player, a map with pins,
+a chess board, a compass, a photo where a tap marks something. An icon of your own that points along a
+line is `Icon::new(…).directional()`.
+
+Before there are words for it, a test sees the app mirrored with `Headless::set_right_to_left(true)`, and
+`explore(|| { Headless::set_locale("ar"); run() })` tries all of it.
+
 - `words!`: Makes a function of each word that the app says, which returns it in the language of its user. A word that is missing in one of the languages in `Cargo.toml` does not compile, nor one without its values.
 - `languages!`: The languages in the `Cargo.toml` of the app, for its `Config`: `languages: aratu::languages!()`.
+- `.left_to_right()`: Keeps the element and all that is in it as they are written, in an app that is mirrored: a player, a map with pins on it, or code. A `canvas` and an `image` are so by themselves.
+- `.right_to_left()`: Mirrors the element and all that is in it, as an app in Arabic or Hebrew is by itself.
+- `is_right_to_left() -> bool`: Returns whether the app runs from right to left, because its language does. Reactive.
 
 ## dates: Days, times, numbers and money as the user writes them
 
@@ -787,6 +804,7 @@ pass.
 - `.increase(label: &str)`: Increases the value of the element with this label by one step, as a screen reader does with a slider: it calls `on_accessibility_step`.
 - `.decrease(label: &str)`: Decreases the value of the element with this label by one step, as a screen reader does.
 - `Headless::set_locale(locale: impl Into<Locale>)`: Sets the language and the region of the user, as `Headless::set_locale("pt-BR")`, for the apps that this thread opens from then on.
+- `Headless::set_right_to_left(is_mirrored: bool)`: Mirrors the apps that this thread opens from then on, or not, whatever their language is: to see one that has no words in Arabic yet as it will be.
 - `.set_local_time(day: Date, time: Time)`: Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what the app shows then.
 - `.set_utc_offset(hours: f32)`: Takes the phone to a place whose clocks are so many hours ahead of UTC, as -3.0 for São Paulo. It is 0 at first.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.

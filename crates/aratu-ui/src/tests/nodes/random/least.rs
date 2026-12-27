@@ -50,7 +50,7 @@ fn end(attempt: Attempt) -> Option<String> {
     }
 }
 
-const PLAINER_LOOKS: [fn(&mut Look); 35] = [
+const PLAINER_LOOKS: [fn(&mut Look); 36] = [
     |look| look.size[0] = None,
     |look| look.size[1] = None,
     |look| look.grow = 0.0,
@@ -86,6 +86,7 @@ const PLAINER_LOOKS: [fn(&mut Look); 35] = [
     |look| look.is_disabled = false,
     |look| look.finds = HitTest::Boxes,
     |look| look.tells_size = false,
+    |look| look.is_mirrored = None,
 ];
 
 impl Look {
@@ -211,12 +212,17 @@ impl Step {
                     scale,
                     letters,
                     is_dark,
+                    is_mirrored,
                 } = Surroundings::USUAL;
                 let plainer = [
                     Surroundings { window, ..*around },
                     Surroundings { scale, ..*around },
                     Surroundings { letters, ..*around },
                     Surroundings { is_dark, ..*around },
+                    Surroundings {
+                        is_mirrored,
+                        ..*around
+                    },
                 ];
                 let plainer = plainer.into_iter().filter(|it| it != around);
                 plainer.map(Self::Surround).collect()

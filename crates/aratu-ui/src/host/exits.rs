@@ -8,6 +8,7 @@ use rustc_hash::FxHashMap;
 use super::dynamic::DeferredWork;
 use super::end_lag::SpringingContent;
 use super::layout_animation::{AnimatedLayout, SpringStart};
+use super::mirror::mirrored_in;
 use super::nodes::NodeRef;
 use super::{Host, with};
 use crate::animation::{spring, spring_then};
@@ -82,6 +83,11 @@ impl Host {
             return;
         };
         let inside = self.nodes.frames[container];
+        let place = if self.is_mirrored(container) {
+            mirrored_in(inside, frame)
+        } else {
+            frame
+        };
         let within = self.nodes.tree.parent(node).unwrap_or(container);
         self.nodes.tree.detach(node);
         self.nodes.lifts[node] = [0.0; 2];
@@ -91,7 +97,7 @@ impl Host {
             scope,
             container: self.node_ref(container),
             within: self.node_ref(within),
-            place: [frame.x - inside.x, frame.y - inside.y],
+            place: [place.x - inside.x, place.y - inside.y],
             over: false,
         });
         self.disable_input(scene, node);

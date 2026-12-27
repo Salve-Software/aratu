@@ -294,5 +294,6 @@ pub fn canvas(draw: impl Fn(&mut Canvas) + 'static) -> Element {
     let size = signal([0.0; 2]);
     let (target, kept) = (Target::Element { scope: owner() }, Cell::default());
     let source = move || ImageSource::Drawing(Sketch::new(size.get(), target, &kept, &draw));
-    image(source).fit(Fit::Fill).measure(size)
+    let drawn = image(source).fit(Fit::Fill).measure(size);
+    drawn.left_to_right()
 }

@@ -54,6 +54,7 @@ pub(super) struct Page {
     pub(super) scrolled: [f64; SCROLLERS],
     pub(super) held: Option<(u32, f32)>,
     pub(super) has_soft_ends: bool,
+    pub(super) is_mirrored: bool,
 }
 
 impl Page {

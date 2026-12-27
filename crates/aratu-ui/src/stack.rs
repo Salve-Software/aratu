@@ -6,14 +6,15 @@ mod page;
 mod screens;
 pub(crate) mod transition;
 
-use aratu_reactive::{Signal, batch, signal};
-use aratu_shell::BackPreview;
+use aratu_reactive::{Signal, batch, signal, untrack};
+use aratu_shell::{BackEdge, BackPreview};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::animation::{move_steadily_then, spring_then};
 use crate::back::on_back_previewed;
 use crate::headless::device::is_iphone;
+use crate::host::environment::is_right_to_left;
 use crate::host::{access, text_input};
 use crate::start::add_to_tab;
 use crate::{
@@ -305,7 +306,8 @@ impl<T: 'static> Stack<T> {
                 let frame = self.container.frame().filter(|_| is_at_rest);
                 if let Some((edge, frame)) = edge.zip(frame) {
                     self.way.set(Way::Dragged);
-                    self.back_looks.begin(top, edge, [frame.w, frame.h]);
+                    self.back_looks
+                        .begin(top, edge_for_app(edge), [frame.w, frame.h]);
                 }
             }
             BackPreview::Moved { progress, by } => self.back_looks.follow(progress, by),
@@ -375,6 +377,14 @@ impl<T: 'static> Stack<T> {
             all.sort_by(|(one, _), (other, _)| height(*one).total_cmp(&height(*other)));
             all
         })
+    }
+}
+
+// The left is where a line begins, which is at the right in an app that is mirrored.
+fn edge_for_app(edge: BackEdge) -> BackEdge {
+    match (untrack(is_right_to_left), edge) {
+        (true, BackEdge::Left) | (false, BackEdge::Right) => BackEdge::Right,
+        (true, BackEdge::Right) | (false, BackEdge::Left) => BackEdge::Left,
     }
 }
 

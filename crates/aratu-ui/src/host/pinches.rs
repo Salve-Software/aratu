@@ -253,16 +253,18 @@ impl Host {
             PanPhase::Cancelled => [0.0, 0.0],
             _ => self.velocity_in(space, &pinch.trail, now),
         };
+        let about = [
+            before[0] - shift[0] - frame.x - frame.w / 2.0,
+            before[1] - shift[1] - frame.y - frame.h / 2.0,
+        ];
+        let is_mirrored = self.is_mirrored(node);
         let pinched = Pinch {
             phase,
-            about: [
-                before[0] - shift[0] - frame.x - frame.w / 2.0,
-                before[1] - shift[1] - frame.y - frame.h / 2.0,
-            ],
-            by: vector([before, midpoint(at)]),
+            about: self.turned_in(node, about),
+            by: self.turned_in(node, vector([before, midpoint(at)])),
             scale: distance(at).max(MIN_FINGER_DISTANCE) / distance(from).max(MIN_FINGER_DISTANCE),
-            turn: pinch.turn,
-            speed,
+            turn: if is_mirrored { -pinch.turn } else { pinch.turn },
+            speed: self.turned_in(node, speed),
             size: [frame.w, frame.h],
         };
         Some((pinch.target, pinched))

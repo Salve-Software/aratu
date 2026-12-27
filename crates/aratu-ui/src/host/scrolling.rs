@@ -232,7 +232,13 @@ pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool
     if !goes_on {
         press_outside(scene, [x, y]);
     }
-    with(|host| host.scroll(pane, axis, by) | host.scroll(pane, axis.other(), aside))
+    with(|host| {
+        let mut go = |axis: Axis, by: f32| {
+            let by = host.turned_along(pane, axis, by);
+            host.scroll(pane, axis, by)
+        };
+        go(axis, by) | go(axis.other(), aside)
+    })
 }
 
 pub(crate) fn advance_inertia(dt: f32, now: Option<f64>) -> bool {

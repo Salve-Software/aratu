@@ -125,7 +125,7 @@ pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     POOL.run(move || {
         environment::set_font_of_work(font);
         user::set_for_work(locale);
-        language::set_of_app(languages);
+        language::set_for_work(languages);
         work()
     })
 }

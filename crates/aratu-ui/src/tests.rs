@@ -44,6 +44,7 @@ mod material;
 mod measured;
 mod measured_rows;
 mod memory;
+mod mirrored;
 mod native;
 mod net;
 mod network;

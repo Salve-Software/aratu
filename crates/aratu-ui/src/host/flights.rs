@@ -167,6 +167,11 @@ impl Host {
         let opacity = between(from.opacity, to.opacity).clamp(0.0, 1.0);
         let frame = self.painted_frame(node);
         let outer = self.panes[around].place;
+        let left = if self.starts_at_right(node) {
+            left + width - frame.w
+        } else {
+            left
+        };
         let pane = &mut self.panes[index];
         let goes_farther = pane.widen_stride([left - to.place.x, top - to.place.y]);
         let [x, y] = outer.offset;

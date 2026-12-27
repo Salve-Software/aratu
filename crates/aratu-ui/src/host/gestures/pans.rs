@@ -96,17 +96,18 @@ impl Host {
         let own = self.panes.moved.get(target.node).unwrap_or(space);
         let on_element = |point: [f32; 2]| {
             let [x, y] = self.to_content(own, point).unwrap_or(point);
-            [x - frame.x, y - frame.y]
+            self.point_in(target.node, [x - frame.x, y - frame.y])
         };
+        let way = |by: [f32; 2]| self.turned_in(target.node, by);
         Pan {
             phase,
             from: on_element(drag.down),
             at: on_element(drag.last),
-            by: since(drag.origin),
-            step: since(told),
+            by: way(since(drag.origin)),
+            step: way(since(told)),
             speed: match phase {
                 PanPhase::Cancelled => [0.0, 0.0],
-                _ => self.velocity_in(space, &drag.trail, now),
+                _ => way(self.velocity_in(space, &drag.trail, now)),
             },
             size: [frame.w, frame.h],
         }

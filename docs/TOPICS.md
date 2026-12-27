@@ -156,6 +156,20 @@ word says `accept(terms: Span)`, and `rich(words::accept(span(words::terms()).on
 `words::items(2)` is what a test looks for in any.
 A user changes the language in the settings of the phone, where each app has its own.
 
+An app in Arabic, Hebrew, Persian or Urdu is mirrored by itself, and there is nothing to write for it.
+`left` is where a line begins, which is at the right there: so it is for `padding_left`, `Corners::LEFT`,
+`offset` and a `transition`, and the `x` that a handler tells counts from the right. Rows, what scrolls
+across, sliders and the screens of a `stack` follow, and so do `icons::BACK` and those like it. What an
+`image` shows stays as it is, and so does a telephone number. A `canvas` is drawn from its left side, and
+what a finger does on it is told from there.
+
+What has a left side of its own says `.left_to_right()`, for all that is in it: a player, a map with pins,
+a chess board, a compass, a photo where a tap marks something. An icon of your own that points along a
+line is `Icon::new(…).directional()`.
+
+Before there are words for it, a test sees the app mirrored with `Headless::set_right_to_left(true)`, and
+`explore(|| { Headless::set_locale("ar"); run() })` tries all of it.
+
 ## dates
 
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,

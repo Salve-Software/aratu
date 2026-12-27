@@ -46,6 +46,7 @@ pub(super) struct Place {
     pub(super) sheet: Option<u32>,
     pub(super) is_busy: bool,
     pub(super) is_dark: bool,
+    pub(super) is_mirrored: bool,
     pub(super) items: Vec<u32>,
     pub(super) words: String,
     pub(super) scrolled: BTreeMap<u32, f64>,
@@ -61,7 +62,7 @@ impl Place {
         }
     }
 
-    pub(super) fn first(change: usize) -> Self {
+    pub(super) fn first(change: usize, is_mirrored: bool) -> Self {
         Self {
             window: [300.0, 500.0],
             scale: 2.0,
@@ -73,6 +74,7 @@ impl Place {
             sheet: None,
             is_busy: false,
             is_dark: false,
+            is_mirrored,
             items: (0..6).collect(),
             words: "a field".into(),
             scrolled: BTreeMap::new(),

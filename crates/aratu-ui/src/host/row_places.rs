@@ -95,9 +95,10 @@ pub(crate) fn ground_of(row: NodeRef) -> Option<Ground> {
     let behind = read(|host| host.color_behind(Some(row.node)));
     let behind = behind.over(untrack(window_color));
     read(|host| {
-        let whole = host.window_frame(row)?;
+        let whole = host.frame_for_app(host.window_frame(row)?);
         let card = host.card_in(row.node).map(|card| host.node_ref(card));
         let around = card.and_then(|card| host.window_frame(card));
+        let around = around.map(|around| host.frame_for_app(around));
         let style = card.map(|card| host.boxes.styles[card.node]);
         let frame = around.unwrap_or(whole);
         Some(Ground {

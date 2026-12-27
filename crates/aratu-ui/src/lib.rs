@@ -111,9 +111,11 @@ pub use headless::device::{
 #[doc(hidden)]
 pub use held::{Held, hold_while};
 pub use host::access::announce;
+#[doc(hidden)]
+pub use host::environment::runs_from_right;
 pub use host::environment::{
-    app_state, appearance, display_scale, light_dark, provide_safe_area, safe_area, system_bars,
-    text_scale, window_safe_area, window_size,
+    app_state, appearance, display_scale, is_right_to_left, light_dark, provide_safe_area,
+    safe_area, system_bars, text_scale, window_safe_area, window_size,
 };
 pub use host::gestures::inner_drags::InnerDrag;
 pub use host::gestures::pans::{Pan, PanAxis, PanPhase};

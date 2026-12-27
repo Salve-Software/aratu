@@ -408,6 +408,7 @@ impl Host {
         };
         let from = offset + shift.current_offset(axis);
         let was = match axis {
+            Axis::Horizontal if self.is_mirrored(node) => frame.at(frame.x - from, frame.y),
             Axis::Horizontal => frame.at(frame.x + from, frame.y),
             Axis::Vertical => frame.at(frame.x, frame.y + from),
         };

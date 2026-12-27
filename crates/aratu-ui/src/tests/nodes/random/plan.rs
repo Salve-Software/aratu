@@ -112,6 +112,7 @@ pub(super) struct Look {
     pub(super) is_disabled: bool,
     pub(super) finds: HitTest,
     pub(super) tells_size: bool,
+    pub(super) is_mirrored: Option<bool>,
     pub(super) keeps_a_box: bool,
 }
 
@@ -189,6 +190,8 @@ impl fmt::Debug for Look {
             (self.finds == HitTest::Listeners, " found if it hears"),
             (self.finds == HitTest::Nothing, " not found"),
             (self.tells_size, " tells its size"),
+            (self.is_mirrored == Some(true), " right to left"),
+            (self.is_mirrored == Some(false), " left to right"),
             (self.keeps_a_box, " with a box that shows nothing"),
         ];
         let mut marks = marks.iter().filter(|(is_on, _)| *is_on);
@@ -449,6 +452,7 @@ impl Plan {
             is_disabled,
             finds,
             tells_size,
+            is_mirrored,
             keeps_a_box,
             ..
         } = self.look;
@@ -501,6 +505,11 @@ impl Plan {
         if finds != HitTest::Boxes {
             element = element.hit_test(finds);
         }
+        element = match is_mirrored {
+            Some(true) => element.right_to_left(),
+            Some(false) => element.left_to_right(),
+            None => element,
+        };
         if tells_size {
             element = element.measure(told_size(self.id));
         }

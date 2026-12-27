@@ -175,11 +175,11 @@ impl Host {
         let mut frame = self.nodes.frames[node];
         if !view.is_material {
             let [left, top, w, h] = self.nodes.tree.content_rect(node);
-            frame = Rect::new(frame.x + left, frame.y + top, w, h);
+            let content = Rect::new(frame.x + left, frame.y + top, w, h);
+            frame = self.placed_in(Some(node), content);
         }
         let shown = snap_from(self.panes.corner_of(view.layer), frame, scale);
-        let look = &self.boxes.styles[node];
-        let style = QuadStyle::default().with_radii(look.radii());
+        let style = QuadStyle::default().with_radii(self.radii_of(node));
         let quads = &mut scene[view.layer].quads;
         quads.set_rect(view.quad, shown);
         quads.set_style(view.quad, style);

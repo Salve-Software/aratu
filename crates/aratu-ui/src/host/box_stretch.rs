@@ -12,8 +12,15 @@ pub(super) struct BoxStretch {
     pub(super) layer: LayerId,
     by: [f32; 2],
     drawn: [f32; 2],
+    grows_left: bool,
     clip: Option<Clip>,
     picture: Option<PictureStretch>,
+}
+
+impl BoxStretch {
+    fn left(&self) -> f32 {
+        if self.grows_left { -self.drawn[0] } else { 0.0 }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -40,13 +47,16 @@ impl Pane {
         let Some(stretch) = &self.stretch else {
             return [None, None];
         };
+        let around = self.placement(corner);
+        let [x, y] = around.offset;
         let place = Placement {
+            offset: [x + stretch.left(), y],
             stretch: stretch.drawn,
             clip: stretch.clip,
-            ..self.placement(corner)
+            ..around
         };
         let of_picture = stretch.picture.map(|picture| {
-            let ([x, y], [across, down]) = (place.offset, picture.shift);
+            let [across, down] = picture.shift;
             let place = Placement {
                 offset: [x + across, y + down],
                 stretch: picture.by,
@@ -119,6 +129,7 @@ impl Host {
             layer,
             by: [0.0, 0.0],
             drawn: [0.0, 0.0],
+            grows_left: false,
             clip: None,
             picture: None,
         }));
@@ -156,8 +167,10 @@ impl Host {
             .get(node)
             .and_then(|own| self.panes[own].stretch.as_ref());
         let [wider, taller] = own.map_or([0.0, 0.0], |stretch| stretch.drawn);
+        let left = own.map_or(0.0, |stretch| stretch.left());
         let frame = snap(self.painted_frame(node), scale);
         Rect {
+            x: frame.x + left,
             w: (frame.w + wider).max(0.0),
             h: (frame.h + taller).max(0.0),
             ..frame
@@ -169,7 +182,10 @@ impl Host {
         let is_apart = self.is_apart_from_its_box(node);
         let place = |frame: Rect| self.picture_in(node, frame).filter(|_| is_apart);
         let Some((rest, now)) = place(frame).zip(place(drawn)) else {
-            return ([0.0, 0.0], [drawn.w - frame.w, drawn.h - frame.h]);
+            return (
+                [drawn.x - frame.x, 0.0],
+                [drawn.w - frame.w, drawn.h - frame.h],
+            );
         };
         (
             [now.x - rest.x, now.y - rest.y],
@@ -184,11 +200,15 @@ impl Host {
         scale: f32,
         at_rest: bool,
     ) {
+        let node = self.panes[index].stretch.as_ref();
+        let Some(node) = node.map(|stretch| stretch.node) else {
+            return;
+        };
+        let grows_left = self.starts_at_right(node);
         let pane = &mut self.panes[index];
         let Some(stretch) = &mut pane.stretch else {
             return;
         };
-        let node = stretch.node;
         let gone = self.nodes.frames[node].h * pane.closed;
         let [wider, taller] = [stretch.by[0] + flown[0], stretch.by[1] + flown[1] - gone];
         let edge = |by: f32| {
@@ -198,7 +218,7 @@ impl Host {
                 by
             }
         };
-        stretch.drawn = [wider, taller].map(edge);
+        (stretch.drawn, stretch.grows_left) = ([wider, taller].map(edge), grows_left);
         let (has_picture, drawn) = (stretch.picture.is_some(), self.stretched_box(node, scale));
         if has_picture {
             let (shift, by) = self.fitted_picture(node, drawn, scale);

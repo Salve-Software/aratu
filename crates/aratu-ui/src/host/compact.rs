@@ -57,6 +57,7 @@ impl Host {
         self.drafts.truncate(end);
         self.labels.of_node.truncate(end);
         self.pictures.of_node.truncate(end);
+        self.mirror.truncate(end);
         self.panes.of_node.truncate(end);
         self.panes.moved.truncate(end);
         truncate(&mut self.nodes.generations, end);

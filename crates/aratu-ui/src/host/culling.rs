@@ -247,7 +247,11 @@ impl Host {
         self.panes[index].ways().fold(visible, |visible, way| {
             let (least, most) = span(way);
             let [least, most] = [least, most].map(|at| (at - way.base) as f32);
-            stretched(visible, way.axis, -least, most)
+            if way.axis == Axis::Horizontal && self.is_pane_mirrored(index) {
+                stretched(visible, way.axis, most, -least)
+            } else {
+                stretched(visible, way.axis, -least, most)
+            }
         })
     }
 
@@ -370,14 +374,18 @@ impl Host {
                 continue;
             }
             let turn = pane.transform_values.filter(|_| pane.spread.is_none());
-            if let Some((turn, turned)) = turn.zip(pane.carried) {
+            if let Some((mut turn, turned)) = turn.zip(pane.carried) {
+                let mut by = pane.moved_by(Some(self.nodes.frames[turned]));
+                if self.is_pane_mirrored(index) {
+                    (turn, by[0]) = (turn.mirrored(), -by[0]);
+                }
                 let (spread, frame) = (
                     self.extent_in_pane(index, turned),
                     self.nodes.frames[turned],
                 );
                 let pane = &mut self.panes[index];
                 pane.spread = Some(spread);
-                pane.follow_turn(turn, frame, pane.moved_by(Some(frame)));
+                pane.follow_turn(turn, frame, by);
             }
             if let Some(area) = self.cull_rect(index) {
                 self.panes[index].drawn_area = Some(area);

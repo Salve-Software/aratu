@@ -92,7 +92,8 @@ impl Host {
         }
         if let Some(viewport) = viewport {
             let with_thumb = pane.ways().filter(|way| way.indicator.is_some());
-            with_thumb.for_each(|way| place_thumb(scene, (pane, way), viewport, scale));
+            let view = (viewport, self.is_pane_mirrored(index));
+            with_thumb.for_each(|way| place_thumb(scene, (pane, way), view, scale));
         }
         self.panes[index].is_put_away = place.opacity == 0.0 && !has_tracks;
     }
@@ -142,6 +143,7 @@ impl Host {
     }
 
     fn resolve_moved(&mut self, index: usize, scale: f32, at_rest: bool) {
+        let is_mirrored = self.is_pane_mirrored(index);
         let pane = &self.panes[index];
         let frame = pane.carried.map(|node| self.nodes.frames[node]);
         let stuck = pane.stick.and_then(|stick| self.sticky_offset(stick));
@@ -151,8 +153,11 @@ impl Host {
         let pane = &mut self.panes[index];
         pane.place.opacity = opacity * pane.shown_opacity();
         pane.place.clip = outer.clip;
-        let turned = pane.transform_values.zip(frame);
-        let by = pane.moved_by(frame);
+        let (mut turned, mut by) = (pane.transform_values.zip(frame), pane.moved_by(frame));
+        if is_mirrored {
+            by[0] = -by[0];
+            turned = turned.map(|(turn, frame)| (turn.mirrored(), frame));
+        }
         let stray = [by[0], by[1] + stuck.map_or(0.0, |(stuck, ..)| stuck)];
         let goes_farther = match turned {
             Some((turn, frame)) => pane.follow_turn(turn, frame, stray),
@@ -201,10 +206,14 @@ impl Host {
         let shown = frame.at(frame.x + x, frame.y + y);
         let own = self.clip_of(node, shown, &outer.transform);
 
+        let is_mirrored = self.is_mirrored(node);
         let pane = &mut self.panes[index];
         pane.keep_within_ends();
         let gone = pane.shift_of_content();
-        let [across, down] = gone.map(|by| to_edge(by, scale, at_rest));
+        let [mut across, down] = gone.map(|by| to_edge(by, scale, at_rest));
+        if is_mirrored {
+            across = -across;
+        }
         pane.place = Placement {
             offset: [x - across, y - down],
             opacity: outer.opacity * pane.shown_opacity(),
@@ -280,6 +289,7 @@ pub(super) fn to_edge(value: f64, scale: f32, at_rest: bool) -> f32 {
 pub(crate) fn window_frame(target: NodeRef) -> Option<Rect> {
     keeping_rest(|host| {
         host.place_hidden(target);
-        host.window_frame(target)
+        let frame = host.window_frame(target)?;
+        Some(host.frame_for_app(frame))
     })
 }

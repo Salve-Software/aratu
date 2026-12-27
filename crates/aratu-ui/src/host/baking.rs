@@ -176,7 +176,8 @@ impl Host {
             for way in pane.ways() {
                 if let Some(thumb) = &way.indicator {
                     thumb.follow((pane, way), now);
-                    let place = thumb.placement((pane, way), viewport, scale);
+                    let view = (viewport, self.is_pane_mirrored(path.pane));
+                    let place = thumb.placement((pane, way), view, scale);
                     path.thumbs[way.axis as usize].push(place);
                 }
             }

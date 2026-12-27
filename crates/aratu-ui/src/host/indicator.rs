@@ -8,6 +8,7 @@ use aratu_scene::{LayerId, Placement, QuadId, QuadStyle, Rect, Rgba, Scene, Trac
 
 use super::Host;
 use super::flush::snap;
+use super::mirror::mirrored_in;
 use super::panes::Pane;
 use super::way::Way;
 use crate::clock;
@@ -74,10 +75,15 @@ impl Indicator {
     pub(super) fn placement(
         &self,
         (pane, way): (&Pane, &Way),
-        viewport: Rect,
+        (viewport, is_mirrored): (Rect, bool),
         scale: f32,
     ) -> Placement {
         let rect = thumb_of(pane, way, viewport);
+        let rect = if is_mirrored {
+            mirrored_in(viewport, rect)
+        } else {
+            rect
+        };
         let edge = |value: f32| (value * scale).round() / scale;
         let place = pane.placement([0.0, 0.0]);
         Placement {
@@ -91,14 +97,14 @@ impl Indicator {
 pub(super) fn place_thumb(
     scene: &mut Scene,
     (pane, way): (&Pane, &Way),
-    viewport: Rect,
+    (viewport, is_mirrored): (Rect, bool),
     scale: f32,
 ) {
     let Some(thumb) = &way.indicator else {
         return;
     };
     thumb.follow((pane, way), clock::now());
-    let place = thumb.placement((pane, way), viewport, scale);
+    let place = thumb.placement((pane, way), (viewport, is_mirrored), scale);
     let layer = &mut scene[thumb.layer];
     if layer.track().is_none() || layer.placement() != place {
         layer.place(place);
@@ -182,7 +188,8 @@ impl Host {
                     thumb.scrolled.set(None);
                 }
                 let view = frame.at(frame.x + x, frame.y + y);
-                place_thumb(scene, (pane, way), view, scale);
+                let is_mirrored = pane.node.is_some_and(|node| self.is_mirrored(node));
+                place_thumb(scene, (pane, way), (view, is_mirrored), scale);
             }
         }
     }

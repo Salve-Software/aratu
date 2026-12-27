@@ -5,7 +5,7 @@ use aratu_shell::{AppState, Appearance, Insets, Locale};
 
 use super::Headless;
 use crate::host::{environment, look_ahead};
-use crate::language::user;
+use crate::language::{self, user};
 use crate::net::network;
 use crate::{Date, Time, locale, place, today};
 
@@ -14,6 +14,12 @@ impl Headless {
     /// that this thread opens from then on.
     pub fn set_locale(locale: impl Into<Locale>) {
         user::set_in_test(locale.into());
+    }
+
+    /// Mirrors the apps that this thread opens from then on, or not, whatever their language is: to see one
+    /// that has no words in Arabic yet as it will be.
+    pub fn set_right_to_left(is_mirrored: bool) {
+        language::set_direction_in_test(is_mirrored);
     }
 
     /// Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what

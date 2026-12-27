@@ -181,11 +181,12 @@ impl Host {
         pane: Option<usize>,
         travel: [f32; 2],
     ) -> Option<DragTarget> {
-        let travel = self.travel_in(pane.unwrap_or(0), travel);
-        let axis = Axis::dominant(travel[0], travel[1]);
-        let way = axis.component(travel[0], travel[1]);
+        let of_finger = self.travel_in(pane.unwrap_or(0), travel);
+        let axis = Axis::dominant(of_finger[0], of_finger[1]);
         let mut at_its_end = None;
         for node in self.ancestors(hit) {
+            let travel = self.turned_in(node, of_finger);
+            let way = axis.component(travel[0], travel[1]);
             let pan = self.handlers.pans.get(&node);
             let is_wanted = pan.is_some_and(|pan| pan.accepts(travel));
             if is_wanted && !self.takes_no_fingers(node) {
@@ -218,7 +219,8 @@ impl Host {
         let innermost = self.scrollable_along(pane, axis)?;
         for node in self.ancestors(self.panes[innermost].node) {
             let scrolled = self.scroll_along(node, axis);
-            if scrolled.is_some_and(|scrolled| self.can_follow(scrolled, axis, -by)) {
+            let goes_on = |pane| self.can_follow(pane, axis, -self.turned_along(pane, axis, by));
+            if scrolled.is_some_and(goes_on) {
                 return scrolled;
             }
             if self.handlers.drag_containers.contains(&node) {
@@ -268,7 +270,13 @@ impl Host {
         let moved = match drag.target {
             Some(DragTarget::Pane(pane)) => {
                 let (from, to) = (self.to_pane(pane, before), self.to_pane(pane, to));
-                let by = |axis: Axis| axis.component(from[0] - to[0], from[1] - to[1]);
+                let is_mirrored = self.is_pane_mirrored(pane);
+                let across = if is_mirrored {
+                    to[0] - from[0]
+                } else {
+                    from[0] - to[0]
+                };
+                let by = |axis: Axis| axis.component(across, from[1] - to[1]);
                 if let Some(axis) = self.panes[pane].across.as_ref().map(|way| way.axis) {
                     self.drag_by(pane, axis, by(axis));
                 }
@@ -370,8 +378,9 @@ impl Host {
     }
 
     fn velocity_of(&self, pane: usize, drag: &Drag, now: f64) -> [f32; 2] {
-        let finger = self.velocity_in(pane, &drag.trail, now);
-        finger.map(|speed| if speed.is_finite() { -speed } else { 0.0 })
+        let [x, y] = self.velocity_in(pane, &drag.trail, now);
+        let across = self.turned_along(pane, Axis::Horizontal, x);
+        [across, y].map(|speed| if speed.is_finite() { -speed } else { 0.0 })
     }
 
     // The speed along the axis, and that of the whole movement that it is a part of.

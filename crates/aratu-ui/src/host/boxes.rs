@@ -8,6 +8,7 @@ use super::Host;
 use super::bindings::{Binding, ColorOf};
 use super::by_node::ByNode;
 use super::flush::snap_from;
+use super::mirror::mirrored_in;
 use super::panes::Seal;
 use super::quad_owners::QuadOwners;
 use super::shadows::{Cast, sort_as_painted, style_of_cast};
@@ -233,11 +234,13 @@ impl Boxes {
         }
     }
 
+    pub(super) fn ramp_of(&self, node: usize) -> Option<&Gradient> {
+        self.decorations.get(node)?.ramp.as_ref()
+    }
+
     #[cold]
     fn ramp_style(&self, scene: &mut Scene, node: usize, style: QuadStyle) -> QuadStyle {
-        let trim = self.decorations.get(node);
-        let ramp = trim.and_then(|trim| trim.ramp.as_ref());
-        ramp.map_or(style, |ramp| {
+        self.ramp_of(node).map_or(style, |ramp| {
             scene.gradient_style(ramp).with_radii(style.radii())
         })
     }
@@ -497,10 +500,16 @@ impl Host {
         if let Some((quad, _)) = trim.border {
             quads.set_rect(quad, rect);
         }
+        let is_mirrored = self.is_mirrored(node);
         for edge in &trim.edges {
-            for (side, rect) in edge.sides.iter().zip(edge.boxes(rect, scale)) {
+            for (side, line) in edge.sides.iter().zip(edge.boxes(rect, scale)) {
+                let line = if is_mirrored {
+                    mirrored_in(rect, line)
+                } else {
+                    line
+                };
                 if let Some(quad) = *side {
-                    quads.set_rect(quad, rect);
+                    quads.set_rect(quad, line);
                 }
             }
         }
@@ -510,12 +519,13 @@ impl Host {
         let Some(trim) = self.boxes.decorations.get(node) else {
             return;
         };
-        let radii = self.boxes.styles[node].radii();
+        let (radii, is_mirrored) = (self.radii_of(node), self.is_mirrored(node));
         let quads = &mut scene[trim.layer].quads;
         for cast in trim.casts_by(CastBy::Box) {
             quads.set_style(cast.quad, cast.style(radii));
         }
         if let Some((quad, style)) = trim.border {
+            let style = if is_mirrored { style.mirrored() } else { style };
             quads.set_style(quad, style);
         }
         for edge in &trim.edges {

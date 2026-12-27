@@ -90,7 +90,7 @@ impl Host {
         let rules = element.take_rules();
         self.set_node_layout(target, element.layout, rules);
         let (label, is_noted) = (self.labels.of_node.take(node), self.nodes.noted[node]);
-        let has_box = self.read_own(node, element, field);
+        let has_box = self.read_own_again(node, element, field);
         self.corners_or_border_changed(node);
         self.nodes.noted[node] |= is_noted;
         if let Some(label) = label {
@@ -218,11 +218,25 @@ impl Host {
             }
             self.nodes.tree.append(node, words);
         }
-        let has_box = self.read_own(node, element, field);
+        let has_box = self.read_own_again(node, element, field);
         self.drafts.wait(node, has_box, false);
         if was_picture != self.drafts.is_picture(node) {
             self.float_children_or_not(node);
         }
+    }
+
+    fn read_own_again(
+        &mut self,
+        node: usize,
+        element: &mut Element,
+        field: Option<Box<FieldSpec>>,
+    ) -> bool {
+        let before = self.mirror.take(node);
+        let has_box = self.read_own(node, element, field);
+        if self.mirror.own(node) != before {
+            self.turn_around();
+        }
+        has_box
     }
 
     fn float_children_or_not(&mut self, node: usize) {

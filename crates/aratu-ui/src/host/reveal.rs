@@ -5,6 +5,7 @@ use aratu_scene::Rect;
 use rustc_hash::FxHashSet;
 
 use super::Host;
+use super::mirror::mirrored_in;
 use super::nodes::NodeRef;
 use super::travel::start_and_length;
 use super::way::Way;
@@ -124,10 +125,19 @@ impl Host {
             self.refresh_travel(index);
             let outer = self.panes[index].parent;
             let covered = self.keyboard_top_in(outer);
+            let is_mirrored = self.is_pane_mirrored(index);
             let mut has_moved = false;
             let pane = &mut self.panes[index];
             if let Some(node) = pane.node {
                 let view = self.nodes.frames[node];
+                let seen = |part: Rect| {
+                    if is_mirrored {
+                        mirrored_in(view, part)
+                    } else {
+                        part
+                    }
+                };
+                part_shown = seen(part_shown);
                 for way in pane.ways_mut() {
                     has_moved |= way.reveal(part_shown, view, covered);
                     let gone = (way.scrolled - way.base) as f32;
@@ -136,9 +146,11 @@ impl Host {
                         Axis::Vertical => part_shown.y -= gone,
                     }
                 }
+                part_shown = seen(part_shown);
             } else {
-                part_shown.x += pane.offset[0];
-                part_shown.y += pane.offset[1];
+                let [across, down] = pane.offset;
+                part_shown.x += if is_mirrored { -across } else { across };
+                part_shown.y += down;
             }
             self.place_again_if(index, has_moved);
             index = outer;

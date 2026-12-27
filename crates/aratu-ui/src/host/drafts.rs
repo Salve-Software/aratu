@@ -275,10 +275,6 @@ impl Drafts {
         self.bindings.iter().any(|(bound, _)| *bound == node)
     }
 
-    pub(super) fn give_rare(&mut self, node: usize, rare: RareParts) {
-        self.rare.insert(node, rare);
-    }
-
     pub(super) fn rare(&self, node: usize) -> Option<&RareParts> {
         self.rare.get(node)
     }
@@ -601,9 +597,17 @@ impl Host {
                 field,
                 spans,
             };
-            self.drafts.rare.insert(node, rare);
+            self.give_rare(node, rare);
         }
         look.has_box
+    }
+
+    pub(super) fn give_rare(&mut self, node: usize, rare: RareParts) {
+        let handlers = rare.handlers.as_ref();
+        if let Some(is_mirrored) = handlers.and_then(|handlers| handlers.is_mirrored) {
+            self.mirror.set(node, is_mirrored);
+        }
+        self.drafts.rare.insert(node, rare);
     }
 
     pub(super) fn restyle_draft(&mut self, node: usize, change: impl FnOnce(&mut Style)) {
@@ -653,6 +657,7 @@ impl Host {
         self.nodes = std::mem::take(&mut old.nodes);
         self.drafts = std::mem::take(&mut old.drafts);
         self.masks = std::mem::take(&mut old.masks);
+        self.mirror = std::mem::take(&mut old.mirror);
         self.edits.scopes = std::mem::take(&mut old.edits.scopes);
         (self.edits.scopes).retain(|node, _| self.drafts.is_waiting(*node));
         self.edits.has_nodes = old.edits.has_nodes;

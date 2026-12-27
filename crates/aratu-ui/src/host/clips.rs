@@ -4,6 +4,7 @@ use aratu_scene::{Clip, Radii, Rect, Transform};
 use aratu_shell::Insets;
 
 use super::Host;
+use super::mirror::mirrored_in;
 use super::panes::Pane;
 
 fn clip_along(shown: Rect, radii: Radii, transform: &Transform) -> Clip {
@@ -32,6 +33,15 @@ impl Host {
     }
 
     pub(super) fn inside_of_border(&self, node: usize, shown: Rect) -> (Rect, Radii) {
+        let (inside, radii) = self.inside_as_written(node, shown);
+        if self.is_mirrored(node) {
+            (mirrored_in(shown, inside), radii.mirrored())
+        } else {
+            (inside, radii)
+        }
+    }
+
+    fn inside_as_written(&self, node: usize, shown: Rect) -> (Rect, Radii) {
         let edge = |width: f32| {
             if width > 0.0 {
                 (width * self.view.2).round().max(1.0) / self.view.2

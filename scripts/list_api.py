@@ -44,7 +44,7 @@ CORE = [
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now"),
-    ("languages", "The words of an app in several languages", "words languages"),
+    ("languages", "The words of an app in several languages", "words languages direction.rs is_right_to_left"),
     ("dates", "Days, times, numbers and money as the user writes them", "Date Time Moment number percent money local_time LocalTime locale Locale"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch is_online net.rs"),
     ("device", "Its settings, its edges and the life of the app", "app_state AppState on_resume appearance Appearance set_appearance safe_area system_bars hide_system_bars window_safe_area provide_safe_area window_size display_scale text_scale on_link"),

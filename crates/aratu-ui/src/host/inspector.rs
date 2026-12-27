@@ -261,7 +261,7 @@ impl Host {
             is_absolute: style.absolute,
             clip: context.clip(),
             in_sight: context.visible_part(frame),
-            padding: self.nodes.tree.padding(node),
+            padding: self.padding_on_screen(node),
             gap: self.nodes.tree.gaps(node)[style.direction as usize],
             font_size: label.map(|label| label.paragraph.style().size),
             looks: painting.map_or_else(Looks::default, |painting| self.looks_of(node, painting)),
@@ -294,6 +294,15 @@ impl Host {
         (rows.spacer == node).then_some(pane)
     }
 
+    fn padding_on_screen(&self, node: usize) -> [f32; 4] {
+        let [left, top, right, bottom] = self.nodes.tree.padding(node);
+        if self.is_mirrored(node) {
+            [right, top, left, bottom]
+        } else {
+            [left, top, right, bottom]
+        }
+    }
+
     // The rows of a long list are placed from one near sight, and what holds all of them is not.
     fn frame_from_start(&self, node: usize) -> Rect {
         let frame = self.nodes.frames[node];
@@ -302,6 +311,7 @@ impl Host {
         };
         let base = list.way.base as f32;
         match list.way.axis {
+            Axis::Horizontal if self.is_mirrored(node) => frame.at(frame.x + base, frame.y),
             Axis::Horizontal => frame.at(frame.x - base, frame.y),
             Axis::Vertical => frame.at(frame.x, frame.y - base),
         }

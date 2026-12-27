@@ -9,7 +9,9 @@ use super::{FRAME_SECONDS, Headless};
 use crate::host::access;
 use crate::host::gestures::drags::{SLOP, VELOCITY_WINDOW};
 use crate::host::nodes::NodeRef;
-use crate::host::way_to_show::{WayToShow, scroll_area, scroller_with_id, way_to_show, would_drag};
+use crate::host::way_to_show::{
+    WayToShow, scroll_area, scroller_with_id, way_on, way_to_show, would_drag,
+};
 
 const MOST_DRAGS: usize = 1_000;
 const DRAG_SECONDS: f32 = 0.05;
@@ -205,8 +207,8 @@ impl Headless {
         } else {
             [0.0, room as f32]
         };
-        let scroller = scroller_with_id(scroller);
-        room.abs() >= LEAST_PROGRESS && self.drag_content(WayToShow { scroller, by })
+        let way = way_on(scroller_with_id(scroller), by);
+        room.abs() >= LEAST_PROGRESS && self.drag_content(way)
     }
 
     fn drag_content(&mut self, way: WayToShow) -> bool {

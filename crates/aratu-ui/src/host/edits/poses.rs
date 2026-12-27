@@ -109,10 +109,8 @@ impl Host {
         let is_stuck = pane.stick.is_some();
         Stance {
             offset: if is_stuck {
-                [
-                    pane.place.offset[0] - outer[0],
-                    pane.place.offset[1] - outer[1],
-                ]
+                let [x, y] = pane.place.offset;
+                self.turned_in(node, [x - outer[0], y - outer[1]])
             } else {
                 pane.shift()
             },
@@ -164,12 +162,26 @@ impl Host {
     // Maps from the corner of an element to what its parent is measured from.
     fn place_in_parent(&self, node: usize) -> Transform {
         let edge = |by: f32| to_edge(f64::from(by), self.view.2, true);
-        let [left, top, w, h] = self.nodes.tree.rect(node);
+        let [mut left, top, w, h] = self.nodes.tree.rect(node);
         let Stance { offset, turn, .. } = self.stance(node);
+        let turn = turn.map(|turn| {
+            if self.is_mirrored(node) {
+                turn.mirrored()
+            } else {
+                turn
+            }
+        });
+        let offset = self.turned_in(node, offset);
         let [wide, tall] = turn.map_or([0.0, 0.0], |turn| [turn.slide[0] * w, turn.slide[1] * h]);
         let (across, down) = (edge(offset[0] + wide), edge(offset[1] + tall));
         let lift = self.nodes.lifts[node];
-        let translate = [left + lift[0] + across, top + lift[1] + down];
+        left += lift[0];
+        let parent = self.nodes.tree.parent(node);
+        if let Some(parent) = parent.filter(|parent| self.is_mirrored(*parent)) {
+            let [.., room, _] = self.nodes.tree.rect(parent);
+            left = room - left - w;
+        }
+        let translate = [left + across, top + lift[1] + down];
         let mut place = Transform {
             translate,
             ..Transform::IDENTITY
@@ -178,10 +190,11 @@ impl Host {
             let center = [translate[0] + w / 2.0, translate[1] + h / 2.0];
             place = place.then(&Transform::around_axes(center, turn.scale, turn.radians));
         }
-        let parent = self.nodes.tree.parent(node);
         let holder = parent.filter(|_| !self.masks.holds(node));
-        if let Some(shift) = holder.and_then(|parent| self.scrolled_now(parent)) {
-            let [across, down] = shift.map(|by| to_edge(by, self.view.2, true));
+        let scrolled = holder.and_then(|parent| Some((parent, self.scrolled_now(parent)?)));
+        if let Some((parent, shift)) = scrolled {
+            let gone = shift.map(|by| to_edge(by, self.view.2, true));
+            let [across, down] = self.turned_in(parent, gone);
             place.translate[0] -= across;
             place.translate[1] -= down;
         }
@@ -215,6 +228,7 @@ impl Host {
             to_window.then(&self.place_in_parent(at))
         });
         let [_, _, w, h] = self.nodes.tree.rect(node);
-        Some(to_window.bounds(Rect::new(0.0, 0.0, w, h)))
+        let frame = to_window.bounds(Rect::new(0.0, 0.0, w, h));
+        Some(self.frame_for_app(frame))
     }
 }

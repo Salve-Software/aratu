@@ -1,3 +1,4 @@
+mod mirror_image;
 mod pad;
 mod screen;
 
@@ -13,7 +14,7 @@ use super::marks::{shown, torn_mask};
 use super::seeds;
 use crate::editing::Editing;
 use crate::host::fields::selection::tell_selections;
-use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
+use crate::host::{baking, environment, flush, look_ahead, mounting, testing, text_input};
 use crate::{Selection, Signal, Spring, animation, batch, fling, mount, scroll_to, signal, spring};
 
 // Where each list is, whether their ends are near, and what is selected in the note.
@@ -72,6 +73,7 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
     testing::set_culling(false);
     for page in pages {
         mounting::reset();
+        environment::set_right_to_left(page.is_mirrored);
         let live = Live::of(&page);
         let (width, height, scale) = page.size;
         let (scrolled, is_held) = (page.scrolled, page.anchor().is_some());
@@ -99,7 +101,11 @@ fn change(page: &mut Page, random: &mut Random, ids: &mut u32) -> &'static str {
     let at =
         |random: &mut Random, page: &Page| random.below(page.items.len().max(1) as u32) as usize;
     let some = !page.items.is_empty();
-    match random.below(36) {
+    match random.below(37) {
+        36 => {
+            page.is_mirrored = !page.is_mirrored;
+            "turned around"
+        }
         34.. => {
             page.picked = random.selection();
             "picked"
@@ -387,7 +393,7 @@ fn expect_the_same(here: &Seen, anew: &Seen, when: &str, page: &Page) {
     );
 }
 
-fn first_page(random: &mut Random, ids: u32, has_soft_ends: bool) -> Page {
+fn first_page(random: &mut Random, ids: u32, seed: u32) -> Page {
     Page {
         size: (260.0, 540.0, 2.0),
         padding: 6.0,
@@ -407,15 +413,17 @@ fn first_page(random: &mut Random, ids: u32, has_soft_ends: bool) -> Page {
         bars: [0.0; 2],
         scrolled: [0.0; SCROLLERS],
         held: None,
-        has_soft_ends,
+        has_soft_ends: seed.is_multiple_of(3),
+        is_mirrored: seed % 3 == 1,
     }
 }
 
 fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>) -> [usize; 5] {
     let mut random = Random(seed);
     let mut ids = 5;
-    let mut now = first_page(&mut random, ids, seed.is_multiple_of(3));
+    let mut now = first_page(&mut random, ids, seed);
     mounting::reset();
+    environment::set_right_to_left(now.is_mirrored);
     let page = signal(now.clone());
     let live = Live::of(&now);
     let scrolled = live.scrolled;
@@ -471,6 +479,7 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
                     }
                 }
             });
+            environment::set_right_to_left(now.is_mirrored);
             let (width, height, scale) = now.size;
             if seed % 2 == 1 {
                 look_ahead::set_distance([0.0, height / 2.0]);

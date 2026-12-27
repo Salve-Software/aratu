@@ -171,8 +171,9 @@ impl Host {
         let node = target.node;
         let [x, y] = self.to_content(self.containing_pane(node), at)?;
         let frame = self.nodes.frames[node];
+        let about = [x - frame.x - frame.w / 2.0, y - frame.y - frame.h / 2.0];
         Some(TapPosition {
-            about: [x - frame.x - frame.w / 2.0, y - frame.y - frame.h / 2.0],
+            about: self.turned_in(node, about),
             size: [frame.w, frame.h],
         })
     }

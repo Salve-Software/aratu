@@ -8,6 +8,7 @@ pub(crate) mod user;
 
 use std::cell::{Cell, RefCell};
 
+use crate::host::environment::set_right_to_left;
 use crate::phrases;
 use direction::is_right_to_left;
 
@@ -28,14 +29,34 @@ struct Choice {
 
 thread_local! {
     static OF_APP: Cell<Languages> = const { Cell::new(&[]) };
+    static DIRECTION_IN_TEST: Cell<Option<bool>> = const { Cell::new(None) };
     static CHOICES: RefCell<Vec<Choice>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn set_of_app(languages: Languages) {
-    if OF_APP.replace(languages) != languages {
+    if set_for_work(languages) {
+        tell_direction();
+    }
+}
+
+pub(crate) fn set_for_work(languages: Languages) -> bool {
+    let are_others = OF_APP.replace(languages) != languages;
+    if are_others {
         user::forget_locale();
         phrases::forget_language();
     }
+    are_others
+}
+
+pub(crate) fn set_direction_in_test(is_right_to_left: bool) {
+    DIRECTION_IN_TEST.set(Some(is_right_to_left));
+    tell_direction();
+}
+
+fn tell_direction() {
+    let languages = OF_APP.get();
+    let own = || !languages.is_empty() && with_choice(languages, |choice| choice.is_rtl);
+    set_right_to_left(DIRECTION_IN_TEST.get().unwrap_or_else(own));
 }
 
 pub(crate) fn of_app() -> Languages {
@@ -47,6 +68,7 @@ pub(crate) fn forget() {
     CHOICES.take();
     user::forget_locale();
     phrases::forget_language();
+    tell_direction();
 }
 
 pub(crate) fn tag_of_app() -> Option<String> {

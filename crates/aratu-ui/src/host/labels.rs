@@ -195,6 +195,11 @@ impl Host {
         } else {
             self.labels.all[index] = Some(Label::new(paragraph.clone(), written));
         }
+        let is_mirrored = self.is_app_mirrored();
+        let copied = self.labels.all[index].as_mut();
+        if let Some((label, text)) = copied.zip(self.labels.system.as_mut()) {
+            text.mirror(&mut label.paragraph, is_mirrored);
+        }
         self.labels.of_node.set(node, index);
     }
 
@@ -235,10 +240,11 @@ impl Host {
             ..written.scaled(style, current_text_scale())
         };
         let index = self.vacant_label();
-        let font = self.labels.font;
+        let (font, is_mirrored) = (self.labels.font, self.is_app_mirrored());
         let text = (self.labels.system).get_or_insert_with(|| text_system(font));
         let label = self.labels.all[index]
             .get_or_insert_with(|| Label::new(Paragraph::new(style), written));
+        label.paragraph.set_mirrored(is_mirrored);
         debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
         if !content.is_empty() {
             work::note_text();

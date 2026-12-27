@@ -66,11 +66,16 @@ impl Host {
             if rescaled {
                 self.place_rows_again();
             }
+            if self.mirror.is_turned {
+                self.place_every_pane();
+            }
             self.pending.lifted = false;
             in_span(c"layout", || {
                 self.settle_layout();
             });
-            placed = in_span(c"place", || self.place(scene, scale, rescaled));
+            let everything = rescaled || self.mirror.is_turned;
+            placed = in_span(c"place", || self.place(scene, scale, everything));
+            self.mirror.is_turned = false;
             self.exits.still = false;
             self.pending.scroll = true;
         } else if std::mem::take(&mut self.pending.lifted) {
@@ -104,7 +109,7 @@ impl Host {
         let mut restyled = std::mem::take(&mut self.boxes.changed_styles);
         for node in restyled.drain(..) {
             if let Some((layer, quad)) = self.boxes.quads[node] {
-                let style = self.boxes.shown_style(scene, node);
+                let style = self.shown_style(scene, node);
                 scene[layer].quads.set_style(quad, style);
             }
         }
@@ -183,6 +188,8 @@ impl Host {
         pending.extend(self.exiting_nodes());
         pending.extend(self.overlays.root_node());
         pending.push(0);
+        let may_turn = self.mirror.is_any || self.mirror.is_turned;
+        let is_unusual = may_turn || !self.exits.layout_animations.is_empty();
         while let Some(node) = pending.pop() {
             let [x, y, w, h] = self.nodes.tree.rect(node);
             let (parent, [x, y]) = match self.exiting_origin(node) {
@@ -191,8 +198,9 @@ impl Host {
             };
             let origin = parent.map_or(Rect::default(), |parent| self.nodes.frames[parent]);
             let [across, down] = self.nodes.lifts[node];
-            let frame = Rect::new(origin.x + x + across, origin.y + y + down, w, h);
-            if !self.exits.layout_animations.is_empty() {
+            let mut frame = Rect::new(origin.x + x + across, origin.y + y + down, w, h);
+            if is_unusual {
+                frame = self.placed_in(parent, frame);
                 self.animate_from_last(scene, node, [x, y], frame);
             }
             let before = self.nodes.frames[node];
@@ -238,9 +246,15 @@ impl Host {
                 self.place_native_view(scene, node, scale);
                 self.floats.note_placed(node);
             }
+            if may_turn {
+                self.turn_looks(scene, node);
+            }
             if let Some(label) = self.labels.of_node.get(node) {
                 let [left, top, w, h] = self.nodes.tree.content_rect(node);
-                let content = Rect::new(frame.x + left, frame.y + top, w, h);
+                let mut content = Rect::new(frame.x + left, frame.y + top, w, h);
+                if may_turn {
+                    content = self.placed_in(Some(node), content);
+                }
                 self.place_label(label, content, scale);
                 self.place_item(scene, CulledItem::Text(label), scale);
             }

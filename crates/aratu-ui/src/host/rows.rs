@@ -388,12 +388,18 @@ impl Host {
         Some(start..end)
     }
 
+    #[inline]
     pub(super) fn start_and_room_of_rows(&self, index: usize) -> Option<[f64; 2]> {
         let pane = &self.panes[index];
         let ends_of = |node: usize| start_and_length(pane.way.axis, self.nodes.frames[node]);
-        let [start, room] = ends_of(pane.node?);
-        let [first, _] = ends_of(pane.rows.as_ref()?.spacer);
-        Some([f64::from(first - start), f64::from(room)])
+        let node = pane.node?;
+        let [start, room] = ends_of(node);
+        let [first, length] = ends_of(pane.rows.as_ref()?.spacer);
+        let mut before = first - start;
+        if pane.way.axis == Axis::Horizontal && self.is_mirrored(node) {
+            before = room - length - before;
+        }
+        Some([f64::from(before), f64::from(room)])
     }
 
     fn recycle_rows(&mut self, scene: &mut Scene, wanted: &mut Vec<DeferredWork>) {

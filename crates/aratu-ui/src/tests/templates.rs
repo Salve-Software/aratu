@@ -71,6 +71,23 @@ fn a_copy_looks_as_what_the_template_was_made_of() {
 }
 
 #[test]
+fn a_copy_runs_the_way_that_the_template_was_told_to() {
+    let line = || {
+        let line = row().right_to_left().width(100.0);
+        line.child(row().size(10.0, 10.0).background(RED))
+    };
+    let mut app = Headless::new(VIEW.0, VIEW.1, 1.0, move || {
+        let lines = column().align(Align::Start).child(line());
+        lines.node(Template::new(line()).copy())
+    });
+    let picture = app.picture();
+    let is_red = |x: usize, y: usize| picture.pixels()[(y * 400 + x) * 4..][..3] == [255, 0, 0];
+    for y in [5, 15] {
+        assert_eq!([is_red(5, y), is_red(95, y)], [false, true], "line {y}");
+    }
+}
+
+#[test]
 fn the_numbers_of_a_copy_follow_each_other_and_each_changes_alone() {
     let (mut app, all) = screen();
     let line = row()

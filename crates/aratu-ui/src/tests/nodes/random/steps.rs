@@ -101,6 +101,7 @@ impl Random {
             is_disabled: self.below(10) == 0,
             finds: self.pick(&finds),
             tells_size: self.below(3) == 0,
+            is_mirrored: self.pick(&[None, None, None, None, None, Some(false), Some(true)]),
             ..look
         }
     }
@@ -171,6 +172,7 @@ impl Random {
             is_disabled: false,
             finds: HitTest::Boxes,
             tells_size: false,
+            is_mirrored: None,
             keeps_a_box: false,
         }
     }
@@ -355,6 +357,7 @@ impl Random {
             scale: self.pick(&[2.0, 2.0, 3.0, 2.625, 1.0]),
             letters: self.pick(&[1.0, 1.0, 1.3, 2.0]),
             is_dark: self.below(2) == 0,
+            is_mirrored: self.below(3) == 0,
         })
     }
 

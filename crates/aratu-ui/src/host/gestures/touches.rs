@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use aratu_scene::Rect;
 use aratu_shell::Pointer;
 
 use super::handlers::GestureEvents;
@@ -119,8 +120,9 @@ impl Host {
         let frame = self.nodes.frames[node];
         let inside = |at: [f32; 2]| {
             let [x, y] = self.to_content(space, at).unwrap_or(at);
-            [x - frame.x, y - frame.y]
+            self.point_in(node, [x - frame.x, y - frame.y])
         };
+        let in_window = self.frame_for_app(Rect::new(at[0], at[1], 0.0, 0.0));
         let is_led = (phase, holder) == (TouchPhase::Moved, TouchHolder::Own);
         let ahead = finger.lead.told().filter(|_| is_led);
         Touch {
@@ -132,7 +134,7 @@ impl Host {
             },
             at: inside(at),
             ahead: inside(ahead.unwrap_or(at)),
-            in_window: at,
+            in_window: [in_window.x, in_window.y],
             time: Duration::try_from_secs_f64(now - finger.down_at).unwrap_or_default(),
             size: [frame.w, frame.h],
         }

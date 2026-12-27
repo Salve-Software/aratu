@@ -10,6 +10,7 @@ pub(super) struct Surroundings {
     pub(super) scale: f32,
     pub(super) letters: f32,
     pub(super) is_dark: bool,
+    pub(super) is_mirrored: bool,
 }
 
 impl Surroundings {
@@ -18,10 +19,12 @@ impl Surroundings {
         scale: 2.0,
         letters: 1.0,
         is_dark: false,
+        is_mirrored: false,
     };
 
     pub(super) fn set_choices(&self) {
         environment::set_text_scale(self.letters);
+        environment::set_right_to_left(self.is_mirrored);
         let window = if self.is_dark {
             Rgba::BLACK
         } else {

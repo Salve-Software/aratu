@@ -6,6 +6,7 @@ use aratu_scene::{Rect, Scene};
 
 use super::gestures::drags::DragTarget;
 use super::links::part_from_id;
+use super::mirror::{mirrored_in, turned};
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::way::Way;
@@ -61,10 +62,18 @@ impl Host {
             if let Some(node) = pane.node {
                 let (view, covered) = (self.nodes.frames[node], self.keyboard_top_in(pane.parent));
                 let mut by = [0.0; 2];
+                let is_mirrored = self.is_mirrored(node);
+                if is_mirrored {
+                    part = mirrored_in(view, part);
+                }
                 for way in pane.ways() {
                     let place = way.place_that_shows(part, view, covered);
                     part = after_scrolling(part, way, place);
                     by[way.axis as usize] = self.whole_page(index, way, place - way.scrolled);
+                }
+                if is_mirrored {
+                    part = mirrored_in(view, part);
+                    by = turned(by);
                 }
                 if by.iter().any(|by| by.abs() >= LEAST_DISTANCE) {
                     let scroller = self.node_ref(node);
@@ -72,6 +81,7 @@ impl Host {
                 }
             } else {
                 let [across, down] = pane.shift();
+                let across = self.turned_along(index, Axis::Horizontal, across);
                 part = part.at(part.x + across, part.y + down);
             }
             index = pane.parent;
@@ -93,7 +103,11 @@ impl Host {
         let pane = &self.panes[self.scroller_of(scroller)?];
         let (width, height, _) = self.view;
         let window = Rect::new(0.0, 0.0, width, height - self.fields.keyboard_height);
-        let open = pane.without_insets(pane.place.clip_rect()?);
+        let whole = pane.place.clip_rect()?;
+        let mut open = pane.without_insets(whole);
+        if self.is_mirrored(scroller.node) {
+            open = mirrored_in(whole, open);
+        }
         let mut scrolled = [0.0; 2];
         for way in pane.ways() {
             scrolled[way.axis as usize] = way.scrolled;
@@ -130,6 +144,11 @@ pub(crate) fn line_of_cover(scene: &Scene, element: u64, [x, y]: [f32; 2]) -> Op
 
 pub(crate) fn way_to_show(element: u64) -> Option<WayToShow> {
     read(|host| host.way_to_show(part_from_id(element).0))
+}
+
+pub(crate) fn way_on(scroller: NodeRef, by: [f32; 2]) -> WayToShow {
+    let by = read(|host| host.turned_in(scroller.node, by));
+    WayToShow { scroller, by }
 }
 
 pub(crate) fn scroll_area(scroller: NodeRef) -> Option<ScrollArea> {

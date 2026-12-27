@@ -36,6 +36,7 @@ pub(crate) struct Handlers {
     pub(crate) reference: Option<ElementRef>,
     pub(crate) measured: Vec<Signal<[f32; 2]>>,
     pub(crate) contains_drags: bool,
+    pub(crate) is_mirrored: Option<bool>,
 }
 
 impl Handlers {
@@ -48,6 +49,7 @@ impl Handlers {
         }
         Ok(Self {
             hit_test: copied(self.hit_test.as_ref())?,
+            is_mirrored: self.is_mirrored,
             ..Self::default()
         })
     }
