@@ -23,6 +23,8 @@ tests, and every test runs without a user.
 - What `aratu new` makes → `examples/starter`, which is copied
 - `docs/API.md` → `python3 scripts/list_api.py`, after any change of the public API. The check fails
   if it is old
+- `shaders.metal` and `shaders.spv` → `ARATU_WRITE_SHADERS=1 cargo test -p aratu-metal -p aratu-vulkan
+  --test shaders`, after any change of a shader. The same tests fail if they are old (ADR-0060)
 
 ## Pixels
 

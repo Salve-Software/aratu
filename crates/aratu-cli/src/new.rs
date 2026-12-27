@@ -173,7 +173,7 @@ mod tests {
         let most = [
             ("aarch64-apple-darwin", 75),
             ("aarch64-apple-ios-sim", 74),
-            ("aarch64-linux-android", 111),
+            ("aarch64-linux-android", 95),
         ];
         for (target, most) in most {
             let mut tree = Command::new("cargo");

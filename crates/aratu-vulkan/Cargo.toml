@@ -14,11 +14,9 @@ bytemuck.workspace = true
 raw-window-handle.workspace = true
 thiserror.workspace = true
 
-[build-dependencies]
-naga = { workspace = true, features = ["spv-out"] }
-
 [dev-dependencies]
 aratu-render = { workspace = true, features = ["conformance"] }
+naga = { workspace = true, features = ["spv-out"] }
 
 [lints]
 workspace = true

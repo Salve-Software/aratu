@@ -113,7 +113,7 @@ pub(crate) const LAYER_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from
     vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
 );
 
-const SPIRV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/shaders.spv"));
+const SPIRV: &[u8] = include_bytes!("shaders.spv");
 
 pub(crate) struct Pipelines {
     device: Arc<Device>,
