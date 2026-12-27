@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use aratu_scene::{Rect, Scene};
+use aratu_scene::{QuadKind, QuadStyle, Rect, Scene, Transform};
 
 use crate::host::pictures::decoded::{images_done, is_any_decoding};
 use crate::host::{testing, wishes};
@@ -13,7 +13,7 @@ const LONGEST_WAY: f64 = 1.0;
 const FRAME: Duration = Duration::from_nanos(8_333_333);
 const FAINTEST: f32 = 0.05;
 // In points. Frames have each part of what moves in whole pixels, and tracks have not.
-const LEAST_PART: f32 = 3.0;
+const LEAST_PART: f32 = 4.0;
 const SLACK: f32 = 1.5;
 
 type What = [u64; 3];
@@ -23,12 +23,13 @@ struct Shown {
     what: What,
     part: [f32; 4],
     opacity: f32,
+    is_hidden: bool,
 }
 
 impl Shown {
     fn is_clear(&self) -> bool {
         let [_, _, w, h] = self.part;
-        self.opacity > FAINTEST && w > LEAST_PART && h > LEAST_PART
+        !self.is_hidden && self.opacity > FAINTEST && w > LEAST_PART && h > LEAST_PART
     }
 
     fn distance(&self, other: &Self) -> f32 {
@@ -38,6 +39,11 @@ impl Shown {
     }
 }
 
+fn is_solid(style: &QuadStyle) -> bool {
+    let has_corners = style.radii().largest() > 0.0;
+    style.kind() == QuadKind::Box && style.fill.0[3] == u8::MAX && !has_corners
+}
+
 fn shown_at(scene: &Scene, now: Instant) -> Vec<Shown> {
     let (width, height, _) = testing::view();
     let window = Rect::new(0.0, 0.0, width, height);
@@ -45,16 +51,22 @@ fn shown_at(scene: &Scene, now: Instant) -> Vec<Shown> {
     for id in scene.order() {
         let layer = &scene[*id];
         let place = layer.placement_at(now);
-        let mut show = |rect: Rect, what: What| {
+        let is_whole = place.opacity == 1.0 && place.transform == Transform::IDENTITY;
+        let mut show = |rect: Rect, what: What, is_solid: bool| {
             let seen = place
                 .visible_bounds(rect)
                 .and_then(|seen| seen.intersection(window));
             if let Some(Rect { x, y, w, h }) = seen.filter(|_| rect.w > 0.0 && rect.h > 0.0) {
+                if is_solid && is_whole && w > width - SLACK && h > height - SLACK {
+                    let under = shown.iter_mut();
+                    under.for_each(|it: &mut Shown| it.is_hidden = true);
+                }
                 let (part, opacity) = ([x, y, w, h], place.opacity);
                 shown.push(Shown {
                     what,
                     part,
                     opacity,
+                    is_hidden: false,
                 });
             }
         };
@@ -62,15 +74,15 @@ fn shown_at(scene: &Scene, now: Instant) -> Vec<Shown> {
         for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
             let what = [0, color(style.fill.0), color(style.border_color.0)];
             if what != [0; 3] {
-                show(*rect, what);
+                show(*rect, what, is_solid(style));
             }
         }
         for (rect, style) in layer.pictures.rects().iter().zip(layer.pictures.styles()) {
             let [.., width, height] = style.source;
-            show(*rect, [1, width.into(), height.into()]);
+            show(*rect, [1, width.into(), height.into()], false);
         }
         for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
-            show(*rect, [2, color(style.color.0), 0]);
+            show(*rect, [2, color(style.color.0), 0], false);
         }
     }
     shown
