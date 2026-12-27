@@ -28,6 +28,7 @@ pub(crate) enum Proof {
     Look,
     Stuck,
     Silent,
+    Early(String),
     Lost(String),
     Nothing,
 }
@@ -120,6 +121,9 @@ pub(crate) fn write_test(name: &str, way: &[String], proof: &Proof) -> String {
             "let waiting = app.read();\napp.settle();\nassert_ne!(app.read(), waiting, \"nothing \
              tells that the server failed\");"
         }
+        Proof::Early(text) => {
+            &format!("assert!(app.find({text:?}).is_none(), \"nobody knows that yet\");")
+        }
         Proof::Lost(label) => &format!("assert!(app.find({label:?}).is_some(), \"it is gone\");"),
     };
     let begin = (*proof == Proof::Told).then_some("aratu::take_warnings();");
@@ -137,6 +141,7 @@ pub(crate) fn name_of_test(rule: Rule) -> &'static str {
         Rule::Warning => "nothing_is_told_in_development",
         Rule::NoServer => "the_server_answers",
         Rule::SilentServer => "a_failure_of_the_server_is_told",
+        Rule::ToldTooEarly => "nothing_is_told_before_it_is_known",
         Rule::NothingToSee => "an_empty_screen_says_why",
         Rule::OutOfReach => "everything_can_be_reached",
         Rule::UnreadableText => "each_text_can_be_read",

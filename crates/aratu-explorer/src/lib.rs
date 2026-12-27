@@ -2,6 +2,7 @@
 
 mod choices;
 mod conditions;
+mod early;
 mod exploration;
 mod finding;
 mod kept;

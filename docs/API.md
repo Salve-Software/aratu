@@ -1303,7 +1303,7 @@ Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 
 - `struct Finding { rule: Rule, problem: String, help: String, frame: Rect, place: Option<Place> }`: Something that is wrong with a screen: what, where, and what to do about it.
 - `struct Place { file: String, line: u32, column: u32 }`: A place in the code of the app.
-- `enum Rule { Panic, NeverRests, LoadsForever, Warning, NoServer, SilentServer, NothingToSee, OutOfReach, UnreadableText, CutText, Overlap, UnderBars, NotRestored, DeadButton, UnnamedControl, SmallControl, UndescribedImage, NoMargin }`: What a finding is about, the worst first.
+- `enum Rule { Panic, NeverRests, LoadsForever, Warning, NoServer, SilentServer, ToldTooEarly, NothingToSee, OutOfReach, UnreadableText, CutText, Overlap, UnderBars, NotRestored, DeadButton, UnnamedControl, SmallControl, UndescribedImage, NoMargin }`: What a finding is about, the worst first.
 - `check(app: &mut Headless)`: Ends the test with what is wrong with the screen that is shown.
 - `look(app: &mut Headless) -> Vec<Finding>`: Returns what is wrong with the screen that is shown.
 - `enum Phone { Usual, Dark, Small, OnItsSide, LargeText, SmallWithLargeText }`: A phone, and what its user chose in the settings.

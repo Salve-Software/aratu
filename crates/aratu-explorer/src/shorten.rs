@@ -6,6 +6,7 @@ use std::path::Path;
 use aratu_ui::{Rect, Warning, images, take_warnings};
 
 use crate::conditions::Conditions;
+use crate::early::place_of;
 use crate::exploration::{Crashed, Exploration, Reached, of_crash};
 use crate::finding::{Finding, Rule};
 use crate::kept::find_lost;
@@ -45,7 +46,7 @@ impl Proof {
         match self {
             Self::Panic | Self::Told | Self::Look | Self::Nothing => 0,
             Self::Stuck | Self::Lost(_) | Self::Old(_) | Self::Loads => 1,
-            Self::Silent => 2,
+            Self::Silent | Self::Early(_) => 2,
         }
     }
 
@@ -80,6 +81,12 @@ impl Proof {
                 findings.find(is_same)
             }
             Self::Stuck => is_stuck(&screen).filter(|_| before.read == screen.read),
+            Self::Early(text) => {
+                place_of(text, &screen)?;
+                session.take(&Step::Settle).ok()?;
+                let is_gone = place_of(text, &Screen::of(&session.app)).is_none();
+                is_gone.then(|| found.finding.clone())
+            }
             Self::Lost(_) => {
                 let (finding, words) = find_lost(before, &screen)?;
                 return is_same(&finding).then_some((finding, Self::Lost(words)));

@@ -17,6 +17,7 @@ pub enum Rule {
     Warning,
     NoServer,
     SilentServer,
+    ToldTooEarly,
     NothingToSee,
     OutOfReach,
     UnreadableText,

@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -44,6 +44,12 @@ The same fault on six phones is one finding. The worst is first, and the first e
 repaired is gone and nothing else came. An app is explored with one pixel in a point and 20 frames in a
 second (`Headless::launch_coarsely`), and what is found is confirmed as on a phone, with 3 and 120.
 
+**So is what is said before it is known.** What an app says when its server has nothing is wrong while
+the answer is on its way, if there is something in it. The rows of a database are the same: the first
+screen of a new app says what it says of nothing, and the app is opened again with a slow disk once it
+has something. It is told only if the words are nowhere on the screen in the end, and never if a list
+goes on out of sight.
+
 **What Aratu tells in development is a finding**, as that two items have the same key. That a signal is
 read only once is told with proof: the words did not follow it, and are others once the app is opened
 again. `take_warnings` gives both to a tool in place of the terminal.
@@ -62,6 +68,8 @@ again. `take_warnings` gives both to a tool in place of the terminal.
   `components` once and 455 half an hour later, with other findings.
 - **Warnings for what is doubtful.** The prototype told of a color of 2.9 to 1 and of 40 points in a grid.
   Nobody can tell which warning matters, and then all of them are repaired, or none.
+- **Words such as "no" and "yet"**, to know a text that tells of nothing. Each language has others, and
+  such a text is right once it is known.
 - **Comparing each screen with itself after the app is opened again**, which would find a row that does not
   follow a change. A choice that is not kept looks the same as that. It is done only where Aratu told
   before that a signal was read once.
@@ -82,7 +90,9 @@ are not. In the four trial apps, as they are, it finds nothing.
 It found what the tests had not: in the examples, fields and buttons under the keyboard, rows over each
 other at 200%, screens and texts that were gone after a restart, and controls smaller than a finger. In the
 components, labels cut at 200%, a spinner that left its place in a column, and sheets that stayed after an
-app had ended. In `aratu-ui`, a caret that was out of sight once the user made the text larger.
+app had ended. In `aratu-ui`, a caret that was out of sight once the user made the text larger. The rule
+for what is said too early came later, and found `examples/notes`: "No notes yet", for a moment, in an
+app that has some.
 
 In a debug build on an M4, 1,500 steps take 0.9 to 3.9 seconds of the processor, in the examples and in the
 trial apps. The app that a project begins with has nothing more to try after 238 steps, in 0.2

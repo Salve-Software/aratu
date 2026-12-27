@@ -41,6 +41,7 @@ pub(crate) enum Step {
     Turn(Conditions),
     LeaveAndReturn,
     Relaunch,
+    OpenAgain,
     Restart,
     Take(Phone),
 }
@@ -95,7 +96,7 @@ impl Target {
 
 impl Step {
     pub(crate) fn needs_rest(&self) -> bool {
-        !matches!(self, Self::Turn(_) | Self::Settle)
+        !matches!(self, Self::Turn(_) | Self::Settle | Self::OpenAgain)
     }
 
     pub(crate) fn note_in(&self, hasher: &mut impl Hasher) {
@@ -187,7 +188,7 @@ impl Step {
                     app.advance(SECONDS_TO_READ);
                 }
             }
-            Self::Relaunch => app.relaunch(run),
+            Self::Relaunch | Self::OpenAgain => app.relaunch(run),
             Self::Restart => app.restart(run),
             Self::Take(phone) => phone.give_to(app),
         }
@@ -256,7 +257,7 @@ impl Step {
                 "for state in [AppState::Inactive, AppState::Hidden, AppState::Active] {{\n    \
                  app.set_app_state(state);\n    app.advance({SECONDS_TO_READ:?});\n}}"
             ),
-            Self::Relaunch => format!("app.relaunch({run});"),
+            Self::Relaunch | Self::OpenAgain => format!("app.relaunch({run});"),
             Self::Restart => format!("app.restart({run});"),
             Self::Take(phone) => {
                 format!("aratu::explorer::Phone::{phone:?}.give_to(&mut app);")

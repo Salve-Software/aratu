@@ -9,6 +9,7 @@ use aratu_ui::{Rect, net, take_warnings};
 
 use crate::choices::choices_on;
 use crate::conditions::Conditions;
+use crate::early::Texts;
 use crate::finding::{Finding, Place, Rule};
 use crate::loading::still_loads;
 use crate::map::{Arrival, Goal, Map, Novelty};
@@ -44,6 +45,7 @@ pub(crate) enum Task {
     Server(Way, net::Request),
     OldWords(Way, Spot),
     Loading(Way),
+    SlowDisk(Way),
 }
 
 // The app panicked, and what this thread holds of the framework is not whole anymore.
@@ -66,6 +68,8 @@ pub(crate) struct Exploration {
     pub(crate) tasks: VecDeque<Task>,
     pub(crate) asked: BTreeSet<String>,
     pub(crate) tries_of_old: BTreeMap<Spot, usize>,
+    pub(crate) at_first: Option<Texts>,
+    pub(crate) tries_of_disk: usize,
     pub(crate) began: Instant,
     pub(crate) map: Map,
     random: Random,
@@ -98,6 +102,8 @@ impl Exploration {
             tasks: VecDeque::from(first),
             asked: BTreeSet::new(),
             tries_of_old: BTreeMap::new(),
+            at_first: None,
+            tries_of_disk: 0,
             began: Instant::now(),
             random: Random::new(limit.seed),
             map: Map::default(),
@@ -161,6 +167,7 @@ impl Exploration {
             Task::Server(way, request) => self.try_server(&way, &request),
             Task::OldWords(way, read_at) => self.look_for_old_words(&way, read_at),
             Task::Loading(way) => self.wait_for_loading(&way),
+            Task::SlowDisk(way) => self.try_slow_disk(&way),
         }
     }
 
@@ -266,6 +273,7 @@ impl Exploration {
     fn arrive(&mut self, session: &mut Session, from: Option<usize>) -> Reached<Arrival> {
         self.hear_requests(session);
         let screen = self.read(session)?;
+        self.compare_with_first(session, &screen);
         let shape = shape_of(&screen);
         let is_new_on_phones = !shape.is_subset(&self.parts_on_phones);
         let choices = choices_on(&screen);

@@ -3,6 +3,7 @@
 use aratu_ui::{Rect, net};
 
 use crate::conditions::Conditions;
+use crate::early::{Asked, Texts, find_early};
 use crate::exploration::{Exploration, Reached, Task};
 use crate::finding::{Finding, Place, Rule};
 use crate::phone::Phone;
@@ -84,10 +85,11 @@ impl Exploration {
     pub(crate) fn try_server(&mut self, way: &Way, request: &net::Request) -> Reached<()> {
         let answer = net::ask_responder(request).and_then(Result::ok);
         let empty = answer.and_then(|answer| Conditions::empty_as(&answer.body));
-        let Some((.., good)) = self.look_under(way)? else {
+        let Some((_, with_answer, good)) = self.look_under(way)? else {
             return Ok(());
         };
         let late = way.turned(Conditions::LateFailure);
+        let mut before_answer = None;
         if let Some((mut session, screen, waiting)) = self.look_under(&late)? {
             self.take(&mut session, &Step::Settle)?;
             let after = self.read(&mut session)?;
@@ -97,9 +99,20 @@ impl Exploration {
                 let finding = silent(&screen, without_query(&request.url));
                 self.note(Found::new(finding, Phone::Usual, late, Proof::Silent));
             }
+            before_answer = Some(screen);
         }
-        for conditions in std::iter::once(Conditions::ServerError).chain(empty) {
-            self.look_under(&way.turned(conditions))?;
+        self.look_under(&way.turned(Conditions::ServerError))?;
+        let Some(empty) = empty else {
+            return Ok(());
+        };
+        let without = self.look_under(&way.turned(empty))?;
+        if let (Some(waiting), Some((_, without, _))) = (before_answer, without) {
+            let [nothing, something] = [&without, &with_answer].map(Texts::of);
+            let asked = Asked::Server(without_query(&request.url));
+            if let Some((finding, text)) = find_early(&waiting, &nothing, &something, &asked) {
+                let slow = way.turned(Conditions::SlowServer);
+                self.note(Found::new(finding, Phone::Usual, slow, Proof::Early(text)));
+            }
         }
         Ok(())
     }
