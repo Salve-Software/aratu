@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-26
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -57,7 +57,8 @@ turn: a bell that any thread rings (`eventfd`), an alarm (`timerfd`), and the ti
   beneath. A panic becomes a `RuntimeException` with its message, except in `ship`, which aborts.
 - There is one app on the thread, as the host of the UI is in thread locals. When the activity of
   another app is made, the first one saves its state and ends, and `App::end` gives back what it
-  had. It starts from that state when its activity is in front again.
+  had. It starts from that state when its activity is in front again. Since version 1.1 this is so for
+  an app by itself, and in a library for another app several take turns (ADR-0138).
 
 **The main thread waits for nobody without a limit.** The surface that goes needs only the thread
 that draws to let go of it. The state to save is waited for one second. The answer to the system

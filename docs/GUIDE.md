@@ -337,13 +337,15 @@ system it was made on. `app.save_picture("home.png")` just writes it, for you to
 
 ## 11. Build it
 
-| Command                       | Result                                      |
-| ----------------------------- | ------------------------------------------- |
-| `aratu build android`         | an `.apk`, to install on phones             |
-| `aratu build android --store` | an `.aab`, for Google Play                  |
-| `aratu build ios`             | an app for the simulator                    |
-| `aratu build ios --store`     | an `.ipa`, for the App Store and TestFlight |
-| `aratu build desktop`         | an app for the Mac                          |
+| Command                         | Result                                        |
+| ------------------------------- | --------------------------------------------- |
+| `aratu build android`           | an `.apk`, to install on phones               |
+| `aratu build android --store`   | an `.aab`, for Google Play                    |
+| `aratu build android --library` | an `.aar`, for another app to show this one   |
+| `aratu build ios`               | an app for the simulator                      |
+| `aratu build ios --store`       | an `.ipa`, for the App Store and TestFlight   |
+| `aratu build ios --library`     | an `.xcframework`, for another app to show it |
+| `aratu build desktop`           | an app for the Mac                            |
 
 Each prints the path of the result. The stores take only what is signed.
 
@@ -397,8 +399,8 @@ names back in the report of a crash, and the bundle has them for the reports of 
 aratu symbolicate crash.txt --symbols shopping.symbols
 ```
 
-An app that exists, in Swift, Java or Kotlin, can have a screen made with Aratu among its own, and
-an app of Aratu an activity of its own: `aratu docs existing-app`.
+An app that exists, in Swift, Kotlin or React Native, can have a screen made with Aratu among its
+own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 
 ## Where to look next
 
@@ -468,7 +470,7 @@ an app of Aratu an activity of its own: `aratu docs existing-app`.
 | lay children out by rules of your own               | `arrange`                                            |                |
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
-| have a screen in an app in Swift, Java or Kotlin    | `given`, `answer`, and `aratu docs existing-app`     | `notes`        |
+| have a screen in an app that exists                | `given`, `answer`, and `aratu docs existing-app`     | `notes`        |
 | change elements by hand, from a tree of your own    | `Node`                                               |                |
 | animate an element that is changed by hand          | `Node::set_scale` and others, `animate`              |                |
 | make many copies of an element by hand              | `Template`                                           |                |

@@ -285,7 +285,10 @@ The goals beyond the phases:
   made in Aratu, on a thread of its own or on the main one (ADR-0117)
 - [x] The same on iOS, in a framework with a view controller for apps in Swift and Objective-C: several
   screens at once, what they are given and what they answer (ADR-0138); not tried on a phone yet
-- [ ] Several screens of Aratu at once on the main thread of Android, where there is room for one
+- [x] One file for each phone, an `.xcframework` or an `.aar`, and a package that opens the screen from
+  React Native
+- [x] Several screens of Aratu at once on Android, on one thread with their signals and their data
+- [ ] A view of Aratu that is a part of an activity, as `AratuViewController` can be of a screen on iOS
 
 ## Phase 9 — Template OTA
 
