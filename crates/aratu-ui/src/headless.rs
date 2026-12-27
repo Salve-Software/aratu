@@ -37,6 +37,7 @@ pub struct Headless {
     scene: Scene,
     size: (f32, f32, f32),
     clock: f64,
+    frame: f64,
     epoch: Instant,
     appearance: Appearance,
     config: Option<Config>,
@@ -82,6 +83,7 @@ impl Headless {
             scene: Scene::new(),
             size,
             clock: 0.0,
+            frame: FRAME_SECONDS,
             epoch,
             appearance: Appearance::Light,
             config: None,
@@ -179,7 +181,7 @@ impl Headless {
     pub fn advance(&mut self, seconds: f64) {
         let end = self.clock + seconds;
         while self.clock < end {
-            let dt = FRAME_SECONDS.min(end - self.clock);
+            let dt = self.frame.min(end - self.clock);
             self.step(dt);
         }
     }
@@ -195,7 +197,7 @@ impl Headless {
     fn come_to_rest(&mut self, waits_for_server: fn() -> bool) {
         let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
         loop {
-            while self.step(FRAME_SECONDS) || task::is_any_ready() || waits_for_server() {
+            while self.step(self.frame) || task::is_any_ready() || waits_for_server() {
                 let what = if waits_for_server() {
                     "waiting for a server, whose answer `advance` goes on to,"
                 } else {
@@ -220,6 +222,12 @@ impl Headless {
             );
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// Returns whether something is on its way to where it stays.
+    #[doc(hidden)]
+    pub fn is_moving(&self) -> bool {
+        scrolling::needs_inertia_frames() || animation::is_any_ending() || rest::has_work_left()
     }
 
     fn step(&mut self, dt: f64) -> bool {

@@ -2,11 +2,13 @@
 
 use aratu_shell::{AppState, Error, Insets};
 
-use super::{Headless, device};
+use super::{FRAME_SECONDS, Headless, device};
 use crate::host::environment;
 use crate::{root, saved};
 
-const PHONE: (f32, f32, f32) = (390.0, 844.0, 3.0);
+const SIZE: [f32; 2] = [390.0, 844.0];
+const SCALE: f32 = 3.0;
+const LONG_FRAME_SECONDS: f64 = 1.0 / 20.0;
 const BARS: Insets = Insets {
     left: 0.0,
     top: 59.0,
@@ -20,7 +22,19 @@ impl Headless {
     /// Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the
     /// top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
     pub fn launch(run: impl FnOnce() -> Result<(), Error>) -> Self {
-        let mut app = Self::begin(PHONE);
+        Self::launch_with(SCALE, FRAME_SECONDS, run)
+    }
+
+    /// As `launch`, in less time, for what opens an app a thousand times: a point has one pixel, and an
+    /// animation 20 frames a second. A finger moves as finely as on a phone.
+    #[doc(hidden)]
+    pub fn launch_coarsely(run: impl FnOnce() -> Result<(), Error>) -> Self {
+        Self::launch_with(1.0, LONG_FRAME_SECONDS, run)
+    }
+
+    fn launch_with(scale: f32, frame: f64, run: impl FnOnce() -> Result<(), Error>) -> Self {
+        let mut app = Self::begin((SIZE[0], SIZE[1], scale));
+        app.frame = frame;
         app.phone.has_marks = true;
         device::set_phone(true);
         app.phone.keyboard = KEYBOARD;
@@ -226,6 +240,32 @@ mod tests {
         assert_eq!(cleaned.get(), 0, "a phone has no time for it");
         drop(app);
         assert_eq!(cleaned.get(), 1);
+    }
+
+    #[test]
+    fn an_app_that_is_opened_coarsely_ends_where_the_other_one_does() {
+        let run = || {
+            run(Config::default(), || {
+                let (list, by) = (scroll().fill(), signal(0.0));
+                let mark = text("Mark").offset(move || [by.get(), 0.0]);
+                let open = move || crate::animate(by, 80.0, 0.4);
+                let first = column().child(mark).child(text("Line 0").on_tap(open));
+                let lines = (1..90).map(|line| text(format!("Line {line}")));
+                list.child(first).children(lines)
+            })
+        };
+        let read = |mut app: Headless| {
+            app.settle();
+            app.tap("Line 0");
+            app.settle();
+            let moved = app.find("Mark").map(|mark| mark.frame[0]);
+            app.drag([200.0, 700.0], [200.0, 300.0], 0.1);
+            app.settle();
+            (moved, app.read())
+        };
+        let finely = read(Headless::launch(run));
+        assert_eq!(finely.0, Some(80.0));
+        assert_eq!(read(Headless::launch_coarsely(run)), finely);
     }
 
     #[test]
