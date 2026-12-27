@@ -95,6 +95,7 @@ impl Host {
         self.floats.forget_changes_past(panes);
         self.lists.rekeyed.retain(|pane| *pane < panes);
         self.lists.anchored.retain(|pane| *pane < panes);
+        self.lists.searching.retain(|pane| *pane < panes);
     }
 }
 

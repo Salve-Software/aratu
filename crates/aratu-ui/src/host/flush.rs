@@ -336,6 +336,9 @@ fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize
         let now = clock::now();
         let next_fade = host.fade_indicators(scene, now);
         host.look.end_frame();
+        if !host.lists.searching.is_empty() {
+            host.end_search();
+        }
         host.come_to_rest(now, next_fade);
         if !has_settled {
             host.give_up();

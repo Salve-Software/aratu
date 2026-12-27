@@ -122,9 +122,11 @@ impl Host {
         if by_pages != 0.0 {
             pane.shift_scroll(by_pages);
         }
+        pane.way.go_on_searching();
         if let Some((way, (end, travel, view))) = pane.across.as_mut().zip(across) {
             way.end_of_content = end;
             way.scrolled += way.go_on_in(travel, view);
+            way.go_on_searching();
         }
     }
 

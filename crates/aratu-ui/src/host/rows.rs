@@ -85,6 +85,7 @@ pub(super) struct Lists {
     pub(super) rekeyed: Vec<usize>,
     pub(super) without_key: Vec<(usize, usize, usize)>,
     pub(super) anchored: Vec<usize>,
+    pub(super) searching: Vec<usize>,
     pub(super) renewed: Vec<usize>,
 }
 

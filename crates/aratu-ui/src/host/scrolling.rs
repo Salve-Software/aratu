@@ -68,8 +68,22 @@ impl Host {
 
     pub(super) fn scroll_to(&mut self, pane: usize, axis: Axis, to: f64) {
         let way = self.panes[pane].way_along_mut(axis);
-        let has_moved = way.is_some_and(|way| way.go_to(to));
-        self.place_again_if(pane, has_moved);
+        if let Some(way) = way
+            && way.go_to(to)
+        {
+            if way.sought.is_some() {
+                self.lists.searching.push(pane);
+            }
+            self.place_again(pane);
+        }
+    }
+
+    #[cold]
+    pub(super) fn end_search(&mut self) {
+        for pane in self.lists.searching.drain(..) {
+            let ways = self.panes.all[pane].ways_mut();
+            ways.for_each(|way| way.sought = None);
+        }
     }
 
     fn glide_to_top(&mut self) {
@@ -109,6 +123,9 @@ impl Host {
             let start = way.travel.least;
             let has_moved = way.go_to(if to == 0.0 { start } else { to });
             way.published_offset = to;
+            if way.sought.is_some() {
+                self.lists.searching.push(pane);
+            }
             self.place_again_if(pane, has_moved);
         }
     }

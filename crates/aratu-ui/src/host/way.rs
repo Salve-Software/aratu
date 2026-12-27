@@ -20,6 +20,7 @@ pub(super) const BOTH_AXES: [Axis; 2] = [Axis::Horizontal, Axis::Vertical];
 pub(super) struct Way {
     pub(super) axis: Axis,
     pub(super) scrolled: f64,
+    pub(super) sought: Option<f64>,
     pub(super) base: f64,
     pub(super) travel: Travel,
     pub(super) end_of_content: Option<f32>,
@@ -104,6 +105,7 @@ impl Way {
         Self {
             axis,
             scrolled: 0.0,
+            sought: None,
             base: 0.0,
             travel: Travel::default(),
             end_of_content: None,
@@ -217,13 +219,24 @@ impl Way {
             return false;
         }
         self.stop();
-        let start = self.travel.least;
-        self.scrolled = if to.is_nan() {
-            start
-        } else {
-            to.clamp(start, FARTHEST)
-        };
+        self.scrolled = to.max(self.travel.least);
+        self.sought = None;
+        if self.scrolled > self.travel.most {
+            self.search();
+        }
         true
+    }
+
+    #[cold]
+    fn search(&mut self) {
+        self.scrolled = self.scrolled.min(FARTHEST);
+        self.sought = Some(self.scrolled);
+    }
+
+    pub(super) fn go_on_searching(&mut self) {
+        if let Some(to) = self.sought {
+            self.scrolled = self.travel.clamp(to);
+        }
     }
 
     pub(super) fn glide_to(&mut self, to: f64, viewport: f32) {
