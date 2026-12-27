@@ -202,3 +202,14 @@ fn a_toast_is_over_the_tabs_and_what_is_beside_it_can_be_tapped() {
     app.tap_at(12.0, y + height / 2.0);
     assert_eq!(done.get(), ["added"]);
 }
+
+#[test]
+fn a_toast_is_said_with_what_it_offers() {
+    let (message, done) = (signal(None), Done::new());
+    let mut app = app(USUAL, message);
+    message.set(Some(Toast::new("Saved")));
+    message.set(Some(deleted(done)));
+    assert_eq!(app.announced(), ["Saved", "Note deleted, Undo"]);
+    app.advance(10.0);
+    assert!(app.announced().is_empty(), "it leaves in silence");
+}

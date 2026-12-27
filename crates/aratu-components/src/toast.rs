@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use aratu_ui::{
     Align, Element, Ignorable, Insets, Justify, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal,
-    Spring, TextAlign, Transition, Weight, after, effect, overlay, row, signal, spring, text,
-    window_safe_area,
+    Spring, TextAlign, Transition, Weight, after, announce, effect, overlay, row, signal, spring,
+    text, window_safe_area,
 };
 
 use crate::beside::Beside;
@@ -71,6 +71,13 @@ impl Toast {
         };
         self.duration.unwrap_or(usual)
     }
+
+    fn said(&self) -> String {
+        match &self.action {
+            Some((label, _)) => format!("{}, {label}", self.text),
+            None => self.text.clone(),
+        }
+    }
 }
 
 // Each action is one of its own, so that a second "Deleted" is another toast.
@@ -108,9 +115,11 @@ where
     let count = Cell::new(0);
     effect(move || {
         if let Some(new) = message.get() {
+            let toast: Toast = new.into();
+            announce(toast.said());
             count.set(count.get() + 1);
             is_held.set(false);
-            last.set(Some((count.get(), new.into())));
+            last.set(Some((count.get(), toast)));
         }
     });
     effect(move || {
