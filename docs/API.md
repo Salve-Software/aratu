@@ -933,8 +933,10 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.on_change(handler: impl FnMut(bool))`: Called after the user changes the switch.
 - `checkbox(label: impl Into<String>, is_checked: Signal<bool>) -> Checkbox`: A checkbox, with a label that can be tapped too.
 - `struct Checkbox`
-- `radio_group<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among several, one below the other. `selected` is the index of the label.
-- `segmented<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Element`: One choice among a few, side by side. `selected` is the index of the label.
+- `radio_group<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> RadioGroup`: One choice among several, one below the other. `selected` is the index of the label.
+- `struct RadioGroup`
+- `segmented<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Segmented`: One choice among a few, side by side. `selected` is the index of the label.
+- `struct Segmented`
 - `slider(value: Signal<f32>) -> Slider`: A slider for a value from 0 to 1, or in another `range`.
 - `struct Slider`
 - `.range(range: RangeInclusive<f32>)`

@@ -26,7 +26,7 @@ mod wheel;
 
 pub use button::{Button, ButtonKind, button, icon_button};
 pub use calendar::{Calendar, calendar};
-pub use choice::{Checkbox, checkbox, radio_group, segmented};
+pub use choice::{Checkbox, RadioGroup, Segmented, checkbox, radio_group, segmented};
 pub use date::Date;
 pub use dialog::{Dialog, dialog};
 pub use field::{TextField, multiline_text_field, text_field};

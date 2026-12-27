@@ -1,5 +1,7 @@
 //! A page of settings, in rows.
 
+use std::iter;
+
 use aratu::components::{Theme, list_row, segmented, set_theme};
 use aratu::{Appearance, Element, Rgba, Signal, column, effect, saved, set_appearance};
 
@@ -55,8 +57,8 @@ pub(crate) fn content(looks: Looks) -> Element {
     let appearances = segmented(looks.appearance, APPEARANCES.map(|(name, _)| name));
     column()
         .gap(20.0)
-        .child(group("Appearance", [appearances].into_iter()))
-        .child(group("Accent color", [accents].into_iter()))
+        .child(group("Appearance", iter::once(appearances.into())))
+        .child(group("Accent color", iter::once(accents.into())))
         .child(group("General", rows(toggles)))
         .child(group("About", about()))
 }

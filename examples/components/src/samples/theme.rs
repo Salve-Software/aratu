@@ -15,5 +15,5 @@ pub(crate) fn sample() -> Element {
         theme.dark.accent = Rgba::hex(dark);
         set_theme(theme);
     });
-    segmented(chosen, ACCENTS.map(|(name, ..)| name))
+    segmented(chosen, ACCENTS.map(|(name, ..)| name)).into()
 }

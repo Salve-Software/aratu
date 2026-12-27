@@ -1,7 +1,5 @@
 //! Choices: a checkbox, a group of radio buttons and a segmented control.
 
-use std::rc::Rc;
-
 use aratu_ui::{
     Appearance, Element, Haptic, Icon, Insets, Rgba, Role, Shadow, Signal, Spring, Weight,
     appearance, column, effect, haptic, icon, row, signal, spring, text, text_scale, untrack,
@@ -79,34 +77,53 @@ impl From<Checkbox> for Element {
     }
 }
 
+/// Radio buttons that are being described. They become an element when they are given to a parent.
+#[must_use]
+pub struct RadioGroup {
+    selected: Signal<usize>,
+    labels: Vec<String>,
+}
+
 /// One choice among several, one below the other. `selected` is the index of the label.
-#[track_caller]
 pub fn radio_group<L: Into<String>>(
     selected: Signal<usize>,
     labels: impl IntoIterator<Item = L>,
-) -> Element {
-    let options = labels.into_iter().enumerate().map(move |(index, label)| {
-        let shown = animated(move || selected.get() == index, MOTION);
-        let dot = row()
-            .size(12.0, 12.0)
-            .radius(6.0)
-            .background(theme::accent)
-            .scale(move || shown.get().max(0.01))
-            .opacity(move || shown.get().clamp(0.0, 1.0));
-        let mark = row()
-            .size(MARK_SIZE, MARK_SIZE)
-            .shrink(0.0)
-            .center()
-            .radius(MARK_SIZE / 2.0)
-            .border(1.5, move || {
-                let colors = theme::colors();
-                colors.muted_text.mix(colors.accent, shown.get())
-            })
-            .child(dot);
-        choice_row(label.into(), mark, move || selected.set(index))
-            .accessibility_selected(move || selected.get() == index)
-    });
-    column().children(options)
+) -> RadioGroup {
+    RadioGroup {
+        selected,
+        labels: labels.into_iter().map(Into::into).collect(),
+    }
+}
+
+impl From<RadioGroup> for Element {
+    #[track_caller]
+    fn from(group: RadioGroup) -> Self {
+        let options = group.labels.into_iter().enumerate();
+        let options = options.map(|(index, label)| radio(group.selected, index, label));
+        column().children(options)
+    }
+}
+
+fn radio(selected: Signal<usize>, index: usize, label: String) -> Element {
+    let shown = animated(move || selected.get() == index, MOTION);
+    let dot = row()
+        .size(12.0, 12.0)
+        .radius(6.0)
+        .background(theme::accent)
+        .scale(move || shown.get().max(0.01))
+        .opacity(move || shown.get().clamp(0.0, 1.0));
+    let mark = row()
+        .size(MARK_SIZE, MARK_SIZE)
+        .shrink(0.0)
+        .center()
+        .radius(MARK_SIZE / 2.0)
+        .border(1.5, move || {
+            let colors = theme::colors();
+            colors.muted_text.mix(colors.accent, shown.get())
+        })
+        .child(dot);
+    choice_row(label, mark, move || selected.set(index))
+        .accessibility_selected(move || selected.get() == index)
 }
 
 fn thumb_color() -> Rgba {
@@ -117,70 +134,92 @@ fn thumb_color() -> Rgba {
     }
 }
 
+/// Segments that are being described. They become an element when they are given to a parent.
+#[must_use]
+pub struct Segmented {
+    selected: Signal<usize>,
+    labels: Vec<String>,
+}
+
 /// One choice among a few, side by side. `selected` is the index of the label.
-#[track_caller]
 pub fn segmented<L: Into<String>>(
     selected: Signal<usize>,
     labels: impl IntoIterator<Item = L>,
-) -> Element {
-    let labels: Rc<[String]> = labels.into_iter().map(Into::into).collect();
-    let share = 1.0 / labels.len().max(1) as f32;
-    let last = labels.len().saturating_sub(1);
-    let position = signal(selected.get_untracked().min(last) as f32);
-    effect(move || {
-        spring(position, selected.get().min(last) as f32, SLIDE_MOTION);
-    });
-    let thumb = row()
-        .absolute()
-        .top(0.0)
-        .bottom(0.0)
-        .left(0.0)
-        .width_fraction(share)
-        .radius(theme::radius() - 3.0)
-        .background(thumb_color)
-        .shadow(Shadow {
-            color: Rgba::new(0, 0, 0, 40),
-            blur: 4.0,
-            offset: [0.0, 1.0],
-            spread: 0.0,
-        })
-        .slide(move || [position.get(), 0.0]);
-    let segments = labels.iter().enumerate().map(|(index, label)| {
-        let name = text(label.clone())
-            .font_size(14.0)
-            .weight(Weight::SEMIBOLD)
-            .color(theme::text)
-            .max_lines(1)
-            .min_width(0.0);
-        row()
+) -> Segmented {
+    Segmented {
+        selected,
+        labels: labels.into_iter().map(Into::into).collect(),
+    }
+}
+
+impl From<Segmented> for Element {
+    #[track_caller]
+    fn from(control: Segmented) -> Self {
+        let Segmented { selected, labels } = control;
+        let share = 1.0 / labels.len().max(1) as f32;
+        let last = labels.len().saturating_sub(1);
+        let position = signal(selected.get_untracked().min(last) as f32);
+        effect(move || {
+            spring(position, selected.get().min(last) as f32, SLIDE_MOTION);
+        });
+        let thumb = row()
             .absolute()
             .top(0.0)
             .bottom(0.0)
             .left(0.0)
             .width_fraction(share)
-            .slide([index as f32, 0.0])
-            .center()
-            .padding_edges(Insets::horizontal(2.0))
-            .on_tap(move || {
-                if selected.get_untracked() != index {
-                    haptic(Haptic::Selection);
-                    selected.set(index);
-                }
+            .radius(theme::radius() - 3.0)
+            .background(thumb_color)
+            .shadow(Shadow {
+                color: Rgba::new(0, 0, 0, 40),
+                blur: 4.0,
+                offset: [0.0, 1.0],
+                spread: 0.0,
             })
-            .accessibility_role(Role::Button)
-            .accessibility_label(label.clone())
-            .accessibility_selected(move || selected.get() == index)
-            .child(name)
-    });
-    let thumb = (!labels.is_empty()).then_some(thumb);
-    let inside = row().flex(1.0).children(thumb).children(segments);
+            .slide(move || [position.get(), 0.0]);
+        let thumb = (!labels.is_empty()).then_some(thumb);
+        let segments = labels.into_iter().enumerate();
+        let segments = segments.map(|(index, label)| {
+            segment(selected, index, label)
+                .absolute()
+                .top(0.0)
+                .bottom(0.0)
+                .left(0.0)
+                .width_fraction(share)
+                .slide([index as f32, 0.0])
+        });
+        let inside = row().flex(1.0).children(thumb).children(segments);
+        row()
+            .height(40.0)
+            .shrink(0.0)
+            .padding(3.0)
+            .radius(theme::radius())
+            .background(theme::field)
+            .child(inside)
+    }
+}
+
+fn segment(selected: Signal<usize>, index: usize, label: String) -> Element {
+    let name = text(label.clone())
+        .font_size(14.0)
+        .weight(Weight::SEMIBOLD)
+        .color(theme::text)
+        .max_lines(1)
+        .min_width(0.0);
+    let choose = move || {
+        if selected.get_untracked() != index {
+            haptic(Haptic::Selection);
+            selected.set(index);
+        }
+    };
     row()
-        .height(40.0)
-        .shrink(0.0)
-        .padding(3.0)
-        .radius(theme::radius())
-        .background(theme::field)
-        .child(inside)
+        .center()
+        .padding_edges(Insets::horizontal(2.0))
+        .on_tap(choose)
+        .accessibility_role(Role::Button)
+        .accessibility_label(label)
+        .accessibility_selected(move || selected.get() == index)
+        .child(name)
 }
 
 #[cfg(test)]
