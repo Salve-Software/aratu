@@ -409,13 +409,34 @@ impl Host {
                 text.set_text(&mut label.paragraph, content);
                 work::note_text();
             }
-            if self.nodes.noted[node] {
-                self.handlers.links.remove(&node);
-            }
-            self.pending.layout = true;
-            self.nodes.tree.mark_dirty(node);
-            self.touch(node);
+            self.text_changed(node);
         }
+    }
+
+    pub(super) fn max_lines_of(&self, node: usize) -> Option<u32> {
+        let label = self.labels.of_node.get(node)?;
+        self.labels.all[label].as_ref()?.paragraph.style().max_lines
+    }
+
+    pub(super) fn reset_text(&mut self, node: usize, content: String, max_lines: Option<u32>) {
+        let label = self.labels.of_node.get(node);
+        let label = label.and_then(|label| self.labels.all[label].as_mut());
+        if let (Some(label), Some(text)) = (label, self.labels.system.as_mut()) {
+            let style = label.paragraph.style();
+            let style = TextStyle { max_lines, ..style };
+            text.reset(&mut label.paragraph, content, style);
+            work::note_text();
+            self.text_changed(node);
+        }
+    }
+
+    fn text_changed(&mut self, node: usize) {
+        if self.nodes.noted[node] {
+            self.handlers.links.remove(&node);
+        }
+        self.pending.layout = true;
+        self.nodes.tree.mark_dirty(node);
+        self.touch(node);
     }
 
     pub(super) fn set_icon(&mut self, node: usize, icon: Icon) {

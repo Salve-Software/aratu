@@ -287,6 +287,10 @@ impl Field {
         self.editing.text.is_empty() && self.composing.is_empty()
     }
 
+    pub(crate) fn shows_hint_in_a_line(&self) -> bool {
+        self.shows_placeholder() && !self.multiline
+    }
+
     pub(crate) fn shown_text(&self) -> String {
         if self.shows_placeholder() {
             return self.placeholder.clone();

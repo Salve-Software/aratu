@@ -10,6 +10,7 @@ pub(crate) mod typing;
 use std::ops::{Index, IndexMut};
 use std::time::Instant;
 
+use aratu_layout::Side;
 use aratu_reactive::Signal;
 use aratu_scene::{Rgba, Scene};
 use rustc_hash::FxHashMap;
@@ -23,7 +24,7 @@ use super::labels::Label;
 use super::nodes::NodeRef;
 use super::reveal::Reveal;
 use crate::clock;
-use crate::element::fields::{FieldSpec, Submit};
+use crate::element::fields::{FieldSpec, Submit, widest_line};
 use crate::element::props::Prop;
 use field::{Field, FieldColors};
 use selection::Tie;
@@ -143,14 +144,27 @@ impl Host {
     }
 
     pub(super) fn show_text_of_field(&mut self, node: usize, inside: usize) {
-        let shown = self.fields.by_node.get(&node).map(Field::shown_text);
+        let Some(field) = self.fields.by_node.get(&node) else {
+            return;
+        };
+        let (shown, is_hint) = (field.shown_text(), field.shows_hint_in_a_line());
         let has_label = self.labels.of_node.get(inside).is_some();
         let words = (!has_label)
             .then(|| self.nodes.tree.first_child(inside))
             .flatten();
-        if let Some(shown) = shown {
-            self.set_text(words.unwrap_or(inside), shown);
+        self.show_words(words.unwrap_or(inside), shown, is_hint);
+    }
+
+    fn show_words(&mut self, words: usize, shown: String, is_hint: bool) {
+        let max_lines = is_hint.then_some(1);
+        if self.max_lines_of(words) == max_lines {
+            self.set_text(words, shown);
+            return;
         }
+        let mut style = self.nodes.tree.style(words);
+        style.set(Side::MaxWidth, widest_line(is_hint));
+        self.set_layout_style(words, style);
+        self.reset_text(words, shown, max_lines);
     }
 
     // The text in it is new, and what was being written goes on.
@@ -296,8 +310,9 @@ impl Host {
         } else {
             field.colors.ink
         };
+        let is_hint = field.shows_hint_in_a_line();
         if let Some(shown) = shown {
-            self.set_text(words, shown);
+            self.show_words(words, shown, is_hint);
         }
         self.set_text_color(words, ink);
         self.fields_changed();

@@ -2,6 +2,7 @@ mod area;
 mod capitals;
 mod corrections;
 mod focus;
+mod hint;
 mod input_method;
 mod next;
 mod over_keyboard;

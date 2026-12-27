@@ -67,18 +67,20 @@ impl FieldSpec {
         }
     }
 
-    fn first_text(&self) -> String {
+    fn first_text(&self) -> (String, bool) {
         let text = match &self.value {
             Prop::Fixed(text) => text.clone(),
             Prop::Reactive(read) => untrack(read),
         };
-        if text.is_empty() {
+        let is_hint = text.is_empty();
+        let shown = if is_hint {
             self.placeholder.clone()
         } else if self.secure {
             mask(&text)
         } else {
             text
-        }
+        };
+        (shown, is_hint)
     }
 
     fn take_color(&mut self, text: &mut TextSpec) {
@@ -125,10 +127,14 @@ impl Element {
         let mut field = self.field.take()?;
         let mut text = self.text.take()?;
         field.take_color(&mut text);
-        if !field.shows_spans {
-            text.content = TextContent::Text(Prop::Fixed(field.first_text()));
-        }
         let most = text.max_lines.take().map(NonZeroU32::get);
+        let mut has_hint = false;
+        if !field.shows_spans {
+            let (shown, is_hint) = field.first_text();
+            text.content = TextContent::Text(Prop::Fixed(shown));
+            has_hint = is_hint && !field.multiline;
+            text.max_lines = has_hint.then_some(NonZeroU32::MIN);
+        }
         let rows = room_for_rows(&text);
         let mut words = flex(Axis::Horizontal);
         words.text = Some(text);
@@ -139,7 +145,7 @@ impl Element {
             words.layout.set(Side::PaddingRight, caret);
         }
         let shown = match (field.multiline, most) {
-            (false, _) => single_line(words),
+            (false, _) => single_line(words, has_hint),
             (true, None) => auto_height(words, field.min_lines, rows),
             (true, Some(most)) => scrolling_lines(words, [field.min_lines, most], rows),
         };
@@ -264,8 +270,18 @@ fn with_caret_past_the_end(mut shown: Element) -> Element {
     shown
 }
 
-fn single_line(mut words: Element) -> Element {
+// A hint ends in sight, with an ellipsis. What is written goes on past the edge.
+pub(crate) fn widest_line(is_hint: bool) -> Length {
+    if is_hint {
+        Length::Fraction(1.0)
+    } else {
+        Length::Auto
+    }
+}
+
+fn single_line(mut words: Element, is_hint: bool) -> Element {
     words.layout.set(Side::MinWidth, Length::Fraction(1.0));
+    words.layout.set(Side::MaxWidth, widest_line(is_hint));
     let mut inside = horizontal_scroll().overscroll(false).child(words);
     inside.layout.grow = 1.0;
     inside.layout.align = Align::Center;
