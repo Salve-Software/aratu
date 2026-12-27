@@ -514,6 +514,7 @@ which takes 4 MB.
 | give a sheet another look, as that of iOS 26        | `SheetLook`, `material`                              | `components`   |
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
+| play an episode, a bell or a film                    | feature `media`: `Player`, `Sound`, `video`          | `samples`      |
 | know if another app opens an address                | `system::can_open_url`, `opens` in `Cargo.toml`      | `services`     |
 | open an address, and know if an app took it         | `system::open_url`, `system::try_open_url`           | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |

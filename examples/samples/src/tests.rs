@@ -1,6 +1,8 @@
 mod cards;
 mod chart;
 mod chat;
+mod clips;
+mod episode;
 mod form;
 mod ink;
 mod logbook;

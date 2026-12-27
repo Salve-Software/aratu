@@ -390,7 +390,7 @@ For one thing after the other, make a `Player::empty()` above the `stack`, and c
 `play()` as its `state()` becomes `PlayerState::Ended`. With `background-audio = true` under
 `[package.metadata.aratu]` and `player.set_now_playing(NowPlaying::new("Low tide"))` it goes on out of
 sight, with its buttons on the lock screen. Google Play then asks what the app plays there, and for a
-video that shows it.
+video that shows it. `aratu docs episode` is a whole screen, and `aratu docs clips` a feed.
 
 What is short, as a bell or the click of a key, is a `Sound::new(include_bytes!("bell.wav"))`: it is
 loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `playing()` has what would
