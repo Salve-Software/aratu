@@ -230,6 +230,28 @@ mod tests {
     }
 
     #[test]
+    fn a_shade_ends_three_deviations_away_from_what_casts_it() {
+        let size = [121, 75];
+        for deviation in [0.7, 2.0, 5.0, 8.0, 13.0, 31.0] {
+            let shade = all_covered(size).shade(deviation);
+            let place = |side: usize, at: u32| {
+                let [start, end] = [shade.ends[0][side], shade.ends[1][side]];
+                (start + (end - start) * at as f32 / shade.size[side] as f32) * size[side] as f32
+            };
+            let farthest = |side: usize, at: u32| {
+                let past_the_end = place(side, at + 1) - size[side] as f32;
+                past_the_end.max(-place(side, at))
+            };
+            for (texel, at) in shade.texels.iter().zip(0..) {
+                let [x, y] = [at % shade.size[0], at / shade.size[0]];
+                let away = farthest(0, x).max(farthest(1, y));
+                let is_past = away > REACH_IN_DEVIATIONS * deviation;
+                assert!(!is_past || *texel <= 1, "{texel} at {away}, {deviation}");
+            }
+        }
+    }
+
+    #[test]
     fn a_shade_with_no_blur_is_what_is_covered() {
         let texels: Vec<u8> = (0..24).map(|at| at * 10).collect();
         let coverage = Coverage {

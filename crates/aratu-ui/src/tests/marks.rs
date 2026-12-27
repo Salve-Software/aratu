@@ -6,6 +6,8 @@ use aratu_scene::{
 
 use crate::host::testing;
 
+const FAINTEST_INK: u8 = 1;
+
 pub(super) type Look = [i64; 11];
 
 #[derive(Debug, PartialEq)]
@@ -35,6 +37,33 @@ fn folded(sum: i64, side: i64) -> i64 {
 fn told(radii: Radii) -> f32 {
     let [top_left, top_right, bottom_left, bottom_right] = radii.to_array();
     top_left + 3.0 * top_right + 5.0 * bottom_left + 7.0 * bottom_right
+}
+
+fn part_with_ink(scene: &Scene, slot: u32, rect: Rect) -> Rect {
+    let Some((_, image)) = scene.images.slot(slot) else {
+        return rect;
+    };
+    let ([wide, tall], pixels) = ([image.width(), image.height()], image.pixels());
+    let texels = pixels.chunks_exact(4).zip(0..);
+    let places = texels.filter(|(texel, _)| texel[3] > FAINTEST_INK);
+    let places = places.map(|(_, at): (_, u32)| [at % wide, at / wide]);
+    let ends = places.fold([[u32::MAX; 2], [0; 2]], |[from, to], [x, y]| {
+        [
+            [from[0].min(x), from[1].min(y)],
+            [to[0].max(x + 1), to[1].max(y + 1)],
+        ]
+    });
+    let [[left, top], [right, bottom]] = ends;
+    if left >= right {
+        return Rect::default();
+    }
+    let part = [rect.w / wide as f32, rect.h / tall as f32];
+    Rect::new(
+        rect.x + left as f32 * part[0],
+        rect.y + top as f32 * part[1],
+        (right - left) as f32 * part[0],
+        (bottom - top) as f32 * part[1],
+    )
 }
 
 fn told_apart_from_its_number(gradient: &Gradient, size: [f32; 2]) -> (f32, f32) {
@@ -158,7 +187,11 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
                     told_apart_from_its_number(gradient, [rect.w, rect.h])
                 }
             };
-            mark(*rect, 0, [color, other, told(style.radii()), extent]);
+            let rect = match style.kind() {
+                QuadKind::Image { slot } => part_with_ink(scene, slot.into(), *rect),
+                _ => *rect,
+            };
+            mark(rect, 0, [color, other, told(style.radii()), extent]);
         }
         let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
         for (rect, style) in pictures.filter(|_| has_pictures) {
