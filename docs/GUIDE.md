@@ -466,6 +466,7 @@ which takes 4 MB.
 | show a table or a map that scrolls both ways        | `both_ways`, `position_across`                       |                |
 | scroll through rows of several kinds                | `kinds`                                              |                |
 | scroll something only from the app, or not now      | `scroll_locked`, `position`                          |                |
+| go to the end of a list, or to its top              | `scroll_to`, `scroll_to_top`                         |                |
 | scroll under a header or a tab bar                  | `content_insets`                                     | `gallery`      |
 | put the system's glass or blur behind a bar         | `material`, with a `background` for the others       | `gallery`      |
 | load more near the end of a list                    | `near_end`, `near_start`                             | `chat`         |

@@ -72,6 +72,37 @@ impl Host {
         self.place_again_if(pane, has_moved);
     }
 
+    fn glide_to_top(&mut self) {
+        let Some(index) = self.largest_in_sight() else {
+            return;
+        };
+        let viewport = self.viewport_along(index, Axis::Vertical);
+        if let Some(way) = self.panes[index].way_along_mut(Axis::Vertical) {
+            way.glide_to(f64::MIN, viewport);
+        }
+        self.place_again(index);
+    }
+
+    fn pane_bound_to(&self, position: Signal<f64>) -> Option<(usize, Axis)> {
+        let mut panes = self.panes.all.iter().enumerate();
+        panes.find_map(|(index, pane)| {
+            let way = pane.ways().find(|way| way.position == Some(position))?;
+            Some((index, way.axis))
+        })
+    }
+
+    fn glide_to(&mut self, position: Signal<f64>, to: f64) -> bool {
+        let Some((index, axis)) = self.pane_bound_to(position) else {
+            return false;
+        };
+        let viewport = self.viewport_along(index, axis);
+        if let Some(way) = self.panes[index].way_along_mut(axis) {
+            way.glide_to(to, viewport);
+        }
+        self.place_again(index);
+        true
+    }
+
     // A position of zero at first is the start of the content, wherever that is.
     pub(super) fn open_at(&mut self, pane: usize, axis: Axis, to: f64) {
         if let Some(way) = self.panes[pane].way_along_mut(axis) {
@@ -209,4 +240,21 @@ pub fn fling(position: Signal<f64>, speed: f32) {
             way.released_at = Some(f64::INFINITY);
         }
     });
+}
+
+/// Scrolls the largest of what scrolls down in sight to its start, as a tap on the status bar of an
+/// iPhone and a second one on a tab of `tab_view` do.
+pub fn scroll_to_top() {
+    unbake();
+    with(Host::glide_to_top);
+}
+
+/// Scrolls the element bound to `position` to an offset, fast at first and slower as it gets there,
+/// where `position.set` is there at once. Past the end is the end: `scroll_to(position, f64::MAX)`.
+pub fn scroll_to(position: Signal<f64>, to: f64) {
+    unbake();
+    let is_shown = with(|host| host.glide_to(position, to));
+    if !is_shown {
+        position.set(to);
+    }
 }

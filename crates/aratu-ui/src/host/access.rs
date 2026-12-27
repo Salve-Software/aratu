@@ -341,6 +341,18 @@ impl Host {
         pane.filter(|pane| self.panes[*pane].node.is_some())
     }
 
+    // Of two as large as each other it is the one around.
+    pub(super) fn largest_in_sight(&self) -> Option<usize> {
+        let elements = self.access_elements::<false>();
+        let goes_down = |scroll: &AccessScroll| !scroll.horizontal;
+        let down = elements
+            .iter()
+            .filter(|it| it.scroll.as_ref().is_some_and(goes_down));
+        let area = |it: &Access| it.frame[2] * it.frame[3];
+        let largest = down.reduce(|most, it| if area(it) > area(most) { it } else { most })?;
+        self.scroller_of(part_from_id(largest.id).0)
+    }
+
     fn scroll_told(&mut self, id: u64, to: impl FnOnce(&Way, f64) -> f64) {
         let (target, part) = part_from_id(id);
         let Some(index) = self.scroller_of(target) else {

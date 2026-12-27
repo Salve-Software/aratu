@@ -178,6 +178,7 @@ impl Host {
             self.place_again(index);
             return goes_on;
         }
+        way.aim_again();
         let Some(step) = way.momentum.advance(dt) else {
             return false;
         };

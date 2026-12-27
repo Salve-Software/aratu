@@ -12,6 +12,7 @@ use super::panes::Pane;
 use super::travel::Travel;
 
 const FARTHEST: f64 = 1e12;
+const LONGEST_GLIDE: f64 = 2.0;
 const NEARLY_A_PAGE: f64 = 1e-3;
 const SAME_LENGTH: f64 = 0.5;
 pub(super) const BOTH_AXES: [Axis; 2] = [Axis::Horizontal, Axis::Vertical];
@@ -223,6 +224,18 @@ impl Way {
             to.clamp(start, FARTHEST)
         };
         true
+    }
+
+    pub(super) fn glide_to(&mut self, to: f64, viewport: f32) {
+        let to = if to.is_nan() { f64::MIN } else { to };
+        let (goal, longest) = (self.travel.clamp(to), LONGEST_GLIDE * f64::from(viewport));
+        self.scrolled = self.scrolled.clamp(goal - longest, goal + longest);
+        self.momentum.go_to(to);
+    }
+
+    pub(super) fn aim_again(&mut self) {
+        let (travel, scrolled) = (self.travel, self.scrolled);
+        self.momentum.aim(|goal| travel.clamp(goal) - scrolled);
     }
 
     pub(super) fn release_edge(&mut self, speed: f32, viewport: f32) -> bool {

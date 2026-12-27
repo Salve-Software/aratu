@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20, amended 2026-12-27
-**Version:** 1.13
+**Version:** 1.14
 
 ---
 
@@ -83,6 +83,25 @@ test finds frames on the way that was told, never past the page, and the last on
 Since version 1.13 the page in sight stays there when the element takes another size, as when a
 phone turns, for its pages take that size too. Its offset stayed in points before, between two of
 them. Content that did not grow with the element goes back to the start of the page that it is in.
+
+### To a place that the app names (version 1.14)
+
+`scroll_to(position, to)` goes to an offset along the way of a page, so fast at first, some 0.45 s
+for two screens, and never past it. `position.set` is there at once, as before. The element is found
+by the signal, as for `fling`. If none has it yet the signal is set, and the element opens there.
+
+The place is worked out anew in each step: the end is farther once rows were measured, or came along
+with the call, for which the first step waits. Of a way of more than two screens only the last two
+are gone, for each row on it would be made for one frame. Compose does the same in
+`animateScrollToItem`. In a list of 100,000 rows the way to its end makes no more than four screens
+of them.
+
+A tap on the status bar of an iPhone goes to the start, as in each app of the system. UIKit tells it
+to a `UIScrollView` and to nobody else, and only if just one in the window asks for it. So there is
+an empty one that is never at its top. What scrolls is the largest element in sight that goes down,
+by what a screen reader has of the screen, or the native view in the middle of it, such as a web
+page. A second tap on a tab of a `tab_view` does the same, once the stack in the tab is at its first
+screen: the tap before that leads there.
 
 ### Where a finger finds it, and pulls (version 1.11)
 
@@ -231,6 +250,8 @@ offscreen pass, which nothing has asked for yet.
   `measured_list` learns heights during layout (ADR-0022).
 - **Each pane adds scene layers**: two draw calls per layer on the GPU paths.
 - **One touch at a time**: a second finger is ignored (ADR-0011).
+- A `UIScrollView` that the app mounts itself has to have `scrollsToTop` off. With two that ask for
+  it, UIKit tells neither of a tap on the status bar.
 
 ### Neutral
 

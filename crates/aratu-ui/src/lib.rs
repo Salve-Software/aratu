@@ -118,7 +118,7 @@ pub use host::inspector::{
 pub use host::keyboard::{hide_keyboard, show_keyboard};
 pub use host::pictures::ahead::preload_image;
 pub use host::pinches::Pinch;
-pub use host::scrolling::fling;
+pub use host::scrolling::{fling, scroll_to, scroll_to_top};
 pub use item_list::{IntoItems, Items, list_of};
 pub use link::on_link;
 pub use listen::{Reply, ReplySender, Sender, listen, reply};

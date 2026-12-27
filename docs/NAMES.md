@@ -41,7 +41,9 @@ own is for what there is not.
 | `section_list` | Section, pinnedViews | stickyHeader | SliverPersistentHeader | SectionList, stickyHeaderIndices | position: sticky, sticky | |
 | `paged` | PageTabViewStyle, scrollTargetBehavior | HorizontalPager, VerticalPager | PageView, PageController | pagingEnabled, carousel, snapToInterval | scroll-snap, scroll-snap-type | |
 | `near_end` | infinite scroll, onScrollTargetVisibilityChange | LazyPagingItems, Paging | | onEndReached, onEndReachedThreshold | IntersectionObserver | An `effect` that reads the signal loads what comes next. |
-| `anchored` | ScrollViewReader, scrollTo, scrollPosition | scrollToItem, animateScrollToItem, rememberLazyListState | Scrollable.ensureVisible, jumpTo | scrollToIndex, scrollToOffset, scrollToEnd, initialScrollIndex | scrollIntoView | |
+| `anchored` | ScrollViewReader, scrollPosition | scrollToItem, rememberLazyListState | Scrollable.ensureVisible | scrollToIndex, initialScrollIndex | scrollIntoView | |
+| `scroll_to` | scrollTo, setContentOffset | animateScrollTo, animateScrollToItem, smoothScrollToPosition | animateTo, jumpTo | scrollToOffset, scrollToEnd | scrollTo, behavior: smooth | `position.set` is there at once. Past the end is the end: `f64::MAX`. |
+| `scroll_to_top` | scrollsToTop | | | useScrollToTop | | A tap on the status bar and a second one on a tab of a `tab_view` do it by themselves. |
 | `position` | contentOffset | firstVisibleItemScrollOffset | ScrollController, ScrollNotification | onScroll, useAnimatedScrollHandler | scrollTop, onscroll | |
 | `stick_to_end` | defaultScrollAnchor | reverseLayout | reverse: true | inverted, maintainVisibleContentPosition | | |
 | `content_insets` | contentMargins, contentInset | contentPadding | | contentContainerStyle, contentInset | scroll-padding | |

@@ -1,26 +1,39 @@
 #[cfg(target_os = "android")]
 use super::fling::Fling;
 
-const PAGE_SPRING_RATE: f32 = 25.0;
+const SPRING_RATE: f32 = 25.0;
 const ARRIVAL_DISTANCE: f32 = 0.25;
 const ARRIVAL_SPEED: f32 = 5.0;
 
 #[derive(Clone, Copy)]
-struct PageSettle {
-    from: f32,
+struct Arrival {
+    away: f32,
     speed: f32,
-    elapsed: f32,
+    goal: Option<Goal>,
 }
 
-impl PageSettle {
-    fn at(self, elapsed: f32) -> (f32, f32) {
-        let rate = self.speed + PAGE_SPRING_RATE * self.from;
-        let fade = (-PAGE_SPRING_RATE * elapsed).exp();
-        let away = (self.from + rate * elapsed) * fade;
-        (
-            away,
-            (rate - PAGE_SPRING_RATE * (self.from + rate * elapsed)) * fade,
-        )
+// An offset may be farther away than it was: the end of rows, as they are measured or more come. One
+// that is asked for along with those rows waits until they are there.
+#[derive(Clone, Copy)]
+struct Goal {
+    offset: f64,
+    waits: bool,
+}
+
+impl Arrival {
+    fn after(self, elapsed: f32) -> Self {
+        let rate = self.speed + SPRING_RATE * self.away;
+        let fade = (-SPRING_RATE * elapsed).exp();
+        let away = self.away + rate * elapsed;
+        Self {
+            away: away * fade,
+            speed: (rate - SPRING_RATE * away) * fade,
+            ..self
+        }
+    }
+
+    fn is_there(self) -> bool {
+        self.away.abs() < ARRIVAL_DISTANCE && self.speed.abs() < ARRIVAL_SPEED
     }
 }
 
@@ -32,7 +45,7 @@ pub(super) struct Momentum {
     speed: f32,
     #[cfg(not(target_os = "android"))]
     slowest: f32,
-    toward: Option<PageSettle>,
+    toward: Option<Arrival>,
 }
 
 pub(super) struct MomentumStep {
@@ -44,18 +57,38 @@ pub(super) struct MomentumStep {
 impl Momentum {
     pub(super) fn toward(&mut self, by: f32, velocity: f32) -> bool {
         self.stop();
-        let most = PAGE_SPRING_RATE * by.abs();
+        let most = SPRING_RATE * by.abs();
         let speed = if velocity * by > 0.0 {
             velocity.clamp(-most, most)
         } else {
             velocity
         };
-        self.toward = (by.abs() >= ARRIVAL_DISTANCE).then_some(PageSettle {
-            from: -by,
+        self.toward = (by.abs() >= ARRIVAL_DISTANCE).then_some(Arrival {
+            away: -by,
             speed,
-            elapsed: 0.0,
+            goal: None,
         });
         self.toward.is_some()
+    }
+
+    pub(super) fn go_to(&mut self, offset: f64) {
+        self.stop();
+        self.toward = Some(Arrival {
+            away: 0.0,
+            speed: 0.0,
+            goal: Some(Goal {
+                offset,
+                waits: true,
+            }),
+        });
+    }
+
+    pub(super) fn aim(&mut self, distance_to: impl FnOnce(f64) -> f64) {
+        if let Some(arrival) = &mut self.toward
+            && let Some(goal) = arrival.goal
+        {
+            arrival.away = -distance_to(goal.offset) as f32;
+        }
     }
 
     // The velocity may be a part of a movement both ways, of this speed, and ends when that does.
@@ -101,17 +134,27 @@ impl Momentum {
     }
 
     pub(super) fn advance(&mut self, dt: f32) -> Option<MomentumStep> {
-        if let Some(toward) = &mut self.toward {
-            let (before, _) = toward.at(toward.elapsed);
-            toward.elapsed += dt;
-            let (away, velocity) = toward.at(toward.elapsed);
-            let there = away.abs() < ARRIVAL_DISTANCE && velocity.abs() < ARRIVAL_SPEED;
-            if there {
-                self.toward = None;
-            }
+        if let Some(arrival) = &mut self.toward
+            && let Some(goal) = &mut arrival.goal
+            && std::mem::take(&mut goal.waits)
+        {
             return Some(MomentumStep {
-                distance: if there { -before } else { away - before },
-                velocity: if there { 0.0 } else { velocity },
+                distance: 0.0,
+                velocity: 0.0,
+                moving: true,
+            });
+        }
+        if let Some(before) = self.toward {
+            let now = before.after(dt);
+            let there = now.is_there();
+            self.toward = (!there).then_some(now);
+            return Some(MomentumStep {
+                distance: if there {
+                    -before.away
+                } else {
+                    now.away - before.away
+                },
+                velocity: if there { 0.0 } else { now.speed },
                 moving: !there,
             });
         }

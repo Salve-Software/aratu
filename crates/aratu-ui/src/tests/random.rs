@@ -14,7 +14,7 @@ use super::seeds;
 use crate::editing::Editing;
 use crate::host::fields::selection::tell_selections;
 use crate::host::{baking, flush, look_ahead, mounting, testing, text_input};
-use crate::{Selection, Signal, Spring, animation, batch, fling, mount, signal, spring};
+use crate::{Selection, Signal, Spring, animation, batch, fling, mount, scroll_to, signal, spring};
 
 // Where each list is, whether their ends are near, and what is selected in the note.
 type Told = ([f64; SCROLLERS], [bool; 4], Selection);
@@ -267,12 +267,19 @@ fn glide(
     random: &mut Random,
 ) -> &'static str {
     if random.below(2) == 0 {
-        let speed = random.pick(&[-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0]);
         let list = random.below(SCROLLERS as u32) as usize;
         if list == ENTRIES {
             page.held = None;
         }
-        fling(scrolled[list], speed);
+        if random.below(3) == 0 {
+            scroll_to(
+                scrolled[list],
+                random.pick(&[0.0, 250.0, 6_000.0, f64::MAX]),
+            );
+        } else {
+            let speeds = [-6_000.0, -500.0, 800.0, 3_000.0, 9_000.0];
+            fling(scrolled[list], random.pick(&speeds));
+        }
         testing::coast(0.0);
     }
     if !(0..3).any(|_| baking::bake(scene)) {

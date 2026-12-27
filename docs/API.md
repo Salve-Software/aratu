@@ -311,6 +311,8 @@ check. `aratu docs rows` has rows to drag to another place and to swipe away.
 - `.reorder_handle()`: Makes an element inside of a row of a `reorderable` list take the row when it is dragged, without a hold.
 - `struct Anchor { row: usize, at: f32 }`: A row that a list keeps in place, and where in the view it is: at the start for 0, at the end for 1.
 - `enum KeyboardDismiss { Never, OnDrag, Interactive }`: What dragging the content of a scroll element does to the soft keyboard.
+- `scroll_to(position: Signal<f64>, to: f64)`: Scrolls the element bound to `position` to an offset, fast at first and slower as it gets there, where `position.set` is there at once. Past the end is the end: `scroll_to(position, f64::MAX)`.
+- `scroll_to_top()`: Scrolls the largest of what scrolls down in sight to its start, as a tap on the status bar of an iPhone and a second one on a tab of `tab_view` do.
 - `fling(position: Signal<f64>, speed: f32)`: Scrolls the element bound to `position` by inertia, starting at `speed` points per second.
 
 ## fields: Texts to write in, and the keyboard
