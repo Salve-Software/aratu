@@ -137,15 +137,20 @@ fn write_now() {
 
 impl Store {
     fn open(path: PathBuf) -> Self {
-        let content = fs::read(&path).unwrap_or_default();
-        let file = StoreFile {
+        let values = read_values(&path).inspect_err(|error| {
+            eprintln!(
+                "cannot read {}, so nothing is written over it: {error}",
+                path.display()
+            );
+        });
+        let file = values.is_ok().then(|| StoreFile {
             path,
             pending: Mutex::default(),
             writing: Mutex::default(),
-        };
+        });
         Self {
-            values: serde_json::from_slice(&content).unwrap_or_default(),
-            file: Some(Arc::new(file)),
+            values: values.unwrap_or_default(),
+            file: file.map(Arc::new),
             launch: launch_number(),
             ..Self::default()
         }
@@ -219,6 +224,20 @@ impl StoreFile {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read_values(path: &Path) -> io::Result<BTreeMap<String, Value>> {
+    let content = match fs::read(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        content => content?,
+    };
+    serde_json::from_slice(&content).or_else(|error| {
+        let aside = path.with_extension("unread.json");
+        fs::rename(path, &aside)?;
+        let (path, aside) = (path.display(), aside.display());
+        eprintln!("{path} is damaged, and all starts again: {error}. It is in {aside} now.");
+        Ok(BTreeMap::new())
+    })
 }
 
 fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
@@ -299,6 +318,38 @@ mod tests {
         assert_eq!(persisted("names", Vec::<String>::new()).get(), ["Ana"]);
         assert_eq!(persisted("other", 1).get(), 1);
         fs::remove_file(path).expect("the file of this test");
+    }
+
+    #[test]
+    fn a_damaged_file_is_set_aside() {
+        let path = std::env::temp_dir().join(format!("damaged-{}.json", std::process::id()));
+        let damaged = br#"{"volume":8"#;
+        fs::write(&path, damaged).expect("a file");
+        let mut app = app_with_file(&path);
+        let volume = persisted("volume", 3);
+        assert_eq!(volume.get(), 3);
+        volume.set(5);
+        app.advance(0.3);
+        app.settle();
+        assert_eq!(fs::read(&path).expect("the new one"), br#"{"volume":5}"#);
+        let aside = path.with_extension("unread.json");
+        assert_eq!(fs::read(&aside).expect("the old one"), damaged);
+        for file in [path, aside] {
+            fs::remove_file(file).expect("the files of this test");
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_read_now_is_not_written_over() {
+        let path = std::env::temp_dir().join(format!("folder-{}", std::process::id()));
+        fs::create_dir(&path).expect("a folder, which is no file to read");
+        let mut app = app_with_file(&path);
+        let volume = persisted("volume", 3);
+        volume.set(5);
+        app.advance(0.3);
+        app.settle();
+        assert_eq!(volume.get(), 5, "the app goes on");
+        fs::remove_dir(path).expect("as it was");
     }
 
     #[test]
