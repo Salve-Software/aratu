@@ -14,8 +14,20 @@ the Android emulator.
 
 Early prototype. It runs apps with several screens on macOS, the iOS simulator and the Android
 emulator. It has been measured against AppKit, UIKit, SwiftUI and Android Views, but not on a
-physical phone. Linux and Windows run through wgpu and winit, without accessibility or native views.
-[`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is missing.
+physical phone, and the API still changes.
+
+| | iOS 16 | Android 11 | macOS 13 | Linux, Windows |
+| --- | --- | --- | --- | --- |
+| Renderer | Core Animation, Metal | surfaces, Vulkan | Core Animation, Metal | wgpu |
+| Window and input | UIKit | any activity | AppKit | winit |
+| Screen reader | VoiceOver | TalkBack | VoiceOver | no |
+| Native views, web pages | yes | yes | yes | no |
+| HTTP and WebSockets | yes | yes | yes | no |
+| Camera, notifications, sign-in | yes | yes | yes | no |
+
+The versions are the oldest that are supported. Purchases, notifications that a server sends, maps,
+and sound and video are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is
+not.
 
 ## Features
 
@@ -52,8 +64,8 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
   `aratu build` for devices and for the stores, and `aratu symbolicate` for the reports of crashes.
 - **For apps written with AI.** A new project tells an agent how to work on it, `aratu docs` prints
   the guide, an example and every public function, and a test uses the app and takes its picture
-  without a window. One more test uses the app by itself, on six phones, and says what is wrong with
-  it, where, and what to do.
+  without a window. One more test uses the app by itself, on eight phones, and says what is wrong
+  with it, where, and what to do.
 
 ## Example
 
@@ -277,5 +289,7 @@ small scenes and in the list.
 | `aratu-wgpu` | wgpu, for Linux and Windows |
 | `aratu-android` | the Android activity, in Java, and its bridge |
 
-Design decisions are in [`docs/adrs/`](docs/adrs), and code conventions in
-[`docs/contributing/`](docs/contributing).
+## Contributing
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) says how to build, check and send a change. Design decisions are
+in [`docs/adrs/`](docs/adrs), and code conventions in [`docs/contributing/`](docs/contributing).
