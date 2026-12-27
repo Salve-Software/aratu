@@ -147,7 +147,7 @@ impl Label {
         let across = if rows <= MAX_WHOLE_ROWS {
             self.paragraph.extent().0
         } else {
-            0.0
+            self.paragraph.min_width()
         };
         let down = rows as f32 * self.paragraph.line_height();
         let [x, y] = self.origin;

@@ -3,7 +3,10 @@
 use aratu_scene::Scene;
 
 use crate::host::flush;
-use crate::{Align, Element, Headless, TextAlign, column, mount, row, signal, text, text_area};
+use crate::{
+    Align, Element, Headless, TextAlign, column, horizontal_scroll, mount, row, signal, text,
+    text_area,
+};
 
 fn heights(app: &Headless) -> Vec<f32> {
     let elements = app.elements();
@@ -199,6 +202,27 @@ fn a_text_without_an_ellipsis_ends_after_its_last_whole_word() {
     assert_eq!(cut, whole[..2]);
     assert_ne!(shown(|words| words.max_lines(2)), cut);
     assert_eq!(shown(|words| words.max_lines(9).without_ellipsis()), whole);
+}
+
+#[test]
+fn letters_wider_than_their_element_show_where_that_is_out_of_sight() {
+    let at = signal(0.0);
+    let narrow = text("MMMMM").font_size(40.0).width(2.0).shrink(0.0);
+    let page = horizontal_scroll().size(100.0, 300.0).position(at);
+    let page = page.child(narrow).child(row().width(900.0).shrink(0.0));
+    let mut app = Headless::new(300.0, 300.0, 1.0, in_a_column(vec![page]));
+    let letters = |app: &Headless| {
+        let layers = app.scene().layers().iter();
+        let letters = layers.flat_map(|layer| layer.glyphs.rects().iter());
+        letters.filter(|rect| rect.w > 0.0).count()
+    };
+    assert_eq!(letters(&app), 5);
+    at.set(20.0);
+    app.settle();
+    assert_eq!(letters(&app), 5, "a third of each is in sight");
+    at.set(200.0);
+    app.settle();
+    assert_eq!(letters(&app), 0);
 }
 
 #[test]
