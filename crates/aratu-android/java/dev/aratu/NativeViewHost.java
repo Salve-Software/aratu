@@ -6,6 +6,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.SurfaceControl;
 import android.view.SurfaceControlViewHost;
@@ -100,6 +101,7 @@ final class NativeViewHost implements SurfaceHolder.Callback {
         synchronized (this) {
             FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(
                     Math.max(width, 1), Math.max(height, 1));
+            layout.gravity = Gravity.TOP | Gravity.LEFT;
             layout.leftMargin = positionInWindow().x;
             layout.topMargin = positionInWindow().y;
             surfaceView.setLayoutParams(layout);
