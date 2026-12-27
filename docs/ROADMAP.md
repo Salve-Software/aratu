@@ -194,7 +194,8 @@ The goals beyond the phases:
   stay in memory (ADR-0079)
 - [ ] The same on Apple systems, and a profile for the compiler
 - [ ] Snapshot of the scene and the atlas, memory-mapped at startup: the app opens on its last
-  screen. It never shows old data as new, and takes no tap before the app can answer it
+  screen. It never shows old data as new, and takes no tap before the app can answer it. The
+  atlas alone would spare each screen the letters that it draws as it opens the first time
 - [ ] Shaders and static text prepared at build time
 - [ ] Benchmark: cold start against UIKit and Compose
 
@@ -359,10 +360,10 @@ last screen at startup, in phase 6, belongs to them too.
   phones, a server that is late, fails or has nothing, and an app that is ended. It tells the line,
   what to do, and a test that fails (ADR-0124). Of 81 mistakes that were planted, 40 can be seen by
   somebody who did not write the app. It finds 32 of them, in some seconds
-- [ ] The next screen built and drawn while the finger is still down, and shown when it goes up.
-  Building it must have no effect that is seen, and a drag throws it away.
-  Passes if it saves a frame or more from the finger going up to the new screen, on a cheap Android
-  phone
+- [x] The next screen built while the finger is still down: measured, and not needed. In the examples
+  the frame in which a finger opens a screen takes 0.3 to 1.7 million instructions, one or two
+  milliseconds of a cheap phone, so the screen shows in the frame after the finger went up. Only the
+  first time it takes 2 to 5 million, most of them for letters in a size that is new
 - [x] The cost of a frame as a test of the app: a change that makes a screen cost more fails its
   tests. It counts elements, texts and closures, not time (ADR-0123)
 
