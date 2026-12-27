@@ -3,6 +3,8 @@
 pub(crate) mod item;
 mod place;
 
+use std::rc::Rc;
+
 use aratu_ui::{
     Element, ElementRef, Haptic, Icon, Ignorable, Insets, Rect, Rgba, Shadow, Signal, Spring,
     TapPosition, column, effect, element_ref, haptic, memo, on_back, overlay,
@@ -31,7 +33,7 @@ enum Opens {
 struct Panel {
     is_open: Signal<bool>,
     shown: Signal<f32>,
-    anchor: Box<dyn Fn() -> Anchor>,
+    anchor: Rc<dyn Fn() -> Anchor>,
     entries: Vec<Entry>,
 }
 
@@ -160,7 +162,7 @@ impl Panel {
         Self {
             is_open,
             shown,
-            anchor: Box::new(anchor),
+            anchor: Rc::new(anchor),
             entries,
         }
     }
@@ -187,8 +189,8 @@ impl Panel {
             .on_tap(move || is_open.set(false))
             .accessibility_hidden();
         let content = signal([WIDTH, self.likely_height()]);
-        let anchor = (self.anchor)();
-        let place = move || placed(anchor, content.get()[1] + 2.0);
+        let (anchor, laid_out) = self.find_anchor();
+        let place = move || placed(anchor.get(), content.get()[1] + 2.0);
         let radius = theme::radius() + 2.0;
         let panel = column()
             .width(width)
@@ -216,6 +218,7 @@ impl Panel {
         column()
             .absolute()
             .inset(0.0)
+            .measure(laid_out)
             .accessibility_modal()
             .child(outside)
             .child(
@@ -224,6 +227,20 @@ impl Panel {
                     .left(move || place().x)
                     .top(move || place().y),
             )
+    }
+
+    // What opens with the screen has no place before the first layout, which tells the second signal.
+    fn find_anchor(&self) -> (Signal<Anchor>, Signal<[f32; 2]>) {
+        let nowhere = Anchor::Element(Rect::default());
+        let (found, laid_out) = (signal(nowhere), signal([0.0; 2]));
+        let find = Rc::clone(&self.anchor);
+        effect(move || {
+            laid_out.get();
+            if found.get_untracked() == nowhere {
+                found.set(find());
+            }
+        });
+        (found, laid_out)
     }
 
     fn likely_height(&self) -> f32 {

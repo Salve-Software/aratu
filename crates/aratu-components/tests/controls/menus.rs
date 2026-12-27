@@ -28,6 +28,48 @@ fn with_items(phone: Phone, scale: f32, add: impl FnOnce(Menu) -> Menu + 'static
     app
 }
 
+#[test]
+fn a_menu_that_is_open_from_the_first_frame_is_beside_its_button() {
+    const WIDTH: f32 = 390.0;
+    let mut app = Headless::new(WIDTH, 844.0, 1.0, || {
+        let (is_open, anchor) = (signal(true), element_ref());
+        let more = icon_button(DOTS, "More", || {}).reference(anchor);
+        let bar = row().child(row().flex(1.0)).child(more);
+        let options = menu(is_open, anchor).item("Edit", || {});
+        let page = column().child(row().height(200.0).shrink(0.0));
+        page.child(bar).child(options)
+    });
+    app.advance(0.05);
+    let as_it_comes = frame(&app, "Edit");
+    app.settle();
+    let [x, y, width, _] = frame(&app, "Edit");
+    assert!((244.0..264.0).contains(&y), "{y}");
+    assert!(x + width > WIDTH - 20.0, "{x}");
+    let moved = [as_it_comes[0] - x, as_it_comes[1] - y].map(f32::abs);
+    let grows_in_place = moved.iter().all(|by| *by < 20.0);
+    assert!(grows_in_place, "it came from {as_it_comes:?}");
+}
+
+#[test]
+fn an_empty_element_marks_the_place_of_a_menu() {
+    let is_open = signal(false);
+    let mut app = open(USUAL, move || {
+        let anchor = element_ref();
+        let page = column().padding_edges(safe_area);
+        let page = page.child(row().height(200.0).shrink(0.0));
+        let mark = row()
+            .child(row().width(300.0))
+            .child(row().reference(anchor));
+        page.child(mark)
+            .child(menu(is_open, anchor).item("Edit", || {}))
+    });
+    is_open.set(true);
+    app.settle();
+    let [x, y, width, _] = frame(&app, "Edit");
+    assert!((USUAL.top + 200.0..USUAL.top + 220.0).contains(&y), "{y}");
+    assert!((280.0..=300.0).contains(&(x + width)), "{x}, {width}");
+}
+
 fn with_menu(phone: Phone, scale: f32, items: Vec<&'static str>, done: Done) -> Headless {
     with_items(phone, scale, move |options| {
         items.iter().fold(options, |options, item| {
