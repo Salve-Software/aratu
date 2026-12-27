@@ -8,7 +8,7 @@ use super::{BLUE, NOTHING, RED};
 use crate::canvas::{Canvas, Path, TextStyle, canvas};
 use crate::host::{environment, flush};
 use crate::{
-    Config, Element, FontFamily, Gradient, Headless, Rect, Rgba, Role, TextAlign, Weight,
+    Config, Element, FontFamily, Gradient, Headless, Node, Rect, Rgba, Role, TextAlign, Weight,
     background, column, images, light_dark, mount, run, signal, spawn, text,
 };
 
@@ -577,4 +577,19 @@ fn a_long_text_takes_no_more_memory_than_the_canvas() {
         last = picture;
     }
     assert!(app.scene().images.bytes() <= 200 * 80 * 4);
+}
+
+#[test]
+fn texts_of_a_canvas_that_grew_are_as_large_once_it_is_described_again() {
+    let sign = || {
+        let drawn = canvas(|canvas| canvas.text("Harbor", [2.0, 20.0], 9.0, INK));
+        drawn.size(60.0, 30.0).scale(2.0)
+    };
+    let node = Node::new(sign());
+    let mut app = show(1.0, move || column().padding(20.0).node(node));
+    app.advance(0.5);
+    let before = app.picture();
+    node.describe(sign());
+    app.advance(0.5);
+    assert_eq!(most_apart(&before, &app.picture()), 0);
 }

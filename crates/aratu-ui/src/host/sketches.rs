@@ -79,6 +79,12 @@ pub(super) fn tell_densities() {
 }
 
 impl Host {
+    fn ask_for_letters_at(&mut self, sketch: &Sketch, scale: f32) {
+        if let Some(density) = sketch.density.filter(|density| density.made_for != scale) {
+            self.pictures.densities.push((density.asked, scale));
+        }
+    }
+
     pub(super) fn paint_sketch(
         &mut self,
         scene: &mut Scene,
@@ -86,9 +92,7 @@ impl Host {
         sketch: &Sketch,
         scale: f32,
     ) -> Option<(ImageId, Rect)> {
-        if let Some(density) = sketch.density.filter(|density| density.made_for != scale) {
-            self.pictures.densities.push((density.asked, scale));
-        }
+        self.ask_for_letters_at(sketch, scale);
         let was_shown = self.pictures.was_shown(node);
         let rasterizer = &mut self.pictures.rasterizer;
         let painted = Painted::new(&sketch.drawing, scale, rasterizer)?;
@@ -109,6 +113,7 @@ impl Host {
     ) -> Option<(ImageId, Rect)> {
         let lasts = &mut self.pictures.last_sketches;
         let last = lasts.remove(lasts.iter().position(|last| last.image == image)?);
+        self.ask_for_letters_at(sketch, last.painted.scale());
         let (before, now) = (&last.sketch.drawing, &sketch.drawing);
         let rasterizer = &mut self.pictures.rasterizer;
         let painted = last.painted.update(before, now, rasterizer)?;
