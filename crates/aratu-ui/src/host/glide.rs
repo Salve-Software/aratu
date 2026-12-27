@@ -351,7 +351,8 @@ impl Host {
     pub(super) fn next_glide_event(&self, now: Instant) -> Option<Instant> {
         let due = |glide: &Glide| {
             let (first, last) = (glide.step_at(now), glide.last());
-            let unready = (first..=last).find(|step| !self.is_ready_at(glide, *step));
+            let culls = self.has_culled_items_in(glide.pane);
+            let unready = (first..=last).find(|step| !self.is_ready_at(glide, *step, culls));
             let ready = first..=unready.unwrap_or(last);
             let unready = self.first_step_with_no_header(glide, ready).or(unready);
             let mount = unready.map_or(glide.end(), |step| {
@@ -376,18 +377,21 @@ impl Host {
         let now = clock::now();
         let unready = |glide: &Glide| {
             let steps = glide.step_at(now)..=glide.step_at(now + wait);
-            steps.filter(|step| !self.is_ready_at(glide, *step)).count()
+            let culls = self.has_culled_items_in(glide.pane);
+            steps
+                .filter(|step| !self.is_ready_at(glide, *step, culls))
+                .count()
         };
         self.motions.glides.iter().map(unready).sum()
     }
 
-    fn is_ready_at(&self, glide: &Glide, step: usize) -> bool {
+    fn is_ready_at(&self, glide: &Glide, step: usize, culls: bool) -> bool {
         let shown = |way: &Way| {
             let course = glide.along(way.axis);
             course.map_or(way.scrolled, |course| course.shown_at(step))
         };
         let scrolled = shown(&self.panes[glide.pane].way);
-        self.has_rows_at(glide.pane, scrolled) && self.is_drawn_at(glide.pane, shown)
+        self.has_rows_at(glide.pane, scrolled) && (!culls || self.is_drawn_at(glide.pane, shown))
     }
 
     fn first_step_with_no_header(

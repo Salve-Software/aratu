@@ -251,12 +251,16 @@ impl Host {
         })
     }
 
-    pub(super) fn is_drawn_at(&self, index: usize, shown: impl Fn(&Way) -> f64) -> bool {
+    pub(super) fn has_culled_items_in(&self, index: usize) -> bool {
+        let has_own = |pane: usize| !self.panes[pane].culled_items.is_empty();
         let pane = &self.panes[index];
-        let area = pane
-            .drawn_area
-            .filter(|_| pane.culls && !pane.culled_items.is_empty());
-        area.is_none_or(|area| {
+        let mut others = self.panes.order.iter().copied();
+        let mut has_inside = || others.any(|pane| has_own(pane) && self.is_part_of(pane, index));
+        pane.culls && (has_own(index) || pane.holds_panes && has_inside())
+    }
+
+    pub(super) fn is_drawn_at(&self, index: usize, shown: impl Fn(&Way) -> f64) -> bool {
+        self.panes[index].drawn_area.is_none_or(|area| {
             let visible = self.visible_between(index, |way| (shown(way), shown(way)));
             is_empty(visible) || covers(area, visible)
         })

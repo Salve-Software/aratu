@@ -4,7 +4,8 @@ use aratu_scene::Scene;
 
 use crate::host::{baking, flush, scrolling, testing};
 use crate::{
-    Element, Rgba, Signal, column, fling, list, measured_list, mount, row, scroll, signal, text,
+    Element, Headless, Rgba, Signal, clock, column, fling, horizontal_scroll, list, measured_list,
+    mount, row, scroll, signal, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -167,6 +168,44 @@ fn rows_are_mounted_before_they_show_and_seldom() {
     assert!(wakes < 60, "{wakes} wakes in place of 420 frames");
     assert!(position.get() > 5_900.0, "{}", position.get());
     assert!(!scrolling::needs_inertia_frames());
+}
+
+fn places_of_letters(scene: &Scene) -> Vec<f32> {
+    let mut places = Vec::new();
+    for layer in scene.layers() {
+        let down = layer.placement_at(clock::now()).offset[1];
+        let letters = layer.glyphs.rects().iter().filter(|rect| rect.w > 0.0);
+        places.extend(letters.map(|rect| rect.y + down));
+    }
+    places.retain(|place| (0.0..VIEW.1).contains(place));
+    places.sort_by(f32::total_cmp);
+    places
+}
+
+#[test]
+fn texts_in_what_scrolls_across_are_drawn_before_they_show() {
+    const ROW: f32 = 60.0;
+    let position = signal(0.0);
+    let mut app = Headless::new(VIEW.0, VIEW.1, 1.0, move || {
+        let shelf = |at: usize| {
+            let shelf = horizontal_scroll().height(ROW).shrink(0.0);
+            shelf.child(text(format!("shelf {at}")))
+        };
+        let page = scroll().fill().position(position);
+        page.children((0..50).map(shelf))
+    });
+    fling(position, 5_000.0);
+    for frame in 0..200 {
+        app.play(1.0 / 120.0);
+        let places = places_of_letters(app.scene());
+        let is_filled = places.windows(2).all(|pair| pair[1] - pair[0] <= ROW);
+        let last = places.last().copied().unwrap_or_default();
+        assert!(
+            is_filled && last > VIEW.1 - ROW - 20.0,
+            "{last} in frame {frame}"
+        );
+    }
+    assert!(position.get() > 1_500.0, "{}", position.get());
 }
 
 #[test]
