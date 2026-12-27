@@ -477,6 +477,26 @@ fn the_element_in_front_shows_however_late_the_others_came() {
 }
 
 #[test]
+fn an_element_that_comes_as_another_leaves_is_behind_those_in_front_of_it() {
+    let (has_first, is_open) = (signal(false), signal(true));
+    let viewer = || {
+        let photo = column().fill().child(marked(300.0, 200.0));
+        photo.transition(Transition::fade())
+    };
+    let root = column()
+        .fill()
+        .child(show(move || has_first.get(), || marked(60.0, 40.0)))
+        .child(marked(80.0, 40.0))
+        .child(over(show(move || is_open.get(), viewer)));
+    let mut scene = open(root);
+    is_open.set(false);
+    pass(&mut scene, 0.05);
+    has_first.set(true);
+    settle(&mut scene);
+    assert_eq!(mark(&scene).w, 80.0);
+}
+
+#[test]
 fn an_element_whose_origin_is_gone_leaves_with_its_screen() {
     let has_small = signal(true);
     let nav = Stack::new(0);

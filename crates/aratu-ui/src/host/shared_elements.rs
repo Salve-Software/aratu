@@ -317,8 +317,8 @@ impl Host {
         let arriving = std::mem::take(&mut sharing.arriving);
         for (node, _) in &arriving {
             let mut others = sharing.elements.iter();
-            let behind = others.rposition(|other| self.is_behind(*other, *node));
-            let at = behind.map_or(0, |behind| behind + 1);
+            let in_front = others.position(|other| !self.is_behind(*other, *node));
+            let at = in_front.unwrap_or(sharing.elements.len());
             sharing.elements.insert(at, *node);
         }
         let front = *sharing.elements.last()?;
