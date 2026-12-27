@@ -1,6 +1,16 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
 use aratu::auth::sign_in_with;
-use aratu::system::{Permission, answer_requests_with, opened};
-use aratu::{AppState, Error, Headless};
+use aratu::camera::take_photos_with;
+use aratu::images::{Format, blank, encode};
+use aratu::notifications::notified;
+use aratu::system::{
+    Permission, Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with,
+    shared,
+};
+use aratu::{AppState, Error, Headless, Rgba};
 use support::Arguments;
 
 use super::run;
@@ -35,11 +45,31 @@ fn the_choice_is_there_when_the_app_opens_again() {
 }
 
 #[test]
-fn copying_shows_a_message() {
+fn what_is_copied_is_pasted() {
     let mut app = open();
     app.tap("Copy a text");
     app.settle();
     assert!(app.find("Copied").is_some());
+    assert_eq!(copied().as_deref(), Some("Aratus pisonii"));
+    app.tap("Paste");
+    app.settle();
+    assert!(app.find("Aratus pisonii").is_some());
+}
+
+#[test]
+fn a_page_a_link_and_a_file_go_to_other_apps() {
+    let mut app = open();
+    app.tap("Open a page");
+    app.tap("Share a link");
+    app.tap("Share a file");
+    app.settle();
+    assert_eq!(opened(), ["https://www.rust-lang.org"]);
+    let [Shared::Text(link), Shared::File(file)] = &shared()[..] else {
+        panic!("a link and a file, not {:?}", shared());
+    };
+    assert_eq!(link, "https://www.rust-lang.org");
+    let list = fs::read_to_string(file).expect("the file");
+    assert!(list.contains("Mangoes"), "{list}");
 }
 
 #[test]
@@ -48,6 +78,76 @@ fn an_address_that_no_app_takes_is_told() {
     app.tap("Call a boat");
     app.settle();
     assert!(app.find("No app opened it").is_some());
+}
+
+#[test]
+fn an_address_that_an_app_takes_is_opened() {
+    open_urls_with(|url| url.starts_with("aratu-boat:"));
+    let mut app = open();
+    assert!(app.find("Call a boat, There is an app for it").is_some());
+    app.tap("Call a boat");
+    app.settle();
+    assert_eq!(opened(), ["aratu-boat:call"]);
+    assert!(app.find("No app opened it").is_none());
+}
+
+fn photo_of_test() -> PathBuf {
+    let photo = Headless::directory().join("photo.png");
+    let pixels = encode(&blank([64, 64], Rgba::BLACK), Format::Png);
+    fs::create_dir_all(Headless::directory()).expect("the disk of the phone");
+    fs::write(&photo, pixels.expect("a picture")).expect("a file");
+    photo
+}
+
+fn pictures(app: &Headless) -> usize {
+    let layers = app.scene().layers().iter();
+    layers.map(|layer| layer.pictures.len()).sum()
+}
+
+#[test]
+fn the_photos_that_are_chosen_are_shown() {
+    let mut app = open();
+    let photo = photo_of_test();
+    pick_photos_with(move |limit| vec![photo.clone(); limit / 2]);
+    app.tap("Choose up to 6 photos");
+    app.settle();
+    assert!(app.find("3 chosen").is_some());
+    assert_eq!(pictures(&app), 3);
+}
+
+#[test]
+fn the_photo_that_is_taken_is_shown() {
+    let mut app = open();
+    let photo = photo_of_test();
+    take_photos_with(move || Some(photo.clone()));
+    answer_requests_with(Permission::Granted);
+    app.tap("Take a photo");
+    app.settle();
+    assert_eq!(pictures(&app), 1);
+}
+
+#[test]
+fn a_notification_is_shown_in_its_time_or_cancelled() {
+    answer_requests_with(Permission::Granted);
+    let mut app = open();
+    app.tap("Show notifications");
+    app.settle();
+    app.tap("Notify in 5 seconds");
+    let waits = |after| {
+        notified()
+            .iter()
+            .map(|it| it.waits > after)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(waits(Duration::from_secs(4)), [true]);
+    app.advance(5.0);
+    assert_eq!(waits(Duration::ZERO), [false], "it is shown");
+    let link = notified()[0].link.clone().expect("a link");
+    Headless::open_link(&link);
+    app.settle();
+    assert!(app.find("Opened by aratu-services://tide").is_some());
+    app.tap("Cancel it");
+    assert_eq!(notified(), []);
 }
 
 fn count(app: &Headless, text: &str) -> usize {
@@ -88,6 +188,22 @@ fn the_viewfinder_opens_only_with_the_permission() {
     app.tap("Open the viewfinder");
     app.settle();
     assert!(app.find("Flip").is_some());
+}
+
+#[test]
+fn the_viewfinder_shows_the_last_photo_that_it_took() {
+    answer_requests_with(Permission::Granted);
+    let mut app = open();
+    app.tap("Open the viewfinder");
+    app.settle();
+    app.tap("Take a photo");
+    app.settle();
+    assert!(app.find("the photo could not be taken").is_some());
+    let photo = photo_of_test();
+    take_photos_with(move || Some(photo.clone()));
+    app.tap("Take a photo");
+    app.settle();
+    assert_eq!(pictures(&app), 1);
 }
 
 #[test]
