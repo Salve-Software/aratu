@@ -13,6 +13,13 @@ const INTERNET: &str = "android.permission.INTERNET";
 // The HTTP engine of the system needs both.
 const NETWORK_STATE: &str = "android.permission.ACCESS_NETWORK_STATE";
 const FILLED_BY_GRADLE: &str = "${applicationId}";
+const HARDWARE_ASKED_FOR_BY_PERMISSIONS: [(&str, &[&str]); 5] = [
+    ("CAMERA", &["camera", "camera.autofocus"]),
+    ("RECORD_AUDIO", &["microphone"]),
+    ("ACCESS_COARSE_LOCATION", &["location"]),
+    ("ACCESS_FINE_LOCATION", &["location"]),
+    ("CALL_PHONE", &["telephony"]),
+];
 
 pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     let mut permissions = project.permissions.clone();
@@ -50,7 +57,20 @@ pub(super) fn render_library(project: &Project) -> String {
             &permission_elements(project.permissions.clone()),
         )
         .replace("{queries}", &queries(&project.opens))
+        .replace("{features}", &optional_hardware(&project.permissions))
         .replace("{library}", &project.library())
+}
+
+fn optional_hardware(permissions: &BTreeSet<String>) -> String {
+    let is_asked = |permission| permissions.contains(&format!("android.permission.{permission}"));
+    let asked = HARDWARE_ASKED_FOR_BY_PERMISSIONS.iter();
+    let parts = asked.filter(|(permission, _)| is_asked(permission));
+    let parts: BTreeSet<&str> = parts.flat_map(|(_, parts)| *parts).copied().collect();
+    let element = |part: &&str| {
+        let name = format!("android:name=\"android.hardware.{part}\"");
+        format!("    <uses-feature {name} android:required=\"false\" />\n")
+    };
+    parts.iter().map(element).collect()
 }
 
 fn label(project: &Project) -> String {
@@ -206,6 +226,33 @@ mod tests {
         assert!(!manifest.contains("LAUNCHER") && !manifest.contains("dev.aratu.AratuApplication"));
         assert!(!manifest.replace("${", "").contains('{'), "{manifest}");
         assert_eq!(changes_in(LIBRARY), changes_in(TEMPLATE));
+    }
+
+    #[test]
+    fn a_library_takes_no_phones_from_the_app_around() {
+        let mut project = project("shopping-list");
+        let features = |project: &Project| {
+            let manifest = render_library(project);
+            let lines = manifest
+                .lines()
+                .filter(|line| line.contains("<uses-feature"));
+            assert!(
+                lines
+                    .clone()
+                    .all(|line| line.contains("android:required=\"false\""))
+            );
+            lines.count()
+        };
+        assert_eq!(features(&project), 1);
+        project.permissions = [
+            "CAMERA",
+            "RECORD_AUDIO",
+            "ACCESS_FINE_LOCATION",
+            "WAKE_LOCK",
+        ]
+        .map(|name| format!("android.permission.{name}"))
+        .into();
+        assert_eq!(features(&project), 5);
     }
 
     fn changes_in(manifest: &str) -> Vec<&str> {

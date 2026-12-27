@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="{identifier}">
     <uses-sdk android:minSdkVersion="{min_sdk}" />
-{permissions}{queries}    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="false" />
+{permissions}{queries}{features}    <uses-feature android:name="android.hardware.vulkan.version" android:version="0x400003" android:required="false" />
     <application>
         <meta-data android:name="dev.aratu.library" android:value="{library}" />
         <activity
