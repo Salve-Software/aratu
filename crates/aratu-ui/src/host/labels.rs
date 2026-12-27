@@ -409,6 +409,9 @@ impl Host {
                 text.set_text(&mut label.paragraph, content);
                 work::note_text();
             }
+            if self.nodes.noted[node] {
+                self.handlers.links.remove(&node);
+            }
             self.pending.layout = true;
             self.nodes.tree.mark_dirty(node);
             self.touch(node);

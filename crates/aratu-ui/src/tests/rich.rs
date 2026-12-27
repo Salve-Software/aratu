@@ -2,7 +2,7 @@ use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, Role};
 
 use crate::host::{access, environment};
-use crate::{Element, Headless, Icon, Signal, column, rich, row, signal, span};
+use crate::{Element, Headless, Icon, Node, Signal, column, rich, row, signal, span};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -172,4 +172,18 @@ fn only_what_has_no_color_of_its_own_takes_that_of_the_text() {
     let after = letters(app.scene())[4].0.w;
     environment::set_text_scale(1.0);
     assert_eq!((before, after), (16.0, 24.0));
+}
+
+#[test]
+fn a_text_written_in_the_place_of_one_with_a_link_has_none() {
+    let taps = signal(0);
+    let link = move || span("the shore").on_tap(move || taps.update(|taps| *taps += 1));
+    let words = Node::new(rich([span("Go to "), link()]));
+    let mut app = app(400.0, move || column().node(words));
+    assert_eq!(app.read(), ["Go to the shore", "the shore"]);
+    words.set_text("Go home");
+    app.settle();
+    assert_eq!(app.read(), ["Go home"]);
+    app.tap_at(50.0, 10.0);
+    assert_eq!(taps.get(), 0);
 }
