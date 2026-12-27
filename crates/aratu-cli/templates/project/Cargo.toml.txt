@@ -19,10 +19,18 @@ icon = "icon.svg"
 # To ask servers. The user is not asked for it.
 permissions = ["android.permission.INTERNET"]
 
-# The framework is optimized in development too, so that the app runs smoothly.
-[profile.dev.package."*"]
+# The framework is optimized in development too, so that the app runs smoothly. The app is not, so
+# that a change of it builds quickly. A crate that you add to it needs a table like that of the app.
+[profile.dev]
 opt-level = 3
 debug = false
+incremental = false
+
+[profile.dev.package.{package}]
+opt-level = 0
+debug = true
+incremental = true
+codegen-units = 64
 
 [profile.release]
 lto = "fat"

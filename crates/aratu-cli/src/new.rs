@@ -118,6 +118,17 @@ mod tests {
     }
 
     #[test]
+    fn a_new_app_does_not_optimize_what_runs_in_the_compiler() {
+        let manifest = FILES.iter().find(|(name, _)| *name == "Cargo.toml");
+        let (_, manifest) = manifest.expect("a manifest");
+        let of_all_others = "[profile.dev.package.\"*\"]";
+        assert!(
+            !manifest.contains(of_all_others),
+            "cargo takes {of_all_others} for macros and build scripts too"
+        );
+    }
+
+    #[test]
     fn a_name_is_one_that_cargo_and_the_file_systems_take() {
         for valid in ["notes", "my-app", "app2"] {
             assert!(check_package(valid).is_ok(), "{valid}");
