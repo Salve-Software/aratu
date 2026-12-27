@@ -125,7 +125,8 @@ def functions_that_ran(package, options):
 
 def end_of_ordered(library, found):
     """Where the functions in order end: functions with the same code are at the same address."""
-    order = set(library.parent.joinpath("deps", f"{library.stem}.order").read_text().split())
+    lists = library.parent.rglob(f"{library.stem}.order")
+    order = set(max(lists, key=lambda path: path.stat().st_mtime).read_text().split())
     in_order = {start for start, _, name in found if name in order}
     return next(start for start, _, _ in found if start not in in_order)
 
