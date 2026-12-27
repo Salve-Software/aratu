@@ -28,6 +28,17 @@ pub trait SharedPixels: Any + Send + Sync {
 
     /// Frees what is kept to change them again.
     fn settle(&self) {}
+
+    /// Lets the system have the memory once it is short of it, for pixels that nothing shows now.
+    /// Returns whether it does: not while something still reads them, or where no system can.
+    fn lend(&self) -> bool {
+        false
+    }
+
+    /// Takes the memory back after `lend`, and returns whether the pixels are still in it.
+    fn take_back(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Clone)]
@@ -174,6 +185,22 @@ impl Image {
         match &self.pixels {
             Pixels::Own(pixels) => pixels.as_ptr() as usize,
             Pixels::Shared(pixels) => Arc::as_ptr(pixels).cast::<()>() as usize,
+        }
+    }
+
+    /// Lets the system have the memory of the pixels, as `SharedPixels::lend` says.
+    pub fn lend(&self) -> bool {
+        match &self.pixels {
+            Pixels::Own(_) => false,
+            Pixels::Shared(pixels) => pixels.lend(),
+        }
+    }
+
+    /// Takes the memory back after `lend`, and returns whether the pixels are still in it.
+    pub fn take_back(&self) -> bool {
+        match &self.pixels {
+            Pixels::Own(_) => true,
+            Pixels::Shared(pixels) => pixels.take_back(),
         }
     }
 

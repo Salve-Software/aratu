@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use aratu_scene::{Image, SharedPixels, TexelRegion};
 use objc2_core_foundation::CFRetained;
-use objc2_io_surface::IOSurfaceRef;
+use objc2_io_surface::{IOSurfacePurgeabilityState, IOSurfaceRef};
 
 use crate::locked::Locked;
 use crate::surface::bgra_surface;
@@ -74,9 +74,28 @@ impl SharedPixels for SurfacePixels {
     fn settle(&self) {
         self.spares().clear();
     }
+
+    fn lend(&self) -> bool {
+        self.settle();
+        let volatile = IOSurfacePurgeabilityState::PurgeableVolatile;
+        !self.surface.is_in_use() && self.change_state(volatile).is_some()
+    }
+
+    fn take_back(&self) -> bool {
+        let before = self.change_state(IOSurfacePurgeabilityState::PurgeableNonVolatile);
+        before.is_some_and(|before| before != IOSurfacePurgeabilityState::PurgeableEmpty)
+    }
 }
 
 impl SurfacePixels {
+    // Returns the one it had.
+    fn change_state(&self, to: IOSurfacePurgeabilityState) -> Option<IOSurfacePurgeabilityState> {
+        let mut before = 0;
+        // SAFETY: the number that it writes to outlives the call.
+        let failed = unsafe { self.surface.set_purgeable(to.0, &raw mut before) };
+        (failed == 0).then_some(IOSurfacePurgeabilityState(before))
+    }
+
     fn spares(&self) -> MutexGuard<'_, Vec<Spare>> {
         self.spares.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -172,6 +191,27 @@ mod tests {
         assert_eq!(surface_of(&shared).is_some(), !cfg!(stills));
         assert_eq!(shared.pixels(), own.pixels());
         assert_eq!(share_image(shared.clone()), shared, "moved once");
+    }
+
+    #[test]
+    fn a_lent_image_has_its_pixels_until_the_system_takes_them() {
+        let Some(image) = shared_image() else {
+            return;
+        };
+        let surface = surface_of(&image).expect("a surface").clone();
+        surface.increment_use_count();
+        assert!(!image.lend(), "not while it is on the screen");
+        surface.decrement_use_count();
+        let pixels = image.pixels().into_owned();
+        assert!(image.lend() && image.take_back());
+        assert_eq!(*image.pixels(), *pixels);
+
+        assert!(image.lend());
+        let empty = IOSurfacePurgeabilityState::PurgeableEmpty;
+        // SAFETY: no old state is asked for.
+        let failed = unsafe { surface.set_purgeable(empty.0, std::ptr::null_mut()) };
+        assert_eq!(failed, 0);
+        assert!(!image.take_back(), "as when the memory was needed");
     }
 
     fn write_step(image: &mut Image, step: u8) {

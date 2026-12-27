@@ -716,6 +716,8 @@ the user comes from `pick_photos`, of `system`, or from `camera`.
 - `.pixels() -> Cow<'_, [u8]>`: Returns the pixels, copied if they are shared with the system.
 - `.rows(region: TexelRegion) -> Option<impl Iterator<Item = &[u8]>>`: Iterates over the rows of a region, unless the pixels are shared with the system.
 - `.write<'a>(region: TexelRegion, rows: impl IntoIterator<Item = &'a [u8]>) -> bool`: Replaces the rows of a region, but not in the copies of this image. Returns whether it could: not if the region goes past the image, or the system that shares it cannot.
+- `.lend() -> bool`: Lets the system have the memory of the pixels, as `SharedPixels::lend` says.
+- `.take_back() -> bool`: Takes the memory back after `lend`, and returns whether the pixels are still in it.
 - `enum Format { Png, Jpeg(u8), Heic(u8) }`: How an image is written. The quality of a format that loses some of it goes from 0 to 100.
 - `decode(file: &[u8], size: Size) -> Result<Image, Error>`: Decodes a file, upright and in sRGB, in as many pixels as it has or fewer.
 - `encode(image: &Image, format: Format) -> Result<Vec<u8>, Error>`: Encodes an image. `Error::Unwritable` if the system does not write that format.
