@@ -22,6 +22,13 @@ database = ["dep:aratu-database", "aratu-dylib?/database"]
 # For tests alone, under `[dev-dependencies]`.
 explorer = ["dep:aratu-explorer"]
 media = ["dep:aratu-media", "aratu-dylib?/media"]
+# Makes the app a view that apps in Swift show. `aratu build ios --framework` enables it.
+hosted = [
+    "aratu-ui/hosted",
+    "aratu-database?/hosted",
+    "aratu-notifications?/hosted",
+    "aratu-system?/hosted",
+]
 notifications = ["dep:aratu-notifications", "aratu-dylib?/notifications"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]

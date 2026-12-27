@@ -65,6 +65,7 @@ fn prepare() {
 macro_rules! main {
     ($run:expr) => {
         $crate::android_main!($run);
+        $crate::hosted_entry!($run);
         $crate::reload_entry!($run);
     };
 }
@@ -107,6 +108,30 @@ macro_rules! languages {
 #[macro_export]
 macro_rules! reload_entry {
     ($run:expr) => {};
+}
+
+#[doc(hidden)]
+#[cfg(not(feature = "hosted"))]
+#[macro_export]
+macro_rules! hosted_entry {
+    ($run:expr) => {};
+}
+
+#[doc(hidden)]
+#[cfg(feature = "hosted")]
+#[macro_export]
+macro_rules! hosted_entry {
+    ($run:expr) => {
+        #[cfg(target_os = "ios")]
+        #[allow(
+            unsafe_code,
+            reason = "`AratuViewController` finds the function by its name"
+        )]
+        #[unsafe(no_mangle)]
+        extern "C" fn aratu_open_view() -> *mut ::core::ffi::c_void {
+            $crate::open_view($run)
+        }
+    };
 }
 
 #[cfg(doctest)]
