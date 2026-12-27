@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-26
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -25,10 +25,10 @@ new language is one more line, and a test counts the words of each.
 until a screen reader or a test asks. The line of the user is found once and kept in a thread local,
 until the app is forgotten.
 
-**21 languages**, which most phones are in: Arabic, Chinese (simplified and traditional), Dutch,
-English, French, German, Hindi, Indonesian, Italian, Japanese, Korean, Polish, Portuguese (of Brazil
-and of Portugal), Russian, Spanish, Thai, Turkish, Ukrainian and Vietnamese. All others get English.
-A region counts only where the words differ: `zh` and `pt`.
+**24 languages**, which most phones are in: Arabic, Chinese (simplified and traditional), Dutch,
+English, French, German, Hebrew, Hindi, Indonesian, Italian, Japanese, Korean, Persian, Polish,
+Portuguese (of Brazil and of Portugal), Russian, Spanish, Thai, Turkish, Ukrainian, Urdu and
+Vietnamese. All others get English. A region counts only where the words differ: `zh` and `pt`.
 
 **`Phrase` is hidden from the documentation.** It is public for `aratu-components` alone, and not a
 way to translate an app.
@@ -38,7 +38,7 @@ way to translate an app.
 - **The words of the system** (`NSBundle` of UIKit, the resources of Android). They are in every
   language, but each system has others, with keys that are not documented and change between
   versions.
-- **A crate for translations.** It loads files and picks plurals, for 22 words that have none.
+- **A crate for translations.** It loads files and picks plurals, for 23 words that have none.
 - **A function that the app gives.** Every app would have to write them, and would find out that it
   did not from somebody who does not see the screen.
 
@@ -54,8 +54,8 @@ way to translate an app.
 
 - The words were compared with those of macOS where it has them, and not read by people who speak
   the languages. **Mitigation:** a mistake is one word in one line.
-- The table is 5.3 kB in the binary of every app that uses one of the words.
-- Bengali, Persian and Urdu are missing, as there was nothing to check them with.
+- The table is 6.7 kB in the binary of every app that uses one of the words.
+- Bengali is missing, and nobody has checked Persian and Urdu, which macOS does not have.
 - On iOS an app that lists `CFBundleLocalizations` gets the first language of the user that is among
   them. One that lists none, as the template, gets the first one of the user, whatever it is: seen
   in the simulator of iOS 27.0 with `NSLocale.currentLocale`, and not on a phone.
