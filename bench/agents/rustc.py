@@ -32,7 +32,7 @@ def main():
     if not is_app or "___" in arguments:
         os.execvp(arguments[0], arguments)
     start = time.time()
-    done = subprocess.run(arguments, stderr=subprocess.PIPE)
+    done = subprocess.run(arguments, stderr=subprocess.PIPE, close_fds=False)
     sys.stderr.buffer.write(done.stderr)
     row = {
         "at": start,

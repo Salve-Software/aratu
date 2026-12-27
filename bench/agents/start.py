@@ -65,7 +65,9 @@ def main():
     if not (home / "aratu").is_dir():
         copy_crates(home / "aratu")
         run("cargo", "install", "--debug", "--path", "crates/aratu-cli", "--root", home, cwd=ROOT)
-    os.environ.pop("CARGO_TARGET_DIR", None)
+    # What was built with other settings than the agent has is built again, and it waits for that.
+    for name in [name for name in os.environ if name.startswith(("CARGO_", "RUSTC_"))]:
+        del os.environ[name]
     if not (home / "target").is_dir():
         new_project(home, "first", request)
         (home / "first/target").rename(home / "target")
