@@ -92,9 +92,9 @@ A `signal` is a value that the interface follows. Give it to an element instead 
 a closure that reads some: the closure runs again whenever a signal that it reads changes:
 
 ```rust
-.child(small("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))
+.child(step("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))
 .child(body(count))
-.child(small("+").on_tap(move || count.update(|count| *count += 1)));
+.child(step("+").on_tap(move || count.update(|count| *count += 1)));
 ```
 
 Three things to know:

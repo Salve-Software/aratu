@@ -18,5 +18,8 @@ permissions = ["android.permission.INTERNET"]
 aratu = { workspace = true, features = ["components", "system"] }
 serde.workspace = true
 
+[dev-dependencies]
+aratu = { workspace = true, features = ["explorer"] }
+
 [lints]
 workspace = true

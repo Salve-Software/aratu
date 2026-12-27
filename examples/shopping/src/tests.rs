@@ -89,6 +89,11 @@ fn an_address_where_there_is_no_list_says_so() {
 }
 
 #[test]
+fn nothing_is_wrong_on_any_phone() {
+    explorer::explore(run);
+}
+
+#[test]
 fn the_guide_quotes_this_app() {
     let guide = include_str!("../../../docs/GUIDE.md");
     let sources = [

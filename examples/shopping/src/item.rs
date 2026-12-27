@@ -22,14 +22,14 @@ pub(crate) fn screen(id: u64) -> Element {
         store::remove(id);
         go_back();
     };
-    let small = |label: &str| button(label).small().kind(ButtonKind::Secondary);
+    let step = |sign: &str| button(sign).kind(ButtonKind::Secondary);
     let stepper = row()
         .center()
         .gap(14.0)
         .child(body("How many").flex(1.0))
-        .child(small("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))
+        .child(step("−").on_tap(move || count.update(|count| *count = (*count - 1).max(1))))
         .child(body(count))
-        .child(small("+").on_tap(move || count.update(|count| *count += 1)));
+        .child(step("+").on_tap(move || count.update(|count| *count += 1)));
     let fields = card()
         .child(text_field(name).label("Name"))
         .child(stepper)
