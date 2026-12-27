@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use super::LiveTree;
 use super::arranged::line::Line;
-use crate::{Align, Arrange, Axis, Justify, Length, Scrolls, Shrink, Side, Style};
+use crate::{Align, Arrange, Axis, Joins, Justify, Length, Scrolls, Shrink, Side, Style};
 
 const SIDES: [Side; 21] = [
     Side::Width,
@@ -38,6 +38,7 @@ pub(super) struct Plan {
     pub(super) children: Vec<Plan>,
     pub(super) node: usize,
     pub(super) rules: Option<Line>,
+    pub(super) joins: Joins,
 }
 
 pub(super) struct Random(u32);
@@ -79,7 +80,7 @@ pub(super) const FEATURES: [&str; 15] = [
     "spaces in parts",
 ];
 
-pub(super) const NOT_IN_TAFFY: [&str; 4] = ["ratio", "piles", "content", "both ways"];
+pub(super) const NOT_IN_TAFFY: [&str; 5] = ["ratio", "piles", "content", "both ways", "joins"];
 
 pub(super) struct Grower {
     pub(super) random: Random,
@@ -122,6 +123,14 @@ impl Grower {
         } else {
             Scrolls::Nowhere
         }
+    }
+
+    fn joins(&mut self) -> Joins {
+        if !self.has("joins", 2) {
+            return Joins::Nothing;
+        }
+        let ways = [Joins::Neighbors, Joins::Edges, Joins::Edges];
+        self.random.pick(&ways)
     }
 
     fn flex(&mut self, style: &mut Style) {
@@ -213,6 +222,7 @@ impl Grower {
         plan.rules = self.has("rules", 2).then(|| Line {
             is_at_once: self.random.one_in(2),
         });
+        plan.joins = self.joins();
         let style = &mut plan.style;
         style.absolute = self.has("apart", 6);
         if style.absolute || self.has("moved", 8) {
@@ -290,7 +300,19 @@ impl Grower {
                 live.tree.mark_dirty(node);
             }
             2 => {
-                let Plan { style, rules, .. } = self.grow(0);
+                let Plan {
+                    style,
+                    rules,
+                    joins,
+                    ..
+                } = self.grow(0);
+                if it.joins != joins {
+                    it.joins = joins;
+                    live.tree.join(node, joins);
+                    if self.random.one_in(2) {
+                        return;
+                    }
+                }
                 it.style = style;
                 live.tree.restyle(node, it.style);
                 if it.rules != rules && it.words.is_empty() {
@@ -431,9 +453,10 @@ pub(super) fn format_plan(plan: &Plan, depth: usize) -> String {
     out += &lengths.concat();
     let _ = writeln!(
         out,
-        " rules={:?} reversed={} grow={} shrink={:?} ratio={} {:?} {:?} {:?} scrolls={:?} wraps={} \
-         absolute={} max_content={} hidden={} {:?}",
+        " rules={:?} joins={:?} reversed={} grow={} shrink={:?} ratio={} {:?} {:?} {:?} scrolls={:?} \
+         wraps={} absolute={} max_content={} hidden={} {:?}",
         plan.rules,
+        plan.joins,
         style.reversed,
         style.grow,
         style.shrink,

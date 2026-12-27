@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::grid::{Grid, PixelStyle};
 use crate::said_spaces::Said;
-use crate::style::{Align, Axis, Justify, Lengths, Scrolls, Shrink, Side, Style};
+use crate::style::{Align, Axis, Joins, Justify, Lengths, Scrolls, Shrink, Side, Style};
 use crate::tree::NONE;
 
 const SIZES: usize = 2;
@@ -56,12 +56,15 @@ impl Stacking {
     }
 }
 
-// Which margins are automatic, a bit for each side from the left, and whether there is any at all.
+// Which margins are automatic, a bit for each side from the left, whether there is any at all, and what is
+// covered of the column around it, which counts as margins below zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Margins(u8);
 
 impl Margins {
     const SOME: u8 = 1 << 4;
+    const JOIN: u8 = 1 << 5;
+    const COVER: u8 = 1 << 6;
 
     fn of(style: &Style) -> Self {
         let first = Side::MarginLeft as usize;
@@ -73,8 +76,25 @@ impl Margins {
         Self(marks.fold(Self::SOME, |all, mark| all | mark))
     }
 
+    fn and(self, joins: Joins) -> Self {
+        let marks = match joins {
+            Joins::Nothing => 0,
+            Joins::Neighbors => Self::JOIN,
+            Joins::Edges => Self::JOIN | Self::COVER,
+        };
+        Self(self.0 | marks)
+    }
+
     pub(crate) fn are_given(self) -> bool {
         self.0 != 0
+    }
+
+    pub(crate) fn joins(self) -> Joins {
+        match (self.0 & Self::JOIN != 0, self.0 & Self::COVER != 0) {
+            (false, _) => Joins::Nothing,
+            (true, false) => Joins::Neighbors,
+            (true, true) => Joins::Edges,
+        }
     }
 
     // Before and after the box, along an axis.
@@ -199,6 +219,7 @@ pub(crate) struct Styles {
 impl Styles {
     pub(crate) fn insert(&mut self, node: usize, style: &Style) {
         if node < self.common.len() {
+            self.common[node].margins = Margins::default();
             return self.set(node, style);
         }
         self.reach(node);
@@ -233,14 +254,23 @@ impl Styles {
     }
 
     pub(crate) fn set(&mut self, node: usize, style: &Style) {
-        let before = self.common[node].rare;
+        let Common { rare, margins, .. } = self.common[node];
         if style.has_rare() {
-            let rare = self.keep(before, Rare::of(style));
+            let rare = self.keep(rare, Rare::of(style));
             self.common[node] = Common::of(style, rare);
-            return self.keep_said_spaces(node, style);
+            self.keep_said_spaces(node, style);
+        } else {
+            self.vacate(rare);
+            self.common[node] = Common::of(style, NONE);
         }
-        self.vacate(before);
-        self.common[node] = Common::of(style, NONE);
+        if margins.joins() != Joins::Nothing {
+            self.join(node, margins.joins());
+        }
+    }
+
+    pub(crate) fn join(&mut self, node: usize, joins: Joins) {
+        let margins = &mut self.common[node].margins;
+        *margins = Margins(margins.0 & !(Margins::JOIN | Margins::COVER)).and(joins);
     }
 
     fn keep(&mut self, before: u32, rare: Rare) -> u32 {

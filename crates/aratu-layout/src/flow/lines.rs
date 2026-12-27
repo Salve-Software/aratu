@@ -5,9 +5,9 @@ use std::ops::Range;
 use super::placing::Inside;
 use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
-use crate::style::{Align, Axis, Justify, or_if_nan};
+use crate::style::{Align, Axis, Joins, Justify, or_if_nan};
 use crate::styles::Margins;
-use crate::tree::NONE;
+use crate::tree::{NONE, slot};
 
 // Whole pixels add up exactly; the shares of a line do not.
 pub(super) const EPSILON: f32 = 1.0 / 1024.0;
@@ -93,7 +93,7 @@ impl Flow<'_> {
         inside: [f32; 2],
         definite: bool,
     ) -> Inside {
-        let style = self.style(node);
+        let (style, from) = (self.style(node), self.items.len());
         let whole = [inside[0], if definite { inside[1] } else { f32::NAN }];
         let mut found = Inside::default();
         let mut next = self.nodes[node].first;
@@ -104,7 +104,7 @@ impl Flow<'_> {
             if asks.in_flow() {
                 let item = match style.direction {
                     Axis::Horizontal => self.row_item(child, style, inside, whole),
-                    Axis::Vertical => self.column_item(child, style, inside, whole),
+                    Axis::Vertical => self.column_item(child, style, inside, whole, from),
                 };
                 #[cfg(test)]
                 ITEMS.set(ITEMS.get() + 1);
@@ -212,9 +212,13 @@ impl Flow<'_> {
         style: PixelStyle<'_>,
         inside: [f32; 2],
         whole: [f32; 2],
+        first_item: usize,
     ) -> Item {
         let asks = self.style(child);
-        let (pads, margins) = (asks.padding_size(), asks.margin_size(inside[0]));
+        let (pads, mut margins) = (asks.padding_size(), [0.0; 2]);
+        if asks.margins.are_given() {
+            margins = self.margin_size_in_column(child, style, inside[0], first_item);
+        }
         let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
@@ -272,6 +276,50 @@ impl Flow<'_> {
             cross_most: limits[1][0],
             rise: 0.0,
         }
+    }
+
+    #[inline(never)]
+    fn margin_size_in_column(
+        &self,
+        child: usize,
+        column: PixelStyle<'_>,
+        width: f32,
+        first_item: usize,
+    ) -> [f32; 2] {
+        let before = self.items[first_item..].last().map(|item| item.margins);
+        let siblings = std::iter::successors(slot(self.nodes[child].next), |next| {
+            slot(self.nodes[*next].next)
+        });
+        let is_last = !siblings.into_iter().any(|next| self.style(next).in_flow());
+        let margins = self.margins_between(child, column, width, (before, is_last));
+        let [left, top, right, bottom] = margins;
+        [left + right, top + bottom]
+    }
+
+    pub(super) fn margins_between(
+        &self,
+        child: usize,
+        column: PixelStyle<'_>,
+        width: f32,
+        (before, is_last): (Option<Margins>, bool),
+    ) -> [f32; 4] {
+        let asks = self.style(child);
+        let mut margins = asks.margins_in(column, width);
+        let joins = asks.margins.joins();
+        if joins == Joins::Nothing || !column.may_be_covered() {
+            return margins;
+        }
+        let covers = joins == Joins::Edges && !column.scrolls.goes_along(Axis::Vertical);
+        let [_, above, _, under] = column.pads();
+        match before {
+            Some(before) if before.joins() != Joins::Nothing => margins[1] -= column.main_gap(),
+            None if covers => margins[1] -= above,
+            Some(_) | None => {}
+        }
+        if is_last && covers {
+            margins[3] -= under;
+        }
+        margins
     }
 
     // The height that a child with a basis starts from, and the least one that it gets. They go by its

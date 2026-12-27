@@ -173,7 +173,8 @@ impl Flow<'_> {
             if !asks.in_flow() {
                 continue;
             }
-            let margins = asks.margin_size(f32::NAN)[0];
+            let [left, _, right, _] = asks.margins_in(self.style(node), f32::NAN);
+            let margins = left + right;
             let [mut width, down] = asks.apply_ratio(asks.size([f32::NAN, height]));
             let least = asks.apply_ratio(asks.least([f32::NAN, height]));
             let most = asks.apply_ratio(asks.most([f32::NAN, height]));

@@ -2,6 +2,7 @@
 
 mod arranged;
 mod both_ways;
+mod joins;
 mod laid_once;
 mod plans;
 mod seen;
@@ -12,7 +13,7 @@ use std::rc::Rc;
 use self::arranged::format_differences;
 use self::taffy::{are_near, both_places, differ};
 use crate::grid::Grid;
-use crate::{Arrange, AvailableWidth, Axis, Length, Measure, Side, Style, Tree};
+use crate::{Arrange, AvailableWidth, Axis, Joins, Length, Measure, Side, Style, Tree};
 use plans::{FEATURES, Grower, NOT_IN_TAFFY, Plan, count, format_plan, nodes, rules_of, shrink};
 
 const LINE: f32 = 10.0;
@@ -82,6 +83,9 @@ impl LiveTree {
             .insert(plan.node, plan.style, !plan.words.is_empty());
         if let Some(rules) = rules_of(plan) {
             self.tree.arrange(plan.node, Some(rules));
+        }
+        if plan.joins != Joins::Nothing {
+            self.tree.join(plan.node, plan.joins);
         }
         let children = plan.children.iter_mut().map(|child| self.plant(child));
         let children: Vec<usize> = children.collect();

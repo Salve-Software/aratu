@@ -311,12 +311,10 @@ impl Flow<'_> {
             };
             let mut around = [0.0, aside, 0.0];
             if item.margins.are_given() {
-                around = item.room_before_aside_and_after(
-                    asks.margins(inside[0]),
-                    main,
-                    [share, left],
-                    aside,
-                );
+                let before = self.items[from..at].last().map(|item| item.margins);
+                let beside = (before, at + 1 == line.end);
+                let margins = self.margins_between(child, style, inside[0], beside);
+                around = item.room_before_aside_and_after(margins, main, [share, left], aside);
             }
             let [mut before, aside, mut after] = around;
             if style.reversed {

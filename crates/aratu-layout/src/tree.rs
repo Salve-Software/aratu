@@ -6,7 +6,7 @@ use crate::flow::{AvailableWidth, Flow, Measure};
 use crate::grid::Grid;
 use crate::laid::Laid;
 use crate::rules::Rules;
-use crate::style::Style;
+use crate::style::{Joins, Style};
 use crate::styles::Styles;
 
 pub(crate) const NONE: u32 = u32::MAX;
@@ -253,11 +253,14 @@ impl Tree {
     /// Returns the right and the bottom of a node in its parent, with its margins there.
     pub fn end(&self, node: usize) -> [f32; 2] {
         let [x, y, width, height] = self.nodes[node].place;
-        let within = slot(self.nodes[node].parent).map_or(0.0, |parent| {
-            let [left, _, right, _] = self.pads(parent);
-            self.nodes[parent].place[2] - left - right
-        });
-        let [_, _, right, bottom] = self.styles.of(node).margins(within);
+        let own = self.styles.of(node);
+        let [_, _, right, bottom] = if let Some(parent) = slot(self.nodes[node].parent) {
+            let around = self.styles.of(parent);
+            let within = self.nodes[parent].place[2] - around.padding_size()[0];
+            own.margins_in(around, within)
+        } else {
+            own.margins(0.0)
+        };
         [x + width + right, y + height + bottom].map(|pixels| self.styles.grid.points(pixels))
     }
 
@@ -306,6 +309,17 @@ impl Tree {
             + self.styles.bytes()
             + self.rules.bytes()
             + self.arranged.bytes()
+    }
+
+    /// Says how a node lies in the column around it, with the style that it has and with the next ones.
+    pub fn join(&mut self, node: usize, joins: Joins) {
+        self.styles.join(node, joins);
+        self.mark_dirty(node);
+        self.mark_parent(node);
+    }
+
+    pub fn joins(&self, node: usize) -> Joins {
+        self.styles.common(node).margins.joins()
     }
 
     pub fn restyle(&mut self, node: usize, style: Style) {
@@ -547,7 +561,7 @@ impl Tree {
     }
 }
 
-fn slot(link: u32) -> Option<usize> {
+pub(crate) fn slot(link: u32) -> Option<usize> {
     (link != NONE).then_some(link as usize)
 }
 

@@ -3,7 +3,7 @@
 
 use std::ops::Deref;
 
-use crate::style::{Axis, Side, or_if_nan};
+use crate::style::{Axis, Joins, Side, or_if_nan};
 use crate::styles::{Common, Rare, Styles};
 
 const ERROR_OF_A_SUM: f32 = 1.0 / 256.0;
@@ -186,6 +186,20 @@ impl<'a> PixelStyle<'a> {
             let margin = self.resolve(rare.lengths[first + side], is_fraction, width);
             or_if_nan(margin, 0.0)
         })
+    }
+
+    pub(crate) fn margins_in(self, around: PixelStyle<'_>, width: f32) -> [f32; 4] {
+        let mut margins = self.margins(width);
+        if self.common.margins.joins() == Joins::Edges && around.may_be_covered() {
+            let [left, _, right, _] = around.pads();
+            margins[0] -= left;
+            margins[2] -= right;
+        }
+        margins
+    }
+
+    pub(crate) fn may_be_covered(self) -> bool {
+        self.common.direction == Axis::Vertical && !self.common.wraps && !self.common.reversed
     }
 
     pub(crate) fn margin_size(self, width: f32) -> [f32; 2] {
