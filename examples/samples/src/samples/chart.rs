@@ -14,7 +14,7 @@ const HOUR: TextStyle = TextStyle::new(12.0)
 
 pub(crate) fn sample() -> Element {
     let (drawn, touched) = (signal(0.0), signal(None));
-    animate_by(drawn, 1.0, (1.2, Curve::EASE_IN_OUT));
+    animate(drawn, 1.0, (1.2, Curve::EASE_IN_OUT));
     let told = move || match touched.get() {
         Some(at) => format!("{:.1} m at {}:00", LEVELS[at], at * 2),
         None => "Touch the chart".to_owned(),

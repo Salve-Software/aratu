@@ -1,8 +1,8 @@
 # ADR-0107: Motion by Hand
 
 **Status:** Accepted
-**Date:** 2026-12-25
-**Version:** 1.0
+**Date:** 2026-12-25, amended 2026-12-27
+**Version:** 1.1
 
 ---
 
@@ -31,11 +31,16 @@ before, and the opacity goes on with its own. So a part has an effect of its own
 description has one for all that moves an element. The effect belongs to the node and not to who set
 it (ADR-0088), and ends with it, or when it is described again.
 
-**`animate_by` takes a signal to a value at a `Pace`**: a spring, or some seconds and a `Curve`
-(ADR-0105). It gives an `Animation`, a number that can be kept, copied or forgotten. `on_end` hears
-once how it ended, after the last value is in place: `Finished`, or `Interrupted` by another one of
-the same signal, by `stop` or with the signal. `pause` and `resume` hold it, `stop` leaves the
-signal where it is and `finish` takes it to the end.
+**`animate` takes a signal to a value at a `Pace`**: some seconds, in which it slows down to the
+end, seconds and a `Curve` (ADR-0105), or a spring. It gives an `Animation`, a number that can be
+kept, copied or forgotten. `on_end` hears once how it ended, after the last value is in place:
+`Finished`, or `Interrupted` by another one of the same signal, by `stop` or with the signal.
+`pause` and `resume` hold it, `stop` leaves the signal where it is and `finish` takes it to the end.
+
+**It is one function** (version 1.1). `animate` took only seconds before, and `animate_by` the rest.
+Who thinks in milliseconds writes `animate(shown, 1.0, 300)`, and the compiler proposed `300.0`,
+which is five minutes. What `animate` takes has a trait of its own now, whose message says that 300
+milliseconds are `0.3`. A `Duration` is taken too.
 
 **One that lasts over five seconds is played in pieces.** A track has 600 steps at most, and an
 animation with more was left to the frames of the app. Now it has the first of them, and the next

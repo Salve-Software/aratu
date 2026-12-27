@@ -11,7 +11,7 @@ use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
 use crate::host::{look_ahead, testing};
 use crate::tests::GREEN;
 use crate::{
-    Corners, Curve, Element, Node, Rgba, Signal, Spring, Template, animate_by, column, show, signal,
+    Corners, Curve, Element, Node, Rgba, Signal, Spring, Template, animate, column, show, signal,
 };
 
 #[derive(Clone, Debug)]
@@ -553,7 +553,7 @@ impl Live {
                     let part = signal(0.0);
                     let color = move || if part.get() < 0.5 { GREEN } else { color };
                     self.nodes[id].set_background(color);
-                    animate_by(part, 1.0, (0.1, Curve::LINEAR));
+                    animate(part, 1.0, (0.1, Curve::LINEAR));
                 } else {
                     self.nodes[id].set_background(color);
                 }
@@ -612,8 +612,8 @@ fn animate_pose(node: Node, was: Stance, new: Stance) {
     if new.radians != was.radians {
         node.set_rotation(between(look, was.radians, new.radians));
     }
-    animate_by(place, 1.0, (0.12, Curve::EASE_OUT));
-    animate_by(look, 1.0, Spring::new(4.0, 0.8));
+    animate(place, 1.0, (0.12, Curve::EASE_OUT));
+    animate(look, 1.0, Spring::new(4.0, 0.8));
 }
 
 fn pose(node: Node, was: Stance, new: Stance) {

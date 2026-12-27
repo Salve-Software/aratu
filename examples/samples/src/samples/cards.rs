@@ -19,7 +19,7 @@ pub(crate) fn sample() -> Element {
 fn card(boats: Signal<Vec<&'static str>>, boat: &'static str) -> Element {
     let x = signal(0.0);
     let throw = move |side: f32, speed: f32| {
-        animate_by(x, 500.0 * side, AWAY)
+        animate(x, 500.0 * side, AWAY)
             .from_speed(speed)
             .then(move || boats.retain(|other| *other != boat));
     };

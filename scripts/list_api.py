@@ -42,7 +42,7 @@ CORE = [
     ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
     ("values", "Signals, and what follows them", "signal Signal binding memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
-    ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate animate_by repeat stop_animation Animation End Pace Spring Curve"),
+    ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now local_time LocalTime"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch net.rs"),
     ("device", "Its settings, its edges and the life of the app", "app_state AppState appearance Appearance set_appearance safe_area system_bars window_safe_area provide_safe_area window_size display_scale text_scale locale Locale on_link"),
@@ -73,7 +73,7 @@ FEATURES = [
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
 # What is public for the crates of the framework, or for other languages.
-UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "Items"}
+UNSHOWN = {"code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items"}
 UNSHOWN_METHODS = {
     "Signal": "id from_id readers",
     "Memo": "id from_id",
@@ -165,6 +165,7 @@ def simplified(signature):
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
     text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoItems<T, Kind>", "~Vec<T>")
+    text = text.replace("impl IntoPace", "f32 | Duration | (f32, Curve) | Spring")
     if "<W: Words>" in text:
         text = text.replace("<W: Words>", "").replace("Option<W>", "Option<text>")
     if "R: Ignorable" in text:

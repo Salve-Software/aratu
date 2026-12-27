@@ -4,9 +4,9 @@ use aratu_reactive::{Ignorable, MayBeIgnored, Signal};
 
 use super::{Motion, RUNNING, Running, WhenOver, start};
 use crate::host::{baking, rest};
-use crate::{Pace, clock};
+use crate::{IntoPace, Pace, clock};
 
-/// An animation that `animate_by` began. It goes on when nobody holds this, which does nothing once
+/// An animation that `animate` began. It goes on when nobody holds this, which does nothing once
 /// it is over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Animation(pub(super) u64);
@@ -19,12 +19,13 @@ pub enum End {
     Interrupted,
 }
 
-/// Takes a signal to a value with a spring, or in so many seconds along a curve, as in
-/// `(0.3, Curve::EASE_OUT)`. Replaces its current animation, whose speed a spring goes on with.
-pub fn animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animation {
-    let pace = pace.into();
+/// Takes a signal to a value in seconds, `0.3`, along a curve, `(0.3, Curve::EASE_OUT)`, or with a
+/// spring, which goes on at the speed it has. A `set` ends it there, and another one replaces it.
+pub fn animate(signal: Signal<f32>, to: f32, pace: impl IntoPace) -> Animation {
+    let pace = pace.into_pace();
     start(signal, to, |velocity| match pace {
         Pace::Spring(model) => Motion::Spring { model, velocity },
+        Pace::Eased { seconds } => Motion::Ease { seconds },
         Pace::Timed { seconds, curve } => Motion::Timed { seconds, curve },
     })
 }
@@ -33,7 +34,7 @@ impl MayBeIgnored for Animation {}
 
 impl Animation {
     /// Has a spring begin at this speed, in units a second, as that of a finger that threw it. Set it
-    /// right after `animate_by`.
+    /// right after `animate`.
     pub fn from_speed(self, speed: f32) -> Self {
         self.change(|running| {
             if let Motion::Spring { velocity, .. } = &mut running.course.motion {
@@ -45,7 +46,7 @@ impl Animation {
     }
 
     /// Calls `done` once the signal is where it was going, and not if something interrupts it. Set it
-    /// right after `animate_by`.
+    /// right after `animate`.
     pub fn then<R: Ignorable>(self, done: impl FnOnce() -> R + 'static) -> Self {
         self.on_end(move |end| {
             if end == End::Finished {
@@ -54,7 +55,7 @@ impl Animation {
         })
     }
 
-    /// Calls `done` once, after the last value is in place. Set it right after `animate_by`.
+    /// Calls `done` once, after the last value is in place. Set it right after `animate`.
     pub fn on_end<R: Ignorable>(self, done: impl FnOnce(End) -> R + 'static) -> Self {
         let done: WhenOver = Box::new(move |end| {
             done(end);

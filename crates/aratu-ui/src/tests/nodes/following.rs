@@ -9,8 +9,8 @@ use super::super::{BLUE, GREEN, RED};
 use super::{VIEW, flush};
 use crate::host::baking;
 use crate::{
-    Curve, Element, Node, Rgba, Signal, Spring, animate_by, animation, clock, column, element_ref,
-    mount, row, signal, text,
+    Curve, Element, Node, Pace, Rgba, Signal, Spring, animate, animation, clock, column,
+    element_ref, mount, row, signal, text,
 };
 
 fn screen() -> (Scene, Node) {
@@ -55,12 +55,12 @@ fn all_parts(node: Node, by: Signal<f32>) {
 
 #[test]
 fn nodes_go_where_frames_would_take_them_while_the_app_sleeps() {
-    let paces = [
-        (0.3, Curve::EASE_IN_OUT).into(),
-        Spring::new(3.0, 0.6).into(),
-    ];
-    for pace in paces {
-        let _: crate::Pace = pace;
+    let timed = Pace::Timed {
+        seconds: 0.3,
+        curve: Curve::EASE_IN_OUT,
+    };
+    let eased = Pace::Eased { seconds: 0.3 };
+    for pace in [timed, eased, Pace::Spring(Spring::new(3.0, 0.6))] {
         let (mut scene, all) = screen();
         let nodes = [RED, BLUE].map(|color| Node::new(card(color)));
         for node in nodes {
@@ -72,7 +72,7 @@ fn nodes_go_where_frames_would_take_them_while_the_app_sleeps() {
             all_parts(node, by);
         }
         flush(&mut scene);
-        animate_by(by, 1.0, pace);
+        animate(by, 1.0, pace);
         assert!(animation::needs_frames());
         clock::set_override(Some(clock::now()));
         assert!(baking::bake(&mut scene));
@@ -109,7 +109,7 @@ fn a_part_that_is_set_again_leaves_the_others_as_they_go() {
     let (by, other) = (signal(0.0), signal(0.0));
     all_parts(node, by);
     flush(&mut scene);
-    animate_by(by, 1.0, (1.0, Curve::LINEAR));
+    animate(by, 1.0, (1.0, Curve::LINEAR));
     pass(&mut scene, 0.5);
     let place = placement_of(&scene, RED);
     assert!((place.opacity - 0.625).abs() < 0.001, "{place:?}");
@@ -207,7 +207,7 @@ fn a_node_that_is_not_there_yet_begins_to_follow() {
     by.set(0.0);
     flush(&mut scene);
     assert_eq!(placement_of(&scene, RED).opacity, 1.0);
-    animate_by(by, 1.0, Spring::default());
+    animate(by, 1.0, Spring::default());
     assert!(baking::bake(&mut scene) && !animation::needs_frames());
     assert_eq!(scene.layers().len(), layers);
 
@@ -251,7 +251,7 @@ fn a_row_that_shrinks_as_it_is_pressed_costs_what_is_in_it() {
 
     let pressed = signal(0.0);
     rows[7].set_scale(move || 1.0 - 0.05 * pressed.get());
-    let press = animate_by(pressed, 1.0, (0.08, Curve::EASE_OUT));
+    let press = animate(pressed, 1.0, (0.08, Curve::EASE_OUT));
     let placed = flush(&mut scene);
     let changes = take_changes(&mut scene);
     assert!(baking::bake(&mut scene) && !animation::needs_frames());
@@ -268,7 +268,7 @@ fn a_row_that_shrinks_as_it_is_pressed_costs_what_is_in_it() {
     assert!(press.is_running());
     let released = signal(0.0);
     rows[7].set_scale(move || 0.95 + 0.05 * released.get());
-    animate_by(released, 1.0, Spring::new(4.0, 0.5));
+    animate(released, 1.0, Spring::new(4.0, 0.5));
     assert_eq!(flush(&mut scene), 0, "no element is placed again");
     assert!(baking::bake(&mut scene) && !animation::needs_frames());
     assert_eq!(scene.order().len(), layers + 1);
@@ -296,7 +296,7 @@ fn a_node_says_where_it_is_on_its_way() {
     flush(&mut scene);
     let start = clock::now();
     clock::set_override(Some(start));
-    let run = animate_by(by, 1.0, (2.0, Curve::LINEAR));
+    let run = animate(by, 1.0, (2.0, Curve::LINEAR));
     assert!(baking::bake(&mut scene));
     for part in [0.25_f32, 0.5] {
         clock::set_override(Some(start + Duration::from_secs_f32(2.0 * part)));
@@ -326,7 +326,7 @@ fn one_described_again_on_its_way_is_not_taken_back_to_it() {
     let by = signal(0.0);
     all_parts(node, by);
     flush(&mut scene);
-    animate_by(by, 1.0, (1.0, Curve::LINEAR));
+    animate(by, 1.0, (1.0, Curve::LINEAR));
     pass(&mut scene, 0.5);
     assert!(baking::bake(&mut scene));
     node.describe(card(RED));

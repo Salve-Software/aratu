@@ -4,8 +4,7 @@ use aratu_reactive::signal;
 
 use super::Element;
 use super::props::Prop;
-use crate::animation::animate;
-use crate::animation::control::animate_by;
+use crate::animate;
 use crate::curve::Curve;
 
 const FADED: f32 = 0.5;
@@ -20,7 +19,7 @@ impl Element {
         let shown = signal(1.0);
         let press_look = move |is_down| {
             if is_down {
-                animate_by(shown, FADED, LATE);
+                animate(shown, FADED, LATE);
             } else {
                 animate(shown, 1.0, BACK_SECONDS);
             }

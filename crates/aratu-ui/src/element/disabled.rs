@@ -7,7 +7,7 @@ use aratu_reactive::{effect, signal, untrack};
 use super::Element;
 use super::access::AccessSpec;
 use super::props::{IntoProp, Prop};
-use crate::animation::animate;
+use crate::animate;
 use crate::host::access::leave_disabled_field;
 
 const FADED: f32 = 0.45;

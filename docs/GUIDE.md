@@ -411,7 +411,7 @@ which takes 4 MB.
 | --------------------------------------------------- | ---------------------------------------------------- | -------------- |
 | pick from the ready-made controls                   | feature `components`                                 | `components`   |
 | animate                                             | `spring`, `animate`, `Transition`, `animate_layout`  | `cards`        |
-| hear the end of an animation, or pause or stop it   | `animate_by`, `Animation`                            |                |
+| hear the end of an animation, or pause or stop it   | the `Animation` that `animate` returns               |                |
 | fly an element from one screen to another           | `shared_element`                                     | `gallery`      |
 | fade one screen into another, or move it your way   | `Stack::transition`, `StackTransition`, `Curve`      |                |
 | say how screens follow the back gesture of Android  | `Stack::back_look`, `BackLook`                       |                |
@@ -472,6 +472,6 @@ which takes 4 MB.
 | have dark colors, or let the user choose them       | `dark_background`, `light_dark`, `set_appearance`    | `components`   |
 | show a view of the system, in a list                | `native`, `contain_drags`                            | `views`        |
 | change elements by hand, from a tree of your own    | `Node`                                               |                |
-| animate an element that is changed by hand          | `Node::set_scale` and others, `animate_by`           |                |
+| animate an element that is changed by hand          | `Node::set_scale` and others, `animate`              |                |
 | make many copies of an element by hand              | `Template`                                           |                |
 | know why something works as it does                 | [`docs/adrs`](adrs)                                  |                |

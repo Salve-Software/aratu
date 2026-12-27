@@ -12,8 +12,8 @@ use aratu_shell::{App, Appearance, Input, Insets, Pointer, View, Waker};
 use crate::host::{access, testing};
 use crate::screen::ScreenApp;
 use crate::{
-    Curve, Element, Node, Rgba, Transition, after, animate, animate_by, column, element_ref,
-    on_back, on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
+    Curve, Element, Node, Rgba, Transition, after, animate, column, element_ref, on_back,
+    on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
 };
 
 const VIEW: View = View {
@@ -172,8 +172,10 @@ fn whatever_changes_between_calls_wakes_the_app() {
         added.set_background(Rgba::BLACK);
     });
     expect_wake("a scroll", &mut || position.set(50.0));
-    expect_wake("an animation", &mut || animate(width, 90.0, 0.01));
-    let slow = animate_by(width, 10.0, (5.0, Curve::LINEAR));
+    expect_wake("an animation", &mut || {
+        animate(width, 90.0, 0.01);
+    });
+    let slow = animate(width, 10.0, (5.0, Curve::LINEAR));
     slow.pause();
     expect_wake("an animation that goes on", &mut || slow.resume());
     slow.finish();

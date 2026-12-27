@@ -463,21 +463,20 @@ as it opens. A `set` of the signal ends it. `aratu docs questions` has cards tha
 - `spring(signal: Signal<f32>, to: f32, model: Spring)`: Animates a signal with a spring, starting at the speed it already has. One that is there and rests stays as it is.
 - `sprung(target: ~f32, model: Spring) -> Signal<f32>`: Returns a signal that is where `target` is at first, and follows it with a spring from then on. A state turns into movement this way: `.rotation(sprung(move || angle_of(state.get()), MOTION))`.
 - `spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring)`: Like `spring`, starting at `speed`, in units per second.
-- `animate(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current animation. A `set` on the way ends it there.
-- `animate_by(signal: Signal<f32>, to: f32, pace: impl Into<Pace>) -> Animation`: Takes a signal to a value with a spring, or in so many seconds along a curve, as in `(0.3, Curve::EASE_OUT)`. Replaces its current animation, whose speed a spring goes on with.
+- `animate(signal: Signal<f32>, to: f32, pace: f32 | Duration | (f32, Curve) | Spring) -> Animation`: Takes a signal to a value in seconds, `0.3`, along a curve, `(0.3, Curve::EASE_OUT)`, or with a spring, which goes on at the speed it has. A `set` ends it there, and another one replaces it.
 - `repeat(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal from its current value to another at a constant speed, over and over. It ends with the signal or with `stop_animation`.
 - `stop_animation(signal: Signal<f32>) -> bool`: Stops the animation of a signal, which keeps its current value. Returns whether there was one.
-- `struct Animation`: An animation that `animate_by` began. It goes on when nobody holds this, which does nothing once it is over.
-- `.from_speed(speed: f32)`: Has a spring begin at this speed, in units a second, as that of a finger that threw it. Set it right after `animate_by`.
-- `.then(done: impl FnOnce())`: Calls `done` once the signal is where it was going, and not if something interrupts it. Set it right after `animate_by`.
-- `.on_end(done: impl FnOnce(End))`: Calls `done` once, after the last value is in place. Set it right after `animate_by`.
+- `struct Animation`: An animation that `animate` began. It goes on when nobody holds this, which does nothing once it is over.
+- `.from_speed(speed: f32)`: Has a spring begin at this speed, in units a second, as that of a finger that threw it. Set it right after `animate`.
+- `.then(done: impl FnOnce())`: Calls `done` once the signal is where it was going, and not if something interrupts it. Set it right after `animate`.
+- `.on_end(done: impl FnOnce(End))`: Calls `done` once, after the last value is in place. Set it right after `animate`.
 - `.pause()`: Holds the signal where it is until `resume`.
 - `.resume()`
 - `.stop()`: Ends it with the signal where it is.
 - `.finish()`: Ends it with the signal where it was going.
 - `.is_running() -> bool`: Returns whether it is not over yet, also while it is paused.
 - `enum End { Finished, Interrupted }`: How an animation ended: where it was going, or before that. Another one of the same signal interrupts it, and so do `stop` and a `set` of the app.
-- `enum Pace { Spring(Spring), Timed { seconds: f32, curve: Curve } }`: A spring, or a time and the curve along which it passes.
+- `enum Pace { Spring(Spring), Eased { seconds: f32 }, Timed { seconds: f32, curve: Curve } }`: A spring, a time in which it slows down to the end, or a time and the curve along which it passes.
 - `struct Spring`: A spring, given by its frequency and its damping ratio. Below a ratio of 1 it overshoots.
 - `Spring::new(frequency_hz: f32, damping_ratio: f32)`: Creates a spring from its frequency in hertz and its damping ratio, both positive and finite.
 - `struct Curve`: How much of a change is done as its time goes by: a cubic Bézier curve, as in CSS and in `CAMediaTimingFunction`.

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Align, Curve, Element, Haptic, Icon, Ignorable, Insets, IntoProp, IntoText, Rgba, Signal,
-    animate_by, column, haptic, icon, row, signal,
+    animate, column, haptic, icon, row, signal,
 };
 
 use crate::badge::{Badge, MOTION, badge};
@@ -244,7 +244,7 @@ fn with_beside(line: Element, other: Element) -> Element {
 // A scroll begins with a press too, and is over before this shows.
 fn show_press_of_row(press: Signal<f32>, is_down: bool) {
     if is_down {
-        animate_by(press, 1.0, (PRESS_SECONDS, Curve::EASE_IN));
+        animate(press, 1.0, (PRESS_SECONDS, Curve::EASE_IN));
     } else {
         show_press(press, false);
     }

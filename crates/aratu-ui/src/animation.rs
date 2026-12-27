@@ -12,8 +12,8 @@ use aratu_reactive::{Signal, batch, effect, signal, untrack};
 use crate::host::layout_animation::SpringStart;
 use crate::host::{baking, rest};
 use crate::spring::{Response, Responses};
-use crate::{Curve, IntoProp, Pace, Spring, clock};
-use control::{Animation, End, animate_by};
+use crate::{Curve, IntoPace, IntoProp, Spring, clock};
+use control::{Animation, End, animate};
 
 const REST_FRACTION: f64 = 1.0 / 4096.0;
 
@@ -242,12 +242,6 @@ fn next_number() -> u64 {
     NEWEST.get()
 }
 
-/// Animates a signal to a value in `seconds`, slowing down at the end. Replaces its current
-/// animation. A `set` on the way ends it there.
-pub fn animate(signal: Signal<f32>, to: f32, seconds: f32) {
-    start(signal, to, |_| Motion::Ease { seconds });
-}
-
 /// Animates a signal from its current value to another at a constant speed, over and over. It ends
 /// with the signal or with `stop_animation`.
 pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) {
@@ -258,7 +252,7 @@ pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) {
 /// stays as it is.
 pub fn spring(signal: Signal<f32>, to: f32, model: Spring) {
     if signal.get_untracked() != to || is_moving(signal) {
-        animate_by(signal, to, model);
+        animate(signal, to, model);
     }
 }
 
@@ -277,7 +271,7 @@ pub fn sprung<Kind>(target: impl IntoProp<f32, Kind>, model: Spring) -> Signal<f
 
 /// Like `spring`, starting at `speed`, in units per second.
 pub fn spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring) {
-    animate_by(signal, to, model).from_speed(speed);
+    animate(signal, to, model).from_speed(speed);
 }
 
 // Calls `done` only if the signal gets there.
@@ -293,10 +287,10 @@ pub(crate) fn move_steadily_then(
 pub(crate) fn animate_then(
     signal: Signal<f32>,
     to: f32,
-    pace: impl Into<Pace>,
+    pace: impl IntoPace,
     done: impl FnOnce() + 'static,
 ) {
-    animate_by(signal, to, pace).then(done);
+    animate(signal, to, pace).then(done);
 }
 
 pub(crate) fn spring_then(
@@ -615,7 +609,7 @@ mod tests {
     #[test]
     fn a_value_that_the_app_sets_stays_and_ends_the_animation() {
         let (value, end) = (signal(0.0), signal(None));
-        animate_by(value, 100.0, Spring::default()).on_end(move |how| end.set(Some(how)));
+        animate(value, 100.0, Spring::default()).on_end(move |how| end.set(Some(how)));
         advance(0.05);
         value.set(7.0);
         assert!(!advance(0.1));
