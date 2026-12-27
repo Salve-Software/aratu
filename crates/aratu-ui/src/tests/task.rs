@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crate::task::{run_ready, set_waker};
 use crate::{
-    Headless, Signal, background, column, effect, listen, reply, show, signal, sleep, spawn, text,
-    untrack,
+    Headless, Signal, background, column, effect, listen, reply, scope, show, signal, sleep, spawn,
+    text, untrack,
 };
 
 struct DropFlag(Rc<Cell<bool>>);
@@ -251,6 +251,7 @@ fn what_any_thread_tells_is_heard_in_order_while_someone_listens() {
         column().child(show(move || open.get(), listener))
     });
     let sender = slot.take().expect("the listener is mounted");
+    assert!(sender.is_heard());
     sender.send(0);
     let other = sender.clone();
     let thread = std::thread::spawn(move || (1..100).for_each(|value| other.send(value)));
@@ -263,6 +264,19 @@ fn what_any_thread_tells_is_heard_in_order_while_someone_listens() {
     sender.send(100);
     app.settle();
     assert_eq!(received.get().len(), 100, "the listener is gone");
+    assert!(!sender.is_heard());
+}
+
+#[test]
+fn what_is_told_to_nobody_is_dropped_at_once() {
+    let (listener, sender) = scope(|| listen(|_: Rc<()>| ()));
+    let told = Rc::new(());
+    sender.send(Rc::clone(&told));
+    assert_eq!(Rc::strong_count(&told), 2, "it waits for a turn");
+    listener.dispose();
+    assert_eq!(Rc::strong_count(&told), 1);
+    sender.send(Rc::clone(&told));
+    assert_eq!(Rc::strong_count(&told), 1);
 }
 
 #[test]

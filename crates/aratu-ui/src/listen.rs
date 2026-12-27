@@ -2,7 +2,7 @@
 
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, Waker};
 
 use crate::{Ignorable, spawn};
@@ -16,12 +16,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Sends values to the function given to `listen`, from any thread.
-pub struct Sender<T>(Arc<Mutex<Queue<T>>>);
+/// Sends values to the function given to `listen`, from any thread. Once that has ended with its scope,
+/// what is sent is dropped.
+pub struct Sender<T>(Weak<Mutex<Queue<T>>>);
 
 impl<T> Clone for Sender<T> {
     fn clone(&self) -> Self {
-        Self(Arc::clone(&self.0))
+        Self(Weak::clone(&self.0))
     }
 }
 
@@ -33,7 +34,10 @@ impl<T> std::fmt::Debug for Sender<T> {
 
 impl<T> Sender<T> {
     pub fn send(&self, value: T) {
-        let mut queue = lock(&self.0);
+        let Some(queue) = self.0.upgrade() else {
+            return;
+        };
+        let mut queue = lock(&queue);
         queue.values.push(value);
         let waker = queue.waker.take();
         drop(queue);
@@ -42,8 +46,9 @@ impl<T> Sender<T> {
         }
     }
 
-    pub(crate) fn is_heard(&self) -> bool {
-        Arc::strong_count(&self.0) > 1
+    /// Returns whether the function given to `listen` is still there.
+    pub fn is_heard(&self) -> bool {
+        self.0.strong_count() > 0
     }
 }
 
@@ -54,7 +59,7 @@ pub fn listen<T: 'static, R: Ignorable>(mut handler: impl FnMut(T) -> R + 'stati
         values: Vec::new(),
         waker: None,
     }));
-    let sender = Sender(Arc::clone(&queue));
+    let sender = Sender(Arc::downgrade(&queue));
     spawn(poll_fn(move |cx| {
         let mut queue = lock(&queue);
         queue.waker = Some(cx.waker().clone());

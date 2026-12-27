@@ -531,8 +531,9 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 - `work_guard() -> WorkGuard`: Creates a guard for work that does not go through `background`, which has its own.
 - `struct WorkGuard`: Work in progress on a thread of its own. `Headless::settle` waits until the guard is dropped.
 - `listen<T>(handler: impl FnMut(T)) -> Sender<T>`: Calls `handler` on the UI thread with every value sent from any thread, in order, until its scope ends.
-- `struct Sender`: Sends values to the function given to `listen`, from any thread.
+- `struct Sender`: Sends values to the function given to `listen`, from any thread. Once that has ended with its scope, what is sent is dropped.
 - `.send(value: T)`
+- `.is_heard() -> bool`: Returns whether the function given to `listen` is still there.
 - `reply<T>() -> (ReplySender<T>, Reply<T>)`: Creates a future and the handle that completes it.
 - `struct Reply`: A future completed by its `ReplySender`. It resolves to `None` if the `ReplySender` is dropped first.
 - `struct ReplySender`: Completes a `Reply`, from any thread.
