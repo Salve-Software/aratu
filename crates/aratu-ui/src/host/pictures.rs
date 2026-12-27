@@ -4,6 +4,7 @@ pub(crate) mod ahead;
 pub(crate) mod decoded;
 mod fitting;
 mod loading;
+mod moving;
 mod shades;
 mod shapes;
 mod shelves;
@@ -145,7 +146,7 @@ pub(super) struct Pictures {
 
 impl Pictures {
     pub(super) fn are_awaited(&self) -> bool {
-        self.decoded.are_awaited()
+        self.decoded.are_awaited() || self.decoded.is_a_frame_late()
     }
 
     pub(super) fn was_shown(&self, node: usize) -> bool {

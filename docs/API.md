@@ -39,7 +39,7 @@ such as loading, failed and there, in a `one_of`. A text that is `None` takes no
 - `.strike()`: Draws a line through the text.
 - `.on_tap(tap: impl FnMut())`: Makes the span a link.
 - `icon(icon: ~Icon) -> Element`: An icon in one `color`. Its side is the `font_size`, 24 by default.
-- `image(source: ~ImageSource) -> Element`: An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
+- `image(source: ~ImageSource) -> Element`: An image, decoded at the size of its box. Set its size, or one side and the aspect ratio. A GIF, a WebP or a PNG with several frames moves while it is in sight.
 - `canvas(draw: impl Fn(&mut Canvas)) -> Element`: An element that the app draws, and draws again when its size or a signal that `draw` read changes. A screen reader says the texts on it, or its `accessibility_label` if it has one.
 - `native(view: NativeView) -> Element`: A `UIView`, `NSView` or Android `View`, created when the element is mounted, with the size of the element. What its events change in the thread of the app is drawn by itself.
 - `show(when: ~bool, child: impl Fn() -> Element) -> Element`: Mounts `child` while `when` is true.
@@ -157,8 +157,10 @@ The colors of the theme are given with no parentheses, and follow light and dark
 was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
 
 An image has a size, shows its `background` until it is there, and has over it what is its child.
-The one of the next page can be loaded ahead, with `preload_image`. One from a server tells a signal
-how far it is, which asks for it again once that is `Loading`:
+A GIF, a WebP or a PNG with several frames moves by itself, and rests while nobody sees it. In a test
+its next frame comes with `advance`. The image of the next page can be loaded ahead, with
+`preload_image`. One from a server tells a signal how far it is, which asks for it again once that
+is `Loading`:
 
 ```rust
 let state = signal(ImageState::Loading);

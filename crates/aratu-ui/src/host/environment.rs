@@ -9,7 +9,7 @@ use aratu_shell::{AppState, Appearance, Config, Insets};
 use aratu_text::FontFamily;
 
 use super::reveal::Reveal;
-use super::{baking, read, with};
+use super::{baking, read, rest, with};
 use crate::{clock, place, today};
 
 thread_local! {
@@ -193,10 +193,12 @@ pub(crate) fn set_appearance(now: Appearance) {
     }
 }
 
-// iOS drops what its compositor plays while an app is out of sight, so it is sent again.
+// iOS drops what its compositor plays while an app is out of sight, so it is sent again. Images that
+// move rest until then.
 pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
     if untrack(app_state) == AppState::Hidden && now != AppState::Hidden {
         baking::unbake();
+        rest::note_change();
         today::look_at_the_clock();
         place::tell_if_it_is_another();
     }

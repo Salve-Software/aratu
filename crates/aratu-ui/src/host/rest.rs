@@ -56,6 +56,10 @@ impl Host {
             is_calm: !has_work && !self.is_moving(),
             ..self.rest
         };
+        if self.pictures.has_any_that_moves() {
+            let next_frame = self.pictures.next_frame_due();
+            self.rest.until = self.rest.until.into_iter().chain(next_frame).min();
+        }
     }
 
     // What code of the app changed as the flush ended, and what comes a little in each.

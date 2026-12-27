@@ -231,6 +231,10 @@ impl Rounding {
         }
     }
 
+    pub(crate) const fn with_number(self, number: u16) -> Self {
+        Self { number, ..self }
+    }
+
     pub(crate) const fn flags(self) -> u16 {
         self.high_and_flags & ((1 << Self::FLAG_BITS) - 1)
     }

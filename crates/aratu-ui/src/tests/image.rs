@@ -1,3 +1,4 @@
+mod moving;
 mod own_size;
 mod shadows;
 mod states;

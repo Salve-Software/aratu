@@ -15,6 +15,7 @@ use rustc_hash::FxHashMap;
 
 use super::ShownImage;
 use super::loading::{Asked, Loaded};
+use super::moving::Moving;
 use super::shapes::Shape;
 use super::shelves::{MOST_KEPT, Place, Shelves};
 use crate::element::media::{ImageSource, ImageState};
@@ -68,6 +69,7 @@ pub(super) struct DecodedImages {
     pub(super) entries: FxHashMap<ImageKey, CachedImage>,
     pub(super) requests: FxHashMap<u64, ImageKey>,
     pub(super) next_request: u64,
+    pub(super) moving: Vec<Moving>,
     shelves: Shelves,
     pub(super) decoder: Option<Decoder>,
 }
@@ -203,6 +205,15 @@ impl DecodedImages {
         !self.requests.is_empty()
     }
 
+    // By a worker, and not only awaited from a server.
+    pub(super) fn is_any_decoding(&self) -> bool {
+        self.entries.values().any(|image| {
+            let asked = image.asked.as_ref();
+            let is_here = asked.is_none_or(|(_, answered)| answered.load(Ordering::Relaxed));
+            is_here && matches!(image.state, LoadState::Decoding(_))
+        })
+    }
+
     pub(super) fn release(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
         let Some(entry) = self.entries.get_mut(key) else {
             return;
@@ -235,9 +246,11 @@ impl DecodedImages {
     }
 
     fn put_away(&mut self, scene: &mut Scene, key: ImageKey) {
+        let to_move = self.bytes_to_move(&key);
         let entry = self.entries.get_mut(&key).expect("an image");
         if let LoadState::Ready(texels) = &entry.state {
-            entry.place = Some(self.shelves.keep(key, texels.bytes(scene)));
+            let bytes = texels.bytes(scene) + to_move;
+            entry.place = Some(self.shelves.keep(key, bytes));
             self.keep_at_most(scene, MOST_KEPT);
         } else {
             self.entries.remove(&key);
@@ -253,8 +266,9 @@ impl DecodedImages {
 
     fn keep_at_most(&mut self, scene: &mut Scene, most: usize) {
         while let Some((key, bytes)) = self.shelves.kept.take_oldest_over(most) {
+            let moves = self.moves(&key);
             match self.entries.get_mut(&key) {
-                Some(entry) if entry.lend(scene) => {
+                Some(entry) if !moves && entry.lend(scene) => {
                     entry.place = Some(self.shelves.lend(key, bytes));
                 }
                 _ => self.forget(scene, &key),
@@ -266,6 +280,7 @@ impl DecodedImages {
     }
 
     fn forget(&mut self, scene: &mut Scene, key: &ImageKey) {
+        self.moving.retain(|moving| !moving.is_of(key));
         let entry = self.entries.remove(key);
         if let Some(LoadState::Ready(Texels::Image(id))) = entry.map(|entry| entry.state) {
             scene.images.remove(id);
@@ -446,6 +461,7 @@ impl Host {
         for decoded in finished {
             let images = &mut self.pictures.decoded;
             let Some(key) = images.requests.remove(&decoded.id) else {
+                images.take_next_frame(decoded);
                 continue;
             };
             let Some(entry) = images.entries.get_mut(&key) else {
@@ -464,6 +480,9 @@ impl Host {
                 Ok(Made::Coverage(coverage)) => coverage.into(),
                 Err(_) => LoadState::Failed,
             };
+            if let Some(moves) = decoded.moves {
+                Moving::begin(&mut images.moving, key.clone(), moves);
+            }
             if entry.users == 0 {
                 images.put_away(scene, key);
                 continue;
@@ -482,12 +501,7 @@ impl Host {
 }
 
 pub(crate) fn is_any_decoding() -> bool {
-    let is_decoding = |image: &CachedImage| {
-        let asked = image.asked.as_ref();
-        let is_here = asked.is_none_or(|(_, answered)| answered.load(Ordering::Relaxed));
-        is_here && matches!(image.state, LoadState::Decoding(_))
-    };
-    read(|host| host.pictures.decoded.entries.values().any(is_decoding))
+    read(|host| host.pictures.decoded.is_any_decoding())
 }
 
 #[cfg(test)]

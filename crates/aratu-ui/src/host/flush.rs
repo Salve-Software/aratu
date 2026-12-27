@@ -124,6 +124,9 @@ impl Host {
         self.start_preloads(scale);
         if std::mem::take(&mut self.pictures.takes_decoded) {
             self.take_decoded(scene, scale);
+            if self.pictures.has_any_that_moves() {
+                self.show_next_frames(scene);
+            }
         }
         self.follow_pictures(scene, scale);
         self.forget_old_sketches(scene);

@@ -5,6 +5,11 @@ use crate::{Radii, Rect, Store, TexelRegion};
 
 const KEEPS_PROPORTIONS: u16 = 1;
 
+const fn number_of(image: u32) -> u16 {
+    assert!(image <= u16::MAX as u32, "too many images at once");
+    image as u16
+}
+
 /// The image a picture shows, the part of it in texels, and its rounded corners.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Pod, Zeroable)]
@@ -16,10 +21,9 @@ pub struct ImageStyle {
 impl ImageStyle {
     /// Shows the image in a slot of the scene, one of its first 65,536.
     pub const fn new(image: u32, source: [u16; 4]) -> Self {
-        assert!(image <= u16::MAX as u32, "too many images at once");
         Self {
             source,
-            rounding: Rounding::new(0, image as u16),
+            rounding: Rounding::new(0, number_of(image)),
         }
     }
 
@@ -39,6 +43,14 @@ impl ImageStyle {
         let radii = self.radii();
         Self {
             rounding: Rounding::new(KEEPS_PROPORTIONS, self.rounding.number()).with_radii(radii),
+            ..self
+        }
+    }
+
+    /// Shows another image of the same size.
+    pub const fn with_image(self, image: u32) -> Self {
+        Self {
+            rounding: self.rounding.with_number(number_of(image)),
             ..self
         }
     }
@@ -134,6 +146,15 @@ impl Store<ImageStyle> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_image_shows_as_the_one_before_it() {
+        let style = |image| {
+            let style = ImageStyle::new(image, [1, 2, 30, 40]);
+            style.radius(8.0).keeps_proportions()
+        };
+        assert_eq!(style(3).with_image(65_535), style(65_535));
+    }
 
     #[test]
     fn a_region_of_an_image_shows_in_a_part_of_its_picture() {

@@ -190,7 +190,8 @@ impl Media {
     }
 }
 
-/// An image, decoded at the size of its box. Set its size, or one side and the aspect ratio.
+/// An image, decoded at the size of its box. Set its size, or one side and the aspect ratio. A GIF,
+/// a WebP or a PNG with several frames moves while it is in sight.
 #[track_caller]
 pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
     let mut element = flex(Axis::Horizontal);
