@@ -10,6 +10,7 @@ use smallvec::SmallVec;
 use super::baking::unbake;
 use super::fields::selection::tell_selections;
 use super::gestures::handlers::press_outside;
+use super::less_motion::is_asked;
 use super::nodes::NodeRef;
 use super::panes::Pane;
 use super::pictures::states::tell_states;
@@ -86,13 +87,24 @@ impl Host {
         }
     }
 
-    fn glide_to_top(&mut self) {
-        let Some(index) = self.largest_in_sight() else {
+    fn send_to_top(&mut self) {
+        if let Some(index) = self.largest_in_sight() {
+            self.send(index, Axis::Vertical, f64::MIN);
+        }
+    }
+
+    fn send(&mut self, index: usize, axis: Axis, to: f64) {
+        let viewport = self.viewport_along(index, axis);
+        let Some(way) = self.panes[index].way_along_mut(axis) else {
             return;
         };
-        let viewport = self.viewport_along(index, Axis::Vertical);
-        if let Some(way) = self.panes[index].way_along_mut(Axis::Vertical) {
-            way.glide_to(f64::MIN, viewport);
+        if is_asked() {
+            way.jump_and_tell(to);
+        } else {
+            way.glide_to(to, viewport);
+        }
+        if way.sought.is_some() {
+            self.lists.searching.push(index);
         }
         self.place_again(index);
     }
@@ -105,16 +117,12 @@ impl Host {
         })
     }
 
-    fn glide_to(&mut self, position: Signal<f64>, to: f64) -> bool {
-        let Some((index, axis)) = self.pane_bound_to(position) else {
-            return false;
-        };
-        let viewport = self.viewport_along(index, axis);
-        if let Some(way) = self.panes[index].way_along_mut(axis) {
-            way.glide_to(to, viewport);
+    fn send_to(&mut self, position: Signal<f64>, to: f64) -> bool {
+        let bound = self.pane_bound_to(position);
+        if let Some((index, axis)) = bound {
+            self.send(index, axis, to);
         }
-        self.place_again(index);
-        true
+        bound.is_some()
     }
 
     // A position of zero at first is the start of the content, wherever that is.
@@ -269,14 +277,14 @@ pub fn fling(position: Signal<f64>, speed: f32) {
 /// iPhone and a second one on a tab of `tab_view` do.
 pub fn scroll_to_top() {
     unbake();
-    with(Host::glide_to_top);
+    with(Host::send_to_top);
 }
 
 /// Scrolls the element bound to `position` to an offset, fast at first and slower as it gets there,
 /// where `position.set` is there at once. Past the end is the end: `scroll_to(position, f64::MAX)`.
 pub fn scroll_to(position: Signal<f64>, to: f64) {
     unbake();
-    let is_shown = with(|host| host.glide_to(position, to));
+    let is_shown = with(|host| host.send_to(position, to));
     if !is_shown {
         position.set(to);
     }

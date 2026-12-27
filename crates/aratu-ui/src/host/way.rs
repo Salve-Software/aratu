@@ -246,6 +246,12 @@ impl Way {
         self.momentum.go_to(to);
     }
 
+    pub(super) fn jump_and_tell(&mut self, to: f64) {
+        let last_told = self.published_offset;
+        self.go_to(to);
+        self.published_offset = last_told;
+    }
+
     pub(super) fn aim_again(&mut self) {
         let (travel, scrolled) = (self.travel, self.scrolled);
         self.momentum.aim(|goal| travel.clamp(goal) - scrolled);

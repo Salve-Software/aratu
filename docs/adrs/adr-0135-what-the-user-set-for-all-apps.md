@@ -51,7 +51,8 @@ a canvas that is drawn on and on has to ask `prefers_reduced_motion`.
 **What Aratu moves by itself fades in its place**: the screens of a stack, what comes and goes in a
 `show` or an `each`, sheets, dialogs, menus and toasts. A row that folds makes room at once, and
 leaves at once. What `animate_layout` moves is there at once, and a shared element does not go from
-one screen to the other. A thrown list stops at its end. All that follows a finger still does: a
+one screen to the other. A thrown list stops at its end, and one that is sent to a place, by
+`scroll_to` or a tap on the status bar, is there at once. All that follows a finger still does: a
 screen that is taken back, a sheet, a row, a list past its end. This is the same on all systems, as
 iOS does it. Android turns its animators off, and most of its screens change by a cut.
 

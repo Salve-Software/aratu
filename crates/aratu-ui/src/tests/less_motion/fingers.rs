@@ -1,5 +1,8 @@
 use super::{RED, calm, dot, open, place};
-use crate::{Element, Headless, Signal, column, horizontal_scroll, row, scroll, signal};
+use crate::{
+    Element, Headless, Signal, column, horizontal_scroll, list_of, row, scroll, scroll_to,
+    scroll_to_top, signal,
+};
 
 const FRAME: f64 = 1.0 / 60.0;
 
@@ -31,6 +34,41 @@ fn a_thrown_list_stops_at_its_end() {
     };
     assert!(farthest(aratu_shell::Preferences::NONE) > 5.0);
     assert_eq!(farthest(super::LESS), 0.0);
+}
+
+#[test]
+fn a_list_that_is_sent_to_a_place_is_there_at_once() {
+    let position = signal(0.0);
+    let mut app = calm(move || rows(position));
+    let places = [(500.0, 500.0), (f64::MAX, 780.0), (f64::MIN, 0.0)];
+    for (to, place) in places {
+        scroll_to(position, to);
+        app.advance(FRAME);
+        assert_eq!((position.get(), app.is_moving()), (place, false));
+    }
+    position.set(500.0);
+    scroll_to_top();
+    app.advance(FRAME);
+    assert_eq!((position.get(), app.is_moving()), (0.0, false));
+}
+
+#[test]
+fn a_list_that_is_sent_to_its_end_shows_its_last_row_at_once() {
+    let (position, items) = (signal(0.0), signal((0..300).collect::<Vec<u32>>()));
+    let mut app = calm(move || {
+        let uneven = |item: Signal<u32>| {
+            let item = item.get_untracked();
+            let height = 20.0 + (item % 7) as f32 * 15.0;
+            row().height(height).accessibility_label(item.to_string())
+        };
+        list_of(items, |item| *item, uneven)
+            .position(position)
+            .fill()
+    });
+    scroll_to(position, f64::MAX);
+    app.advance(FRAME);
+    let [_, y, _, height] = app.find("299").expect("the last row").frame;
+    assert!((y + height - super::VIEW.1).abs() <= 1.0, "{y} {height}");
 }
 
 #[test]
