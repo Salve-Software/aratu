@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use aratu_ui::Headless;
+use aratu_ui::{Headless, NativeView};
 
 use crate::event::{Error, Event, Tell, Told};
 use crate::source::Place;
@@ -19,9 +19,14 @@ pub trait SystemEngine {
     fn seek(&self, _to: Duration) {}
     fn set_volume(&self, _volume: f32) {}
     fn set_looping(&self, _is_looping: bool) {}
+    fn set_viewed(&self, _is_viewed: bool) {}
 
     fn position(&self) -> Option<Duration> {
         None
+    }
+
+    fn film_view(&self) -> NativeView {
+        NativeView::default()
     }
 }
 
@@ -30,6 +35,7 @@ pub(crate) struct Engine {
     load: u32,
     on_phone: Option<platform::Engine>,
     in_test: u32,
+    is_viewed: bool,
 }
 
 impl Engine {
@@ -44,6 +50,7 @@ impl Engine {
             load: 0,
             on_phone: None,
             in_test,
+            is_viewed: false,
         }
     }
 
@@ -73,14 +80,32 @@ impl Engine {
     }
 
     fn phone(&mut self) -> &platform::Engine {
-        let tell = &self.tell;
-        self.on_phone
-            .get_or_insert_with(|| platform::Engine::new(tell.clone()))
+        let (tell, is_viewed) = (&self.tell, self.is_viewed);
+        self.on_phone.get_or_insert_with(|| {
+            let phone = platform::Engine::new(tell.clone());
+            phone.set_viewed(is_viewed);
+            phone
+        })
     }
 
     pub(crate) fn open(&mut self, place: &Place) {
         let load = self.load;
         self.phone().open(load, place);
+    }
+
+    pub(crate) fn film_view(&mut self) -> NativeView {
+        if Headless::is_running() {
+            NativeView::default()
+        } else {
+            self.phone().film_view()
+        }
+    }
+
+    pub(crate) fn set_viewed(&mut self, is_viewed: bool) {
+        self.is_viewed = is_viewed;
+        if let Some(phone) = &self.on_phone {
+            phone.set_viewed(is_viewed);
+        }
     }
 
     pub(crate) fn open_in_test(&self, source: &MediaSource) {

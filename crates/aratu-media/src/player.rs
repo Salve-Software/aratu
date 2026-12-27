@@ -1,5 +1,6 @@
 //! The player of an app: signals over what a system plays.
 
+mod film;
 mod network;
 mod outside;
 mod ticks;
@@ -54,6 +55,8 @@ struct Inner {
     tries: Tries,
     opening: Cell<Option<Timer>>,
     aiming: Cell<Option<Timer>>,
+    elements: Cell<usize>,
+    viewers: Cell<usize>,
     is_heard: Cell<bool>,
     outside: Outside,
 }
@@ -118,6 +121,8 @@ impl Player {
             tries: Tries::default(),
             opening: Cell::default(),
             aiming: Cell::default(),
+            elements: Cell::default(),
+            viewers: Cell::default(),
             is_heard: Cell::default(),
             outside: Outside::default(),
         });

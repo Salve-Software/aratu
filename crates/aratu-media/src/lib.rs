@@ -10,6 +10,7 @@ mod sound;
 mod source;
 mod test_phone;
 mod unsupported;
+mod video;
 
 pub use controls::{MediaButton, NowPlaying};
 pub use event::Error;
@@ -21,3 +22,4 @@ pub use test_phone::{
     Playing, begin_call, end_call, load_with, now_playing, played, playing, press, pull_headphones,
 };
 use unsupported as platform;
+pub use video::{Video, video};
