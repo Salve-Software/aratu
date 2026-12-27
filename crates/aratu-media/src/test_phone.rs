@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use aratu_ui::{Timer, after, is_online, launch_number, now, on_test_phone, unowned, untrack};
 
 use crate::MediaSource;
+use crate::controls::{MediaButton, NowPlaying, TellPress};
 use crate::event::{Error, Event, Loaded, Tell, Told};
 use crate::session::{News, TellNews};
 use crate::source::extension_of;
@@ -71,6 +72,20 @@ pub fn pull_headphones() {
     on_test_phone(|phone: &mut Phone| phone.tell(News::Stopped));
 }
 
+/// Returns what the lock screen shows of a headless app, for tests.
+pub fn now_playing() -> Option<NowPlaying> {
+    on_test_phone(|phone: &mut Phone| Some(phone.outside.as_ref()?.0.clone()))
+}
+
+/// Presses a button on the lock screen or on the headphones of a headless app, for tests.
+pub fn press(button: MediaButton) {
+    on_test_phone(|phone: &mut Phone| {
+        if let Some((_, tell)) = &phone.outside {
+            tell(button);
+        }
+    });
+}
+
 #[derive(Default)]
 struct Phone {
     players: Vec<TestPlayer>,
@@ -78,6 +93,7 @@ struct Phone {
     last_number: u32,
     is_in_call: bool,
     session: Option<TellNews>,
+    outside: Option<(NowPlaying, TellPress)>,
 }
 
 struct TestPlayer {
@@ -189,6 +205,14 @@ pub(crate) fn ask_to_be_heard(tell: TellNews) -> bool {
         }
         !phone.is_in_call
     })
+}
+
+pub(crate) fn show_outside(what: &NowPlaying, tell: TellPress) {
+    on_test_phone(|phone: &mut Phone| phone.outside = Some((what.clone(), tell)));
+}
+
+pub(crate) fn hide_outside() {
+    on_test_phone(|phone: &mut Phone| phone.outside = None);
 }
 
 pub(crate) fn leave_session() {

@@ -1,6 +1,7 @@
 //! The player of an app: signals over what a system plays.
 
 mod network;
+mod outside;
 mod ticks;
 
 use std::cell::{Cell, RefCell};
@@ -18,8 +19,9 @@ use crate::engine::Engine;
 use crate::event::{Error, Event, Loaded, Told};
 use crate::playback::{Playback, PlayerState, Settings, Shown};
 use crate::source::{Place, write_once};
-use crate::{MediaSource, session, test_phone};
+use crate::{MediaSource, controls, session, test_phone};
 use network::Tries;
+use outside::Outside;
 use ticks::Ticks;
 
 const SLOWEST: f32 = 0.25;
@@ -53,6 +55,7 @@ struct Inner {
     opening: Cell<Option<Timer>>,
     aiming: Cell<Option<Timer>>,
     is_heard: Cell<bool>,
+    outside: Outside,
 }
 
 impl PartialEq for Player {
@@ -116,6 +119,7 @@ impl Player {
             opening: Cell::default(),
             aiming: Cell::default(),
             is_heard: Cell::default(),
+            outside: Outside::default(),
         });
         let player = Self {
             state: signal(state),
@@ -131,6 +135,7 @@ impl Player {
         on_cleanup(move || {
             inner.end();
             session::leave(player);
+            controls::leave(player);
         });
         hears.set(Some(player));
         player.follow_app();
@@ -139,7 +144,7 @@ impl Player {
 
     fn follow_app(self) {
         effect(move || {
-            if app_state() == AppState::Hidden {
+            if app_state() == AppState::Hidden && !self.goes_on_out_of_sight() {
                 untrack(|| self.pause());
             }
         });
@@ -349,6 +354,7 @@ impl Player {
         });
         self.keep_time(&inner);
         self.keep_trying(&inner);
+        self.show_outside(&inner);
     }
 
     fn ask_to_be_heard(self, inner: &Inner) {

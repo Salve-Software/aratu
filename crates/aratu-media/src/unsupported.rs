@@ -19,6 +19,18 @@ impl SystemEngine for Engine {
     }
 }
 
+pub(crate) mod controls {
+    use crate::controls::{Shown, TellPress};
+
+    pub(crate) fn show(_shown: &Shown, _tell: TellPress) {}
+
+    pub(crate) fn hide() {}
+
+    pub(crate) fn may_go_on_out_of_sight() -> bool {
+        true
+    }
+}
+
 pub(crate) mod session {
     use crate::session::{News, TellNews};
 

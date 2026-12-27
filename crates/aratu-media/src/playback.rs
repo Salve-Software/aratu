@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::MediaSource;
+use crate::controls::Doing;
 use crate::engine::Engine;
 use crate::event::{Error, Event, Loaded};
 
@@ -123,6 +124,18 @@ impl Playback {
 
     pub(crate) fn is_playing(&self) -> bool {
         self.is_wanted && !self.is_interrupted
+    }
+
+    pub(crate) fn doing(&self) -> Doing {
+        if !self.is_wanted {
+            Doing::Paused
+        } else if self.is_interrupted {
+            Doing::Interrupted
+        } else if self.stage == Stage::Ready && !self.is_waiting {
+            Doing::Playing
+        } else {
+            Doing::Waiting
+        }
     }
 
     pub(crate) fn moves(&self) -> bool {
