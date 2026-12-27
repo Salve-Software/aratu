@@ -4,17 +4,19 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use aratu_ui::{
-    Element, Justify, PanAxis, Signal, Spring, after, column, effect, icon, row, signal, spring,
-    text,
+    Element, Justify, PanAxis, Signal, Spring, after, column, effect, icon, one_of, row, signal,
+    spring, text,
 };
 
 use super::SwipeAction;
 use super::gesture::{ACTION_WIDTH, Swipe};
 use crate::button::{PRESSED_SHADE, show_press};
+use crate::text::capped_size;
 use crate::theme;
 
 const TAKEOVER: Spring = Spring::new(5.0, 1.0);
 const TIME_TO_LEAVE: Duration = Duration::from_millis(600);
+const MOST_GROWTH: f32 = 1.4;
 
 impl Swipe {
     pub(super) fn actions(self: Rc<Self>) -> Element {
@@ -64,7 +66,14 @@ impl Swipe {
             let color = Rc::clone(&action.color);
             move || theme::ink_on(color())
         };
-        let name = Rc::clone(&action.name);
+        let (name, letters) = (Rc::clone(&action.name), ink.clone());
+        let name = move |size| {
+            let name = Rc::clone(&name);
+            text(move || name())
+                .font_size(size)
+                .max_lines(1)
+                .color(letters.clone())
+        };
         let (run, row_of) = (Rc::clone(&action.run), Rc::clone(self));
         let label = column()
             .width(ACTION_WIDTH)
@@ -76,12 +85,7 @@ impl Swipe {
                     .icon
                     .map(|image| icon(image).font_size(22.0).color(ink.clone())),
             )
-            .child(
-                text(move || name())
-                    .font_size(13.0)
-                    .max_lines(1)
-                    .color(ink.clone()),
-            );
+            .child(one_of(|| capped_size(13.0, MOST_GROWTH), name));
         let justify = if place.way > 0.0 {
             Justify::End
         } else {

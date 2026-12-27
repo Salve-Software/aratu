@@ -2,16 +2,18 @@
 
 use aratu_ui::{
     Appearance, Element, Haptic, Insets, IntoProp, Rgba, Role, Shadow, Signal, Spring, Weight,
-    appearance, column, effect, haptic, icon, row, signal, spring, text, text_scale, untrack,
+    appearance, column, effect, haptic, icon, one_of, row, signal, spring, text, text_scale,
+    untrack,
 };
 
 use crate::disabled::{Condition, Disabled};
 use crate::icons;
-use crate::text::body;
+use crate::text::{body, capped_size};
 use crate::theme;
 
 const MARK_SIZE: f32 = 24.0;
 const ROW_HEIGHT: f32 = 44.0;
+const MOST_GROWTH: f32 = 1.3;
 const MOTION: Spring = Spring::new(5.0, 0.8);
 const SLIDE_MOTION: Spring = Spring::new(4.0, 1.0);
 
@@ -217,33 +219,35 @@ impl From<Segmented> for Element {
         effect(move || {
             spring(position, selected.get().min(last) as f32, SLIDE_MOTION);
         });
-        let thumb = row()
-            .absolute()
-            .top(0.0)
-            .bottom(0.0)
-            .left(0.0)
-            .width_fraction(share)
-            .radius(theme::radius() - 3.0)
-            .background(thumb_color)
-            .shadow(Shadow {
-                color: Rgba::new(0, 0, 0, 40),
-                blur: 4.0,
-                offset: [0.0, 1.0],
-                spread: 0.0,
-            })
-            .slide(move || [position.get(), 0.0]);
-        let thumb = (!labels.is_empty()).then(|| disabled.fade(thumb));
-        let segments = labels.into_iter().enumerate();
-        let segments = segments.map(|(index, label)| {
-            segment(&disabled, selected, index, label)
+        let inside = move |letters: f32| {
+            let thumb = row()
                 .absolute()
                 .top(0.0)
                 .bottom(0.0)
                 .left(0.0)
                 .width_fraction(share)
-                .slide([index as f32, 0.0])
-        });
-        let inside = row().flex(1.0).children(thumb).children(segments);
+                .radius(theme::radius() - 3.0)
+                .background(thumb_color)
+                .shadow(Shadow {
+                    color: Rgba::new(0, 0, 0, 40),
+                    blur: 4.0,
+                    offset: [0.0, 1.0],
+                    spread: 0.0,
+                })
+                .slide(move || [position.get(), 0.0]);
+            let thumb = (!labels.is_empty()).then(|| disabled.fade(thumb));
+            let segments = labels.iter().enumerate().map(|(index, label)| {
+                segment(&disabled, selected, index, label, letters)
+                    .absolute()
+                    .top(0.0)
+                    .bottom(0.0)
+                    .left(0.0)
+                    .width_fraction(share)
+                    .slide([index as f32, 0.0])
+            });
+            row().children(thumb).children(segments)
+        };
+        let inside = one_of(|| capped_size(14.0, MOST_GROWTH), inside).flex(1.0);
         row()
             .height(40.0)
             .shrink(0.0)
@@ -254,9 +258,15 @@ impl From<Segmented> for Element {
     }
 }
 
-fn segment(disabled: &Disabled, selected: Signal<usize>, index: usize, label: String) -> Element {
-    let name = text(label.clone())
-        .font_size(14.0)
+fn segment(
+    disabled: &Disabled,
+    selected: Signal<usize>,
+    index: usize,
+    label: &str,
+    letters: f32,
+) -> Element {
+    let name = text(label)
+        .font_size(letters)
         .weight(Weight::SEMIBOLD)
         .color(theme::text)
         .max_lines(1)

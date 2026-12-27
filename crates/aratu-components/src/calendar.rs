@@ -7,12 +7,13 @@ use std::rc::Rc;
 use aratu_ui::{
     Date, Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Phrase, Rgba,
     Role, Signal, Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo,
-    row, show, signal, spring, spring_from, stop_animation, text, untrack,
+    one_of, row, signal, spring, spring_from, stop_animation, text, untrack,
 };
 
 use crate::button::{icon_button, show_press};
 use crate::grab::grab;
 use crate::icons;
+use crate::text::capped_size;
 use crate::theme;
 use crate::wheel::wheel;
 
@@ -21,6 +22,7 @@ const MARK_SIZE: f32 = 38.0;
 const WEEKS: usize = 6;
 const YEARS_AROUND: i32 = 120;
 const COAST_SECONDS: f32 = 0.15;
+const MOST_GROWTH: f32 = 1.4;
 const MOTION: Spring = Spring::new(3.0, 1.0);
 
 /// A calendar that is being described. It becomes an element when it is given to a parent.
@@ -148,20 +150,20 @@ impl From<Calendar> for Element {
         let pages = Pages::new(selected, range);
         pages.follow(selected);
         let is_choosing_month = signal(false);
-        let days = {
-            let (pages, locale) = (pages.clone(), Rc::clone(&locale));
-            move || month_pages(selected, &pages, &locale)
-        };
-        let choice = {
-            let (pages, locale) = (pages.clone(), Rc::clone(&locale));
-            move || month_and_year(&pages, &locale)
+        let header = header(&pages, &locale, is_choosing_month);
+        let shown = move || (is_choosing_month.get(), capped_size(12.0, MOST_GROWTH));
+        let page = move |(is_choosing, letters)| {
+            if is_choosing {
+                month_and_year(&pages, &locale)
+            } else {
+                month_pages(selected, &pages, &locale, letters)
+            }
         };
         column()
             .shrink(0.0)
             .gap(4.0)
-            .child(header(&pages, &locale, is_choosing_month))
-            .child(show(move || !is_choosing_month.get(), days))
-            .child(show(move || is_choosing_month.get(), choice))
+            .child(header)
+            .child(one_of(shown, page))
     }
 }
 
@@ -194,7 +196,7 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
         .color(theme::accent)
         .rotation(move || turned.get() * FRAC_PI_2);
     let title = row()
-        .height(44.0)
+        .min_height(44.0)
         .center()
         .gap(4.0)
         .padding_edges(Insets::horizontal(14.0))
@@ -207,7 +209,7 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
                 .font_size(17.0)
                 .weight(Weight::SEMIBOLD)
                 .color(theme::text)
-                .max_lines(1),
+                .max_lines(2),
         )
         .child(arrow);
     let turn = |image: Icon, name: Phrase, by: i32| {
@@ -224,13 +226,18 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
         .child(turn(icons::RIGHT, Phrase::NextMonth, 1))
 }
 
-fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale>) -> Element {
+fn month_pages(
+    selected: Signal<Option<Date>>,
+    pages: &Pages,
+    locale: &Rc<Locale>,
+    letters: f32,
+) -> Element {
     let first = usize::from(locale.first_weekday);
     let weekdays = (0..7).map(|at| {
         text(locale.weekdays[(first + at) % 7].clone())
             .flex(1.0)
             .text_align(TextAlign::Center)
-            .font_size(12.0)
+            .font_size(letters)
             .weight(Weight::SEMIBOLD)
             .color(theme::muted_text)
             .max_lines(1)
