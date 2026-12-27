@@ -6,7 +6,7 @@ use aratu_render::{ChangeTracker, FrameStart, SceneChanges, SyncStats, Viewport,
 use aratu_scene::{Rgba, Scene};
 
 use crate::session::{FrameOutcome, Session};
-use crate::{App, Config, Input, Pointer, Preferences, TracePoint, View, Waker};
+use crate::{Access, App, Config, Input, Pointer, Preferences, TracePoint, View, Waker};
 
 #[derive(Default)]
 struct Unseen {
@@ -89,6 +89,17 @@ impl<A: App> Driver<A> {
         let renderer = &mut self.renderer;
         let outcome = self.session.frame(renderer, self.view, &mut |_| {});
         matches!(outcome, FrameOutcome::Drawn { more: true })
+    }
+
+    /// Begins the turns of the app on this thread, or ends them for another one to have some.
+    #[cfg(feature = "hosted")]
+    pub fn set_current(&mut self, is_current: bool) {
+        self.session.set_current(is_current);
+    }
+
+    /// Returns the accessibility elements in reading order.
+    pub fn access(&mut self) -> Vec<Access> {
+        self.session.access()
     }
 
     /// Ends the app, as a phone does with its activity.

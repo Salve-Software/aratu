@@ -119,6 +119,11 @@ impl<A: App> Session<A> {
         self.app.set_preferences(now);
     }
 
+    #[cfg(feature = "hosted")]
+    pub(crate) fn set_current(&mut self, is_current: bool) {
+        self.app.set_current(is_current);
+    }
+
     pub(crate) fn end(&mut self) {
         self.app.end(&mut self.scene);
     }
@@ -221,10 +226,6 @@ impl<A: App> Session<A> {
         (self.last_access, self.last_access_at) = (None, None);
     }
 
-    #[cfg_attr(
-        not(target_vendor = "apple"),
-        expect(dead_code, reason = "only UIKit and AppKit ask when they want")
-    )]
     pub(crate) fn access(&mut self) -> Vec<Access> {
         self.app.access()
     }

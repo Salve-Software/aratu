@@ -62,6 +62,9 @@ use std::time::{Duration, Instant};
 use aratu_scene::{HitArea, Rgba, Scene};
 
 pub use announcement::{announce, is_screen_reader_on};
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub use appearance::replace_chosen_appearance;
 pub use appearance::{Appearance, chosen_appearance, set_appearance};
 #[doc(hidden)]
 #[cfg(target_os = "android")]
@@ -521,6 +524,12 @@ pub trait App {
     /// Called before `start`, and as the user sets something else for all apps. A frame follows it.
     fn set_preferences(&mut self, now: Preferences) {
         let _ = now;
+    }
+
+    /// Called as the turns of the app on this thread begin, and as they end before those of another app.
+    #[cfg(feature = "hosted")]
+    fn set_current(&mut self, is_current: bool) {
+        let _ = is_current;
     }
 
     /// Called last, on a system where another app may start on this thread.

@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+# Has several apps on one thread, each with its turns, as the screens of an app that exists are.
+hosted = []
 # Has macOS too draw through wgpu in winit's window, when `Backend::Wgpu` asks, to compare.
 wgpu = ["dep:aratu-wgpu", "dep:winit"]
 
