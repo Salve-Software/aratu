@@ -212,3 +212,12 @@ fn a_rich_text_is_as_large_before_it_is_drawn_as_then() {
     assert!((50.0..300.0).contains(&told.w), "{told:?}");
     assert_eq!(app.read(), ["Go to the shore", "the shore"]);
 }
+
+#[test]
+fn what_is_written_over_a_rich_text_before_it_is_drawn_stays() {
+    let words = Node::new(rich([span("Go to "), span("the shore").on_tap(|| ())]));
+    words.set_text("Go home");
+    let mut app = app(400.0, move || column().node(words));
+    app.settle();
+    assert_eq!(app.read(), ["Go home"]);
+}
