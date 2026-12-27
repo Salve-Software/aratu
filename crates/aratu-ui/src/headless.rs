@@ -21,7 +21,7 @@ use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
-use crate::{Element, animation, back, background, clock, link, net, task, timer, work};
+use crate::{Element, animation, back, background, clock, link, locale, net, task, timer, work};
 use phone::Phone;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -61,6 +61,7 @@ impl Headless {
         }
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
+        locale::start_clock_of_test();
         device::wipe();
         device::begin_new_phone();
         device::count_launch();

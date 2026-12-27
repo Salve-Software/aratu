@@ -5,13 +5,20 @@ use aratu_shell::{AppState, Appearance, Insets, Locale};
 
 use super::Headless;
 use crate::host::{environment, look_ahead};
-use crate::locale;
+use crate::{Date, Time, locale};
 
 impl Headless {
     /// Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(),
     /// ..Locale::default() }`, for the apps that this thread opens from then on.
     pub fn set_locale(locale: Locale) {
         locale::set_in_test(locale);
+    }
+
+    /// Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what
+    /// the app shows then.
+    pub fn set_local_time(&mut self, day: Date, time: Time) {
+        locale::set_local_time_of_test(day, time);
+        self.flush();
     }
 
     /// Changes the color behind the app, which is white, as `Config::background` does.
@@ -70,7 +77,7 @@ impl Headless {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Headless, Locale, display_scale, locale, row, text};
+    use crate::{Date, Headless, Locale, Time, display_scale, local_time, locale, row, text};
 
     #[test]
     fn a_display_with_fewer_pixels_has_smaller_pictures() {
@@ -78,6 +85,26 @@ mod tests {
         assert_eq!(app.picture().width(), 120);
         app.set_display_scale(1.0);
         assert_eq!((app.picture().width(), display_scale()), (40, 1.0));
+    }
+
+    #[test]
+    fn the_clock_of_a_test_goes_on_from_where_it_is_set() {
+        let shown = || (Date::today().to_string(), Time::now().to_string());
+        let mut app = Headless::new(40.0, 30.0, 1.0, || row().fill());
+        assert_eq!(shown(), ("2026-01-15".into(), "10:00".into()));
+        app.advance(59.0);
+        assert_eq!((Time::now().minute(), local_time().second()), (0, 59));
+        app.advance(1.5);
+        assert_eq!(shown().1, "10:01");
+
+        let night = Time::new(23, 59).expect("a time of the day");
+        app.set_local_time(Date::today().add_days(16), night);
+        assert_eq!(shown(), ("2026-01-31".into(), "23:59".into()));
+        app.advance(60.0);
+        assert_eq!(shown(), ("2026-02-01".into(), "00:00".into()));
+
+        let _another_phone = Headless::new(40.0, 30.0, 1.0, || row().fill());
+        assert_eq!(shown(), ("2026-01-15".into(), "10:00".into()));
     }
 
     #[test]

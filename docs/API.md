@@ -538,7 +538,7 @@ and speak the language of the user: `aratu docs calendar` and `aratu docs time_p
 - `Time::now()`: Returns the time on the clock of the user.
 - `.hour() -> u8`
 - `.minute() -> u8`
-- `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. In a headless app it is always 2026-01-15, 10:00.
+- `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at 10:00, and `Headless::set_local_time` changes that.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
 - `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English, until `Headless::set_locale` says another.
 - `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user.
@@ -662,6 +662,7 @@ pass.
 - `.increase(label: &str)`: Increases the value of the element with this label by one step, as a screen reader does with a slider: it calls `on_accessibility_step`.
 - `.decrease(label: &str)`: Decreases the value of the element with this label by one step, as a screen reader does.
 - `Headless::set_locale(locale: Locale)`: Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(), ..Locale::default() }`, for the apps that this thread opens from then on.
+- `.set_local_time(day: Date, time: Time)`: Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what the app shows then.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.
