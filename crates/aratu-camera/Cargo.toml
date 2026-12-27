@@ -10,8 +10,31 @@ publish.workspace = true
 java = "java"
 permissions = ["android.permission.CAMERA"]
 
-[package.metadata.aratu.ios.info]
-NSCameraUsageDescription = "To take photos"
+[package.metadata.aratu.ios.info.NSCameraUsageDescription]
+en = "To take photos"
+ar = "لالتقاط الصور"
+de = "Um Fotos aufzunehmen"
+es = "Para tomar fotos"
+fa = "برای گرفتن عکس"
+fr = "Pour prendre des photos"
+he = "כדי לצלם תמונות"
+hi = "फ़ोटो लेने के लिए"
+id = "Untuk mengambil foto"
+it = "Per scattare foto"
+ja = "写真を撮影するため"
+ko = "사진을 촬영하기 위해"
+nl = "Om foto's te maken"
+pl = "Aby robić zdjęcia"
+pt = "Para tirar fotos"
+pt-PT = "Para tirar fotografias"
+ru = "Чтобы делать фотографии"
+th = "เพื่อถ่ายภาพ"
+tr = "Fotoğraf çekmek için"
+uk = "Щоб робити фотографії"
+ur = "تصاویر لینے کے لیے"
+vi = "Để chụp ảnh"
+zh = "用于拍摄照片"
+zh-Hant = "用於拍攝照片"
 
 [dependencies]
 aratu-system.workspace = true
