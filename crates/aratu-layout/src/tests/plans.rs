@@ -176,9 +176,9 @@ impl Grower {
             style.justify = self.random.pick(&[
                 Justify::Center,
                 Justify::End,
-                Justify::Between,
-                Justify::Around,
-                Justify::Evenly,
+                Justify::SpaceBetween,
+                Justify::SpaceAround,
+                Justify::SpaceEvenly,
             ]);
         }
         self.flex(style);

@@ -29,8 +29,8 @@ signposts! {
         "children are aligned by `.align(Align::Center)`, across their row or column",
         "`.justify(..)` puts them along it, and `.center()` in the middle of both";
     [justify_content] IsJustify
-        "children are put along their row or column by `.justify(Justify::Between)`",
-        "the others are `Start`, `Center`, `End`, `Around` and `Evenly`";
+        "children are put along their row or column by `.justify(Justify::SpaceBetween)`",
+        "the others are `Start`, `Center`, `End`, `SpaceAround` and `SpaceEvenly`";
     [spacing] IsGap
         "the room between children is set by `.gap(8.0)`",
         "it is a property of their parent";

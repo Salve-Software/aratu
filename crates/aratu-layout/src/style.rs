@@ -136,9 +136,9 @@ pub enum Justify {
     Center,
     End,
     SafeEnd,
-    Between,
-    Around,
-    Evenly,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
 }
 
 /// The lengths of a style, by `Side`; NaN when automatic.

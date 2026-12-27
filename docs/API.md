@@ -97,7 +97,7 @@ words over a picture, labels that wrap and a button that stays at the bottom.
 - `.justify(justify: Justify)`: Distributes the children along the main axis.
 - `.center()`: Centers the children on both axes.
 - `enum Align { Stretch, Start, Center, End, Baseline }`: How children align on the cross axis.
-- `enum Justify { Start, Center, End, SafeEnd, Between, Around, Evenly }`: How children are distributed on the main axis when there is room left. Those that do not fit go past the start with `End`, and past the end with `SafeEnd`.
+- `enum Justify { Start, Center, End, SafeEnd, SpaceBetween, SpaceAround, SpaceEvenly }`: How children are distributed on the main axis when there is room left. Those that do not fit go past the start with `End`, and past the end with `SafeEnd`.
 - `enum Side { Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight, Left, Top, Right, Bottom, Basis, MarginLeft, MarginTop, MarginRight, MarginBottom, PaddingLeft, PaddingTop, PaddingRight, PaddingBottom, ColumnGap, RowGap }`: The lengths of a style. A margin that is `Auto` takes what is left of the room. A fraction of a margin or a padding is of the width of the parent, and one of a gap of the element itself.
 - `Side::{MARGINS, PADDINGS, GAPS}`
 - `enum Length { Auto, Points(f32), Fraction(f32) }`: A length: set by the content, in points, or a fraction of the parent.

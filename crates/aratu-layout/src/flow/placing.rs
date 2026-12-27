@@ -40,9 +40,9 @@ impl InsetArea {
         let own = asks.align_self;
         let side = if is_free && axis == style.direction as usize {
             match style.justify {
-                Justify::Start | Justify::Between if style.reversed => Align::End,
+                Justify::Start | Justify::SpaceBetween if style.reversed => Align::End,
                 Justify::End | Justify::SafeEnd if style.reversed => Align::Start,
-                Justify::Start | Justify::Between => Align::Start,
+                Justify::Start | Justify::SpaceBetween => Align::Start,
                 Justify::End | Justify::SafeEnd => Align::End,
                 _ => Align::Center,
             }

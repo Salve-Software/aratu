@@ -63,9 +63,9 @@ fn children_sit_along_a_row_where_it_says() {
     assert_eq!(lefts(Justify::Start), [0.0, 20.0]);
     assert_eq!(lefts(Justify::Center), [60.0, 80.0]);
     assert_eq!(lefts(Justify::End), [120.0, 140.0]);
-    assert_eq!(lefts(Justify::Between), [0.0, 140.0]);
-    assert_eq!(lefts(Justify::Around), [30.0, 110.0]);
-    assert_eq!(lefts(Justify::Evenly), [40.0, 100.0]);
+    assert_eq!(lefts(Justify::SpaceBetween), [0.0, 140.0]);
+    assert_eq!(lefts(Justify::SpaceAround), [30.0, 110.0]);
+    assert_eq!(lefts(Justify::SpaceEvenly), [40.0, 100.0]);
 }
 
 #[test]

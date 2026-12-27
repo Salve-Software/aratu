@@ -303,9 +303,9 @@ fn what_is_left_between_children_goes_where_the_parent_says() {
         (Justify::Start, [0.0, 50.0, 100.0]),
         (Justify::Center, [75.0, 125.0, 175.0]),
         (Justify::End, [150.0, 200.0, 250.0]),
-        (Justify::Between, [0.0, 125.0, 250.0]),
-        (Justify::Around, [25.0, 125.0, 225.0]),
-        (Justify::Evenly, [37.5, 125.0, 212.5]),
+        (Justify::SpaceBetween, [0.0, 125.0, 250.0]),
+        (Justify::SpaceAround, [25.0, 125.0, 225.0]),
+        (Justify::SpaceEvenly, [37.5, 125.0, 212.5]),
     ] {
         let style = screen.tree.style(0);
         screen.tree.restyle(0, Style { justify, ..style });

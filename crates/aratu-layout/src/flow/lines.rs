@@ -511,9 +511,9 @@ pub(super) fn justify_offsets(
         Justify::Center => (free / 2.0, 0.0),
         Justify::End => (free, 0.0),
         Justify::SafeEnd => (open, 0.0),
-        Justify::Between if count < 2.0 => (safe_start, 0.0),
-        Justify::Between => (safe_start, open / (count - 1.0)),
-        Justify::Around => (safe_start + open / count / 2.0, open / count),
-        Justify::Evenly => (safe_start + open / (count + 1.0), open / (count + 1.0)),
+        Justify::SpaceBetween if count < 2.0 => (safe_start, 0.0),
+        Justify::SpaceBetween => (safe_start, open / (count - 1.0)),
+        Justify::SpaceAround => (safe_start + open / count / 2.0, open / count),
+        Justify::SpaceEvenly => (safe_start + open / (count + 1.0), open / (count + 1.0)),
     }
 }

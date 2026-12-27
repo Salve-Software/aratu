@@ -114,9 +114,9 @@ fn taffy_style(style: &Style, around: &Style) -> taffy::Style {
             Justify::Start => JustifyContent::FLEX_START,
             Justify::Center => JustifyContent::CENTER,
             Justify::End | Justify::SafeEnd => JustifyContent::FLEX_END,
-            Justify::Between => JustifyContent::SPACE_BETWEEN,
-            Justify::Around => JustifyContent::SPACE_AROUND,
-            Justify::Evenly => JustifyContent::SPACE_EVENLY,
+            Justify::SpaceBetween => JustifyContent::SPACE_BETWEEN,
+            Justify::SpaceAround => JustifyContent::SPACE_AROUND,
+            Justify::SpaceEvenly => JustifyContent::SPACE_EVENLY,
         },
         ..taffy::Style::default()
     }
