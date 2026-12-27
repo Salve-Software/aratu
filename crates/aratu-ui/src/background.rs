@@ -1,6 +1,5 @@
 //! Work on other threads, awaited on the UI thread.
 
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -8,7 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::pin::Pin;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::host::environment;
 
@@ -31,7 +30,6 @@ struct Pool {
 static POOL: Pool = Pool::new(32, Duration::from_secs(5));
 
 thread_local! {
-    static PENDING: Cell<usize> = const { Cell::new(0) };
     static GUARDS: Arc<()> = Arc::new(());
 }
 
@@ -92,6 +90,7 @@ impl Pool {
     ) -> Background<T> {
         let place = Arc::new(Mutex::new(Slot::Pending(None)));
         let wanted = Arc::downgrade(&place);
+        let guard = work_guard();
         self.submit(Box::new(move || {
             if wanted.strong_count() == 0 {
                 return;
@@ -104,8 +103,8 @@ impl Pool {
             if let Slot::Pending(Some(waker)) = before {
                 waker.wake();
             }
+            drop(guard);
         }));
-        PENDING.set(PENDING.get() + 1);
         Background {
             slot: Some(place),
             not_send: PhantomData,
@@ -134,14 +133,6 @@ pub struct Background<T> {
     not_send: PhantomData<*const ()>,
 }
 
-impl<T> Background<T> {
-    fn finish(&mut self) {
-        if self.slot.take().is_some() {
-            PENDING.set(PENDING.get() - 1);
-        }
-    }
-}
-
 impl<T> Future for Background<T> {
     type Output = T;
 
@@ -154,18 +145,12 @@ impl<T> Future for Background<T> {
         }
         let made = std::mem::replace(&mut *held, Slot::Pending(None));
         drop(held);
-        self.finish();
+        self.slot = None;
         match made {
             Slot::Done(Ok(made)) => Poll::Ready(made),
             Slot::Done(Err(panic)) => resume_unwind(panic),
             Slot::Pending(_) => Poll::Pending,
         }
-    }
-}
-
-impl<T> Drop for Background<T> {
-    fn drop(&mut self) {
-        self.finish();
     }
 }
 
@@ -180,7 +165,14 @@ pub fn work_guard() -> WorkGuard {
 }
 
 pub(crate) fn is_any_pending() -> bool {
-    PENDING.get() > 0 || GUARDS.with(|guards| Arc::strong_count(guards) > 1)
+    GUARDS.with(|guards| Arc::strong_count(guards) > 1)
+}
+
+pub(crate) fn wait_until_done(most: Duration) {
+    let began = Instant::now();
+    while is_any_pending() && began.elapsed() < most {
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 #[cfg(test)]
@@ -212,8 +204,20 @@ mod tests {
         wait_until(|| lock(&ONE.queue).idle == 1);
 
         assert_eq!(BEGUN.load(Ordering::Relaxed), 1);
-        assert!(is_any_pending());
         drop((first, kept));
+    }
+
+    #[test]
+    fn work_that_has_begun_is_pending_until_it_is_done() {
+        static ONE: Pool = Pool::new(1, Duration::from_secs(5));
+        let (go, gate) = channel::<()>();
+        assert!(!is_any_pending());
+        let work = ONE.run(move || gate.recv());
+        wait_until(|| lock(&ONE.queue).jobs.is_empty());
+        drop(work);
+        assert!(is_any_pending(), "nobody awaits it, and it goes on");
+        go.send(()).expect("work that waits");
+        wait_until_done(Duration::from_secs(10));
         assert!(!is_any_pending());
     }
 

@@ -4,9 +4,13 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 use std::{env, fs, process};
 
 use super::Headless;
+use crate::background;
+
+const LONGEST_WRITE: Duration = Duration::from_secs(5);
 
 thread_local! {
     static FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
@@ -36,6 +40,7 @@ pub(super) fn count_launch() {
 // A database may be on its way to write one more file.
 pub(super) fn wipe() {
     if let Some(folder) = FOLDER.take() {
+        background::wait_until_done(LONGEST_WRITE);
         let is_gone = |_: &i32| fs::remove_dir_all(&folder).is_ok() || !folder.exists();
         let _is_left_to_the_system = !(0..5).any(|attempt| is_gone(&attempt));
     }
@@ -51,5 +56,33 @@ impl Headless {
             env::temp_dir().join(format!("aratu-{}-{number}", process::id()))
         };
         FOLDER.with_borrow_mut(|folder| folder.get_or_insert_with(make).clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+
+    use super::*;
+    use crate::{background, column, spawn};
+
+    #[test]
+    fn the_folder_is_there_until_all_is_written() {
+        let (sender, written) = channel();
+        let app = Headless::new(100.0, 100.0, 1.0, move || {
+            let folder = Headless::directory();
+            fs::create_dir_all(&folder).expect("a folder");
+            let write = move || {
+                std::thread::sleep(Duration::from_millis(50));
+                sender.send(fs::write(folder.join("tide.txt"), "low at six").is_ok())
+            };
+            spawn(async move { background(write).await.expect("a test that waits") });
+            column()
+        });
+        let folder = Headless::directory();
+        std::thread::sleep(Duration::from_millis(10));
+        drop(app);
+        assert_eq!(written.recv(), Ok(true), "the folder was gone first");
+        assert!(!folder.exists());
     }
 }
