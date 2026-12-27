@@ -4,7 +4,7 @@ use proc_macro2::{Span, TokenStream};
 use quote::{format_ident, quote};
 use syn::{Error, Ident, LitStr, Visibility};
 
-use crate::input::{Input, Said, Translation, Word};
+use crate::input::{Input, Said, Translation, Value, Word};
 use crate::manifest::Manifest;
 use crate::plurals::{Form, Kind, NAMES, Rule};
 use crate::text::{MOST_VALUES, Text};
@@ -127,12 +127,33 @@ fn function(word: &Word, (root, store): (&TokenStream, &Ident), at: usize) -> To
     let values = word.values.iter().enumerate().map(|(place, value)| {
         let name = &value.name;
         match &value.kind {
+            _ if value.is_span => quote!(#name: #root::Span),
             Some(kind) => quote!(#name: #kind),
             None if place == 0 && word.is_counted() => quote!(#name: impl #root::Count),
             None => quote!(#name: impl #root::Words),
         }
     });
     let head = quote!(#(#attributes)* #visibility fn #name(#(#values),*));
+    if word.has_spans() {
+        let (count, others) = match word.values.split_first().filter(|_| word.is_counted()) {
+            Some((Value { name, .. }, others)) => {
+                (quote!(Some(#root::Count::count(#name))), others)
+            }
+            None => (quote!(None), &word.values[..]),
+        };
+        let spans = others.iter().map(|Value { name, is_span, .. }| {
+            if *is_span {
+                quote!(#name)
+            } else {
+                quote!(#root::span(#root::Words::into_words(#name)))
+            }
+        });
+        return quote! {
+            #head -> ::std::vec::Vec<#root::Span> {
+                #store.with_spans(#at, #count, [#(#spans),*])
+            }
+        };
+    }
     match names.split_first() {
         None => quote!(#head -> &'static str { #store.text(#at) }),
         Some((count, others)) if word.is_counted() => quote! {
@@ -195,6 +216,7 @@ fn add_to(editions: &mut [Edition], word: &Word, problems: &mut Problems) {
         let mut reader = Reader {
             name: &word.name,
             values: &values,
+            has_spans: word.has_spans(),
             edition,
             problems,
         };
@@ -219,6 +241,10 @@ impl Word {
         self.translations.iter().any(by_count)
     }
 
+    fn has_spans(&self) -> bool {
+        self.values.iter().any(|value| value.is_span)
+    }
+
     fn said_in(&self, edition: &Edition) -> Option<&Said> {
         let mut said = self.translations.iter();
         let said = said.find(|said| edition.is_in(&said.language));
@@ -230,6 +256,7 @@ impl Word {
 struct Reader<'a> {
     name: &'a Ident,
     values: &'a [String],
+    has_spans: bool,
     edition: &'a Edition,
     problems: &'a mut Problems,
 }
@@ -253,6 +280,18 @@ impl Reader<'_> {
                 ),
                 None => format!("`{{{value}}}` is left out here, so nobody would see that value"),
             };
+            self.problems.tell(text.span(), told);
+        }
+        let is_twice = |place: &usize| {
+            let mark = char::from(*place as u8 + 1);
+            read.letters.matches(mark).count() > 1
+        };
+        let mut places = 0..self.values.len();
+        if let Some(place) = places.find(is_twice).filter(|_| self.has_spans) {
+            let told = format!(
+                "`{{{}}}` is twice in this text, and beside a `Span` each value is shown once",
+                self.values[place]
+            );
             self.problems.tell(text.span(), told);
         }
         read.letters

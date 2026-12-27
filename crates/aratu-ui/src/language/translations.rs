@@ -2,8 +2,8 @@
 
 use super::direction::runs_against;
 use super::{Languages, plurals, shown_among};
-use crate::Words;
 use crate::written::numbers::write_count;
+use crate::{Span, Words, span};
 
 const FIRST_VALUE: char = '\u{1}';
 const LAST_VALUE: char = '\u{8}';
@@ -95,6 +95,38 @@ impl Translations {
     }
 }
 
+impl Translations {
+    pub fn with_spans<const COUNT: usize>(
+        &self,
+        at: usize,
+        count: Option<i128>,
+        values: [Span; COUNT],
+    ) -> Vec<Span> {
+        let shown = shown_among(self.languages);
+        let edition = &self.texts[shown.place];
+        let text = count.map_or_else(|| edition.text(at), |count| edition.form(at, count));
+        let counted = count.map(|count| {
+            let mut written = String::new();
+            write_count(count, &mut written);
+            span(written)
+        });
+        let mut values: Vec<_> = counted.into_iter().chain(values).map(Some).collect();
+        let mut spans = Vec::with_capacity(2 * values.len() + 1);
+        for (before, value) in texts_before_values(text) {
+            if !before.is_empty() {
+                spans.push(span(before));
+            }
+            if let Some(mut value) = value.and_then(|place| values[place].take()) {
+                if runs_against(&value.words, shown.is_rtl) {
+                    value.words = format!("{ISOLATE}{}{END_OF_ISOLATE}", value.words);
+                }
+                spans.push(value);
+            }
+        }
+        spans
+    }
+}
+
 impl Translation {
     fn text(&self, at: usize) -> &'static str {
         let [start, end] = [at, at + 1].map(|at| self.starts[at] as usize);
@@ -111,19 +143,31 @@ impl Translation {
     }
 }
 
+fn texts_before_values(text: &str) -> impl Iterator<Item = (&str, Option<usize>)> {
+    let is_value = |letter: char| (FIRST_VALUE..=LAST_VALUE).contains(&letter);
+    let pieces = text.split_inclusive(is_value);
+    pieces.map(move |piece| match piece.strip_suffix(is_value) {
+        Some(before) => (
+            before,
+            Some(usize::from(piece.as_bytes()[before.len()]) - 1),
+        ),
+        None => (piece, None),
+    })
+}
+
 fn fill(text: &str, is_rtl: bool, mut write: impl FnMut(usize, &mut String)) -> String {
     let mut filled = String::with_capacity(text.len() + ROOM_FOR_VALUES);
-    let mut rest = text;
-    while let Some(at) = rest.find(|letter| (FIRST_VALUE..=LAST_VALUE).contains(&letter)) {
-        filled.push_str(&rest[..at]);
+    for (before, value) in texts_before_values(text) {
+        filled.push_str(before);
+        let Some(place) = value else {
+            continue;
+        };
         let start = filled.len();
-        write(usize::from(rest.as_bytes()[at]) - 1, &mut filled);
+        write(place, &mut filled);
         if runs_against(&filled[start..], is_rtl) {
             filled.insert(start, ISOLATE);
             filled.push(END_OF_ISOLATE);
         }
-        rest = &rest[at + 1..];
     }
-    filled.push_str(rest);
     filled
 }

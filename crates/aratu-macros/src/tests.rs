@@ -95,6 +95,33 @@ fn a_value_that_one_language_leaves_out_is_told() {
 }
 
 #[test]
+fn a_word_with_a_span_in_it_is_made_of_spans() {
+    let words = r#"
+        accept(name, terms: Span) { en: "{name}, read the {terms}", pt-BR: "{name}, leia os {terms}" }
+        books(count, shelf: aratu::Span) {
+            en: { one: "One in {shelf}", other: "{count} in {shelf}" },
+            pt-BR: { zero: "Nada em {shelf}", one: "Um em {shelf}", other: "{count} em {shelf}" },
+        }
+    "#;
+    assert_eq!(problems(TWO, words), [""; 0]);
+    let code = written(TWO, words).to_string();
+    for part in [
+        "fn accept (name : impl aratu :: Words , terms : aratu :: Span) -> :: std :: vec :: Vec < aratu :: Span >",
+        "with_spans (0usize , None , [aratu :: span (aratu :: Words :: into_words (name)) , terms])",
+        "with_spans (1usize , Some (aratu :: Count :: count (count)) , [shelf])",
+    ] {
+        assert!(code.contains(part), "{part}\n{code}");
+    }
+}
+
+#[test]
+fn a_value_beside_a_span_is_shown_once() {
+    let words = r#"accept(terms: Span) { en: "{terms}: {terms}", pt-BR: "{terms}" }"#;
+    let told = "`{terms}` is twice in this text, and beside a `Span` each value is shown once";
+    assert_eq!(problems(TWO, words), [told]);
+}
+
+#[test]
 fn a_form_that_a_language_lacks_is_told_with_its_numbers() {
     let words = r#"books(count) {
         en: { other: "{count} books" },

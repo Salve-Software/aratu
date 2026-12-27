@@ -27,6 +27,7 @@ pub(crate) struct Word {
 pub(crate) struct Value {
     pub(crate) name: Ident,
     pub(crate) kind: Option<TokenStream>,
+    pub(crate) is_span: bool,
 }
 
 pub(crate) struct Translation {
@@ -104,7 +105,13 @@ impl Parse for Value {
             }
             kind = Some(tokens);
         }
-        Ok(Self { name, kind })
+        let last = kind.clone().into_iter().flatten().last();
+        let is_span = last.is_some_and(|last| last.to_string() == "Span");
+        Ok(Self {
+            name,
+            kind,
+            is_span,
+        })
     }
 }
 

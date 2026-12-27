@@ -149,8 +149,11 @@ aratu::words! {
 
 `page(words::shopping())` and `text(move || words::items(count.get()))` show them in the language of the
 user. `Config` has `languages: aratu::languages!()`. A sentence is one word with values, never two that are
-put together, as another language has them in another order. `Headless::set_locale("pt-BR")`, before the
-app is opened, shows it in another language, and `words::items(2)` is what a test looks for in any.
+put together, as another language has them in another order. For a link or a bold name in the middle, the
+word says `accept(terms: Span)`, and `rich(words::accept(span(words::terms()).on_tap(open)))` shows it.
+
+`Headless::set_locale("pt-BR")`, before the app is opened, shows it in another language, and
+`words::items(2)` is what a test looks for in any.
 A user changes the language in the settings of the phone, where each app has its own.
 
 ## dates

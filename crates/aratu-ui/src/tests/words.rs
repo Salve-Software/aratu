@@ -1,6 +1,6 @@
 use crate::{
-    Config, Date, Headless, Locale, background, column, locale, number, run, signal, spawn, text,
-    write_words,
+    Config, Date, Headless, Locale, background, column, locale, number, rich, run, signal, span,
+    spawn, text, write_words,
 };
 
 write_words! { (crate) ("en", "pt-BR", "ru", "ar")
@@ -22,6 +22,27 @@ write_words! { (crate) ("en", "pt-BR", "ru", "ar")
             few: "{shelf}: {count} كتب",
             many: "{shelf}: {count} كتابًا",
             other: "{shelf}: {count} كتاب",
+        },
+    }
+    lent(count, shelf: Span, name) {
+        en: { one: "{name} has one from {shelf}", other: "{name} has {count} from {shelf}" },
+        pt-BR: {
+            zero: "Nada de {shelf} está com {name}",
+            one: "Um de {shelf} está com {name}",
+            other: "{count} de {shelf} estão com {name}",
+        },
+        ru: {
+            one: "{shelf}, {name}: {count}",
+            few: "{shelf}, {name}: {count}",
+            many: "{shelf}, {name}: {count}",
+        },
+        ar: {
+            zero: "{name}: {count} من {shelf}",
+            one: "{name}: {count} من {shelf}",
+            two: "{name}: {count} من {shelf}",
+            few: "{name}: {count} من {shelf}",
+            many: "{name}: {count} من {shelf}",
+            other: "{name}: {count} من {shelf}",
         },
     }
 }
@@ -107,6 +128,35 @@ fn a_value_that_runs_the_other_way_is_set_apart() {
     Headless::set_locale("en");
     let _app = opened_in("en");
     assert_eq!(bought("دانا", "Ana"), "\u{2068}دانا\u{2069} of Ana");
+}
+
+#[test]
+fn a_value_with_a_style_of_its_own_stands_where_its_language_has_it() {
+    let taps = signal(0);
+    let count = signal(2);
+    for (tag, sentences) in [
+        (
+            "en",
+            ["Ana has 2 from the hall", "Ana has one from the hall"],
+        ),
+        (
+            "pt-BR",
+            ["2 de the hall estão com Ana", "Um de the hall está com Ana"],
+        ),
+    ] {
+        Headless::set_locale(tag);
+        count.set(2);
+        let mut app = Headless::new(400.0, 100.0, 1.0, move || {
+            let shelf = move || span("the hall").on_tap(move || taps.update(|taps| *taps += 1));
+            rich(move || lent(count.get(), shelf(), "Ana"))
+        });
+        assert!(app.find(sentences[0]).is_some(), "{:?}", app.read());
+        app.tap("the hall");
+        count.set(1);
+        app.settle();
+        assert!(app.find(sentences[1]).is_some(), "{:?}", app.read());
+    }
+    assert_eq!(taps.get(), 2);
 }
 
 #[test]
