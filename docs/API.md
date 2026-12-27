@@ -1070,6 +1070,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.capitalize(capitalize: Capitalize)`: Sets which letters the soft keyboard starts in capitals: those of sentences, if not set.
 - `.autocorrect(autocorrect: bool)`: Sets whether the system corrects what is typed. It does, unless the keyboard is a special one.
 - `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Search`.
+- `.min_lines(lines: u32)`: Sets how many lines a `multiline_text_field` is tall at first, as 1 for a message.
 - `.max_lines(lines: u32)`: Limits how many lines a `multiline_text_field` grows to. It scrolls then.
 - `.secure()`: Hides what is typed, for passwords.
 - `.on_submit(handler: impl FnMut(&str))`: Called with the text on the return key, which then no longer goes on to the next field.

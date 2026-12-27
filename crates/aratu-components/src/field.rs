@@ -119,6 +119,12 @@ impl TextField {
         self
     }
 
+    /// Sets how many lines a `multiline_text_field` is tall at first, as 1 for a message.
+    pub fn min_lines(mut self, lines: u32) -> Self {
+        self.input = self.input.min_lines(lines);
+        self
+    }
+
     /// Limits how many lines a `multiline_text_field` grows to. It scrolls then.
     pub fn max_lines(mut self, lines: u32) -> Self {
         self.input = self.input.max_lines(lines);
