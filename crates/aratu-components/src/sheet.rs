@@ -259,6 +259,7 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
         Some(shadow) => panel.shadow(shadow),
         None => panel,
     };
+    let panel = theme::outlined_for_contrast(panel);
     let (hidden, slid) = (sized.hidden, rise());
     let panel = if slid.places.are_still() {
         let faded = rise();

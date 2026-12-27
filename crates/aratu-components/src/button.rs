@@ -195,6 +195,9 @@ impl From<Button> for Element {
             .background(color(ButtonState::fill))
             .on_press(move |is_down| show_press(press, is_down))
             .accessibility_disabled(condition(ButtonState::is_off));
+        if kind == ButtonKind::Secondary {
+            element = theme::outlined_for_contrast(element);
+        }
         if let Some(mut on_tap) = button.on_tap {
             let is_off = condition(ButtonState::is_off);
             element = element.on_tap(move || {

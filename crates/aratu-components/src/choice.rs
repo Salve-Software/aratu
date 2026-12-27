@@ -235,7 +235,8 @@ impl From<Segmented> for Element {
                     spread: 0.0,
                 })
                 .slide(move || [position.get(), 0.0]);
-            let thumb = (!labels.is_empty()).then(|| disabled.fade(thumb));
+            let thumb =
+                (!labels.is_empty()).then(|| disabled.fade(theme::outlined_for_contrast(thumb)));
             let segments = labels.iter().enumerate().map(|(index, label)| {
                 segment(&disabled, selected, index, label, letters)
                     .absolute()
@@ -248,12 +249,11 @@ impl From<Segmented> for Element {
             row().children(thumb).children(segments)
         };
         let inside = one_of(|| capped_size(14.0, MOST_GROWTH), inside).flex(1.0);
-        row()
+        let ground = row().radius(theme::radius()).background(theme::field);
+        theme::outlined_for_contrast(ground)
             .height(40.0)
             .shrink(0.0)
             .padding(3.0)
-            .radius(theme::radius())
-            .background(theme::field)
             .child(inside)
     }
 }

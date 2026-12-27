@@ -45,12 +45,12 @@ pub fn progress_bar<Kind>(fraction: impl IntoProp<f32, Kind>) -> Element {
     let filled = row()
         .width_fraction(move || part())
         .radius(BAR_HEIGHT / 2.0)
-        .background(theme::accent);
+        .background(theme::filled);
     row()
         .height(BAR_HEIGHT)
         .shrink(0.0)
         .radius(BAR_HEIGHT / 2.0)
-        .background(theme::field)
+        .background(theme::trough)
         .accessibility_label(|| Phrase::Progress.text())
         .accessibility_value(move || percent(read()))
         .child(filled)

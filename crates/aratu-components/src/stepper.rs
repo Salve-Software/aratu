@@ -127,6 +127,14 @@ impl<T: Number> Count<T> {
         !self.disabled.holds() && self.next(way) != self.value.get()
     }
 
+    fn opacity_of(&self, way: Way) -> f32 {
+        if self.can_go(way) {
+            1.0
+        } else {
+            theme::shown().seen_though_pale(FADED)
+        }
+    }
+
     fn go(&self, way: Way) {
         if !untrack(|| self.can_go(way)) {
             return;
@@ -156,11 +164,10 @@ impl<T: Number> From<Stepper<T>> for Element {
             on_change: RefCell::new(stepper.on_change),
         });
         let label = stepper.label;
-        row()
+        let ground = row().radius(theme::radius()).background(theme::field);
+        theme::outlined_for_contrast(ground)
             .min_height(HEIGHT)
             .shrink(0.0)
-            .radius(theme::radius())
-            .background(theme::field)
             .child(side_button(&count, Way::Down, label.clone()))
             .child(number_between(&count, text_of, ends, label.clone()))
             .child(side_button(&count, Way::Up, label))
@@ -243,5 +250,5 @@ fn side_button<T: Number>(count: &Rc<Count<T>>, way: Way, label: Option<String>)
         .on_held_pan(hold)
         .accessibility_label(name)
         .accessibility_disabled(move || !told.can_go(way))
-        .child(image.opacity(move || if shown.can_go(way) { 1.0 } else { FADED }))
+        .child(image.opacity(move || shown.opacity_of(way)))
 }

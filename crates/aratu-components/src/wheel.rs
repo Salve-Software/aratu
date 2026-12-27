@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Justify, Pan, PanAxis, PanPhase, Phrase, Signal, Spring, column, effect,
-    haptic, memo, row, signal, spring, spring_from, text, untrack,
+    haptic, memo, prefers_more_contrast, row, signal, spring, spring_from, text, untrack,
 };
 
 use crate::grab::grab;
@@ -122,6 +122,11 @@ impl From<Wheel> for Element {
 
         let top = ITEM_HEIGHT * (VISIBLE_ITEMS - 1.0) / 2.0;
         let text_of = Rc::clone(&wheel.text_of);
+        let fade = if untrack(prefers_more_contrast) {
+            0.0
+        } else {
+            FADE_PER_ITEM
+        };
         let item = move |index: usize| {
             let distance = move || (index as f32 - position.get()).abs();
             let name = text(text_of(index))
@@ -137,7 +142,7 @@ impl From<Wheel> for Element {
                 .center()
                 .justify(Justify::Center)
                 .slide(move || [0.0, index as f32 - position.get()])
-                .opacity(move || (1.0 - FADE_PER_ITEM * distance()).clamp(0.0, 1.0))
+                .opacity(move || (1.0 - fade * distance()).clamp(0.0, 1.0))
                 .scale(move || (1.0 - SHRINK_PER_ITEM * distance()).max(0.5))
                 .on_tap(move || selected.set(index))
                 .child(name)
@@ -150,6 +155,7 @@ impl From<Wheel> for Element {
             .height(ITEM_HEIGHT)
             .radius(theme::radius() - 2.0)
             .background(theme::field);
+        let middle = theme::outlined_for_contrast(middle);
         let items = column().clip().absolute().inset(0.0).each_value(
             move || {
                 let (first, end) = shown.get();

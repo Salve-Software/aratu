@@ -70,7 +70,7 @@ pub(crate) fn contrast(app: &mut Headless, part: [f32; 4]) -> f32 {
     apart.fold(1.0, f32::max)
 }
 
-fn luminance([red, green, blue, _]: Pixel) -> f32 {
+pub(crate) fn luminance([red, green, blue, _]: Pixel) -> f32 {
     let linear = [red, green, blue].map(|channel| {
         let part = f32::from(channel) / 255.0;
         if part <= 0.040_45 {

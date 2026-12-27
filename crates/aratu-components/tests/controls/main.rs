@@ -14,6 +14,7 @@ mod ink;
 mod less_motion;
 mod letters;
 mod menus;
+mod more_contrast;
 mod names;
 mod pages;
 mod phone;

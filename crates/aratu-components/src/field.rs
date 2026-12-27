@@ -248,11 +248,14 @@ impl From<TextField> for Element {
         });
         let is_search = field.is_search;
         let outline = move || {
-            let colors = theme::colors();
+            let shown = theme::shown();
+            let colors = shown.colors;
             match (error.with(String::is_empty), is_focused.get()) {
                 (false, _) => colors.danger,
                 (true, true) => colors.accent,
-                (true, false) if is_search => colors.border.with_opacity(0.0),
+                (true, false) if is_search => {
+                    shown.seen_instead_of(colors.border.with_opacity(0.0))
+                }
                 (true, false) => colors.border,
             }
         };

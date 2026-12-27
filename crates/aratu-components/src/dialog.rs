@@ -135,6 +135,7 @@ fn open_dialog(dialog: &Dialog, shown: Signal<f32>) -> Element {
         .child(scroll().child(texts))
         .child(row().height(6.0).shrink(0.0))
         .child(actions);
+    let card = theme::outlined_for_contrast(card);
     let card = if untrack(prefers_reduced_motion) {
         card
     } else {

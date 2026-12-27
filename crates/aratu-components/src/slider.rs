@@ -187,8 +187,8 @@ impl From<Slider> for Element {
             .on_press(move |is_down| press.set(is_down))
             .on_accessibility_step(step)
             .accessibility_value(move || percent(fraction()))
-            .child(track(theme::field).right(0.0))
-            .child(track(theme::accent).width_fraction(fraction))
+            .child(track(theme::trough).right(0.0))
+            .child(track(theme::filled).width_fraction(fraction))
             .child(row().flex(move || fraction().max(0.0001)))
             .child(disabled.knob(knob))
             .child(row().flex(move || (1.0 - fraction()).max(0.0001)));

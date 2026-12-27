@@ -1,7 +1,14 @@
 //! The colors and shapes of the components. The functions named after colors are reactive, and
 //! can be given wherever an element takes a color.
 
-use aratu_ui::{Appearance, Config, Rgba, Signal, appearance, reading, signal, unowned};
+mod contrast;
+
+use aratu_ui::{
+    Appearance, Config, Element, Rgba, Scheme, Signal, prefers_more_contrast, reading, scheme,
+    signal, unowned, untrack,
+};
+
+use contrast::{LEAST_OF_TEXT, contrast, strong};
 
 /// The colors for one appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,13 +90,58 @@ pub fn theme() -> Theme {
     reading(|| THEME.with(|theme| theme.get()))
 }
 
-/// Returns the colors of the theme for the current appearance. Reactive.
+/// Returns the colors of the theme for the current appearance. For a user who asked for more contrast,
+/// texts have at least 7:1 on the colors they are on, and borders 3:1, as WCAG has it. Reactive.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn colors() -> Colors {
-    let theme = theme();
-    match appearance() {
+    shown().colors
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Shown {
+    pub(crate) colors: Colors,
+    filled_part_of_a_bar: Rgba,
+    has_more_contrast: bool,
+}
+
+#[cfg_attr(debug_assertions, track_caller)]
+pub(crate) fn shown() -> Shown {
+    shown_in(theme(), scheme())
+}
+
+fn shown_in(theme: Theme, now: Scheme) -> Shown {
+    let colors = match now.appearance {
         Appearance::Light => theme.light,
         Appearance::Dark => theme.dark,
+    };
+    if now.has_more_contrast {
+        return strong(colors, now.appearance);
+    }
+    Shown {
+        colors,
+        filled_part_of_a_bar: colors.accent,
+        has_more_contrast: false,
+    }
+}
+
+// Of a text that has the least contrast there is, 7 to 1, it leaves 3 to 1.
+const PALE_AND_SEEN: f32 = 0.65;
+
+impl Shown {
+    pub(crate) fn seen_instead_of(&self, usual: Rgba) -> Rgba {
+        if self.has_more_contrast {
+            self.colors.border
+        } else {
+            usual
+        }
+    }
+
+    pub(crate) fn seen_though_pale(&self, usual: f32) -> f32 {
+        if self.has_more_contrast {
+            usual.max(PALE_AND_SEEN)
+        } else {
+            usual
+        }
     }
 }
 
@@ -138,9 +190,37 @@ pub fn danger() -> Rgba {
     colors().danger
 }
 
+pub(crate) fn filled() -> Rgba {
+    shown().filled_part_of_a_bar
+}
+
+pub(crate) fn trough() -> Rgba {
+    let shown = shown();
+    shown.seen_instead_of(shown.colors.field)
+}
+
+fn outline() -> Rgba {
+    shown().seen_instead_of(Rgba::TRANSPARENT)
+}
+
+pub(crate) fn outlined_for_contrast(element: Element) -> Element {
+    if untrack(prefers_more_contrast) {
+        element.border(1.0, outline)
+    } else {
+        element
+    }
+}
+
 // The ink of the theme on its own colors, and white or black on those that the app gives.
 pub(crate) fn ink_on(color: Rgba) -> Rgba {
-    let colors = colors();
+    let Shown {
+        colors,
+        has_more_contrast,
+        ..
+    } = shown();
+    if has_more_contrast {
+        return readable_on(color);
+    }
     if [colors.accent, colors.danger].contains(&color) {
         return colors.on_accent;
     }
@@ -169,33 +249,26 @@ const READABLE: f32 = 4.5;
 
 // The accent of the other appearance is made for a ground like that, if the app gave it another.
 pub(crate) fn accent_on_text() -> Rgba {
-    let (theme, colors) = (theme(), colors());
-    let other = match appearance() {
-        Appearance::Light => theme.dark.accent,
-        Appearance::Dark => theme.light.accent,
+    let (theme, now) = (theme(), scheme());
+    let there = match now.appearance {
+        Appearance::Light => Appearance::Dark,
+        Appearance::Dark => Appearance::Light,
     };
-    if contrast(other, colors.text) >= READABLE {
-        other
+    let there = Scheme {
+        appearance: there,
+        ..now
+    };
+    let [colors, other] = [now, there].map(|scheme| shown_in(theme, scheme).colors);
+    let least = if now.has_more_contrast {
+        LEAST_OF_TEXT
+    } else {
+        READABLE
+    };
+    if contrast(other.accent, colors.text) >= least {
+        other.accent
     } else {
         colors.background
     }
-}
-
-fn contrast(one: Rgba, other: Rgba) -> f32 {
-    let [one, other] = [one, other].map(luminance);
-    (one.max(other) + 0.05) / (one.min(other) + 0.05)
-}
-
-fn luminance(Rgba([red, green, blue, _]): Rgba) -> f32 {
-    let linear = [red, green, blue].map(|channel| {
-        let part = f32::from(channel) / 255.0;
-        if part <= 0.040_45 {
-            part / 12.92
-        } else {
-            ((part + 0.055) / 1.055).powf(2.4)
-        }
-    });
-    0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 }
 
 pub(crate) fn radius() -> f32 {
@@ -230,14 +303,5 @@ mod tests {
         set_theme(theme);
         running.settle();
         assert_eq!(app(&running), Some(blue));
-    }
-
-    #[test]
-    fn a_contrast_goes_from_one_to_twenty_one() {
-        assert_eq!(contrast(Rgba::WHITE, Rgba::BLACK).round(), 21.0);
-        assert_eq!(contrast(Rgba::BLACK, Rgba::WHITE).round(), 21.0);
-        assert!((contrast(Rgba::hex(0x0f766e), Rgba::hex(0x0f766e)) - 1.0).abs() < 0.001);
-        let gray = contrast(Rgba::hex(0x767676), Rgba::WHITE);
-        assert!((4.5..4.6).contains(&gray), "{gray}");
     }
 }

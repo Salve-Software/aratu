@@ -120,8 +120,9 @@ impl From<Switch> for Element {
             .shrink(0.0)
             .radius(HEIGHT / 2.0)
             .background(move || {
-                let colors = theme::colors();
-                let off = colors.field.mix(colors.muted_text, 0.35);
+                let shown = theme::shown();
+                let colors = shown.colors;
+                let off = shown.seen_instead_of(colors.field.mix(colors.muted_text, 0.35));
                 let color = off.mix(colors.accent, position.get());
                 color.with_opacity(fades.opacity())
             })

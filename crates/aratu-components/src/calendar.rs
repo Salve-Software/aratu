@@ -23,6 +23,8 @@ const WEEKS: usize = 6;
 const YEARS_AROUND: i32 = 120;
 const COAST_SECONDS: f32 = 0.15;
 const MOST_GROWTH: f32 = 1.4;
+const PALE_ARROW: f32 = 0.3;
+const PALE_DAY: f32 = 0.4;
 const MOTION: Spring = Spring::new(3.0, 1.0);
 
 /// A calendar that is being described. It becomes an element when it is given to a parent.
@@ -124,6 +126,14 @@ impl Pages {
         self.limit(now + by) != now
     }
 
+    fn opacity_of_turn(&self, by: i32) -> f32 {
+        if self.can_turn(by) {
+            1.0
+        } else {
+            theme::shown().seen_though_pale(PALE_ARROW)
+        }
+    }
+
     fn drag(self) -> impl FnMut(Pan) {
         let mut start = None;
         move |pan| {
@@ -211,7 +221,7 @@ fn header(pages: &Pages, is_choosing_month: Signal<bool>) -> Element {
     let turn = |image: Icon, name: Phrase, by: i32| {
         let [turned, seen, told] = [(); 3].map(|()| pages.clone());
         icon_button(image, name.text(), move || turned.turn(by))
-            .opacity(move || if seen.can_turn(by) { 1.0 } else { 0.3 })
+            .opacity(move || seen.opacity_of_turn(by))
             .accessibility_disabled(move || !told.can_turn(by))
     };
     row()
@@ -307,11 +317,14 @@ fn day_cell(
 ) -> Element {
     let is_selected = move || selected.get() == Some(date);
     let color = move || {
-        let colors = theme::colors();
+        let shown = theme::shown();
+        let colors = shown.colors;
         if is_selected() {
             colors.on_accent
         } else if !is_allowed {
-            colors.muted_text.with_opacity(0.4)
+            colors
+                .muted_text
+                .with_opacity(shown.seen_though_pale(PALE_DAY))
         } else if is_today {
             colors.accent
         } else {
