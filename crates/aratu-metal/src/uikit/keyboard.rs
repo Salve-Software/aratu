@@ -2,10 +2,9 @@
 
 use objc2::DefinedClass;
 use objc2_quartz_core::CAMediaTiming;
-use std::cell::RefCell;
 use std::ptr::NonNull;
 
-use block2::{Block, RcBlock};
+use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, sel};
@@ -14,6 +13,7 @@ use objc2_foundation::{NSArray, NSString};
 use objc2_quartz_core::{CABasicAnimation, CACurrentMediaTime, CALayer, CATransaction};
 
 use super::keyboard_drag::add_dragger;
+use super::notifications::observe;
 use super::view::AratuView;
 use super::{VIEW, hidden_keyboard};
 use crate::host::{after_host, with_host};
@@ -65,32 +65,12 @@ pub(super) fn observe_keyboard() {
     observe(leaves, &left);
 }
 
-fn observe(name: &NSString, heard: &Block<dyn Fn(NonNull<AnyObject>)>) {
-    // SAFETY: `NSNotificationCenter` has this method, and the token is kept while the app runs.
-    unsafe {
-        let center: Retained<AnyObject> = msg_send![class!(NSNotificationCenter), defaultCenter];
-        let main: Retained<AnyObject> = msg_send![class!(NSOperationQueue), mainQueue];
-        let token: Retained<AnyObject> = msg_send![
-            &*center,
-            addObserverForName: name,
-            object: Option::<&AnyObject>::None,
-            queue: &*main,
-            usingBlock: heard
-        ];
-        OBSERVERS.with_borrow_mut(|observers| observers.push(token));
-    }
-}
-
 /// Returns whether the keyboard is moving and `refresh` must be called.
 pub fn is_keyboard_moving() -> bool {
     VIEW.with_borrow(|view| {
         let until = view.as_ref().map(|view| view.ivars().follow_until.get());
         until.is_some_and(|until| until != 0.0)
     })
-}
-
-thread_local! {
-    static OBSERVERS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
 }
 
 impl AratuView {

@@ -11,6 +11,7 @@ mod keyboard;
 mod keyboard_drag;
 mod loupe;
 mod menu;
+mod notifications;
 mod pen;
 mod scenes;
 mod scroller;
