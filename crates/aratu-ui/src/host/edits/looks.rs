@@ -106,6 +106,7 @@ impl Host {
         }
         let quad = self.insert_quad(scene, layer, node, line);
         self.boxes.add_border(layer, node, (quad, line));
+        self.move_box(scene, node, layer);
         self.raise_inside(scene, node, layer);
     }
 

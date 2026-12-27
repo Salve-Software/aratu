@@ -20,8 +20,9 @@ use super::{BLUE, GREEN, RED, quad_at};
 use crate::host::memory::nodes_in_use;
 use crate::host::{flush, testing};
 use crate::{
-    Corners, Element, Headless, ImageSource, NativeView, Node, column, effect, element_ref, image,
-    list, memo, mount, native, on_cleanup, row, scroll, show, signal, text, text_input,
+    Corners, Element, Gradient, Headless, ImageSource, Insets, NativeView, Node, column, effect,
+    element_ref, image, list, memo, mount, native, on_cleanup, row, scroll, show, signal, text,
+    text_input,
 };
 
 const VIEW: (f32, f32) = (400.0, 800.0);
@@ -156,6 +157,24 @@ fn a_background_that_comes_late_is_under_what_is_inside() {
     outer.set_background(GREEN);
     app.settle();
     assert_eq!(colors(&app), [Some(GREEN), Some(BLUE), Some(RED)]);
+}
+
+#[test]
+fn a_border_that_comes_late_is_under_what_is_inside() {
+    let (mut app, all) = screen();
+    let line = Insets {
+        bottom: 1.0,
+        ..Insets::default()
+    };
+    let ground = column().height(40.0).gradient(Gradient::new([RED, BLUE]));
+    let frame = Node::new(ground.border_edges(line, RED));
+    frame.append(card(20.0));
+    all.append(frame);
+    app.settle();
+    frame.set_border(1.0, BLUE);
+    app.settle();
+    let (place, style) = quad_at(app.scene(), 50.0, 10.0);
+    assert_eq!((place.h, style.fill), (20.0, RED));
 }
 
 #[test]
