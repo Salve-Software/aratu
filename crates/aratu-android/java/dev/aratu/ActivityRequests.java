@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.util.SparseArray;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.function.Consumer;
 
@@ -17,12 +18,13 @@ final class ActivityRequests {
     private static final int UNDECIDED = 0;
     private static final int GRANTED = 1;
     private static final int DENIED = 2;
+    private static final int FAR_FROM_THE_CODES_OF_AN_ACTIVITY = 0x4152;
 
     private final Activity activity;
     private final SparseArray<Consumer<Intent>> results = new SparseArray<>();
     private final SparseArray<Consumer<Boolean>> permissions = new SparseArray<>();
-    // Far from the codes that an activity chooses for its own requests.
-    private int lastCode = 0x4152;
+    private final ArrayDeque<Runnable> nextQuestions = new ArrayDeque<>();
+    private int lastCode = FAR_FROM_THE_CODES_OF_AN_ACTIVITY;
 
     ActivityRequests(Activity activity) {
         this.activity = activity;
@@ -46,9 +48,14 @@ final class ActivityRequests {
         }
     }
 
+    // Android refuses a question while it asks another one, as if the user had said no.
     void requestPermissions(String[] names, Consumer<Boolean> onAnswer) {
         if (Arrays.stream(names).allMatch(this::isGranted)) {
             onAnswer.accept(true);
+            return;
+        }
+        if (permissions.size() > 0) {
+            nextQuestions.add(() -> requestPermissions(names, onAnswer));
             return;
         }
         int code = ++lastCode;
@@ -63,6 +70,9 @@ final class ActivityRequests {
         if (onAnswer != null) {
             onAnswer.accept(answers.length > 0 && Arrays.stream(answers)
                     .allMatch(answer -> answer == PackageManager.PERMISSION_GRANTED));
+        }
+        while (permissions.size() == 0 && !nextQuestions.isEmpty()) {
+            nextQuestions.remove().run();
         }
     }
 
