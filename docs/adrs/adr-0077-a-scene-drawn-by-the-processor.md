@@ -1,8 +1,8 @@
 # ADR-0077: A scene drawn by the processor
 
 **Status:** Accepted
-**Date:** 2026-12-23, amended 2026-12-24
-**Version:** 2.3
+**Date:** 2026-12-23, amended 2026-12-27
+**Version:** 2.4
 
 ---
 
@@ -32,6 +32,8 @@ What makes it quick is that a row of a box has one color but at its ends:
 - A box of whole pixels is filled by rows. Colors blend two channels at a time in one word, which
   the compiler turns into vectors.
 - A round box or one with a border computes the ends of a row, and rows that are alike once.
+- Of a row that a corner cuts, only the edge is computed (version 2.4). Where it begins and where it
+  is whole come from the arc, for boxes, pictures and clips.
 - A gradient goes over a row in fixed-point steps.
 - A shadow is a mask of its corner, kept for the last 16 kinds of corner.
 - Glyphs at whole pixels copy their coverage. Turned layers compute each pixel that is not well
@@ -60,6 +62,8 @@ It has no code by hand for one kind of processor.
 - **A software Vulkan driver, SwiftShader or lavapipe.** The same code as on a GPU, and a compiler
   of shaders in every app.
 - **`Canvas` of Android.** A call through JNI for each box, and only on Android.
+- **Letters blended eight pixels at a time**, channel by channel, for the compiler to make vectors
+  of. The rows of letters are too short: 16.0 to 20.6 instructions a pixel in place of 13.9.
 - **Drawing each kind of element by hand in the shell**, only for what a calm screen has. Quicker to
   write, and a third set of rules for what a box looks like.
 
@@ -91,6 +95,16 @@ the fast cores of an M4 and on its slow ones (`taskpolicy -b`), which are nearer
   | A little smaller | 7.6 | 2.0 |
   | The same, with round corners | 10.1 | 2.2 |
   | At half its size | 7.0 | 2.9 |
+- **Each pixel of the square around a corner** was computed before version 2.4, 14,400 of them for
+  an avatar of 120 pixels. In millions of instructions for a whole screen of 1170 by 2532:
+
+  | Screen of the examples | Each pixel | The edge |
+  | --- | ---: | ---: |
+  | `mail`, the inbox | 35.8 | 16.6 |
+  | `chat` | 33.8 | 16.1 |
+  | `cards` | 50.0 | 16.3 |
+  | `feed` | 32.7 | 21.0 |
+  | `shopping` | 9.8 | 9.2 |
 - **What a box can look like is written twice**, in WGSL and in Rust. A conformance case for each
   new look is what keeps them alike.
 - A cheap phone was not measured. A whole screen takes the slow cores up to a third of a frame at
