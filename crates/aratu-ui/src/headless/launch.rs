@@ -34,7 +34,7 @@ impl Headless {
     #[track_caller]
     pub fn relaunch(&mut self, run: impl FnOnce() -> Result<(), Error>) {
         self.hide();
-        self.close();
+        self.end_process();
         device::count_launch();
         self.open(run);
     }
@@ -45,7 +45,7 @@ impl Headless {
     pub fn restart(&mut self, run: impl FnOnce() -> Result<(), Error>) {
         self.hide();
         let kept = saved::save();
-        self.close();
+        self.end_process();
         device::count_launch();
         saved::restore(&kept);
         self.open(run);
@@ -209,6 +209,23 @@ mod tests {
         app.restart(run);
         app.restart(run);
         assert_eq!(app.read(), ["Left 2 times"]);
+    }
+
+    #[test]
+    fn nothing_is_called_as_the_process_of_an_app_ends() {
+        let cleaned = signal(0);
+        let run = move || {
+            run(Config::default(), move || {
+                crate::on_cleanup(move || cleaned.update(|times| *times += 1));
+                text("Tide")
+            })
+        };
+        let mut app = Headless::launch(run);
+        app.relaunch(run);
+        app.restart(run);
+        assert_eq!(cleaned.get(), 0, "a phone has no time for it");
+        drop(app);
+        assert_eq!(cleaned.get(), 1);
     }
 
     #[test]

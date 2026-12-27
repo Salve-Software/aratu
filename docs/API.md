@@ -373,7 +373,7 @@ is `persisted`, of `system`.
 - `unowned<R>(f: impl FnOnce() -> R) -> R`: Runs `f` outside the current scope; what it creates lives until it is disposed.
 - `provide<T>(value: T)`: Makes `value` available through `context` to this scope and the ones inside it.
 - `context<T>() -> Option<Rc<T>>`: Returns the value of this type provided by the nearest enclosing scope. A handler, as of a tap, has none around it: ask for the value before, as the element is described.
-- `on_cleanup(f: impl FnOnce())`: Runs `f` when the current effect or scope runs again or is disposed.
+- `on_cleanup(f: impl FnOnce())`: Runs `f` when the current effect or scope runs again or is disposed. A phone may end an app and call nothing, so save what has to stay when it changes.
 - `scope<R>(f: impl FnOnce() -> R) -> (Scope, R)`: Runs `f` in a scope of its own, inside the current one, and returns it with what `f` returned.
 - `struct Scope`: Owns everything created inside it; disposing it disposes signals, memos and effects.
 - `.run<R>(f: impl FnOnce() -> R) -> R`

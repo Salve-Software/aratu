@@ -390,6 +390,13 @@ pub(crate) fn dispose(id: NodeId) {
     releasing(|runtime| runtime.release(id));
 }
 
+pub(crate) fn abandon(id: NodeId) {
+    releasing(|runtime| runtime.stop(id));
+    let never_run = with(|runtime| runtime.take_cleanups(id));
+    drop(never_run);
+    releasing(|runtime| runtime.release(id));
+}
+
 fn dispose_owned(id: NodeId) {
     run_cleanups(id);
     releasing(|runtime| {

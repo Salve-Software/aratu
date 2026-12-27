@@ -126,10 +126,19 @@ impl Root {
 
     pub(crate) fn unmount(&self, scene: &mut Scene) {
         self.dispose();
-        access::stop_following_reads();
-        animation::reset();
-        mounting::clear(scene);
+        clear(scene);
     }
+
+    pub(crate) fn abandon(&self, scene: &mut Scene) {
+        self.0.abandon();
+        clear(scene);
+    }
+}
+
+fn clear(scene: &mut Scene) {
+    access::stop_following_reads();
+    animation::reset();
+    mounting::clear(scene);
 }
 
 fn panic_screen(message: String) -> Element {

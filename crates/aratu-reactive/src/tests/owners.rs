@@ -391,3 +391,27 @@ fn an_effect_provides_again_each_time_it_runs() {
     which.set(3);
     assert_eq!(found.get(), None, "nothing kept from the last run");
 }
+
+#[test]
+fn a_scope_that_is_abandoned_ends_with_no_cleanup() {
+    let (cleaned, runs) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
+    let count = signal(0);
+    let (one, inside) = scope(|| {
+        let (cleaned, runs) = (Rc::clone(&cleaned), Rc::clone(&runs));
+        on_cleanup(move || cleaned.set(cleaned.get() + 1));
+        effect(move || {
+            count.get();
+            runs.set(runs.get() + 1);
+        });
+        signal(7)
+    });
+    one.abandon();
+    count.set(1);
+    assert_eq!((cleaned.get(), runs.get()), (0, 1));
+    assert!(!inside.is_alive());
+    assert_eq!(
+        Rc::strong_count(&cleaned),
+        1,
+        "what was given to it is dropped"
+    );
+}

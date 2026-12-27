@@ -31,6 +31,12 @@ impl Scope {
         runtime::dispose(self.id);
     }
 
+    /// Disposes the scope without a call of `on_cleanup`, as nothing is called when a process ends.
+    #[doc(hidden)]
+    pub fn abandon(self) {
+        runtime::abandon(self.id);
+    }
+
     /// Stops the effects and memos of the scope, except `kept`, without disposing them.
     pub fn freeze(self, kept: &[Effect]) {
         let kept: Vec<NodeId> = kept.iter().map(|effect| effect.id).collect();
@@ -50,7 +56,8 @@ pub fn owner() -> Option<Scope> {
     runtime::owner().map(|id| Scope { id })
 }
 
-/// Runs `f` when the current effect or scope runs again or is disposed.
+/// Runs `f` when the current effect or scope runs again or is disposed. A phone may end an app and
+/// call nothing, so save what has to stay when it changes.
 pub fn on_cleanup(f: impl FnOnce() + 'static) {
     runtime::on_cleanup(f);
 }

@@ -94,10 +94,10 @@ impl Headless {
         self.flush();
     }
 
-    fn close(&mut self) {
+    fn end_process(&mut self) {
         let mounted = MOUNTED.take().filter(|(epoch, _)| *epoch == self.epoch);
         let (_, root) = mounted.expect("an app that another did not replace");
-        root.unmount(&mut self.scene);
+        root.abandon(&mut self.scene);
         forget_app();
     }
 
