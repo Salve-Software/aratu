@@ -90,16 +90,18 @@ abstract class AppTest extends Instrumentation {
     }
 
     protected void startApp() {
-        getContext().startActivity(new Intent()
-                .setClassName(app, activity)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        getContext().startActivity(fromTheLauncher().addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK));
     }
 
     protected void comeBackToApp() {
-        getContext().startActivity(new Intent(Intent.ACTION_MAIN)
+        getContext().startActivity(fromTheLauncher());
+    }
+
+    private Intent fromTheLauncher() {
+        return new Intent(Intent.ACTION_MAIN)
                 .addCategory(Intent.CATEGORY_LAUNCHER)
                 .setClassName(app, activity)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
     // `ui.getWindows()` tells then of the keyboard, and of what is over the app.
