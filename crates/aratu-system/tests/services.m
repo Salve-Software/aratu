@@ -1,5 +1,6 @@
 // Tests the `services` example from inside its process: what it shows of the system, its
-// notifications, and the values it keeps for the next launch.
+// notifications, what the phone does for it, and the values it keeps for the next launch.
+#import <ImageIO/ImageIO.h>
 #import <UserNotifications/UserNotifications.h>
 
 #import "../../aratu-metal/tests/app_test.h"
@@ -66,19 +67,44 @@ static void dismiss(NSString *class) {
     waitUntil(@"it is closed", ^BOOL { return presented(class) == nil; });
 }
 
-static PickedPhoto *photo(NSString *name, UIColor *color) {
+static UIImage *square(UIColor *color) {
     UIGraphicsImageRenderer *renderer =
         [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(8, 8)];
-    NSData *png = [renderer PNGDataWithActions:^(UIGraphicsImageRendererContext *context) {
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
         [color setFill];
         [context fillRect:CGRectMake(0, 0, 8, 8)];
     }];
+}
+
+static PickedPhoto *picked(NSString *name, NSData *file) {
     NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
-    [png writeToFile:path atomically:YES];
+    [file writeToFile:path atomically:YES];
     PickedPhoto *photo = [PickedPhoto new];
     photo.itemProvider =
         [[NSItemProvider alloc] initWithContentsOfURL:[NSURL fileURLWithPath:path]];
     return photo;
+}
+
+static PickedPhoto *photo(NSString *name, UIColor *color) {
+    return picked(name, UIImagePNGRepresentation(square(color)));
+}
+
+// White for half a second and then black for as long.
+static PickedPhoto *movingPicture(void) {
+    NSMutableData *file = [NSMutableData data];
+    CGImageDestinationRef gif = CGImageDestinationCreateWithData(
+        (__bridge CFMutableDataRef)file, CFSTR("com.compuserve.gif"), 2, NULL);
+    NSDictionary *forever = @{(id)kCGImagePropertyGIFLoopCount : @0};
+    NSDictionary *half = @{(id)kCGImagePropertyGIFDelayTime : @0.5};
+    NSString *own = (id)kCGImagePropertyGIFDictionary;
+    CGImageDestinationSetProperties(gif, (__bridge CFDictionaryRef)@{own : forever});
+    for (UIColor *color in @[ UIColor.whiteColor, UIColor.blackColor ]) {
+        CGImageDestinationAddImage(gif, square(color).CGImage,
+                                   (__bridge CFDictionaryRef)@{own : half});
+    }
+    CGImageDestinationFinalize(gif);
+    CFRelease(gif);
+    return picked(@"moving.gif", file);
 }
 
 static void choose(NSArray *photos) {
@@ -91,6 +117,53 @@ static void choose(NSArray *photos) {
         [delegate picker:shown didFinishPicking:photos];
     });
     waitUntil(@"the photo picker closes", ^BOOL { return presented(picker) == nil; });
+}
+
+static void testMovingPicture(void) {
+    choose(@[ movingPicture() ]);
+    waitUntil(@"the picture that moves is there", ^BOOL {
+        return elementLabeled(@"1 chosen") != nil;
+    });
+    __block CGPoint middle = CGPointZero;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        CGRect count = [elementLabeled(@"1 chosen") accessibilityFrame];
+        middle = CGPointMake(CGRectGetMinX(count) + 48, CGRectGetMaxY(count) + 12 + 48);
+    });
+    for (int turn = 0; turn < 2; turn++) {
+        waitUntil(@"it is white", ^BOOL { return brightnessAt(middle) > 230; });
+        waitUntil(@"and then black", ^BOOL { return brightnessAt(middle) < 25; });
+    }
+}
+
+static BOOL isStatusBarHidden(void) {
+    return aratuView().window.windowScene.statusBarManager.isStatusBarHidden;
+}
+
+static NSArray<NSString *> *places(void) {
+    NSMutableArray *places = [NSMutableArray array];
+    for (id element in elementsIn(aratuView())) {
+        NSString *frame = NSStringFromCGRect([element accessibilityFrame]);
+        [places addObject:[NSString stringWithFormat:@"%@ %@", [element accessibilityLabel], frame]];
+    }
+    return places;
+}
+
+static void testPhone(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    tap(@"Keep the screen on");
+    waitUntil(@"the screen stays on", ^BOOL { return app.isIdleTimerDisabled; });
+    tap(@"Keep the screen on");
+    waitUntil(@"it may go off again", ^BOOL { return !app.isIdleTimerDisabled; });
+
+    reveal(@"Hide the bars");
+    __block NSArray *before = nil;
+    dispatch_sync(dispatch_get_main_queue(), ^{ before = places(); });
+    tap(@"Hide the bars");
+    waitUntil(@"the status bar is hidden", ^BOOL { return isStatusBarHidden(); });
+    check(@"nothing moves without it", ^BOOL { return [places() isEqual:before]; });
+    tap(@"Hide the bars");
+    waitUntil(@"the status bar is back", ^BOOL { return !isStatusBarHidden(); });
+    check(@"nothing moves with it", ^BOOL { return [places() isEqual:before]; });
 }
 
 static UNUserNotificationCenter *center(void) {
@@ -182,6 +255,7 @@ static void testFirstLaunch(void) {
     waitUntil(@"both photos are there", ^BOOL { return elementLabeled(@"2 chosen") != nil; });
     choose(@[]);
     check(@"cancelling keeps them", ^BOOL { return elementLabeled(@"2 chosen") != nil; });
+    testMovingPicture();
 }
 
 static void testNextLaunch(void) {
@@ -194,6 +268,7 @@ static void runTests(void) {
     if (getenv("NEXT_LAUNCH") == NULL) {
         testFirstLaunch();
         testNotifications();
+        testPhone();
     } else {
         testNextLaunch();
     }

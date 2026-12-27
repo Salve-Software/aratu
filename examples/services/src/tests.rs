@@ -7,8 +7,8 @@ use aratu::camera::take_photos_with;
 use aratu::images::{Format, blank, encode};
 use aratu::notifications::notified;
 use aratu::system::{
-    Permission, Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with,
-    shared,
+    Permission, Shared, answer_requests_with, copied, is_kept_awake, open_urls_with, opened,
+    pick_photos_with, reviews_requested, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rgba, Time};
 use support::Arguments;
@@ -21,7 +21,7 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 1600.0);
+    app.set_size(390.0, 2600.0);
     app
 }
 
@@ -244,4 +244,33 @@ fn the_user_of_the_link_is_signed_in_until_they_sign_out() {
     app.tap("Sign out, Ana");
     app.settle();
     assert!(app.find("Sign out").is_none());
+}
+
+#[test]
+fn the_screen_stays_on_and_loses_its_bars_as_the_switches_say() {
+    let mut app = open();
+    assert!(!is_kept_awake() && !app.are_system_bars_hidden());
+    app.tap("Keep the screen on");
+    app.tap("Hide the bars");
+    assert!(is_kept_awake() && app.are_system_bars_hidden());
+    let room = app.find("Clear of the bars: 59 above, 34 below");
+    assert!(room.is_some(), "as much as with the bars");
+    app.tap("Keep the screen on");
+    app.tap("Hide the bars");
+    assert!(!is_kept_awake() && !app.are_system_bars_hidden());
+}
+
+#[test]
+fn a_line_says_whether_there_is_a_network() {
+    let mut app = open();
+    assert!(app.find("There is a network").is_some());
+    app.set_online(false);
+    assert!(app.find("There is no network").is_some());
+}
+
+#[test]
+fn a_rating_is_asked_for_once() {
+    let mut app = open();
+    app.tap("Ask for a rating");
+    assert_eq!(reviews_requested(), 1);
 }

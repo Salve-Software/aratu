@@ -1,0 +1,45 @@
+package dev.aratu.tests;
+
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+/** A test that taps rows of the `services` example, wherever they are on its long page. */
+abstract class ServicesTest extends AppTest {
+    private static final long SCROLL_MILLIS = 700;
+
+    protected ServicesTest() {
+        super("dev.aratu.services");
+    }
+
+    protected boolean isInFront() {
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        return root == null || app.contentEquals(root.getPackageName());
+    }
+
+    protected AccessibilityNodeInfo reveal(String title) {
+        return waitFor("the row: " + title, () -> {
+            AccessibilityNodeInfo found = rowOf(title);
+            if (found == null) {
+                scrollOn();
+            }
+            return found;
+        });
+    }
+
+    protected void open(String title) {
+        AccessibilityNodeInfo row = reveal(title);
+        check("a tap: " + title, row.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    }
+
+    private AccessibilityNodeInfo rowOf(String title) {
+        return findFirst(node -> node.isClickable() && textOf(node).startsWith(title));
+    }
+
+    private void scrollOn() {
+        AccessibilityNodeInfo screen = findFirst(AccessibilityNodeInfo::isScrollable);
+        if (screen != null) {
+            screen.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
+            SystemClock.sleep(SCROLL_MILLIS);
+        }
+    }
+}

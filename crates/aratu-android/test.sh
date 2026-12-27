@@ -58,7 +58,7 @@ drive notes ActionsTest
 drive browser PageTest
 drive components AppearanceTest
 drive chat KeyboardTest
-drive services LinksTest
+drive services LinksTest DeviceTest
 drive form TextMenuTest KeysTest LifeTest
 drive views TouchTest MenuTest
 

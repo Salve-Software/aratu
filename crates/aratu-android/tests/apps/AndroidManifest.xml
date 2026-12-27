@@ -55,4 +55,7 @@
     <instrumentation
         android:name=".LinksTest"
         android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".DeviceTest"
+        android:targetPackage="dev.aratu.tests" />
 </manifest>

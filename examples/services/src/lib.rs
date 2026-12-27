@@ -3,6 +3,7 @@
 
 mod account;
 mod camera;
+mod device;
 mod notifications;
 mod permission;
 mod system;
@@ -50,6 +51,7 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
         .child(camera::section_with(message, screens))
         .child(account::section_with(message))
         .children(system::sections(message))
+        .child(device::device())
         .into()
 }
 
