@@ -216,6 +216,10 @@ pub(crate) fn forget_unanswered() {
 }
 
 pub(crate) fn answer_due() {
+    let has_none = |server: &TestServer| server.sent.is_empty() && server.answers.is_empty();
+    if SERVER.with_borrow(has_none) {
+        return;
+    }
     let (sent, mut answers) = take_unanswered();
     let sent = sent.into_iter().filter(|sent| sent.asker.is_waiting());
     answers.extend(sent.map(Sent::arrive));
