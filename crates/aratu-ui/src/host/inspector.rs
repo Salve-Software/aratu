@@ -281,7 +281,7 @@ impl Host {
         scrolls.then(|| InspectedScroll {
             ways: pane
                 .ways()
-                .filter_map(|way| scroll_state(pane, way))
+                .filter_map(|way| scroll_state(pane, way, self.is_mirrored(node)))
                 .collect(),
             is_locked: pane.is_locked,
         })

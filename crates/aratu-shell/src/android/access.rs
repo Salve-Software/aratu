@@ -54,6 +54,10 @@ fn flags_of(access: &Access) -> i32 {
             scroll.is_some_and(|scroll| scroll.horizontal),
         ),
         (
+            AccessItem::MIRRORED,
+            scroll.is_some_and(|scroll| scroll.is_mirrored),
+        ),
+        (
             AccessItem::FOCUSED,
             field.is_some_and(|field| field.selection.is_some()),
         ),

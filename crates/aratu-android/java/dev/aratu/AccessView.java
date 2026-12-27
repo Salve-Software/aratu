@@ -265,16 +265,14 @@ final class AccessView extends View {
                 return true;
             case AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD:
             case android.R.id.accessibilityActionScrollUp:
+                return scroll(item, false);
             case android.R.id.accessibilityActionScrollLeft:
-                app.accessibilityAction(
-                        item.id, item.isAdjustable() ? DECREMENT : SCROLL_BACKWARD, "");
-                return true;
+                return scroll(item, item.isMirrored());
             case AccessibilityNodeInfo.ACTION_SCROLL_FORWARD:
             case android.R.id.accessibilityActionScrollDown:
+                return scroll(item, true);
             case android.R.id.accessibilityActionScrollRight:
-                app.accessibilityAction(
-                        item.id, item.isAdjustable() ? INCREMENT : SCROLL_FORWARD, "");
-                return true;
+                return scroll(item, !item.isMirrored());
             case android.R.id.accessibilityActionShowOnScreen:
                 app.accessibilityAction(item.id, REVEAL, "");
                 return true;
@@ -286,6 +284,14 @@ final class AccessView extends View {
                 return performNamed(item, action - FIRST_NAMED_ACTION)
                         || item.role == AccessItem.TEXT_FIELD && edit(item, action, arguments);
         }
+    }
+
+    private boolean scroll(AccessItem item, boolean isForward) {
+        int step = item.isAdjustable()
+                ? (isForward ? INCREMENT : DECREMENT)
+                : (isForward ? SCROLL_FORWARD : SCROLL_BACKWARD);
+        app.accessibilityAction(item.id, step, "");
+        return true;
     }
 
     private boolean performNamed(AccessItem item, int index) {

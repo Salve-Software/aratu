@@ -303,6 +303,7 @@ fn to_role(access: &Access) -> AccessRole {
     if let Some(scroll) = access.scroll {
         return AccessRole::Scroll(ScrollRange {
             horizontal: scroll.horizontal,
+            is_mirrored: scroll.is_mirrored,
             scrolled: scroll.scrolled,
             extent: scroll.extent,
             is_list: scroll.rows.is_some(),
@@ -543,12 +544,12 @@ impl<A: App> Host for State<A> {
         let (across, on) = scroll_direction(direction);
         let read = self.session.access();
         let scroll = scroller_around(&read, at, across, on);
-        let Some(id) = scroll.map(|scroll| scroll.id) else {
+        let Some((id, scroll)) = scroll.and_then(|found| Some((found.id, found.scroll?))) else {
             return false;
         };
         self.perform_access_action(
             id,
-            if on {
+            if scroll.goes_forward(across, on) {
                 AccessAction::ScrollForward
             } else {
                 AccessAction::ScrollBackward

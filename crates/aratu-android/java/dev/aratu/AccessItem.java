@@ -23,6 +23,7 @@ final class AccessItem {
     private static final int DISABLED = 1 << 6;
     private static final int SELECTED = 1 << 7;
     private static final int ADJUSTABLE = 1 << 8;
+    private static final int MIRRORED = 1 << 9;
 
     // The limit of the system's own views, below what one binder transaction can carry.
     private static final int MAX_TEXT_LENGTH = 100_000;
@@ -75,6 +76,10 @@ final class AccessItem {
 
     boolean isHorizontal() {
         return has(HORIZONTAL);
+    }
+
+    boolean isMirrored() {
+        return has(MIRRORED);
     }
 
     boolean isFocused() {

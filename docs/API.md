@@ -843,7 +843,8 @@ pass.
 - `struct FrameWork { elements: u32, texts: u32, closures: u32 }`: What a frame had to make for the screen: the same in each run and on each computer, which its time is not.
 - `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
-- `struct AccessScroll { horizontal: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points.
+- `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right.
+- `.goes_forward(across: Option<bool>, on: bool) -> bool`: Returns whether a step goes forward, which is to the left across one that is mirrored.
 - `.can_scroll(on: bool) -> bool`: Returns whether it can scroll forward, or backward. Going back at the start is a pull.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
 - `struct Modifiers { shift: bool, alt: bool, command: bool }`: The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.

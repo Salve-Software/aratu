@@ -348,10 +348,12 @@ pub struct AccessField {
     pub multiline: bool,
 }
 
-/// The scroll position and range of an accessibility element, in points.
+/// The scroll position and range of an accessibility element, in points. One that is mirrored begins at
+/// the right.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AccessScroll {
     pub horizontal: bool,
+    pub is_mirrored: bool,
     pub scrolled: f64,
     pub extent: f64,
     pub can_be_pulled: bool,
@@ -359,6 +361,11 @@ pub struct AccessScroll {
 }
 
 impl AccessScroll {
+    /// Returns whether a step goes forward, which is to the left across one that is mirrored.
+    pub fn goes_forward(&self, across: Option<bool>, on: bool) -> bool {
+        on != (self.is_mirrored && across == Some(true))
+    }
+
     /// Returns whether it can scroll forward, or backward. Going back at the start is a pull.
     pub fn can_scroll(&self, on: bool) -> bool {
         if on {
@@ -379,7 +386,8 @@ pub fn scroller_around(
     let outward = |around: &&Access| around.scroller.map(|at| &read[at]);
     std::iter::successors(read.get(at), outward).find(|around| {
         let goes = |scroll: AccessScroll| {
-            across.is_none_or(|across| across == scroll.horizontal) && scroll.can_scroll(on)
+            across.is_none_or(|across| across == scroll.horizontal)
+                && scroll.can_scroll(scroll.goes_forward(across, on))
         };
         around.scroll.is_some_and(goes)
     })

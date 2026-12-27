@@ -22,6 +22,7 @@ pub(super) struct ScrollerState {
     id: Cell<u64>,
     index: Cell<usize>,
     is_horizontal: Cell<bool>,
+    end_at_left: Cell<Option<f64>>,
     is_set_up: Cell<bool>,
     elements: RefCell<Retained<NSArray<AnyObject>>>,
 }
@@ -54,6 +55,7 @@ define_class!(
             let state = self.ivars();
             if state.is_set_up.get() {
                 let place = if state.is_horizontal.get() { to.x } else { to.y };
+                let place = state.end_at_left.get().map_or(place, |end| end - place);
                 with_host(|host| host.access_scrolled_to(state.id.get(), place));
             }
         }
@@ -101,6 +103,9 @@ impl Scroller {
         state.id.set(id);
         state.index.set(index);
         state.is_horizontal.set(range.horizontal);
+        let end_at_left = Some(range.extent).filter(|_| range.horizontal && range.is_mirrored);
+        state.end_at_left.set(end_at_left);
+        let scrolled = end_at_left.map_or(range.scrolled, |end| end - range.scrolled);
         state.is_set_up.set(false);
         let [x, y, width, height] = frame.map(CGFloat::from);
         let on = |axis: bool, value: f64| if range.horizontal == axis { value } else { 0.0 };
@@ -109,8 +114,8 @@ impl Scroller {
             height: height + on(false, range.extent),
         };
         let offset = CGPoint {
-            x: on(true, range.scrolled),
-            y: on(false, range.scrolled),
+            x: on(true, scrolled),
+            y: on(false, scrolled),
         };
         let frame = CGRect {
             origin: CGPoint { x, y },

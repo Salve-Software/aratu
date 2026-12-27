@@ -96,6 +96,7 @@ pub struct FieldAccess {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollRange {
     pub horizontal: bool,
+    pub is_mirrored: bool,
     pub scrolled: f64,
     pub extent: f64,
     pub is_list: bool,

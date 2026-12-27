@@ -219,7 +219,8 @@ impl Screen {
         let ways = scrolls.flat_map(|scroll| &scroll.ways);
         let along = ways.filter(|way| way.horizontal == is_across);
         let left = along.map(|way| {
-            if side < RIGHT {
+            let is_behind = (side < RIGHT) != (is_across && way.is_mirrored);
+            if is_behind {
                 way.scrolled
             } else {
                 way.extent - way.scrolled

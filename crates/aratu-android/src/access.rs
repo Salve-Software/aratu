@@ -43,6 +43,7 @@ impl AccessItem {
     pub const DISABLED: i32 = 1 << 6;
     pub const SELECTED: i32 = 1 << 7;
     pub const ADJUSTABLE: i32 = 1 << 8;
+    pub const MIRRORED: i32 = 1 << 9;
 
     pub(crate) const TEXTS: usize = 3;
 

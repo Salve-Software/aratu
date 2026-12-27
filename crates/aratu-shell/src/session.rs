@@ -485,6 +485,7 @@ mod tests {
     fn scroll(horizontal: bool, scrolled: f64) -> AccessScroll {
         AccessScroll {
             horizontal,
+            is_mirrored: false,
             scrolled,
             extent: 100.0,
             can_be_pulled: false,
@@ -656,6 +657,19 @@ mod tests {
         assert_eq!(turned(1, None, true), Some(2), "the shelf itself");
         assert_eq!(turned(3, None, true), None);
         assert_eq!(turned(9, None, true), None);
+    }
+
+    #[test]
+    fn a_shelf_that_is_mirrored_goes_on_to_the_left() {
+        let shelf = AccessScroll {
+            is_mirrored: true,
+            ..scroll(true, 0.0)
+        };
+        let read = [access(1, None, Some(shelf))];
+        let goes = |across, on| scroller_around(&read, 0, across, on).is_some();
+        assert!(goes(Some(true), false) && !goes(Some(true), true));
+        assert!(goes(None, true) && !goes(None, false), "the next page");
+        assert!(shelf.goes_forward(Some(true), false));
     }
 
     #[test]

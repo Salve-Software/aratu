@@ -99,12 +99,13 @@ fn with_a_page_around(view: Rect, pane: &Pane) -> Rect {
     Rect::new(view.x - across, view.y - down, width, height)
 }
 
-pub(super) fn scroll_state(pane: &Pane, way: &Way) -> Option<AccessScroll> {
+pub(super) fn scroll_state(pane: &Pane, way: &Way, is_mirrored: bool) -> Option<AccessScroll> {
     let is_first = way.axis == pane.way.axis;
     let can_be_pulled = is_first && pane.pull.is_some();
     let rows = pane.rows.as_ref().filter(|_| is_first);
     (way.travel.is_any() || can_be_pulled).then(|| AccessScroll {
         horizontal: way.axis == Axis::Horizontal,
+        is_mirrored,
         scrolled: way.travel.clamp(way.scrolled) - way.travel.least,
         extent: way.travel.length(),
         can_be_pulled,
@@ -225,7 +226,7 @@ impl Host {
         elements: &mut Vec<Access>,
     ) -> Option<usize> {
         for way in pane.ways() {
-            let Some(scroll) = scroll_state(pane, way) else {
+            let Some(scroll) = scroll_state(pane, way, self.is_mirrored(node)) else {
                 continue;
             };
             let mut element = self.element(node, Role::Scroll, visible, context);

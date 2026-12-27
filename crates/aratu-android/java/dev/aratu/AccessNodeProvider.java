@@ -105,16 +105,22 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
         if (item.scrollOffset > 0) {
             node.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD);
             node.addAction(item.isHorizontal()
-                    ? AccessibilityAction.ACTION_SCROLL_LEFT
+                    ? across(item.isMirrored())
                     : AccessibilityAction.ACTION_SCROLL_UP);
         }
         if (item.scrollOffset < item.maxScrollOffset) {
             node.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD);
             node.addAction(item.isHorizontal()
-                    ? AccessibilityAction.ACTION_SCROLL_RIGHT
+                    ? across(!item.isMirrored())
                     : AccessibilityAction.ACTION_SCROLL_DOWN);
         }
         addChildren(node, view.indexOf(item));
+    }
+
+    private static AccessibilityAction across(boolean toTheRight) {
+        return toTheRight
+                ? AccessibilityAction.ACTION_SCROLL_RIGHT
+                : AccessibilityAction.ACTION_SCROLL_LEFT;
     }
 
     private void describeElement(AccessibilityNodeInfo node, AccessItem item) {
