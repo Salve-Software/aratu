@@ -2,6 +2,7 @@
 
 mod android;
 mod apple;
+mod background_audio;
 mod build;
 mod built;
 mod cache;

@@ -12,9 +12,9 @@ use cargo_metadata::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use crate::Platform;
 use crate::command::run;
 use crate::languages::{Languages, Said};
+use crate::{Platform, background_audio};
 
 const FRAMEWORK: &str = "aratu";
 pub(crate) const NAME: &str = "name";
@@ -29,6 +29,7 @@ struct Settings {
     orientation: Orientation,
     links: BTreeSet<String>,
     opens: BTreeSet<String>,
+    background_audio: bool,
     android: AndroidSettings,
     ios: IosSettings,
 }
@@ -148,6 +149,9 @@ impl Project {
             if used.contains(&(package.name.to_string(), format!("v{}", package.version))) {
                 project.add(package)?;
             }
+        }
+        if settings.background_audio {
+            background_audio::allow(&mut project)?;
         }
         project.languages.add_all(&mut project.ios_info)?;
         Ok(project)
