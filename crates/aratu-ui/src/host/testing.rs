@@ -303,9 +303,17 @@ pub(crate) fn rests() -> bool {
 }
 
 pub(crate) fn expect_a_skipped_flush_to_change_nothing(scene: &mut Scene) {
-    if !rests() {
-        return;
+    let is_time_held = clock::is_overridden();
+    clock::set_override(Some(clock::now()));
+    if rests() {
+        flush_what_rests(scene);
     }
+    if !is_time_held {
+        clock::set_override(None);
+    }
+}
+
+fn flush_what_rests(scene: &mut Scene) {
     let (width, height, scale) = view();
     let mark_clean = |scene: &mut Scene| {
         let viewport = Viewport {
