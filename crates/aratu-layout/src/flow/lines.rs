@@ -99,7 +99,7 @@ impl Flow<'_> {
         inside: [f32; 2],
         definite: bool,
     ) -> Inside {
-        let (style, from) = (self.style(node), self.items.len());
+        let style = self.style(node);
         let whole = [inside[0], if definite { inside[1] } else { f32::NAN }];
         let mut found = Inside::default();
         let mut next = self.nodes[node].first;
@@ -108,9 +108,10 @@ impl Flow<'_> {
             next = self.nodes[child].next;
             let asks = self.style(child);
             if asks.in_flow() {
-                let item = match style.direction {
-                    Axis::Horizontal => self.row_item(child, style, inside, whole, from),
-                    Axis::Vertical => self.column_item(child, style, inside, whole, from),
+                let item = if asks.margins.are_given() {
+                    self.item_with_margins(child, style, inside, whole)
+                } else {
+                    self.item::<false>(child, style, inside, whole)
                 };
                 #[cfg(test)]
                 ITEMS.set(ITEMS.get() + 1);
@@ -140,19 +141,43 @@ impl Flow<'_> {
             && (self.is_any_wide_by_height(first_item) || self.styles.has_gap_fractions(node))
     }
 
-    fn row_item(
+    #[inline(never)]
+    fn item_with_margins(
         &mut self,
         child: usize,
         style: PixelStyle<'_>,
         inside: [f32; 2],
         whole: [f32; 2],
-        first_item: usize,
     ) -> Item {
-        let asks = self.style(child);
-        let (pads, mut margins) = (asks.padding_size(), [0.0; 2]);
-        if asks.margins.are_given() {
-            margins = self.margin_size_of_item(child, style, inside[0], first_item);
+        self.item::<true>(child, style, inside, whole)
+    }
+
+    fn item<const HAS_MARGINS: bool>(
+        &mut self,
+        child: usize,
+        style: PixelStyle<'_>,
+        inside: [f32; 2],
+        whole: [f32; 2],
+    ) -> Item {
+        match style.direction {
+            Axis::Horizontal => self.row_item::<HAS_MARGINS>(child, style, inside, whole),
+            Axis::Vertical => self.column_item::<HAS_MARGINS>(child, style, inside, whole),
         }
+    }
+
+    fn row_item<const HAS_MARGINS: bool>(
+        &mut self,
+        child: usize,
+        style: PixelStyle<'_>,
+        inside: [f32; 2],
+        whole: [f32; 2],
+    ) -> Item {
+        let mut margins = [0.0; 2];
+        if HAS_MARGINS {
+            margins = self.margin_size_of_item(child, style, inside[0]);
+        }
+        let asks = self.style(child);
+        let pads = asks.padding_size();
         let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
@@ -216,19 +241,19 @@ impl Flow<'_> {
         least.min(across).min(most)
     }
 
-    fn column_item(
+    fn column_item<const HAS_MARGINS: bool>(
         &mut self,
         child: usize,
         style: PixelStyle<'_>,
         inside: [f32; 2],
         whole: [f32; 2],
-        first_item: usize,
     ) -> Item {
-        let asks = self.style(child);
-        let (pads, mut margins) = (asks.padding_size(), [0.0; 2]);
-        if asks.margins.are_given() {
-            margins = self.margin_size_of_item(child, style, inside[0], first_item);
+        let mut margins = [0.0; 2];
+        if HAS_MARGINS {
+            margins = self.margin_size_of_item(child, style, inside[0]);
         }
+        let asks = self.style(child);
+        let pads = asks.padding_size();
         let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
@@ -288,15 +313,16 @@ impl Flow<'_> {
         }
     }
 
-    #[inline(never)]
     fn margin_size_of_item(
         &mut self,
         child: usize,
         around: PixelStyle<'_>,
         width: f32,
-        first_item: usize,
     ) -> [f32; 2] {
-        let before = self.items[first_item..].last().map(|item| item.margins);
+        let before = |at: &usize| slot(self.nodes[*at].previous);
+        let mut earlier = std::iter::successors(before(&child), before);
+        let before = earlier.find(|node| self.style(*node).in_flow());
+        let before = before.map(|node| self.style(node).margins);
         if self.style(child).margins.joins() != Joins::Nothing {
             self.note_row_above(child, around, before);
         }
