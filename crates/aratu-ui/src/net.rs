@@ -5,13 +5,16 @@ mod stream;
 mod websocket;
 
 use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::future::Future;
+use std::mem;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
+use std::time::{Duration, Instant};
 
 pub use aratu_net::websocket::Message;
 use aratu_net::{Callback, Receive, RequestHandle, collect, save};
@@ -22,23 +25,61 @@ pub use websocket::{WebSocket, accept_sockets_with};
 use crate::{WorkGuard, clock, reply, work_guard};
 
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
+type OnceResponder = Box<dyn FnOnce(&Request) -> Result<Response>>;
 
-struct Unanswered {
-    request: Request,
+struct Asker {
     receiver: Box<dyn Receive>,
-    is_cancelled: Arc<AtomicBool>,
+    due: Instant,
+    has_given_up: Arc<AtomicBool>,
+}
+
+struct Sent {
+    asker: Asker,
+    request: Request,
+    once: Option<OnceResponder>,
+    is_answered_late: bool,
+}
+
+struct Answer {
+    asker: Asker,
+    result: Result<Response>,
+}
+
+struct TestServer {
+    responder: Option<Responder>,
+    delay: Duration,
+    next: VecDeque<OnceResponder>,
+    sent: Vec<Sent>,
+    answers: Vec<Answer>,
 }
 
 thread_local! {
-    static UNANSWERED: RefCell<Vec<Unanswered>> = const { RefCell::new(Vec::new()) };
-    static RESPONDER: RefCell<Option<Responder>> = const { RefCell::new(None) };
+    static HAS_RESPONDER: Cell<bool> = const { Cell::new(false) };
+    static SERVER: RefCell<TestServer> = const { RefCell::new(TestServer::UNREACHABLE) };
     static REACHES_SERVERS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or
 /// `settle` bring the answer. Without it, every server is unreachable for a headless app.
 pub fn respond_with(responder: impl Fn(&Request) -> Result<Response> + 'static) {
-    RESPONDER.set(Some(Rc::new(responder)));
+    respond_after(Duration::ZERO, responder);
+}
+
+/// Answers each request as `respond_with` does, but `delay` after it was sent, for tests of what an app
+/// shows while it waits. One whose `timeout` is over by then fails with `Error::TimedOut`.
+pub fn respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Response> + 'static) {
+    HAS_RESPONDER.set(true);
+    SERVER.with_borrow_mut(|server| {
+        server.responder = Some(Rc::new(responder));
+        server.delay = delay;
+    });
+}
+
+/// Answers only the next request with `responder`, for tests, such as one that fails before the others
+/// work. Each call adds one more, and after them `respond_with` or `respond_after` answers again.
+pub fn respond_once(responder: impl FnOnce(&Request) -> Result<Response> + 'static) {
+    HAS_RESPONDER.set(true);
+    SERVER.with_borrow_mut(|server| server.next.push_back(Box::new(responder)));
 }
 
 /// Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for
@@ -49,6 +90,70 @@ pub fn reach_servers() {
 
 fn is_offline() -> bool {
     clock::is_overridden() && !REACHES_SERVERS.get()
+}
+
+impl Asker {
+    fn is_waiting(&self) -> bool {
+        !self.has_given_up.load(Ordering::Relaxed)
+    }
+}
+
+impl Sent {
+    // The server knows of a request long before a slow answer, also if nobody waits for that.
+    fn arrive(self) -> Answer {
+        let (asker, request) = (self.asker, self.request);
+        let responder = SERVER.with_borrow(|server| server.responder.clone());
+        let mut result = match (self.once, responder) {
+            (Some(once), _) => once(&request),
+            (None, Some(responder)) => responder(&request),
+            (None, None) => Err(Error::Unreachable),
+        };
+        if self.is_answered_late {
+            result = Err(Error::TimedOut);
+        }
+        if let Ok(response) = &mut result
+            && response.url.is_empty()
+        {
+            response.url = request.url;
+        }
+        Answer { asker, result }
+    }
+}
+
+impl Answer {
+    fn deliver(self) {
+        let mut receiver = self.asker.receiver;
+        let end = self.result.map(|mut response| {
+            let body = mem::take(&mut response.body);
+            receiver.head(response);
+            receiver.data(&body);
+        });
+        receiver.end(end);
+    }
+}
+
+impl TestServer {
+    const UNREACHABLE: Self = Self {
+        responder: None,
+        delay: Duration::ZERO,
+        next: VecDeque::new(),
+        sent: Vec::new(),
+        answers: Vec::new(),
+    };
+
+    fn take(&mut self, request: Request, receiver: Box<dyn Receive>) -> Sent {
+        let asker = Asker {
+            receiver,
+            due: clock::now() + self.delay.min(request.timeout),
+            has_given_up: Arc::default(),
+        };
+        Sent {
+            asker,
+            once: self.next.pop_front(),
+            is_answered_late: self.delay >= request.timeout,
+            request,
+        }
+    }
 }
 
 struct Awaited {
@@ -76,60 +181,52 @@ impl Receive for Awaited {
     }
 }
 
+// Only tests write what this asks first, so the linker leaves their server out of an app.
 pub(crate) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
-    let has_responder = RESPONDER.with_borrow(Option::is_some);
-    if !has_responder && !is_offline() {
+    if !HAS_RESPONDER.get() && !is_offline() {
         let guard = work_guard();
         return aratu_shell::http()(request, Box::new(Awaited { receiver, guard }));
     }
+    let sent = SERVER.with_borrow_mut(|server| server.take(request, receiver));
     if !clock::is_overridden() {
-        answer(request, receiver);
+        sent.arrive().deliver();
         return RequestHandle::done();
     }
-    let is_cancelled = Arc::new(AtomicBool::new(false));
-    let cancelled = Arc::clone(&is_cancelled);
-    UNANSWERED.with_borrow_mut(|unanswered| {
-        unanswered.push(Unanswered {
-            request,
-            receiver,
-            is_cancelled,
-        });
-    });
-    RequestHandle::new(|| {}, move || cancelled.store(true, Ordering::Relaxed))
+    let has_given_up = Arc::clone(&sent.asker.has_given_up);
+    SERVER.with_borrow_mut(|server| server.sent.push(sent));
+    RequestHandle::new(|| {}, move || has_given_up.store(true, Ordering::Relaxed))
 }
 
 pub(crate) fn has_unanswered() -> bool {
-    UNANSWERED.with_borrow(|unanswered| !unanswered.is_empty())
+    SERVER.with_borrow(|server| {
+        let sent = server.sent.iter().map(|sent| &sent.asker);
+        let mut askers = sent.chain(server.answers.iter().map(|answer| &answer.asker));
+        askers.any(Asker::is_waiting)
+    })
+}
+
+fn take_unanswered() -> (Vec<Sent>, Vec<Answer>) {
+    let take =
+        |server: &mut TestServer| (mem::take(&mut server.sent), mem::take(&mut server.answers));
+    SERVER.with_borrow_mut(take)
 }
 
 pub(crate) fn forget_unanswered() {
-    UNANSWERED.take();
+    drop(take_unanswered());
 }
 
-pub(crate) fn answer_all() {
-    if !has_unanswered() {
-        return;
-    }
-    let sent = UNANSWERED.take().into_iter();
-    for sent in sent.filter(|sent| !sent.is_cancelled.load(Ordering::Relaxed)) {
-        answer(sent.request, sent.receiver);
-    }
-}
-
-fn answer(request: Request, mut receiver: Box<dyn Receive>) {
-    let result = match RESPONDER.with_borrow(Clone::clone) {
-        Some(responder) => responder(&request),
-        None => Err(Error::Unreachable),
-    };
-    let end = result.map(|mut response| {
-        let body = std::mem::take(&mut response.body);
-        if response.url.is_empty() {
-            response.url = request.url;
-        }
-        receiver.head(response);
-        receiver.data(&body);
-    });
-    receiver.end(end);
+pub(crate) fn answer_due() {
+    let (sent, mut answers) = take_unanswered();
+    let sent = sent.into_iter().filter(|sent| sent.asker.is_waiting());
+    answers.extend(sent.map(Sent::arrive));
+    answers.retain(|answer| answer.asker.is_waiting());
+    let now = clock::now();
+    let is_due = |answer: &mut Answer| answer.asker.due <= now;
+    let mut due: Vec<Answer> = answers.extract_if(.., is_due).collect();
+    SERVER.with_borrow_mut(|server| server.answers.append(&mut answers));
+    due.sort_by_key(|answer| answer.asker.due);
+    let awaited = due.into_iter().filter(|answer| answer.asker.is_waiting());
+    awaited.for_each(Answer::deliver);
 }
 
 async fn whole(

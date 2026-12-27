@@ -166,15 +166,21 @@ impl Headless {
         }
     }
 
-    /// Advances the clock until only repeated animations move and no work is pending on other threads.
-    /// Timers do not run.
+    /// Advances the clock until only repeated animations move, servers have answered and no work is
+    /// pending on other threads. It does not wait for timers.
+    #[track_caller]
     pub fn settle(&mut self) {
         let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
         loop {
             while self.step(FRAME_SECONDS) || task::is_any_ready() || net::has_unanswered() {
+                let what = if net::has_unanswered() {
+                    "waiting for a server, whose answer `advance` goes on to,"
+                } else {
+                    "moving"
+                };
                 assert!(
                     self.clock < end,
-                    "still moving after {MAX_SETTLE_SECONDS} seconds"
+                    "still {what} after {MAX_SETTLE_SECONDS} seconds"
                 );
             }
             let is_waiting = background::is_any_pending() || is_any_decoding();
@@ -196,7 +202,7 @@ impl Headless {
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
-        net::answer_all();
+        net::answer_due();
         gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
         let coasting = scrolling::advance_inertia(dt as f32, None);

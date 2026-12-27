@@ -516,6 +516,8 @@ that failed and if there is nothing. Android needs
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.
+- `respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Response>)`: Answers each request as `respond_with` does, but `delay` after it was sent, for tests of what an app shows while it waits. One whose `timeout` is over by then fails with `Error::TimedOut`.
+- `respond_once(responder: impl FnOnce(&Request) -> Result<Response>)`: Answers only the next request with `responder`, for tests, such as one that fails before the others work. Each call adds one more, and after them `respond_with` or `respond_after` answers again.
 - `reach_servers()`: Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for what they answer.
 - `struct Fetch`: The future of a `fetch` call.
 - `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.
@@ -646,7 +648,7 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.preview_back(step: BackPreview)`: Does a step of the system's back gesture, which `go_back` completes.
 - `.needs_frames() -> bool`: Returns whether the app has to draw each frame of what moves now. What only moves, fades or turns is played by the compositor, and the app sleeps until its end.
 - `.advance(seconds: f64)`: Advances the clock: animations, scrolling, long presses and timers follow it.
-- `.settle()`: Advances the clock until only repeated animations move and no work is pending on other threads. Timers do not run.
+- `.settle()`: Advances the clock until only repeated animations move, servers have answered and no work is pending on other threads. It does not wait for timers.
 - `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
 - `struct AccessScroll { horizontal: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points.

@@ -71,6 +71,7 @@ mod sticky;
 mod taps;
 mod task;
 mod templates;
+mod test_server;
 mod text;
 mod text_rows;
 mod tint;
