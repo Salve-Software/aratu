@@ -2,15 +2,21 @@ name: Check
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
 
+# The oldest Rust that is supported. The lints of a newer one are taken in with it.
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: 1.95.0
 
 jobs:
   lint:
@@ -18,7 +24,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-      - run: rustup update stable && rustup target add aarch64-apple-ios-sim aarch64-linux-android
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal --component clippy --component rustfmt
+      - run: rustup target add aarch64-apple-ios-sim aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - run: sh scripts/check.sh --lint
 
@@ -27,10 +34,21 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
-      - run: rustup update stable
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
       - run: cargo test -p aratu-metal --features stills --lib --test quads
+
+  newest:
+    name: Newest Rust
+    runs-on: macos-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets
 
   damaged:
     name: Damaged files
@@ -39,7 +57,7 @@ jobs:
       ARATU_DAMAGED_COPIES: 200000
     steps:
       - uses: actions/checkout@v5
-      - run: rustup update stable
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --release --workspace damaged
 
@@ -51,7 +69,7 @@ jobs:
         for: [android, android --store, desktop, ios, ios --store]
     steps:
       - uses: actions/checkout@v5
-      - run: rustup update stable
+      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - run: cargo aratu build ${{ matrix.for }} --package services --profile ship
