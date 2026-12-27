@@ -37,7 +37,6 @@ import java.util.function.Consumer;
  */
 public final class AratuDelegate {
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
-    private static final long STACK_BYTES = 2 << 20;
     private static final Map<Activity, AratuDelegate> DELEGATES = new HashMap<>();
 
     private final Activity activity;
@@ -135,7 +134,7 @@ public final class AratuDelegate {
         preferences = new UserPreferences(activity, asyncHandler, this::reportConfiguration);
         reportConfiguration();
         if (!runsOnMainThread) {
-            new Thread(null, this::runWithLooper, "aratu-app", STACK_BYTES).start();
+            AppThread.run(app);
         }
         takeWindow();
         addViews();
@@ -156,11 +155,6 @@ public final class AratuDelegate {
 
     void forgetPreferences() {
         preferences.close();
-    }
-
-    private void runWithLooper() {
-        Looper.prepare();
-        app.run();
     }
 
     void restartReplacedApp() {

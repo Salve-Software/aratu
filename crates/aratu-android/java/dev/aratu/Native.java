@@ -6,7 +6,8 @@ import android.view.Surface;
 /**
  * The app of native code, and what its activity tells it. The library exports {@code open}, which
  * registers the others, and {@code run}, which returns when the app has ended, or at once on the
- * main thread. An app there {@code wasReplaced} by that of another activity, with its state saved.
+ * main thread and on one that all the apps of the library share. An app that has the main thread for
+ * itself {@code wasReplaced} by that of another activity, with its state saved.
  */
 final class Native {
     // Native code knows the app by it.
@@ -29,6 +30,8 @@ final class Native {
     }
 
     private static native void takeTurn(long number);
+
+    static native boolean shareAThread();
 
     static native void runTask(Object argument, long task);
 

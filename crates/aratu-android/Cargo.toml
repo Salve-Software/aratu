@@ -11,6 +11,10 @@ publish.workspace = true
 [package.metadata.aratu.android]
 java = "java"
 
+[features]
+# Has several apps on one thread, each with its turns, as the screens of an app that exists are.
+hosted = []
+
 [target.'cfg(target_os = "android")'.dependencies]
 aratu-fonts.workspace = true
 aratu-net.workspace = true

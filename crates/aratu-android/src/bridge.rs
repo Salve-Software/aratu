@@ -46,13 +46,24 @@ impl Bridge {
         self.0.is_on_main_thread
     }
 
+    /// Returns whether the thread is there for the app alone, and ends with it.
+    pub fn has_own_thread(&self) -> bool {
+        turns::seats::has_own_thread(&self.0)
+    }
+
+    /// Keeps whether the app can be seen, and returns whether any of this thread can.
+    pub fn set_in_sight(&self, is_in_sight: bool) -> bool {
+        self.0.set_in_sight(is_in_sight);
+        is_in_sight || turns::is_any_in_sight()
+    }
+
     /// Gives the app a turn now, on its thread.
     pub fn give_turn(&self) {
         turns::give_turn(self.0.number);
     }
 
-    /// Gives an app its turns on this thread. Returns once the app has ended, or at once on the main
-    /// thread.
+    /// Gives an app its turns on this thread. Returns once the app has ended, or at once if the thread
+    /// is the main one or has several apps.
     pub fn run(&self, app: Box<dyn Guest>) -> std::io::Result<()> {
         turns::run(Arc::clone(&self.0), app)
     }

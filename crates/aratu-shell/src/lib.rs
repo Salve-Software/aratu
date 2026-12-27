@@ -61,6 +61,9 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
+#[cfg(all(target_os = "android", feature = "hosted"))]
+#[doc(hidden)]
+pub use android::open_in_activity;
 pub use announcement::{announce, is_screen_reader_on};
 #[cfg(feature = "hosted")]
 #[doc(hidden)]

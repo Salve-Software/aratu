@@ -42,18 +42,19 @@ impl Life {
 
 // As the system does with the main thread.
 pub(super) fn take_role_of_thread(bridge: &Bridge, state: AppState) {
+    let is_any_in_sight = bridge.set_in_sight(state != AppState::Hidden);
     if bridge.is_on_main_thread() {
         return;
     }
-    let role = if state == AppState::Hidden {
-        ThreadRole::Works
-    } else {
+    let role = if is_any_in_sight {
         ThreadRole::Draws
+    } else {
+        ThreadRole::Works
     };
     role.take();
 }
 
-// On the main thread `run` has returned long before.
+// There `run` has returned long before.
 fn tell_outcome(outcome: Outcome) {
     match outcome {
         Ok(report) => println!("{}", report.to_json()),
@@ -116,7 +117,7 @@ impl<A: App> Runner<A> {
         self.session.end();
         let outcome = self.life.failure.take().map_or(Ok(report), Err);
         let is_limited = self.session.config().max_frames.is_some();
-        if !self.bridge.is_on_main_thread() {
+        if self.bridge.has_own_thread() {
             self.life.outcome.set(Some(outcome));
         } else if is_limited || outcome.is_err() {
             tell_outcome(outcome);

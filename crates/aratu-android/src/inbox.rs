@@ -1,7 +1,7 @@
 //! What an activity and its app share: the events that wait for the app, and the window.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -62,6 +62,7 @@ pub(crate) struct Inbox {
     pub(crate) bell: Arc<Bell>,
     pub(crate) is_on_main_thread: bool,
     pub(crate) number: i64,
+    is_in_sight: AtomicBool,
     news: Mutex<News>,
     state_saved: Condvar,
 }
@@ -91,6 +92,7 @@ impl Inbox {
             bell: Arc::new(Bell::new()?),
             is_on_main_thread,
             number,
+            is_in_sight: AtomicBool::new(false),
             news: Mutex::new(News {
                 saved_state,
                 ..News::default()
@@ -135,6 +137,14 @@ impl Inbox {
         OWN.set(Some(Arc::clone(self)));
     }
 
+    pub(crate) fn is_in_sight(&self) -> bool {
+        self.is_in_sight.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_in_sight(&self, is_in_sight: bool) {
+        self.is_in_sight.store(is_in_sight, Ordering::Relaxed);
+    }
+
     fn expect_app(&self) {
         let mut news = lock(&self.news);
         (news.has_app, news.was_replaced) = (true, false);
@@ -159,6 +169,7 @@ impl Inbox {
         Ok(())
     }
 
+    #[cfg(not(feature = "hosted"))]
     pub(crate) fn app_was_replaced(&self) {
         self.forget_app(true);
     }

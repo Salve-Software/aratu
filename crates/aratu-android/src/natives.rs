@@ -38,8 +38,9 @@ const _: NativeMethod = native_method! {
     ) -> jlong,
 };
 
-const NATIVES: [NativeMethod; 38] = [
+const NATIVES: [NativeMethod; 39] = [
     native_method! { static fn take_turn(app: jlong) },
+    native_method! { static fn share_a_thread() -> jboolean },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
     native_method! { fn was_replaced() -> jboolean },
     native_method! { fn started() },
@@ -200,6 +201,11 @@ tells! {
 
 fn take_turn<'local>(env: &mut Env<'local>, _class: JClass<'local>, app: jlong) -> Result<()> {
     turns::take_turn(env, app)
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "Java calls it as the others")]
+fn share_a_thread<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Result<jboolean> {
+    Ok(cfg!(feature = "hosted"))
 }
 
 fn run_task<'local>(

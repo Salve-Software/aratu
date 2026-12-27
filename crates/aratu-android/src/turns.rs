@@ -1,5 +1,7 @@
 //! The turns of an app. A looper of Android gives it one whenever something came for it.
 
+#[cfg_attr(feature = "hosted", path = "turns/several.rs")]
+#[cfg_attr(not(feature = "hosted"), path = "turns/alone.rs")]
 pub(crate) mod seats;
 
 use std::cell::{Cell, RefCell};
@@ -34,6 +36,10 @@ pub enum NextTurn {
 /// An app that a looper gives turns.
 pub trait Guest {
     fn take_turn(&mut self) -> NextTurn;
+
+    /// Called as the turns of the app begin, and as they end before those of another one.
+    #[cfg(feature = "hosted")]
+    fn set_current(&mut self, is_current: bool);
 
     /// Called after the last turn.
     fn end(self: Box<Self>);
@@ -87,6 +93,10 @@ fn seat_of(app: jlong) -> Option<Rc<Seat>> {
 
 pub(crate) fn is_of_this_thread(inbox: &Inbox) -> bool {
     seat_of(inbox.number).is_some()
+}
+
+pub(crate) fn is_any_in_sight() -> bool {
+    SEATS.with_borrow(|seats| seats.iter().any(|seat| seat.inbox.is_in_sight()))
 }
 
 struct StaticMethod {
