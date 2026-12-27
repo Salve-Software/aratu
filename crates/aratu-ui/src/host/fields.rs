@@ -75,12 +75,8 @@ impl Default for Fields {
 }
 
 impl Fields {
-    pub(super) fn has_ties(&self) -> bool {
-        !self.ties.is_empty()
-    }
-
-    pub(super) fn has_blurs(&self) -> bool {
-        !self.left.is_empty() || !self.gone.is_empty()
+    pub(super) fn has_news(&self) -> bool {
+        self.ties.len() + self.left.len() + self.gone.len() != 0
     }
 }
 

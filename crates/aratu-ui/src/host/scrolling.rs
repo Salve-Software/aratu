@@ -122,13 +122,12 @@ impl Host {
 }
 
 pub(super) fn publish_signals() -> bool {
-    let (moved, pulled, sizes, mut told, [has_ties, has_blurs, has_pictures]) = with(|host| {
+    let (moved, pulled, sizes, mut told, has_rare_news) = with(|host| {
         let mut told = host.changed_focus_signals();
-        told.extend(host.edges_near());
+        host.push_edges_near(&mut told);
         let (moved, sizes) = (host.changed_positions(), host.changed_sizes());
-        let (ties, blurs) = (host.fields.has_ties(), host.fields.has_blurs());
-        let others = [ties, blurs, host.pictures.has_news()];
-        (moved, host.changed_pulls(), sizes, told, others)
+        let has_rare_news = host.fields.has_news() || host.pictures.has_news();
+        (moved, host.changed_pulls(), sizes, told, has_rare_news)
     });
     match moved.as_slice() {
         [] => {}
@@ -150,12 +149,16 @@ pub(super) fn publish_signals() -> bool {
         signal.set(*is);
     }
     let is_silent = moved.is_empty() && pulled.is_empty() && sizes.is_empty() && told.is_empty();
-    let has_blurred = has_blurs && tell_blurs();
-    if has_pictures {
-        tell_densities();
-        tell_states();
-    }
-    (has_ties && tell_selections()) || has_blurred || has_pictures || !is_silent
+    (has_rare_news && tell_rare_news()) || !is_silent
+}
+
+#[cold]
+fn tell_rare_news() -> bool {
+    let has_pictures = read(|host| host.pictures.has_news());
+    let has_blurred = tell_blurs();
+    tell_densities();
+    tell_states();
+    tell_selections() || has_blurred || has_pictures
 }
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {

@@ -52,7 +52,7 @@ impl Pictures {
     }
 
     pub(crate) fn has_news(&self) -> bool {
-        !self.densities.is_empty() || !self.states.is_empty()
+        self.densities.len() + self.states.len() != 0
     }
 }
 

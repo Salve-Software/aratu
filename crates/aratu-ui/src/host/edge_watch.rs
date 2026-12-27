@@ -32,8 +32,7 @@ impl Pane {
 }
 
 impl Host {
-    pub(super) fn edges_near(&self) -> Vec<(Signal<bool>, bool)> {
-        let mut told = Vec::new();
+    pub(super) fn push_edges_near(&self, told: &mut Vec<(Signal<bool>, bool)>) {
         for &index in &self.panes.followed {
             let pane = &self.panes[index];
             if pane.watches.is_empty() {
@@ -43,7 +42,6 @@ impl Host {
             let near = |watch: &EdgeWatch| (watch.is_near, pane.is_near(watch, scrolled));
             told.extend(pane.watches.iter().map(near));
         }
-        told
     }
 
     // So that a glide that the system plays goes on without the app until then.
