@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -81,9 +81,18 @@ that answers from memory it shares. In the simulator each question goes to anoth
 | macOS 26.6.2 | 0.5 | 2.9 | 3.3 |
 
 So there the runs that are new in a sync go together to an image as large as they need, which goes
-with the last of them. Nothing is written twice, so nothing waits for a fence. Pictures are images
-there too. The feature `stills` does the same on macOS, where the conformance cases compare its
-pixels.
+with the last of them. Nothing is written twice, so nothing waits for a fence. The feature `stills`
+does the same on macOS, where the conformance cases compare its pixels.
+
+Pictures of less than 256 KB are images there too. A larger one is a surface as everywhere else
+(version 1.4), for Core Animation copies an image on the main thread, in the commit that shows it:
+
+| A new picture, ms to commit on macOS 26.6.2 | An image | A surface |
+| --- | ---: | ---: |
+| 100 by 100 pixels | 0.13 | 0.05 |
+| 256 by 256 | 0.40 | 0.06 |
+| 1,024 by 1,024 | 5.5 | 0.08 |
+| 2,048 by 2,738 | 30 | 0.18 |
 
 **The adaptive policy counts eight glyphs as a node.** A screen with 4,096 glyphs used to go to
 Metal and its 100 MB.

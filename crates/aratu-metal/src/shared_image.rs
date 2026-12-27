@@ -9,6 +9,7 @@ use objc2_io_surface::{IOSurfacePurgeabilityState, IOSurfaceRef};
 use crate::locked::Locked;
 use crate::surface::bgra_surface;
 
+const LEAST_WHERE_SURFACES_ARE_SLOW: usize = 256 << 10;
 // Besides the one shown: the one before it, which may still be on the screen, and one to write to.
 const FEWEST_SPARES: usize = 2;
 const MOST_SPARES: usize = 3;
@@ -163,9 +164,13 @@ pub fn share_image(image: Image) -> Image {
     share_pixels(image.width(), image.height(), &image.pixels()).unwrap_or(image)
 }
 
+pub(crate) fn is_worth_a_surface(bytes: usize) -> bool {
+    !cfg!(stills) || bytes >= LEAST_WHERE_SURFACES_ARE_SLOW
+}
+
 /// Makes an image of premultiplied RGBA rows, kept in a surface, unless there is no memory for one.
 pub fn share_pixels(width: u32, height: u32, pixels: &[u8]) -> Option<Image> {
-    if cfg!(stills) {
+    if !is_worth_a_surface(pixels.len()) {
         return None;
     }
     let pixels = Arc::new(SurfacePixels {
