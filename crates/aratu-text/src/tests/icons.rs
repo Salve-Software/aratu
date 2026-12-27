@@ -158,6 +158,43 @@ fn an_icon_of_the_system_is_as_heavy_as_its_text() {
 }
 
 #[test]
+fn an_icon_gets_heavier_with_the_text_that_the_user_makes_heavier() {
+    const LINE: Icon = Icon::new(
+        "<svg viewBox='0 0 20 20'><path d='M0 10h20' stroke='#000' stroke-width='5'/></svg>",
+    );
+    const BAR: Icon = Icon::new("<svg viewBox='0 0 20 20'><path d='M0 5h20v5h-20z'/></svg>");
+    let mut system = TextSystem::new();
+    let mut scene = Scene::new();
+    let mut heights = |added| {
+        system.set_added_weight(added);
+        [LINE, BAR].map(|shown| {
+            let paragraph = icon(&mut system, shown, 20.0);
+            emitted(&mut system, &paragraph, &mut scene)[0].0.h
+        })
+    };
+    assert_eq!(heights(0), [5.0, 5.0]);
+    assert_eq!(heights(200), [7.0, 5.0], "a line, and not what is filled");
+    assert_eq!(heights(300), [8.0, 5.0]);
+    assert_eq!(heights(0), [5.0, 5.0]);
+
+    let mut system = TextSystem::new().with_platform(Platform {
+        draw_symbol: Some(draw_house),
+        ..Platform::default()
+    });
+    let mut shade = |added, weight| {
+        system.set_added_weight(added);
+        let mut paragraph = Paragraph::new(STYLE);
+        let style = TextStyle { weight, ..STYLE };
+        system.set_icon(&mut paragraph, Icon::system("house"), style);
+        let [x, y, ..] = emitted(&mut system, &paragraph, &mut scene)[0].1.atlas;
+        scene.atlas.texels().row([x, y].map(u32::from), 1)[0]
+    };
+    let bold = shade(0, Weight::BOLD);
+    assert_eq!(shade(300, Weight::REGULAR), bold);
+    assert_ne!(shade(0, Weight::REGULAR), bold);
+}
+
+#[test]
 fn a_filled_icon_of_the_system_has_its_name() {
     let draw: aratu_fonts::DrawSymbol = |name, weight, size, place| {
         let name = name.strip_suffix(".fill")?;

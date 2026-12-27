@@ -82,7 +82,7 @@ impl Typesetter {
         let family = style.family.or(self.family);
         let style = TextStyle { family, ..style };
         let request = FontRequest {
-            weight: style.weight.0,
+            weight: self.fonts.weight_of(style.weight).0,
             italic: style.italic,
             size: (self.fonts).optical_size(family, style.italic, style.size),
         };

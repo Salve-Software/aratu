@@ -20,7 +20,7 @@ pub const PLATFORM: Platform = Platform {
     measure_symbol: None,
     emoji_metrics: None,
     find_design: Some(find_design),
-    weight_axis: None,
+    weights: None,
     installed_fonts: None,
     line_breaks: Some(line_breaks),
     word_breaks: Some(word_breaks),

@@ -59,6 +59,11 @@ impl TextSystem {
         self.typesetter.get_mut().family = family;
     }
 
+    /// Sets what the user adds to the weight of every text, for what is laid out from now on.
+    pub fn set_added_weight(&mut self, added: i16) {
+        self.typesetter.get_mut().fonts.added_weight = added;
+    }
+
     /// Sets how many pixels a point has, for what is laid out from now on. Returns whether what was
     /// laid out before has another size than it would have now.
     pub fn set_scale(&mut self, scale: f32) -> bool {

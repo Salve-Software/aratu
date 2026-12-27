@@ -5,7 +5,7 @@ mod opened;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use aratu_fonts::{Design, FaceId, FontSource, PathCommand, Platform};
+use aratu_fonts::{Design, FaceId, FontSource, PathCommand, Platform, Weights};
 use aratu_scene::Image;
 use objc2::msg_send;
 use objc2::rc::Retained;
@@ -44,7 +44,10 @@ pub const PLATFORM: Platform = Platform {
     measure_symbol: Some(measure_symbol),
     emoji_metrics: Some(emoji_metrics),
     find_design: Some(find_design),
-    weight_axis: Some(weight_axis),
+    weights: Some(&Weights {
+        axis: weight_axis,
+        heavier,
+    }),
     installed_fonts: None,
     line_breaks: Some(line_breaks),
     word_breaks: Some(word_breaks),
@@ -265,6 +268,16 @@ fn weight_axis(weight: u16) -> f32 {
         AXIS_WEIGHTS[(at as usize + 1).min(last)],
     );
     before + (after - before) * at.fract()
+}
+
+// The weights that Core Text has for bold text, whatever is to be added.
+fn heavier(weight: u16, added: i16) -> u16 {
+    match weight {
+        _ if added <= 0 => weight,
+        ..350 => weight + 100,
+        350..900 => (weight + 200).min(900),
+        _ => weight,
+    }
 }
 
 fn emoji_metrics(size: f32) -> [f32; 2] {
@@ -516,6 +529,14 @@ mod tests {
         file.file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("")
+    }
+
+    #[test]
+    fn bold_text_makes_thin_letters_less_heavier_than_others() {
+        let weights = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+        assert_eq!(weights.map(|weight| heavier(weight, 0)), weights);
+        let bold = weights.map(|weight| heavier(weight, 200));
+        assert_eq!(bold, [200, 300, 400, 600, 700, 800, 900, 900, 900]);
     }
 
     #[test]

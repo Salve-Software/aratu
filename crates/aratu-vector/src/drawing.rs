@@ -85,6 +85,32 @@ impl Drawing {
         fill_outlines(&mut self.items);
         self
     }
+
+    /// Makes its lines as many times as thick.
+    #[must_use]
+    pub fn thickened(mut self, by: f32) -> Self {
+        thicken_lines(&mut self.items, by);
+        self
+    }
+}
+
+fn thicken_lines(items: &mut [Item], by: f32) {
+    for item in items {
+        match item {
+            Item::Shape(shape) => {
+                if let Some(line) = &mut shape.stroke {
+                    line.width *= by;
+                }
+            }
+            Item::Group(group) => {
+                thicken_lines(&mut group.items, by);
+                for stencil in &mut group.stencils {
+                    thicken_lines(&mut stencil.items, by);
+                }
+            }
+            Item::Bitmap(_) => {}
+        }
+    }
 }
 
 fn fill_outlines(items: &mut Vec<Item>) {

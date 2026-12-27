@@ -7,6 +7,10 @@ use rustc_hash::FxHashMap;
 
 use crate::Weight;
 
+// The lines of SF Symbols are about 1.4 times as thick at 600 as at 400, and 1.6 times at 700.
+const WEIGHT_OF_A_LINE_AS_THICK: f32 = 500.0;
+const THINNEST: f32 = 0.25;
+
 /// An icon, drawn at the size and in the color of the text around it.
 #[derive(Clone, Copy, Debug)]
 pub struct Icon {
@@ -57,9 +61,9 @@ impl Icon {
         self
     }
 
-    fn key(self, weight: Weight, is_mirrored: bool) -> IconKey {
+    fn key(self, (weight, added): (Weight, i16), is_mirrored: bool) -> IconKey {
         let source = match self.source {
-            Source::Svg(svg) => SourceKey::Svg(svg.as_ptr().addr(), svg.len()),
+            Source::Svg(svg) => SourceKey::Svg(svg.as_ptr().addr(), svg.len(), added),
             Source::System(name) => SourceKey::System(name, weight),
         };
         IconKey {
@@ -69,10 +73,14 @@ impl Icon {
         }
     }
 
-    fn look(self, weight: Weight) -> Look {
+    fn look(self, weight: Weight, added: i16) -> Look {
         match self.source {
             Source::Svg(svg) => {
-                let drawing = aratu_svg::parse(svg).unwrap_or_default();
+                let mut drawing = aratu_svg::parse(svg).unwrap_or_default();
+                if added != 0 {
+                    let by = 1.0 + f32::from(added) / WEIGHT_OF_A_LINE_AS_THICK;
+                    drawing = drawing.thickened(by.max(THINNEST));
+                }
                 Look::Drawing(if self.is_filled {
                     drawing.filled()
                 } else {
@@ -89,7 +97,8 @@ impl Icon {
 
 impl PartialEq for Icon {
     fn eq(&self, other: &Self) -> bool {
-        self.key(Weight::REGULAR, true) == other.key(Weight::REGULAR, true)
+        let written = (Weight::REGULAR, 0);
+        self.key(written, true) == other.key(written, true)
     }
 }
 
@@ -102,7 +111,7 @@ struct IconKey {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum SourceKey {
-    Svg(usize, usize),
+    Svg(usize, usize, i16),
     System(&'static str, Weight),
 }
 
@@ -118,13 +127,18 @@ pub(crate) struct Icons {
 }
 
 impl Icons {
-    pub(crate) fn index_of(&mut self, icon: Icon, weight: Weight, is_mirrored: bool) -> u16 {
-        let key = icon.key(weight, is_mirrored);
+    pub(crate) fn index_of(
+        &mut self,
+        icon: Icon,
+        (weight, added): (Weight, i16),
+        is_mirrored: bool,
+    ) -> u16 {
+        let key = icon.key((weight, added), is_mirrored);
         if let Some(index) = self.known.get(&key) {
             return *index;
         }
         let index = u16::try_from(self.looks.len()).expect("fewer than 65,536 icons");
-        self.looks.push((icon.look(weight), key.is_mirrored));
+        self.looks.push((icon.look(weight, added), key.is_mirrored));
         self.known.insert(key, index);
         index
     }

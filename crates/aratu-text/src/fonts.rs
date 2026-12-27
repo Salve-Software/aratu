@@ -26,6 +26,8 @@ use fallback::FallbackFont;
 use instances::Face;
 use plain::PlainWords;
 
+const LIGHTEST: u16 = 1;
+const HEAVIEST: u16 = 1_000;
 const EMPTY_FONT: &[u8] = &[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,7 @@ struct Plan {
 
 pub(crate) struct Fonts {
     pub platform: Platform,
+    pub added_weight: i16,
     interface: [PathBuf; 2],
     interface_faces: [Option<u16>; 2],
     faces: Vec<Face>,
@@ -79,6 +82,7 @@ impl Fonts {
     pub(crate) fn new() -> Self {
         Self {
             platform: Platform::default(),
+            added_weight: 0,
             interface: aratu_fonts::interface().unwrap_or_default(),
             interface_faces: [None; 2],
             faces: Vec::new(),
@@ -112,6 +116,19 @@ impl Fonts {
             cut
         });
         self.icon_font = Some(cut);
-        (cut, self.icons.index_of(icon, weight, is_mirrored))
+        let (shown, added) = (self.weight_of(weight), self.added_weight);
+        (cut, self.icons.index_of(icon, (shown, added), is_mirrored))
+    }
+
+    pub(crate) fn weight_of(&self, written: Weight) -> Weight {
+        let (Weight(weight), added) = (written, self.added_weight);
+        if added == 0 {
+            return written;
+        }
+        let heavier = match self.platform.weights {
+            Some(weights) => (weights.heavier)(weight, added),
+            None => weight.saturating_add_signed(added),
+        };
+        Weight(heavier.clamp(LIGHTEST, HEAVIEST))
     }
 }

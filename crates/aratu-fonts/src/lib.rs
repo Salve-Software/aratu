@@ -48,8 +48,14 @@ pub type Paint = fn(&FontSource, u16, f32) -> Option<(Image, [i32; 2])>;
 /// baseline.
 pub type EmojiMetrics = fn(f32) -> [f32; 2];
 
-/// Maps a font weight to the value of the interface font's weight axis.
-pub type WeightAxis = fn(u16) -> f32;
+/// What a platform makes of a font weight.
+#[derive(Clone, Copy, Debug)]
+pub struct Weights {
+    /// Returns the value of the interface font's weight axis.
+    pub axis: fn(u16) -> f32,
+    /// Returns the weight for a user who wants heavier letters, given what to add.
+    pub heavier: fn(u16, i16) -> u16,
+}
 
 /// Returns the system font of a design, given a weight, italic and an optional size.
 pub type FindDesign = fn(Design, u16, bool, Option<f32>) -> Option<FontSource>;
@@ -70,7 +76,8 @@ pub type PlaceSymbol<'a> = &'a mut dyn FnMut([f32; 2]) -> ([u32; 2], [[f32; 2]; 
 /// The text functions of a platform; each one is optional.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Platform {
-    pub weight_axis: Option<WeightAxis>,
+    /// If not given, no axis is set, and what a user adds to a weight is added.
+    pub weights: Option<&'static Weights>,
     pub find_fallback: Option<FindFallback>,
     pub outline: Option<Outline>,
     pub paint: Option<Paint>,

@@ -1,7 +1,8 @@
+use aratu_fonts::{Platform, Weights};
 use aratu_scene::{Rgba, Scene};
 
-use super::{STYLE, emitted, first_glyph_x};
-use crate::{Align, TextStyle, TextSystem, Weight};
+use super::{STYLE, emitted, first_glyph_x, with_every_font};
+use crate::{Align, Span, TextStyle, TextSystem, Weight};
 
 #[test]
 fn bold_text_is_wider_and_has_rasters_of_its_own() {
@@ -24,6 +25,51 @@ fn bold_text_is_wider_and_has_rasters_of_its_own() {
     let bold = emitted(&mut system, &bold, &mut scene);
     assert_eq!(regular.len(), bold.len());
     assert_ne!(regular[0].1.atlas, bold[0].1.atlas, "another raster");
+}
+
+#[test]
+fn what_the_user_adds_makes_each_weight_of_a_text_heavier() {
+    let mut system = with_every_font();
+    let mut width = |added, [first, second]: [Weight; 2]| {
+        system.set_added_weight(added);
+        let style = TextStyle {
+            weight: first,
+            ..STYLE
+        };
+        let own = Span {
+            weight: Some(second),
+            ..Span::default()
+        };
+        let mut paragraph = system.paragraph("", style);
+        let spans = vec![(5, Span::default()), (11, own)];
+        system.set_spans(&mut paragraph, "Hello crab!", spans, style);
+        paragraph.extent().0
+    };
+    let written = [Weight::REGULAR, Weight::SEMIBOLD];
+    let plain = width(0, written);
+    let bold = width(300, written);
+    assert!(bold > plain, "{bold} and {plain}");
+    assert_eq!(bold, width(0, [Weight::BOLD, Weight::BLACK]));
+    assert_eq!(width(0, written), plain, "as it was");
+    assert_eq!(width(5_000, written), width(0, [Weight(1_000); 2]));
+}
+
+#[test]
+fn a_platform_says_how_a_text_gets_heavier() {
+    let mut system = with_every_font().with_platform(Platform {
+        weights: Some(&Weights {
+            axis: |weight| f32::from(weight),
+            heavier: |weight, added| if added > 0 { weight + 100 } else { weight },
+        }),
+        ..with_every_font().typesetter.get_mut().fonts.platform
+    });
+    system.set_added_weight(300);
+    let light = TextStyle {
+        weight: Weight::LIGHT,
+        ..STYLE
+    };
+    let shown = system.measure("Hello crab", light, None);
+    assert_eq!(shown, with_every_font().measure("Hello crab", STYLE, None));
 }
 
 #[test]

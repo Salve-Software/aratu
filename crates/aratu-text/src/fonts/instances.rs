@@ -148,8 +148,8 @@ impl Fonts {
     pub(crate) fn interface_font(&mut self, request: FontRequest) -> u16 {
         let source = FontSource::from(self.interface[usize::from(request.italic)].clone());
         let mut source = self.nearest_in_family(&source, request).unwrap_or(source);
-        if let Some(weight_axis) = self.platform.weight_axis {
-            source.axes.push((*b"wght", weight_axis(request.weight)));
+        if let Some(weights) = self.platform.weights {
+            source.axes.push((*b"wght", (weights.axis)(request.weight)));
         }
         let cut = self.font_from(&source, request);
         cut.unwrap_or_else(|| self.empty_font(request))
