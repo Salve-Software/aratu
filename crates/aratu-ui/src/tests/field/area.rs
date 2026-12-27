@@ -245,6 +245,20 @@ fn an_area_with_a_limit_scrolls_inside_it() {
 }
 
 #[test]
+fn the_line_that_is_written_stays_in_sight_as_its_letters_grow() {
+    let limited = area(signal(String::new())).max_lines(3);
+    let mut scene = open(column().fill().child(limited));
+    press(&mut scene, 60.0, 18.0);
+    typed(&mut scene, "1\n2\n3\n4\n5\n6");
+    environment::set_text_scale(2.0);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
+    let rows = boxed(&scene).h - 16.0;
+    let [_, y, _, height] = wishes().caret.expect("a caret");
+    assert_eq!([y, height], [8.0 + rows * 2.0 / 3.0, rows / 3.0]);
+    environment::set_text_scale(1.0);
+}
+
+#[test]
 fn the_screen_scrolls_to_a_caret_the_keyboard_would_cover() {
     let (value, covered) = (signal(String::new()), signal(0.0));
     let rows = (0..3).map(|_| row().height(50.0).shrink(0.0).background(Rgba::BLACK));

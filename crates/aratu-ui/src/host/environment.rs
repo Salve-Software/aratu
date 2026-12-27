@@ -172,7 +172,10 @@ fn set_if_other<T: Clone + PartialEq + 'static>(
 
 pub(crate) fn set_text_scale(now: f32) {
     if current_text_scale() != now {
-        with(|host| host.rescale_text(now));
+        with(|host| {
+            host.rescale_text(now);
+            host.fields.revealing = Reveal::Field;
+        });
         TEXT_SCALE.with(|scale| scale.set(now));
     }
 }
