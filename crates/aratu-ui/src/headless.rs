@@ -31,7 +31,8 @@ thread_local! {
     static MOUNTED: RefCell<Option<(Instant, Root)>> = const { RefCell::new(None) };
 }
 
-/// An app without a window, with a clock moved by its methods, for tests. There is one per thread.
+/// An app without a window, for tests: one per thread, with a clock that its methods move. What answers
+/// for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
 pub struct Headless {
     scene: Scene,
     size: (f32, f32, f32),

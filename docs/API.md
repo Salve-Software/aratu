@@ -605,7 +605,7 @@ there is. `settle` plays what moves and waits for servers and other threads, but
 tells: left, top, width and height. A picture in the middle of a movement is taken before `lift`, or
 after `advance`. `aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
 
-- `struct Headless`: An app without a window, with a clock moved by its methods, for tests. There is one per thread.
+- `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
