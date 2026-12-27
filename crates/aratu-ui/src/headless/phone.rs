@@ -8,7 +8,7 @@ use crate::appearance;
 use crate::host::{environment, keyboard};
 
 const ISLAND: [f32; 3] = [11.0, 126.0, 37.0];
-const HOME_INDICATOR: [f32; 3] = [21.0, 144.0, 5.0];
+const HOME_INDICATOR: [f32; 3] = [13.0, 144.0, 5.0];
 const KEY_ROWS: [&[f32]; 4] = [
     &[1.0; 10],
     &[1.0; 9],
@@ -26,6 +26,26 @@ pub(super) struct Phone {
     pub(super) covered: Insets,
     pub(super) has_marks: bool,
     pub(super) keyboard: f32,
+}
+
+impl Phone {
+    // One that is turned has it at its left.
+    fn island(&self, [width, height]: [f32; 2]) -> Option<Rect> {
+        let [away, long, short] = ISLAND;
+        let has_room = |bar: f32| bar > away + short;
+        if has_room(self.bars.top) {
+            Some(Rect::new((width - long) / 2.0, away, long, short))
+        } else {
+            let on_its_side = Rect::new(away, (height - long) / 2.0, short, long);
+            has_room(self.bars.left).then_some(on_its_side)
+        }
+    }
+
+    fn home_indicator(&self, [width, height]: [f32; 2]) -> Option<Rect> {
+        let [above, long, short] = HOME_INDICATOR;
+        let indicator = Rect::new((width - long) / 2.0, height - above, long, short);
+        (self.bars.bottom > above).then_some(indicator)
+    }
 }
 
 struct Paper {
@@ -118,12 +138,13 @@ impl Headless {
         }
         if self.phone.has_marks {
             let ink = if is_dark { Rgba::WHITE } else { Rgba::BLACK };
-            let [top, long, tall] = ISLAND;
-            let island = Rect::new((width - long) / 2.0, top, long, tall);
-            paper.fill(island, tall / 2.0, Rgba::BLACK);
-            let [above, long, tall] = HOME_INDICATOR;
-            let indicator = Rect::new((width - long) / 2.0, height - above + 8.0, long, tall);
-            paper.fill(indicator, tall / 2.0, ink);
+            let island = self.phone.island([width, height]);
+            let indicator = self.phone.home_indicator([width, height]);
+            for (mark, color) in [(island, Rgba::BLACK), (indicator, ink)] {
+                if let Some(mark) = mark {
+                    paper.fill(mark, mark.w.min(mark.h) / 2.0, color);
+                }
+            }
         }
         paper.pixels
     }
@@ -151,7 +172,7 @@ fn draw_keyboard(paper: &mut Paper, [width, height]: [f32; 2], tall: f32, is_dar
 
 #[cfg(test)]
 mod tests {
-    use aratu_shell::{Config, Error};
+    use aratu_shell::{Config, Error, Insets};
 
     use crate::{
         Headless, column, hide_keyboard, row, run, safe_area, scroll, signal, text, text_input,
@@ -203,6 +224,48 @@ mod tests {
         assert_eq!(pixel(&mut app, 520), 255);
         app.tap("Save below");
         assert!(app.find("Saved 2 times").is_some());
+    }
+
+    #[test]
+    fn a_picture_has_the_marks_that_the_bars_have_room_for() {
+        let mut app = Headless::launch(|| run(Config::default(), column));
+        let mut marks = |size: [f32; 2], bars: Insets| {
+            app.set_size(size[0], size[1]);
+            app.set_safe_area(bars);
+            let picture = app.picture();
+            let is_marked = |[x, y]: [f32; 2]| {
+                let at = (y * 3.0) as usize * picture.width() as usize + (x * 3.0) as usize;
+                picture.pixels()[at * 4] == 0
+            };
+            let [width, height] = size;
+            [
+                [width / 2.0, 30.0],
+                [30.0, height / 2.0],
+                [width / 2.0, height - 10.0],
+            ]
+            .map(is_marked)
+        };
+        let bars = |top, left, bottom| Insets {
+            top,
+            right: left,
+            bottom,
+            left,
+        };
+        assert_eq!(
+            marks([390.0, 844.0], bars(59.0, 0.0, 34.0)),
+            [true, false, true]
+        );
+        let on_its_side = marks([844.0, 390.0], bars(0.0, 59.0, 21.0));
+        assert_eq!(
+            on_its_side,
+            [false, true, true],
+            "the island is at the left"
+        );
+        let with_a_button = marks([320.0, 568.0], bars(20.0, 0.0, 0.0));
+        assert_eq!(
+            with_a_button, [false; 3],
+            "a low bar has room for no island"
+        );
     }
 
     #[test]
