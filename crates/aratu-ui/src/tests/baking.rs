@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Placement, Scene, Track};
 
 use crate::host::wishes::wishes;
-use crate::host::{baking, environment, flush, scrolling};
+use crate::host::{baking, environment, flush, scrolling, testing};
 use crate::root::Root;
 use crate::{
-    AppState, Element, Rgba, Signal, Spring, Stack, Transition, animate, animation, clock, column,
-    mount, repeat, row, scroll, show, signal, spring, stack, text,
+    AppState, Element, Headless, Rgba, Signal, Spring, Stack, Transition, animate, animation,
+    clock, column, mount, repeat, row, scroll, show, signal, spring, stack, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -638,6 +638,24 @@ fn an_animation_out_of_sight_ends_on_time() {
     flush(&mut scene);
     clock::set_override(None);
     assert!(has_ended.get() && x.get() == 100.0);
+}
+
+#[test]
+fn what_is_out_of_sight_all_the_way_is_where_the_others_are_at_its_end() {
+    let by = signal(0.0_f32);
+    let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+        let far = row().size(50.0, 50.0).shrink(0.0).background(RED);
+        let high = row().height(2_000.0).shrink(0.0);
+        let page = scroll().fill().child(high).child(far.opacity(0.5));
+        column().fill().offset(move || [by.get(), 0.0]).child(page)
+    });
+    animate(by, 100.0, 0.3);
+    app.play(1.0);
+    let layers = app.scene().layers().iter();
+    let mut far = layers.filter(|layer| layer.quads.styles().iter().any(|it| it.fill == RED));
+    let far = far.next().expect("a layer of its own");
+    assert_eq!(far.placement().offset[0], 100.0);
+    assert_eq!(testing::layer_out_of_its_scroll_view(app.scene()), None);
 }
 
 #[test]

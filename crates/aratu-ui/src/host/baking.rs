@@ -236,7 +236,7 @@ impl Host {
     ) {
         let mut send = |layer: LayerId, places: &[Placement], is_seen: bool| {
             if !is_seen || places.windows(2).all(|pair| pair[0] == pair[1]) {
-                scene[layer].place(places[0]);
+                scene[layer].place(places[places.len() - 1]);
             } else {
                 scene.play_track(layer, track(places));
             }
