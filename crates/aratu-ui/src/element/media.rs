@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use aratu_image::Fit;
 use aratu_layout::Axis;
+use aratu_reactive::Signal;
 use aratu_scene::{Image, Material, Rgba};
 use aratu_shell::{HAS_MATERIALS, NativeView};
 use aratu_text::Weight;
@@ -142,6 +143,17 @@ impl IntoProp<ImageSource, Fixed> for PathBuf {
     }
 }
 
+/// Whether an image is there, as `image_state` tells.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImageState {
+    /// It is on its way, or will be once it is about to become visible.
+    #[default]
+    Loading,
+    Shown,
+    /// It could not be loaded, or is no image.
+    Failed,
+}
+
 pub(crate) enum Media {
     Image(ImageSpec),
     NativeView(NativeView),
@@ -153,6 +165,7 @@ pub(crate) struct ImageSpec {
     pub(crate) fit: Fit,
     pub(crate) pixels_per_point: f32,
     pub(crate) tint: Option<Prop<Rgba>>,
+    pub(crate) state: Option<Signal<ImageState>>,
 }
 
 impl Media {
@@ -187,6 +200,7 @@ pub fn image<Kind>(source: impl IntoProp<ImageSource, Kind>) -> Element {
         fit: Fit::Cover,
         pixels_per_point: 1.0,
         tint: None,
+        state: None,
     })));
     element
 }
@@ -218,6 +232,12 @@ impl Element {
         self.with_picture("pixels_per_point", |picture| {
             picture.pixels_per_point = pixels;
         })
+    }
+
+    /// Tells a signal whether the image is there, for what to show in its place: a child of the image
+    /// is over it. Setting `Loading` after it failed asks for it again.
+    pub fn image_state(self, state: Signal<ImageState>) -> Self {
+        self.with_picture("image_state", |picture| picture.state = Some(state))
     }
 
     /// Adds a shadow with the shape of what shows of an image, and not of its box as `shadow` does.

@@ -77,7 +77,7 @@ pub use element::lists::{
     Anchor, KeyboardDismiss, horizontal_scroll, list, measured_list, one_of, overlay, scroll, show,
     variable_list,
 };
-pub use element::media::{ImageSource, image};
+pub use element::media::{ImageSource, ImageState, image};
 pub use element::props::{Fixed, FromSignal, IntoProp, IntoText, Reactive};
 pub use element::texts::{icon, text};
 pub use element::words::Words;

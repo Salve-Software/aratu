@@ -19,7 +19,7 @@ use rustc_hash::FxHashMap;
 
 use super::ShownImage;
 use super::shapes::{Shape, cover_now, is_quick};
-use crate::element::media::ImageSource;
+use crate::element::media::{ImageSource, ImageState};
 use crate::host::sketches::scale_in;
 use crate::host::{Host, read};
 
@@ -52,6 +52,12 @@ enum LoadState {
     Decoding(u64),
     Ready(Texels),
     Failed,
+}
+
+struct Loaded {
+    state: LoadState,
+    part: Option<Rect>,
+    asked: Option<Asked>,
 }
 
 // The request, which ends with it, and whether it was answered.
@@ -91,6 +97,12 @@ fn colors_of(shown: &ShownImage, frame: Rect) -> Form {
             return Form::Middle(Middle::new(shown.own_size(), [frame.w, frame.h]));
         }
     })
+}
+
+impl LoadState {
+    fn is_ready(&self) -> bool {
+        matches!(self, Self::Ready(_))
+    }
 }
 
 impl From<Coverage> for LoadState {
@@ -154,6 +166,14 @@ impl DecodedImages {
 
     pub(super) fn is_ready(&self, key: &ImageKey) -> bool {
         self.ready(key).is_some()
+    }
+
+    pub(super) fn state_of(&self, key: &ImageKey) -> ImageState {
+        match self.entries.get(key).map(|entry| &entry.state) {
+            Some(LoadState::Ready(_)) => ImageState::Shown,
+            Some(LoadState::Failed) => ImageState::Failed,
+            Some(LoadState::Decoding(_)) | None => ImageState::Loading,
+        }
     }
 
     pub(super) fn part(&self, key: &ImageKey) -> Option<Rect> {
@@ -242,7 +262,7 @@ impl DecodedImages {
             return;
         };
         entry.users -= 1;
-        if matches!(entry.state, LoadState::Decoding(_)) {
+        if !entry.state.is_ready() {
             entry.waiting.retain(|user| *user != node);
         }
         if entry.users > 0 {
@@ -384,11 +404,43 @@ impl Host {
                 }
             }
             entry.users += 1;
-            if matches!(entry.state, LoadState::Decoding(_)) {
+            if !entry.state.is_ready() {
                 entry.waiting.push(node);
             }
             return;
         }
+        let Loaded { state, part, asked } = self.load(scene, key, node);
+        let waiting = if state.is_ready() {
+            Vec::new()
+        } else {
+            vec![node]
+        };
+        let shades = shades_made_here(scene, key, &state);
+        self.pictures.decoded.entries.insert(
+            key.clone(),
+            CachedImage {
+                state,
+                part,
+                points: None,
+                shades,
+                asked,
+                users: 1,
+                waiting,
+            },
+        );
+    }
+
+    pub(super) fn load_again(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
+        if self.pictures.decoded.state_of(key) != ImageState::Failed {
+            return;
+        }
+        let Loaded { state, asked, .. } = self.load(scene, key, node);
+        if let Some(entry) = self.pictures.decoded.entries.get_mut(key) {
+            (entry.state, entry.asked) = (state, asked);
+        }
+    }
+
+    fn load(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) -> Loaded {
         let index = self.pictures.of_node.get(node).expect("a shown image");
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let source = shown.source.clone();
@@ -427,23 +479,7 @@ impl Host {
                 LoadState::Decoding(id)
             }
         };
-        let waiting = match state {
-            LoadState::Decoding(_) => vec![node],
-            LoadState::Ready(_) | LoadState::Failed => Vec::new(),
-        };
-        let shades = shades_made_here(scene, key, &state);
-        self.pictures.decoded.entries.insert(
-            key.clone(),
-            CachedImage {
-                state,
-                part,
-                points: None,
-                shades,
-                asked,
-                users: 1,
-                waiting,
-            },
-        );
+        Loaded { state, part, asked }
     }
 
     pub(crate) fn drop_spares(&mut self, scene: &mut Scene) {
@@ -486,7 +522,12 @@ impl Host {
             if let (LoadState::Ready(texels), 0) = (&entry.state, entry.users) {
                 images.spare_bytes += texels.bytes(scene);
             }
-            for node in std::mem::take(&mut entry.waiting) {
+            let waiting = if entry.state.is_ready() {
+                std::mem::take(&mut entry.waiting)
+            } else {
+                entry.waiting.clone()
+            };
+            for node in waiting {
                 self.show_picture(scene, node, scale);
             }
         }

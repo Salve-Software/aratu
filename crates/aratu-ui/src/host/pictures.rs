@@ -4,6 +4,7 @@ pub(crate) mod decoded;
 mod fitting;
 mod shades;
 mod shapes;
+pub(crate) mod states;
 
 use std::rc::Rc;
 
@@ -21,12 +22,13 @@ use super::fields::field::FieldColors;
 use super::flush::snap_from;
 use super::places::Places;
 use super::sketches::{LastSketch, part_of, radii_in};
-use crate::element::media::{ImageSource, ImageSpec};
+use crate::element::media::{ImageSource, ImageSpec, ImageState};
 use crate::element::props::Prop;
 use decoded::{DecodedImages, ImageKey, Texels};
 use fitting::{fitted, may_leave_room, painted_in};
 use shades::Shades;
 use shapes::Shape;
+use states::ToldState;
 
 const LONGEST_SHAPE: f32 = 2_048.0;
 
@@ -44,6 +46,7 @@ pub(super) struct ShownImage {
     shades: Option<Box<Shades>>,
     image: Option<ImageId>,
     image_size: Option<[f32; 2]>,
+    told: Option<ToldState>,
 }
 
 // What stands for an image in its layer.
@@ -131,6 +134,7 @@ pub(super) struct Pictures {
     pub(super) rasterizer: Rasterizer,
     pub(super) last_sketches: Vec<LastSketch>,
     pub(super) densities: Vec<(Signal<f32>, f32)>,
+    states: Vec<(Signal<ImageState>, ImageState)>,
 }
 
 impl Pictures {
@@ -176,6 +180,7 @@ impl Host {
             shades: None,
             image: None,
             image_size: None,
+            told: ToldState::new(node, spec.state, bindings),
         };
         let pictures = &mut self.pictures;
         let index = if let Some(index) = pictures.free.pop() {
@@ -200,13 +205,14 @@ impl Host {
             Prop::Reactive(read) => bindings.push(Binding::Image(node, read)),
         }
         let tint = first_color(node, ColorOf::Tint, spec.tint, bindings);
+        let told = ToldState::new(node, spec.state, bindings);
         let shown = self
             .pictures
             .of_node
             .get(node)
             .and_then(|at| self.pictures.shown[at].as_mut());
         if let Some(shown) = shown {
-            (shown.fit, shown.tint) = (spec.fit, tint);
+            (shown.fit, shown.tint, shown.told) = (spec.fit, tint, told);
             shown.pixels_per_point = spec.pixels_per_point;
             self.pictures.changed.push(node);
         }
@@ -306,6 +312,11 @@ impl Host {
         shown.density = density;
         let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
         let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
+        let is_asked_again = shown.told.as_mut().is_some_and(ToldState::take_question);
+        if let Some(key) = shown.key.clone().filter(|_| is_asked_again) {
+            self.load_again(scene, &key, node);
+        }
+        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
@@ -351,6 +362,7 @@ impl Host {
         }
         let key = if is_exact { &shown.key } else { &shown.last };
         let ready = key.as_ref().and_then(|key| pictures.decoded.ready(key));
+        let is_there = ready.is_some();
         let casts_shape = shown.shades.is_some() || self.nodes.noted[node];
         let shades = key.as_ref().filter(|_| casts_shape);
         let shades = shades.map(|key| pictures.decoded.shades(key).to_vec());
@@ -378,6 +390,7 @@ impl Host {
         let is_other = std::mem::replace(&mut shown.image, image) != image;
         let layer = &mut scene[shown.layer];
         shown.put(layer, placed.map(|(_, rect, look)| (rect, look)), is_other);
+        self.pictures.note_state(index, is_there);
     }
 
     fn picture_of(

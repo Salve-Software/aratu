@@ -8,12 +8,13 @@ use aratu_text::Icon;
 use super::fields::typing::EditOutcome;
 use super::gestures::touched::HitTest;
 use super::moving::{Mover, Moving, Part};
+use super::pictures::states::bind_image_state;
 use super::{Host, keyed_rows, read, row_kinds, text_input, with};
 use crate::Insets;
 use crate::element::decoration::Shadow;
 use crate::element::layout::LayoutUpdate;
 use crate::element::lists::{Anchor, KeyedList, Keys};
-use crate::element::media::ImageSource;
+use crate::element::media::{ImageSource, ImageState};
 use crate::element::motion::{LayoutShift, ScaleProp};
 use crate::element::props::Prop;
 use crate::heights::Heights;
@@ -32,6 +33,7 @@ pub(super) enum Binding {
     Icon(usize, Box<dyn Fn() -> Icon>),
     Spans(usize, Box<dyn Fn() -> Vec<Span>>),
     Image(usize, Box<dyn Fn() -> ImageSource>),
+    ImageState(usize, Signal<ImageState>),
     Field(usize, Box<dyn Fn() -> String>),
     Selection(usize, Signal<Selection>),
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
@@ -134,6 +136,7 @@ impl Binding {
             | Self::Icon(node, _)
             | Self::Spans(node, _)
             | Self::Image(node, _)
+            | Self::ImageState(node, _)
             | Self::Field(node, _)
             | Self::Selection(node, _)
             | Self::FieldInk(node, _)
@@ -293,6 +296,7 @@ fn bind_one(binding: Binding) -> Effect {
                 let source = source();
                 with(|host| host.set_image(node, source));
             }),
+            Binding::ImageState(node, state) => bind_image_state(node, state),
             Binding::Field(node, read) => effect(move || {
                 let text = read();
                 with(|host| host.set_field_value(node, text));

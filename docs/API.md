@@ -154,6 +154,21 @@ The colors of the theme are given with no parentheses, and follow light and dark
 `light_dark(Rgba::hex(0xffffff), Rgba::hex(0x18201e))`. A color that is read at once stays as it
 was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
 
+An image has a size, shows its `background` until it is there, and has over it what is its child. One
+from a server tells a signal how far it is, which asks for it again once that is `Loading`:
+
+```rust
+let state = signal(ImageState::Loading);
+let failed = move || state.get() == ImageState::Failed;
+let try_again = move || button("Try again").on_tap(move || state.set(ImageState::Loading));
+image(ImageSource::url(photo))
+    .size(320.0, 200.0)
+    .background(theme::field)
+    .image_state(state)
+    .center()
+    .child(show(failed, try_again))
+```
+
 - `.background(color: ~Rgba)`
 - `.gradient(gradient: ~Gradient)`: Sets a gradient, which replaces the background.
 - `.shadow(shadow: ~Shadow)`: Adds a shadow under the element, and under those that it has. It does not receive taps.
@@ -167,6 +182,7 @@ was, but in a closure it follows: `.background(move || theme::accent().with_opac
 - `.material(material: ~Material)`: Shows a material of the system behind what is in the element, as round as it is, in the place of its `background`. That is what shows where the system has none, as on Android.
 - `.fit(fit: Fit)`
 - `.pixels_per_point(pixels: f32)`: Sets how many pixels of an image go in a point with `Fit::Center`: 3 for one that was made for screens with as many. It is 1 by default. Drawings and icons have their size in points.
+- `.image_state(state: Signal<ImageState>)`: Tells a signal whether the image is there, for what to show in its place: a child of the image is over it. Setting `Loading` after it failed asks for it again.
 - `.drop_shadow(shadow: ~Shadow)`: Adds a shadow with the shape of what shows of an image, and not of its box as `shadow` does. The first one goes over the others. What it spreads does not count.
 - `.tint(color: ~Rgba)`: Paints all that shows of an image in one color. In a field, it is the color of the caret, the selection and its handles, which is that of the text by default.
 - `struct Rgba`: An sRGB color with straight alpha, one byte per channel.
@@ -193,6 +209,7 @@ was, but in a closure it follows: `.background(move || theme::accent().with_opac
 - `ImageSource::system(name: impl Into<Arc<str>>)`: An icon of the system, in black or in the color of its `tint`.
 - `.weight(weight: Weight)`: Makes the lines of an icon of the system as heavy as those of a text. Others stay as they are.
 - `.size_beside_text(font_size: f32) -> Option<[f32; 2]>`: The size in points of an icon of the system beside a text of that size, for boxes that show several in one scale. `None` for other images.
+- `enum ImageState { Loading, Shown, Failed }`: Whether an image is there, as `image_state` tells.
 - `enum Fit { Cover, Contain, Fill, Center }`: How an image is fitted to its box: cropped, letterboxed, stretched, or at its own size in the middle and cropped where it is larger.
 - `struct Material { kind: MaterialKind, tint: Option<Rgba> }`: What the system shows behind its bars, menus and sheets, made of what is under it.
 - `Material::{GLASS, CLEAR_GLASS, BAR, ULTRA_THIN, THIN, REGULAR, THICK}`

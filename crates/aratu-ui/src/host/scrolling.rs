@@ -12,6 +12,7 @@ use super::fields::selection::tell_selections;
 use super::gestures::handlers::press_outside;
 use super::nodes::NodeRef;
 use super::panes::Pane;
+use super::pictures::states::tell_states;
 use super::sketches::tell_densities;
 use super::text_input::tell_blurs;
 use super::way::{BOTH_AXES, Way};
@@ -121,12 +122,12 @@ impl Host {
 }
 
 pub(super) fn publish_signals() -> bool {
-    let (moved, pulled, sizes, mut told, [has_ties, has_blurs, has_densities]) = with(|host| {
+    let (moved, pulled, sizes, mut told, [has_ties, has_blurs, has_pictures]) = with(|host| {
         let mut told = host.changed_focus_signals();
         told.extend(host.edges_near());
         let (moved, sizes) = (host.changed_positions(), host.changed_sizes());
         let (ties, blurs) = (host.fields.has_ties(), host.fields.has_blurs());
-        let others = [ties, blurs, !host.pictures.densities.is_empty()];
+        let others = [ties, blurs, host.pictures.has_news()];
         (moved, host.changed_pulls(), sizes, told, others)
     });
     match moved.as_slice() {
@@ -150,10 +151,11 @@ pub(super) fn publish_signals() -> bool {
     }
     let is_silent = moved.is_empty() && pulled.is_empty() && sizes.is_empty() && told.is_empty();
     let has_blurred = has_blurs && tell_blurs();
-    if has_densities {
+    if has_pictures {
         tell_densities();
+        tell_states();
     }
-    (has_ties && tell_selections()) || has_blurred || has_densities || !is_silent
+    (has_ties && tell_selections()) || has_blurred || has_pictures || !is_silent
 }
 
 pub(crate) fn scroll_at(scene: &Scene, x: f32, y: f32, dx: f32, dy: f32) -> bool {

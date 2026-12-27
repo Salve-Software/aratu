@@ -32,6 +32,21 @@ The colors of the theme are given with no parentheses, and follow light and dark
 `light_dark(Rgba::hex(0xffffff), Rgba::hex(0x18201e))`. A color that is read at once stays as it
 was, but in a closure it follows: `.background(move || theme::accent().with_opacity(0.1))`.
 
+An image has a size, shows its `background` until it is there, and has over it what is its child. One
+from a server tells a signal how far it is, which asks for it again once that is `Loading`:
+
+```rust
+let state = signal(ImageState::Loading);
+let failed = move || state.get() == ImageState::Failed;
+let try_again = move || button("Try again").on_tap(move || state.set(ImageState::Loading));
+image(ImageSource::url(photo))
+    .size(320.0, 200.0)
+    .background(theme::field)
+    .image_state(state)
+    .center()
+    .child(show(failed, try_again))
+```
+
 ## gestures
 
 Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
