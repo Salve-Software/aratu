@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager.NameNotFoundException;
+import android.os.Build;
 import android.os.Bundle;
 
 /**
@@ -15,6 +16,14 @@ public final class AratuActivity extends Activity {
     private static final String ANSWER = "aratu.answer";
 
     private final AratuDelegate delegate = new AratuDelegate(this);
+
+    /**
+     * Returns whether the phone can show the app. An app that other phones have too asks before it
+     * opens it: the native library is for Android 11 and later, on processors of 64 bits.
+     */
+    public static boolean isSupported(Context context) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && AppManifest.hasLibrary(context);
+    }
 
     /** Returns what opens the app with a value, as {@link AratuDelegate#setValue} takes it. */
     public static Intent intent(Context context, Object value) {
