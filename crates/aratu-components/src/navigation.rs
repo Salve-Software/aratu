@@ -5,8 +5,8 @@ mod title;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Role, Signal, Weight, column, go_back,
-    has_way_back, icon, provide_safe_area, row, safe_area, show, system_bars, tabs, text,
+    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Phrase, Role, Signal, Weight, column,
+    go_back, has_way_back, icon, provide_safe_area, row, safe_area, show, system_bars, tabs, text,
     text_scale,
 };
 
@@ -32,9 +32,10 @@ enum Back {
 
 impl Back {
     fn button(self) -> Element {
+        let label = || Phrase::Back.text();
         match self {
-            Self::IfThereIsAWay => show(has_way_back(), || icon_button(BACK, "Back", go_back)),
-            Self::By(handler) => icon_button(BACK, "Back", handler),
+            Self::IfThereIsAWay => show(has_way_back(), move || icon_button(BACK, label, go_back)),
+            Self::By(handler) => icon_button(BACK, label, handler),
             Self::Never => row(),
         }
     }
