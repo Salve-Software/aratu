@@ -311,6 +311,7 @@ impl Host {
             return;
         };
         pane.needs_travel = true;
+        pane.way.end_of_content = None;
         rows.window = (0, 0);
         rows.pinned_for = None;
         let (spacer, axis) = (rows.spacer, pane.way.axis);

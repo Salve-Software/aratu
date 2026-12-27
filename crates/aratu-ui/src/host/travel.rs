@@ -5,10 +5,16 @@ use aratu_layout::Axis;
 use aratu_scene::Rect;
 
 use super::Host;
+use super::panes::Pane;
 use super::way::{BOTH_AXES, Way};
 use crate::Insets;
 use crate::element::lists::ScrollSpec;
 use crate::element::props::Prop;
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ENDS_FOUND: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Travel {
@@ -68,6 +74,13 @@ impl ScrollSpec {
     }
 }
 
+impl Pane {
+    pub(super) fn forget_end_of_content(&mut self) {
+        self.needs_travel = true;
+        self.ways_mut().for_each(|way| way.end_of_content = None);
+    }
+}
+
 impl Host {
     pub(super) fn set_content_insets(&mut self, index: usize, insets: Insets) {
         let pane = &mut self.panes[index];
@@ -95,12 +108,15 @@ impl Host {
 
     fn renew_travel(&mut self, index: usize, node: usize) {
         let pane = &self.panes[index];
-        let travel = |way: &Way| self.travel_with(index, node, way, way.content_insets);
-        let (travel, across) = (travel(&pane.way), pane.across.as_deref().map(travel));
+        let found = |way: &Way| {
+            let known = way.end_of_content;
+            self.end_and_travel(known, (index, node), way, way.content_insets)
+        };
+        let (along, across) = (found(&pane.way), pane.across.as_deref().map(found));
         let pane = &mut self.panes[index];
-        pane.way.travel = travel;
-        if let Some((way, travel)) = pane.across.as_mut().zip(across) {
-            way.travel = travel;
+        (pane.way.end_of_content, pane.way.travel) = along;
+        if let Some((way, across)) = pane.across.as_mut().zip(across) {
+            (way.end_of_content, way.travel) = across;
         }
     }
 
@@ -111,23 +127,43 @@ impl Host {
         way: &Way,
         insets: [f32; 2],
     ) -> Travel {
-        let pane = &self.panes[index];
-        if pane.only_clips {
-            return Travel::default();
-        }
-        let is_along_rows = way.axis == pane.way.axis;
-        let measured = is_along_rows.then(|| self.measured_overflow(index, node));
-        let overflow = measured.flatten();
-        let overflow = overflow.unwrap_or_else(|| self.overflow(node, way.axis));
-        let [before, after] = insets.map(f64::from);
-        Travel {
-            least: -before,
-            most: (overflow + after).max(-before),
-        }
+        self.end_and_travel(None, (index, node), way, insets).1
     }
 
-    // By how much the content goes past the end of the element, or how much room it leaves there.
-    fn overflow(&self, node: usize, axis: Axis) -> f64 {
+    fn end_and_travel(
+        &self,
+        known: Option<f32>,
+        (index, node): (usize, usize),
+        way: &Way,
+        insets: [f32; 2],
+    ) -> (Option<f32>, Travel) {
+        let pane = &self.panes[index];
+        if pane.only_clips {
+            return (None, Travel::default());
+        }
+        let is_along_rows = way.axis == pane.way.axis;
+        let of_all_rows = is_along_rows.then(|| self.measured_overflow(index, node));
+        let (end, overflow) = if let Some(overflow) = of_all_rows.flatten() {
+            (None, overflow)
+        } else {
+            let end = known.unwrap_or_else(|| self.end_of_content(node, way.axis));
+            let [_, _, width, height] = self.nodes.tree.rect(node);
+            let overflow = end - way.axis.component(width, height);
+            (Some(end), f64::from(overflow))
+        };
+        let [before, after] = insets.map(f64::from);
+        let travel = Travel {
+            least: -before,
+            most: (overflow + after).max(-before),
+        };
+        (end, travel)
+    }
+
+    // Where the last of what is in an element ends, with the padding after it. It may be before the end
+    // of the element.
+    fn end_of_content(&self, node: usize, axis: Axis) -> f32 {
+        #[cfg(test)]
+        ENDS_FOUND.set(ENDS_FOUND.get() + 1);
         let end = |child| {
             let [across, down] = self.nodes.tree.end(child);
             axis.component(across, down)
@@ -135,10 +171,8 @@ impl Host {
         let children = self.nodes.tree.children(node);
         let children = children.filter(|child| !self.masks.holds(*child));
         let end = children.map(end).fold(0.0, f32::max);
-        let [_, _, width, height] = self.nodes.tree.rect(node);
         let [_, _, right, bottom] = self.nodes.tree.padding(node);
-        let (padding, size) = (axis.component(right, bottom), axis.component(width, height));
-        f64::from(end + padding - size)
+        end + axis.component(right, bottom)
     }
 
     // How much of the element shows its content, past what covers it.

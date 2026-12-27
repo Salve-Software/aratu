@@ -3,7 +3,7 @@
 use aratu_scene::Scene;
 use aratu_shell::Insets;
 
-use crate::host::{environment, flush, mounting};
+use crate::host::{environment, flush, mounting, testing};
 use crate::{
     Element, Headless, Rgba, Signal, column, list, mount, row, safe_area, scroll, signal, text,
 };
@@ -28,24 +28,33 @@ fn page(lines: usize, position: Signal<f64>) -> Element {
         .child(bar)
 }
 
-fn placed_by_a_step(lines: usize) -> usize {
+// How many elements a step of the keyboard places at most, and for how many it finds the end of the
+// content.
+fn steps_of_the_keyboard(lines: usize) -> [usize; 2] {
     mounting::reset();
     environment::set_safe_area(Insets::default());
     let mut scene = Scene::new();
     mount(&mut scene, page(lines, signal(0.0)), 200.0, 400.0, 2.0);
+    let before = testing::ends_found();
     let steps = [10.0, 60.0, 200.0, 20.0].map(|bottom| {
         environment::set_safe_area(Insets::bottom(bottom));
         flush::flush(&mut scene, 200.0, 400.0, 2.0)
     });
     environment::set_safe_area(Insets::default());
-    steps.into_iter().max().unwrap_or_default()
+    let placed = steps.into_iter().max().unwrap_or_default();
+    [placed, testing::ends_found() - before]
 }
 
 #[test]
 fn a_step_of_the_keyboard_places_nothing_that_scrolls() {
-    let [few, many] = [3, 300].map(placed_by_a_step);
+    let [few, many] = [3, 300].map(|lines| steps_of_the_keyboard(lines)[0]);
     assert_eq!(few, many);
     assert!(few <= 4, "{few}: the page, what scrolls and the bar");
+}
+
+#[test]
+fn the_end_of_a_page_is_not_looked_for_in_each_step_of_the_keyboard() {
+    assert_eq!(steps_of_the_keyboard(30)[1], 0);
 }
 
 #[test]

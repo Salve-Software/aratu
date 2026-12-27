@@ -425,7 +425,7 @@ impl Host {
         if let Some(rows) = spec.rows.take() {
             self.renew_rows(pane, rows, bindings);
         }
-        self.panes[pane].needs_travel = true;
+        self.panes[pane].forget_end_of_content();
         self.touch_inside(node);
         self.pending.layout = true;
     }

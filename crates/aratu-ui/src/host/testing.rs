@@ -11,6 +11,7 @@ use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
 use super::pane_order::moving::ARRANGED;
 use super::scrolling::advance_inertia;
+use super::travel::ENDS_FOUND;
 use super::way::BOTH_AXES;
 use super::{Host, access, culling, read, with};
 use crate::{Node, clock};
@@ -228,6 +229,10 @@ pub(crate) fn placed_panes() -> usize {
 
 pub(crate) fn arranged_layers() -> usize {
     ARRANGED.get()
+}
+
+pub(crate) fn ends_found() -> usize {
+    ENDS_FOUND.get()
 }
 
 pub(crate) fn followed_scrollers() -> usize {

@@ -17,6 +17,7 @@ use super::edge_watch::EdgeWatch;
 use super::end_anchor::EndAnchor;
 use super::end_lag::EndLag;
 use super::flights::Flight;
+use super::nodes::Reach;
 use super::pane_order::WaitingPanes;
 use super::pinned::StickyRange;
 use super::places::Places;
@@ -350,6 +351,9 @@ impl Host {
     pub(super) fn follow_placed(&mut self, node: usize, has_moved: bool) {
         if let Some(pane) = self.panes.of_node.get(node) {
             self.panes[pane].needs_travel = true;
+            if self.nodes.reach[node] != Reach::Outside {
+                self.panes[pane].forget_end_of_content();
+            }
             self.place_again_if(pane, self.panes[pane].node.is_some());
         }
         if let Some(pane) = self.panes.moved.get(node) {
@@ -389,7 +393,7 @@ impl Host {
                 self.add_layer(layer, pane);
                 let pane = &mut self.panes[pane];
                 pane.seal = Seal::Open;
-                pane.needs_travel = true;
+                pane.forget_end_of_content();
                 layer
             }
         };
