@@ -33,8 +33,12 @@ fn most<'a>(sheets: impl Iterator<Item = &'a Rc<Rise>>, of: impl Fn(&Rise) -> f3
 }
 
 impl Rise {
+    // An app that ends as its process does leaves its open sheets to the next one of a test.
     pub(super) fn join_open_sheets(self: &Rc<Self>) {
-        open_sheets().update(|open| open.push(Rc::clone(self)));
+        open_sheets().update(|open| {
+            open.retain(|one| one.hidden.is_alive());
+            open.push(Rc::clone(self));
+        });
         let own = Rc::clone(self);
         on_cleanup(move || open_sheets().update(|open| open.retain(|one| !Rc::ptr_eq(one, &own))));
     }

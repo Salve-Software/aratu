@@ -1,6 +1,6 @@
 mod stacked;
 
-use aratu_ui::{Headless, Node, element_ref, list, signal, text};
+use aratu_ui::{Config, Headless, Node, element_ref, list, run, signal, text};
 
 use super::*;
 
@@ -24,6 +24,26 @@ fn a_sheet_opens_at_the_bottom_and_hides_the_rest_from_readers() {
     assert_eq!(app.read(), ["Options"]);
     let [_, y, ..] = app.find("Options").expect("the content").frame;
     assert!((y - 580.0).abs() < 1.0, "{y}");
+}
+
+#[test]
+fn a_sheet_opens_after_an_app_that_ended_with_one_open() {
+    let run = || {
+        run(Config::default(), || {
+            let is_open = signal(false);
+            let content = || column().height(200.0).child(text("Options"));
+            let open = text("Open").on_tap(move || is_open.set(true));
+            let page = column().fill().padding(80.0).child(open);
+            page.child(sheet(is_open, content).look(SheetLook::FLOATING))
+        })
+    };
+    let mut app = Headless::launch(run);
+    for _ in 0..2 {
+        app.tap("Open");
+        app.settle();
+        assert_eq!(app.read(), ["Options"]);
+        app.restart(run);
+    }
 }
 
 #[test]
