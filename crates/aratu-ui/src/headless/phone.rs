@@ -4,8 +4,8 @@ use aratu_scene::{Rect, Rgba};
 use aratu_shell::{Appearance, Insets};
 
 use super::Headless;
-use crate::appearance;
 use crate::host::{environment, keyboard};
+use crate::{appearance, bars};
 
 const ISLAND: [f32; 3] = [11.0, 126.0, 37.0];
 const HOME_INDICATOR: [f32; 3] = [13.0, 144.0, 5.0];
@@ -99,6 +99,11 @@ impl Headless {
         self.flush();
     }
 
+    /// Returns whether the app hides the bars of the phone. A picture has no home indicator then.
+    pub fn are_system_bars_hidden(&self) -> bool {
+        bars::are_hidden()
+    }
+
     pub(super) fn keyboard_height(&self) -> f32 {
         let has_keyboard = self.phone.keyboard > 0.0;
         if has_keyboard && keyboard::is_wanted() {
@@ -162,6 +167,7 @@ impl Headless {
             let ink = if is_dark { Rgba::WHITE } else { Rgba::BLACK };
             let island = self.phone.island([width, height]);
             let indicator = self.phone.home_indicator([width, height]);
+            let indicator = indicator.filter(|_| !bars::are_hidden());
             for (mark, color) in [(island, Rgba::BLACK), (indicator, ink)] {
                 if let Some(mark) = mark {
                     paper.fill(mark, mark.w.min(mark.h) / 2.0, color);

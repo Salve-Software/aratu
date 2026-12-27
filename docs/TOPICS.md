@@ -174,6 +174,10 @@ that finds `app_state() == AppState::Hidden` is the last chance to stop or to ke
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
 back an hour later: `on_resume(load)` asks again.
 
+A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
+it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
+with them, so what is laid out by it does not jump.
+
 ## accessibility
 
 The components say all of this by themselves. An element with `on_tap` is a button, called as the

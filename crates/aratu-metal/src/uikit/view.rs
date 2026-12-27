@@ -10,7 +10,7 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
-use super::{Responder, View, editor, menu, pen};
+use super::{Responder, View, bars, editor, menu, pen};
 use crate::clock::instant;
 use crate::host::{Geometry, Touch, TouchPhase, ask_host, notify_host, with_host};
 
@@ -21,6 +21,17 @@ pub(super) struct EdgeInsets {
     pub(super) left: CGFloat,
     pub(super) bottom: CGFloat,
     pub(super) right: CGFloat,
+}
+
+impl EdgeInsets {
+    pub(super) fn at_least(self, other: Self) -> Self {
+        Self {
+            top: self.top.max(other.top),
+            left: self.left.max(other.left),
+            bottom: self.bottom.max(other.bottom),
+            right: self.right.max(other.right),
+        }
+    }
 }
 
 // SAFETY: `UIEdgeInsets` is a C struct of four `CGFloat` in this order.
@@ -81,6 +92,7 @@ define_class!(
                     ],
                 )
             };
+            let safe = bars::insets_with_bars(bounds.size, safe);
             let bottom = safe.bottom.max(self.ivars().keyboard_height.get());
             let geometry = Geometry {
                 width: (bounds.size.width * scale).round() as u32,

@@ -323,6 +323,10 @@ public final class AratuDelegate {
                 () -> activity.getWindow().getDecorView().announceForAccessibility(text));
     }
 
+    void setBarsHidden(boolean areHidden) {
+        activity.runOnUiThread(() -> insets.setBarsHidden(areHidden));
+    }
+
     String takeFirstLink() {
         return links.takeFirst();
     }

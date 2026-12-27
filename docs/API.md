@@ -656,6 +656,10 @@ that finds `app_state() == AppState::Hidden` is the last chance to stop or to ke
 is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
 back an hour later: `on_resume(load)` asks again.
 
+A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its function, or gives
+it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
+with them, so what is laid out by it does not jump.
+
 - `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
 - `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
 - `on_resume(go: impl FnMut())`: Calls `go` each time the app comes back after it was out of sight, as to ask a server again. Not as it opens, and not if something of the system was only over it.
@@ -664,6 +668,7 @@ back an hour later: `on_resume(load)` asks again.
 - `set_appearance(choice: Option<Appearance>)`: Makes the app light or dark, whatever the system is, along with what the system shows in it: its bars, menus and dialogs. `None` follows the system, as an app does at first.
 - `safe_area() -> Insets`: Returns the space covered by the system's bars, the notch and the keyboard on each side. Reactive.
 - `system_bars() -> Insets`: Returns the space covered on each side of the window without the keyboard, for a bar that stays under it. Reactive.
+- `hide_system_bars(when: ~bool)`: Hides the status bar and the bar of gestures while `when` is true, for a photo or a drawing, until the screen that calls it closes. `safe_area` stays as it is with them, so nothing moves.
 - `window_safe_area() -> Insets`: Returns the space covered on each side of the window, whatever containers cover. Reactive.
 - `provide_safe_area(insets: impl Fn() -> Insets)`: Changes what `safe_area` returns in this scope, for a container that covers some of it itself.
 - `window_size() -> [f32; 2]`: Returns the width and the height of the window, in points. Reactive.
@@ -709,6 +714,7 @@ pass.
 - `.restart(run: impl FnOnce() -> Result<(), Error>)`: Ends the app in the background, as the system does to free memory, and opens it again. `saved` signals and stacks have their values, and what `relaunch` keeps is there too.
 - `.scroll_to(label: &str)`: Scrolls with a finger until the element with this label is in sight, as `tap` does by itself. It goes through a list to its end and back to find a row that is not made yet.
 - `.set_keyboard(height: f32)`: Gives the phone a soft keyboard of this height, in points. It covers the bottom of the app while a field is written in. An app that was opened by `launch` has one.
+- `.are_system_bars_hidden() -> bool`: Returns whether the app hides the bars of the phone. A picture has no home indicator then.
 - `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.

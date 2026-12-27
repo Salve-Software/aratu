@@ -12,6 +12,7 @@ use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSString};
 
 use super::appearance::dress;
+use super::bars::RootController;
 use super::drags::recognize_drags;
 use super::keyboard::observe_keyboard;
 use super::status_bar::listen_to_status_bar;
@@ -143,7 +144,7 @@ define_class!(
                     recognize_drags(view, mtm);
                 }
                 observe_keyboard();
-                let controller: Retained<AnyObject> = msg_send![class!(UIViewController), new];
+                let controller: Retained<RootController> = msg_send![RootController::class(), new];
                 let _: () = msg_send![&*controller, setView: view.as_deref()];
                 let _: () = msg_send![&*window, setRootViewController: &*controller];
                 let _: () = msg_send![&*window, makeKeyAndVisible];

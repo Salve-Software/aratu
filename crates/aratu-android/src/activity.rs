@@ -146,6 +146,20 @@ pub fn perform_haptic(constant: i32) {
     });
 }
 
+/// Hides the bars of the system, or shows them again.
+pub fn set_bars_hidden(is_hidden: bool) {
+    with_delegate(|env, delegate| {
+        let is_hidden = [JValue::Bool(is_hidden)];
+        env.call_method(
+            delegate,
+            jni_str!("setBarsHidden"),
+            jni_sig!("(Z)V"),
+            &is_hidden,
+        )?;
+        Ok(())
+    });
+}
+
 /// Has TalkBack say a text.
 pub fn announce(text: &str) {
     with_delegate(|env, delegate| {

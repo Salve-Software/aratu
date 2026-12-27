@@ -41,6 +41,8 @@ final class InsetsController {
     private final Handler asyncHandler;
     private final List<WindowInsetsAnimation> animations = new ArrayList<>();
     private Insets insets;
+    private Insets lastSent;
+    private boolean hidesBars;
     private KeyboardControl control;
     private BackGesture backGesture;
     private boolean isKeyboardControllable;
@@ -72,6 +74,28 @@ final class InsetsController {
         Insets bars = window.getWindowInsets().getInsets(BAR_TYPES);
         return new int[] {bounds.width(), bounds.height(),
                 bars.left, bars.top, bars.right, bars.bottom};
+    }
+
+    void setBarsHidden(boolean areHidden) {
+        hidesBars = true;
+        WindowInsetsController bars = window.getInsetsController();
+        if (bars != null && areHidden) {
+            bars.setSystemBarsBehavior(
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        } else if (bars != null) {
+            bars.show(WindowInsets.Type.systemBars());
+        }
+    }
+
+    private Insets barsAsIfShown(WindowInsets all) {
+        return hidesBars
+                ? all.getInsetsIgnoringVisibility(BAR_TYPES)
+                : all.getInsets(BAR_TYPES);
+    }
+
+    private Insets insetsIn(WindowInsets all) {
+        return Insets.max(barsAsIfShown(all), all.getInsets(WindowInsets.Type.ime()));
     }
 
     boolean isKeyboardVisible() {
@@ -120,7 +144,7 @@ final class InsetsController {
     }
 
     private void update(WindowInsets all) {
-        insets = all.getInsets(TRACKED_TYPES);
+        insets = insetsIn(all);
         keyboardVisible = all.isVisible(WindowInsets.Type.ime());
         updateBackGesture();
         reportInsetsAtRest();
@@ -133,13 +157,14 @@ final class InsetsController {
     }
 
     private void send(Insets insets) {
+        lastSent = insets;
         int[] sides = {insets.left, insets.top, insets.right, insets.bottom};
         app.insetsChanged(sides, bottomBarInset());
     }
 
     private int bottomBarInset() {
         WindowInsets all = window.getDecorView().getRootWindowInsets();
-        return all == null ? 0 : all.getInsets(BAR_TYPES).bottom;
+        return all == null ? 0 : barsAsIfShown(all).bottom;
     }
 
     private long refreshPeriodNanos() {
@@ -224,8 +249,9 @@ final class InsetsController {
                             time - Math.round((double) progress * keyboard.getDurationMillis()));
                 }
                 app.presentKeyboardFrame(time * 1_000_000);
-            } else if (control == null && !animations.isEmpty()) {
-                send(all.getInsets(TRACKED_TYPES));
+            } else if (control == null && !animations.isEmpty()
+                    && !insetsIn(all).equals(lastSent)) {
+                send(insetsIn(all));
             }
             return all;
         }

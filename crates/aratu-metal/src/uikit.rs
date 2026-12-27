@@ -2,6 +2,7 @@
 
 mod access;
 mod appearance;
+mod bars;
 mod drags;
 mod editor;
 pub mod haptics;
@@ -29,6 +30,7 @@ pub use access::{
     access_changed, announce, announce_changes, announce_screen, is_screen_reader_on,
 };
 pub use appearance::update_appearance;
+pub use bars::set_bars_hidden;
 pub use editor::{edit, stop_editing};
 pub use hidden_keyboard::{hide_keyboard, show_keyboard};
 pub use keyboard::is_keyboard_moving;

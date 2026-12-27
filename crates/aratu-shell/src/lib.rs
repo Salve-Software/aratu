@@ -10,6 +10,7 @@ mod appearance;
 mod apple;
 #[cfg(any(target_os = "android", test))]
 mod back_swipe;
+mod bars;
 #[cfg(any(
     not(any(target_vendor = "apple", target_os = "android")),
     all(target_os = "macos", feature = "wgpu")
@@ -59,6 +60,7 @@ pub use appearance::{Appearance, chosen_appearance, set_appearance};
 #[cfg(target_os = "android")]
 pub use aratu_android::on_run;
 pub use aratu_fonts::FontFamily;
+pub use bars::set_bars_hidden;
 pub use haptic::{Haptic, haptic};
 pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
