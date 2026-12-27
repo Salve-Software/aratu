@@ -58,7 +58,7 @@ COMPONENTS = [
     (
         "components",
         "Ready-made controls, with one theme",
-        "page Page nav_bar NavBar tab_view TabView button icon_button Button ButtonKind title heading body caption card separator list_row ListRow swipeable swipe_action Swipeable SwipeAction refreshable Refreshable text_field multiline_text_field TextField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider wheel Wheel dialog Dialog sheet Sheet SheetLook menu Menu toast progress_bar spinner Theme Colors set_theme theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button Button ButtonKind title heading body caption card separator list_row ListRow swipeable swipe_action Swipeable SwipeAction refreshable Refreshable text_field multiline_text_field TextField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider wheel Wheel dialog Dialog sheet Sheet SheetLook menu Menu toast Toast progress_bar spinner Theme Colors set_theme theme",
     ),
     ("dates", "Days and times to choose", "calendar Calendar Date time_picker Time"),
 ]

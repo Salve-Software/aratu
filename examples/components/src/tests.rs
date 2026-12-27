@@ -119,6 +119,19 @@ fn a_day_and_an_hour_are_chosen() {
 }
 
 #[test]
+fn an_archived_note_comes_back() {
+    let mut app = open_at("Toast");
+    app.tap("Archive one");
+    app.tap("Archive one");
+    app.settle();
+    let has = |app: &Headless, label: &str| app.read().iter().any(|read| read == label);
+    assert!(has(&app, "1 notes"));
+    app.tap("Undo");
+    app.settle();
+    assert!(has(&app, "2 notes") && !has(&app, "Undo"));
+}
+
+#[test]
 fn a_boat_is_put_in_another_place_by_its_handle() {
     let mut app = open_at("Rows in order");
     let place = |app: &Headless, boat: &str| app.find(boat).expect("a boat").frame;

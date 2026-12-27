@@ -152,6 +152,39 @@ pub(crate) fn ink_on(color: Rgba) -> Rgba {
     }
 }
 
+const READABLE: f32 = 4.5;
+
+// The accent of the other appearance is made for a ground like that, if the app gave it another.
+pub(crate) fn accent_on_text() -> Rgba {
+    let (theme, colors) = (theme(), colors());
+    let other = match appearance() {
+        Appearance::Light => theme.dark.accent,
+        Appearance::Dark => theme.light.accent,
+    };
+    if contrast(other, colors.text) >= READABLE {
+        other
+    } else {
+        colors.background
+    }
+}
+
+fn contrast(one: Rgba, other: Rgba) -> f32 {
+    let [one, other] = [one, other].map(luminance);
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+fn luminance(Rgba([red, green, blue, _]): Rgba) -> f32 {
+    let linear = [red, green, blue].map(|channel| {
+        let part = f32::from(channel) / 255.0;
+        if part <= 0.040_45 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+}
+
 pub(crate) fn radius() -> f32 {
     aratu_ui::untrack(theme).radius
 }
@@ -184,5 +217,14 @@ mod tests {
         set_theme(theme);
         running.settle();
         assert_eq!(app(&running), Some(blue));
+    }
+
+    #[test]
+    fn a_contrast_goes_from_one_to_twenty_one() {
+        assert_eq!(contrast(Rgba::WHITE, Rgba::BLACK).round(), 21.0);
+        assert_eq!(contrast(Rgba::BLACK, Rgba::WHITE).round(), 21.0);
+        assert!((contrast(Rgba::hex(0x0f766e), Rgba::hex(0x0f766e)) - 1.0).abs() < 0.001);
+        let gray = contrast(Rgba::hex(0x767676), Rgba::WHITE);
+        assert!((4.5..4.6).contains(&gray), "{gray}");
     }
 }

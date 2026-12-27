@@ -973,7 +973,11 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.item(label: impl Into<String>, on_tap: impl FnMut())`
 - `.item_with_icon(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`
 - `.danger_item(label: impl Into<String>, on_tap: impl FnMut())`: Adds an item that deletes something, in the color for that.
-- `toast(message: Signal<Option<String>>) -> Element`: Shows a message for three seconds each time `message` is set, and then clears it. One in the app is enough, and it can be anywhere in the tree.
+- `toast<T>(message: Signal<Option<T>>) -> Element`: Shows a message for a while each time `message` is set, and then clears it: a text, or a `Toast` with a button. A new one takes the place of the last. One `toast` in the app is enough, anywhere.
+- `struct Toast`: What a toast says, and what it offers to do about it.
+- `Toast::new(text: impl Into<String>)`
+- `.action(label: impl Into<String>, on_tap: impl FnOnce())`: Adds a button, such as one that takes back what was done. A tap on it closes the toast.
+- `.duration(duration: Duration)`: Sets how long it stays, which is three seconds if not set, and six with an action.
 - `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
 - `spinner() -> Element`: An arc that turns while something of unknown length goes on.
 - `struct Theme { light: Colors, dark: Colors, radius: f32 }`

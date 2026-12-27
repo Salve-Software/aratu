@@ -17,6 +17,7 @@ mod segments;
 mod sheets;
 mod sliders;
 mod swipes;
+mod toasts;
 mod wheels;
 
 use aratu_ui::{Signal, signal};

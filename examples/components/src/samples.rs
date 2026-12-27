@@ -210,7 +210,7 @@ const OVER_THE_APP: &[Sample] = &[
     ),
     sample(
         "Toast",
-        "Tells what has just happened, and leaves by itself.",
+        "Tells what has just happened, lets one take it back, and leaves by itself.",
         include_str!("samples/toast.rs"),
         toast::sample,
     ),

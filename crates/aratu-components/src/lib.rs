@@ -1,5 +1,6 @@
 //! Buttons, fields, bars, sheets and other components, with the colors of a theme.
 
+mod beside;
 mod button;
 mod calendar;
 mod choice;
@@ -46,5 +47,5 @@ pub use switch::{Switch, switch};
 pub use text::{body, caption, heading, title};
 pub use theme::{Colors, Theme, set_theme, theme};
 pub use time_picker::{Time, time_picker};
-pub use toast::toast;
+pub use toast::{Toast, toast};
 pub use wheel::{Wheel, wheel};
