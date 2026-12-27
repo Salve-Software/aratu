@@ -7,7 +7,7 @@ mod store;
 mod tests;
 
 use aratu::components::Theme;
-use aratu::{Config, Element, Error, Stack, provide, stack};
+use aratu::{Config, Element, Error, Stack, given, provide, stack};
 use serde::{Deserialize, Serialize};
 use support::Arguments;
 
@@ -30,8 +30,17 @@ enum Screen {
     Editor(i64),
 }
 
+// What another app asks for as it shows this one. `ios` has such an app, in Swift.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Wish {
+    search: String,
+    picks: bool,
+}
+
 fn app() -> Element {
     provide(Notes::open());
+    provide(given::<Wish>().unwrap_or_default());
     let screens = Stack::saved("screens", Screen::Overview);
     stack(screens, move |screen| match screen {
         Screen::Overview => overview::screen(screens),

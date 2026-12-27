@@ -20,6 +20,7 @@ support = { path = "../support" }
 
 [dev-dependencies]
 aratu = { workspace = true, features = ["explorer"] }
+serde_json.workspace = true
 
 [lints]
 workspace = true
