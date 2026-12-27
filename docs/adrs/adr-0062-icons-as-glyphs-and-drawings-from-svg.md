@@ -20,7 +20,8 @@ color of each glyph when it is drawn. An icon asks for nothing else.
 **Shapes have a crate**, `aratu-vector`, with no dependencies. The rasterizer and the gradients of
 color glyphs moved there from the text engine. A shape goes in a `PathCommand` at a time, whoever
 tells it: a font, Core Text or an SVG. An outline may go over the ones before it, each with its own
-rule for what is inside, and only what shows in an area is drawn.
+rule for what is inside, and only what shows in an area is drawn. What reads SVG is another crate,
+`aratu-svg` (version 1.5): it runs once for each drawing, so it is built for size.
 
 **A line along a path is a few shapes**, all the same way around: one for each stretch without a
 corner, one for each corner, one for each end. Where two are over one another they join, by the rule
@@ -170,7 +171,8 @@ worker thread that paints the picture.
 
 Patterns, markers, pictures and text in an SVG are left out, and so are animations, and of the
 filters noise, lamps, tiles and what is moved by the colors of another picture. The code of the
-filters is 38 KB, in each app.
+filters is 38 KB, in each app. Built for size, what reads SVG has 51 KB and not 74, and an icon is
+read in 1.9 µs and not 2.1.
 
 An icon as large as a screen is a mask in the atlas as large as that, and so is an image in one
 color, up to 2,048 pixels a side. A larger one is stretched from there. What is stretched has soft
@@ -182,7 +184,7 @@ edges until it is drawn anew at its size, where a picture has sharp ones.
   [ADR-0045](adr-0045-fingers-pinches-and-an-element-that-enlarges.md),
   [ADR-0058](adr-0058-glyphs-drawn-by-a-rasterizer-of-our-own.md),
   [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
-- `crates/aratu-vector/src`, `crates/aratu-text/src/icons.rs`, `crates/aratu-image/src/svg.rs`,
-  `crates/aratu-image/src/coverage.rs`, `crates/aratu-ui/src/host/pictures/shapes.rs`,
-  `crates/aratu-metal/src/symbols.rs`
+- `crates/aratu-vector/src`, `crates/aratu-svg/src`, `crates/aratu-text/src/icons.rs`,
+  `crates/aratu-image/src/svg.rs`, `crates/aratu-image/src/coverage.rs`,
+  `crates/aratu-ui/src/host/pictures/shapes.rs`, `crates/aratu-metal/src/symbols.rs`
 - [SVG 2](https://www.w3.org/TR/SVG2/)

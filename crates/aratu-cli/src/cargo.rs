@@ -14,6 +14,13 @@ use crate::project::Project;
 use crate::{command, sqlite};
 
 const FRAMEWORK_LIBRARY: &str = "aratu_dylib";
+const SELDOM_RUN: [&str; 5] = [
+    "aratu-android",
+    "aratu-shell",
+    "aratu-svg",
+    "jni",
+    sqlite::PACKAGE,
+];
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Toolchain {
@@ -85,8 +92,10 @@ impl Toolchain {
         let sources = [&sources_of_the_standard_library()?];
         let folders = project.folders_of_packages.iter().chain(sources);
         command.args(["--config", &flags_that_leave_out(folders)]);
-        if project.dependencies.contains(sqlite::PACKAGE) {
-            command.args(["--config", &sqlite::optimize_for_size(profile)]);
+        let is_used = |package: &&str| project.dependencies.contains(*package);
+        for package in SELDOM_RUN.iter().filter(|package| is_used(package)) {
+            let for_size = format!("profile.{profile}.package.{package}.opt-level='s'");
+            command.args(["--config", &for_size]);
         }
         Ok(self.build(command, project, output)?.file)
     }
@@ -263,6 +272,17 @@ mod tests {
             without_colors(colored),
             "error[E0425]: cannot find `total`\n"
         );
-        assert_eq!(without_colors("a mesma"), "a mesma");
+        assert_eq!(without_colors("plain"), "plain");
+    }
+
+    #[test]
+    fn apps_are_built_for_size_where_the_examples_are() {
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+        let manifest = fs::read_to_string(workspace).expect("the workspace");
+        let told = manifest.split("[profile.ship.package.").skip(1);
+        let mut examples: Vec<&str> = told.filter_map(|rest| rest.split(']').next()).collect();
+        examples.push(sqlite::PACKAGE);
+        examples.sort_unstable();
+        assert_eq!(examples, SELDOM_RUN);
     }
 }

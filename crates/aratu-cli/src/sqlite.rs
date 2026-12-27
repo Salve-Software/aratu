@@ -22,7 +22,3 @@ const FLAGS: [&str; 13] = [
 pub(crate) fn flags() -> String {
     FLAGS.join(" ")
 }
-
-pub(crate) fn optimize_for_size(profile: &str) -> String {
-    format!("profile.{profile}.package.{PACKAGE}.opt-level='s'")
-}

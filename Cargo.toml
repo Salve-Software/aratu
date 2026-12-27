@@ -116,11 +116,14 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-[profile.ship.package.jni]
-opt-level = "s"
-
 [profile.ship.package.aratu-android]
 opt-level = "s"
 
 [profile.ship.package.aratu-shell]
+opt-level = "s"
+
+[profile.ship.package.aratu-svg]
+opt-level = "s"
+
+[profile.ship.package.jni]
 opt-level = "s"

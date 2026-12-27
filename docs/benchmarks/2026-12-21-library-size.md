@@ -27,6 +27,16 @@ On 2026-12-24 it has 3,104,992 bytes, and 1,196,216 with `xz`. Since then came t
 processor and the surfaces of Android (ADR-0077, ADR-0078), among others. Its functions are in
 another order (ADR-0079), which left the size as it was.
 
+On 2026-12-27 the app that `aratu new` makes, with `components` and `system`, for arm64:
+
+| | Bytes | | `xz` |
+| --- | ---: | ---: | ---: |
+| With the filters of SVG (ADR-0062) | 4,064,144 | | 1,563,296 |
+| `aratu-shell`, `aratu-android`, `aratu-svg` and `jni` for size, as in the examples | 3,926,168 | -3.4% | 1,535,628 |
+
+Until then only the examples had that, by the `ship` profile of this repository. `aratu build` gives
+it to every app now.
+
 The library also runs from the APK since 2026-12-22 (`android:extractNativeLibs="false"`). The
 manifest did not say so, and the system copied it out when installing: `examples/mail` took 5.8 MB
 of the phone's storage and takes the 2.7 MB of its APK.
