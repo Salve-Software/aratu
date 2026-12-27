@@ -117,6 +117,17 @@ pub(crate) fn would_drag(scene: &Scene, scroller: NodeRef, [x, y]: [f32; 2], by:
     })
 }
 
+pub(crate) fn line_of_cover(scene: &Scene, element: u64, [x, y]: [f32; 2]) -> Option<String> {
+    let target = part_from_id(element).0.node;
+    read(|host| {
+        let found_by_finger = host.node_at(scene, x, y)?;
+        let is_inside = host.is_within(found_by_finger, target);
+        let is_around = host.is_within(target, found_by_finger);
+        let is_cover = !is_inside && !is_around;
+        is_cover.then(|| host.nodes.sources[found_by_finger].to_string())
+    })
+}
+
 pub(crate) fn way_to_show(element: u64) -> Option<WayToShow> {
     read(|host| host.way_to_show(part_from_id(element).0))
 }

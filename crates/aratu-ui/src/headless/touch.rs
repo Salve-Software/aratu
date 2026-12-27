@@ -3,6 +3,7 @@
 use aratu_shell::{Access, Pointer};
 
 use super::{FRAME_SECONDS, Headless};
+use crate::host::way_to_show::line_of_cover;
 use crate::host::{gestures, keyboard};
 
 const HOLD_SECONDS: f64 = 0.6;
@@ -10,15 +11,23 @@ const TOUCH: Pointer = Pointer::Touch(0);
 
 impl Headless {
     #[track_caller]
-    fn center_of(&self, label: &str) -> [f32; 2] {
-        self.place_to_touch(label, self.found(label).frame)
+    fn touchable(&self, label: &str) -> (u64, [f32; 2]) {
+        let Access { id, frame, .. } = self.found(label);
+        let place = self.place_to_touch(label, frame);
+        if let Some(line) = line_of_cover(&self.scene, id, place) {
+            panic!(
+                "{label:?} is under the element made at {line}, which takes the touch. \
+                 `hit_test(HitTest::Nothing)` on that one lets it through, and `tap_at` touches \
+                 whatever is there"
+            );
+        }
+        (id, place)
     }
 
     /// Taps the element with this label.
     #[track_caller]
     pub fn tap(&mut self, label: &str) {
-        let Access { id, frame, .. } = self.found(label);
-        let [x, y] = self.place_to_touch(label, frame);
+        let (id, [x, y]) = self.touchable(label);
         if self.tapped.replace(id) != Some(id) {
             gestures::end_streak();
         }
@@ -36,7 +45,7 @@ impl Headless {
     /// Long presses the element with this label.
     #[track_caller]
     pub fn hold(&mut self, label: &str) {
-        let place = self.center_of(label);
+        let (_, place) = self.touchable(label);
         self.press(place);
         self.advance(HOLD_SECONDS);
         self.lift();
@@ -115,7 +124,36 @@ impl Headless {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Headless, Signal, list, text};
+    use crate::{Headless, HitTest, Rgba, Signal, column, list, row, signal, text};
+
+    fn covered(finds: HitTest) -> usize {
+        let taps = signal(0);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let save = text("Save")
+                .padding(20.0)
+                .on_tap(move || taps.update(|taps| *taps += 1));
+            let veil = row()
+                .absolute()
+                .inset(0.0)
+                .background(Rgba::BLACK.with_opacity(0.2));
+            column().fill().child(save).child(veil.hit_test(finds))
+        });
+        app.tap("Save");
+        taps.get()
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "\"Save\" is under the element made at crates/aratu-ui/src/headless/touch"
+    )]
+    fn a_tap_that_another_element_takes_is_told() {
+        covered(HitTest::Boxes);
+    }
+
+    #[test]
+    fn a_tap_goes_through_what_lets_it() {
+        assert_eq!(covered(HitTest::Nothing), 1);
+    }
 
     #[test]
     fn a_finger_scrolls_a_list_and_the_list_coasts() {
