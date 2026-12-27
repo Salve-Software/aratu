@@ -75,7 +75,7 @@ impl Phrase {
     /// Returns it in the language of the user, or in English if that is not one of the languages here.
     pub fn text(self) -> &'static str {
         let words = OF_USER.get().unwrap_or_else(|| {
-            let words = words_in(&locale().tag);
+            let words = words_of_user(TABLE);
             OF_USER.set(Some(words));
             words
         });
@@ -102,9 +102,15 @@ pub(crate) fn forget_language() {
     OF_USER.set(None);
 }
 
-fn words_in(tag: &str) -> &'static str {
+/// Returns the line of the language of the user in a table such as the one of `Phrase`.
+#[doc(hidden)]
+pub fn words_of_user(table: &'static str) -> &'static str {
+    words_in(table, &locale().tag)
+}
+
+fn words_in<'a>(table: &'a str, tag: &str) -> &'a str {
     let line_of = |language: &str| {
-        let mut lines = TABLE.lines();
+        let mut lines = table.lines();
         lines.find_map(|line| line.strip_prefix(language)?.strip_prefix('|'))
     };
     let words = line_of(language_of(tag)).or_else(|| line_of("en"));
@@ -158,7 +164,7 @@ mod tests {
             ("iw", "חיפוש"),
         ];
         for (tag, word) in expected {
-            assert_eq!(Phrase::Search.of(words_in(tag)), word, "{tag}");
+            assert_eq!(Phrase::Search.of(words_in(TABLE, tag)), word, "{tag}");
         }
     }
 
@@ -179,7 +185,7 @@ mod tests {
     #[test]
     fn a_language_that_is_not_here_gets_english() {
         for tag in ["fil-PH", "e", "enm", "", "-"] {
-            assert_eq!(Phrase::Back.of(words_in(tag)), "Back", "{tag:?}");
+            assert_eq!(Phrase::Back.of(words_in(TABLE, tag)), "Back", "{tag:?}");
         }
     }
 }

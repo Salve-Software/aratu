@@ -148,6 +148,8 @@ pub use net::network::is_online;
 pub use node::Node;
 #[doc(hidden)]
 pub use phrases::Phrase;
+#[doc(hidden)]
+pub use phrases::words_of_user;
 pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
