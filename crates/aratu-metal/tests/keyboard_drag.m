@@ -2,7 +2,7 @@
 #import "app_test.h"
 #import "touches.h"
 
-static const CGFloat PADDING = 8;
+static const CGFloat PADDING = 6;
 static const CGFloat START = 300;
 static const int FRAME = 16000;
 static const int STILL = 20;
