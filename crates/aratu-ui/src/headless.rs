@@ -66,6 +66,7 @@ impl Headless {
     fn begin(size: (f32, f32, f32)) -> Self {
         if let Some((_, previous)) = MOUNTED.take() {
             previous.dispose();
+            timer::run_at_end();
             forget_unowned();
         }
         let epoch = Instant::now();
@@ -290,6 +291,7 @@ impl Drop for Headless {
         let mounted = MOUNTED.with_borrow_mut(|mounted| mounted.take_if(is_mounted));
         if let Some((_, root)) = mounted {
             root.unmount(&mut self.scene);
+            timer::run_at_end();
             forget_unowned();
             clock::set_override(None);
             device::wipe();

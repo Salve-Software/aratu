@@ -164,6 +164,8 @@ pub use start::TabStart;
 pub use tabs::tabs;
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
+#[doc(hidden)]
+pub use timer::after_or_at_end;
 pub use timer::{Timer, after};
 pub use transition::Transition;
 pub use work::FrameWork;

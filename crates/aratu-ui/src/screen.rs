@@ -269,6 +269,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         if let Some(root) = self.root.take() {
             root.unmount(scene);
         }
+        timer::run_at_end();
         forget_app();
     }
 
