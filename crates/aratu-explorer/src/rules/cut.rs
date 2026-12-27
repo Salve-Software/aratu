@@ -121,10 +121,17 @@ fn count_letters(text: &str) -> usize {
     text.chars().filter(|it| !it.is_whitespace()).count()
 }
 
+fn is_in_field(screen: &Screen, at: usize) -> bool {
+    let control = screen.control_around(at);
+    control.is_some_and(|(_, access)| access.role == Role::TextField)
+}
+
 // The end of a long name may be left out. What the code itself says, or the few words of a button, has
-// to be whole.
-fn shortened(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
-    let shown = count_letters(&text.text[..text.cut_at?]);
+// to be whole, and so does the hint of a field in letters of the usual size.
+fn may_be_shortened(screen: &Screen, at: usize, text: &Inspected, shown: usize) -> bool {
+    if is_in_field(screen, at) {
+        return screen.is_enlarged;
+    }
     let whole = count_letters(&text.text);
     let is_label = screen
         .control_around(at)
@@ -136,15 +143,26 @@ fn shortened(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
         let place = screen.source(at).map(Place::from);
         place.is_some_and(|place| snippet::line_has(&place, &text.text))
     };
-    if is_fine && (screen.is_enlarged || !is_of_code()) {
+    is_fine && (screen.is_enlarged || !is_of_code())
+}
+
+fn shortened(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
+    let shown = count_letters(&text.text[..text.cut_at?]);
+    if may_be_shortened(screen, at, text, shown) {
         return None;
     }
+    let whole = count_letters(&text.text);
     let name = screen.name(at);
+    let help = if is_in_field(screen, at) {
+        "say less in the hint, or give the field more room"
+    } else {
+        "give it more room, or more lines with `max_lines`, or fewer words"
+    };
     Some(screen.finding(
         Rule::CutText,
         (at, text.frame),
         format!("only {shown} of the {whole} letters of {name} are seen"),
-        "give it more room, or more lines with `max_lines`, or fewer words",
+        help,
     ))
 }
 
@@ -157,8 +175,7 @@ fn around_starts_of_lines(text: &Inspected) -> impl Iterator<Item = (&str, &str)
 fn broken_number(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
     let is_between = |letter: char| letter.is_whitespace() || "–—-/".contains(letter);
     let has_digit = |part: &str| part.contains(|letter: char| letter.is_ascii_digit());
-    let control = screen.control_around(at);
-    if control.is_some_and(|(_, access)| access.role == Role::TextField) {
+    if is_in_field(screen, at) {
         return None;
     }
     let number = around_starts_of_lines(text).find_map(|(before, after)| {

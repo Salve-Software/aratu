@@ -2,14 +2,22 @@
 
 use aratu_explorer::{Phone, Rule, look};
 use aratu_ui::{
-    Config, Gradient, Headless, HitTest, Insets, Justify, Rgba, Role, Stack, column,
+    Config, Element, Gradient, Headless, HitTest, Insets, Justify, Rgba, Role, Stack, column,
     horizontal_scroll, icon, image, images, light_dark, rich, row, run, safe_area, scroll, signal,
-    span, stack, text, text_area,
+    span, stack, text, text_area, text_input,
 };
 
 use crate::{STAR, page, rules_of, shown};
 
 const LONG: &str = "Bring the mask, the snorkel, the big thermos and a towel for each of us";
+
+fn rules_on(phone: Phone, build: impl FnOnce() -> Element + 'static) -> Vec<Rule> {
+    let mut app = shown(build);
+    phone.give_to(&mut app);
+    app.settle();
+    let findings = look(&mut app);
+    findings.iter().map(|finding| finding.rule).collect()
+}
 
 #[test]
 fn a_finding_says_what_is_wrong_where_and_what_to_do() {
@@ -98,17 +106,25 @@ fn a_number_is_whole_whatever_the_size_of_its_letters() {
             page().child(beside)
         }
     };
-    let on = |phone: Phone, words| {
-        let mut app = shown(weather(words));
-        phone.give_to(&mut app);
-        app.settle();
-        let findings = look(&mut app);
-        findings.iter().map(|it| it.rule).collect::<Vec<_>>()
-    };
+    let on = |phone: Phone, words| rules_on(phone, weather(words));
     assert_eq!(on(Phone::SmallWithLargeText, "27.5°"), [Rule::CutText]);
     assert_eq!(on(Phone::Usual, "27.5°C"), [Rule::CutText]);
     assert_eq!(on(Phone::Usual, "27 28"), []);
     assert_eq!(on(Phone::Usual, "26–27"), []);
+}
+
+#[test]
+fn a_hint_has_to_fit_unless_the_user_made_the_letters_large() {
+    let search = |width: f32| {
+        move || {
+            let field = text_input(signal(String::new())).font_size(17.0);
+            let field = field.placeholder("Find a book by its title or by who wrote it");
+            page().child(field.size(width, 44.0))
+        }
+    };
+    assert_eq!(rules_on(Phone::Usual, search(200.0)), [Rule::CutText]);
+    assert_eq!(rules_on(Phone::Usual, search(350.0)), []);
+    assert_eq!(rules_on(Phone::LargeText, search(350.0)), []);
 }
 
 #[test]
