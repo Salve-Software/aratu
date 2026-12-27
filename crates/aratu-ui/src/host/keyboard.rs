@@ -31,6 +31,11 @@ impl Host {
         self.fields.keyboard_request = self.editing_field().map(|_| request);
     }
 
+    pub(super) fn take_keyboard_request(&mut self) -> Option<KeyboardRequest> {
+        let request = self.fields.keyboard_request.take();
+        request.filter(|_| self.editing_field().is_some())
+    }
+
     pub(super) fn keyboard_dismiss(&self, pane: usize) -> KeyboardDismiss {
         let is_editing = self.editing_field().is_some();
         let dismiss = is_editing.then(|| self.panes[pane].keyboard_dismiss);

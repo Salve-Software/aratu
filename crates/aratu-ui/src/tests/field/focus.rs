@@ -94,6 +94,19 @@ fn no_keyboard_is_hidden_when_no_field_has_the_focus() {
 }
 
 #[test]
+fn no_keyboard_is_shown_for_a_field_that_left_since() {
+    let mut scene = Scene::new();
+    let is_there = signal(true);
+    let screen = column().child(show(is_there, || named("one", signal(true))));
+    mount(&mut scene, screen, 400.0, 200.0, 1.0);
+    assert_eq!(take_requests().keyboard, Some(KeyboardRequest::Show));
+    show_keyboard();
+    is_there.set(false);
+    flush::flush(&mut scene, 400.0, 200.0, 1.0);
+    assert_eq!(take_requests().keyboard, None);
+}
+
+#[test]
 fn a_field_that_goes_tells_that_it_had_the_focus() {
     let mut scene = Scene::new();
     let (open, outer) = (signal(true), signal(true));

@@ -66,7 +66,7 @@ pub(crate) fn wishes() -> Wishes {
 pub(crate) fn take_requests() -> Requests {
     keeping_rest(|host| Requests {
         native_views: host.take_native_view_changes(),
-        keyboard: host.fields.keyboard_request.take(),
+        keyboard: host.take_keyboard_request(),
         shows_another_screen: std::mem::take(&mut host.accessibility.screen_changed),
         says_something_else: std::mem::take(&mut host.accessibility.changed),
     })
