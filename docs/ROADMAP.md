@@ -124,6 +124,7 @@ The goals beyond the phases:
 - [x] Opacity per layer (ADR-0012)
 - [x] Images: decoded on worker threads at the size shown, a texture each (ADR-0025)
 - [x] Images read by the system: HEIC, WebP, the camera's orientation and wide color (ADR-0046)
+- [x] Images that are back at once after they left the screen, and that are loaded ahead (ADR-0025)
 - [x] Icons from SVG, set as letters are, and SVG as images in their own colors (ADR-0062)
 - [x] Masks, clips, dashes and groups that fade in SVG (ADR-0062)
 - [x] Elements that the app draws, as charts and signatures, painted only where they change
@@ -220,8 +221,8 @@ The goals beyond the phases:
 - [x] Boxes that let touches through to what is under them (ADR-0108)
 - [ ] The way of a finger one refresh ahead, for apps that ask for it
 - [x] Where the app stands, in front, behind or out of sight, on every platform (ADR-0047)
-- [x] The system's light or dark appearance, on every platform, or the one that the app chooses, with
-  the bars and the menus over it (ADR-0050)
+- [x] The system's light or dark appearance, on every platform, or the one that the app chooses,
+  with the bars and the menus over it (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)
 - [x] Links the system opens the app with, on both phones and macOS
 - [x] A macOS window of our own on AppKit (ADR-0055)
@@ -241,6 +242,8 @@ The goals beyond the phases:
 - [x] An accessibility tree from the elements, read and used by VoiceOver on iOS and by TalkBack on
   Android (ADR-0027)
 - [x] Accessibility: elements that are checked, off, picked or adjusted (ADR-0027)
+- [x] Any element off for a while with all that is in it, and news that a reader says at once
+- [x] What the framework says by itself in 21 languages, such as "Back" (ADR-0122)
 - [x] Accessibility: a reader goes to the start of a screen that comes in (ADR-0027)
 - [x] Accessibility: how many a list has, and where a row is in it, on Android (ADR-0027)
 - [x] The same on iOS, in a scroll view for each list, which a tool that tests the app can scroll
@@ -277,7 +280,8 @@ The goals beyond the phases:
 - [ ] App state kept when the framework or the manifest changes, as in a reload
 - [x] The errors of a build shown in the app (ADR-0073)
 - [x] An inspector of elements, over the running app (ADR-0073)
-- [x] Ready-made components: buttons, fields, switches, sliders, tabs, sheets, dialogs, menus
+- [x] Ready-made components: pages, forms, buttons, fields, switches, sliders, steppers, tabs,
+  sheets, dialogs, menus, badges, toasts, empty pages, and 74 icons
 - [x] A gallery with every component beside its code (`examples/components`)
 - [x] A short guide: install, a first screen, state, lists, navigation, publishing (`docs/GUIDE.md`)
 - [x] A policy of versions, so that the API does not break without a notice (`docs/VERSIONS.md`)
@@ -354,11 +358,12 @@ with agents that know nothing of Aratu, and the same requests (`bench/agents`).
 - [x] Documentation by topic, for the terminal: `aratu docs`
 - [ ] Errors that teach. What the compiler, the tool and the running app say has the way out in it.
   Passes if a small model repairs each of 20 common mistakes with its first change
-- [ ] A test shows what a phone shows: the keyboard over the fields, the middle of a transition, what
-  is cut or out of reach. The explorer of phase 15 builds on it.
+- [ ] A test shows what a phone shows: the keyboard over the fields, the middle of a transition,
+  what is cut or out of reach. It is there (ADR-0121), and the explorer of phase 15 builds on it.
   Passes if an agent finds 4 of 5 planted mistakes of layout by itself
-- [ ] What agents stumble over is made right in the framework: fields that tell when they are left and
-  go on to the next, errors that stay over the keyboard, lists that tell loading from empty
+- [x] What agents stumble over is made right in the framework: fields that tell when they are left
+  and go on to the next, errors that stay over the keyboard, lists that tell loading from empty, a
+  field for a part of a value, icons
 - [ ] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation.
   Passes if a small model finishes each in ten minutes, without reading the sources
 - [ ] The first build of a new project: 66 s on an M4.
