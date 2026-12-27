@@ -66,7 +66,7 @@ pub use aratu_reactive::{
     on_cleanup, provide, scope, signal, unowned, untrack,
 };
 #[doc(hidden)]
-pub use aratu_reactive::{Mistake, Warning, reading, take_warnings};
+pub use aratu_reactive::{Mistake, Warning, owner, reading, take_warnings};
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
     Access, AccessScroll, AccessState, AppState, Appearance, BackEdge, BackPreview, Backend,

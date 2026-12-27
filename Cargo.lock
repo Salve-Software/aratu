@@ -318,6 +318,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-media"
+version = "0.0.1"
+dependencies = [
+ "aratu-system",
+ "aratu-ui",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "aratu-metal"
 version = "0.0.1"
 dependencies = [
