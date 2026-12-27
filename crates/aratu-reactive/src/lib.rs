@@ -1,5 +1,6 @@
 //! Fine-grained signals: when a value changes, only the code that read it runs again.
 
+mod binding;
 mod effect;
 mod ignorable;
 mod memo;
@@ -10,6 +11,7 @@ mod signal;
 #[cfg(test)]
 mod tests;
 
+pub use binding::binding;
 pub use effect::{Effect, effect};
 pub use ignorable::{Ignorable, MayBeIgnored};
 pub use memo::{Memo, memo};

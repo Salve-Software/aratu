@@ -345,7 +345,12 @@ Make signals while an element is described: they end with it. A handler, as that
 scope: an `effect` made there never ends, and `context` finds nothing, so ask for the context
 before. A function that describes an element runs once. What changes on the screen is read in a
 closure or a `memo`. `saved` comes back when the system ended the app out of sight. What has to stay
-is `persisted`, of `system`.
+is `persisted`, of `system`. A field or a switch for a part of something, such as the title of a
+book, gets a `binding`:
+
+```rust
+let title = binding(move || book.get().title, move |title| book.update(|book| book.title = title));
+```
 
 - `signal<T>(value: T) -> Signal<T>`
 - `struct Signal`: An observable value; copying the handle does not copy the value.
@@ -362,6 +367,7 @@ is `persisted`, of `system`.
 - `.maybe_update(f: impl FnOnce(&mut T) -> bool)`: Changes the value in place, and notifies observers if `f` returns true.
 - `.is_alive() -> bool`: Returns whether what made the signal is still there. If not, it cannot be read.
 - `.set_untracked(value: T)`: Changes the value without notifying observers.
+- `binding<T: Clone + PartialEq>(read: impl Fn() -> T, write: impl Fn(T)) -> Signal<T>`: A signal that follows what `read` returns, and hands what it is set to over to `write`: for a field or a switch that changes a part of something, as the title of one book of a list.
 - `memo<T: PartialEq>(f: impl FnMut() -> T) -> Memo<T>`
 - `struct Memo`: A derived value, recomputed only when one of its dependencies changes.
 - `.get() -> T`

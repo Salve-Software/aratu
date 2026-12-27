@@ -79,7 +79,12 @@ Make signals while an element is described: they end with it. A handler, as that
 scope: an `effect` made there never ends, and `context` finds nothing, so ask for the context
 before. A function that describes an element runs once. What changes on the screen is read in a
 closure or a `memo`. `saved` comes back when the system ended the app out of sight. What has to stay
-is `persisted`, of `system`.
+is `persisted`, of `system`. A field or a switch for a part of something, such as the title of a
+book, gets a `binding`:
+
+```rust
+let title = binding(move || book.get().title, move |title| book.update(|book| book.title = title));
+```
 
 ## screens
 

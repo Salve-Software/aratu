@@ -52,8 +52,8 @@ pub use aratu_layout::{Align, Justify, Length, Side};
 #[doc(hidden)]
 pub use aratu_reactive::reading;
 pub use aratu_reactive::{
-    Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, context, effect, memo, on_cleanup,
-    provide, scope, signal, unowned, untrack,
+    Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, binding, context, effect, memo,
+    on_cleanup, provide, scope, signal, unowned, untrack,
 };
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{

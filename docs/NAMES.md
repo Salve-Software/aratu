@@ -63,6 +63,7 @@ own is for what there is not.
 | `toast` | | Snackbar, SnackbarHost, Toast.makeText, SnackbarResult.ActionPerformed | SnackBar, SnackBarAction, ScaffoldMessenger | ToastAndroid | | With a button, a signal of `Toast::new("Deleted").action("Undo", undo)`. |
 | `signal` | @State, State, @Observable, @StateObject, @ObservedObject | remember, mutableStateOf, MutableState, mutableStateListOf, StateFlow | setState, ValueNotifier, ChangeNotifier, notifyListeners, Riverpod | useState, useReducer, useRef, zustand, redux | data-state | Read with `get`, changed with `set` or `update`. Nothing runs again but the closures that read it. |
 | `Signal` | @Binding, Binding, $value | value onValueChange, state hoisting | TextEditingController | value onChangeText, controlled | | A signal is `Copy`: hand it on, and both read and write the same value. |
+| `binding` | Binding(get:set:), $book.title | | | controlled input | v-model | A signal of a part of something, for a field or a switch: `binding(read, write)`. |
 | `memo` | computed property | derivedStateOf | | useMemo, useCallback, createSelector | | |
 | `effect` | onChange, onReceive | LaunchedEffect, SideEffect, snapshotFlow | addListener, didUpdateWidget | useEffect, useLayoutEffect, subscribe | | It follows the signals that it reads: there is no list of them. To compute a value, use `memo`. |
 | `on_cleanup` | onDisappear | DisposableEffect, onDispose | dispose, deactivate | componentWillUnmount, useEffect cleanup, unmount | | |

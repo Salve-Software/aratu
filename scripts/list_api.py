@@ -40,7 +40,7 @@ CORE = [
     ("gestures", "Taps, drags, pinches and fingers", "handlers.rs disabled.rs zoom.rs TapPosition PanAxis Pan PanPhase Pinch InnerDrag Touch TouchHolder TouchPhase HitTest haptic Haptic"),
     ("lists", "Scrolling, lists and one child for each item", "scroll horizontal_scroll list list_of measured_list variable_list section_list Section SectionRow one_of lists.rs reorder.rs Anchor KeyboardDismiss fling"),
     ("fields", "Texts to write in, and the keyboard", "text_input text_area fields.rs Keyboard Capitalize ReturnKey Selection show_keyboard hide_keyboard"),
-    ("values", "Signals, and what follows them", "signal Signal memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
+    ("values", "Signals, and what follows them", "signal Signal binding memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate animate_by repeat stop_animation Animation End Pace Spring Curve"),
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now local_time LocalTime"),
