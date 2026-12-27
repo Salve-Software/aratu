@@ -16,7 +16,7 @@ use super::with;
 use crate::element::props::Prop;
 use crate::element::texts::{TextContent, TextSpec};
 use crate::rich::Span;
-use crate::{display_scale, text_scale};
+use crate::{display_scale, text_scale, work};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
 const WIDEST_WORD_KEPT_WHOLE: f32 = 200.0;
@@ -240,6 +240,9 @@ impl Host {
         let label = self.labels.all[index]
             .get_or_insert_with(|| Label::new(Paragraph::new(style), written));
         debug_assert!(label.glyphs.is_empty() && label.pictures.is_empty());
+        if !content.is_empty() {
+            work::note_text();
+        }
         match icon {
             Some(icon) => text.set_icon(&mut label.paragraph, icon, style),
             None => text.reset(&mut label.paragraph, content, style),
@@ -404,6 +407,7 @@ impl Host {
         if label.paragraph.text() != content {
             if let Some(text) = self.labels.system.as_mut() {
                 text.set_text(&mut label.paragraph, content);
+                work::note_text();
             }
             self.pending.layout = true;
             self.nodes.tree.mark_dirty(node);

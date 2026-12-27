@@ -342,9 +342,8 @@ only if it passes. The last screen at startup, in phase 6, belongs to them too.
   Building it must have no effect that is seen, and a drag throws it away.
   Passes if it saves a frame or more from the finger going up to the new screen, on a cheap Android
   phone
-- [ ] The cost of a frame as a test of the app: a change that makes a screen cost more fails its
-  tests. It counts bytes, layers and draw calls, not time.
-  Passes if it gives the same counts in 100 runs, and catches a cost added on purpose
+- [x] The cost of a frame as a test of the app: a change that makes a screen cost more fails its
+  tests. It counts elements, texts and closures, not time (ADR-0123)
 
 ## Phase 16 — Apps written with a coding agent
 

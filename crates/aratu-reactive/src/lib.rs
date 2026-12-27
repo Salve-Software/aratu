@@ -15,6 +15,7 @@ pub use binding::binding;
 pub use effect::{Effect, effect};
 pub use ignorable::{Ignorable, MayBeIgnored};
 pub use memo::{Memo, memo};
+pub use runtime::counted::take_runs;
 pub use scope::{Scope, context, on_cleanup, owner, provide, scope};
 pub use signal::{Signal, signal};
 

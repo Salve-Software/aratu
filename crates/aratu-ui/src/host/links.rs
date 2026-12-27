@@ -10,6 +10,7 @@ use super::nodes::NodeRef;
 use super::{Host, with};
 use crate::element::props::Prop;
 use crate::rich::Span;
+use crate::work;
 
 const LINK_SLOP: f32 = 4.0;
 
@@ -74,6 +75,7 @@ impl Host {
         }
         let style = label.paragraph.style();
         text.set_spans(&mut label.paragraph, content, looks, style);
+        work::note_text();
         self.nodes.noted[node] |= !links.is_empty();
         if links.is_empty() {
             self.handlers.links.remove(&node)

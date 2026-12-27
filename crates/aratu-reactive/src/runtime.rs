@@ -1,5 +1,6 @@
 //! The dependency graph, one per thread.
 
+pub(crate) mod counted;
 mod links;
 pub(crate) mod nodes;
 pub(crate) mod once;
@@ -270,6 +271,7 @@ fn check_sources(id: NodeId) {
 
 fn run<R>(running: Running, around: Context, then: impl FnOnce(&mut Runtime) -> R) -> R {
     let Running { id, mut compute } = running;
+    counted::note_run();
     let if_it_panics = OnDrop(|runtime| runtime.restore(around));
     let has_changed = compute(id);
     std::mem::forget(if_it_panics);

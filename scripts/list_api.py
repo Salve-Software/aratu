@@ -47,7 +47,7 @@ CORE = [
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch net.rs"),
     ("device", "Its settings, its edges and the life of the app", "app_state AppState appearance Appearance set_appearance safe_area system_bars window_safe_area provide_safe_area window_size display_scale text_scale locale Locale on_link"),
     ("accessibility", "What a screen reader says, which is also how tests find things", "access.rs Role announce"),
-    ("tests", "The app without a window, driven as by a person", "Headless Access AccessState AccessScroll Key Modifiers"),
+    ("tests", "The app without a window, driven as by a person", "Headless FrameWork Access AccessState AccessScroll Key Modifiers"),
     ("canvas", "Drawing by hand, in `aratu::canvas`", "canvas.rs"),
     ("images", "Images in memory and their files, in `aratu::images`", "Image images.rs"),
     ("nodes", "Elements that are changed by hand", "node.rs Node Template element_ref ElementRef Rect"),

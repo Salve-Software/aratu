@@ -29,6 +29,7 @@ use crate::element::media::Media;
 use crate::element::motion::{MotionSpec, ScaleProp};
 use crate::element::props::Prop;
 use crate::rich::Span;
+use crate::work;
 use state::{DraftState, Marks};
 
 // Room for the parts of so many elements stays for the next ones.
@@ -536,6 +537,7 @@ impl Host {
         let floating = floats.then(|| element.content());
         let only_fades = floating.is_none() && element.only_fades();
         self.nodes.sources[node] = element.source;
+        work::note_element(element.source);
         self.nodes.noted[node] =
             field.is_some() || element.decoration.is_some() || element.has_rare_properties();
         let is_plain = field.is_none() && element.is_plain();

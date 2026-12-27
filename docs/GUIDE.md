@@ -275,6 +275,11 @@ time with `now()`, not with `Instant::now()`: in a test it goes on with `app.adv
 `app.needs_frames()` tells whether something that moves needs the app in each frame. What only
 moves, fades or turns does not: the compositor plays it, also while the app is busy.
 
+`app.heaviest_frame()` counts what the frame with the most to do had to make: elements, texts and
+closures. That is the same on each computer, which time is not. After a tap or a scroll,
+`let frame = app.heaviest_frame(); assert!(frame.elements < 100, "{frame}");` fails on the day that
+a change makes all rows of a long list at once, and names their line.
+
 `app.assert_looks_like("tests/home.png")` compares the whole screen with a picture kept beside the
 tests. `ARATU_WRITE_PICTURES=1 cargo test` makes the picture, and makes it again after a change that
 was meant. When it fails, the screen is left in `tests/home.new.png`. The processor draws it, so it

@@ -38,6 +38,7 @@ mod template;
 mod tests;
 mod timer;
 mod transition;
+mod work;
 mod zoom;
 
 use std::cell::Cell;
@@ -127,6 +128,7 @@ pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
 pub use timer::{Timer, after};
 pub use transition::Transition;
+pub use work::FrameWork;
 
 thread_local! {
     static LAST_MOUNTED: Cell<Option<Scope>> = const { Cell::new(None) };

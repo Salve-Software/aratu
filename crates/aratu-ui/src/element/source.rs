@@ -24,6 +24,20 @@ impl Source {
     }
 }
 
+#[cfg(any(feature = "inspector", debug_assertions))]
+impl Source {
+    pub(crate) fn place(self) -> Option<&'static Location<'static>> {
+        self.place
+    }
+}
+
+#[cfg(not(any(feature = "inspector", debug_assertions)))]
+impl Source {
+    pub(crate) fn place(self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+}
+
 impl fmt::Display for Source {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         #[cfg(any(feature = "inspector", debug_assertions))]

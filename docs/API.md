@@ -616,7 +616,9 @@ screen reader says: a whole label, or else a part of one, and the first that the
 plays what moves and waits for servers and other threads, but not for `sleep` and `after`: that is
 `advance`. A drag goes from point to point, which the `frame` of what was found tells: left, top,
 width and height. A picture in the middle of a movement is taken before `lift`, or after `advance`.
-`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
+`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped. `heaviest_frame`
+tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
+pass.
 
 - `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
@@ -667,6 +669,8 @@ width and height. A picture in the middle of a movement is taken before `lift`, 
 - `.needs_frames() -> bool`: Returns whether the app has to draw each frame of what moves now. What only moves, fades or turns is played by the compositor, and the app sleeps until its end.
 - `.advance(seconds: f64)`: Advances the clock: animations, scrolling, long presses and timers follow it.
 - `.settle()`: Advances the clock until only repeated animations move, servers have answered and no work is pending on other threads. It does not wait for timers.
+- `.heaviest_frame() -> FrameWork`: Returns what the frame with the most to do since the last call had to make, for a test that a screen gets no dearer. A build with `--release` counts nothing.
+- `struct FrameWork { elements: u32, texts: u32, closures: u32 }`: What a frame had to make for the screen: the same in each run and on each computer, which its time is not.
 - `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
 - `struct AccessScroll { horizontal: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points.

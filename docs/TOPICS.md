@@ -144,7 +144,9 @@ screen reader says: a whole label, or else a part of one, and the first that the
 plays what moves and waits for servers and other threads, but not for `sleep` and `after`: that is
 `advance`. A drag goes from point to point, which the `frame` of what was found tells: left, top,
 width and height. A picture in the middle of a movement is taken before `lift`, or after `advance`.
-`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
+`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped. `heaviest_frame`
+tells what a tap or a scroll had to make, and at which line, for a limit that a change must not
+pass.
 
 ## canvas
 

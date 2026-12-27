@@ -19,7 +19,7 @@ use super::scrolling::publish_signals;
 use super::shared_elements::start_flights;
 use super::{Host, keeping_rest, read, with};
 use crate::animation::spring_to_rest;
-use crate::clock;
+use crate::{clock, work};
 
 const MAX_LINE_THICKNESS: f32 = 8.0;
 const SETTLE_FRAMES: u8 = 2;
@@ -282,6 +282,12 @@ pub(super) fn snap_from(corner: [f32; 2], frame: Rect, scale: f32) -> Rect {
 }
 
 pub(crate) fn flush(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
+    let placed = flush_if_due(scene, width, height, scale);
+    work::end_frame();
+    placed
+}
+
+fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize {
     let is_due = keeping_rest(|host| host.begin_flush((width, height, scale)));
     if !is_due {
         return 0;
