@@ -5,8 +5,8 @@ use aratu_shell::Access;
 
 use crate::host::{access, baking, flush, gestures, testing};
 use crate::{
-    Element, Headless, Node, Rgba, Section, SectionRow, Signal, column, mount, row, section_list,
-    signal, text,
+    Element, Headless, Node, Rgba, Section, SectionRow, Signal, clock, column, fling, mount, row,
+    section_list, signal, text,
 };
 
 const VIEW: (f32, f32) = (200.0, 300.0);
@@ -172,6 +172,32 @@ fn a_throw_tells_the_scene_how_the_header_stays_and_frames_keep_it_there() {
             "{step}: {} at the top",
             top.label
         );
+    }
+}
+
+fn is_header_at_the_top(scene: &Scene) -> bool {
+    let mut layers = scene.layers().iter();
+    layers.any(|layer| {
+        let [_, down] = layer.placement_at(clock::now()).offset;
+        let headers = layer.quads.rects().iter().filter(|rect| rect.h == 20.0);
+        let mut tops = headers.map(|rect| rect.y + down);
+        tops.any(|top| (-19.0..=1.0).contains(&top))
+    })
+}
+
+#[test]
+fn each_header_is_there_as_it_comes_to_the_top_of_a_list_that_was_thrown() {
+    for ahead in [0.0, 600.0] {
+        let (position, tapped) = (signal(0.0), signal(None));
+        let list = move || sections(true, position, tapped);
+        let mut app = Headless::new(VIEW.0, VIEW.1, 1.0, list);
+        app.set_drawn_ahead([0.0, ahead]);
+        fling(position, 1_500.0);
+        for frame in 0..200 {
+            app.play(1.0 / 120.0);
+            assert!(is_header_at_the_top(app.scene()), "in frame {frame}");
+        }
+        assert!(position.get() > 2.0 * SECTION, "{}", position.get());
     }
 }
 

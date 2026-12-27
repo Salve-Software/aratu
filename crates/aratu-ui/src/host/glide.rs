@@ -1,5 +1,6 @@
 //! Scrolling by inertia, computed ahead so that the backend can play it.
 
+use std::ops::RangeInclusive;
 use std::time::{Duration, Instant};
 
 use aratu_layout::Axis;
@@ -349,10 +350,10 @@ impl Host {
 
     pub(super) fn next_glide_event(&self, now: Instant) -> Option<Instant> {
         let due = |glide: &Glide| {
-            let steps = glide.step_at(now)..=glide.last();
-            let unready = steps
-                .into_iter()
-                .find(|step| !self.is_ready_at(glide, *step));
+            let (first, last) = (glide.step_at(now), glide.last());
+            let unready = (first..=last).find(|step| !self.is_ready_at(glide, *step));
+            let ready = first..=unready.unwrap_or(last);
+            let unready = self.first_step_with_no_header(glide, ready).or(unready);
             let mount = unready.map_or(glide.end(), |step| {
                 let shows = glide.at_step(step).checked_sub(MOUNT_LEAD);
                 shows.unwrap().max(now)
@@ -387,6 +388,17 @@ impl Host {
         };
         let scrolled = shown(&self.panes[glide.pane].way);
         self.has_rows_at(glide.pane, scrolled) && self.is_drawn_at(glide.pane, shown)
+    }
+
+    fn first_step_with_no_header(
+        &self,
+        glide: &Glide,
+        mut steps: RangeInclusive<usize>,
+    ) -> Option<usize> {
+        let rows = self.panes[glide.pane].rows.as_ref();
+        rows.filter(|rows| rows.headers.is_some())?;
+        let course = glide.along(Axis::Vertical)?;
+        steps.find(|step| !self.has_header_at(glide.pane, course.shown_at(*step)))
     }
 
     fn has_rows_at(&self, index: usize, scrolled: f64) -> bool {

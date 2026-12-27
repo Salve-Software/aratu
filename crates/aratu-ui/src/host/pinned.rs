@@ -60,6 +60,22 @@ impl Host {
         ))
     }
 
+    // Whether the header that stays at the top has its copy, once the list is scrolled so far.
+    pub(super) fn has_header_at(&self, pane: usize, scrolled: f64) -> bool {
+        let way = &self.panes[pane].way;
+        let (Some(rows), Some([above, _])) =
+            (&self.panes[pane].rows, self.start_and_room_of_rows(pane))
+        else {
+            return true;
+        };
+        let top = scrolled - above + f64::from(way.content_insets[0]);
+        let first = rows.heights.visible(top, top, rows.gap).0;
+        let heads = rows.headers.as_deref().unwrap_or_default();
+        let before = heads.partition_point(|head| *head <= first);
+        let head = before.checked_sub(1).map(|at| heads[at]);
+        head.is_none_or(|head| rows.pinned.iter().any(|pin| pin.shows == head))
+    }
+
     pub(super) fn update_pinned(
         &mut self,
         pane: usize,
