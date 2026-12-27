@@ -172,6 +172,19 @@ impl Host {
     }
 
     fn place(&mut self, scene: &mut Scene, scale: f32, everything: bool) -> usize {
+        if self.mirror.is_any || self.mirror.is_turned {
+            self.place_nodes::<true>(scene, scale, everything)
+        } else {
+            self.place_nodes::<false>(scene, scale, everything)
+        }
+    }
+
+    fn place_nodes<const MAY_BE_MIRRORED: bool>(
+        &mut self,
+        scene: &mut Scene,
+        scale: f32,
+        everything: bool,
+    ) -> usize {
         let mut placed = 0;
         let tells_sizes = !self.nodes.measured.is_empty();
         let looks_closer = std::mem::take(&mut self.nodes.has_rearranged) || everything;
@@ -189,8 +202,6 @@ impl Host {
         pending.extend(self.exiting_nodes());
         pending.extend(self.overlays.root_node());
         pending.push(0);
-        let may_turn = self.mirror.is_any || self.mirror.is_turned;
-        let is_unusual = may_turn || !self.exits.layout_animations.is_empty();
         while let Some(node) = pending.pop() {
             let [x, y, w, h] = self.nodes.tree.rect(node);
             let (parent, [x, y]) = match self.exiting_origin(node) {
@@ -200,8 +211,10 @@ impl Host {
             let origin = parent.map_or(Rect::default(), |parent| self.nodes.frames[parent]);
             let [across, down] = self.nodes.lifts[node];
             let mut frame = Rect::new(origin.x + x + across, origin.y + y + down, w, h);
-            if is_unusual {
+            if MAY_BE_MIRRORED {
                 frame = self.placed_in(parent, frame);
+            }
+            if !self.exits.layout_animations.is_empty() {
                 self.animate_from_last(scene, node, [x, y], frame);
             }
             let before = self.nodes.frames[node];
@@ -247,13 +260,13 @@ impl Host {
                 self.place_native_view(scene, node, scale);
                 self.floats.note_placed(node);
             }
-            if may_turn {
+            if MAY_BE_MIRRORED {
                 self.turn_looks(scene, node);
             }
             if let Some(label) = self.labels.of_node.get(node) {
                 let [left, top, w, h] = self.nodes.tree.content_rect(node);
                 let mut content = Rect::new(frame.x + left, frame.y + top, w, h);
-                if may_turn {
+                if MAY_BE_MIRRORED {
                     content = self.placed_in(Some(node), content);
                 }
                 self.place_label(label, content, scale);

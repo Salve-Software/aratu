@@ -21,6 +21,16 @@ impl BoxStretch {
     fn left(&self) -> f32 {
         if self.grows_left { -self.drawn[0] } else { 0.0 }
     }
+
+    fn drawn_for(&self, frame: Rect) -> Rect {
+        let [wider, taller] = self.drawn;
+        Rect {
+            x: frame.x + self.left(),
+            w: (frame.w + wider).max(0.0),
+            h: (frame.h + taller).max(0.0),
+            ..frame
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -166,15 +176,8 @@ impl Host {
             .moved
             .get(node)
             .and_then(|own| self.panes[own].stretch.as_ref());
-        let [wider, taller] = own.map_or([0.0, 0.0], |stretch| stretch.drawn);
-        let left = own.map_or(0.0, |stretch| stretch.left());
         let frame = snap(self.painted_frame(node), scale);
-        Rect {
-            x: frame.x + left,
-            w: (frame.w + wider).max(0.0),
-            h: (frame.h + taller).max(0.0),
-            ..frame
-        }
+        own.map_or(frame, |stretch| stretch.drawn_for(frame))
     }
 
     fn fitted_picture(&self, node: usize, drawn: Rect, scale: f32) -> ([f32; 2], [f32; 2]) {

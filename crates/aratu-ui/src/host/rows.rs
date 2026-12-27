@@ -13,7 +13,6 @@ use super::keyed_rows::{ListChange, RowOrigin};
 use super::pinned::PinnedHeader;
 use super::row_anchor::RowAnchor;
 use super::row_kinds::KnownKinds;
-use super::travel::start_and_length;
 use super::{Host, glide};
 use crate::element::lists::{Anchor, Keys, RowSpec};
 use crate::element::props::Prop;
@@ -391,14 +390,16 @@ impl Host {
     #[inline]
     pub(super) fn start_and_room_of_rows(&self, index: usize) -> Option<[f64; 2]> {
         let pane = &self.panes[index];
-        let ends_of = |node: usize| start_and_length(pane.way.axis, self.nodes.frames[node]);
         let node = pane.node?;
-        let [start, room] = ends_of(node);
-        let [first, length] = ends_of(pane.rows.as_ref()?.spacer);
-        let mut before = first - start;
-        if pane.way.axis == Axis::Horizontal && self.is_mirrored(node) {
-            before = room - length - before;
-        }
+        let frames = [node, pane.rows.as_ref()?.spacer].map(|node| self.nodes.frames[node]);
+        let [view, rows] = frames;
+        let [before, room] = match pane.way.axis {
+            Axis::Vertical => [rows.y - view.y, view.h],
+            Axis::Horizontal if self.is_mirrored(node) => {
+                [view.x + view.w - rows.x - rows.w, view.w]
+            }
+            Axis::Horizontal => [rows.x - view.x, view.w],
+        };
         Some([f64::from(before), f64::from(room)])
     }
 

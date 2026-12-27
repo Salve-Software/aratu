@@ -175,10 +175,17 @@ impl Host {
         }
     }
 
+    #[inline]
     pub(super) fn shown_style(&self, scene: &mut Scene, node: usize) -> QuadStyle {
-        if !self.is_mirrored(node) {
-            return self.boxes.shown_style(scene, node);
+        if self.is_mirrored(node) {
+            self.turned_style(scene, node)
+        } else {
+            self.boxes.shown_style(scene, node)
         }
+    }
+
+    #[cold]
+    fn turned_style(&self, scene: &mut Scene, node: usize) -> QuadStyle {
         let style = self.look_of(node);
         let ramp = self.boxes.ramp_of(node).filter(|_| style.is_ramp());
         ramp.map_or(style, |ramp| {

@@ -271,18 +271,15 @@ impl Host {
         let moved = match drag.target {
             Some(DragTarget::Pane(pane)) => {
                 let (from, to) = (self.to_pane(pane, before), self.to_pane(pane, to));
-                let is_mirrored = self.is_pane_mirrored(pane);
-                let across = if is_mirrored {
-                    to[0] - from[0]
-                } else {
-                    from[0] - to[0]
+                let by = |host: &Self, axis: Axis| {
+                    let by = axis.component(from[0] - to[0], from[1] - to[1]);
+                    host.turned_along(pane, axis, by)
                 };
-                let by = |axis: Axis| axis.component(across, from[1] - to[1]);
                 if let Some(axis) = self.panes[pane].across.as_ref().map(|way| way.axis) {
-                    self.drag_by(pane, axis, by(axis));
+                    self.drag_by(pane, axis, by(self, axis));
                 }
                 let axis = self.panes[pane].way.axis;
-                let by = by(axis);
+                let by = by(self, axis);
                 let shared = self.shared(pane, &drag, SharedStep::Moved(by));
                 shared.map_or_else(
                     || {

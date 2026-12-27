@@ -33,6 +33,15 @@ impl Host {
     }
 
     pub(super) fn inside_of_border(&self, node: usize, shown: Rect) -> (Rect, Radii) {
+        if self.mirror.is_any {
+            return self.inside_of_turned_border(node, shown);
+        }
+        self.inside_as_written(node, shown)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn inside_of_turned_border(&self, node: usize, shown: Rect) -> (Rect, Radii) {
         let (inside, radii) = self.inside_as_written(node, shown);
         if self.is_mirrored(node) {
             (mirrored_in(shown, inside), radii.mirrored())
@@ -41,6 +50,7 @@ impl Host {
         }
     }
 
+    #[inline]
     fn inside_as_written(&self, node: usize, shown: Rect) -> (Rect, Radii) {
         let edge = |width: f32| {
             if width > 0.0 {

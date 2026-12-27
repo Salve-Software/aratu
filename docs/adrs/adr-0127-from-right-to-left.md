@@ -78,9 +78,10 @@ not. The spinner turns clockwise in each language, and hours are at the left of 
 - An app is right in Arabic without a line written for it. The shopping example has one test for it.
 - The random trees of the tests are mirrored in one of three, turn around in the middle, and have
   elements that run their own way. Another test lays 60 random screens over their own mirror image.
-- An app from left to right pays 40 instructions for a frame that scrolls, which is 0.5%, and none for one
-  that shows a new row. What it takes to mount an element varies more from run to run than it has changed.
-  The first version took 1.5% and 3% more: whatever only a mirrored app needs is out of line since.
+- An app from left to right pays nothing: a frame that scrolls takes as many instructions as before,
+  give or take 0.2%, and mounting an element 0.2% fewer. The first version took 1.5% more for that
+  frame, and 3% for one with a new row. Since then `Host::place` is compiled twice, once without the
+  mirror, and the other places ask one flag, or none if nothing goes across.
 
 ### Negative
 

@@ -92,8 +92,10 @@ impl Host {
         }
         if let Some(viewport) = viewport {
             let with_thumb = pane.ways().filter(|way| way.indicator.is_some());
-            let view = (viewport, self.is_pane_mirrored(index));
-            with_thumb.for_each(|way| place_thumb(scene, (pane, way), view, scale));
+            with_thumb.for_each(|way| {
+                let view = (viewport, self.is_pane_mirrored(index));
+                place_thumb(scene, (pane, way), view, scale);
+            });
         }
         self.panes[index].is_put_away = place.opacity == 0.0 && !has_tracks;
     }
@@ -206,20 +208,19 @@ impl Host {
         let shown = frame.at(frame.x + x, frame.y + y);
         let own = self.clip_of(node, shown, &outer.transform);
 
-        let is_mirrored = self.is_mirrored(node);
         let pane = &mut self.panes[index];
         pane.keep_within_ends();
         let gone = pane.shift_of_content();
-        let [mut across, down] = gone.map(|by| to_edge(by, scale, at_rest));
-        if is_mirrored {
-            across = -across;
-        }
+        let [across, down] = gone.map(|by| to_edge(by, scale, at_rest));
         pane.place = Placement {
             offset: [x - across, y - down],
             opacity: outer.opacity * pane.shown_opacity(),
             clip: Some(outer.clip.map_or(own, |outer| own.within(&outer))),
             ..outer
         };
+        if across != 0.0 && self.is_mirrored(node) {
+            self.panes[index].place.offset[0] = x + across;
+        }
         shown
     }
 
