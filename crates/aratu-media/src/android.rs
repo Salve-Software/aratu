@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use aratu_android::with_activity;
+use aratu_ui::NativeView;
 use jni::objects::{JClass, JObject, JValue};
 use jni::refs::Global;
 use jni::sys::{jint, jlong};
@@ -73,6 +74,26 @@ impl SystemEngine for Engine {
             ];
             let signature = jni_sig!("(ILjava/lang/String;Z)V");
             env.call_method(player, jni_str!("open"), signature, &arguments)
+                .map(drop)
+        });
+    }
+
+    fn film_view(&self) -> NativeView {
+        let Some(player) = self.player.clone() else {
+            return NativeView::default();
+        };
+        NativeView::new(move |env, activity| {
+            let class = jni_str!("dev/aratu/media/FilmView");
+            let arguments = [JValue::Object(activity), JValue::Object(&player)];
+            let signature = jni_sig!("(Landroid/content/Context;Ldev/aratu/media/SystemPlayer;)V");
+            env.new_object(class, signature, &arguments)
+        })
+    }
+
+    fn set_viewed(&self, is_viewed: bool) {
+        self.call(|env, player| {
+            let is_viewed = [JValue::Bool(is_viewed)];
+            env.call_method(player, jni_str!("setViewed"), jni_sig!("(Z)V"), &is_viewed)
                 .map(drop)
         });
     }
