@@ -229,7 +229,9 @@ The goals beyond the phases:
 - [x] The system's light or dark appearance, on every platform, or the one that the app chooses,
   with the bars and the menus over it (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)
-- [ ] What else the user set for all apps: less motion, bold letters, more contrast
+- [x] What else the user set for all apps: less motion, bold letters, more contrast, and nothing that
+  shines through, on both phones and macOS (ADR-0135)
+- [ ] The same on Linux and Windows
 - [x] Links the system opens the app with, on both phones and macOS
 - [x] An app that goes on as its phone is unfolded, shares the screen or gets a keyboard, on Android
 - [x] An app that stays upright, or on its side, on both phones

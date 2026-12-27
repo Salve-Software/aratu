@@ -114,6 +114,12 @@ for a row that closes. What others push aside: `animate_layout`. One thing on tw
 as it opens. A `set` of the signal ends it. `aratu docs questions` has cards that open, and
 `aratu docs shared` a picture that grows into a screen.
 
+For a user who asked for less motion there is nothing to write. What would slide or grow fades in its
+place, or is there at once and calls its `then`. What fades, what a finger moves, what turns while it
+loads and what takes a second or more goes on. `.essential()`, on a transition or on what `animate` and
+`repeat` return, is for what has to move, as in a game. Only a `canvas` that is drawn on and on has to
+ask: begin its `repeat` where `prefers_reduced_motion()` is false.
+
 ## async
 
 What is spawned while a screen is described ends with the screen, and in an `effect` when that runs
@@ -243,6 +249,12 @@ The components say all of this by themselves. An element with `on_tap` is a butt
 texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
 `aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`.
+
+What the user set on the phone for all apps is followed by itself: larger and bold letters, less
+motion, more contrast in the colors of `theme`, and a `material` that nothing shines through, which is
+the `background` of its element then. So give each `material` a `background`. A color of your own reads
+`prefers_more_contrast()`. In a test, `app.set_bold_text(true)` and the others change it while the app
+runs, and `Headless::set_preferences` before it opens.
 
 ## tests
 
