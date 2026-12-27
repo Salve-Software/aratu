@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use aratu::{Config, Element, Error, Rgba, Signal, Stack, provide, signal, stack};
+use serde::{Deserialize, Serialize};
 use support::{Arguments, script};
 
 const USAGE: &str = "\
@@ -41,7 +42,7 @@ pub fn run(mut arguments: Arguments) -> Result<(), Error> {
         ..Config::default()
     };
     options.run(config, move || {
-        let screens = Stack::new(Screen::Inbox);
+        let screens = Stack::saved("screens", Screen::Inbox);
         let inbox_position = signal(0.0);
         match fling {
             Some(speed) if is_scripted => script::fling_repeatedly(inbox_position, speed),
@@ -60,7 +61,7 @@ fn open_messages_repeatedly(screens: Screens) {
     });
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 enum Screen {
     Inbox,
     Message(usize),

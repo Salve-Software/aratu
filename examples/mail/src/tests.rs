@@ -134,3 +134,8 @@ fn time_opening_messages() {
         println!("message {index}: first frame after {shown:?}");
     }
 }
+
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    aratu::explorer::explore(|| run(Arguments::from_script(None)));
+}

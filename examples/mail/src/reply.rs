@@ -1,6 +1,6 @@
 //! The reply to a message, which is quoted below the text field.
 
-use aratu::{Element, Insets, Role, column, safe_area, scroll, signal, text, text_area};
+use aratu::{Element, Insets, Role, column, safe_area, saved, scroll, signal, text, text_area};
 
 use crate::widgets::{button, button_label, side_insets, toolbar};
 use crate::{
@@ -8,7 +8,7 @@ use crate::{
 };
 
 pub(crate) fn screen(screens: Screens, index: usize) -> Element {
-    let body = signal(String::new());
+    let body = saved("reply", String::new());
     let is_empty = move || body.with(|body| body.trim().is_empty());
     let close = move || {
         screens.pop();

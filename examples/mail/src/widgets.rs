@@ -1,6 +1,6 @@
 //! Elements shared by the screens.
 
-use aratu::{Element, Insets, Rgba, column, row, safe_area, signal, text};
+use aratu::{Element, Insets, Rgba, column, row, safe_area, signal, text, text_scale};
 
 use crate::{ACCENT, BAR_COLOR, LINE_COLOR, MUTED_COLOR, PRESSED_ACCENT, content};
 
@@ -20,8 +20,8 @@ pub(crate) fn separator() -> Element {
 
 pub(crate) fn toolbar(leading: Element, trailing: Element) -> Element {
     let buttons = row()
-        .height(48.0)
-        .padding(8.0)
+        .min_height(48.0)
+        .padding_edges(Insets::horizontal(8.0))
         .center()
         .child(leading)
         .child(row().grow(1.0))
@@ -52,6 +52,8 @@ pub(crate) fn button(
         }
     };
     row()
+        .min_width(44.0)
+        .min_height(44.0)
         .padding(8.0)
         .center()
         .on_press(move |pressed| is_pressed.set(pressed))
@@ -72,7 +74,8 @@ pub(crate) fn avatar(index: impl Fn() -> usize + Copy + 'static) -> Element {
     let initials = text(move || content::initials(index()))
         .font_size(16.0)
         .bold()
-        .color(Rgba::WHITE);
+        .color(Rgba::WHITE)
+        .scale(|| 1.0 / text_scale());
     row()
         .size(AVATAR_SIZE, AVATAR_SIZE)
         .radius(AVATAR_SIZE / 2.0)

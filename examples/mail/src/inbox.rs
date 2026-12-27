@@ -2,7 +2,10 @@
 
 use std::collections::HashSet;
 
-use aratu::{Element, Insets, Role, Signal, column, context, list, row, safe_area, signal, text};
+use aratu::{
+    Element, Insets, Role, Signal, column, context, list, one_of, row, safe_area, signal, text,
+    text_scale,
+};
 
 use crate::widgets::{avatar, separator, side_insets};
 use crate::{
@@ -14,21 +17,19 @@ const ROW_HEIGHT: f32 = 88.0;
 
 pub(crate) fn screen(screens: Screens) -> Element {
     let mailbox: Mailbox = *context().expect("the app provides the mailbox");
-    let messages = list(MESSAGE_COUNT, ROW_HEIGHT, move |index| {
-        message_row(screens, mailbox.read, index)
-    });
+    let messages = move |scale: f32| {
+        let height = ROW_HEIGHT * scale;
+        let row = move |index| message_row(screens, mailbox.read, index).height(height);
+        list(MESSAGE_COUNT, height, row)
+            .position(mailbox.inbox_position)
+            .scroll_indicator(MUTED_COLOR)
+    };
     column()
         .fill()
         .background(BACKGROUND)
         .child(header(mailbox))
         .child(separator())
-        .child(
-            messages
-                .grow(1.0)
-                .shrink(1.0)
-                .position(mailbox.inbox_position)
-                .scroll_indicator(MUTED_COLOR),
-        )
+        .child(one_of(text_scale, messages).flex(1.0))
 }
 
 fn header(mailbox: Mailbox) -> Element {
@@ -61,7 +62,6 @@ fn message_row(screens: Screens, read: Signal<HashSet<usize>>, index: Signal<usi
         .child(avatar(move || index.get()))
         .child(summary(index, is_read));
     column()
-        .height(ROW_HEIGHT)
         .background(move || {
             if is_pressed.get() {
                 LINE_COLOR
