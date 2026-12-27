@@ -9,7 +9,7 @@ use aratu::media::{NowPlaying, now_playing, played, playing};
 use aratu::notifications::notified;
 use aratu::system::{
     Permission, Shared, answer_requests_with, copied, is_kept_awake, open_urls_with, opened,
-    pick_photos_with, reviews_requested, shared,
+    pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rgba, Time};
 use support::Arguments;
@@ -114,6 +114,31 @@ fn the_photos_that_are_chosen_are_shown() {
     app.settle();
     assert!(app.find("3 chosen").is_some());
     assert_eq!(pictures(&app), 3);
+}
+
+#[test]
+fn the_files_that_are_picked_are_told() {
+    let mut app = open();
+    let photo = photo_of_test();
+    pick_files_with(move |_| vec![photo.clone(); 2]);
+    app.tap("Pick files");
+    app.settle();
+    let told = app.read().into_iter().find(|text| text.contains("bytes"));
+    assert_eq!(told.expect("a message").matches("photo.png of").count(), 2);
+}
+
+#[test]
+fn a_list_is_kept_if_the_user_wants_it() {
+    let mut app = open();
+    app.tap("Keep a shopping list");
+    app.settle();
+    assert!(app.find("Kept").is_some());
+    let kept = fs::read_to_string(&saved_files()[0]).expect("the file of the user");
+    assert!(kept.contains("Mangoes"), "{kept}");
+    save_files_with(|_| false);
+    app.tap("Keep a shopping list");
+    app.settle();
+    assert!(app.find("Not kept").is_some());
 }
 
 #[test]
