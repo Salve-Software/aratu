@@ -260,6 +260,12 @@ impl Host {
         Some(shown.layer)
     }
 
+    pub(super) fn has_mark(&self, node: usize) -> bool {
+        let index = self.pictures.of_node.get(node);
+        let shown = index.and_then(|at| self.pictures.shown[at].as_ref());
+        shown.is_some_and(|shown| shown.mark.is_some())
+    }
+
     pub(super) fn is_canvas(&self, node: usize) -> bool {
         let index = self.pictures.of_node.get(node);
         let shown = index.and_then(|at| self.pictures.shown[at].as_ref());

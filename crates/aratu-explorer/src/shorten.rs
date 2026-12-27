@@ -6,6 +6,7 @@ use std::path::Path;
 use aratu_ui::{Rect, Warning, images, take_warnings};
 
 use crate::conditions::Conditions;
+use crate::drawings::is_drawn_in;
 use crate::early::place_of;
 use crate::exploration::{Crashed, Exploration, Reached, of_crash};
 use crate::finding::{Finding, Rule};
@@ -44,7 +45,7 @@ struct Tried {
 impl Proof {
     fn last_steps(&self) -> usize {
         match self {
-            Self::Panic | Self::Told | Self::Look | Self::Nothing => 0,
+            Self::Panic | Self::Told | Self::Look | Self::Blank(_) | Self::Nothing => 0,
             Self::Stuck | Self::Lost(_) | Self::Old(_) | Self::Loads => 1,
             Self::Silent | Self::Early(_) => 2,
         }
@@ -81,6 +82,10 @@ impl Proof {
                 findings.find(is_same)
             }
             Self::Stuck => is_stuck(&screen).filter(|_| before.read == screen.read),
+            Self::Blank(label) => {
+                let is_blank = is_drawn_in(&screen, label) == Some(false);
+                is_blank.then(|| found.finding.clone())
+            }
             Self::Early(text) => {
                 place_of(text, &screen)?;
                 session.take(&Step::Settle).ok()?;

@@ -16,6 +16,8 @@ pub struct Looks {
     pub is_box: bool,
     /// Whether what is under it may not be seen.
     pub may_hide: bool,
+    /// Whether a picture of its own shows, or a drawing with something in it.
+    pub is_drawn: bool,
     /// How round it is at the top left, top right, bottom left and bottom right.
     pub radii: [f32; 4],
     /// The lines of a text that are near sight, each in as many parts as it has colors.
@@ -90,6 +92,7 @@ impl Host {
             level: painting.levels[layer.index()],
             is_box: opacity > 0.0 && (has_trim || is_seen),
             may_hide: is_picture || is_of_system || own.is_some_and(|own| hides(&own, opacity)),
+            is_drawn: self.has_mark(node),
             radii: own.map_or([0.0; 4], |style| style.radii().to_array()),
             lines: self.lines_of(node, painting),
         }

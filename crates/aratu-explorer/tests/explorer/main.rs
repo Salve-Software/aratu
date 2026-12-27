@@ -1,6 +1,7 @@
 //! What the explorer says of small apps, each with one thing that is wrong, or none.
 
 mod controls;
+mod drawings;
 mod early;
 mod exploring;
 mod servers;

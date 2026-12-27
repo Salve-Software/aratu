@@ -30,6 +30,7 @@ pub(crate) enum Proof {
     Silent,
     Early(String),
     Lost(String),
+    Blank(String),
     Nothing,
 }
 
@@ -127,6 +128,7 @@ pub(crate) fn write_test(name: &str, way: &[String], proof: &Proof) -> String {
             &format!("assert!(app.find({text:?}).is_none(), \"nobody knows that yet\");")
         }
         Proof::Lost(label) => &format!("assert!(app.find({label:?}).is_some(), \"it is gone\");"),
+        Proof::Blank(label) => &format!("assert!(aratu::explorer::is_drawn(&app, {label:?}));"),
     };
     let begin = (*proof == Proof::Told).then_some("aratu::take_warnings();");
     let way = way.iter().flat_map(|code| code.lines());

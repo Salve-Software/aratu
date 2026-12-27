@@ -2,6 +2,7 @@
 
 use aratu_ui::Headless;
 
+use crate::drawings::is_drawn_in;
 use crate::finding::Finding;
 use crate::rules;
 use crate::screen::Screen;
@@ -14,6 +15,11 @@ pub fn check(app: &mut Headless) {
         let told: Vec<String> = findings.iter().map(Finding::to_string).collect();
         panic!("on this screen\n\n{}", told.join("\n"));
     }
+}
+
+/// Returns whether something is drawn in the canvas with this label, for a test of a chart.
+pub fn is_drawn(app: &Headless, label: &str) -> bool {
+    is_drawn_in(&Screen::of(app), label).unwrap_or(false)
 }
 
 /// Returns what is wrong with the screen that is shown.

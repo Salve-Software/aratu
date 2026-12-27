@@ -1344,6 +1344,7 @@ Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 - `struct Place { file: String, line: u32, column: u32 }`: A place in the code of the app.
 - `enum Rule { Panic, NeverRests, LoadsForever, Warning, NoServer, SilentServer, ToldTooEarly, NothingToSee, OutOfReach, UnreadableText, CutText, Overflow, Overlap, UnderBars, NotRestored, DeadButton, UnnamedControl, SmallControl, UndescribedImage, NoMargin }`: What a finding is about, the worst first.
 - `check(app: &mut Headless)`: Ends the test with what is wrong with the screen that is shown.
+- `is_drawn(app: &Headless, label: &str) -> bool`: Returns whether something is drawn in the canvas with this label, for a test of a chart.
 - `look(app: &mut Headless) -> Vec<Finding>`: Returns what is wrong with the screen that is shown.
 - `enum Phone { Usual, Dark, Small, OnItsSide, LargeText, SmallWithLargeText }`: A phone, and what its user chose in the settings.
 - `.give_to(app: &mut Headless)`: Turns the phone of a test into this one.

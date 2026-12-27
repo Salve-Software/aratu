@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use aratu_ui::{Image, Rect, net, take_warnings};
 
-use crate::choices::choices_on;
+use crate::choices::{Kind, choices_on};
 use crate::conditions::Conditions;
+use crate::drawings::Drawings;
 use crate::early::Texts;
 use crate::finding::{Finding, Place, Rule};
 use crate::loading::still_loads;
@@ -75,6 +76,7 @@ pub(crate) struct Exploration {
     pub(crate) began: Instant,
     pub(crate) map: Map,
     pub(crate) sheet: Sheet,
+    drawings: Drawings,
     random: Random,
     parts_on_phones: Shape,
     launches: usize,
@@ -112,6 +114,7 @@ impl Exploration {
             random: Random::new(limit.seed),
             map: Map::default(),
             sheet: Sheet::default(),
+            drawings: Drawings::default(),
             parts_on_phones: Shape::new(),
             launches: 0,
             walk_left: 0,
@@ -171,6 +174,9 @@ impl Exploration {
             if let Some(session) = session {
                 here = self.try_out(session, &goal)?;
             }
+        }
+        for blank in self.drawings.blank() {
+            self.note(blank);
         }
         Ok(())
     }
@@ -284,6 +290,9 @@ impl Exploration {
         if self.walk_left == 0 {
             self.map.note(&goal.choice, novelty);
         }
+        if goal.choice.kind == Kind::Gesture {
+            self.drawings.touch(goal.choice.line, &session.way);
+        }
         let is_short = session.way.steps.len() < LONGEST_WAY;
         Ok(last.filter(|_| is_short).map(|arrival| (session, arrival)))
     }
@@ -292,6 +301,9 @@ impl Exploration {
         self.hear_requests(session);
         let screen = self.read(session)?;
         self.compare_with_first(session, &screen);
+        if !session.app.is_moving() {
+            self.drawings.see(&screen, &session.way);
+        }
         let shape = shape_of(&screen);
         let is_new_on_phones = !shape.is_subset(&self.parts_on_phones);
         let choices = choices_on(&screen);
