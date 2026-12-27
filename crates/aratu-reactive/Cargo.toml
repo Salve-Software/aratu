@@ -8,5 +8,9 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Has several apps on one thread, each with its turns, as the screens of an app that exists are.
+hosted = []
+
 [lints]
 workspace = true

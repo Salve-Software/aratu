@@ -1,5 +1,7 @@
 //! Fine-grained signals: when a value changes, only the code that read it runs again.
 
+#[cfg(feature = "hosted")]
+pub mod apps;
 mod binding;
 mod effect;
 mod ignorable;
@@ -18,7 +20,7 @@ pub use ignorable::{Ignorable, MayBeIgnored};
 pub use memo::{Memo, memo};
 pub use runtime::counted::take_runs;
 pub use scope::{Scope, context, on_cleanup, owner, provide, scope};
-pub use signal::{Signal, signal};
+pub use signal::{Signal, signal, signal_per_app};
 #[doc(hidden)]
 pub use warning::{Mistake, Warning, take_warnings, warn};
 

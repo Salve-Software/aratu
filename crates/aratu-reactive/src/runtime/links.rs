@@ -151,12 +151,19 @@ impl Runtime {
     }
 
     pub(super) fn notify(&mut self, source: u32) {
+        #[cfg(feature = "hosted")]
+        let is_told = {
+            let tells_all = !self.has_a_value_for_each_app(source);
+            move |runtime: &Self, reader| tells_all || !runtime.is_of_another_app(reader)
+        };
+        #[cfg(not(feature = "hosted"))]
+        let is_told = |_: &Self, _| true;
         let mut link = self.nodes[source as usize].subs;
         while link != NONE {
             let Link {
                 observer, next_sub, ..
             } = self.links[link as usize];
-            if self.mark(observer, State::Dirty) {
+            if is_told(self, observer) && self.mark(observer, State::Dirty) {
                 self.mark_readers(observer);
             }
             link = next_sub;

@@ -1,3 +1,5 @@
+#[cfg(feature = "hosted")]
+mod apps;
 mod owners;
 mod settling;
 

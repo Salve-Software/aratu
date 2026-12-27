@@ -1,5 +1,7 @@
 //! The dependency graph, one per thread.
 
+#[cfg(feature = "hosted")]
+pub(crate) mod apps;
 pub(crate) mod counted;
 mod links;
 pub(crate) mod nodes;
@@ -59,6 +61,8 @@ struct Runtime {
     released: Vec<Released>,
     batch_depth: u32,
     flushing: bool,
+    #[cfg(feature = "hosted")]
+    apps: apps::Apps,
 }
 
 struct Running {
@@ -108,6 +112,8 @@ impl Runtime {
             released: Vec::new(),
             batch_depth: 0,
             flushing: false,
+            #[cfg(feature = "hosted")]
+            apps: apps::Apps::new(),
         }
     }
 
@@ -146,6 +152,10 @@ impl Runtime {
         loop {
             let id = *self.pending.get(self.flushed)?;
             self.flushed += 1;
+            #[cfg(feature = "hosted")]
+            if self.waits_for_its_app(id) {
+                continue;
+            }
             let step = self.next_step(id);
             if step.is_some() {
                 return step;
@@ -361,6 +371,8 @@ pub(crate) fn run_now(id: NodeId) {
 }
 
 fn flush(around: Context) {
+    #[cfg(feature = "hosted")]
+    let _wake = apps::WakeAfterFlush;
     let _end = OnDrop(Runtime::end_flush);
     let mut step = with(Runtime::next_pending);
     while let Some(now) = step {

@@ -160,6 +160,16 @@ pub fn signal<T: 'static>(value: T) -> Signal<T> {
     }
 }
 
+/// A signal in no scope, for a thread local. Each app of the thread has its own value of it, which is
+/// `initial` at first.
+#[inline]
+pub fn signal_per_app<T: 'static>(initial: impl Fn() -> T + 'static) -> Signal<T> {
+    let signal = runtime::unowned(|| signal(initial()));
+    #[cfg(feature = "hosted")]
+    runtime::apps::give_each_app_a_value(signal.id, move || Rc::new(initial()));
+    signal
+}
+
 #[inline]
 #[cfg_attr(debug_assertions, track_caller)]
 pub(super) fn with_value<T: 'static, R>(id: NodeId, tracked: bool, f: impl FnOnce(&T) -> R) -> R {
