@@ -292,7 +292,8 @@ small scenes and in the list.
 ## Contributing
 
 [`CONTRIBUTING.md`](CONTRIBUTING.md) says how to build, check and send a change. Design decisions are
-in [`docs/adrs/`](docs/adrs), and code conventions in [`docs/contributing/`](docs/contributing).
+in [`docs/adrs/`](docs/adrs), with the papers, specifications and projects that they build on, and
+code conventions in [`docs/contributing/`](docs/contributing).
 
 ## License
 
