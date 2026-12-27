@@ -94,6 +94,12 @@ pub(crate) fn leave() {
     });
 }
 
+pub(super) fn be_heard_beside_others() {
+    if CATEGORY.get() == Category::OfTheSystem {
+        become_one(Category::BesideOthers);
+    }
+}
+
 fn listen_to_system() {
     listen_to(c"AVAudioSessionInterruptionNotification", |told| {
         let number = |key: &CStr| number_in(told, key);

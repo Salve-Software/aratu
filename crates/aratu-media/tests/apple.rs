@@ -10,7 +10,15 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 8] = [
+    let cases: [(&str, fn()); 10] = [
+        (
+            "a_short_sound_is_heard_many_times_at_once",
+            mac::a_short_sound_is_heard_many_times_at_once,
+        ),
+        (
+            "a_sound_that_is_none_does_no_harm",
+            mac::a_sound_that_is_none_does_no_harm,
+        ),
         ("a_sound_plays_and_ends", mac::a_sound_plays_and_ends),
         (
             "a_player_pauses_where_it_is_and_goes_elsewhere",
@@ -56,9 +64,10 @@ mod mac {
     use std::time::{Duration, Instant};
 
     use aratu_media::of_system::{
-        Doing, Engine, Event, Loaded, Place, Shown, SystemEngine, Told, information_on, write_once,
+        Doing, Engine, Event, Loaded, Place, Shown, SystemEngine, Told, Voices, information_on,
+        write_once,
     };
-    use aratu_media::{Error, NowPlaying};
+    use aratu_media::{Error, MediaSource, NowPlaying};
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
@@ -153,6 +162,32 @@ mod mac {
 
         fn position(&self) -> f32 {
             self.engine.position().expect("a position").as_secs_f32()
+        }
+    }
+
+    pub(crate) fn a_short_sound_is_heard_many_times_at_once() {
+        let mut key = Voices::new(&MediaSource::from(silence(0.3)));
+        assert_eq!(key.count_playing(), 0);
+        for count in 1..=8 {
+            key.play(0.0);
+            assert_eq!(key.count_playing(), count);
+        }
+        key.play(0.0);
+        assert_eq!(key.count_playing(), 8, "the oldest one begins anew");
+        run_loop(Duration::from_millis(800));
+        assert_eq!(key.count_playing(), 0);
+        key.play(0.0);
+        assert_eq!(key.count_playing(), 1);
+    }
+
+    pub(crate) fn a_sound_that_is_none_does_no_harm() {
+        for source in [
+            b"words".to_vec().into(),
+            MediaSource::from("/tmp/no/such.wav"),
+        ] {
+            let mut sound = Voices::new(&source);
+            sound.play(0.0);
+            assert_eq!(sound.count_playing(), 0);
         }
     }
 

@@ -8,6 +8,7 @@ pub(crate) mod framework;
 mod observer;
 #[cfg(target_os = "ios")]
 pub(crate) mod session;
+pub(crate) mod sounds;
 mod time;
 
 use std::ffi::c_void;
@@ -24,7 +25,6 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 use crate::engine::SystemEngine;
 use crate::event::{Error, Event, Tell};
 use crate::source::Place;
-pub(crate) use crate::unsupported::sounds;
 use framework::{load_players, text};
 use observer::Observer;
 use time::MediaTime;
@@ -38,6 +38,8 @@ pub(crate) mod session {
     }
 
     pub(crate) fn leave() {}
+
+    pub(super) fn be_heard_beside_others() {}
 }
 
 const ADVANCE_AT_END: isize = 0;
