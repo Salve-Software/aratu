@@ -40,3 +40,13 @@ pub(crate) mod session {
 
     pub(crate) fn leave() {}
 }
+
+pub(crate) mod sounds {
+    use crate::MediaSource;
+
+    pub(crate) fn load(_number: u32, _source: MediaSource) {}
+
+    pub(crate) fn play(_number: u32, _volume: f32) {}
+
+    pub(crate) fn unload(_number: u32) {}
+}
