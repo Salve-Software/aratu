@@ -2,13 +2,14 @@
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
 
 use aratu_metal::pasteboard;
 use aratu_ui::ReplySender;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
-use objc2::{class, msg_send};
+use objc2::{Message, class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
@@ -55,17 +56,48 @@ pub(crate) fn open_settings() {
 
 /// Shows a view controller over everything, for the crates with other services.
 pub fn present(shown: &AnyObject) {
-    let on_done: Option<&DynBlock<dyn Fn()>> = None;
-    if let Some(controller) = top_controller() {
-        // SAFETY: both are view controllers, the block may be nil, and this is the main thread.
-        unsafe {
-            let _: () = msg_send![
-                &*controller,
-                presentViewController: shown,
-                animated: true,
-                completion: on_done
-            ];
+    let Some(top) = top_controller() else {
+        return;
+    };
+    // SAFETY: a view controller has both methods, the second of which may return nil.
+    let leaving: Option<Retained<AnyObject>> = unsafe {
+        let is_leaving: bool = msg_send![&*top, isBeingDismissed];
+        if is_leaving {
+            msg_send![&*top, transitionCoordinator]
+        } else {
+            None
         }
+    };
+    match leaving {
+        Some(leaving) => present_after(&leaving, shown),
+        None => present_over(&top, shown),
+    }
+}
+
+fn present_over(controller: &AnyObject, shown: &AnyObject) {
+    let on_done: Option<&DynBlock<dyn Fn()>> = None;
+    // SAFETY: both are view controllers, the block may be nil, and this is the main thread.
+    unsafe {
+        let _: () = msg_send![
+            controller,
+            presentViewController: shown,
+            animated: true,
+            completion: on_done
+        ];
+    }
+}
+
+fn present_after(leaving: &AnyObject, shown: &AnyObject) {
+    let along: Option<&DynBlock<dyn Fn(NonNull<AnyObject>)>> = None;
+    let shown = shown.retain();
+    let on_gone = RcBlock::new(move |_context: NonNull<AnyObject>| present(&shown));
+    // SAFETY: a coordinator has this method, which copies the blocks, and the first may be nil.
+    unsafe {
+        let _is_queued: bool = msg_send![
+            leaving,
+            animateAlongsideTransition: along,
+            completion: &*on_gone
+        ];
     }
 }
 
@@ -131,7 +163,11 @@ fn set_popover_source(sheet: &AnyObject) {
     // SAFETY: the getters may return nil, and this is the main thread.
     unsafe {
         let popover: Option<Retained<AnyObject>> = msg_send![sheet, popoverPresentationController];
-        let (Some(popover), Some(controller)) = (popover, top_controller()) else {
+        let (Some(popover), Some(window)) = (popover, key_window()) else {
+            return;
+        };
+        let controller: Option<Retained<AnyObject>> = msg_send![&*window, rootViewController];
+        let Some(controller) = controller else {
             return;
         };
         let view: Retained<AnyObject> = msg_send![&*controller, view];

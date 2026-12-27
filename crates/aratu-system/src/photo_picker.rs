@@ -45,6 +45,14 @@ define_class!(
             }
             DELEGATE.set(None);
         }
+
+        #[unsafe(method(presentationControllerDidDismiss:))]
+        fn was_swiped_away(&self, _presentation: &AnyObject) {
+            if let Some(sender) = self.ivars().take() {
+                sender.send(Vec::new());
+            }
+            DELEGATE.set(None);
+        }
     }
 );
 
@@ -70,6 +78,10 @@ pub(crate) fn show(limit: usize, sender: PathsSender) {
             initWithConfiguration: &*configuration
         ];
         let _: () = msg_send![&*picker, setDelegate: &*delegate];
+        let presentation: Option<Retained<AnyObject>> = msg_send![&*picker, presentationController];
+        if let Some(presentation) = presentation {
+            let _: () = msg_send![&*presentation, setDelegate: &*delegate];
+        }
         DELEGATE.set(Some(delegate));
         ios::present(&picker);
     }
