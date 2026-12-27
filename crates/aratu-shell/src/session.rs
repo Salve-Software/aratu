@@ -62,14 +62,23 @@ impl<A: App> Session<A> {
     }
 
     pub(crate) fn start(&mut self, view: View) {
+        self.call(view, None, App::start);
+    }
+
+    fn call<R>(
+        &mut self,
+        view: View,
+        input_time: Option<Instant>,
+        call: impl FnOnce(&mut A, &mut Cx) -> R,
+    ) -> R {
         let mut cx = Cx {
             scene: &mut self.scene,
             view,
             requests: &mut self.requests,
             waker: &self.waker,
-            input_time: None,
+            input_time,
         };
-        self.app.start(&mut cx);
+        call(&mut self.app, &mut cx)
     }
 
     #[cfg_attr(
@@ -102,14 +111,7 @@ impl<A: App> Session<A> {
 
     pub(crate) fn input(&mut self, view: View, input: Input, time: Instant) -> bool {
         let _part = trace::span(c"input");
-        let mut cx = Cx {
-            scene: &mut self.scene,
-            view,
-            requests: &mut self.requests,
-            waker: &self.waker,
-            input_time: Some(time),
-        };
-        self.app.input(&mut cx, input);
+        self.call(view, Some(time), |app, cx| app.input(cx, input));
         self.apply_config();
         self.requests.frame || self.scene.is_dirty()
     }
@@ -120,14 +122,8 @@ impl<A: App> Session<A> {
     )]
     pub(crate) fn trace(&mut self, view: View, pointer: Pointer, points: &[TracePoint]) -> bool {
         let _part = trace::span(c"input");
-        let mut cx = Cx {
-            scene: &mut self.scene,
-            view,
-            requests: &mut self.requests,
-            waker: &self.waker,
-            input_time: points.last().map(|point| point.time),
-        };
-        self.app.traced(&mut cx, pointer, points);
+        let last = points.last().map(|point| point.time);
+        self.call(view, last, |app, cx| app.traced(cx, pointer, points));
         self.apply_config();
         self.requests.frame || self.scene.is_dirty()
     }
@@ -233,14 +229,7 @@ impl<A: App> Session<A> {
         id: u64,
         action: AccessAction,
     ) -> bool {
-        let mut cx = Cx {
-            scene: &mut self.scene,
-            view,
-            requests: &mut self.requests,
-            waker: &self.waker,
-            input_time: None,
-        };
-        self.app.access_action(&mut cx, id, action);
+        self.call(view, None, |app, cx| app.access_action(cx, id, action));
         self.requests.frame || self.scene.is_dirty()
     }
 
@@ -309,14 +298,8 @@ impl<A: App> Session<A> {
         self.last_frame = Some(start);
 
         self.requests.frame = false;
-        let mut cx = Cx {
-            scene: &mut self.scene,
-            view,
-            requests: &mut self.requests,
-            waker: &self.waker,
-            input_time: None,
-        };
-        let animating = in_span(c"update", || self.app.frame(&mut cx, tick));
+        let frame = || self.call(view, None, |app, cx| app.frame(cx, tick));
+        let animating = in_span(c"update", frame);
         self.requests.views.drain(..).for_each(views);
         self.apply_config();
         let updated = Instant::now();
