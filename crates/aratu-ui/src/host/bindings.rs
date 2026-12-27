@@ -22,7 +22,7 @@ use crate::rich::Span;
 use crate::selection::Selection;
 
 // Of the effects that change how something is painted, and neither its place nor its size.
-const PAINTS: u8 = 1;
+pub(super) const PAINTS: u8 = 1;
 
 pub(super) enum Binding {
     Rows(usize, RowSources),
@@ -84,7 +84,7 @@ pub(super) enum Motion {
     Progress(Box<dyn Fn() -> f32>),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(super) enum Pose {
     Offset([f32; 2]),
     Opacity(f32),

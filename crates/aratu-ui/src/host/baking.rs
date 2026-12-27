@@ -12,6 +12,7 @@ use super::bindings::{Pose, only_paints};
 use super::culling::{overlap, thrice};
 use super::flush::flush;
 use super::glide::Glide;
+use super::less_motion::is_asked;
 use super::moving::{Mover, Movers, Moving, Part, end_part};
 use super::panes::marks::Marks;
 use super::scrolling::needs_inertia_frames;
@@ -101,12 +102,13 @@ impl Host {
             self.motions.by_pane.resize_with(pane + 1, Movers::new);
         }
         self.motions.by_pane[pane].push(mover);
+        self.motions.may_retry |= is_asked();
         if let Some(node) = self.panes[pane].carried {
             self.drafts.expect_to_follow(node);
         }
     }
 
-    fn moving_pane(&self, reader: Effect) -> Option<MovingPane> {
+    pub(super) fn moving_pane(&self, reader: Effect) -> Option<MovingPane> {
         let mut movers = self.motions.by_pane.iter().enumerate();
         movers.find_map(|(pane, movers)| {
             let mover = movers.iter().find(|mover| mover.effect == reader)?;

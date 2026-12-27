@@ -10,7 +10,7 @@ use aratu_text::FontFamily;
 
 use super::mirror::turned_insets;
 use super::reveal::Reveal;
-use super::{Host, baking, read, rest, with};
+use super::{Host, baking, less_motion, read, rest, with};
 use crate::{clock, place, today};
 
 thread_local! {
@@ -300,6 +300,7 @@ pub(crate) fn set_preferences(now: Preferences) {
         added_weight: now.added_weight,
         ..current_letters()
     });
+    less_motion::ask(now.reduced_motion);
     set_if_other(&PREFERENCES, now);
 }
 

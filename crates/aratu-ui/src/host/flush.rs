@@ -10,6 +10,7 @@ use super::end_lag::laggards;
 use super::environment::set_display_scale;
 use super::exits::{Animations, animate_in, animate_out};
 use super::keyed_rows::refresh_keys;
+use super::less_motion::{judge_if_asked, note_started};
 use super::nodes::{ROOT, Reach, Touched};
 use super::reveal::Reveal;
 use super::row_anchor::take_anchors;
@@ -414,6 +415,7 @@ fn start_animations() -> bool {
     let animates = !(shifted.is_empty() && coming.is_empty() && leaving.is_empty());
     if animates {
         spring_to_rest(&shifted);
+        note_started();
         animate_in(coming);
         animate_out(leaving);
     }
@@ -424,6 +426,7 @@ fn retry_tracks() -> bool {
     let retries = with(|host| std::mem::take(&mut host.motions.may_retry));
     if retries {
         unbake();
+        judge_if_asked();
     }
     retries
 }

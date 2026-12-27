@@ -477,10 +477,11 @@ as it opens. A `set` of the signal ends it. `aratu docs questions` has cards tha
 - `sprung(target: ~f32, model: Spring) -> Signal<f32>`: Returns a signal that is where `target` is at first, and follows it with a spring from then on. A state turns into movement this way: `.rotation(sprung(move || angle_of(state.get()), MOTION))`.
 - `spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring)`: Like `spring`, starting at `speed`, in units per second.
 - `animate(signal: Signal<f32>, to: f32, pace: f32 | Duration | (f32, Curve) | Spring) -> Animation`: Takes a signal to a value in seconds, `0.3`, along a curve, `(0.3, Curve::EASE_OUT)`, or with a spring, which goes on at the speed it has. A `set` ends it there, and another one replaces it.
-- `repeat(signal: Signal<f32>, to: f32, seconds: f32)`: Animates a signal from its current value to another at a constant speed, over and over. It ends with the signal or with `stop_animation`.
+- `repeat(signal: Signal<f32>, to: f32, seconds: f32) -> Animation`: Animates a signal from its current value to another at a constant speed, over and over. It ends with the signal or with `stop_animation`.
 - `stop_animation(signal: Signal<f32>) -> bool`: Stops the animation of a signal, which keeps its current value. Returns whether there was one.
 - `struct Animation`: An animation that `animate` began. It goes on when nobody holds this, which does nothing once it is over.
 - `.from_speed(speed: f32)`: Has a spring begin at this speed, in units a second, as that of a finger that threw it. Set it right after `animate`.
+- `.essential()`: Has it play also for a user who asked for less motion. Without this, what moves in under a second is there at once and a loop that moves rests; what fades, loads or tells the time still plays.
 - `.then(done: impl FnOnce())`: Calls `done` once the signal is where it was going, and not if something interrupts it. Set it right after `animate`.
 - `.on_end(done: impl FnOnce(End))`: Calls `done` once, after the last value is in place. Set it right after `animate`.
 - `.pause()`: Holds the signal where it is until `resume`.

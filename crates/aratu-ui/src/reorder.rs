@@ -298,7 +298,9 @@ impl Ticks {
         let now = clock::now();
         let last = self.last.replace(goes_on.then_some(now));
         match last {
-            None if goes_on => repeat(self.signal, 1.0, 1.0),
+            None if goes_on => {
+                repeat(self.signal, 1.0, 1.0);
+            }
             Some(_) if !goes_on => {
                 stop_animation(self.signal);
             }

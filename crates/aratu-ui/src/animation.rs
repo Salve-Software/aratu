@@ -1,6 +1,7 @@
 //! Signals that change by themselves as time passes.
 
 pub(crate) mod control;
+pub(crate) mod less;
 pub(crate) mod pace;
 
 use std::cell::{Cell, RefCell};
@@ -10,7 +11,7 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Signal, batch, effect, signal, untrack};
 
 use crate::host::layout_animation::SpringStart;
-use crate::host::{baking, rest};
+use crate::host::{baking, less_motion};
 use crate::spring::{Response, Responses};
 use crate::{Curve, IntoPace, IntoProp, Spring, clock};
 use control::{Animation, End, animate};
@@ -112,6 +113,14 @@ struct BakedSpan {
 
 type WhenOver = Box<dyn FnOnce(End)>;
 
+// Whether its time passes. One that rests is a loop, for a user who asked for less motion.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    No,
+    Paused,
+    Rests,
+}
+
 struct Running {
     number: u64,
     signal: Signal<f32>,
@@ -120,7 +129,10 @@ struct Running {
     updated_at: Instant,
     elapsed: f64,
     velocity: f64,
-    is_paused: bool,
+    hold: Hold,
+    is_thrown: bool,
+    is_essential: bool,
+    is_judged: bool,
     baked: Option<BakedSpan>,
     when_over: Option<WhenOver>,
 }
@@ -139,7 +151,10 @@ impl Running {
                 Motion::Spring { velocity, .. } => velocity,
                 Motion::Timed { .. } | Motion::Ease { .. } | Motion::Loop { .. } => velocity,
             },
-            is_paused: false,
+            hold: Hold::No,
+            is_thrown: false,
+            is_essential: false,
+            is_judged: false,
             baked: None,
             when_over: None,
         }
@@ -155,7 +170,8 @@ impl Running {
         }
     }
 
-    // Returns whether the signal had the value that the animation gave it last.
+    // Returns whether the signal had the value that the animation gave it last. It runs in each frame, and
+    // is inlined as long as nothing else calls it.
     fn move_to(&mut self, value: f32) -> bool {
         let before = std::mem::replace(&mut self.written, value);
         let mut is_followed = false;
@@ -171,7 +187,7 @@ impl Running {
     }
 
     fn advance(&mut self, dt: f32, now: Option<Instant>) -> Option<End> {
-        if self.is_paused {
+        if self.hold != Hold::No {
             return (!self.is_followed()).then_some(End::Interrupted);
         }
         let elapsed = match (now, self.baked) {
@@ -207,7 +223,7 @@ impl Running {
     }
 
     fn needs_frames(&self) -> bool {
-        self.baked.is_none() && !self.is_paused
+        self.baked.is_none() && self.hold == Hold::No
     }
 
     fn elapsed_at(&self, now: Instant) -> f64 {
@@ -244,8 +260,8 @@ fn next_number() -> u64 {
 
 /// Animates a signal from its current value to another at a constant speed, over and over. It ends
 /// with the signal or with `stop_animation`.
-pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) {
-    start(signal, to, |_| Motion::Loop { seconds });
+pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) -> Animation {
+    start(signal, to, |_| Motion::Loop { seconds })
 }
 
 /// Animates a signal with a spring, starting at the speed it already has. One that is there and rests
@@ -300,11 +316,10 @@ pub(crate) fn spring_then(
     model: Spring,
     done: impl FnOnce() + 'static,
 ) {
-    let motion = |velocity| Motion::Spring {
-        model,
-        velocity: speed.map_or(velocity, f64::from),
-    };
-    start(signal, to, motion).then(done);
+    let animation = animate(signal, to, model).then(done);
+    if let Some(speed) = speed {
+        animation.from_speed(speed);
+    }
 }
 
 /// Stops the animation of a signal, which keeps its current value. Returns whether there was one.
@@ -359,11 +374,13 @@ fn start(signal: Signal<f32>, to: f32, motion: impl FnOnce(f64) -> Motion) -> An
     baking::unbake();
     let before = take_running(signal);
     let followed = before.as_ref().filter(|before| before.is_followed());
-    let velocity = followed.map_or(0.0, |before| before.velocity);
-    let running = Running::new(signal, to, motion(velocity), velocity);
+    let (velocity, is_thrown) =
+        followed.map_or((0.0, false), |before| (before.velocity, before.is_thrown));
+    let mut running = Running::new(signal, to, motion(velocity), velocity);
+    running.is_thrown = is_thrown;
     let animation = Animation(running.number);
     RUNNING.with_borrow_mut(|all| all.push(running));
-    rest::note_change();
+    less_motion::note_started();
     if let Some(before) = before {
         before.end(End::Interrupted);
     }
@@ -377,7 +394,7 @@ pub(crate) fn needs_frames() -> bool {
 pub(crate) fn is_any_ending() -> bool {
     RUNNING.with_borrow(|running| {
         let mut running = running.iter();
-        running.any(|animation| !(animation.course.repeats() || animation.is_paused))
+        running.any(|animation| !(animation.course.repeats() || animation.hold != Hold::No))
     })
 }
 

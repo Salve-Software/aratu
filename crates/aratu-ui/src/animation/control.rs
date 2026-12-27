@@ -2,8 +2,8 @@
 
 use aratu_reactive::{Ignorable, MayBeIgnored, Signal};
 
-use super::{Motion, RUNNING, Running, WhenOver, start};
-use crate::host::{baking, rest};
+use super::{Hold, Motion, RUNNING, Running, WhenOver, start};
+use crate::host::{baking, less_motion};
 use crate::{IntoPace, Pace, clock};
 
 /// An animation that `animate` began. It goes on when nobody holds this, which does nothing once
@@ -37,11 +37,19 @@ impl Animation {
     /// right after `animate`.
     pub fn from_speed(self, speed: f32) -> Self {
         self.change(|running| {
+            running.is_thrown = true;
             if let Motion::Spring { velocity, .. } = &mut running.course.motion {
                 *velocity = f64::from(speed);
                 running.velocity = *velocity;
             }
         });
+        self
+    }
+
+    /// Has it play also for a user who asked for less motion. Without this, what moves in under a second
+    /// is there at once and a loop that moves rests; what fades, loads or tells the time still plays.
+    pub fn essential(self) -> Self {
+        self.change(|running| running.is_essential = true);
         self
     }
 
@@ -82,13 +90,13 @@ impl Animation {
     /// Holds the signal where it is until `resume`.
     pub fn pause(self) {
         baking::unbake();
-        self.change(|running| running.is_paused = true);
+        self.change(|running| running.hold = Hold::Paused);
     }
 
     pub fn resume(self) {
         self.change(|running| {
-            if std::mem::take(&mut running.is_paused) {
-                running.updated_at = clock::now();
+            if running.hold == Hold::Paused {
+                running.go_on(clock::now());
             }
         });
     }
@@ -121,7 +129,7 @@ impl Animation {
                 change(running);
             }
         });
-        rest::note_change();
+        less_motion::note_started();
     }
 
     fn take(self) -> Option<Running> {

@@ -33,6 +33,13 @@ impl Spring {
         }
     }
 
+    pub(crate) fn without_bounce(self) -> Self {
+        Self {
+            ratio: self.ratio.max(1.0),
+            ..self
+        }
+    }
+
     pub(crate) fn sample(self, x: f64, v: f64, time: f64) -> (f64, f64) {
         self.response(time).from(x, v)
     }

@@ -36,6 +36,7 @@ mod key;
 mod keyboard;
 mod layout;
 mod layout_animation;
+mod less_motion;
 mod list;
 mod look_ahead;
 mod margins;

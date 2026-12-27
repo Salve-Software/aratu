@@ -38,6 +38,7 @@ pub(crate) mod keyboard;
 mod keyed_rows;
 pub(crate) mod labels;
 pub(crate) mod layout_animation;
+pub(crate) mod less_motion;
 mod links;
 pub(crate) mod look_ahead;
 pub(crate) mod masks;
