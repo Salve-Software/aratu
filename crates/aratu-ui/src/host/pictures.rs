@@ -4,6 +4,7 @@ pub(crate) mod decoded;
 mod fitting;
 mod shades;
 mod shapes;
+mod shelves;
 pub(crate) mod states;
 
 use std::rc::Rc;
@@ -334,12 +335,10 @@ impl Host {
             }
             if let Some(key) = &wanted {
                 self.acquire(scene, key, node);
-                let decoded = &self.pictures.decoded;
+                let decoded = &mut self.pictures.decoded;
                 if stays.is_none() && !decoded.is_ready(key) {
-                    stays = decoded.other_size_of(key, scene);
-                    if let Some(other) = &stays {
-                        self.acquire(scene, other, node);
-                    }
+                    let other = decoded.other_size_of(key, scene);
+                    stays = other.filter(|other| decoded.join(scene, other, node));
                 }
             }
             if let Some(shown) = self.pictures.shown[index].as_mut() {

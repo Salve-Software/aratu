@@ -1,7 +1,6 @@
 //! The images that elements show, decoded once for each size that they are shown at, and kept for a
 //! while after the last of those elements left.
 
-use std::collections::VecDeque;
 use std::mem::discriminant;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -19,11 +18,11 @@ use rustc_hash::FxHashMap;
 
 use super::ShownImage;
 use super::shapes::{Shape, cover_now, is_quick};
+use super::shelves::{MOST_KEPT, Place, Shelves};
 use crate::element::media::{ImageSource, ImageState};
 use crate::host::sketches::scale_in;
 use crate::host::{Host, read};
 
-const MAX_SPARE_BYTES: usize = 16 << 20;
 const SIZE_STEP: u32 = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -58,6 +57,7 @@ struct Loaded {
     state: LoadState,
     part: Option<Rect>,
     asked: Option<Asked>,
+    is_made_here: bool,
 }
 
 // The request, which ends with it, and whether it was answered.
@@ -69,6 +69,8 @@ struct CachedImage {
     points: Option<[f32; 2]>,
     shades: Vec<Rc<Shade>>,
     asked: Option<Asked>,
+    is_made_here: bool,
+    place: Option<Place>,
     users: usize,
     waiting: Vec<usize>,
 }
@@ -78,8 +80,7 @@ pub(super) struct DecodedImages {
     entries: FxHashMap<ImageKey, CachedImage>,
     requests: FxHashMap<u64, ImageKey>,
     next_request: u64,
-    spare: VecDeque<ImageKey>,
-    spare_bytes: usize,
+    shelves: Shelves,
     decoder: Option<Decoder>,
 }
 
@@ -287,26 +288,70 @@ impl DecodedImages {
                 self.entries.remove(key);
                 return;
             }
-            LoadState::Ready(texels) => self.spare_bytes += texels.bytes(scene),
-        }
-        self.spare.push_back(key.clone());
-        self.trim_spares_to(scene, MAX_SPARE_BYTES);
-    }
-
-    fn trim_spares_to(&mut self, scene: &mut Scene, most: usize) {
-        while self.spare_bytes > most || (most == 0 && !self.spare.is_empty()) {
-            let Some(oldest) = self.spare.pop_front() else {
-                break;
-            };
-            let entry = self.entries.remove(&oldest);
-            let Some(LoadState::Ready(texels)) = entry.map(|entry| entry.state) else {
-                continue;
-            };
-            self.spare_bytes -= texels.bytes(scene);
-            if let Texels::Image(id) = texels {
-                scene.images.remove(id);
+            LoadState::Ready(texels) => {
+                entry.place = Some(self.shelves.keep(key.clone(), texels.bytes(scene)));
             }
         }
+        self.keep_at_most(scene, MOST_KEPT);
+    }
+
+    fn keep_at_most(&mut self, scene: &mut Scene, most: usize) {
+        while let Some((key, bytes)) = self.shelves.kept.take_oldest_over(most) {
+            match self.entries.get_mut(&key) {
+                Some(entry) if entry.lend(scene) => {
+                    entry.place = Some(self.shelves.lend(key, bytes));
+                }
+                _ => self.forget(scene, &key),
+            }
+        }
+        while let Some(key) = self.shelves.take_oldest_lent() {
+            self.forget(scene, &key);
+        }
+    }
+
+    fn forget(&mut self, scene: &mut Scene, key: &ImageKey) {
+        let entry = self.entries.remove(key);
+        if let Some(LoadState::Ready(Texels::Image(id))) = entry.map(|entry| entry.state) {
+            scene.images.remove(id);
+        }
+    }
+
+    // Whether there is one that another element can show too. One that was lent may be gone.
+    pub(super) fn join(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) -> bool {
+        let Some(entry) = self.entries.get_mut(key) else {
+            return false;
+        };
+        let place = entry.place.take();
+        if let Some(place) = place {
+            self.shelves.take(place);
+        }
+        if matches!(place, Some(Place::Lent(_))) && !entry.take_back(scene) {
+            self.forget(scene, key);
+            return false;
+        }
+        entry.users += 1;
+        if !entry.state.is_ready() {
+            entry.waiting.push(node);
+        }
+        true
+    }
+}
+
+impl CachedImage {
+    fn image<'a>(&self, scene: &'a Scene) -> Option<&'a Image> {
+        match self.state {
+            LoadState::Ready(Texels::Image(id)) => scene.images.get(id),
+            _ => None,
+        }
+    }
+
+    // Pixels that the app gave are its own.
+    fn lend(&self, scene: &Scene) -> bool {
+        self.is_made_here && self.image(scene).is_some_and(Image::lend)
+    }
+
+    fn take_back(&self, scene: &Scene) -> bool {
+        self.image(scene).is_some_and(Image::take_back)
     }
 }
 
@@ -393,23 +438,15 @@ impl Host {
     }
 
     pub(super) fn acquire(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
-        let decoded = &mut self.pictures.decoded;
-        if let Some(entry) = decoded.entries.get_mut(key) {
-            if entry.users == 0
-                && let Some(at) = decoded.spare.iter().position(|spare| spare == key)
-            {
-                decoded.spare.remove(at);
-                if let LoadState::Ready(texels) = &entry.state {
-                    decoded.spare_bytes -= texels.bytes(scene);
-                }
-            }
-            entry.users += 1;
-            if !entry.state.is_ready() {
-                entry.waiting.push(node);
-            }
+        if self.pictures.decoded.join(scene, key, node) {
             return;
         }
-        let Loaded { state, part, asked } = self.load(scene, key, node);
+        let Loaded {
+            state,
+            part,
+            asked,
+            is_made_here,
+        } = self.load(scene, key, node);
         let waiting = if state.is_ready() {
             Vec::new()
         } else {
@@ -424,6 +461,8 @@ impl Host {
                 points: None,
                 shades,
                 asked,
+                is_made_here,
+                place: None,
                 users: 1,
                 waiting,
             },
@@ -444,6 +483,7 @@ impl Host {
         let index = self.pictures.of_node.get(node).expect("a shown image");
         let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         let source = shown.source.clone();
+        let is_given = matches!(source, ImageSource::Pixels(_) | ImageSource::Drawing(_));
         let (mut asked, mut part) = (None, None);
         let waker = self.waker.clone();
         let decoded = &mut self.pictures.decoded;
@@ -479,7 +519,12 @@ impl Host {
                 LoadState::Decoding(id)
             }
         };
-        Loaded { state, part, asked }
+        Loaded {
+            state,
+            part,
+            asked,
+            is_made_here: !is_given,
+        }
     }
 
     pub(crate) fn drop_spares(&mut self, scene: &mut Scene) {
@@ -487,7 +532,7 @@ impl Host {
         if let Some(text) = &mut self.labels.system {
             text.forget_drawn();
         }
-        self.pictures.decoded.trim_spares_to(scene, 0);
+        self.pictures.decoded.keep_at_most(scene, 0);
     }
 
     pub(crate) fn take_decoded(&mut self, scene: &mut Scene, scale: f32) -> bool {
@@ -519,9 +564,6 @@ impl Host {
                 Ok(Made::Coverage(coverage)) => coverage.into(),
                 Err(_) => LoadState::Failed,
             };
-            if let (LoadState::Ready(texels), 0) = (&entry.state, entry.users) {
-                images.spare_bytes += texels.bytes(scene);
-            }
             let waiting = if entry.state.is_ready() {
                 std::mem::take(&mut entry.waiting)
             } else {
@@ -531,7 +573,6 @@ impl Host {
                 self.show_picture(scene, node, scale);
             }
         }
-        (self.pictures.decoded).trim_spares_to(scene, MAX_SPARE_BYTES);
         true
     }
 }
@@ -543,4 +584,129 @@ pub(crate) fn is_any_decoding() -> bool {
         is_here && matches!(image.state, LoadState::Decoding(_))
     };
     read(|host| host.pictures.decoded.entries.values().any(is_decoding))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use aratu_scene::SharedPixels;
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Memory {
+        is_lent: AtomicBool,
+        is_gone: AtomicBool,
+    }
+
+    impl Memory {
+        fn is_lent(&self) -> bool {
+            self.is_lent.load(Ordering::Relaxed)
+        }
+    }
+
+    impl SharedPixels for Memory {
+        fn copy(&self) -> Vec<u8> {
+            Vec::new()
+        }
+
+        fn lend(&self) -> bool {
+            self.is_lent.store(true, Ordering::Relaxed);
+            true
+        }
+
+        fn take_back(&self) -> bool {
+            self.is_lent.store(false, Ordering::Relaxed);
+            !self.is_gone.load(Ordering::Relaxed)
+        }
+    }
+
+    #[derive(Default)]
+    struct Album {
+        scene: Scene,
+        decoded: DecodedImages,
+    }
+
+    impl Album {
+        // Of nine megabytes, so that only one of them is kept.
+        fn show(&mut self, name: &str, is_made_here: bool) -> (ImageKey, Arc<Memory>) {
+            let memory = Arc::new(Memory::default());
+            let image = Image::shared(1_500, 1_500, Arc::clone(&memory) as Arc<dyn SharedPixels>);
+            let image = CachedImage {
+                state: LoadState::Ready(Texels::Image(self.scene.images.insert(image))),
+                part: None,
+                points: None,
+                shades: Vec::new(),
+                asked: None,
+                is_made_here,
+                place: None,
+                users: 1,
+                waiting: Vec::new(),
+            };
+            let key = ImageKey {
+                origin: Origin::Url(name.into()),
+                form: Form::Colors(Size::Whole),
+                shading: None,
+            };
+            self.decoded.entries.insert(key.clone(), image);
+            (key, memory)
+        }
+
+        fn hide(&mut self, key: &ImageKey) {
+            self.decoded.release(&mut self.scene, key, 0);
+        }
+
+        fn show_again(&mut self, key: &ImageKey) -> bool {
+            self.decoded.join(&mut self.scene, key, 0)
+        }
+    }
+
+    #[test]
+    fn an_image_that_left_is_lent_once_others_left_after_it() {
+        let mut album = Album::default();
+        let [(tide, first), (reef, second)] = ["tide", "reef"].map(|name| album.show(name, true));
+        album.hide(&tide);
+        assert!(
+            !first.is_lent(),
+            "the last one stays in the memory of the app"
+        );
+        album.hide(&reef);
+        assert!(first.is_lent() && !second.is_lent());
+        assert!(album.show_again(&tide) && !first.is_lent());
+        assert!(album.show_again(&reef));
+    }
+
+    #[test]
+    fn an_image_that_the_system_took_is_decoded_again() {
+        let mut album = Album::default();
+        let [(tide, memory), (reef, _)] = ["tide", "reef"].map(|name| album.show(name, true));
+        album.hide(&tide);
+        album.hide(&reef);
+        memory.is_gone.store(true, Ordering::Relaxed);
+        assert!(!album.show_again(&tide));
+        assert_eq!(
+            album.scene.images.bytes(),
+            1_500 * 1_500 * 4,
+            "only the other"
+        );
+    }
+
+    #[test]
+    fn pixels_that_the_app_gave_are_not_lent() {
+        let mut album = Album::default();
+        let [(photo, memory), (reef, _)] = ["photo", "reef"].map(|name| album.show(name, false));
+        album.hide(&photo);
+        album.hide(&reef);
+        assert!(!memory.is_lent() && !album.show_again(&photo));
+    }
+
+    #[test]
+    fn an_app_out_of_sight_keeps_nothing_that_it_can_lend() {
+        let mut album = Album::default();
+        let (tide, memory) = album.show("tide", true);
+        album.hide(&tide);
+        album.decoded.keep_at_most(&mut album.scene, 0);
+        assert!(memory.is_lent() && album.show_again(&tide));
+    }
 }
