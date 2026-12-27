@@ -104,9 +104,8 @@ impl Atlas {
             x + width <= across && y + height <= down,
             "region outside the atlas"
         );
-        for (y, row) in (y..y + height).zip(coverage.chunks_exact(width.max(1) as usize)) {
-            self.texels.row_mut([x, y], width).copy_from_slice(row);
-        }
+        let rows = coverage.chunks_exact(width.max(1) as usize);
+        self.texels.write(region, rows);
         self.mark(region);
     }
 
@@ -192,10 +191,8 @@ impl Atlas {
         let (shelves, mut moves) = beside.or_else(|| placed_around(need, sides, used))?;
         let mut texels = AtlasTexels::new(sides[0]);
         for (from, to) in &moves {
-            let [x, y, wide, _] = to.map(u32::from);
-            for (y, row) in (y..).zip(self.texels.rows(numbered(*from).into())) {
-                texels.row_mut([x, y], wide).copy_from_slice(row);
-            }
+            let rows = self.texels.rows(numbered(*from).into());
+            texels.write((*to).into(), rows);
         }
         moves.reverse();
         self.shelves = shelves;

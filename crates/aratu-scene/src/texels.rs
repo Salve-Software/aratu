@@ -116,29 +116,76 @@ impl AtlasTexels {
             .map_or(0..0, |(first, last)| first..last + BAND_ROWS)
     }
 
-    pub(crate) fn row_mut(&mut self, [x, y]: [u32; 2], width: u32) -> &mut [u8] {
-        let band = (y / BAND_ROWS) as usize;
+    pub(crate) fn write<'a>(
+        &mut self,
+        region: TexelRegion,
+        mut rows: impl Iterator<Item = &'a [u8]>,
+    ) {
+        let across = self.width as usize;
+        let (left, width) = (region.x as usize, region.width as usize);
+        let (mut y, end) = (region.y, region.y + region.height);
+        while y < end {
+            let next_band = (y / BAND_ROWS + 1) * BAND_ROWS;
+            let first = (y % BAND_ROWS) as usize;
+            let band = self.band_mut(y / BAND_ROWS).chunks_exact_mut(across);
+            for (texels, row) in band.skip(first).zip(&mut rows) {
+                texels[left..][..width].copy_from_slice(row);
+            }
+            y = next_band;
+        }
+    }
+
+    fn band_mut(&mut self, band: u32) -> &mut [u8] {
         let texels = (self.width * BAND_ROWS) as usize;
-        while self.bands.len() <= band {
+        while self.bands.len() <= band as usize {
             self.bands.push(repeat_n(0, texels).collect());
         }
-        let band = Arc::make_mut(&mut self.bands[band]);
-        &mut band[(y % BAND_ROWS * self.width + x) as usize..][..width as usize]
+        Arc::make_mut(&mut self.bands[band as usize])
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::iter;
+
     use super::*;
+
+    fn fill_row(texels: &mut AtlasTexels, [x, y]: [u32; 2], width: u32, level: u8) {
+        let region = TexelRegion {
+            x,
+            y,
+            width,
+            height: 1,
+        };
+        texels.write(region, iter::once(&vec![level; width as usize][..]));
+    }
+
+    #[test]
+    fn what_goes_from_one_band_into_the_next_is_whole() {
+        let mut texels = AtlasTexels::new(8);
+        let region = TexelRegion {
+            x: 3,
+            y: BAND_ROWS - 2,
+            width: 2,
+            height: BAND_ROWS + 3,
+        };
+        let coverage: Vec<u8> = (0..region.height * 2).map(|at| at as u8 + 1).collect();
+        texels.write(region, coverage.chunks(2));
+        let rows: Vec<u8> = texels.rows(region).flatten().copied().collect();
+        assert_eq!(rows, coverage);
+        let whole = (0..texels.height()).flat_map(|y| texels.row([0, y], 8));
+        let covered = whole.filter(|level| **level != 0).count();
+        assert_eq!(covered, coverage.len(), "and nothing beside it");
+    }
 
     #[test]
     fn a_copy_shares_every_band_but_the_one_written_after_it() {
         let mut texels = AtlasTexels::new(8);
-        texels.row_mut([0, 0], 8).fill(1);
-        texels.row_mut([0, BAND_ROWS], 8).fill(2);
+        fill_row(&mut texels, [0, 0], 8, 1);
+        fill_row(&mut texels, [0, BAND_ROWS], 8, 2);
         let copy = texels.clone();
 
-        texels.row_mut([2, BAND_ROWS], 3).fill(9);
+        fill_row(&mut texels, [2, BAND_ROWS], 3, 9);
 
         assert_eq!(texels.row([0, BAND_ROWS], 8), [2, 2, 9, 9, 9, 2, 2, 2]);
         assert_eq!(copy.row([0, BAND_ROWS], 8), [2; 8], "as it was copied");
@@ -149,12 +196,12 @@ mod tests {
     #[test]
     fn the_rows_since_a_copy_are_those_from_the_first_written_to_the_last() {
         let mut texels = AtlasTexels::new(8);
-        texels.row_mut([0, 3 * BAND_ROWS], 8).fill(1);
+        fill_row(&mut texels, [0, 3 * BAND_ROWS], 8, 1);
         let copy = texels.clone();
         assert!(texels.rows_since(&copy).is_empty());
-        texels.row_mut([0, BAND_ROWS + 5], 8).fill(2);
+        fill_row(&mut texels, [0, BAND_ROWS + 5], 8, 2);
         assert_eq!(texels.rows_since(&copy), BAND_ROWS..2 * BAND_ROWS);
-        texels.row_mut([0, 4 * BAND_ROWS], 8).fill(3);
+        fill_row(&mut texels, [0, 4 * BAND_ROWS], 8, 3);
         assert_eq!(texels.rows_since(&copy), BAND_ROWS..5 * BAND_ROWS);
         assert_eq!(copy.rows_since(&texels), BAND_ROWS..5 * BAND_ROWS);
         assert_eq!(copy.rows_since(&AtlasTexels::new(8)), 0..4 * BAND_ROWS);
@@ -163,18 +210,18 @@ mod tests {
     #[test]
     fn a_band_is_written_in_place_once_no_copy_is_left() {
         let mut texels = AtlasTexels::new(8);
-        texels.row_mut([0, 0], 8).fill(1);
+        fill_row(&mut texels, [0, 0], 8, 1);
         let copy = texels.clone();
         drop(copy);
         let before = texels.row([0, 0], 8).as_ptr();
-        texels.row_mut([0, 1], 8).fill(2);
+        fill_row(&mut texels, [0, 1], 8, 2);
         assert_eq!(texels.row([0, 0], 8).as_ptr(), before);
     }
 
     #[test]
     fn rows_that_were_never_written_have_no_coverage_and_no_memory() {
         let mut texels = AtlasTexels::new(8);
-        texels.row_mut([0, BAND_ROWS + 1], 8).fill(5);
+        fill_row(&mut texels, [0, BAND_ROWS + 1], 8, 5);
         assert_eq!(texels.height(), 2 * BAND_ROWS);
         let region = TexelRegion {
             x: 1,
