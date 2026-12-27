@@ -4,8 +4,8 @@ use std::rc::Rc;
 use super::png;
 use crate::net::{self, Error, Response};
 use crate::{
-    Element, Headless, ImageSource, ImageState, Signal, column, image, row, scroll, show, signal,
-    text,
+    Element, Headless, ImageSource, ImageState, Signal, batch, column, image, row, scroll, show,
+    signal, text,
 };
 
 const TIDE: &str = "https://tide.example/low.png";
@@ -113,6 +113,31 @@ fn another_image_in_its_place_is_loading_again() {
     app.settle();
     let expected = [ImageState::Loading, ImageState::Shown].repeat(2);
     assert_eq!(*told.borrow(), expected);
+}
+
+#[test]
+fn an_image_asked_for_in_the_place_of_another_is_shown_only_there() {
+    let server = Server::new();
+    server.is_up.set(false);
+    let ([state, other], url) = ([(); 2].map(|()| signal(ImageState::Loading)), signal(TIDE));
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let changes = image(move || ImageSource::url(url.get())).size(50.0, 50.0);
+        column()
+            .child(changes.image_state(state))
+            .child(photo(other))
+    });
+    app.settle();
+    server.is_up.set(true);
+    batch(|| {
+        url.set("https://tide.example/high.png");
+        state.set(ImageState::Loading);
+    });
+    app.settle();
+    assert_eq!(
+        [state.get(), other.get()],
+        [ImageState::Shown, ImageState::Failed]
+    );
+    assert_eq!(server.requests(), 2);
 }
 
 #[test]

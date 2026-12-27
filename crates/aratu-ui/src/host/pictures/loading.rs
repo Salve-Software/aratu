@@ -123,12 +123,17 @@ impl DecodedImages {
 }
 
 impl Host {
-    pub(super) fn load_again(&mut self, scene: &mut Scene, key: &ImageKey, node: usize) {
-        if self.pictures.decoded.state_of(key) != ImageState::Failed {
+    pub(super) fn load_again(&mut self, scene: &mut Scene, node: usize) {
+        let index = self.pictures.of_node.get(node);
+        let shown = index.and_then(|at| self.pictures.shown[at].as_ref());
+        let Some(key) = shown.and_then(|shown| shown.key.clone()) else {
+            return;
+        };
+        if self.pictures.decoded.state_of(&key) != ImageState::Failed {
             return;
         }
-        let Loaded { state, asked, .. } = self.load(scene, key, node);
-        if let Some(entry) = self.pictures.decoded.entries.get_mut(key) {
+        let Loaded { state, asked, .. } = self.load(scene, &key, node);
+        if let Some(entry) = self.pictures.decoded.entries.get_mut(&key) {
             (entry.state, entry.asked) = (state, asked);
         }
     }

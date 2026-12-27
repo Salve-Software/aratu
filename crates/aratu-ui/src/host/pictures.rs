@@ -340,10 +340,6 @@ impl Host {
         let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
         let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
         let is_asked_again = shown.told.as_mut().is_some_and(ToldState::take_question);
-        if let Some(key) = shown.key.clone().filter(|_| is_asked_again) {
-            self.load_again(scene, &key, node);
-        }
-        let shown = self.pictures.shown[index].as_ref().expect("a shown image");
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
@@ -370,6 +366,9 @@ impl Host {
             if let Some(shown) = self.pictures.shown[index].as_mut() {
                 (shown.key, shown.last) = (wanted, stays);
             }
+        }
+        if is_asked_again {
+            self.load_again(scene, node);
         }
         self.show_picture(scene, node, scale);
     }
