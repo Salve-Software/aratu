@@ -140,6 +140,26 @@ fn what_is_in_a_whole_picture_is_clipped_along_it_from_the_first_frame() {
 }
 
 #[test]
+fn what_is_in_a_picture_that_is_not_there_is_not_clipped_along_the_one_before() {
+    let is_there = signal(true);
+    let source = move || {
+        if is_there.get() {
+            ImageSource::Pixels(solid(40, 20))
+        } else {
+            ImageSource::Static(b"no image")
+        }
+    };
+    let mut scene = mounted_with_a_mark(image(source).fit(Fit::Contain));
+    settle(&mut scene, 200.0, 100.0, 1.0);
+    let clip = clip_of_mark(&scene).expect("a clip");
+    assert_eq!(clip, Rect::new(0.0, 10.0, 40.0, 20.0));
+    is_there.set(false);
+    settle(&mut scene, 200.0, 100.0, 1.0);
+    let clip = clip_of_mark(&scene).expect("a clip");
+    assert_eq!(clip, Rect::new(0.0, 0.0, 40.0, 40.0));
+}
+
+#[test]
 fn what_is_in_a_whole_picture_is_clipped_along_its_box_while_that_shows() {
     let is_seen = signal(false);
     let color = move |seen: Rgba| {

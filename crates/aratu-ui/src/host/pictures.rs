@@ -395,7 +395,9 @@ impl Host {
             }
         };
         if let Some((size, ..)) = &placed {
-            self.note_size_of_image(node, *size);
+            self.note_size_of_image(node, Some(*size));
+        } else if !is_there {
+            self.note_size_of_image(node, None);
         }
         let frame = self.nodes.frames[node];
         let placed = placed.filter(|_| frame.w > 0.0 && frame.h > 0.0);
@@ -461,13 +463,15 @@ impl Host {
         Some((size, rect, Look::Glyph(style)))
     }
 
-    fn note_size_of_image(&mut self, node: usize, size: [f32; 2]) {
+    // One that is asked for and not there leaves no trace of the one before. One out of sight stays.
+    fn note_size_of_image(&mut self, node: usize, size: Option<[f32; 2]>) {
         let clips = self.clips(node);
         let index = self.pictures.of_node.get(node);
-        let Some(shown) = index.and_then(|at| self.pictures.shown[at].as_mut()) else {
+        let shown = index.and_then(|at| self.pictures.shown[at].as_mut());
+        let Some(shown) = shown.filter(|shown| size.is_some() || shown.key.is_some()) else {
             return;
         };
-        let is_other = shown.image_size.replace(size) != Some(size);
+        let is_other = std::mem::replace(&mut shown.image_size, size) != size;
         self.pictures.reframed |= is_other && clips && may_leave_room(shown.fit);
     }
 
