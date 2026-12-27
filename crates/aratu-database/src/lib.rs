@@ -4,6 +4,8 @@ mod error;
 mod first_answer;
 mod live;
 mod row;
+#[cfg(feature = "hosted")]
+mod shared;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -12,6 +14,7 @@ mod worker;
 
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::mpsc::{Sender, channel};
 use std::task::{Context, Poll};
@@ -39,6 +42,13 @@ impl Database {
     /// migration runs once, in order: a new version of the app adds more at the end.
     pub fn open(name: &str, migrations: &'static [&'static str]) -> Self {
         let path = data_directory().join(name);
+        #[cfg(feature = "hosted")]
+        return shared::open(path, |path| Self::start(path, migrations));
+        #[cfg(not(feature = "hosted"))]
+        Self::start(path, migrations)
+    }
+
+    fn start(path: PathBuf, migrations: &'static [&'static str]) -> Self {
         let (jobs, received) = channel();
         let thread = thread::Builder::new().name("aratu-database".into());
         let work = move || Worker::open(&path, migrations).run(&received);

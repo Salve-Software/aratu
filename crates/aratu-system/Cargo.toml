@@ -12,6 +12,10 @@ publish.workspace = true
 java = "java"
 application = "application.xml"
 
+[features]
+# Keeps what is of one screen of another app apart from that of the others, and from what that app has.
+hosted = ["aratu-ui/hosted"]
+
 [dependencies]
 aratu-ui.workspace = true
 serde.workspace = true

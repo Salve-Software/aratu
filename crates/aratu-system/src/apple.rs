@@ -8,8 +8,8 @@ use aratu_ui::ReplySender;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{
-    NSArray, NSSearchPathDirectory, NSSearchPathDomainMask, NSSearchPathForDirectoriesInDomains,
-    NSString, NSURL,
+    NSArray, NSBundle, NSSearchPathDirectory, NSSearchPathDomainMask,
+    NSSearchPathForDirectoriesInDomains, NSString, NSURL,
 };
 
 const RTLD_LAZY: c_int = 1;
@@ -61,4 +61,14 @@ pub(crate) fn directory(kind: NSSearchPathDirectory) -> PathBuf {
     let paths = NSSearchPathForDirectoriesInDomains(kind, domain, true);
     let first = paths.firstObject();
     first.map_or_else(std::env::temp_dir, |path| path.to_string().into())
+}
+
+// What an app keeps is under it. One that another app shows has that of its framework.
+pub(crate) fn identifier() -> Option<Retained<NSString>> {
+    #[cfg(all(target_os = "ios", feature = "hosted"))]
+    if let Some(controller) = AnyClass::get(c"AratuViewController") {
+        // SAFETY: the class is of the framework, which stays loaded.
+        return unsafe { NSBundle::bundleForClass(controller) }.bundleIdentifier();
+    }
+    NSBundle::mainBundle().bundleIdentifier()
 }

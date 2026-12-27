@@ -17,6 +17,10 @@ permissions = [
     "android.permission.RECEIVE_BOOT_COMPLETED",
 ]
 
+[features]
+# Leaves the notifications of the app around alone.
+hosted = ["aratu-system/hosted"]
+
 [dependencies]
 aratu-system.workspace = true
 aratu-ui.workspace = true

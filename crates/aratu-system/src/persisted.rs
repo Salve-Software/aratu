@@ -63,6 +63,8 @@ where
         let is_first = with_store(|store| store.add(key, signal));
         if is_first {
             write_when_hidden();
+            #[cfg(feature = "hosted")]
+            aratu_ui::when_an_app_hides(write_now);
         }
         watch((key.to_owned(), code_version()), signal);
         signal

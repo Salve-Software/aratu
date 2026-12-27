@@ -210,9 +210,19 @@ pub(crate) fn pick_photos(limit: usize, sender: ReplySender<Vec<PathBuf>>) {
 }
 
 pub(crate) fn data_directory() -> PathBuf {
-    apple::directory(NSSearchPathDirectory::ApplicationSupportDirectory)
+    own_directory(NSSearchPathDirectory::ApplicationSupportDirectory)
 }
 
 pub(crate) fn cache_directory() -> PathBuf {
-    apple::directory(NSSearchPathDirectory::CachesDirectory)
+    own_directory(NSSearchPathDirectory::CachesDirectory)
+}
+
+// Those of the app are full of its own files, if another app is around this one.
+fn own_directory(kind: NSSearchPathDirectory) -> PathBuf {
+    let directory = apple::directory(kind);
+    #[cfg(feature = "hosted")]
+    if let Some(identifier) = apple::identifier() {
+        return directory.join(identifier.to_string());
+    }
+    directory
 }

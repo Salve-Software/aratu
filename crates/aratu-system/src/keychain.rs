@@ -6,8 +6,9 @@ use std::sync::Once;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
-use objc2_foundation::{NSBundle, NSData, NSDictionary, NSNumber, NSString};
+use objc2_foundation::{NSData, NSDictionary, NSNumber, NSString};
 
+use crate::apple::identifier;
 use crate::data_directory;
 
 type Attributes = NSDictionary<NSString, AnyObject>;
@@ -33,8 +34,7 @@ unsafe extern "C" {
 }
 
 fn attributes(pairs: &[(&NSString, &AnyObject)]) -> Retained<Attributes> {
-    let service = NSBundle::mainBundle().bundleIdentifier();
-    let service = service.unwrap_or_else(|| NSString::from_str("aratu"));
+    let service = identifier().unwrap_or_else(|| NSString::from_str("aratu"));
     // SAFETY: the framework exports these as immutable string constants.
     let [class, password, of_service] =
         unsafe { [kSecClass, kSecClassGenericPassword, kSecAttrService] };
