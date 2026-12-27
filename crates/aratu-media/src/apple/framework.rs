@@ -18,6 +18,11 @@ pub(crate) fn load_players() {
     LOADED.call_once(|| load_framework("AVFoundation"));
 }
 
+pub(super) fn load_controls() {
+    static LOADED: Once = Once::new();
+    LOADED.call_once(|| load_framework("MediaPlayer"));
+}
+
 // A name that is not there would be a mistake here, as all of them are older than the oldest system.
 pub(super) fn text(name: &CStr) -> &'static NSString {
     // SAFETY: each name is that of a constant, which is a pointer to a text that is never freed.

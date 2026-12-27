@@ -10,7 +10,7 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    let cases: [(&str, fn()); 7] = [
+    let cases: [(&str, fn()); 8] = [
         ("a_sound_plays_and_ends", mac::a_sound_plays_and_ends),
         (
             "a_player_pauses_where_it_is_and_goes_elsewhere",
@@ -36,6 +36,10 @@ fn main() {
             "a_server_that_does_not_answer_is_told",
             mac::a_server_that_does_not_answer_is_told,
         ),
+        (
+            "the_lock_screen_is_told_what_there_is",
+            mac::the_lock_screen_is_told_what_there_is,
+        ),
     ];
     for (name, case) in cases {
         case();
@@ -46,12 +50,19 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod mac {
     use std::path::PathBuf;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
-    use aratu_media::Error;
-    use aratu_media::of_system::{Engine, Event, Loaded, Place, SystemEngine, Told, write_once};
+    use aratu_media::of_system::{
+        Doing, Engine, Event, Loaded, Place, Shown, SystemEngine, Told, information_on, write_once,
+    };
+    use aratu_media::{Error, NowPlaying};
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSDictionary, NSString};
 
     const PARTS_OF_A_SECOND: u32 = 8_000;
     const LONGEST_WAIT: Duration = Duration::from_secs(10);
@@ -268,5 +279,48 @@ mod mac {
         assert_eq!(failure_of(&nobody), Error::Unreachable);
         let words = Place::Address("low tide at six".into());
         assert!(matches!(failure_of(&words), Error::Failed(_)));
+    }
+    fn words_of(shown: &Shown) -> Vec<String> {
+        let information = information_on(shown);
+        let information: &NSDictionary<NSString, AnyObject> = &information;
+        let (keys, values) = information.to_vecs();
+        let mut words = Vec::new();
+        for (key, value) in keys.iter().zip(&values) {
+            // SAFETY: each object has a description.
+            let value: Retained<NSString> = unsafe { msg_send![&**value, description] };
+            words.push(format!("{key}: {value}"));
+        }
+        words.sort();
+        words
+    }
+
+    pub(crate) fn the_lock_screen_is_told_what_there_is() {
+        let mut shown = Shown {
+            what: Rc::new(NowPlaying::new("Low tide").artist("The Bay")),
+            artwork: None,
+            doing: Doing::Playing,
+            position: Duration::from_millis(12_500),
+            duration: Some(Duration::from_mins(3)),
+            speed: 1.5,
+            has_next: true,
+            has_previous: false,
+        };
+        let playing = [
+            "MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.5",
+            "MPNowPlayingInfoPropertyElapsedPlaybackTime: 12.5",
+            "MPNowPlayingInfoPropertyPlaybackRate: 1.5",
+            "artist: The Bay",
+            "playbackDuration: 180",
+            "title: Low tide",
+        ];
+        assert_eq!(words_of(&shown), playing);
+        shown.doing = Doing::Paused;
+        let rate = words_of(&shown)
+            .into_iter()
+            .find(|it| it.contains("yPlaybackRate"));
+        assert_eq!(
+            rate.as_deref(),
+            Some("MPNowPlayingInfoPropertyPlaybackRate: 0")
+        );
     }
 }

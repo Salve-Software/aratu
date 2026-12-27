@@ -24,7 +24,8 @@ use apple as platform;
 #[doc(hidden)]
 pub mod of_system {
     #[cfg(target_vendor = "apple")]
-    pub use crate::apple::Engine;
+    pub use crate::apple::{Engine, controls::information_on};
+    pub use crate::controls::{Doing, Shown};
     pub use crate::engine::SystemEngine;
     pub use crate::event::{Event, Loaded, Tell, Told};
     pub use crate::source::{Place, write_once};

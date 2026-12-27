@@ -1,6 +1,7 @@
 //! `AVQueuePlayer`, on iOS and macOS. A loop is a queue that gets a copy of its item before each end.
 
 mod audio_thread;
+pub(crate) mod controls;
 mod failure;
 mod film;
 pub(crate) mod framework;
@@ -23,7 +24,7 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL};
 use crate::engine::SystemEngine;
 use crate::event::{Error, Event, Tell};
 use crate::source::Place;
-pub(crate) use crate::unsupported::{controls, sounds};
+pub(crate) use crate::unsupported::sounds;
 use framework::{load_players, text};
 use observer::Observer;
 use time::MediaTime;
