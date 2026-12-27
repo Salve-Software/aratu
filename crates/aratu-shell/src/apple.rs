@@ -25,7 +25,7 @@ use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
 use crate::{
     Access, AccessAction, App, AppState, Appearance, Backend, Config, EditState, Error, Input,
-    Insets, Key, Modifiers, Pointer, Role, View, Waker, scroller_around,
+    Insets, Key, Modifiers, Pointer, Preferences, Role, View, Waker, scroller_around,
 };
 
 const IDLE_AFTER: Duration = Duration::from_secs(1);
@@ -288,6 +288,19 @@ fn view_of(geometry: Geometry, config: &Config) -> View {
     }
 }
 
+fn preferences_of(asked: host::Preferences) -> Preferences {
+    Preferences {
+        reduced_motion: asked.reduced_motion,
+        added_weight: if asked.bold_text {
+            Preferences::BOLD_TEXT
+        } else {
+            0
+        },
+        more_contrast: asked.more_contrast,
+        reduced_transparency: asked.reduced_transparency,
+    }
+}
+
 fn scroll_direction(direction: isize) -> (Option<bool>, bool) {
     match direction {
         1 => (Some(true), false),
@@ -346,6 +359,7 @@ impl<A: App> Host for State<A> {
         }
         self.view = view_of(geometry, self.session.config());
         let view = self.view;
+        (self.session).set_preferences(preferences_of(geometry.preferences));
         self.session.start(view);
         self.draw_frame();
     }
@@ -356,6 +370,7 @@ impl<A: App> Host for State<A> {
             renderer.resize(geometry.width, geometry.height);
         }
         let view = self.view;
+        (self.session).set_preferences(preferences_of(geometry.preferences));
         self.session.input(view, Input::Resize, Instant::now());
         self.draw_frame();
     }

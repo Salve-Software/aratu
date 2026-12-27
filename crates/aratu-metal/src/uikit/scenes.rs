@@ -15,6 +15,7 @@ use super::appearance::dress;
 use super::bars::RootController;
 use super::drags::recognize_drags;
 use super::keyboard::observe_keyboard;
+use super::preferences::{observe_preferences, update_preferences};
 use super::status_bar::listen_to_status_bar;
 use super::view::AratuView;
 use super::{Responder, VIEW};
@@ -144,6 +145,7 @@ define_class!(
                     recognize_drags(view, mtm);
                 }
                 observe_keyboard();
+                observe_preferences();
                 let controller: Retained<RootController> = msg_send![RootController::class(), new];
                 let _: () = msg_send![&*controller, setView: view.as_deref()];
                 let _: () = msg_send![&*window, setRootViewController: &*controller];
@@ -173,6 +175,7 @@ define_class!(
 
         #[unsafe(method(sceneWillEnterForeground:))]
         fn comes_back(&self, _scene: &AnyObject) {
+            update_preferences();
             notify_host(|host| host.state_changed(AppState::Inactive));
         }
 

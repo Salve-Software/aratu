@@ -13,6 +13,7 @@ mod loupe;
 mod menu;
 mod notifications;
 mod pen;
+mod preferences;
 mod scenes;
 mod scroller;
 mod status_bar;

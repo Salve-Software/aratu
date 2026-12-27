@@ -54,6 +54,7 @@ features = [
     "NSView",
     "NSWindow",
     "NSWindowRestoration",
+    "NSWorkspace",
     "block2",
     "objc2-core-foundation",
 ]

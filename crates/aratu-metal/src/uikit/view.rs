@@ -12,7 +12,7 @@ use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
 use super::{Responder, View, bars, editor, menu, pen};
 use crate::clock::instant;
-use crate::host::{Geometry, Touch, TouchPhase, ask_host, notify_host, with_host};
+use crate::host::{Geometry, Preferences, Touch, TouchPhase, ask_host, notify_host, with_host};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -102,6 +102,7 @@ define_class!(
                 bottom_bar: safe.bottom as f32,
                 dark: style == 2,
                 text_scale: (text / 100.0) as f32,
+                preferences: self.ivars().preferences.get(),
             };
             if geometry.width == 0 || geometry.height == 0 {
                 return;
@@ -248,6 +249,7 @@ define_class!(
 #[derive(Default)]
 pub(super) struct ViewState {
     geometry: Cell<Option<Geometry>>,
+    pub(super) preferences: Cell<Preferences>,
     pub(super) keyboard_height: Cell<CGFloat>,
     pub(super) probe: RefCell<Option<Retained<AnyObject>>>,
     pub(super) follow_until: Cell<f64>,

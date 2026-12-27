@@ -2,6 +2,7 @@
 
 mod access;
 mod menu;
+mod preferences;
 
 use std::cell::{Cell, RefCell};
 use std::os::unix::process::parent_id;
@@ -29,8 +30,8 @@ use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 use crate::clock::instant;
 use crate::gpu::Error;
 use crate::host::{
-    AppState, FieldText, Geometry, Host, KeyPress, Touch, TouchPhase, after_host, ask_host,
-    notify_host, set_host, with_host,
+    AppState, FieldText, Geometry, Host, KeyPress, Preferences, Touch, TouchPhase, after_host,
+    ask_host, notify_host, set_host, with_host,
 };
 
 pub use access::{
@@ -123,6 +124,7 @@ pub fn run(opening: WindowOptions, host: Box<dyn Host>) -> Result<(), Error> {
 #[derive(Default)]
 struct ViewState {
     geometry: Cell<Option<Geometry>>,
+    preferences: Cell<Preferences>,
     field: RefCell<Option<EditedField>>,
     pending_key: RefCell<Option<KeyPress>>,
     in_input_method: Cell<bool>,
@@ -189,6 +191,12 @@ define_class!(
         fn appearance_changed(&self) {
             // SAFETY: as above.
             let _: () = unsafe { msg_send![super(self), viewDidChangeEffectiveAppearance] };
+            self.update_geometry();
+        }
+
+        #[unsafe(method(preferencesChanged:))]
+        fn preferences_changed(&self, _: &NSNotification) {
+            self.ivars().preferences.set(preferences::preferences());
             self.update_geometry();
         }
 
@@ -422,6 +430,8 @@ impl AratuView {
             )
         };
         view.addTrackingArea(&moves);
+        view.ivars().preferences.set(preferences::preferences());
+        preferences::observe_preferences(&view);
         view
     }
 
@@ -436,6 +446,7 @@ impl AratuView {
             bottom_bar: 0.0,
             dark: is_dark(&self.effectiveAppearance()),
             text_scale: 1.0,
+            preferences: self.ivars().preferences.get(),
         };
         (geometry.width > 0 && geometry.height > 0).then_some(geometry)
     }
