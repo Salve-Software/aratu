@@ -210,10 +210,13 @@ mod tests {
     #[test]
     fn work_that_has_begun_is_pending_until_it_is_done() {
         static ONE: Pool = Pool::new(1, Duration::from_secs(5));
-        let (go, gate) = channel::<()>();
+        let ((go, gate), (begin, begun)) = (channel::<()>(), channel());
         assert!(!is_any_pending());
-        let work = ONE.run(move || gate.recv());
-        wait_until(|| lock(&ONE.queue).jobs.is_empty());
+        let work = ONE.run(move || {
+            begin.send(()).expect("a test that waits");
+            gate.recv()
+        });
+        begun.recv().expect("work that begins");
         drop(work);
         assert!(is_any_pending(), "nobody awaits it, and it goes on");
         go.send(()).expect("work that waits");
