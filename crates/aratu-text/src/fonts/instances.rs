@@ -39,6 +39,13 @@ pub(super) struct Face {
     free_letters: Vec<FreeLetters>,
 }
 
+pub(super) struct NamedFace {
+    file: PathBuf,
+    name: String,
+    face: usize,
+    instance: Option<u32>,
+}
+
 impl Face {
     fn new(file: PathBuf, index: u32, font: Font) -> Self {
         let pictures = font.bitmap_strikes().source();
@@ -227,30 +234,43 @@ impl Fonts {
     }
 
     fn open_face(&mut self, source: &FontSource) -> Option<(u16, Option<u32>)> {
-        let opened = |faces: &[Face], index: u32| {
-            let is_it = |face: &Face| face.index == index && face.file == source.file;
-            faces.iter().position(is_it)
+        let known = match &source.face {
+            FaceId::Index(index) => self.opened(&source.file, *index).map(|face| (face, None)),
+            FaceId::Name(name) => {
+                let is_it = |known: &&NamedFace| known.name == *name && known.file == source.file;
+                let known = self.named_faces.iter().find(is_it);
+                known.map(|known| (known.face, known.instance))
+            }
         };
-        let known = match source.face {
-            FaceId::Index(index) => opened(&self.faces, index),
-            FaceId::Name(_) => None,
-        };
-        let (face, instance) = if let Some(face) = known {
-            (face, None)
-        } else {
-            let bytes = aratu_fonts::map(&source.file).ok()?;
-            let (index, font, instance) = find_named_face(&bytes, &source.face)?;
-            let face = opened(&self.faces, index).unwrap_or_else(|| {
-                let mut face = Face::new(source.file.clone(), index, font);
-                if tracking_at(&face.tracking, ASSUMED_SIZE) != 0.0 {
-                    face.font = without_trak(&bytes, index).unwrap_or(face.font);
-                }
-                self.faces.push(face);
-                self.faces.len() - 1
-            });
-            (face, instance)
-        };
+        let (face, instance) = known.or_else(|| self.read_face(source))?;
         u16::try_from(face).ok().map(|face| (face, instance))
+    }
+
+    fn opened(&self, file: &Path, index: u32) -> Option<usize> {
+        let is_it = |face: &Face| face.index == index && face.file == file;
+        self.faces.iter().position(is_it)
+    }
+
+    fn read_face(&mut self, source: &FontSource) -> Option<(usize, Option<u32>)> {
+        let bytes = aratu_fonts::map(&source.file).ok()?;
+        let (index, font, instance) = find_named_face(&bytes, &source.face)?;
+        let face = self.opened(&source.file, index).unwrap_or_else(|| {
+            let mut face = Face::new(source.file.clone(), index, font);
+            if tracking_at(&face.tracking, ASSUMED_SIZE) != 0.0 {
+                face.font = without_trak(&bytes, index).unwrap_or(face.font);
+            }
+            self.faces.push(face);
+            self.faces.len() - 1
+        });
+        if let FaceId::Name(name) = &source.face {
+            self.named_faces.push(NamedFace {
+                file: source.file.clone(),
+                name: name.clone(),
+                face,
+                instance,
+            });
+        }
+        Some((face, instance))
     }
 
     fn nearest_in_family(

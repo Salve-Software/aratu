@@ -23,7 +23,7 @@ use crate::row_box::Reach;
 use crate::style::Weight;
 use advances::Advances;
 use fallback::FallbackFont;
-use instances::Face;
+use instances::{Face, NamedFace};
 use plain::PlainWords;
 
 const LIGHTEST: u16 = 1;
@@ -69,6 +69,7 @@ pub(crate) struct Fonts {
     interface: [PathBuf; 2],
     interface_faces: [Option<u16>; 2],
     faces: Vec<Face>,
+    named_faces: Vec<NamedFace>,
     instances: Vec<FontInstance>,
     fallbacks: Vec<FallbackFont>,
     families: Vec<(&'static FontFamily, Range<usize>)>,
@@ -86,6 +87,7 @@ impl Fonts {
             interface: aratu_fonts::interface().unwrap_or_default(),
             interface_faces: [None; 2],
             faces: Vec::new(),
+            named_faces: Vec::new(),
             instances: Vec::new(),
             fallbacks: Vec::new(),
             families: Vec::new(),

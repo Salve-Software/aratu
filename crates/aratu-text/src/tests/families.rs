@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
 use aratu_fonts::{Design, FaceId, FontSource, Platform};
 use aratu_scene::Scene;
@@ -125,6 +126,37 @@ fn menlo(design: Design, weight: u16, _: bool, size: Option<f32>) -> Option<Font
         face: FaceId::Name(name.into()),
         ..FontSource::from(PathBuf::from("/System/Library/Fonts/Menlo.ttc"))
     })
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_file_is_read_once_for_all_sizes_of_a_font_in_it() {
+    static COPY: LazyLock<PathBuf> = LazyLock::new(|| {
+        std::env::temp_dir().join(format!("aratu-menlo-{}.ttc", std::process::id()))
+    });
+    fn copied(design: Design, _: u16, _: bool, _: Option<f32>) -> Option<FontSource> {
+        (design == Design::Monospaced).then(|| FontSource {
+            face: FaceId::Name("Menlo-Regular".into()),
+            ..FontSource::from(COPY.clone())
+        })
+    }
+    std::fs::copy("/System/Library/Fonts/Menlo.ttc", &*COPY).expect("a copy");
+    let mut system = TextSystem::new().with_platform(Platform {
+        find_design: Some(copied),
+        ..Platform::default()
+    });
+    let mut widths = |size| {
+        let style = TextStyle {
+            family: Some(&FontFamily::MONOSPACED),
+            ..sized(size, Weight::REGULAR)
+        };
+        ["iiii", "WWWW"].map(|text| system.measure(text, style, None).0)
+    };
+    let [narrow, wide] = widths(12.0);
+    std::fs::remove_file(&*COPY).expect("no copy left");
+    assert_eq!(narrow, wide);
+    let [narrow, wide] = widths(16.0);
+    assert_eq!(narrow, wide, "another font, as the file is gone");
 }
 
 #[test]
