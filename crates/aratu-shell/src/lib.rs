@@ -34,6 +34,7 @@ mod frame_pacer;
 mod frame_timelines;
 mod haptic;
 mod input;
+mod insets;
 #[cfg(any(target_os = "android", test))]
 mod keyboard_animation;
 #[cfg(any(target_os = "android", test))]
@@ -73,6 +74,7 @@ pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
     ReturnKey, TextInput, TracePoint,
 };
+pub use insets::Insets;
 pub use locale::{LocalTime, Locale, languages_of_user, local_time, locale, utc_offset_at};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use network::watch_network;
@@ -177,85 +179,6 @@ impl Config {
     pub(crate) fn forced_appearance(&self) -> Option<Appearance> {
         let only_one = self.dark_background.is_none().then_some(Appearance::Light);
         chosen_appearance().or(only_one)
-    }
-}
-
-/// Distances from the edges of a rectangle, in points.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Insets {
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-    pub left: f32,
-}
-
-impl Insets {
-    const ZERO: Self = Self::all(0.0);
-
-    pub const fn all(value: f32) -> Self {
-        Self {
-            top: value,
-            right: value,
-            bottom: value,
-            left: value,
-        }
-    }
-
-    pub const fn horizontal(value: f32) -> Self {
-        Self {
-            left: value,
-            right: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn vertical(value: f32) -> Self {
-        Self {
-            top: value,
-            bottom: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn top(value: f32) -> Self {
-        Self {
-            top: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn right(value: f32) -> Self {
-        Self {
-            right: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn bottom(value: f32) -> Self {
-        Self {
-            bottom: value,
-            ..Self::ZERO
-        }
-    }
-
-    pub const fn left(value: f32) -> Self {
-        Self {
-            left: value,
-            ..Self::ZERO
-        }
-    }
-}
-
-impl std::ops::Add for Insets {
-    type Output = Self;
-
-    fn add(self, other: Self) -> Self {
-        Self {
-            top: self.top + other.top,
-            right: self.right + other.right,
-            bottom: self.bottom + other.bottom,
-            left: self.left + other.left,
-        }
     }
 }
 
