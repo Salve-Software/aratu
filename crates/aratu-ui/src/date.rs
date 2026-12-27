@@ -1,14 +1,18 @@
 //! Days of the calendar, and times of a day.
 
 use std::fmt;
+use std::str::FromStr;
 
-use crate::locale::local_time;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::locale::{LocalTime, local_time};
 
 const DAYS_PER_ERA: i32 = 146_097;
 // From March 1 of the year 0 to January 1 of 1970.
 const EPOCH: i32 = 719_468;
 
-/// A day of the Gregorian calendar. Later days are greater.
+/// A day of the Gregorian calendar. Later days are greater. It is kept, written and read as `2026-03-09`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Date {
     year: i32,
@@ -26,12 +30,7 @@ impl Date {
 
     /// Returns the day on the clock of the user.
     pub fn today() -> Self {
-        let now = local_time();
-        Self {
-            year: now.year,
-            month: now.month,
-            day: now.day,
-        }
+        local_time().into()
     }
 
     pub fn year(self) -> i32 {
@@ -102,7 +101,7 @@ impl fmt::Display for Date {
     }
 }
 
-/// A time of the day, from 00:00 to 23:59.
+/// A time of the day, from 00:00 to 23:59. It is kept, written and read as `07:30`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Time {
     hour: u8,
@@ -113,6 +112,11 @@ impl Time {
     /// Returns `None` past 23:59.
     pub fn new(hour: u8, minute: u8) -> Option<Self> {
         (hour < 24 && minute < 60).then_some(Self { hour, minute })
+    }
+
+    /// Returns the time on the clock of the user.
+    pub fn now() -> Self {
+        local_time().into()
     }
 
     pub fn hour(self) -> u8 {
@@ -129,6 +133,80 @@ impl fmt::Display for Time {
         write!(f, "{:02}:{:02}", self.hour, self.minute)
     }
 }
+
+impl From<LocalTime> for Date {
+    fn from(
+        LocalTime {
+            year, month, day, ..
+        }: LocalTime,
+    ) -> Self {
+        Self { year, month, day }
+    }
+}
+
+impl From<LocalTime> for Time {
+    fn from(LocalTime { hour, minute, .. }: LocalTime) -> Self {
+        Self { hour, minute }
+    }
+}
+
+/// Why a text is no `Date` or no `Time`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DateError(&'static str);
+
+impl fmt::Display for DateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for DateError {}
+
+impl FromStr for Date {
+    type Err = DateError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let mut parts = text.rsplitn(3, '-');
+        let [day, month, year] = [(); 3].map(|()| parts.next().unwrap_or_default());
+        let day = (year
+            .parse()
+            .ok()
+            .zip(month.parse().ok())
+            .zip(day.parse().ok()))
+        .and_then(|((year, month), day)| Self::new(year, month, day));
+        day.ok_or(DateError("a day is written as 2026-03-09"))
+    }
+}
+
+impl FromStr for Time {
+    type Err = DateError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let (hour, minute) = text.split_once(':').unwrap_or_default();
+        let time = (hour.parse().ok().zip(minute.parse().ok()))
+            .and_then(|(hour, minute)| Self::new(hour, minute));
+        time.ok_or(DateError("a time is written as 07:30"))
+    }
+}
+
+macro_rules! kept_as_text {
+    ($($kind:ty),*) => {
+        $(impl Serialize for $kind {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_str(self)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $kind {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let text = std::borrow::Cow::<'_, str>::deserialize(deserializer)?;
+                text.parse().map_err(D::Error::custom)
+            }
+        })*
+    };
+}
+
+kept_as_text!(Date, Time);
 
 fn month_at(index: i32) -> Date {
     Date {
@@ -150,6 +228,8 @@ fn days_in_month(year: i32, month: u8) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     fn date(year: i32, month: u8, day: u8) -> Date {
@@ -208,6 +288,23 @@ mod tests {
     fn dates_are_written_in_the_order_they_sort() {
         assert_eq!(date(2026, 3, 9).to_string(), "2026-03-09");
         assert!(date(2026, 3, 9) < date(2026, 11, 1));
+    }
+
+    #[test]
+    fn a_day_and_a_time_are_kept_as_text() {
+        let days = HashMap::from([(date(2026, 3, 9), vec![time(7, 5), time(22, 0)])]);
+        let kept = serde_json::to_string(&days).expect("they are texts");
+        assert_eq!(kept, r#"{"2026-03-09":["07:05","22:00"]}"#);
+        let read: HashMap<Date, Vec<Time>> = serde_json::from_str(&kept).expect("as it was");
+        assert_eq!(read, days);
+        assert_eq!("-0044-03-15".parse(), Ok(date(-44, 3, 15)));
+        for wrong in ["", "2026-02-30", "2026-3", "09/03/2026", "tomorrow"] {
+            assert!(wrong.parse::<Date>().is_err(), "{wrong}");
+            assert!(serde_json::from_value::<Date>(wrong.into()).is_err());
+        }
+        for wrong in ["", "7", "24:00", "07:60", "7h30"] {
+            assert!(wrong.parse::<Time>().is_err(), "{wrong}");
+        }
     }
 
     #[test]

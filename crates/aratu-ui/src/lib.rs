@@ -73,7 +73,7 @@ pub use background::{Background, WorkGuard, background, work_guard};
 pub use canvas::canvas;
 pub use clock::now;
 pub use curve::Curve;
-pub use date::{Date, Time};
+pub use date::{Date, DateError, Time};
 pub use element::decoration::Shadow;
 pub use element::fields::{text_area, text_input};
 pub use element::lists::{

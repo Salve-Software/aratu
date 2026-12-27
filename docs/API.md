@@ -522,7 +522,7 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 and speak the language of the user: `aratu docs calendar` and `aratu docs time_picker` have code.
 `locale().months` has the names of the months, for a date that is written out.
 
-- `struct Date`: A day of the Gregorian calendar. Later days are greater.
+- `struct Date`: A day of the Gregorian calendar. Later days are greater. It is kept, written and read as `2026-03-09`.
 - `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
 - `Date::today()`: Returns the day on the clock of the user.
 - `.year() -> i32`
@@ -533,8 +533,9 @@ and speak the language of the user: `aratu docs calendar` and `aratu docs time_p
 - `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
 - `.add_days(days: i32)`
 - `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
-- `struct Time`: A time of the day, from 00:00 to 23:59.
+- `struct Time`: A time of the day, from 00:00 to 23:59. It is kept, written and read as `07:30`.
 - `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.
+- `Time::now()`: Returns the time on the clock of the user.
 - `.hour() -> u8`
 - `.minute() -> u8`
 - `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. In a headless app it is always 2026-01-15, 10:00.
