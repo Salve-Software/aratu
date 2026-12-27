@@ -12,10 +12,11 @@ You need stable Rust, 1.95 or newer. For phones you also need
 - iOS: a Mac with Xcode, and `rustup target add aarch64-apple-ios-sim`
 - Android: the SDK with the NDK, a JDK, and `rustup target add aarch64-linux-android`
 
-Aratu is not published yet. Clone the repository and install its tool from there:
+Aratu is not on crates.io yet. Clone the repository and install its tool from there:
 
 ```sh
-cargo install --path crates/aratu-cli
+git clone https://github.com/Salve-Software/aratu
+cargo install --path aratu/crates/aratu-cli
 aratu doctor
 ```
 
