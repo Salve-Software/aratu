@@ -35,7 +35,7 @@ mod wheel;
 
 pub use avatar::{Avatar, avatar};
 pub use badge::{Badge, badge, badge_dot};
-pub use button::{Button, ButtonKind, button, icon_button};
+pub use button::{Button, ButtonKind, button, icon_button, round_button};
 pub use calendar::{Calendar, calendar};
 pub use choice::{Checkbox, RadioGroup, Segmented, checkbox, radio_group, segmented};
 pub use dialog::{Dialog, dialog};

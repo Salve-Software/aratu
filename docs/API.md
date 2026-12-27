@@ -996,6 +996,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
 - `button(label: ~text) -> Button`
 - `icon_button(image: ~Icon, label: impl IntoText, on_tap: impl FnMut()) -> Element`: An icon to tap. The label is for assistive technologies. Both can follow a signal, as in a button that plays and pauses.
+- `round_button(image: Icon, label: ~text) -> Button`: A button with an icon in a circle in place of words, over the end of a list to add to it or beside a field to send that. The label is for screen readers. An `icon_button` has no color behind it.
 - `struct Button`
 - `.on_tap(handler: impl FnMut())`
 - `.kind(kind: ButtonKind)`

@@ -115,7 +115,8 @@ own is for what there is not.
 | `material` | .ultraThinMaterial, glassEffect, UIVisualEffectView, blur | Modifier.blur | BackdropFilter, ImageFilter.blur | BlurView | backdrop-filter, filter: blur, blur | It is what the system has behind its bars, and only Apple's has one: elsewhere the `background` shows. What is in an element cannot be blurred. |
 | `button` | Button, buttonStyle | Button, TextButton, OutlinedButton, FilledTonalButton | ElevatedButton, TextButton, FilledButton, CupertinoButton | Button | button, type=submit, btn | Its own properties come first. For those of an element, `Element::from(button("Save")).width(200.0)`. |
 | `icon_button` | | IconButton, IconToggleButton | IconButton | | | |
-| `button` | | FloatingActionButton, FAB, ExtendedFloatingActionButton | FloatingActionButton | | | |
+| `round_button` | buttonBorderShape | FloatingActionButton, FAB, FilledIconButton | FloatingActionButton | | | It is `absolute` at the corner of what it is over. |
+| `button` | | ExtendedFloatingActionButton | | | | |
 | `on_tap` | onTapGesture, TapGesture, action | clickable, onClick, combinedClickable | GestureDetector, InkWell, onTap, onPressed | onPress, Pressable, TouchableOpacity, TouchableHighlight, TouchableWithoutFeedback | onclick, click, addEventListener | `on_press` is something else: it is called as a finger goes down, and again as it goes up. Nothing shows the tap by itself: see `fade_on_press`. |
 | `on_press` | isPressed, ButtonStyle.configuration | interactionSource, collectIsPressedAsState | onTapDown, onHighlightChanged | onPressIn, onPressOut | mousedown, mouseup | |
 | `fade_on_press` | buttonStyle | ripple, indication | splashColor, highlightColor | activeOpacity, android_ripple | :active | For what you make to be tapped, such as a card: `card().fade_on_press().on_tap(open)`. Buttons and rows show it by themselves. |

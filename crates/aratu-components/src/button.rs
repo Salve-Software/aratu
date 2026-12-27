@@ -44,7 +44,8 @@ type Condition = Box<dyn Fn() -> bool>;
 /// A button that is being described. It becomes an element when it is given to a parent.
 #[must_use]
 pub struct Button {
-    label: Element,
+    element: Element,
+    label: Option<Element>,
     icon: Option<Icon>,
     is_small: bool,
     state: ButtonState,
@@ -93,20 +94,38 @@ impl ButtonState {
 #[track_caller]
 pub fn button<Kind>(label: impl IntoText<Kind>) -> Button {
     Button {
-        label: text(label),
-        icon: None,
-        is_small: false,
-        state: ButtonState {
-            kind: ButtonKind::default(),
-            press: signal(0.0),
-            disabled: None,
-            busy: None,
-        },
-        on_tap: None,
+        label: Some(text(label)),
+        ..Button::around(row())
+    }
+}
+
+/// A button with an icon in a circle in place of words, over the end of a list to add to it or beside
+/// a field to send that. The label is for screen readers. An `icon_button` has no color behind it.
+#[track_caller]
+pub fn round_button<Kind>(image: Icon, label: impl IntoText<Kind>) -> Button {
+    Button {
+        icon: Some(image),
+        ..Button::around(row().accessibility_label(label))
     }
 }
 
 impl Button {
+    fn around(element: Element) -> Self {
+        Self {
+            element,
+            label: None,
+            icon: None,
+            is_small: false,
+            state: ButtonState {
+                kind: ButtonKind::default(),
+                press: signal(0.0),
+                disabled: None,
+                busy: None,
+            },
+            on_tap: None,
+        }
+    }
+
     pub fn on_tap<R: Ignorable>(mut self, mut handler: impl FnMut() -> R + 'static) -> Self {
         self.on_tap = Some(Box::new(move || {
             handler();
@@ -163,13 +182,16 @@ impl From<Button> for Element {
             (48.0, 20.0, 16.0)
         };
 
-        let mut element = row()
-            .min_height(height)
+        let element = if button.label.is_some() {
+            let padding = Insets::horizontal(side) + Insets::vertical(PADDING_ABOVE);
+            let element = button.element.min_height(height).gap(8.0);
+            element.padding_edges(padding).radius(theme::radius())
+        } else {
+            button.element.size(height, height).radius(height / 2.0)
+        };
+        let mut element = element
             .shrink(0.0)
             .center()
-            .gap(8.0)
-            .padding_edges(Insets::horizontal(side) + Insets::vertical(PADDING_ABOVE))
-            .radius(theme::radius())
             .background(color(ButtonState::fill))
             .on_press(move |is_down| show_press(press, is_down))
             .accessibility_disabled(condition(ButtonState::is_off));
@@ -185,9 +207,11 @@ impl From<Button> for Element {
             let image = icon(image).font_size(size + 4.0);
             element = element.child(image.color(color(ButtonState::ink)));
         }
-        let label = button.label.font_size(size).weight(Weight::SEMIBOLD);
-        let label = label.text_align(TextAlign::Center);
-        element = element.child(label.color(color(ButtonState::ink)));
+        if let Some(label) = button.label {
+            let label = label.font_size(size).weight(Weight::SEMIBOLD);
+            let label = label.text_align(TextAlign::Center);
+            element = element.child(label.color(color(ButtonState::ink)));
+        }
         if can_be_busy {
             let arc = move || spinner().color(move || kind.colors()[1]);
             let arc = show(condition(ButtonState::is_busy), arc);
@@ -231,6 +255,20 @@ mod tests {
     use aratu_ui::{Headless, column};
 
     use super::*;
+
+    #[test]
+    fn a_round_button_has_its_name() {
+        let taps = signal(0);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let send = round_button(Icon::new(""), "Send");
+            let send = send.on_tap(move || taps.update(|taps| *taps += 1));
+            column().fill().align(aratu_ui::Align::Start).child(send)
+        });
+        let [_, _, width, height] = app.find("Send").expect("the button").frame;
+        assert_eq!([width, height], [48.0, 48.0]);
+        app.tap("Send");
+        assert_eq!(taps.get(), 1);
+    }
 
     #[test]
     fn a_button_that_is_off_ignores_taps() {
