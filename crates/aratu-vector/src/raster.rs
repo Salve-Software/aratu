@@ -1,17 +1,21 @@
-//! Rasterizes outlines by accumulating the signed area each edge covers.
+//! Rasterizes outlines by adding up the signed area that each edge covers.
+
+mod sums;
 
 use std::mem;
 
-use crate::bounds::{Bounds, EVERYWHERE, around, pixel_box, union};
+use self::sums::{PIXELS_AT_ONCE, Sums};
+use crate::bounds::{Bounds, EVERYWHERE, pixel_box, union};
 use crate::path::PathCommand;
 use crate::stroke::{Segment, stroke_with};
 use crate::{Affine, Point, Stroke};
 
 /// The most a flattened curve deviates from the real one, in pixels.
 pub const TOLERANCE: f32 = 0.02;
+const TOLERANCE_WITH_AREA_KEPT: f32 = 0.03;
 const MAX_SEGMENTS: f32 = 64.0;
-const BLOCK: usize = 16;
-const LEAST_SHARE: f32 = 0.5 / 256.0;
+const LEAST_COVERED: f32 = 0.5 / 256.0;
+const WHOLE: f32 = 1.0 - LEAST_COVERED;
 
 /// The coverage of each pixel in a box, in rows from the top.
 #[derive(Debug, PartialEq)]
@@ -21,6 +25,14 @@ pub struct Mask<'a> {
     pub width: u32,
     pub height: u32,
     pub texels: &'a [u8],
+}
+
+// Where a curve is at `t`: `start + t * (along + t * (bend + t * turn))`.
+struct Curve {
+    start: Point,
+    along: Point,
+    bend: Point,
+    turn: Point,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +53,7 @@ pub struct Rasterizer {
     edges: Vec<[Point; 2]>,
     segments: Vec<Segment>,
     outlines: Vec<OutlineRange>,
-    changes: Vec<f32>,
+    sums: Sums,
     texels: Vec<u8>,
 }
 
@@ -65,7 +77,7 @@ impl Rasterizer {
     pub fn end(&mut self, even_odd: bool, opacity: f32) {
         self.push(PathCommand::Close);
         let first = self.outlines.last().map_or(0, |outline| outline.end);
-        let Some(bounds) = around(self.edges[first..].iter().flatten().copied()) else {
+        let Some(bounds) = box_of(&self.edges[first..]) else {
             return;
         };
         self.outlines.push(OutlineRange {
@@ -94,17 +106,64 @@ impl Rasterizer {
             }
             PathCommand::Line(to) => self.line(self.map.apply(to)),
             PathCommand::Quad(points) => {
-                let (from, [control, to]) = (self.at, points.map(|point| self.map.apply(point)));
-                flatten_quad(from, control, to, TOLERANCE, 1.0, |at, _| self.line(at));
+                let [control, to] = points.map(|point| self.map.apply(point));
+                self.quad(control, to);
             }
             PathCommand::Cubic(points) => {
-                let (from, [one, other, to]) = (self.at, points.map(|at| self.map.apply(at)));
-                flatten_cubic(from, [one, other], to, TOLERANCE, 1.0, |at, _| {
-                    self.line(at);
-                });
+                let [one, other, to] = points.map(|point| self.map.apply(point));
+                self.cubic([one, other], to);
             }
             PathCommand::Close => self.line(self.start),
         }
+    }
+
+    fn quad(&mut self, control: Point, to: Point) {
+        let from = self.at;
+        let bend = deviation(from, control, to);
+        let along = [0, 1].map(|side| 2.0 * (control[side] - from[side]));
+        let curve = Curve {
+            start: from,
+            along,
+            bend,
+            turn: [0.0; 2],
+        };
+        self.curve(curve, length(bend) / 4.0, to);
+    }
+
+    fn cubic(&mut self, [one, other]: [Point; 2], to: Point) {
+        let from = self.at;
+        let bends = [deviation(from, one, other), deviation(one, other, to)];
+        let along = [0, 1].map(|side| 3.0 * (one[side] - from[side]));
+        let curve = Curve {
+            start: from,
+            along,
+            bend: bends[0].map(|side| 3.0 * side),
+            turn: [0, 1].map(|side| bends[1][side] - bends[0][side]),
+        };
+        let away = length(bends[0]).max(length(bends[1])) * 0.75;
+        self.curve(curve, away, to);
+    }
+
+    // The points between the lines are a little outside of the curve, so that the lines have its area.
+    #[expect(clippy::inline_always, reason = "it runs once per curve")]
+    #[inline(always)]
+    fn curve(&mut self, curve: Curve, away: f32, to: Point) {
+        if away > TOLERANCE {
+            let lines = (away / TOLERANCE_WITH_AREA_KEPT).sqrt().ceil();
+            let lines = lines.clamp(2.0, MAX_SEGMENTS);
+            let out = 1.0 / (6.0 * lines * (lines - 1.0));
+            let Curve { bend, turn, .. } = curve;
+            let start = [0, 1].map(|side| curve.start[side] - out * bend[side]);
+            let along = [0, 1].map(|side| curve.along[side] - 3.0 * out * turn[side]);
+            let step = 1.0 / lines;
+            self.lines((1..lines as u32).map(|at| {
+                let part = at as f32 * step;
+                [0, 1].map(|side| {
+                    start[side] + part * (along[side] + part * (bend[side] + part * turn[side]))
+                })
+            }));
+        }
+        self.line(to);
     }
 
     pub(crate) fn push_stroke(&mut self, steps: &[PathCommand], stroke: &Stroke, tolerance: f32) {
@@ -118,7 +177,7 @@ impl Rasterizer {
     /// Returns the bounding box of the outline; `None` when it is empty.
     pub fn bounds(&self) -> Option<[Point; 2]> {
         if self.outlines.is_empty() {
-            return around(self.edges.iter().flatten().copied());
+            return box_of(&self.edges);
         }
         let outlines = self.outlines.iter().map(|outline| outline.bounds);
         outlines.reduce(union)
@@ -132,34 +191,28 @@ impl Rasterizer {
             return None;
         }
         let (columns, rows) = (width as usize, height as usize);
-        let changes = &mut self.changes;
         self.texels.clear();
+        self.texels.resize(columns * rows + PIXELS_AT_ONCE, 0);
+        let Self { sums, texels, .. } = self;
         if self.outlines.is_empty() {
-            self.texels.reserve(columns * rows);
-            accumulate_edges(changes, &self.edges, [left, top], columns, rows);
-            for row in changes.chunks_exact(columns + 2) {
-                let mut covered = 0.0_f32;
-                self.texels.extend(row[..columns].iter().map(|change| {
-                    covered += change;
-                    (covered.abs().min(1.0) * 255.0 + 0.5) as u8
-                }));
-            }
-        } else {
-            self.texels.resize(columns * rows, 0);
-            let mut first = 0;
-            for outline in &self.outlines {
-                let edges = &self.edges[first..outline.end];
-                first = outline.end;
-                let (start, size) = pixel_box(outline.bounds);
-                let [across, down] = size.map(|side| side as usize);
-                let [column, row] = [start[0] - left, start[1] - top].map(|side| side as usize);
-                accumulate_edges(changes, edges, start, across, down);
-                let below = self.texels.chunks_exact_mut(columns).skip(row);
-                for (changes, below) in changes.chunks_exact(across + 2).zip(below) {
-                    outline.blend_row(&changes[..across], &mut below[column..][..across]);
-                }
-            }
+            let (corner, size) = ([left, top], [columns, rows]);
+            sums.add_edges(&self.edges, corner, size, |row, changes, covered| {
+                draw_row(changes, covered, &mut texels[row * columns..]);
+            });
         }
+        let mut first = 0;
+        for outline in &self.outlines {
+            let edges = &self.edges[first..outline.end];
+            first = outline.end;
+            let (corner, size) = pixel_box(outline.bounds);
+            let [column, down] = [corner[0] - left, corner[1] - top].map(|side| side as usize);
+            let size = size.map(|side| side as usize);
+            sums.add_edges(edges, corner, size, |row, changes, covered| {
+                let below = &mut texels[(down + row) * columns + column..];
+                outline.blend(changes, covered, below);
+            });
+        }
+        self.texels.truncate(columns * rows);
         Some(Mask {
             left: left as i32,
             top: top as i32,
@@ -207,82 +260,125 @@ impl Rasterizer {
         }
     }
 
+    fn lines(&mut self, points: impl Iterator<Item = Point>) {
+        if self.area.is_some() {
+            points.for_each(|to| self.line(to));
+        } else {
+            let at = &mut self.at;
+            let edges = points.map(|to| [mem::replace(at, to), to]);
+            self.edges.extend(edges);
+        }
+    }
+
+    #[inline]
     fn line(&mut self, to: Point) {
         let from = mem::replace(&mut self.at, to);
-        let edges = &mut self.edges;
-        let mut push = |from: Point, to: Point| {
-            if from[1] != to[1] {
-                edges.push([from, to]);
-            }
-        };
         match self.area {
-            None => push(from, to),
-            Some(area) => clip_line(from, to, area, push),
+            None if from[0] == to[0] => {}
+            None => self.edges.push([from, to]),
+            Some(area) => clip_line(from, to, area, &mut self.edges),
         }
     }
 }
 
-fn clip_line(from: Point, to: Point, [low, high]: [Point; 2], mut push: impl FnMut(Point, Point)) {
-    let within = |[_, y]: Point| y.clamp(low[1], high[1]);
-    let (top, bottom) = (within(from), within(to));
-    if top == bottom {
+fn box_of(edges: &[[Point; 2]]) -> Option<Bounds> {
+    let mut lowest = *edges.first()?;
+    let mut highest = lowest;
+    for edge in edges {
+        for ((low, high), at) in lowest.iter_mut().zip(&mut highest).zip(edge) {
+            *low = [0, 1].map(|side| low[side].min(at[side]));
+            *high = [0, 1].map(|side| high[side].max(at[side]));
+        }
+    }
+    let [ends, others] = [0, 1].map(|end| [lowest[end], highest[end]]);
+    Some(union(ends, others))
+}
+
+#[inline(never)]
+fn clip_line(from: Point, to: Point, [low, high]: Bounds, edges: &mut Vec<[Point; 2]>) {
+    let mut push = |from: Point, to: Point| {
+        if from[0] != to[0] {
+            edges.push([from, to]);
+        }
+    };
+    let within = |[x, _]: Point| x.clamp(low[0], high[0]);
+    let (left, right) = (within(from), within(to));
+    if left == right {
         return;
     }
-    let slope = (to[0] - from[0]) / (to[1] - from[1]);
-    let at = |y: f32| from[0] + (y - from[1]) * slope;
-    let ends = [[at(top), top], [at(bottom), bottom]];
+    let slope = (to[1] - from[1]) / (to[0] - from[0]);
+    let at = |x: f32| from[1] + (x - from[0]) * slope;
+    let ends = [[left, at(left)], [right, at(right)]];
     let mut last = ends[0];
-    let mut sides = [low[0], high[0]];
-    if ends[0][0] > ends[1][0] {
+    let mut sides = [low[1], high[1]];
+    if ends[0][1] > ends[1][1] {
         sides.reverse();
     }
-    let beside = |[x, y]: Point| [x.clamp(low[0], high[0]), y];
+    let beside = |[x, y]: Point| [x, y.clamp(low[1], high[1])];
     for side in sides {
-        if (ends[0][0] < side) != (ends[1][0] < side) {
-            let y = (from[1] + (side - from[0]) / slope).clamp(top.min(bottom), top.max(bottom));
-            push(beside(last), [side, y]);
-            last = [side, y];
+        if (ends[0][1] < side) != (ends[1][1] < side) {
+            let x = (from[0] + (side - from[1]) / slope).clamp(left.min(right), left.max(right));
+            push(beside(last), [x, side]);
+            last = [x, side];
         }
     }
     push(beside(last), beside(ends[1]));
 }
 
-impl OutlineRange {
-    fn blend_row(&self, changes: &[f32], below: &mut [u8]) {
-        let mut covered = 0.0_f32;
-        for (changes, below) in changes.chunks(BLOCK).zip(below.chunks_mut(BLOCK)) {
-            let bits = changes
-                .iter()
-                .fold(0, |bits, change| bits | change.to_bits());
-            if bits == 0 {
-                let share = self.share_of(covered);
-                if share >= LEAST_SHARE {
-                    for below in below {
-                        *below = cover(*below, share);
-                    }
-                }
-                continue;
-            }
-            for (change, below) in changes.iter().zip(below) {
-                covered += change;
-                *below = cover(*below, self.share_of(covered));
-            }
-        }
-    }
-
-    fn share_of(&self, covered: f32) -> f32 {
-        let inside = if self.even_odd {
-            1.0 - (covered.rem_euclid(2.0) - 1.0).abs()
-        } else {
-            covered.abs().min(1.0)
-        };
-        inside * self.opacity
+// What goes past the end of the row is in the next one, which is drawn later.
+fn draw_row(changes: &[f32], covered: &mut [f32], texels: &mut [u8]) {
+    let texels = &mut texels[..changes.len()];
+    for ((covered, change), texel) in covered.iter_mut().zip(changes).zip(texels) {
+        *covered += change;
+        *texel = level(covered.abs().min(1.0) * 255.0);
     }
 }
 
-fn cover(below: u8, share: f32) -> u8 {
-    let below = f32::from(below);
-    (below + (255.0 - below) * share + 0.5) as u8
+impl OutlineRange {
+    fn blend(&self, changes: &[f32], covered: &mut [f32], below: &mut [u8]) {
+        let (changes, _) = changes.as_chunks::<PIXELS_AT_ONCE>();
+        let (covered, _) = covered.as_chunks_mut::<PIXELS_AT_ONCE>();
+        let (below, _) = below.as_chunks_mut::<PIXELS_AT_ONCE>();
+        let most_inside = if self.even_odd {
+            2.0 - WHOLE
+        } else {
+            f32::INFINITY
+        };
+        for ((changes, covered), below) in changes.iter().zip(covered).zip(below) {
+            for (covered, change) in covered.iter_mut().zip(changes) {
+                *covered += change;
+            }
+            let sizes = covered.map(|covered| covered.abs().to_bits());
+            let most = sizes.iter().copied().fold(0, u32::max);
+            if most < LEAST_COVERED.to_bits() {
+                continue;
+            }
+            let least = sizes.iter().copied().fold(u32::MAX, u32::min);
+            let is_inside = least > WHOLE.to_bits() && most < most_inside.to_bits();
+            if is_inside && self.opacity == 1.0 {
+                *below = [u8::MAX; PIXELS_AT_ONCE];
+                continue;
+            }
+            for (covered, below) in covered.iter().zip(below) {
+                let inside = if self.even_odd {
+                    let loops = covered - 2.0 * (covered * 0.5).floor();
+                    1.0 - (loops - 1.0).abs()
+                } else {
+                    covered.abs().min(1.0)
+                };
+                let before = f32::from(*below);
+                *below = level(before + (255.0 - before) * inside * self.opacity);
+            }
+        }
+    }
+}
+
+fn level(of_255: f32) -> u8 {
+    (of_255 + 0.5) as u32 as u8
+}
+
+fn length([across, down]: Point) -> f32 {
+    (across * across + down * down).sqrt()
 }
 
 pub(crate) fn flatten_quad(
@@ -349,60 +445,6 @@ fn segment_count(away: f32, tolerance: f32, least: f32) -> f32 {
     enough.clamp(1.0, MAX_SEGMENTS)
 }
 
-fn accumulate_edges(
-    changes: &mut Vec<f32>,
-    edges: &[[Point; 2]],
-    [left, top]: Point,
-    columns: usize,
-    rows: usize,
-) {
-    let stride = columns + 2;
-    changes.clear();
-    changes.resize(stride * rows, 0.0);
-    for edge in edges {
-        let [from, to] = edge.map(|[x, y]| [x - left, y - top]);
-        add_edge(changes, stride, from, to);
-    }
-}
-
-fn add_edge(changes: &mut [f32], stride: usize, from: Point, to: Point) {
-    let (sign, [x, y], end) = if from[1] < to[1] {
-        (1.0, from, to)
-    } else {
-        (-1.0, to, from)
-    };
-    let slope = (end[0] - x) / (end[1] - y);
-    let mut at = x;
-    for row in y as usize..end[1].ceil() as usize {
-        let (top, bottom) = (y.max(row as f32), end[1].min((row + 1) as f32));
-        let next = x + (bottom - y) * slope;
-        let row = &mut changes[row * stride..][..stride];
-        add_edge_in_row(row, at, next, sign * (bottom - top));
-        at = next;
-    }
-}
-
-fn add_edge_in_row(row: &mut [f32], from: f32, to: f32, height: f32) {
-    let (low, high) = (from.min(to), from.max(to));
-    let (first, last) = (low as usize, high as usize);
-    if first == last {
-        let past = height * ((low + high) * 0.5 - first as f32);
-        row[first] += height - past;
-        row[first + 1] += past;
-        return;
-    }
-    let slope = height / (high - low);
-    let mut at = low;
-    for column in first..=last {
-        let next = high.min((column + 1) as f32);
-        let height = slope * (next - at);
-        let past = height * ((at + next) * 0.5 - column as f32);
-        row[column] += height - past;
-        row[column + 1] += past;
-        at = next;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,6 +478,28 @@ mod tests {
         assert_eq!((mask.left, mask.top), (1, 1));
         assert_eq!((mask.width, mask.height), (3, 3));
         assert_eq!(mask.texels, [64, 128, 32, 128, 255, 64, 32, 64, 16]);
+    }
+
+    #[test]
+    fn a_curve_may_go_straight_down_the_side_of_a_square() {
+        let mut rasterizer = Rasterizer::default();
+        for has_outlines in [false, true] {
+            rasterizer.begin(Affine::default());
+            for step in [
+                PathCommand::Move([0.0, 0.0]),
+                PathCommand::Line([16.0, 0.0]),
+                PathCommand::Quad([[16.0, 1.0], [16.0, 16.0]]),
+                PathCommand::Line([0.0, 16.0]),
+                PathCommand::Close,
+            ] {
+                rasterizer.push(step);
+            }
+            if has_outlines {
+                rasterizer.end(false, 1.0);
+            }
+            let mask = rasterizer.mask(LONGEST).expect("a square");
+            assert_eq!(mask.texels, [255; 256]);
+        }
     }
 
     #[test]

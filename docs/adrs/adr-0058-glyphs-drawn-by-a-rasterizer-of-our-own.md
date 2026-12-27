@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -21,11 +21,13 @@ come with the system.
 
 **`raster.rs`, some 200 lines, draws every outline.** `read-fonts` walks the font's outline and calls
 the rasterizer with each point, which it maps to pixels, leaning and off its pixel as the glyph is to
-be. Curves become lines never further than 0.02 pixels from them. Each edge adds, in every row it
-crosses, how much more the pixels to its right are covered than the ones before; one sum along each
-row then gives the coverage of every pixel. The area is exact for straight edges, contours that lie
-over each other join, and no edge has to be sorted. The memory for edges, sums and texels is kept
-from one glyph to the next.
+be. Curves become lines never further than 0.04 pixels from them. Their points are a little outside
+of the curve and their middles a little inside, so that the lines have the area of the curve. Each
+edge adds, in every column it crosses, how much more the pixels below it are covered than the ones
+above; one sum down each column then gives the coverage of every pixel, for as many columns at once
+as the processor takes. The area is exact for straight edges, contours that lie over each other join,
+and no edge has to be sorted. The memory for edges, sums and texels is kept from one glyph to the
+next.
 
 **Outlines are drawn as the font has them,** and no longer fit to rows of pixels by the font's
 instructions, as swash did for fonts with no optical size. Phones have not done so for years.
@@ -45,6 +47,8 @@ code to run the instructions of fonts, some 80 KB, went with it.
   part.
 - **Android's own rasterizer, through a `Bitmap` and a `Canvas`.** Nothing to carry, a call through
   JNI for each glyph, a copy of its pixels, and `drawGlyphs` only from API 31.
+- **Sums along each row**, until version 1.2. Each pixel needs the one to its left, so the processor
+  took them one by one.
 - **Outlines drawn by the GPU.** Every glyph on every frame, or an atlas all the same. A glyph takes
   a microsecond here, once.
 - **Keeping the instructions of fonts**, which `skrifa` could run. It would matter on desktop displays
@@ -65,6 +69,11 @@ pixels. "Off" is the mean over all pixels against the same outline drawn 16 time
 Both are off by up to 101 of 255 on a pixel or two of San Francisco, where contours of the variable
 font cross inside a pixel: each one's area counts, up to a whole pixel, and not their union.
 
+Version 1.2 takes 20,400 instructions for a letter where 1.1 took 37,300, the mean of 94 letters in
+five fonts at 22 to 102 pixels, and is off by 0.20 to 0.40 at 22 pixels where it was by 0.39 to 0.57.
+Shapes over each other, as in icons, take from the same to 2.3 times less. The first time that
+`examples/mail` opens a message, most of what it does is to draw letters.
+
 Four styles of 60 lines, 806 glyphs, are drawn and placed in 2.3 to 2.6 ms where it took 3.6 to 4.6.
 The library of `examples/mail` went from 3,251,560 to 2,919,936 bytes, and compressed, as a store
 sends it, from 1.18 to 1.08 MB (`xz`).
@@ -77,4 +86,4 @@ Text on a display of one pixel to the point has softer stems than with the font'
   [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
   [ADR-0038](adr-0038-the-interface-font-at-its-size.md),
   [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
-- `crates/aratu-text/src/raster.rs`, `crates/aratu-text/src/bitmap.rs`
+- `crates/aratu-vector/src/raster.rs`, `crates/aratu-text/src/bitmap.rs`
