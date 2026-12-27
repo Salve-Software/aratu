@@ -36,7 +36,8 @@ And the longest path went through them: `syn`, a macro, `half` and `naga`, the b
 
 **The profile of a new project names the app, and not the rest.** `[profile.dev]` optimizes, and the
 table `[profile.dev.package.<app>]` does not. What only runs in the compiler then goes by the rule
-of cargo and is not optimized either.
+of cargo and is not optimized either. The workspace of Aratu, with 59 crates of its own, names the
+eleven dearest macros at level 0 instead.
 
 **The app is made in 64 parts, and not in 256.** Those are what cargo takes for a crate that
 changes. Each part is a file that is copied and linked again: an app with 800 lines builds in 1.08 s
