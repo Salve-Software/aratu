@@ -4,6 +4,7 @@ mod controls;
 mod drawings;
 mod early;
 mod exploring;
+mod preferences;
 mod servers;
 mod texts;
 

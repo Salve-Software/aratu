@@ -5,12 +5,14 @@ use crate::phone::Phone;
 use crate::session::Way;
 use crate::step::Step;
 
-pub(crate) const OTHER_PHONES: [Phone; 5] = [
+pub(crate) const OTHER_PHONES: [Phone; 7] = [
     Phone::Dark,
     Phone::Small,
     Phone::OnItsSide,
     Phone::LargeText,
     Phone::SmallWithLargeText,
+    Phone::SmallWithBoldText,
+    Phone::MoreContrast,
 ];
 
 impl Exploration {
@@ -26,7 +28,8 @@ impl Exploration {
                 self.take(&mut session, &Step::Take(phone))?;
             }
             let screen = self.read(&mut session)?;
-            let has_colors = matches!(phone, Phone::Usual | Phone::Dark);
+            let is_covered = phone == Phone::MoreContrast && screen.has_material();
+            let has_colors = is_covered || matches!(phone, Phone::Usual | Phone::Dark);
             self.judge(&mut session, &screen, phone, has_colors)?;
             if phone == Phone::SmallWithLargeText {
                 self.add_to_sheet(&mut session)?;

@@ -97,6 +97,8 @@ fn name_of(phone: Phone) -> &'static str {
         Phone::OnItsSide => "a phone on its side",
         Phone::LargeText => "a phone with text at 200%",
         Phone::SmallWithLargeText => "a small phone with text at 200%",
+        Phone::SmallWithBoldText => "a small phone with bold letters",
+        Phone::MoreContrast => "a phone with more contrast and less motion",
     }
 }
 
@@ -141,6 +143,7 @@ pub(crate) fn name_of_test(rule: Rule) -> &'static str {
     match rule {
         Rule::Panic => "nothing_panics",
         Rule::NeverRests => "the_app_comes_to_rest",
+        Rule::NeverStill => "nothing_moves_on_for_who_asked_for_less_motion",
         Rule::LoadsForever => "loading_comes_to_an_end",
         Rule::Warning => "nothing_is_told_in_development",
         Rule::NoServer => "the_server_answers",

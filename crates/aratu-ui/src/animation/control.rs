@@ -128,7 +128,7 @@ impl Animation {
         RUNNING.with_borrow(|all| all.iter().any(|running| running.number == self.0))
     }
 
-    fn change(self, change: impl FnOnce(&mut Running)) {
+    pub(super) fn change(self, change: impl FnOnce(&mut Running)) {
         RUNNING.with_borrow_mut(|all| {
             if let Some(running) = all.iter_mut().find(|running| running.number == self.0) {
                 change(running);

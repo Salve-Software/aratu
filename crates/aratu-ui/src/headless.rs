@@ -13,6 +13,7 @@ mod touch;
 mod typing;
 
 use std::cell::RefCell;
+use std::panic::Location;
 use std::time::{Duration, Instant};
 
 use aratu_raster::Raster;
@@ -21,6 +22,7 @@ use aratu_shell::{
     Appearance, BackPreview, Config, Insets, Preferences, chosen_appearance, set_appearance,
 };
 
+use crate::element::source::Source;
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
 use crate::net::{network, server};
@@ -232,6 +234,13 @@ impl Headless {
             );
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    /// Returns where each `repeat` was begun that a `canvas` or an effect reads, and that goes on.
+    #[doc(hidden)]
+    pub fn unknown_loops(&self) -> Vec<&'static Location<'static>> {
+        let loops = animation::less::unknown_loops().into_iter();
+        loops.filter_map(Source::place).collect()
     }
 
     /// Returns whether something is on its way to where it stays.

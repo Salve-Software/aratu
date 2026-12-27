@@ -347,12 +347,12 @@ described: it ends with it.
 ## explorer
 
 `explorer::explore(run)`, in a test, uses the app by itself for a few seconds: it taps, types, scrolls,
-goes back, and looks at each screen on six phones: the usual one, in the dark, on its side, with text at
-200%, a small one, and a small one with such text. The test ends with what is wrong, the worst first: the
-line, what to do, and a test that shows it. Repair what it says and run it again. Pictures are in
-`target/explorer`. The one whose name ends with `-screens` is there also if nothing is wrong: the
-screens on a small phone with text at 200%, side by side. Look at it, for what is only ugly no rule
-tells.
+goes back, and looks at each screen on eight phones: the usual one, in the dark, on its side, with text at
+200%, a small one, a small one with such text or with bold letters, and one for more contrast and less
+motion. The test ends with what is wrong, the worst first: the line, what to do, and a test that shows
+it. Repair what it says and run it again. Pictures are in `target/explorer`. The one whose name ends
+with `-screens` is there also if nothing is wrong: the screens on a small phone with text at 200%, side
+by side. Look at it, for what is only ugly no rule tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by

@@ -7,8 +7,8 @@ use std::panic::Location;
 
 use aratu_ui::{
     Access, Gesture, Headless, Insets, Inspected, PanAxis, Rect, Role, inspect_screen,
-    is_over_another_screen, system_bars, text_scale, touched_at, untrack, window_safe_area,
-    window_size,
+    is_over_another_screen, prefers_reduced_motion, system_bars, text_scale, touched_at, untrack,
+    window_safe_area, window_size,
 };
 
 use crate::finding::{Finding, Place, Rule};
@@ -30,6 +30,7 @@ pub(crate) struct Screen {
     pub(crate) bars: Insets,
     pub(crate) keyboard: Option<f32>,
     pub(crate) is_enlarged: bool,
+    pub(crate) loops: Vec<&'static Location<'static>>,
     pub(crate) is_over_another: bool,
     pub(crate) elements: Vec<Inspected>,
     pub(crate) read: Vec<Access>,
@@ -114,6 +115,11 @@ impl Screen {
             bars,
             keyboard: (covered.bottom > bars.bottom).then_some(height - covered.bottom),
             is_enlarged: untrack(text_scale) > 1.0,
+            loops: if untrack(prefers_reduced_motion) {
+                app.unknown_loops()
+            } else {
+                Vec::new()
+            },
             is_over_another: is_over_another_screen(),
             elements,
             covers: BTreeMap::new(),
@@ -246,6 +252,10 @@ impl Screen {
             let hides = over.looks.may_hide && over.looks.level > level;
             hides && over.in_sight.is_some_and(|seen| seen.contains(x, y))
         })
+    }
+
+    pub(crate) fn has_material(&self) -> bool {
+        self.elements.iter().any(|it| it.kind == "material")
     }
 
     pub(crate) fn has_overlay(&self) -> bool {

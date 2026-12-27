@@ -1442,12 +1442,12 @@ described: it ends with it.
 ## explorer: What is wrong with an app, found by using it, for a test, in `aratu::explorer`, with the feature `explorer`
 
 `explorer::explore(run)`, in a test, uses the app by itself for a few seconds: it taps, types, scrolls,
-goes back, and looks at each screen on six phones: the usual one, in the dark, on its side, with text at
-200%, a small one, and a small one with such text. The test ends with what is wrong, the worst first: the
-line, what to do, and a test that shows it. Repair what it says and run it again. Pictures are in
-`target/explorer`. The one whose name ends with `-screens` is there also if nothing is wrong: the
-screens on a small phone with text at 200%, side by side. Look at it, for what is only ugly no rule
-tells.
+goes back, and looks at each screen on eight phones: the usual one, in the dark, on its side, with text at
+200%, a small one, a small one with such text or with bold letters, and one for more contrast and less
+motion. The test ends with what is wrong, the worst first: the line, what to do, and a test that shows
+it. Repair what it says and run it again. Pictures are in `target/explorer`. The one whose name ends
+with `-screens` is there also if nothing is wrong: the screens on a small phone with text at 200%, side
+by side. Look at it, for what is only ugly no rule tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
@@ -1461,11 +1461,11 @@ Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 
 - `struct Finding { rule: Rule, problem: String, help: String, frame: Rect, place: Option<Place> }`: Something that is wrong with a screen: what, where, and what to do about it.
 - `struct Place { file: String, line: u32, column: u32 }`: A place in the code of the app.
-- `enum Rule { Panic, NeverRests, LoadsForever, Warning, NoServer, SilentServer, ToldTooEarly, NothingToSee, OutOfReach, UnreadableText, CutText, Overflow, Overlap, UnderBars, NotRestored, DeadButton, UnnamedControl, SmallControl, UndescribedImage, NoMargin }`: What a finding is about, the worst first.
+- `enum Rule { Panic, NeverRests, LoadsForever, Warning, NoServer, SilentServer, ToldTooEarly, NothingToSee, OutOfReach, UnreadableText, CutText, Overflow, Overlap, UnderBars, NotRestored, DeadButton, UnnamedControl, SmallControl, UndescribedImage, NoMargin, NeverStill }`: What a finding is about, the worst first.
 - `check(app: &mut Headless)`: Ends the test with what is wrong with the screen that is shown.
 - `is_drawn(app: &Headless, label: &str) -> bool`: Returns whether something is drawn in the canvas with this label, for a test of a chart.
 - `look(app: &mut Headless) -> Vec<Finding>`: Returns what is wrong with the screen that is shown.
-- `enum Phone { Usual, Dark, Small, OnItsSide, LargeText, SmallWithLargeText }`: A phone, and what its user chose in the settings.
+- `enum Phone { Usual, Dark, Small, OnItsSide, LargeText, SmallWithLargeText, SmallWithBoldText, MoreContrast }`: A phone, and what its user chose in the settings.
 - `.give_to(app: &mut Headless)`: Turns the phone of a test into this one.
 - `struct Found { finding: Finding, phones: BTreeSet<Phone>, test: String, picture: Option<String>, after_steps: usize, after: Duration }`: A finding, with the way to it.
 - `struct Report { findings: Vec<Found>, screens: usize, steps: usize, launches: usize, time: Duration, sheet: Option<String> }`: What an exploration saw and found.

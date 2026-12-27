@@ -10,6 +10,7 @@ mod names;
 mod overlap;
 mod reach;
 mod size;
+mod still;
 
 use aratu_ui::Image;
 
@@ -27,6 +28,7 @@ pub(crate) fn judge(screen: &Screen, picture: Option<&Image>) -> Vec<Finding> {
     size::judge(screen, &mut findings);
     names::judge(screen, &mut findings);
     margins::judge(screen, picture, &mut findings);
+    still::judge(screen, &mut findings);
     if let Some(picture) = picture {
         contrast::judge(screen, picture, &mut findings);
     }

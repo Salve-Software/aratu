@@ -31,6 +31,8 @@ pub enum Rule {
     SmallControl,
     UndescribedImage,
     NoMargin,
+    /// What goes on for a user who asked for less motion, and Aratu cannot tell what it is.
+    NeverStill,
 }
 
 /// A place in the code of the app.

@@ -8,6 +8,7 @@ use aratu_reactive::{Signal, batch};
 use super::control::End;
 use super::{Hold, Motion, NEWEST, RUNNING, Running, Trajectory, WhenOver};
 use crate::clock;
+use crate::element::source::Source;
 use crate::host::less_motion::{Shown, shown_by};
 
 const SECONDS_THAT_TELL_TIME: f32 = 1.0;
@@ -150,6 +151,21 @@ pub(crate) fn judge() {
             }
         }
     }
+}
+
+pub(crate) fn unknown_loops() -> Vec<Source> {
+    let going_on = |running: &&Running| {
+        running.course.repeats() && running.hold == Hold::No && !running.is_essential
+    };
+    let loops: Vec<_> = RUNNING.with_borrow(|all| {
+        let loops = all.iter().filter(going_on);
+        let loops = loops.map(|running| (running.signal, running.places(), running.source));
+        loops.collect()
+    });
+    let mut loops = loops.into_iter();
+    let is_unknown = |(signal, places, _): &(_, _, _)| shown_by(*signal, *places) == Shown::Unknown;
+    let unknown = loops.by_ref().filter(is_unknown);
+    unknown.map(|(_, _, source)| source).collect()
 }
 
 pub(crate) fn judge_again() {

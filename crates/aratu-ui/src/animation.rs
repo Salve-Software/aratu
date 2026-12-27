@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::{Signal, batch, effect, signal, untrack};
 
+use crate::element::source::Source;
 use crate::host::layout_animation::SpringStart;
 use crate::host::{baking, less_motion};
 use crate::spring::{Response, Responses};
@@ -133,6 +134,7 @@ struct Running {
     is_thrown: bool,
     is_essential: bool,
     is_judged: bool,
+    source: Source,
     baked: Option<BakedSpan>,
     when_over: Option<WhenOver>,
 }
@@ -155,6 +157,7 @@ impl Running {
             is_thrown: false,
             is_essential: false,
             is_judged: false,
+            source: Source::default(),
             baked: None,
             when_over: None,
         }
@@ -260,8 +263,14 @@ fn next_number() -> u64 {
 
 /// Animates a signal from its current value to another at a constant speed, over and over. It ends
 /// with the signal or with `stop_animation`.
+#[cfg_attr(debug_assertions, track_caller)]
 pub fn repeat(signal: Signal<f32>, to: f32, seconds: f32) -> Animation {
-    start(signal, to, |_| Motion::Loop { seconds })
+    let source = Source::of_caller();
+    let animation = start(signal, to, |_| Motion::Loop { seconds });
+    if cfg!(debug_assertions) {
+        animation.change(|running| running.source = source);
+    }
+    animation
 }
 
 /// Animates a signal with a spring, starting at the speed it already has. One that is there and rests
