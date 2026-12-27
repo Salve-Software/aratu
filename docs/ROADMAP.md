@@ -338,19 +338,17 @@ The goals beyond the phases:
 ## Phase 15 — What only a framework that draws everything can do
 
 Layout, text, gestures, animation and drawing are all Aratu's, and run without a window. These ideas
-use that for more than speed. None has been tried yet: each starts as a small prototype, and goes on
-only if it passes. The last screen at startup, in phase 6, belongs to them too.
+use that for more than speed. Each starts as a small prototype, and goes on only if it passes. The
+last screen at startup, in phase 6, belongs to them too.
 
 - [ ] Sessions recorded and replayed: touches, the clock, answers of the network and the state at
   the start go to a file, which `Headless` plays frame by frame, back and forth, with the line of
   code of each element. A bug of a user becomes a test. Private data is left out of the file.
   Passes if a session of `examples/mail` gives the same frames in 100 replays
-- [ ] An explorer that uses an app by itself, without a window. It is there since 2026-12-27, in the
-  tests of each new project: six phones, a server that is late, fails or has nothing, and an app
-  that is ended. It tells the line, what to do, and a test that fails (ADR-0124). Of 81 mistakes
-  that were planted, 40 can be seen by somebody who did not write the app. It finds 30 of them, in
-  some seconds.
-  Passes if it finds 4 of 5
+- [x] An explorer that uses an app by itself, without a window, in the tests of each new project: six
+  phones, a server that is late, fails or has nothing, and an app that is ended. It tells the line,
+  what to do, and a test that fails (ADR-0124). Of 81 mistakes that were planted, 40 can be seen by
+  somebody who did not write the app. It finds 32 of them, in some seconds
 - [ ] The next screen built and drawn while the finger is still down, and shown when it goes up.
   Building it must have no effect that is seen, and a drag throws it away.
   Passes if it saves a frame or more from the finger going up to the new screen, on a cheap Android

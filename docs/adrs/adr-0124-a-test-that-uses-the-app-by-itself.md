@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -40,17 +40,18 @@ meant to be so is left out by `allow(rule, file)`.
 where it was seen, a picture with a frame around it, and a test to paste that fails until it is repaired.
 The same fault on six phones is one finding. The worst is first, and the first eight are told in full.
 
-**It takes 1,500 steps, and 10 seconds at most.** With steps the report is the same each time, so what was
-repaired is gone and nothing else came. An app is explored with one pixel in a point and 20 frames in a
-second (`Headless::launch_coarsely`), and what is found is confirmed as on a phone, with 3 and 120.
+**It takes 1,500 steps, and more while the last 750 led to something new**: 6,000 and 10 seconds at most.
+With steps the report is the same each time, so what was repaired is gone and nothing else came. An app
+is explored with one pixel in a point and 20 frames in a second (`Headless::launch_coarsely`), and what
+is found is confirmed as on a phone, with 3 and 120.
 
 **What is only ugly it shows.** It leaves one picture with the first twelve screens on a small phone
 with text at 200%, side by side, also if nothing is wrong. No rule tells what is a matter of taste, and
 whoever looks at it sees it. Such a picture was taken of four of the trial apps, and each showed something
 to repair (`docs/benchmarks/2026-12-26-agents.md`).
 
-**So is what is said before it is known.** What an app says when its server has nothing is wrong while
-the answer is on its way, if there is something in it. The rows of a database are the same: the first
+**What is said before it is known is wrong, too**, as what an app says when its server has nothing, while
+the answer is on its way and has something in it. The rows of a database are the same: the first
 screen of a new app says what it says of nothing, and the app is opened again with a slow disk once it
 has something. It is told only if the words are nowhere on the screen in the end, and never if a list
 goes on out of sight.
@@ -78,8 +79,9 @@ again. `take_warnings` gives both to a tool in place of the terminal.
 - **Comparing each screen with itself after the app is opened again**, which would find a row that does not
   follow a change. A choice that is not kept looks the same as that. It is done only where Aratu told
   before that a signal was read once.
-- **A rule for a chart that draws nothing.** It was written, and found none of the two that were planted:
-  they hear a finger, as a pad to sign on does, which is empty at first.
+- **To tell of each canvas that is empty.** A pad to sign on is empty at first, and confetti is until there
+  is something to cheer for. So it is told only if a screen reader has a name for what is there, and if
+  nothing was ever drawn in it, also not after a finger went over one that hears fingers.
 - **The inspector as a feature of `aratu-ui`**, as in the prototype. Three crates were built once more for
   the first test of a project.
 
@@ -87,10 +89,12 @@ again. `take_warnings` gives both to a tool in place of the terminal.
 
 It was tried blind on 81 mistakes, planted by a list of 38 kinds that was written before the first rule, at
 places that a number chose, in nine examples and four trial apps. Each set was run once before
-its misses were looked at: 5 of 25, 10 of 30 and 8 of 26. The version after the last set finds 30 of the 81.
-Of the 51 others, 12 change nothing that is seen, 10 are a matter of taste, such as no gap between two
-texts, 19 can only be known by who wrote the app, such as a row that lost its tap, and 10 could be found and
-are not. In the four trial apps, as they are, it finds nothing.
+its misses were looked at: 5 of 25, 10 of 30 and 8 of 26. Of the 81, 12 change nothing that is seen, 10 are
+a matter of taste, such as no gap between two texts, and 19 can only be known by who wrote the app, such as
+a row that lost its tap. Of the 40 others this version finds 32, two of them only where the gallery of 35
+components is explored one by one, as its own test does. A chart that always says that it has no data is
+one of those that it cannot tell from what is meant. In the four trial apps, as they are, it finds
+one thing: a temperature that is broken in two at 200%.
 
 It found what the tests had not: in the examples, fields and buttons under the keyboard, rows over each
 other at 200%, screens and texts that were gone after a restart, and controls smaller than a finger. In the
@@ -100,7 +104,8 @@ for what is said too early came later, and found `examples/notes`: "No notes yet
 app that has some.
 
 In a debug build on an M4, 1,500 steps take 0.9 to 3.9 seconds of the processor, in the examples and in the
-trial apps. The app that a project begins with has nothing more to try after 238 steps, in 0.2
+trial apps. To go on while something new comes took a third more in 14 apps, and showed 1,204
+screens in place of 717. The app that a project begins with has nothing more to try after 238 steps, in 0.2
 seconds. In the first build of a project the crate is 4% of the work, 26 of 649 seconds of the processor on
 a Mac that was busy. A build after a change is as fast as without it. Not optimized the crate takes a fifth
 of that, but each test 60% longer, and a test is waited for more often. An app that ships is the same to the

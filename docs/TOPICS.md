@@ -281,8 +281,9 @@ tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
-itself. `check(&mut app)` looks at the one screen that a test has open. What is meant to be so is left
-out by its rule and its file:
+itself. `check(&mut app)` looks at the one screen that a test has open, and `is_drawn(&app, "Tides")`
+tells whether the `canvas` with that label has something in it. What is meant to be so is left out by its
+rule and its file:
 
 ```rust
 Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
