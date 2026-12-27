@@ -1,5 +1,4 @@
-use super::{in_light_and_dark, open, save};
-use crate::samples::trip::sample;
+use super::{in_light_and_dark, open, run_one, save};
 
 #[test]
 fn what_was_chosen_is_on_the_screen_that_asked() {
@@ -36,7 +35,7 @@ fn an_app_that_the_system_ended_goes_on_in_the_same_place() {
     let mut app = open("Trip");
     app.tap("From");
     app.settle();
-    app.restart(sample);
+    app.restart(|| run_one("Trip"));
     app.tap("Ubatuba");
     app.settle();
     assert!(app.find("Ubatuba").is_some() && app.find("A trip").is_some());

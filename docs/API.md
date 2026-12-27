@@ -609,6 +609,7 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
+- `.restart(run: impl FnOnce() -> Result<(), Error>)`: Ends the app in the background, as the system does to free memory, and opens it again. `saved` signals and stacks have their values, and what `relaunch` keeps is there too.
 - `.scroll_to(label: &str)`: Scrolls with a finger until the element with this label is in sight, as a person does before a `tap`. It goes through a list to its end and back to find it.
 - `.set_keyboard(height: f32)`: Gives the phone a soft keyboard of this height, in points. It covers the bottom of the app while a field is written in. An app that was opened by `launch` has one.
 - `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
@@ -645,7 +646,6 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `Headless::new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element)`: Mounts `root` in a view of this size, replacing what the thread had mounted.
 - `Headless::is_running() -> bool`: Returns whether this thread has an app without a window.
 - `Headless::open_link(link: &str)`: Opens the app of this thread with a link, as the system does. Before `new`, the app starts with it.
-- `.restart(root: impl FnOnce() -> Element)`: Mounts `root` again with the values that `saved` signals and stacks had, as when the system ends the app in the background and the user comes back to it.
 - `.scene() -> &Scene`
 - `.go_back() -> bool`: Goes back. Returns `false` when the app would be left.
 - `.preview_back(step: BackPreview)`: Does a step of the system's back gesture, which `go_back` completes.

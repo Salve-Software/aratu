@@ -111,9 +111,9 @@ impl Headless {
         link::open(link);
     }
 
-    /// Mounts `root` again with the values that `saved` signals and stacks had, as when the system
-    /// ends the app in the background and the user comes back to it.
-    pub fn restart(&mut self, root: impl FnOnce() -> Element + 'static) {
+    /// Replaces the root element as `aratu run` does with a new version of the code.
+    #[doc(hidden)]
+    pub fn reload(&mut self, root: impl FnOnce() -> Element + 'static) {
         if let Err(panic) = self.replace_root(root) {
             panic!("{panic}");
         }
@@ -171,10 +171,15 @@ impl Headless {
     /// pending on other threads. It does not wait for timers.
     #[track_caller]
     pub fn settle(&mut self) {
+        self.come_to_rest(net::has_unanswered);
+    }
+
+    #[track_caller]
+    fn come_to_rest(&mut self, waits_for_server: fn() -> bool) {
         let (end, began) = (self.clock + MAX_SETTLE_SECONDS, Instant::now());
         loop {
-            while self.step(FRAME_SECONDS) || task::is_any_ready() || net::has_unanswered() {
-                let what = if net::has_unanswered() {
+            while self.step(FRAME_SECONDS) || task::is_any_ready() || waits_for_server() {
+                let what = if waits_for_server() {
                     "waiting for a server, whose answer `advance` goes on to,"
                 } else {
                     "moving"

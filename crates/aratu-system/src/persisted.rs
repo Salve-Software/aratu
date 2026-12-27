@@ -393,7 +393,7 @@ mod tests {
         let mut app = app_with_file(Path::new(""));
         let volume = persisted("volume", 3);
         volume.set(8);
-        app.restart(|| {
+        app.reload(|| {
             assert_eq!(persisted("volume", 3).get(), 8);
             persisted("volume", 3).set(9);
             text("App")

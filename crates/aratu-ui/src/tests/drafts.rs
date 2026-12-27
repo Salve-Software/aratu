@@ -38,7 +38,7 @@ fn an_element_dropped_by_the_host_itself_leaves_nothing() {
         })
     });
     assert_eq!(app.read(), ["Notes"]);
-    app.restart(|| column().child(text("Notes")));
+    app.reload(|| column().child(text("Notes")));
     app.settle();
     assert_eq!(nodes_in_use(), 2, "the column and its text");
 }
@@ -65,7 +65,7 @@ fn an_element_made_before_the_app_is_mounted_in_it() {
     let mut app = Headless::new(400.0, 400.0, 1.0, move || screen);
     assert_eq!(app.read(), ["first", "read", "second", "read"]);
     let next = column().child(note("third"));
-    app.restart(move || next);
+    app.reload(move || next);
     assert_eq!(app.read(), ["third", "read"]);
 }
 

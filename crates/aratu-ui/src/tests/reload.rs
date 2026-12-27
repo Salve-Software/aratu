@@ -44,7 +44,7 @@ fn another_root_looks_as_if_it_was_the_first() {
     app.type_text("Ana");
     app.drag([200.0, 700.0], [200.0, 300.0], 0.1);
     app.settle();
-    app.restart(move || busy_screen("After", saved_name()));
+    app.reload(move || busy_screen("After", saved_name()));
     app.settle();
     assert_eq!(app.read()[0], "After");
 
@@ -72,7 +72,7 @@ fn saved_values_and_open_screens_survive_a_restart() {
     running.tap("Screen 1");
     running.settle();
 
-    running.restart(app);
+    running.reload(app);
     assert_eq!(running.read(), ["Screen 2"]);
     assert!(running.go_back());
     running.settle();
@@ -93,7 +93,7 @@ fn what_the_root_provides_reaches_what_is_mounted_later() {
     is_open.set(true);
     running.settle();
     assert_eq!(running.read(), ["Ana"]);
-    running.restart(move || app("Caio", is_open));
+    running.reload(move || app("Caio", is_open));
     assert_eq!(running.read(), ["Caio"]);
 }
 
@@ -109,7 +109,7 @@ fn the_previous_root_ends_with_its_timers_and_cleanups() {
         }
     };
     let mut app = app_with(root);
-    app.restart(|| text("After"));
+    app.reload(|| text("After"));
     app.advance(2.0);
     assert_eq!((cleaned.get(), fired.get()), (1, 0));
 }
@@ -142,7 +142,7 @@ fn each_version_of_the_code_has_its_own_number() {
     assert!(result.is_err());
     assert_ne!(failed.get(), first);
     assert_eq!(code_version(), first);
-    app.restart(|| text("After"));
+    app.reload(|| text("After"));
     assert!(![first, failed.get()].contains(&code_version()));
 }
 
@@ -152,6 +152,6 @@ fn a_root_that_panics_when_it_is_mounted_shows_the_message() {
     let result = app.replace_root(|| scroll().child(text(|| -> String { panic!("no title") })));
     assert_eq!(result, Err("no title".into()));
     assert_eq!(app.read(), ["no title"]);
-    app.restart(|| text("After"));
+    app.reload(|| text("After"));
     assert_eq!(app.read(), ["After"]);
 }

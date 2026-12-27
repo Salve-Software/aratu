@@ -4,7 +4,7 @@ use aratu_shell::{AppState, Error, Insets};
 
 use super::{Headless, device};
 use crate::host::environment;
-use crate::root;
+use crate::{root, saved};
 
 const PHONE: (f32, f32, f32) = (390.0, 844.0, 3.0);
 const BARS: Insets = Insets {
@@ -31,14 +31,32 @@ impl Headless {
 
     /// Closes the app as its user does, and opens it again. What is `persisted`, in a database or in
     /// a file is still there. All the rest begins anew.
+    #[track_caller]
     pub fn relaunch(&mut self, run: impl FnOnce() -> Result<(), Error>) {
-        for state in [AppState::Inactive, AppState::Hidden] {
-            self.set_app_state(state);
-            self.settle();
-        }
+        self.hide();
         self.close();
         device::count_launch();
         self.open(run);
+    }
+
+    /// Ends the app in the background, as the system does to free memory, and opens it again. `saved`
+    /// signals and stacks have their values, and what `relaunch` keeps is there too.
+    #[track_caller]
+    pub fn restart(&mut self, run: impl FnOnce() -> Result<(), Error>) {
+        self.hide();
+        let kept = saved::save();
+        self.close();
+        device::count_launch();
+        saved::restore(&kept);
+        self.open(run);
+    }
+
+    #[track_caller]
+    fn hide(&mut self) {
+        for state in [AppState::Inactive, AppState::Hidden] {
+            self.set_app_state(state);
+            self.come_to_rest(|| false);
+        }
     }
 
     fn open(&mut self, run: impl FnOnce() -> Result<(), Error>) {
@@ -56,7 +74,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Stack, appearance, column, row, run, safe_area, saved, scroll, set_appearance, signal,
+        Stack, appearance, column, net, row, run, safe_area, saved, scroll, set_appearance, signal,
         stack, system_bars, text, text_scale,
     };
 
@@ -150,6 +168,90 @@ mod tests {
         assert!(app.find("Tide 0").is_some());
         app.tap("Tide 0");
         assert!(app.find("Tide 1").is_some());
+    }
+
+    #[test]
+    fn an_app_that_the_system_ended_goes_on_where_it_was() {
+        let app = || {
+            let screens = Stack::saved("screens", 0);
+            let page = move |number: usize| {
+                let next = move || screens.push(number + 1);
+                text(format!("Screen {number}")).padding(60.0).on_tap(next)
+            };
+            stack(screens, page)
+        };
+        let run = move || run(Config::default(), app);
+        let mut app = Headless::launch(run);
+        app.tap("Screen 0");
+        app.settle();
+        app.restart(run);
+        assert_eq!(app.read(), ["Screen 1"]);
+        app.restart(run);
+        assert_eq!(app.read(), ["Screen 1"], "also the second time");
+        app.relaunch(run);
+        assert_eq!(app.read(), ["Screen 0"], "its user closed it");
+    }
+
+    #[test]
+    fn what_changes_as_an_app_is_hidden_is_saved_too() {
+        let run = || {
+            run(Config::default(), || {
+                let left = saved("left", 0);
+                crate::effect(move || {
+                    if crate::app_state() == AppState::Hidden {
+                        left.update(|left| *left += 1);
+                    }
+                });
+                text(move || format!("Left {} times", left.get()))
+            })
+        };
+        let mut app = Headless::launch(run);
+        app.restart(run);
+        app.restart(run);
+        assert_eq!(app.read(), ["Left 2 times"]);
+    }
+
+    #[test]
+    fn a_timer_ends_with_the_app_that_the_system_ended() {
+        let count = signal(0);
+        let run = move || {
+            let later = || std::time::Duration::from_secs(1);
+            let tap = move || crate::after(later(), move || count.update(|count| *count += 1));
+            run(Config::default(), move || {
+                text("Send").padding(60.0).on_tap(tap)
+            })
+        };
+        let mut app = Headless::launch(run);
+        app.tap("Send");
+        app.restart(run);
+        app.advance(2.0);
+        assert_eq!(count.get(), 0);
+    }
+
+    #[test]
+    fn an_app_that_ends_before_a_server_answers_does_not_hear_it() {
+        let [received, answered] = [signal(0), signal(0)];
+        net::respond_after(std::time::Duration::from_secs(30), move |_| {
+            received.update(|times| *times += 1);
+            Ok(net::Response::default())
+        });
+        let run = move || {
+            let send = move || async move {
+                let _sent = net::fetch("https://tide.example/today").await;
+                answered.update(|times| *times += 1);
+            };
+            run(Config::default(), move || {
+                let tap = move || crate::spawn(send());
+                text("Send").padding(60.0).on_tap(tap)
+            })
+        };
+        let mut app = Headless::launch(run);
+        app.tap("Send");
+        app.relaunch(run);
+        app.tap("Send");
+        app.restart(run);
+        app.settle();
+        assert_eq!((received.get(), answered.get()), (2, 0));
     }
 
     #[test]
