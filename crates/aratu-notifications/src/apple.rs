@@ -8,14 +8,14 @@ use std::time::Duration;
 
 use aratu_metal::host::open_link;
 use aratu_system::Permission;
-use aratu_ui::ReplySender;
+use aratu_ui::{ReplySender, Time};
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject, NSObjectProtocol};
 use objc2::{AnyThread, class, define_class, msg_send};
 use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSError, NSString};
 
-use crate::Notification;
+use crate::{Notification, When};
 
 #[link(name = "UserNotifications", kind = "framework")]
 unsafe extern "C" {}
@@ -141,34 +141,115 @@ pub(crate) fn request_permission(sender: ReplySender<()>) {
     }
 }
 
-pub(crate) fn show(notification: Notification, delay: Duration) {
+fn request_id(id: &str, weekday: Option<u8>) -> String {
+    weekday.map_or_else(|| id.to_owned(), |day| format!("{id}#{day}"))
+}
+
+fn request_ids(id: &str) -> impl Iterator<Item = String> {
+    let weekdays = std::iter::once(None).chain((0..7).map(Some));
+    weekdays.map(move |day| request_id(id, day))
+}
+
+type Trigger = Option<Retained<AnyObject>>;
+
+fn requests_for(id: &str, when: &When) -> Vec<(String, Trigger)> {
+    match when {
+        When::After(delay) if delay.is_zero() => vec![(request_id(id, None), None)],
+        When::After(delay) => vec![(request_id(id, None), Some(after(*delay)))],
+        When::At(day, time) => {
+            let parts = clock_parts(*time);
+            let gregorian = NSString::from_str("gregorian");
+            // SAFETY: the classes have these methods, and the parts of a day are integers.
+            unsafe {
+                let calendar: Option<Retained<AnyObject>> =
+                    msg_send![class!(NSCalendar), calendarWithIdentifier: &*gregorian];
+                let _: () = msg_send![&*parts, setCalendar: calendar.as_deref()];
+                let _: () = msg_send![&*parts, setYear: day.year() as isize];
+                let _: () = msg_send![&*parts, setMonth: isize::from(day.month())];
+                let _: () = msg_send![&*parts, setDay: isize::from(day.day())];
+            }
+            vec![(request_id(id, None), Some(when_clock_has(&parts, false)))]
+        }
+        When::Every(weekdays, time) if weekdays.len() == 7 => {
+            let trigger = when_clock_has(&clock_parts(*time), true);
+            vec![(request_id(id, None), Some(trigger))]
+        }
+        When::Every(weekdays, time) => {
+            let on = |day: &u8| {
+                let (parts, from_sunday) = (clock_parts(*time), isize::from((day + 1) % 7 + 1));
+                // SAFETY: the class has this property, which is an integer.
+                let _: () = unsafe { msg_send![&*parts, setWeekday: from_sunday] };
+                (
+                    request_id(id, Some(*day)),
+                    Some(when_clock_has(&parts, true)),
+                )
+            };
+            weekdays.iter().map(on).collect()
+        }
+    }
+}
+
+fn clock_parts(time: Time) -> Retained<AnyObject> {
+    // SAFETY: the class has these properties, which are integers.
+    unsafe {
+        let parts: Retained<AnyObject> = msg_send![class!(NSDateComponents), new];
+        let _: () = msg_send![&*parts, setHour: isize::from(time.hour())];
+        let _: () = msg_send![&*parts, setMinute: isize::from(time.minute())];
+        parts
+    }
+}
+
+fn when_clock_has(parts: &AnyObject, repeats: bool) -> Retained<AnyObject> {
+    // SAFETY: the class has this method, which copies the parts.
+    unsafe {
+        msg_send![
+            class!(UNCalendarNotificationTrigger),
+            triggerWithDateMatchingComponents: parts,
+            repeats: repeats
+        ]
+    }
+}
+
+fn after(delay: Duration) -> Retained<AnyObject> {
+    let seconds = delay.as_secs_f64().max(SHORTEST_TRIGGER_SECONDS);
+    // SAFETY: the class has this method, and the time is more than zero.
+    unsafe {
+        msg_send![
+            class!(UNTimeIntervalNotificationTrigger),
+            triggerWithTimeInterval: seconds,
+            repeats: false
+        ]
+    }
+}
+
+pub(crate) fn show(notification: &Notification, when: &When) {
     let Some(center) = center() else {
         return;
     };
-    let id = NSString::from_str(&notification.id);
+    let requests = requests_for(&notification.id, when);
+    let is_asked = |name: &String| requests.iter().any(|(asked, _)| asked == name);
+    forget(
+        &center,
+        request_ids(&notification.id).filter(|name| !is_asked(name)),
+    );
+    let content = content_of(notification);
     let on_added: Option<&DynBlock<dyn Fn(*mut NSError)>> = None;
-    // SAFETY: the classes have these methods, and the trigger and the block may be nil.
-    unsafe {
-        let trigger: Option<Retained<AnyObject>> = if delay.is_zero() {
-            None
-        } else {
-            msg_send![
-                class!(UNTimeIntervalNotificationTrigger),
-                triggerWithTimeInterval: delay.as_secs_f64().max(SHORTEST_TRIGGER_SECONDS),
-                repeats: false
-            ]
-        };
-        let request: Retained<AnyObject> = msg_send![
-            class!(UNNotificationRequest),
-            requestWithIdentifier: &*id,
-            content: &*content_of(&notification),
-            trigger: trigger.as_deref()
-        ];
-        let _: () = msg_send![
-            &*center,
-            addNotificationRequest: &*request,
-            withCompletionHandler: on_added
-        ];
+    for (name, trigger) in &requests {
+        let name = NSString::from_str(name);
+        // SAFETY: the classes have these methods, and the trigger and the block may be nil.
+        unsafe {
+            let request: Retained<AnyObject> = msg_send![
+                class!(UNNotificationRequest),
+                requestWithIdentifier: &*name,
+                content: &*content,
+                trigger: trigger.as_deref()
+            ];
+            let _: () = msg_send![
+                &*center,
+                addNotificationRequest: &*request,
+                withCompletionHandler: on_added
+            ];
+        }
     }
 }
 
@@ -192,13 +273,17 @@ fn content_of(notification: &Notification) -> Retained<AnyObject> {
 }
 
 pub(crate) fn cancel(id: &str) {
-    let Some(center) = center() else {
-        return;
-    };
-    let ids = NSArray::from_retained_slice(&[NSString::from_str(id)]);
+    if let Some(center) = center() {
+        forget(&center, request_ids(id));
+    }
+}
+
+fn forget(center: &AnyObject, names: impl Iterator<Item = String>) {
+    let names: Vec<_> = names.map(|name| NSString::from_str(&name)).collect();
+    let names = NSArray::from_retained_slice(&names);
     // SAFETY: both methods take an array of strings.
     unsafe {
-        let _: () = msg_send![&*center, removePendingNotificationRequestsWithIdentifiers: &*ids];
-        let _: () = msg_send![&*center, removeDeliveredNotificationsWithIdentifiers: &*ids];
+        let _: () = msg_send![center, removePendingNotificationRequestsWithIdentifiers: &*names];
+        let _: () = msg_send![center, removeDeliveredNotificationsWithIdentifiers: &*names];
     }
 }

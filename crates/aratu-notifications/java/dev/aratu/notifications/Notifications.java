@@ -16,11 +16,10 @@ final class Notifications {
     private Notifications() {}
 
     static void show(Context context, String id, String title, String body, String link,
-            long delayMillis) {
-        Reminder reminder = new Reminder(id, title, body, link,
-                System.currentTimeMillis() + delayMillis);
+            Schedule schedule) {
+        Reminder reminder = new Reminder(id, title, body, link, schedule);
         cancel(context, id);
-        if (delayMillis > 0) {
+        if (schedule.followsClock() || schedule.millis > System.currentTimeMillis()) {
             Alarms.schedule(context, reminder);
         } else {
             show(context, reminder);

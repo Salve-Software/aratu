@@ -1190,13 +1190,15 @@ which `cancel("tide")` takes back. In a test none is shown.
 - `.id(id: impl Into<String>)`: Identifies the notification for `cancel`. It replaces another one with the same `id`.
 - `.show()`: Shows the notification now, also when the app is open.
 - `.show_after(delay: Duration)`: Shows the notification after a delay, even if the app is closed by then. Android can take some minutes more.
+- `.show_at(day: Date, time: Time)`: Shows the notification on a day, when the clock of the user has this time, also after a journey. One that has passed is not shown.
+- `.show_every(weekdays: impl IntoIterator<Item = u8>, time: Time)`: Shows the notification at a time of these days of each week, where Monday is 0, until it is cancelled: `0..7` is each day. An iPhone keeps 64 at most, and each of the days counts.
 - `permission() -> Permission`: Returns whether the user lets the app show notifications. Reactive: it follows the settings.
 - `async request_permission() -> Permission`: Asks the user to allow notifications, if that is undecided.
 - `cancel(id: &str)`: Removes a notification, shown or waiting for its time.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `notified() -> Vec<Notified>`: Returns the notifications of a headless app, shown or waiting for their time, for tests. As on a phone there are none without the permission: the app requests it, and `answer_requests_with` answers.
-- `struct Notified { id: String, title: String, body: String, link: Option<String>, waits: Duration }`: A notification of a headless app. It still `waits` this long to be shown, which is zero once it is.
+- `struct Notified { id: String, title: String, body: String, link: Option<String>, waits: Duration, weekdays: Vec<u8> }`: A notification of a headless app. It still `waits` this long to be shown, which is zero once it is. One that comes back does so on its `weekdays`.
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 

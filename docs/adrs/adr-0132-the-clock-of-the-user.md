@@ -1,0 +1,76 @@
+# ADR-0132: Days and reminders follow the clock of the user
+
+**Status:** Accepted
+**Date:** 2026-12-27
+**Version:** 1.0
+
+---
+
+## Context
+
+Habits, medicine, a diary, what is due today: many apps turn around the day. Aratu had a part of what they need:
+
+- `Date` was a type of the components, for the calendar. It could not be kept: no JSON, no column.
+- The day was read once. An app that stays open over midnight, as on a tablet or a desktop, went on
+  with yesterday, and so did one that a phone had only put to sleep.
+- In a test it was always 2026-01-15, 10:00, so nobody could see what an app shows on the next day.
+- A notification was shown now or after a duration. For 7:30 tomorrow an app had to count seconds,
+  which is an hour off when the clocks change, and wrong after a journey. None came back each week.
+
+## Decision
+
+**`Date` and `Time` are what a calendar and a clock show**, with no time zone, in the core. They are
+kept as text, `2026-03-09` and `07:30`: in JSON, as the key of a map, and in a column, where they
+sort.
+
+**`Date::today()` is read as a signal is.** It returns what the clock shows, always. What reads it
+in a closure, a memo or an effect runs again when another day has begun. Three things tell: a timer
+at midnight, the return of the app to the front, and any other call of the app, such as a touch. The
+timer is there only once something has read the day so, and an app that never does pays for one look
+at a thread's `Cell` in each call.
+
+**The clock of a test goes on** with `advance`, and `Headless::set_local_time` changes it. It begins
+where it always stood.
+
+**A reminder is a day and a time, or days of the week and a time**, and not a moment: `show_at(day,
+time)` and `show_every(weekdays, time)`. The system of an iPhone takes them as they are, as one
+request for each weekday, or one for all seven. Android has only alarms at a moment. So the rule is
+kept beside the notification, in Java, as the alarm wakes a process that never loads the library.
+The next moment is worked out when an alarm goes off, after a restart, and when the time zone or the
+clock was changed.
+
+What has passed is not shown, on any system, and `show_at` says so. `show_every` with no days
+cancels the reminder: that is what a form with no day chosen means.
+
+## Alternatives Considered
+
+- **`chrono`, `jiff` or `time` for dates.** They have durations, zones and formats, and are well
+  known. What an app says about its days needs none of it, and the systems have the zones
+  already. An app that needs more takes the crate, beside the six numbers of `LocalTime`.
+- **A signal `today()` beside `Date::today()`.** Then the shorter way is the one that goes wrong at
+  midnight.
+- **The notices of the systems** (`NSCalendarDayChanged`, `ACTION_DATE_CHANGED`). Two more pieces of
+  native code, none on Linux and Windows, and a test would still need its own way.
+- **Many reminders set ahead, each once.** An iPhone keeps 64, and the user has to open the app
+  before they run out.
+- **The rule worked out in Rust, on Android too.** The receiver would load the library, 4 MB, to
+  add a day.
+
+## Consequences
+
+- **An app that is left open can be an hour late**, on the two nights in which the clocks change:
+  the timer counts 24 hours. The next touch puts it right.
+- **An iPhone keeps 64 reminders of an app**, and a habit on five weekdays takes five.
+- **Android is some minutes late**, as it was: exact alarms need `USE_EXACT_ALARM`, which its store
+  gives to alarms and calendars. An app that has it is on time, and one on Android 11 is too.
+- A reminder does not know what happened in the app. That a habit is done already today is not a
+  reason to stay silent, unless the app asks for it again.
+- **Seen on no phone yet.** Both sides are compiled for them. The rule of Android is tested on the
+  machine that builds (`scripts/check_java.sh`), with the clocks of São Paulo and Berlin, and the
+  requests of iOS are not tested.
+
+## References
+
+- [ADR-0069](adr-0069-services-of-the-system-in-crates-of-their-own.md),
+  [ADR-0121](adr-0121-a-test-does-what-a-person-can.md)
+- `crates/aratu-ui/src/{date,today,locale}.rs`, `crates/aratu-notifications`

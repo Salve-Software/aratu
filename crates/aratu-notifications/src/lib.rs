@@ -1,4 +1,5 @@
-//! Notifications that the app shows on its device, now or later. Linux and Windows show none.
+//! Notifications that the app shows on its device, now, later or each week. Linux and Windows show
+//! none.
 #![cfg_attr(
     target_vendor = "apple",
     expect(unsafe_code, reason = "UserNotifications is Objective-C")
@@ -17,7 +18,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use aratu_system::Permission;
 use aratu_system::ServicePermission;
-use aratu_ui::Headless;
+use aratu_ui::{Date, Headless, Time, local_time};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -26,6 +27,13 @@ use apple as platform;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use desktop as platform;
 pub use test_phone::{Notified, notified};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum When {
+    After(Duration),
+    At(Date, Time),
+    Every(Vec<u8>, Time),
+}
 
 /// A notification that is being described. Nothing happens until one of the `show` methods.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,16 +74,48 @@ impl Notification {
 
     /// Shows the notification now, also when the app is open.
     pub fn show(self) {
-        self.show_after(Duration::ZERO);
+        self.ask(When::After(Duration::ZERO));
     }
 
     /// Shows the notification after a delay, even if the app is closed by then. Android can take
     /// some minutes more.
     pub fn show_after(self, delay: Duration) {
-        if Headless::is_running() {
-            test_phone::show(self, delay);
+        self.ask(When::After(delay));
+    }
+
+    /// Shows the notification on a day, when the clock of the user has this time, also after a
+    /// journey. One that has passed is not shown.
+    pub fn show_at(self, day: Date, time: Time) {
+        let now = local_time();
+        if (day, time) > (now.into(), now.into()) {
+            self.ask(When::At(day, time));
         } else {
-            platform::show(self, delay);
+            cancel(&self.id);
+            eprintln!(
+                "the notification {:?} is not shown, as {day} {time} has passed",
+                self.title
+            );
+        }
+    }
+
+    /// Shows the notification at a time of these days of each week, where Monday is 0, until it is
+    /// cancelled: `0..7` is each day. An iPhone keeps 64 at most, and each of the days counts.
+    pub fn show_every(self, weekdays: impl IntoIterator<Item = u8>, time: Time) {
+        let mut weekdays: Vec<u8> = weekdays.into_iter().filter(|day| *day < 7).collect();
+        weekdays.sort_unstable();
+        weekdays.dedup();
+        if weekdays.is_empty() {
+            cancel(&self.id);
+        } else {
+            self.ask(When::Every(weekdays, time));
+        }
+    }
+
+    fn ask(self, when: When) {
+        if Headless::is_running() {
+            test_phone::show(self, when);
+        } else {
+            platform::show(&self, &when);
         }
     }
 }

@@ -6,8 +6,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 
 import org.json.JSONException;
+
+import java.time.ZoneId;
 
 /** The alarms of the notifications for later. The system forgets them when the device restarts. */
 final class Alarms {
@@ -17,8 +20,14 @@ final class Alarms {
 
     static void schedule(Context context, Reminder reminder) {
         filesOf(context).edit().putString(reminder.id, reminder.toJson()).apply();
-        context.getSystemService(AlarmManager.class).setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP, reminder.time, intentOf(context, reminder.id));
+        long next = reminder.schedule.nextAfter(System.currentTimeMillis(), ZoneId.systemDefault());
+        AlarmManager manager = context.getSystemService(AlarmManager.class);
+        PendingIntent alarm = intentOf(context, reminder.id);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()) {
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm);
+        } else {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm);
+        }
     }
 
     static void cancel(Context context, String id) {
@@ -35,9 +44,13 @@ final class Alarms {
         }
     }
 
-    static Reminder take(Context context, String id) {
+    static Reminder takeDue(Context context, String id) {
         Reminder reminder = find(context, id);
-        filesOf(context).edit().remove(id).apply();
+        if (reminder != null && reminder.schedule.repeats()) {
+            schedule(context, reminder);
+        } else {
+            filesOf(context).edit().remove(id).apply();
+        }
         return reminder;
     }
 

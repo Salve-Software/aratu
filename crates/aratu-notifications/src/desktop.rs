@@ -1,13 +1,11 @@
 //! Linux and Windows.
 
-use std::time::Duration;
-
 use aratu_system::Permission;
 use aratu_ui::ReplySender;
 
-use crate::Notification;
+use crate::{Notification, When};
 
-pub(crate) fn show(_notification: Notification, _delay: Duration) {}
+pub(crate) fn show(_notification: &Notification, _when: &When) {}
 
 pub(crate) fn permission() -> Permission {
     Permission::Denied
