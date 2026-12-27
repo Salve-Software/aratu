@@ -1,29 +1,47 @@
 //! The way from one field to the next, by the return key and by Tab.
 
 use aratu_shell::ReturnKey;
+use rustc_hash::FxHashSet;
 
 use crate::host::Host;
 use crate::host::fields::field::Field;
 use crate::host::nodes::ROOT;
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Host {
     // As they are read, and only those that a person can reach now.
     fn fields_in_order(&self) -> Vec<usize> {
-        let mut found = Vec::new();
+        let (around, mut found) = (self.all_around_fields(), Vec::new());
         if let Some(modal) = self.modal_node() {
-            self.collect_fields(modal, &mut found);
+            self.collect_fields(modal, &around, &mut found);
         } else {
-            self.collect_fields(ROOT, &mut found);
+            self.collect_fields(ROOT, &around, &mut found);
             let over_app = self.overlays.root_node();
-            over_app.inspect(|root| self.collect_fields(*root, &mut found));
+            over_app.inspect(|root| self.collect_fields(*root, &around, &mut found));
         }
         found
     }
 
-    fn collect_fields(&self, node: usize, found: &mut Vec<usize>) {
-        if !self.is_read(node) {
+    // The fields too, so that the rest of a page is not gone through.
+    fn all_around_fields(&self) -> FxHashSet<usize> {
+        let mut around = FxHashSet::default();
+        for field in self.fields.by_node.keys() {
+            let mut outward = self.ancestors(Some(*field));
+            while outward.next().is_some_and(|node| around.insert(node)) {}
+        }
+        around
+    }
+
+    fn collect_fields(&self, node: usize, around: &FxHashSet<usize>, found: &mut Vec<usize>) {
+        if !(around.contains(&node) && self.is_read(node)) {
             return;
         }
+        #[cfg(test)]
+        LOOKED_AT.set(LOOKED_AT.get() + 1);
         if let Some(field) = self.fields.by_node.get(&node) {
             let is_open = Field::is_editable(field) && !self.is_disabled(node);
             found.extend(is_open.then_some(node));
@@ -32,10 +50,10 @@ impl Host {
         let pane = self.panes.of_node.get(node);
         if let Some(rows) = pane.and_then(|pane| self.panes[pane].rows.as_deref()) {
             let rows = rows.in_order().into_iter();
-            return rows.for_each(|(_, row)| self.collect_fields(row, found));
+            return rows.for_each(|(_, row)| self.collect_fields(row, around, found));
         }
         for child in self.nodes.tree.children(node) {
-            self.collect_fields(child, found);
+            self.collect_fields(child, around, found);
         }
     }
 

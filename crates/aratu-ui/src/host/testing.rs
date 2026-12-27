@@ -5,6 +5,7 @@ use aratu_scene::{Clip, LayerId, MaskPart, Rect, Scene};
 use aratu_shell::{Key, Modifiers, Pointer};
 
 use super::coordinates::PLACED;
+use super::fields::order::LOOKED_AT;
 use super::flush::flush;
 use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
@@ -229,6 +230,10 @@ pub(crate) fn placed_panes() -> usize {
 
 pub(crate) fn arranged_layers() -> usize {
     ARRANGED.get()
+}
+
+pub(crate) fn looked_at_for_fields() -> usize {
+    LOOKED_AT.get()
 }
 
 pub(crate) fn ends_found() -> usize {

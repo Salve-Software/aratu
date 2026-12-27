@@ -3,7 +3,7 @@
 pub(crate) mod caret;
 pub(crate) mod field;
 mod focus;
-mod order;
+pub(crate) mod order;
 pub(crate) mod selection;
 pub(crate) mod typing;
 

@@ -6,6 +6,7 @@ use aratu_shell::Insets;
 use crate::host::{environment, flush, mounting, testing};
 use crate::{
     Element, Headless, Rgba, Signal, column, list, mount, row, safe_area, scroll, signal, text,
+    text_input,
 };
 
 const GREEN: Rgba = Rgba::rgb(0, 160, 0);
@@ -109,4 +110,27 @@ fn rows_come_into_a_list_that_gets_taller() {
     app.settle();
     let last = app.find("Line 14").expect("the row is mounted");
     assert_eq!(last.frame[1], 280.0);
+}
+
+#[test]
+fn the_next_field_is_looked_for_only_around_fields() {
+    let looked_at = [3, 300].map(|lines| {
+        let is_written_in = signal(false);
+        let mut app = Headless::new(200.0, 400.0, 1.0, move || {
+            let field = |name: &str| text_input(signal(name.to_owned())).height(30.0);
+            let first = field("title").focused(is_written_in);
+            let page = page(lines, signal(0.0));
+            column()
+                .fill()
+                .child(first)
+                .child(page)
+                .child(field("author"))
+        });
+        let before = testing::looked_at_for_fields();
+        is_written_in.set(true);
+        app.settle();
+        testing::looked_at_for_fields() - before
+    });
+    assert_eq!(looked_at[0], looked_at[1]);
+    assert!(looked_at[0] > 0);
 }
