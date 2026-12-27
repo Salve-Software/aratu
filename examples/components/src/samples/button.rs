@@ -17,5 +17,6 @@ pub(crate) fn sample() -> Element {
         .child(button("Cancel").kind(ButtonKind::Secondary))
         .child(button("Learn more").kind(ButtonKind::Plain))
         .child(button("Delete").kind(ButtonKind::Danger))
+        .child(button("Delete account").kind(ButtonKind::PlainDanger))
         .child(button("Not now").small().disabled(true))
 }

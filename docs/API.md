@@ -876,7 +876,7 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.icon(icon: Icon)`: Shows an icon before the label.
 - `.disabled(disabled: ~bool)`: Ignores taps while `disabled` is true.
 - `.busy(busy: ~bool)`: Shows a spinner instead of the label while `busy` is true, and ignores taps.
-- `enum ButtonKind { Primary, Secondary, Plain, Danger }`: What a button is for, which gives it its colors.
+- `enum ButtonKind { Primary, Secondary, Plain, Danger, PlainDanger }`: What a button is for, which gives it its colors.
 - `title(content: ~text) -> Element`: The name of a screen.
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
 - `body(content: ~text) -> Element`
@@ -888,8 +888,10 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.subtitle(subtitle: ~text)`
 - `.icon(image: Icon)`
 - `.leading(element: impl Into<Element>)`: Puts an element before the title.
+- `.value(value: ~text)`: Says a second thing at the end of the row, such as what a setting is set to.
 - `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
 - `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
+- `.stepper<T: Number>(stepper: Stepper<T>)`: Puts a `stepper` at the end of the row, or under the title where a line has no room for both.
 - `.chevron()`: Shows that a tap opens another screen.
 - `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true, and neither does what is in the row.
 - `.on_tap(handler: impl FnMut())`

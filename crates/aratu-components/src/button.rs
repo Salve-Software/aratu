@@ -22,6 +22,8 @@ pub enum ButtonKind {
     Secondary,
     Plain,
     Danger,
+    /// Only words, in the color for what deletes.
+    PlainDanger,
 }
 
 impl ButtonKind {
@@ -32,6 +34,7 @@ impl ButtonKind {
             Self::Secondary => [colors.field, colors.text],
             Self::Plain => [colors.accent.with_opacity(0.0), colors.accent],
             Self::Danger => [colors.danger, colors.on_accent],
+            Self::PlainDanger => [colors.danger.with_opacity(0.0), colors.danger],
         }
     }
 }
@@ -71,7 +74,7 @@ impl ButtonState {
     fn fill(&self) -> Rgba {
         let [fill, ink] = self.kind.colors();
         match (self.is_disabled(), self.kind) {
-            (true, ButtonKind::Plain) => fill,
+            (true, ButtonKind::Plain | ButtonKind::PlainDanger) => fill,
             (true, _) => theme::field(),
             (false, _) => fill.mix(ink, self.press.get() * PRESSED_SHADE),
         }

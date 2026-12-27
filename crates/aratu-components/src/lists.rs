@@ -1,17 +1,22 @@
 //! Cards, separators and the rows of a list.
 
+use std::rc::Rc;
+
 use aratu_ui::{
     Align, Curve, Element, Haptic, Icon, Ignorable, Insets, IntoProp, IntoText, Signal, animate_by,
     column, haptic, icon, row, signal,
 };
 
+use crate::beside::Beside;
 use crate::button::show_press;
 use crate::disabled::{Condition, Disabled};
+use crate::stepper::{Stepper, number::Number};
 use crate::switch::switch;
 use crate::text::{body, caption};
 use crate::theme;
 
 const PRESS_SECONDS: f32 = 0.12;
+const GAP: f32 = 14.0;
 const CHEVRON: Icon = Icon::new(include_str!("../icons/chevron.svg"));
 
 /// A box for things that belong together.
@@ -42,9 +47,11 @@ pub struct ListRow {
     title: Element,
     subtitle: Option<Element>,
     leading: Option<Element>,
+    value: Option<Element>,
     trailing: Option<Element>,
     has_chevron: bool,
     is_on: Option<Signal<bool>>,
+    stepper: Option<Element>,
     disabled: Option<Condition>,
     on_tap: Option<Box<dyn FnMut()>>,
 }
@@ -56,9 +63,11 @@ pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
         title: body(title),
         subtitle: None,
         leading: None,
+        value: None,
         trailing: None,
         has_chevron: false,
         is_on: None,
+        stepper: None,
         disabled: None,
         on_tap: None,
     }
@@ -80,6 +89,12 @@ impl ListRow {
         self
     }
 
+    /// Says a second thing at the end of the row, such as what a setting is set to.
+    pub fn value<Kind>(mut self, value: impl IntoText<Kind>) -> Self {
+        self.value = Some(body(value).color(theme::muted_text));
+        self
+    }
+
     /// Puts an element at the end of the row.
     pub fn trailing(mut self, element: impl Into<Element>) -> Self {
         self.trailing = Some(element.into());
@@ -94,6 +109,12 @@ impl ListRow {
             haptic(Haptic::Light);
             is_on.update(|is_on| *is_on = !*is_on);
         })
+    }
+
+    /// Puts a `stepper` at the end of the row, or under the title where a line has no room for both.
+    pub fn stepper<T: Number>(mut self, stepper: Stepper<T>) -> Self {
+        self.stepper = Some(stepper.into());
+        self
     }
 
     /// Shows that a tap opens another screen.
@@ -133,14 +154,16 @@ impl From<ListRow> for Element {
             }
             Some(Element::from(own).accessibility_hidden())
         });
+        let stepper = list_row.stepper.map(|element| disabled.turn_off(element));
+        let beside = [list_row.value, stepper].into_iter().flatten();
         let mut element = row()
             .min_height(52.0)
             .shrink(0.0)
             .align(Align::Center)
-            .gap(14.0)
+            .gap(GAP)
             .padding_edges(Insets::horizontal(16.0) + Insets::vertical(10.0))
             .children(list_row.leading.map(|element| disabled.turn_off(element)))
-            .child(texts)
+            .child(beside.fold(texts, with_beside))
             .children(trailing);
         if list_row.has_chevron {
             let arrow = icon(CHEVRON).font_size(18.0).color(theme::muted_text);
@@ -159,6 +182,20 @@ impl From<ListRow> for Element {
         }
         disabled.tell(element)
     }
+}
+
+fn with_beside(line: Element, other: Element) -> Element {
+    let beside = Beside {
+        gap: GAP,
+        gap_below: 6.0,
+        align_below: Align::Start,
+    };
+    row()
+        .grow(1.0)
+        .align_self(Align::Stretch)
+        .arrange(Rc::new(beside))
+        .child(line)
+        .child(other)
 }
 
 // A scroll begins with a press too, and is over before this shows.

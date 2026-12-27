@@ -7,6 +7,7 @@ use aratu_ui::{Element, HitTest, Rgba, Signal, animate, effect, row, signal, unt
 use crate::theme;
 
 const FADED: f32 = 0.45;
+const FADED_WORDS: f32 = 0.6;
 const FADE_SECONDS: f32 = 0.2;
 
 pub(crate) type Condition = Box<dyn Fn() -> bool>;
@@ -109,8 +110,9 @@ impl Disabled {
     }
 
     pub(crate) fn turn_off(&self, element: Element) -> Element {
-        self.change(element, |element, _| {
-            self.fade(self.keep_fingers_out(row().center().child(element)))
+        self.change(element, |element, State { shown, .. }| {
+            let element = self.keep_fingers_out(row().center().child(element));
+            element.opacity(move || 1.0 - (1.0 - FADED_WORDS) * shown.get())
         })
     }
 

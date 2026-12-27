@@ -1,7 +1,7 @@
-use aratu_components::button;
-use aratu_ui::{Align, column, safe_area, signal};
+use aratu_components::{ButtonKind, button, theme};
+use aratu_ui::{Align, Appearance, column, safe_area, signal};
 
-use crate::ink::{bounds, frame, is_white, middle, pixel_at};
+use crate::ink::{bounds, contrast, frame, is_white, middle, pixel_at};
 use crate::phone::{SMALL, USUAL, open};
 
 #[test]
@@ -67,6 +67,28 @@ fn the_lines_of_a_label_are_in_the_middle() {
         (found - expected).abs() <= 2.0,
         "at {found}, and not {expected}"
     );
+}
+
+#[test]
+fn a_button_of_red_words_has_no_fill_until_it_is_pressed() {
+    for appearance in [Appearance::Light, Appearance::Dark] {
+        let mut app = open(USUAL, || {
+            let delete = button("Delete account").kind(ButtonKind::PlainDanger);
+            column()
+                .padding_edges(safe_area)
+                .child(delete.on_tap(|| {}))
+        });
+        app.set_appearance(appearance);
+        let place = frame(&app, "Delete account");
+        let ground = pixel_at(&mut app, [place[0] + 60.0, place[1] + 10.0]);
+        assert_eq!(ground, theme::background().0);
+        let red = theme::danger().0;
+        assert!(bounds(&mut app, place, |pixel| pixel == red).is_some());
+        assert!(contrast(&mut app, place) >= 4.5);
+        app.press(middle(place));
+        let pressed = pixel_at(&mut app, [place[0] + 60.0, place[1] + 10.0]);
+        assert_ne!(pressed, ground, "in {appearance:?}");
+    }
 }
 
 #[test]

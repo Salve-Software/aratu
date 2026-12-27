@@ -10,7 +10,12 @@ pub(crate) fn sample() -> Element {
                 .switch(signal(true)),
         )
         .child(separator())
-        .child(list_row("Invite a friend").icon(SHARE).on_tap(|| {}))
+        .child(
+            list_row("Language")
+                .value("English")
+                .chevron()
+                .on_tap(|| {}),
+        )
         .child(separator())
-        .child(list_row("Licenses").chevron().on_tap(|| {}))
+        .child(list_row("Invite a friend").icon(SHARE).on_tap(|| {}))
 }

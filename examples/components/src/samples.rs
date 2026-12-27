@@ -174,7 +174,7 @@ const LISTS: &[Sample] = &[
     ),
     sample(
         "List row",
-        "A line of a list, with an icon, a second text, a switch or an arrow.",
+        "A line of a list, with an icon, a second text, a value, a switch or an arrow.",
         include_str!("samples/list_row.rs"),
         list_row::sample,
     ),
