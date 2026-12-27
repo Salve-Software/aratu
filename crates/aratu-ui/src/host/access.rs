@@ -95,7 +95,7 @@ fn with_a_page_around(view: Rect, pane: &Pane) -> Rect {
     Rect::new(view.x - across, view.y - down, width, height)
 }
 
-fn scroll_state(pane: &Pane, way: &Way) -> Option<AccessScroll> {
+pub(super) fn scroll_state(pane: &Pane, way: &Way) -> Option<AccessScroll> {
     let is_first = way.axis == pane.way.axis;
     let can_be_pulled = is_first && pane.pull.is_some();
     let rows = pane.rows.as_ref().filter(|_| is_first);

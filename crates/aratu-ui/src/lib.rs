@@ -98,7 +98,7 @@ pub use host::gestures::touched::HitTest;
 pub use host::gestures::touches::{Touch, TouchHolder, TouchPhase};
 #[doc(hidden)]
 #[cfg(feature = "inspector")]
-pub use host::inspector::{Inspected, inspect};
+pub use host::inspector::{Gesture, Inspected, InspectedScroll, inspect, inspect_screen};
 pub use host::keyboard::{hide_keyboard, show_keyboard};
 pub use host::pictures::ahead::preload_image;
 pub use host::pinches::Pinch;
