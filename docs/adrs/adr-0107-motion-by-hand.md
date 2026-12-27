@@ -90,6 +90,11 @@ It is the same among 100 rows and 4,000. A press of 80 ms has ten frames at 120 
   with the same tree described at once. In 27,000 of them one bug showed: to ask for a place brought
   back an animation that had ended.
 
+## Prior Art
+
+- [`UIViewPropertyAnimator`](https://developer.apple.com/documentation/uikit/uiviewpropertyanimator):
+  an animation that can be paused, stopped and finished.
+
 ## References
 
 - [ADR-0010](adr-0010-placing-only-what-layout-changed.md), [ADR-0021](adr-0021-spring-motion.md),
@@ -98,4 +103,3 @@ It is the same among 100 rows and 4,000. A press of 80 ms has ten frames at 120 
   [ADR-0105](adr-0105-screens-that-change-in-other-ways.md)
 - `crates/aratu-ui/src/animation/`, `crates/aratu-ui/src/host/moving.rs`,
   `crates/aratu-ui/src/host/edits/following.rs`
-- [`UIViewPropertyAnimator`](https://developer.apple.com/documentation/uikit/uiviewpropertyanimator)

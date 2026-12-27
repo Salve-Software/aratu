@@ -186,6 +186,16 @@ as at rest within 4 pixels. No frame had one of them alone. What an input method
 the keyboard leaves, and for the 0.4 s that it takes on iOS the native field gets nothing from a
 physical one.
 
+## Prior Art
+
+- [`controlWindowInsetsAnimation`](https://developer.android.com/reference/android/view/WindowInsetsController)
+  and
+  [Control and animate the software keyboard](https://developer.android.com/develop/ui/views/layout/sw-keyboard):
+  the means of Android for an app that moves the keyboard by itself.
+- [Adjusting your layout with keyboard layout
+  guide](https://developer.apple.com/documentation/uikit/adjusting-your-layout-with-keyboard-layout-guide):
+  the guide whose animation is copied on iOS.
+
 ## References
 
 - [ADR-0026](adr-0026-text-input.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),

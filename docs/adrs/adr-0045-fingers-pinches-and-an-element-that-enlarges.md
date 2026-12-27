@@ -117,6 +117,11 @@ again on the main thread, in the frame that finds the pane at rest. A trackpad's
 does not move an enlarged element; a drag does. Each Android event moves the fingers one input at a
 time, all before the frame.
 
+## Prior Art
+
+- [Gesture disambiguation](https://docs.flutter.dev/ui/interactivity/gestures#gesture-disambiguation)
+  in Flutter: recognizers that meet in an arena. It is one of the alternatives above.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md), [ADR-0021](adr-0021-spring-motion.md),

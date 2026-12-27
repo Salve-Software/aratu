@@ -66,6 +66,13 @@ disk should wait for the list to rest.
 
 The names of the actions are in English.
 
+## Prior Art
+
+- [`tableView(_:moveRowAt:to:)`](<https://developer.apple.com/documentation/uikit/uitableviewdatasource/tableview(_:moverowat:to:)>)
+  of UIKit, and
+  [`ItemTouchHelper`](https://developer.android.com/reference/androidx/recyclerview/widget/ItemTouchHelper)
+  of Android: the list moves the row, and tells the app to move the item.
+
 ## References
 
 - [ADR-0027](adr-0027-an-accessibility-tree-from-the-elements.md),

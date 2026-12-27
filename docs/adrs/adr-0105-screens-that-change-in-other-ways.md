@@ -82,10 +82,14 @@ an Android app that has no animation for it.
   are mounted keep theirs.
 - With `enters_in_front`, going back puts the layers of one screen over those of another, once.
 
+## Prior Art
+
+- [`FragmentTransaction.setCustomAnimations`](https://developer.android.com/reference/androidx/fragment/app/FragmentTransaction):
+  an animation for the screen that comes and one for the screen that goes.
+- [`cubic-bezier()`](https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions) in CSS.
+
 ## References
 
 - [ADR-0021](adr-0021-spring-motion.md), [ADR-0032](adr-0032-screens-stacked-by-one-position.md),
   [ADR-0034](adr-0034-animations-baked-into-the-scene.md), [ADR-0081](adr-0081-elements-shared-by-screens.md)
 - `crates/aratu-ui/src/stack/transition.rs`, `crates/aratu-ui/src/curve.rs`
-- [`FragmentTransaction.setCustomAnimations`](https://developer.android.com/reference/androidx/fragment/app/FragmentTransaction),
-  [`cubic-bezier()`](https://www.w3.org/TR/css-easing-1/#cubic-bezier-easing-functions)

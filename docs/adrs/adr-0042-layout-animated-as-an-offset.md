@@ -118,6 +118,11 @@ way. Once a box was stretched, its element keeps the second layer and a clip.
 The rows of a list do all of this once it has keys (ADR-0064). An element that goes from one parent
 to another is in ADR-0081, and an image is cut anew as its box changes shape.
 
+## Prior Art
+
+- [FLIP Your Animations](https://aerotwist.com/blog/flip-your-animations/), by Paul Lewis: lay out
+  once, put the element back where it was by a transform, and let that go to nothing.
+
 ## References
 
 - [ADR-0021](adr-0021-spring-motion.md),

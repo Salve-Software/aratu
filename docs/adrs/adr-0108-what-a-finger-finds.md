@@ -65,9 +65,12 @@ it, a touch goes up the tree once for each box that it goes through, and a frame
   wants that gives the card a `.hit_test(HitTest::Boxes)`.
 - What a screen reader finds does not change: it reads what is there and acts on it by itself.
 
+## Prior Art
+
+- [`UIView.isUserInteractionEnabled`](https://developer.apple.com/documentation/uikit/uiview/isuserinteractionenabled),
+  and [`pointer-events`](https://developer.mozilla.org/docs/Web/CSS/pointer-events) in CSS.
+
 ## References
 
 - [ADR-0066](adr-0066-native-views-between-the-layers.md), [ADR-0091](adr-0091-fingers-heard-by-who-does-not-have-them.md)
 - `crates/aratu-ui/src/host/gestures/touched.rs`, `crates/aratu-scene/src/hit_area.rs`
-- [`UIView.isUserInteractionEnabled`](https://developer.apple.com/documentation/uikit/uiview/isuserinteractionenabled),
-  [`pointer-events`](https://developer.mozilla.org/docs/Web/CSS/pointer-events)

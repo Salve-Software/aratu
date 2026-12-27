@@ -84,6 +84,14 @@ does not go back to it with its transition: it leaves with its screen.
 Each of the elements has a pane with a layer of its own, and the one in front two. In a list, that
 is one layer for each cell in sight.
 
+## Prior Art
+
+- [Hero animations](https://docs.flutter.dev/ui/animations/hero-animations) in Flutter,
+  [`matchedGeometryEffect`](<https://developer.apple.com/documentation/swiftui/view/matchedgeometryeffect(id:in:properties:anchor:issource:)>)
+  in SwiftUI and
+  [shared elements](https://developer.android.com/develop/ui/compose/animation/shared-elements) in
+  Compose: two elements with one name are shown as one.
+
 ## References
 
 - [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),

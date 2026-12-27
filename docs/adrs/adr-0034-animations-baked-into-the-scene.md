@@ -135,6 +135,14 @@ the desktop through wgpu, a busy main thread still stops the motion. A track tha
 starts again from where the app reckons it is, which is a frame or two ahead of what the display
 shows.
 
+## Prior Art
+
+- [Using Native Driver for Animated](https://reactnative.dev/blog/2017/02/14/using-native-driver-for-animated),
+  by React Native: an animation that is told whole before it starts goes on while the app is busy.
+  There an app writes it with values apart from its state, and here with its signals.
+- [`CAKeyframeAnimation`](https://developer.apple.com/documentation/quartzcore/cakeyframeanimation),
+  which plays a track on Apple systems.
+
 ## References
 
 - [ADR-0009](adr-0009-presenting-through-compositor-layers.md),
