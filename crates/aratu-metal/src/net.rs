@@ -216,7 +216,7 @@ fn to_error(error: &NSError) -> Error {
     match error.code() {
         -1_002 | -1_000 => Error::InvalidUrl(error.localizedDescription().to_string()),
         -1_001 => Error::TimedOut,
-        -1_006..=-1_003 | -1_009 | -1_020..=-1_018 => Error::Unreachable,
+        -1_006 | -1_004 | -1_003 | -1_009 | -1_020..=-1_018 => Error::Unreachable,
         -1_206..=-1_200 | -1_022 => Error::Untrusted,
         _ => Error::Other(error.localizedDescription().to_string()),
     }

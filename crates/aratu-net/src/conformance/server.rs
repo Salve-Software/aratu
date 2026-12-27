@@ -234,6 +234,7 @@ fn serve(mut writer: TcpStream, shared: &Shared) -> io::Result<()> {
                 continue;
             }
             "/broken" => return serve_half(&mut writer, &shared.halfway),
+            "/hangs-up" => return Ok(()),
             "/huge" => return serve_huge(&mut writer, &shared.stalls),
             "/packed/half" => return serve_packed_half(&mut writer),
             "/unchanged" => {

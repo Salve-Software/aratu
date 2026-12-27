@@ -42,6 +42,7 @@ macro_rules! request_cases {
             a_dropped_request_is_cancelled
             a_body_is_received_as_it_arrives
             a_connection_lost_halfway_is_an_error
+            a_server_that_hangs_up_was_reached
             a_request_dropped_halfway_receives_no_more
             a_full_receiver_stops_the_server_until_it_resumes
             requests_that_pause_leave_room_for_others

@@ -337,6 +337,14 @@ pub fn a_connection_lost_halfway_is_an_error(send: Sender) {
     assert!(matches!(end, Part::End(Err(_))), "{end:?}");
 }
 
+pub fn a_server_that_hangs_up_was_reached(send: Sender) {
+    let server = Server::new();
+    let result = fetch(send, Request::post(server.url("/hangs-up"), "low"));
+    let error = result.expect_err("there is no answer");
+    assert_eq!(server.received()[0].body, b"low");
+    assert_ne!(error, Error::Unreachable, "it would be sent again");
+}
+
 pub fn a_request_dropped_halfway_receives_no_more(send: Sender) {
     let server = Server::new();
     let (handle, parts) = start_in_parts(send, server.url("/parts"));
