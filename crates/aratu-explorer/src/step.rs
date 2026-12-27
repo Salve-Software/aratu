@@ -78,13 +78,13 @@ impl Target {
         (seen >= h / 4.0 && seen > 0.0).then_some([x + w / 2.0, y + seen / 2.0])
     }
 
-    // What `Headless::find` takes for this element, and for no other one before it.
-    fn words(&self, app: &Headless) -> Option<String> {
+    // What a function of `Headless` takes for this element, and for no other one before it.
+    fn words(&self, app: &Headless, find: impl Fn(&str) -> Option<Access>) -> Option<String> {
         let own = self.find(app)?;
         let is_own = |words: &str| {
             let is_short =
                 !words.is_empty() && words.len() <= LONGEST_LABEL && !words.contains('\n');
-            is_short && app.find(words).is_some_and(|found| found.id == own.id)
+            is_short && find(words).is_some_and(|found| found.id == own.id)
         };
         let whole = Some(self.label.as_str()).filter(|label| is_own(label));
         let mut parts = self.label.split(", ").filter(|part| part.len() > 1);
@@ -139,14 +139,13 @@ impl Step {
                 app.drag_held([x, y], [x, y], 0.0);
             }
             Self::Act(target, action) => {
-                let words = target.words(app)?;
-                let has_it = app.find(&words)?.actions.contains(action);
-                has_it.then(|| app.act(&words, action))?;
+                let words = target.words(app, |words| app.find_with_action(words, action))?;
+                app.act(&words, action);
             }
             Self::Adjust(target, is_up) => {
-                let words = target.words(app)?;
-                let state = app.find(&words)?.state;
-                (state.adjustable && !state.disabled).then_some(())?;
+                let words = target.words(app, |words| app.find_adjustable(words))?;
+                let is_disabled = app.find_adjustable(&words)?.state.disabled;
+                (!is_disabled).then_some(())?;
                 if *is_up {
                     app.increase(&words);
                 } else {
@@ -199,11 +198,14 @@ impl Step {
     // element is told by its label.
     pub(crate) fn code(&self, app: Option<&Headless>, run: &str) -> String {
         let place = |target: &Target| app.and_then(|app| target.place(app)).unwrap_or_default();
-        let words_for = |target: &Target| {
-            app.map_or_else(|| Some(target.label.clone()), |app| target.words(app))
+        let words_for = |target: &Target, find: &dyn Fn(&Headless, &str) -> Option<Access>| {
+            app.map_or_else(
+                || Some(target.label.clone()),
+                |app| target.words(app, |words| find(app, words)),
+            )
         };
         let by_words = |target: &Target, method: &str, others: &dyn Fn([f32; 2]) -> String| {
-            let words = words_for(target);
+            let words = words_for(target, &Headless::find);
             words.map_or_else(
                 || others(place(target)),
                 |words| format!("app.{method}({words:?});"),
@@ -222,12 +224,14 @@ impl Step {
                 named(target, format!("app.drag_held({at:?}, {at:?}, 0.0);"))
             }),
             Self::Act(target, action) => {
-                let words = words_for(target).unwrap_or_default();
+                let find = |app: &Headless, words: &str| app.find_with_action(words, action);
+                let words = words_for(target, &find).unwrap_or_default();
                 format!("app.act({words:?}, {action:?});")
             }
             Self::Adjust(target, is_up) => {
                 let method = if *is_up { "increase" } else { "decrease" };
-                by_words(target, method, &|_| String::new())
+                let words = words_for(target, &Headless::find_adjustable).unwrap_or_default();
+                format!("app.{method}({words:?});")
             }
             Self::Rewrite(text) => format!(
                 "app.press_key(Key::Character('a'), Modifiers {{ command: true, \

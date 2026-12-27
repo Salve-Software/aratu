@@ -28,7 +28,26 @@ impl Headless {
     /// Returns the first visible element whose label is `label`, or else contains it. An empty field
     /// is also found by its placeholder.
     pub fn find(&self, label: &str) -> Option<Access> {
+        self.find_where(label, |_| true)
+    }
+
+    /// As `find`, for what `increase` and `decrease` change: a row may have the name of its stepper.
+    #[doc(hidden)]
+    pub fn find_adjustable(&self, label: &str) -> Option<Access> {
+        self.find_where(label, |element| element.state.adjustable)
+    }
+
+    /// As `find`, for what `act` does.
+    #[doc(hidden)]
+    pub fn find_with_action(&self, label: &str, action: &str) -> Option<Access> {
+        self.find_where(label, |element| {
+            element.actions.iter().any(|name| name == action)
+        })
+    }
+
+    fn find_where(&self, label: &str, is_wanted: impl Fn(&Access) -> bool) -> Option<Access> {
         let mut elements = self.labeled();
+        elements.retain(is_wanted);
         let is_it = |element: &Access| element.label == label || element.hint == label;
         let has_it =
             |element: &Access| element.label.contains(label) || element.hint.contains(label);
@@ -53,7 +72,8 @@ impl Headless {
     /// Does what the element with this label offers by a name to assistive technologies.
     #[track_caller]
     pub fn act(&mut self, label: &str, action: &str) {
-        let Access { id, actions, .. } = self.found(label);
+        let found = self.find_with_action(label, action);
+        let Access { id, actions, .. } = found.unwrap_or_else(|| self.found(label));
         let index = actions.iter().position(|name| name == action);
         let Some(index) = index else {
             panic!(
@@ -80,7 +100,8 @@ impl Headless {
 
     #[track_caller]
     fn adjust(&mut self, label: &str, is_up: bool) {
-        let Access { id, state, .. } = self.found(label);
+        let found = self.find_adjustable(label);
+        let Access { id, state, .. } = found.unwrap_or_else(|| self.found(label));
         assert!(
             state.adjustable,
             "{label:?} has no steps for a screen reader: `on_accessibility_step` gives them to an \
@@ -121,6 +142,24 @@ mod tests {
         assert_eq!(value(&app).as_deref(), Some("7"));
         app.decrease("Volume");
         assert_eq!(value(&app).as_deref(), Some("6"));
+    }
+
+    #[test]
+    fn what_has_the_steps_or_the_action_is_found_among_others_of_its_name() {
+        let (level, is_kept) = (signal(5), signal(false));
+        let mut app = Headless::new(400.0, 300.0, 1.0, move || {
+            let step = move |is_up| level.update(|level| *level += if is_up { 1 } else { -1 });
+            let stepper = row().size(200.0, 40.0).accessibility_label("Volume");
+            let keep = move || is_kept.set(true);
+            let menu = row().size(200.0, 40.0).accessibility_label("Volume");
+            column()
+                .child(text("Volume"))
+                .child(stepper.on_accessibility_step(step))
+                .child(menu.accessibility_action("Keep", keep))
+        });
+        app.increase("Volume");
+        app.act("Volume", "Keep");
+        assert_eq!((level.get(), is_kept.get()), (6, true));
     }
 
     #[test]
