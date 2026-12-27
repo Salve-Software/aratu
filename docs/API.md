@@ -558,6 +558,11 @@ that failed and if there is nothing. In a test, `respond_with` answers for the s
 app has no network without `permissions = ["android.permission.INTERNET"]` under
 `[package.metadata.aratu.android]` in `Cargo.toml`, where `aratu new` writes it.
 
+What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
+typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
+`form([("code", code)])`, or a photo with its words: `.part("title", title).file("photo", "boat.jpg",
+bytes)`. `fetch` takes them all.
+
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.
 - `respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Response>)`: Answers each request as `respond_with` does, but `delay` after it was sent, for tests of what an app shows while it waits. One whose `timeout` is over by then fails with `Error::TimedOut`.
@@ -569,6 +574,7 @@ app has no network without `permissions = ["android.permission.INTERNET"]` under
 - `enum Message { Text(String), Binary(Vec<u8>) }`: A message of a WebSocket.
 - `Message::json(value: &impl Serialize) -> Result<Self>`: Creates a text message with a value as JSON.
 - `.parse<T: DeserializeOwned>() -> Result<T>`: Reads the message as JSON.
+- `encoded(text: impl AsRef<str>) -> String`: Returns a text as it may be in one part of an address, as in `format!("https://tide.example/harbors/{}", encoded(name))`.
 - `enum Error { InvalidUrl(String), Unreachable, TimedOut, Untrusted, Status(u16), Json(String), Other(String), Unsupported }`: Why no response arrived. An HTTP error status is a response, and an error where `Response::ok` is asked for.
 - `enum Method { Get, Head, Post, Put, Patch, Delete, Options }`
 - `.name() -> &'static str`
@@ -580,6 +586,10 @@ app has no network without `permissions = ["android.permission.INTERNET"]` under
 - `.body(body: impl Into<Vec<u8>>)`
 - `.sent_headers() -> impl Iterator<Item = (&str, &str)>`: Returns the headers to send. As in browsers, a range is requested without compression.
 - `.json(value: &impl Serialize) -> Result<Self>`: Sends a value as JSON, with its `Content-Type`.
+- `.query(parameters: [(name, value)])`: Adds parameters to the address: `query([("q", typed)])` asks for what was typed, whatever is in it.
+- `.form(fields: [(name, value)])`: Sends names and values as a form of the web without files does, with its `Content-Type`.
+- `.part(name: &str, text: impl AsRef<str>)`: Adds a text to a form with files, `multipart/form-data`.
+- `.file(name: &str, file_name: &str, content: impl AsRef<[u8]>)`: Adds a file to a form, as `file("photo", "boat.jpg", bytes)`. Its name says what kind it is.
 - `.timeout(timeout: Duration)`: Fails the request when no data arrives for this long.
 - `struct Response { status: u16, url: String, headers: Headers, body: Vec<u8> }`: An HTTP response, after redirects, with the body decompressed.
 - `.is_ok() -> bool`: Returns whether the status is in the 200 range.

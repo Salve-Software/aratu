@@ -2,11 +2,13 @@
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
+mod form;
 mod receive;
 mod request;
 mod response;
 pub mod websocket;
 
+pub use form::{Pair, encoded};
 pub use receive::{Callback, Receive, collect, save};
 pub use request::{Method, Request};
 pub use response::{Headers, Response};

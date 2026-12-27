@@ -167,6 +167,8 @@ own is for what there is not.
 | `Curve` | timingCurve | CubicBezierEasing, FastOutSlowInEasing | Curves, Cubic | Easing, Easing.bezier | cubic-bezier, transition-timing-function | |
 | `spawn` | task, Task, async let | rememberCoroutineScope, launch, viewModelScope, produceState | FutureBuilder, StreamBuilder, async | async await, Promise, useQuery, Suspense | | A handler is no `async` function: it starts one. A future ends with the screen that started it. |
 | `fetch` | URLSession, Alamofire | Retrofit, OkHttp, Ktor | http.get, Dio | axios, XMLHttpRequest | fetch | On Android the app asks for `android.permission.INTERNET` in `[package.metadata.aratu.android]`. |
+| `query` | URLComponents, URLQueryItem | HttpUrl, Uri.Builder, appendQueryParameter | Uri.https, queryParameters | URLSearchParams | encodeURIComponent, query string | `encoded` is for the other parts of an address. |
+| `file` | | MultipartBody, @Part | MultipartRequest, MultipartFile | FormData | multipart, enctype, upload | A request with a file. The texts beside it are `part`. |
 | `background` | DispatchQueue.global, Task.detached, actor | Dispatchers.IO, withContext, Dispatchers.Default | compute, Isolate | worklet, Web Worker | | A signal stays on the thread of the app: it is set after the `await`, and not in the work. |
 | `after` | DispatchQueue.main.asyncAfter, Task.sleep | delay, Handler.postDelayed | Future.delayed, Timer | setTimeout | setTimeout | In a test, `advance(0.3)` lets the time pass, and `settle` does not. |
 | `sleep` | Timer.publish, TimelineView | | Timer.periodic | setInterval | setInterval, requestAnimationFrame | |

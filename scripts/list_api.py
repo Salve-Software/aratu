@@ -166,6 +166,7 @@ def simplified(signature):
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
     text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoItems<T, Kind>", "~Vec<T>")
     text = text.replace("impl IntoPace", "f32 | Duration | (f32, Curve) | Spring")
+    text = text.replace("<P: Pair>", "").replace("impl IntoIterator<Item = P>", "[(name, value)]")
     if "<W: Words>" in text:
         text = text.replace("<W: Words>", "").replace("Option<W>", "Option<text>")
     if "R: Ignorable" in text:

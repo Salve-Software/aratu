@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::form::{self, Pair, Part};
 use crate::response::find_header;
 use crate::{Error, Result};
 
@@ -85,6 +86,49 @@ impl Request {
     pub fn json(self, value: &impl Serialize) -> Result<Self> {
         let body = serde_json::to_vec(value).map_err(|error| Error::Json(error.to_string()))?;
         Ok(self.header("Content-Type", "application/json").body(body))
+    }
+
+    /// Adds parameters to the address: `query([("q", typed)])` asks for what was typed, whatever is in
+    /// it.
+    pub fn query<P: Pair>(mut self, parameters: impl IntoIterator<Item = P>) -> Self {
+        form::add_to_address(&mut self.url, &form::joined(parameters));
+        self
+    }
+
+    /// Sends names and values as a form of the web without files does, with its `Content-Type`.
+    pub fn form<P: Pair>(self, fields: impl IntoIterator<Item = P>) -> Self {
+        self.header("Content-Type", "application/x-www-form-urlencoded")
+            .body(form::joined(fields))
+    }
+
+    /// Adds a text to a form with files, `multipart/form-data`.
+    pub fn part(self, name: &str, text: impl AsRef<str>) -> Self {
+        self.add_part(&Part {
+            name,
+            file_name: None,
+            content: text.as_ref().as_bytes(),
+        })
+    }
+
+    /// Adds a file to a form, as `file("photo", "boat.jpg", bytes)`. Its name says what kind it is.
+    pub fn file(self, name: &str, file_name: &str, content: impl AsRef<[u8]>) -> Self {
+        self.add_part(&Part {
+            name,
+            file_name: Some(file_name),
+            content: content.as_ref(),
+        })
+    }
+
+    fn add_part(mut self, part: &Part<'_>) -> Self {
+        let has_parts = find_header(&self.headers, "Content-Type")
+            .is_some_and(|kind| form::boundary_in(kind).is_some());
+        if !has_parts {
+            self = self.header("Content-Type", form::new_kind()).body([]);
+        }
+        let kind = find_header(&self.headers, "Content-Type").unwrap_or_default();
+        let boundary = form::boundary_in(kind).unwrap_or_default();
+        form::add_part(&mut self.body, boundary, part);
+        self
     }
 
     /// Fails the request when no data arrives for this long.

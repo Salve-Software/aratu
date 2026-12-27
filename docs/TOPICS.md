@@ -136,6 +136,11 @@ that failed and if there is nothing. In a test, `respond_with` answers for the s
 app has no network without `permissions = ["android.permission.INTERNET"]` under
 `[package.metadata.aratu.android]` in `Cargo.toml`, where `aratu new` writes it.
 
+What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
+typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
+`form([("code", code)])`, or a photo with its words: `.part("title", title).file("photo", "boat.jpg",
+bytes)`. `fetch` takes them all.
+
 ## device
 
 Read these where a signal may be read, and what reads them runs again when they change:

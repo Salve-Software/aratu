@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 pub use aratu_net::websocket::Message;
 use aratu_net::{Callback, Receive, RequestHandle, collect, save};
-pub use aratu_net::{Error, Method, Request, Response, Result};
+pub use aratu_net::{Error, Method, Request, Response, Result, encoded};
 pub use stream::ResponseStream;
 pub use websocket::{WebSocket, accept_sockets_with};
 
