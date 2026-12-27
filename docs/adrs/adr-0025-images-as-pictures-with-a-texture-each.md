@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -38,8 +38,8 @@ and fills its box by `Cover`, `Contain` or `Fill`. Encoded images are decoded by
 worker threads, PNG through `png` and JPEG through `zune-jpeg`, then shrunk by area averaging to
 the smallest size that covers the box in pixels, rounded up to a multiple of 16; never enlarged.
 One decode serves every element with the same origin and size: bytes by address, files by path.
-The decoder wakes the shell through a `Waker` when an image is ready. An image no element shows
-waits among the spares, and the oldest spares are removed past 16 MB of pixels.
+The decoder wakes the shell through a `Waker` when an image is ready. An image no element shows is
+kept, and the oldest ones past 16 MB of pixels are let go, or lent to the system (version 1.5).
 
 Since version 1.2 every format but PNG is decoded by the system (ADR-0046); an image shown whole is
 made to fit in its box rather than to cover it; an element whose box changes size shows its image at
@@ -55,7 +55,8 @@ Now the thread that decodes an image puts it in a BGRA `IOSurface` before it han
 surface is what the layers show, and what Metal samples, through a texture made over it. `Image`
 keeps either pixels of its own or some that a backend shares with the system (`SharedPixels`);
 whoever else asks for them gets a copy. Without a window nothing but the processor reads them, and
-they stay where they were. So they do in the simulator, where a layer shows a `CGImage` (ADR-0035).
+they stay where they were. So do those of less than 256 KB in the simulator, where a layer shows a
+`CGImage` (ADR-0035).
 
 An image can change in part since then, for drawings that do (ADR-0085).
 
@@ -71,8 +72,25 @@ its middle is kept, as large as the box rounded up to a power of two, so that bo
 same size share it and one that grows a little needs no other. The corners of the box cut the image
 as deep as it reaches into them.
 
+### Lent to the system while nothing shows it (version 1.5)
+
+One picture as large as the screen of a phone at three pixels a point is 13 MB. A page of a few of
+them did not fit in the 16 MB, so that each of its pictures was decoded again when somebody went
+back to it.
+
+On Apple's systems the memory of a surface can be volatile: the system may empty it once it is short
+of memory, and counts nothing of it for the app. An image past the 16 MB becomes volatile
+(`Image::lend`) and not gone, up to 256 MB of them, the oldest first. One that is shown again is
+taken back (`Image::take_back`), which tells whether its pixels are still there; if not, it is
+decoded as a new one. Only what the decoder made is lent, for the app may hold the pixels that it
+gave. An app that goes out of sight lends all that it keeps.
+
 ## Alternatives Considered
 
+- **Keeping more in the memory of the app**, as the image caches of apps do, a fifth or a quarter of
+  what a phone has. It is the memory that the system looks at when it ends an app in the background.
+- **Lending every image that nothing shows, also the first 16 MB.** Two calls to the system for each
+  row of a list that goes and comes.
 - **Dropping the pixels once they were uploaded**, on every platform. When the scene goes from Core
   Animation to Metal, or a device is lost, each image would be decoded again, and the screen would
   be without them meanwhile.
@@ -109,6 +127,14 @@ What version 1.3 changed, on a MacBook M4, macOS 26.6.2, `--release`, runs in tu
 | `examples/gallery --auto`, 60 pictures: memory | 47 MB | 38 MB |
 | The same: main thread in a frame, median of 44 | 1.34 ms | 0.45 ms |
 | `examples/feed`, 16 avatars of 96 pixels: memory | 22.05 MB | 21.71 MB |
+
+What version 1.5 changed, on the same Mac: eight surfaces of 2,048 by 2,738 are 182 MB of the memory
+of a process, 2.6 MB while they are lent, and 182 MB again. It takes 6 µs to lend one and 1 µs to
+take it back, where decoding it takes 14 to 24 ms.
+
+An image is lent as it leaves the scene, and the compositor may still show it for a frame or two. If
+the system took its memory in that time, the picture would be empty in the last frame of its way out.
+Android has no such memory for an app, so there the images past the 16 MB are still let go.
 
 ## References
 
