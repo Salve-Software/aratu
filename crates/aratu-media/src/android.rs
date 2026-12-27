@@ -2,6 +2,7 @@
 
 mod class;
 mod failure;
+pub(crate) mod session;
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -19,7 +20,7 @@ use class::MediaClass;
 use crate::engine::SystemEngine;
 use crate::event::{Event, Loaded, Tell, Told};
 use crate::source::Place;
-pub(crate) use crate::unsupported::{controls, session, sounds};
+pub(crate) use crate::unsupported::{controls, sounds};
 
 const NATIVES: [NativeMethod; 1] = [native_method! {
     static fn told(player: jlong, load: jint, event: jint, first: jlong, second: jlong),
