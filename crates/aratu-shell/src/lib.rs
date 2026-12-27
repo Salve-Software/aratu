@@ -8,6 +8,8 @@ mod announcement;
 mod appearance;
 #[cfg(target_vendor = "apple")]
 mod apple;
+#[doc(hidden)]
+pub mod around;
 #[cfg(any(target_os = "android", test))]
 mod back_swipe;
 mod bars;

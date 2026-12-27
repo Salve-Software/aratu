@@ -821,6 +821,8 @@ tells what a tap or a scroll had to make, and at which line, for a limit that a 
 pass.
 
 - `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
+- `Headless::give(value: impl Serialize)`: Gives the app what an app around it would, as it opens or while it runs: a value that `given` reads. `Headless::launch(|| { Headless::give(7); run() })` opens it with one.
+- `Headless::answers<T: DeserializeOwned>() -> Vec<T>`: Returns what the app told the app around it with `answer`, since it was opened.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
 - `Headless::launch(run: impl FnOnce() -> Result<(), Error>)`: Opens the app by its `run` function on a phone of 390 by 844 points, whose bars cover 59 at the top and 34 at the bottom, and its keyboard 336. Nothing of the app is on its disk.
 - `.relaunch(run: impl FnOnce() -> Result<(), Error>)`: Closes the app as its user does, and opens it again. What is `persisted`, in a database or in a file is still there. All the rest begins anew.
@@ -1116,6 +1118,15 @@ for behind the app and its texts.
 - `struct FrameSample { at: Instant, acquire: Duration, update: Duration, upload: Duration, encode: Duration, present: Duration, bytes_uploaded: u64, buffer_writes: u32, draw_calls: u32 }`: The timings of a frame and what it sent to the GPU.
 - `.work() -> Duration`: Returns the CPU time of the frame, without the wait for vsync.
 - `struct Tick { frame: u64, time: Duration, delta: Duration, previous: Option<FrameSample> }`
+
+## around: An app in Swift, Java or Kotlin that shows this one as a screen of its own
+
+An app that exists can show this one as a screen. It gives a value as it opens it, which
+`given::<T>()` reads, and hears what `answer(value)` tells. In a test `Headless::give(value)` is the app
+around, and `Headless::answers::<T>()` what it heard.
+
+- `given<T: DeserializeOwned>() -> Option<T>`: Returns what the app around gives this one as it shows it, such as the `id` of what to open, or `None` if there is no app around or it gives nothing. Reactive, as it may give something else later.
+- `answer(value: impl Serialize)`: Tells the app around something, such as what was chosen. `onAnswer` hears it in Swift, and `setOnAnswer` in Java and Kotlin, which may close the screen then.
 
 ## components: Ready-made controls, with one theme, in `aratu::components`, with the feature `components`
 

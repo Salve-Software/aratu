@@ -320,6 +320,12 @@ are a type that implements `Arrange`: `size` returns how large the element is in
 `aratu::run(config, app)`. `Theme::default().config()`, of `components`, has the colors of the theme
 for behind the app and its texts.
 
+## around
+
+An app that exists can show this one as a screen. It gives a value as it opens it, which
+`given::<T>()` reads, and hears what `answer(value)` tells. In a test `Headless::give(value)` is the app
+around, and `Headless::answers::<T>()` what it heard.
+
 ## components
 
 A control changes a signal of yours: `switch(is_on)`, `text_field(name)`, `sheet(is_open, content)`.

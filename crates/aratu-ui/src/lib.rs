@@ -1,6 +1,7 @@
 //! Reactive user interfaces: elements, layout, gestures, animations and lists.
 
 mod animation;
+mod around;
 pub mod arrange;
 mod back;
 mod background;
@@ -78,6 +79,7 @@ pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 pub use animation::control::{Animation, End, animate};
 pub use animation::pace::{IntoPace, Pace};
 pub use animation::{repeat, spring, spring_from, sprung, stop_animation};
+pub use around::{answer, given};
 #[doc(hidden)]
 pub use back::is_over_another_screen;
 pub use back::{go_back, has_way_back, on_back};

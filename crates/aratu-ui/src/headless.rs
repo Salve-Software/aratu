@@ -293,6 +293,7 @@ impl Drop for Headless {
             root.unmount(&mut self.scene);
             timer::run_at_end();
             forget_unowned();
+            Self::give_nothing();
             clock::set_override(None);
             device::wipe();
         }

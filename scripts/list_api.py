@@ -55,6 +55,7 @@ CORE = [
     ("nodes", "Elements that are changed by hand", "node.rs Node Template element_ref ElementRef Rect"),
     ("arrange", "Layouts by rules of your own, in `aratu::arrange`", "arrange.rs"),
     ("start", "Starting the app", "main run run_with Config Error Backend Report FrameSample Tick"),
+    ("around", "An app in Swift, Java or Kotlin that shows this one as a screen of its own", "given answer"),
 ]
 COMPONENTS = [
     (
