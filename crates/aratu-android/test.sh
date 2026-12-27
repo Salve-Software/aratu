@@ -2,7 +2,7 @@
 # Runs the tests that need Android, on a device or an emulator: those of what the shell has only
 # there, the conformance tests of the HTTP sender, and those that drive an example: `mail`, `notes`,
 # `browser`, `components`, `chat` and `services` as a screen reader does, and `form` and `views` with
-# fingers and keys. Some of these run a second time in the activity of another app.
+# fingers and keys. Some of these run again as the library of another app, in an activity of that one.
 #   sh crates/aratu-android/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -62,15 +62,16 @@ drive services LinksTest DeviceTest MediaTest
 drive form TextMenuTest KeysTest LifeTest
 drive views TouchTest MenuTest
 
-# The same apps on the main thread, in an activity that is not of Aratu.
+# The same apps in an activity that is not of Aratu, on the main thread or on one of their own.
 host() {
-    app="$1"
-    shift
-    cargo aratu build android --package "$app" >/dev/null
-    "$bin/llvm-strip" -o "$out/libhosted.so" "target/$target/release/lib$app.so"
-    apk="$(sh scripts/apk.sh "$out/Hosted.apk" "$here/tests/host/AndroidManifest.xml" \
-        "$out/libhosted.so" "$here/java" "$here/tests/host" crates/aratu-system/java \
-        crates/aratu-web/java)"
+    on_main_thread="$1"
+    app="$2"
+    shift 2
+    library="$(cargo aratu build android --library --package "$app")"
+    manifest="$out/HostManifest.xml"
+    sed -e "s/{library}/$app/" -e "s/{on_main_thread}/$on_main_thread/" \
+        "$here/tests/host/AndroidManifest.xml" >"$manifest"
+    apk="$(sh scripts/apk.sh "$out/Hosted.apk" "$manifest" "$library" "$here/tests/host")"
     "$adb" shell am force-stop dev.aratu.hosted
     "$adb" install -r "$apk" >/dev/null
     for test in "$@"; do
@@ -79,8 +80,11 @@ host() {
         grep -q '^ok$' "$out/hosted-$test.txt"
     done
 }
-host mail BackKeyTest AccessibilityTest
-host form HostTest KeysTest LifeTest
-host notes AnswerTest
-host views TouchTest MenuTest
-host components AppearanceTest
+host true form HostTest
+for on_main_thread in true false; do
+    host "$on_main_thread" mail BackKeyTest AccessibilityTest
+    host "$on_main_thread" form KeysTest LifeTest
+    host "$on_main_thread" notes AnswerTest TogetherTest
+    host "$on_main_thread" views TouchTest MenuTest
+    host "$on_main_thread" components AppearanceTest
+done

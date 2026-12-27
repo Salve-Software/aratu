@@ -1,5 +1,6 @@
 package dev.aratu.tests;
 
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -37,7 +38,13 @@ public final class HostTest extends AppTest {
         press(KeyEvent.KEYCODE_BACK);
         waitFor("the first activity", () -> findText("Host 1"));
         expect("where the app has what it had", NAME);
+        readAllWindows();
+        waitFor("its keyboard", () -> keyboard() == null ? null : field());
+        press(KeyEvent.KEYCODE_BACK);
+        waitFor("the keyboard to go", () -> keyboard() == null ? field() : null);
+        check("and its keyboard, which goes back first", findText("Host 1") != null);
 
+        SystemClock.sleep(SETTLING_MILLIS);
         press(KeyEvent.KEYCODE_BACK);
         waitFor("the way out", () -> {
             AccessibilityNodeInfo root = ui.getRootInActiveWindow();
