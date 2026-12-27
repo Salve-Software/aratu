@@ -24,10 +24,10 @@ physical phone, and the API still changes.
 | Native views, web pages | yes | yes | yes | no |
 | HTTP and WebSockets | yes | yes | yes | no |
 | Camera, notifications, sign-in | yes | yes | yes | no |
+| Sound and film | yes | yes | yes | no |
 
-The versions are the oldest that are supported. Purchases, notifications that a server sends, maps,
-and sound and video are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is
-not.
+The versions are the oldest that are supported. Purchases, notifications that a server sends and maps
+are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
 
 ## Features
 
