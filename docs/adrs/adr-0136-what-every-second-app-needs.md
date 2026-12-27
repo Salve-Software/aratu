@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -29,6 +29,11 @@ for the network, and tries after a minute without a word. With a network there a
 **A `POST` or a `PATCH` goes again only after `Unreachable`**, where no server can have it. For this
 `Unreachable` had to be true: `NSURLErrorNetworkConnectionLost` was one, also after the server had
 the whole request, and is `Other` now, as on Android. A conformance case holds both to it.
+
+An image that no server answered for loads again as soon as the system tells of a network, and an
+app writes nothing for it. The first image that is lost begins the watch. One whose request was on
+its way as the network changed, from Wi-Fi to a mobile one, is asked for at once and never fails. A
+server that answered without an image is not asked again.
 
 ### What the phone does for a screen ends with the screen
 
@@ -120,6 +125,8 @@ bytes, from 4,265,376. Some 20 KB of that read and play images that move, and 7 
 - **A file that the app writes anew while it is sent** goes as it was on Apple systems. The kernel
   keeps the old bytes that are not sent yet, in memory: 185 MB of a file of 300 MB. On Android the
   request fails and says so. A conformance case allows both and nothing else.
+- **An image is tried once for each word of the system.** One that is lost to a server that is down,
+  or in a tunnel that the phone does not notice, waits for a button that sets `image_state`.
 - **`wait_for_network` lives as long as the app.** A request that has to survive its end needs the
   background transfers of the systems, which is another thing.
 - **A phone that has not shown its bars at some size of the window** has no insets to keep: an

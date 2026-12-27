@@ -150,7 +150,8 @@ pub enum ImageState {
     #[default]
     Loading,
     Shown,
-    /// It could not be loaded, or is no image.
+    /// It could not be loaded, or is no image. One that no server answered for loads again by itself
+    /// once the system tells of a network.
     Failed,
 }
 

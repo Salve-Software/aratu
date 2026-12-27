@@ -10,6 +10,7 @@ use std::time::Duration;
 use aratu_reactive::{Signal, reading, signal, unowned};
 
 use super::{server, websocket};
+use crate::host::pictures::loading::load_lost_images;
 use crate::{Headless, Sender, listen, sleep};
 
 struct Network {
@@ -40,7 +41,7 @@ fn lock() -> MutexGuard<'static, Network> {
     NETWORK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(super) fn follow() {
+pub(crate) fn follow() {
     static WATCH: Once = Once::new();
     if Headless::is_running() || IS_FOLLOWED.replace(true) {
         return;
@@ -83,6 +84,9 @@ fn set_online(is_there: bool) {
         }
     });
     WAITING.take().into_iter().for_each(Waker::wake);
+    if is_there {
+        load_lost_images();
+    }
 }
 
 pub(super) async fn becomes(is_there: bool, within: Duration) -> bool {

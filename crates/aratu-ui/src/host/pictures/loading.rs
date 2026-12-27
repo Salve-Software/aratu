@@ -8,14 +8,34 @@ use aratu_net::{RequestHandle, Response};
 use aratu_scene::{ImageId, Rect, Scene};
 use aratu_shell::Waker;
 
+use super::Pictures;
 use super::decoded::{DecodedImages, ImageKey, LoadState, Origin, Texels};
 use super::shapes::{cover_now, is_quick};
 use crate::canvas::Sketch;
 use crate::element::media::{ImageSource, ImageState};
-use crate::host::Host;
+use crate::host::{Host, with};
 
-// The request, which ends with it, and whether it was answered.
-pub(super) type Asked = (RequestHandle, Arc<AtomicBool>);
+pub(super) struct Asked {
+    _until_dropped: RequestHandle,
+    answer: Arc<Answer>,
+    pub(super) network_changed: bool,
+}
+
+#[derive(Default)]
+struct Answer {
+    is_here: AtomicBool,
+    is_lost: AtomicBool,
+}
+
+impl Asked {
+    pub(super) fn is_answered(&self) -> bool {
+        self.answer.is_here.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn is_lost(&self) -> bool {
+        self.answer.is_lost.load(Ordering::Relaxed)
+    }
+}
 
 pub(super) struct Loaded {
     pub(super) state: LoadState,
@@ -100,9 +120,10 @@ impl DecodedImages {
         let id = self.track_request(key);
         let decoder = self.decoder(waker).submitter();
         let (form, shading) = (key.form.clone(), key.shading.clone());
-        let is_answered = Arc::new(AtomicBool::new(false));
-        let answered = Arc::clone(&is_answered);
+        let answer = Arc::new(Answer::default());
+        let told = Arc::clone(&answer);
         let callback = move |result: aratu_net::Result<Response>| {
+            told.is_lost.store(result.is_err(), Ordering::Relaxed);
             let response = result.ok().filter(Response::is_ok);
             let bytes = response.map_or_else(Vec::new, |response| response.body);
             decoder.submit(Request {
@@ -111,15 +132,51 @@ impl DecodedImages {
                 form,
                 shading,
             });
-            answered.store(true, Ordering::Relaxed);
+            told.is_here.store(true, Ordering::Relaxed);
         };
         let receiver = aratu_net::collect(Box::new(callback));
         let request = crate::net::send(aratu_net::Request::get(url), receiver);
         Loaded {
-            asked: Some((request, is_answered)),
+            asked: Some(Asked {
+                _until_dropped: request,
+                answer,
+                network_changed: false,
+            }),
             ..LoadState::Decoding(id).into()
         }
     }
+
+    pub(super) fn fetch_again(&mut self, key: &ImageKey, waker: Option<&Waker>) {
+        let Origin::Url(url) = &key.origin else {
+            return;
+        };
+        let Loaded { state, asked, .. } = self.fetch(key, url, waker);
+        if let Some(entry) = self.entries.get_mut(key) {
+            (entry.state, entry.asked) = (state, asked);
+        }
+    }
+
+    fn lost(&self) -> Vec<ImageKey> {
+        let entries = self.entries.iter();
+        let lost = entries.filter(|(_, entry)| matches!(entry.state, LoadState::Lost));
+        lost.map(|(key, _)| key.clone()).collect()
+    }
+}
+
+pub(crate) fn load_lost_images() {
+    with(|host| {
+        let Pictures {
+            decoded, changed, ..
+        } = &mut host.pictures;
+        let asked = decoded.entries.values_mut();
+        for asked in asked.filter_map(|entry| entry.asked.as_mut()) {
+            asked.network_changed = true;
+        }
+        for key in decoded.lost() {
+            decoded.fetch_again(&key, host.waker.as_ref());
+            changed.extend(decoded.who_waits_for(&key));
+        }
+    });
 }
 
 impl Host {

@@ -5,7 +5,6 @@ use std::mem::discriminant;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use aratu_image::{Coverage, Decoder, Fit, Form, Made, Middle, Shade, Shading, Size};
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene};
@@ -21,6 +20,7 @@ use super::shelves::{MOST_KEPT, Place, Shelves};
 use crate::element::media::{ImageSource, ImageState};
 use crate::host::sketches::scale_in;
 use crate::host::{Host, read};
+use crate::net::network;
 
 const SIZE_STEP: u32 = 16;
 
@@ -50,6 +50,7 @@ pub(super) enum LoadState {
     Decoding(u64),
     Ready(Texels),
     Failed,
+    Lost,
 }
 
 pub(super) struct CachedImage {
@@ -163,7 +164,7 @@ impl DecodedImages {
     pub(super) fn ready(&self, key: &ImageKey) -> Option<&Texels> {
         match &self.entries.get(key)?.state {
             LoadState::Ready(texels) => Some(texels),
-            LoadState::Decoding(_) | LoadState::Failed => None,
+            _ => None,
         }
     }
 
@@ -174,9 +175,13 @@ impl DecodedImages {
     pub(super) fn state_of(&self, key: &ImageKey) -> ImageState {
         match self.entries.get(key).map(|entry| &entry.state) {
             Some(LoadState::Ready(_)) => ImageState::Shown,
-            Some(LoadState::Failed) => ImageState::Failed,
+            Some(LoadState::Failed | LoadState::Lost) => ImageState::Failed,
             Some(LoadState::Decoding(_)) | None => ImageState::Loading,
         }
+    }
+
+    pub(super) fn who_waits_for(&self, key: &ImageKey) -> &[usize] {
+        self.entries.get(key).map_or(&[], |entry| &entry.waiting)
     }
 
     pub(super) fn part(&self, key: &ImageKey) -> Option<Rect> {
@@ -209,8 +214,7 @@ impl DecodedImages {
     pub(super) fn is_any_decoding(&self) -> bool {
         self.entries.values().any(|image| {
             let asked = image.asked.as_ref();
-            let is_here = asked.is_none_or(|(_, answered)| answered.load(Ordering::Relaxed));
-            is_here && matches!(image.state, LoadState::Decoding(_))
+            asked.is_none_or(Asked::is_answered) && matches!(image.state, LoadState::Decoding(_))
         })
     }
 
@@ -226,7 +230,7 @@ impl DecodedImages {
             return;
         }
         match &entry.state {
-            LoadState::Failed => {
+            LoadState::Failed | LoadState::Lost => {
                 self.entries.remove(key);
             }
             LoadState::Decoding(request) => {
@@ -467,7 +471,7 @@ impl Host {
             let Some(entry) = images.entries.get_mut(&key) else {
                 continue;
             };
-            entry.asked = None;
+            let asked = entry.asked.take();
             entry.shades = decoded.shades.into_iter().map(Rc::new).collect();
             entry.state = match decoded.made {
                 Ok(Made::Colors(image)) => {
@@ -478,6 +482,7 @@ impl Host {
                     LoadState::Ready(Texels::Image(scene.images.insert(image)))
                 }
                 Ok(Made::Coverage(coverage)) => coverage.into(),
+                Err(_) if asked.as_ref().is_some_and(Asked::is_lost) => LoadState::Lost,
                 Err(_) => LoadState::Failed,
             };
             if let Some(moves) = decoded.moves {
@@ -486,6 +491,13 @@ impl Host {
             if entry.users == 0 {
                 images.put_away(scene, key);
                 continue;
+            }
+            if matches!(entry.state, LoadState::Lost) {
+                network::follow();
+                if asked.is_some_and(|asked| asked.network_changed) {
+                    images.fetch_again(&key, self.waker.as_ref());
+                    continue;
+                }
             }
             let waiting = if entry.state.is_ready() {
                 std::mem::take(&mut entry.waiting)
@@ -524,7 +536,7 @@ pub(crate) fn images_done() -> usize {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicBool;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use aratu_scene::SharedPixels;
 

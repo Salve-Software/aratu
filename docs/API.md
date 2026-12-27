@@ -159,8 +159,8 @@ was, but in a closure it follows: `.background(move || theme::accent().with_opac
 An image has a size, shows its `background` until it is there, and has over it what is its child.
 A GIF, a WebP or a PNG with several frames moves by itself, and rests while nobody sees it. In a test
 its next frame comes with `advance`. The image of the next page can be loaded ahead, with
-`preload_image`. One from a server tells a signal how far it is, which asks for it again once that
-is `Loading`:
+`preload_image`. One from a server that was lost with the network loads again by itself with it. It
+tells a signal how far it is, which asks for it again once that is `Loading`:
 
 ```rust
 let state = signal(ImageState::Loading);

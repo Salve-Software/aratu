@@ -1,21 +1,28 @@
 //! A phone that loses its network, and gets it back.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use crate::net::{self, Error, Message, Method, Request, Response, WebSocket};
 use crate::{
-    Config, Element, Headless, ImageSource, ImageState, Signal, column, fetch, image, is_online,
-    run, show, signal, spawn, text,
+    Config, Element, Headless, ImageSource, ImageState, Signal, column, effect, fetch, image,
+    is_online, run, show, signal, spawn, text,
 };
 
 const TIDE: &str = "https://tide.example/today";
+const PHOTO: &[u8] = include_bytes!("../../../aratu-image/tests/fixtures/interlaced.png");
 
-fn low_at_six() -> Response {
+fn answer(status: u16, body: &[u8]) -> Response {
     Response {
-        status: 200,
-        body: b"low at six".to_vec(),
+        status,
+        body: body.to_vec(),
         ..Response::default()
     }
+}
+
+fn low_at_six() -> Response {
+    answer(200, b"low at six")
 }
 
 fn words(answer: net::Result<Response>) -> String {
@@ -99,6 +106,62 @@ fn an_image_fails_with_no_network() {
     app.set_online(false);
     app.settle();
     assert_eq!(state.get(), ImageState::Failed);
+}
+
+#[test]
+fn an_image_that_got_no_answer_loads_once_the_network_is_back() {
+    let asked = Rc::new(Cell::new(0));
+    let count = Rc::clone(&asked);
+    let [lost, missing] = [(); 2].map(|()| signal(ImageState::Loading));
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        net::respond_with(move |request| {
+            count.set(count.get() + 1);
+            let is_there = request.url.ends_with("1.png");
+            Ok(answer(if is_there { 200 } else { 404 }, PHOTO))
+        });
+        let photo = |name: &str, state| {
+            let photo = ImageSource::url(format!("https://tide.example/{name}.png"));
+            image(photo).size(50.0, 50.0).image_state(state)
+        };
+        column().child(photo("1", lost)).child(photo("2", missing))
+    });
+    app.set_online(false);
+    app.settle();
+    let states = || [lost.get(), missing.get()];
+    assert_eq!(states(), [ImageState::Failed; 2]);
+    app.set_online(true);
+    app.settle();
+    assert_eq!(states(), [ImageState::Shown, ImageState::Failed]);
+    let before = asked.get();
+    app.set_online(false);
+    app.set_online(true);
+    app.settle();
+    assert_eq!(
+        asked.get(),
+        before,
+        "a server that has no such image was asked"
+    );
+}
+
+#[test]
+fn an_image_lost_as_the_network_changed_is_asked_for_over_the_new_one() {
+    let state = signal(ImageState::Loading);
+    let failed = signal(false);
+    let mut app = Headless::new(300.0, 300.0, 1.0, move || {
+        net::respond_with(|_| Ok(answer(200, PHOTO)));
+        effect(move || {
+            if state.get() == ImageState::Failed {
+                failed.set(true);
+            }
+        });
+        let photo = ImageSource::url("https://tide.example/1.png");
+        image(photo).size(50.0, 50.0).image_state(state)
+    });
+    app.set_online(false);
+    app.set_online(true);
+    app.settle();
+    assert_eq!(state.get(), ImageState::Shown);
+    assert!(!failed.get(), "nobody has to hear of it");
 }
 
 #[test]
