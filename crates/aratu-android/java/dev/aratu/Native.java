@@ -24,11 +24,11 @@ final class Native {
 
     // Native code calls this in each callback of the looper. It finds the classes of the app only
     // from a method of the app.
-    static void turn() {
-        takeTurn();
+    static void turn(long number) {
+        takeTurn(number);
     }
 
-    private static native void takeTurn();
+    private static native void takeTurn(long number);
 
     static native void runTask(Object argument, long task);
 

@@ -61,7 +61,7 @@ pub(crate) struct Inbox {
     pub(crate) delegate: Global<JObject<'static>>,
     pub(crate) bell: Arc<Bell>,
     pub(crate) is_on_main_thread: bool,
-    number: i64,
+    pub(crate) number: i64,
     news: Mutex<News>,
     state_saved: Condvar,
 }
@@ -119,15 +119,20 @@ impl Inbox {
         env: &mut Env,
         run: impl FnOnce(),
     ) -> jni::errors::Result<()> {
-        turns::replace_app();
-        self.expect_app();
-        OWN.set(Some(Arc::clone(self)));
-        run();
-        if turns::is_running() {
+        turns::seats::open_app(|| {
+            self.expect_app();
+            self.make_own();
+            run();
+        });
+        if turns::is_of_this_thread(self) {
             Ok(())
         } else {
             self.app_ended(env)
         }
+    }
+
+    pub(crate) fn make_own(self: &Arc<Self>) {
+        OWN.set(Some(Arc::clone(self)));
     }
 
     fn expect_app(&self) {

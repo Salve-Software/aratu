@@ -39,7 +39,7 @@ const _: NativeMethod = native_method! {
 };
 
 const NATIVES: [NativeMethod; 38] = [
-    native_method! { static fn take_turn() },
+    native_method! { static fn take_turn(app: jlong) },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
     native_method! { fn was_replaced() -> jboolean },
     native_method! { fn started() },
@@ -169,7 +169,7 @@ fn tell_now(env: &mut Env, app: &JObject, event: Event) -> Result<()> {
     };
     if turns::is_of_this_thread(&inbox) {
         inbox.add(event);
-        turns::take_turn(env)
+        turns::take_turn(env, inbox.number)
     } else {
         inbox.push(event);
         Ok(())
@@ -198,8 +198,8 @@ tells! {
     back_invoked => Event::Back(BackEvent::Invoked);
 }
 
-fn take_turn<'local>(env: &mut Env<'local>, _class: JClass<'local>) -> Result<()> {
-    turns::take_turn(env)
+fn take_turn<'local>(env: &mut Env<'local>, _class: JClass<'local>, app: jlong) -> Result<()> {
+    turns::take_turn(env, app)
 }
 
 fn run_task<'local>(

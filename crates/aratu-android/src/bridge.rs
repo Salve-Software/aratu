@@ -46,6 +46,11 @@ impl Bridge {
         self.0.is_on_main_thread
     }
 
+    /// Gives the app a turn now, on its thread.
+    pub fn give_turn(&self) {
+        turns::give_turn(self.0.number);
+    }
+
     /// Gives an app its turns on this thread. Returns once the app has ended, or at once on the main
     /// thread.
     pub fn run(&self, app: Box<dyn Guest>) -> std::io::Result<()> {

@@ -56,7 +56,7 @@ pub use permissions::{PermissionState, open_settings, permission_state, request_
 pub use surfaces::{SurfaceControl, SurfaceTransaction, after_commit};
 pub use texts::text_array;
 pub use threads::{ThreadRole, start_only_threads_that_work};
-pub use turns::{Guest, NextTurn, give_turn};
+pub use turns::{Guest, NextTurn};
 pub use window::Window;
 
 /// Runs a function on the main thread as soon as the process starts, before the activity, with the

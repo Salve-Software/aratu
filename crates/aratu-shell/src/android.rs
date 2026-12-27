@@ -18,8 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use aratu_android::{
-    Bridge, Choreographer, Event, Guest, NextTurn, WindowEvent, give_turn,
-    start_only_threads_that_work,
+    Bridge, Choreographer, Event, Guest, NextTurn, WindowEvent, start_only_threads_that_work,
 };
 use aratu_render::WindowRenderer;
 use aratu_scene::Rgba;
@@ -104,7 +103,8 @@ impl<A: App> Guest for Runner<A> {
 impl<A: App> Runner<A> {
     fn new(bridge: Bridge, config: Config, app: A) -> Result<Self, Error> {
         let painter = Painter::start(config.backend)?;
-        let clock = Choreographer::new(give_turn).ok_or(Error::NoActivity)?;
+        let own = bridge.clone();
+        let clock = Choreographer::new(move || own.give_turn()).ok_or(Error::NoActivity)?;
         let woken = Arc::new(AtomicBool::new(false));
         let waker = {
             let (woken, wake) = (Arc::clone(&woken), bridge.waker());

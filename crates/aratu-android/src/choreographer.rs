@@ -86,7 +86,7 @@ fn deadline_functions() -> Option<DeadlineFunctions> {
 struct Vsync {
     is_requested: Cell<bool>,
     latest: Cell<Option<Refresh>>,
-    then: fn(),
+    then: Box<dyn Fn()>,
 }
 
 impl Vsync {
@@ -108,7 +108,7 @@ pub struct Choreographer {
 
 impl Choreographer {
     /// Calls `then` with each refresh. Returns `None` if the thread has no looper.
-    pub fn new(then: fn()) -> Option<Self> {
+    pub fn new(then: impl Fn() + 'static) -> Option<Self> {
         // SAFETY: it has no arguments, and returns null on a thread without a looper.
         let instance = unsafe { ndk_sys::AChoreographer_getInstance() };
         Some(Self {
@@ -116,7 +116,7 @@ impl Choreographer {
             vsync: Rc::new(Vsync {
                 is_requested: Cell::new(false),
                 latest: Cell::new(None),
-                then,
+                then: Box::new(then),
             }),
         })
     }
