@@ -171,8 +171,8 @@ mod tests {
     #[test]
     fn a_new_app_builds_few_crates() {
         let most = [
-            ("aarch64-apple-darwin", 95),
-            ("aarch64-apple-ios-sim", 94),
+            ("aarch64-apple-darwin", 75),
+            ("aarch64-apple-ios-sim", 74),
             ("aarch64-linux-android", 111),
         ];
         for (target, most) in most {

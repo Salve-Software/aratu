@@ -41,7 +41,7 @@ fn shader_library(gpu: &Gpu) -> Result<Retained<ProtocolObject<dyn MTLLibrary>>,
     if let Some(library) = compiled_library(gpu) {
         return Ok(library);
     }
-    let source = include_str!(concat!(env!("OUT_DIR"), "/shaders.metal"));
+    let source = include_str!("shaders.metal");
     gpu.device
         .newLibraryWithSource_options_error(&NSString::from_str(source), None)
         .map_err(|error| Error::Shader(error.localizedDescription().to_string()))
