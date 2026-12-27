@@ -6,7 +6,8 @@ use crate::clock;
 use crate::host::wishes::take_requests;
 use crate::host::{baking, flush, native_views, testing};
 use crate::{
-    Element, NativeView, PanAxis, Rgba, column, mount, native, row, scroll, show, signal, text,
+    Element, NativeView, Node, PanAxis, Rgba, Shadow, column, mount, native, row, scroll, show,
+    signal, text,
 };
 
 const WHITE: Rgba = Rgba::rgb(255, 255, 255);
@@ -112,6 +113,41 @@ fn what_is_painted_after_a_view_goes_over_it_and_takes_its_touches() {
     let over = &scene.order()[depth + 1..];
     let boxes: usize = over.iter().map(|id| scene[*id].quads.len()).sum();
     assert_eq!(boxes, 2, "the box after it and the badge");
+}
+
+#[test]
+fn a_view_stays_over_the_boxes_that_it_and_what_it_is_in_get_later() {
+    let own = || view().size(50.0, 40.0);
+    let (holder, held) = (Node::new(column().size(150.0, 100.0)), Node::new(own()));
+    holder.append(held);
+    let mut scene = open(column().fill().node(holder));
+    let mut boxes_under = || {
+        flush(&mut scene);
+        let mut layers = scene.order().iter().map(|id| &scene[*id]);
+        let with_view = layers.find_map(|layer| Some((layer, layer.native_view()?.slot)));
+        let (layer, slot) = with_view.expect("its layer");
+        let boxes = layer.quads.styles().iter().zip(0..);
+        let seen = boxes.filter(|(style, _)| style.fill.0[3] > 0);
+        let places: Vec<u32> = seen.map(|(_, place)| place).collect();
+        assert!(
+            places.iter().all(|place| *place < slot),
+            "{places:?} {slot}"
+        );
+        places.len()
+    };
+    assert_eq!(boxes_under(), 0);
+    holder.set_background(WHITE);
+    assert_eq!(boxes_under(), 1);
+    held.set_background(WHITE);
+    assert_eq!(boxes_under(), 2);
+    let shadow = Shadow {
+        color: WHITE,
+        blur: 4.0,
+        offset: [0.0, 2.0],
+        spread: 0.0,
+    };
+    held.describe(own().background(WHITE).shadow(shadow));
+    assert_eq!(boxes_under(), 3);
 }
 
 #[test]

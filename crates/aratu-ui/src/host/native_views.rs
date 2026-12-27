@@ -150,6 +150,24 @@ impl Host {
         Some(from)
     }
 
+    // Over its own box and that of what it is in, which may have come later.
+    pub(super) fn raise_native_view(&mut self, scene: &mut Scene, node: usize, layer: LayerId) {
+        let under = self.quad_under(node, layer);
+        let view = self.native_views.by_node.get(&node);
+        let view = view.filter(|view| view.layer == layer && under > Some(view.quad));
+        let Some((number, quad)) = view.map(|view| (view.number, view.quad)) else {
+            return;
+        };
+        let (rect, style) = scene[layer].quads.remove(quad).unwrap_or_default();
+        self.boxes.by_quad.remove((layer, quad));
+        let quad = self.insert_quad(scene, layer, node, style);
+        scene[layer].quads.set_rect(quad, rect);
+        scene[layer].set_native_view(Some((number, quad)));
+        if let Some(view) = self.native_views.by_node.get_mut(&node) {
+            view.quad = quad;
+        }
+    }
+
     pub(super) fn place_native_view(&self, scene: &mut Scene, node: usize, scale: f32) {
         let Some(view) = self.native_views.by_node.get(&node) else {
             return;

@@ -195,6 +195,7 @@ impl Host {
     }
 
     pub(super) fn raise_inside(&mut self, scene: &mut Scene, root: usize, layer: LayerId) {
+        self.raise_native_view(scene, root, layer);
         let mut pending: Vec<usize> = self.nodes.tree.children(root).collect();
         while let Some(node) = pending.pop() {
             if self.panes.moved.get(node).is_some() {
@@ -205,6 +206,7 @@ impl Host {
             if lowest.zip(around).is_some_and(|(own, around)| own < around) {
                 self.move_box(scene, node, layer);
             }
+            self.raise_native_view(scene, node, layer);
             if self.panes.of_node.get(node).is_none() {
                 pending.extend(self.nodes.tree.children(node));
             }
