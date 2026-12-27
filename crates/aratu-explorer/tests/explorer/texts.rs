@@ -3,8 +3,8 @@
 use aratu_explorer::{Phone, Rule, look};
 use aratu_ui::{
     Config, Gradient, Headless, HitTest, Insets, Justify, Rgba, Role, Stack, column,
-    horizontal_scroll, icon, image, images, light_dark, rich, row, run, safe_area, scroll, span,
-    stack, text,
+    horizontal_scroll, icon, image, images, light_dark, rich, row, run, safe_area, scroll, signal,
+    span, stack, text, text_area,
 };
 
 use crate::{STAR, page, rules_of, shown};
@@ -87,6 +87,38 @@ fn a_word_broken_in_the_middle_is_cut() {
     let narrow = |width: f32| page().child(row().width(width).child(text("Finished").flex(1.0)));
     assert_eq!(rules_of(move || narrow(40.0)), [Rule::CutText]);
     assert_eq!(rules_of(move || narrow(90.0)), []);
+}
+
+#[test]
+fn a_number_is_whole_whatever_the_size_of_its_letters() {
+    let weather = |words: &'static str| {
+        move || {
+            let degrees = text(words).font_size(40.0).flex(1.0);
+            let beside = row().width(90.0).child(degrees);
+            page().child(beside)
+        }
+    };
+    let on = |phone: Phone, words| {
+        let mut app = shown(weather(words));
+        phone.give_to(&mut app);
+        app.settle();
+        let findings = look(&mut app);
+        findings.iter().map(|it| it.rule).collect::<Vec<_>>()
+    };
+    assert_eq!(on(Phone::SmallWithLargeText, "27.5°"), [Rule::CutText]);
+    assert_eq!(on(Phone::Usual, "27.5°C"), [Rule::CutText]);
+    assert_eq!(on(Phone::Usual, "27 28"), []);
+    assert_eq!(on(Phone::Usual, "26–27"), []);
+}
+
+#[test]
+fn a_number_that_is_written_in_a_field_goes_on_in_the_next_line() {
+    let note = || {
+        let words = signal(String::from("2147483647"));
+        let note = text_area(words).font_size(40.0).width(150.0);
+        page().child(note.accessibility_label("Note"))
+    };
+    assert_eq!(rules_of(note), []);
 }
 
 #[test]

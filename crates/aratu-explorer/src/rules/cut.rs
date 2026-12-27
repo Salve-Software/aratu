@@ -1,6 +1,6 @@
 //! Texts that are cut, or that run out of what they are in.
 
-use aratu_ui::{Inspected, Rect};
+use aratu_ui::{Inspected, Rect, Role};
 
 use crate::finding::{Finding, Place, Rule};
 use crate::screen::{BOTTOM, LEFT, RIGHT, SIDES, Screen, TOP, past};
@@ -13,6 +13,7 @@ const FEW_LETTERS: usize = 6;
 const LEAST_PART_TOLD: f32 = 0.6;
 const LONGEST_WORD: usize = 16;
 const LONGEST_WORD_ENLARGED: usize = 7;
+const LONGEST_NUMBER: usize = 12;
 const LEAST_WIDTH_ENLARGED: f32 = 360.0;
 const FIRST_LETTER_OF_OTHER_SCRIPTS: char = '\u{250}';
 
@@ -26,7 +27,8 @@ pub(crate) fn judge(screen: &Screen, findings: &mut Vec<Finding>) {
         let found = cut_off(screen, at, text)
             .or_else(|| out_of_its_box(screen, at, text))
             .or_else(|| shortened(screen, at, text))
-            .or_else(|| broken(screen, at, text));
+            .or_else(|| broken(screen, at, text))
+            .or_else(|| broken_number(screen, at, text));
         findings.extend(found);
     }
 }
@@ -146,6 +148,36 @@ fn shortened(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
     ))
 }
 
+fn around_starts_of_lines(text: &Inspected) -> impl Iterator<Item = (&str, &str)> {
+    let starts = text.looks.lines.iter().map(|line| line.start);
+    let starts = starts.filter(|start| *start > 0);
+    starts.filter_map(|start| text.text.split_at_checked(start))
+}
+
+fn broken_number(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
+    let is_between = |letter: char| letter.is_whitespace() || "–—-/".contains(letter);
+    let has_digit = |part: &str| part.contains(|letter: char| letter.is_ascii_digit());
+    let control = screen.control_around(at);
+    if control.is_some_and(|(_, access)| access.role == Role::TextField) {
+        return None;
+    }
+    let number = around_starts_of_lines(text).find_map(|(before, after)| {
+        let head = before.rsplit(is_between).next()?;
+        let tail = after.split(is_between).next()?;
+        let is_split = !head.is_empty() && !tail.is_empty();
+        let is_number = has_digit(head) || has_digit(tail);
+        let is_short = head.chars().count() + tail.chars().count() <= LONGEST_NUMBER;
+        (is_split && is_number && is_short).then(|| format!("{head}{tail}"))
+    })?;
+    Some(screen.finding(
+        Rule::CutText,
+        (at, text.frame),
+        format!("the number “{number}” is broken in two, as there is no room for it"),
+        "put it below what is beside it with `.wrap()` on the `row`, and keep it whole with \
+         `.shrink(0.0)`",
+    ))
+}
+
 fn broken(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
     if screen.is_enlarged && screen.window.w < LEAST_WIDTH_ENLARGED {
         return None;
@@ -157,9 +189,7 @@ fn broken(screen: &Screen, at: usize, text: &Inspected) -> Option<Finding> {
     };
     let is_of_word =
         |letter: char| letter.is_alphabetic() && letter < FIRST_LETTER_OF_OTHER_SCRIPTS;
-    let starts = text.looks.lines.iter().map(|line| line.start);
-    let word = starts.filter(|start| *start > 0).find_map(|start| {
-        let (before, after) = text.text.split_at_checked(start)?;
+    let word = around_starts_of_lines(text).find_map(|(before, after)| {
         let head = before.rsplit(|letter| !is_of_word(letter)).next()?;
         let tail = after.split(|letter| !is_of_word(letter)).next()?;
         let is_split = !head.is_empty() && !tail.is_empty();
