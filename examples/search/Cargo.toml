@@ -4,6 +4,8 @@ description = "Search among 100,000 names, on another thread."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [package.metadata.aratu]

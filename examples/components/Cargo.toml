@@ -4,6 +4,8 @@ description = "A gallery of the ready-made components, each beside its code."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [package.metadata.aratu]

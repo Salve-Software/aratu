@@ -4,6 +4,8 @@ description = "Shapes of lines and curves: stroked, filled, and drawn as how muc
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [lints]

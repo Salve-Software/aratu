@@ -4,6 +4,8 @@ description = "SQLite on a thread of its own, with queries that follow the chang
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dependencies]

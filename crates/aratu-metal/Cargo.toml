@@ -4,6 +4,8 @@ description = "Apple systems: what draws on them, and the view an app has in UIK
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [features]

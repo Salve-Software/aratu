@@ -4,6 +4,8 @@ description = "An inbox: open a message, answer it and go back."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [package.metadata.aratu]

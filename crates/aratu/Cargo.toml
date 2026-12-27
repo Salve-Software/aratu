@@ -4,6 +4,8 @@ description = "Apps for iOS, Android and the desktop in Rust: the crate that an 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 # For the example of `words!` in the documentation.

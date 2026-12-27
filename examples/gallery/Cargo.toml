@@ -4,6 +4,8 @@ description = "A grid of pictures, each of which flies to a screen of its own an
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [package.metadata.aratu]

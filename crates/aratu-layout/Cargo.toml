@@ -4,6 +4,8 @@ description = "Boxes laid out by the rules of flexbox, in columns indexed by nod
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [dev-dependencies]

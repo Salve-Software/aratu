@@ -4,6 +4,8 @@ description = "A chart to read with a finger, rings that fill and a place to sig
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 publish.workspace = true
 
 [package.metadata.aratu]
