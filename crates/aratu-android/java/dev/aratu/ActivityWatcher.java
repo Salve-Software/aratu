@@ -34,6 +34,7 @@ final class ActivityWatcher implements ActivityLifecycleCallbacks, ComponentCall
     @Override
     public void onActivityStarted(Activity activity) {
         nativeViews.onAppVisibilityChanged(true);
+        delegate.reportConfiguration();
         app.started();
     }
 
@@ -63,6 +64,7 @@ final class ActivityWatcher implements ActivityLifecycleCallbacks, ComponentCall
     public void onActivityDestroyed(Activity activity) {
         Context context = activity.getApplicationContext();
         context.unregisterComponentCallbacks(this);
+        delegate.forgetPreferences();
         app.destroyed();
         AratuDelegate.forget(activity);
     }

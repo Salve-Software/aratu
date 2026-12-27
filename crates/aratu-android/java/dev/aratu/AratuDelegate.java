@@ -47,6 +47,7 @@ public final class AratuDelegate {
     private Consumer<Boolean> onAppearanceChanged = isDark -> {};
     private Native app;
     private Links links;
+    private UserPreferences preferences;
     private WindowSurface surface;
     private InputReader input;
     private InsetsController insets;
@@ -117,6 +118,7 @@ public final class AratuDelegate {
         if (state == null) {
             links.open(linkOf(activity.getIntent()));
         }
+        preferences = new UserPreferences(activity, asyncHandler, this::reportConfiguration);
         reportConfiguration();
         if (!runsOnMainThread) {
             new Thread(null, this::runWithLooper, "aratu-app", STACK_BYTES).start();
@@ -134,6 +136,12 @@ public final class AratuDelegate {
         Configuration configuration = activity.getResources().getConfiguration();
         boolean isSystemDark = Resources.getSystem().getConfiguration().isNightModeActive();
         app.configurationChanged(configuration.densityDpi, isSystemDark, configuration.fontScale);
+        app.preferencesChanged(UserPreferences.addedWeight(configuration),
+                preferences.removesAnimations(), preferences.hasMoreContrast());
+    }
+
+    void forgetPreferences() {
+        preferences.close();
     }
 
     private void runWithLooper() {
@@ -260,6 +268,7 @@ public final class AratuDelegate {
 
     void windowDrawn() {
         asyncHandler.post(surface::reportDrawn);
+        asyncHandler.post(preferences::listen);
         HttpClient.prepare(activity.getApplicationContext());
     }
 

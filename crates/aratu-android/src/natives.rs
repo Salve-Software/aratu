@@ -24,6 +24,7 @@ use crate::{context, output, turns};
 use input::{key_pressed, touch_returned, touched, wheel_turned};
 
 const MEDIUM_DPI: f32 = 160.0;
+const MOST_WEIGHT: jint = 1_000;
 // The numbers of `AccessView`, from which on an action is one of the element's own.
 const FIRST_NAMED_ACTION: jint = 7;
 
@@ -37,7 +38,7 @@ const _: NativeMethod = native_method! {
     ) -> jlong,
 };
 
-const NATIVES: [NativeMethod; 37] = [
+const NATIVES: [NativeMethod; 38] = [
     native_method! { static fn take_turn() },
     native_method! { static fn run_task(argument: JObject, task: jlong) },
     native_method! { fn was_replaced() -> jboolean },
@@ -49,6 +50,13 @@ const NATIVES: [NativeMethod; 37] = [
     native_method! { fn save_state() -> jbyte[] },
     native_method! {
         fn configuration_changed(density: jint, is_dark: jboolean, font_scale: jfloat)
+    },
+    native_method! {
+        fn preferences_changed(
+            added_weight: jint,
+            removes_animations: jboolean,
+            has_more_contrast: jboolean,
+        )
     },
     native_method! { fn memory_low() },
     native_method! { fn surface_created(surface: android.view.Surface) },
@@ -244,10 +252,29 @@ fn configuration_changed<'local>(
     font_scale: jfloat,
 ) -> Result<()> {
     if let Some(inbox) = inbox_of(env, &app)? {
-        inbox.configure(Configuration {
+        inbox.configure(|now| Configuration {
             display_scale: density as f32 / MEDIUM_DPI,
             is_dark,
             font_scale,
+            ..now
+        });
+    }
+    Ok(())
+}
+
+fn preferences_changed<'local>(
+    env: &mut Env<'local>,
+    app: JObject<'local>,
+    added_weight: jint,
+    removes_animations: jboolean,
+    has_more_contrast: jboolean,
+) -> Result<()> {
+    if let Some(inbox) = inbox_of(env, &app)? {
+        inbox.configure(|now| Configuration {
+            added_weight: added_weight.clamp(-MOST_WEIGHT, MOST_WEIGHT) as i16,
+            removes_animations,
+            has_more_contrast,
+            ..now
         });
     }
     Ok(())

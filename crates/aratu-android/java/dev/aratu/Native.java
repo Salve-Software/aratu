@@ -48,6 +48,9 @@ final class Native {
 
     native void configurationChanged(int density, boolean isDark, float fontScale);
 
+    native void preferencesChanged(
+            int addedWeight, boolean removesAnimations, boolean hasMoreContrast);
+
     native void memoryLow();
 
     native void surfaceCreated(Surface surface);

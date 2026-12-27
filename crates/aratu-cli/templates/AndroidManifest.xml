@@ -19,7 +19,7 @@
             android:hardwareAccelerated="false"
             android:windowSoftInputMode="stateUnspecified|adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|density|colorMode|uiMode|fontScale"{orientation}>
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|density|colorMode|uiMode|fontScale|fontWeightAdjustment"{orientation}>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

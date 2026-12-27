@@ -3,7 +3,7 @@
 use aratu_android::{Configuration, Window};
 
 use super::painter::drawn_ahead;
-use crate::{Appearance, Config, Insets, View, chosen_appearance};
+use crate::{Appearance, Config, Insets, Preferences, View, chosen_appearance};
 
 pub(super) struct Place {
     pub(super) window: Option<Window>,
@@ -43,6 +43,17 @@ impl Place {
             Appearance::Light
         };
         config.appearance_in(of_the_system)
+    }
+
+    // Android has no setting for what shines through.
+    pub(super) fn preferences(&self) -> Preferences {
+        let configuration = &self.configuration;
+        Preferences {
+            reduced_motion: configuration.removes_animations,
+            added_weight: configuration.added_weight,
+            more_contrast: configuration.has_more_contrast,
+            reduced_transparency: false,
+        }
     }
 
     pub(super) fn has_another_choice_of_appearance(&mut self) -> bool {

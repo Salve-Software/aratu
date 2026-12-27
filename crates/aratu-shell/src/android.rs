@@ -194,6 +194,7 @@ impl<A: App> Runner<A> {
 
     fn configure(&mut self) {
         self.place.configuration = self.bridge.configuration();
+        self.session.set_preferences(self.place.preferences());
         self.update_appearance();
         self.resize();
     }

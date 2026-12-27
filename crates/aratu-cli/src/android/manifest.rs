@@ -168,11 +168,23 @@ mod tests {
         assert!(render(&project, false).contains(NETWORK_STATE));
     }
 
-    #[test]
-    fn a_phone_that_is_unfolded_or_gets_a_keyboard_does_not_start_the_app_again() {
+    fn handled_changes() -> Vec<&'static str> {
         let handled = TEMPLATE.split("android:configChanges=\"").nth(1);
         let handled = handled.and_then(|rest| rest.split('"').next());
-        let handled: Vec<&str> = handled.expect("the changes").split('|').collect();
+        handled.expect("the changes").split('|').collect()
+    }
+
+    #[test]
+    fn what_the_user_sets_for_all_apps_does_not_start_the_app_again() {
+        let handled = handled_changes();
+        for change in ["uiMode", "fontScale", "fontWeightAdjustment"] {
+            assert!(handled.contains(&change), "{change}");
+        }
+    }
+
+    #[test]
+    fn a_phone_that_is_unfolded_or_gets_a_keyboard_does_not_start_the_app_again() {
+        let handled = handled_changes();
         let when_unfolded = [
             "orientation",
             "screenLayout",

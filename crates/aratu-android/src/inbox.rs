@@ -22,6 +22,9 @@ pub struct Configuration {
     pub display_scale: f32,
     pub is_dark: bool,
     pub font_scale: f32,
+    pub added_weight: i16,
+    pub removes_animations: bool,
+    pub has_more_contrast: bool,
 }
 
 impl Default for Configuration {
@@ -30,6 +33,9 @@ impl Default for Configuration {
             display_scale: 1.0,
             is_dark: false,
             font_scale: 1.0,
+            added_weight: 0,
+            removes_animations: false,
+            has_more_contrast: false,
         }
     }
 }
@@ -187,9 +193,14 @@ impl Inbox {
         lock(&self.news).configuration
     }
 
-    pub(crate) fn configure(&self, now: Configuration) {
-        let before = std::mem::replace(&mut lock(&self.news).configuration, now);
-        if before != now {
+    pub(crate) fn configure(&self, change: impl FnOnce(Configuration) -> Configuration) {
+        let is_other = {
+            let configuration = &mut lock(&self.news).configuration;
+            let before = *configuration;
+            *configuration = change(before);
+            *configuration != before
+        };
+        if is_other {
             self.push(Event::ConfigurationChanged);
         }
     }

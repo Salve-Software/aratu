@@ -106,6 +106,7 @@ impl<A: App> Runner<A> {
     pub(super) fn start(&mut self, view: View) {
         self.place.keep_view(Some(view));
         if !std::mem::replace(&mut self.life.has_started, true) {
+            self.session.set_preferences(self.place.preferences());
             self.session.start(view);
         }
     }
