@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -102,8 +102,9 @@ fit.
 
 The first `cargo test` of a new project takes 1,466 billion instructions in place of 2,532, and 414
 s of the processor in place of 705 on a busy M4. By the graph of the crates ten cores need 27 s and
-needed 50, where 66 were measured at rest. So the first project of all may still take more than the
-30 s that the roadmap asks for. The next ones compile the app alone.
+needed 50. By the clock it is 77 s in place of 128, with a browser that takes three of the ten, so
+the first project of all misses the 30 s that the roadmap asks for. The next ones compile the app
+alone, in 4 s.
 
 After a change, `cargo test` takes 1.3 s of the processor in place of 3.4 for an app of 800 lines,
 and 1.2 in place of 2.7 for the starter.
@@ -125,7 +126,8 @@ message, typing and drawing a whole screen take the same instructions, by 3%.
   once, which it would have built.
 - What is left is on one path: `read-fonts`, `harfrust`, `aratu-text` and `aratu-ui` wait for each
   other, 25 of the 27 s. Of `read-fonts` that is 8 s for types alone, before any code. If `aratu-ui`
-  did not wait for the crates that shape text, ten cores would need 24 s.
+  did not wait for the crates that shape text, ten cores would need 24 s. By the clock it waits for
+  them alone for 18 of the 77 s.
 
 ## References
 

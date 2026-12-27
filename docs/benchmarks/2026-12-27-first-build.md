@@ -164,10 +164,31 @@ An M4 does 8 to 10 thousand million a second there, so a frame has room for some
 With `lto = "off"` the first build took 325 billion instructions less. Ten cores would save 2 s of
 27 by the graph, for the longest path is mostly types.
 
+## By the clock
+
+Measured afterwards, one after the other, with no other build on the Mac. A browser and the window
+server took some three of the ten cores all the time. The project is made in a new folder, with no
+last project to begin from (`cargo test --timings`):
+
+| First `cargo test` of a new project | Seconds by the clock | Seconds of the processor |
+| --- | ---: | ---: |
+| Before (`6ca1ad5f`) | 128 | 613 |
+| Now (`9a4e03eb`), two runs | 77, 78 | 352, 358 |
+| The second project, now | 3.7 | 2.5 |
+| The same after a change of one line, without running it, now | 0.6 | 1.0 |
+
+The 66 s of the roadmap were measured on another day, with more cores free. **So the first project
+takes 40% less, and the goal of 30 s is missed.**
+
+`aratu-ui` begins after 42 s and takes 34, the last ten of them alone. What it needs of all others
+is there after 24 s, but for `aratu-text`, which waits for the types of `harfrust` (6 s) and those
+for `read-fonts` (19 s). Of the time of `aratu-ui` 13 s are types, borrows and metadata, and 17 are
+the optimizer, 12.5 of them the one that looks across the parts of a crate.
+
 ## What this does not say
 
-- **How long it takes at rest.** Two or three agents were building all the time, with loads of 20 to
-  97.
+- **How long it takes with ten free cores.** Other builds were running while most of the tables were
+  made, with loads of 20 to 97, and the browser was there for the last one.
 - What it takes on another computer. With fewer cores the sum counts and not the path: three cores
   take 139 s by the graph before, and 83 after.
 - One run of each first build. The same call of `rustc` took up to 2% more or less instructions.

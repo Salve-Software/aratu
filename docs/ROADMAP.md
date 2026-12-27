@@ -379,5 +379,5 @@ with agents that know nothing of Aratu, and the same requests (`bench/agents`).
   field for a part of a value, icons
 - [ ] Requests of other kinds: a server, lists that are dragged, something drawn by hand, animation.
   Passes if a small model finishes each in ten minutes, without reading the sources
-- [ ] The first build of a new project: 66 s on an M4.
-  Passes if it takes 30
+- [ ] The first build of a new project: 77 s on an M4 with a browser open, and it was 128
+  (ADR-0125). `aratu-ui` waits 18 s for the crates that shape text alone. Passes if it takes 30
