@@ -157,6 +157,7 @@ fn toolbar(deck: Deck) -> Element {
         .font_size(13.0)
         .color(MUTED_COLOR);
     row()
+        .wrap()
         .background(BAR_COLOR)
         .center()
         .gap(4.0)
@@ -175,7 +176,13 @@ fn grid(deck: Deck) -> Element {
     scroll()
         .grow(1.0)
         .shrink(1.0)
-        .padding_edges(|| Insets::all(16.0) + Insets::bottom(safe_area().bottom))
+        .padding_edges(|| {
+            let covered = Insets {
+                top: 0.0,
+                ..safe_area()
+            };
+            covered + Insets::all(16.0)
+        })
         .child(cards)
 }
 

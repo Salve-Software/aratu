@@ -1,6 +1,6 @@
 use aratu::Headless;
 
-use super::{Deck, screen};
+use super::{Arguments, Deck, run, screen};
 
 fn numbers(app: &Headless) -> Vec<u32> {
     let labels = app.read().into_iter();
@@ -28,4 +28,9 @@ fn cards_are_shuffled_sorted_removed_and_added() {
     app.tap("Add");
     app.settle();
     assert!(numbers(&app).contains(&13));
+}
+
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    aratu::explorer::explore(|| run(Arguments::from_script(None)));
 }
