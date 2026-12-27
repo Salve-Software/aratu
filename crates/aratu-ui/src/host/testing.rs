@@ -112,6 +112,26 @@ pub(crate) fn nodes_under(scene: &Scene, [x, y]: [f32; 2]) -> Vec<Node> {
     })
 }
 
+// What each row of the only list shows, and where it is in the window, from the first in sight on.
+pub(crate) fn rows_in_sight() -> Vec<(usize, Rect)> {
+    read(|host| {
+        let mut lists = host.panes.all.iter();
+        let list = lists.find_map(|pane| pane.node.zip(pane.rows.as_ref()));
+        let (list, rows) = list.expect("a list");
+        let place = |node: usize| {
+            let frame = host.nodes.frames[node];
+            host.to_window_rect(host.pane_of(node), frame)
+        };
+        let view = place(list);
+        let shown = rows.mounted.iter();
+        let shown = shown.map(|row| (row.shown_index, place(row.node)));
+        let is_in_sight = |(_, row): &(usize, Rect)| culling::overlap(*row, view);
+        let mut shown: Vec<_> = shown.filter(is_in_sight).collect();
+        shown.sort_unstable_by_key(|(index, _)| *index);
+        shown
+    })
+}
+
 pub(crate) fn rewind_fields() {
     with(Host::rewind_fields);
 }
