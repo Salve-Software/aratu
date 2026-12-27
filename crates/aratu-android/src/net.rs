@@ -12,6 +12,7 @@ use jni::{Env, NativeMethod, jni_sig, jni_str, native_method};
 
 use self::registry::Registry;
 use crate::activity::NativeClass;
+use crate::texts::text_array;
 
 static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClient"), || {
     const NATIVES: [NativeMethod; 5] = [
@@ -119,13 +120,7 @@ fn call_send(
     let method = env.new_string(request.method.name())?;
     let url = env.new_string(&request.url)?;
     let words = request.sent_headers().flat_map(<[&str; 2]>::from);
-    let words: Vec<_> = words.collect();
-    let headers = JObjectArray::<JString>::new(env, words.len(), JString::null())?;
-    for (index, word) in words.into_iter().enumerate() {
-        let word = env.new_string(word)?;
-        headers.set_element(env, index, &word)?;
-        env.delete_local_ref(word);
-    }
+    let headers = text_array(env, &words.collect::<Vec<_>>())?;
     env.call_static_method(
         class,
         jni_str!("send"),

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use jni::objects::{JIntArray, JObject, JObjectArray, JString, JValue};
+use jni::objects::{JIntArray, JObject, JString, JValue};
 use jni::signature::MethodSignature;
 use jni::strings::JNIStr;
 use jni::sys::{jfloat, jint};
@@ -15,6 +15,7 @@ use crate::events::{EditorState, Event};
 use crate::inbox::{Configuration, Inbox};
 use crate::input::Touch;
 use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings};
+use crate::texts::text_array;
 use crate::turns::{self, Guest};
 use crate::window::Window;
 
@@ -188,13 +189,8 @@ impl Bridge {
     pub fn update_accessibility(&self, items: &[AccessItem], is_new_screen: bool) {
         self.call(|env, delegate| {
             let numbers = int_array(env, items.iter().flat_map(AccessItem::numbers))?;
-            let count = AccessItem::TEXTS * items.len();
-            let texts = JObjectArray::<JString>::new(env, count, JString::null())?;
-            for (index, text) in items.iter().flat_map(AccessItem::texts).enumerate() {
-                let text = env.new_string(text)?;
-                texts.set_element(env, index, &text)?;
-                env.delete_local_ref(text);
-            }
+            let texts: Vec<_> = items.iter().flat_map(AccessItem::texts).collect();
+            let texts = text_array(env, &texts)?;
             env.call_method(
                 delegate,
                 jni_str!("updateAccessibility"),
