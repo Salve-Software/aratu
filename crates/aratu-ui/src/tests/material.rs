@@ -1,14 +1,20 @@
 //! Elements with a material of the system behind them.
 
 use aratu_scene::{Layer, NativeViewFrame, Scene};
-use aratu_shell::HAS_MATERIALS;
+use aratu_shell::{Appearance, Config, HAS_MATERIALS, Preferences};
 
 use super::{BLUE, GREEN, RED, quad_at};
-use crate::host::native_views;
 use crate::host::wishes::take_requests;
-use crate::{Corners, Element, Headless, Material, Rect, column, row, signal, text};
+use crate::host::{environment, native_views};
+use crate::{
+    Corners, Element, Headless, Insets, Material, Rect, Rgba, column, row, show, signal, text,
+};
 
 const SIDE: f32 = 200.0;
+const LESS_GLASS: Preferences = Preferences {
+    reduced_transparency: true,
+    ..Preferences::NONE
+};
 
 fn open(content: impl FnOnce() -> Element) -> Headless {
     let mut app = Headless::new(SIDE, SIDE, 1.0, content);
@@ -97,4 +103,133 @@ fn a_material_that_follows_a_signal_changes_where_it_is() {
     tint.set(BLUE);
     app.settle();
     assert_eq!(changes(), [shows(0, Material::GLASS.tint(BLUE))]);
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_material_is_a_color_for_who_wants_nothing_to_shine_through() {
+    let ground = signal(GREEN);
+    let page = move || {
+        let bar = bar()
+            .background(move || ground.get())
+            .material(Material::BAR);
+        column().child(bar.radius(8.0).child(text("Words")))
+    };
+    let fill = |app: &Headless| quad_at(app.scene(), 60.0, 4.0).1.fill;
+    let mut app = open(page);
+    let glass = views(app.scene());
+    let number = glass[0].number;
+    assert_eq!(changes(), [shows(number, Material::BAR)]);
+
+    app.set_reduced_transparency(true);
+    assert_eq!((views(app.scene()), fill(&app)), (vec![], GREEN), "at once");
+    assert_eq!(changes(), [(number, "None".to_owned())]);
+    let style = quad_at(app.scene(), 60.0, 4.0).1;
+    assert_eq!(style.radii().to_array(), [8.0; 4]);
+    ground.set(BLUE);
+    app.settle();
+    assert_eq!((fill(&app), changes()), (BLUE, vec![]));
+
+    app.set_reduced_transparency(false);
+    assert_eq!(views(app.scene()), glass, "as it was");
+    assert_eq!(changes(), [shows(number, Material::BAR)]);
+
+    Headless::set_preferences(LESS_GLASS);
+    let opened = open(page);
+    Headless::set_preferences(Preferences::NONE);
+    assert_eq!((views(opened.scene()), fill(&opened)), (vec![], BLUE));
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn nothing_shines_through_the_color_of_a_material() {
+    let half = |Rgba([red, green, blue, _]): Rgba| Rgba::new(red, green, blue, 128);
+    let plain = || row().size(120.0, 40.0);
+    let [light, dark] = [Rgba::WHITE, Rgba::BLACK];
+    let faint = plain().background(half(RED)).material(Material::BAR);
+    let cases = [
+        (plain().material(Material::GLASS), [light, dark]),
+        (plain().material(Material::GLASS.tint(RED)), [RED; 2]),
+        (
+            plain().background(BLUE).material(Material::GLASS.tint(RED)),
+            [BLUE; 2],
+        ),
+        (faint, [light, dark].map(|window| half(RED).over(window))),
+    ];
+    let config = Config {
+        dark_background: Some(dark),
+        ..Config::default()
+    };
+    for (bar, expected) in cases {
+        Headless::set_preferences(LESS_GLASS);
+        let mut app = open(|| column().child(bar));
+        Headless::set_preferences(Preferences::NONE);
+        environment::set_colors(&config);
+        let seen = [Appearance::Light, Appearance::Dark].map(|appearance| {
+            app.set_appearance(appearance);
+            quad_at(app.scene(), 60.0, 20.0).1.fill
+        });
+        assert_eq!(seen, expected);
+        assert!(seen.iter().all(|fill| fill.0[3] == 255));
+    }
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn the_color_of_a_material_has_the_border_of_its_element() {
+    let color = signal(BLUE);
+    let mut app = open(move || {
+        let bar = bar().border(2.0, move || color.get());
+        column().child(bar.material(Material::BAR))
+    });
+    app.set_reduced_transparency(true);
+    let line = |app: &Headless| {
+        let style = quad_at(app.scene(), 60.0, 20.0).1;
+        (style.fill, style.border_width(), style.border_color)
+    };
+    assert_eq!(line(&app), (RED, 2.0, BLUE));
+    color.set(GREEN);
+    app.settle();
+    assert_eq!(line(&app), (RED, 2.0, GREEN));
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn the_color_of_a_material_leaves_room_for_the_line_at_a_side_of_its_element() {
+    let color = signal(BLUE);
+    let below = Insets {
+        bottom: 4.0,
+        ..Insets::default()
+    };
+    let mut app = open(move || {
+        let bar = bar().border_edges(below, move || color.get());
+        column().child(bar.material(Material::BAR))
+    });
+    app.set_reduced_transparency(true);
+    let down = |app: &Headless| [35.0, 38.0].map(|y| quad_at(app.scene(), 60.0, y).1.fill);
+    assert_eq!(down(&app), [RED, BLUE]);
+    color.set(GREEN);
+    app.settle();
+    assert_eq!(down(&app), [RED, GREEN]);
+}
+
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_covered_material_that_leaves_or_changes_asks_for_no_view() {
+    let (is_shown, tint) = (signal(true), signal(RED));
+    let mut app = open(move || {
+        let glass = move || Material::GLASS.tint(tint.get());
+        column().child(show(
+            move || is_shown.get(),
+            move || row().size(120.0, 40.0).material(glass),
+        ))
+    });
+    app.set_reduced_transparency(true);
+    drop(changes());
+    tint.set(GREEN);
+    app.settle();
+    assert_eq!(quad_at(app.scene(), 60.0, 20.0).1.fill, GREEN);
+    is_shown.set(false);
+    app.settle();
+    assert_eq!(changes(), []);
 }

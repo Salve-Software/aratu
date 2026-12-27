@@ -5,9 +5,11 @@ use aratu_reactive::{Effect, Signal, effect, untrack};
 use aratu_scene::{Gradient, Material, Rgba};
 use aratu_text::Icon;
 
+use super::environment::{prefers_reduced_transparency, window_color};
 use super::fields::typing::EditOutcome;
 use super::gestures::touched::HitTest;
 use super::moving::{Mover, Moving, Part};
+use super::native_views::Ground;
 use super::pictures::states::bind_image_state;
 use super::{Host, keyed_rows, read, row_kinds, text_input, with};
 use crate::Insets;
@@ -20,6 +22,7 @@ use crate::element::props::Prop;
 use crate::heights::Heights;
 use crate::rich::Span;
 use crate::selection::Selection;
+use crate::transition;
 
 // Of the effects that change how something is painted, and neither its place nor its size.
 pub(super) const PAINTS: u8 = 1;
@@ -40,7 +43,7 @@ pub(super) enum Binding {
     FieldInk(usize, Box<dyn Fn() -> Rgba>),
     Gradient(usize, Box<dyn Fn() -> Gradient>),
     Shadow((usize, usize), Box<dyn Fn() -> Shadow>),
-    Material(usize, Box<dyn Fn() -> Material>),
+    Material(usize, Box<dyn Fn() -> Material>, Option<Prop<Rgba>>),
     Focus(usize, Signal<bool>),
     Position(usize, Axis, Signal<f64>),
     Anchor(usize, Box<dyn Fn() -> Option<Anchor>>),
@@ -144,7 +147,7 @@ impl Binding {
             | Self::FieldInk(node, _)
             | Self::Gradient(node, _)
             | Self::Shadow((node, _), _)
-            | Self::Material(node, _)
+            | Self::Material(node, ..)
             | Self::Focus(node, _)
             | Self::SharedKey(node, _)
             | Self::HitTest(node, _) => Some(*node),
@@ -315,10 +318,7 @@ fn bind_one(binding: Binding) -> Effect {
             let shadow = read();
             with(|host| host.set_shadow(node, shadow));
         }),
-        Binding::Material(node, read) => paint(move || {
-            let material = read();
-            with(|host| host.set_material(node, material));
-        }),
+        Binding::Material(node, read, ground) => bind_material(node, read, ground),
         Binding::Focus(node, focused) => effect(move || {
             let wanted = focused.get();
             with(|host| host.request_focus(node, wanted));
@@ -371,6 +371,21 @@ fn bind_revealed(node: usize, read: Box<dyn Fn() -> bool>) -> Effect {
     effect(move || {
         let is_revealed = read();
         with(|host| host.reveal_password(node, is_revealed));
+    })
+}
+
+fn bind_material(
+    node: usize,
+    material: Box<dyn Fn() -> Material>,
+    ground: Option<Prop<Rgba>>,
+) -> Effect {
+    paint(move || {
+        let material = material();
+        let ground = prefers_reduced_transparency().then(|| Ground {
+            described: transition::read(ground.as_ref(), Rgba::TRANSPARENT),
+            window: window_color(),
+        });
+        with(|host| host.set_material(node, material, ground));
     })
 }
 

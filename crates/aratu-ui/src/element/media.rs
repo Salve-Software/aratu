@@ -158,7 +158,13 @@ pub enum ImageState {
 pub(crate) enum Media {
     Image(ImageSpec),
     NativeView(NativeView),
-    Material(Prop<Material>),
+    Material(MaterialSpec),
+}
+
+// The ground is the `background` of the element, for where nothing may shine through.
+pub(crate) struct MaterialSpec {
+    pub(crate) material: Prop<Material>,
+    pub(crate) ground: Option<Prop<Rgba>>,
 }
 
 pub(crate) struct ImageSpec {
@@ -186,7 +192,10 @@ impl Media {
                 ..*picture
             })),
             Self::NativeView(_) => Err("a view of the system"),
-            Self::Material(material) => Ok(Self::Material(material.copied()?)),
+            Self::Material(spec) => Ok(Self::Material(MaterialSpec {
+                material: spec.material.copied()?,
+                ground: copied(spec.ground.as_ref())?,
+            })),
         }
     }
 }
@@ -216,10 +225,13 @@ impl Element {
     }
 
     /// Shows a material of the system behind what is in the element, as round as it is, in the place
-    /// of its `background`. That is what shows where the system has none, as on Android.
+    /// of its `background`. That shows where there is none: on Android, and with less transparency.
     pub fn material<Kind>(mut self, material: impl IntoProp<Material, Kind>) -> Self {
         if HAS_MATERIALS {
-            self.media = Some(Box::new(Media::Material(material.into_prop().0)));
+            self.media = Some(Box::new(Media::Material(MaterialSpec {
+                material: material.into_prop().0,
+                ground: None,
+            })));
         }
         self
     }

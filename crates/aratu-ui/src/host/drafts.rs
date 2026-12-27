@@ -157,6 +157,12 @@ impl RareParts {
         }
     }
 
+    pub(super) fn set_ground(&mut self, color: Rgba) {
+        if let Some(Media::Material(spec)) = self.media.as_deref_mut() {
+            spec.ground = Some(Prop::Fixed(color));
+        }
+    }
+
     pub(super) fn copied(&self) -> Result<Self, &'static str> {
         if self.field.is_some() || self.spans.is_some() {
             return Err("what is written in or has spans");
@@ -301,6 +307,12 @@ impl Drafts {
     pub(super) fn set_tint(&mut self, node: usize, color: Option<Rgba>) {
         if let Some(rare) = self.rare.get_mut(node) {
             rare.set_tint(color);
+        }
+    }
+
+    pub(super) fn set_ground(&mut self, node: usize, color: Rgba) {
+        if let Some(rare) = self.rare.get_mut(node) {
+            rare.set_ground(color);
         }
     }
 

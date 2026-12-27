@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use aratu_layout::{Align, Length, Side};
 use aratu_scene::Rect;
+use aratu_shell::Preferences;
 
 use super::SEEDS_THAT_FAILED_ONCE;
 use super::gates::{Gate, WAYS};
@@ -347,17 +348,28 @@ impl Random {
             2 | 3 => return Step::Crowd,
             _ => {}
         }
+        let window = self.pick(&[
+            [400.0, 800.0],
+            [400.0, 800.0],
+            [800.0, 400.0],
+            [320.0, 500.0],
+        ]);
+        let scale = self.pick(&[2.0, 2.0, 3.0, 2.625, 1.0]);
+        let letters = self.pick(&[1.0, 1.0, 1.3, 2.0]);
+        let choices = self.below(16);
+        let asks = |bit: usize| choices & bit != 0;
         Step::Surround(Surroundings {
-            window: self.pick(&[
-                [400.0, 800.0],
-                [400.0, 800.0],
-                [800.0, 400.0],
-                [320.0, 500.0],
-            ]),
-            scale: self.pick(&[2.0, 2.0, 3.0, 2.625, 1.0]),
-            letters: self.pick(&[1.0, 1.0, 1.3, 2.0]),
-            is_dark: self.below(2) == 0,
+            window,
+            scale,
+            letters,
+            is_dark: !asks(1),
             is_mirrored: self.below(3) == 0,
+            preferences: Preferences {
+                reduced_motion: asks(2),
+                added_weight: if asks(4) { Preferences::BOLD_TEXT } else { 0 },
+                more_contrast: asks(8),
+                reduced_transparency: asks(8),
+            },
         })
     }
 

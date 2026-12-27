@@ -9,13 +9,46 @@ use super::flush::snap_from;
 use super::panes::Seal;
 use super::{Host, read};
 use crate::clock;
-use crate::element::props::Prop;
+use crate::element::media::MaterialSpec;
+
+// What a material is a color of, where nothing may shine through.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Ground {
+    pub(super) described: Rgba,
+    pub(super) window: Rgba,
+}
+
+struct MountedMaterial {
+    shown: Material,
+    ground: Option<Ground>,
+    filled_by_hand: Option<Rgba>,
+}
+
+impl MountedMaterial {
+    fn cover(&self) -> Option<Rgba> {
+        let ground = self.ground?;
+        let own = self.filled_by_hand.unwrap_or(ground.described);
+        let own = Some(own).filter(|own| own.0[3] > 0).or(self.shown.tint);
+        Some(own.map_or(ground.window, |own| own.over(ground.window)))
+    }
+}
 
 struct MountedView {
     number: u32,
     layer: LayerId,
     quad: QuadId,
-    is_material: bool,
+    material: Option<Box<MountedMaterial>>,
+}
+
+impl MountedView {
+    fn cover(&self) -> Option<Rgba> {
+        self.material.as_ref()?.cover()
+    }
+
+    fn shown(&self) -> Option<(u32, QuadId)> {
+        let is_covered = self.cover().is_some();
+        (!is_covered).then_some((self.number, self.quad))
+    }
 }
 
 #[derive(Default)]
@@ -29,16 +62,17 @@ pub(super) struct NativeViews {
 impl NativeViews {
     pub(super) fn number(&self, node: usize) -> Option<u32> {
         let view = self.by_node.get(&node)?;
-        (!view.is_material).then_some(view.number)
+        view.material.is_none().then_some(view.number)
     }
 
     pub(super) fn is_material(&self, node: usize) -> bool {
-        self.by_node.get(&node).is_some_and(|view| view.is_material)
+        let view = self.by_node.get(&node);
+        view.is_some_and(|view| view.material.is_some())
     }
 
     pub(super) fn layer_of_material(&self, node: usize) -> Option<LayerId> {
         let view = self.by_node.get(&node)?;
-        view.is_material.then_some(view.layer)
+        view.material.is_some().then_some(view.layer)
     }
 
     pub(super) fn has(&self, node: usize) -> bool {
@@ -53,7 +87,7 @@ impl NativeViews {
             number,
             layer,
             quad,
-            is_material: false,
+            material: None,
         };
         self.by_node.insert(node, mounted);
         number
@@ -61,7 +95,9 @@ impl NativeViews {
 
     fn unmount(&mut self, node: usize) -> Option<MountedView> {
         let view = self.by_node.remove(&node)?;
-        self.changes.push((view.number, None));
+        if view.shown().is_some() {
+            self.changes.push((view.number, None));
+        }
         self.free_numbers.push(view.number);
         Some(view)
     }
@@ -87,44 +123,76 @@ impl Host {
         scene: &mut Scene,
         pane: usize,
         node: usize,
-        material: Prop<Material>,
+        spec: MaterialSpec,
         bindings: &mut Vec<Binding>,
     ) {
-        let (shown, read) = material.split(Material::GLASS);
+        let (shown, read) = spec.material.split(Material::GLASS);
         let Some(view) = view_of_material(shown) else {
             return;
         };
         self.add_native_view(scene, pane, node, view);
         if let Some(view) = self.native_views.by_node.get_mut(&node) {
-            view.is_material = true;
+            view.material = Some(Box::new(MountedMaterial {
+                shown,
+                ground: None,
+                filled_by_hand: None,
+            }));
         }
-        bindings.extend(read.map(|read| Binding::Material(node, read)));
+        let read = read.unwrap_or_else(|| Box::new(move || shown));
+        bindings.push(Binding::Material(node, read, spec.ground));
     }
 
     pub(super) fn change_material(
         &mut self,
         node: usize,
-        material: Prop<Material>,
+        spec: MaterialSpec,
         bindings: &mut Vec<Binding>,
     ) {
-        match material {
-            Prop::Fixed(material) => self.set_material(node, material),
-            Prop::Reactive(read) => bindings.push(Binding::Material(node, read)),
+        let view = self.native_views.by_node.get_mut(&node);
+        if let Some(material) = view.and_then(|view| view.material.as_mut()) {
+            material.filled_by_hand = None;
         }
+        bindings.push(Binding::Material(node, spec.material.reader(), spec.ground));
     }
 
-    pub(super) fn set_material(&mut self, node: usize, material: Material) {
+    pub(super) fn set_material(&mut self, node: usize, now: Material, ground: Option<Ground>) {
+        self.change_view_of_material(node, |material| {
+            (material.shown, material.ground) = (now, ground);
+        });
+    }
+
+    pub(super) fn fill_material(&mut self, node: usize, color: Rgba) {
+        let fill = |material: &mut MountedMaterial| material.filled_by_hand = Some(color);
+        self.change_view_of_material(node, fill);
+    }
+
+    // One that is covered by a color has no view of the system.
+    fn change_view_of_material(&mut self, node: usize, change: impl FnOnce(&mut MountedMaterial)) {
         let views = &mut self.native_views;
-        let Some(view) = views.by_node.get(&node).filter(|view| view.is_material) else {
+        let view = views.by_node.get_mut(&node);
+        let view = view.and_then(|view| Some((view.number, view.material.as_mut()?)));
+        let Some((number, material)) = view else {
             return;
         };
-        let number = view.number;
+        let before = (material.shown, material.cover());
+        change(material);
+        let now = (material.shown, material.cover());
+        if now == before {
+            return;
+        }
+        if now.1 != before.1 {
+            self.boxes.changed_decorations.push(node);
+        }
+        let shown = match (now, before.1) {
+            ((_, Some(_)), Some(_)) => return,
+            ((_, Some(_)), None) => None,
+            ((material, None), _) => view_of_material(material),
+        };
         let is_known = |change: &(u32, Option<NativeView>)| change.0 == number;
         let waiting = views.changes.iter_mut().rfind(|change| is_known(change));
-        let change = view_of_material(material);
-        match waiting.filter(|change| change.1.is_some()) {
-            Some(waiting) => waiting.1 = change,
-            None => views.changes.push((number, change)),
+        match waiting.filter(|change| change.1.is_some() && shown.is_some()) {
+            Some(waiting) => waiting.1 = shown,
+            None => views.changes.push((number, shown)),
         }
     }
 
@@ -134,19 +202,17 @@ impl Host {
         node: usize,
         pane: usize,
     ) -> Option<LayerId> {
-        let (from, quad, number) = {
-            let view = self.native_views.by_node.get(&node)?;
-            (view.layer, view.quad, view.number)
-        };
+        let view = self.native_views.by_node.get(&node)?;
+        let (from, quad) = (view.layer, view.quad);
         let (_, style) = scene[from].quads.remove(quad)?;
         scene[from].set_native_view(None);
         self.boxes.by_quad.remove((from, quad));
         let layer = self.layer_for(scene, pane);
         let quad = self.insert_quad(scene, layer, node, style);
-        scene[layer].set_native_view(Some((number, quad)));
         self.panes[pane].seal = Seal::Closed;
         let view = self.native_views.by_node.get_mut(&node)?;
         (view.layer, view.quad) = (layer, quad);
+        scene[layer].set_native_view(view.shown());
         Some(from)
     }
 
@@ -155,16 +221,16 @@ impl Host {
         let under = self.quad_under(node, layer);
         let view = self.native_views.by_node.get(&node);
         let view = view.filter(|view| view.layer == layer && under > Some(view.quad));
-        let Some((number, quad)) = view.map(|view| (view.number, view.quad)) else {
+        let Some(quad) = view.map(|view| view.quad) else {
             return;
         };
         let (rect, style) = scene[layer].quads.remove(quad).unwrap_or_default();
         self.boxes.by_quad.remove((layer, quad));
         let quad = self.insert_quad(scene, layer, node, style);
         scene[layer].quads.set_rect(quad, rect);
-        scene[layer].set_native_view(Some((number, quad)));
         if let Some(view) = self.native_views.by_node.get_mut(&node) {
             view.quad = quad;
+            scene[layer].set_native_view(view.shown());
         }
     }
 
@@ -173,16 +239,29 @@ impl Host {
             return;
         };
         let mut frame = self.nodes.frames[node];
-        if !view.is_material {
+        if view.material.is_none() {
             let [left, top, w, h] = self.nodes.tree.content_rect(node);
             let content = Rect::new(frame.x + left, frame.y + top, w, h);
             frame = self.placed_in(Some(node), content);
         }
         let shown = snap_from(self.panes.corner_of(view.layer), frame, scale);
-        let style = QuadStyle::default().with_radii(self.radii_of(node));
-        let quads = &mut scene[view.layer].quads;
-        quads.set_rect(view.quad, shown);
-        quads.set_style(view.quad, style);
+        let radii = self.radii_of(node);
+        let (shown, style) = match view.cover() {
+            None => (shown, QuadStyle::default().with_radii(radii)),
+            Some(color) if self.boxes.has_edges(node) => {
+                let (inside, radii) = self.inside_of_border(node, shown);
+                (inside, QuadStyle::fill(color).with_radii(radii))
+            }
+            Some(color) => {
+                let look = &self.boxes.styles[node];
+                let style = QuadStyle::fill(color).with_radii(radii);
+                (shown, style.border(look.border_width(), look.border_color))
+            }
+        };
+        let layer = &mut scene[view.layer];
+        layer.quads.set_rect(view.quad, shown);
+        layer.quads.set_style(view.quad, style);
+        layer.set_native_view(view.shown());
     }
 
     pub(super) fn remove_native_view(&mut self, scene: &mut Scene, node: usize) {
@@ -215,7 +294,7 @@ impl Host {
         let hit = self.hit_at(scene, x, y)?;
         let node = self.boxes.by_quad.get((hit.layer, hit.quad))?;
         let view = self.native_views.by_node.get(&node);
-        let view = view.filter(|view| view.quad == hit.quad && !view.is_material)?;
+        let view = view.filter(|view| view.quad == hit.quad && view.material.is_none())?;
         let pane = self.pane_at_rest(scene, view)?;
         let ([x, y], corner) = (self.to_content(pane, [x, y])?, self.panes.corner(pane));
         let shown = scene[hit.layer].quads.rect(hit.quad)?;
@@ -230,7 +309,7 @@ impl Host {
             Some((view.number, self.hit_area(scene, Hit { layer, quad })?))
         };
         let views = self.native_views.by_node.values();
-        let views = views.filter(|view| !view.is_material);
+        let views = views.filter(|view| view.material.is_none());
         let mut areas: Vec<_> = views.filter_map(hit_area).collect();
         areas.sort_unstable_by_key(|(number, _)| *number);
         areas

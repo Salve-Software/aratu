@@ -16,7 +16,7 @@ enum Around {
 impl Host {
     pub(super) fn fill(&mut self, node: usize, color: Rgba) {
         if self.shows_material(node) {
-            return;
+            return self.fill_behind_material(node, color);
         }
         let style = self.boxes.styles[node];
         if style.kind() == QuadKind::Box {
@@ -33,6 +33,14 @@ impl Host {
         let plain = QuadStyle::fill(color).border(line.border_width(), line.border_color);
         let plain = plain.with_radii(style.radii());
         self.paint(node, |_| plain);
+    }
+
+    fn fill_behind_material(&mut self, node: usize, color: Rgba) {
+        match self.edits.renewals.get_mut(&node) {
+            Some(renewal) => renewal.set_ground(color),
+            None if self.drafts.is_waiting(node) => self.drafts.set_ground(node, color),
+            None => self.fill_material(node, color),
+        }
     }
 
     fn shows_material(&self, node: usize) -> bool {

@@ -182,6 +182,7 @@ pub(crate) fn set_colors(config: &Config) {
 
 pub(crate) fn set_window_color(color: Rgba) {
     WINDOW_COLORS.set([color; 2]);
+    SCHEME.with(|scheme| scheme.update(|_| ()));
     renew_text_color();
 }
 

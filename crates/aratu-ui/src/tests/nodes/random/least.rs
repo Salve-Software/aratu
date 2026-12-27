@@ -213,6 +213,7 @@ impl Step {
                     letters,
                     is_dark,
                     is_mirrored,
+                    preferences,
                 } = Surroundings::USUAL;
                 let plainer = [
                     Surroundings { window, ..*around },
@@ -221,6 +222,10 @@ impl Step {
                     Surroundings { is_dark, ..*around },
                     Surroundings {
                         is_mirrored,
+                        ..*around
+                    },
+                    Surroundings {
+                        preferences,
                         ..*around
                     },
                 ];

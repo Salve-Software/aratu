@@ -185,7 +185,7 @@ image(ImageSource::url(photo))
 - `.corner_radius(corners: Corners, radius: f32)`: Gives some corners another radius than the one `radius` gave to all of them before.
 - `.border(width: f32, color: ~Rgba)`
 - `.border_edges(widths: Insets, color: ~Rgba)`: Adds a border with its own width on each side.
-- `.material(material: ~Material)`: Shows a material of the system behind what is in the element, as round as it is, in the place of its `background`. That is what shows where the system has none, as on Android.
+- `.material(material: ~Material)`: Shows a material of the system behind what is in the element, as round as it is, in the place of its `background`. That shows where there is none: on Android, and with less transparency.
 - `.fit(fit: Fit)`
 - `.pixels_per_point(pixels: f32)`: Sets how many pixels of an image go in a point with `Fit::Center`: 3 for one that was made for screens with as many. It is 1 by default. Drawings and icons have their size in points.
 - `.image_state(state: Signal<ImageState>)`: Tells a signal whether the image is there, for what to show in its place: a child of the image is over it. Setting `Loading` after it failed asks for it again.

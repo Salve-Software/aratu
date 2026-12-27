@@ -63,6 +63,10 @@ impl Renewal {
     pub(super) fn set_tint(&mut self, color: Option<Rgba>) {
         self.rare.set_tint(color);
     }
+
+    pub(super) fn set_ground(&mut self, color: Rgba) {
+        self.rare.set_ground(color);
+    }
 }
 
 impl Host {

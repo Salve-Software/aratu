@@ -163,10 +163,13 @@ pub(super) struct BoxLook {
 impl BoxLook {
     pub(super) fn take_from(element: &mut Element, is_hit: bool) -> Self {
         let mut decoration = element.decoration.take();
-        let is_filled = !element.media.as_deref().is_some_and(Media::is_material);
+        let is_material = element.media.as_deref().is_some_and(Media::is_material);
         let gradient = decoration.as_mut().and_then(|spec| spec.gradient.take());
-        let gradient = gradient.filter(|_| is_filled);
-        let fill = element.background.take().filter(|_| is_filled);
+        let gradient = gradient.filter(|_| !is_material);
+        let mut fill = element.background.take();
+        if is_material && let Some(Media::Material(spec)) = element.media.as_deref_mut() {
+            spec.ground = fill.take();
+        }
         let nothing = (0.0, Prop::Fixed(Rgba::TRANSPARENT));
         let (width, border) = std::mem::replace(&mut element.border, nothing);
         let has_box = is_hit || gradient.is_some() || fill.is_some() || width > 0.0;
@@ -212,6 +215,11 @@ pub(super) struct Boxes {
 }
 
 impl Boxes {
+    pub(super) fn has_edges(&self, node: usize) -> bool {
+        let trim = self.decorations.get(node);
+        trim.is_some_and(|trim| !trim.edges.is_empty())
+    }
+
     pub(super) fn border_to_change(&mut self, node: usize) -> Option<&mut QuadStyle> {
         let (_, line) = self.decorations.get_mut(node)?.border.as_mut()?;
         self.changed_decorations.push(node);
@@ -619,6 +627,9 @@ impl Host {
         if style != before {
             self.boxes.styles[node] = style;
             self.restyled(node);
+            if self.nodes.noted[node] && self.native_views.is_material(node) {
+                self.boxes.changed_decorations.push(node);
+            }
         }
     }
 }
