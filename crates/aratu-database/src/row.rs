@@ -5,7 +5,8 @@ use rusqlite::types::ValueRef;
 use serde::Deserialize;
 use serde::de::value::SeqDeserializer;
 use serde::de::{
-    self, DeserializeOwned, DeserializeSeed, IntoDeserializer, MapAccess, SeqAccess, Visitor,
+    self, DeserializeOwned, DeserializeSeed, Expected, IntoDeserializer, MapAccess, SeqAccess,
+    Unexpected, Visitor,
 };
 use serde::forward_to_deserialize_any;
 
@@ -20,6 +21,17 @@ impl de::Error for Error {
     fn custom<T: std::fmt::Display>(message: T) -> Self {
         Self::Row(message.to_string())
     }
+
+    fn invalid_type(found: Unexpected<'_>, expected: &dyn Expected) -> Self {
+        Self::Row(match found {
+            Unexpected::Unit => format!("NULL is not {expected}, and an `Option` takes both"),
+            found => format!("{found} is not {expected}"),
+        })
+    }
+
+    fn missing_field(name: &'static str) -> Self {
+        Self::Row(format!("the query has no column `{name}`"))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -30,6 +42,15 @@ struct RowReader<'de> {
 impl<'de> RowReader<'de> {
     fn column(self, index: usize) -> Result<ColumnReader<'de>, Error> {
         Ok(ColumnReader(self.row.get_ref(index)?))
+    }
+
+    fn of_column(self, index: usize, error: &Error) -> Error {
+        let name = self.row.as_ref().column_name(index).unwrap_or_default();
+        let reason = match error {
+            Error::Row(reason) => reason.clone(),
+            other => other.to_string(),
+        };
+        Error::Row(format!("column `{name}`: {reason}"))
     }
 
     fn columns(self) -> ColumnsReader<'de> {
@@ -44,7 +65,8 @@ impl<'de> RowReader<'de> {
 macro_rules! forward_to_first_column {
     ($($method:ident)*) => {
         $(fn $method<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-            self.column(0)?.$method(visitor)
+            let read = self.column(0)?.$method(visitor);
+            read.map_err(|error| self.of_column(0, &error))
         })*
     };
 }
@@ -130,10 +152,8 @@ impl<'de> ColumnsReader<'de> {
     fn read<T: DeserializeSeed<'de>>(&mut self, seed: T) -> Result<T::Value, Error> {
         let index = self.next;
         self.next += 1;
-        let name = self.row.row.as_ref().column_name(index).unwrap_or_default();
-        let column = self.row.column(index)?;
-        let read = seed.deserialize(column);
-        read.map_err(|error| Error::Row(format!("column `{name}`: {error}")))
+        let read = seed.deserialize(self.row.column(index)?);
+        read.map_err(|error| self.row.of_column(index, &error))
     }
 }
 

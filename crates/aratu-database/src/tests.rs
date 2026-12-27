@@ -106,12 +106,31 @@ fn rows_are_read_into_the_types_of_the_app() {
 }
 
 #[test]
-fn a_value_that_does_not_fit_names_its_column() {
+fn a_row_that_does_not_fit_says_why_and_in_which_column() {
     let mut app = app();
     let database = Database::open("test", NOTES);
-    let query = database.query::<Note>("SELECT 1 AS id, 'Milk' AS title, 'no' AS done", ());
-    let error = wait(&mut app, query).expect_err("a text is no boolean");
-    assert!(error.to_string().contains("column `done`"), "{error}");
+    let mut error_of = |sql: &str| {
+        let error = wait(&mut app, database.query::<Note>(sql, ()));
+        error.expect_err("a row that does not fit").to_string()
+    };
+    assert_eq!(
+        error_of("SELECT 1 AS id, 'Milk' AS title, 'no' AS done"),
+        "cannot read a row: column `done`: string \"no\" is not a boolean"
+    );
+    assert_eq!(
+        error_of("SELECT 1 AS id, NULL AS title, 1 AS done"),
+        "cannot read a row: column `title`: NULL is not a string, and an `Option` takes both"
+    );
+    assert_eq!(
+        error_of("SELECT 1 AS id, 1 AS done"),
+        "cannot read a row: the query has no column `title`"
+    );
+    let sum = database.query::<f64>("SELECT sum(id) AS sum FROM notes", ());
+    let error = wait(&mut app, sum).expect_err("there are no notes");
+    assert_eq!(
+        error.to_string(),
+        "cannot read a row: column `sum`: NULL is not f64, and an `Option` takes both"
+    );
 }
 
 #[test]
