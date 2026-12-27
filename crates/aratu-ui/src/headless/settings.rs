@@ -34,7 +34,8 @@ impl Headless {
 
     /// Changes the text scale the user chose in the system.
     pub fn set_text_scale(&mut self, scale: f32) {
-        environment::set_text_scale(scale.min(self.largest_text));
+        let most = self.config.as_ref();
+        environment::set_text_scale(most.map_or(scale, |config| config.text_scale_in(scale)));
         self.flush();
     }
 

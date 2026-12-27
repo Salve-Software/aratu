@@ -37,7 +37,7 @@ pub struct Headless {
     clock: f64,
     epoch: Instant,
     appearance: Appearance,
-    largest_text: f32,
+    config: Option<Config>,
     raster: Raster,
     finger: [f32; 2],
     tapped: Option<u64>,
@@ -79,7 +79,7 @@ impl Headless {
             clock: 0.0,
             epoch,
             appearance: Appearance::Light,
-            largest_text: f32::INFINITY,
+            config: None,
             raster: Raster::default(),
             finger: [0.0; 2],
             tapped: None,
@@ -207,9 +207,16 @@ impl Headless {
 
     fn flush(&mut self) {
         task::run_ready();
-        environment::set_appearance(chosen_appearance().unwrap_or(self.appearance));
+        environment::set_appearance(self.shown_appearance());
         self.lay_out();
         self.cover_app();
+    }
+
+    fn shown_appearance(&self) -> Appearance {
+        match &self.config {
+            Some(config) => config.appearance_in(self.appearance),
+            None => chosen_appearance().unwrap_or(self.appearance),
+        }
     }
 
     fn lay_out(&mut self) {

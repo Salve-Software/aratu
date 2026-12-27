@@ -148,11 +148,13 @@ impl Config {
         }
     }
 
-    pub(crate) fn text_scale_in(&self, system: f32) -> f32 {
+    #[doc(hidden)]
+    pub fn text_scale_in(&self, system: f32) -> f32 {
         system.min(self.largest_text)
     }
 
-    pub(crate) fn appearance_in(&self, system: Appearance) -> Appearance {
+    #[doc(hidden)]
+    pub fn appearance_in(&self, system: Appearance) -> Appearance {
         self.forced_appearance().unwrap_or(system)
     }
 

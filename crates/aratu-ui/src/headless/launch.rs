@@ -43,8 +43,8 @@ impl Headless {
 
     fn open(&mut self, run: impl FnOnce() -> Result<(), Error>) {
         let (config, build) = root::opened_by(run).unwrap_or_else(|error| panic!("{error}"));
-        self.largest_text = config.largest_text;
         environment::set_font(config.font);
+        self.config = Some(config);
         self.mount(build);
     }
 }
@@ -56,8 +56,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        Stack, column, row, run, safe_area, saved, scroll, signal, stack, system_bars, text,
-        text_scale,
+        Stack, appearance, column, row, run, safe_area, saved, scroll, set_appearance, signal,
+        stack, system_bars, text, text_scale,
     };
 
     const NIGHT: Rgba = Rgba::hex(0x0b1220);
@@ -94,6 +94,17 @@ mod tests {
         assert_eq!((top, system_bars().bottom), (59.0, 34.0));
         app.set_text_scale(3.0);
         assert!(app.find("in letters of 1.5").is_some());
+    }
+
+    #[test]
+    fn an_app_with_no_colors_for_the_dark_stays_light_as_on_a_phone() {
+        let shown = || text(|| format!("{:?}", appearance()));
+        let mut app = Headless::launch(move || run(Config::default(), shown));
+        app.set_appearance(Appearance::Dark);
+        assert_eq!(app.read(), ["Light"]);
+        set_appearance(Some(Appearance::Dark));
+        app.settle();
+        assert_eq!(app.read(), ["Dark"], "the app itself chose it");
     }
 
     #[test]
