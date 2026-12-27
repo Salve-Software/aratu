@@ -225,7 +225,10 @@ The goals beyond the phases:
 - [x] The system's light or dark appearance, on every platform, or the one that the app chooses,
   with the bars and the menus over it (ADR-0050)
 - [x] Text as large as the user asks the system for (ADR-0051)
+- [ ] What else the user set for all apps: less motion, bold letters, more contrast
 - [x] Links the system opens the app with, on both phones and macOS
+- [x] An app that goes on as its phone is unfolded, shares the screen or gets a keyboard, on Android
+- [x] An app that stays upright, or on its side, on both phones
 - [x] A macOS window of our own on AppKit (ADR-0055)
 - [x] Custom Android shell, paced by the display's vsync (ADR-0033)
 - [x] Keyboard, input methods and a one-line text input on desktop (ADR-0026)
@@ -298,15 +301,20 @@ The goals beyond the phases:
 ## Phase 12 — Services of the system
 
 - [x] Links, sharing, haptics, the clipboard, photos and values on the disk (`aratu-system`)
-- [x] Notifications, now and later, that open a screen (`aratu-notifications`)
+- [x] Notifications that open a screen: now, later, and by the clock of the user on a day or on days
+  of the week (`aratu-notifications`, ADR-0132)
 - [x] A local database whose queries follow the changes (`aratu-database`)
 - [x] The camera: a photo, and a live preview (`aratu-camera`); not tried on an iPhone yet
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
 - [x] Sockets that stay open, and answers read as they come (ADR-0065, ADR-0068)
+- [x] Requests with a query, a form or files, written without an escaped letter (`net::Request`)
+- [x] Rows of a database that tell loading, none and failed apart (ADR-0071)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
 - [ ] The picture of an element, such as a card or a receipt, for an app that shares it
 - [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
+- [ ] Files that the user picks or saves, where the phone is, and whether its owner holds it
+- [ ] Links of the web that open the app, by App Links and Universal Links
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends
 
@@ -315,6 +323,8 @@ The goals beyond the phases:
 - [ ] `aratu build` makes a signed `.ipa`, for devices and the App Store: made, but not signed with
   a certificate yet (ADR-0072)
 - [x] `aratu build` makes a signed `.aab`, for Google Play (ADR-0072)
+- [x] The answers that App Store Connect asks for: what is collected, and why some functions of the
+  system are called (`PrivacyInfo.xcprivacy`)
 - [x] Reports of crashes with the names of functions, although the app has no symbols
   (`aratu symbolicate`, ADR-0072)
 - [ ] One app on TestFlight and on the internal testing of Google Play, used by 10 to 20 people for
@@ -335,10 +345,12 @@ only if it passes. The last screen at startup, in phase 6, belongs to them too.
   the start go to a file, which `Headless` plays frame by frame, back and forth, with the line of
   code of each element. A bug of a user becomes a test. Private data is left out of the file.
   Passes if a session of `examples/mail` gives the same frames in 100 replays
-- [ ] An explorer that uses an app by itself, without a window: large text, right to left, small
-  screens and a slow network. It reports text that is cut, buttons out of reach and panics, each
-  with its line and a recording. It needs the recordings above.
-  Passes if it finds 4 of 5 planted bugs in a minute
+- [ ] An explorer that uses an app by itself, without a window. It is there since 2026-12-27, in the
+  tests of each new project: six phones, a server that is late, fails or has nothing, and an app
+  that is ended. It tells the line, what to do, and a test that fails (ADR-0124). Of 81 mistakes
+  that were planted, 40 can be seen by somebody who did not write the app. It finds 30 of them, in
+  some seconds.
+  Passes if it finds 4 of 5
 - [ ] The next screen built and drawn while the finger is still down, and shown when it goes up.
   Building it must have no effect that is seen, and a drag throws it away.
   Passes if it saves a frame or more from the finger going up to the new screen, on a cheap Android
