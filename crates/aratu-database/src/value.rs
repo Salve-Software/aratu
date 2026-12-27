@@ -1,5 +1,6 @@
 //! Values of columns and parameters.
 
+use aratu_ui::{Date, Moment, Time};
 use rusqlite::ToSql;
 use rusqlite::types::{Assign, ValueRef};
 
@@ -25,6 +26,30 @@ macro_rules! from_integers {
 }
 
 from_integers!(bool, i8, i16, i32, i64, u8, u16, u32);
+
+macro_rules! from_large_integers {
+    ($($kind:ty),*) => {
+        $(impl From<$kind> for Value {
+            fn from(number: $kind) -> Self {
+                Self::Integer(i64::try_from(number).unwrap_or(i64::MAX))
+            }
+        })*
+    };
+}
+
+from_large_integers!(u64, usize);
+
+macro_rules! from_what_is_kept_as_text {
+    ($($kind:ty),*) => {
+        $(impl From<$kind> for Value {
+            fn from(value: $kind) -> Self {
+                Self::Text(value.to_string())
+            }
+        })*
+    };
+}
+
+from_what_is_kept_as_text!(&String, Date, Time, Moment);
 
 impl From<f32> for Value {
     fn from(number: f32) -> Self {
@@ -131,5 +156,15 @@ mod tests {
         assert_eq!(Params::from(("Milk", true, None::<i64>)), expected);
         assert_eq!(Params::from([1, 2]), Params::from(vec![1_i64, 2]));
         assert_eq!(Params::from(()), Params::default());
+    }
+
+    #[test]
+    fn days_and_times_go_in_a_column_as_text_and_counts_as_numbers() {
+        let (day, time) = (Date::new(2026, 3, 9), Time::new(7, 30));
+        let sent = Moment::from_unix_seconds(0);
+        let expected = ["2026-03-09", "07:30", "1970-01-01T00:00:00.000Z"].map(Value::from);
+        assert_eq!(Params::from((day, time, sent)).0, expected);
+        let count = vec!["one"].len();
+        assert_eq!(Params::from((count, u64::MAX)), Params::from([1, i64::MAX]));
     }
 }
