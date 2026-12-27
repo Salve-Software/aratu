@@ -40,9 +40,13 @@ impl Raster {
 
     /// Takes what changed in a scene on the same thread, and marks it clean.
     pub fn sync(&mut self, scene: &mut Scene, viewport: Viewport) {
+        self.sync_at(scene, viewport, Instant::now());
+    }
+
+    /// Like `sync`, at a time of a clock of its own, by which the scene has its tracks.
+    pub fn sync_at(&mut self, scene: &mut Scene, viewport: Viewport, now: Instant) {
         let mut message = SceneChanges::default();
-        self.tracker
-            .collect(scene, viewport, Instant::now(), &mut message);
+        self.tracker.collect(scene, viewport, now, &mut message);
         self.apply(&message, |_, _| ());
     }
 
@@ -111,7 +115,12 @@ impl Raster {
 
     /// Draws the whole scene over a color.
     pub fn draw(&mut self, surface: &mut impl Surface, clear: Rgba) {
-        self.advance_tracks(Instant::now());
+        self.draw_at(surface, clear, Instant::now());
+    }
+
+    /// Like `draw`, with what is on a track where that has it at a time.
+    pub fn draw_at(&mut self, surface: &mut impl Surface, clear: Rgba, now: Instant) {
+        self.advance_tracks(now);
         let layers: Vec<(u32, Placement)> = self.layers().collect();
         let (width, height) = surface.size();
         let part = Part {

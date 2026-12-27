@@ -9,6 +9,7 @@ use aratu_render::Viewport;
 use aratu_scene::Image;
 
 use super::Headless;
+use crate::clock;
 use crate::host::environment::window_color;
 
 const WRITE_PICTURES: &str = "ARATU_WRITE_PICTURES";
@@ -28,8 +29,9 @@ impl Headless {
             scale,
         };
         let mut bitmap = Bitmap::new(width, height);
-        self.raster.sync(&mut self.scene, viewport);
-        self.raster.draw(&mut bitmap, window_color());
+        let now = clock::now();
+        self.raster.sync_at(&mut self.scene, viewport, now);
+        self.raster.draw_at(&mut bitmap, window_color(), now);
         let pixels = self.draw_phone(bitmap.as_bytes().to_vec());
         Image::new(width, height, pixels).expect("a screen with a size")
     }
@@ -109,7 +111,7 @@ mod tests {
     use aratu_scene::Rgba;
 
     use super::*;
-    use crate::{Appearance, column, light_dark, row, signal, text};
+    use crate::{Appearance, column, light_dark, row, scroll, signal, text};
 
     const RED: Rgba = Rgba([255, 0, 0, 255]);
     const BLUE: Rgba = Rgba([0, 0, 255, 255]);
@@ -127,6 +129,18 @@ mod tests {
         assert_eq!((picture.width(), picture.height()), (80, 60));
         assert_eq!(pixel(&picture, [39, 59]), RED.0);
         assert_eq!(pixel(&picture, [40, 59]), Rgba::WHITE.0);
+    }
+
+    #[test]
+    fn a_picture_is_of_the_time_of_the_app() {
+        let mut app = Headless::new(40.0, 100.0, 1.0, || {
+            let page = scroll().fill().scroll_indicator(RED);
+            page.child(row().height(400.0).shrink(0.0))
+        });
+        let on_the_thumb = [36, 12];
+        assert_eq!(pixel(&app.picture(), on_the_thumb), RED.0);
+        app.advance(5.0);
+        assert_eq!(pixel(&app.picture(), on_the_thumb), Rgba::WHITE.0);
     }
 
     #[test]
