@@ -12,6 +12,8 @@ use super::panes::Pane;
 use super::travel::Travel;
 
 const FARTHEST: f64 = 1e12;
+const NEARLY_A_PAGE: f64 = 1e-3;
+const SAME_LENGTH: f64 = 0.5;
 pub(super) const BOTH_AXES: [Axis; 2] = [Axis::Horizontal, Axis::Vertical];
 
 pub(super) struct Way {
@@ -22,6 +24,7 @@ pub(super) struct Way {
     pub(super) end_of_content: Option<f32>,
     pub(super) content_insets: [f32; 2],
     pub(super) paged: bool,
+    page: f32,
     pub(super) elastic: Option<Elastic>,
     pub(super) momentum: Momentum,
     pub(super) released_at: Option<f64>,
@@ -105,6 +108,7 @@ impl Way {
             end_of_content: None,
             content_insets: [0.0, 0.0],
             paged: false,
+            page: 0.0,
             elastic: None,
             momentum: Momentum::default(),
             released_at: None,
@@ -157,6 +161,29 @@ impl Way {
         } else {
             0.0
         }
+    }
+
+    pub(super) fn go_on_in(&mut self, travel: Travel, view: f32) -> f64 {
+        let before = std::mem::replace(&mut self.travel, travel);
+        let page = std::mem::replace(&mut self.page, view);
+        if !self.paged || page == view || page <= 0.0 || view <= 0.0 {
+            return 0.0;
+        }
+        let [page, view] = [page, view].map(f64::from);
+        let gone = self.scrolled - before.least;
+        let grown = travel.length() + view - before.length() - page;
+        let place = if grown.abs() < SAME_LENGTH {
+            (gone / view + NEARLY_A_PAGE).floor()
+        } else {
+            gone / page
+        };
+        let place = if self.momentum.stop() {
+            place.round()
+        } else {
+            place
+        };
+        let same_page = travel.clamp(travel.least + place * view);
+        same_page - self.scrolled
     }
 
     pub(super) fn stop(&mut self) {

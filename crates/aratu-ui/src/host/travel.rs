@@ -106,17 +106,25 @@ impl Host {
         }
     }
 
+    #[inline(never)]
     fn renew_travel(&mut self, index: usize, node: usize) {
         let pane = &self.panes[index];
         let found = |way: &Way| {
             let known = way.end_of_content;
-            self.end_and_travel(known, (index, node), way, way.content_insets)
+            let (end, travel) = self.end_and_travel(known, (index, node), way, way.content_insets);
+            (end, travel, self.viewport_along(index, way.axis))
         };
         let (along, across) = (found(&pane.way), pane.across.as_deref().map(found));
         let pane = &mut self.panes[index];
-        (pane.way.end_of_content, pane.way.travel) = along;
-        if let Some((way, across)) = pane.across.as_mut().zip(across) {
-            (way.end_of_content, way.travel) = across;
+        let (end, travel, view) = along;
+        pane.way.end_of_content = end;
+        let by_pages = pane.way.go_on_in(travel, view);
+        if by_pages != 0.0 {
+            pane.shift_scroll(by_pages);
+        }
+        if let Some((way, (end, travel, view))) = pane.across.as_mut().zip(across) {
+            way.end_of_content = end;
+            way.scrolled += way.go_on_in(travel, view);
         }
     }
 

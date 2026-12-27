@@ -467,6 +467,32 @@ fn a_throw_goes_one_box_on_however_short_or_fast() {
     assert!(most <= 400.0, "never past it: {most}");
 }
 
+#[test]
+fn the_page_in_sight_stays_there_when_the_phone_turns() {
+    let position = signal(800.0);
+    let mut app = crate::Headless::new(400.0, 300.0, 1.0, move || {
+        let page = |_| row().width_fraction(1.0).shrink(0.0);
+        let pages = horizontal_scroll().paged().position(position).fill();
+        pages.children((0..5).map(page))
+    });
+    app.settle();
+    for (width, place) in [(700.0, 1_400.0), (400.0, 800.0)] {
+        app.set_size(width, 300.0);
+        app.settle();
+        assert_eq!(position.get(), place, "the third of {width}");
+    }
+}
+
+#[test]
+fn content_that_does_not_grow_rests_at_a_page_when_the_phone_turns() {
+    let (mut app, position) = pages();
+    position.set(1_200.0);
+    app.settle();
+    app.set_size(800.0, 300.0);
+    app.settle();
+    assert_eq!(position.get(), 800.0, "the page with what was in sight");
+}
+
 struct Lists {
     scene: Scene,
     inner: Signal<f64>,

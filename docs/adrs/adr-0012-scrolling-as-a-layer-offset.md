@@ -1,8 +1,8 @@
 # ADR-0012: Scrolling as a Layer Offset
 
 **Status:** Accepted
-**Date:** 2026-12-20, amended 2026-12-25
-**Version:** 1.12
+**Date:** 2026-12-20, amended 2026-12-27
+**Version:** 1.13
 
 ---
 
@@ -79,6 +79,10 @@ on to the next box in its way, a slower release to the nearest, never two boxes.
 critically damped at 25 radians a second, some 0.35 s, and no faster than it gets there without
 passing it. It is a way of the coasting, so it is told to the scene as a throw is (ADR-0036): a
 test finds frames on the way that was told, never past the page, and the last one on it.
+
+Since version 1.13 the page in sight stays there when the element takes another size, as when a
+phone turns, for its pages take that size too. Its offset stayed in points before, between two of
+them. Content that did not grow with the element goes back to the start of the page that it is in.
 
 ### Where a finger finds it, and pulls (version 1.11)
 
