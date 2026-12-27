@@ -119,6 +119,16 @@ fn a_day_and_an_hour_are_chosen() {
 }
 
 #[test]
+fn a_page_that_failed_is_loaded_again() {
+    let mut app = open_at("Empty, failed, loading");
+    app.tap("Failed");
+    app.settle();
+    app.tap("Try again");
+    app.settle();
+    assert!(app.find("Loading your notes").is_some());
+}
+
+#[test]
 fn an_archived_note_comes_back() {
     let mut app = open_at("Toast");
     app.tap("Archive one");

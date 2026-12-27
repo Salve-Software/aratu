@@ -908,6 +908,14 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `struct Refreshable`
 - `.color(color: ~Rgba)`: Gives what turns another color than the accent of the theme.
 - `.top(top: ~f32)`: Shows it this far below the top, for content that goes under a header.
+- `empty_state(title: ~text) -> EmptyState`: What a page shows where there is nothing yet: a title in the middle of the room that is left, with what the methods add. `one_of` goes from it to a list, or to the other states here.
+- `error_state(title: ~text) -> EmptyState`: Like `empty_state`, for what could not be loaded, with the icon of a warning.
+- `loading_state() -> EmptyState`: Like `empty_state`, for what is on its way: a spinner, and a `message` if it needs one.
+- `struct EmptyState`
+- `.icon(image: Icon)`: Shows an icon over the title.
+- `.picture(picture: impl Into<Element>)`: Shows an element over the title, such as an image with a size.
+- `.message(message: ~text)`: Says a little more under the title.
+- `.action(label: ~text, on_tap: impl FnMut())`: Adds a button. The first one is the one that is expected to be tapped.
 - `text_field(value: Signal<String>) -> TextField`: A field for one line of text. The return key goes on to the next field, and ends the last one.
 - `multiline_text_field(value: Signal<String>) -> TextField`: A field for a longer text, three lines tall at first, which grows with it.
 - `struct TextField`

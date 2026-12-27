@@ -6,6 +6,7 @@ mod card;
 mod checkbox;
 mod dialog;
 mod disabled;
+mod empty_state;
 mod floating;
 mod icon_button;
 mod list_row;
@@ -217,6 +218,12 @@ const OVER_THE_APP: &[Sample] = &[
 ];
 
 const PROGRESS: &[Sample] = &[
+    sample(
+        "Empty, failed, loading",
+        "What a page shows in place of its content, and what to do about it.",
+        include_str!("samples/empty_state.rs"),
+        empty_state::sample,
+    ),
     sample(
         "Progress bar",
         "How much is done, when it is known.",
