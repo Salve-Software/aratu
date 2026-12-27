@@ -455,7 +455,7 @@ which takes 4 MB.
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
 | draw a chart, a ring or a shape of your own         | `canvas`, `text`, `measure_text`, `image`            | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |
-| let touches go through a veil or a badge            | `hit_test`                                           |                |
+| let touches go through a veil or a badge            | `hit_test(HitTest::Nothing)`                         |                |
 | turn a button, or a whole form, off for a while     | `disabled`                                           |                |
 | put content over a picture that fills its card      | `absolute`, `inset`, and `relative` for the content  |                |
 | recognize a gesture of your own in a list           | `on_touch_within`                                    |                |

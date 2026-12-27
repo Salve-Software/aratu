@@ -699,7 +699,7 @@ pass.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
 - `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them: also those that scroll, which have no label.
-- `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order.
+- `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order. What is tapped as a whole, such as a row, is one label with all of its texts.
 - `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it. An empty field is also found by its placeholder.
 - `.announced() -> Vec<String>`: Returns what `announce` or a toast had a screen reader say since this was last called.
 - `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
@@ -984,7 +984,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.children<E: Into<Element>>(children: impl IntoIterator<Item = E>)`
 - `.each<T: PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, child: impl Fn(Signal<T>) -> Element)`: Adds one child for each item, as `Element::each` does.
 - `.filled_by(content: impl Into<Element>)`: Fills the page from edge to edge, in place of children: with a list, which goes on under what covers its end, or with one of several states, of which some scroll by themselves.
-- `.footer(footer: impl Into<Element>)`: Keeps an element at the bottom, under what scrolls and over the keyboard, as a button to save.
+- `.footer(footer: impl Into<Element>)`: Keeps an element at the bottom, under what scrolls and over the keyboard, as a button to save. It has as much room around it as the children.
 - `nav_bar(title: ~text) -> NavBar`: The bar at the top of a screen, under the status bar. On a screen that a `stack` has over another one, it has a button to go back.
 - `struct NavBar`
 - `.on_back(handler: impl FnMut())`: Shows a button to go back, which does this and not what the system does to go back.

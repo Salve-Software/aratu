@@ -18,7 +18,8 @@ impl Headless {
         elements
     }
 
-    /// Returns the visible texts and labels, in reading order.
+    /// Returns the visible texts and labels, in reading order. What is tapped as a whole, such as a
+    /// row, is one label with all of its texts.
     pub fn read(&self) -> Vec<String> {
         let elements = self.labeled().into_iter();
         let own = elements.filter(|element| !matches!(element.role, Role::NativeView(_)));

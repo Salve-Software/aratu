@@ -105,6 +105,7 @@ impl Page {
     }
 
     /// Keeps an element at the bottom, under what scrolls and over the keyboard, as a button to save.
+    /// It has as much room around it as the children.
     pub fn footer(mut self, footer: impl Into<Element>) -> Self {
         self.footer = Some(footer.into());
         self
