@@ -9,7 +9,7 @@ use aratu_shell::{AppState, Appearance, Config, Insets};
 use aratu_text::FontFamily;
 
 use super::reveal::Reveal;
-use super::{read, with};
+use super::{baking, read, with};
 use crate::clock;
 
 thread_local! {
@@ -190,7 +190,11 @@ pub(crate) fn set_appearance(now: Appearance) {
     }
 }
 
+// iOS drops what its compositor plays while an app is out of sight, so it is sent again.
 pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
+    if untrack(app_state) == AppState::Hidden && now != AppState::Hidden {
+        baking::unbake();
+    }
     set_if_other(&LIFE, now);
     if now == AppState::Hidden {
         free_memory(scene);

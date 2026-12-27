@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.3
+**Version:** 1.4
 
 ---
 
@@ -27,7 +27,9 @@ which works out where the layers are at the moment it draws. A frame needs nothi
 so the thread can draw as many as it wants from one sync.
 
 **The thread has a vsync of its own.** While some layer follows a track it asks its `Choreographer`
-for every refresh. Otherwise it sleeps, and draws what the app brings when it comes.
+for every refresh. Otherwise it sleeps, and draws what the app brings when it comes. A loop is a track
+that repeats (ADR-0034): the thread goes on until something changes or the window goes, and the app
+sleeps.
 
 **One frame for each refresh.** When the app asked for a refresh too, the thread waits up to 4 ms
 for the app's frame before drawing without it. If the app's frame comes later still, the thread

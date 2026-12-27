@@ -1,0 +1,106 @@
+//! How far ahead the way of what moves is worked out, and when a loop alone starts again.
+
+use std::time::{Duration, Instant};
+
+use aratu_scene::{Placement, Track};
+
+use super::{BAKE_STEP, Course, MAX_BAKED_STEPS};
+use crate::animation::Trajectory;
+
+pub(super) const SPAN_OF_LOOPS: Duration = Duration::from_hours(1);
+const MIN_LOOP_STEPS: u32 = 120;
+const UNSEEN_PART_OF_A_STEP: f64 = 0.1;
+const MOMENT: f64 = 1e-6;
+
+// Of loops alone it is one turn, from where the first of them starts again on. So the last step is the
+// end of that loop, and not a place on the way back from there.
+#[derive(Clone, Copy)]
+pub(super) struct Plan {
+    pub(super) last_step: u32,
+    next_turn: Option<f64>,
+}
+
+impl Plan {
+    pub(super) fn until(last_step: u32) -> Self {
+        Self {
+            last_step,
+            next_turn: None,
+        }
+    }
+
+    pub(super) fn of_loops(courses: &[Course]) -> Option<Self> {
+        let last_step = steps_of_a_turn(courses)?;
+        let (_, first, elapsed) = courses.first()?;
+        let turn = first.seconds_of_a_turn()?;
+        Some(Self {
+            last_step,
+            next_turn: Some(turn - elapsed % turn),
+        })
+    }
+
+    pub(super) fn repeats(self) -> bool {
+        self.next_turn.is_some()
+    }
+
+    pub(super) fn seconds_until(self, step: u32) -> f64 {
+        let Some(next_turn) = self.next_turn else {
+            return seconds_after(step);
+        };
+        let seconds = next_turn + seconds_after(step);
+        if step == 0 {
+            seconds + MOMENT
+        } else if step == self.last_step {
+            seconds - MOMENT
+        } else {
+            seconds
+        }
+    }
+
+    pub(super) fn track(self, now: Instant, places: &[Placement]) -> Track {
+        let Some(next_turn) = self.next_turn else {
+            return Track::new(now, BAKE_STEP, places);
+        };
+        let left = Duration::from_secs_f64(next_turn);
+        let gone = (BAKE_STEP * self.last_step).saturating_sub(left);
+        let start = now.checked_sub(gone).unwrap_or(now);
+        Track::repeating(start, BAKE_STEP, places)
+    }
+}
+
+pub(super) fn steps_to_play(courses: &[Course], is_scrolling: bool) -> u32 {
+    let mut all = courses.iter().map(|(_, trajectory, _)| trajectory);
+    let first = if all.clone().all(Trajectory::repeats) && !is_scrolling {
+        MAX_BAKED_STEPS - 1
+    } else if all.any(Trajectory::repeats) {
+        MIN_LOOP_STEPS
+    } else {
+        1
+    };
+    let is_over = |step: &u32| {
+        courses.iter().all(|(_, trajectory, elapsed)| {
+            let later = elapsed + seconds_after(*step);
+            trajectory.repeats() || trajectory.sample(later).is_over
+        })
+    };
+    let mut steps = first..MAX_BAKED_STEPS;
+    steps.find(is_over).unwrap_or(MAX_BAKED_STEPS - 1)
+}
+
+// After which all are where they were. They may not have strayed from the clock before the app wakes.
+fn steps_of_a_turn(courses: &[Course]) -> Option<u32> {
+    let steps_asleep = SPAN_OF_LOOPS.as_secs_f64() / BAKE_STEP.as_secs_f64();
+    courses.iter().try_fold(1, |all, (_, trajectory, _)| {
+        let steps = trajectory.seconds_of_a_turn()? / BAKE_STEP.as_secs_f64();
+        let whole = steps.round();
+        let strayed = (steps - whole).abs() * steps_asleep / whole;
+        if whole < 1.0 || strayed > UNSEEN_PART_OF_A_STEP {
+            return None;
+        }
+        let mut together = (1..=MAX_BAKED_STEPS / all).map(|times| times * all);
+        together.find(|steps| steps.is_multiple_of(whole as u32))
+    })
+}
+
+fn seconds_after(step: u32) -> f64 {
+    f64::from(step) * BAKE_STEP.as_secs_f64()
+}

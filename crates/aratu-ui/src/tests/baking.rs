@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 use aratu_scene::{Placement, Scene, Track};
 
 use crate::host::wishes::wishes;
-use crate::host::{baking, flush, scrolling};
+use crate::host::{baking, environment, flush, scrolling};
 use crate::root::Root;
 use crate::{
-    Element, Rgba, Signal, Spring, Stack, Transition, animate, animation, clock, column, mount,
-    repeat, row, scroll, show, signal, spring, stack, text,
+    AppState, Element, Rgba, Signal, Spring, Stack, Transition, animate, animation, clock, column,
+    mount, repeat, row, scroll, show, signal, spring, stack, text,
 };
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
@@ -395,7 +395,49 @@ fn a_text_grown_by_baked_motion_is_drawn_for_its_size_once_it_is_over() {
 }
 
 #[test]
-fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
+fn a_loop_is_played_for_as_long_as_the_app_sleeps() {
+    let (x, start) = (signal(0.0), Instant::now());
+    let mut scene = Scene::new();
+    let shine = row().size(20.0, 20.0).background(RED);
+    let root = column().child(shine.offset(move || [x.get(), 0.0]));
+    mount(&mut scene, root, 400.0, 800.0, 1.0);
+    clock::set_override(Some(start));
+    repeat(x, 200.0, 0.8);
+    flush(&mut scene);
+    animation::advance(0.3);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
+    let (layer, track) = tracks(&scene).remove(0);
+    assert!(track.repeats());
+    assert_eq!(track.places().len(), 97, "a turn and its end");
+    let wake = animation::next_wake().expect("it goes on");
+    assert!(wake - start > Duration::from_mins(10), "the app sleeps");
+
+    for milliseconds in (0..4_000).chain(599_000..601_000) {
+        let now = start + Duration::from_millis(milliseconds);
+        let there = scene.layers()[layer].placement_at(now).offset[0];
+        let turns = (0.3 + f64::from(milliseconds as u32) / 1_000.0) / 0.8;
+        let expected = 200.0 * turns.fract() as f32;
+        let is_starting = expected.min(200.0 - expected) < 0.1;
+        let apart = (there - expected).abs();
+        assert!(
+            apart < 0.1 || is_starting,
+            "{milliseconds}: {there} and {expected}"
+        );
+        assert!(
+            !is_starting || there.min(200.0 - there) < 0.2,
+            "{milliseconds}: {there}"
+        );
+    }
+    let later = start + Duration::from_millis(600_100);
+    clock::set_override(Some(later));
+    baking::unbake();
+    assert!((x.get() - 200.0 * 0.5).abs() < 0.1, "{}", x.get());
+    clock::set_override(None);
+}
+
+#[test]
+fn a_loop_is_sent_again_once_the_app_is_back_in_sight() {
     let angle = signal(0.0);
     let mut scene = Scene::new();
     let spinner = row().size(20.0, 20.0).background(RED);
@@ -404,10 +446,36 @@ fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
     repeat(angle, TAU, 0.8);
     flush(&mut scene);
     assert!(baking::bake(&mut scene));
+    let (_, first) = tracks(&scene).remove(0);
+    for (now, is_sent) in [
+        (AppState::Inactive, false),
+        (AppState::Hidden, false),
+        (AppState::Inactive, true),
+    ] {
+        environment::set_app_state(&mut scene, now);
+        flush(&mut scene);
+        assert_eq!(baking::bake(&mut scene), is_sent, "{now:?}");
+    }
+    environment::reset_app_state();
+    let (_, second) = tracks(&scene).remove(0);
+    assert!(second.repeats() && !second.is_same(&first));
+}
+
+// The app wakes before the end of a piece, and has the time to put the next one in its place.
+#[test]
+fn a_loop_whose_turn_is_not_a_whole_number_of_steps_is_played_in_pieces() {
+    let angle = signal(0.0);
+    let mut scene = Scene::new();
+    let spinner = row().size(20.0, 20.0).background(RED);
+    let root = column().child(spinner.rotation(move || angle.get()));
+    mount(&mut scene, root, 400.0, 800.0, 1.0);
+    repeat(angle, TAU, 0.777);
+    flush(&mut scene);
+    assert!(baking::bake(&mut scene));
     let (layer, first) = tracks(&scene).remove(0);
-    let wake = animation::next_wake().expect("the track ends");
     let end = |track: &Track| track.start() + track.duration();
-    assert!(wake < end(&first), "there is time to replace it");
+    let wake = animation::next_wake().expect("the track ends");
+    assert!(!first.repeats() && wake < end(&first));
     let expected = scene.layers()[layer].placement_at(wake);
 
     clock::set_override(Some(wake));
@@ -447,11 +515,18 @@ fn loops_are_worked_out_for_the_turn_that_they_have_in_common() {
     let seconds = [0.8, 1.2];
     let (tracks, reads) = bake_loops(seconds);
     assert_eq!(reads, 2 * (288 + 1), "96 and 144 steps, and the last one");
+    let starts = [0.0, 0.8 / 1.2 * 100.0];
+    for (track, start) in tracks.iter().zip(starts) {
+        assert!(
+            (track.places()[0].offset[0] - start).abs() < 0.02,
+            "with the first loop"
+        );
+    }
     for (track, seconds) in tracks.iter().zip(seconds) {
-        let places = &track.places()[..track.places().len() - 1];
-        assert_eq!(places.len(), 599);
-        for (step, place) in places.iter().enumerate() {
-            let expected = 100.0 * (step as f32 / 120.0 / seconds).fract();
+        assert_eq!(track.places().len(), 289);
+        for (step, place) in track.places().iter().enumerate() {
+            let since_the_start = 0.8 + step as f32 / 120.0;
+            let expected = 100.0 * (since_the_start / seconds).fract();
             let apart = (place.offset[0] - expected).abs();
             assert!(
                 apart.min(100.0 - apart) < 0.02,

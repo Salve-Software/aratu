@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21, amended 2026-12-26
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -43,10 +43,19 @@ an effect of the app reads one, or if one moves and paints, everything stays on 
 So do animations of more than 64 panes, without those that are hidden, which have no track
 (ADR-0120). One over five seconds is played in pieces, until version 1.4 on frames (ADR-0107).
 
-**Loops are worked out for one turn** (version 1.5). A spinner goes by the same places again and
-again. If all that moves are loops, and they are all where they were after a whole number of steps,
-only those steps are worked out, and the rest of the track is copied. Loops of 0.8 s and 1.2 s meet
-after 288 steps of 600.
+**Loops are worked out for one turn, and played over and over** (version 1.6). A spinner goes by the
+same places again and again. If all that moves are loops, and they are all where they were after a whole
+number of steps, only those steps are worked out. Loops of 0.8 s and 1.2 s meet after 288 steps. The
+track says that it repeats, and starts again whenever it is at its last place. The app sleeps for an
+hour, as for loops out of sight. In version 1.5 the turn was copied until it filled five seconds, and
+the app woke to send the next five.
+
+- A turn begins where the first of the loops starts again. Its last place is the end of that loop and
+  its first the start, so the jump between them is not shown half way.
+- Loops may not stray from the clock by more than a tenth of a step in that hour. Those that would, those
+  that never meet within five seconds and those beside something else that moves are played in pieces of
+  five seconds.
+- iOS drops the animations of an app that is out of sight. When it is back, all is sent again.
 
 **What only paints goes on beside the tracks** (version 1.3). A row that was tapped lights up and
 fades for a while, and until then the page that it opened was moved in frames too. The effects of
@@ -106,8 +115,9 @@ A tapped row of `examples/components` that opens a page, on the Android 17 emula
 | New buffers (ADR-0078) | 19 | 7 |
 | Frames that took over 4 ms to draw | 5 | 1 |
 
-The plan of ten spinners of a second takes 1.2 million instructions, and 4.9 before version 1.5. It
-is made every five seconds, and again after each touch and each change of the layout.
+The plan of ten spinners of a second takes 1.0 million instructions, 1.2 million in version 1.5 and
+4.9 before. It is made again after each touch and each change of the layout, and no more every five
+seconds, which was 15 million a minute. The track of each has 121 places in place of 600.
 
 Fitting a spring of 97 placements takes 4 µs. In the frame that starts a transition of seven layers,
 0.1 to 0.5 ms go to its tracks, with the caches cold.

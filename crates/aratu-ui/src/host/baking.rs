@@ -1,5 +1,7 @@
 //! Bakes running animations into tracks that the backend plays without the app.
 
+mod plan;
+
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -17,14 +19,12 @@ use super::{Host, keeping_rest, read, with};
 use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
+use plan::{Plan, SPAN_OF_LOOPS, steps_to_play};
 
 pub(super) const BAKE_STEP: Duration = Duration::from_nanos(8_333_333);
 pub(super) const MAX_BAKED_STEPS: u32 = 600;
-const MIN_LOOP_STEPS: u32 = 120;
-const UNSEEN_LOOP_SPAN: Duration = Duration::from_hours(1);
 const FRAMES_UNTIL_RETRY: u8 = 30;
 const MAX_BAKED_PANES: usize = 64;
-const UNSEEN_PART_OF_A_STEP: f64 = 0.01;
 
 type MovingPane = (usize, Rc<Moving>);
 type Course = (Signal<f32>, Trajectory, f64);
@@ -35,21 +35,6 @@ struct PanePath {
     placements: Vec<Placement>,
     stretched: [Vec<Placement>; 2],
     thumbs: [Vec<Placement>; 2],
-}
-
-impl PanePath {
-    fn goes_by_the_clock(&self) -> bool {
-        self.thumbs.iter().any(|places| !places.is_empty())
-    }
-
-    fn repeat_until(&mut self, steps: usize) {
-        for places in std::iter::once(&mut self.placements).chain(&mut self.stretched) {
-            let turn = places.len();
-            while turn > 0 && places.len() < steps {
-                places.extend_from_within(..turn.min(steps - places.len()));
-            }
-        }
-    }
 }
 
 #[derive(Default)]
@@ -154,6 +139,11 @@ impl Host {
         (drawn <= MAX_BAKED_PANES).then_some(paths)
     }
 
+    fn have_thumbs(&self, paths: &[PanePath]) -> bool {
+        let mut ways = paths.iter().flat_map(|path| self.panes[path.pane].ways());
+        ways.any(|way| way.indicator.is_some())
+    }
+
     fn record_step(
         &mut self,
         poses: &[(usize, Pose)],
@@ -231,12 +221,17 @@ impl Host {
         bounds
     }
 
-    fn play_paths(&mut self, scene: &mut Scene, paths: Vec<PanePath>, start: Instant) {
+    fn play_paths(
+        &mut self,
+        scene: &mut Scene,
+        paths: Vec<PanePath>,
+        track: impl Fn(&[Placement]) -> Track,
+    ) {
         let mut send = |layer: LayerId, places: &[Placement], is_seen: bool| {
             if !is_seen || places.windows(2).all(|pair| pair[0] == pair[1]) {
                 scene[layer].place(places[0]);
             } else {
-                scene.play_track(layer, Track::new(start, BAKE_STEP, places));
+                scene.play_track(layer, track(places));
             }
         };
         for path in paths {
@@ -306,58 +301,21 @@ fn read_poses(moving: &[MovingPane], poses: &mut Vec<(usize, Pose)>) {
     });
 }
 
-fn seconds_after(step: u32) -> f64 {
-    f64::from(step) * BAKE_STEP.as_secs_f64()
-}
-
-fn steps_to_play(courses: &[Course], is_scrolling: bool) -> u32 {
-    let mut all = courses.iter().map(|(_, trajectory, _)| trajectory);
-    let first = if all.clone().all(Trajectory::repeats) && !is_scrolling {
-        MAX_BAKED_STEPS - 1
-    } else if all.any(Trajectory::repeats) {
-        MIN_LOOP_STEPS
-    } else {
-        1
-    };
-    let is_over = |step: &u32| {
-        courses.iter().all(|(_, trajectory, elapsed)| {
-            let later = elapsed + seconds_after(*step);
-            trajectory.repeats() || trajectory.sample(later).is_over
-        })
-    };
-    let mut steps = first..MAX_BAKED_STEPS;
-    steps.find(is_over).unwrap_or(MAX_BAKED_STEPS - 1)
-}
-
-fn steps_of_a_turn(courses: &[Course]) -> Option<u32> {
-    courses.iter().try_fold(1, |all, (_, trajectory, _)| {
-        let steps = trajectory.seconds_of_a_turn()? / BAKE_STEP.as_secs_f64();
-        let whole = steps.round();
-        let strayed = (steps - whole).abs() * f64::from(MAX_BAKED_STEPS) / whole;
-        if whole < 1.0 || strayed > UNSEEN_PART_OF_A_STEP {
-            return None;
-        }
-        let mut together = (1..=MAX_BAKED_STEPS / all).map(|times| times * all);
-        together.find(|steps| steps.is_multiple_of(whole as u32))
-    })
-}
-
-// Returns at which step each of them is over. Loops go on as in their first turn.
 fn record_steps(
     courses: &[Course],
     moving: &[MovingPane],
     glides: &[Glide],
     paths: &mut [PanePath],
-    (start, last): (Instant, u32),
+    (start, plan): (Instant, Plan),
 ) -> Vec<Option<u32>> {
     let mut responses = Responses::default();
     let mut ends = vec![None; courses.len()];
     let mut poses = Vec::new();
-    let turn = steps_of_a_turn(courses).filter(|_| glides.is_empty());
-    let mut step = 0;
-    while step <= last {
+    let (steps, comes_to_rest) = (plan.last_step + 1, !plan.repeats());
+    for step in 0..steps {
+        let later = plan.seconds_until(step);
         for ((signal, trajectory, elapsed), end) in courses.iter().zip(&mut ends) {
-            let sample = trajectory.sample_shared(elapsed + seconds_after(step), &mut responses);
+            let sample = trajectory.sample_shared(elapsed + later, &mut responses);
             signal.set_untracked(sample.value);
             if sample.is_over {
                 end.get_or_insert(step);
@@ -368,15 +326,8 @@ fn record_steps(
         }
         read_poses(moving, &mut poses);
         let now = start + BAKE_STEP * step;
-        with(|host| host.record_step(&poses, paths, now, step == last));
-        step += 1;
-        let has_turned = turn == Some(step) && step < last;
-        if has_turned && !paths.iter().any(PanePath::goes_by_the_clock) {
-            for path in &mut *paths {
-                path.repeat_until(last as usize);
-            }
-            step = last;
-        }
+        let at_rest = comes_to_rest && step + 1 == steps;
+        with(|host| host.record_step(&poses, paths, now, at_rest));
     }
     ends
 }
@@ -418,10 +369,13 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
     };
     let glides = with(|host| std::mem::take(&mut host.motions.glides));
     let last = glides.iter().map(Glide::steps).fold(rest, u32::max);
+    let may_repeat = glides.is_empty() && !read(|host| host.have_thumbs(&paths));
+    let turn = Plan::of_loops(&trajectories).filter(|_| may_repeat);
+    let plan = turn.unwrap_or_else(|| Plan::until(last));
     for path in &mut paths {
-        path.placements.reserve_exact(last as usize + 1);
+        path.placements.reserve_exact(plan.last_step as usize + 1);
     }
-    let ends = record_steps(&trajectories, &moving, &glides, &mut paths, (start, last));
+    let ends = record_steps(&trajectories, &moving, &glides, &mut paths, (start, plan));
     let only_loops = trajectories
         .iter()
         .all(|(_, trajectory, _)| trajectory.repeats());
@@ -430,20 +384,21 @@ pub(crate) fn bake(scene: &mut Scene) -> bool {
             host.note_scale(path.pane);
         }
         host.find_seen(&mut paths);
-        let may_rest = only_loops && glides.is_empty() && paths.iter().all(|path| !path.is_seen);
-        host.play_paths(scene, paths, start);
+        let is_any_seen = paths.iter().any(|path| path.is_seen);
+        let may_rest = only_loops && glides.is_empty() && !is_any_seen;
+        host.play_paths(scene, paths, |places| plan.track(start, places));
         host.motions.baked = moving;
         host.motions.glides = glides;
         host.update_culling(scene, host.view.2);
-        may_rest
+        may_rest || plan.repeats()
     });
     let courses = trajectories.iter().zip(ends);
     let courses = courses.map(|((signal, ..), end)| BakedCourse {
         signal: *signal,
         duration: if may_rest {
-            UNSEEN_LOOP_SPAN
+            SPAN_OF_LOOPS
         } else {
-            BAKE_STEP * end.unwrap_or(last)
+            BAKE_STEP * end.unwrap_or(plan.last_step)
         },
         goes_on: end.is_none(),
     });
