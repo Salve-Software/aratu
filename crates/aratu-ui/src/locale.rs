@@ -1,5 +1,7 @@
 //! The language, the region and the clock of the user.
 
+use std::cell::RefCell;
+
 pub use aratu_shell::{LocalTime, Locale};
 
 use crate::clock;
@@ -13,11 +15,19 @@ const TEST_TIME: LocalTime = LocalTime {
     second: 0,
 };
 
+thread_local! {
+    static OF_TEST: RefCell<Option<Locale>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn set_in_test(locale: Locale) {
+    OF_TEST.set(Some(locale));
+}
+
 /// Returns how dates and times are written for the user. In a headless app it is the default, in
-/// English.
+/// English, until `Headless::set_locale` says another.
 pub fn locale() -> Locale {
     if clock::is_overridden() {
-        Locale::default()
+        OF_TEST.with_borrow(Clone::clone).unwrap_or_default()
     } else {
         aratu_shell::locale()
     }

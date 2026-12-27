@@ -1,12 +1,19 @@
 //! What the user and the phone set around an app, which the app hears of.
 
 use aratu_scene::Rgba;
-use aratu_shell::{AppState, Appearance, Insets};
+use aratu_shell::{AppState, Appearance, Insets, Locale};
 
 use super::Headless;
 use crate::host::{environment, look_ahead};
+use crate::locale;
 
 impl Headless {
+    /// Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(),
+    /// ..Locale::default() }`, for the apps that this thread opens from then on.
+    pub fn set_locale(locale: Locale) {
+        locale::set_in_test(locale);
+    }
+
     /// Changes the color behind the app, which is white, as `Config::background` does.
     pub fn set_background(&mut self, color: Rgba) {
         environment::set_window_color(color);
@@ -50,5 +57,25 @@ impl Headless {
     pub fn set_drawn_ahead(&mut self, distance: [f32; 2]) {
         look_ahead::set_distance(distance);
         self.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Headless, Locale, locale, text};
+
+    #[test]
+    fn an_app_opens_in_the_language_of_its_user() {
+        let open = || Headless::new(400.0, 100.0, 1.0, || text(locale().tag));
+        assert_eq!(open().read(), ["en"]);
+        let portuguese = Locale {
+            tag: "pt-BR".into(),
+            first_weekday: 6,
+            ..Locale::default()
+        };
+        Headless::set_locale(portuguese.clone());
+        let app = open();
+        assert_eq!(app.read(), ["pt-BR"]);
+        assert_eq!(locale(), portuguese);
     }
 }

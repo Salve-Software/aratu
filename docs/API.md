@@ -573,7 +573,7 @@ is `persisted`, of `system`, is written then by itself.
 - `window_size() -> [f32; 2]`: Returns the width and the height of the window, in points. Reactive.
 - `display_scale() -> f32`: Returns how many pixels a point has in the display that the window is in. Reactive.
 - `text_scale() -> f32`: Returns the text scale the user chose in the system. Texts already follow it. Reactive.
-- `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English.
+- `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English, until `Headless::set_locale` says another.
 - `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user.
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
@@ -622,6 +622,7 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
 - `.increase(label: &str)`: Increases the value of the element with this label by one step, as a screen reader does with a slider: it calls `on_accessibility_step`.
 - `.decrease(label: &str)`: Decreases the value of the element with this label by one step, as a screen reader does.
+- `Headless::set_locale(locale: Locale)`: Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(), ..Locale::default() }`, for the apps that this thread opens from then on.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
