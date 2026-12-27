@@ -241,8 +241,9 @@ fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale
         (position.floor() as i32, position.ceil() as i32)
     });
     let (range, names) = (pages.range.clone(), Rc::clone(locale));
-    let page = move |page: i32| {
-        month_page(month_at(origin + page), selected, &range, &names)
+    let today = memo(Date::today);
+    let page = move |(page, today): (i32, Date)| {
+        month_page(month_at(origin + page), today, selected, &range, &names)
             .absolute()
             .inset(0.0)
             .slide(move || [page as f32 - position.get(), 0.0])
@@ -254,8 +255,8 @@ fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale
         .on_pan(PanAxis::Horizontal, pages.clone().drag())
         .each_value(
             move || {
-                let (first, last) = visible.get();
-                (first..=last).collect()
+                let ((first, last), today) = (visible.get(), today.get());
+                (first..=last).map(|page| (page, today)).collect()
             },
             page,
         );
@@ -267,6 +268,7 @@ fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale
 
 fn month_page(
     first: Date,
+    today: Date,
     selected: Signal<Option<Date>>,
     range: &RangeInclusive<Date>,
     locale: &Locale,
@@ -274,7 +276,6 @@ fn month_page(
     let blanks = usize::from((first.weekday() + 7 - locale.first_weekday) % 7);
     let count = (first.add_months(1).days_since_epoch() - first.days_since_epoch()) as usize;
     let month = &locale.months[usize::from(first.month()) - 1];
-    let today = Date::today();
     let weeks = (0..WEEKS).map(|week| {
         let cells = (0..7).map(|weekday| {
             let at = week * 7 + weekday;
@@ -381,7 +382,7 @@ fn month_and_year(pages: &Pages, locale: &Rc<Locale>) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::Headless;
+    use aratu_ui::{Headless, Time};
 
     use super::*;
 
@@ -407,6 +408,28 @@ mod tests {
         app.settle();
         let found = app.find("20 January 2026").expect("a day");
         assert!(found.state.selected);
+    }
+
+    fn is_marked(app: &mut Headless, day: &str) -> bool {
+        let frame = app.find(day).expect("a day").frame;
+        let [x, y, wide, tall] = frame.map(|side| side as usize);
+        let picture = app.picture();
+        let (pixels, row_bytes) = (picture.pixels(), picture.width() as usize * 4);
+        let rows = pixels.chunks_exact(row_bytes).skip(y).take(tall);
+        let mut pixels = rows.flat_map(|row| row[x * 4..(x + wide) * 4].chunks_exact(4));
+        pixels.any(|pixel| pixel[2] > pixel[0].saturating_add(80))
+    }
+
+    #[test]
+    fn the_mark_of_today_goes_on_to_the_next_day() {
+        let marked = |app: &mut Headless| {
+            let days = ["15 January 2026", "16 January 2026"];
+            days.map(|day| is_marked(app, day))
+        };
+        let mut app = app(|| calendar(signal(None)));
+        assert_eq!(marked(&mut app), [true, false]);
+        app.set_local_time(date(2026, 1, 16), Time::default());
+        assert_eq!(marked(&mut app), [false, true]);
     }
 
     #[test]
