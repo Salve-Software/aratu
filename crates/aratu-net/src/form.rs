@@ -65,18 +65,18 @@ pub(crate) fn new_kind() -> String {
     format!("{MULTIPART}aratu-{:016x}", RandomState::new().hash_one(()))
 }
 
-pub(crate) struct Part<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) file_name: Option<&'a str>,
-    pub(crate) content: &'a [u8],
-}
-
-// The body always ends as a whole form does, and the next part goes before that end.
-pub(crate) fn add_part(body: &mut Vec<u8>, boundary: &str, part: &Part<'_>) {
+// The body always ends as a whole form does, and the next part goes before that end. Returns where its
+// content goes.
+pub(crate) fn add_part(
+    body: &mut Vec<u8>,
+    boundary: &str,
+    name: &str,
+    file_name: Option<&str>,
+) -> usize {
     let end = format!("--{boundary}--\r\n");
     body.truncate(body.len().saturating_sub(end.len()));
-    let name = in_quotes(part.name);
-    let about_the_file = part.file_name.map_or_else(String::new, |file_name| {
+    let name = in_quotes(name);
+    let about_the_file = file_name.map_or_else(String::new, |file_name| {
         let (name, kind) = (in_quotes(file_name), kind_of(file_name));
         format!("; filename=\"{name}\"\r\nContent-Type: {kind}")
     });
@@ -84,9 +84,10 @@ pub(crate) fn add_part(body: &mut Vec<u8>, boundary: &str, part: &Part<'_>) {
         "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"{about_the_file}\r\n\r\n"
     );
     body.extend_from_slice(head.as_bytes());
-    body.extend_from_slice(part.content);
+    let place = body.len();
     body.extend_from_slice(b"\r\n");
     body.extend_from_slice(end.as_bytes());
+    place
 }
 
 fn in_quotes(name: &str) -> String {
@@ -178,7 +179,9 @@ mod tests {
         let request = Request::post("https://a.example/boats", "")
             .part("name", "Tide \"II\"")
             .file("photo", "boat \"1\".JPG", [0xff, 0xd8, 0x0d, 0x0a])
-            .file("log", "log", "low at six");
+            .file("log", "log", "low at six")
+            .with_whole_body()
+            .expect("bytes in memory");
         let [(name, kind)] = &request.headers[..] else {
             panic!("one header: {:?}", request.headers);
         };

@@ -1,5 +1,6 @@
 //! HTTP requests, WebSockets, and the interface a platform implements for them.
 
+mod body;
 #[cfg(feature = "conformance")]
 pub mod conformance;
 mod form;
@@ -8,6 +9,9 @@ mod request;
 mod response;
 pub mod websocket;
 
+pub use body::Content;
+#[doc(hidden)]
+pub use body::{Body, BodyPart};
 pub use form::{Pair, encoded};
 pub use receive::{Callback, Receive, collect, save};
 pub use request::{Method, Request};

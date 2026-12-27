@@ -4,7 +4,7 @@ pub mod monitor;
 mod registry;
 pub mod websocket;
 
-use aratu_net::{Error, Receive, Request, RequestHandle, Response};
+use aratu_net::{Body, Error, Receive, Request, RequestHandle, Response};
 use jni::objects::{JByteArray, JByteBuffer, JClass, JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
 use jni::sys::{jboolean, jint, jlong};
@@ -14,7 +14,16 @@ use self::registry::Registry;
 use crate::activity::NativeClass;
 
 static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClient"), || {
-    const NATIVES: [NativeMethod; 4] = [
+    const NATIVES: [NativeMethod; 5] = [
+        native_method! {
+            static fn read_body(
+                id: jlong,
+                offset: jlong,
+                into: java.nio.ByteBuffer,
+                start: jint,
+                room: jint,
+            ) -> jint,
+        },
         native_method! {
             static fn head_arrived(id: jlong, status: jint, url: JString, headers: JString[]),
         },
@@ -34,17 +43,23 @@ static HTTP_CLIENT: NativeClass = NativeClass::new(jni_str!("dev.aratu.HttpClien
     ];
     &NATIVES
 });
-static RECEIVERS: Registry<Box<dyn Receive>> = Registry::new();
+static EXCHANGES: Registry<Exchange> = Registry::new();
+
+struct Exchange {
+    receiver: Box<dyn Receive>,
+    body: Body,
+    failure: Option<Error>,
+}
 
 /// Sends a request. The receiver is called on a Java thread.
 pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
-    send_with(&request, receiver, Client::Newest)
+    send_with(request, receiver, Client::Newest)
 }
 
 /// Sends a request as on Android 13 and older, for tests.
 #[doc(hidden)]
 pub fn send_as_before(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
-    send_with(&request, receiver, Client::Connection)
+    send_with(request, receiver, Client::Connection)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,12 +68,25 @@ enum Client {
     Connection,
 }
 
-fn send_with(request: &Request, receiver: Box<dyn Receive>, client: Client) -> RequestHandle {
-    let id = RECEIVERS.add(receiver);
-    let sent = HTTP_CLIENT
-        .with(|env, class, activity| call_send(env, class, activity, id, request, client));
+fn send_with(mut request: Request, receiver: Box<dyn Receive>, client: Client) -> RequestHandle {
+    let body = match request.take_body() {
+        Ok(body) => body,
+        Err(error) => {
+            receiver.end(Err(error));
+            return RequestHandle::done();
+        }
+    };
+    let length = body.length();
+    let id = EXCHANGES.add(Exchange {
+        receiver,
+        body,
+        failure: None,
+    });
+    let sent = HTTP_CLIENT.with(|env, class, activity| {
+        call_send(env, (class, activity), id, (&request, length), client)
+    });
     if sent.is_none() {
-        if let Some(receiver) = RECEIVERS.take(id) {
+        if let Some(Exchange { receiver, .. }) = EXCHANGES.take(id) {
             receiver.end(Err(Error::Other("the activity is not there".into())));
         }
         return RequestHandle::done();
@@ -66,7 +94,7 @@ fn send_with(request: &Request, receiver: Box<dyn Receive>, client: Client) -> R
     RequestHandle::new(
         move || call(jni_str!("resume"), id),
         move || {
-            if RECEIVERS.remove(id) {
+            if EXCHANGES.remove(id) {
                 call(jni_str!("cancel"), id);
             }
         },
@@ -83,10 +111,9 @@ fn call(method: &'static JNIStr, id: jlong) {
 
 fn call_send(
     env: &mut Env,
-    class: &JClass,
-    activity: &JObject,
+    (class, activity): (&JClass, &JObject),
     id: jlong,
-    request: &Request,
+    (request, length): (&Request, u64),
     client: Client,
 ) -> jni::errors::Result<()> {
     let method = env.new_string(request.method.name())?;
@@ -99,13 +126,12 @@ fn call_send(
         headers.set_element(env, index, &word)?;
         env.delete_local_ref(word);
     }
-    let body = env.byte_array_from_slice(&request.body)?;
     env.call_static_method(
         class,
         jni_str!("send"),
         jni_sig!(
             "(Landroid/content/Context;JLjava/lang/String;Ljava/lang/String;\
-             [Ljava/lang/String;[BIZ)V"
+             [Ljava/lang/String;JIZ)V"
         ),
         &[
             JValue::Object(activity),
@@ -113,7 +139,7 @@ fn call_send(
             JValue::Object(&method),
             JValue::Object(&url),
             JValue::Object(&headers),
-            JValue::Object(&body),
+            JValue::Long(length.cast_signed()),
             JValue::Int(timeout_millis(request)),
             JValue::Bool(client == Client::Connection),
         ],
@@ -164,12 +190,32 @@ fn head_arrived<'local>(
         headers: std::iter::from_fn(|| words.next().zip(words.next())).collect(),
         body: Vec::new(),
     };
-    RECEIVERS.with(id, |receiver| receiver.head(response));
+    EXCHANGES.with(id, |Exchange { receiver, .. }| receiver.head(response));
     Ok(())
 }
 
+fn read_body<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    id: jlong,
+    offset: jlong,
+    into: JByteBuffer<'local>,
+    start: jint,
+    room: jint,
+) -> jni::errors::Result<jint> {
+    let address = env.get_direct_buffer_address(&into)?;
+    let [start, room] = [start, room].map(|at| usize::try_from(at).unwrap_or(0));
+    // SAFETY: Java has this much room after `start`, and leaves it alone until we return.
+    let into = unsafe { std::slice::from_raw_parts_mut(address.add(start), room) };
+    let read = EXCHANGES.with(id, |exchange| {
+        let read = exchange.body.read_at(offset.cast_unsigned(), into);
+        read.map_err(|error| exchange.failure = Some(error)).ok()
+    });
+    Ok(jint::try_from(read.flatten().unwrap_or(0)).unwrap_or(0))
+}
+
 fn receive(id: jlong, bytes: &[u8]) -> usize {
-    let room = RECEIVERS.with(id, |receiver| {
+    let room = EXCHANGES.with(id, |Exchange { receiver, .. }| {
         receiver.data(bytes);
         receiver.room()
     });
@@ -211,8 +257,11 @@ fn ended<'local>(
     message: JString<'local>,
 ) -> jni::errors::Result<()> {
     let result = to_result(env, error, &message)?;
-    if let Some(receiver) = RECEIVERS.take(id) {
-        receiver.end(result);
+    if let Some(Exchange {
+        receiver, failure, ..
+    }) = EXCHANGES.take(id)
+    {
+        receiver.end(failure.map_or(result, Err));
     }
     Ok(())
 }

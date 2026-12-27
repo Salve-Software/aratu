@@ -600,7 +600,9 @@ request: the system is wrong at times. In a test, `app.set_online(false)` takes 
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
 `form([("code", code)])`, or a photo with its words: `.part("title", title).file("photo", "boat.jpg",
-bytes)`. `fetch` takes them all.
+path)`. The path is what `pick_photos` gives, and a file is read as it is sent, so a long video takes no
+memory. Bytes go there too, and a path alone is a whole body: `Request::new(Method::Put,
+address).body(path)`. `fetch` takes them all.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `is_online() -> bool`: Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a screen says: send a request all the same, or have it wait with `Fetch::wait_for_network`.
@@ -612,21 +614,22 @@ bytes)`. `fetch` takes them all.
 - `Message::json(value: &impl Serialize) -> Result<Self>`: Creates a text message with a value as JSON.
 - `.parse<T: DeserializeOwned>() -> Result<T>`: Reads the message as JSON.
 - `encoded(text: impl AsRef<str>) -> String`: Returns a text as it may be in one part of an address, as in `format!("https://tide.example/harbors/{}", encoded(name))`.
+- `enum Content { Bytes(Arc<Vec<u8>>), File(PathBuf) }`: What a request takes for a file: its bytes, or its path. A file is read as it is sent, so one of any length takes no memory.
 - `enum Error { InvalidUrl(String), Unreachable, TimedOut, Untrusted, Status(u16), Json(String), Other(String), Unsupported }`: Why no response arrived. An HTTP error status is a response, and an error where `Response::ok` is asked for.
 - `enum Method { Get, Head, Post, Put, Patch, Delete, Options }`
 - `.name() -> &'static str`
 - `struct Request { method: Method, url: String, headers: Vec<(String, String)>, body: Vec<u8>, timeout: Duration }`: An HTTP request. Cookies are neither stored nor sent unless set as a header.
 - `Request::new(method: Method, url: impl Into<String>)`
 - `Request::get(url: impl Into<String>)`
-- `Request::post(url: impl Into<String>, body: impl Into<Vec<u8>>)`
+- `Request::post(url: impl Into<String>, body: impl Into<Content>)`: A request that sends a text, bytes or, by its path, a file.
 - `.header(name: impl Into<String>, value: impl Into<String>)`
-- `.body(body: impl Into<Vec<u8>>)`
+- `.body(body: impl Into<Content>)`: Sends a text, bytes or, by its path, a file, in place of what there was to send.
 - `.sent_headers() -> impl Iterator<Item = (&str, &str)>`: Returns the headers to send. As in browsers, a range is requested without compression.
 - `.json(value: &impl Serialize) -> Result<Self>`: Sends a value as JSON, with its `Content-Type`.
 - `.query(parameters: [(name, value)])`: Adds parameters to the address: `query([("q", typed)])` asks for what was typed, whatever is in it.
 - `.form(fields: [(name, value)])`: Sends names and values as a form of the web without files does, with its `Content-Type`.
 - `.part(name: &str, text: impl AsRef<str>)`: Adds a text to a form with files, `multipart/form-data`.
-- `.file(name: &str, file_name: &str, content: impl AsRef<[u8]>)`: Adds a file to a form, as `file("photo", "boat.jpg", bytes)`. Its name says what kind it is.
+- `.file(name: &str, file_name: &str, content: impl Into<Content>)`: Adds a file to a form, by its path as `pick_photos` gives it or as bytes: `file("photo", "boat.jpg", path)`. It is read as it is sent, and `file_name` says what kind it is.
 - `.timeout(timeout: Duration)`: Fails the request when no data arrives for this long.
 - `struct Response { status: u16, url: String, headers: Headers, body: Vec<u8> }`: An HTTP response, after redirects, with the body decompressed.
 - `.is_ok() -> bool`: Returns whether the status is in the 200 range.

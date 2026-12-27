@@ -33,8 +33,9 @@ final class HttpClient {
     }
 
     static void send(Context context, long id, String method, String url, String[] headers,
-            byte[] body, int timeoutMillis, boolean avoidsEngine) {
+            long bodyLength, int timeoutMillis, boolean avoidsEngine) {
         Context app = context.getApplicationContext();
+        HttpBody body = bodyLength > 0 ? new NativeBody(id, bodyLength) : HttpBody.EMPTY;
         HttpRequest request = new HttpRequest(method, url, headers, body, timeoutMillis);
         HttpTask task = hasEngine(app) && !avoidsEngine
                 ? new EngineTask(app, id, request)
@@ -71,6 +72,8 @@ final class HttpClient {
             ended(id, error, message);
         }
     }
+
+    static native int readBody(long id, long offset, ByteBuffer into, int start, int room);
 
     static native void headArrived(long id, int status, String url, String[] headers);
 

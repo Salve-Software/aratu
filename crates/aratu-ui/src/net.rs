@@ -14,7 +14,7 @@ use std::task::{Context, Poll};
 
 pub use aratu_net::websocket::Message;
 use aratu_net::{Callback, Receive, RequestHandle, collect, save};
-pub use aratu_net::{Error, Method, Request, Response, Result, encoded};
+pub use aratu_net::{Content, Error, Method, Request, Response, Result, encoded};
 #[doc(hidden)]
 pub use server::{ask_responder, has_responder, take_asked};
 pub use server::{delay_answers, reach_servers, respond_after, respond_once, respond_with};
@@ -66,6 +66,7 @@ struct Asked {
 impl Asked {
     async fn answer<T>(mut self, ask: impl AsyncFn(Request) -> Result<T>) -> Result<T> {
         while let Some(retry) = &mut self.retry {
+            self.request.share_body();
             let answer = ask(self.request.clone()).await;
             match &answer {
                 Err(error) if retry.goes_again(error).await => {}

@@ -1,5 +1,6 @@
 //! HTTP requests and WebSockets through `NSURLSession`.
 
+mod body;
 pub mod monitor;
 mod redirect;
 pub mod websocket;
@@ -138,13 +139,18 @@ fn for_each_part(data: &NSData, handle: impl FnMut(&[u8])) {
 }
 
 /// Sends a request; the receiver is called on a system thread.
-pub fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+pub fn send(mut request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
     let Some(url_request) = url_request(&request) else {
         receiver.end(Err(Error::InvalidUrl(request.url)));
         return RequestHandle::done();
     };
-    if !request.body.is_empty() {
-        url_request.setHTTPBody(Some(&NSData::from_vec(request.body)));
+    match request.take_body().and_then(body::data_of) {
+        Ok(None) => {}
+        Ok(Some(data)) => url_request.setHTTPBody(Some(&data)),
+        Err(error) => {
+            receiver.end(Err(error));
+            return RequestHandle::done();
+        }
     }
     let task = session().dataTaskWithRequest(&url_request);
     let transfer = Arc::new(Mutex::new(Transfer {

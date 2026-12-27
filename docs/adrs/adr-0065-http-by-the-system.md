@@ -1,8 +1,8 @@
 # ADR-0065: HTTP by the system
 
 **Status:** Accepted
-**Date:** 2026-12-22, amended 2026-12-26
-**Version:** 1.5
+**Date:** 2026-12-22, amended 2026-12-27
+**Version:** 1.6
 
 ---
 
@@ -42,7 +42,11 @@ others. On Apple systems its task is suspended.
 and unpack it. A range is asked for with `Accept-Encoding: identity`, as browsers do, unless the app
 says otherwise: its bytes would be those of the compressed body.
 
-**One contract, checked against a server on the device.** `aratu_net::conformance` has 27 cases, as
+**What is sent stays where it is** (version 1.6, ADR-0136). A request has bytes that the app gave and
+paths of files, and each platform reads them as the network takes them: `NSURLSession` from a file
+that is mapped, Android in parts of up to 64 KB, which Java asks native code for.
+
+**One contract, checked against a server on the device.** `aratu_net::conformance` has 32 cases, as
 the backends have theirs (ADR-0008). They run on macOS and in the iOS simulator as tests, and on
 Android in an app, `crates/aratu-android/examples/in_app`, as nothing else there has the system's
 connections. They hold both to the same: redirects are followed, also from one scheme to another, a
@@ -86,8 +90,6 @@ asked for 394 of them. Thrown back up to its start it asked for none.
 
 `libmail.so`, which asks for nothing, is 2,797,936 bytes, from 2,707,352 before parts of texts,
 fonts by design, sizes, keys and this.
-
-A body to send is in memory whole, and nothing tells how much of it is gone.
 
 Of a body of 32 MB that nobody reads, sent at 64 MB a second, the server could write 791 KB on
 macOS, the same in 20 runs, and 2,047 KB on the Android 17 emulator. Without the pause it wrote all

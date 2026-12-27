@@ -1,8 +1,11 @@
+use std::mem;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
 
-use crate::form::{self, Pair, Part};
+use crate::body::{Body, Content};
+use crate::form::{self, Pair};
 use crate::response::find_header;
 use crate::{Error, Result};
 
@@ -40,8 +43,10 @@ pub struct Request {
     pub method: Method,
     pub url: String,
     pub headers: Vec<(String, String)>,
+    /// What is sent, but for files, which go in as they are sent. The server of a test gets all of it.
     pub body: Vec<u8>,
     pub timeout: Duration,
+    contents: Vec<(usize, Content)>,
 }
 
 impl Request {
@@ -52,6 +57,7 @@ impl Request {
             headers: Vec::new(),
             body: Vec::new(),
             timeout: DEFAULT_TIMEOUT,
+            contents: Vec::new(),
         }
     }
 
@@ -59,7 +65,8 @@ impl Request {
         Self::new(Method::Get, url)
     }
 
-    pub fn post(url: impl Into<String>, body: impl Into<Vec<u8>>) -> Self {
+    /// A request that sends a text, bytes or, by its path, a file.
+    pub fn post(url: impl Into<String>, body: impl Into<Content>) -> Self {
         Self::new(Method::Post, url).body(body)
     }
 
@@ -68,9 +75,41 @@ impl Request {
         self
     }
 
-    pub fn body(mut self, body: impl Into<Vec<u8>>) -> Self {
-        self.body = body.into();
+    /// Sends a text, bytes or, by its path, a file, in place of what there was to send.
+    pub fn body(mut self, body: impl Into<Content>) -> Self {
+        self.contents.clear();
+        self.body = match body.into() {
+            Content::Bytes(bytes) => Arc::unwrap_or_clone(bytes),
+            file @ Content::File(_) => {
+                self.contents.push((0, file));
+                Vec::new()
+            }
+        };
         self
+    }
+
+    /// Takes what is to be sent, for the platform that sends it.
+    #[doc(hidden)]
+    pub fn take_body(&mut self) -> Result<Body> {
+        Body::new(mem::take(&mut self.body), mem::take(&mut self.contents))
+    }
+
+    /// Reads its files into `body`, as a server gets them.
+    #[doc(hidden)]
+    pub fn with_whole_body(mut self) -> Result<Self> {
+        if !self.contents.is_empty() {
+            self.body = self.take_body()?.read_whole()?;
+        }
+        Ok(self)
+    }
+
+    /// Has the copies made from now on share the bytes that they send.
+    #[doc(hidden)]
+    pub fn share_body(&mut self) {
+        if self.contents.is_empty() && !self.body.is_empty() {
+            let bytes = Arc::new(mem::take(&mut self.body));
+            self.contents.push((0, Content::Bytes(bytes)));
+        }
     }
 
     /// Returns the headers to send. As in browsers, a range is requested without compression.
@@ -102,33 +141,32 @@ impl Request {
     }
 
     /// Adds a text to a form with files, `multipart/form-data`.
-    pub fn part(self, name: &str, text: impl AsRef<str>) -> Self {
-        self.add_part(&Part {
-            name,
-            file_name: None,
-            content: text.as_ref().as_bytes(),
-        })
+    pub fn part(mut self, name: &str, text: impl AsRef<str>) -> Self {
+        let place = self.add_part(name, None);
+        self.body.splice(place..place, text.as_ref().bytes());
+        self
     }
 
-    /// Adds a file to a form, as `file("photo", "boat.jpg", bytes)`. Its name says what kind it is.
-    pub fn file(self, name: &str, file_name: &str, content: impl AsRef<[u8]>) -> Self {
-        self.add_part(&Part {
-            name,
-            file_name: Some(file_name),
-            content: content.as_ref(),
-        })
+    /// Adds a file to a form, by its path as `pick_photos` gives it or as bytes: `file("photo",
+    /// "boat.jpg", path)`. It is read as it is sent, and `file_name` says what kind it is.
+    pub fn file(mut self, name: &str, file_name: &str, content: impl Into<Content>) -> Self {
+        let place = self.add_part(name, Some(file_name));
+        self.contents.push((place, content.into()));
+        self
     }
 
-    fn add_part(mut self, part: &Part<'_>) -> Self {
+    fn add_part(&mut self, name: &str, file_name: Option<&str>) -> usize {
         let has_parts = find_header(&self.headers, "Content-Type")
             .is_some_and(|kind| form::boundary_in(kind).is_some());
         if !has_parts {
-            self = self.header("Content-Type", form::new_kind()).body([]);
+            let kind = ("Content-Type".to_owned(), form::new_kind());
+            self.headers.push(kind);
+            self.body.clear();
+            self.contents.clear();
         }
         let kind = find_header(&self.headers, "Content-Type").unwrap_or_default();
         let boundary = form::boundary_in(kind).unwrap_or_default();
-        form::add_part(&mut self.body, boundary, part);
-        self
+        form::add_part(&mut self.body, boundary, name, file_name)
     }
 
     /// Fails the request when no data arrives for this long.

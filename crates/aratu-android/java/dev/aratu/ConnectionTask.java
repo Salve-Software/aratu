@@ -150,11 +150,11 @@ final class ConnectionTask implements HttpTask, Runnable {
         if (isCancelled) {
             throw new IOException("cancelled");
         }
-        if (request.body.length > 0) {
+        if (request.body.length() > 0) {
             opened.setDoOutput(true);
-            opened.setFixedLengthStreamingMode(request.body.length);
+            opened.setFixedLengthStreamingMode(request.body.length());
             try (OutputStream out = opened.getOutputStream()) {
-                out.write(request.body);
+                request.body.writeTo(out);
             }
         }
         opened.getResponseCode();

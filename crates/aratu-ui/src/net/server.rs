@@ -193,16 +193,28 @@ pub(super) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandl
         has_given_up: Arc::default(),
     };
     let has_given_up = Arc::clone(&asker.has_given_up);
-    if network::is_lost() {
-        let refused = Answer::error(asker, Error::Unreachable);
-        SERVER.with_borrow_mut(|server| server.answers.push(refused));
-    } else {
-        let sent = SERVER.with_borrow_mut(|server| server.take(request, asker));
-        if !clock::is_overridden() {
-            sent.arrive().deliver();
-            return RequestHandle::done();
+    let request = request.with_whole_body();
+    let request = request.and_then(|request| {
+        let is_lost = network::is_lost();
+        (!is_lost).then_some(request).ok_or(Error::Unreachable)
+    });
+    match request {
+        Err(error) => {
+            let refused = Answer::error(asker, error);
+            if !clock::is_overridden() {
+                refused.deliver();
+                return RequestHandle::done();
+            }
+            SERVER.with_borrow_mut(|server| server.answers.push(refused));
         }
-        SERVER.with_borrow_mut(|server| server.sent.push(sent));
+        Ok(request) => {
+            let sent = SERVER.with_borrow_mut(|server| server.take(request, asker));
+            if !clock::is_overridden() {
+                sent.arrive().deliver();
+                return RequestHandle::done();
+            }
+            SERVER.with_borrow_mut(|server| server.sent.push(sent));
+        }
     }
     RequestHandle::new(|| {}, move || has_given_up.store(true, Ordering::Relaxed))
 }

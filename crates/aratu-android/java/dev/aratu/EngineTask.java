@@ -15,6 +15,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -35,6 +36,8 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
     private static final String FORM = "application/x-www-form-urlencoded";
 
     private static final ThreadPoolExecutor STARTS = ConnectionTask.newPool(1);
+    // Reading a file takes the disk, which the thread of the network must not wait for.
+    private static final ThreadPoolExecutor READS = ConnectionTask.newPool(1);
     private static final Executor AT_ONCE = Runnable::run;
     private static final Handler TIMER = new Handler(Looper.getMainLooper());
     // The cache lets one request for a URL wait until another has its response.
@@ -112,11 +115,12 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
         for (int at = 0; at + 1 < request.headers.length; at += 2) {
             builder.addHeader(request.headers[at], request.headers[at + 1]);
         }
-        if (request.body.length > 0) {
+        if (request.body.length() > 0) {
             if (!request.hasHeader("Content-Type")) {
                 builder.addHeader("Content-Type", FORM);
             }
-            builder.setUploadDataProvider(new Upload(request.body), AT_ONCE);
+            boolean isShort = request.body.length() <= FIRST_BUFFER;
+            builder.setUploadDataProvider(new Upload(request.body), isShort ? AT_ONCE : READS);
         }
         return builder.build();
     }
@@ -272,31 +276,28 @@ final class EngineTask implements HttpTask, Runnable, UrlRequest.Callback {
     }
 
     private final class Upload extends UploadDataProvider {
-        private final ByteBuffer body;
+        private final HttpBody body;
+        private long offset;
 
-        Upload(byte[] body) {
-            this.body = ByteBuffer.wrap(body);
+        Upload(HttpBody body) {
+            this.body = body;
         }
 
         @Override
         public long getLength() {
-            return body.capacity();
+            return body.length();
         }
 
         @Override
-        public void read(UploadDataSink sink, ByteBuffer into) {
+        public void read(UploadDataSink sink, ByteBuffer into) throws IOException {
             heard();
-            int count = Math.min(into.remaining(), body.remaining());
-            ByteBuffer part = body.slice();
-            part.limit(count);
-            into.put(part);
-            body.position(body.position() + count);
+            offset += body.read(offset, into);
             sink.onReadSucceeded(false);
         }
 
         @Override
         public void rewind(UploadDataSink sink) {
-            body.rewind();
+            offset = 0;
             sink.onRewindSucceeded();
         }
     }

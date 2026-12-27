@@ -84,6 +84,7 @@ mod touches;
 mod transform;
 mod transition;
 mod trim;
+mod upload;
 mod walk;
 mod websocket;
 mod whole;

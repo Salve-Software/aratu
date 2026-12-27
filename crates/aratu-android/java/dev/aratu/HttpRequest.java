@@ -18,10 +18,10 @@ final class HttpRequest {
     final String method;
     final String url;
     final String[] headers;
-    final byte[] body;
+    final HttpBody body;
     final int timeoutMillis;
 
-    HttpRequest(String method, String url, String[] headers, byte[] body, int timeoutMillis) {
+    HttpRequest(String method, String url, String[] headers, HttpBody body, int timeoutMillis) {
         this.method = method;
         this.url = url;
         this.headers = headers;
@@ -94,7 +94,7 @@ final class HttpRequest {
         String[] kept = takesCredentialsAway(location) ? without(headers, CREDENTIALS) : headers;
         if (becomesGet(status)) {
             kept = without(kept, ABOUT_THE_BODY);
-            return new HttpRequest("GET", next, kept, new byte[0], timeoutMillis);
+            return new HttpRequest("GET", next, kept, HttpBody.EMPTY, timeoutMillis);
         }
         return new HttpRequest(method, next, kept, body, timeoutMillis);
     }

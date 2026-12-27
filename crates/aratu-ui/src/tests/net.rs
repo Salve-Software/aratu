@@ -107,7 +107,7 @@ fn an_answer_takes_some_time_as_that_of_a_server_does() {
     );
 }
 
-fn answer<T: 'static>(ask: impl Future<Output = T> + 'static) -> T {
+pub(super) fn answer<T: 'static>(ask: impl Future<Output = T> + 'static) -> T {
     let answer = Rc::new(RefCell::new(None));
     let place = Rc::clone(&answer);
     let ask = RefCell::new(Some(ask));

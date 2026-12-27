@@ -4,12 +4,14 @@ mod pauses;
 mod requests;
 mod server;
 mod sockets;
+mod uploads;
 
 use std::time::Duration;
 
 pub use pauses::*;
 pub use requests::*;
 pub use sockets::*;
+pub use uploads::*;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -46,6 +48,10 @@ macro_rules! request_cases {
             a_request_dropped_halfway_receives_no_more
             a_full_receiver_stops_the_server_until_it_resumes
             requests_that_pause_leave_room_for_others
+            a_form_has_its_files_as_they_are_on_the_disk
+            a_file_is_sent_again_after_a_redirect
+            a_file_that_is_not_there_is_an_error
+            a_file_written_anew_halfway_is_sent_as_it_was_or_is_an_error
         }
     };
 }

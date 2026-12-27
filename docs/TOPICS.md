@@ -165,7 +165,9 @@ request: the system is wrong at times. In a test, `app.set_online(false)` takes 
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
 `form([("code", code)])`, or a photo with its words: `.part("title", title).file("photo", "boat.jpg",
-bytes)`. `fetch` takes them all.
+path)`. The path is what `pick_photos` gives, and a file is read as it is sent, so a long video takes no
+memory. Bytes go there too, and a path alone is a whole body: `Request::new(Method::Put,
+address).body(path)`. `fetch` takes them all.
 
 ## device
 
