@@ -79,10 +79,14 @@ what an app writes that only wants to read it. With anything else in it the sele
 - On a computer the text of a composition is not in the text of the field until it is over, so
   `composing` is an empty range at the caret meanwhile.
 
+## Prior Art
+
+- [`TextFieldValue`](https://developer.android.com/reference/kotlin/androidx/compose/ui/text/input/TextFieldValue)
+  in Compose: the text, what is selected and what is composed, in one value.
+
 ## References
 
 - `docs/adrs/adr-0026-text-input.md`: the fields, and the focus as a signal
 - `docs/adrs/adr-0030-an-activity-of-our-own-on-android.md`: input methods that write in a field of
   the system
 - `docs/adrs/adr-0041-selecting-text-by-touch.md`: selecting by touch, in a text too
-- [`TextFieldValue`](https://developer.android.com/reference/kotlin/androidx/compose/ui/text/input/TextFieldValue)

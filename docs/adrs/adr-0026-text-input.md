@@ -163,6 +163,11 @@ autocorrection turned "Teh" into "The", a suggestion was taken, emoji, delete an
 composition in another language was not tried there. On both phones an area took lines from the
 keyboard's own Return, and the screen went up with the caret when they reached it.
 
+## Prior Art
+
+- [UAX #29](https://www.unicode.org/reports/tr29/): where a letter ends as a reader sees it, and
+  where a word does.
+
 ## References
 
 - [ADR-0023](adr-0023-text-from-cached-words.md)

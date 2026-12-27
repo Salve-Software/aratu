@@ -107,6 +107,13 @@ took 24.2 and 28.6 ms against 14.2. Japanese, Korean, Chinese and emoji written 
 Each distinct emoji and size keeps an image and, on Metal, a texture while it is shown, and up to
 4 MB of the others.
 
+## Prior Art
+
+- [`COLR`](https://learn.microsoft.com/en-us/typography/opentype/spec/colr), in the specification of
+  OpenType: the graph of paints of a color glyph.
+- [Compositing and Blending](https://drafts.csswg.org/compositing-1/), by the W3C: the modes in
+  which its layers are put together.
+
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md)

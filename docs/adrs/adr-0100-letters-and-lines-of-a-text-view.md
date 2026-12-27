@@ -94,6 +94,16 @@ MacBook M4, `--release`, San Francisco:
   and ours has whole units.
 - Web addresses are broken where Unicode says, and not at the signs that Android prefers.
 
+## Prior Art
+
+- D. E. Knuth and M. F. Plass,
+  [Breaking paragraphs into lines](https://doi.org/10.1002/spe.4380111102), 1981: lines chosen for
+  the whole of a paragraph.
+- [`OptimalLineBreaker`](https://android.googlesource.com/platform/frameworks/minikin/+/refs/heads/main/libs/minikin/OptimalLineBreaker.cpp)
+  of minikin, whose lines these are.
+- [`text-wrap-style: pretty`](https://drafts.csswg.org/css-text-4/#valdef-text-wrap-style-pretty) in
+  CSS.
+
 ## References
 
 - [ADR-0023](adr-0023-text-from-cached-words.md),

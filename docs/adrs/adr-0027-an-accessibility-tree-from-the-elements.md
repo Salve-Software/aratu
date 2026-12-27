@@ -164,6 +164,13 @@ window that was going, read that empty one; `test.sh` now stops `mail` before it
 Since version 1.9 both readers also write a note in `examples/notes` and delete it with the action
 of its row, on Android 17 and iOS 27.0.
 
+## Prior Art
+
+- [How AccessKit works](https://accesskit.dev/how-it-works/): nodes with a role each, which a
+  toolkit gives to an adapter for each platform. It is the first of the alternatives above.
+- [`SemanticsNode`](https://api.flutter.dev/flutter/semantics/SemanticsNode-class.html) of Flutter:
+  a tree for readers, apart from what is painted.
+
 ## References
 
 - [ADR-0026](adr-0026-text-input.md), [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),

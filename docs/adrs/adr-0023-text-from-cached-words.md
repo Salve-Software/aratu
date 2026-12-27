@@ -155,10 +155,16 @@ per run will need a key per style in the cache.
 The cache holds at most 4,096 words, each with its key and a boxed glyph slice. Dropping a full
 generation frees 2,048 entries in one call.
 
+## Prior Art
+
+- [Blink's Text Stack](https://chromium.googlesource.com/chromium/src/+/HEAD/third_party/blink/renderer/platform/fonts/README.md):
+  text cut into words, and a cache of those that were shaped before.
+- [`LayoutCache`](https://android.googlesource.com/platform/frameworks/minikin/+/refs/heads/main/include/minikin/LayoutCache.h)
+  of minikin: the same in the text of Android.
+
 ## References
 
 - [ADR-0007](adr-0007-text-through-a-glyph-atlas.md)
 - [ADR-0017](adr-0017-reusing-paragraphs.md)
 - [ADR-0059](adr-0059-one-text-engine-over-harfrust.md)
 - [Word layout benchmark](../benchmarks/2026-12-20-word-layout.md)
-- Android's `LayoutCache` and Blink's word shape cache, which cache shaping per word
