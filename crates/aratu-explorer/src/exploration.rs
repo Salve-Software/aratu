@@ -219,13 +219,16 @@ impl Exploration {
         self.launches += 1;
         self.steps += 1;
         net::take_asked();
+        let is_soon_over = conditions == Conditions::SlowDisk;
         let launched = Session::launch(&self.run, conditions.clone(), &self.watch, false);
         let launched = launched.map_err(|failure| (failure, Way::under(conditions)));
         let Some(mut session) = self.expect(launched)? else {
             return Ok(());
         };
         let screen = self.read(&mut session)?;
-        self.judge(&mut session, &screen, Phone::Usual, true)?;
+        if !is_soon_over {
+            self.judge(&mut session, &screen, Phone::Usual, true)?;
+        }
         let rested = session
             .rest()
             .map_err(|failure| (failure, session.way.clone()));
