@@ -71,6 +71,10 @@ pub(crate) fn text_input() -> Option<TextInput> {
     read(Host::text_input)
 }
 
+pub(crate) fn has_focus() -> bool {
+    read(|host| host.fields.focused.is_some())
+}
+
 pub(crate) fn close_menu() {
     with(Host::close_menu);
 }

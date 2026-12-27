@@ -1,6 +1,8 @@
 //! What is written in the fields of an app, and its keyboard.
 
-use aratu_shell::{Key, Modifiers};
+use std::fmt::Display;
+
+use aratu_shell::{Key, Modifiers, Role};
 
 use super::Headless;
 use crate::host::{keyboard, text_input};
@@ -19,9 +21,27 @@ impl Headless {
         keyboard::is_wanted()
     }
 
+    #[track_caller]
+    fn expect_focus(&self, what: impl Display) {
+        if text_input::has_focus() {
+            return;
+        }
+        let on_screen = self.elements().into_iter();
+        let fields = on_screen.filter(|element| element.role == Role::TextField);
+        let fields: Vec<String> = fields.map(|field| field.label).collect();
+        let first = fields.first();
+        let what_to_do = first.map_or_else(
+            || format!("there is none among {:?}", self.read()),
+            |first| format!("tap one first, as in `app.tap({first:?})`. There are {fields:?}"),
+        );
+        panic!("no field has the focus, and {what} goes nowhere: {what_to_do}");
+    }
+
     /// Writes `text` in the focused field as the input method of a phone, which may still change it
     /// with the next `compose`. It is there for good once something else happens.
+    #[track_caller]
     pub fn compose(&mut self, text: &str) {
+        self.expect_focus(format_args!("{text:?}"));
         let Some(input) = text_input::text_input() else {
             return;
         };
@@ -37,13 +57,21 @@ impl Headless {
         self.flush();
     }
 
-    /// Types into the focused field.
+    /// Types into the focused field: `tap` a field first, or the app gives one the focus.
+    #[track_caller]
     pub fn type_text(&mut self, text: &str) {
+        self.expect_focus(format_args!("{text:?}"));
         text_input::type_text(text);
         self.flush();
     }
 
+    /// Presses a key in the focused field, such as `Key::Enter` to submit it. `Key::Tab` also goes to the
+    /// first field when none has the focus.
+    #[track_caller]
     pub fn press_key(&mut self, key: Key, modifiers: Modifiers) {
+        if key != Key::Tab {
+            self.expect_focus(format_args!("{key:?}"));
+        }
         text_input::key(key, modifiers);
         self.flush();
     }
@@ -75,6 +103,48 @@ mod tests {
         is_focused.set(true);
         app.settle();
         assert!(app.is_keyboard_shown());
+    }
+
+    fn form() -> Headless {
+        Headless::new(400.0, 800.0, 1.0, || {
+            let field = |name| {
+                text_input(signal(String::new()))
+                    .placeholder(name)
+                    .height(40.0)
+            };
+            column().child(field("Title")).child(field("Author"))
+        })
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "no field has the focus, and \"Dune\" goes nowhere: tap one first, as in \
+                    `app.tap(\"Title\")`. There are [\"Title\", \"Author\"]"
+    )]
+    fn a_text_that_no_field_takes_is_told() {
+        form().type_text("Dune");
+    }
+
+    #[test]
+    #[should_panic(expected = "no field has the focus, and Enter goes nowhere: tap one first")]
+    fn a_key_that_no_field_takes_is_told() {
+        form().press_key(Key::Enter, Modifiers::default());
+    }
+
+    #[test]
+    #[should_panic(expected = "goes nowhere: there is none among [\"Low tide\"]")]
+    fn a_screen_with_no_field_is_told() {
+        Headless::new(400.0, 800.0, 1.0, || text("Low tide")).compose("Dune");
+    }
+
+    #[test]
+    fn a_tab_finds_the_first_field_by_itself() {
+        let mut app = form();
+        app.press_key(Key::Tab, Modifiers::default());
+        app.type_text("Dune");
+        assert_eq!(app.find("Dune").map(|field| field.label), None);
+        let title = app.find("Title").expect("the field");
+        assert_eq!(title.value, "Dune");
     }
 
     #[test]

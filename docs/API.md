@@ -637,8 +637,8 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.selected() -> Option<String>`: Returns the selected text, if any.
 - `.is_keyboard_shown() -> bool`: Returns whether a phone would show its soft keyboard now.
 - `.compose(text: &str)`: Writes `text` in the focused field as the input method of a phone, which may still change it with the next `compose`. It is there for good once something else happens.
-- `.type_text(text: &str)`: Types into the focused field.
-- `.press_key(key: Key, modifiers: Modifiers)`
+- `.type_text(text: &str)`: Types into the focused field: `tap` a field first, or the app gives one the focus.
+- `.press_key(key: Key, modifiers: Modifiers)`: Presses a key in the focused field, such as `Key::Enter` to submit it. `Key::Tab` also goes to the first field when none has the focus.
 - `Headless::new(width: f32, height: f32, scale: f32, root: impl FnOnce() -> Element)`: Mounts `root` in a view of this size, replacing what the thread had mounted.
 - `Headless::is_running() -> bool`: Returns whether this thread has an app without a window.
 - `Headless::open_link(link: &str)`: Opens the app of this thread with a link, as the system does. Before `new`, the app starts with it.

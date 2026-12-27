@@ -186,7 +186,6 @@ fn a_disabled_field_is_read_and_not_written_in() {
     );
     app.tap("Email");
     assert!(!app.is_keyboard_shown());
-    app.type_text("!");
     app.hold("Email");
     assert_eq!((&*email.get(), app.selected()), ("ana@example.com", None));
 

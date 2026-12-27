@@ -6,9 +6,10 @@ use std::rc::Rc;
 use super::super::{BLUE, RED, quad_at};
 use super::{card, screen};
 use crate::host::memory::nodes_in_use;
+use crate::host::text_input;
 use crate::{
     Element, Headless, Node, Transition, column, list, on_cleanup, overlay, row, scroll, show,
-    signal, text, text_input,
+    signal, text,
 };
 
 fn counter(name: &str) -> Node {
@@ -96,7 +97,7 @@ fn what_waits_hears_nothing_and_shows_nothing_over_the_app() {
     let (is_open, words) = (signal(true), signal(String::new()));
     let cover = || column().absolute().inset(0.0).background(BLUE);
     let page = column()
-        .child(text_input(words).size(100.0, 20.0))
+        .child(crate::text_input(words).size(100.0, 20.0))
         .child(overlay(|| true, move || cover().height(40.0).top(200.0)));
     let page = Node::new(page.background(RED));
     let mut app = Headless::new(400.0, 400.0, 1.0, move || {
@@ -108,7 +109,8 @@ fn what_waits_hears_nothing_and_shows_nothing_over_the_app() {
     assert_eq!(words.get(), "one");
     is_open.set(false);
     app.settle();
-    app.type_text(" two");
+    text_input::type_text(" two");
+    app.advance(0.01);
     assert_eq!(words.get(), "one");
     let hits = [10.0, 210.0].map(|y| app.scene().hit_test(50.0, y).is_some());
     assert_eq!(hits, [false; 2]);
