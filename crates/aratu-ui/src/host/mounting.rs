@@ -444,6 +444,7 @@ impl Host {
         if drops_drafts {
             self.drafts.forget_what_was_dropped();
         }
+        self.pending.regions |= !self.exits.departing.is_empty();
         self.pending.layout = true;
     }
 

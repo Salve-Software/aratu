@@ -1,9 +1,10 @@
 use aratu_scene::Scene;
 
+use super::shared_elements::boxes;
 use super::{BLUE, GREEN, RED, quad_at};
 use crate::{
-    Element, Headless, Rgba, Signal, column, context, overlay, provide, row, scroll, show, signal,
-    text,
+    Element, Headless, Rgba, Signal, Transition, column, context, overlay, provide, row, scroll,
+    show, signal, text,
 };
 
 const SIZE: (f32, f32) = (400.0, 800.0);
@@ -99,6 +100,21 @@ fn an_overlay_is_removed_with_the_element_that_has_it() {
     has_screen.set(false);
     app.settle();
     assert_eq!(app.read(), ["App"]);
+}
+
+#[test]
+fn what_leaves_an_overlay_goes_with_the_element_that_has_it() {
+    let (is_there, is_open) = (signal(true), signal(true));
+    let note = || cover(BLUE).transition(Transition::fade());
+    let page = move || column().fill().child(overlay(is_open, note));
+    let mut app = app_with(move || column().fill().child(show(is_there, page)));
+    app.settle();
+    is_open.set(false);
+    app.advance(0.05);
+    assert_eq!(boxes(app.scene(), BLUE).len(), 1, "it fades");
+    is_there.set(false);
+    app.settle();
+    assert!(boxes(app.scene(), BLUE).is_empty());
 }
 
 #[test]

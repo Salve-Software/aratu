@@ -17,6 +17,7 @@ pub(super) struct ExitingContent {
     node: usize,
     scope: Scope,
     container: NodeRef,
+    within: NodeRef,
     place: [f32; 2],
     over: bool,
 }
@@ -81,6 +82,7 @@ impl Host {
             return;
         };
         let inside = self.nodes.frames[container];
+        let within = self.nodes.tree.parent(node).unwrap_or(container);
         self.nodes.tree.detach(node);
         self.nodes.lifts[node] = [0.0; 2];
         self.reset_layout_animation(node);
@@ -88,6 +90,7 @@ impl Host {
             node,
             scope,
             container: self.node_ref(container),
+            within: self.node_ref(within),
             place: [frame.x - inside.x, frame.y - inside.y],
             over: false,
         });
@@ -162,12 +165,17 @@ impl Host {
             .exits
             .departing
             .iter()
-            .position(|departing| departing.over || !self.is_alive(departing.container))
+            .position(|departing| departing.over || self.has_lost_its_place(departing))
         {
             let departing = self.exits.departing.swap_remove(at);
             self.remove_around_held(scene, departing.node);
             wanted.push(DeferredWork::Dispose(departing.scope));
         }
+    }
+
+    // What moves it out ends with what it was shown by, and that may go before what it is drawn in.
+    fn has_lost_its_place(&self, departing: &ExitingContent) -> bool {
+        !(self.is_alive(departing.container) && self.is_alive(departing.within))
     }
 
     pub(super) fn exiting_origin(&self, node: usize) -> Option<(usize, [f32; 2])> {

@@ -11,8 +11,8 @@ use super::super::{BLUE, GREEN, RED, quad_at};
 use super::{VIEW, flush, screen};
 use crate::host::baking;
 use crate::{
-    Element, Headless, Node, Rgba, Spring, animation, column, effect, element_ref, mount, show,
-    signal,
+    Element, Headless, Node, Rgba, Spring, Transition, animation, column, effect, element_ref,
+    mount, show, signal,
 };
 
 const FRAME: f64 = 1.0 / 60.0;
@@ -163,6 +163,25 @@ fn it_does_not_end_with_the_row_that_made_the_element() {
     assert!(on_its_way.w > 51.0 && on_its_way.w < 149.0);
     app.settle();
     assert_eq!(place(&app, RED), Rect::new(0.0, 0.0, 150.0, 50.0));
+}
+
+#[test]
+fn what_is_on_its_way_out_goes_with_what_is_removed() {
+    for goes_with_all in [false, true] {
+        let (mut app, all) = screen();
+        let is_open = signal(true);
+        let note = || plain(square(10.0, 10.0, 40.0), RED).transition(Transition::fade());
+        let (shown, holder) = (Node::new(show(is_open, note)), Node::new(column()));
+        holder.append(shown);
+        all.append(holder);
+        app.settle();
+        is_open.set(false);
+        app.advance(4.0 * FRAME);
+        assert_eq!(places(&app, RED).len(), 1, "it fades");
+        (if goes_with_all { holder } else { shown }).remove();
+        app.settle();
+        assert!(places(&app, RED).is_empty(), "with all: {goes_with_all}");
+    }
 }
 
 #[test]
