@@ -9,7 +9,7 @@ use aratu_text::{EmittedGlyph, FontFamily, Icon, Paragraph, TextStyle, TextSyste
 use super::Host;
 use super::bindings::{Binding, ColorOf};
 use super::culling::{CulledItem, Instance};
-use super::environment::{current_display_scale, current_text_scale, font_of_app};
+use super::environment::{UserLetters, current_display_scale, current_letters, font_of_app};
 use super::nodes::ROOT;
 use super::places::Places;
 use super::with;
@@ -176,7 +176,7 @@ impl Label {
 impl Host {
     pub(super) fn text(&mut self) -> &mut TextSystem {
         let font = self.labels.font;
-        (self.labels.system).get_or_insert_with(|| text_system(font))
+        (self.labels.system).get_or_insert_with(|| text_system_of_screen(font))
     }
 
     fn vacant_label(&mut self) -> usize {
@@ -237,11 +237,11 @@ impl Host {
         );
         let style = TextStyle {
             color,
-            ..written.scaled(style, current_text_scale())
+            ..written.scaled(style, current_letters().scale)
         };
         let index = self.vacant_label();
         let (font, is_mirrored) = (self.labels.font, self.is_app_mirrored());
-        let text = (self.labels.system).get_or_insert_with(|| text_system(font));
+        let text = (self.labels.system).get_or_insert_with(|| text_system_of_screen(font));
         let label = self.labels.all[index]
             .get_or_insert_with(|| Label::new(Paragraph::new(style), written));
         label.paragraph.set_mirrored(is_mirrored);
@@ -293,20 +293,21 @@ impl Host {
     pub(super) fn fit_text_to_pixels(&mut self, scale: f32) {
         let text = self.labels.system.as_mut();
         if text.is_some_and(|text| text.set_scale(scale)) {
-            self.rescale_text(current_text_scale());
+            self.restyle_texts(current_letters());
         }
     }
 
-    pub(super) fn rescale_text(&mut self, scale: f32) {
+    pub(super) fn restyle_texts(&mut self, letters: UserLetters) {
         let Some(text) = self.labels.system.as_mut() else {
             return;
         };
+        text.set_added_weight(letters.added_weight);
         let mut laid = Vec::new();
         for (node, label) in self.labels.of_node.iter().enumerate() {
             let Some(label) = label.and_then(|label| self.labels.all[label].as_mut()) else {
                 continue;
             };
-            let style = label.written.scaled(label.paragraph.style(), scale);
+            let style = label.written.scaled(label.paragraph.style(), letters.scale);
             text.restyle(&mut label.paragraph, style);
             label.shown_for = None;
             laid.push(node);
@@ -507,6 +508,12 @@ pub(crate) fn with_text_system<R>(f: impl FnOnce(&mut TextSystem) -> R) -> R {
 pub(crate) fn text_system_apart(scale: f32) -> TextSystem {
     let mut text = text_system(font_of_app());
     text.set_scale(scale);
+    text
+}
+
+fn text_system_of_screen(font: Option<&'static FontFamily>) -> TextSystem {
+    let mut text = text_system(font);
+    text.set_added_weight(current_letters().added_weight);
     text
 }
 

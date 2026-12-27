@@ -11,6 +11,7 @@ use aratu_vector::{Bitmap, Group, Item, Texels};
 
 use super::kept::Letters;
 use super::text_style::TextStyle;
+use crate::host::environment::UserLetters;
 
 const MOST_WHOLE_ROWS: usize = 4;
 const MOST_SPARES: usize = 8;
@@ -25,7 +26,7 @@ pub(super) struct Texts {
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct LayoutScales {
-    pub(super) text_size: f32,
+    pub(super) letters: UserLetters,
     pub(super) pixels_per_point: f32,
 }
 
@@ -136,12 +137,9 @@ impl Written {
         style: &TextStyle,
         scales: LayoutScales,
     ) {
-        let LayoutScales {
-            text_size,
-            pixels_per_point: scale,
-        } = scales;
+        let scale = scales.pixels_per_point;
         let paragraph = &mut self.paragraph;
-        system.rewrite(paragraph, text, style.scaled(text_size));
+        system.rewrite(paragraph, text, style.scaled(scales.letters.scale));
         let max_width = style.max_width.map(|width| width.max(0.0));
         let (width, height) = system.size_at(paragraph, max_width);
         let (width, height) = (round_width_up(width, scale), round_height_up(height, scale));
@@ -282,7 +280,7 @@ mod tests {
     use super::*;
 
     const SCALES: LayoutScales = LayoutScales {
-        text_size: 1.0,
+        letters: UserLetters::AS_WRITTEN,
         pixels_per_point: 2.0,
     };
 

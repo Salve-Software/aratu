@@ -10,8 +10,9 @@ use aratu_vector::{Item, Paint};
 use super::images::Images;
 use super::text_style::TextStyle;
 use super::texts::{LayoutScales, Spot, Texts, Written};
+use crate::display_scale;
+use crate::host::environment::{UserLetters, user_letters};
 use crate::host::{labels, sketches};
-use crate::{display_scale, text_scale};
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
@@ -88,7 +89,7 @@ impl Kept {
             Target::Image { scale } => (scale, None, Letters::OfImage(scale, None)),
         };
         let scales = LayoutScales {
-            text_size: 1.0,
+            letters: UserLetters::AS_WRITTEN,
             pixels_per_point: scale,
         };
         let mut kept = Self {
@@ -107,7 +108,7 @@ impl Kept {
     pub(super) fn begin(&mut self, size: [f32; 2]) {
         if let Some(asked) = self.asked {
             let scales = LayoutScales {
-                text_size: text_scale(),
+                letters: user_letters(),
                 pixels_per_point: display_scale(),
             };
             let scale = asked.get();

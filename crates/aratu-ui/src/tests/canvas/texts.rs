@@ -385,7 +385,7 @@ fn letters_are_fine_in_an_element_that_is_shown_larger() {
 }
 
 #[test]
-fn an_image_has_texts_as_large_as_written_on_any_thread() {
+fn an_image_has_texts_as_large_and_heavy_as_written_on_any_thread() {
     let draw = || {
         images::draw([120.0, 30.0], 2.0, |canvas| {
             let [width, _] = canvas.measure_text("Harbor", 16.0);
@@ -396,6 +396,7 @@ fn an_image_has_texts_as_large_as_written_on_any_thread() {
     let here = draw();
     let mut app = show(1.0, || text("Large").font_size(16.0));
     app.set_text_scale(2.0);
+    app.set_bold_text(true);
     assert_eq!(draw(), here);
     let there = std::thread::spawn(draw).join().expect("an image");
     assert_eq!(there, here);

@@ -21,7 +21,7 @@ thread_local! {
     static LIFE: Signal<AppState> = unowned(|| signal(AppState::Active));
     static SCHEME: Signal<Scheme> = unowned(|| signal(Scheme::default()));
     static PREFERENCES: Signal<Preferences> = unowned(|| signal(Preferences::NONE));
-    static TEXT_SCALE: Signal<f32> = unowned(|| signal(1.0));
+    static USER_LETTERS: Signal<UserLetters> = unowned(|| signal(UserLetters::AS_WRITTEN));
     static DISPLAY_SCALE: Signal<f32> = unowned(|| signal(1.0));
     static FONT_OF_WORK: Cell<Option<Option<&'static FontFamily>>> = const { Cell::new(None) };
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
@@ -33,6 +33,19 @@ thread_local! {
 pub struct Scheme {
     pub appearance: Appearance,
     pub has_more_contrast: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct UserLetters {
+    pub(crate) scale: f32,
+    pub(crate) added_weight: i16,
+}
+
+impl UserLetters {
+    pub(crate) const AS_WRITTEN: Self = Self {
+        scale: 1.0,
+        added_weight: 0,
+    };
 }
 
 /// Returns the width and the height of the window, in points. Reactive.
@@ -116,7 +129,11 @@ pub fn light_dark(light: Rgba, dark: Rgba) -> impl Fn() -> Rgba + Copy {
 /// Returns the text scale the user chose in the system. Texts already follow it. Reactive.
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn text_scale() -> f32 {
-    reading(|| TEXT_SCALE.with(|scale| scale.get()))
+    reading(user_letters).scale
+}
+
+pub(crate) fn user_letters() -> UserLetters {
+    USER_LETTERS.with(|letters| letters.get())
 }
 
 fn preferences() -> Preferences {
@@ -194,8 +211,8 @@ fn current_scheme() -> Scheme {
     SCHEME.with(|scheme| scheme.get_untracked())
 }
 
-pub(super) fn current_text_scale() -> f32 {
-    TEXT_SCALE.with(|scale| scale.get_untracked())
+pub(super) fn current_letters() -> UserLetters {
+    USER_LETTERS.with(|letters| letters.get_untracked())
 }
 
 pub(super) fn current_display_scale() -> f32 {
@@ -235,12 +252,19 @@ fn set_if_other<T: Clone + PartialEq + 'static>(
 }
 
 pub(crate) fn set_text_scale(now: f32) {
-    if current_text_scale() != now {
+    set_letters(UserLetters {
+        scale: now,
+        ..current_letters()
+    });
+}
+
+fn set_letters(now: UserLetters) {
+    if current_letters() != now {
         with(|host| {
-            host.rescale_text(now);
+            host.restyle_texts(now);
             host.fields.revealing = Reveal::Field;
         });
-        TEXT_SCALE.with(|scale| scale.set(now));
+        USER_LETTERS.with(|letters| letters.set(now));
     }
 }
 
@@ -272,6 +296,10 @@ pub(crate) fn set_preferences(now: Preferences) {
         ..current_scheme()
     };
     set_if_other(&SCHEME, scheme);
+    set_letters(UserLetters {
+        added_weight: now.added_weight,
+        ..current_letters()
+    });
     set_if_other(&PREFERENCES, now);
 }
 

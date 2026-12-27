@@ -7,7 +7,7 @@ use aratu_text::Paragraph;
 use super::Host;
 use super::drafts::RareParts;
 use super::drafts::state::DraftState;
-use super::environment::{current_display_scale, current_text_scale};
+use super::environment::{UserLetters, current_display_scale, current_letters};
 use super::labels::WrittenStyle;
 use super::nodes::NodeRef;
 use crate::element::source::Source;
@@ -17,7 +17,7 @@ pub(crate) struct Mold {
     parts: Vec<Part>,
     texts: Vec<MoldText>,
     rare: Vec<(usize, RareParts)>,
-    scales: [f32; 2],
+    laid_out_for: (UserLetters, f32),
 }
 
 struct Part {
@@ -80,12 +80,12 @@ impl Host {
             parts,
             texts,
             rare,
-            scales: [current_text_scale(), current_display_scale()],
+            laid_out_for: (current_letters(), current_display_scale()),
         })
     }
 
     pub(super) fn copy(&mut self, mold: &mut Mold) -> NodeRef {
-        self.rescale_mold(mold);
+        self.restyle_mold(mold);
         let first = self.alloc_run(mold.count());
         self.nodes.tree.plant(&mold.layout, first);
         for (node, part) in (first..).zip(&mold.parts) {
@@ -106,14 +106,15 @@ impl Host {
         self.node_ref(first)
     }
 
-    fn rescale_mold(&mut self, mold: &mut Mold) {
-        let scales = [current_text_scale(), current_display_scale()];
-        let Some(system) = (self.labels.system.as_mut()).filter(|_| mold.scales != scales) else {
+    fn restyle_mold(&mut self, mold: &mut Mold) {
+        let now = (current_letters(), current_display_scale());
+        let is_other = mold.laid_out_for != now;
+        let Some(system) = (self.labels.system.as_mut()).filter(|_| is_other) else {
             return;
         };
-        mold.scales = scales;
+        mold.laid_out_for = now;
         for text in &mut mold.texts {
-            let style = text.written.scaled(text.paragraph.style(), scales[0]);
+            let style = text.written.scaled(text.paragraph.style(), now.0.scale);
             system.restyle(&mut text.paragraph, style);
         }
     }
