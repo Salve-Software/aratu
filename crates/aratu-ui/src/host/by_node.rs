@@ -33,6 +33,10 @@ impl<T> ByNode<T> {
         Some(&mut self.all[place].1)
     }
 
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (usize, &T)> {
+        self.all.iter().map(|(node, value)| (*node as usize, value))
+    }
+
     pub(crate) fn insert(&mut self, node: usize, value: T) {
         if let Some(before) = self.get_mut(node) {
             *before = value;

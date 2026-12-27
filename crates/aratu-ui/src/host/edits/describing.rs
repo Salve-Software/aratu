@@ -205,6 +205,9 @@ impl Host {
         self.drafts.drop_rare(node);
         drop(self.drafts.take_bindings_of(node));
         self.free_label(node);
+        if self.nodes.noted[node] {
+            self.handlers.links.remove(&node);
+        }
         let rules = element.take_rules();
         self.set_node_layout(self.node_ref(node), element.layout, rules);
         if let Some(words) = words {

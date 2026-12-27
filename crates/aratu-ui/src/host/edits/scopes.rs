@@ -86,16 +86,31 @@ impl Host {
             let holder = host.holder_of(node);
             holder.is_some_and(|holder| host.is_attached(holder))
         };
+        let with_spans = self.drafts.with_spans();
+        let with_spans =
+            with_spans.filter(|node| is_in_place(self, *node) && !self.is_in_a_field(*node));
+        let with_spans: Vec<usize> = with_spans.collect();
+        let mut sizes = Vec::new();
+        for node in with_spans {
+            if let Some(spans) = self.drafts.take_spans(node) {
+                self.show_spans(node, *spans, &mut sizes);
+            }
+        }
         let mut waiting = self.drafts.swap_bindings(Vec::new());
         let decides = |(node, binding): &mut (usize, Binding)| {
             binding.decides_size() && is_in_place(self, *node)
         };
-        let sizes = waiting.extract_if(.., decides).map(|(_, binding)| binding);
-        let mut sizes: Vec<Binding> = sizes.collect();
+        let read = waiting.extract_if(.., decides).map(|(_, binding)| binding);
+        sizes.extend(read);
         self.drafts.swap_bindings(waiting);
         let renewals = self.edits.renewals.values_mut();
         sizes.extend(renewals.flat_map(Renewal::take_sizes));
         self.by_scope(sizes)
+    }
+
+    fn is_in_a_field(&self, node: usize) -> bool {
+        let around = self.nodes.tree.parent(node);
+        around.is_some_and(|around| self.is_field(around))
     }
 
     pub(crate) fn owner_by_hand(&mut self, node: usize) -> Option<Scope> {

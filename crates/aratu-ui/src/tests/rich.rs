@@ -2,7 +2,7 @@ use aratu_scene::{Rect, Rgba, Scene};
 use aratu_shell::{AccessAction, Role};
 
 use crate::host::{access, environment};
-use crate::{Element, Headless, Icon, Node, Signal, column, rich, row, signal, span};
+use crate::{Align, Element, Headless, Icon, Node, Signal, column, rich, row, signal, span, text};
 
 const RED: Rgba = Rgba::rgb(255, 0, 0);
 const BLUE: Rgba = Rgba::rgb(0, 0, 255);
@@ -186,4 +186,29 @@ fn a_text_written_in_the_place_of_one_with_a_link_has_none() {
     assert_eq!(app.read(), ["Go home"]);
     app.tap_at(50.0, 10.0);
     assert_eq!(taps.get(), 0);
+}
+
+#[test]
+fn a_rich_text_that_becomes_a_plain_one_before_it_is_drawn_has_no_links() {
+    let around = Node::new(column());
+    let mut app = app(400.0, move || column().node(around));
+    let words = Node::new(rich([span("Go to "), span("the shore").on_tap(|| ())]));
+    around.append(words);
+    assert!(words.frame().is_some(), "it is measured");
+    words.describe(text("Go"));
+    app.settle();
+    assert_eq!(app.read(), ["Go"]);
+}
+
+#[test]
+fn a_rich_text_is_as_large_before_it_is_drawn_as_then() {
+    let around = Node::new(column().align(Align::Start));
+    let mut app = app(400.0, move || column().node(around));
+    let words = Node::new(rich([span("Go to "), span("the shore").on_tap(|| ())]));
+    around.append(words);
+    let told = words.frame().expect("it is there");
+    app.settle();
+    assert_eq!(Some(told), words.frame());
+    assert!((50.0..300.0).contains(&told.w), "{told:?}");
+    assert_eq!(app.read(), ["Go to the shore", "the shore"]);
 }

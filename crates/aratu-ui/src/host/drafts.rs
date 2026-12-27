@@ -408,6 +408,16 @@ impl Drafts {
         show.map(|show| show.is_hidden = is_hidden).is_some()
     }
 
+    pub(super) fn with_spans(&self) -> impl Iterator<Item = usize> + '_ {
+        let rare = self.rare.iter();
+        let with_spans = rare.filter(|(_, rare)| rare.spans.is_some());
+        with_spans.map(|(node, _)| node)
+    }
+
+    pub(super) fn take_spans(&mut self, node: usize) -> Option<Box<Prop<Vec<Span>>>> {
+        self.rare.get_mut(node)?.spans.take()
+    }
+
     pub(super) fn clips(&self, node: usize) -> bool {
         self.rare(node).is_some_and(|rare| rare.scroll.is_some())
     }
@@ -634,6 +644,9 @@ impl Host {
         self.drafts.take(node);
         self.drafts.drop_rare(node);
         self.free_label(node);
+        if self.nodes.noted[node] {
+            self.handlers.links.remove(&node);
+        }
     }
 
     pub(super) fn take_drafts_from(&mut self, old: &mut Self) {
