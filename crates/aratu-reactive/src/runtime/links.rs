@@ -163,21 +163,15 @@ impl Runtime {
         }
     }
 
-    pub(super) fn effects_reading(&self, source: NodeId) -> Option<Vec<NodeId>> {
-        let mut readers = Vec::new();
-        let mut link = self.node(source).map_or(NONE, |node| node.subs);
-        while link != NONE {
-            let Link {
-                observer, next_sub, ..
-            } = self.links[link as usize];
-            let node = &self.nodes[observer as usize];
-            if node.kind != Kind::Effect {
-                return None;
-            }
-            readers.push(NodeId::new(observer, node.generation));
-            link = next_sub;
-        }
-        Some(readers)
+    // Those that are not effects are memos.
+    pub(super) fn readers(&self, source: NodeId) -> impl Iterator<Item = (Kind, NodeId)> + '_ {
+        let link = |at: u32| (at != NONE).then(|| self.links[at as usize]);
+        let first = self.node(source).map_or(NONE, |node| node.subs);
+        let links = std::iter::successors(link(first), move |before| link(before.next_sub));
+        links.map(|link| {
+            let node = &self.nodes[link.observer as usize];
+            (node.kind, NodeId::new(link.observer, node.generation))
+        })
     }
 
     fn mark_readers(&mut self, index: u32) {

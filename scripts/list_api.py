@@ -77,7 +77,7 @@ BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image
 # What is public for the crates of the framework, or for other languages.
 UNSHOWN = {"DateError", "Amount", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Count", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items"}
 UNSHOWN_METHODS = {
-    "Signal": "id from_id readers",
+    "Signal": "id from_id readers direct_readers",
     "Memo": "id from_id",
     "Scope": "id from_id freeze",
     "Node": "id from_id",

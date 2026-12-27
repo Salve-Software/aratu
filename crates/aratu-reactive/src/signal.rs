@@ -144,6 +144,13 @@ impl<T: 'static> Signal<T> {
         let readers = runtime::effects_reading(self.id)?;
         Some(readers.into_iter().map(|id| Effect { id }).collect())
     }
+
+    /// Returns the effects that read the signal themselves, and whether a memo also does.
+    pub fn direct_readers(self) -> (Vec<Effect>, bool) {
+        let (readers, has_memos) = runtime::effects_and_memos_reading(self.id);
+        let readers = readers.into_iter().map(|id| Effect { id });
+        (readers.collect(), has_memos)
+    }
 }
 
 pub fn signal<T: 'static>(value: T) -> Signal<T> {

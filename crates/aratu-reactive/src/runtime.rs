@@ -431,7 +431,22 @@ pub(crate) fn on_cleanup(cleanup: impl FnOnce() + 'static) {
 }
 
 pub(crate) fn effects_reading(id: NodeId) -> Option<Vec<NodeId>> {
-    with(|runtime| runtime.effects_reading(id))
+    with(|runtime| {
+        let readers = runtime.readers(id);
+        let effects = readers.map(|(kind, reader)| (kind == Kind::Effect).then_some(reader));
+        effects.collect()
+    })
+}
+
+pub(crate) fn effects_and_memos_reading(id: NodeId) -> (Vec<NodeId>, bool) {
+    with(|runtime| {
+        let mut has_memos = false;
+        let readers = runtime.readers(id).filter_map(|(kind, reader)| {
+            has_memos |= kind != Kind::Effect;
+            (kind == Kind::Effect).then_some(reader)
+        });
+        (readers.collect(), has_memos)
+    })
 }
 
 pub(crate) fn mark(id: NodeId) -> u8 {

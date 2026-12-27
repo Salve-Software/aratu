@@ -503,10 +503,12 @@ fn a_signal_names_the_effects_that_read_it_and_not_through_a_memo() {
     assert_eq!((source.get(), seen.get()), (5, 1), "changed, and untold");
     first.dispose();
     assert_eq!(source.readers(), Some(vec![second]));
+    assert_eq!(source.direct_readers(), (vec![second], false));
 
     let doubled = memo(move || source.get() * 2);
     assert_eq!(doubled.get(), 10);
     assert_eq!(source.readers(), None);
+    assert_eq!(source.direct_readers(), (vec![second], true));
 }
 
 #[test]
