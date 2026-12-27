@@ -82,7 +82,7 @@ fn premultiplied([red, green, blue, alpha]: Texel) -> Texel {
 }
 
 // `channel * alpha / 255` to the nearest, without a division.
-fn part_of(channel: u8, alpha: u8) -> u8 {
+pub(crate) fn part_of(channel: u8, alpha: u8) -> u8 {
     let product = u16::from(channel) * u16::from(alpha) + 128;
     ((product + (product >> 8)) >> 8) as u8
 }

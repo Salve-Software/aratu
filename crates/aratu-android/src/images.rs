@@ -149,6 +149,10 @@ mod tests {
     const HALVES: &[u8] = include_bytes!("../../aratu-image/tests/fixtures/halves.jpg");
     const ROTATED: &[u8] = include_bytes!("../../aratu-image/tests/fixtures/turned.jpg");
     const WIDE: &[u8] = include_bytes!("../../aratu-image/tests/fixtures/wide.jpg");
+    // Frames that `aratu-image` cuts out of files that move.
+    const CUT_GIF: &[u8] = include_bytes!("../../aratu-image/tests/fixtures/cut.gif");
+    const CUT_WEBP: &[u8] = include_bytes!("../../aratu-image/tests/fixtures/cut.webp");
+    const CLEAR_AROUND: &[u8] = include_bytes!("../../aratu-image/tests/fixtures/cut-clear.webp");
     const RED: [u8; 4] = [220, 30, 30, 255];
     const BLUE: [u8; 4] = [30, 30, 220, 255];
 
@@ -197,6 +201,18 @@ mod tests {
         let read = decode(&large, &|width, height| (width, height)).expect("a JPEG");
         assert_eq!((read.width(), read.height()), (32, 16));
         assert!(is_near(&read, [4, 8], RED, 12) && is_near(&read, [28, 8], BLUE, 12));
+    }
+
+    #[test]
+    fn a_frame_cut_out_of_a_file_that_moves_is_read() {
+        for still in [CUT_GIF, CUT_WEBP] {
+            let image = decode(still, &|width, height| (width, height)).expect("a still file");
+            assert_eq!((image.width(), image.height()), (4, 4));
+            assert!(is_near(&image, [3, 3], BLUE, 2));
+        }
+        let image = decode(CLEAR_AROUND, &|width, height| (width, height)).expect("a still file");
+        assert_eq!((image.width(), image.height()), (7, 7));
+        assert!(is_near(&image, [0, 0], [0; 4], 0) && is_near(&image, [3, 3], BLUE, 12));
     }
 
     #[test]

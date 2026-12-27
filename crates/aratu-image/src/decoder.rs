@@ -5,10 +5,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use aratu_scene::Image;
 
-use crate::{Coverage, Error, Frame, Middle, Shade, Shading, Size, System, cover, decode};
+use crate::movement::File;
+use crate::{
+    Coverage, Error, Frame, Middle, Movement, Shade, Shading, Shot, Size, System, cover, decode,
+};
 
 /// Where an image comes from: encoded, in memory or in a file, or as pixels.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +51,28 @@ pub enum Made {
 }
 
 impl Made {
+    fn of_pixels(image: Image, form: &Form) -> Self {
+        match form {
+            Form::Colors(_) => Self::Colors(image),
+            Form::Middle(middle) => {
+                let (image, points) = middle.of_image(image);
+                Self::Middle(image, points)
+            }
+            Form::Coverage(frame) => Self::Coverage(Coverage::of_image(&image, frame)),
+        }
+    }
+
+    fn of_file(file: &[u8], form: &Form, system: Option<System>) -> Result<Self, Error> {
+        match form {
+            Form::Colors(size) => decode(file, *size, system).map(Self::Colors),
+            Form::Middle(middle) => {
+                let (image, points) = middle.decode(file, system)?;
+                Ok(Self::Middle(image, points))
+            }
+            Form::Coverage(frame) => cover(file, frame, system).map(Self::Coverage),
+        }
+    }
+
     fn placed(self, place: fn(Image) -> Image) -> Self {
         match self {
             Self::Colors(image) => Self::Colors(place(image)),
@@ -70,18 +96,29 @@ pub struct Decoded {
     pub made: Result<Made, Error>,
     /// The shadows that were asked for along with it.
     pub shades: Vec<Shade>,
+    /// For an image that moves, how long this frame shows, and the frames after it.
+    pub moves: Option<(Duration, Movement)>,
+}
+
+enum Job {
+    Make(Request),
+    GoOn(u64, Movement, Instant),
 }
 
 /// Sends requests to a decoder from any thread.
 #[derive(Clone)]
-pub struct Submitter(Arc<Mutex<Option<Sender<Request>>>>);
+pub struct Submitter(Arc<Mutex<Option<Sender<Job>>>>);
 
 impl Submitter {
     pub fn submit(&self, request: Request) {
-        if let Ok(requests) = self.0.lock()
-            && let Some(requests) = &*requests
+        self.send(Job::Make(request));
+    }
+
+    fn send(&self, job: Job) {
+        if let Ok(jobs) = self.0.lock()
+            && let Some(jobs) = &*jobs
         {
-            let _ = requests.send(request);
+            let _ = jobs.send(job);
         }
     }
 }
@@ -101,7 +138,7 @@ impl Decoder {
         place: fn(Image) -> Image,
         done: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        let (requests, queue) = channel::<Request>();
+        let (requests, queue) = channel::<Job>();
         let (report, results) = channel();
         let queue = Arc::new(Mutex::new(queue));
         let cancelled = Arc::new(Mutex::new(HashSet::new()));
@@ -137,6 +174,12 @@ impl Decoder {
         self.requests.submit(request);
     }
 
+    /// Decodes the next frame of an image that moves. `done` runs only if it is due by then, as
+    /// nobody waits for it before.
+    pub fn go_on(&self, id: u64, movement: Movement, due: Instant) {
+        self.requests.send(Job::GoOn(id, movement, due));
+    }
+
     pub fn submitter(&self) -> Submitter {
         self.requests.clone()
     }
@@ -163,7 +206,7 @@ impl Drop for Decoder {
 }
 
 fn work(
-    queue: &Mutex<Receiver<Request>>,
+    queue: &Mutex<Receiver<Job>>,
     cancelled: &Mutex<HashSet<u64>>,
     (system, place): (Option<System>, fn(Image) -> Image),
     report: &Sender<Decoded>,
@@ -174,59 +217,77 @@ fn work(
             Ok(queue) => queue.recv(),
             Err(_) => return,
         };
-        let Ok(request) = next else {
-            return;
+        let is_cancelled = |id: u64| (cancelled.lock()).is_ok_and(|mut ids| ids.remove(&id));
+        let (decoded, due) = match next {
+            Ok(Job::Make(request)) if is_cancelled(request.id) => continue,
+            Ok(Job::Make(request)) => (make(request, system), None),
+            Ok(Job::GoOn(id, movement, due)) => (go_on(id, movement), Some(due)),
+            Err(_) => return,
         };
-        if cancelled
-            .lock()
-            .is_ok_and(|mut cancelled| cancelled.remove(&request.id))
-        {
-            continue;
-        }
-        let make = |bytes: &[u8]| match &request.form {
-            Form::Colors(size) => decode(bytes, *size, system).map(Made::Colors),
-            Form::Middle(middle) => {
-                let (image, points) = middle.decode(bytes, system)?;
-                Ok(Made::Middle(image, points))
-            }
-            Form::Coverage(frame) => cover(bytes, frame, system).map(Made::Coverage),
-        };
-        let made = match (request.source, &request.form) {
-            (Source::Static(bytes), _) => make(bytes),
-            (Source::Bytes(bytes), _) => make(&bytes),
-            (Source::File(path), _) => std::fs::read(path)
-                .map_err(Error::from)
-                .and_then(|bytes| make(&bytes)),
-            (Source::Pixels(image), Form::Colors(_)) => Ok(Made::Colors(image)),
-            (Source::Pixels(image), Form::Middle(middle)) => {
-                let (image, points) = middle.of_image(image);
-                Ok(Made::Middle(image, points))
-            }
-            (Source::Pixels(image), Form::Coverage(frame)) => {
-                Ok(Made::Coverage(Coverage::of_image(&image, frame)))
-            }
-        };
-        let shading = made.as_ref().ok().zip(request.shading);
-        let shades = shading.map(|(made, shading)| made.shades(&shading));
         let decoded = Decoded {
-            id: request.id,
-            made: made.map(|made| made.placed(place)),
-            shades: shades.unwrap_or_default(),
+            made: decoded.made.map(|made| made.placed(place)),
+            ..decoded
         };
         if report.send(decoded).is_err() {
             return;
         }
-        done();
+        if due.is_none_or(|due| Instant::now() >= due) {
+            done();
+        }
+    }
+}
+
+fn go_on(id: u64, mut movement: Movement) -> Decoded {
+    let (made, moves) = match movement.next() {
+        Some(Shot { made, lasts }) => (Ok(made), Some((lasts, movement))),
+        None => (Err(Error::Empty), None),
+    };
+    Decoded {
+        id,
+        made,
+        shades: Vec::new(),
+        moves,
+    }
+}
+
+fn make(request: Request, system: Option<System>) -> Decoded {
+    let form = &request.form;
+    let read = |file: File| {
+        let movement = Movement::open(&file, form, system);
+        let first = movement.and_then(|mut movement| Some((movement.next()?, movement)));
+        match first {
+            Some((Shot { made, lasts }, movement)) => (Ok(made), Some((lasts, movement))),
+            None => (Made::of_file((*file).as_ref(), form, system), None),
+        }
+    };
+    let (made, moves) = match request.source {
+        Source::Static(bytes) => read(Arc::new(bytes)),
+        Source::Bytes(bytes) => read(Arc::new(bytes)),
+        Source::File(path) => match std::fs::read(path) {
+            Ok(bytes) => read(Arc::new(bytes)),
+            Err(error) => (Err(error.into()), None),
+        },
+        Source::Pixels(image) => (Ok(Made::of_pixels(image, form)), None),
+    };
+    let shading = made.as_ref().ok().zip(request.shading);
+    let shades = shading.map(|(made, shading)| made.shades(&shading));
+    Decoded {
+        id: request.id,
+        made,
+        shades: shades.unwrap_or_default(),
+        moves,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::convert::identity;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
 
     const JPEG: &[u8] = include_bytes!("../tests/fixtures/halves.jpg");
+    const MOVING: &[u8] = include_bytes!("../tests/fixtures/moving.png");
 
     fn request(id: u64) -> Request {
         Request {
@@ -243,7 +304,8 @@ mod tests {
         let (report, results) = channel();
         let cancelled = Mutex::new(HashSet::from([2]));
         for id in 1..=3 {
-            requests.send(request(id)).expect("the queue is open");
+            let job = Job::Make(request(id));
+            requests.send(job).expect("the queue is open");
         }
         drop(requests);
 
@@ -283,5 +345,44 @@ mod tests {
         let late: Vec<u64> = decoder.finished().map(|decoded| decoded.id).collect();
 
         assert!(late.is_empty(), "{late:?}");
+    }
+
+    fn next_of(decoder: &Decoder) -> Decoded {
+        loop {
+            if let Some(decoded) = decoder.finished().next() {
+                return decoded;
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn who_does_not_wait_yet_for_the_next_frame_is_not_woken_by_it() {
+        let woken = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&woken);
+        let decoder = Decoder::new(1, None, identity, move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        decoder.submit(Request {
+            source: Source::Static(MOVING),
+            ..request(1)
+        });
+        let (lasts, movement) = next_of(&decoder).moves.expect("it moves");
+        assert_eq!(lasts.as_millis(), 100);
+
+        let in_a_minute = Instant::now() + Duration::from_mins(1);
+        decoder.go_on(2, movement, in_a_minute);
+        let second = next_of(&decoder);
+        let (lasts, movement) = second.moves.expect("a third one");
+        assert_eq!((second.id, lasts.as_millis()), (2, 50));
+
+        decoder.go_on(3, movement, Instant::now());
+        assert!(next_of(&decoder).made.is_ok());
+        drop(decoder);
+        assert_eq!(
+            woken.load(Ordering::SeqCst),
+            2,
+            "by the first and the third"
+        );
     }
 }

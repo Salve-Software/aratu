@@ -10,6 +10,7 @@ publish.workspace = true
 aratu-scene.workspace = true
 aratu-svg.workspace = true
 aratu-vector.workspace = true
+crc32fast.workspace = true
 png.workspace = true
 thiserror.workspace = true
 

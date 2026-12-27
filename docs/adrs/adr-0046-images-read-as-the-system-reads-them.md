@@ -1,8 +1,8 @@
 # ADR-0046: Images read as the system reads them
 
 **Status:** Accepted
-**Date:** 2026-12-21
-**Version:** 1.1
+**Date:** 2026-12-21, amended 2026-12-27
+**Version:** 1.2
 
 ---
 
@@ -36,6 +36,10 @@ across (`resize.rs`).
 **As large as it shows, and no larger.** An image that covers or fills its box is made to cover it;
 one shown whole is made to fit in it (`Size::Covering`, `Size::Within`). Never larger than it is,
 nor past 4,096 pixels a side, which every GPU takes as a texture. Shrinking goes a row at a time.
+
+**A frame of a file that moves is a still file** (version 1.2, ADR-0136). Each frame of a GIF, a WebP
+or a PNG is cut out as a file of its own, which the same decoders read, and what it is a part of is
+put together in `aratu-image`. So a system needs no other function for them.
 
 ## Alternatives Considered
 
@@ -86,6 +90,7 @@ before. A format a system cannot read shows nothing, as before.
 
 - [ADR-0025](adr-0025-images-as-pictures-with-a-texture-each.md),
   [ADR-0029](adr-0029-color-glyphs-as-pictures-and-the-platforms-fallback.md),
-  [ADR-0045](adr-0045-fingers-pinches-and-an-element-that-enlarges.md)
+  [ADR-0045](adr-0045-fingers-pinches-and-an-element-that-enlarges.md),
+  [ADR-0136](adr-0136-what-every-second-app-needs.md)
 - `crates/aratu-image/src/lib.rs`, `crates/aratu-metal/src/images.rs`,
   `crates/aratu-android/src/images.rs`, `crates/aratu-shell/src/lib.rs`

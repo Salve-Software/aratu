@@ -295,6 +295,7 @@ dependencies = [
  "aratu-scene",
  "aratu-svg",
  "aratu-vector",
+ "crc32fast",
  "png",
  "thiserror 2.0.21",
  "zune-jpeg",

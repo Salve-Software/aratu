@@ -6,6 +6,7 @@ mod decoder;
 mod edit;
 mod header;
 mod jpeg;
+mod movement;
 mod own_size;
 mod png_file;
 mod resize;
@@ -20,6 +21,7 @@ pub use coverage::{Coverage, Fit, Frame, Spot, cover, is_quick_to_cover};
 pub use decoder::{Decoded, Decoder, Form, Made, Request, Source, Submitter};
 pub use edit::{crop, draw_over, mirror, resize, resize_part, turn};
 pub use header::size_of;
+pub use movement::{Movement, Shot};
 pub use own_size::{Middle, OwnSize};
 pub use shade::{Shade, Shading};
 

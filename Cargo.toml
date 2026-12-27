@@ -42,6 +42,7 @@ aratu-web = { path = "crates/aratu-web" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
+crc32fast = "1.5"
 jni = "0.22.5"
 naga = { version = "31", features = ["wgsl-in"] }
 objc2 = "0.6"

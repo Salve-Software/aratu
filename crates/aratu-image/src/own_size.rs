@@ -76,12 +76,20 @@ impl Middle {
         self.cut(image, points)
     }
 
+    pub(crate) fn size_to_decode(&self, width: u32, height: u32) -> (u32, u32) {
+        self.own.size_to_decode(width, height)
+    }
+
+    pub(crate) fn cut_of(&self, decoded: Image, size_in_file: [u32; 2]) -> (Image, [f32; 2]) {
+        self.cut(decoded, self.own.points(size_in_file))
+    }
+
     /// Decodes an image, and returns what is kept of it as `of_image` does.
     pub fn decode(&self, bytes: &[u8], system: Option<System>) -> Result<(Image, [f32; 2]), Error> {
         let (image, points) = if svg::is_svg(bytes) {
             svg::decode_at(bytes, self.own.density())?
         } else {
-            let size = |width, height| self.own.size_to_decode(width, height);
+            let size = |width, height| self.size_to_decode(width, height);
             let (image, original) = read(bytes, &size, system)?;
             (image, self.own.points(original))
         };
