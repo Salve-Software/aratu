@@ -1,6 +1,7 @@
 //! Every control as somebody uses it: twice at once, with large letters, on a small phone, with more in
 //! it than there is room for.
 
+mod avatars;
 mod bars;
 mod buttons;
 mod dates;

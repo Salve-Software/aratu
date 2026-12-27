@@ -895,6 +895,11 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.chevron()`: Shows that a tap opens another screen.
 - `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true, and neither does what is in the row.
 - `.on_tap(handler: impl FnMut())`
+- `avatar<Kind>(name: ~text) -> Avatar`: A round picture of somebody, with the first letters of the name while there is no `image`. A screen reader passes over it, for the name is beside it.
+- `struct Avatar`
+- `.image<Kind>(image: ~Option<ImageSource>)`: Shows an image over the letters, if there is one and once it is there, as in `photo.map(ImageSource::url)`.
+- `.size(size: f32)`: Sets how wide and tall it is, which is 40 points if not set.
+- `.color(color: ~Rgba)`: Puts the letters on a color, such as one of this person's own.
 - `swipeable(content: impl Into<Element>) -> Swipeable`: Content that a drag to a side moves away from the actions there. A drag over most of its width does the first action of the side.
 - `swipe_action(name: ~text, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
 - `struct Swipeable`

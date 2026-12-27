@@ -5,3 +5,4 @@ __pycache__/
 *.png
 !docs/**/*.png
 !bench/assets/**/*.png
+!examples/*/images/*.png

@@ -152,6 +152,19 @@ pub(crate) fn ink_on(color: Rgba) -> Rgba {
     }
 }
 
+pub(crate) fn readable_on(color: Rgba) -> Rgba {
+    let colors = colors();
+    if [colors.accent, colors.danger].contains(&color) {
+        return colors.on_accent;
+    }
+    let [white, black] = [Rgba::WHITE, Rgba::BLACK].map(|ink| contrast(ink, color));
+    if white >= black {
+        Rgba::WHITE
+    } else {
+        Rgba::BLACK
+    }
+}
+
 const READABLE: f32 = 4.5;
 
 // The accent of the other appearance is made for a ground like that, if the app gave it another.

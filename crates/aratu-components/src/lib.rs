@@ -1,5 +1,6 @@
 //! Buttons, fields, bars, sheets and other components, with the colors of a theme.
 
+mod avatar;
 mod beside;
 mod button;
 mod calendar;
@@ -9,6 +10,7 @@ mod dialog;
 mod disabled;
 mod empty_state;
 mod field;
+mod fixed;
 mod form;
 mod grab;
 mod lists;
@@ -28,6 +30,7 @@ mod time_picker;
 mod toast;
 mod wheel;
 
+pub use avatar::{Avatar, avatar};
 pub use button::{Button, ButtonKind, button, icon_button};
 pub use calendar::{Calendar, calendar};
 pub use choice::{Checkbox, RadioGroup, Segmented, checkbox, radio_group, segmented};
