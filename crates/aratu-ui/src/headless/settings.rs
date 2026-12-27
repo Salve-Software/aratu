@@ -27,6 +27,14 @@ impl Headless {
         self.flush();
     }
 
+    /// Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes
+    /// many pictures, or draws much on a `canvas`, is faster.
+    pub fn set_display_scale(&mut self, scale: f32) {
+        self.size.2 = scale;
+        environment::set_display_scale(scale);
+        self.flush();
+    }
+
     /// Takes the app out of sight, or brings it back.
     pub fn set_app_state(&mut self, state: AppState) {
         environment::set_app_state(&mut self.scene, state);
@@ -62,7 +70,15 @@ impl Headless {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Headless, Locale, locale, text};
+    use crate::{Headless, Locale, display_scale, locale, row, text};
+
+    #[test]
+    fn a_display_with_fewer_pixels_has_smaller_pictures() {
+        let mut app = Headless::new(40.0, 30.0, 3.0, || row().fill());
+        assert_eq!(app.picture().width(), 120);
+        app.set_display_scale(1.0);
+        assert_eq!((app.picture().width(), display_scale()), (40, 1.0));
+    }
 
     #[test]
     fn an_app_opens_in_the_language_of_its_user() {

@@ -625,6 +625,7 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `Headless::set_locale(locale: Locale)`: Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(), ..Locale::default() }`, for the apps that this thread opens from then on.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
+- `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
 - `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
