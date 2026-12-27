@@ -155,11 +155,39 @@ fn app_name() -> String {
 #[cfg(test)]
 mod tests {
     use std::pin::pin;
+    use std::process::{self, Command};
     use std::task::{Context, Poll, Waker};
+    use std::time::{Duration, Instant};
 
     use objc2::sel;
 
+    use super::keep_awake;
     use crate::{apple, try_open_url};
+
+    fn does_the_display_stay_on() -> bool {
+        let told = Command::new("/usr/bin/pmset")
+            .args(["-g", "assertions"])
+            .output();
+        let told = String::from_utf8(told.expect("a tool of the system").stdout);
+        let ours = format!("pid {}(", process::id());
+        let told = told.expect("a text");
+        let mut own = told.lines().filter(|line| line.contains(&ours));
+        own.any(|line| line.contains("PreventUserIdleDisplaySleep"))
+    }
+
+    #[test]
+    fn the_system_keeps_the_display_on_while_it_is_asked_to() {
+        for is_on in [true, false] {
+            keep_awake(is_on);
+            let began = Instant::now();
+            while does_the_display_stay_on() != is_on {
+                assert!(
+                    began.elapsed() < Duration::from_secs(10),
+                    "asked for {is_on}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn the_class_that_asks_for_a_rating_is_found_when_it_is_needed() {
