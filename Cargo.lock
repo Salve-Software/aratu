@@ -324,6 +324,7 @@ name = "aratu-media"
 version = "0.0.1"
 dependencies = [
  "aratu-android",
+ "aratu-shell",
  "aratu-system",
  "aratu-ui",
  "block2 0.6.2",

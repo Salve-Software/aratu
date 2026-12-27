@@ -3,6 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::controls::MediaButton;
+use crate::session::News;
+
 /// Why something does not play.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -45,3 +48,10 @@ pub struct Told {
 }
 
 pub type Tell = Arc<dyn Fn(Told) + Send + Sync>;
+
+// Any thread tells it a player, which hears it in a turn of its own app.
+pub(crate) enum Word {
+    Told(Told),
+    News(News),
+    Pressed(MediaButton),
+}

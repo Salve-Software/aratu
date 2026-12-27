@@ -12,12 +12,12 @@ use std::time::Duration;
 
 use aratu_system::cache_directory;
 use aratu_ui::{
-    AppState, Headless, Scope, Signal, Timer, after, app_state, background, batch, binding, effect,
-    is_online, listen, on_cleanup, owner, scope, signal, spawn, unowned, untrack,
+    AppState, Headless, Scope, Sender, Signal, Timer, after, app_state, background, batch, binding,
+    effect, is_online, listen, on_cleanup, owner, scope, signal, spawn, unowned, untrack,
 };
 
 use crate::engine::Engine;
-use crate::event::{Error, Event, Loaded, Told};
+use crate::event::{Error, Event, Loaded, Told, Word};
 use crate::playback::{Playback, PlayerState, Settings, Shown};
 use crate::source::{Place, write_once};
 use crate::{MediaSource, controls, session, test_phone};
@@ -50,6 +50,7 @@ pub struct Player {
 
 struct Inner {
     playback: RefCell<Playback>,
+    words: Sender<Word>,
     scope: Scope,
     ticks: Ticks,
     tries: Tries,
@@ -101,12 +102,16 @@ impl Player {
         );
         let hears: Rc<Cell<Option<Self>>> = Rc::default();
         let of_player = Rc::clone(&hears);
-        let told = listen(move |told| {
+        let words = listen(move |word| {
             if let Some(player) = of_player.get() {
-                player.hear(told);
+                player.hear(word);
             }
         });
-        let playback = Playback::new(Engine::new(Arc::new(move |event| told.send(event))));
+        let engine = {
+            let words = words.clone();
+            Engine::new(Arc::new(move |told| words.send(Word::Told(told))))
+        };
+        let playback = Playback::new(engine);
         let Shown {
             state,
             position,
@@ -116,6 +121,7 @@ impl Player {
         } = playback.shown();
         let inner = Rc::new(Inner {
             playback: RefCell::new(playback),
+            words,
             scope: scope(|| ()).0,
             ticks: Ticks::default(),
             tries: Tries::default(),
@@ -381,7 +387,19 @@ impl Player {
         }
     }
 
-    fn hear(self, Told { load, event }: Told) {
+    pub(crate) fn words(self) -> Option<Sender<Word>> {
+        Some(self.inner()?.words.clone())
+    }
+
+    fn hear(self, word: Word) {
+        match word {
+            Word::Told(told) => self.hear_of(told),
+            Word::News(news) => session::follow(self, news),
+            Word::Pressed(button) => controls::press(self, button),
+        }
+    }
+
+    fn hear_of(self, Told { load, event }: Told) {
         let is_wanted = self.with_playback(|playback| playback.engine.has_loaded(load));
         if is_wanted != Some(true) {
             return;

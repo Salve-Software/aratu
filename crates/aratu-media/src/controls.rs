@@ -5,8 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aratu_ui::{Headless, Sender, launch_number, listen, now, unowned};
+use aratu_ui::{Headless, launch_number, now};
 
+use crate::event::Word;
 use crate::{MediaSource, Player, platform, test_phone};
 
 // The system goes on counting by itself, and is told only of what it cannot know.
@@ -135,7 +136,6 @@ struct Controls {
     launch: u32,
     owner: Option<Player>,
     told: Option<(Shown, Instant)>,
-    pressed: Option<Sender<MediaButton>>,
 }
 
 thread_local! {
@@ -155,16 +155,6 @@ fn with_controls<R>(f: impl FnOnce(&mut Controls) -> R) -> R {
     })
 }
 
-fn teller() -> TellPress {
-    let known = with_controls(|controls| controls.pressed.clone());
-    let pressed = known.filter(Sender::is_heard).unwrap_or_else(|| {
-        let pressed = unowned(|| listen(press));
-        with_controls(|controls| controls.pressed = Some(pressed.clone()));
-        pressed
-    });
-    Arc::new(move |button| pressed.send(button))
-}
-
 pub(crate) fn follow(player: Player, shown: Shown) {
     let is_news = with_controls(|controls| {
         let is_owner = controls.owner == Some(player);
@@ -177,9 +167,9 @@ pub(crate) fn follow(player: Player, shown: Shown) {
         controls.owner = Some(player);
         !is_as_told
     });
-    if is_news {
+    if let Some(words) = player.words().filter(|_| is_news) {
         with_controls(|controls| controls.told = Some((shown.clone(), now())));
-        let tell = teller();
+        let tell: TellPress = Arc::new(move |button| words.send(Word::Pressed(button)));
         if Headless::is_running() {
             test_phone::show_outside(&shown.what, tell);
         } else {
@@ -206,10 +196,7 @@ pub(crate) fn leave(player: Player) {
     }
 }
 
-fn press(button: MediaButton) {
-    let Some(player) = with_controls(|controls| controls.owner) else {
-        return;
-    };
+pub(crate) fn press(player: Player, button: MediaButton) {
     match button {
         MediaButton::Play => player.play(),
         MediaButton::Pause => player.pause(),

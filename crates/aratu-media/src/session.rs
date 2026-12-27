@@ -2,11 +2,15 @@
 //! call or for another app that plays. What is silent needs none.
 
 use std::cell::RefCell;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use aratu_ui::{Headless, Sender, Timer, after_or_at_end, launch_number, listen, unowned};
+use aratu_ui::{
+    Headless, Sender, Signal, Timer, after_or_at_end, launch_number, listen, signal_per_app,
+    unowned,
+};
 
+use crate::event::Word;
 use crate::playback::Playback;
 use crate::{Player, platform, test_phone};
 
@@ -41,11 +45,12 @@ struct Session {
     right: Right,
     heard: Vec<Player>,
     leaving: Option<Timer>,
-    news: Option<Sender<News>>,
+    listeners: Arc<Mutex<Vec<Sender<News>>>>,
 }
 
 thread_local! {
     static SESSION: RefCell<Session> = RefCell::default();
+    static LISTENER: Signal<Option<Sender<News>>> = signal_per_app(|| None);
 }
 
 fn with_session<R>(f: impl FnOnce(&mut Session) -> R) -> R {
@@ -62,16 +67,30 @@ fn with_session<R>(f: impl FnOnce(&mut Session) -> R) -> R {
 }
 
 fn teller() -> TellNews {
-    let known = with_session(|session| session.news.clone());
-    let news = known.filter(Sender::is_heard).unwrap_or_else(|| {
-        let news = unowned(|| listen(hear));
-        with_session(|session| session.news = Some(news.clone()));
-        news
-    });
-    Arc::new(move |told| news.send(told))
+    let listeners = with_session(|session| Arc::clone(&session.listeners));
+    Arc::new(move |news| {
+        let mut listeners = listeners.lock().unwrap_or_else(PoisonError::into_inner);
+        listeners.retain(Sender::is_heard);
+        if let Some(listener) = listeners.first() {
+            listener.send(news);
+        }
+    })
+}
+
+fn listen_in_this_app() {
+    let own = LISTENER.with(|listener| listener.get_untracked());
+    if own.is_some_and(|own| own.is_heard()) {
+        return;
+    }
+    let listener = unowned(|| listen(hear));
+    LISTENER.with(|own| own.update(|own| *own = Some(listener.clone())));
+    let listeners = with_session(|session| Arc::clone(&session.listeners));
+    let mut listeners = listeners.lock().unwrap_or_else(PoisonError::into_inner);
+    listeners.push(listener);
 }
 
 pub(crate) fn join(player: Player) -> bool {
+    listen_in_this_app();
     let is_new = with_session(|session| {
         if let Some(leaving) = session.leaving.take() {
             leaving.cancel();
@@ -152,13 +171,17 @@ fn hear(news: News) {
     if news == News::Forgotten {
         return ask();
     }
-    for player in heard {
-        match news {
-            News::Granted => player.change(|playback| playback.let_be_heard(true)),
-            News::Interrupted => player.change(Playback::interrupt),
-            News::MayGoOn => player.change(Playback::go_on),
-            News::Stopped => player.pause(),
-            News::Forgotten => {}
-        }
+    for words in heard.into_iter().filter_map(Player::words) {
+        words.send(Word::News(news));
+    }
+}
+
+pub(crate) fn follow(player: Player, news: News) {
+    match news {
+        News::Granted => player.change(|playback| playback.let_be_heard(true)),
+        News::Interrupted => player.change(Playback::interrupt),
+        News::MayGoOn => player.change(Playback::go_on),
+        News::Stopped => player.pause(),
+        News::Forgotten => {}
     }
 }

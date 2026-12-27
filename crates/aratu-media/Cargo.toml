@@ -12,6 +12,10 @@ publish.workspace = true
 java = "java"
 resources = "resources"
 
+[features]
+# Has several apps on one thread, for a test.
+hosted = ["aratu-ui/hosted"]
+
 [dependencies]
 aratu-system.workspace = true
 aratu-ui.workspace = true
@@ -27,9 +31,16 @@ objc2.workspace = true
 objc2-core-foundation.workspace = true
 objc2-foundation.workspace = true
 
+[dev-dependencies]
+aratu-shell.workspace = true
+
 [[test]]
 name = "apple"
 harness = false
+
+[[test]]
+name = "apps"
+required-features = ["hosted"]
 
 [lints]
 workspace = true
