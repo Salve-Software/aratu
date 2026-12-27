@@ -5,6 +5,7 @@ mod avatars;
 mod badges;
 mod bars;
 mod buttons;
+mod cards;
 mod dates;
 mod days;
 mod dialogs;

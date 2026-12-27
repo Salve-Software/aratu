@@ -126,7 +126,8 @@ fn with_menu_of(content: Element, entries: Vec<Entry>) -> Element {
         Entry::Item(item) => Some(item),
         Entry::Separator => None,
     });
-    let whole = items.fold(column(), |element, item| item.offer_by_name(element));
+    let whole = column().around_row(&content);
+    let whole = items.fold(whole, |element, item| item.offer_by_name(element));
     let panel = Panel::new(
         is_open,
         move || Anchor::Finger(finger.get_untracked()),

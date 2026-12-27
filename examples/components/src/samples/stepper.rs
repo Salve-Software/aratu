@@ -3,9 +3,8 @@ use aratu::prelude::*;
 pub(crate) fn sample() -> Element {
     let (guests, weight) = (signal(2), signal(62.5));
     let kilos = |weight| format!("{weight:.1} kg");
-    column()
+    card()
         .child(list_row("Guests").stepper(stepper(guests).range(1..=8).label("Guests")))
-        .child(separator())
         .child(
             list_row("Weight").stepper(
                 stepper(weight)

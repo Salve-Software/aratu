@@ -11,7 +11,5 @@ pub(crate) fn sample() -> Element {
             .items([menu_item("Delete", delete).icon(icons::DELETE).danger()])
             .into()
     };
-    column()
-        .min_height(180.0)
-        .each_value(move || boats.get(), boat)
+    card().each_value(move || boats.get(), boat)
 }

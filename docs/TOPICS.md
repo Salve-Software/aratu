@@ -319,6 +319,18 @@ theme are functions, to be given with no parentheses: `.color(theme::accent)`. T
 prints code that has it, and all of its functions: `aratu docs sheet`. A page that is loading, that
 failed or that has nothing yet is a `loading_state`, an `error_state` or an `empty_state`.
 
+Rows are given to a `card` as they are. They go to its edges, and it draws the line between them:
+
+```rust
+card()
+    .child(list_row("Wi-Fi").switch(has_wifi))
+    .child(list_row("Language").value("English").chevron().on_tap(open_languages))
+    .each(boats, |boat| boat.id, boat_row)
+```
+
+So a card of rows has no `.padding(0.0)` and no `separator()`. What else is in it, such as a `heading`
+or a `button`, has its padding.
+
 ## system
 
 `persisted` is all the store of a small app: the same key is the same signal everywhere, and what

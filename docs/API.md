@@ -1112,6 +1112,18 @@ theme are functions, to be given with no parentheses: `.color(theme::accent)`. T
 prints code that has it, and all of its functions: `aratu docs sheet`. A page that is loading, that
 failed or that has nothing yet is a `loading_state`, an `error_state` or an `empty_state`.
 
+Rows are given to a `card` as they are. They go to its edges, and it draws the line between them:
+
+```rust
+card()
+    .child(list_row("Wi-Fi").switch(has_wifi))
+    .child(list_row("Language").value("English").chevron().on_tap(open_languages))
+    .each(boats, |boat| boat.id, boat_row)
+```
+
+So a card of rows has no `.padding(0.0)` and no `separator()`. What else is in it, such as a `heading`
+or a `button`, has its padding.
+
 - `page(title: ~text) -> Page`: A whole screen, as for a `stack`: a `nav_bar` with a title, and its children one below the other in what scrolls. It keeps clear of the edges of the phone and of the keyboard.
 - `struct Page`
 - `.on_back(handler: impl FnMut())`: Has the button to go back do this. Without it, it goes to the screen that is under this one.
@@ -1148,9 +1160,9 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `heading(content: ~text) -> Element`: The name of a part of a screen.
 - `body(content: ~text) -> Element`
 - `caption(content: ~text) -> Element`: A small text that explains another element.
-- `card() -> Element`: A box for things that belong together.
+- `card() -> Element`: A box for things that belong together. Rows go to its edges, with a line between them that begins at their words, and what else is in it has its padding.
 - `separator() -> Element`: A thin line between two elements.
-- `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
+- `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings. It goes to the edges of the `card` or the page around it.
 - `struct ListRow`
 - `.subtitle(subtitle: ~text)`
 - `.below(element: impl Into<Element>)`: Puts an element under the texts, such as a `progress_bar`.

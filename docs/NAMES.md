@@ -158,9 +158,9 @@ own is for what there is not.
 | `search_field` | searchable, UISearchBar | SearchBar, DockedSearchBar | SearchDelegate, SearchAnchor | | type=search | A `text_field` with a magnifier and a button that clears it. |
 | `spinner` | ProgressView | CircularProgressIndicator | CircularProgressIndicator, CupertinoActivityIndicator | ActivityIndicator | loader, loading | In a button, `busy(is_loading)` shows one. |
 | `progress_bar` | | LinearProgressIndicator | LinearProgressIndicator | ProgressBar | progress, meter | From 0 to 1. |
-| `card` | GroupBox, Form | Card, ElevatedCard | Card | | | |
+| `card` | GroupBox, Form, Section, insetGrouped, listStyle | Card, ElevatedCard | Card, CupertinoListSection, CupertinoFormSection | | fieldset | Rows go to its edges, with a line between them: `card().child(list_row("Wi-Fi").switch(is_on))`. A name over it is a `caption`. |
 | `list_row` | LabeledContent, HStack in List, role: .destructive | ListItem | ListTile | List.Item | | With `.switch(is_on)`, `.value(..)`, `.stepper(..)`, `.badge(..)`, `.chevron()` and `.danger()`. |
-| `separator` | Divider | Divider, HorizontalDivider | Divider, VerticalDivider | ItemSeparatorComponent | hr | |
+| `separator` | Divider, listRowSeparator | Divider, HorizontalDivider | Divider, VerticalDivider | ItemSeparatorComponent | hr, divide-y | A `card` draws the lines between its rows by itself. |
 | `edge_to_edge` | listRowInsets | | | | full-bleed, negative margin | It takes an element over the padding of the column around it, as a photo at the top of a card that clips: `card().clip()`. |
 | `badge` | badge | Badge, BadgedBox | Badge | tabBarBadge | badge | A count for what is new, which is not there at 0. `badge(3).on(icon_button(…))` puts it on a corner. |
 | `avatar` | | | CircleAvatar | Avatar | avatar | The letters of a name, until there is an `image`. |

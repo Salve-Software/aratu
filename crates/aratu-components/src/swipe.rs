@@ -141,6 +141,7 @@ impl From<Swipeable> for Element {
         }
         let offset = swipe.offset;
         let dragged = Rc::clone(&swipe);
+        let element = column().around_row(&swipeable.content);
         let content = column()
             .grow(1.0)
             .offset(move || [offset.get(), 0.0])
@@ -148,7 +149,7 @@ impl From<Swipeable> for Element {
             .child(swipeable.content.grow(1.0));
         let is_moved = move || offset.get() != 0.0;
         let actions = show(is_moved, move || Rc::clone(&swipe).actions());
-        let element = column()
+        let element = element
             .clip()
             .child(content)
             .child(actions.absolute().inset(0.0));

@@ -10,7 +10,7 @@ mod system;
 #[cfg(test)]
 mod tests;
 
-use aratu::components::{Theme, card, heading, page, separator, toast};
+use aratu::components::{Theme, card, heading, page, toast};
 use aratu::{Config, Element, Error, Signal, Stack, column, on_link, signal, stack};
 use support::Arguments;
 
@@ -56,12 +56,10 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
 }
 
 fn section(title: &'static str, rows: impl IntoIterator<Item = Element>) -> Element {
-    let rows = rows.into_iter().enumerate();
-    let lines = rows.flat_map(|(at, row)| [(at > 0).then(separator), Some(row)]);
     column()
         .gap(8.0)
         .child(heading(title))
-        .child(card().padding(0.0).gap(0.0).children(lines.flatten()))
+        .child(card().children(rows))
 }
 
 aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));

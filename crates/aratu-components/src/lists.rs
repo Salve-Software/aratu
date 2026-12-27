@@ -19,12 +19,15 @@ use crate::theme;
 
 const PRESS_SECONDS: f32 = 0.12;
 const GAP: f32 = 14.0;
+const ICON: f32 = 24.0;
 const SPACE_BELOW: f32 = 6.0;
 
-/// A box for things that belong together.
+/// A box for things that belong together. Rows go to its edges, with a line between them that begins at their
+/// words, and what else is in it has its padding.
 #[track_caller]
 pub fn card() -> Element {
     column()
+        .dividing_rows()
         .padding(16.0)
         .gap(12.0)
         .radius(card_radius())
@@ -40,7 +43,8 @@ pub(crate) fn card_radius() -> f32 {
 /// A thin line between two elements.
 #[track_caller]
 pub fn separator() -> Element {
-    row().height(1.0).shrink(0.0).background(theme::border)
+    let line = row().height(1.0).shrink(0.0);
+    line.background(theme::border).as_line()
 }
 
 /// A row that is being described. It becomes an element when it is given to a parent.
@@ -50,6 +54,7 @@ pub struct ListRow {
     subtitle: Option<Element>,
     below: Option<Element>,
     leading: Option<Element>,
+    words_after: [f32; 2],
     value: Option<Element>,
     badge: Option<Badge>,
     trailing: Option<Element>,
@@ -61,7 +66,8 @@ pub struct ListRow {
     on_tap: Option<Box<dyn FnMut()>>,
 }
 
-/// A row with a title, for a list, a menu or a page of settings.
+/// A row with a title, for a list, a menu or a page of settings. It goes to the edges of the `card` or the page
+/// around it.
 #[track_caller]
 pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
     ListRow {
@@ -69,6 +75,7 @@ pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
         subtitle: None,
         below: None,
         leading: None,
+        words_after: [0.0; 2],
         value: None,
         badge: None,
         trailing: None,
@@ -93,13 +100,19 @@ impl ListRow {
         self
     }
 
-    pub fn icon(self, image: Icon) -> Self {
-        self.leading(icon(image).font_size(24.0).color(theme::accent))
+    pub fn icon(mut self, image: Icon) -> Self {
+        let image = icon(image).font_size(ICON).color(theme::accent);
+        self = self.leading(image);
+        self.words_after = [GAP, ICON];
+        self
     }
 
     /// Puts an element before the title.
     pub fn leading(mut self, element: impl Into<Element>) -> Self {
-        self.leading = Some(element.into());
+        let element = element.into();
+        let width = element.fixed_width();
+        self.words_after = [width.map_or(0.0, |width| width + GAP), 0.0];
+        self.leading = Some(element);
         self
     }
 
@@ -173,13 +186,16 @@ impl From<ListRow> for Element {
             (list_row.title, theme::text)
         };
         let title = disabled.mute(title, ink, theme::muted_text);
-        let mut texts = column().grow(1.0).gap(2.0).child(title);
-        if let Some(subtitle) = list_row.subtitle {
-            texts = texts.child(subtitle);
-        }
-        if let Some(below) = list_row.below {
-            texts = texts.child(column().padding_top(SPACE_BELOW).child(below));
-        }
+        let is_alone = list_row.subtitle.is_none() && list_row.below.is_none();
+        let texts = if is_alone {
+            title
+        } else {
+            let below = list_row.below;
+            let below = below.map(|below| column().padding_top(SPACE_BELOW).child(below));
+            let texts = column().gap(2.0).child(title);
+            texts.children(list_row.subtitle).children(below)
+        };
+        let texts = texts.grow(1.0);
         let trailing = list_row.trailing.map(|element| disabled.turn_off(element));
         let own_switch = list_row.is_on.map(|is_on| {
             let mut own = switch(is_on);
@@ -198,7 +214,9 @@ impl From<ListRow> for Element {
             disabled.mute_badge(badge)
         });
         let beside = [value, stepper, trailing].into_iter().flatten();
+        let [points, letters] = list_row.words_after;
         let mut element = row()
+            .as_row(points, letters)
             .min_height(52.0)
             .shrink(0.0)
             .align(Align::Center)
