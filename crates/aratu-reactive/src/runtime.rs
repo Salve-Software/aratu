@@ -34,6 +34,14 @@ impl Context {
     };
 }
 
+// A node of which a source may have changed, and the first of its links that was not looked at.
+#[derive(Clone, Copy)]
+struct Checked {
+    id: NodeId,
+    link: u32,
+    revision: u32,
+}
+
 struct Runtime {
     nodes: Vec<Node>,
     families: Vec<Family>,
@@ -42,8 +50,10 @@ struct Runtime {
     free_links: Vec<u32>,
     walk: Vec<u32>,
     context: Context,
+    checked: Vec<Checked>,
     pending: Vec<NodeId>,
     flushed: usize,
+    checked_around: usize,
     cleanups: BTreeMap<u32, Vec<Cleanup>>,
     provided: BTreeMap<u32, Vec<(TypeId, Value)>>,
     released: Vec<Released>,
@@ -57,7 +67,7 @@ struct Running {
 }
 
 enum Step {
-    CheckSources(NodeId),
+    Check(NodeId),
     Clean(NodeId),
     Run(Running),
 }
@@ -66,8 +76,15 @@ thread_local! {
     static RUNTIME: RefCell<Runtime> = const { RefCell::new(Runtime::new()) };
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static BORROWS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[inline]
 fn with<R>(f: impl FnOnce(&mut Runtime) -> R) -> R {
+    #[cfg(test)]
+    BORROWS.set(BORROWS.get() + 1);
     let result = RUNTIME.try_with(|runtime| f(&mut runtime.borrow_mut()));
     result.expect("a thread that has not ended")
 }
@@ -82,8 +99,10 @@ impl Runtime {
             free_links: Vec::new(),
             walk: Vec::new(),
             context: Context::OUTSIDE,
+            checked: Vec::new(),
             pending: Vec::new(),
             flushed: 0,
+            checked_around: 0,
             cleanups: BTreeMap::new(),
             provided: BTreeMap::new(),
             released: Vec::new(),
@@ -103,10 +122,11 @@ impl Runtime {
         }
     }
 
+    #[inline]
     fn next_step(&mut self, id: NodeId) -> Option<Step> {
         match self.node(id)?.state {
             State::Clean => return None,
-            State::Check => return Some(Step::CheckSources(id)),
+            State::Check => return Some(Step::Check(id)),
             State::Dirty if self.holds_anything(id.index) => return Some(Step::Clean(id)),
             State::Dirty => {}
         }
@@ -120,6 +140,8 @@ impl Runtime {
         Some(Step::Run(Running { id, compute }))
     }
 
+    #[expect(clippy::inline_always, reason = "it runs once per effect")]
+    #[inline(always)]
     fn next_pending(&mut self) -> Option<Step> {
         loop {
             let id = *self.pending.get(self.flushed)?;
@@ -127,6 +149,62 @@ impl Runtime {
             let step = self.next_step(id);
             if step.is_some() {
                 return step;
+            }
+        }
+    }
+
+    // Its sources are looked at before what is checked already, which waits for it.
+    fn check(&mut self, id: NodeId) {
+        let is_in_a_circle = self.checked.len() > self.nodes.len();
+        assert!(!is_in_a_circle, "two memos read each other");
+        if let Some(node) = self.node(id) {
+            let (link, revision) = (node.deps, node.revision);
+            self.checked.push(Checked { id, link, revision });
+        }
+    }
+
+    fn next_checked(&mut self, around: usize) -> Option<Step> {
+        while self.checked.len() > around {
+            let last = self.checked.len() - 1;
+            let Checked { id, link, revision } = self.checked[last];
+            let next = if self.is_settled(id, link, revision) {
+                self.checked.pop();
+                id
+            } else {
+                let (source, next) = self.dependency(link);
+                self.checked[last].link = next;
+                source
+            };
+            match self.next_step(next) {
+                Some(Step::Check(source)) => self.check(source),
+                None => {}
+                step => return step,
+            }
+        }
+        None
+    }
+
+    fn is_settled(&mut self, id: NodeId, link: u32, revision: u32) -> bool {
+        let Some(node) = self.node_mut(id) else {
+            return true;
+        };
+        if node.state == State::Check && node.revision != revision {
+            node.state = State::Dirty;
+        } else if node.state == State::Check && link == NONE {
+            node.state = State::Clean;
+        }
+        node.state != State::Check
+    }
+
+    fn next_checked_or_pending(&mut self) -> Option<Step> {
+        loop {
+            let step = self.next_checked(self.checked_around);
+            if step.is_some() {
+                return step;
+            }
+            match self.next_pending()? {
+                Step::Check(id) => self.check(id),
+                step => return Some(step),
             }
         }
     }
@@ -165,6 +243,7 @@ impl Runtime {
             return None;
         }
         self.flushing = true;
+        self.checked_around = self.checked.len();
         Some(self.context)
     }
 
@@ -172,6 +251,7 @@ impl Runtime {
     fn end_flush(&mut self) {
         let flushed = std::mem::take(&mut self.flushed);
         self.pending.drain(..flushed);
+        self.checked.truncate(self.checked_around);
         self.flushing = false;
     }
 }
@@ -221,52 +301,40 @@ pub(crate) fn write(id: NodeId, value: Value) {
 }
 
 fn refresh(id: NodeId) {
-    let (around, step) = with(|runtime| (runtime.context, runtime.next_step(id)));
-    settle(step, around);
+    let (around, checked, step) = with(|runtime| {
+        let (around, checked) = (runtime.context, runtime.checked.len());
+        (around, checked, runtime.next_step(id))
+    });
+    match step {
+        None => {}
+        Some(Step::Run(running)) => run(running, around, |_| ()),
+        Some(step) => {
+            let if_it_panics = OnDrop(|runtime| runtime.checked.truncate(checked));
+            settle(step, around, |runtime| runtime.next_checked(checked));
+            std::mem::forget(if_it_panics);
+        }
+    }
 }
 
-fn settle(mut step: Option<Step>, around: Context) {
+fn settle(first: Step, around: Context, next: impl Fn(&mut Runtime) -> Option<Step>) {
+    let mut step = Some(first);
     while let Some(now) = step {
-        step = match now {
-            Step::Run(running) => return run(running, around, |_| ()),
-            Step::CheckSources(id) => {
-                check_sources(id);
-                with(|runtime| runtime.next_step(id))
+        let id = match now {
+            Step::Run(running) => {
+                step = run(running, around, &next);
+                continue;
             }
             Step::Clean(id) => {
                 dispose_owned(id);
-                with(|runtime| runtime.next_step(id))
+                id
             }
+            Step::Check(id) => id,
         };
-    }
-}
-
-fn check_sources(id: NodeId) {
-    let mut cursor = with(|runtime| runtime.node(id).map(|node| (node.deps, node.revision)));
-    while let Some((link, revision)) = cursor
-        && link != NONE
-    {
-        let (source, next) = with(|runtime| runtime.dependency(link));
-        refresh(source);
-        cursor = with(|runtime| {
-            let node = runtime.node_mut(id)?;
-            if node.state != State::Check {
-                return None;
-            }
-            if node.revision != revision {
-                node.state = State::Dirty;
-                return None;
-            }
-            Some((next, revision))
+        step = with(|runtime| {
+            runtime.check(id);
+            next(runtime)
         });
     }
-    with(|runtime| {
-        if let Some(node) = runtime.node_mut(id)
-            && node.state == State::Check
-        {
-            node.state = State::Clean;
-        }
-    });
 }
 
 fn run<R>(running: Running, around: Context, then: impl FnOnce(&mut Runtime) -> R) -> R {
@@ -296,11 +364,9 @@ fn flush(around: Context) {
     let _end = OnDrop(Runtime::end_flush);
     let mut step = with(Runtime::next_pending);
     while let Some(now) = step {
-        step = if let Step::Run(running) = now {
-            run(running, around, Runtime::next_pending)
-        } else {
-            settle(Some(now), around);
-            with(Runtime::next_pending)
+        step = match now {
+            Step::Run(running) => run(running, around, Runtime::next_pending),
+            step => return settle(step, around, Runtime::next_checked_or_pending),
         };
     }
 }

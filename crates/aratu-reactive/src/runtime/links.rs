@@ -181,25 +181,25 @@ impl Runtime {
     }
 
     fn mark_readers(&mut self, index: u32) {
-        let subs = self.nodes[index as usize].subs;
-        if subs == NONE {
-            return;
-        }
-        let mut walk = std::mem::take(&mut self.walk);
-        walk.push(subs);
-        while let Some(link) = walk.pop() {
+        let mut link = self.nodes[index as usize].subs;
+        while link != NONE {
             let Link {
                 observer, next_sub, ..
             } = self.links[link as usize];
-            if next_sub != NONE {
-                walk.push(next_sub);
+            let mut subs = self.nodes[observer as usize].subs;
+            if !self.mark(observer, State::Check) {
+                subs = NONE;
             }
-            let subs = self.nodes[observer as usize].subs;
-            if self.mark(observer, State::Check) && subs != NONE {
-                walk.push(subs);
-            }
+            link = match (subs, next_sub) {
+                (NONE, NONE) => self.walk.pop().unwrap_or(NONE),
+                (NONE, next) => next,
+                (subs, NONE) => subs,
+                (subs, next) => {
+                    self.walk.push(next);
+                    subs
+                }
+            };
         }
-        self.walk = walk;
     }
 
     fn mark(&mut self, index: u32, state: State) -> bool {

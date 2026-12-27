@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-19
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -46,6 +46,10 @@ not with the size of the change. Aratu needs the opposite, for the same reason a
   owns whom is in a second column: each node knows its owner and its neighbors in the list of what
   that owner created, which makes and ends a node with no allocation for the list. A memo writes
   its value in the place of the last one, as `set` does.
+- **Memos are asked in one go** (version 1.5). Which nodes are being checked, and how far each has
+  come through its sources, is a list in the graph. When a memo has run, the graph goes on from there
+  before it is let go of. An effect whose memo says the same borrows the graph 4 times, and 11 when each
+  source was asked by a function that called itself. A change that no memo reads does not use the list.
 - **`set` compares** and notifies no one if the value is the same; `update` always notifies.
 - **A change after the end does nothing** (version 1.4). A task that waits for a server goes on after
   its screen was closed, and then writes to signals of that screen. Nobody is there to see it, so
@@ -69,6 +73,12 @@ follows the branch of the `if` that actually ran.
   searched for the source in the list, and each run undid and redid all the subscriptions. In
   `tiles` with 1,800 tiles, where one memo reads all of them, the update stage took 1.41 ms per
   frame; with the edges, 0.25 ms (MacBook M4, `--release`).
+- **A `selector`**, for "is this the row that is selected?" asked by each row. It would know its readers
+  by the key that they ask for, and tell only those of the old and of the new one. With a memo in each
+  row all are asked, at 694 instructions (850 before version 1.5) for a row, though two change. But a
+  `list` mounts the rows in sight, some twenty, so that is 14,000 instructions. A thousand rows in an
+  `each` are 0.7 million: 0.04 ms on this Mac, and less than a tenth of a frame of a phone ten times
+  slower. That is not worth one more name to know, and a map of 40 bytes for each reader.
 - **Columns typed by `T`** in place of one `Rc<dyn Any>` per value. It removes one allocation per
   signal and leaves the values contiguous, at the cost of a lookup by type on every read. Left for
   when a profile shows signals on the hot path.
