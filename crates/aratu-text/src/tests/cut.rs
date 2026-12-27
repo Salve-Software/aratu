@@ -160,3 +160,35 @@ fn rows_that_are_cut_away_are_never_made() {
         assert!(grown < 200, "{grown} bytes for {max_lines} rows");
     }
 }
+
+#[test]
+fn a_paragraph_tells_where_its_text_is_cut() {
+    let mut system = TextSystem::new();
+    let mut shown_of = |text: &str, max_lines, has_ellipsis, room| {
+        let style = TextStyle {
+            max_lines,
+            has_ellipsis,
+            ..STYLE
+        };
+        let mut paragraph = system.paragraph(text, style);
+        system.set_width(&mut paragraph, room);
+        paragraph.cut_at().map(|end| text[..end].to_owned())
+    };
+    assert_eq!(shown_of("low at six", None, true, Some(30.0)), None);
+    assert_eq!(shown_of("low at six  ", Some(1), true, None), None);
+    assert_eq!(
+        shown_of("low\nat six", Some(1), true, None).as_deref(),
+        Some("low")
+    );
+    assert_eq!(
+        shown_of("low\nat six", Some(1), false, None).as_deref(),
+        Some("low")
+    );
+    let shown = shown_of("sidewaysagainandagain", Some(1), true, Some(60.0));
+    let shown = shown.expect("a text that is too long");
+    assert!(
+        shown.len() > 2 && "sidewaysagainandagain".starts_with(&shown),
+        "{shown}"
+    );
+    assert_eq!(shown_of("", Some(1), true, None), None);
+}

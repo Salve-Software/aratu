@@ -233,6 +233,10 @@ impl Lines {
         self.rows.len()
     }
 
+    pub(crate) fn end_of_rows(&self) -> usize {
+        self.rows.last().map_or(0, |row| row.end as usize)
+    }
+
     pub(crate) fn row(&self, index: usize) -> &Row {
         &self.rows[index]
     }

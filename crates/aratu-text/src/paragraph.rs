@@ -161,6 +161,14 @@ impl Paragraph {
         self.lines.rows()
     }
 
+    /// Returns how many bytes of the text are shown, if `max_lines` cuts it.
+    pub fn cut_at(&self) -> Option<usize> {
+        let end = self.lines.end_of_rows();
+        let rest = self.text().get(end..).unwrap_or_default();
+        let is_cut = rest.contains(|letter: char| !letter.is_whitespace());
+        is_cut.then_some(end)
+    }
+
     pub fn color(&self) -> Rgba {
         self.content.style.color
     }
