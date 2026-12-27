@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -46,8 +46,9 @@ the system's keystore and kept in a file.
 answers with the link that the page goes to. On an Android without Auth Tab it opens a common tab,
 and the activity takes the link by its scheme.
 
-**In a headless app nothing happens.** The directories are temporary, and a test decides with
-`answer_requests_with` how the user answers.
+**In a headless app nothing leaves the test.** The directories are temporary, `opened`, `shared` and
+`copied` tell what the app asked for (version 1.2, ADR-0121), and a test decides with
+`answer_requests_with`, `open_urls_with` and `pick_photos_with` how the user answers.
 
 ## Alternatives Considered
 
