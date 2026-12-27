@@ -97,6 +97,12 @@ impl<A: App> Driver<A> {
         self.session.set_current(is_current);
     }
 
+    /// Returns whether a drag from a point moves something in the app.
+    #[cfg(feature = "hosted")]
+    pub fn takes_drag(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool {
+        self.session.takes_drag(at, travel)
+    }
+
     /// Returns the accessibility elements in reading order.
     pub fn access(&mut self) -> Vec<Access> {
         self.session.access()

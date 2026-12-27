@@ -166,12 +166,12 @@ impl Host {
         (pane.is_some() || pans).then(|| Drag::new(hit, pane, at, now))
     }
 
-    fn can_follow(&self, pane: usize, axis: Axis, finger: f32) -> bool {
+    pub(super) fn can_follow(&self, pane: usize, axis: Axis, finger: f32) -> bool {
         let way = self.panes[pane].way_along(axis);
         way.is_some_and(|way| way.can_follow(finger))
     }
 
-    fn travel_in(&self, pane: usize, travel: [f32; 2]) -> [f32; 2] {
+    pub(super) fn travel_in(&self, pane: usize, travel: [f32; 2]) -> [f32; 2] {
         let (from, to) = (self.to_pane(pane, [0.0; 2]), self.to_pane(pane, travel));
         [to[0] - from[0], to[1] - from[1]]
     }

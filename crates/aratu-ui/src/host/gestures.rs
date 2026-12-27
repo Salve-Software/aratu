@@ -6,6 +6,8 @@ pub(crate) mod inner_drags;
 mod lead;
 pub(crate) mod listeners;
 pub(crate) mod pans;
+#[cfg(feature = "hosted")]
+mod taken;
 pub(crate) mod targets;
 pub(crate) mod touched;
 pub(crate) mod touches;
@@ -209,6 +211,11 @@ pub(crate) fn is_taken(pointer: Pointer) -> bool {
         let is_touched = |finger: &Finger| matches!(finger.holder, Some(Holder::Touched(_)));
         fingers.any(|finger| finger.pointer == pointer && is_touched(finger))
     })
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn takes_drag(scene: &Scene, at: [f32; 2], travel: [f32; 2]) -> bool {
+    read(|host| host.takes_drag(scene, at, travel))
 }
 
 pub(crate) fn finger_up(scene: &Scene, pointer: Pointer, at: [f32; 2], now: f64) -> LiftOutcome {

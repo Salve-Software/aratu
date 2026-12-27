@@ -215,6 +215,21 @@ impl<T: 'static> Stack<T> {
         });
     }
 
+    #[cfg(not(feature = "hosted"))]
+    #[expect(
+        clippy::unused_self,
+        reason = "with an app around it, this asks the stack"
+    )]
+    fn takes_swipes(self) -> impl Fn([f32; 2]) -> bool {
+        |_| true
+    }
+
+    // One on the first screen is for what the app around has there.
+    #[cfg(feature = "hosted")]
+    fn takes_swipes(self) -> impl Fn([f32; 2]) -> bool {
+        move |_| self.depth.get_untracked() > 1 && self.swipe_back.get_untracked()
+    }
+
     // The next change says anew whether it fades, unless one is still on its way.
     fn drop_closed(self, is_at_rest: bool) {
         let depth = self.depth.get_untracked();
@@ -444,10 +459,11 @@ pub fn stack<T: Clone + 'static>(
     );
     add_to_tab(move || stack.pop_to_root());
     let enters_in_front = stack.transition.get_untracked().enters_in_front;
+    let when = stack.takes_swipes();
     column()
         .fill()
         .reference(stack.container)
-        .on_pan(PanAxis::Horizontal, move |pan| stack.follow(pan))
+        .on_pan_if(PanAxis::Horizontal, when, move |pan| stack.follow(pan))
         .each_once(
             move || stack.in_paint_order(enters_in_front),
             |(id, _)| *id,

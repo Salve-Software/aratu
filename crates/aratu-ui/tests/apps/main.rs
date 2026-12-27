@@ -1,5 +1,6 @@
 //! Several apps on one thread, each with turns of its own.
 
+mod drags;
 mod phone;
 mod random;
 mod thread_locals;

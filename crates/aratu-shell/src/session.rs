@@ -124,6 +124,11 @@ impl<A: App> Session<A> {
         self.app.set_current(is_current);
     }
 
+    #[cfg(feature = "hosted")]
+    pub(crate) fn takes_drag(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool {
+        self.app.takes_drag(&self.scene, at, travel)
+    }
+
     pub(crate) fn end(&mut self) {
         self.app.end(&mut self.scene);
     }

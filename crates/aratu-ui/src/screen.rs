@@ -288,6 +288,11 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
     }
 
+    #[cfg(feature = "hosted")]
+    fn takes_drag(&mut self, scene: &Scene, at: [f32; 2], travel: [f32; 2]) -> bool {
+        gestures::takes_drag(scene, at, travel)
+    }
+
     fn end(&mut self, scene: &mut Scene) {
         #[cfg(feature = "hosted")]
         environment::tell_what_keeps_values();

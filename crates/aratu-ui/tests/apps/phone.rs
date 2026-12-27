@@ -25,6 +25,7 @@ trait AnyApp {
     fn input(&mut self, input: Input);
     fn frame(&mut self) -> bool;
     fn labels(&mut self) -> Vec<String>;
+    fn takes_drag(&mut self, travel: [f32; 2]) -> bool;
     fn end(self: Box<Self>);
 }
 
@@ -44,6 +45,10 @@ impl<A: App> AnyApp for Driver<A> {
     fn labels(&mut self) -> Vec<String> {
         let elements = self.access().into_iter();
         elements.map(|element| element.label).collect()
+    }
+
+    fn takes_drag(&mut self, travel: [f32; 2]) -> bool {
+        Self::takes_drag(self, MIDDLE, travel)
     }
 
     fn end(self: Box<Self>) {
@@ -139,6 +144,11 @@ impl Phone {
     pub(crate) fn read(&mut self, at: usize) -> Vec<String> {
         self.turn(at);
         self.app(at).labels()
+    }
+
+    pub(crate) fn takes_drag(&mut self, at: usize, travel: [f32; 2]) -> bool {
+        self.turn(at);
+        self.app(at).takes_drag(travel)
     }
 
     pub(crate) fn times_woken(&self, at: usize) -> usize {

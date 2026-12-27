@@ -532,6 +532,13 @@ pub trait App {
         let _ = is_current;
     }
 
+    /// Returns whether a drag from a point moves something here, and so nothing that is around the app.
+    #[cfg(feature = "hosted")]
+    fn takes_drag(&mut self, scene: &Scene, at: [f32; 2], travel: [f32; 2]) -> bool {
+        let _ = (scene, at, travel);
+        false
+    }
+
     /// Called last, on a system where another app may start on this thread.
     fn end(&mut self, scene: &mut Scene) {
         let _ = scene;
