@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use aratu::{
     Align, Config, Element, Error, Gradient, Icon, ImageSource, Insets, Rgba, Role, Shadow, Signal,
-    Spring, column, icon, image, light_dark, list, repeat, row, safe_area, show, signal, spring,
-    text,
+    Spring, column, icon, image, light_dark, list, one_of, repeat, row, safe_area, show, signal,
+    spring, text, text_scale,
 };
 use support::{Arguments, script};
 
@@ -179,10 +179,12 @@ fn lines() -> Element {
             .child(tag)
             .child(words.font_size(16.0).color(ink()))
     };
-    list(1_000, LINE_HEIGHT, line)
-        .content_insets(|| Insets::vertical(LINE_HEIGHT / 2.0) + Insets::bottom(safe_area().bottom))
-        .flex(1.0)
-        .mask(soft_ends())
+    let lines = move |scale: f32| {
+        list(1_000, LINE_HEIGHT * scale, line).content_insets(|| {
+            Insets::vertical(LINE_HEIGHT / 2.0) + Insets::bottom(safe_area().bottom)
+        })
+    };
+    one_of(text_scale, lines).flex(1.0).mask(soft_ends())
 }
 
 fn screen(shape: Shape) -> Element {
@@ -193,6 +195,7 @@ fn screen(shape: Shape) -> Element {
     };
     let beside = column()
         .flex(1.0)
+        .min_height(44.0)
         .on_tap(move || is_loading.update(|is_loading| *is_loading = !*is_loading))
         .child(show(is_loading, waiting))
         .child(show(move || !is_loading.get(), told));
@@ -214,6 +217,7 @@ aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
 #[cfg(test)]
 mod tests {
     use aratu::Headless;
+    use aratu::explorer::{Explorer, Rule};
 
     use super::*;
 
@@ -241,5 +245,13 @@ mod tests {
         app.tap("Loading");
         app.advance(1.0);
         assert!(is_told(&app));
+    }
+
+    #[test]
+    fn nothing_is_wrong_on_any_phone() {
+        let explorer = Explorer::new(|| run(Arguments::from_script(None)));
+        explorer
+            .allow(Rule::LoadsForever, "masks/src/lib.rs")
+            .explore();
     }
 }
