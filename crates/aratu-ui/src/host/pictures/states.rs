@@ -11,6 +11,7 @@ pub(super) struct ToldState {
     signal: Signal<ImageState>,
     state: ImageState,
     is_asked_again: bool,
+    pub(super) has_another_source: bool,
 }
 
 impl ToldState {
@@ -25,6 +26,7 @@ impl ToldState {
             signal,
             state: signal.get_untracked(),
             is_asked_again: false,
+            has_another_source: false,
         })
     }
 
@@ -38,13 +40,15 @@ impl Pictures {
         let Some(shown) = &mut self.shown[index] else {
             return;
         };
-        let (Some(told), Some(key)) = (&mut shown.told, &shown.key) else {
+        let Some(told) = &mut shown.told else {
             return;
         };
-        let state = if is_there {
-            ImageState::Shown
-        } else {
-            self.decoded.state_of(key)
+        let is_another = std::mem::take(&mut told.has_another_source);
+        let state = match &shown.key {
+            _ if is_there => ImageState::Shown,
+            Some(key) => self.decoded.state_of(key),
+            None if is_another => ImageState::Loading,
+            None => return,
         };
         if std::mem::replace(&mut told.state, state) != state {
             self.states.push((told.signal, state));

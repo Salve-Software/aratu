@@ -166,3 +166,22 @@ fn a_file_that_is_no_image_has_failed() {
     app.settle();
     assert_eq!(state.get(), ImageState::Failed);
 }
+
+#[test]
+fn an_image_hidden_since_it_failed_is_asked_for_once_it_is_another() {
+    let server = Server::new();
+    let (state, at) = (signal(ImageState::Loading), signal(0));
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let source = move || match at.get() {
+            0 => ImageSource::Static(b"no image"),
+            _ => ImageSource::url(TIDE),
+        };
+        let photo = image(source).size(50.0, 50.0).image_state(state);
+        column().child(photo.hidden(move || state.get() == ImageState::Failed))
+    });
+    app.settle();
+    assert_eq!((state.get(), server.requests()), (ImageState::Failed, 0));
+    at.set(1);
+    app.settle();
+    assert_eq!((state.get(), server.requests()), (ImageState::Shown, 1));
+}

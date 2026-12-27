@@ -282,6 +282,9 @@ impl Host {
         let shown = self.pictures.shown[index].as_mut().expect("a shown image");
         if shown.source != source {
             shown.source = source;
+            if let Some(told) = &mut shown.told {
+                told.has_another_source = true;
+            }
             self.pictures.changed.push(node);
         }
     }
