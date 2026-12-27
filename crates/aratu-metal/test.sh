@@ -47,4 +47,7 @@ run_inside form "$here/tests/fields.m"
 run_inside drawing "$here/tests/pen.m"
 
 # An app in Swift that shows screens of Aratu among its own.
-run_inside_app trip "$(sh examples/notes/ios/build.sh)" "$here/tests/host/screens.m"
+trip="$(sh examples/notes/ios/build.sh)"
+for test in screens drags exit; do
+    run_inside_app trip "$trip" "$here/tests/host/$test.m"
+done

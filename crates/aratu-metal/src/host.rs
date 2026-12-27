@@ -5,6 +5,7 @@
 pub mod turns;
 
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
 use dispatch2::{DispatchQueue, DispatchTime};
@@ -282,22 +283,26 @@ pub trait Host {
 }
 
 thread_local! {
-    static HOST: RefCell<Option<Box<dyn Host>>> = const { RefCell::new(None) };
+    // Never dropped with the thread: as a process exits, the thread locals that an app needs may be gone.
+    static HOST: RefCell<ManuallyDrop<Option<Box<dyn Host>>>> =
+        const { RefCell::new(ManuallyDrop::new(None)) };
     static DEFERRED: RefCell<Vec<Box<dyn FnOnce()>>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(crate) fn set_host(host: Option<Box<dyn Host>>) {
-    HOST.set(host);
+    drop(ManuallyDrop::into_inner(
+        HOST.replace(ManuallyDrop::new(host)),
+    ));
 }
 
 #[cfg(hosted)]
 fn take_host() -> Option<Box<dyn Host>> {
-    HOST.take()
+    ManuallyDrop::into_inner(HOST.take())
 }
 
 #[cfg(hosted)]
 fn keep_per_app(kept: &mut Kept) {
-    kept.ref_cell(&HOST, None);
+    kept.ref_cell(&HOST, ManuallyDrop::new(None));
     kept.ref_cell(&DEFERRED, Vec::new());
 }
 
@@ -316,7 +321,7 @@ pub fn start_timer(delay: Duration) {
 
 pub(crate) fn with_host(f: impl FnOnce(&mut dyn Host)) {
     HOST.with_borrow_mut(|host| {
-        if let Some(host) = host {
+        if let Some(host) = &mut **host {
             f(host.as_mut());
         }
     });
