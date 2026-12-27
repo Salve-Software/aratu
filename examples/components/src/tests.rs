@@ -145,6 +145,18 @@ fn a_boat_is_found_by_its_name() {
 }
 
 #[test]
+fn a_boat_that_is_held_is_deleted_from_its_menu() {
+    let mut app = open_at("Context menu");
+    app.hold("Barnacle");
+    app.settle();
+    app.tap("Delete");
+    app.settle();
+    let boats = app.read().into_iter();
+    let boats = boats.filter(|read| ["Albatross", "Barnacle", "Curlew"].contains(&&**read));
+    assert_eq!(boats.collect::<Vec<_>>(), ["Albatross", "Curlew"]);
+}
+
+#[test]
 fn an_archived_note_comes_back() {
     let mut app = open_at("Toast");
     app.tap("Archive one");

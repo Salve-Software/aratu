@@ -260,7 +260,7 @@ impl From<TextField> for Element {
         if let Some(on_submit) = on_submit {
             input = input.on_submit(on_submit);
         }
-        let input = disabled.mute(input, theme::muted_text);
+        let input = disabled.mute(input, theme::text, theme::muted_text);
         let input = disabled.fill(input, ground, theme::field);
         let input = disabled.tell(disabled.keep_fingers_out(input));
         let input = if is_search {
@@ -269,7 +269,7 @@ impl From<TextField> for Element {
             input.padding_edges(PADDING)
         };
         let label = field.label.map(|label| small(label).color(theme::text));
-        let label = label.map(|label| disabled.mute(label, theme::muted_text));
+        let label = label.map(|label| disabled.mute(label, theme::text, theme::muted_text));
         let message = small(error)
             .color(theme::danger)
             .hidden(move || error.with(String::is_empty));

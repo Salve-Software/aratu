@@ -6,6 +6,15 @@ pub(super) const WIDTH: f32 = 230.0;
 const MARGIN: f32 = 12.0;
 const GAP: f32 = 6.0;
 
+// A finger hides what is under it.
+const HALF_A_FINGER: f32 = 12.0;
+
+#[derive(Clone, Copy)]
+pub(super) enum Anchor {
+    Element(Rect),
+    Finger([f32; 2]),
+}
+
 pub(super) struct Place {
     pub(super) x: f32,
     pub(super) y: f32,
@@ -17,10 +26,17 @@ pub(super) fn width() -> f32 {
     (WIDTH * text_scale()).min(window - 2.0 * MARGIN)
 }
 
-pub(super) fn placed(anchor: Rect, height: f32) -> Place {
+pub(super) fn placed(anchor: Anchor, height: f32) -> Place {
     let ([window, bottom], area) = (window_size(), window_safe_area());
     let most = (window - width() - MARGIN).max(MARGIN);
-    let x = (anchor.x + anchor.w - width()).clamp(MARGIN, most);
+    let (anchor, x) = match anchor {
+        Anchor::Element(frame) => (frame, frame.x + frame.w - width()),
+        Anchor::Finger([x, y]) => {
+            let finger = Rect::new(x, y - HALF_A_FINGER, 0.0, 2.0 * HALF_A_FINGER);
+            (finger, if x <= most { x } else { x - width() })
+        }
+    };
+    let x = x.clamp(MARGIN, most);
     let below = anchor.y + anchor.h + GAP;
     let room_below = bottom - area.bottom - MARGIN - below;
     let room_above = anchor.y - GAP - area.top - MARGIN;

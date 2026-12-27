@@ -191,7 +191,7 @@ fn number_between<T: Number>(
         .center()
         .on_accessibility_step(move |is_up| step.go(if is_up { Way::Up } else { Way::Down }))
         .children(ends)
-        .child(count.disabled.mute(shown, theme::muted_text));
+        .child(count.disabled.mute(shown, theme::text, theme::muted_text));
     let element = count.disabled.tell(element);
     match label {
         Some(label) => {

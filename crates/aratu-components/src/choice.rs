@@ -74,7 +74,7 @@ fn choice_row(
         .on_tap_at(disabled.guard(move |_| choose()))
         .accessibility_label(label)
         .child(mark)
-        .child(disabled.mute(name, theme::muted_text));
+        .child(disabled.mute(name, theme::text, theme::muted_text));
     disabled.tell(whole)
 }
 
@@ -279,7 +279,7 @@ fn segment(disabled: &Disabled, selected: Signal<usize>, index: usize, label: St
         .accessibility_role(Role::Button)
         .accessibility_label(label)
         .accessibility_selected(move || selected.get() == index)
-        .child(disabled.mute(name, muted));
+        .child(disabled.mute(name, theme::text, muted));
     disabled.tell(whole)
 }
 

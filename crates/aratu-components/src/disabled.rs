@@ -97,9 +97,14 @@ impl Disabled {
         })
     }
 
-    pub(crate) fn mute(&self, text: Element, off: impl Fn() -> Rgba + 'static) -> Element {
+    pub(crate) fn mute(
+        &self,
+        text: Element,
+        usual: fn() -> Rgba,
+        off: impl Fn() -> Rgba + 'static,
+    ) -> Element {
         self.change(text, |text, State { shown, .. }| {
-            text.color(move || theme::text().mix(off(), shown.get()))
+            text.color(move || usual().mix(off(), shown.get()))
         })
     }
 

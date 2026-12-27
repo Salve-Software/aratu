@@ -31,7 +31,7 @@ pub fn card() -> Element {
 }
 
 // A row that is pressed is as round, for it to stay inside of a card with no padding.
-fn card_radius() -> f32 {
+pub(crate) fn card_radius() -> f32 {
     theme::radius() + 4.0
 }
 
@@ -141,7 +141,7 @@ impl From<ListRow> for Element {
     #[track_caller]
     fn from(list_row: ListRow) -> Self {
         let disabled = Disabled::when(list_row.disabled);
-        let title = disabled.mute(list_row.title, theme::muted_text);
+        let title = disabled.mute(list_row.title, theme::text, theme::muted_text);
         let mut texts = column().grow(1.0).gap(2.0).child(title);
         if let Some(subtitle) = list_row.subtitle {
             texts = texts.child(subtitle);

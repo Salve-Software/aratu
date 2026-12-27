@@ -4,6 +4,7 @@ mod button;
 mod calendar;
 mod card;
 mod checkbox;
+mod context_menu;
 mod dialog;
 mod disabled;
 mod empty_state;
@@ -72,9 +73,15 @@ const ACTIONS: &[Sample] = &[
     ),
     sample(
         "Menu",
-        "Actions that are seldom needed, next to what opened them.",
+        "Actions that are seldom needed, and choices, next to what opened them.",
         include_str!("samples/menu.rs"),
         menu::sample,
+    ),
+    sample(
+        "Context menu",
+        "What can be done with one thing, where a finger is held on it.",
+        include_str!("samples/context_menu.rs"),
+        context_menu::sample,
     ),
 ];
 

@@ -992,6 +992,15 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.item(label: impl Into<String>, on_tap: impl FnMut())`
 - `.item_with_icon(icon: Icon, label: impl Into<String>, on_tap: impl FnMut())`
 - `.danger_item(label: impl Into<String>, on_tap: impl FnMut())`: Adds an item that deletes something, in the color for that.
+- `.items(items: impl IntoIterator<Item = MenuItem>)`: Adds items made by `menu_item`, which can have an icon, a check, and be disabled.
+- `.separator()`: Draws a line between the items before it and those after it.
+- `menu_item(label: ~text, on_tap: impl FnMut()) -> MenuItem`: Something that a `menu` offers, with more to say of it than `Menu::item` takes.
+- `struct MenuItem`: An item that is being described, for the `items` of a `menu`.
+- `.icon(icon: Icon)`: Shows an icon at the end of the item.
+- `.danger()`: For an item that deletes something, in the color for that.
+- `.checked(checked: ~bool)`: Shows a check before the item while `checked` is true, for the one that is chosen.
+- `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true.
+- `context_menu(content: impl Into<Element>) -> Menu`: Content with a menu that a long press opens, where the finger is. A screen reader offers the items by their names.
 - `toast<T>(message: Signal<Option<T>>) -> Element`: Shows a message for a while each time `message` is set, and then clears it: a text, or a `Toast` with a button. A new one takes the place of the last. One `toast` in the app is enough, anywhere.
 - `struct Toast`: What a toast says, and what it offers to do about it.
 - `Toast::new(text: impl Into<String>)`

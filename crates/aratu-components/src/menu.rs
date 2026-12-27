@@ -1,45 +1,62 @@
-//! A menu next to the element that opened it.
+//! A menu next to the element that opened it, or where a long press is.
 
+pub(crate) mod item;
 mod place;
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use aratu_ui::{
-    Element, ElementRef, Icon, Ignorable, Insets, Rgba, Shadow, Signal, Spring, column, effect,
-    icon, memo, on_back, overlay, row, scroll, signal, spring, text_scale, untrack, window_size,
+    Element, ElementRef, Haptic, Icon, Ignorable, Insets, Rect, Rgba, Shadow, Signal, Spring,
+    TapPosition, column, effect, element_ref, haptic, memo, on_back, overlay, scroll, signal,
+    spring, text_scale, untrack, window_size,
 };
 
-use crate::button::show_press;
-use crate::text::body;
+use crate::lists::{card_radius, separator};
 use crate::theme;
-use place::{WIDTH, placed, width};
+use item::{MenuItem, ROW_HEIGHT, menu_item};
+use place::{Anchor, WIDTH, placed, width};
 
-const ROW_HEIGHT: f32 = 46.0;
+const AROUND_LINE: f32 = 6.0;
+const HELD_OPACITY: f32 = 0.07;
 const MOTION: Spring = Spring::new(5.0, 0.9);
 
-struct Item {
-    label: String,
-    icon: Option<Icon>,
-    is_danger: bool,
-    on_tap: Rc<RefCell<dyn FnMut()>>,
+enum Entry {
+    Item(MenuItem),
+    Separator,
+}
+
+enum Opens {
+    Beside(ElementRef, Signal<bool>),
+    ByLongPress(Element),
+}
+
+struct Panel {
+    is_open: Signal<bool>,
+    shown: Signal<f32>,
+    anchor: Box<dyn Fn() -> Anchor>,
+    entries: Vec<Entry>,
 }
 
 /// A menu that is being described. It becomes an element when it is given to a parent.
 #[must_use]
 pub struct Menu {
-    is_open: Signal<bool>,
-    anchor: ElementRef,
-    items: Rc<Vec<Item>>,
+    opens: Opens,
+    entries: Vec<Entry>,
 }
 
 /// A menu over the app while `is_open` is true, next to the element that `anchor` refers to. Any of
 /// its items closes it.
 pub fn menu(is_open: Signal<bool>, anchor: ElementRef) -> Menu {
     Menu {
-        is_open,
-        anchor,
-        items: Rc::default(),
+        opens: Opens::Beside(anchor, is_open),
+        entries: Vec::new(),
+    }
+}
+
+/// Content with a menu that a long press opens, where the finger is. A screen reader offers the
+/// items by their names.
+pub fn context_menu(content: impl Into<Element>) -> Menu {
+    Menu {
+        opens: Opens::ByLongPress(content.into()),
+        entries: Vec::new(),
     }
 }
 
@@ -49,7 +66,7 @@ impl Menu {
         label: impl Into<String>,
         on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
-        self.add(label.into(), None, false, on_tap)
+        self.items([menu_item(label.into(), on_tap)])
     }
 
     pub fn item_with_icon<R: Ignorable>(
@@ -58,7 +75,7 @@ impl Menu {
         label: impl Into<String>,
         on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
-        self.add(label.into(), Some(icon), false, on_tap)
+        self.items([menu_item(label.into(), on_tap).icon(icon)])
     }
 
     /// Adds an item that deletes something, in the color for that.
@@ -67,27 +84,18 @@ impl Menu {
         label: impl Into<String>,
         on_tap: impl FnMut() -> R + 'static,
     ) -> Self {
-        self.add(label.into(), None, true, on_tap)
+        self.items([menu_item(label.into(), on_tap).danger()])
     }
 
-    fn add<R: Ignorable>(
-        mut self,
-        label: String,
-        icon: Option<Icon>,
-        is_danger: bool,
-        mut on_tap: impl FnMut() -> R + 'static,
-    ) -> Self {
-        let on_tap = move || {
-            on_tap();
-        };
-        if let Some(items) = Rc::get_mut(&mut self.items) {
-            items.push(Item {
-                label,
-                icon,
-                is_danger,
-                on_tap: Rc::new(RefCell::new(on_tap)),
-            });
-        }
+    /// Adds items made by `menu_item`, which can have an icon, a check, and be disabled.
+    pub fn items(mut self, items: impl IntoIterator<Item = MenuItem>) -> Self {
+        self.entries.extend(items.into_iter().map(Entry::Item));
+        self
+    }
+
+    /// Draws a line between the items before it and those after it.
+    pub fn separator(mut self) -> Self {
+        self.entries.push(Entry::Separator);
         self
     }
 }
@@ -95,7 +103,52 @@ impl Menu {
 impl From<Menu> for Element {
     #[track_caller]
     fn from(menu: Menu) -> Self {
-        let is_open = menu.is_open;
+        match menu.opens {
+            Opens::Beside(anchor, is_open) => {
+                let frame = move || Anchor::Element(anchor.frame().unwrap_or_default());
+                Panel::new(is_open, frame, menu.entries).over_app()
+            }
+            Opens::ByLongPress(content) => with_menu_of(content, menu.entries),
+        }
+    }
+}
+
+fn with_menu_of(content: Element, entries: Vec<Entry>) -> Element {
+    let (is_open, held) = (signal(false), element_ref());
+    let finger = signal([0.0; 2]);
+    let open = move |TapPosition { about, .. }| {
+        let Rect { x, y, w, h } = held.frame().unwrap_or_default();
+        finger.set([x + w / 2.0 + about[0], y + h / 2.0 + about[1]]);
+        haptic(Haptic::Medium);
+        is_open.set(true);
+    };
+    let items = entries.iter().filter_map(|entry| match entry {
+        Entry::Item(item) => Some(item),
+        Entry::Separator => None,
+    });
+    let whole = items.fold(column(), |element, item| item.offer_by_name(element));
+    let panel = Panel::new(
+        is_open,
+        move || Anchor::Finger(finger.get_untracked()),
+        entries,
+    );
+    let shown = panel.shown;
+    whole
+        .radius(card_radius())
+        .background(move || theme::text().with_opacity(shown.get() * HELD_OPACITY))
+        .reference(held)
+        .on_long_press_at(open)
+        .on_held_pan(|_| ())
+        .child(content.grow(1.0))
+        .child(panel.over_app())
+}
+
+impl Panel {
+    fn new(
+        is_open: Signal<bool>,
+        anchor: impl Fn() -> Anchor + 'static,
+        entries: Vec<Entry>,
+    ) -> Self {
         let shown = signal(0.0);
         effect(move || {
             let target = if is_open.get() { 1.0 } else { 0.0 };
@@ -103,95 +156,106 @@ impl From<Menu> for Element {
                 spring(shown, target, MOTION);
             }
         });
-        let is_mounted = memo(move || is_open.get() || shown.get() > 0.0);
-        overlay(move || is_mounted.get(), move || open_menu(&menu, shown))
-    }
-}
-
-fn open_menu(menu: &Menu, shown: Signal<f32>) -> Element {
-    let is_open = menu.is_open;
-    on_back(move || is_open.get(), move || is_open.set(false));
-    let opened_in = untrack(window_size);
-    effect(move || {
-        if window_size() != opened_in {
-            is_open.set(false);
+        Self {
+            is_open,
+            shown,
+            anchor: Box::new(anchor),
+            entries,
         }
-    });
-    let outside = column()
-        .absolute()
-        .inset(0.0)
-        .on_tap(move || is_open.set(false))
-        .accessibility_hidden();
-    let rows = menu.items.iter().map(|item| menu_row(is_open, item));
-    let likely = menu.items.len() as f32 * ROW_HEIGHT * untrack(text_scale);
-    let content = signal([WIDTH, likely]);
-    let anchor = menu.anchor.frame().unwrap_or_default();
-    let place = move || placed(anchor, content.get()[1] + 2.0);
-    let radius = theme::radius() + 2.0;
-    let panel = column()
-        .width(width)
-        .max_height(move || place().room)
-        .radius(radius)
-        .background(theme::surface)
-        .border(1.0, theme::border)
-        .shadow(Shadow {
-            color: Rgba::new(0, 0, 0, 45),
-            blur: 24.0,
-            offset: [0.0, 6.0],
-            spread: 0.0,
-        })
-        .opacity(move || shown.get().clamp(0.0, 1.0))
-        .scale(move || 0.9 + 0.1 * shown.get())
-        .child(
-            scroll()
-                .radius(radius)
-                .child(column().children(rows).measure(content)),
-        );
-    column()
-        .absolute()
-        .inset(0.0)
-        .accessibility_modal()
-        .child(outside)
-        .child(
-            panel
-                .absolute()
-                .left(move || place().x)
-                .top(move || place().y),
-        )
-}
+    }
 
-fn menu_row(is_open: Signal<bool>, item: &Item) -> Element {
-    let press = signal(0.0);
-    let on_tap = Rc::clone(&item.on_tap);
-    let color = if item.is_danger {
-        theme::danger
-    } else {
-        theme::text
-    };
-    let image = item
-        .icon
-        .map(|image| icon(image).font_size(20.0).color(color));
-    row()
-        .min_height(ROW_HEIGHT)
-        .shrink(0.0)
-        .center()
-        .gap(12.0)
-        .padding_edges(Insets::horizontal(16.0) + Insets::vertical(8.0))
-        .background(move || theme::text().with_opacity(press.get() * 0.08))
-        .on_press(move |is_down| show_press(press, is_down))
-        .on_tap(move || {
-            if is_open.get_untracked() {
+    #[track_caller]
+    fn over_app(self) -> Element {
+        let (is_open, shown) = (self.is_open, self.shown);
+        let is_mounted = memo(move || is_open.get() || shown.get() > 0.0);
+        overlay(move || is_mounted.get(), move || self.open())
+    }
+
+    fn open(&self) -> Element {
+        let (is_open, shown) = (self.is_open, self.shown);
+        on_back(move || is_open.get(), move || is_open.set(false));
+        let opened_in = untrack(window_size);
+        effect(move || {
+            if window_size() != opened_in {
                 is_open.set(false);
-                (on_tap.borrow_mut())();
             }
-        })
-        .child(body(item.label.clone()).color(color).flex(1.0))
-        .children(image)
+        });
+        let outside = column()
+            .absolute()
+            .inset(0.0)
+            .on_tap(move || is_open.set(false))
+            .accessibility_hidden();
+        let content = signal([WIDTH, self.likely_height()]);
+        let anchor = (self.anchor)();
+        let place = move || placed(anchor, content.get()[1] + 2.0);
+        let radius = theme::radius() + 2.0;
+        let panel = column()
+            .width(width)
+            .max_height(move || place().room)
+            .radius(radius)
+            .background(theme::surface)
+            .border(1.0, theme::border)
+            .shadow(Shadow {
+                color: Rgba::new(0, 0, 0, 45),
+                blur: 24.0,
+                offset: [0.0, 6.0],
+                spread: 0.0,
+            })
+            .opacity(move || shown.get().clamp(0.0, 1.0))
+            .scale(move || 0.9 + 0.1 * shown.get())
+            .child(
+                scroll()
+                    .radius(radius)
+                    .child(column().children(self.rows()).measure(content)),
+            );
+        column()
+            .absolute()
+            .inset(0.0)
+            .accessibility_modal()
+            .child(outside)
+            .child(
+                panel
+                    .absolute()
+                    .left(move || place().x)
+                    .top(move || place().y),
+            )
+    }
+
+    fn likely_height(&self) -> f32 {
+        let heights = self.entries.iter().map(|entry| match entry {
+            Entry::Item(_) => ROW_HEIGHT * untrack(text_scale),
+            Entry::Separator => 2.0 * AROUND_LINE + 1.0,
+        });
+        heights.sum()
+    }
+
+    // A line is between two items, so one at an end or after another line is left out.
+    fn rows(&self) -> Vec<Element> {
+        let has_checks = self.entries.iter().any(|entry| match entry {
+            Entry::Item(item) => item.has_check(),
+            Entry::Separator => false,
+        });
+        let (mut rows, mut is_after_line) = (Vec::new(), false);
+        for entry in &self.entries {
+            match entry {
+                Entry::Item(item) => {
+                    if is_after_line && !rows.is_empty() {
+                        let line = column().shrink(0.0).child(separator());
+                        rows.push(line.padding_edges(Insets::vertical(AROUND_LINE)));
+                    }
+                    is_after_line = false;
+                    rows.push(item.row(self.is_open, has_checks));
+                }
+                Entry::Separator => is_after_line = true,
+            }
+        }
+        rows
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, element_ref};
+    use aratu_ui::{Headless, row};
 
     use super::*;
     use crate::button::icon_button;
