@@ -105,3 +105,23 @@ fn a_field_that_is_gone_is_not_checked() {
     app.tap("Save");
     assert_eq!(saved.get(), ["saved"]);
 }
+
+#[test]
+fn a_field_that_is_disabled_is_not_checked() {
+    let (name, has_no_title, saved) = (signal(String::new()), signal(false), Done::new());
+    let mut app = open(USUAL, move || {
+        let form = form();
+        column()
+            .padding(16.0)
+            .child(title(form, name).disabled(has_no_title))
+            .child(save(form, saved))
+    });
+    app.tap("Save");
+    app.settle();
+    assert_eq!((has(&app, NO_TITLE), saved.get().len()), (true, 0));
+    has_no_title.set(true);
+    app.settle();
+    assert!(!has(&app, NO_TITLE));
+    app.tap("Save");
+    assert_eq!(saved.get(), ["saved"]);
+}

@@ -172,7 +172,7 @@ impl TextField {
     }
 
     /// Shows what `problem_in` returns for the text, once the user left the field with a text in it
-    /// or `form.check()` was called.
+    /// or `form.check()` was called. A field that is disabled is right with any text.
     pub fn check<W: Words>(
         mut self,
         form: Form,
@@ -188,8 +188,19 @@ impl TextField {
 }
 
 impl Check {
-    fn follow(self, value: Signal<String>, is_focused: Signal<bool>) -> Checked {
-        let problem = memo(move || value.with(|text| (self.problem_in)(text)));
+    fn follow(
+        self,
+        value: Signal<String>,
+        is_focused: Signal<bool>,
+        disabled: Disabled,
+    ) -> Checked {
+        let problem = memo(move || {
+            if disabled.holds() {
+                None
+            } else {
+                value.with(|text| (self.problem_in)(text))
+            }
+        });
         let is_told = signal(false);
         let mut was_focused = false;
         effect(move || {
@@ -213,8 +224,10 @@ impl From<TextField> for Element {
     #[track_caller]
     fn from(field: TextField) -> Self {
         let is_focused = field.is_focused;
+        let disabled = Disabled::when(field.disabled);
+        disabled.end_focus(is_focused);
         let checked = field.check;
-        let checked = checked.map(|check| check.follow(field.value, is_focused));
+        let checked = checked.map(|check| check.follow(field.value, is_focused, disabled.clone()));
         let error = field.error;
         let error = memo(move || {
             let problem = checked.and_then(Checked::told);
@@ -222,8 +235,6 @@ impl From<TextField> for Element {
                 .or_else(|| error.as_ref().map(|error| error()))
                 .unwrap_or_default()
         });
-        let disabled = Disabled::when(field.disabled);
-        disabled.end_focus(is_focused);
         let is_search = field.is_search;
         let outline = move || {
             let colors = theme::colors();

@@ -971,7 +971,7 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected to a signal, both ways.
 - `.disabled(disabled: ~bool)`: Shows its text and takes no other while `disabled` is true. The return key passes over it.
 - `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
-- `.check(form: Form, problem_in: impl Fn(&str) -> Option<text>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called.
+- `.check(form: Form, problem_in: impl Fn(&str) -> Option<text>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called. A field that is disabled is right with any text.
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
 - `struct Form`: The fields that one button sends or saves. Each has a `check`.
 - `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.
