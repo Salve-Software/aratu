@@ -74,13 +74,14 @@ pub struct Track {
     start: Instant,
     step: Duration,
     places: Arc<[Placement]>,
+    repeats: bool,
 }
 
 impl Track {
     /// Returns whether both are the same track, and not just equal ones.
     pub fn is_same(&self, other: &Self) -> bool {
-        let timed = (self.start, self.step) == (other.start, other.step);
-        timed && Arc::ptr_eq(&self.places, &other.places)
+        let timed = |track: &Self| (track.start, track.step, track.repeats);
+        timed(self) == timed(other) && Arc::ptr_eq(&self.places, &other.places)
     }
 
     /// Creates a track; panics when `step` is zero or `places` is empty.
@@ -91,7 +92,23 @@ impl Track {
             start,
             step,
             places,
+            repeats: false,
         }
+    }
+
+    /// Creates a track that never ends: whenever it is at the last of its placements, it is at the first
+    /// one again. The two differ where a loop jumps back.
+    pub fn repeating(start: Instant, step: Duration, places: impl Into<Arc<[Placement]>>) -> Self {
+        let turn = Self::new(start, step, places);
+        assert!(turn.places.len() > 1, "a turn has a start and an end");
+        Self {
+            repeats: true,
+            ..turn
+        }
+    }
+
+    pub fn repeats(&self) -> bool {
+        self.repeats
     }
 
     pub fn start(&self) -> Instant {
@@ -106,9 +123,21 @@ impl Track {
         &self.places
     }
 
-    pub(crate) fn placements_from(&self, now: Instant) -> &[Placement] {
+    fn steps_until(&self, now: Instant) -> f64 {
         let gone = now.saturating_duration_since(self.start).as_secs_f64();
-        let steps = (gone / self.step.as_secs_f64()) as usize;
+        let steps = gone / self.step.as_secs_f64();
+        if self.repeats {
+            steps % (self.places.len() - 1) as f64
+        } else {
+            steps
+        }
+    }
+
+    pub(crate) fn placements_from(&self, now: Instant) -> &[Placement] {
+        if self.repeats {
+            return &self.places;
+        }
+        let steps = self.steps_until(now) as usize;
         &self.places[steps.min(self.places.len() - 1)..]
     }
 
@@ -116,14 +145,19 @@ impl Track {
         self.places[self.places.len() - 1]
     }
 
-    pub fn end(&self) -> Instant {
-        self.start + self.step * (self.places.len() as u32 - 1)
+    /// Returns how long it takes to go through the placements once.
+    pub fn duration(&self) -> Duration {
+        self.step * (self.places.len() as u32 - 1)
+    }
+
+    /// Returns whether it is at the last of its placements and stays there.
+    pub fn is_over(&self, now: Instant) -> bool {
+        !self.repeats && now >= self.start + self.duration()
     }
 
     /// Returns the placement at a given time, interpolated between the two closest ones.
     pub fn at(&self, now: Instant) -> Placement {
-        let gone = now.saturating_duration_since(self.start).as_secs_f64();
-        let steps = gone / self.step.as_secs_f64();
+        let steps = self.steps_until(now);
         let before = steps as usize;
         match (self.places.get(before), self.places.get(before + 1)) {
             (Some(from), Some(to)) => from.lerp(to, steps.fract() as f32),
@@ -157,7 +191,11 @@ mod tests {
             vec![at(0.0, 0.0), at(10.0, 0.5), at(30.0, 1.0)],
         );
 
-        assert_eq!(track.end(), start + 2 * STEP);
+        assert_eq!(track.duration(), 2 * STEP);
+        assert_eq!(
+            [1, 2].map(|step| track.is_over(start + step * STEP)),
+            [false, true]
+        );
         assert_eq!(track.at(start), at(0.0, 0.0));
         let between = track.at(start + STEP * 3 / 2);
         assert!((between.offset[0] - 20.0).abs() < 0.001, "{between:?}");
@@ -165,6 +203,33 @@ mod tests {
         assert!((between.opacity - 0.75).abs() < 0.001, "{between:?}");
         assert!((between.clip.unwrap().rect.x - 20.0).abs() < 0.001);
         assert_eq!(track.at(start + STEP * 9), at(30.0, 1.0));
+    }
+
+    #[test]
+    fn a_track_that_repeats_starts_again_where_it_began() {
+        let start = Instant::now();
+        let turn = vec![at(0.0, 1.0), at(10.0, 1.0), at(30.0, 1.0), at(0.0, 1.0)];
+        let track = Track::repeating(start, STEP, turn);
+        for turns in [0, 1, 500] {
+            let x_at = |steps: f64| {
+                let gone = STEP.mul_f64(f64::from(3 * turns) + steps);
+                track.at(start + gone).offset[0]
+            };
+            for (steps, x) in [(0.0, 0.0), (1.0, 10.0), (1.5, 20.0), (2.5, 15.0)] {
+                assert!(
+                    (x_at(steps) - x).abs() < 0.01,
+                    "{turns} and {steps}: {}",
+                    x_at(steps)
+                );
+            }
+        }
+        let later = start + 1_000 * STEP;
+        assert!(!track.is_over(later));
+        assert_eq!(
+            track.placements_from(later).len(),
+            4,
+            "it goes to all of them"
+        );
     }
 
     #[test]

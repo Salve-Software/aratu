@@ -197,7 +197,7 @@ impl<W: Window> CornerLayers<W> {
         insert: impl FnMut(Option<&W>) -> W,
     ) {
         let clip = |place: &Placement| place.clip.unwrap_or_default();
-        let track = layer.track().filter(|track| Instant::now() < track.end());
+        let track = layer.track().filter(|track| !track.is_over(Instant::now()));
         let track = track.filter(|track| track.places().iter().any(Placement::has_round_clip));
         if let Some(track) = track {
             let clips: Vec<Clip> = track.places().iter().map(clip).collect();

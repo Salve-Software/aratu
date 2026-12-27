@@ -105,7 +105,7 @@ fn a_baked_animation_is_over_when_its_track_is() {
     let [(layer, track)] = &tracks(&scene)[..] else {
         panic!("one layer moves");
     };
-    assert_eq!(track.end(), until);
+    assert_eq!(track.start() + track.duration(), until);
     assert_eq!(
         scene.layers()[*layer].offset(),
         [200.0, 0.0],
@@ -175,7 +175,8 @@ fn a_color_that_fades_does_not_hold_back_what_moves() {
     flush(&mut scene);
 
     assert!(baking::bake(&mut scene));
-    let ends = |scene: &Scene| tracks(scene).iter().map(|(_, track)| track.end()).max();
+    let end = |(_, track): &(usize, Track)| track.start() + track.duration();
+    let ends = |scene: &Scene| tracks(scene).iter().map(end).max();
     let sent = ends(&scene);
     assert!(sent.is_some());
     let mut shades = vec![shade(&scene)];
@@ -405,7 +406,8 @@ fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
     assert!(baking::bake(&mut scene));
     let (layer, first) = tracks(&scene).remove(0);
     let wake = animation::next_wake().expect("the track ends");
-    assert!(wake < first.end(), "there is time to replace it");
+    let end = |track: &Track| track.start() + track.duration();
+    assert!(wake < end(&first), "there is time to replace it");
     let expected = scene.layers()[layer].placement_at(wake);
 
     clock::set_override(Some(wake));
@@ -414,7 +416,7 @@ fn a_repeated_animation_goes_on_past_the_end_of_its_track() {
     assert!(baking::bake(&mut scene));
     let (_, second) = tracks(&scene).remove(0);
     clock::set_override(None);
-    assert!(second.end() > first.end());
+    assert!(end(&second) > end(&first));
     assert!(near(&expected, &second.places()[0]));
 }
 

@@ -434,7 +434,7 @@ impl<G: Gpu> Renderer<G> {
         for layer in &mut self.layers {
             let Some(track) = &layer.track else { continue };
             layer.place = track.at(now);
-            if now >= track.end() {
+            if track.is_over(now) {
                 layer.track = None;
             }
         }

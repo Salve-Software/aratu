@@ -90,7 +90,7 @@ pub struct Scene {
     order: Vec<LayerId>,
     free: Vec<u32>,
     reordered: bool,
-    moving_until: Option<Instant>,
+    has_played: bool,
     pub atlas: Atlas,
     pub images: Images,
     pub ramps: Ramps,
@@ -322,20 +322,14 @@ impl Scene {
 
     /// Moves a layer along a track.
     pub fn play_track(&mut self, id: LayerId, track: Track) {
-        let end = track.end();
-        self.moving_until = Some(self.moving_until.map_or(end, |until| until.max(end)));
+        self.has_played = true;
         self[id].set_track(track);
     }
 
     /// Returns whether a layer is still moving along a track.
     pub fn is_playing(&self) -> bool {
         let playing = |layer: &Layer| layer.track().is_some();
-        self.moving_until.is_some() && self.layers.iter().any(playing)
-    }
-
-    /// Returns when the last track ends.
-    pub fn tracks_end(&self) -> Option<Instant> {
-        self.moving_until
+        self.has_played && self.layers.iter().any(playing)
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {

@@ -38,16 +38,17 @@ const LINEAR: [f64; 2] = [1.0 / 3.0, 2.0 / 3.0];
 pub(crate) struct Timing {
     begin: f64,
     duration: f64,
+    repeats: bool,
     scale: f64,
 }
 
 impl Timing {
     pub(crate) fn of(track: &Track, scale: f32) -> Self {
         let elapsed = Instant::now().saturating_duration_since(track.start());
-        let duration = track.end().saturating_duration_since(track.start());
         Self {
             begin: CACurrentMediaTime() - elapsed.as_secs_f64(),
-            duration: duration.as_secs_f64(),
+            duration: track.duration().as_secs_f64(),
+            repeats: track.repeats(),
             scale: f64::from(scale),
         }
     }
@@ -181,6 +182,9 @@ fn play_segments<T: Copy>(
     animation.setTimingFunctions(Some(&NSArray::from_retained_slice(&curves)));
     animation.setBeginTime(timing.begin);
     animation.setDuration(timing.duration);
+    if timing.repeats {
+        animation.setRepeatCount(f32::INFINITY);
+    }
     animation.setPreferredFrameRateRange(RATE);
     node.addAnimation_forKey(&animation, Some(&key));
 }

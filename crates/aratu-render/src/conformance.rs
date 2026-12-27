@@ -157,6 +157,7 @@ macro_rules! conformance_tests {
             a_layer_on_a_track_is_drawn_on_its_way
             a_clip_goes_along_the_track_of_its_layer
             a_box_that_moves_or_comes_goes_along_the_track
+            a_track_that_repeats_is_drawn_on_its_way_in_any_turn
             a_track_that_ended_leaves_its_layer_at_the_last_place
             a_layer_placed_again_leaves_its_track
             a_stretched_layer_looks_as_one_with_larger_boxes

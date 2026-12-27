@@ -42,7 +42,7 @@ pub(super) struct PlaceChange {
 pub(super) fn stretch_along(layer: &Layer, scale: f32) -> Along<'_> {
     let track = layer.track().filter(|track| {
         let stretches = |pair: &[Placement]| pair[0].stretch != pair[1].stretch;
-        Instant::now() < track.end() && track.places().windows(2).any(stretches)
+        !track.is_over(Instant::now()) && track.places().windows(2).any(stretches)
     });
     track.map(|track| (track, Timing::of(track, scale)))
 }

@@ -102,7 +102,7 @@ impl Layer {
     /// Returns the placement at a given time, which a track may change.
     pub fn placement_at(&self, now: Instant) -> Placement {
         match &self.track {
-            Some(track) if now < track.end() => track.at(now),
+            Some(track) if !track.is_over(now) => track.at(now),
             _ => self.placement,
         }
     }
@@ -110,7 +110,7 @@ impl Layer {
     /// Returns the placements the layer goes through from a time on; one, when it has no track.
     pub fn placements_from(&self, now: Instant) -> &[Placement] {
         match &self.track {
-            Some(track) if now < track.end() => track.placements_from(now),
+            Some(track) if !track.is_over(now) => track.placements_from(now),
             _ => std::slice::from_ref(&self.placement),
         }
     }
@@ -242,7 +242,7 @@ impl Layer {
     pub fn advance(&mut self, now: Instant) -> Option<Placement> {
         self.dirty_track = false;
         let track = self.track.as_ref()?;
-        if now < track.end() {
+        if !track.is_over(now) {
             return Some(track.at(now));
         }
         self.track = None;

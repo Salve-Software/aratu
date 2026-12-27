@@ -113,6 +113,29 @@ pub fn a_box_that_moves_or_comes_goes_along_the_track<S: TestBackend>() {
     );
 }
 
+pub fn a_track_that_repeats_is_drawn_on_its_way_in_any_turn<S: TestBackend>() {
+    let step = Duration::from_mins(10);
+    let Some(mut stage) = S::open(80, 16, 1.0) else {
+        return;
+    };
+    let mut scene = Scene::new();
+    let layer = scene.push_layer();
+    let square = Rect::new(0.0, 0.0, 20.0, 16.0);
+    scene[layer].quads.insert(square, QuadStyle::fill(BLUE));
+    for (gone, x) in [(0.2, 20.0), (2.2, 20.0), (5.6, 40.0)] {
+        let Some(start) = Instant::now().checked_sub(step.mul_f64(gone)) else {
+            return;
+        };
+        let turn = [at(0.0), at(100.0), at(0.0)];
+        scene.play_track(layer, Track::repeating(start, step, turn));
+        stage.sync(&mut scene);
+        let shot = stage.screenshot(WHITE);
+        let seen = [x - 3.0, x + 3.0, x + 17.0, x + 23.0].map(|x: f32| shot.at(x as u32, 8));
+        assert_eq!(seen, [WHITE, BLUE, BLUE, WHITE], "after {gone} steps");
+        assert!(scene.is_playing());
+    }
+}
+
 pub fn a_track_that_ended_leaves_its_layer_at_the_last_place<S: TestBackend>() {
     let (Some(mut stage), Some(track)) = (S::open(80, 16, 1.0), slow_track(61, at(0.0), at(40.0)))
     else {

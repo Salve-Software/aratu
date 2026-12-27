@@ -50,7 +50,7 @@ pub(crate) fn play_track(
     scale: f32,
     corner: [f32; 2],
 ) {
-    let Some(track) = track.filter(|track| Instant::now() < track.end()) else {
+    let Some(track) = track.filter(|track| !track.is_over(Instant::now())) else {
         tracks::stop(container);
         if let Some(clipper) = clipper {
             tracks::stop(clipper);

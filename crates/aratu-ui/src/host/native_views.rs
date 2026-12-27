@@ -188,7 +188,7 @@ impl Host {
         let parent = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut ancestors = std::iter::successors(Some(pane), parent);
         let track = scene[view.layer].track();
-        let is_moving = track.is_some_and(|track| clock::now() < track.end())
+        let is_moving = track.is_some_and(|track| !track.is_over(clock::now()))
             || ancestors.any(|pane| self.has_inertia(pane));
         (!is_moving).then_some(pane)
     }
