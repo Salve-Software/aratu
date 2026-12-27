@@ -150,6 +150,15 @@ fn a_notification_is_shown_in_its_time_or_cancelled() {
     assert_eq!(notified(), []);
 }
 
+#[test]
+fn a_notification_that_is_not_allowed_is_told() {
+    let mut app = open();
+    app.tap("Notify now");
+    app.settle();
+    assert!(app.find("Notifications are not allowed").is_some());
+    assert_eq!(notified(), []);
+}
+
 fn count(app: &Headless, text: &str) -> usize {
     app.read()
         .iter()

@@ -18,12 +18,18 @@ pub(crate) fn section_with(message: Message) -> Element {
             .link("aratu-services://tide")
             .id(TIDE)
     };
+    let notify_after = move |delay, told: &str| {
+        if permission().is_granted() {
+            tide().show_after(delay);
+            message.set(Some(told.into()));
+        } else {
+            message.set(Some("Notifications are not allowed".into()));
+        }
+    };
     let rows = [
-        list_row("Notify now").on_tap(move || tide().show()),
-        list_row("Notify in 5 seconds").on_tap(move || {
-            tide().show_after(Duration::from_secs(5));
-            message.set(Some("You can close the app".into()));
-        }),
+        list_row("Notify now").on_tap(move || notify_after(Duration::ZERO, "Notified")),
+        list_row("Notify in 5 seconds")
+            .on_tap(move || notify_after(Duration::from_secs(5), "You can close the app")),
         list_row("Cancel it").on_tap(|| cancel(TIDE)),
     ];
     let allow = permission_row("Show notifications", permission, request_permission);
