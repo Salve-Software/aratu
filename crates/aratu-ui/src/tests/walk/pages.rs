@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 
 use aratu_image::encode_png;
 use aratu_scene::{Image, Rect};
+use aratu_shell::Preferences;
 
 use crate::canvas::{Path, canvas};
 use crate::{
@@ -39,6 +40,7 @@ pub(super) struct Place {
     pub(super) window: [f32; 2],
     pub(super) scale: f32,
     pub(super) letters: f32,
+    pub(super) preferences: Preferences,
     pub(super) bars: Insets,
     pub(super) tab: usize,
     pub(super) has_seen_both_tabs: bool,
@@ -67,6 +69,7 @@ impl Place {
             window: [300.0, 500.0],
             scale: 2.0,
             letters: 1.0,
+            preferences: Preferences::NONE,
             bars: Insets::default(),
             tab: 0,
             has_seen_both_tabs: false,

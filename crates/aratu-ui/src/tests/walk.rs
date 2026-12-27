@@ -8,7 +8,7 @@ use std::fmt::Debug;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use aratu_scene::Image;
-use aratu_shell::{BackEdge, BackPreview};
+use aratu_shell::{BackEdge, BackPreview, Preferences};
 
 use self::pages::{App, Place};
 use super::marks::{Look, left_over, marks, torn_mask};
@@ -104,6 +104,7 @@ fn first_other_pixel(here: &Image, anew: &Image) -> Option<String> {
 fn open(place: &Place) -> (App, Headless) {
     let ([width, height], app) = (place.window, App::at(place));
     Headless::set_right_to_left(place.is_mirrored);
+    Headless::set_preferences(place.preferences);
     let mut phone = Headless::new(width, height, place.scale, || app.root());
     phone.set_text_scale(place.letters);
     phone.set_safe_area(place.bars);
@@ -298,11 +299,23 @@ impl Walk {
         Headless::set_right_to_left(self.place.is_mirrored);
     }
 
+    fn change_preferences(&mut self) {
+        let mut asks = || self.random.below(2) == 0;
+        let now = Preferences {
+            reduced_motion: asks(),
+            added_weight: if asks() { Preferences::BOLD_TEXT } else { 0 },
+            ..Preferences::NONE
+        };
+        self.place.preferences = now;
+        self.phone.set_reduced_motion(now.reduced_motion);
+        self.phone.set_bold_text(now.added_weight != 0);
+    }
+
     fn act_by_code(&mut self) -> &'static str {
         let tab = self.app.tab.get_untracked();
         let stack = self.app.stacks[tab];
         self.note_where_it_is();
-        match self.random.below(14) {
+        match self.random.below(15) {
             0..=2 => {
                 let screen = self.new_screen();
                 self.place.open[tab].push(screen);
@@ -341,6 +354,10 @@ impl Walk {
             11 => {
                 self.turn();
                 "turned"
+            }
+            12 => {
+                self.change_preferences();
+                "preferences"
             }
             _ => {
                 let screen = self.place.open[tab].last().copied().unwrap_or(0);
