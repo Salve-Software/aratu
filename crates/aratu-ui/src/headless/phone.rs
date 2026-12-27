@@ -61,18 +61,31 @@ impl Paper {
         let (left, top) = (x.max(0.0) as usize, y.max(0.0) as usize);
         let right = ((x + w).ceil() as usize).min(self.width);
         let bottom = ((y + h).ceil() as usize).min(self.pixels.len() / 4 / self.width);
-        for (row, column) in
-            (top..bottom).flat_map(|row| (left..right).map(move |column| (row, column)))
-        {
-            let across = (column as f32 + 0.5 - x - w / 2.0).abs() - w / 2.0 + radius;
+        let left = left.min(right);
+        let first = ((x + radius).ceil() as usize).clamp(left, right);
+        let between_corners = first..((x + w - radius) as usize).clamp(first, right);
+        for row in top..bottom {
             let down = (row as f32 + 0.5 - y - h / 2.0).abs() - h / 2.0 + radius;
-            let inside = across.max(down).min(0.0);
-            let outside = across.max(0.0).hypot(down.max(0.0)) + inside - radius;
-            let covered = (0.5 - outside).clamp(0.0, 1.0);
-            let pixel = &mut self.pixels[(row * self.width + column) * 4..][..3];
-            for (under, over) in pixel.iter_mut().zip(color.0) {
-                let mixed = f32::from(*under) * (1.0 - covered) + f32::from(over) * covered;
-                *under = mixed.round() as u8;
+            let pixels = &mut self.pixels[row * self.width * 4..][..self.width * 4];
+            let is_edge = down > radius - 0.5;
+            let whole = if is_edge {
+                left..left
+            } else {
+                between_corners.clone()
+            };
+            for pixel in pixels[whole.start * 4..whole.end * 4].chunks_exact_mut(4) {
+                pixel.copy_from_slice(&color.0);
+            }
+            for column in (left..whole.start).chain(whole.end..right) {
+                let across = (column as f32 + 0.5 - x - w / 2.0).abs() - w / 2.0 + radius;
+                let inside = across.max(down).min(0.0);
+                let outside = across.max(0.0).hypot(down.max(0.0)) + inside - radius;
+                let covered = (0.5 - outside).clamp(0.0, 1.0);
+                let pixel = &mut pixels[column * 4..][..3];
+                for (under, over) in pixel.iter_mut().zip(color.0) {
+                    let mixed = f32::from(*under) * (1.0 - covered) + f32::from(over) * covered;
+                    *under = mixed.round() as u8;
+                }
             }
         }
     }
