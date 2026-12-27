@@ -69,6 +69,7 @@ FEATURES = [
     ("camera", "Photos and a live preview"),
     ("auth", "Signing in with the browser"),
     ("web", "Web pages as elements"),
+    ("explorer", "What is wrong with an app, found by using it, for a test"),
 ]
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]

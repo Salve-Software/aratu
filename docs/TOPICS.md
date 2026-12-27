@@ -244,3 +244,20 @@ of yours, and needs `request_permission` first. A test has neither.
 
 `Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is
 described: it ends with it.
+
+## explorer
+
+`explorer::explore(run)`, in a test, uses the app by itself for a few seconds: it taps, types, scrolls,
+goes back, and looks at each screen on six phones: the usual one, in the dark, on its side, with text at
+200%, a small one, and a small one with such text. The test ends with what is wrong, the worst first: the
+line, what to do, and a test that shows it. Repair what it says and run it again. Pictures are in
+`target/explorer`.
+
+An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
+`serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
+itself. `check(&mut app)` looks at the one screen that a test has open. What is meant to be so is left
+out by its rule and its file:
+
+```rust
+Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
+```

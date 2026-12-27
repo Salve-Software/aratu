@@ -52,7 +52,8 @@ physical phone. Linux and Windows run through wgpu and winit, without accessibil
   `aratu build` for devices and for the stores, and `aratu symbolicate` for the reports of crashes.
 - **For apps written with AI.** A new project tells an agent how to work on it, `aratu docs` prints
   the guide, an example and every public function, and a test uses the app and takes its picture
-  without a window.
+  without a window. One more test uses the app by itself, on six phones, and says what is wrong with
+  it, where, and what to do.
 
 ## Example
 
@@ -255,6 +256,7 @@ small scenes and in the list.
 | `aratu-database` | SQLite, with live queries |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-web` | the web view |
+| `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |
 | `aratu-cli`, `aratu-dev`, `aratu-dylib` | the tool, and the reloading of a running app |
 | `aratu-shell` | windows, input and frame scheduling on each platform |
 | `aratu-layout` | incremental flexbox |

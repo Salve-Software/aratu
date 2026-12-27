@@ -1276,3 +1276,39 @@ described: it ends with it.
 - `.can_go_forward() -> bool`
 - `.scroll_offset() -> [f32; 2]`: Returns how far the page is scrolled, across and down. It is followed from the first call on.
 - `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.
+
+## explorer: What is wrong with an app, found by using it, for a test, in `aratu::explorer`, with the feature `explorer`
+
+`explorer::explore(run)`, in a test, uses the app by itself for a few seconds: it taps, types, scrolls,
+goes back, and looks at each screen on six phones: the usual one, in the dark, on its side, with text at
+200%, a small one, and a small one with such text. The test ends with what is wrong, the worst first: the
+line, what to do, and a test that shows it. Repair what it says and run it again. Pictures are in
+`target/explorer`.
+
+An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
+`serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
+itself. `check(&mut app)` looks at the one screen that a test has open. What is meant to be so is left
+out by its rule and its file:
+
+```rust
+Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
+```
+
+- `struct Finding { rule: Rule, problem: String, help: String, frame: Rect, place: Option<Place> }`: Something that is wrong with a screen: what, where, and what to do about it.
+- `struct Place { file: String, line: u32, column: u32 }`: A place in the code of the app.
+- `enum Rule { Panic, NeverRests, LoadsForever, Warning, NoServer, SilentServer, NothingToSee, OutOfReach, UnreadableText, CutText, Overlap, UnderBars, NotRestored, DeadButton, UnnamedControl, SmallControl, UndescribedImage, NoMargin }`: What a finding is about, the worst first.
+- `check(app: &mut Headless)`: Ends the test with what is wrong with the screen that is shown.
+- `look(app: &mut Headless) -> Vec<Finding>`: Returns what is wrong with the screen that is shown.
+- `enum Phone { Usual, Dark, Small, OnItsSide, LargeText, SmallWithLargeText }`: A phone, and what its user chose in the settings.
+- `.give_to(app: &mut Headless)`: Turns the phone of a test into this one.
+- `struct Found { finding: Finding, phones: BTreeSet<Phone>, test: String, picture: Option<String>, after_steps: usize, after: Duration }`: A finding, with the way to it.
+- `struct Report { findings: Vec<Found>, screens: usize, steps: usize, launches: usize, time: Duration }`: What an exploration saw and found.
+- `explore(run: impl Fn() -> Result<(), Error> + Send + Sync)`: Uses an app as somebody who has never seen it, for a few seconds, on small phones, with large text, in the dark and with a server that fails. Ends the test with what is wrong, each with its line.
+- `struct Explorer`: An exploration that takes another time than usual, or leaves something out.
+- `Explorer::new(run: impl Fn() -> Result<(), Error> + Send + Sync)`
+- `.seconds(seconds: u64)`: Goes on for so long, in place of the usual 1,500 steps.
+- `.steps(steps: usize)`: Takes so many steps, if they are done in 10 seconds, or in those that were given before.
+- `.seed(seed: u64)`: Chooses other things to try than the usual ones. The same seed and steps give the same report.
+- `.allow(rule: Rule, file: impl Into<String>)`: Leaves out what a rule says of a file, as in `.allow(Rule::SmallControl, "src/item.rs")`, for what is meant to be so.
+- `.explore()`: Uses the app, and ends the test if something is wrong.
+- `.report() -> Report`: Uses the app, and returns what is wrong.

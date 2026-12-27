@@ -150,6 +150,7 @@ dependencies = [
  "aratu-components",
  "aratu-database",
  "aratu-dylib",
+ "aratu-explorer",
  "aratu-notifications",
  "aratu-system",
  "aratu-ui",

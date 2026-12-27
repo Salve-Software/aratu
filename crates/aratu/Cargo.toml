@@ -13,6 +13,8 @@ auth = ["dep:aratu-auth", "aratu-dylib?/auth"]
 camera = ["dep:aratu-camera", "aratu-dylib?/camera"]
 components = ["dep:aratu-components", "aratu-dylib?/components"]
 database = ["dep:aratu-database", "aratu-dylib?/database"]
+# For tests alone, under `[dev-dependencies]`.
+explorer = ["dep:aratu-explorer"]
 notifications = ["dep:aratu-notifications", "aratu-dylib?/notifications"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]
@@ -23,6 +25,7 @@ aratu-camera = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dylib = { workspace = true, optional = true }
+aratu-explorer = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-ui.workspace = true

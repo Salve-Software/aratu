@@ -10,6 +10,8 @@ pub use aratu_camera as camera;
 pub use aratu_components as components;
 #[cfg(feature = "database")]
 pub use aratu_database as database;
+#[cfg(feature = "explorer")]
+pub use aratu_explorer as explorer;
 #[cfg(feature = "notifications")]
 pub use aratu_notifications as notifications;
 #[cfg(feature = "system")]
