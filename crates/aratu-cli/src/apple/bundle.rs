@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
 use super::{OLDEST_IOS, System, icon};
-use crate::project::Project;
+use crate::project::{Orientation, Project};
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
 const MACOS_INFO: &[u8] = include_bytes!("../../templates/Info-macOS.plist");
@@ -65,6 +65,9 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
     }
     if is_ios {
         info.insert("MinimumOSVersion".into(), OLDEST_IOS.into());
+        if let Some(ways) = ways_of_a_phone(project.orientation) {
+            info.insert("UISupportedInterfaceOrientations".into(), ways);
+        }
         if !project.opens.is_empty() {
             let schemes = strings(&project.opens);
             info.insert("LSApplicationQueriesSchemes".into(), schemes);
@@ -74,6 +77,18 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
         }
     }
     Ok(info)
+}
+
+fn ways_of_a_phone(orientation: Orientation) -> Option<Value> {
+    let ways: &[&str] = match orientation {
+        Orientation::Any => return None,
+        Orientation::Portrait => &["Portrait"],
+        Orientation::Landscape => &["LandscapeLeft", "LandscapeRight"],
+    };
+    let ways = ways
+        .iter()
+        .map(|way| format!("UIInterfaceOrientation{way}"));
+    Some(Value::Array(ways.map(Value::String).collect()))
 }
 
 fn strings(all: &BTreeSet<String>) -> Value {
@@ -112,5 +127,21 @@ mod tests {
         assert!(format!("{:?}", info.get("CFBundleURLTypes")).contains("shopping"));
         let opens = info.get("LSApplicationQueriesSchemes");
         assert!(format!("{opens:?}").contains("maps"));
+    }
+
+    #[test]
+    fn an_app_that_stays_upright_does_so_on_a_phone_and_turns_on_a_tablet() {
+        let mut project = project("shopping-list");
+        let count = |project: &Project, key: &str| {
+            let info = information(project, "shopping-list", System::Phone).expect("valid values");
+            info.get(key).and_then(Value::as_array).map(Vec::len)
+        };
+        assert_eq!(count(&project, "UISupportedInterfaceOrientations"), Some(3));
+        project.orientation = Orientation::Portrait;
+        assert_eq!(count(&project, "UISupportedInterfaceOrientations"), Some(1));
+        assert_eq!(
+            count(&project, "UISupportedInterfaceOrientations~ipad"),
+            Some(4)
+        );
     }
 }

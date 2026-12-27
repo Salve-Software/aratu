@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{MIN_SDK, TARGET_SDK};
-use crate::project::Project;
+use crate::project::{Orientation, Project};
 
 const TEMPLATE: &str = include_str!("../../templates/AndroidManifest.xml");
 const LINK_FILTER: &str = include_str!("../../templates/link-filter.xml");
@@ -22,6 +22,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     TEMPLATE
         .replace("{elements}", &project.application_elements)
         .replace("{icon}", icon_attribute(project))
+        .replace("{orientation}", orientation_attribute(project))
         .replace("{identifier}", &project.identifiers.android)
         .replace("{build}", &project.build_number().to_string())
         .replace("{version}", &project.version.to_string())
@@ -39,6 +40,14 @@ fn icon_attribute(project: &Project) -> &'static str {
     match project.icon {
         Some(_) => "\n        android:icon=\"@mipmap/icon\"",
         None => "",
+    }
+}
+
+fn orientation_attribute(project: &Project) -> &'static str {
+    match project.orientation {
+        Orientation::Any => "",
+        Orientation::Portrait => "\n            android:screenOrientation=\"portrait\"",
+        Orientation::Landscape => "\n            android:screenOrientation=\"sensorLandscape\"",
     }
 }
 
@@ -155,6 +164,15 @@ mod tests {
         for change in when_unfolded.iter().chain(&with_a_keyboard) {
             assert!(handled.contains(change), "{change}");
         }
+    }
+
+    #[test]
+    fn an_app_that_stays_upright_says_so() {
+        let mut project = project("shopping-list");
+        assert!(!render(&project, false).contains("screenOrientation"));
+        project.orientation = Orientation::Portrait;
+        let upright = "android:screenOrientation=\"portrait\">";
+        assert!(render(&project, false).contains(upright));
     }
 
     #[test]

@@ -23,6 +23,7 @@ struct Settings {
     name: Option<String>,
     identifier: Option<String>,
     icon: Option<PathBuf>,
+    orientation: Orientation,
     links: BTreeSet<String>,
     opens: BTreeSet<String>,
     android: AndroidSettings,
@@ -44,6 +45,15 @@ struct AndroidSettings {
 struct IosSettings {
     identifier: Option<String>,
     info: Map<String, Value>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Orientation {
+    #[default]
+    Any,
+    Portrait,
+    Landscape,
 }
 
 // Each store takes some that the other refuses.
@@ -81,6 +91,7 @@ pub(crate) struct Project {
     pub(crate) identifiers: Identifiers,
     pub(crate) version: cargo_metadata::semver::Version,
     pub(crate) icon: Option<PathBuf>,
+    pub(crate) orientation: Orientation,
     pub(crate) links: BTreeSet<String>,
     pub(crate) opens: BTreeSet<String>,
     pub(crate) target_directory: PathBuf,
@@ -109,6 +120,7 @@ impl Project {
             name: settings.name.unwrap_or_else(|| title_of(&app.name)),
             version: app.version.clone(),
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
+            orientation: settings.orientation,
             links: settings.links,
             opens: BTreeSet::new(),
             target_directory: metadata.target_directory.clone().into(),
@@ -376,6 +388,7 @@ pub(crate) mod tests {
             identifiers: Identifiers::of(&Settings::default(), package),
             version: cargo_metadata::semver::Version::new(1, 2, 3),
             icon: None,
+            orientation: Orientation::Any,
             links: BTreeSet::new(),
             opens: BTreeSet::new(),
             target_directory: "target".into(),

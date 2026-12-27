@@ -330,6 +330,9 @@ export ARATU_PROVISIONING_PROFILE=$PWD/shopping.mobileprovision
 aratu build ios --store
 ```
 
+An app that only makes sense upright says so in its `Cargo.toml`, with `orientation = "portrait"` under
+`[package.metadata.aratu]`, or `"landscape"`. On a tablet it turns all the same, as both systems want it.
+
 An app that is in the stores already keeps the identifier that it has in each. The App Store takes
 dashes in them and Google Play underscores, so there may be two, in `Cargo.toml`:
 
