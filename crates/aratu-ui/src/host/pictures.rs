@@ -2,6 +2,7 @@
 
 pub(crate) mod decoded;
 mod fitting;
+mod loading;
 mod shades;
 mod shapes;
 mod shelves;
