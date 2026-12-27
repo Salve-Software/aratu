@@ -4,8 +4,8 @@ use aratu_shell::AccessAction;
 
 use crate::host::{access, baking, flush, gestures, scrolling, text_input};
 use crate::{
-    Element, Rgba, Spring, Transition, animation, batch, column, mount, on_cleanup, row, scroll,
-    show, signal, text, text_input,
+    Element, Headless, Rgba, Spring, Transition, animation, batch, column, mount, on_cleanup, row,
+    scroll, show, signal, text, text_input,
 };
 
 const NOTE: Rgba = Rgba::rgb(255, 0, 0);
@@ -346,4 +346,28 @@ fn a_way_in_and_a_way_out_are_told_to_the_scene_at_once() {
         pass(&mut scene, 5.0);
         assert_eq!(drawn(&scene, NOTE).len(), usize::from(want));
     }
+}
+
+#[test]
+fn words_that_leave_a_scaled_element_are_seen_on_their_way() {
+    let is_there = signal(true);
+    let mut app = Headless::new(200.0, 200.0, 1.0, move || {
+        let words = || text("Low tide").transition(Transition::fade());
+        let shown = show(move || is_there.get(), words).scale(0.9);
+        column().child(scroll().flex(1.0).child(shown))
+    });
+    let before = dark_pixels(&mut app);
+    is_there.set(false);
+    app.advance(0.02);
+    let after = dark_pixels(&mut app);
+    assert!(after > before / 2, "{after} of {before}");
+    app.settle();
+    assert_eq!(dark_pixels(&mut app), 0);
+}
+
+fn dark_pixels(app: &mut Headless) -> usize {
+    let picture = app.picture();
+    let pixels = picture.pixels();
+    let pixels = pixels.chunks_exact(4);
+    pixels.filter(|pixel| pixel[1] < 200).count()
 }

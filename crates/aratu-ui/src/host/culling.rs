@@ -272,6 +272,20 @@ impl Host {
         }))
     }
 
+    // With what is on its way out of the pane, which is no longer in the tree under it.
+    fn extent_in_pane(&self, index: usize, carried: usize) -> Rect {
+        let is_in_it = |node: &usize| {
+            let own = self.panes.moved.get(*node);
+            own.is_some_and(|own| self.is_inside(own, index))
+        };
+        let leaving = self.exiting_nodes().filter(is_in_it);
+        let mut pending = Vec::new();
+        let extents = std::iter::once(carried)
+            .chain(leaving)
+            .filter_map(|node| self.extent_of_all_in(node, &mut pending));
+        extents.reduce(Rect::union).unwrap_or_default()
+    }
+
     pub(super) fn update_culling(&mut self, scene: &mut Scene, scale: f32) {
         for glide in &self.motions.glides {
             self.panes.marks.mark_now(glide.pane, Marks::ASKED);
@@ -287,8 +301,7 @@ impl Host {
             }
             let is_turned = pane.transform_values.is_some() && pane.spread.is_none();
             if let Some(turned) = pane.carried.filter(|_| is_turned) {
-                let extent = self.extent_of_all_in(turned, &mut Vec::new());
-                self.panes[index].spread = extent.or(Some(Rect::default()));
+                self.panes[index].spread = Some(self.extent_in_pane(index, turned));
             }
             if let Some(area) = self.cull_rect(index) {
                 self.panes[index].drawn_area = Some(area);
