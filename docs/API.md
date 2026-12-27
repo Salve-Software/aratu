@@ -473,6 +473,7 @@ as it opens. A `set` of the signal ends it. `aratu docs questions` has cards tha
 - `.slide(by: [f32; 2])`: Moves the content by multiples of its own size.
 - `.height_fraction(part: f32)`: Opens the content from a part of its height, from 0 to 1, and closes it to that. The ones below keep to its edge if they `animate_layout` with the same spring.
 - `.spring(model: Spring)`: Sets the spring of the animation.
+- `.essential()`: Has it move also for a user who asked for less motion. Without this the content fades in and out in its place, and what folds is gone at once.
 - `spring(signal: Signal<f32>, to: f32, model: Spring)`: Animates a signal with a spring, starting at the speed it already has. One that is there and rests stays as it is.
 - `sprung(target: ~f32, model: Spring) -> Signal<f32>`: Returns a signal that is where `target` is at first, and follows it with a spring from then on. A state turns into movement this way: `.rotation(sprung(move || angle_of(state.get()), MOTION))`.
 - `spring_from(signal: Signal<f32>, to: f32, speed: f32, model: Spring)`: Like `spring`, starting at `speed`, in units per second.

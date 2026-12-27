@@ -11,8 +11,8 @@ use super::layout_animation::{AnimatedLayout, SpringStart};
 use super::mirror::mirrored_in;
 use super::nodes::NodeRef;
 use super::{Host, with};
-use crate::animation::{spring, spring_then};
 use crate::transition::TransitionState;
+use crate::{Animation, animate};
 
 pub(super) struct ExitingContent {
     node: usize,
@@ -77,7 +77,8 @@ impl Host {
     ) {
         let frame = self.nodes.frames[node];
         let seen = frame.w > 0.0 && frame.h > 0.0 && self.is_in_sight(node, frame);
-        let Some(passage) = self.exits.transitions.remove(&node).filter(|_| seen) else {
+        let passage = self.exits.transitions.remove(&node);
+        let Some(passage) = passage.filter(|passage| seen && !passage.leaves_at_once) else {
             self.remove_around_held(scene, node);
             wanted.push(DeferredWork::Dispose(scope));
             return;
@@ -195,16 +196,24 @@ impl Host {
     }
 }
 
+fn go(passage: TransitionState, to: f32) -> Animation {
+    let animation = animate(passage.away, to, passage.spring);
+    if passage.is_essential {
+        animation.essential()
+    } else {
+        animation
+    }
+}
+
 pub(super) fn animate_in(entering: Vec<TransitionState>) {
-    for transition in entering {
-        transition.away.set(1.0);
-        spring(transition.away, 0.0, transition.spring);
+    for passage in entering {
+        passage.away.set(1.0);
+        go(passage, 0.0);
     }
 }
 
 pub(super) fn animate_out(leaving: Vec<(TransitionState, usize)>) {
-    for (transition, node) in leaving {
-        let done = move || with(|host| host.finish_exit(node));
-        spring_then(transition.away, 1.0, None, transition.spring, done);
+    for (passage, node) in leaving {
+        go(passage, 1.0).then(move || with(|host| host.finish_exit(node)));
     }
 }

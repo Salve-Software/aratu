@@ -7,6 +7,7 @@ use aratu_reactive::{Effect, Signal, untrack};
 use super::baking::unbake;
 use super::bindings::{PAINTS, Pose};
 use super::moving::Part;
+use super::nodes::ROOT;
 use super::{read, rest, with};
 use crate::animation::less::{PLACES, judge, judge_again};
 
@@ -48,6 +49,13 @@ pub(super) fn ask(is_less: bool) {
         unbake();
         judge_again();
         note_started();
+        with(|host| {
+            if is_less {
+                host.set_shared_elements_aside(ROOT);
+            } else {
+                host.bring_shared_elements(ROOT);
+            }
+        });
     }
 }
 

@@ -6,6 +6,7 @@ use crate::Spring;
 use crate::element::Element;
 use crate::element::motion::ScaleProp;
 use crate::element::props::Prop;
+use crate::host::less_motion;
 
 /// How the content of `show` or `each` enters and leaves: the state it animates from and to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,6 +17,7 @@ pub struct Transition {
     slide: [f32; 2],
     height: f32,
     spring: Spring,
+    is_essential: bool,
 }
 
 impl Transition {
@@ -28,6 +30,7 @@ impl Transition {
             slide: [0.0, 0.0],
             height: 1.0,
             spring: Spring::new(3.0, 1.0),
+            is_essential: false,
         }
     }
 
@@ -69,12 +72,33 @@ impl Transition {
         self.spring = model;
         self
     }
+
+    /// Has it move also for a user who asked for less motion. Without this the content fades in and out
+    /// in its place, and what folds is gone at once.
+    pub fn essential(mut self) -> Self {
+        self.is_essential = true;
+        self
+    }
+
+    fn moves(&self) -> bool {
+        self.height != 1.0 || self.scale != 1.0 || [self.offset, self.slide] != [[0.0; 2]; 2]
+    }
+
+    fn in_its_place(self) -> Self {
+        Self {
+            opacity: if self.moves() { 0.0 } else { self.opacity },
+            spring: self.spring.without_bounce(),
+            ..Self::fade()
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct TransitionState {
     pub(crate) away: Signal<f32>,
     pub(crate) closes: bool,
+    pub(crate) leaves_at_once: bool,
+    pub(crate) is_essential: bool,
     pub(crate) spring: Spring,
 }
 
@@ -132,6 +156,12 @@ impl Element {
 
     /// Animates the element as it enters and leaves a `show`, an `each` or a list with keys.
     pub fn transition(self, transition: Transition) -> Self {
+        let mut leaves_at_once = false;
+        let mut transition = transition;
+        if less_motion::is_asked() && !transition.is_essential {
+            leaves_at_once = transition.height != 1.0 || transition == Transition::still();
+            transition = transition.in_its_place();
+        }
         let away = signal(0.0_f32);
         let height = transition.height;
         let closes = height != 1.0;
@@ -143,6 +173,8 @@ impl Element {
         motion.transition = Some(TransitionState {
             away,
             closes,
+            leaves_at_once,
+            is_essential: transition.is_essential,
             spring: transition.spring,
         });
         element

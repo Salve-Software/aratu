@@ -10,6 +10,7 @@ use rustc_hash::FxHashMap;
 
 use super::bindings::{Binding, Motion};
 use super::flights::{Flight, Origin};
+use super::less_motion::is_asked;
 use super::nodes::{NodeRef, ROOT};
 use super::{Host, with};
 use crate::Spring;
@@ -111,7 +112,7 @@ impl Host {
             follows,
             spring: spec.spring,
             scope,
-            is_aside: self.is_aside(node),
+            is_aside: self.is_aside(node) || is_asked(),
         };
         let progress = element.progress();
         self.shared.elements.insert(node, element);
@@ -185,6 +186,9 @@ impl Host {
     // They come as new ones do, each from the place of the one that shows. Those that were elsewhere are
     // there at once, and no longer come and go with what they were in.
     pub(super) fn bring_shared_elements(&mut self, root: usize) {
+        if is_asked() {
+            return;
+        }
         for node in self.shared_elements_in(root) {
             let Some(element) = self.shared.elements.get_mut(&node) else {
                 continue;
