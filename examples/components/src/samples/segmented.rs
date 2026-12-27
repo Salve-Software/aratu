@@ -2,9 +2,9 @@ use aratu::prelude::*;
 
 pub(crate) fn sample() -> Element {
     let range = signal(0);
-    let days = [1, 7, 30];
+    let ranges = ["day", "7 days", "30 days"];
     column()
         .gap(12.0)
         .child(segmented(range, ["Day", "Week", "Month"]))
-        .child(body(move || format!("The last {} days", days[range.get()])))
+        .child(body(move || format!("The last {}", ranges[range.get()])))
 }
