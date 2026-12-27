@@ -1,6 +1,7 @@
 //! `AVQueuePlayer`, on iOS and macOS. A loop is a queue that gets a copy of its item before each end.
 
 mod failure;
+mod film;
 pub(crate) mod framework;
 mod observer;
 mod time;
@@ -9,6 +10,7 @@ use std::ffi::c_void;
 use std::path::Path;
 use std::time::Duration;
 
+use aratu_ui::NativeView;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool};
@@ -87,6 +89,10 @@ impl SystemEngine for Engine {
             let at_the_end: Option<&AnyObject> = None;
             let _: () = msg_send![&*self.player, insertItem: &*item, afterItem: at_the_end];
         }
+    }
+
+    fn film_view(&self) -> NativeView {
+        film::view_of(self.player.clone(), self.observer.clone())
     }
 
     fn unload(&self) {
