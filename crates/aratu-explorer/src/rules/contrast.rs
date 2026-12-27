@@ -78,7 +78,9 @@ fn faint(screen: &Screen, picture: &Image, there: (usize, &Inspected, Rect)) -> 
     let control = screen.control_around(at).map(|(_, access)| access);
     let state = control.map(|access| access.state).unwrap_or_default();
     let is_huge = text.font_size.is_some_and(|size| size > HUGE);
-    if state.disabled || state.adjustable || text.is_hidden_from_readers || is_huge {
+    let mut around = screen.outward(at).filter_map(|at| screen.access(at));
+    let is_off = around.any(|access| access.state.disabled);
+    if is_off || state.adjustable || text.is_hidden_from_readers || is_huge {
         return None;
     }
     let is_hint = control.is_some_and(|it| it.field.is_some() && it.value.is_empty());
