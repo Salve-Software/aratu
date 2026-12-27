@@ -121,6 +121,9 @@ public final class AratuDelegate {
         synchronized (DELEGATES) {
             DELEGATES.put(activity, this);
         }
+        if (state != null) {
+            requests.restore(state);
+        }
         setDevelopmentEnvironment(activity.getIntent());
         AppManifest.loadLibrary(activity);
         runsOnMainThread |= AppManifest.asksForMainThread(activity);
@@ -262,6 +265,19 @@ public final class AratuDelegate {
     /** Starts an activity. The result is null if it was cancelled. */
     public void startForResult(Intent intent, Consumer<Intent> onResult) {
         requests.startForResult(intent, onResult);
+    }
+
+    /**
+     * Starts an activity whose result is not lost if the system ends the process meanwhile. The next
+     * process gives it to a new object of the class, with the argument.
+     */
+    public void startForResult(Intent intent, Consumer<Intent> onResult,
+            Class<? extends LateResult> late, String argument) {
+        requests.startForResult(intent, onResult, late, argument);
+    }
+
+    void saveRequests(Bundle state) {
+        requests.save(state);
     }
 
     /** Asks for the permissions that are missing, and tells whether all of them are given. */

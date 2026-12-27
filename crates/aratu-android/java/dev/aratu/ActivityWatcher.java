@@ -58,6 +58,7 @@ final class ActivityWatcher implements ActivityLifecycleCallbacks, ComponentCall
     @Override
     public void onActivitySaveInstanceState(Activity activity, Bundle state) {
         state.putByteArray(SAVED_STATE, app.saveState());
+        delegate.saveRequests(state);
     }
 
     @Override
