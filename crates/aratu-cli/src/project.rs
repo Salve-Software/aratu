@@ -45,6 +45,7 @@ struct AndroidSettings {
 struct IosSettings {
     identifier: Option<String>,
     info: Map<String, Value>,
+    privacy: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -103,6 +104,7 @@ pub(crate) struct Project {
     pub(crate) permissions: BTreeSet<String>,
     pub(crate) application_elements: String,
     pub(crate) ios_info: Map<String, Value>,
+    pub(crate) privacy: Vec<PathBuf>,
 }
 
 impl Project {
@@ -132,6 +134,7 @@ impl Project {
             permissions: BTreeSet::new(),
             application_elements: String::new(),
             ios_info: Map::new(),
+            privacy: Vec::new(),
         };
         let used = used_by(&app.name)?;
         for package in with_dependencies(&metadata, app).into_iter().rev() {
@@ -151,6 +154,8 @@ impl Project {
         self.opens.extend(settings.opens);
         self.permissions.extend(settings.android.permissions);
         self.ios_info.extend(settings.ios.info);
+        let privacy = settings.ios.privacy.map(|file| directory.join(file));
+        self.privacy.extend(privacy);
         let java = settings.android.java.map(|java| directory.join(java));
         self.java.extend(java);
         let resources = settings.android.resources;
@@ -400,6 +405,7 @@ pub(crate) mod tests {
             permissions: BTreeSet::new(),
             application_elements: String::new(),
             ios_info: Map::new(),
+            privacy: Vec::new(),
         }
     }
 

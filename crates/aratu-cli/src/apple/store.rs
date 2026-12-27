@@ -10,6 +10,7 @@ use plist::Dictionary;
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
+use super::privacy;
 use super::signing::Identity;
 use crate::cache::files_in;
 use crate::command::run;
@@ -18,6 +19,8 @@ use crate::project::Project;
 
 pub(super) fn pack(project: &Project, app: &Path, directory: &Path) -> Result<PathBuf> {
     add_versions(&app.join("Info.plist"))?;
+    let told: Dictionary = plist::from_file(app.join(privacy::FILE))?;
+    privacy::check(&app.join(&project.package), &told)?;
     match Identity::chosen()? {
         Some(identity) => identity.sign(project, app, directory)?,
         None => warn(
