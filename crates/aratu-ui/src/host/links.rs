@@ -103,7 +103,10 @@ impl Host {
 
     pub(super) fn links_of(&self, node: usize) -> impl Iterator<Item = (LinkRef, Rect, &str)> {
         let text = self.node_ref(node);
-        let count = self.handlers.links.get(&node).map_or(0, Vec::len);
+        let label = self.labels.of_node.get(node);
+        let is_seen = label.is_some_and(|label| self.labels.spots[label].bounds.w > 0.0);
+        let links = self.handlers.links.get(&node).filter(|_| is_seen);
+        let count = links.map_or(0, Vec::len);
         (0..count).filter_map(move |number| {
             let link = LinkRef { text, number };
             let boxes = self.link_boxes(link)?.into_iter();

@@ -221,3 +221,16 @@ fn what_is_written_over_a_rich_text_before_it_is_drawn_stays() {
     app.settle();
     assert_eq!(app.read(), ["Go home"]);
 }
+
+#[test]
+fn a_link_with_no_room_to_show_is_not_read() {
+    let width = signal(200.0);
+    let mut app = app(400.0, move || {
+        let link = rich([span("Go to "), span("the shore").on_tap(|| ())]);
+        column().width(width).child(link.padding(10.0).height(40.0))
+    });
+    assert_eq!(app.read(), ["Go to the shore", "the shore"]);
+    width.set(20.0);
+    app.settle();
+    assert!(!app.read().contains(&"the shore".to_owned()));
+}
