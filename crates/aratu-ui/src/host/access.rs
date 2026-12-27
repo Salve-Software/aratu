@@ -255,7 +255,6 @@ impl Host {
         visible: Rect,
         context: AccessContext,
     ) -> Option<Access> {
-        let spec = self.accessibility.specs.get(&node);
         let label = self.given_name(node);
         let field = self.fields.by_node.get(&node);
         let field = field.filter(|field| field.is_editable());
@@ -269,8 +268,7 @@ impl Host {
             }
             None => (
                 label.unwrap_or_else(|| self.inner_text(node)),
-                spec.and_then(|spec| spec.value.as_ref())
-                    .map_or_else(String::new, |value| value()),
+                self.given_value(node).unwrap_or_default(),
                 String::new(),
             ),
         };
@@ -446,6 +444,11 @@ impl Host {
         })
     }
 
+    fn given_value(&self, node: usize) -> Option<String> {
+        let value = self.accessibility.specs.get(&node)?.value.as_ref()?;
+        Some(value())
+    }
+
     pub(super) fn is_read(&self, node: usize) -> bool {
         let spec = self.accessibility.specs.get(&node);
         let is_hidden = spec.is_some_and(|spec| spec.hidden);
@@ -464,6 +467,7 @@ impl Host {
                 }
                 if let Some(name) = self.given_name(at) {
                     texts.push(name);
+                    texts.extend(self.given_value(at));
                     continue;
                 }
             }
@@ -482,6 +486,7 @@ impl Host {
                     words.to_owned()
                 });
             }
+            texts.extend((at != node).then(|| self.given_value(at)).flatten());
             let first = pending.len();
             pending.extend(self.nodes.tree.children(at));
             pending[first..].reverse();

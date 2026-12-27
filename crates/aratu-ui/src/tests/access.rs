@@ -54,6 +54,24 @@ fn texts_are_read_in_order_where_they_are() {
 }
 
 #[test]
+fn a_button_says_the_values_of_what_is_in_it() {
+    let mut scene = Scene::new();
+    let count = signal(None);
+    let bar = row().size(50.0, 4.0).accessibility_label("Progress");
+    let button = column()
+        .on_tap(|| {})
+        .child(row().size(20.0, 20.0).accessibility_value(count))
+        .child(text("Inbox"))
+        .child(bar.accessibility_value(|| "40%".to_owned()));
+    mount(&mut scene, button, 300.0, 400.0, 1.0);
+    let expected = named(Role::Button, "Inbox, Progress, 40%");
+    assert_eq!(read(&mut scene), [expected]);
+    count.set(Some("3".to_owned()));
+    let expected = named(Role::Button, "3, Inbox, Progress, 40%");
+    assert_eq!(read(&mut scene), [expected]);
+}
+
+#[test]
 fn a_button_is_named_by_the_texts_inside_it() {
     let mut scene = Scene::new();
     let button = row()
