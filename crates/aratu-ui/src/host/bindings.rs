@@ -264,106 +264,104 @@ pub(super) fn bind(bindings: Vec<Binding>) {
 }
 
 fn bind_one(binding: Binding) -> Effect {
-    {
-        match binding {
-            Binding::Layout(node, restyle) => effect(move || {
-                let mut style = read(|host| host.nodes.tree.style(node));
-                restyle(&mut style);
-                with(|host| host.set_layout_style(node, style));
-            }),
-            Binding::Hidden(node, read_hidden) => effect(move || {
-                let hidden = read_hidden();
-                let style = read(|host| host.nodes.tree.style(node));
-                with(|host| host.set_layout_style(node, Style { hidden, ..style }));
-            }),
-            Binding::Color(node, of, read) => paint(move || {
-                let color = read();
-                with(|host| host.recolor(node, of, color));
-            }),
-            Binding::Text(node, content) => effect(move || {
-                let content = content();
-                with(|host| host.set_text(node, content));
-            }),
-            Binding::Icon(node, icon) => effect(move || {
-                let icon = icon();
-                with(|host| host.set_icon(node, icon));
-            }),
-            Binding::Spans(node, spans) => effect(move || {
-                let spans = spans();
-                with(|host| host.set_spans(node, spans));
-            }),
-            Binding::Image(node, source) => effect(move || {
-                let source = source();
-                with(|host| host.set_image(node, source));
-            }),
-            Binding::ImageState(node, state) => bind_image_state(node, state),
-            Binding::Field(node, read) => effect(move || {
-                let text = read();
-                with(|host| host.set_field_value(node, text));
-            }),
-            Binding::Selection(node, selection) => bind_selection(node, selection),
-            Binding::FieldInk(node, inks) => effect(move || {
-                let ink = inks();
-                with(|host| host.set_field_color(node, ink));
-            }),
-            Binding::Gradient(node, read) => paint(move || {
-                let gradient = read();
-                with(|host| host.set_gradient(node, gradient));
-            }),
-            Binding::Shadow(node, read) => paint(move || {
-                let shadow = read();
-                with(|host| host.set_shadow(node, shadow));
-            }),
-            Binding::Material(node, read) => paint(move || {
-                let material = read();
-                with(|host| host.set_material(node, material));
-            }),
-            Binding::Focus(node, focused) => effect(move || {
-                let wanted = focused.get();
-                with(|host| host.request_focus(node, wanted));
-            }),
-            Binding::Rows(pane, from) => effect(move || {
-                let heights = from.heights.as_ref().map(|read| read());
-                match (&from.keys, heights) {
-                    (Some(keys), heights) => keyed_rows::update_keys(pane, heights, keys),
-                    (None, Some(heights)) => with(|host| host.set_heights(pane, heights)),
-                    (None, None) => {}
-                }
-                if let Some(kinds) = &from.kinds {
-                    row_kinds::follow_kinds(pane, kinds);
-                }
-            }),
-            Binding::Position(pane, axis, position) => bind_position(pane, axis, position),
-            Binding::Anchor(pane, read) => effect(move || {
-                let anchor = read();
-                with(|host| host.ask_anchor(pane, anchor));
-            }),
-            Binding::Locked(pane, when) => effect(move || {
-                let is_locked = when();
-                with(|host| host.lock_scroll(pane, is_locked));
-            }),
-            Binding::ContentInsets(pane, read) => effect(move || {
-                let insets = read();
-                with(|host| host.set_content_insets(pane, insets));
-            }),
-            Binding::Shown(pane, when) => effect(move || {
-                let wanted = when();
-                with(|host| host.set_shown(pane, wanted));
-            }),
-            Binding::Each(pane, mut list) => effect(move || {
-                let list = list();
-                with(|host| host.set_list(pane, list));
-            }),
-            Binding::Motions(pane, motions) => bind_motions(pane, motions),
-            Binding::SharedKey(node, read) => effect(move || {
-                let key = read();
-                with(|host| host.set_shared_key(node, key));
-            }),
-            Binding::HitTest(node, read) => effect(move || {
-                let finds = read();
-                with(|host| host.set_hit_test(node, finds));
-            }),
-        }
+    match binding {
+        Binding::Layout(node, restyle) => effect(move || {
+            let mut style = read(|host| host.nodes.tree.style(node));
+            restyle(&mut style);
+            with(|host| host.set_layout_style(node, style));
+        }),
+        Binding::Hidden(node, read_hidden) => effect(move || {
+            let hidden = read_hidden();
+            let style = read(|host| host.nodes.tree.style(node));
+            with(|host| host.set_layout_style(node, Style { hidden, ..style }));
+        }),
+        Binding::Color(node, of, read) => paint(move || {
+            let color = read();
+            with(|host| host.recolor(node, of, color));
+        }),
+        Binding::Text(node, content) => effect(move || {
+            let content = content();
+            with(|host| host.set_text(node, content));
+        }),
+        Binding::Icon(node, icon) => effect(move || {
+            let icon = icon();
+            with(|host| host.set_icon(node, icon));
+        }),
+        Binding::Spans(node, spans) => effect(move || {
+            let spans = spans();
+            with(|host| host.set_spans(node, spans));
+        }),
+        Binding::Image(node, source) => effect(move || {
+            let source = source();
+            with(|host| host.set_image(node, source));
+        }),
+        Binding::ImageState(node, state) => bind_image_state(node, state),
+        Binding::Field(node, read) => effect(move || {
+            let text = read();
+            with(|host| host.set_field_value(node, text));
+        }),
+        Binding::Selection(node, selection) => bind_selection(node, selection),
+        Binding::FieldInk(node, inks) => effect(move || {
+            let ink = inks();
+            with(|host| host.set_field_color(node, ink));
+        }),
+        Binding::Gradient(node, read) => paint(move || {
+            let gradient = read();
+            with(|host| host.set_gradient(node, gradient));
+        }),
+        Binding::Shadow(node, read) => paint(move || {
+            let shadow = read();
+            with(|host| host.set_shadow(node, shadow));
+        }),
+        Binding::Material(node, read) => paint(move || {
+            let material = read();
+            with(|host| host.set_material(node, material));
+        }),
+        Binding::Focus(node, focused) => effect(move || {
+            let wanted = focused.get();
+            with(|host| host.request_focus(node, wanted));
+        }),
+        Binding::Rows(pane, from) => effect(move || {
+            let heights = from.heights.as_ref().map(|read| read());
+            match (&from.keys, heights) {
+                (Some(keys), heights) => keyed_rows::update_keys(pane, heights, keys),
+                (None, Some(heights)) => with(|host| host.set_heights(pane, heights)),
+                (None, None) => {}
+            }
+            if let Some(kinds) = &from.kinds {
+                row_kinds::follow_kinds(pane, kinds);
+            }
+        }),
+        Binding::Position(pane, axis, position) => bind_position(pane, axis, position),
+        Binding::Anchor(pane, read) => effect(move || {
+            let anchor = read();
+            with(|host| host.ask_anchor(pane, anchor));
+        }),
+        Binding::Locked(pane, when) => effect(move || {
+            let is_locked = when();
+            with(|host| host.lock_scroll(pane, is_locked));
+        }),
+        Binding::ContentInsets(pane, read) => effect(move || {
+            let insets = read();
+            with(|host| host.set_content_insets(pane, insets));
+        }),
+        Binding::Shown(pane, when) => effect(move || {
+            let wanted = when();
+            with(|host| host.set_shown(pane, wanted));
+        }),
+        Binding::Each(pane, mut list) => effect(move || {
+            let list = list();
+            with(|host| host.set_list(pane, list));
+        }),
+        Binding::Motions(pane, motions) => bind_motions(pane, motions),
+        Binding::SharedKey(node, read) => effect(move || {
+            let key = read();
+            with(|host| host.set_shared_key(node, key));
+        }),
+        Binding::HitTest(node, read) => effect(move || {
+            let finds = read();
+            with(|host| host.set_hit_test(node, finds));
+        }),
     }
 }
 
