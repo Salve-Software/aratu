@@ -64,6 +64,7 @@ pub(crate) fn sample() -> Element {
         is_loading: signal(false),
     };
     harbors.load();
+    on_resume(move || harbors.load());
     let shown = one_of(
         move || harbors.state(),
         move |state| match state {

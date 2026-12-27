@@ -25,6 +25,7 @@ mod node;
 mod phrases;
 mod place;
 mod reorder;
+mod resume;
 mod rich;
 mod root;
 mod saved;
@@ -129,6 +130,7 @@ pub use net::fetch;
 pub use node::Node;
 #[doc(hidden)]
 pub use phrases::Phrase;
+pub use resume::on_resume;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
 pub use root::{code_version, is_opening, reload};

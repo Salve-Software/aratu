@@ -100,6 +100,17 @@ fn a_pull_asks_again() {
 }
 
 #[test]
+fn it_asks_again_when_the_app_comes_back() {
+    let asked = answer_with(200, HARBORS);
+    let mut app = open("Server");
+    app.settle();
+    app.set_app_state(AppState::Hidden);
+    app.set_app_state(AppState::Active);
+    app.settle();
+    assert_eq!(asked.get(), 2);
+}
+
+#[test]
 fn pictures() {
     answer_with(200, HARBORS);
     in_light_and_dark("Server", |app, look| {

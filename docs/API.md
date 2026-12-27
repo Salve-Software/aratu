@@ -646,10 +646,12 @@ bytes)`. `fetch` takes them all.
 Read these where a signal may be read, and what reads them runs again when they change:
 `memo(|| window_size()[0] > 700.0)` tells when there is room for a second column, and an `effect`
 that finds `app_state() == AppState::Hidden` is the last chance to stop or to keep something. What
-is `persisted`, of `system`, is written then by itself.
+is `persisted`, of `system`, is written then by itself. What a server told is old when the app comes
+back an hour later: `on_resume(load)` asks again.
 
 - `app_state() -> AppState`: Returns whether the app is active, inactive or hidden. Reactive.
 - `enum AppState { Active, Inactive, Hidden }`: Whether the app is active, visible without the focus, or hidden.
+- `on_resume(go: impl FnMut())`: Calls `go` each time the app comes back after it was out of sight, as to ask a server again. Not as it opens, and not if something of the system was only over it.
 - `appearance() -> Appearance`: Returns whether the system is in light or dark mode. Reactive.
 - `enum Appearance { Light, Dark }`
 - `set_appearance(choice: Option<Appearance>)`: Makes the app light or dark, whatever the system is, along with what the system shows in it: its bars, menus and dialogs. `None` follows the system, as an app does at first.
