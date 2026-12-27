@@ -6,6 +6,7 @@ mod badges;
 mod bars;
 mod buttons;
 mod dates;
+mod days;
 mod dialogs;
 mod disabled;
 mod empty_states;

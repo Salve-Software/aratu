@@ -139,6 +139,7 @@ own is for what there is not.
 | `slider` | Slider | Slider | Slider | Slider | type=range | |
 | `stepper` | Stepper, stepperStyle | | | | type=number, spinbutton | It takes a signal of any number, and has a `range` and a `step`. |
 | `calendar` | DatePicker | DatePicker, rememberDatePickerState | showDatePicker, CalendarDatePicker | DateTimePicker | type=date | `time_picker` is for the time, and `wheel` for any values. |
+| `calendar_view` | UICalendarView, decorationFor, MultiDatePicker | | TableCalendar, table_calendar, calendarBuilders, eventLoader | react-native-calendars, markedDates, markingType | FullCalendar, react-day-picker, heatmap | A month that shows something for each day: a ring, a disc, dots, a band or a price, by a `DayLook`. With `calendar(day).looks(…)` one of them is chosen. |
 | `text_field` | TextField, textFieldStyle | TextField, OutlinedTextField, BasicTextField | TextField, TextFormField, InputDecoration | TextInput | input, type=text | It takes a `Signal<String>`, which has what is written at any time: `signal(String::new())`. |
 | `number_field` | TextField(value:format:), NumberFormatter, FormatStyle | toIntOrNull | FilteringTextInputFormatter.digitsOnly, int.tryParse, NumberFormat | parseInt, parseFloat, NumericInput | type=number, inputmode=numeric, min, max | Its signal has a number, or an `Option` of one for a field that may be empty: `number_field(pages, 1..=9_999)`. It reads a comma, and tells what is not in the range by itself. |
 | `multiline_text_field` | TextEditor | | maxLines: null | multiline | textarea | |

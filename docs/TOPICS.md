@@ -200,6 +200,10 @@ then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time 
 
 A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
+What was done, planned or booked on each day is a `calendar_view`, of `components`, with a function that
+returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. `calendar(day).looks(…)` is
+one to choose from: `aratu docs looks` has nights with their prices.
+
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
 `persisted` and in a column. A later one is greater. `sent.date()` and `sent.time()` are what the clock of
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent

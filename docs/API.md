@@ -614,6 +614,10 @@ then the day. `sent.written_from_now()` is "3 minutes ago", and goes on as time 
 
 A test writes English, with a clock of 24 hours, and `Headless::set_locale("de-DE")` as somebody there does.
 
+What was done, planned or booked on each day is a `calendar_view`, of `components`, with a function that
+returns a `DayLook`: `calendar_view(move |day| DayLook::ring(done_on(day)))`. `calendar(day).looks(…)` is
+one to choose from: `aratu docs looks` has nights with their prices.
+
 What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
 `persisted` and in a column. A later one is greater. `sent.date()` and `sent.time()` are what the clock of
 the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
@@ -1262,8 +1266,21 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `struct Wheel`
 - `.label(label: impl Into<String>)`: Names the value for assistive technologies.
 - `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
+- `calendar_view(looks: impl Fn(Date) -> DayLook) -> Calendar`: A month that only shows something for each day, such as how much was done on it: what `looks` returns, which is called again when a signal changes that it read. No day is chosen in it.
 - `struct Calendar`
 - `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
+- `.looks(looks: impl Fn(Date) -> DayLook)`: Shows more on each day of the range than its number, as `calendar_view` does: what is booked, what a day costs.
+- `.month(month: Signal<Date>)`: Binds the month that is shown to a signal of a day in it, both ways, as to load what it shows.
+- `struct DayLook`: What a day of a calendar shows beside its number. Its color is the accent of the theme, if it is given no other.
+- `DayLook::plain()`: A day with its number alone.
+- `DayLook::filled()`: A day on a disc. Its number is in a color that can be read on it.
+- `DayLook::ring(part: f32)`: A day in a ring of which a part is drawn, from 0 to 1, as for how much was done on it.
+- `.color(color: Rgba)`: Sets the color of the disc or the ring, and of the text on a day with neither.
+- `.band(color: Rgba)`: Puts a band behind the day. It is one with that of the day before and the day after if they have the same color, as for a stay.
+- `.dot(color: Rgba)`: Adds a dot under the number, as for an event. Three are shown at most.
+- `.text(words: impl Words)`: Writes something short under the number, such as a price, in place of the dots.
+- `.disabled()`: Shows the day as one that is not to be had, such as one that is booked. It cannot be chosen.
+- `.label(label: impl Into<String>)`: Sets what a screen reader says after the date: "2 of 3 done". Without it that is the part of the ring and the text.
 - `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
 - `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere in the tree, where it takes no space.
 - `struct Dialog`

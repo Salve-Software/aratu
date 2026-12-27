@@ -4,6 +4,7 @@ mod avatar;
 mod badge;
 mod button;
 mod calendar;
+mod calendar_view;
 mod card;
 mod checkbox;
 mod context_menu;
@@ -14,6 +15,7 @@ mod floating;
 mod icon;
 mod icon_button;
 mod list_row;
+mod looks;
 mod menu;
 mod nav_bar;
 mod number_field;
@@ -146,6 +148,18 @@ const DATES: &[Sample] = &[
         "A day, in the language and the week of the user.",
         include_str!("samples/calendar.rs"),
         calendar::sample,
+    ),
+    sample(
+        "Calendar of what was done",
+        "A month that shows something for each day, and in which none is chosen.",
+        include_str!("samples/calendar_view.rs"),
+        calendar_view::sample,
+    ),
+    sample(
+        "Calendar with prices",
+        "What each day costs, what is booked, and the nights that were chosen.",
+        include_str!("samples/looks.rs"),
+        looks::sample,
     ),
     sample(
         "Time picker",

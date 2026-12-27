@@ -245,6 +245,17 @@ pub(crate) fn readable_on(color: Rgba) -> Rgba {
     }
 }
 
+pub(crate) fn ink_over(color: Rgba) -> Rgba {
+    let colors = colors();
+    let ground = color.over(colors.surface);
+    let is_own = [colors.accent, colors.danger].contains(&ground);
+    if !is_own && contrast(colors.text, ground) >= READABLE {
+        colors.text
+    } else {
+        readable_on(ground)
+    }
+}
+
 const READABLE: f32 = 4.5;
 
 // The accent of the other appearance is made for a ground like that, if the app gave it another.

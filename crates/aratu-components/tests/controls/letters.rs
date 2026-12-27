@@ -154,7 +154,8 @@ fn the_days_of_a_calendar_keep_apart_on_a_small_phone() {
     enlarge(&mut app, 2.0);
     app.settle();
     for day in 26..=30 {
-        let own = frame(&app, &format!("{day} January 2026"));
+        let date = Date::new(2026, 1, day).expect("a day");
+        let own = frame(&app, &date.written("EEEE d MMMM y"));
         let room = room_around(&mut app, own, is_dark);
         assert!(room >= 4.0, "the {day}th has {room} points around it");
     }
