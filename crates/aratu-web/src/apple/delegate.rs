@@ -130,6 +130,29 @@ define_class!(
             decide.call((if is_for_page { ALLOW } else { CANCEL },));
         }
 
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn decide_on_answer(
+            &self,
+            _page: &AnyObject,
+            answer: &AnyObject,
+            decide: &DynBlock<dyn Fn(isize)>,
+        ) {
+            // SAFETY: a `WKNavigationResponse` and its `NSURLResponse`, whose URL may be nil.
+            let (can_be_shown, is_whole_page, url): (bool, bool, Option<Retained<NSURL>>) = unsafe {
+                let response: Retained<AnyObject> = msg_send![answer, response];
+                (
+                    msg_send![answer, canShowMIMEType],
+                    msg_send![answer, isForMainFrame],
+                    msg_send![&*response, URL],
+                )
+            };
+            let address = url.and_then(|url| url.absoluteString());
+            if let Some(file) = address.filter(|_| !can_be_shown && is_whole_page) {
+                aratu_system::open_url(&file.to_string());
+            }
+            decide.call((if can_be_shown { ALLOW } else { CANCEL },));
+        }
+
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         fn did_not_begin(&self, _page: &AnyObject, _load: Option<&AnyObject>, error: &NSError) {
             self.tell_why(error);

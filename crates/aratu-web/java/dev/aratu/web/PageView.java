@@ -1,20 +1,20 @@
 package dev.aratu.web;
 
 import android.annotation.SuppressLint;
-import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -28,6 +28,7 @@ import dev.aratu.AratuDelegate;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 
 /** Shows a web page and reports its state to native code. The page ends above the keyboard. */
@@ -42,6 +43,7 @@ final class PageView extends FrameLayout {
     private final long id;
     private WebView webView;
     private FullScreen fullScreen;
+    private String server;
     private int keyboardInset;
     private boolean isKeyboardMoving;
     private boolean isScrollFollowed;
@@ -107,6 +109,8 @@ final class PageView extends FrameLayout {
                 fullScreen.dismiss();
             }
         });
+        webView.setDownloadListener(
+                (url, agent, disposition, type, length) -> openElsewhere(url));
         addView(webView);
         if (isScrollFollowed) {
             followScroll();
@@ -115,10 +119,8 @@ final class PageView extends FrameLayout {
 
     private void chooseFiles(
             WebChromeClient.FileChooserParams parameters, ValueCallback<Uri[]> onChosen) {
-        AratuDelegate.of(getContext()).startForResult(parameters.createIntent(), files -> {
-            int result = files == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK;
-            onChosen.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, files));
-        });
+        AratuDelegate.of(getContext()).startForResult(parameters.createIntent(),
+                chosen -> onChosen.onReceiveValue(OtherApps.filesIn(chosen)));
     }
 
     private void reportState() {
@@ -127,9 +129,15 @@ final class PageView extends FrameLayout {
     }
 
     void load(String url) {
-        if (!"javascript".equalsIgnoreCase(Uri.parse(url).getScheme())) {
+        Uri address = Uri.parse(url);
+        if (!"javascript".equalsIgnoreCase(address.getScheme())) {
+            server = address.getHost();
             webView.loadUrl(url);
         }
+    }
+
+    private void openElsewhere(String link) {
+        OtherApps.open(getContext(), link, this::load);
     }
 
     void loadHtml(String html) {
@@ -172,6 +180,9 @@ final class PageView extends FrameLayout {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        if (fullScreen != null) {
+            fullScreen.dismiss();
+        }
         new Handler(Looper.getMainLooper()).post(webView::destroy);
     }
 
@@ -243,6 +254,15 @@ final class PageView extends FrameLayout {
         }
 
         @Override
+        public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+            handler.cancel();
+            if (Objects.equals(server, Uri.parse(error.getUrl()).getHost())) {
+                loadFailed(id, error.getUrl(), "its certificate is not trusted",
+                        ERROR_FAILED_SSL_HANDSHAKE);
+            }
+        }
+
+        @Override
         public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
             reportState();
         }
@@ -252,17 +272,12 @@ final class PageView extends FrameLayout {
             String scheme = request.getUrl().getScheme();
             boolean isWebPage =
                     scheme == null || WEB_SCHEMES.contains(scheme.toLowerCase(Locale.ROOT));
-            if (!isWebPage && request.hasGesture()) {
-                openInOtherApp(request.getUrl());
+            if (isWebPage && request.isForMainFrame()) {
+                server = request.getUrl().getHost();
+            } else if (!isWebPage && request.hasGesture()) {
+                openElsewhere(request.getUrl().toString());
             }
             return !isWebPage;
-        }
-
-        private void openInOtherApp(Uri url) {
-            Intent intent = new Intent(Intent.ACTION_VIEW, url);
-            try {
-                getContext().startActivity(intent.addCategory(Intent.CATEGORY_BROWSABLE));
-            } catch (ActivityNotFoundException noAppForIt) {}
         }
 
         @Override

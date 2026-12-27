@@ -1264,7 +1264,7 @@ described: it ends with it.
 
 - `enum Error { NotShown, Script(String) }`: Why a script returned no result.
 - `struct LoadError { url: String, message: String, code: i32 }`: Why a page did not load, as the system says it. Each system has numbers of its own.
-- `struct Page`: A web page. It lives as long as the scope that created it, and its getters are reactive.
+- `struct Page`: A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file that it cannot show, or to another app, opens there.
 - `Page::new()`: Creates an empty page.
 - `Page::from_url(url: impl Into<String>)`: Creates a page and loads a URL. iOS and Android only allow `https` by default.
 - `.element() -> Element`: Returns the element that shows the page. Set its size, and mount only one at a time.

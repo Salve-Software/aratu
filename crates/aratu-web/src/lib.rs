@@ -177,7 +177,8 @@ impl<V: Execute> Controller<V> {
     }
 }
 
-/// A web page. It lives as long as the scope that created it, and its getters are reactive.
+/// A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file
+/// that it cannot show, or to another app, opens there.
 #[derive(Clone, Copy)]
 pub struct Page {
     url: Signal<String>,
