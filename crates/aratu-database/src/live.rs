@@ -1,11 +1,13 @@
 //! Queries whose results follow the changes of the tables.
 
-use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use aratu_ui::{Fixed, Headless, Reactive, Signal, effect, listen, on_cleanup, signal};
+use aratu_ui::{
+    Fixed, Headless, Reactive, Signal, effect, has_slow_disk, listen, on_cleanup, set_slow_disk,
+    signal,
+};
 use serde::de::DeserializeOwned;
 
 use crate::store::{RowsHasher, Store};
@@ -16,14 +18,10 @@ use crate::{Database, Params};
 const FIRST_ROWS_TIMEOUT: Duration = Duration::from_millis(12);
 const TIMEOUT_IN_TESTS: Duration = Duration::from_secs(1);
 
-thread_local! {
-    static ARE_LATE_IN_TESTS: Cell<bool> = const { Cell::new(false) };
-}
-
 /// Lets each live query of a headless app begin with no rows, for tests, and get them a moment later. On
 /// a phone that happens when the disk takes more than 12 ms.
 pub fn delay_first_rows() {
-    ARE_LATE_IN_TESTS.set(true);
+    set_slow_disk(true);
 }
 
 /// Fixed parameters, or a closure that reads signals.
@@ -62,7 +60,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<T> FirstRows<T> {
     fn new() -> Arc<Self> {
-        let state = if ARE_LATE_IN_TESTS.get() {
+        let state = if has_slow_disk() {
             State::Late
         } else {
             State::Awaited

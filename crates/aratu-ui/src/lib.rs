@@ -92,7 +92,9 @@ pub use element::{Element, column, row};
 pub use element_ref::{ElementRef, element_ref};
 pub use headless::Headless;
 #[doc(hidden)]
-pub use headless::device::{launch_number, on_test_phone, set_test_clipboard, test_clipboard};
+pub use headless::device::{
+    has_slow_disk, launch_number, on_test_phone, set_slow_disk, set_test_clipboard, test_clipboard,
+};
 pub use host::access::announce;
 pub use host::environment::{
     app_state, appearance, display_scale, light_dark, provide_safe_area, safe_area, system_bars,

@@ -567,6 +567,7 @@ bytes)`. `fetch` takes them all.
 - `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.
 - `respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Response>)`: Answers each request as `respond_with` does, but `delay` after it was sent, for tests of what an app shows while it waits. One whose `timeout` is over by then fails with `Error::TimedOut`.
 - `respond_once(responder: impl FnOnce(&Request) -> Result<Response>)`: Answers only the next request with `responder`, for tests, such as one that fails before the others work. Each call adds one more, and after them `respond_with` or `respond_after` answers again.
+- `delay_answers(delay: Duration)`: Brings each answer of the server of a test `delay` later, whichever function gives it, for tests of what an app shows while it waits. It counts for what is asked from then on.
 - `reach_servers()`: Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for what they answer.
 - `struct Fetch`: The future of a `fetch` call.
 - `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.

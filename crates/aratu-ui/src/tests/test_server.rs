@@ -44,6 +44,32 @@ fn a_slow_server_leaves_the_app_waiting_until_it_answers() {
 }
 
 #[test]
+fn any_server_can_be_made_slow() {
+    net::delay_answers(Duration::from_secs(2));
+    net::respond_with(|_| Ok(say("low at six")));
+    let mut app = app(|| Request::get(TIDE));
+    app.advance(1.9);
+    assert_eq!(app.read(), ["Loading"]);
+    app.advance(0.2);
+    assert_eq!(app.read(), ["low at six"]);
+}
+
+#[test]
+fn what_an_app_asked_is_told_once() {
+    assert!(!net::has_responder());
+    net::respond_with(|request| Ok(say(request.url.clone())));
+    assert!(net::has_responder());
+    let mut app = app(|| Request::get(TIDE));
+    app.settle();
+    let asked = net::take_asked();
+    assert_eq!(asked, [Request::get(TIDE)]);
+    assert_eq!(net::take_asked(), []);
+    let answer = net::ask_responder(&asked[0]).expect("a responder");
+    assert_eq!(words(answer), TIDE);
+    assert_eq!(net::take_asked(), [], "no app asked it");
+}
+
+#[test]
 fn settling_waits_for_a_slow_server() {
     net::respond_after(Duration::from_secs(2), |_| Ok(say("low at six")));
     let mut app = app(|| Request::get(TIDE));

@@ -19,6 +19,7 @@ thread_local! {
     static IS_PHONE: Cell<bool> = const { Cell::new(false) };
     static CLIPBOARD: RefCell<Option<String>> = const { RefCell::new(None) };
     static KEPT: RefCell<Vec<Box<dyn Any>>> = const { RefCell::new(Vec::new()) };
+    static HAS_SLOW_DISK: Cell<bool> = const { Cell::new(false) };
 }
 
 // The phone that a test opens an app on is one.
@@ -46,6 +47,16 @@ pub fn on_test_phone<T: Default + 'static, R>(f: impl FnOnce(&mut T) -> R) -> R 
         });
         f(kept[at].downcast_mut().expect("found by its type"))
     })
+}
+
+/// Returns whether what a headless app reads from the disk comes later than the first frame.
+pub fn has_slow_disk() -> bool {
+    HAS_SLOW_DISK.get()
+}
+
+/// Sets whether the disk of the headless apps of this thread is slow.
+pub fn set_slow_disk(is_slow: bool) {
+    HAS_SLOW_DISK.set(is_slow);
 }
 
 /// Returns the text on the clipboard of the phone of a headless app.

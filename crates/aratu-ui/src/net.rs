@@ -48,7 +48,9 @@ struct Answer {
 struct TestServer {
     responder: Option<Responder>,
     delay: Duration,
+    more_delay: Duration,
     next: VecDeque<OnceResponder>,
+    asked: Vec<Request>,
     sent: Vec<Sent>,
     answers: Vec<Answer>,
 }
@@ -80,6 +82,31 @@ pub fn respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Res
 pub fn respond_once(responder: impl FnOnce(&Request) -> Result<Response> + 'static) {
     HAS_RESPONDER.set(true);
     SERVER.with_borrow_mut(|server| server.next.push_back(Box::new(responder)));
+}
+
+/// Brings each answer of the server of a test `delay` later, whichever function gives it, for tests of what
+/// an app shows while it waits. It counts for what is asked from then on.
+pub fn delay_answers(delay: Duration) {
+    SERVER.with_borrow_mut(|server| server.more_delay = delay);
+}
+
+/// Returns whether a test answers for the servers of its app.
+#[doc(hidden)]
+pub fn has_responder() -> bool {
+    SERVER.with_borrow(|server| server.responder.is_some())
+}
+
+/// Returns what the server of a test answers to a request that no app sent.
+#[doc(hidden)]
+pub fn ask_responder(request: &Request) -> Option<Result<Response>> {
+    let responder = SERVER.with_borrow(|server| server.responder.clone())?;
+    Some(responder(request))
+}
+
+/// Returns the requests that the server of a test got since this was last called.
+#[doc(hidden)]
+pub fn take_asked() -> Vec<Request> {
+    SERVER.with_borrow_mut(|server| mem::take(&mut server.asked))
 }
 
 /// Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for
@@ -136,21 +163,25 @@ impl TestServer {
     const UNREACHABLE: Self = Self {
         responder: None,
         delay: Duration::ZERO,
+        more_delay: Duration::ZERO,
         next: VecDeque::new(),
+        asked: Vec::new(),
         sent: Vec::new(),
         answers: Vec::new(),
     };
 
     fn take(&mut self, request: Request, receiver: Box<dyn Receive>) -> Sent {
+        let delay = self.delay + self.more_delay;
         let asker = Asker {
             receiver,
-            due: clock::now() + self.delay.min(request.timeout),
+            due: clock::now() + delay.min(request.timeout),
             has_given_up: Arc::default(),
         };
+        self.asked.push(request.clone());
         Sent {
             asker,
             once: self.next.pop_front(),
-            is_answered_late: self.delay >= request.timeout,
+            is_answered_late: delay >= request.timeout,
             request,
         }
     }
