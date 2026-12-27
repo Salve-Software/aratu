@@ -1,48 +1,136 @@
-//! How dates are written in the language and region of the user.
+//! How days and numbers are written in the language and region of the user, or in those of a tag.
 
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_foundation::{
-    NSArray, NSCalendar, NSCalendarIdentifierGregorian, NSDateFormatter, NSLocale, NSString,
+    NSArray, NSCalendar, NSCalendarIdentifierGregorian, NSDateComponents, NSDateFormatter,
+    NSFormattingContext, NSLocale, NSNumber, NSNumberFormatter, NSNumberFormatterStyle,
+    NSRelativeDateTimeFormatter, NSRelativeDateTimeFormatterStyle, NSString,
 };
 
 const MONDAY: usize = 2;
 
 /// Returns the tags of the languages that the user reads, the first one first.
-pub fn languages() -> Vec<String> {
-    texts(&NSLocale::preferredLanguages())
+pub fn tags_of_user() -> Option<Vec<String>> {
+    Some(texts(&NSLocale::preferredLanguages()))
 }
 
 /// Returns the language tag, the months and the days from Monday; the first day of a week, where
 /// Monday is 0; and whether the clock has 24 hours. They are those of the user if no tag is given.
-pub fn read(tag: Option<&str>) -> (Vec<String>, u8, bool) {
-    let locale = tag.map_or_else(NSLocale::currentLocale, of_tag);
-    // SAFETY: Foundation exports it as an immutable string constant.
-    let identifier = unsafe { NSCalendarIdentifierGregorian };
-    let calendar = NSCalendar::initWithCalendarIdentifier(NSCalendar::alloc(), identifier);
+pub fn read(tag: Option<&str>) -> Option<(Vec<String>, u8, bool)> {
+    let locale = locale_of(tag);
+    let calendar = calendar_in(&locale)?;
     let mut words = vec![tag.map_or_else(|| tag_of(&locale), String::from)];
-    let mut first_weekday = NSCalendar::currentCalendar().firstWeekday();
-    if let Some(calendar) = calendar {
-        calendar.setLocale(Some(&locale));
-        if tag.is_some() {
-            first_weekday = calendar.firstWeekday();
-        }
-        words.extend(texts(&calendar.standaloneMonthSymbols()));
-        let mut days = texts(&calendar.shortStandaloneWeekdaySymbols());
-        if !days.is_empty() {
-            days.rotate_left(1);
-        }
-        words.extend(days);
-    }
+    words.extend(texts(&calendar.standaloneMonthSymbols()));
+    words.extend(from_monday(&calendar.shortStandaloneWeekdaySymbols()));
+    let first_weekday = match tag {
+        Some(_) => calendar.firstWeekday(),
+        None => NSCalendar::currentCalendar().firstWeekday(),
+    };
     let first_weekday = (first_weekday + 7 - MONDAY) % 7;
     let hour = NSString::from_str("j");
     let pattern = NSDateFormatter::dateFormatFromTemplate_options_locale(&hour, 0, Some(&locale));
     let uses_24_hours = pattern.is_none_or(|pattern| !pattern.to_string().contains('a'));
-    (words, first_weekday as u8, uses_24_hours)
+    Some((words, first_weekday as u8, uses_24_hours))
 }
 
-fn of_tag(tag: &str) -> Retained<NSLocale> {
-    NSLocale::initWithLocaleIdentifier(NSLocale::alloc(), &NSString::from_str(tag))
+/// Returns the order in which some parts of a day are written, and what is between them, as `d MMM y` for
+/// `yMMMd`.
+pub fn date_pattern(parts: &str, tag: Option<&str>) -> Option<String> {
+    let locale = in_gregorian(&locale_of(tag));
+    let parts = NSString::from_str(parts);
+    let pattern = NSDateFormatter::dateFormatFromTemplate_options_locale(&parts, 0, Some(&locale));
+    pattern.map(|pattern| pattern.to_string())
+}
+
+/// Returns the twelve names that `MMMM` or another part has, the seven from Monday, or both halves of a
+/// day.
+pub fn date_names(part: &str, tag: Option<&str>) -> Option<Vec<String>> {
+    let calendar = calendar_in(&locale_of(tag))?;
+    let names = match part {
+        "MMMM" => texts(&calendar.monthSymbols()),
+        "MMM" => texts(&calendar.shortMonthSymbols()),
+        "MMMMM" => texts(&calendar.veryShortMonthSymbols()),
+        "LLLL" => texts(&calendar.standaloneMonthSymbols()),
+        "LLL" => texts(&calendar.shortStandaloneMonthSymbols()),
+        "LLLLL" => texts(&calendar.veryShortStandaloneMonthSymbols()),
+        "EEEE" => from_monday(&calendar.weekdaySymbols()),
+        "EEE" => from_monday(&calendar.shortWeekdaySymbols()),
+        "EEEEE" => from_monday(&calendar.veryShortWeekdaySymbols()),
+        "cccc" => from_monday(&calendar.standaloneWeekdaySymbols()),
+        "ccc" => from_monday(&calendar.shortStandaloneWeekdaySymbols()),
+        "ccccc" => from_monday(&calendar.veryShortStandaloneWeekdaySymbols()),
+        "a" => [calendar.AMSymbol(), calendar.PMSymbol()]
+            .map(|half| half.to_string())
+            .into(),
+        _ => return None,
+    };
+    Some(names)
+}
+
+/// Writes a number, a percentage if `unit` is `%`, or money in the currency that it names. A currency has
+/// decimals of its own if none are given.
+pub fn number(value: f64, decimals: Option<u8>, unit: &str, tag: Option<&str>) -> Option<String> {
+    let formatter = NSNumberFormatter::new();
+    formatter.setLocale(Some(&locale_of(tag)));
+    formatter.setNumberStyle(match unit {
+        "" => NSNumberFormatterStyle::DecimalStyle,
+        "%" => NSNumberFormatterStyle::PercentStyle,
+        _ => NSNumberFormatterStyle::CurrencyStyle,
+    });
+    if !matches!(unit, "" | "%") {
+        formatter.setCurrencyCode(Some(&NSString::from_str(unit)));
+    }
+    if let Some(decimals) = decimals {
+        formatter.setMinimumFractionDigits(decimals.into());
+        formatter.setMaximumFractionDigits(decimals.into());
+    }
+    let written = formatter.stringFromNumber(&NSNumber::new_f64(value));
+    written.map(|written| written.to_string())
+}
+
+/// Writes how far another moment is, as "3 minutes ago" for -3 of a `minute`, or "Yesterday".
+pub fn relative_time(count: i32, unit: &str, tag: Option<&str>) -> Option<String> {
+    let components = NSDateComponents::new();
+    let count = count as isize;
+    match unit {
+        "second" => components.setSecond(count),
+        "minute" => components.setMinute(count),
+        "hour" => components.setHour(count),
+        "day" => components.setDay(count),
+        "week" => components.setWeekOfMonth(count),
+        "month" => components.setMonth(count),
+        _ => components.setYear(count),
+    }
+    let formatter = NSRelativeDateTimeFormatter::new();
+    formatter.setLocale(Some(&locale_of(tag)));
+    formatter.setDateTimeStyle(NSRelativeDateTimeFormatterStyle::Named);
+    formatter.setFormattingContext(NSFormattingContext::BeginningOfSentence);
+    let written = formatter.localizedStringFromDateComponents(&components);
+    Some(written.to_string())
+}
+
+fn locale_of(tag: Option<&str>) -> Retained<NSLocale> {
+    tag.map_or_else(NSLocale::currentLocale, named)
+}
+
+fn named(identifier: &str) -> Retained<NSLocale> {
+    NSLocale::initWithLocaleIdentifier(NSLocale::alloc(), &NSString::from_str(identifier))
+}
+
+// Persian and Arabic have other calendars at first, and Aratu has only this one.
+fn in_gregorian(locale: &NSLocale) -> Retained<NSLocale> {
+    let identifier = locale.localeIdentifier().to_string();
+    let sign = if identifier.contains('@') { ';' } else { '@' };
+    named(&format!("{identifier}{sign}calendar=gregorian"))
+}
+
+fn calendar_in(locale: &NSLocale) -> Option<Retained<NSCalendar>> {
+    // SAFETY: Foundation exports it as an immutable string constant.
+    let identifier = unsafe { NSCalendarIdentifierGregorian };
+    let calendar = NSCalendar::initWithCalendarIdentifier(NSCalendar::alloc(), identifier)?;
+    calendar.setLocale(Some(locale));
+    Some(calendar)
 }
 
 // What the user chose apart, such as other digits, comes after an `@`.
@@ -50,6 +138,14 @@ fn tag_of(locale: &NSLocale) -> String {
     let identifier = locale.localeIdentifier().to_string();
     let tag = identifier.split('@').next().unwrap_or_default();
     tag.replace('_', "-")
+}
+
+fn from_monday(names: &NSArray<NSString>) -> Vec<String> {
+    let mut names = texts(names);
+    if !names.is_empty() {
+        names.rotate_left(1);
+    }
+    names
 }
 
 fn texts(names: &NSArray<NSString>) -> Vec<String> {

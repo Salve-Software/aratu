@@ -48,6 +48,9 @@ mod surroundings;
 pub mod trace;
 #[cfg(any(target_os = "android", test))]
 mod view_placement;
+#[doc(hidden)]
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+pub mod written;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -58,8 +61,11 @@ pub use announcement::announce;
 pub use appearance::{Appearance, chosen_appearance, set_appearance};
 #[doc(hidden)]
 #[cfg(target_os = "android")]
-pub use aratu_android::on_run;
+pub use aratu_android::{locale as written, on_run};
 pub use aratu_fonts::FontFamily;
+#[doc(hidden)]
+#[cfg(target_vendor = "apple")]
+pub use aratu_metal::locale as written;
 pub use bars::set_bars_hidden;
 pub use haptic::{Haptic, haptic};
 pub use input::{

@@ -1,5 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::written as system;
+
 /// How dates and times are written in the language and region of the user, or in those of a tag, as
 /// `Locale::from("pt-BR")`. On Linux and Windows they are in English.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +57,6 @@ pub struct LocalTime {
     pub second: u8,
 }
 
-#[cfg(any(target_vendor = "apple", target_os = "android", test))]
 fn from_parts(words: Vec<String>, first_weekday: u8, uses_24_hours: bool) -> Option<Locale> {
     let mut words = words.into_iter();
     let tag = words.next()?;
@@ -78,52 +79,22 @@ pub fn locale() -> Locale {
 
 impl From<&str> for Locale {
     fn from(tag: &str) -> Self {
-        read(Some(tag)).unwrap_or_else(|| Self {
+        let told = if tag == "en" { None } else { read(Some(tag)) };
+        told.unwrap_or_else(|| Self {
             tag: tag.into(),
             ..Self::default()
         })
     }
 }
 
-#[cfg_attr(
-    not(any(target_vendor = "apple", target_os = "android")),
-    expect(unused_variables, reason = "no other system tells")
-)]
 fn read(tag: Option<&str>) -> Option<Locale> {
-    #[cfg(target_vendor = "apple")]
-    let system = Some(aratu_metal::locale::read(tag));
-    #[cfg(target_os = "android")]
-    let system = aratu_android::locale::read(tag);
-    #[cfg(any(target_vendor = "apple", target_os = "android"))]
-    return system.and_then(|(words, first, is_24)| from_parts(words, first, is_24));
-    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
-    None
+    let (words, first_weekday, uses_24_hours) = system::read(tag)?;
+    from_parts(words, first_weekday, uses_24_hours)
 }
 
 /// Returns the languages that the user reads, the first one first, as `pt-BR`.
 pub fn languages_of_user() -> Vec<String> {
-    #[cfg(target_vendor = "apple")]
-    let languages = aratu_metal::locale::languages();
-    #[cfg(target_os = "android")]
-    let languages = aratu_android::locale::languages().unwrap_or_default();
-    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
-    let languages = {
-        let named = ["LC_ALL", "LC_MESSAGES", "LANG"];
-        let set = named.map(|name| std::env::var(name).unwrap_or_default());
-        set.iter()
-            .find_map(|name| tag_of(name))
-            .into_iter()
-            .collect()
-    };
-    languages
-}
-
-// The C library has names such as `pt_BR.UTF-8`, and `C` for none.
-#[cfg(any(not(any(target_vendor = "apple", target_os = "android")), test))]
-fn tag_of(name: &str) -> Option<String> {
-    let name = name.split(['.', '@']).next().unwrap_or_default();
-    let is_language = !matches!(name, "" | "C" | "POSIX");
-    is_language.then(|| name.replace('_', "-"))
+    system::tags_of_user().unwrap_or_default()
 }
 
 /// Reads the clock of the system, in the time zone of the user. Windows gives it in UTC.
@@ -212,6 +183,7 @@ mod tests {
     fn a_locale_is_made_of_a_tag() {
         let portuguese = Locale::from("pt-BR");
         assert_eq!(portuguese.tag, "pt-BR");
+        assert_eq!(Locale::from("en"), Locale::default(), "as in each test");
         if cfg!(target_vendor = "apple") {
             assert_eq!(portuguese.months[0], "janeiro");
             assert_eq!(
@@ -223,10 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn the_name_of_the_c_library_becomes_a_tag() {
-        let tags = ["pt_BR.UTF-8", "de_AT@euro", "C.UTF-8", "POSIX", ""].map(tag_of);
-        let expected = [Some("pt-BR"), Some("de-AT"), None, None, None];
-        assert_eq!(tags, expected.map(|tag| tag.map(String::from)));
+    fn the_languages_of_the_user_have_a_tag_each() {
         assert!(languages_of_user().iter().all(|tag| !tag.is_empty()));
     }
 

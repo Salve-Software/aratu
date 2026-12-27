@@ -59,7 +59,8 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = [
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "NSArray", "NSAttributedString", "NSBundle", "NSCalendar", "NSData", "NSDate",
     "NSDateFormatter", "NSDictionary", "NSError", "NSFormatter", "NSHTTPCookieStorage",
-    "NSLocale", "NSNotification", "NSObjCRuntime", "NSPathUtilities", "NSRange", "NSRunLoop",
+    "NSLocale", "NSNotification", "NSNumberFormatter", "NSObjCRuntime", "NSPathUtilities", "NSRange",
+    "NSRelativeDateTimeFormatter", "NSRunLoop",
     "NSSet", "NSString", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse", "NSURLSession",
     "NSValue", "block2", "objc2-core-foundation",
 ] }
