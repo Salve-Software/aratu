@@ -169,9 +169,11 @@ impl Host {
             let viewport = self.resolve_pane(path.pane, scale, at_rest);
             let (pane, corner) = (&self.panes[path.pane], self.panes.corner(path.pane));
             path.placements.push(pane.placement(corner));
-            let stretched = pane.stretched_placements(corner);
-            for (all, place) in path.stretched.iter_mut().zip(stretched) {
-                all.extend(place.map(|(_, place)| place));
+            if pane.stretch.is_some() {
+                let stretched = pane.stretched_placements(corner);
+                for (all, place) in path.stretched.iter_mut().zip(stretched) {
+                    all.extend(place.map(|(_, place)| place));
+                }
             }
             let Some(viewport) = viewport else { continue };
             for way in pane.ways() {
