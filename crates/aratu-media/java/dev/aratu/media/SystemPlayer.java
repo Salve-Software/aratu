@@ -7,6 +7,7 @@ import android.media.PlaybackParams;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.PowerManager;
 import android.util.Log;
 import android.view.Surface;
 
@@ -77,6 +78,9 @@ final class SystemPlayer {
             speed = 1;
             player = new MediaPlayer();
             player.setAudioAttributes(ATTRIBUTES);
+            if (Controls.areDeclared(context)) {
+                player.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK);
+            }
             listenToPlayer();
             showInLastSurface();
             try {

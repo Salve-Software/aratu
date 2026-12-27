@@ -1,6 +1,7 @@
 //! The classes of `dev.aratu.media`, which have a thread of their own.
 
 mod class;
+pub(crate) mod controls;
 mod failure;
 pub(crate) mod session;
 
@@ -20,7 +21,7 @@ use class::MediaClass;
 use crate::engine::SystemEngine;
 use crate::event::{Event, Loaded, Tell, Told};
 use crate::source::Place;
-pub(crate) use crate::unsupported::{controls, sounds};
+pub(crate) use crate::unsupported::sounds;
 
 const NATIVES: [NativeMethod; 1] = [native_method! {
     static fn told(player: jlong, load: jint, event: jint, first: jlong, second: jlong),

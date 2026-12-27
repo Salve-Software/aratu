@@ -14,6 +14,8 @@ mod apple;
 mod controls;
 mod engine;
 mod event;
+#[cfg(any(target_os = "android", test))]
+mod labels;
 mod playback;
 mod player;
 mod session;

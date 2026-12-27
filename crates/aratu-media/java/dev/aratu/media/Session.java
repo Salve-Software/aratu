@@ -33,6 +33,7 @@ final class Session {
     static void ask(Context activity) {
         Context context = activity.getApplicationContext();
         SystemPlayer.HANDLER.post(() -> {
+            PlaybackService.comeBack();
             listenToHeadphones(context);
             int answer = managerOf(context).requestAudioFocus(REQUEST);
             if (answer == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
