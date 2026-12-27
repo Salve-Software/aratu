@@ -45,11 +45,13 @@ impl NodeRef {
 }
 
 // Which of the elements inside have to be placed again after one was. Quads are written from the
-// corner of their pane, so all of them are when it moves, also those that stay in the window.
+// corner of their pane, so all of them are when it moves, also those that stay in the window. With
+// `Outside` all in there is where it was, and is not even looked at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Reach {
     #[default]
     Unplaced,
+    Outside,
     Itself,
     Children,
     All,

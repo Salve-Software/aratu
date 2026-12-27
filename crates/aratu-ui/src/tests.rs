@@ -68,6 +68,7 @@ mod selectable;
 mod shared_elements;
 mod stack;
 mod sticky;
+mod taller;
 mod taps;
 mod task;
 mod templates;

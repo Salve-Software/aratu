@@ -192,16 +192,12 @@ impl Host {
             if !(is_due || is_reached || is_touched(self) || frame != before) {
                 continue;
             }
-            let first = pending.len();
-            pending.extend(self.nodes.tree.children(node));
-            pending[first..].reverse();
             placed += 1;
             self.nodes.frames[node] = frame;
             let is_resized = || (frame.w, frame.h) != (before.w, before.h);
             if tells_sizes && (is_new || is_resized()) {
                 self.nodes.note_size(node);
             }
-            self.nodes.touched[node] = Touched::No;
 
             let corner = [frame.x, frame.y].map(|side| (side * scale).round() / scale);
             let has_panes = self.panes.are_any_of(node);
@@ -209,13 +205,22 @@ impl Host {
             self.pending.scroll |= has_moved;
             let has_corner = has_panes && self.panes.has_corner(node);
             let is_carried = around == Reach::All && !has_corner;
-            self.nodes.reach[node] = if has_moved || is_carried {
+            let reach = if has_moved || is_carried {
                 Reach::All
-            } else if is_resized() {
+            } else if !is_resized() {
+                Reach::Itself
+            } else if is_new || is_due {
                 Reach::Children
             } else {
-                Reach::Itself
+                self.reach_of_resized(node, before)
             };
+            self.nodes.reach[node] = reach;
+            self.nodes.touched[node] = Touched::No;
+            if reach != Reach::Outside {
+                let first = pending.len();
+                pending.extend(self.nodes.tree.children(node));
+                pending[first..].reverse();
+            }
             self.place_box(scene, node, scale);
             if self.nodes.noted[node] {
                 self.place_native_view(scene, node, scale);
@@ -237,6 +242,18 @@ impl Host {
         self.nodes.pending = pending;
         self.lists.renewed.clear();
         placed
+    }
+
+    #[inline(never)]
+    fn reach_of_resized(&self, node: usize, before: Rect) -> Reach {
+        let now = self.nodes.frames[node];
+        let is_there = (now.x, now.y, now.w) == (before.x, before.y, before.w);
+        let is_untouched = self.nodes.touched[node] == Touched::No;
+        if is_there && is_untouched && self.nodes.tree.is_the_same_at_any_height(node) {
+            Reach::Outside
+        } else {
+            Reach::Children
+        }
     }
 
     fn is_walked(&self, node: usize) -> bool {
