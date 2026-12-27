@@ -43,6 +43,16 @@ pub(crate) fn open_settings() {
     aratu_android::open_settings();
 }
 
+pub(crate) fn keep_awake(is_on: bool) {
+    run_on_main_thread(move |env, activity| {
+        let services = env.find_class(SERVICES)?;
+        let signature = jni_sig!("(Landroid/app/Activity;Z)V");
+        let arguments = [JValue::Object(activity), JValue::Bool(is_on)];
+        env.call_static_method(services, jni_str!("keepAwake"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
 pub(crate) fn share_text(text: &str) {
     call(jni_str!("shareText"), text);
 }

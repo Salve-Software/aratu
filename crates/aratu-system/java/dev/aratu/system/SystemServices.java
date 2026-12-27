@@ -8,10 +8,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.util.Log;
+import android.view.WindowManager;
 
 import java.io.File;
 
-/** Links, sharing and the clipboard, for native code. What shows anything is on the main thread. */
+/**
+ * Links, sharing, the clipboard and a screen that stays on, for native code. What shows anything is
+ * on the main thread.
+ */
 final class SystemServices {
     private SystemServices() {}
 
@@ -27,6 +31,11 @@ final class SystemServices {
         String scheme = String.valueOf(address.getScheme());
         return scheme.equals("https") || scheme.equals("http")
                 || intent.resolveActivity(context.getPackageManager()) != null;
+    }
+
+    static void keepAwake(Activity activity, boolean isOn) {
+        int flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        activity.getWindow().setFlags(isOn ? flag : 0, flag);
     }
 
     static void shareText(Activity activity, String text) {

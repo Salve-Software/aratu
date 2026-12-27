@@ -1193,6 +1193,9 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
 
+`keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
+while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
+
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
 - `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
@@ -1201,6 +1204,8 @@ nothing is shared or copied, and there are no photos to pick.
 - `copy(text: &str)`: Puts a text on the clipboard.
 - `async paste() -> Option<String>`: Returns the text on the clipboard, if there is one and the user allows it.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
+- `is_kept_awake() -> bool`: Returns whether a headless app keeps the screen on, for tests.
+- `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.

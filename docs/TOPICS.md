@@ -240,6 +240,9 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 changes is written by itself. Thousands of rows go in `database`, and tokens in `secret`. In a test
 nothing is shared or copied, and there are no photos to pick.
 
+`keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
+while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
+
 ## database
 
 A query is a signal, which follows what is written through the same database:

@@ -10,6 +10,7 @@
 mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+mod awake;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod desktop;
 mod directories;
@@ -39,6 +40,7 @@ use ios as platform;
 #[cfg(target_os = "macos")]
 use macos as platform;
 
+pub use awake::{is_kept_awake, keep_awake};
 pub use directories::{cache_directory, data_directory};
 #[cfg(target_os = "ios")]
 #[doc(hidden)]

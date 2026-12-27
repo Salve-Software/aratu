@@ -51,6 +51,8 @@ pub(crate) fn can_open_url(url: &str) -> bool {
 
 pub(crate) fn open_settings() {}
 
+pub(crate) fn keep_awake(_is_on: bool) {}
+
 pub(crate) fn share_text(_text: &str) {}
 
 pub(crate) fn share_file(_path: &Path) {}

@@ -181,6 +181,7 @@ own is for what there is not.
 | `app_state` | scenePhase, applicationDidEnterBackground | LifecycleEventObserver, onPause | WidgetsBindingObserver, AppLifecycleState | AppState, AppState.addEventListener | visibilitychange, beforeunload | |
 | `on_resume` | willEnterForeground, applicationWillEnterForeground | onResume, onRestart, LifecycleResumeEffect | didChangeAppLifecycleState | refetchOnWindowFocus | | |
 | `on_link` | onOpenURL, deep link, universal link | intent-filter, onNewIntent, navDeepLink | app_links, uni_links | Linking.getInitialURL, Linking.addEventListener | | `links` in `[package.metadata.aratu]` has the schemes of the app. |
+| `keep_awake` | isIdleTimerDisabled, beginActivity | keepScreenOn, FLAG_KEEP_SCREEN_ON, WakeLock | wakelock_plus, WakelockPlus.enable | useKeepAwake, expo-keep-awake, activateKeepAwakeAsync | navigator.wakeLock, wakeLock.request | Called as the screen is described, and it ends with that screen: there is nothing to turn off. |
 | `open_url` | openURL, Link, UIApplication.shared.open | LocalUriHandler, Intent.ACTION_VIEW | url_launcher, launchUrl | Linking.openURL, Linking | window.open, target=_blank | |
 | `share` | ShareLink, UIActivityViewController | Intent.ACTION_SEND, ShareCompat | share_plus, Share.share | Share, Share.share | navigator.share | |
 | `copy` | UIPasteboard | LocalClipboardManager, ClipboardManager | Clipboard, Clipboard.setData | Clipboard, expo-clipboard | navigator.clipboard | |

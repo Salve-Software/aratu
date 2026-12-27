@@ -1,5 +1,6 @@
 //! AppKit.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use aratu_metal::pasteboard;
@@ -14,6 +15,11 @@ use crate::apple;
 
 const RESPONSE_OK: isize = 1;
 const RECT_EDGE_MAX_Y: usize = 3;
+const IDLE_DISPLAY_SLEEP_DISABLED: u64 = 1 << 40;
+
+thread_local! {
+    static ACTIVITY: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+}
 
 pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
     let is_open = apple::parse_url(url).filter(has_app).is_some_and(|url| {
@@ -41,6 +47,25 @@ fn workspace() -> Retained<AnyObject> {
 
 pub(crate) fn open_settings() {
     crate::open_url("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension");
+}
+
+pub(crate) fn keep_awake(is_on: bool) {
+    let reason = NSString::from_str("something on the screen is watched");
+    // SAFETY: the activity that began is ended once, and both methods take what is given here.
+    let begun: Option<Retained<AnyObject>> = unsafe {
+        let process: Retained<AnyObject> = msg_send![class!(NSProcessInfo), processInfo];
+        if let Some(activity) = ACTIVITY.take() {
+            let _: () = msg_send![&*process, endActivity: &*activity];
+        }
+        is_on.then(|| {
+            msg_send![
+                &*process,
+                beginActivityWithOptions: IDLE_DISPLAY_SLEEP_DISABLED,
+                reason: &*reason
+            ]
+        })
+    };
+    ACTIVITY.set(begun);
 }
 
 pub(crate) fn share_text(text: &str) {

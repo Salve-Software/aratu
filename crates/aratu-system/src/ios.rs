@@ -54,6 +54,11 @@ pub(crate) fn open_settings() {
     crate::open_url("app-settings:");
 }
 
+pub(crate) fn keep_awake(is_on: bool) {
+    // SAFETY: the setter takes a boolean, and this is the main thread.
+    unsafe { msg_send![&*application(), setIdleTimerDisabled: is_on] }
+}
+
 /// Shows a view controller over everything, for the crates with other services.
 pub fn present(shown: &AnyObject) {
     let Some(top) = top_controller() else {

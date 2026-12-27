@@ -13,6 +13,7 @@ mod element;
 mod element_ref;
 mod headless;
 mod heights;
+mod held;
 mod host;
 pub mod images;
 mod item_list;
@@ -101,6 +102,8 @@ pub use headless::Headless;
 pub use headless::device::{
     has_slow_disk, launch_number, on_test_phone, set_slow_disk, set_test_clipboard, test_clipboard,
 };
+#[doc(hidden)]
+pub use held::{Held, hold_while};
 pub use host::access::announce;
 pub use host::environment::{
     app_state, appearance, display_scale, light_dark, provide_safe_area, safe_area, system_bars,
