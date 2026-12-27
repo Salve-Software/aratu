@@ -129,6 +129,22 @@ fn a_page_that_failed_is_loaded_again() {
 }
 
 #[test]
+fn a_boat_is_found_by_its_name() {
+    let mut app = open_at("Search field");
+    let has = |app: &Headless, label: &str| app.read().iter().any(|read| read == label);
+    app.tap("Search boats");
+    app.type_text("cur");
+    app.settle();
+    assert!(has(&app, "Curlew") && !has(&app, "Egret"));
+    app.type_text("!");
+    app.settle();
+    assert!(has(&app, "No such boat"));
+    app.tap("Clear text");
+    app.settle();
+    assert!(has(&app, "Egret"));
+}
+
+#[test]
 fn an_archived_note_comes_back() {
     let mut app = open_at("Toast");
     app.tap("Archive one");

@@ -16,6 +16,7 @@ mod progress_bar;
 mod radio_group;
 mod refresh;
 mod reorder;
+mod search_field;
 mod segmented;
 mod sheet;
 mod slider;
@@ -148,6 +149,12 @@ const WORDS: &[Sample] = &[
         "A line to write, with a name, a hint and what is wrong with it.",
         include_str!("samples/text_field.rs"),
         text_field::sample,
+    ),
+    sample(
+        "Search field",
+        "What to look for. The return key searches, and a button clears it.",
+        include_str!("samples/search_field.rs"),
+        search_field::sample,
     ),
 ];
 

@@ -1,8 +1,10 @@
-//! A text field with a label and an error.
+//! A text field with a label and an error, and one for a search.
+
+mod search;
 
 use aratu_ui::{
-    Capitalize, Element, Ignorable, Insets, IntoProp, IntoText, Keyboard, ReturnKey, Selection,
-    Signal, Words, column, effect, memo, signal, text, text_area, text_input,
+    Capitalize, Element, Ignorable, Insets, IntoProp, IntoText, Keyboard, Phrase, ReturnKey,
+    Selection, Signal, Words, column, effect, memo, signal, text, text_area, text_input,
 };
 
 use crate::disabled::{Condition, Disabled};
@@ -27,7 +29,11 @@ pub struct TextField {
     check: Option<Check>,
     is_focused: Signal<bool>,
     disabled: Option<Condition>,
+    on_submit: Option<Submit>,
+    is_search: bool,
 }
+
+type Submit = Box<dyn FnMut(&str)>;
 
 struct Check {
     form: Form,
@@ -48,6 +54,19 @@ pub fn multiline_text_field(value: Signal<String>) -> TextField {
     TextField::around(text_area(value).min_lines(3), value)
 }
 
+/// A field for what to look for, with a button that clears it. The return key says that it searches,
+/// calls `on_submit` and puts the keyboard away.
+#[track_caller]
+pub fn search_field(value: Signal<String>) -> TextField {
+    let input = text_input(value)
+        .placeholder(Phrase::Search.text())
+        .return_key(ReturnKey::Search);
+    TextField {
+        is_search: true,
+        ..TextField::around(input, value)
+    }
+}
+
 impl TextField {
     fn around(input: Element, value: Signal<String>) -> Self {
         let is_focused = signal(false);
@@ -59,6 +78,8 @@ impl TextField {
             check: None,
             is_focused,
             disabled: None,
+            on_submit: None,
+            is_search: false,
         }
     }
 
@@ -111,8 +132,10 @@ impl TextField {
     }
 
     /// Called with the text on the return key, which then no longer goes on to the next field.
-    pub fn on_submit<R: Ignorable>(mut self, handler: impl FnMut(&str) -> R + 'static) -> Self {
-        self.input = self.input.on_submit(handler);
+    pub fn on_submit<R: Ignorable>(mut self, mut handler: impl FnMut(&str) -> R + 'static) -> Self {
+        self.on_submit = Some(Box::new(move |text| {
+            handler(text);
+        }));
         self
     }
 
@@ -201,27 +224,50 @@ impl From<TextField> for Element {
         });
         let disabled = Disabled::when(field.disabled);
         disabled.end_focus(is_focused);
+        let is_search = field.is_search;
         let outline = move || {
             let colors = theme::colors();
             match (error.with(String::is_empty), is_focused.get()) {
                 (false, _) => colors.danger,
                 (true, true) => colors.accent,
+                (true, false) if is_search => colors.border.with_opacity(0.0),
                 (true, false) => colors.border,
             }
         };
-        let input = field
+        let ground = if is_search {
+            theme::field
+        } else {
+            theme::surface
+        };
+        let on_submit = if is_search {
+            Some(and_leave(is_focused, field.on_submit))
+        } else {
+            field.on_submit
+        };
+        let mut input = field
             .input
             .font_size(16.0)
             .line_height(LINE_HEIGHT)
             .color(theme::text)
             .shrink(0.0)
-            .padding_edges(PADDING)
             .radius(theme::radius())
-            .border(1.5, outline)
-            .background(theme::surface);
+            .border(1.5, outline);
+        input = if is_search {
+            input.background(theme::field)
+        } else {
+            input.background(theme::surface)
+        };
+        if let Some(on_submit) = on_submit {
+            input = input.on_submit(on_submit);
+        }
         let input = disabled.mute(input, theme::muted_text);
-        let input = disabled.fill(input, theme::surface, theme::field);
+        let input = disabled.fill(input, ground, theme::field);
         let input = disabled.tell(disabled.keep_fingers_out(input));
+        let input = if is_search {
+            search::around(input, field.value, is_focused, &disabled)
+        } else {
+            input.padding_edges(PADDING)
+        };
         let label = field.label.map(|label| small(label).color(theme::text));
         let label = label.map(|label| disabled.mute(label, theme::muted_text));
         let message = small(error)
@@ -234,6 +280,15 @@ impl From<TextField> for Element {
             .child(input)
             .child(message)
     }
+}
+
+fn and_leave(is_focused: Signal<bool>, mut on_submit: Option<Submit>) -> Submit {
+    Box::new(move |text| {
+        if let Some(on_submit) = &mut on_submit {
+            on_submit(text);
+        }
+        is_focused.set(false);
+    })
 }
 
 fn small<Kind>(content: impl IntoText<Kind>) -> Element {

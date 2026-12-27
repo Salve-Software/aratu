@@ -41,9 +41,13 @@ impl Disabled {
         Some(Box::new(move || is_disabled()))
     }
 
-    pub(crate) fn is_now(&self) -> bool {
+    pub(crate) fn holds(&self) -> bool {
         let state = self.0.as_ref();
-        state.is_some_and(|state| untrack(&*state.is_disabled))
+        state.is_some_and(|state| (state.is_disabled)())
+    }
+
+    pub(crate) fn is_now(&self) -> bool {
+        untrack(|| self.holds())
     }
 
     pub(crate) fn opacity(&self) -> f32 {

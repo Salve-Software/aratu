@@ -33,7 +33,7 @@ pub use choice::{Checkbox, RadioGroup, Segmented, checkbox, radio_group, segment
 pub use date::Date;
 pub use dialog::{Dialog, dialog};
 pub use empty_state::{EmptyState, empty_state, error_state, loading_state};
-pub use field::{TextField, multiline_text_field, text_field};
+pub use field::{TextField, multiline_text_field, search_field, text_field};
 pub use form::{Form, form};
 pub use lists::{ListRow, card, list_row, separator};
 pub use menu::{Menu, menu};

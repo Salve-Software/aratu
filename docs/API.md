@@ -918,6 +918,7 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.action(label: ~text, on_tap: impl FnMut())`: Adds a button. The first one is the one that is expected to be tapped.
 - `text_field(value: Signal<String>) -> TextField`: A field for one line of text. The return key goes on to the next field, and ends the last one.
 - `multiline_text_field(value: Signal<String>) -> TextField`: A field for a longer text, three lines tall at first, which grows with it.
+- `search_field(value: Signal<String>) -> TextField`: A field for what to look for, with a button that clears it. The return key says that it searches, calls `on_submit` and puts the keyboard away.
 - `struct TextField`
 - `.label(label: impl Into<String>)`: Shows a label over the field.
 - `.placeholder(placeholder: impl Into<String>)`

@@ -14,6 +14,7 @@ mod menus;
 mod pages;
 mod phone;
 mod rows;
+mod searches;
 mod segments;
 mod sheets;
 mod sliders;
