@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use aratu::{
     Config, Element, Error, Insets, Rgba, Signal, Span, background, column, effect, light_dark,
-    list, rich, row, safe_area, signal, span, spawn, text, text_input,
+    list, one_of, rich, row, safe_area, signal, span, spawn, text, text_input, text_scale,
 };
 use support::Arguments;
 
@@ -97,9 +97,12 @@ fn screen() -> Element {
         };
         let label = rich(move || spans().unwrap_or_default());
         row()
-            .height(44.0)
             .center()
             .child(label.font_size(16.0).color(text_color()).grow(1.0))
+    };
+    let rows = move |scale: f32| {
+        let height = 44.0 * scale;
+        list(count, height, move |index| name(index).height(height))
     };
     column()
         .fill()
@@ -107,7 +110,7 @@ fn screen() -> Element {
         .gap(12.0)
         .child(search_field(query))
         .child(status.font_size(13.0).color(muted_color()))
-        .child(list(count, 44.0, name).grow(1.0).shrink(1.0))
+        .child(one_of(text_scale, rows).flex(1.0))
 }
 
 aratu::main!(|| run(Arguments::from_script(option_env!("ARATU_SCRIPT"))));
@@ -137,5 +140,10 @@ mod tests {
         app.type_text(" yara");
         app.settle();
         assert_eq!(app.read()[1..], ["0 names"]);
+    }
+
+    #[test]
+    fn nothing_is_wrong_on_any_phone() {
+        aratu::explorer::explore(|| run(Arguments::from_script(None)));
     }
 }
