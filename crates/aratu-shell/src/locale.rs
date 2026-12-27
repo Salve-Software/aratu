@@ -1,6 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// How dates and times are written in the language and region of the user.
+/// How dates and times are written in the language and region of the user, or in those of a tag, as
+/// `Locale::from("pt-BR")`. On Linux and Windows they are in English.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locale {
     /// The language and the region, such as `pt-BR`.
@@ -69,17 +70,60 @@ fn from_parts(words: Vec<String>, first_weekday: u8, uses_24_hours: bool) -> Opt
     })
 }
 
-/// Reads the locale from the system. Linux and Windows have only the default one, in English.
+/// Reads the locale of the user from the system. Linux and Windows have only the default one, in
+/// English.
 pub fn locale() -> Locale {
-    #[cfg(target_vendor = "apple")]
-    let system = Some(aratu_metal::locale::read());
-    #[cfg(target_os = "android")]
-    let system = aratu_android::locale::read();
-    #[cfg(any(target_vendor = "apple", target_os = "android"))]
-    if let Some(locale) = system.and_then(|(words, first, is_24)| from_parts(words, first, is_24)) {
-        return locale;
+    read(None).unwrap_or_default()
+}
+
+impl From<&str> for Locale {
+    fn from(tag: &str) -> Self {
+        read(Some(tag)).unwrap_or_else(|| Self {
+            tag: tag.into(),
+            ..Self::default()
+        })
     }
-    Locale::default()
+}
+
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android")),
+    expect(unused_variables, reason = "no other system tells")
+)]
+fn read(tag: Option<&str>) -> Option<Locale> {
+    #[cfg(target_vendor = "apple")]
+    let system = Some(aratu_metal::locale::read(tag));
+    #[cfg(target_os = "android")]
+    let system = aratu_android::locale::read(tag);
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    return system.and_then(|(words, first, is_24)| from_parts(words, first, is_24));
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    None
+}
+
+/// Returns the languages that the user reads, the first one first, as `pt-BR`.
+pub fn languages_of_user() -> Vec<String> {
+    #[cfg(target_vendor = "apple")]
+    let languages = aratu_metal::locale::languages();
+    #[cfg(target_os = "android")]
+    let languages = aratu_android::locale::languages().unwrap_or_default();
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    let languages = {
+        let named = ["LC_ALL", "LC_MESSAGES", "LANG"];
+        let set = named.map(|name| std::env::var(name).unwrap_or_default());
+        set.iter()
+            .find_map(|name| tag_of(name))
+            .into_iter()
+            .collect()
+    };
+    languages
+}
+
+// The C library has names such as `pt_BR.UTF-8`, and `C` for none.
+#[cfg(any(not(any(target_vendor = "apple", target_os = "android")), test))]
+fn tag_of(name: &str) -> Option<String> {
+    let name = name.split(['.', '@']).next().unwrap_or_default();
+    let is_language = !matches!(name, "" | "C" | "POSIX");
+    is_language.then(|| name.replace('_', "-"))
 }
 
 /// Reads the clock of the system, in the time zone of the user. Windows gives it in UTC.
@@ -162,6 +206,28 @@ mod tests {
         let names = locale.months.iter().chain(&locale.weekdays);
         assert!(names.clone().all(|name| !name.is_empty()), "{locale:?}");
         assert!(locale.first_weekday < 7);
+    }
+
+    #[test]
+    fn a_locale_is_made_of_a_tag() {
+        let portuguese = Locale::from("pt-BR");
+        assert_eq!(portuguese.tag, "pt-BR");
+        if cfg!(target_vendor = "apple") {
+            assert_eq!(portuguese.months[0], "janeiro");
+            assert_eq!(
+                (portuguese.first_weekday, portuguese.uses_24_hours),
+                (6, true)
+            );
+            assert!(!Locale::from("en-US").uses_24_hours);
+        }
+    }
+
+    #[test]
+    fn the_name_of_the_c_library_becomes_a_tag() {
+        let tags = ["pt_BR.UTF-8", "de_AT@euro", "C.UTF-8", "POSIX", ""].map(tag_of);
+        let expected = [Some("pt-BR"), Some("de-AT"), None, None, None];
+        assert_eq!(tags, expected.map(|tag| tag.map(String::from)));
+        assert!(languages_of_user().iter().all(|tag| !tag.is_empty()));
     }
 
     #[test]

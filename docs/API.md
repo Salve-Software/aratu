@@ -582,7 +582,7 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at 10:00, and `Headless::set_local_time` changes that.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
 - `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English, until `Headless::set_locale` says another.
-- `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user.
+- `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user, or in those of a tag, as `Locale::from("pt-BR")`. On Linux and Windows they are in English.
 
 ## net: Servers and sockets: `fetch`, and the rest in `aratu::net`
 
@@ -983,7 +983,7 @@ for behind the app and its texts.
 - `main!`: Defines the entry points of an app from its `run` function, in the root of its library.
 - `run(config: Config, root: impl FnOnce() -> Element) -> Result<(), Error>`: Mounts the element returned by `root` in a window and runs until it closes.
 - `run_with(config: Config, root: impl FnOnce() -> Element, on_frame: impl FnMut(Tick) -> bool) -> Result<Report, Error>`: Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
-- `struct Config { title: String, size: (f32, f32), resizable: bool, background: Rgba, dark_background: Option<Rgba>, text_color: Option<Rgba>, dark_text_color: Option<Rgba>, largest_text: f32, font: Option<&'static FontFamily>, max_frames: Option<u64>, on_first_frame: Option<fn()>, backend: Backend }`
+- `struct Config { title: String, size: (f32, f32), resizable: bool, background: Rgba, dark_background: Option<Rgba>, text_color: Option<Rgba>, dark_text_color: Option<Rgba>, largest_text: f32, languages: &'static [&'static str], font: Option<&'static FontFamily>, max_frames: Option<u64>, on_first_frame: Option<fn()>, backend: Backend }`
 - `.background_in(appearance: Appearance) -> Rgba`: Returns the background color for an appearance.
 - `.text_color_in(appearance: Appearance) -> Option<Rgba>`: Returns the color that texts were given for an appearance, if any.
 - `enum Error { EventLoop(winit::error::EventLoopError), Window(winit::error::OsError), Wgpu(aratu_wgpu::Error), WgpuUnavailable, Vulkan(aratu_vulkan::Error), Surfaces(std::io::Error), VulkanUnavailable, Metal(aratu_metal::Error), MetalUnavailable, NoActivity, Painter }`

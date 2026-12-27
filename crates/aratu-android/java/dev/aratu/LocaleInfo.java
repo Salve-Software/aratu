@@ -15,8 +15,13 @@ import java.util.Locale;
 final class LocaleInfo {
     private LocaleInfo() {}
 
-    static String[] words(Context context) {
-        Locale locale = localeOf(context);
+    static String[] languages(Context context) {
+        String tags = context.getResources().getConfiguration().getLocales().toLanguageTags();
+        return tags.split(",");
+    }
+
+    static String[] words(Context context, String tag) {
+        Locale locale = localeOf(context, tag);
         List<String> words = new ArrayList<>();
         words.add(locale.toLanguageTag());
         for (Month month : Month.values()) {
@@ -28,15 +33,17 @@ final class LocaleInfo {
         return words.toArray(new String[0]);
     }
 
-    static int firstWeekday(Context context) {
-        return WeekFields.of(localeOf(context)).getFirstDayOfWeek().getValue() - 1;
+    static int firstWeekday(Context context, String tag) {
+        return WeekFields.of(localeOf(context, tag)).getFirstDayOfWeek().getValue() - 1;
     }
 
     static boolean uses24Hours(Context context) {
         return DateFormat.is24HourFormat(context);
     }
 
-    private static Locale localeOf(Context context) {
-        return context.getResources().getConfiguration().getLocales().get(0);
+    private static Locale localeOf(Context context, String tag) {
+        return tag == null
+                ? context.getResources().getConfiguration().getLocales().get(0)
+                : Locale.forLanguageTag(tag);
     }
 }

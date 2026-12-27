@@ -66,7 +66,7 @@ pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
     ReturnKey, TextInput, TracePoint,
 };
-pub use locale::{LocalTime, Locale, local_time, locale, utc_offset_at};
+pub use locale::{LocalTime, Locale, languages_of_user, local_time, locale, utc_offset_at};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use network::watch_network;
 pub use stats::{FrameSample, Report};
@@ -110,6 +110,9 @@ pub struct Config {
     pub text_color: Option<Rgba>,
     pub dark_text_color: Option<Rgba>,
     pub largest_text: f32,
+    /// The languages that the app has, as `languages!()` reads them from its `Cargo.toml`. Whoever
+    /// uses it gets the first that they read, or else the first one here.
+    pub languages: &'static [&'static str],
     pub font: Option<&'static FontFamily>,
     pub max_frames: Option<u64>,
     pub on_first_frame: Option<fn()>,
@@ -127,6 +130,7 @@ impl Default for Config {
             text_color: None,
             dark_text_color: None,
             largest_text: 2.0,
+            languages: &[],
             font: None,
             max_frames: None,
             on_first_frame: None,
