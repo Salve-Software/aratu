@@ -48,7 +48,8 @@ A new feature of the host or of a backend adds its changes to them.
 
 `aratu_ui::Headless` runs a root element and drives it like a user: `tap` and `find` take the text
 on the screen, `drag`, `type_text` and `go_back` send the input that the shell sends, and `settle`
-runs the animations to their end. See `examples/mail/src/tests.rs`.
+runs the animations to their end. It does what a person can, and ends the test where one could not
+go on (ADR-0121): what is out of sight takes a `scroll_to` first. See `examples/mail/src/tests.rs`.
 
 `picture` returns the pixels of the screen, drawn by `aratu-raster`, and `save_picture` writes them to
 a PNG file. **Look at the picture of a screen you changed** before saying that it looks right. No

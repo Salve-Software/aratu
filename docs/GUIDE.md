@@ -49,7 +49,8 @@ serde = { version = "1", features = ["derive"] }
 ## 3. Describe a screen
 
 An interface is a tree of elements, made by functions. `use aratu::prelude::*;` brings them into a
-file. `column` and `row` arrange their children as flexbox does, and the components are made of them:
+file. `column` and `row` arrange their children as flexbox does, and the components are made of
+them:
 
 ```rust
 let fields = card()
@@ -258,15 +259,18 @@ fn what_is_bought_can_be_hidden() {
 
 `Headless::launch(run)` opens it by the function that opens a window otherwise, on a phone of 390 by
 844 points with nothing on its disk. A keyboard covers the bottom while a field is written in, and
-`tap` refuses what is under it, as nobody could touch that. `app.relaunch(run)` closes the app and
-opens it again, where what was kept has to be found. `app.save_picture(file)` writes what is on the
-screen. Elements are found by what a screen reader would say, so an app that is tested this way is
-also one that can be used with VoiceOver and TalkBack.
+`tap` refuses what is under it, as nobody could touch that. What is further down takes
+`app.scroll_to("Save")` first. `app.relaunch(run)` closes the app and opens it again, where what was
+kept has to be found, and `app.restart(run)` does it as the system ends an app that nobody looks at.
+`app.save_picture(file)` writes what is on the screen. Elements are found by what a screen reader
+would say, so an app that is tested this way is also one that can be used with VoiceOver and
+TalkBack.
 
 `net::respond_with` answers for the servers once time passes: `launch` ends with what the app shows
-while it waits, and `settle` with the answer. `net::reach_servers` lets a test ask real ones.
-`Headless::open_link` opens the app with a link. Measure time with `now()`, not with
-`Instant::now()`: in a test it goes on with `app.advance(seconds)`.
+while it waits, and `settle` with the answer. `net::respond_after` is a slow server, and
+`net::reach_servers` lets a test ask real ones. `Headless::open_link` opens the app with a link, and
+`system::opened`, `system::shared` and `system::copied` tell what the app gave to others. Measure
+time with `now()`, not with `Instant::now()`: in a test it goes on with `app.advance(seconds)`.
 
 `app.needs_frames()` tells whether something that moves needs the app in each frame. What only
 moves, fades or turns does not: the compositor plays it, also while the app is busy.
