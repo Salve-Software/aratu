@@ -6,7 +6,8 @@ use aratu_android::{
 use aratu_scene::{HitArea, Rgba};
 
 use super::Runner;
-use crate::surroundings::{Surroundings, inner_pixels, outer_pixels};
+use crate::native::NativeViewChange;
+use crate::surroundings::{Surroundings, SurroundingsOfViews, inner_pixels, outer_pixels};
 use crate::view_placement::ViewPlacement;
 use crate::{App, Pointer, TracePoint};
 
@@ -42,10 +43,17 @@ fn to_argb(Rgba([red, green, blue, alpha]): Rgba) -> i32 {
     i32::from_be_bytes([alpha, red, green, blue])
 }
 
+#[derive(Default)]
+pub(super) struct NativeViews {
+    pub(super) to_change: Vec<NativeViewChange>,
+    pub(super) touched: Option<u32>,
+    surroundings: SurroundingsOfViews,
+}
+
 impl<A: App> Runner<A> {
     pub(super) fn update_native_views(&mut self) {
         let (appearance, bridge) = (self.appearance(), &self.bridge);
-        for (number, view) in self.views_to_change.drain(..) {
+        for (number, view) in self.native_views.to_change.drain(..) {
             if let Some(view) = view {
                 let color_under = to_argb(self.session.color_under(number, appearance));
                 bridge.add_native_view(number, self.painter.add_view(number), view, color_under);
@@ -59,7 +67,7 @@ impl<A: App> Runner<A> {
     pub(super) fn update_surroundings(&mut self, is_idle: bool) {
         let scale = self.scale();
         let surroundings = self.surroundings_at_rest();
-        if let Some(changed) = self.surroundings.update(surroundings, is_idle) {
+        if let Some(changed) = self.native_views.surroundings.update(surroundings, is_idle) {
             let changed = changed.iter();
             let changed = changed.map(|around| to_native_surroundings(around, scale));
             let changed: Vec<_> = changed.collect();
@@ -88,9 +96,9 @@ impl<A: App> Runner<A> {
         {
             let position = [finger.x, finger.y].map(|at| at / self.scale());
             let view = self.session.native_view_at(position);
-            self.touched_view = view.map(|(number, _)| number);
+            self.native_views.touched = view.map(|(number, _)| number);
         }
-        let Some(number) = self.touched_view else {
+        let Some(number) = self.native_views.touched else {
             return false;
         };
         self.bridge.touch_native_view(number, touch);
@@ -98,13 +106,13 @@ impl<A: App> Runner<A> {
             action,
             TouchAction::Up { is_last: true, .. } | TouchAction::Cancelled
         ) {
-            self.touched_view = None;
+            self.native_views.touched = None;
         }
         true
     }
 
     pub(super) fn cancel_native_touch(&mut self, touch: &Touch) {
-        if let Some(number) = self.touched_view.take() {
+        if let Some(number) = self.native_views.touched.take() {
             self.bridge.touch_native_view(number, &touch.cancelled());
         }
     }

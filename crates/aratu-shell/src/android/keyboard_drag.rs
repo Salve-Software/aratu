@@ -28,7 +28,7 @@ impl<A: App> Runner<A> {
     }
 
     fn drag_keyboard(&mut self, pointer: Pointer, at: [f32; 2], time: Instant) {
-        let holder = self.keyboard_drag.as_ref().map(|drag| drag.pointer);
+        let holder = self.keyboard.drag.as_ref().map(|drag| drag.pointer);
         let may_drag = match holder {
             Some(holder) => holder == pointer,
             None => self.is_keyboard_up(),
@@ -43,7 +43,7 @@ impl<A: App> Runner<A> {
         if holder.is_none() {
             self.hold_keyboard(pointer, reach, y);
         }
-        if let Some(drag) = &mut self.keyboard_drag {
+        if let Some(drag) = &mut self.keyboard.drag {
             drag.follow(y, time);
             let height = drag.height();
             self.set_held_height(height);
@@ -51,26 +51,24 @@ impl<A: App> Runner<A> {
     }
 
     fn is_keyboard_up(&self) -> bool {
-        let covered = self.insets.map_or(0, |[_, _, _, bottom]| bottom);
-        self.keyboard.is_none() && covered > self.bottom_bar.unwrap_or(covered)
+        !self.keyboard.is_moving() && self.place.is_covered_by_keyboard()
     }
 
     fn hold_keyboard(&mut self, pointer: Pointer, reach: f32, y: f32) {
-        let (Some(window), Some(insets)) = (&self.window, self.insets) else {
+        let (Some([_, height]), Some(insets)) = (self.place.size(), self.place.insets) else {
             return;
         };
-        let [_, height] = window.size();
         let whole = insets[3];
         let top = (height as i32 - whole) as f32 - reach * self.scale();
-        self.keyboard_drag = Some(KeyboardDrag::new(pointer, whole, top.max(y)));
+        self.keyboard.drag = Some(KeyboardDrag::new(pointer, whole, top.max(y)));
         self.bridge.hold_keyboard();
     }
 
     fn throw_keyboard(&mut self, pointer: Pointer, time: Instant) {
-        let drag = self.keyboard_drag.take_if(|drag| drag.pointer == pointer);
+        let drag = self.keyboard.drag.take_if(|drag| drag.pointer == pointer);
         let Some(drag) = drag else { return };
         let release = drag.release(time, SLOW_POINTS_PER_SECOND * self.scale());
-        self.thrown_at = Some(release.speed);
+        self.keyboard.thrown_at = Some(release.speed);
         self.bridge.release_keyboard(release.is_shown);
         if !release.is_shown {
             self.dispatch(Input::FocusLost);
@@ -78,7 +76,7 @@ impl<A: App> Runner<A> {
     }
 
     fn put_keyboard_back(&mut self) {
-        if self.keyboard_drag.take().is_some() {
+        if self.keyboard.drag.take().is_some() {
             self.bridge.release_keyboard(true);
         }
     }

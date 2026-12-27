@@ -2,10 +2,10 @@
 
 use std::time::Instant;
 
-use aratu_android::Refresh;
+use aratu_android::{Choreographer, Refresh};
 
 use super::Runner;
-use crate::frame_pacer::{Begin, Deadlines, Following, FrameTimes};
+use crate::frame_pacer::{Begin, Deadlines, Following, FramePacer, FrameTimes};
 use crate::{App, Input, Pointer, TracePoint};
 
 pub(super) fn deadlines_of(refresh: &Refresh) -> Option<Deadlines> {
@@ -17,12 +17,46 @@ pub(super) fn deadlines_of(refresh: &Refresh) -> Option<Deadlines> {
     })
 }
 
+pub(super) struct Frames {
+    clock: Choreographer,
+    begin: Option<Begin>,
+    is_wanted: bool,
+    pacer: FramePacer,
+}
+
+impl Frames {
+    pub(super) fn new(clock: Choreographer) -> Self {
+        Self {
+            clock,
+            begin: None,
+            is_wanted: false,
+            pacer: FramePacer::default(),
+        }
+    }
+
+    pub(super) fn take_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.is_wanted)
+    }
+
+    pub(super) fn began(&mut self, now: Instant) -> Instant {
+        self.pacer.frame_began(now)
+    }
+
+    pub(super) fn next_at(&self) -> Option<Instant> {
+        match self.begin? {
+            Begin::Now => Some(Instant::now()),
+            Begin::Late(frame) => Some(frame.begins),
+            Begin::WithRefresh => None,
+        }
+    }
+}
+
 impl<A: App> Runner<A> {
     pub(super) fn request_frame(&mut self) {
-        self.is_frame_wanted = true;
+        self.frames.is_wanted = true;
         self.plan_frame();
-        if self.window.is_some() {
-            let begins = match self.begin {
+        if self.place.window.is_some() {
+            let begins = match self.frames.begin {
                 Some(Begin::Late(frame)) => Some(frame.begins),
                 _ => None,
             };
@@ -36,26 +70,27 @@ impl<A: App> Runner<A> {
     }
 
     fn plan_frame(&mut self) {
-        if matches!(self.begin, Some(Begin::Now | Begin::Late(_))) {
+        if matches!(self.frames.begin, Some(Begin::Now | Begin::Late(_))) {
             return;
         }
         if let Some(frame) = self.painter.take_timed_frame() {
-            (self.pacer).frame_ready(frame.began, frame.ready, frame.is_queued);
+            let pacer = &mut self.frames.pacer;
+            pacer.frame_ready(frame.began, frame.ready, frame.is_queued);
         }
         let begin = self.next_beginning(Instant::now());
         if begin == Begin::WithRefresh || self.following() != Following::Nothing {
-            self.clock.request();
+            self.frames.clock.request();
         }
-        self.begin = Some(begin);
+        self.frames.begin = Some(begin);
     }
 
     fn begin_sooner_if_the_display_got_faster(&mut self, now: Instant) {
-        let Some(Begin::Late(planned)) = self.begin else {
+        let Some(Begin::Late(planned)) = self.frames.begin else {
             return;
         };
         let begin = self.next_beginning(now);
         if matches!(begin, Begin::Late(frame) if frame.begins < planned.begins) {
-            self.begin = Some(begin);
+            self.frames.begin = Some(begin);
         }
     }
 
@@ -72,36 +107,28 @@ impl<A: App> Runner<A> {
     }
 
     fn next_beginning(&self, now: Instant) -> Begin {
-        if self.window.is_none() || self.keyboard.is_some() {
+        if self.place.window.is_none() || self.keyboard.is_moving() {
             return Begin::WithRefresh;
         }
-        self.pacer.next_frame(now, self.following())
-    }
-
-    pub(super) fn next_frame_at(&self) -> Option<Instant> {
-        match self.begin? {
-            Begin::Now => Some(Instant::now()),
-            Begin::Late(frame) => Some(frame.begins),
-            Begin::WithRefresh => None,
-        }
+        self.frames.pacer.next_frame(now, self.following())
     }
 
     pub(super) fn begin_frame_if_due(&mut self) {
-        let refresh = self.clock.take_refresh();
+        let refresh = self.frames.clock.take_refresh();
         let now = Instant::now();
         if let Some(refresh) = &refresh {
             self.painter.heard(refresh);
-            self.pacer.set_deadlines(deadlines_of(refresh), now);
+            self.frames.pacer.set_deadlines(deadlines_of(refresh), now);
             self.begin_sooner_if_the_display_got_faster(now);
         }
         let Some(times) = self.times_if_due(refresh, now) else {
             return;
         };
-        self.begin = Some(Begin::Now);
+        self.frames.begin = Some(Begin::Now);
         self.session.set_seen_at(times.seen);
         self.give_moves(times.fingers);
-        self.begin = None;
-        if std::mem::take(&mut self.is_frame_wanted) {
+        self.frames.begin = None;
+        if self.frames.take_wanted() {
             self.draw_for_refresh(times.tick);
         }
         if self.trails.is_behind() {
@@ -110,22 +137,24 @@ impl<A: App> Runner<A> {
     }
 
     fn times_if_due(&mut self, refresh: Option<Refresh>, now: Instant) -> Option<FrameTimes> {
-        let begins_alone = matches!(self.begin, Some(Begin::Now | Begin::Late(_)));
-        if self.keyboard.is_some() && begins_alone {
-            self.begin = Some(Begin::WithRefresh);
-            self.clock.request();
+        let begins_alone = matches!(self.frames.begin, Some(Begin::Now | Begin::Late(_)));
+        if self.keyboard.is_moving() && begins_alone {
+            self.frames.begin = Some(Begin::WithRefresh);
+            self.frames.clock.request();
         }
-        match self.begin? {
-            Begin::Now => Some(self.pacer.begin_with(now, now)),
-            Begin::Late(frame) => (frame.begins <= now).then(|| self.pacer.begin_late(frame, now)),
+        match self.frames.begin? {
+            Begin::Now => Some(self.frames.pacer.begin_with(now, now)),
+            Begin::Late(frame) => {
+                (frame.begins <= now).then(|| self.frames.pacer.begin_late(frame, now))
+            }
             Begin::WithRefresh => {
                 let refresh = refresh?;
                 let begin = self.next_beginning(now);
                 if matches!(begin, Begin::Late(_)) {
-                    self.begin = Some(begin);
+                    self.frames.begin = Some(begin);
                     return None;
                 }
-                Some(self.pacer.begin_with(refresh.time, now))
+                Some(self.frames.pacer.begin_with(refresh.time, now))
             }
         }
     }

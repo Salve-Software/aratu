@@ -5,6 +5,7 @@ use std::time::Instant;
 use aratu_android::{AccessItem, AccessRole};
 
 use super::Runner;
+use crate::access_ids::AccessIds;
 use crate::{Access, AccessAction, App, Role};
 
 fn to_item(access: &Access, id: i32, scale: f32) -> AccessItem {
@@ -74,9 +75,24 @@ fn flags_of(access: &Access) -> i32 {
     set.map(|(flag, _)| flag).sum()
 }
 
+#[derive(Default)]
+pub(super) struct ScreenReader {
+    is_on: bool,
+    ids: AccessIds,
+}
+
+impl ScreenReader {
+    pub(super) fn turned(is_on: bool) -> Self {
+        Self {
+            is_on,
+            ids: AccessIds::default(),
+        }
+    }
+}
+
 impl<A: App> Runner<A> {
     pub(super) fn has_screen_reader(&self) -> bool {
-        self.is_reader_on && self.started
+        self.reader.is_on && self.life.has_started
     }
 
     pub(super) fn send_access_changes(&mut self) {
@@ -85,7 +101,7 @@ impl<A: App> Runner<A> {
             return;
         }
         if let Some(elements) = self.session.access_changes(Instant::now()) {
-            let ids = self.access_ids.assign(elements);
+            let ids = self.reader.ids.assign(elements);
             let items: Vec<AccessItem> = elements
                 .iter()
                 .zip(ids)
@@ -97,13 +113,15 @@ impl<A: App> Runner<A> {
     }
 
     pub(super) fn perform_access_action(&mut self, id: i32, action: AccessAction) {
-        let id = match self.access_ids.id(id) {
+        let id = match self.reader.ids.id(id) {
             Some(id) => id,
             None if matches!(action, AccessAction::SetFocusRing { .. }) => 0,
             None => return,
         };
-        let Some(window) = &self.window else { return };
-        let view = self.view(window.size());
+        let Some(size) = self.place.size() else {
+            return;
+        };
+        let view = self.view(size);
         if self.session.perform_access_action(view, id, action) {
             self.request_frame();
         }

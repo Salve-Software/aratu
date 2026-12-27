@@ -4,7 +4,7 @@ use aratu_android::{AccessAction as NativeAction, Event};
 use aratu_scene::Rgba;
 
 use super::Runner;
-use crate::access_ids::AccessIds;
+use super::access::ScreenReader;
 use crate::{AccessAction, App, EditState, Input, Key, Modifiers};
 
 fn to_access_action(action: NativeAction) -> AccessAction {
@@ -51,11 +51,9 @@ impl<A: App> Runner<A> {
                 None
             }
             Event::InsetsChanged(insets, bottom_bar) => {
-                self.insets = Some(insets);
-                self.bottom_bar = Some(bottom_bar);
-                self.keyboard = None;
-                self.keyboard_drag = None;
-                self.thrown_at = None;
+                self.place.insets = Some(insets);
+                self.place.bottom_bar = Some(bottom_bar);
+                self.keyboard.has_arrived();
                 Some(Input::Resize)
             }
             Event::KeyboardMoving(motion) => {
@@ -87,8 +85,7 @@ impl<A: App> Runner<A> {
                 None
             }
             Event::AccessibilityChanged { enabled } => {
-                self.is_reader_on = enabled;
-                self.access_ids = AccessIds::default();
+                self.reader = ScreenReader::turned(enabled);
                 self.session.resend_access();
                 None
             }
