@@ -107,9 +107,12 @@ fn screen(pictures: Vec<ImageSource>, zoom: Option<Signal<f32>>) -> Element {
     let hint = text(hint)
         .font_size(14.0)
         .color(TEXT_COLOR)
+        .padding_edges(Insets::vertical(4.0) + Insets::horizontal(8.0))
+        .radius(8.0)
+        .background(LEGEND_COLOR)
         .absolute()
-        .bottom(|| safe_area().bottom + 16.0)
-        .left(|| safe_area().left + 20.0);
+        .bottom(|| safe_area().bottom + 12.0)
+        .left(|| safe_area().left + 12.0);
     column()
         .fill()
         .background(BACKGROUND)

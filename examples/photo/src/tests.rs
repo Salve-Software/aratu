@@ -47,6 +47,16 @@ fn tallest_glyph_pixels(app: &Headless) -> u16 {
 }
 
 #[test]
+fn the_hint_can_be_read_over_sand() {
+    let mut app = open(1);
+    zoom_in(&mut app);
+    zoom_in(&mut app);
+    app.drag(CENTER, [340.0, 260.0], 0.2);
+    app.settle();
+    aratu::explorer::check(&mut app);
+}
+
+#[test]
 fn the_legend_is_rasterized_again_for_the_zoom() {
     let mut app = open(1);
     let before = tallest_glyph_pixels(&app);
