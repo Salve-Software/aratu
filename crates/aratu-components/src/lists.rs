@@ -115,7 +115,7 @@ impl ListRow {
         self
     }
 
-    /// Puts an element at the end of the row.
+    /// Puts an element at the end of the row, or under the title where a line has no room for both.
     pub fn trailing(mut self, element: impl Into<Element>) -> Self {
         self.trailing = Some(element.into());
         self
@@ -181,12 +181,12 @@ impl From<ListRow> for Element {
             texts = texts.child(column().padding_top(SPACE_BELOW).child(below));
         }
         let trailing = list_row.trailing.map(|element| disabled.turn_off(element));
-        let trailing = trailing.or_else(|| {
-            let mut own = switch(list_row.is_on?);
+        let own_switch = list_row.is_on.map(|is_on| {
+            let mut own = switch(is_on);
             if let Some(condition) = disabled.condition() {
                 own = own.disabled(condition);
             }
-            Some(Element::from(own).accessibility_hidden())
+            Element::from(own).accessibility_hidden()
         });
         let stepper = list_row.stepper.map(|element| disabled.turn_off(element));
         let mut value = list_row.value;
@@ -197,7 +197,7 @@ impl From<ListRow> for Element {
             }
             disabled.mute_badge(badge)
         });
-        let beside = [value, stepper].into_iter().flatten();
+        let beside = [value, stepper, trailing].into_iter().flatten();
         let mut element = row()
             .min_height(52.0)
             .shrink(0.0)
@@ -207,7 +207,7 @@ impl From<ListRow> for Element {
             .children(list_row.leading.map(|element| disabled.turn_off(element)))
             .child(beside.fold(texts, with_beside))
             .children(badge)
-            .children(trailing);
+            .children(own_switch);
         if list_row.has_chevron {
             let arrow = icon(icons::RIGHT).font_size(18.0).color(theme::muted_text);
             element = element.child(disabled.fade(arrow));

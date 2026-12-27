@@ -1018,7 +1018,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.leading(element: impl Into<Element>)`: Puts an element before the title.
 - `.value(value: ~text)`: Says a second thing at the end of the row, such as what a setting is set to.
 - `.badge<Kind>(count: ~text)`: Says how many there are of something new at the end of the row, as `badge` does.
-- `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
+- `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row, or under the title where a line has no room for both.
 - `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
 - `.stepper<T: Number>(stepper: Stepper<T>)`: Puts a `stepper` at the end of the row, or under the title where a line has no room for both.
 - `.chevron()`: Shows that a tap opens another screen.
