@@ -611,7 +611,7 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.picture() -> Image`: Returns what is on the screen, drawn by the processor. Native views are not in it, and for the keyboard of a phone there are plain keys.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what is on the screen to a PNG file, and makes its folder.
 - `.assert_looks_like(path: impl AsRef<Path>)`: Panics unless the screen looks as in a PNG file. With `ARATU_WRITE_PICTURES=1` in the environment, it writes the file instead.
-- `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them.
+- `.elements() -> Vec<Access>`: Returns the visible elements in reading order, as an assistive technology gets them: also those that scroll, which have no label.
 - `.read() -> Vec<String>`: Returns the visible texts and labels, in reading order.
 - `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it. An empty field is also found by its placeholder.
 - `.announced() -> Vec<String>`: Returns what `announce` or a toast had a screen reader say since this was last called.
@@ -647,8 +647,10 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.needs_frames() -> bool`: Returns whether the app has to draw each frame of what moves now. What only moves, fades or turns is played by the compositor, and the app sleeps until its end.
 - `.advance(seconds: f64)`: Advances the clock: animations, scrolling, long presses and timers follow it.
 - `.settle()`: Advances the clock until only repeated animations move and no work is pending on other threads. Timers do not run.
-- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows and `inside` its scroll element. `hint` is what an empty field shows, and `actions` the names for `AccessAction::Perform`.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
+- `struct AccessScroll { horizontal: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points.
+- `.can_scroll(on: bool) -> bool`: Returns whether it can scroll forward, or backward. Going back at the start is a pull.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
 - `struct Modifiers { shift: bool, alt: bool, command: bool }`: The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.
 

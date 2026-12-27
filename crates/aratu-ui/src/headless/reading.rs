@@ -6,16 +6,21 @@ use super::Headless;
 use crate::host::access;
 
 impl Headless {
-    /// Returns the visible elements in reading order, as an assistive technology gets them.
+    /// Returns the visible elements in reading order, as an assistive technology gets them: also
+    /// those that scroll, which have no label.
     pub fn elements(&self) -> Vec<Access> {
-        let mut elements = access::elements();
-        elements.retain(|element| element.scroll.is_none());
+        access::elements()
+    }
+
+    fn labeled(&self) -> Vec<Access> {
+        let mut elements = self.elements();
+        elements.retain(|element| element.role != Role::Scroll);
         elements
     }
 
     /// Returns the visible texts and labels, in reading order.
     pub fn read(&self) -> Vec<String> {
-        let elements = self.elements().into_iter();
+        let elements = self.labeled().into_iter();
         let own = elements.filter(|element| !matches!(element.role, Role::NativeView(_)));
         own.map(|element| element.label).collect()
     }
@@ -23,7 +28,7 @@ impl Headless {
     /// Returns the first visible element whose label is `label`, or else contains it. An empty field
     /// is also found by its placeholder.
     pub fn find(&self, label: &str) -> Option<Access> {
-        let mut elements = self.elements();
+        let mut elements = self.labeled();
         let is_it = |element: &Access| element.label == label || element.hint == label;
         let has_it =
             |element: &Access| element.label.contains(label) || element.hint.contains(label);
@@ -58,7 +63,25 @@ impl Headless {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Headless, Role, column, row, signal, text};
+    use crate::{Headless, Role, column, row, scroll, signal, text};
+
+    #[test]
+    fn an_element_tells_which_other_one_scrolls_it() {
+        let lines = || (0..40).map(|line| text(format!("Line {line}")));
+        let app = Headless::new(400.0, 300.0, 1.0, move || {
+            let page = scroll().flex(1.0).children(lines());
+            column().fill().child(text("Title")).child(page)
+        });
+        let line = app.find("Line 3").expect("a line");
+        let around = &app.elements()[line.scroller.expect("something that scrolls it")];
+        assert_eq!(around.role, Role::Scroll);
+        assert_eq!(around.frame[3], 300.0 - app.elements()[0].frame[3]);
+        assert_eq!(
+            app.read()[..2],
+            ["Title", "Line 0"],
+            "it has nothing to read"
+        );
+    }
 
     #[test]
     fn a_label_is_found_tapped_and_read_again() {

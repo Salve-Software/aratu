@@ -298,8 +298,8 @@ pub enum Role {
     NativeView(u32),
 }
 
-/// An accessibility element. `row` identifies the item it shows and `inside` its scroll element.
-/// `hint` is what an empty field shows, and `actions` the names for `AccessAction::Perform`.
+/// An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what
+/// scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
