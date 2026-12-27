@@ -74,8 +74,11 @@ public final class MediaTest extends ServicesTest {
         testBell();
     }
 
+    // The history of the focus comes after those that have it.
     private boolean hasFocus() {
-        return shell("dumpsys audio").contains("pack: " + app);
+        String audio = shell("dumpsys audio");
+        int stack = audio.indexOf("Audio Focus stack entries");
+        return audio.substring(stack, audio.indexOf("focus policy", stack)).contains("pack: " + app);
     }
 
     private void testInSight() {
