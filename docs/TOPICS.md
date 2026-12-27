@@ -53,7 +53,8 @@ Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `r
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
 `on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
-`aratu docs cards` has cards to throw to a side, and `aratu docs ink` a place to sign.
+`aratu docs cards` has cards to throw to a side, and `aratu docs ink` a place to sign. Any element
+can be off for a while with all that is in it: `form.disabled(is_sending)`.
 
 ## lists
 

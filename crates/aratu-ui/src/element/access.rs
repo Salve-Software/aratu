@@ -17,9 +17,14 @@ pub(crate) struct AccessSpec {
     pub(crate) disabled: Option<Box<dyn Fn() -> bool>>,
     pub(crate) selected: Option<Box<dyn Fn() -> bool>>,
     pub(crate) value: Option<Box<dyn Fn() -> String>>,
+    pub(crate) takes_no_fingers: bool,
 }
 
 impl AccessSpec {
+    pub(crate) fn is_disabled(&self) -> bool {
+        self.disabled.as_ref().is_some_and(|disabled| disabled())
+    }
+
     pub(crate) fn copied(&self) -> Result<Self, &'static str> {
         let tells_state = self.checked.is_some() || self.selected.is_some();
         if tells_state || self.disabled.is_some() || self.value.is_some() {
@@ -54,8 +59,8 @@ impl Element {
         self
     }
 
-    /// Reports the element and all that is inside as disabled while `off` is true. None of it can be
-    /// activated then, and the keyboard passes over its fields.
+    /// Reports the element and all that is inside as disabled while `off` is true, so that none of it
+    /// can be activated. `disabled` does this, and also takes no fingers and fades the element.
     pub fn accessibility_disabled<Kind>(mut self, off: impl IntoProp<bool, Kind>) -> Self {
         self.access.get_or_insert_default().disabled = Some(off.into_reader());
         self

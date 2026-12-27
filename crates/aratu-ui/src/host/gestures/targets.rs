@@ -114,6 +114,13 @@ impl Host {
         touch: bool,
         now: f64,
     ) -> PressTargets {
+        if self.takes_no_fingers(hit) {
+            return PressTargets {
+                start: at,
+                touch,
+                ..PressTargets::default()
+            };
+        }
         let is_held = |node: &usize| {
             let GestureHandlers {
                 long_presses,

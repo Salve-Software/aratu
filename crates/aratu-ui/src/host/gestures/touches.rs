@@ -56,6 +56,7 @@ impl Host {
         let mut nodes = self.ancestors(hit);
         let nearest = nodes.find(|node| handlers.touches.contains_key(node) || takes_less(*node));
         let taker = nearest.filter(|node| handlers.touches.contains_key(node));
+        let taker = taker.filter(|node| !self.takes_no_fingers(*node));
         taker.map(|node| self.node_ref(node))
     }
 

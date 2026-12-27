@@ -45,7 +45,8 @@ impl Host {
             return Vec::new();
         }
         let around = self.ancestors(hit);
-        let around = around.filter(|node| listeners.contains_key(node));
+        let hears = |node: &usize| listeners.contains_key(node) && !self.takes_no_fingers(*node);
+        let around = around.filter(hears);
         around.map(|node| self.node_ref(node)).collect()
     }
 

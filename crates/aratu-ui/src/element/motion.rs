@@ -15,6 +15,7 @@ use crate::transition::TransitionState;
 pub(crate) struct MotionSpec {
     pub(crate) offset: Option<Prop<[f32; 2]>>,
     pub(crate) opacity: Option<Prop<f32>>,
+    pub(crate) faded: Option<Prop<f32>>,
     pub(crate) scale: Option<ScaleProp>,
     pub(crate) rotation: Option<Prop<f32>>,
     pub(crate) slide: Option<Prop<[f32; 2]>>,
@@ -80,6 +81,7 @@ impl MotionSpec {
         Ok(Self {
             offset: copied(self.offset.as_ref())?,
             opacity: copied(self.opacity.as_ref())?,
+            faded: copied(self.faded.as_ref())?,
             scale: self.scale.as_ref().map(ScaleProp::copied).transpose()?,
             rotation: copied(self.rotation.as_ref())?,
             slide: copied(self.slide.as_ref())?,
@@ -93,6 +95,27 @@ impl MotionSpec {
         let is_turned = self.scale.is_some() || self.rotation.is_some();
         is_shifted || is_turned || self.layout_animation.is_some() || self.transition.is_some()
     }
+
+    pub(super) fn fade_by(&mut self, part: Prop<f32>) {
+        self.faded = product(self.faded.take(), Some(part));
+    }
+
+    // With what fades it, whichever was said last.
+    pub(crate) fn take_opacity(&mut self) -> Option<Prop<f32>> {
+        product(self.opacity.take(), self.faded.take())
+    }
+}
+
+fn product(one: Option<Prop<f32>>, other: Option<Prop<f32>>) -> Option<Prop<f32>> {
+    let (one, other) = match (one, other) {
+        (Some(one), Some(other)) => (one, other),
+        (one, other) => return one.or(other),
+    };
+    if let (Some(one), Some(other)) = (one.fixed(), other.fixed()) {
+        return Some(Prop::Fixed(one * other));
+    }
+    let [one, other] = [one, other].map(Prop::reader);
+    Some(Prop::Reactive(Box::new(move || one() * other())))
 }
 
 impl Element {
@@ -149,12 +172,7 @@ impl Element {
 
     pub(crate) fn fade_too(mut self, by: impl Fn() -> f32 + 'static) -> Self {
         let motion = self.motion.get_or_insert_default();
-        let own = motion.opacity.take();
-        motion.opacity = Some(Prop::Reactive(Box::new(move || match &own {
-            Some(Prop::Fixed(own)) => own * by(),
-            Some(Prop::Reactive(own)) => own() * by(),
-            None => by(),
-        })));
+        motion.fade_by(Prop::Reactive(Box::new(by)));
         self
     }
 

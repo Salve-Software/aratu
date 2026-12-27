@@ -94,6 +94,7 @@ impl Host {
         };
         let takes = |node: &usize| {
             self.handlers.pinches.contains_key(node)
+                && !self.takes_no_fingers(*node)
                 && other.hit.is_some_and(|hit| self.is_within(hit, *node))
                 && self.is_dragging_inside(other, *node)
         };

@@ -78,7 +78,7 @@ impl Element {
     }
 
     pub(crate) fn only_fades(&self) -> bool {
-        let fades = |motion: &MotionSpec| motion.opacity.is_some();
+        let fades = |motion: &MotionSpec| motion.opacity.is_some() || motion.faded.is_some();
         self.motion.as_deref().is_some_and(fades) && self.stays_in_place()
     }
 

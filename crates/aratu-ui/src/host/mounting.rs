@@ -282,9 +282,10 @@ impl Host {
         scene: &mut Scene,
         pane: usize,
         node: usize,
-        spec: MotionSpec,
+        mut spec: MotionSpec,
         bindings: &mut Vec<Binding>,
     ) -> usize {
+        let opacity = spec.take_opacity();
         let screen = spec.screen.map(Presence::Screen);
         let presence = spec
             .transition
@@ -295,7 +296,7 @@ impl Host {
         }
         let turned = spec.scale.is_some() || spec.rotation.is_some() || spec.slide.is_some();
         let is_shifted = spec.offset.is_some() || spec.layout_shift.is_some();
-        let is_seen_whole = spec.opacity.is_none() && spec.clip_radius.is_none();
+        let is_seen_whole = opacity.is_none() && spec.clip_radius.is_none();
         let stays = !turned && !is_shifted && is_seen_whole;
         if stays && spec.transition.is_none() {
             return pane;
@@ -311,7 +312,7 @@ impl Host {
             Some(Prop::Reactive(by)) => motions.push(Motion::Offset(by)),
             None => {}
         }
-        match spec.opacity {
+        match opacity {
             Some(Prop::Fixed(opacity)) => self.panes[own].opacity = opacity,
             Some(Prop::Reactive(opacity)) => motions.push(Motion::Opacity(opacity)),
             None => {}

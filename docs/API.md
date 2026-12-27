@@ -222,7 +222,8 @@ Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `r
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
 `on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
-`aratu docs cards` has cards to throw to a side, and `aratu docs ink` a place to sign.
+`aratu docs cards` has cards to throw to a side, and `aratu docs ink` a place to sign. Any element
+can be off for a while with all that is in it: `form.disabled(is_sending)`.
 
 - `.hit_test(finds: ~HitTest)`: Sets what a finger finds in the element and in all that is inside: each box, which is the default, only those that hear of fingers, as in the views of Android, or none.
 - `.measure(size: Signal<[f32; 2]>)`: Tells a signal the size that the layout gives the element, in points.
@@ -240,6 +241,7 @@ and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes al
 - `.on_inner_drag(handler: impl FnMut(InnerDrag) -> f32)`: Called while a finger drags a vertical scroll element inside, before its content moves and with what is left of the drag at an end of it. Returns the part it takes, which moves no content.
 - `.contain_drags()`: Keeps the drags and the wheel over the element from moving what is around it. A list at its end or a map inside of a page can use it.
 - `.on_pinch(handler: impl FnMut(Pinch))`: Called while two fingers move, scale or rotate the element.
+- `.disabled(disabled: ~bool)`: Turns the element and all that is in it off while `disabled` is true: it takes no taps, drags nor text, a screen reader says so, and it is faded. What scrolls still does.
 - `.zoomable(most: f32)`: Zooms the element up to `most` times with a pinch or a double tap, and pans it while zoomed.
 - `struct TapPosition { about: [f32; 2], size: [f32; 2] }`: Where an element was tapped, relative to its center, in points.
 - `enum PanAxis { Horizontal, Vertical, Left, Right, Up, Down, Any }`: The direction a drag must have to start a pan.
@@ -581,7 +583,7 @@ What is dragged or drawn needs a label, a value, and steps or named actions for 
 - `.accessibility_label(label: ~text)`: Sets the name read by assistive technologies, instead of what is inside the element.
 - `.accessibility_role(role: Role)`: Sets the role reported to assistive technologies.
 - `.accessibility_checked(checked: ~bool)`: Reports the element as a switch that is on while `checked` is true.
-- `.accessibility_disabled(off: ~bool)`: Reports the element and all that is inside as disabled while `off` is true. None of it can be activated then, and the keyboard passes over its fields.
+- `.accessibility_disabled(off: ~bool)`: Reports the element and all that is inside as disabled while `off` is true, so that none of it can be activated. `disabled` does this, and also takes no fingers and fades the element.
 - `.accessibility_selected(picked: ~bool)`: Reports the element as selected while `picked` is true, as a tab.
 - `.accessibility_value(value: ~text)`: Sets the value read by assistive technologies, such as that of a slider.
 - `.on_accessibility_step(step: impl FnMut(bool))`: Called when an assistive technology increases (`true`) or decreases the value of the element.

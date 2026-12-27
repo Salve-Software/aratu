@@ -16,7 +16,8 @@ impl Host {
         let hit = self.hit_at(scene, x, y)?;
         let node = self.boxes.by_quad.get((hit.layer, hit.quad));
         let mut nodes = self.ancestors(node);
-        nodes.find(|node| self.fields.by_node.contains_key(node))
+        let field = nodes.find(|node| self.fields.by_node.contains_key(node));
+        field.filter(|field| !self.takes_no_fingers(*field))
     }
 
     pub(crate) fn position_under(&self, node: usize, [x, y]: [f32; 2]) -> Position {
@@ -106,7 +107,7 @@ impl Host {
 
     pub(crate) fn request_focus(&mut self, node: usize, wanted: bool) {
         match (wanted, self.fields.focused == Some(node)) {
-            (true, false) => self.focus_field(node),
+            (true, false) if !self.takes_no_fingers(node) => self.focus_field(node),
             (false, true) => self.leave_field(),
             _ => {}
         }

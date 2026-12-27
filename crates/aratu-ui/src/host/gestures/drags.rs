@@ -187,7 +187,8 @@ impl Host {
         let mut at_its_end = None;
         for node in self.ancestors(hit) {
             let pan = self.handlers.pans.get(&node);
-            if pan.is_some_and(|pan| pan.accepts(travel)) {
+            let is_wanted = pan.is_some_and(|pan| pan.accepts(travel));
+            if is_wanted && !self.takes_no_fingers(node) {
                 return Some(DragTarget::Pan(PanTarget {
                     element: self.node_ref(node),
                     was_held: false,

@@ -217,7 +217,11 @@ pub(crate) fn dispatch(events: GestureEvents) {
 }
 
 pub(crate) fn tappable_at(scene: &Scene, x: f32, y: f32) -> Option<NodeRef> {
-    read(|host| host.handler_node(host.node_at(scene, x, y)?, &host.handlers.taps))
+    read(|host| {
+        let hit = host.node_at(scene, x, y);
+        let hit = hit.filter(|hit| !host.takes_no_fingers(*hit))?;
+        host.handler_node(hit, &host.handlers.taps)
+    })
 }
 
 impl Host {

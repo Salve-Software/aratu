@@ -241,6 +241,7 @@ impl Host {
             self.motions.forget(own);
         }
         self.animate_layout_of(node, &mut spec);
+        let opacity = spec.take_opacity();
         let mut moving = Vec::new();
         let nowhere = [0.0, 0.0];
         let mut renew = |pose: Result<Pose, Motion>| match pose {
@@ -251,7 +252,7 @@ impl Host {
             Prop::Fixed(by) => Ok(Pose::Offset(by)),
             Prop::Reactive(by) => Err(Motion::Offset(by)),
         });
-        renew(match spec.opacity.unwrap_or(Prop::Fixed(1.0)) {
+        renew(match opacity.unwrap_or(Prop::Fixed(1.0)) {
             Prop::Fixed(opacity) => Ok(Pose::Opacity(opacity)),
             Prop::Reactive(opacity) => Err(Motion::Opacity(opacity)),
         });

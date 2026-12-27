@@ -122,11 +122,13 @@ pub(super) struct AccessibilityState {
     pub(super) focus_ring: FocusRing,
     pub(super) screen_changed: bool,
     pub(super) changed: bool,
+    has_what_takes_no_fingers: bool,
     reads: Option<Effect>,
 }
 
 impl AccessibilityState {
     pub(super) fn describe(&mut self, node: usize, spec: AccessSpec) {
+        self.has_what_takes_no_fingers |= spec.takes_no_fingers;
         self.specs.insert(node, spec);
         self.changed = true;
     }
@@ -404,10 +406,18 @@ impl Host {
     }
 
     fn is_told_as_disabled(&self, node: usize) -> bool {
-        let mut specs = self
-            .ancestors(Some(node))
-            .filter_map(|node| self.accessibility.specs.get(&node));
-        specs.any(|spec| spec.disabled.as_ref().is_some_and(|disabled| disabled()))
+        self.specs_around(node).any(AccessSpec::is_disabled)
+    }
+
+    fn specs_around(&self, node: usize) -> impl Iterator<Item = &AccessSpec> {
+        let around = self.ancestors(Some(node));
+        around.filter_map(|node| self.accessibility.specs.get(&node))
+    }
+
+    pub(super) fn takes_no_fingers(&self, node: usize) -> bool {
+        let takes_none = |spec: &AccessSpec| spec.takes_no_fingers && spec.is_disabled();
+        self.accessibility.has_what_takes_no_fingers
+            && untrack(|| self.specs_around(node).any(takes_none))
     }
 
     fn role_of(&self, node: usize) -> Option<Role> {
@@ -598,4 +608,13 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
 
 pub(crate) fn announce_screen() {
     with(|host| host.accessibility.screen_changed = true);
+}
+
+pub(crate) fn leave_disabled_field() {
+    with(|host| {
+        let focused = host.fields.focused;
+        if focused.is_some_and(|field| host.is_disabled(field)) {
+            host.leave_field();
+        }
+    });
 }

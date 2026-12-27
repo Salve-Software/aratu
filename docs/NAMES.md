@@ -119,6 +119,7 @@ own is for what there is not.
 | `on_touch` | | pointerInput, awaitPointerEvent | Listener, onPointerDown | onTouchStart, onStartShouldSetResponder, onResponderMove | touchstart, touchmove, pointerdown, pointermove | |
 | `zoomable` | MagnificationGesture, MagnifyGesture | transformable, detectTransformGestures | InteractiveViewer, ScaleGestureRecognizer | maximumZoomScale, Gesture.Pinch | pinch, touch-action | |
 | `hit_test` | allowsHitTesting, contentShape | | IgnorePointer, AbsorbPointer, HitTestBehavior | pointerEvents, hitSlop | pointer-events, pointer-events: none | |
+| `disabled` | disabled, isEnabled, isUserInteractionEnabled | enabled | onPressed: null | disabled, editable | disabled, fieldset, inert | Any element takes it, with all that is in it: `form.disabled(is_sending)`. |
 | `on_press_outside` | | onDismissRequest | TapRegion, onTapOutside, barrierDismissible | click outside, onRequestClose | | |
 | `haptic` | sensoryFeedback, UIImpactFeedbackGenerator | LocalHapticFeedback, performHapticFeedback, Vibrator | HapticFeedback | Vibration, expo-haptics, Haptics.impactAsync | navigator.vibrate | |
 | `switch` | Toggle | Switch | Switch, SwitchListTile, CupertinoSwitch | Switch | checkbox toggle | |
