@@ -10,6 +10,7 @@ mod android;
 mod apple;
 #[cfg(target_os = "ios")]
 mod system_camera;
+mod test_camera;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod unsupported;
 
@@ -25,6 +26,7 @@ use aratu_ui::{Element, Headless, Signal, effect, native, reply, signal};
 use android as platform;
 #[cfg(target_vendor = "apple")]
 use apple as platform;
+pub use test_camera::take_photos_with;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use unsupported as platform;
 
@@ -62,11 +64,12 @@ pub async fn request_permission() -> Permission {
 /// Opens the camera of the system, and returns the photo that the user takes, in the cache
 /// directory. Desktops have none.
 pub async fn open_camera() -> Option<PathBuf> {
-    if Headless::is_running() {
-        return None;
-    }
     let (sender, photo) = reply();
-    platform::open_camera(sender);
+    if Headless::is_running() {
+        test_camera::open_camera(sender);
+    } else {
+        platform::open_camera(sender);
+    }
     photo.await.flatten()
 }
 
@@ -101,6 +104,9 @@ impl Camera {
                 shown.set_torch(is_torch_on);
             }
         });
+        if Headless::is_running() {
+            test_camera::show(self.facing);
+        }
         let options = (
             self.facing.get_untracked(),
             self.is_torch_on.get_untracked(),
@@ -110,6 +116,9 @@ impl Camera {
 
     /// Takes a photo of what the preview shows, and writes it in the cache directory.
     pub async fn take_photo(self) -> Result<PathBuf, Error> {
+        if Headless::is_running() {
+            return test_camera::take_photo(self.facing);
+        }
         let (sender, photo) = reply();
         match &*self.preview.get_untracked().borrow() {
             Some(preview) => preview.take_photo(sender),
@@ -152,6 +161,70 @@ mod tests {
         });
         app.settle();
         assert_eq!(result.get(), Some(Err(Error::Closed)));
+    }
+
+    fn answer<T: 'static>(ask: impl Future<Output = T> + 'static) -> Option<T> {
+        let answer = Rc::new(RefCell::new(None));
+        let told = Rc::clone(&answer);
+        let ask = RefCell::new(Some(ask));
+        let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+            let (ask, told) = (ask.take().expect("one app"), Rc::clone(&told));
+            spawn(async move { drop(told.replace(Some(ask.await))) });
+            column()
+        });
+        app.settle();
+        answer.take()
+    }
+
+    fn photo_of_test(name: &str) -> PathBuf {
+        let photo = std::env::temp_dir().join(format!("{name}-{}.jpg", std::process::id()));
+        std::fs::write(&photo, name).expect("a file");
+        photo
+    }
+
+    #[test]
+    fn a_test_gives_the_photo_that_the_camera_takes() {
+        let photo = photo_of_test("camera");
+        let given = photo.clone();
+        take_photos_with(move || Some(given.clone()));
+        aratu_system::answer_requests_with(Permission::Denied);
+        assert_eq!(answer(open_camera()), Some(None), "it is not allowed");
+        aratu_system::answer_requests_with(Permission::Granted);
+        let copy = answer(async {
+            let taken = open_camera().await.expect("a photo");
+            (
+                taken.extension().is_some_and(|it| it == "jpg"),
+                std::fs::read(&taken).ok(),
+                taken,
+            )
+        });
+        let (is_jpeg, content, taken) = copy.expect("an answer");
+        assert_eq!((is_jpeg, content.as_deref()), (true, Some(&b"camera"[..])));
+        assert_ne!(taken, photo, "an app may delete what it gets");
+        std::fs::remove_file(photo).expect("the file of this test");
+    }
+
+    #[test]
+    fn a_preview_takes_a_photo_once_it_is_allowed_and_shown() {
+        let photo = photo_of_test("preview");
+        let given = photo.clone();
+        take_photos_with(move || Some(given.clone()));
+        aratu_system::answer_requests_with(Permission::Granted);
+        let results = signal(Vec::new());
+        let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+            let camera = Camera::new(Facing::Back);
+            spawn(async move {
+                let before = camera.take_photo().await;
+                request_permission().await;
+                results.set(vec![before, camera.take_photo().await]);
+            });
+            column().child(camera.element())
+        });
+        app.settle();
+        let is_taken: Vec<_> = results.with(|all| all.iter().map(Result::is_ok).collect());
+        assert_eq!(is_taken, [false, true]);
+        take_photos_with(|| None);
+        std::fs::remove_file(photo).expect("the file of this test");
     }
 
     #[test]

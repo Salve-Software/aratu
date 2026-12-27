@@ -1190,6 +1190,7 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.set_torch(is_on: bool)`: Lights the flash all the time, on cameras that have one.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
+- `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
 
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 
