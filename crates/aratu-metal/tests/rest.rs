@@ -6,6 +6,9 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
+    if mac::has_virtual_gpu() {
+        return println!("skipped: a virtual GPU has its memory outside of this process");
+    }
     mac::a_scene_that_was_busy_rests_on_layers_with_no_metal();
     println!("test a_scene_that_was_busy_rests_on_layers_with_no_metal ... ok");
     mac::a_large_scene_at_rest_keeps_only_what_it_shows();
@@ -29,6 +32,7 @@ mod mac {
     use objc2::rc::{Retained, autoreleasepool};
     use objc2_app_kit::NSView;
     use objc2_foundation::NSSize;
+    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
     use objc2_quartz_core::CATransaction;
     use raw_window_handle::{AppKitWindowHandle, RawWindowHandle};
 
@@ -41,6 +45,11 @@ mod mac {
 
     unsafe extern "C" {
         fn proc_pid_rusage(pid: i32, flavor: i32, buffer: *mut u64) -> i32;
+    }
+
+    pub(crate) fn has_virtual_gpu() -> bool {
+        let gpu = MTLCreateSystemDefaultDevice().expect("a GPU");
+        gpu.name().to_string().contains("Paravirtual")
     }
 
     fn footprint() -> f64 {
