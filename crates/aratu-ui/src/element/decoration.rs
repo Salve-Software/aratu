@@ -16,6 +16,19 @@ pub struct Shadow {
     pub spread: f32,
 }
 
+impl Shadow {
+    /// The shadow of something that lies over the rest, and higher with a larger `blur`. Its parts can
+    /// be others: `Shadow { color, ..Shadow::new(12.0) }`.
+    pub const fn new(blur: f32) -> Self {
+        Self {
+            color: Rgba::new(0, 0, 0, 50),
+            blur,
+            offset: [0.0, blur / 4.0],
+            spread: 0.0,
+        }
+    }
+}
+
 // In the order that they are painted in: under the box, inside of it, and under the image in it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum CastBy {
