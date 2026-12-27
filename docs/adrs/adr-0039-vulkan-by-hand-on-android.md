@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.2
+**Version:** 1.3
 
 ---
 
@@ -46,10 +46,10 @@ buffer, moving a layer uploads nothing, and the thread that draws takes layers a
 images are made for the panel, and the constants and the clips are turned, so that the compositor
 hands them to the display as they are.
 
-**The shaders are WGSL, compiled to SPIR-V by the build script** with `naga`, which stays on the
-machine that builds. What is the same for a whole quad, such as its border over its fill, its
-opacity and its size in pixels, is worked out per vertex. The simplest shader that draws a box draws
-it, and none is drawn where another hides it (ADR-0056).
+**The shaders are WGSL, translated to SPIR-V** by `naga`, which no app has: the crate has what it
+wrote, and a test tells when that is old (version 1.3, ADR-0060). What is the same for a whole quad,
+such as its border over its fill, its opacity and its size in pixels, is worked out per vertex. The
+simplest shader that draws a box draws it, and none is drawn where another hides it (ADR-0056).
 
 **One thread draws for as long as the process lives.** It gets the GPU ready while there is no
 window, takes each window that comes and leaves it when it goes. There was one thread to prepare and

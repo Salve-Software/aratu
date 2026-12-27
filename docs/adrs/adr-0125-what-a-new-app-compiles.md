@@ -111,9 +111,8 @@ and 1.2 in place of 2.7 for the starter.
 An app in development runs as before: opening an inbox of 1,000 rows, dragging it, opening a
 message, typing and drawing a whole screen take the same instructions, by 3%.
 
-- `naga` is still built, as the build script of `aratu-metal` translates the shaders with it
-  (ADR-0060). With all that only it needs that is 127 of the 1,466 billion instructions, and 36 s of
-  the processor. If ten cores are free it takes nothing by the clock.
+- 127 of the 1,466 billion instructions, and 36 s of the processor, were `naga` and all that only it
+  needs, for the shaders. ADR-0060, version 1.1, has them translated before, so that 1,339 are left.
 - Whoever calls another part of a system of Apple names it in the root `Cargo.toml`. The compiler
   says that it is missing, and seldom that a feature would bring it.
 - An app that is split into crates has to name each in its profile, or they are optimized and build

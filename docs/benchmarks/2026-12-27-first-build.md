@@ -78,6 +78,23 @@ The next project begins with those crates. `aratu new` took 1.2 s to make one an
 of the last, 390 MB that take no room on the disk. Its first `cargo test` compiled one crate,
 itself: 6 billion instructions and 2.6 s of the processor.
 
+## With the shaders translated before (ADR-0060, version 1.1)
+
+`naga` and 19 crates more are gone, and 13 are compiled once and not twice:
+
+| | With `naga` | Without |
+| --- | ---: | ---: |
+| First `cargo test`, compilations | 119 | 86 |
+| The same, billion instructions | 1,466 | 1,339 |
+| The same, seconds of the processor | 414 | 378 |
+| First `cargo check`, billion instructions | 391 | 266 |
+| First build of `aratu run ios`, billion instructions | 1,473 | 1,346 |
+| First `cargo test` by the graph, ten cores | 27 | 27 |
+| The same, three cores | 83 | 76 |
+
+The build for iOS without `naga` was measured: 89 compilations and 372 s of the processor. The check
+without it is added up as above.
+
 ## The build after a change
 
 One line changes in an app of 800 lines (`Harbors`, of `bench/agents`), then `cargo test

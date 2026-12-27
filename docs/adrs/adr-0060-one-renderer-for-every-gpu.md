@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -27,9 +27,15 @@ and `Pass`: memory for slots, textures, to write either now or before the next f
 is, and a pass that takes six kinds of calls. That is some 400 lines for Metal or wgpu, and 1,200 for
 Vulkan.
 
-**The shaders are one module in WGSL,** compiled at build time to SPIR-V for Vulkan and to a Metal
-library, through Metal's language. On the way there the build has numbers that are the same all over
-a slot interpolated as any other, for `flat` ones cost Apple's GPUs more. wgpu takes the source.
+**The shaders are one module in WGSL,** translated to SPIR-V for Vulkan and to Metal's language, which
+the build compiles to a library. On the way there the numbers that are the same all over a slot are
+interpolated as any other, for `flat` ones cost Apple's GPUs more. wgpu takes the source.
+
+**The translations are files of the two crates** (version 1.1), `shaders.metal` and `shaders.spv`, so
+that apps do not build the translator. `naga` and what only it needs were 127 of the 1,466 billion
+instructions of their first build, and 36 s of the processor (ADR-0125). A test of each crate
+translates the module again and fails if the file is old, and writes it with
+`ARATU_WRITE_SHADERS=1`.
 
 **What a layer is placed by goes as constants of its draws** on all three, where Metal and wgpu had a
 buffer of them.
@@ -83,7 +89,10 @@ times in turns:
 - The app's thread takes about as long as before to hand over a frame of the Metal backend: 34 to 60
   µs with 1,000 boxes that move of 1,000 to 100,000. With 100,000 that all move it takes 0.73 instead
   of 0.15 ms, for the two copies and the look at every page.
-- Building for Apple systems takes `naga`, some 15 s once.
+- Whoever changes a shader has two files to write anew. The tests say so, and how. If two people
+  change shaders at once, the files are in each other's way, and are written anew too.
+- With ten free cores the first build of an app takes no less by the clock, as the translator is not on
+  its longest path. With three it is 7 s of 83, by the graph.
 - A case that only one GPU does well has to fit the traits, or be left out.
 
 A test runs the renderer on a GPU made up in memory, whose frames are done as late as the test wants:
@@ -97,6 +106,7 @@ wgpu, and on three Vulkan drivers with the validation layer on.
   [ADR-0008](adr-0008-one-backend-contract-with-conformance-tests.md),
   [ADR-0039](adr-0039-vulkan-by-hand-on-android.md),
   [ADR-0056](adr-0056-boxes-drawn-by-what-shows-of-them.md),
-  [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md)
+  [ADR-0057](adr-0057-the-drawing-thread-is-told-by-messages.md),
+  [ADR-0125](adr-0125-what-a-new-app-compiles.md)
 - `crates/aratu-render/src/gpu.rs`, `crates/aratu-render/src/renderer.rs`,
-  `crates/aratu-render/tests/renderer.rs`, `crates/aratu-metal/build.rs`
+  `crates/aratu-render/tests/renderer.rs`, `crates/aratu-metal/tests/shaders.rs`
