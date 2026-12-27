@@ -24,6 +24,19 @@ The transcript has a line of JSON for each message, with the names of the tools 
 `steps_of` in `report.py` reads those of one agent, and others need another one. Read what it says that
 made it lose time, look at its pictures, and use its app: the numbers do not tell whether it is good.
 
+## Mistakes
+
+```sh
+python3 bench/agents/mistakes.py ask /tmp/mistakes
+python3 bench/agents/mistakes.py check /tmp/mistakes
+```
+
+The first writes the screens of `mistakes/`, none of which compiles, each beside what the compiler says
+of it, and prints the request. The second tells which ones compile after the agent has changed them. Read
+those too: that it compiles does not say that it is right.
+
+## When
+
 Measure after each change of the interface, of the documentation or of `aratu new`, with the same
 request and the same model, and one agent more for what it was not made for. One run varies by
 minutes.

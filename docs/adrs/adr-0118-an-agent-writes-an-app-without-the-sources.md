@@ -1,8 +1,8 @@
 # ADR-0118: An agent writes an app without reading the sources
 
 **Status:** Accepted
-**Date:** 2026-12-26
-**Version:** 1.1
+**Date:** 2026-12-26, amended 2026-12-27
+**Version:** 1.2
 
 ---
 
@@ -34,6 +34,13 @@ of `examples/samples` and of the gallery, which are built and tested, so what is
 `docs/NAMES.md`, for SwiftUI, Compose, Flutter, React Native and the web. A method that the compiler
 has no good proposal for, as `on_click` or `border_radius`, exists under that name only to be an
 error that says which one to write.
+
+**An error has the way out in it** (version 1.2). A small model got 52 screens with one mistake each, of
+somebody who knows another kit, and only what the compiler says of them. With one change for each it
+repaired 40. What it did not know was a name most of the time. So components have such methods too,
+`Color` is a deprecated name whose note says what to write, and what a property takes names what is
+ready-made. Where the compiler proposed something wrong that compiles, as `300.0` seconds, the argument
+has a trait of its own with a message (ADR-0107). Two new agents then repaired 49 of 51.
 
 **`use aratu::prelude::*;` is the first line of each file** (version 1.1). A list of imports was
 looked up and mended for each control.
@@ -79,7 +86,7 @@ there, and a value that is read once though it changes is told with its line (ve
   compiler proposes such a name only inside of the crate that it builds, and never to an app.
 - **Names as in other frameworks**, so that what a model guesses is right. There is not one to
   follow: SwiftUI, Compose, Flutter and CSS each have their own. Guesses were rare, and the compiler
-  names the nearest function.
+  names the nearest function. Where they agree, as in `SpaceBetween`, theirs is taken (version 1.2).
 
 ## Consequences
 
@@ -103,5 +110,6 @@ and 14 compilations in place of 51 and 29.
 ## References
 
 - ADR-0006 (signals), ADR-0070 (components)
-- `docs/benchmarks/2026-12-26-agents.md`, `bench/agents/README.md`
+- `docs/benchmarks/2026-12-26-agents.md`, `docs/benchmarks/2026-12-27-mistakes.md`,
+  `bench/agents/README.md`
 - [AGENTS.md](https://agents.md), the name that most agents look for

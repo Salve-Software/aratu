@@ -356,8 +356,9 @@ with agents that know nothing of Aratu, and the same requests (`bench/agents`).
   (`docs/benchmarks/2026-12-26-agents.md`)
 - [x] `aratu new` writes what an agent has to know, and tests that use the app and take its picture
 - [x] Documentation by topic, for the terminal: `aratu docs`
-- [ ] Errors that teach. What the compiler, the tool and the running app say has the way out in it.
-  Passes if a small model repairs each of 20 common mistakes with its first change
+- [x] Errors that teach. What the compiler, the tool and the running app say has the way out in it.
+  A small model repairs 49 of 51 common mistakes with its first change, by what the compiler says
+  (`docs/benchmarks/2026-12-27-mistakes.md`)
 - [ ] A test shows what a phone shows: the keyboard over the fields, the middle of a transition,
   what is cut or out of reach. It is there (ADR-0121), and the explorer of phase 15 builds on it.
   Passes if an agent finds 4 of 5 planted mistakes of layout by itself

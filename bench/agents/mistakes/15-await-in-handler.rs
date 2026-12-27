@@ -1,0 +1,17 @@
+use aratu::prelude::*;
+
+fn page() -> Element {
+    let tide = signal(String::from("…"));
+    column()
+        .padding(16.0)
+        .child(text(tide))
+        .child(button("Load").on_tap(move || {
+            if let Ok(answer) = fetch("https://example.com/tide").await {
+                tide.set(answer.text().unwrap_or_default());
+            }
+        }))
+}
+
+fn main() -> Result<(), Error> {
+    run(Config::default(), page)
+}
