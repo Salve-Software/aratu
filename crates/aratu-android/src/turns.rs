@@ -193,7 +193,9 @@ pub(crate) fn replace_app() {
     let Some(seat) = SEAT.take() else { return };
     if let Some(mut guest) = seat.guest_between_turns.take() {
         seat.inbox.await_state();
-        seat.inbox.add(Event::Activity(ActivityEvent::StateNeeded));
+        for event in [ActivityEvent::Stopped, ActivityEvent::StateNeeded] {
+            seat.inbox.add(Event::Activity(event));
+        }
         guest.take_turn();
         guest.end();
     }
