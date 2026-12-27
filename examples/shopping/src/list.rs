@@ -3,7 +3,7 @@
 use aratu::prelude::*;
 
 use crate::store::{self, Item};
-use crate::{Screen, item};
+use crate::{Screen, item, words};
 
 pub(crate) fn screen(screens: Stack<Screen>) -> Element {
     let open_settings = move || screens.push(Screen::Settings);
@@ -12,8 +12,8 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
         |item| item.id,
         move |item| item_row(item, screens),
     );
-    page("Shopping")
-        .action(icons::SETTINGS, "Settings", open_settings)
+    page(words::shopping())
+        .action(icons::SETTINGS, words::settings(), open_settings)
         .filled_by(column().child(header()).child(items.flex(1.0)))
         .into()
 }
@@ -23,7 +23,7 @@ fn header() -> Element {
     let left =
         memo(|| store::items().with(|items| items.iter().filter(|item| !item.is_bought).count()));
     let field = text_field(name)
-        .placeholder("Add an item")
+        .placeholder(words::add_an_item())
         .on_submit(move |text| {
             if !text.trim().is_empty() {
                 store::add(text.trim());
@@ -34,7 +34,7 @@ fn header() -> Element {
         .padding(16.0)
         .gap(10.0)
         .child(field)
-        .child(caption(move || format!("{} to buy", left.get())))
+        .child(caption(move || words::to_buy(left.get())))
 }
 
 fn visible_items() -> Vec<Item> {
@@ -47,9 +47,9 @@ fn visible_items() -> Vec<Item> {
 
 fn item_row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
     let id = item.get_untracked().id;
-    let edit = icon_button(icons::EDIT, "Edit", move || screens.push(Screen::Item(id)));
+    let open = move || screens.push(Screen::Item(id));
     let row = list_row(move || item::title_of(&item.get()))
-        .trailing(edit)
+        .trailing(icon_button(icons::EDIT, words::edit(), open))
         .on_tap(move || store::edit(id, |item| item.is_bought = !item.is_bought));
     Element::from(row)
         .opacity(move || if item.get().is_bought { 0.4 } else { 1.0 })

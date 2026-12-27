@@ -6,6 +6,7 @@ mod settings;
 mod store;
 #[cfg(test)]
 mod tests;
+mod words;
 
 use aratu::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -14,8 +15,9 @@ aratu::main!(run);
 
 pub fn run() -> Result<(), Error> {
     let config = Config {
-        title: "Shopping".into(),
+        title: words::shopping().into(),
         size: (420.0, 800.0),
+        languages: aratu::languages!(),
         ..Theme::default().config()
     };
     aratu::run(config, app)

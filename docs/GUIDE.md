@@ -53,12 +53,18 @@ file. `column` and `row` arrange their children as flexbox does, and the compone
 them:
 
 ```rust
+let remove = button(words::remove())
+    .kind(ButtonKind::Danger)
+    .on_tap(take_away);
 let fields = card()
-    .child(text_field(name).label("Name"))
+    .child(text_field(name).label(words::name()))
     .child(stepper)
-    .child(button("Remove").kind(ButtonKind::Danger).on_tap(remove));
-page("Item").child(fields).into()
+    .child(remove);
+page(words::item()).child(fields).into()
 ```
+
+This app is in two languages, so it takes what it says from `src/words.rs`, which is part 9. One in a
+single language writes it in place, as `page("Item")`.
 
 A `page` is a whole screen: a bar with a title, and its children in what scrolls. It keeps clear of
 the notch, of the bars of the system and of the keyboard. There are no classes and no macros: a
@@ -70,8 +76,9 @@ is behind the app, and for texts with no color of their own:
 
 ```rust
 let config = Config {
-    title: "Shopping".into(),
+    title: words::shopping().into(),
     size: (420.0, 800.0),
+    languages: aratu::languages!(),
     ..Theme::default().config()
 };
 ```
@@ -153,17 +160,17 @@ A row is built once for its key, and gets a signal of its item, which it reads w
 ```rust
 fn item_row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
     let id = item.get_untracked().id;
-    let edit = icon_button(icons::EDIT, "Edit", move || screens.push(Screen::Item(id)));
+    let open = move || screens.push(Screen::Item(id));
     let row = list_row(move || item::title_of(&item.get()))
-        .trailing(edit)
+        .trailing(icon_button(icons::EDIT, words::edit(), open))
         .on_tap(move || store::edit(id, |item| item.is_bought = !item.is_bought));
 ```
 
 The list goes under the edge of the phone, and rests clear of it, because it fills its page:
 
 ```rust
-page("Shopping")
-    .action(icons::SETTINGS, "Settings", open_settings)
+page(words::shopping())
+    .action(icons::SETTINGS, words::settings(), open_settings)
     .filled_by(column().child(header()).child(items.flex(1.0)))
     .into()
 ```
@@ -218,7 +225,7 @@ let load = move || {
     is_loading.set(true);
     spawn(async move {
         result.set(match import(address.get_untracked()).await {
-            Ok(count) => format!("{count} items added"),
+            Ok(count) => words::items_added(count),
             Err(error) => error.to_string(),
         });
         is_loading.set(false);
@@ -237,7 +244,33 @@ On Android an app has no network without this in its `Cargo.toml`, where `aratu 
 permissions = ["android.permission.INTERNET"]
 ```
 
-## 9. Test it
+## 9. Say it in another language
+
+The languages of an app are in its `Cargo.toml`, and what it says in each of them side by side:
+
+```toml
+[package.metadata.aratu]
+name = { en = "Shopping", ar = "التسوق" }
+languages = ["en", "ar"]
+```
+
+```rust
+aratu::words! {
+    shopping { en: "Shopping", ar: "التسوق" }
+    settings { en: "Settings", ar: "الإعدادات" }
+```
+
+Each word is a function: `words::shopping()`, or `words::to_buy(3)` where something is counted. What one
+language lacks does not compile, nor does a value that it leaves out, so a language can be added by
+somebody who does not know the app. The phone chooses the one that its user reads, and offers all of them in its settings.
+
+An app in Arabic, Hebrew, Persian or Urdu is mirrored by itself: rows begin at the right, screens come
+from the left, and `icons::BACK` points the other way. `left` is where a line begins, in each app, so
+nothing is written twice. What has a left side of its own, as a player or a map, says `.left_to_right()`.
+In a test, `Headless::set_locale("ar")` comes before the app is opened. `aratu docs languages` has the
+rest, and `aratu docs dates` how days, numbers and prices are written.
+
+## 10. Test it
 
 `Headless` is the app on a phone without a screen, used as a person would. Servers and permissions
 answer what the test tells them:
@@ -301,7 +334,7 @@ was meant. When it fails, the screen is left in `tests/home.new.png`. The proces
 needs no simulator and no GPU. Letters come from the fonts of the system, so a picture is for the
 system it was made on. `app.save_picture("home.png")` just writes it, for you to look at.
 
-## 10. Build it
+## 11. Build it
 
 | Command                       | Result                                      |
 | ----------------------------- | ------------------------------------------- |
@@ -363,7 +396,7 @@ names back in the report of a crash, and the bundle has them for the reports of 
 aratu symbolicate crash.txt --symbols shopping.symbols
 ```
 
-## 11. An activity of your own
+## 12. An activity of your own
 
 On Android an app runs in `dev.aratu.AratuActivity`, which `aratu build` puts in the manifest. A
 library of Java or Kotlin may need another one, such as those of AndroidX, and an app that exists

@@ -1,14 +1,14 @@
 use aratu::net::{Response, respond_with};
 use aratu::prelude::*;
 
-use super::run;
+use super::{run, words};
 
 fn open() -> Headless {
     Headless::launch(run)
 }
 
 fn add(app: &mut Headless, name: &str) {
-    app.tap("Add an item");
+    app.tap(words::add_an_item());
     app.type_text(name);
     app.press_key(Key::Enter, Modifiers::default());
     app.settle();
@@ -89,8 +89,27 @@ fn an_address_where_there_is_no_list_says_so() {
 }
 
 #[test]
+fn it_speaks_arabic_and_runs_from_right_to_left() {
+    Headless::set_locale("ar");
+    let mut app = open();
+    add(&mut app, "حليب");
+    add(&mut app, "خبز");
+    assert!(app.find(&words::to_buy(2)).is_some());
+    let settings = app.find("الإعدادات").expect("the button");
+    assert!(settings.frame[0] < 60.0, "it is at the end of the bar");
+}
+
+#[test]
 fn nothing_is_wrong_on_any_phone() {
     explorer::explore(run);
+}
+
+#[test]
+fn nothing_is_wrong_in_arabic() {
+    explorer::explore(|| {
+        Headless::set_locale("ar");
+        run()
+    });
 }
 
 #[test]
@@ -103,6 +122,7 @@ fn the_guide_quotes_this_app() {
         include_str!("settings.rs"),
         include_str!("store.rs"),
         include_str!("tests.rs"),
+        include_str!("words.rs"),
     ];
     let unindented = |code: &str| -> String {
         let lines = code.lines().map(str::trim);

@@ -3,36 +3,39 @@
 use aratu::net::Result;
 use aratu::prelude::*;
 
-use crate::store;
+use crate::{store, words};
 
 pub(crate) fn screen() -> Element {
     let general = card()
         .padding(0.0)
-        .child(list_row("Hide what is bought").switch(store::hides_bought()));
-    page("Settings").child(general).child(import_card()).into()
+        .child(list_row(words::hide_what_is_bought()).switch(store::hides_bought()));
+    page(words::settings())
+        .child(general)
+        .child(import_card())
+        .into()
 }
 
 fn import_card() -> Element {
     let (address, is_loading) = (signal(String::new()), signal(false));
-    let result = signal("A JSON list of names, like [\"Milk\", \"Bread\"]".to_owned());
+    let result = signal(words::a_list_of_names().to_owned());
     let load = move || {
         is_loading.set(true);
         spawn(async move {
             result.set(match import(address.get_untracked()).await {
-                Ok(count) => format!("{count} items added"),
+                Ok(count) => words::items_added(count),
                 Err(error) => error.to_string(),
             });
             is_loading.set(false);
         });
     };
     let field = text_field(address)
-        .label("Import a list")
+        .label(words::import_a_list())
         .placeholder("https://")
         .keyboard(Keyboard::Url);
     card()
         .child(field)
         .child(caption(result))
-        .child(button("Import").busy(is_loading).on_tap(load))
+        .child(button(words::import()).busy(is_loading).on_tap(load))
 }
 
 async fn import(address: String) -> Result<usize> {

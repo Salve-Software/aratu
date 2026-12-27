@@ -15,9 +15,9 @@ const API: &str = include_str!("../../../docs/API.md");
 const CHANGING_VALUES: &str = "`~f32` takes a value, a signal, or a closure that reads signals and \
 runs again when they change:\n`.width(move || size.get())`. What returns nothing here returns what \
 it is called on, to go on with.";
-const FIRST_OF_PUBLISHING: &str = "10. Build it";
+const FIRST_OF_PUBLISHING: &str = "11. Build it";
 const AFTER_PUBLISHING: &str = "Where to look next";
-const EXAMPLE: [(&str, &str); 8] = [
+const EXAMPLE: [(&str, &str); 9] = [
     (
         "Cargo.toml",
         include_str!("../../../examples/shopping/Cargo.toml"),
@@ -29,6 +29,10 @@ const EXAMPLE: [(&str, &str); 8] = [
     (
         "src/lib.rs",
         include_str!("../../../examples/shopping/src/lib.rs"),
+    ),
+    (
+        "src/words.rs",
+        include_str!("../../../examples/shopping/src/words.rs"),
     ),
     (
         "src/store.rs",
@@ -187,10 +191,10 @@ mod tests {
     fn the_guide_ends_where_publishing_begins() {
         let topics = topics();
         let text_of = |word| &topics.iter().find(|topic| topic.word == word).unwrap().text;
-        assert!(text_of("guide").contains("## 9. Test it"));
+        assert!(text_of("guide").contains("## 10. Test it"));
         assert!(text_of("guide").contains("## Where to look next"));
         assert!(!text_of("guide").contains("--store"));
-        assert!(text_of("publishing").starts_with("## 10. Build it"));
+        assert!(text_of("publishing").starts_with("## 11. Build it"));
         assert!(!text_of("publishing").contains("## Where to look next"));
     }
 
