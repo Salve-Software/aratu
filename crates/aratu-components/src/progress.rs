@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 use std::rc::Rc;
 
-use aratu_ui::{Element, Icon, IntoProp, Phrase, icon, repeat, row, signal};
+use aratu_ui::{Align, Element, Icon, IntoProp, Phrase, icon, repeat, row, signal};
 
 use crate::theme;
 
@@ -17,6 +17,7 @@ pub fn spinner() -> Element {
     let angle = signal(0.0);
     repeat(angle, TAU, TURN_SECONDS);
     icon(ARC)
+        .align_self(Align::Center)
         .font_size(24.0)
         .color(theme::accent)
         .rotation(angle)
@@ -49,5 +50,24 @@ fn part_of_whole(fraction: f32) -> f32 {
         0.0
     } else {
         fraction.clamp(0.0, 1.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aratu_ui::{Headless, column};
+
+    use super::*;
+
+    #[test]
+    fn a_spinner_turns_in_its_place_in_a_column() {
+        let page = || column().fill().child(spinner());
+        let mut app = Headless::new(390.0, 100.0, 1.0, page);
+        for _ in 0..4 {
+            let [x, y, width, height] = app.find("Loading").expect("the arc").frame;
+            let frame = [x, y, width, height].map(f32::round);
+            assert_eq!(frame, [183.0, 0.0, 24.0, 24.0]);
+            app.advance(f64::from(TURN_SECONDS) / 4.0);
+        }
     }
 }
