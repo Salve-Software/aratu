@@ -2,15 +2,13 @@
 
 use std::cell::RefCell;
 
+use aratu_system::load_framework;
 use aratu_ui::{ReplySender, reply};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{MainThreadMarker, MainThreadOnly, class, define_class, msg_send};
 use objc2_foundation::{NSError, NSString, NSURL};
-
-#[link(name = "AuthenticationServices", kind = "framework")]
-unsafe extern "C" {}
 
 define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `Anchor` has no `Drop`.
@@ -63,6 +61,7 @@ pub(crate) async fn sign_in(url: &str, scheme: &str) -> Option<String> {
 
 fn open(url: &str, scheme: &str, sender: ReplySender<Option<String>>) -> Option<OpenPage> {
     let main_thread = MainThreadMarker::new()?;
+    load_framework("AuthenticationServices");
     let url = NSURL::URLWithString(&NSString::from_str(url))?;
     let sender = RefCell::new(Some(sender));
     let on_done = RcBlock::new(move |link: *mut NSURL, _error: *mut NSError| {
@@ -88,5 +87,20 @@ fn open(url: &str, scheme: &str, sender: ReplySender<Option<String>>) -> Option<
             session,
             _anchor: anchor,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use objc2::runtime::AnyClass;
+
+    use super::*;
+
+    #[test]
+    fn the_class_for_a_page_comes_with_the_first_one_that_opens() {
+        let class = || AnyClass::get(c"ASWebAuthenticationSession");
+        assert!(class().is_none(), "each app would load it as it starts");
+        load_framework("AuthenticationServices");
+        assert!(class().is_some());
     }
 }

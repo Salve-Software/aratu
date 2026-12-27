@@ -16,10 +16,8 @@ aratu-ui.workspace = true
 aratu-android.workspace = true
 jni.workspace = true
 
-[target.'cfg(target_os = "ios")'.dependencies]
-aratu-system.workspace = true
-
 [target.'cfg(target_vendor = "apple")'.dependencies]
+aratu-system.workspace = true
 block2 = "0.6"
 objc2.workspace = true
 objc2-foundation.workspace = true
