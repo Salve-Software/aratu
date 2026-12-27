@@ -50,7 +50,7 @@ fn a_server_that_does_not_answer_can_be_asked_again() {
     let mut app = open("Server");
     app.settle();
     assert!(app.find("The server does not answer").is_some());
-    assert!(app.find("Reason: the server is unreachable").is_some());
+    assert!(app.find("the server is unreachable").is_some());
     answer_with(200, HARBORS);
     app.tap("Try again");
     app.settle();
@@ -71,7 +71,8 @@ fn no_harbors_is_not_an_error() {
     let mut app = open("Server");
     app.settle();
     assert!(app.find("There are no harbors yet").is_some());
-    assert!(app.find("Reason").is_none());
+    app.tap("Look again");
+    assert!(app.find("Loading").is_some());
 }
 
 #[test]

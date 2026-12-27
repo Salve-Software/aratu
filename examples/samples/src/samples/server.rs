@@ -45,10 +45,10 @@ impl Harbors {
 
     fn state(self) -> State {
         match self.known.with(|known| known.as_ref().map(Vec::len)) {
-            Some(0) => State::Empty,
-            Some(_) => State::There,
-            None if self.error.with(Option::is_some) => State::Failed,
-            None => State::Loading,
+            Some(1..) => State::There,
+            _ if self.is_loading.get() => State::Loading,
+            Some(_) => State::Empty,
+            None => State::Failed,
         }
     }
 }
@@ -67,25 +67,18 @@ pub(crate) fn sample() -> Element {
     let shown = one_of(
         move || harbors.state(),
         move |state| match state {
-            State::Loading => column().center().child(spinner()),
-            State::Failed => message("The server does not answer", "Try again", harbors),
-            State::Empty => message("There are no harbors yet", "Look again", harbors),
+            State::Loading => loading_state().into(),
+            State::Failed => error_state("The server does not answer")
+                .message(move || harbors.error.get())
+                .action("Try again", move || harbors.load())
+                .into(),
+            State::Empty => empty_state("There are no harbors yet")
+                .action("Look again", move || harbors.load())
+                .into(),
             State::There => list(harbors),
         },
     );
     page("Harbors").filled_by(shown).into()
-}
-
-fn message(title: &'static str, action: &str, harbors: Harbors) -> Element {
-    let reason = move || Some(format!("Reason: {}", harbors.error.get()?));
-    let again = button(action).busy(harbors.is_loading);
-    column()
-        .center()
-        .gap(12.0)
-        .padding(32.0)
-        .child(heading(title).text_align(TextAlign::Center))
-        .child(caption(reason).text_align(TextAlign::Center))
-        .child(again.on_tap(move || harbors.load()))
 }
 
 fn list(harbors: Harbors) -> Element {

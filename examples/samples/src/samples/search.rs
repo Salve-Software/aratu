@@ -36,7 +36,7 @@ pub(crate) fn sample() -> Element {
     };
     let rows = measured_list(move || found.with(Vec::len), 52.0, row)
         .keys(move |index| found.with(|found| found[index].clone()));
-    let field = text_field(words).placeholder("Find a boat");
+    let field = search_field(words).placeholder("Find a boat");
     let count = caption(move || format!("{} boats", found.with(Vec::len)));
     let above = column().padding(16.0).gap(8.0).child(field).child(count);
     let content = column().child(above).child(rows.flex(1.0));
