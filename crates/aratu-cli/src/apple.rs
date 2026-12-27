@@ -3,6 +3,7 @@
 mod bundle;
 mod entitlements;
 mod icon;
+mod languages;
 mod privacy;
 mod signing;
 pub(crate) mod simulator;

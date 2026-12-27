@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use super::languages::{LIST_REFERENCE, NAME_REFERENCE};
 use super::{MIN_SDK, TARGET_SDK};
 use crate::project::{Orientation, Project};
 
@@ -31,9 +32,26 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{permissions}", &permission_elements(&permissions))
         .replace("{queries}", &queries(&project.opens))
         .replace("{links}", &link_filters(&project.links))
-        .replace("{name}", &escaped(&project.name))
+        .replace("{languages}", &language_attributes(project))
+        .replace("{name}", &label(project))
         .replace("{debuggable}", &is_debuggable.to_string())
         .replace("{library}", &project.library())
+}
+
+fn label(project: &Project) -> String {
+    if project.languages.tags.is_empty() {
+        escaped(&project.name)
+    } else {
+        NAME_REFERENCE.into()
+    }
+}
+
+fn language_attributes(project: &Project) -> String {
+    if project.languages.tags.is_empty() {
+        return String::new();
+    }
+    let list = format!("android:localeConfig=\"{LIST_REFERENCE}\"");
+    format!("\n        {list}\n        android:supportsRtl=\"true\"")
 }
 
 fn icon_attribute(project: &Project) -> &'static str {
@@ -82,7 +100,7 @@ fn link_filters(schemes: &BTreeSet<String>) -> String {
 }
 
 // aapt2 also reads references and escapes in an attribute, which start with `@`, `?` and `\`.
-fn escaped(text: &str) -> String {
+pub(super) fn escaped(text: &str) -> String {
     let mut result = String::new();
     for (at, letter) in text.chars().enumerate() {
         match letter {
@@ -100,6 +118,7 @@ fn escaped(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::languages::tests::languages;
     use crate::project::tests::project;
 
     #[test]
@@ -173,6 +192,19 @@ mod tests {
         project.orientation = Orientation::Portrait;
         let upright = "android:screenOrientation=\"portrait\">";
         assert!(render(&project, false).contains(upright));
+    }
+
+    #[test]
+    fn an_app_with_languages_tells_them() {
+        let mut project = project("shopping-list");
+        let manifest = render(&project, false);
+        assert!(manifest.contains("android:label=\"Shopping List\""));
+        assert!(!manifest.contains("localeConfig") && !manifest.contains("supportsRtl"));
+        project.languages = languages(&["en", "ar"]);
+        let manifest = render(&project, false);
+        assert!(manifest.contains("android:label=\"@string/app_name\""));
+        assert!(manifest.contains("android:localeConfig=\"@xml/locales_config\""));
+        assert!(!manifest.contains('{'), "{manifest}");
     }
 
     #[test]

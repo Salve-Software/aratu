@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
-use super::{OLDEST_IOS, System, icon, privacy};
+use super::{OLDEST_IOS, System, icon, languages, privacy};
 use crate::project::{Orientation, Project};
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
@@ -45,6 +45,7 @@ pub(crate) fn create(
     fs::create_dir_all(&resources)?;
     let told = privacy::manifest(&project.privacy)?;
     Value::Dictionary(told).to_file_xml(resources.join(privacy::FILE))?;
+    languages::write(project, &resources)?;
     Ok(bundle)
 }
 
@@ -63,6 +64,7 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
     ] {
         info.insert(key.into(), value.into());
     }
+    languages::add_to(&mut info, project);
     if !project.links.is_empty() {
         info.insert("CFBundleURLTypes".into(), url_types(project));
     }

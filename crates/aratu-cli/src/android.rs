@@ -3,6 +3,7 @@
 mod apk;
 mod bundle;
 pub(crate) mod device;
+mod languages;
 mod manifest;
 mod package;
 mod resources;

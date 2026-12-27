@@ -14,13 +14,16 @@ use serde_json::{Map, Value};
 
 use crate::Platform;
 use crate::command::run;
+use crate::languages::{Languages, Said};
 
 const FRAMEWORK: &str = "aratu";
+pub(crate) const NAME: &str = "name";
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 struct Settings {
-    name: Option<String>,
+    name: Option<Said>,
+    languages: Vec<String>,
     identifier: Option<String>,
     icon: Option<PathBuf>,
     orientation: Orientation,
@@ -89,6 +92,7 @@ pub(crate) struct Project {
     pub(crate) id: PackageId,
     pub(crate) package: String,
     pub(crate) name: String,
+    pub(crate) languages: Languages,
     pub(crate) identifiers: Identifiers,
     pub(crate) version: cargo_metadata::semver::Version,
     pub(crate) icon: Option<PathBuf>,
@@ -115,11 +119,14 @@ impl Project {
             None => current_app(&metadata)?,
         };
         let settings = settings_of(app)?;
+        let mut languages = Languages::new(settings.languages.clone())?;
+        let name = (settings.name.clone()).unwrap_or_else(|| title_of(&app.name).into());
         let mut project = Self {
             id: app.id.clone(),
             package: app.name.to_string(),
             identifiers: Identifiers::of(&settings, &app.name),
-            name: settings.name.unwrap_or_else(|| title_of(&app.name)),
+            name: languages.add(NAME, name)?,
+            languages,
             version: app.version.clone(),
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             orientation: settings.orientation,
@@ -142,6 +149,7 @@ impl Project {
                 project.add(package)?;
             }
         }
+        project.languages.add_all(&mut project.ios_info)?;
         Ok(project)
     }
 
@@ -390,6 +398,7 @@ pub(crate) mod tests {
             },
             package: package.into(),
             name: title_of(package),
+            languages: Languages::default(),
             identifiers: Identifiers::of(&Settings::default(), package),
             version: cargo_metadata::semver::Version::new(1, 2, 3),
             icon: None,

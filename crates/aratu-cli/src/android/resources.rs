@@ -1,4 +1,4 @@
-//! The resources of an APK: the icon, and the directories of the crates.
+//! The resources of an APK: the icon, the languages, and the directories of the crates.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,6 +6,7 @@ use std::slice;
 
 use anyhow::Result;
 
+use super::languages;
 use super::sdk::Sdk;
 use crate::cache::{files_in, remake};
 use crate::command::run;
@@ -29,6 +30,10 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
     for (number, directory) in project.resources.iter().enumerate() {
         let name = format!("resources-{number}");
         compiled.push(compile_directory(directory, &name, sdk, parts)?);
+    }
+    let directory = parts.join("languages");
+    if languages::write(project, &directory)? {
+        compiled.push(compile_directory(&directory, "names", sdk, parts)?);
     }
     Ok(compiled)
 }

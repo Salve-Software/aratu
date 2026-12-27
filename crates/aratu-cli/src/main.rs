@@ -12,6 +12,7 @@ mod device;
 mod docs;
 mod doctor;
 mod icon;
+mod languages;
 mod new;
 mod order;
 mod other_commands;
