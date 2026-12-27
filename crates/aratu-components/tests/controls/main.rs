@@ -16,6 +16,7 @@ mod letters;
 mod menus;
 mod more_contrast;
 mod names;
+mod numbers;
 mod pages;
 mod phone;
 mod rows;

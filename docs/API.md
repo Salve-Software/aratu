@@ -332,6 +332,10 @@ most of what is here. `text_input` is only the line that is written in, with no 
 of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
 it, which a test finds as "Show password".
 
+A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
+may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
 - `text_input(value: Signal<String>) -> Element`: A one-line text field that edits `value`. It takes the style properties of `text`.
 - `text_area(value: Signal<String>) -> Element`: A multiline text field that edits `value` and grows with it, up to `max_lines`.
 - `.min_lines(lines: u32)`: Sets the least number of lines a `text_area` is tall.
@@ -1209,6 +1213,19 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.disabled(disabled: ~bool)`: Shows its text and takes no other while `disabled` is true. The return key passes over it.
 - `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
 - `.check(form: Form, problem_in: impl Fn(&str) -> Option<text>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called. A field that is disabled is right with any text.
+- `number_field<V: FieldNumber>(value: Signal<V>, range: ~RangeInclusive<V::Number>) -> NumberField<V>`: A field for a number in a range, as `1..=9_999` or `0.0..`. Its signal has an integer, a float or an `Option` of one: what is typed once it is in the range, and until then the number from before. An empty field is `None`.
+- `struct NumberField`
+- `.label(label: impl Into<String>)`: Shows a label over the field.
+- `.placeholder(placeholder: impl Into<String>)`
+- `.decimals(decimals: u8)`: Writes the number with so many decimals, as 2 for a price, and rounds to them what is typed.
+- `.return_key(key: ReturnKey)`: Sets what the return key says, such as `ReturnKey::Send`.
+- `.on_submit(handler: impl FnMut(V))`: Called with the number on the return key, if nothing is wrong with it.
+- `.on_blur(handler: impl FnMut(V))`: Called with the number when the field is left, as to send it once and not at each digit.
+- `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
+- `.disabled(disabled: ~bool)`: Shows its number and takes no other while `disabled` is true. The return key passes over it.
+- `.error(error: ~text)`: Shows what is wrong with the number, while there is such a text. That it is none, or not in the range, the field tells by itself.
+- `.required(form: Form)`: Has `form.check()` find the field wrong while it has no number in the range, also if it is empty.
+- `.check(form: Form, problem_in: impl Fn(V) -> Option<text>)`: Shows what `problem_in` returns for the number, once the user left the field or `form.check()` was called, which also finds wrong what is not in the range.
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
 - `struct Form`: The fields that one button sends or saves. Each has a `check`.
 - `.check() -> bool`: Returns whether nothing is wrong. Otherwise each field tells what is, and the first one that is wrong is written in.

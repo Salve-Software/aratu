@@ -85,6 +85,10 @@ most of what is here. `text_input` is only the line that is written in, with no 
 of an iPhone has no return key. A password is `text_field(password).secure()`, with an eye that shows
 it, which a test finds as "Show password".
 
+A number is a `number_field(pages, 1..=9_999)`, with a signal of the number itself or, for a field that
+may be empty, of an `Option` of one. It tells by itself what is no number of the range, and nothing
+is parsed by hand. What is changed by a few is a `stepper`, and an amount a `slider`.
+
 ## values
 
 Make signals while an element is described: they end with it. A handler, as that of a tap, has no

@@ -16,6 +16,7 @@ mod icon_button;
 mod list_row;
 mod menu;
 mod nav_bar;
+mod number_field;
 mod progress_bar;
 mod radio_group;
 mod refresh;
@@ -172,6 +173,12 @@ const WORDS: &[Sample] = &[
         "A line to write, with a name, a hint and what is wrong with it.",
         include_str!("samples/text_field.rs"),
         text_field::sample,
+    ),
+    sample(
+        "Number field",
+        "A number in a range. It tells what is wrong with it, and has the comma of its user.",
+        include_str!("samples/number_field.rs"),
+        number_field::sample,
     ),
     sample(
         "Search field",
