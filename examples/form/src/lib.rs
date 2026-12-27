@@ -117,8 +117,7 @@ fn sent_message(author: String, message: String) -> Element {
 }
 
 fn sent_messages(messages: Signal<Vec<(String, String)>>) -> Element {
-    let list = scroll().grow(1.0).shrink(1.0).gap(6.0).stick_to_end();
-    list.each_value(
+    column().grow(1.0).gap(6.0).each_value(
         move || messages.get().into_iter().enumerate().collect(),
         |(_, (author, message))| sent_message(author, message),
     )
@@ -148,8 +147,9 @@ fn screen(message: Signal<String>) -> Element {
         .focused(is_message_focused)
         .grow(1.0)
         .shrink(1.0);
-    column()
+    scroll()
         .fill()
+        .stick_to_end()
         .padding_edges(|| safe_area() + Insets::all(24.0))
         .gap(12.0)
         .background(|| palette().background)
@@ -206,5 +206,10 @@ mod tests {
         app.tap("Send");
         app.settle();
         assert!(app.find("0 sent").is_some());
+    }
+
+    #[test]
+    fn nothing_is_wrong_on_any_phone() {
+        aratu::explorer::explore(|| run(Arguments::from_script(None)));
     }
 }
