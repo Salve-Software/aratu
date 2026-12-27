@@ -10,6 +10,7 @@ mod android;
 mod apple;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod desktop;
+mod test_phone;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -24,6 +25,7 @@ use android as platform;
 use apple as platform;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use desktop as platform;
+pub use test_phone::{Notified, notified};
 
 /// A notification that is being described. Nothing happens until one of the `show` methods.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +72,9 @@ impl Notification {
     /// Shows the notification after a delay, even if the app is closed by then. Android can take
     /// some minutes more.
     pub fn show_after(self, delay: Duration) {
-        if !Headless::is_running() {
+        if Headless::is_running() {
+            test_phone::show(self, delay);
+        } else {
             platform::show(self, delay);
         }
     }
@@ -100,7 +104,9 @@ pub async fn request_permission() -> Permission {
 
 /// Removes a notification, shown or waiting for its time.
 pub fn cancel(id: &str) {
-    if !Headless::is_running() {
+    if Headless::is_running() {
+        test_phone::cancel(id);
+    } else {
         platform::cancel(id);
     }
 }

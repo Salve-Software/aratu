@@ -1167,6 +1167,8 @@ which `cancel("tide")` takes back. In a test none is shown.
 - `cancel(id: &str)`: Removes a notification, shown or waiting for its time.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
+- `notified() -> Vec<Notified>`: Returns the notifications of a headless app, shown or waiting for their time, for tests. As on a phone there are none without the permission: the app requests it, and `answer_requests_with` answers.
+- `struct Notified { id: String, title: String, body: String, link: Option<String>, waits: Duration }`: A notification of a headless app. It still `waits` this long to be shown, which is zero once it is.
 
 ## camera: Photos and a live preview, in `aratu::camera`, with the feature `camera`
 
