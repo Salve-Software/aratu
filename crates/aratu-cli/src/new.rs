@@ -95,9 +95,13 @@ fn framework_dependency() -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::process::Command;
+
     use cargo_metadata::MetadataCommand;
 
     use super::*;
+    use crate::command;
 
     #[test]
     fn a_new_project_has_its_own_names_everywhere() {
@@ -144,6 +148,25 @@ mod tests {
         let tested: Vec<&str> = tested.map(|target| target.name.as_str()).collect();
         assert_eq!(tested, ["low_tide"]);
         fs::remove_dir_all(folder).expect("the folder of this test");
+    }
+
+    #[test]
+    fn a_new_app_builds_few_crates() {
+        let most = [
+            ("aarch64-apple-darwin", 95),
+            ("aarch64-apple-ios-sim", 94),
+            ("aarch64-linux-android", 111),
+        ];
+        for (target, most) in most {
+            let mut tree = Command::new("cargo");
+            tree.args(["tree", "--package", "starter", "--edges", "normal,build"]);
+            tree.args(["--target", target, "--prefix", "none", "--format", "{p}"]);
+            let tree = command::run(&mut tree).expect("the crates of the starter");
+            let lines = tree.lines().filter(|line| !line.is_empty());
+            let crates: BTreeSet<_> = lines.map(|line| line.trim_end_matches(" (*)")).collect();
+            let count = crates.len();
+            assert!(count <= most, "{count} crates for {target}: {crates:#?}");
+        }
     }
 
     #[test]
