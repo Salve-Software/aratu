@@ -1,4 +1,5 @@
-//! A place to sign with a finger.
+//! A place to sign with a finger. A line is drawn up to where the finger will be as it shows, and
+//! only keeps where it was.
 
 use aratu::canvas::{Canvas, Path, Stroke};
 use aratu::prelude::*;
@@ -8,6 +9,7 @@ const WIDTH: f32 = 3.0;
 struct Line {
     finger: u32,
     points: Vec<[f32; 2]>,
+    ahead: [f32; 2],
 }
 
 pub(crate) fn sample() -> Element {
@@ -30,17 +32,21 @@ pub(crate) fn sample() -> Element {
 fn write(lines: &mut Vec<Line>, touch: Touch) {
     let finger = touch.finger;
     if touch.phase == TouchPhase::Began {
-        let points = Vec::new();
-        lines.push(Line { finger, points });
+        lines.push(Line {
+            finger,
+            points: Vec::new(),
+            ahead: touch.at,
+        });
     }
     if let Some(line) = lines.iter_mut().rfind(|line| line.finger == finger) {
         line.points.push(touch.at);
+        line.ahead = touch.ahead;
     }
 }
 
 fn draw(canvas: &mut Canvas, lines: &[Line]) {
-    for Line { points, .. } in lines {
-        let line = Path::curve(points.iter().copied());
+    for Line { points, ahead, .. } in lines {
+        let line = Path::curve(points.iter().copied().chain([*ahead]));
         canvas.stroke(&line, Stroke::new(WIDTH).rounded(), theme::text());
     }
 }

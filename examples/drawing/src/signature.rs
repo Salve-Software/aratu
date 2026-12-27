@@ -16,7 +16,13 @@ const HOLLOW: Shadow = Shadow {
     spread: 0.0,
 };
 
-type Lines = Vec<Vec<[f32; 2]>>;
+#[derive(Default, PartialEq)]
+struct Line {
+    points: Vec<[f32; 2]>,
+    ahead: Option<[f32; 2]>,
+}
+
+type Lines = Vec<Line>;
 
 pub(crate) fn card(is_written: bool) -> Element {
     let lines: Signal<Lines> = signal(Vec::new());
@@ -39,10 +45,12 @@ pub(crate) fn card(is_written: bool) -> Element {
 }
 
 fn write(lines: &mut Lines, touch: Touch) {
-    match (touch.phase, lines.last_mut()) {
-        (TouchPhase::Began, _) => lines.push(vec![touch.at]),
-        (_, Some(line)) if line.last() != Some(&touch.at) => line.push(touch.at),
-        _ => {}
+    if touch.phase == TouchPhase::Began {
+        lines.push(Line::default());
+    }
+    if let Some(line) = lines.last_mut() {
+        line.points.push(touch.at);
+        line.ahead = Some(touch.ahead);
     }
 }
 
@@ -50,8 +58,13 @@ fn write_wave(lines: &mut Lines, step: usize) {
     let part = step as f32 / POINTS_WRITTEN as f32;
     let point = [10.0 + 320.0 * part, 60.0 + 40.0 * (part * 60.0).sin()];
     match lines.last_mut() {
-        Some(line) if step > 0 => line.push(point),
-        _ => *lines = vec![vec![point]],
+        Some(line) if step > 0 => line.points.push(point),
+        _ => {
+            *lines = vec![Line {
+                points: vec![point],
+                ahead: None,
+            }];
+        }
     }
 }
 
@@ -60,11 +73,8 @@ fn draw(canvas: &mut Canvas, lines: &Lines) {
     let base = Path::line([[0.0, height * 0.8], [width, height * 0.8]]);
     canvas.stroke(&base, Stroke::new(1.0), line_color()());
     let ink = text_color()();
-    for line in lines {
-        if let [dot] = line[..] {
-            canvas.fill(&Path::circle(dot, WIDTH / 2.0), ink);
-        }
-        let line = Path::curve(line.iter().copied());
+    for Line { points, ahead } in lines {
+        let line = Path::curve(points.iter().copied().chain(*ahead));
         canvas.stroke(&line, Stroke::new(WIDTH).rounded(), ink);
     }
 }
