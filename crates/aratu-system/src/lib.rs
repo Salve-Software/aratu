@@ -53,7 +53,8 @@ pub use secret::secret;
 #[doc(hidden)]
 pub use test_phone::copy_photo;
 pub use test_phone::{
-    Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with, shared,
+    Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with,
+    reviews_requested, shared,
 };
 
 /// Opens an address in the browser, or in the app that has its scheme.
@@ -101,6 +102,16 @@ pub fn share_file(path: impl AsRef<Path>) {
         test_phone::share(Shared::File(path.as_ref().to_owned()));
     } else {
         platform::share_file(path.as_ref());
+    }
+}
+
+/// Asks the user to rate the app, at a moment when they are glad of it. Apple's systems show a dialog a
+/// few times a year at most, and do not tell. Android opens the page of the app in its store.
+pub fn request_review() {
+    if Headless::is_running() {
+        test_phone::request_review();
+    } else {
+        platform::request_review();
     }
 }
 

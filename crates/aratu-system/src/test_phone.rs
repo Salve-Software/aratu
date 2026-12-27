@@ -25,6 +25,7 @@ struct Asked {
     opened: Vec<String>,
     shared: Vec<Shared>,
     photos: usize,
+    reviews: usize,
 }
 
 #[derive(Default)]
@@ -48,6 +49,11 @@ pub fn opened() -> Vec<String> {
 /// Returns the texts and the files that a headless app shared, in order, for tests.
 pub fn shared() -> Vec<Shared> {
     on_test_phone(|asked: &mut Asked| asked.shared.clone())
+}
+
+/// Returns how many times a headless app asked for a rating, for tests.
+pub fn reviews_requested() -> usize {
+    on_test_phone(|asked: &mut Asked| asked.reviews)
 }
 
 /// Returns the text on the clipboard of a headless app, for tests. A test puts one there with `copy`, as
@@ -97,6 +103,10 @@ pub(crate) fn share(what: Shared) {
         );
     }
     on_test_phone(|asked: &mut Asked| asked.shared.push(what));
+}
+
+pub(crate) fn request_review() {
+    on_test_phone(|asked: &mut Asked| asked.reviews += 1);
 }
 
 pub(crate) fn pick(limit: usize) -> Vec<PathBuf> {
@@ -240,6 +250,16 @@ mod tests {
         assert_eq!(took.get(), [false, true]);
         assert_eq!(opened(), ["maps:?q=Florianopolis"]);
         assert!(can_open_url("maps:") && !can_open_url("https://tide.example"));
+    }
+
+    #[test]
+    fn a_rating_is_asked_for_and_no_store_is_opened() {
+        let mut app = open(|| text("Done").padding(80.0).on_tap(crate::request_review));
+        assert_eq!(reviews_requested(), 0);
+        app.tap("Done");
+        assert_eq!((reviews_requested(), opened()), (1, Vec::new()));
+        let _another_phone = open(column);
+        assert_eq!(reviews_requested(), 0);
     }
 
     #[test]

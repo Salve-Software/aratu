@@ -61,6 +61,16 @@ pub(crate) fn share_file(path: &Path) {
     call(jni_str!("shareFile"), &path.to_string_lossy());
 }
 
+pub(crate) fn request_review() {
+    run_on_main_thread(|env, activity| {
+        let services = env.find_class(SERVICES)?;
+        let signature = jni_sig!("(Landroid/app/Activity;)V");
+        let arguments = [JValue::Object(activity)];
+        env.call_static_method(services, jni_str!("openStorePage"), signature, &arguments)?;
+        Ok(())
+    });
+}
+
 pub(crate) fn copy(text: &str) {
     call(jni_str!("copy"), text);
 }

@@ -186,6 +186,7 @@ own is for what there is not.
 | `keep_awake` | isIdleTimerDisabled, beginActivity | keepScreenOn, FLAG_KEEP_SCREEN_ON, WakeLock | wakelock_plus, WakelockPlus.enable | useKeepAwake, expo-keep-awake, activateKeepAwakeAsync | navigator.wakeLock, wakeLock.request | Called as the screen is described, and it ends with that screen: there is nothing to turn off. |
 | `open_url` | openURL, Link, UIApplication.shared.open | LocalUriHandler, Intent.ACTION_VIEW | url_launcher, launchUrl | Linking.openURL, Linking | window.open, target=_blank | |
 | `share` | ShareLink, UIActivityViewController | Intent.ACTION_SEND, ShareCompat | share_plus, Share.share | Share, Share.share | navigator.share | |
+| `request_review` | requestReview, SKStoreReviewController, AppStore.requestReview | ReviewManager, launchReviewFlow, In-App Review | in_app_review, InAppReview | expo-store-review, StoreReview.requestReview | | On Android it opens the page of the app in its store, so there it is for a tap. |
 | `copy` | UIPasteboard | LocalClipboardManager, ClipboardManager | Clipboard, Clipboard.setData | Clipboard, expo-clipboard | navigator.clipboard | |
 | `pick_photos` | PhotosPicker, UIImagePickerController, PHPickerViewController | PickVisualMedia, rememberLauncherForActivityResult | image_picker, ImagePicker | expo-image-picker, launchImageLibrary | type=file | |
 | `Camera` | AVCaptureSession, AVFoundation | CameraX, PreviewView | camera, CameraPreview | expo-camera, vision-camera | getUserMedia | |

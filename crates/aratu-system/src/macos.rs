@@ -101,6 +101,13 @@ fn content_view() -> Option<Retained<AnyObject>> {
     }
 }
 
+pub(crate) fn request_review() {
+    if let Some(controller) = apple::review_controller() {
+        // SAFETY: the class method takes nothing, and this is the main thread.
+        unsafe { msg_send![controller, requestReview] }
+    }
+}
+
 pub(crate) fn copy(text: &str) {
     pasteboard::write(text);
 }
@@ -150,7 +157,15 @@ mod tests {
     use std::pin::pin;
     use std::task::{Context, Poll, Waker};
 
-    use crate::try_open_url;
+    use objc2::sel;
+
+    use crate::{apple, try_open_url};
+
+    #[test]
+    fn the_class_that_asks_for_a_rating_is_found_when_it_is_needed() {
+        let controller = apple::review_controller().expect("the class of StoreKit");
+        assert!(controller.metaclass().responds_to(sel!(requestReview)));
+    }
 
     #[test]
     fn an_address_that_no_app_takes_is_told() {

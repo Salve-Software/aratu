@@ -1,15 +1,30 @@
 //! What iOS and macOS have in common.
 
+use std::ffi::{CStr, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 
 use aratu_metal::pasteboard;
 use aratu_ui::ReplySender;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{
     NSArray, NSSearchPathDirectory, NSSearchPathDomainMask, NSSearchPathForDirectoriesInDomains,
     NSString, NSURL,
 };
+
+const STORE_KIT: &CStr = c"/System/Library/Frameworks/StoreKit.framework/StoreKit";
+const RTLD_LAZY: c_int = 1;
+
+unsafe extern "C" {
+    fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+}
+
+// An app that never asks for a rating does not load the framework as it starts.
+pub(crate) fn review_controller() -> Option<&'static AnyClass> {
+    // SAFETY: the path is a C string, and the framework of the system stays loaded.
+    unsafe { dlopen(STORE_KIT.as_ptr(), RTLD_LAZY) };
+    AnyClass::get(c"SKStoreReviewController")
+}
 
 pub(crate) fn parse_url(url: &str) -> Option<Retained<NSURL>> {
     NSURL::URLWithString(&NSString::from_str(url))

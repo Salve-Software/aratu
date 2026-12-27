@@ -248,6 +248,10 @@ nothing is shared or copied, and there are no photos to pick.
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
 
+`request_review()` asks for a rating. On an iPhone it is for the moment after something went well,
+and not for a button, as the system shows its dialog a few times a year and nothing the other times.
+Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
+
 ## database
 
 A query is a signal, which follows what is written through the same database:

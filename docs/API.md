@@ -1204,11 +1204,16 @@ nothing is shared or copied, and there are no photos to pick.
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
 
+`request_review()` asks for a rating. On an iPhone it is for the moment after something went well,
+and not for a button, as the system shows its dialog a few times a year and nothing the other times.
+Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
+
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
 - `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
 - `share(text: &str)`: Lets the user send a text or a link to another app.
 - `share_file(path: impl AsRef<Path>)`: Lets the user send a file to another app. Android only shares those in the directories of the app.
+- `request_review()`: Asks the user to rate the app, at a moment when they are glad of it. Apple's systems show a dialog a few times a year at most, and do not tell. Android opens the page of the app in its store.
 - `copy(text: &str)`: Puts a text on the clipboard.
 - `async paste() -> Option<String>`: Returns the text on the clipboard, if there is one and the user allows it.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
@@ -1226,6 +1231,7 @@ while that screen is there, and `keep_awake(is_playing)` while a signal is true.
 - `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.
 - `opened() -> Vec<String>`: Returns the addresses that a headless app opened in another app, in order, for tests. The page of `open_settings` is `app-settings:`.
 - `pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf>)`: Picks the photos for the user of a headless app, for tests: gets the limit and returns files, of which the app gets copies. Without it the user picks none.
+- `reviews_requested() -> usize`: Returns how many times a headless app asked for a rating, for tests.
 - `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
 - `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.
 

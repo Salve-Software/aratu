@@ -57,6 +57,8 @@ pub(crate) fn share_text(_text: &str) {}
 
 pub(crate) fn share_file(_path: &Path) {}
 
+pub(crate) fn request_review() {}
+
 pub(crate) fn copy(_text: &str) {}
 
 pub(crate) fn paste(sender: ReplySender<Option<String>>) {

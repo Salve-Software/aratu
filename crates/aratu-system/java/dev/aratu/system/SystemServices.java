@@ -65,6 +65,13 @@ final class SystemServices {
         }
     }
 
+    static void openStorePage(Activity activity) {
+        String page = "details?id=" + activity.getPackageName();
+        if (!openUrl(activity, "market://" + page)) {
+            openUrl(activity, "https://play.google.com/store/apps/" + page);
+        }
+    }
+
     static void copy(Activity activity, String text) {
         clipboardOf(activity).setPrimaryClip(ClipData.newPlainText(null, text));
     }

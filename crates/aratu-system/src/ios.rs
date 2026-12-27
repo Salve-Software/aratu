@@ -184,6 +184,19 @@ fn set_popover_source(sheet: &AnyObject) {
     }
 }
 
+pub(crate) fn request_review() {
+    let (Some(window), Some(controller)) = (key_window(), apple::review_controller()) else {
+        return;
+    };
+    // SAFETY: a window has the getter, and the class method takes its scene, on the main thread.
+    unsafe {
+        let scene: Option<Retained<AnyObject>> = msg_send![&*window, windowScene];
+        if let Some(scene) = scene {
+            let _: () = msg_send![controller, requestReviewInScene: &*scene];
+        }
+    }
+}
+
 pub(crate) fn copy(text: &str) {
     pasteboard::write(text);
 }
