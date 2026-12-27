@@ -1,6 +1,11 @@
-use aratu::Headless;
+use aratu::{Error, Headless};
+use support::Arguments;
 
-use super::app;
+use super::{app, run};
+
+fn start() -> Result<(), Error> {
+    run(Arguments::from_script(None))
+}
 
 fn open() -> Headless {
     Headless::new(390.0, 844.0, 2.0, app)
@@ -77,4 +82,14 @@ fn a_swipe_deletes_a_note() {
     app.act("Groceries", "Delete");
     app.settle();
     assert!(app.find("No notes yet").is_some());
+}
+
+#[test]
+fn an_empty_note_is_not_kept_by_an_app_that_is_closed() {
+    let mut app = Headless::launch(start);
+    app.tap("New note");
+    app.settle();
+    app.relaunch(start);
+    app.settle();
+    assert!(app.find("No notes yet").is_some(), "{:?}", app.read());
 }

@@ -32,10 +32,12 @@ impl Notes {
         context().expect("the notes that the root provides")
     }
 
+    // Without the one that is empty: it is being written, or the app was closed over it.
     pub(crate) fn matching(&self, search: Signal<String>) -> Signal<Vec<Note>> {
         self.0.live(
             "SELECT id, title, body FROM notes
-            WHERE title LIKE '%' || ?1 || '%' OR body LIKE '%' || ?1 || '%'
+            WHERE (title LIKE '%' || ?1 || '%' OR body LIKE '%' || ?1 || '%')
+                AND title || body <> ''
             ORDER BY edited DESC, id DESC",
             move || (search.get(),),
         )
