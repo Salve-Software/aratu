@@ -1,6 +1,6 @@
 use aratu::{Headless, Key, Modifiers};
 
-use super::{Conversation, screen};
+use super::{Arguments, Conversation, run, screen};
 
 fn open(count: u64) -> (Headless, Conversation) {
     let conversation = Conversation::new(count);
@@ -112,4 +112,9 @@ fn a_button_goes_back_to_the_last_message() {
     let composer = app.find("Message").expect("the field").frame[1];
     let bottom = bottom_of(&app, &words(conversation, 0));
     assert!(bottom < composer && bottom > composer - 40.0);
+}
+
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    aratu::explorer::explore(|| run(Arguments::from_script(None)));
 }

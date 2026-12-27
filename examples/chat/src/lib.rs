@@ -11,7 +11,7 @@ use std::time::Duration;
 use aratu::{
     Align, Config, Element, Error, Icon, Insets, KeyboardDismiss, Rgba, Role, Selection, Shadow,
     Signal, Spring, Transition, batch, column, effect, icon, light_dark, measured_list, memo, row,
-    safe_area, show, signal, text, text_area,
+    safe_area, saved, show, signal, text, text_area,
 };
 use support::{Arguments, script};
 
@@ -31,6 +31,7 @@ const USUAL_HEIGHT: f32 = 62.0;
 const LOAD_OLDER_WITHIN: f32 = 600.0;
 const NEAR_THE_END: f32 = 120.0;
 const TYPING_KEY: u64 = u64::MAX;
+const FINGER: f32 = 44.0;
 const SCRIPT_INTERVAL: Duration = Duration::from_millis(2_500);
 
 fn text_color() -> Rgba {
@@ -139,9 +140,10 @@ fn messages(
 
 fn down_button(position: Signal<f64>) -> Element {
     row()
-        .size(40.0, 40.0)
+        .min_width(FINGER)
+        .min_height(FINGER)
         .center()
-        .radius(20.0)
+        .radius(FINGER)
         .background(light_dark(Rgba::WHITE, Rgba::hex(0x263449)))
         .shadow(Shadow {
             color: Rgba::new(0, 0, 0, 50),
@@ -189,7 +191,7 @@ fn line(conversation: Conversation, index: Signal<usize>) -> Element {
 }
 
 fn composer(conversation: Conversation, position: Signal<f64>) -> Element {
-    let draft = signal(String::new());
+    let draft = saved("draft", String::new());
     let selection = signal(Selection::default());
     let picks_emoji = signal(false);
     let is_empty = move || draft.with(|draft| draft.trim().is_empty());
@@ -204,7 +206,8 @@ fn composer(conversation: Conversation, position: Signal<f64>) -> Element {
         });
     };
     let toggle = row()
-        .size(32.0, 38.0)
+        .min_width(FINGER)
+        .min_height(FINGER)
         .center()
         .accessibility_role(Role::Button)
         .accessibility_label(move || {
@@ -226,13 +229,15 @@ fn composer(conversation: Conversation, position: Signal<f64>) -> Element {
         .color(text_color)
         .tint(ACCENT)
         .flex(1.0)
-        .padding_edges(Insets::vertical(8.0) + Insets::horizontal(14.0))
-        .radius(19.0)
+        .align_self(Align::Stretch)
+        .padding_edges(Insets::vertical(11.0) + Insets::horizontal(14.0))
+        .radius(FINGER / 2.0)
         .background(bubble_color);
     let button = row()
-        .size(38.0, 38.0)
+        .min_width(FINGER)
+        .min_height(FINGER)
         .center()
-        .radius(19.0)
+        .radius(FINGER)
         .background(ACCENT)
         .opacity(move || if is_empty() { 0.4 } else { 1.0 })
         .accessibility_role(Role::Button)
@@ -241,15 +246,16 @@ fn composer(conversation: Conversation, position: Signal<f64>) -> Element {
         .on_tap(send)
         .child(icon(SEND).font_size(20.0).color(Rgba::WHITE));
     let line = row()
+        .shrink(1.0)
         .align(Align::End)
-        .gap(8.0)
-        .padding(8.0)
+        .gap(4.0)
+        .padding(6.0)
         .child(toggle)
         .child(field)
         .child(button);
     let picks = move || picks_emoji.get();
     column()
-        .shrink(0.0)
+        .shrink(1.0)
         .child(show(picks, move || emoji::bar(draft, selection)))
         .child(line)
 }
