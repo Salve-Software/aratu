@@ -1,7 +1,7 @@
 //! The language, the region and the clock of the user.
 
 use std::cell::{Cell, RefCell};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub use aratu_shell::{LocalTime, Locale};
 
@@ -21,6 +21,7 @@ struct Reading {
 thread_local! {
     static OF_TEST: RefCell<Option<Locale>> = const { RefCell::new(None) };
     static CLOCK_OF_TEST: Cell<Option<Reading>> = const { Cell::new(None) };
+    static OFFSET_OF_TEST: Cell<i32> = const { Cell::new(0) };
 }
 
 pub(crate) fn set_in_test(locale: Locale) {
@@ -38,7 +39,13 @@ pub fn locale() -> Locale {
 }
 
 pub(crate) fn start_clock_of_test() {
+    OFFSET_OF_TEST.set(0);
     set_clock_of_test(START_OF_TEST);
+}
+
+pub(crate) fn set_utc_offset_of_test(seconds: i32) {
+    let by = seconds - OFFSET_OF_TEST.replace(seconds);
+    set_clock_of_test(millis_shown_in_test().div_euclid(1_000) + i64::from(by));
 }
 
 pub(crate) fn set_local_time_of_test(day: Date, time: Time) {
@@ -51,11 +58,15 @@ fn set_clock_of_test(seconds: i64) {
     CLOCK_OF_TEST.set(Some(Reading { seconds, at }));
 }
 
-fn local_time_of_test() -> LocalTime {
-    let seconds = CLOCK_OF_TEST.get().map_or(START_OF_TEST, |shown| {
+fn millis_shown_in_test() -> i64 {
+    CLOCK_OF_TEST.get().map_or(START_OF_TEST * 1_000, |shown| {
         let since = clock::now().saturating_duration_since(shown.at);
-        shown.seconds + since.as_secs() as i64
-    });
+        shown.seconds * 1_000 + since.as_millis() as i64
+    })
+}
+
+fn local_time_of_test() -> LocalTime {
+    let seconds = millis_shown_in_test().div_euclid(1_000);
     let day = Date::from_days_since_epoch(seconds.div_euclid(DAY_SECONDS) as i32);
     let seconds = seconds.rem_euclid(DAY_SECONDS);
     LocalTime {
@@ -66,6 +77,22 @@ fn local_time_of_test() -> LocalTime {
         minute: (seconds / 60 % 60) as u8,
         second: (seconds % 60) as u8,
     }
+}
+
+pub(crate) fn utc_offset_at(seconds: i64) -> i32 {
+    if clock::is_overridden() {
+        OFFSET_OF_TEST.get()
+    } else {
+        aratu_shell::utc_offset_at(seconds)
+    }
+}
+
+pub(crate) fn unix_millis() -> i64 {
+    if clock::is_overridden() {
+        return millis_shown_in_test() - i64::from(OFFSET_OF_TEST.get()) * 1_000;
+    }
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.unwrap_or_default().as_millis() as i64
 }
 
 /// Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at

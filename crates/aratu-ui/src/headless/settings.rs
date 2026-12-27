@@ -5,7 +5,7 @@ use aratu_shell::{AppState, Appearance, Insets, Locale};
 
 use super::Headless;
 use crate::host::{environment, look_ahead};
-use crate::{Date, Time, locale, today};
+use crate::{Date, Time, locale, place, today};
 
 impl Headless {
     /// Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(),
@@ -19,6 +19,15 @@ impl Headless {
     pub fn set_local_time(&mut self, day: Date, time: Time) {
         locale::set_local_time_of_test(day, time);
         today::look_at_the_clock();
+        self.flush();
+    }
+
+    /// Takes the phone to a place whose clocks are so many hours ahead of UTC, as -3.0 for São Paulo. It is
+    /// 0 at first.
+    pub fn set_utc_offset(&mut self, hours: f32) {
+        locale::set_utc_offset_of_test((hours * 3_600.0).round() as i32);
+        today::look_at_the_clock();
+        place::tell_if_it_is_another();
         self.flush();
     }
 

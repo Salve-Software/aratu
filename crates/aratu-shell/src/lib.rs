@@ -63,7 +63,7 @@ pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
     ReturnKey, TextInput, TracePoint,
 };
-pub use locale::{LocalTime, Locale, local_time, locale};
+pub use locale::{LocalTime, Locale, local_time, locale, utc_offset_at};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
 pub use stats::{FrameSample, Report};
 

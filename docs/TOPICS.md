@@ -123,6 +123,21 @@ or in a column: they are texts there, `2026-03-09` and `07:30`, and sort. So wha
 day is a set of days, and nothing has to be cleared at night. `locale().months` and `.weekdays` have
 the names for a date that is written out, and `day.weekday()` is 0 on a Monday.
 
+What a server tells, `"2026-03-09T18:04:00Z"`, is a `Moment`: so in the struct that `json` reads, in
+`persisted` and in a column. A later one is greater. `sent.date()` and `sent.time()` are what the clock of
+the user shows then, so the hours of the text itself are never shown. `Moment::now()` is for what is sent
+now, and `Moment::at(day, time)` for a meeting that the user planned:
+
+```rust
+let came = |sent: Moment| match Date::today().days_since_epoch() - sent.date().days_since_epoch() {
+    0 => sent.time().to_string(),
+    1 => "Yesterday".to_owned(),
+    _ => sent.date().to_string(),
+};
+```
+
+A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it to São Paulo.
+
 `calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do:
 `aratu docs calendar` and `aratu docs time_picker` have code. A test opens on Thursday, 2026-01-15, at
 10:00, and `app.set_local_time(Date::today().add_days(1), Time::default())` goes to the next day.

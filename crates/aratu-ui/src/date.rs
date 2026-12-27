@@ -1,5 +1,7 @@
 //! Days of the calendar, and times of a day.
 
+pub(crate) mod moment;
+
 use std::fmt;
 use std::str::FromStr;
 
@@ -9,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::locale::{LocalTime, local_time};
 use crate::today;
+use moment::Moment;
 
 const DAYS_PER_ERA: i32 = 146_097;
 // From March 1 of the year 0 to January 1 of 1970.
@@ -160,7 +163,7 @@ impl From<LocalTime> for Time {
     }
 }
 
-/// Why a text is no `Date` or no `Time`.
+/// Why a text is no `Date`, no `Time` or no `Moment`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DateError(&'static str);
 
@@ -216,7 +219,7 @@ macro_rules! kept_as_text {
     };
 }
 
-kept_as_text!(Date, Time);
+kept_as_text!(Date, Time, Moment);
 
 fn month_at(index: i32) -> Date {
     Date {

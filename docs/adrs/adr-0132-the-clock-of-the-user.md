@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -16,6 +16,8 @@ Habits, medicine, a diary, what is due today: many apps turn around the day. Ara
 - In a test it was always 2026-01-15, 10:00, so nobody could see what an app shows on the next day.
 - A notification was shown now or after a duration. For 7:30 tomorrow an app had to count seconds,
   which is an hour off when the clocks change, and wrong after a journey. None came back each week.
+- A server says when a message was sent as `2026-03-09T18:04:00Z`, and nothing told an app what the
+  clock of its user showed then.
 
 ## Decision
 
@@ -32,6 +34,12 @@ at a thread's `Cell` in each call.
 **The clock of a test goes on** with `advance`, and `Headless::set_local_time` changes it. It begins
 where it always stood.
 
+**A `Moment` is what a server tells** (version 1.1): milliseconds since 1970, read from each way in
+which servers write it, and written in the one that JavaScript has, `2026-03-09T18:04:00.000Z`,
+which also sorts as a text. `date` and `time` ask the C library of the system how far the clocks of
+the user were from UTC at that moment, so summer and winter are right. They are read as a signal is,
+and run again if the phone comes back to the front in another place.
+
 **A reminder is a day and a time, or days of the week and a time**, and not a moment: `show_at(day,
 time)` and `show_every(weekdays, time)`. The system of an iPhone takes them as they are, as one
 request for each weekday, or one for all seven. Android has only alarms at a moment. So the rule is
@@ -47,6 +55,7 @@ cancels the reminder: that is what a form with no day chosen means.
 - **`chrono`, `jiff` or `time` for dates.** They have durations, zones and formats, and are well
   known. What an app says about its days needs none of it, and the systems have the zones
   already. An app that needs more takes the crate, beside the six numbers of `LocalTime`.
+- **`SystemTime` for what a server tells.** It has no text, no day and no place.
 - **A signal `today()` beside `Date::today()`.** Then the shorter way is the one that goes wrong at
   midnight.
 - **The notices of the systems** (`NSCalendarDayChanged`, `ACTION_DATE_CHANGED`). Two more pieces of
@@ -58,6 +67,8 @@ cancels the reminder: that is what a form with no day chosen means.
 
 ## Consequences
 
+- **A moment without a place on Earth is taken for UTC**, as databases write it. One that a server
+  means in its own time is wrong by that.
 - **An app that is left open can be an hour late**, on the two nights in which the clocks change:
   the timer counts 24 hours. The next touch puts it right.
 - **An iPhone keeps 64 reminders of an app**, and a habit on five weekdays takes five.

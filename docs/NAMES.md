@@ -187,6 +187,7 @@ own is for what there is not.
 | `locale` | DateFormatter, Locale.current, .formatted() | DateTimeFormatter, Locale.getDefault | DateFormat, intl | Intl, toLocaleDateString, date-fns | | |
 | `local_time` | Date(), Calendar.current | LocalDateTime.now | DateTime.now | new Date(), Date.now | | |
 | `Date` | Date, DateComponents, startOfDay | LocalDate, LocalTime | DateTime, TimeOfDay | dayjs, date-fns, moment, startOfDay | chrono, NaiveDate | A day with no time, and `Time` is one with no day. What reads `Date::today()` follows at midnight. |
+| `Moment` | Date, ISO8601DateFormatter, TimeZone | Instant, OffsetDateTime, ZonedDateTime | DateTime.parse, toLocal | new Date, toISOString, moment, Date.parse | DateTime, Utc, Timestamp, SystemTime | What a server tells. `date` and `time` are what the clock of the user shows then. |
 | | #if os(iOS) | Build.VERSION | Platform.isIOS, kIsWeb | Platform, Platform.OS, Platform.select | | Rust tells it: `cfg!(target_os = "ios")`. |
 | `accessibility_label` | accessibilityLabel, accessibilityIdentifier | contentDescription, semantics, testTag | Semantics, semanticLabel | accessibilityLabel, testID | aria-label, alt, data-testid | Tests find elements by it: there are no other marks for them. |
 | `accessibility_hidden` | accessibilityHidden | clearAndSetSemantics, invisibleToUser | ExcludeSemantics | accessibilityElementsHidden, importantForAccessibility | aria-hidden | |

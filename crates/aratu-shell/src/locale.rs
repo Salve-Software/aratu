@@ -88,16 +88,36 @@ pub fn local_time() -> LocalTime {
     time_at(now.unwrap_or_default().as_secs())
 }
 
+/// Returns how many seconds the clock of the user is ahead of UTC at a moment, which is in seconds since
+/// 1970. On Windows it is as in UTC.
+pub fn utc_offset_at(seconds: i64) -> i32 {
+    offset_at(seconds)
+}
+
+#[cfg(unix)]
+fn offset_at(seconds: i64) -> i32 {
+    clock_at(seconds as libc::time_t).tm_gmtoff as i32
+}
+
+#[cfg(not(unix))]
+fn offset_at(_seconds: i64) -> i32 {
+    0
+}
+
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "the time zone is in the C library")]
-fn time_at(seconds: u64) -> LocalTime {
-    let seconds = seconds as libc::time_t;
+fn clock_at(seconds: libc::time_t) -> libc::tm {
     // SAFETY: zeros are a valid `tm`, and both pointers are valid during the call.
-    let time = unsafe {
+    unsafe {
         let mut time: libc::tm = std::mem::zeroed();
         libc::localtime_r(&raw const seconds, &raw mut time);
         time
-    };
+    }
+}
+
+#[cfg(unix)]
+fn time_at(seconds: u64) -> LocalTime {
+    let time = clock_at(seconds as libc::time_t);
     LocalTime {
         year: time.tm_year + 1_900,
         month: time.tm_mon as u8 + 1,
