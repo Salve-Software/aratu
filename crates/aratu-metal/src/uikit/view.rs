@@ -10,7 +10,7 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
-use super::{Responder, View, bars, editor, menu, pen};
+use super::{Responder, VIEW, View, app_of, bars, editor, menu, pen};
 use crate::clock::instant;
 use crate::host::{Geometry, Preferences, Touch, TouchPhase, ask_host, notify_host, with_host};
 
@@ -92,6 +92,9 @@ define_class!(
                     ],
                 )
             };
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return app_of(self).run_soon(request_layout);
+            };
             let safe = bars::insets_with_bars(bounds.size, safe);
             let bottom = safe.bottom.max(self.ivars().keyboard_height.get());
             let geometry = Geometry {
@@ -138,31 +141,36 @@ define_class!(
 
         #[unsafe(method(touchesBegan:withEvent:))]
         fn touches_began(&self, touches: &AnyObject, event: Option<&AnyObject>) {
+            let Some(_turn) = app_of(self).begin_turn() else { return };
             self.touch(TouchPhase::Began, touches, event);
         }
 
         #[unsafe(method(touchesMoved:withEvent:))]
         fn touches_moved(&self, touches: &AnyObject, event: Option<&AnyObject>) {
+            let Some(_turn) = app_of(self).begin_turn() else { return };
             self.touch(TouchPhase::Moved, touches, event);
             self.follow_dragged_keyboard();
         }
 
         #[unsafe(method(touchesEnded:withEvent:))]
         fn touches_ended(&self, touches: &AnyObject, event: Option<&AnyObject>) {
+            let Some(_turn) = app_of(self).begin_turn() else { return };
             self.ivars().drags_keyboard.set(false);
             self.touch(TouchPhase::Ended, touches, event);
         }
 
         #[unsafe(method(touchesCancelled:withEvent:))]
         fn touches_cancelled(&self, touches: &AnyObject, event: Option<&AnyObject>) {
+            let Some(_turn) = app_of(self).begin_turn() else { return };
             self.ivars().drags_keyboard.set(false);
             self.touch(TouchPhase::Cancelled, touches, event);
         }
 
         #[unsafe(method_id(hitTest:withEvent:))]
         fn hit_test(&self, point: CGPoint, event: Option<&AnyObject>) -> Option<Retained<View>> {
+            let turn = app_of(self).begin_turn();
             let at = [point.x, point.y].map(|at| at as f32);
-            let view = ask_host(|host| host.native_view_at(at)).flatten();
+            let view = turn.and_then(|_turn| ask_host(|host| host.native_view_at(at)).flatten());
             let hit = view.and_then(|(view, at)| view.hit(at, event));
             // SAFETY: `UIView` implements `hitTest:withEvent:` with this signature.
             hit.or_else(|| unsafe { msg_send![super(self), hitTest: point, withEvent: event] })
@@ -175,18 +183,24 @@ define_class!(
 
         #[unsafe(method_id(accessibilityElements))]
         fn accessibility_elements(&self) -> Retained<NSArray<AnyObject>> {
-            self.current_elements()
+            let turn = app_of(self).begin_turn();
+            turn.map_or_else(NSArray::new, |_turn| self.current_elements())
         }
 
         #[unsafe(method(accessibilityPerformEscape))]
         fn escape(&self) -> bool {
             let mut done = false;
-            with_host(|host| done = host.go_back());
+            if let Some(_turn) = app_of(self).begin_turn() {
+                with_host(|host| done = host.go_back());
+            }
             done
         }
 
         #[unsafe(method(editingChanged))]
         fn editing_changed(&self) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             editor::report_changes();
         }
     }
@@ -196,17 +210,25 @@ define_class!(
     unsafe impl UITextFieldDelegate for AratuView {
         #[unsafe(method(textFieldDidChangeSelection:))]
         fn selection_changed(&self, _field: &AnyObject) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             editor::report_changes();
         }
 
         #[unsafe(method(textFieldDidEndEditing:))]
         fn field_ended(&self, field: &AnyObject) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             editor::focus_left(self, field);
         }
 
         #[unsafe(method(textFieldShouldReturn:))]
         fn should_return(&self, _field: &AnyObject) -> bool {
-            notify_host(|host| host.editing_finished(true));
+            if let Some(_turn) = app_of(self).begin_turn() {
+                notify_host(|host| host.editing_finished(true));
+            }
             false
         }
     }
@@ -214,16 +236,25 @@ define_class!(
     unsafe impl UITextViewDelegate for AratuView {
         #[unsafe(method(textViewDidChange:))]
         fn page_changed(&self, _page: &AnyObject) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             editor::report_changes();
         }
 
         #[unsafe(method(textViewDidEndEditing:))]
         fn page_ended(&self, page: &AnyObject) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             editor::focus_left(self, page);
         }
 
         #[unsafe(method(textViewDidChangeSelection:))]
         fn page_selection_changed(&self, _page: &AnyObject) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             editor::report_changes();
         }
     }
@@ -231,6 +262,9 @@ define_class!(
     unsafe impl UIEditMenuInteractionDelegate for AratuView {
         #[unsafe(method(editMenuInteraction:targetRectForConfiguration:))]
         fn menu_target(&self, interaction: &AnyObject, _configuration: &AnyObject) -> CGRect {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return CGRect::default();
+            };
             menu::target_rect(interaction)
         }
 
@@ -241,9 +275,13 @@ define_class!(
             configuration: &AnyObject,
             _animator: &AnyObject,
         ) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             menu::dismissed(configuration);
         }
     }
+
 );
 
 #[derive(Default)]
@@ -257,6 +295,13 @@ pub(super) struct ViewState {
     pub(super) drags_keyboard: Cell<bool>,
     pub(super) update_link: RefCell<Option<Retained<AnyObject>>>,
     fingers: RefCell<Vec<usize>>,
+}
+
+pub(super) fn request_layout() {
+    if let Some(view) = VIEW.with_borrow(Clone::clone) {
+        // SAFETY: `UIView` has `setNeedsLayout`, which takes nothing.
+        let _: () = unsafe { msg_send![&*view, setNeedsLayout] };
+    }
 }
 
 impl AratuView {

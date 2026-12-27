@@ -9,7 +9,7 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_se
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 
 use super::view::AratuView;
-use super::{Responder, ScrollView, VIEW, View};
+use super::{Responder, ScrollView, VIEW, View, app_of};
 use crate::host::ask_host;
 
 const INTERACTIVE: isize = 2;
@@ -38,7 +38,8 @@ define_class!(
 
         #[unsafe(method(gestureRecognizerShouldBegin:))]
         fn should_begin(&self, pan: &AnyObject) -> bool {
-            self.take_keyboard(pan).is_some()
+            let turn = app_of(self).begin_turn();
+            turn.is_some_and(|_turn| self.take_keyboard(pan).is_some())
         }
     }
 );

@@ -18,6 +18,7 @@ use objc2_foundation::{NSArray, NSAttributedString, NSDictionary, NSNumber, NSSt
 use super::scroller::Scroller;
 use super::view::AratuView;
 use super::{VIEW, editor};
+use crate::host::turns::AppId;
 use crate::host::{
     AccessItem, AccessRole, FieldAccess, ScrollRange, ask_host, notify_host, with_host,
 };
@@ -96,8 +97,9 @@ pub fn is_screen_reader_on() -> bool {
 
 /// Announces that a new screen is shown; VoiceOver goes to its first element.
 pub fn announce_screen() {
+    let shown_in = None;
     // SAFETY: a UIKit function called on the main thread; no argument means the first element.
-    unsafe { UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, None) }
+    unsafe { UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, shown_in) }
 }
 
 /// Announces that the elements changed.
@@ -138,6 +140,7 @@ pub(super) fn scroll_from(index: usize, direction: isize) -> bool {
 
 #[derive(Default)]
 struct ElementState {
+    app: AppId,
     id: u64,
     index: Cell<usize>,
     frame: Cell<CGRect>,
@@ -162,9 +165,12 @@ define_class!(
     impl AccessElement {
         #[unsafe(method(accessibilityActivate))]
         fn activate(&self) -> bool {
-            let mut done = false;
-            with_host(|host| done = host.access_activated(self.ivars().id));
-            done
+            let turn = self.ivars().app.begin_turn();
+            turn.is_some_and(|_turn| {
+                let mut done = false;
+                with_host(|host| done = host.access_activated(self.ivars().id));
+                done
+            })
         }
 
         // The fields of UIKit know their traits only a while after a reader has first asked.
@@ -172,12 +178,15 @@ define_class!(
         fn traits(&self) -> u64 {
             // SAFETY: this is the getter of the superclass.
             let own: u64 = unsafe { msg_send![super(self), accessibilityTraits] };
-            own | self.ivars().field.get().map_or(0, editor::access_traits)
+            let turn = self.ivars().app.begin_turn();
+            let field = self.ivars().field.get().filter(|_| turn.is_some());
+            own | field.map_or(0, editor::access_traits)
         }
 
         #[unsafe(method(accessibilityFrame))]
         fn screen_frame(&self) -> CGRect {
             let frame = self.ivars().frame.get();
+            let _turn = self.ivars().app.begin_turn();
             let view = VIEW.with_borrow(Clone::clone);
             view.map_or(frame, |view| {
                 // SAFETY: a UIKit function called on the main thread, with a view.
@@ -187,23 +196,33 @@ define_class!(
 
         #[unsafe(method(accessibilityScroll:))]
         fn scroll(&self, direction: isize) -> bool {
-            scroll_from(self.ivars().index.get(), direction)
+            let turn = self.ivars().app.begin_turn();
+            turn.is_some_and(|_turn| scroll_from(self.ivars().index.get(), direction))
         }
 
         #[unsafe(method(accessibilityIncrement))]
         fn increment(&self) {
+            let Some(_turn) = self.ivars().app.begin_turn() else {
+                return;
+            };
             let id = self.ivars().id;
             with_host(|host| host.access_adjusted(id, true));
         }
 
         #[unsafe(method(accessibilityDecrement))]
         fn decrement(&self) {
+            let Some(_turn) = self.ivars().app.begin_turn() else {
+                return;
+            };
             let id = self.ivars().id;
             with_host(|host| host.access_adjusted(id, false));
         }
 
         #[unsafe(method(accessibilityElementDidBecomeFocused))]
         fn became_focused(&self) {
+            let Some(_turn) = self.ivars().app.begin_turn() else {
+                return;
+            };
             let id = self.ivars().id;
             notify_host(move |host| host.access_focused(id));
         }
@@ -213,6 +232,7 @@ define_class!(
 impl AccessElement {
     fn new(view: &AratuView, id: u64) -> Option<Retained<Self>> {
         let this = Self::alloc(MainThreadMarker::from(view)).set_ivars(ElementState {
+            app: AppId::current(),
             id,
             ..ElementState::default()
         });
@@ -250,8 +270,11 @@ impl AccessElement {
 fn actions_of(item: &AccessItem) -> Retained<NSArray<AnyObject>> {
     let actions = item.actions.iter().enumerate();
     let actions = actions.filter_map(|(index, name)| {
-        let id = item.id;
+        let (app, id) = (AppId::current(), item.id);
         let handler = RcBlock::new(move |_: NonNull<AnyObject>| {
+            let Some(_turn) = app.begin_turn() else {
+                return Bool::NO;
+            };
             with_host(|host| host.access_performed(id, index));
             Bool::YES
         });

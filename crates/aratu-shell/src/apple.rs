@@ -9,6 +9,7 @@ mod macos;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use aratu_metal::host::turns::AppId;
 use aratu_metal::host::{
     self, AccessItem, AccessRole, FieldAccess, FieldText, Geometry, Host, KeyPress, ScrollRange,
     Touch, TouchPhase,
@@ -68,6 +69,10 @@ struct State<A> {
     drawing: ios::DrawingFingers,
 }
 
+fn waker_of(app: AppId) -> Waker {
+    Waker::new(move || host::wake(app))
+}
+
 fn schedule_timer(scheduled: &mut Option<Instant>, at: Instant) {
     if scheduled.is_none_or(|earlier| at < earlier) {
         *scheduled = Some(at);
@@ -76,9 +81,9 @@ fn schedule_timer(scheduled: &mut Option<Instant>, at: Instant) {
 }
 
 impl<A: App> State<A> {
-    fn new(config: Config, app: A) -> Self {
+    fn new(config: Config, app: A, waker: Waker) -> Self {
         Self {
-            session: Session::new(config, app, Waker::new(host::wake)),
+            session: Session::new(config, app, waker),
             renderer: None,
             scene_view: None,
             clock: None,

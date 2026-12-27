@@ -8,9 +8,10 @@ use objc2::runtime::{AnyObject, NSObject};
 use objc2::{MainThreadOnly, class, define_class, extern_class, msg_send};
 use objc2_core_foundation::CGSize;
 
-use super::view::EdgeInsets;
-use super::{Responder, VIEW};
+use super::view::{EdgeInsets, request_layout};
+use super::{Responder, VIEW, controller_of};
 use crate::host::after_host;
+use crate::host::turns::AppId;
 
 const FADE: isize = 1;
 const FADE_SECONDS: f64 = 0.25;
@@ -75,12 +76,7 @@ pub fn set_bars_hidden(is_hidden: bool) {
         let Some(view) = VIEW.with_borrow(Clone::clone) else {
             return;
         };
-        // SAFETY: the getters may return nil, and this is the main thread.
-        let controller: Option<Retained<AnyObject>> = unsafe {
-            let window: Option<Retained<AnyObject>> = msg_send![&*view, window];
-            window.and_then(|window| msg_send![&*window, rootViewController])
-        };
-        if let Some(controller) = controller {
+        if let Some(controller) = controller_of(&view) {
             update(controller, call);
         }
     });
@@ -95,14 +91,14 @@ fn update(controller: Retained<AnyObject>, call: u32) {
             let _: () = msg_send![&*shown, setNeedsUpdateOfHomeIndicatorAutoHidden];
         }
     });
+    let app = AppId::current();
     let on_end = RcBlock::new(move |_is_over: objc2::runtime::Bool| {
-        if BARS.get() == (Bars::Returning { call }) {
-            BARS.set(Bars::Shown);
-            if let Some(view) = VIEW.with_borrow(Clone::clone) {
-                // SAFETY: `UIView` has the method.
-                let _: () = unsafe { msg_send![&*view, setNeedsLayout] };
+        app.run_soon(move || {
+            if BARS.get() == (Bars::Returning { call }) {
+                BARS.set(Bars::Shown);
+                request_layout();
             }
-        }
+        });
     });
     // SAFETY: the class method copies the blocks, which have the signatures that it takes.
     unsafe {

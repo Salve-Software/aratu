@@ -12,7 +12,9 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
 
 use super::view::{AratuView, EdgeInsets};
-use super::{FieldTraits, Responder, ScrollView, VIEW, View, hidden_keyboard, menu};
+use super::{
+    FieldTraits, Responder, ScrollView, VIEW, View, app_of, controller_of, hidden_keyboard, menu,
+};
 use crate::host::{FieldAccess, FieldText, notify_host};
 
 const RETURN: isize = 0x28;
@@ -63,7 +65,8 @@ macro_rules! hidden_field {
 
                 #[unsafe(method(canBecomeFirstResponder))]
                 fn can_become_first_responder(&self) -> bool {
-                    is_current(self)
+                    let turn = app_of(self).begin_turn();
+                    turn.is_some_and(|_turn| is_current(self))
                 }
 
                 // UIKit shows a handle of its own at the start of these, even of a field that is clear.
@@ -74,12 +77,15 @@ macro_rules! hidden_field {
 
                 #[unsafe(method_id(inputView))]
                 fn input_view(&self) -> Option<Retained<AnyObject>> {
-                    hidden_keyboard::view_instead()
+                    let turn = app_of(self).begin_turn();
+                    turn.and_then(|_turn| hidden_keyboard::view_instead())
                 }
 
                 #[unsafe(method(pressesBegan:withEvent:))]
                 fn presses_began(&self, presses: &AnyObject, event: Option<&AnyObject>) {
-                    if let Some(submitted) = editing_end(presses) {
+                    if let Some(submitted) = editing_end(presses)
+                        && let Some(_turn) = app_of(self).begin_turn()
+                    {
                         return notify_host(move |host| host.editing_finished(submitted));
                     }
                     // SAFETY: `UIResponder` implements this method with this signature.
@@ -245,13 +251,12 @@ fn is_current(field: &AnyObject) -> bool {
 
 // What is shown over the app, as an alert, gives the keyboard back when it closes.
 pub(super) fn focus_left(view: &AratuView, field: &AnyObject) {
-    // SAFETY: UIKit has these getters, which may return nil.
-    let shown_over: Option<Retained<AnyObject>> = unsafe {
-        let window: Option<Retained<AnyObject>> = msg_send![view, window];
-        let root: Option<Retained<AnyObject>> =
-            window.and_then(|window| msg_send![&*window, rootViewController]);
-        root.and_then(|root| msg_send![&*root, presentedViewController])
-    };
+    let shown_over = controller_of(view).and_then(|controller| {
+        // SAFETY: a view controller has this getter, which may return nil.
+        let over: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*controller, presentedViewController] };
+        over
+    });
     if is_current(field) && shown_over.is_none() && !hidden_keyboard::is_quiet() {
         notify_host(|host| host.focus_lost());
     }

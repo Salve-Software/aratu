@@ -11,7 +11,8 @@ const AS_THE_SYSTEM: isize = 0;
 const LIGHT: isize = 1;
 const DARK: isize = 2;
 
-pub(super) fn dress(window: &AnyObject) {
+// A window, or the controller of a view in the window of another app.
+pub(super) fn dress(dressed: &AnyObject) {
     let mut forced = None;
     with_host(|host| forced = host.forced_dark());
     let style = match forced {
@@ -19,8 +20,8 @@ pub(super) fn dress(window: &AnyObject) {
         Some(false) => LIGHT,
         Some(true) => DARK,
     };
-    // SAFETY: the object is a `UIWindow`, on the main thread.
-    unsafe { msg_send![window, setOverrideUserInterfaceStyle: style] }
+    // SAFETY: a window and a view controller have the setter, and this is the main thread.
+    unsafe { msg_send![dressed, setOverrideUserInterfaceStyle: style] }
 }
 
 /// Asks the host again whether it is light or dark.
@@ -30,9 +31,9 @@ pub fn update_appearance() {
             return;
         };
         // SAFETY: the view is a `UIView`, whose window may be nil.
-        let window: Option<Retained<AnyObject>> = unsafe { msg_send![&*view, window] };
-        if let Some(window) = window {
-            dress(&window);
+        let dressed: Option<Retained<AnyObject>> = unsafe { msg_send![&*view, window] };
+        if let Some(dressed) = dressed {
+            dress(&dressed);
         }
     });
 }

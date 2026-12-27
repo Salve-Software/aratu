@@ -11,6 +11,7 @@ use objc2_foundation::NSString;
 
 use super::VIEW;
 use super::notifications::observe;
+use crate::host::turns::each_app;
 use crate::host::{Preferences, after_host};
 
 #[link(name = "UIKit", kind = "framework")]
@@ -49,7 +50,9 @@ fn preferences() -> Preferences {
 
 pub(super) fn observe_preferences() {
     update_preferences();
-    let changed = RcBlock::new(|_: NonNull<AnyObject>| after_host(update_preferences));
+    let changed = RcBlock::new(|_: NonNull<AnyObject>| {
+        each_app(|| after_host(update_preferences));
+    });
     // SAFETY: UIKit has these names since iOS 14.
     let names = unsafe {
         [

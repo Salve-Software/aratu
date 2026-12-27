@@ -8,7 +8,7 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 
 use super::drags::{is_scroll_view, native_views_at};
 use super::view::{AratuView, EdgeInsets};
-use super::{Responder, ScrollView, VIEW, View};
+use super::{Responder, ScrollView, VIEW, View, app_of};
 use crate::host::notify_host;
 
 const FLEXIBLE_WIDTH_AND_HEIGHT: usize = 1 << 1 | 1 << 4;
@@ -30,7 +30,9 @@ define_class!(
 
         #[unsafe(method(scrollViewShouldScrollToTop:))]
         fn should_scroll_to_top(&self, _: &AnyObject) -> bool {
-            if !scroll_native_view() {
+            if let Some(_turn) = app_of(self).begin_turn()
+                && !scroll_native_view()
+            {
                 notify_host(|host| host.status_bar_tapped());
             }
             false

@@ -1,5 +1,9 @@
 //! The interface between the system's view and its owner, shared by UIKit and AppKit.
 
+#[cfg_attr(hosted, path = "host/several.rs")]
+#[cfg_attr(not(hosted), path = "host/alone.rs")]
+pub mod turns;
+
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
@@ -12,6 +16,7 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::gpu::Error;
 use crate::native_views::MountedView;
+use turns::AppId;
 
 /// What the user set for all apps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -277,15 +282,17 @@ pub(crate) fn set_host(host: Option<Box<dyn Host>>) {
     HOST.set(host);
 }
 
-/// Calls the host's `woken` on the main thread soon; can be called from any thread.
-pub fn wake() {
-    DispatchQueue::main().exec_async(|| with_host(|host| host.woken()));
+/// Calls the `woken` of the host of an app on the main thread soon; can be called from any thread.
+pub fn wake(app: AppId) {
+    let wake = || with_host(|host| host.woken());
+    DispatchQueue::main().exec_async(move || app.run_soon(wake));
 }
 
 /// Calls the host's `due` on the main thread after a delay.
 pub fn start_timer(delay: Duration) {
     let when = DispatchTime::try_from(delay).unwrap_or(DispatchTime::NOW);
-    let _ = DispatchQueue::main().after(when, || with_host(|host| host.timer_fired()));
+    let (app, fire) = (AppId::current(), || with_host(|host| host.timer_fired()));
+    let _ = DispatchQueue::main().after(when, move || app.run_soon(fire));
 }
 
 pub(crate) fn with_host(f: impl FnOnce(&mut dyn Host)) {
@@ -319,7 +326,8 @@ pub fn open_link(link: String) {
 
 pub(crate) fn notify_host(f: impl FnOnce(&mut dyn Host) + Send + 'static) {
     if is_busy() {
-        DispatchQueue::main().exec_async(move || with_host(f));
+        let app = AppId::current();
+        DispatchQueue::main().exec_async(move || app.run_soon(move || with_host(f)));
     } else {
         with_host(f);
     }

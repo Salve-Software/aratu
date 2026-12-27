@@ -16,6 +16,7 @@ use super::keyboard_drag::add_dragger;
 use super::notifications::observe;
 use super::view::AratuView;
 use super::{VIEW, hidden_keyboard};
+use crate::host::turns::each_app;
 use crate::host::{after_host, with_host};
 use crate::slide;
 
@@ -40,21 +41,16 @@ pub(super) fn observe_keyboard() {
     let changed = RcBlock::new(|notification: NonNull<AnyObject>| {
         // SAFETY: the center passes a live `NSNotification`.
         let duration = keyboard_duration(unsafe { notification.as_ref() }).unwrap_or(0.5);
-        let Some(view) = VIEW.with_borrow(Clone::clone) else {
-            return;
-        };
-        view.pin_to_keyboard();
-        after_host(move || {
-            if !view.ivars().has_dragger.replace(true) {
-                add_dragger(&view);
+        each_app(move || {
+            if let Some(view) = VIEW.with_borrow(Clone::clone) {
+                view.pin_to_keyboard();
             }
-            if !view.animate_with_keyboard() {
-                view.follow_keyboard_for(duration);
-                with_host(|host| host.woken());
-            }
+            after_host(move || keyboard_moves(duration));
         });
     });
-    let left = RcBlock::new(|_: NonNull<AnyObject>| after_host(hidden_keyboard::keyboard_left));
+    let left = RcBlock::new(|_: NonNull<AnyObject>| {
+        each_app(|| after_host(hidden_keyboard::keyboard_left));
+    });
     // SAFETY: UIKit has both names.
     let [changes, leaves] = unsafe {
         [
@@ -64,6 +60,19 @@ pub(super) fn observe_keyboard() {
     };
     observe(changes, &changed);
     observe(leaves, &left);
+}
+
+fn keyboard_moves(duration: f64) {
+    let Some(view) = VIEW.with_borrow(Clone::clone) else {
+        return;
+    };
+    if !view.ivars().has_dragger.replace(true) {
+        add_dragger(&view);
+    }
+    if !view.animate_with_keyboard() {
+        view.follow_keyboard_for(duration);
+        with_host(|host| host.woken());
+    }
 }
 
 /// Returns whether the keyboard is moving and `refresh` must be called.

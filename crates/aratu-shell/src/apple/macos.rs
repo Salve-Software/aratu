@@ -1,9 +1,10 @@
 use std::cell::RefCell;
 
 use aratu_metal::appkit::{self, EditedField, WindowOptions};
+use aratu_metal::host::turns::AppId;
 use aratu_metal::host::{FieldText, after_host};
 
-use super::State;
+use super::{State, waker_of};
 use crate::editor_mirror::EditorMirror;
 use crate::stats::Report;
 use crate::{App, Config, Error, TextInput};
@@ -48,6 +49,7 @@ pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Err
         size: config.size.into(),
         resizable: config.resizable,
     };
-    appkit::run(opening, Box::new(State::new(config, app)))?;
+    let state = State::new(config, app, waker_of(AppId::current()));
+    appkit::run(opening, Box::new(state))?;
     OUTCOME.take().unwrap_or_else(|| Ok(Report::new(&[])))
 }

@@ -24,7 +24,9 @@ use std::cell::RefCell;
 use objc2::rc::Retained;
 use objc2::runtime::NSObject;
 use objc2::{MainThreadOnly, extern_class};
+use objc2::{msg_send, runtime::AnyObject};
 
+use crate::host::turns::AppId;
 use crate::host::with_host;
 use view::AratuView;
 
@@ -62,6 +64,19 @@ impl FieldTraits {
 
 thread_local! {
     static VIEW: RefCell<Option<Retained<AratuView>>> = const { RefCell::new(None) };
+}
+
+// There is one app, and all of UIKit that calls back is in its view.
+fn app_of(_: &AnyObject) -> AppId {
+    AppId::current()
+}
+
+fn controller_of(view: &AratuView) -> Option<Retained<AnyObject>> {
+    // SAFETY: UIKit has these getters, which may return nil.
+    unsafe {
+        let window: Option<Retained<AnyObject>> = msg_send![view, window];
+        window.and_then(|window| msg_send![&*window, rootViewController])
+    }
 }
 
 /// Follows the keyboard and calls the host's `refreshed`, for a clock.

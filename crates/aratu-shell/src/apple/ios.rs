@@ -2,10 +2,11 @@
 
 use std::time::Instant;
 
+use aratu_metal::host::turns::AppId;
 use aratu_metal::host::{FieldText, TouchPhase, after_host};
 use aratu_metal::uikit::{self, FieldTraits};
 
-use super::State;
+use super::{State, waker_of};
 use crate::editor_mirror::{EditorMirror, EditorOverlay};
 use crate::stats::Report;
 use crate::{App, Capitalize, Config, Error, Keyboard, Pointer, ReturnKey, TextInput, TracePoint};
@@ -161,5 +162,6 @@ pub(super) fn finish(outcome: Result<Report, Error>) {
 }
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {
-    uikit::run(Box::new(State::new(config, app)))
+    let state = State::new(config, app, waker_of(AppId::current()));
+    uikit::run(Box::new(state))
 }

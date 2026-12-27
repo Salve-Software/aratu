@@ -13,7 +13,7 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSSet};
 
 use super::view::{AratuView, EdgeInsets};
-use super::{VIEW, View};
+use super::{VIEW, View, app_of};
 use crate::clock::instant;
 use crate::host::{Touch, TouchPhase, ask_host, with_host};
 
@@ -102,6 +102,9 @@ define_class!(
 
         #[unsafe(method(touchesBegan:withEvent:))]
         fn touches_began(&self, touches: &NSSet<AnyObject>, _event: Option<&AnyObject>) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return self.set_state(FAILED);
+            };
             let Some(view) = VIEW.with_borrow(Clone::clone) else {
                 return;
             };
@@ -124,6 +127,9 @@ define_class!(
 
         #[unsafe(method(touchesMoved:withEvent:))]
         fn touches_moved(&self, touches: &NSSet<AnyObject>, _event: Option<&AnyObject>) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return self.set_state(FAILED);
+            };
             let Some((mut drag, touch, view)) = self.followed(touches) else {
                 return;
             };
@@ -160,6 +166,9 @@ define_class!(
 
         #[unsafe(method(dragged))]
         fn dragged(&self) {
+            let Some(_turn) = app_of(self).begin_turn() else {
+                return;
+            };
             // SAFETY: `UIGestureRecognizer` has `state`, a `NSInteger`.
             let state: isize = unsafe { msg_send![self, state] };
             match state {
@@ -188,6 +197,9 @@ impl DragRecognizer {
     }
 
     fn finish(&self, touches: &NSSet<AnyObject>, state: isize) {
+        let Some(_turn) = app_of(self).begin_turn() else {
+            return self.set_state(FAILED);
+        };
         let Some((mut drag, touch, view)) = self.followed(touches) else {
             return;
         };
