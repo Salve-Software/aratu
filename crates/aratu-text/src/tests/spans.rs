@@ -159,15 +159,10 @@ fn a_line_goes_under_a_part_in_each_of_its_rows_and_one_through_another() {
     let mut paragraph = set(&mut system, &parts);
     system.set_width(&mut paragraph, Some(100.0));
     let glyphs = emitted(&mut system, &paragraph, 2.0);
-    let letters = paragraph
-        .text()
-        .chars()
-        .filter(|letter| *letter != ' ')
-        .count();
-    let bars: Vec<_> = glyphs[letters..]
-        .iter()
-        .map(|bar| (bar.row, look(bar)))
-        .collect();
+    let rows = glyphs.iter().map(|glyph| glyph.row);
+    assert!(rows.is_sorted(), "one row after the other");
+    let looks = glyphs.iter().map(|glyph| (glyph.row, look(glyph)));
+    let bars: Vec<_> = looks.filter(|(_, (rect, _))| rect.h < 3.0).collect();
     let of_row = |row: u32| {
         bars.iter()
             .filter(move |(at, (_, color))| (*at, *color) == (row, BLUE))

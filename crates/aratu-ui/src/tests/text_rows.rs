@@ -2,10 +2,11 @@
 
 use aratu_scene::Scene;
 
+use super::marks::shown;
 use crate::host::flush;
 use crate::{
-    Align, Element, Headless, TextAlign, column, horizontal_scroll, mount, row, scroll, signal,
-    text, text_area,
+    Align, Element, Headless, TextAlign, column, horizontal_scroll, mount, rich, row, scroll,
+    signal, span, text, text_area,
 };
 
 fn heights(app: &Headless) -> Vec<f32> {
@@ -251,4 +252,27 @@ fn letters_in_the_middle_of_an_element_stay_on_the_baseline_of_their_row() {
     };
     let tops = tops_of_letters(line);
     assert_eq!(tops, [tops[0]; 2]);
+}
+
+#[test]
+fn lines_under_a_text_of_many_rows_go_with_them() {
+    let position = signal(0.0);
+    let open = || {
+        let words = span("under line ".repeat(60)).underline();
+        let page = scroll().position(position).child(rich([words]));
+        Headless::new(200.0, 100.0, 1.0, move || page)
+    };
+    let mut app = open();
+    let places = [0.0, 45.0, 130.0, 60.0, 0.0];
+    let seen = places.map(|at| {
+        position.set(at);
+        app.settle();
+        shown(app.scene())
+    });
+    for (at, seen) in places.into_iter().zip(seen) {
+        position.set(at);
+        let mut anew = open();
+        anew.settle();
+        assert!(seen == shown(anew.scene()), "at {at}");
+    }
 }

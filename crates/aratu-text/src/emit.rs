@@ -76,7 +76,7 @@ impl Emitter<'_> {
 }
 
 impl TextSystem {
-    /// Replaces `out` with the visible glyphs of some rows.
+    /// Replaces `out` with the visible glyphs of some rows, one row after the other.
     pub fn emit(
         &mut self,
         paragraph: &Paragraph,
@@ -200,6 +200,7 @@ impl TextSystem {
                 left += wide;
             }
         }
+        out.sort_by_key(|glyph| glyph.row);
         Ok(())
     }
 }
