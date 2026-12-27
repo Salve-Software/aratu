@@ -166,11 +166,21 @@ fn to_paths(env: &mut Env, paths: &JObject) -> errors::Result<Vec<PathBuf>> {
 }
 
 pub(crate) fn data_directory() -> PathBuf {
-    directory(jni_str!("getFilesDir"))
+    own_directory(jni_str!("getFilesDir"))
 }
 
 pub(crate) fn cache_directory() -> PathBuf {
-    directory(jni_str!("getCacheDir"))
+    own_directory(jni_str!("getCacheDir"))
+}
+
+// Those of the app are full of its own files, if another app is around this one.
+fn own_directory(getter: &'static JNIStr) -> PathBuf {
+    let directory = directory(getter);
+    if cfg!(feature = "hosted") {
+        directory.join("aratu")
+    } else {
+        directory
+    }
 }
 
 fn directory(getter: &'static JNIStr) -> PathBuf {
