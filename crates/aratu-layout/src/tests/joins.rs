@@ -19,17 +19,20 @@ fn add(style: &mut Style, side: Side, by: f32) {
     style.set(side, Length::Points(now + by));
 }
 
-fn with_margins(plan: &Plan) -> Plan {
+fn with_margins(plan: &Plan, is_under_a_row: bool) -> Plan {
     let around = plan.style;
     let is_covered = around.direction == Axis::Vertical && !around.reversed && !around.wraps;
     let mut plain = plan.clone();
-    plain.children = plan.children.iter().map(with_margins).collect();
     let in_flow = |child: &Plan| !child.style.absolute && !child.style.hidden;
     let places: Vec<usize> = (0..plan.children.len())
         .filter(|at| in_flow(&plan.children[*at]))
         .collect();
+    let mut under_a_row = vec![false; plan.children.len()];
     for (order, at) in places.iter().enumerate().filter(|_| is_covered) {
         let joins = |at: usize| plan.children[at].joins;
+        let before = order.checked_sub(1).map(|before| joins(places[before]));
+        let is_under = before.map_or(is_under_a_row, |before| before == Joins::Edges);
+        under_a_row[*at] = joins(*at) != Joins::Nothing && is_under;
         let style = &mut plain.children[*at].style;
         let ends_scroll = around.scrolls != Scrolls::Nowhere;
         if joins(*at) == Joins::Edges {
@@ -50,10 +53,14 @@ fn with_margins(plan: &Plan) -> Plan {
                 );
             }
         }
-        let before = order.checked_sub(1).map(|before| joins(places[before]));
         if joins(*at) != Joins::Nothing && before.is_some_and(|before| before != Joins::Nothing) {
             add(style, Side::MarginTop, -points(&around, Side::RowGap));
         }
+    }
+    for (at, child) in plain.children.iter_mut().enumerate() {
+        let is_line = child.style.absolute && child.joins == Joins::Neighbors;
+        child.style.hidden |= is_line && !is_under_a_row;
+        *child = with_margins(child, under_a_row[at]);
     }
     plain.joins = Joins::Nothing;
     plain
@@ -61,7 +68,7 @@ fn with_margins(plan: &Plan) -> Plan {
 
 fn both(plan: &Plan) -> [Vec<[f32; 4]>; 2] {
     let window = [300.0, 400.0];
-    [plan, &with_margins(plan)].map(|plan| places(plan, window, Grid::default()))
+    [plan, &with_margins(plan, false)].map(|plan| places(plan, window, Grid::default()))
 }
 
 #[test]

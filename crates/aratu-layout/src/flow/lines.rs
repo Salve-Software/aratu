@@ -7,7 +7,7 @@ use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::style::{Align, Axis, Joins, Justify, or_if_nan};
 use crate::styles::Margins;
-use crate::tree::{NONE, slot};
+use crate::tree::{Marks, NONE, slot};
 
 // Whole pixels add up exactly; the shares of a line do not.
 pub(super) const EPSILON: f32 = 1.0 / 1024.0;
@@ -103,7 +103,7 @@ impl Flow<'_> {
             let asks = self.style(child);
             if asks.in_flow() {
                 let item = match style.direction {
-                    Axis::Horizontal => self.row_item(child, style, inside, whole),
+                    Axis::Horizontal => self.row_item(child, style, inside, whole, from),
                     Axis::Vertical => self.column_item(child, style, inside, whole, from),
                 };
                 #[cfg(test)]
@@ -140,9 +140,13 @@ impl Flow<'_> {
         style: PixelStyle<'_>,
         inside: [f32; 2],
         whole: [f32; 2],
+        first_item: usize,
     ) -> Item {
         let asks = self.style(child);
-        let (pads, margins) = (asks.padding_size(), asks.margin_size(inside[0]));
+        let (pads, mut margins) = (asks.padding_size(), [0.0; 2]);
+        if asks.margins.are_given() {
+            margins = self.margin_size_of_item(child, style, inside[0], first_item);
+        }
         let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
         let limits = [asks.least(whole), asks.most(whole)];
@@ -217,7 +221,7 @@ impl Flow<'_> {
         let asks = self.style(child);
         let (pads, mut margins) = (asks.padding_size(), [0.0; 2]);
         if asks.margins.are_given() {
-            margins = self.margin_size_in_column(child, style, inside[0], first_item);
+            margins = self.margin_size_of_item(child, style, inside[0], first_item);
         }
         let inside = [inside[0] - margins[0], inside[1] - margins[1]];
         let [across, down] = asks.apply_ratio(asks.size(whole));
@@ -279,21 +283,44 @@ impl Flow<'_> {
     }
 
     #[inline(never)]
-    fn margin_size_in_column(
-        &self,
+    fn margin_size_of_item(
+        &mut self,
         child: usize,
-        column: PixelStyle<'_>,
+        around: PixelStyle<'_>,
         width: f32,
         first_item: usize,
     ) -> [f32; 2] {
         let before = self.items[first_item..].last().map(|item| item.margins);
-        let siblings = std::iter::successors(slot(self.nodes[child].next), |next| {
-            slot(self.nodes[*next].next)
-        });
-        let is_last = !siblings.into_iter().any(|next| self.style(next).in_flow());
-        let margins = self.margins_between(child, column, width, (before, is_last));
+        if self.style(child).margins.joins() != Joins::Nothing {
+            self.note_row_above(child, around, before);
+        }
+        let after = |at: &usize| slot(self.nodes[*at].next);
+        let mut siblings = std::iter::successors(after(&child), after);
+        let is_last = || !siblings.any(|next| self.style(next).in_flow());
+        let margins = self.margins_between(child, around, width, before, is_last);
         let [left, top, right, bottom] = margins;
         [left + right, top + bottom]
+    }
+
+    // The first one in a column is under what that is under.
+    fn note_row_above(&mut self, child: usize, around: PixelStyle<'_>, before: Option<Margins>) {
+        let is_under = match before {
+            Some(before) => before.joins() == Joins::Edges,
+            None => slot(self.nodes[child].parent)
+                .is_some_and(|parent| self.nodes[parent].marks.has(Marks::UNDER_A_ROW)),
+        };
+        let is_under = is_under && around.may_be_covered();
+        if self.nodes[child].marks.has(Marks::UNDER_A_ROW) == is_under {
+            return;
+        }
+        if is_under {
+            self.nodes[child].marks.add(Marks::UNDER_A_ROW);
+        } else {
+            self.nodes[child].marks.take(Marks::UNDER_A_ROW);
+        }
+        if !self.nodes[child].fresh {
+            self.forget_what_is_inside(child as u32);
+        }
     }
 
     pub(super) fn margins_between(
@@ -301,23 +328,27 @@ impl Flow<'_> {
         child: usize,
         column: PixelStyle<'_>,
         width: f32,
-        (before, is_last): (Option<Margins>, bool),
+        before: Option<Margins>,
+        is_last: impl FnOnce() -> bool,
     ) -> [f32; 4] {
         let asks = self.style(child);
-        let mut margins = asks.margins_in(column, width);
+        let mut margins = asks.margins(width);
         let joins = asks.margins.joins();
-        if joins == Joins::Nothing || !column.may_be_covered() {
+        let is_covered = column.may_be_covered() && column.has_spaces();
+        if joins == Joins::Nothing || !is_covered {
             return margins;
         }
-        let covers = joins == Joins::Edges && !column.scrolls.goes_along(Axis::Vertical);
-        let [_, above, _, under] = column.pads();
-        match before {
-            Some(before) if before.joins() != Joins::Nothing => margins[1] -= column.main_gap(),
-            None if covers => margins[1] -= above,
-            Some(_) | None => {}
+        if before.is_some_and(|before| before.joins() != Joins::Nothing) {
+            margins[1] -= column.main_gap();
         }
-        if is_last && covers {
-            margins[3] -= under;
+        let pads = column.pads();
+        if joins == Joins::Edges && pads != [0.0; 4] {
+            let [left, above, right, under] = pads;
+            (margins[0], margins[2]) = (margins[0] - left, margins[2] - right);
+            if !column.scrolls.goes_along(Axis::Vertical) {
+                margins[1] -= if before.is_none() { above } else { 0.0 };
+                margins[3] -= if is_last() { under } else { 0.0 };
+            }
         }
         margins
     }

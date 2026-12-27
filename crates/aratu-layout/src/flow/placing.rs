@@ -1,8 +1,10 @@
+use std::ops::Range;
+
 use super::lines::{EPSILON, Line, justify_offsets, total_gap};
 use super::{AvailableWidth, Flow, HORIZONTAL, VERTICAL, clamp_size};
 use crate::grid::PixelStyle;
 use crate::laid::Laid;
-use crate::style::{Align, Axis, Justify, or_if_nan};
+use crate::style::{Align, Axis, Joins, Justify, or_if_nan};
 use crate::tree::{Marks, NONE};
 
 struct InsetArea {
@@ -311,10 +313,8 @@ impl Flow<'_> {
             };
             let mut around = [0.0, aside, 0.0];
             if item.margins.are_given() {
-                let before = self.items[from..at].last().map(|item| item.margins);
-                let beside = (before, at + 1 == line.end);
-                let margins = self.margins_between(child, style, inside[0], beside);
-                around = item.room_before_aside_and_after(margins, main, [share, left], aside);
+                let items = from..line.end;
+                around = self.room_around(at, items, style, inside[0], [share, left, aside]);
             }
             let [mut before, aside, mut after] = around;
             if style.reversed {
@@ -335,13 +335,32 @@ impl Flow<'_> {
         }
     }
 
+    #[inline(never)]
+    fn room_around(
+        &self,
+        at: usize,
+        items: Range<usize>,
+        style: PixelStyle<'_>,
+        width: f32,
+        [share, left, aside]: [f32; 3],
+    ) -> [f32; 3] {
+        let item = &self.items[at];
+        let before = self.items[items.start..at].last().map(|item| item.margins);
+        let is_last = || at + 1 == items.end;
+        let margins = self.margins_between(item.node as usize, style, width, before, is_last);
+        let main = style.direction as usize;
+        item.room_before_aside_and_after(margins, main, [share, left], aside)
+    }
+
     fn place_absolute_children(&mut self, node: usize, style: PixelStyle<'_>, size: [f32; 2]) {
         let mut next = self.nodes[node].first;
         while next != NONE {
             let child = next as usize;
             next = self.nodes[child].next;
             let asks = self.style(child);
-            if asks.hidden {
+            let is_line = asks.margins.joins() == Joins::Neighbors;
+            let is_under_a_row = || self.nodes[node].marks.has(Marks::UNDER_A_ROW);
+            if asks.hidden || asks.absolute && is_line && !is_under_a_row() {
                 self.collapse(child);
             } else if asks.absolute {
                 self.place_absolute(child, asks, style, size);

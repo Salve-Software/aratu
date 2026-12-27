@@ -265,6 +265,7 @@ pub enum Joins {
     #[default]
     Nothing,
     /// There is no gap between it and one before or after it that joins others too, as a line between rows.
+    /// An absolute one is there only while what it is in is right under one that goes to the edges.
     Neighbors,
     /// It covers the padding at both sides as well, and that above the first and under the last one, unless the
     /// column scrolls along them.

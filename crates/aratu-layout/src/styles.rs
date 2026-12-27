@@ -40,6 +40,7 @@ pub(crate) struct Stacking(u8);
 impl Stacking {
     const COVERS: u8 = 1;
     const IS_RELATIVE: u8 = 1 << 1;
+    const KEEPS_PADDING: u8 = 1 << 2;
 
     fn of(style: &Style) -> Self {
         let covers = u8::from(style.may_cover()) * Self::COVERS;
@@ -54,9 +55,13 @@ impl Stacking {
     pub(crate) fn is_relative(self) -> bool {
         self.0 & Self::IS_RELATIVE != 0
     }
+
+    pub(crate) fn keeps_padding(self) -> bool {
+        self.0 & Self::KEEPS_PADDING != 0
+    }
 }
 
-// Which margins are automatic, a bit for each side from the left, whether there is any at all, and what is
+// Which margins are automatic, a bit for each side from the left, whether a style says any, and what is
 // covered of the column around it, which counts as margins below zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Margins(u8);
@@ -76,17 +81,21 @@ impl Margins {
         Self(marks.fold(Self::SOME, |all, mark| all | mark))
     }
 
-    fn and(self, joins: Joins) -> Self {
+    fn joining(self, joins: Joins) -> Self {
         let marks = match joins {
             Joins::Nothing => 0,
             Joins::Neighbors => Self::JOIN,
             Joins::Edges => Self::JOIN | Self::COVER,
         };
-        Self(self.0 | marks)
+        Self(self.0 & !(Self::JOIN | Self::COVER) | marks)
     }
 
     pub(crate) fn are_given(self) -> bool {
         self.0 != 0
+    }
+
+    pub(crate) fn are_said(self) -> bool {
+        self.0 & Self::SOME != 0
     }
 
     pub(crate) fn joins(self) -> Joins {
@@ -219,8 +228,7 @@ pub(crate) struct Styles {
 impl Styles {
     pub(crate) fn insert(&mut self, node: usize, style: &Style) {
         if node < self.common.len() {
-            self.common[node].margins = Margins::default();
-            return self.set(node, style);
+            return self.write(node, style);
         }
         self.reach(node);
         if style.has_rare() {
@@ -254,27 +262,46 @@ impl Styles {
     }
 
     pub(crate) fn set(&mut self, node: usize, style: &Style) {
-        let Common { rare, margins, .. } = self.common[node];
+        let Common {
+            margins, stacking, ..
+        } = self.common[node];
+        self.write(node, style);
+        self.join(node, margins.joins());
+        self.common[node].stacking.0 |= stacking.0 & Stacking::KEEPS_PADDING;
+    }
+
+    fn write(&mut self, node: usize, style: &Style) {
+        let before = self.common[node].rare;
         if style.has_rare() {
-            let rare = self.keep(rare, Rare::of(style));
+            let rare = self.keep(before, Rare::of(style));
             self.common[node] = Common::of(style, rare);
-            self.keep_said_spaces(node, style);
-        } else {
-            self.vacate(rare);
-            self.common[node] = Common::of(style, NONE);
+            return self.keep_said_spaces(node, style);
         }
-        if margins.joins() != Joins::Nothing {
-            self.join(node, margins.joins());
-        }
+        self.vacate(before);
+        self.common[node] = Common::of(style, NONE);
     }
 
     pub(crate) fn hide(&mut self, node: usize, is_hidden: bool) {
         self.common[node].hidden = is_hidden;
     }
 
+    pub(crate) fn keep_padding(&mut self, node: usize) {
+        self.common[node].stacking.0 |= Stacking::KEEPS_PADDING;
+    }
+
     pub(crate) fn join(&mut self, node: usize, joins: Joins) {
         let margins = &mut self.common[node].margins;
-        *margins = Margins(margins.0 & !(Margins::JOIN | Margins::COVER)).and(joins);
+        *margins = margins.joining(joins);
+    }
+
+    pub(crate) fn is_plain_column(&self, node: usize) -> bool {
+        let common = &self.common[node];
+        let rare = self.rare_of(common);
+        self.of(node).may_be_covered()
+            && common.scrolls == Scrolls::Nowhere
+            && common.padding.get() == [0.0; 4]
+            && !rare.is_some_and(Rare::has_padding_fractions)
+            && !common.is_sized(0)
     }
 
     fn keep(&mut self, before: u32, rare: Rare) -> u32 {

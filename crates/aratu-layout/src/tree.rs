@@ -55,6 +55,8 @@ impl Marks {
 
     pub(crate) const QUEUED: Self = Self(1);
     pub(crate) const REARRANGED: Self = Self(1 << 1);
+    pub(crate) const UNDER_A_ROW: Self = Self(1 << 2);
+    pub(crate) const AS_CHILDREN: Self = Self(1 << 3);
 
     pub(crate) fn are_any(self) -> bool {
         self.0 != 0
@@ -253,6 +255,16 @@ impl Tree {
     /// Returns the right and the bottom of a node in its parent, with its margins there.
     pub fn end(&self, node: usize) -> [f32; 2] {
         let [x, y, width, height] = self.nodes[node].place;
+        let [right, bottom] = if self.styles.common(node).margins.are_given() {
+            self.margins_after(node)
+        } else {
+            [0.0; 2]
+        };
+        [x + width + right, y + height + bottom].map(|pixels| self.styles.grid.points(pixels))
+    }
+
+    #[inline(never)]
+    fn margins_after(&self, node: usize) -> [f32; 2] {
         let own = self.styles.of(node);
         let [_, _, right, bottom] = if let Some(parent) = slot(self.nodes[node].parent) {
             let around = self.styles.of(parent);
@@ -261,7 +273,7 @@ impl Tree {
         } else {
             own.margins(0.0)
         };
-        [x + width + right, y + height + bottom].map(|pixels| self.styles.grid.points(pixels))
+        [right, bottom]
     }
 
     /// Returns the padding as the layout rounds it: left, top, right and bottom.
@@ -313,9 +325,76 @@ impl Tree {
 
     /// Says how a node lies in the column around it, with the style that it has and with the next ones.
     pub fn join(&mut self, node: usize, joins: Joins) {
+        self.nodes[node].marks.take(Marks::AS_CHILDREN);
+        self.lie_as(node, joins);
+    }
+
+    fn lie_as(&mut self, node: usize, joins: Joins) -> bool {
+        if joins == self.joins(node) {
+            return false;
+        }
         self.styles.join(node, joins);
+        if joins == Joins::Nothing {
+            self.leave_row_above(node);
+        }
         self.mark_dirty(node);
         self.mark_parent(node);
+        true
+    }
+
+    pub(crate) fn leave_row_above(&mut self, node: usize) {
+        if self.nodes[node].marks.take(Marks::UNDER_A_ROW) {
+            self.nodes[node].laid_in = Node::NO_SIZE;
+            self.mark_dirty(node);
+        }
+    }
+
+    /// Has a column keep its children off its padding, also those that go to the edges.
+    pub fn keep_padding(&mut self, node: usize) {
+        self.styles.keep_padding(node);
+    }
+
+    /// Has a column go to the edges as long as all that it shows joins something, and it has no padding itself.
+    pub fn join_as_children(&mut self, node: usize) {
+        self.nodes[node].marks.add(Marks::AS_CHILDREN);
+        if self.nodes[node].first != NONE {
+            self.follow_children(node);
+        }
+    }
+
+    /// Asks the column around a node that came, was hidden or lies otherwise whether it goes to the edges,
+    /// if it joins `as_children`. Returns that column if this changed.
+    pub fn follow_child(&mut self, child: usize) -> Option<usize> {
+        let around = slot(self.nodes[child].parent)?;
+        if !self.nodes[around].marks.has(Marks::AS_CHILDREN) {
+            return None;
+        }
+        let is_there = self.styles.common(child).in_flow();
+        let is_as_before = is_there && self.joins(child) == self.joins(around);
+        (!is_as_before && self.follow_children(around)).then_some(around)
+    }
+
+    /// Asks a column itself, after all that is in it may have changed. Returns whether it lies otherwise.
+    pub fn follow_children(&mut self, node: usize) -> bool {
+        let goes_on = self.nodes[node].marks.has(Marks::AS_CHILDREN);
+        goes_on && self.lie_as(node, self.joins_of_children(node))
+    }
+
+    fn joins_of_children(&self, node: usize) -> Joins {
+        let is_in_flow = |child: &usize| self.styles.common(*child).in_flow();
+        let mut in_flow = self.children(node).filter(is_in_flow).peekable();
+        let has_any = in_flow.peek().is_some();
+        let have_all = has_any && in_flow.all(|child| self.joins(child) != Joins::Nothing);
+        if have_all && self.styles.is_plain_column(node) {
+            Joins::Edges
+        } else {
+            Joins::Nothing
+        }
+    }
+
+    /// Returns whether a node joins something, or will as soon as its children do.
+    pub fn may_join(&self, node: usize) -> bool {
+        self.nodes[node].marks.has(Marks::AS_CHILDREN) || self.joins(node) != Joins::Nothing
     }
 
     pub fn joins(&self, node: usize) -> Joins {

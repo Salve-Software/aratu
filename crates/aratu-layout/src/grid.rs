@@ -173,7 +173,7 @@ impl<'a> PixelStyle<'a> {
     // Left, top, right and bottom; an automatic one is nothing until the room is shared.
     pub(crate) fn margins(self, width: f32) -> [f32; 4] {
         match self.rare() {
-            Some(rare) if self.common.margins.are_given() => self.resolve_margins(rare, width),
+            Some(rare) if self.common.margins.are_said() => self.resolve_margins(rare, width),
             _ => [0.0; 4],
         }
     }
@@ -199,7 +199,18 @@ impl<'a> PixelStyle<'a> {
     }
 
     pub(crate) fn may_be_covered(self) -> bool {
-        self.common.direction == Axis::Vertical && !self.common.wraps && !self.common.reversed
+        let Common {
+            direction,
+            wraps,
+            reversed,
+            stacking,
+            ..
+        } = self.common;
+        *direction == Axis::Vertical && !wraps && !reversed && !stacking.keeps_padding()
+    }
+
+    pub(crate) fn has_spaces(self) -> bool {
+        self.common.padding.get() != [0.0; 4] || self.common.gaps.get() != [0.0; 2]
     }
 
     pub(crate) fn margin_size(self, width: f32) -> [f32; 2] {
