@@ -165,8 +165,14 @@ impl Host {
         let looks_closer = std::mem::take(&mut self.nodes.has_rearranged) || everything;
         let mut pending = std::mem::take(&mut self.nodes.pending);
         for target in std::mem::take(&mut self.nodes.in_place) {
-            let is_shown = self.is_alive(target) && self.is_walked(target.node);
-            pending.extend(is_shown.then_some(target.node));
+            if !self.is_alive(target) {
+                continue;
+            }
+            if self.is_walked(target.node) {
+                pending.push(target.node);
+            } else {
+                self.nodes.in_place.push(target);
+            }
         }
         pending.extend(self.exiting_nodes());
         pending.extend(self.overlays.root_node());

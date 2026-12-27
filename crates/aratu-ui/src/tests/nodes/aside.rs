@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::super::{BLUE, RED, quad_at};
+use super::super::{BLUE, RED, in_window, quad_at};
 use super::{card, screen};
 use crate::host::memory::nodes_in_use;
 use crate::host::text_input;
@@ -89,6 +89,46 @@ fn it_is_shown_again_as_it_was() {
         assert_eq!(frame, scrolled.filter(|_| is_shown));
         let hit = app.scene().hit_test(50.0, 50.0);
         assert_eq!(hit.is_some(), is_shown);
+    }
+}
+
+fn red_boxes(app: &Headless) -> Vec<[f32; 2]> {
+    let layers = app.scene().layers().iter();
+    let boxes = layers.flat_map(|layer| {
+        let quads = layer.quads.rects().iter().zip(layer.quads.styles());
+        let red = quads.filter(|(_, style)| style.fill == RED);
+        red.map(|(rect, _)| in_window(layer, *rect))
+    });
+    boxes.map(|shown| [shown.x, shown.y]).collect()
+}
+
+#[test]
+fn what_first_moves_while_it_waits_shows_where_it_is_then() {
+    let holders: [fn(Node) -> Element; 3] = [
+        |mark| {
+            row()
+                .size(80.0, 80.0)
+                .background(BLUE)
+                .mask(row().node(mark))
+        },
+        |mark| scroll().child(row().offset([5.0, 0.0]).node(mark)),
+        |mark| row().node(mark),
+    ];
+    for (holder, left) in holders.into_iter().zip([30.0, 35.0, 30.0]) {
+        let (is_open, mark) = (signal(true), card(20.0));
+        let page = Node::new(column().padding(30.0).child(holder(mark)));
+        let mut app = Headless::new(400.0, 400.0, 1.0, move || {
+            let content = move || column().node(page);
+            column().fill().child(show(move || is_open.get(), content))
+        });
+        assert_eq!(red_boxes(&app), [[left, 30.0]]);
+        is_open.set(false);
+        app.settle();
+        mark.set_offset([0.0, 7.0]);
+        app.settle();
+        is_open.set(true);
+        app.settle();
+        assert_eq!(red_boxes(&app), [[left, 37.0]]);
     }
 }
 
