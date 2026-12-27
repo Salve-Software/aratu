@@ -1,6 +1,7 @@
 //! What an app does for a user who asked for less motion.
 
 mod animations;
+mod fingers;
 mod screens;
 mod transitions;
 

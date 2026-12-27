@@ -10,6 +10,7 @@ use smallvec::SmallVec;
 use super::Host;
 use super::baking::{BAKE_STEP, MAX_BAKED_STEPS};
 use super::elastic::Elastic;
+use super::less_motion::is_asked;
 use super::momentum::Momentum;
 use super::way::Way;
 use crate::clock;
@@ -198,6 +199,10 @@ impl Host {
         let at_edge = way.elastic.is_none() && way.scrolled == edge;
         if returning || !moved || at_edge {
             way.momentum.stop();
+            if returning && is_asked() {
+                way.stop();
+                return false;
+            }
         }
         returning || (step.moving && moved && !at_edge)
     }

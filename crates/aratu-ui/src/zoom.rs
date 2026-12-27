@@ -122,6 +122,16 @@ impl Zoom {
             let to = rest.offset[axis];
             spring_from(self.offset[axis], to, speed[axis], motion());
         }
+        if self.scale.get_untracked() != rest.scale {
+            spring_from(self.scale, rest.scale, 0.0, motion());
+        }
+    }
+
+    fn go_to(self, rest: ZoomState) {
+        self.grabbed.set(None);
+        for axis in [0, 1] {
+            spring(self.offset[axis], rest.offset[axis], motion());
+        }
         spring(self.scale, rest.scale, motion());
     }
 
@@ -165,7 +175,7 @@ impl Zoom {
         } else {
             now.scaled_about(tap.about, DOUBLE_TAP_SCALE.min(self.max))
         };
-        self.release(to, [0.0, 0.0], tap.size);
+        self.go_to(to.clamped(tap.size));
     }
 }
 

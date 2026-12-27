@@ -11,6 +11,7 @@ use super::pans::{Pan, PanPhase, PanTarget};
 use crate::element::lists::KeyboardDismiss;
 use crate::host::Host;
 use crate::host::gestures::handlers::GestureHandlers;
+use crate::host::less_motion::is_asked;
 use crate::host::nodes::NodeRef;
 use crate::host::way::BOTH_AXES;
 
@@ -391,7 +392,7 @@ impl Host {
         [speed, whole]: [f32; 2],
         now: f64,
     ) -> bool {
-        let returns = self.release_edge(pane, axis, speed);
+        let returns = self.release_edge(pane, axis, if is_asked() { 0.0 } else { speed });
         self.end_pull(pane);
         let page = f64::from(self.viewport_along(pane, axis));
         let Some(way) = self.panes[pane].way_along_mut(axis) else {
