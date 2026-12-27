@@ -74,6 +74,12 @@ enum Command {
         profile: String,
         #[arg(long, help = "Build what the store takes: an `.aab` or an `.ipa`")]
         store: bool,
+        #[arg(
+            long,
+            conflicts_with = "store",
+            help = "Build an `.xcframework`, for an app in Swift or Objective-C to show this one"
+        )]
+        framework: bool,
     },
     #[command(about = "Puts the names of functions in the report of a crash")]
     Symbolicate {
@@ -138,6 +144,7 @@ fn execute(command: Command) -> Result<()> {
             package,
             profile,
             store,
+            framework,
         } => {
             let project = Project::load(package.as_deref())?;
             let to = if store {
@@ -145,7 +152,11 @@ fn execute(command: Command) -> Result<()> {
             } else {
                 Destination::Devices
             };
-            let path = build::build(&project, platform, to, &profile)?;
+            let path = if framework {
+                build::build_framework(&project, platform, &profile)?
+            } else {
+                build::build(&project, platform, to, &profile)?
+            };
             println!("{}", path.display());
             Ok(())
         }

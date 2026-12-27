@@ -48,7 +48,9 @@ struct AndroidSettings {
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 struct IosSettings {
     identifier: Option<String>,
+    framework: Option<String>,
     info: Map<String, Value>,
+    objc: Option<PathBuf>,
     privacy: Option<PathBuf>,
 }
 
@@ -108,6 +110,8 @@ pub(crate) struct Project {
     pub(crate) resources: Vec<PathBuf>,
     pub(crate) permissions: BTreeSet<String>,
     pub(crate) application_elements: String,
+    pub(crate) framework: String,
+    pub(crate) objc: Vec<PathBuf>,
     pub(crate) ios_info: Map<String, Value>,
     pub(crate) privacy: Vec<PathBuf>,
 }
@@ -141,6 +145,8 @@ impl Project {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            framework: (settings.ios.framework).unwrap_or_else(|| module_of(&app.name)),
+            objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
         };
@@ -168,6 +174,8 @@ impl Project {
         self.ios_info.extend(settings.ios.info);
         let privacy = settings.ios.privacy.map(|file| directory.join(file));
         self.privacy.extend(privacy);
+        let objc = settings.ios.objc.map(|objc| directory.join(objc));
+        self.objc.extend(objc);
         let java = settings.android.java.map(|java| directory.join(java));
         self.java.extend(java);
         let resources = settings.android.resources;
@@ -331,6 +339,10 @@ pub(crate) fn title_of(package: &str) -> String {
     capitalized.collect::<Vec<_>>().join(" ")
 }
 
+fn module_of(package: &str) -> String {
+    title_of(package).replace(' ', "")
+}
+
 pub(crate) fn default_identifier(package: &str) -> String {
     let name: String = package
         .chars()
@@ -417,6 +429,8 @@ pub(crate) mod tests {
             resources: Vec::new(),
             permissions: BTreeSet::new(),
             application_elements: String::new(),
+            framework: module_of(package),
+            objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
         }
@@ -425,6 +439,7 @@ pub(crate) mod tests {
     #[test]
     fn a_package_has_a_title_and_an_identifier() {
         assert_eq!(title_of("shopping-list"), "Shopping List");
+        assert_eq!(module_of("shopping-list"), "ShoppingList");
         assert_eq!(title_of("água_viva"), "Água Viva");
         assert_eq!(
             default_identifier("shopping-list"),

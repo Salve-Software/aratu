@@ -67,6 +67,7 @@ pub(crate) fn toolchain(target: &'static str) -> Result<Toolchain> {
             "-Wl,--icf=all".into(),
             "-Wl,--build-id=sha1".into(),
         ],
+        ..Toolchain::default()
     })
 }
 

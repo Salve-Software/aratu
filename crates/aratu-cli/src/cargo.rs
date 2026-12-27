@@ -28,6 +28,7 @@ pub(crate) struct Toolchain {
     pub(crate) config: Vec<String>,
     pub(crate) development_config: Vec<String>,
     pub(crate) environment: Vec<(String, PathBuf)>,
+    pub(crate) features: Vec<&'static str>,
     pub(crate) link_arguments: Vec<String>,
 }
 
@@ -86,7 +87,7 @@ impl Toolchain {
     ) -> Result<PathBuf> {
         let mut command = self.command(project, output);
         command.args(["--profile", profile]);
-        for setting in self.settings_for_symbols() {
+        for setting in self.settings_for_symbols(output) {
             command.args(["--config", &format!("profile.{profile}.{setting}")]);
         }
         let sources = [&sources_of_the_standard_library()?];
@@ -101,7 +102,7 @@ impl Toolchain {
     }
 
     // The names of functions are kept apart from the app, to read the reports of its crashes.
-    fn settings_for_symbols(&self) -> [&'static str; 3] {
+    fn settings_for_symbols(&self, output: Output) -> [&'static str; 3] {
         let is_for_apple = self.target.map_or(cfg!(target_vendor = "apple"), |target| {
             target.contains("-apple-")
         });
@@ -109,7 +110,10 @@ impl Toolchain {
             [
                 "debug='line-tables-only'",
                 "split-debuginfo='packed'",
-                "strip='symbols'",
+                match output {
+                    Output::Executable => "strip='symbols'",
+                    Output::Library => "strip='none'",
+                },
             ]
         } else {
             [
@@ -161,6 +165,9 @@ impl Toolchain {
         }
         for config in &self.config {
             command.args(["--config", config]);
+        }
+        for feature in &self.features {
+            command.args(["--features", feature]);
         }
         let environment = self.environment.iter();
         command.envs(environment.map(|(name, value)| (name, value)));

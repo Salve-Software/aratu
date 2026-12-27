@@ -2,6 +2,7 @@
 
 mod bundle;
 mod entitlements;
+pub(crate) mod framework;
 mod icon;
 mod languages;
 mod privacy;
