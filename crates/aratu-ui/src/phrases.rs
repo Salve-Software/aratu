@@ -38,7 +38,9 @@ en|Back|Loading|Move up|Move down|Clear text|Search|Increase|Decrease|New|Progre
 ar|رجوع|جارٍ التحميل|تحريك لأعلى|تحريك لأسفل|مسح النص|بحث|زيادة|تقليل|جديد|التقدم|مفتاح|شريط التمرير|المنتقي|الشهر السابق|الشهر التالي|الشهر|السنة|الساعة|الدقيقة|ص أو م|ص|م|إظهار كلمة السر
 de|Zurück|Wird geladen|Nach oben bewegen|Nach unten bewegen|Text löschen|Suchen|Erhöhen|Verringern|Neu|Fortschritt|Schalter|Schieberegler|Auswahl|Vorheriger Monat|Nächster Monat|Monat|Jahr|Stunde|Minute|AM oder PM|AM|PM|Passwort einblenden
 es|Atrás|Cargando|Mover hacia arriba|Mover hacia abajo|Borrar texto|Buscar|Aumentar|Reducir|Nuevo|Progreso|Interruptor|Regulador|Selector|Mes anterior|Mes siguiente|Mes|Año|Hora|Minuto|a. m. o p. m.|a. m.|p. m.|Mostrar contraseña
+fa|بازگشت|در حال بارگذاری|انتقال به بالا|انتقال به پایین|پاک کردن متن|جستجو|افزایش|کاهش|جدید|پیشرفت|کلید|لغزنده|انتخابگر|ماه قبل|ماه بعد|ماه|سال|ساعت|دقیقه|ق.ظ. یا ب.ظ.|ق.ظ.|ب.ظ.|نمایش گذرواژه
 fr|Retour|Chargement|Déplacer vers le haut|Déplacer vers le bas|Effacer le texte|Rechercher|Augmenter|Diminuer|Nouveau|Progression|Interrupteur|Curseur|Sélecteur|Mois précédent|Mois suivant|Mois|Année|Heure|Minute|AM ou PM|AM|PM|Afficher le mot de passe
+he|אחורה|טוען|הזזה למעלה|הזזה למטה|ניקוי המלל|חיפוש|הגדלה|הקטנה|חדש|התקדמות|מתג|מחוון|בורר|החודש הקודם|החודש הבא|חודש|שנה|שעה|דקה|AM או PM|AM|PM|הצגת הסיסמה
 hi|वापस|लोड हो रहा है|ऊपर ले जाएँ|नीचे ले जाएँ|टेक्स्ट साफ़ करें|खोजें|बढ़ाएँ|घटाएँ|नया|प्रगति|स्विच|स्लाइडर|चयनिका|पिछला महीना|अगला महीना|महीना|वर्ष|घंटा|मिनट|AM या PM|AM|PM|पासवर्ड दिखाएँ
 id|Kembali|Memuat|Pindahkan ke atas|Pindahkan ke bawah|Bersihkan teks|Cari|Tambah|Kurangi|Baru|Kemajuan|Sakelar|Penggeser|Pemilih|Bulan sebelumnya|Bulan berikutnya|Bulan|Tahun|Jam|Menit|AM atau PM|AM|PM|Tampilkan kata sandi
 it|Indietro|Caricamento|Sposta in alto|Sposta in basso|Cancella testo|Cerca|Aumenta|Diminuisci|Nuovo|Avanzamento|Interruttore|Cursore|Selettore|Mese precedente|Mese successivo|Mese|Anno|Ora|Minuto|AM o PM|AM|PM|Mostra la password
@@ -52,6 +54,7 @@ ru|Назад|Загрузка|Переместить вверх|Перемес�
 th|ย้อนกลับ|กำลังโหลด|ย้ายขึ้น|ย้ายลง|ล้างข้อความ|ค้นหา|เพิ่ม|ลด|ใหม่|ความคืบหน้า|สวิตช์|แถบเลื่อน|ตัวเลือก|เดือนก่อน|เดือนถัดไป|เดือน|ปี|ชั่วโมง|นาที|AM หรือ PM|AM|PM|แสดงรหัสผ่าน
 tr|Geri|Yükleniyor|Yukarıya taşı|Aşağıya taşı|Metni sil|Ara|Artır|Azalt|Yeni|İlerleme|Anahtar|Sürgü|Seçici|Önceki ay|Sonraki ay|Ay|Yıl|Saat|Dakika|ÖÖ veya ÖS|ÖÖ|ÖS|Parolayı göster
 uk|Назад|Завантаження|Перемістити вгору|Перемістити вниз|Очистити текст|Пошук|Збільшити|Зменшити|Нове|Перебіг|Перемикач|Повзунок|Селектор|Попередній місяць|Наступний місяць|Місяць|Рік|Година|Хвилина|дп або пп|дп|пп|Показати пароль
+ur|واپس|لوڈ ہو رہا ہے|اوپر لے جائیں|نیچے لے جائیں|متن صاف کریں|تلاش کریں|بڑھائیں|کم کریں|نیا|پیش رفت|سوئچ|سلائیڈر|منتخب کنندہ|پچھلا مہینہ|اگلا مہینہ|مہینہ|سال|گھنٹہ|منٹ|AM یا PM|AM|PM|پاس ورڈ دکھائیں
 vi|Quay lại|Đang tải|Di chuyển lên|Di chuyển xuống|Xóa văn bản|Tìm kiếm|Tăng|Giảm|Mới|Tiến trình|Công tắc|Thanh trượt|Bộ chọn|Tháng trước|Tháng sau|Tháng|Năm|Giờ|Phút|SA hoặc CH|SA|CH|Hiển thị mật khẩu
 zh|返回|正在加载|上移|下移|清除文本|搜索|增加|减少|新内容|进度|开关|滑块|选择器|上个月|下个月|月|年|时|分|上午或下午|上午|下午|显示密码
 zh-Hant|返回|載入中|向上移動|向下移動|清除文字|搜尋|增加|減少|新內容|進度|開關|滑桿|選擇器|上個月|下個月|月|年|時|分|上午或下午|上午|下午|顯示密碼
@@ -97,6 +100,7 @@ fn language_of(tag: &str) -> &str {
     let language = parts.next().unwrap_or_default();
     let is_any_of = |codes: &[&str]| parts.clone().any(|part| codes.contains(&part));
     match language {
+        "iw" => "he",
         "zh" if is_any_of(&TRADITIONAL_CHINESE) && !is_any_of(&["Hans"]) => "zh-Hant",
         "pt" if is_any_of(&EUROPEAN_PORTUGUESE) => "pt-PT",
         other => other,
@@ -134,6 +138,8 @@ mod tests {
             ("zh-Hant-TW", "搜尋"),
             ("zh-HK", "搜尋"),
             ("de_AT", "Suchen"),
+            ("he-IL", "חיפוש"),
+            ("iw", "חיפוש"),
         ];
         for (tag, word) in expected {
             assert_eq!(Phrase::Search.of(words_in(tag)), word, "{tag}");
