@@ -81,5 +81,6 @@ host() {
 }
 host mail BackKeyTest AccessibilityTest
 host form HostTest KeysTest LifeTest
+host notes AnswerTest
 host views TouchTest MenuTest
 host components AppearanceTest

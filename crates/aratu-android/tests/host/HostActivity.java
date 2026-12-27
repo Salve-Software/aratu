@@ -14,9 +14,12 @@ import android.widget.FrameLayout;
 
 import dev.aratu.AratuDelegate;
 
+import java.util.Map;
+
 /**
- * An activity that is not of Aratu, with buttons of its own over the app: one counts, and opens
- * another activity by a long press, and one opens a dialog. It is dark whatever the system is.
+ * An activity that is not of Aratu, with buttons of its own over the app: one counts, shows what the
+ * app answers, and opens another activity by a long press, and one opens a dialog. It is dark whatever
+ * the system is.
  */
 public final class HostActivity extends Activity {
     private static final int BUTTON_WIDTH_DP = 96;
@@ -38,6 +41,7 @@ public final class HostActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(null);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
+        delegate.setValue(Map.of("picks", true));
         delegate.onCreate(state);
         addButton("Dialog", Gravity.START).setOnClickListener(view -> openDialog());
         addCounter();
@@ -50,6 +54,7 @@ public final class HostActivity extends Activity {
             startActivity(new Intent(this, HostActivity.class));
             return true;
         });
+        delegate.setOnAnswer(answer -> button.setText("Host " + answer));
     }
 
     private Button addButton(String text, int side) {
