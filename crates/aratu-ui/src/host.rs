@@ -33,7 +33,6 @@ pub(crate) mod gestures;
 pub(crate) mod glide;
 pub(crate) mod handles;
 pub(crate) mod indicator;
-#[cfg(feature = "inspector")]
 pub(crate) mod inspector;
 pub(crate) mod keyboard;
 mod keyed_rows;

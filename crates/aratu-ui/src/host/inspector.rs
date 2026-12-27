@@ -143,7 +143,7 @@ impl Host {
 
     // Of the element itself, unless nobody could see it.
     fn around_element(&self, node: usize, around: Around) -> Option<Around> {
-        if self.nodes.sources[node].is_tool || self.masks.holds(node) {
+        if self.nodes.sources[node].is_tool() || self.masks.holds(node) {
             return None;
         }
         let moved = self.panes.moved.get(node);
@@ -237,7 +237,7 @@ impl Host {
             hears: self.handlers.heard_by(node),
             is_hidden_from_readers: is_hidden,
             scroll: self.scroll_of(node),
-            source: self.nodes.sources[node].place,
+            source: self.nodes.sources[node].place(),
         }
     }
 

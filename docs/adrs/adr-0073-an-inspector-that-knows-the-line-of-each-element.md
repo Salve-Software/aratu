@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-23
-**Version:** 1.0
+**Version:** 1.1, no feature of its own (2026-12-26)
 
 ---
 
@@ -18,9 +18,10 @@ leaves elements (ADR-0006). The tools of the platforms see one view with pixels.
 of the components, have `#[track_caller]`. Rust passes the place of the call through all of them, so
 `button("Save")` tells the line of the app and not one inside of the button.
 
-**Only in development.** The place is kept under the feature `inspector` of `aratu-ui`, which only
-`aratu-dylib` turns on, and that is only in what `aratu run` builds (ADR-0067). Otherwise `Source`
-is a type without fields, and the linker drops the places that nobody reads.
+**Only in development.** The place is kept in each build with debug assertions, where messages for
+the app name the line too. Otherwise `Source` is a type without fields, and the linker drops the
+places that nobody reads. The functions that look for elements are in every build of `aratu-ui`. An
+app calls none of them, so the linker leaves them out of it.
 
 **The inspector is an overlay made of elements**, in `aratu-dylib`. A tap goes to it and not to the
 app. It draws the box of the innermost element at that point and its padding, and tells its kind,
@@ -37,6 +38,9 @@ what the compiler wrote, without colors, and the next version that builds takes 
 - **Keeping the name of each component.** A macro on each component function would have to give it.
   The line leads to it.
 - **A backtrace for each element.** It tells every function in between, at some 10 µs for each.
+- **A feature of `aratu-ui`**, as it was at first. The tests of an app need the same as the inspector
+  (ADR-0124), and cargo compiles a crate anew for each set of features: `cargo build` after
+  `cargo test` built `aratu-ui`, `aratu-components` and `aratu` twice.
 
 ## Consequences
 

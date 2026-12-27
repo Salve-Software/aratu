@@ -110,7 +110,6 @@ fn a_mask_is_not_read_and_takes_no_touches() {
     assert_eq!(taps.get(), 1);
 }
 
-#[cfg(feature = "inspector")]
 #[test]
 fn the_inspector_finds_what_is_seen_and_not_its_mask() {
     let app = open(|| {
