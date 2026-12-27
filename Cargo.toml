@@ -46,7 +46,37 @@ jni = "0.22.5"
 naga = { version = "31", features = ["wgsl-in"] }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std"] }
-objc2-foundation = "0.3"
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std", "CFArray", "CFCGTypes", "CFData", "CFDictionary", "CFLocale", "CFNumber", "CFString",
+    "CFStringTokenizer", "CFURL", "objc2",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGDataProvider",
+    "CGFont", "CGImage", "CGPath", "objc2",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSArray", "NSAttributedString", "NSBundle", "NSCalendar", "NSData", "NSDate",
+    "NSDateFormatter", "NSDictionary", "NSError", "NSFormatter", "NSHTTPCookieStorage",
+    "NSLocale", "NSNotification", "NSObjCRuntime", "NSPathUtilities", "NSRange", "NSRunLoop",
+    "NSSet", "NSString", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse", "NSURLSession",
+    "NSValue", "block2", "objc2-core-foundation",
+] }
+objc2-io-surface = { version = "0.3", default-features = false, features = [
+    "std", "IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2", "objc2-core-foundation",
+] }
+objc2-metal = { version = "0.3", default-features = false, features = [
+    "std", "MTLAllocation", "MTLArgument", "MTLBlitCommandEncoder", "MTLBuffer",
+    "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLDevice", "MTLDrawable",
+    "MTLEvent", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass",
+    "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes", "block2", "dispatch2",
+    "objc2-io-surface",
+] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = [
+    "std", "CAAnimation", "CABase", "CADisplayLink", "CAFrameRateRange", "CAGradientLayer",
+    "CALayer", "CAMediaTiming", "CAMediaTimingFunction", "CAMetalLayer", "CARenderer",
+    "CAShapeLayer", "CATransaction", "CATransform3D", "block2", "objc2-core-foundation",
+    "objc2-core-graphics", "objc2-core-video", "objc2-metal",
+] }
 png = "0.18"
 pollster = "1"
 raw-window-handle = "0.6"
