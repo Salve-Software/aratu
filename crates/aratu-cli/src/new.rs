@@ -1,10 +1,11 @@
 //! Creates a project from the template.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
+use crate::built::Projects;
 use crate::output::status;
 use crate::project::{check_identifier_for_both, default_identifier, title_of};
 
@@ -48,12 +49,23 @@ pub(crate) fn create(path: &Path, identifier: Option<String>) -> Result<()> {
         bail!("{} already exists", path.display());
     }
 
+    write(path, package, &identifier)?;
+    status("Created", path.display());
+    if let Some(last) = begin_with_built_crates(path) {
+        let last = last.display();
+        status("Copied", format!("the crates that {last} built"));
+    }
+    status("Next", format!("cd {} && aratu run", path.display()));
+    Ok(())
+}
+
+fn write(path: &Path, package: &str, identifier: &str) -> Result<()> {
     let title = title_of(package);
     let files = FILES.map(|(name, template)| {
         let content = template
             .replace("{package}", package)
             .replace("{name}", &title)
-            .replace("{identifier}", &identifier)
+            .replace("{identifier}", identifier)
             .replace("{framework}", &framework_dependency());
         (name, content)
     });
@@ -68,9 +80,15 @@ pub(crate) fn create(path: &Path, identifier: Option<String>) -> Result<()> {
         fs::create_dir_all(file.parent().unwrap_or(path))?;
         fs::write(&file, content).with_context(|| file.display().to_string())?;
     }
-    status("Created", path.display());
-    status("Next", format!("cd {} && aratu run", path.display()));
     Ok(())
+}
+
+fn begin_with_built_crates(path: &Path) -> Option<PathBuf> {
+    let projects = Projects::of_the_user()?;
+    let path = path.canonicalize().ok()?;
+    let last = projects.copy_crates_to(&path);
+    let _ = projects.remember(&path);
+    last
 }
 
 fn check_package(name: &str) -> Result<()> {
@@ -107,7 +125,7 @@ mod tests {
     fn a_new_project_has_its_own_names_everywhere() {
         let folder = std::env::temp_dir().join(format!("aratu-new-{}", std::process::id()));
         let project = folder.join("low-tide");
-        create(&project, None).expect("a new project");
+        write(&project, "low-tide", "com.example.lowtide").expect("a new project");
         let read = |name| fs::read_to_string(project.join(name)).expect(name);
         for (name, _) in FILES {
             let words = ["{package}", "{name}", "{identifier}", "{framework}"];
@@ -138,7 +156,7 @@ mod tests {
     fn the_tests_of_a_new_project_are_one_program() {
         let folder = std::env::temp_dir().join(format!("aratu-tests-{}", std::process::id()));
         let project = folder.join("low-tide");
-        create(&project, None).expect("a new project");
+        write(&project, "low-tide", "com.example.lowtide").expect("a new project");
         let mut cargo = MetadataCommand::new();
         let read = cargo.current_dir(&project).no_deps().exec();
         let targets = &read.expect("a manifest that cargo takes").packages[0].targets;
