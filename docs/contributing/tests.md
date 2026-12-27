@@ -11,8 +11,10 @@ tests, and every test runs without a user.
 - A test of the public API → `crates/<crate>/tests/`
 - A drawing test → a case in `crates/aratu-render/src/conformance/<subject>.rs`, listed in
   `conformance_tests!`, which each backend runs from its `tests/` on the real GPU
-- A test that needs an app on a phone → `test.sh` in `aratu-metal`, `aratu-android`, `aratu-web` or
-  `aratu-system`, which build an example and drive it from inside or with the accessibility services
+- A test that needs an app on a phone → `test.sh` in `aratu-metal`, `aratu-android`, `aratu-web`,
+  `aratu-system` or `aratu-media`, which build an example and drive it from inside or with the
+  accessibility services. Those of iOS take the booted simulator, or the one whose number is in
+  `ARATU_SIMULATOR`: `xcrun simctl list devices` has them
 - A test of what the shell has only on Android → beside it, as any other. The `test.sh` of
   `aratu-android` runs it on a device, which `cargo test` on a computer does not
 - What every platform's network must do → a case in `crates/aratu-net/src/conformance/`, which

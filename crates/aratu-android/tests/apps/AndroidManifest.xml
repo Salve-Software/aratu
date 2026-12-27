@@ -58,4 +58,7 @@
     <instrumentation
         android:name=".DeviceTest"
         android:targetPackage="dev.aratu.tests" />
+    <instrumentation
+        android:name=".MediaTest"
+        android:targetPackage="dev.aratu.tests" />
 </manifest>
