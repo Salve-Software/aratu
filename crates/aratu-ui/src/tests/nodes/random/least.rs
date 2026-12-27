@@ -6,9 +6,11 @@ use std::time::Instant;
 
 use aratu_layout::{Align, Length};
 
-use super::plan::{Kind, Look, Plan, Stance};
+use super::plan::{Kind, Lines, Look, Plan, Stance};
 use super::steps::Step;
+use super::surroundings::Surroundings;
 use super::{Reference, follow};
+use crate::HitTest;
 
 const MOST_SECONDS: u64 = 60;
 const TRIED_AT_ONCE: usize = 4;
@@ -48,7 +50,7 @@ fn end(attempt: Attempt) -> Option<String> {
     }
 }
 
-const PLAINER_LOOKS: [fn(&mut Look); 29] = [
+const PLAINER_LOOKS: [fn(&mut Look); 35] = [
     |look| look.size[0] = None,
     |look| look.size[1] = None,
     |look| look.grow = 0.0,
@@ -74,10 +76,16 @@ const PLAINER_LOOKS: [fn(&mut Look); 29] = [
     |look| look.is_tapped = false,
     |look| look.is_loud = false,
     |look| look.fit = 0,
+    |look| look.source = 0,
+    |look| look.lines = Lines::AsTheFont,
+    |look| look.has_own_ink = true,
     |look| look.bars = 0.0,
     |look| (look.is_sideways, look.goes_both_ways) = (false, false),
     |look| (look.is_glass, look.clips) = (false, false),
     |look| look.spring = None,
+    |look| look.is_disabled = false,
+    |look| look.finds = HitTest::Boxes,
+    |look| look.tells_size = false,
 ];
 
 impl Look {
@@ -196,6 +204,22 @@ impl Step {
                 let stances = plainer_stances(*stance).into_iter();
                 let stances = stances.map(|it| Self::Describe(*id, *kind, look.clone(), it));
                 stances.chain(looks).collect()
+            }
+            Self::Surround(around) => {
+                let Surroundings {
+                    window,
+                    scale,
+                    letters,
+                    is_dark,
+                } = Surroundings::USUAL;
+                let plainer = [
+                    Surroundings { window, ..*around },
+                    Surroundings { scale, ..*around },
+                    Surroundings { letters, ..*around },
+                    Surroundings { is_dark, ..*around },
+                ];
+                let plainer = plainer.into_iter().filter(|it| it != around);
+                plainer.map(Self::Surround).collect()
             }
             Self::Pass => vec![Self::Draw],
             _ => Vec::new(),

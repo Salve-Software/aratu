@@ -1,18 +1,24 @@
 //! Changes to a tree, drawn at random, which are made to its plan and to the nodes on the screen.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 
 use aratu_layout::{Align, Length, Side};
 use aratu_scene::Rect;
 
-use super::plan::{COLORS, Kind, Look, Plan, Stance, WORDS, Way, notch};
+use super::SEEDS_THAT_FAILED_ONCE;
+use super::gates::{Gate, WAYS};
+use super::pictures::{SOURCES, source};
+use super::plan::{COLORS, Kind, Lines, Look, Plan, Stance, WORDS, Way};
+use super::surroundings::Surroundings;
 use crate::host::{look_ahead, testing};
 use crate::tests::GREEN;
 use crate::{
-    Corners, Curve, Element, Node, Rgba, Signal, Spring, Template, animate, column, show, signal,
+    Corners, Curve, HitTest, Node, Rgba, Signal, Spring, Template, animate, column, preload_image,
+    row, signal,
 };
+
+// More than are left as they are for others to take.
+const CROWD: usize = 1_100;
 
 #[derive(Clone, Debug)]
 pub(super) enum Step {
@@ -34,6 +40,10 @@ pub(super) enum Step {
     Open(u32, bool),
     Scroll(u32, [f32; 2]),
     DrawAhead([f32; 2]),
+    Surround(Surroundings),
+    FreeMemory,
+    LoadAhead(usize),
+    Crowd,
     Ask,
     Pass,
     Draw,
@@ -42,6 +52,7 @@ pub(super) enum Step {
 pub(super) struct Random {
     state: u32,
     has_springs: bool,
+    tries_all: bool,
 }
 
 impl Random {
@@ -49,6 +60,7 @@ impl Random {
         Self {
             state: seed,
             has_springs: seed % 2 == 1,
+            tries_all: seed % 4 >= 2 && !SEEDS_THAT_FAILED_ONCE.contains(&seed),
         }
     }
 
@@ -66,6 +78,34 @@ impl Random {
     }
 
     pub(super) fn look(&mut self) -> Look {
+        let look = self.usual_look();
+        if !self.tries_all {
+            return look;
+        }
+        let lines = [
+            Lines::Low,
+            Lines::AtTheEnd,
+            Lines::InTheMiddle,
+            Lines::WithALink,
+        ];
+        let boxes = HitTest::Boxes;
+        let finds = [boxes, boxes, HitTest::Listeners, HitTest::Nothing];
+        Look {
+            source: self.below(SOURCES),
+            lines: if self.below(2) == 0 {
+                self.pick(&lines)
+            } else {
+                look.lines
+            },
+            has_own_ink: self.below(4) > 0,
+            is_disabled: self.below(10) == 0,
+            finds: self.pick(&finds),
+            tells_size: self.below(3) == 0,
+            ..look
+        }
+    }
+
+    fn usual_look(&mut self) -> Look {
         let place = [self.pick(&[0.0, 7.5, 40.0]), self.pick(&[0.0, 11.0, 30.5])];
         Look {
             size: [
@@ -113,6 +153,9 @@ impl Random {
             is_tapped: self.below(8) == 0,
             is_loud: self.below(4) == 0,
             fit: self.below(6).saturating_sub(3),
+            source: 0,
+            lines: Lines::AsTheFont,
+            has_own_ink: true,
             bars: self.pick(&[0.0, 0.0, 9.0]),
             is_sideways: self.below(4) == 0,
             goes_both_ways: self.below(2) == 0,
@@ -125,10 +168,28 @@ impl Random {
                 3 if self.has_springs => Some(Way::Shared(1)),
                 _ => None,
             },
+            is_disabled: false,
+            finds: HitTest::Boxes,
+            tells_size: false,
+            keeps_a_box: false,
         }
     }
 
     fn stance(&mut self) -> Stance {
+        let far = [[-160.0, 9.0], [0.0, 330.0]];
+        let goes_far = self.tries_all && self.below(3) == 0;
+        let stance = self.usual_stance();
+        Stance {
+            offset: if goes_far {
+                self.pick(&far)
+            } else {
+                stance.offset
+            },
+            ..stance
+        }
+    }
+
+    fn usual_stance(&mut self) -> Stance {
         Stance {
             offset: self.pick(&[[0.0, 0.0], [12.0, -3.0], [0.0, 25.0]]),
             opacity: self.pick(&[1.0, 1.0, 0.5, 0.0]),
@@ -160,6 +221,8 @@ impl Random {
         ];
         let is_rare = self.below(4) == 0;
         let kind = self.pick(if is_rare { &rare } else { &simple });
+        let is_drawn = self.tries_all && kind == Kind::Picture && self.below(3) == 0;
+        let kind = if is_drawn { Kind::Canvas } else { kind };
         let has_children = kind.takes_children() || kind == Kind::Gate;
         let count = if !has_children || depth == 0 {
             0
@@ -173,6 +236,7 @@ impl Random {
             look: self.look(),
             stance: (self.below(8) == 0).then(|| self.stance()),
             is_open: self.below(3) > 0,
+            way: if self.tries_all { self.below(WAYS) } else { 0 },
             mask: is_masked.then(|| Box::new(self.plan(next, depth - 1))),
             children: (0..count).map(|_| self.plan(next, depth - 1)).collect(),
         }
@@ -217,7 +281,13 @@ impl Random {
                 let child = id;
                 Step::Move { child, into, at }
             }
-            5 | 6 if id > 0 => Step::Pose(id, self.stance()),
+            5 | 6 if id > 0 => {
+                let stance = self.stance();
+                let faded = it.stance.unwrap_or(Stance::AT_REST).opacity;
+                let is_faded_too = it.look.is_disabled;
+                let opacity = if is_faded_too { faded } else { stance.opacity };
+                Step::Pose(id, Stance { opacity, ..stance })
+            }
             20 if it.kind.takes_a_mask() => {
                 let is_masked = it.mask.is_none() || self.below(2) == 0;
                 Step::Mask(id, is_masked.then(|| self.plan(next, 1)))
@@ -249,13 +319,43 @@ impl Random {
                 } else {
                     new.clips
                 };
-                Step::Describe(id, kind, Look { clips, ..new }, stance)
+                let source = if it.kind == Kind::List {
+                    it.look.source
+                } else {
+                    new.source
+                };
+                let look = Look {
+                    source,
+                    clips,
+                    ..new
+                };
+                Step::Describe(id, kind, look, stance)
             }
             _ => {
                 let place = new.place.filter(|_| id > 0);
                 Step::LayOut(id, Look { place, ..new })
             }
         }
+    }
+
+    fn surrounding(&mut self) -> Step {
+        match self.below(10) {
+            0 => return Step::FreeMemory,
+            1 => return Step::LoadAhead(self.below(SOURCES)),
+            2 | 3 => return Step::Crowd,
+            _ => {}
+        }
+        Step::Surround(Surroundings {
+            window: self.pick(&[
+                [400.0, 800.0],
+                [400.0, 800.0],
+                [800.0, 400.0],
+                [320.0, 500.0],
+            ]),
+            scale: self.pick(&[2.0, 2.0, 3.0, 2.625, 1.0]),
+            letters: self.pick(&[1.0, 1.0, 1.3, 2.0]),
+            is_dark: self.below(2) == 0,
+        })
     }
 
     pub(super) fn story(&mut self, mut plan: Plan, rounds: usize) -> Vec<Step> {
@@ -265,6 +365,9 @@ impl Random {
                 let step = self.step(&plan, &mut next);
                 plan.follow(&step);
                 steps.push(step);
+            }
+            if self.tries_all && self.below(4) == 0 {
+                steps.push(self.surrounding());
             }
             if self.below(8) == 0 {
                 let distances = [[0.0, 0.0], [60.0, 40.0], [150.0, 200.0]];
@@ -333,7 +436,14 @@ impl Plan {
                 true
             }
             Step::TakeOut(id) => self.take(*id).is_some(),
-            Step::DrawAhead(_) | Step::Ask | Step::Pass | Step::Draw => true,
+            Step::DrawAhead(_)
+            | Step::Surround(_)
+            | Step::FreeMemory
+            | Step::LoadAhead(_)
+            | Step::Crowd
+            | Step::Ask
+            | Step::Pass
+            | Step::Draw => true,
             Step::Mask(id, _)
             | Step::Scroll(id, _)
             | Step::Pose(id, _)
@@ -361,7 +471,12 @@ impl Plan {
                 let is_new = self.stance.is_some() || *new != Stance::AT_REST;
                 self.stance = is_new.then_some(*new);
             }
-            Step::Write(_, [words, ink]) => (look.words, look.ink) = (*words, *ink),
+            Step::Write(_, [words, ink]) => {
+                (look.words, look.ink, look.has_own_ink) = (*words, *ink, true);
+                if look.lines == Lines::WithALink {
+                    look.lines = Lines::AsTheFont;
+                }
+            }
             Step::Fill(_, color) => (look.background, look.is_shaded) = (*color, false),
             Step::Tint(_, color) => look.tint = *color,
             Step::Line(_, border) => look.border = *border,
@@ -371,7 +486,18 @@ impl Plan {
             }
             Step::RoundLast(_, radius) => look.last_corner = Some(*radius),
             Step::Pad(_, padding) => look.padding = *padding,
-            Step::LayOut(_, new) => *look = look.laid_out_as(new),
+            Step::LayOut(_, new) => {
+                let shows_its_own = matches!(self.kind, Kind::Gate | Kind::Region);
+                let is_hidden = if shows_its_own {
+                    look.is_hidden
+                } else {
+                    new.is_hidden
+                };
+                *look = Look {
+                    is_hidden,
+                    ..look.laid_out_as(new)
+                };
+            }
             Step::Describe(_, kind, new, stance) => {
                 (self.kind, self.look, self.stance) = (*kind, new.clone(), *stance);
             }
@@ -381,35 +507,12 @@ impl Plan {
     }
 }
 
-// Shows nodes that it does not hold, after a mark that reads what ends with what is shown.
-struct Gate {
-    is_open: Signal<bool>,
-    turn: Signal<u32>,
-    shows: Rc<RefCell<Vec<Node>>>,
-}
-
-impl Gate {
-    fn element(&self) -> Element {
-        let (is_open, turn, shows) = (self.is_open, self.turn, Rc::clone(&self.shows));
-        let content = move || {
-            let (own, nodes) = (signal(3), shows.borrow().clone());
-            let color = move || {
-                turn.get();
-                COLORS[own.get()]
-            };
-            nodes
-                .into_iter()
-                .fold(column().child(notch(color)), Element::node)
-        };
-        show(move || is_open.get(), content)
-    }
-}
-
 pub(super) struct Live {
     pub(super) nodes: HashMap<u32, Node>,
     pub(super) awaits_content: bool,
     gates: HashMap<u32, Gate>,
     turn: Signal<u32>,
+    crowd: Option<Node>,
 }
 
 impl Live {
@@ -419,7 +522,26 @@ impl Live {
             awaits_content: false,
             gates: HashMap::new(),
             turn: signal(0),
+            crowd: None,
         }
+    }
+
+    // What comes while it is there has places after it, which stay when its own are given back.
+    fn crowd_comes_or_goes(&mut self) {
+        if let Some(crowd) = self.crowd.take() {
+            return crowd.remove();
+        }
+        let crowd = column().hidden(true);
+        let crowd = crowd.children((0..CROWD).map(|_| row()));
+        let crowd = Node::new(crowd);
+        self.nodes[&0].append(crowd);
+        self.crowd = Some(crowd);
+    }
+
+    pub(super) fn end(&mut self) {
+        let made = self.nodes.iter().filter(|(id, _)| **id > 0);
+        let made = made.map(|(_, node)| *node).chain(self.crowd.take());
+        made.for_each(Node::remove);
     }
 
     fn goes_by_itself(&self) -> bool {
@@ -466,11 +588,7 @@ impl Live {
 
     fn plant_gate(&mut self, plan: &Plan) -> Node {
         let children = plan.children.iter().map(|child| self.plant(child));
-        let gate = Gate {
-            shows: Rc::new(RefCell::new(children.collect())),
-            is_open: signal(plan.is_open),
-            turn: self.turn,
-        };
+        let gate = Gate::new(plan, children.collect(), self.turn);
         let node = Node::build(|| plan.dress(gate.element()));
         self.gates.insert(plan.id, gate);
         self.nodes.insert(plan.id, node);
@@ -578,18 +696,21 @@ impl Live {
                 self.nodes[id].describe(it.dress(gate.unwrap_or_else(|| it.bare())));
             }
             Step::Open(id, is_open) => {
-                self.gates[id].is_open.set(*is_open);
+                self.gates[id].open(*is_open);
                 self.awaits_content = true;
             }
             Step::Scroll(id, by) => testing::scroll(self.nodes[id], *by),
             Step::DrawAhead(distance) => look_ahead::set_distance(*distance),
             Step::Pass | Step::Draw => self.turn.update(|turn| *turn += 1),
-            Step::Ask => {}
+            Step::Surround(around) => around.set_choices(),
+            Step::LoadAhead(at) => preload_image(source(*at), [60.0, 50.0]),
+            Step::Crowd => self.crowd_comes_or_goes(),
+            Step::Ask | Step::FreeMemory => {}
         }
         for (id, gate) in &self.gates {
             let children = plan.with_id(*id).into_iter().flat_map(|it| &it.children);
             let children = children.map(|child| self.nodes[&child.id]);
-            *gate.shows.borrow_mut() = children.collect();
+            gate.show(children.collect());
         }
     }
 }

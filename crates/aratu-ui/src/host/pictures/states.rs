@@ -6,6 +6,8 @@ use super::Pictures;
 use crate::element::media::ImageState;
 use crate::host::bindings::Binding;
 use crate::host::{Host, with};
+#[cfg(test)]
+use crate::host::{nodes::NodeRef, read};
 
 pub(super) struct ToldState {
     signal: Signal<ImageState>,
@@ -77,6 +79,15 @@ pub(crate) fn bind_image_state(node: usize, state: Signal<ImageState>) -> Effect
         if state.get() == ImageState::Loading {
             with(|host| host.ask_again_for_image(node));
         }
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn is_image_there(node: NodeRef) -> Option<bool> {
+    read(|host| {
+        let index = host.pictures.of_node.get(node.node)?;
+        let shown = host.pictures.shown[index].as_ref()?;
+        shown.key.as_ref().map(|_| shown.mark.is_some())
     })
 }
 

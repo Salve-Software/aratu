@@ -491,6 +491,19 @@ pub(crate) fn is_any_decoding() -> bool {
 }
 
 #[cfg(test)]
+fn count(is_it: impl Fn(&CachedImage) -> bool) -> usize {
+    read(|host| {
+        let images = host.pictures.decoded.entries.values();
+        images.filter(|image| is_it(image)).count()
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn images_in_use() -> usize {
+    count(|image| image.users > 0)
+}
+
+#[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicBool;
 

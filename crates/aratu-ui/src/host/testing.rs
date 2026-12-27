@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use aratu_render::{ChangeTracker, SceneChanges, Viewport};
 use aratu_scene::{Clip, LayerId, MaskPart, Rect, Scene};
@@ -82,8 +82,19 @@ pub(crate) fn compact_due() -> Option<Instant> {
     read(Host::compact_due)
 }
 
+pub(crate) fn compact_if_sparse() {
+    with(|host| {
+        host.compact_if_due(clock::now());
+        host.compact_if_due(clock::now() + Duration::from_secs(2));
+    });
+}
+
 pub(crate) fn is_behind() -> bool {
     read(|host| host.look.is_behind)
+}
+
+pub(crate) fn is_anything_leaving() -> bool {
+    read(|host| host.exiting_nodes().next().is_some())
 }
 
 pub(crate) fn mounted_rows() -> Vec<usize> {
@@ -144,6 +155,17 @@ pub(crate) fn scroll(node: Node, by: [f32; 2]) {
             host.scroll(pane, axis, by);
         }
     });
+}
+
+pub(crate) fn laid_out_size(node: Node) -> [f32; 2] {
+    read(|host| {
+        let Rect { w, h, .. } = host.nodes.frames[node.0.node];
+        [w, h]
+    })
+}
+
+pub(crate) fn has_box(node: Node) -> bool {
+    read(|host| host.boxes.quads[node.0.node].is_some())
 }
 
 pub(crate) fn has_pane(node: Node) -> bool {

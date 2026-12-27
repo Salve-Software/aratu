@@ -1,12 +1,14 @@
 //! What a scene shows, as numbers that are the same for two that look alike.
 
 use aratu_scene::{
-    Atlas, Clip, Corners, Gradient, LayerId, QuadKind, Radii, Rect, Rgba, RoundCorner, Scene,
+    Atlas, Clip, Corners, Gradient, Image, LayerId, QuadKind, Radii, Rect, Rgba, RoundCorner, Scene,
 };
 
 use crate::host::testing;
 
-const FAINTEST_INK: u8 = 1;
+const FAINTEST_SHADOW: u8 = 1;
+const FAINTEST_PICTURE: u8 = 100;
+const LEAST_PART: f32 = 0.05;
 
 pub(super) type Look = [i64; 11];
 
@@ -26,6 +28,29 @@ pub(super) fn shown(scene: &Scene) -> Vec<Look> {
     looks
 }
 
+pub(super) fn left_over<T: Clone + PartialEq>(one: &[T], other: &[T]) -> Vec<T> {
+    left_over_by(one, other, PartialEq::eq)
+}
+
+fn left_over_by<T: Clone>(one: &[T], other: &[T], is_same: impl Fn(&T, &T) -> bool) -> Vec<T> {
+    let mut others = other.to_vec();
+    let is_left = |it: &&T| {
+        let at = others.iter().position(|other| is_same(other, it));
+        at.map(|at| others.swap_remove(at)).is_none()
+    };
+    one.iter().filter(is_left).take(4).cloned().collect()
+}
+
+pub(super) fn looks_left_over(one: &[Look], other: &[Look]) -> Vec<Look> {
+    left_over_by(one, other, |one, other| {
+        let mut parts = one.iter().zip(other).zip(0..);
+        parts.all(|((one, other), at)| {
+            let is_place = (1..=4).contains(&at);
+            one == other || is_place && (one - other).abs() <= 1
+        })
+    })
+}
+
 fn round(value: f32) -> i64 {
     (f64::from(value) * 32.0).round() as i64
 }
@@ -39,13 +64,10 @@ fn told(radii: Radii) -> f32 {
     top_left + 3.0 * top_right + 5.0 * bottom_left + 7.0 * bottom_right
 }
 
-fn part_with_ink(scene: &Scene, slot: u32, rect: Rect) -> Rect {
-    let Some((_, image)) = scene.images.slot(slot) else {
-        return rect;
-    };
+fn part_with_ink(image: &Image, faintest: u8, rect: Rect) -> Rect {
     let ([wide, tall], pixels) = ([image.width(), image.height()], image.pixels());
     let texels = pixels.chunks_exact(4).zip(0..);
-    let places = texels.filter(|(texel, _)| texel[3] > FAINTEST_INK);
+    let places = texels.filter(|(texel, _)| texel[3] > faintest);
     let places = places.map(|(_, at): (_, u32)| [at % wide, at / wide]);
     let ends = places.fold([[u32::MAX; 2], [0; 2]], |[from, to], [x, y]| {
         [
@@ -64,6 +86,13 @@ fn part_with_ink(scene: &Scene, slot: u32, rect: Rect) -> Rect {
         (right - left) as f32 * part[0],
         (bottom - top) as f32 * part[1],
     )
+}
+
+fn middle_of(image: &Image, [x, y, w, h]: [u16; 4]) -> [f32; 2] {
+    let [x, y] = [x + w / 2, y + h / 2].map(usize::from);
+    let texel = (y * image.width() as usize + x) * 4;
+    let size = image.width() * 10_000 + image.height();
+    [f32::from(image.pixels()[texel]), size as f32]
 }
 
 fn told_apart_from_its_number(gradient: &Gradient, size: [f32; 2]) -> (f32, f32) {
@@ -160,6 +189,9 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
             let Some(part) = part.filter(|_| is_seen && !is_cut_loosely) else {
                 return;
             };
+            if part.w.min(part.h) < LEAST_PART {
+                return;
+            }
             let [a, b, c, d] = style.map(round);
             let [x, y, w, h] = [there.x, there.y, there.w, there.h].map(round);
             let round_corners = whole.round_corners().filter(|it| is_round_in(window, it));
@@ -172,7 +204,17 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
                 innermost_shape,
             });
         };
-        for (rect, style) in layer.quads.rects().iter().zip(layer.quads.styles()) {
+        let view = layer.native_view();
+        for ((rect, style), slot) in layer
+            .quads
+            .rects()
+            .iter()
+            .zip(layer.quads.styles())
+            .zip(0..)
+        {
+            if let Some(view) = view.as_ref().filter(|view| view.slot == slot) {
+                mark(view.rect, 2, [told(view.style.radii()), 0.0, 0.0, 0.0]);
+            }
             let color = u32::from_le_bytes(style.fill.0) as f32;
             let other = u32::from_le_bytes(style.border_color.0) as f32;
             let (other, extent) = match style.kind() {
@@ -187,23 +229,29 @@ pub(super) fn marks(scene: &Scene, has_pictures: bool) -> Vec<Mark> {
                     told_apart_from_its_number(gradient, [rect.w, rect.h])
                 }
             };
-            let rect = match style.kind() {
-                QuadKind::Image { slot } => part_with_ink(scene, slot.into(), *rect),
-                _ => *rect,
+            let shade = match style.kind() {
+                QuadKind::Image { slot } => scene.images.slot(slot.into()),
+                _ => None,
             };
+            let rect = shade.map_or(*rect, |(_, it)| part_with_ink(it, FAINTEST_SHADOW, *rect));
             mark(rect, 0, [color, other, told(style.radii()), extent]);
         }
         let pictures = layer.pictures.rects().iter().zip(layer.pictures.styles());
-        for (rect, style) in pictures.filter(|_| has_pictures) {
-            mark(*rect, 3, [told(style.radii()), 0.0, 0.0, 0.0]);
+        for (rect, style) in pictures.filter(|(rect, _)| has_pictures && rect.w > 0.0) {
+            let (_, image) = scene.images.slot(style.image()).expect("its image");
+            let is_whole = style.source == [0, 0, image.width() as u16, image.height() as u16];
+            let rect = if is_whole {
+                part_with_ink(image, FAINTEST_PICTURE, *rect)
+            } else {
+                *rect
+            };
+            let [middle, size] = middle_of(image, style.source);
+            mark(rect, 3, [told(style.radii()), middle, size, 0.0]);
         }
         for (rect, style) in layer.glyphs.rects().iter().zip(layer.glyphs.styles()) {
             let color = u32::from_le_bytes(style.color.0) as f32;
             let ink = ink(&scene.atlas, style.atlas) as f32;
             mark(*rect, 1, [color, ink, 0.0, 0.0]);
-        }
-        if let Some(view) = layer.native_view() {
-            mark(view.rect, 2, [told(view.style.radii()), 0.0, 0.0, 0.0]);
         }
     }
     marks

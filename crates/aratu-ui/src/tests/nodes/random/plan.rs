@@ -1,17 +1,22 @@
 //! What a tree is meant to be, which describes it at once.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
 use aratu_layout::{Align, Axis, Length, Side};
-use aratu_scene::{Image, Rect};
+use aratu_scene::Rect;
 
+use super::gates::that_goes;
+use super::pictures::{SOURCES, drawing, source, told_state};
+use super::sizes::told_size;
 use crate::arrange::Arrange;
 use crate::tests::arrange::masonry;
 use crate::{
-    Corners, Element, Fit, Gradient, ImageSource, Insets, Material, NativeView, Rgba, Shadow,
-    Spring, column, image, list, native, row, scroll, show, signal, text, text_input,
+    Corners, Element, ElementRef, Fit, Gradient, HitTest, Insets, Material, NativeView, Rgba,
+    Shadow, Spring, TextAlign, column, element_ref, image, list, native, rich, row, scroll, show,
+    signal, span, text, text_input,
 };
 
 pub(super) const COLORS: [Rgba; 5] = [
@@ -26,9 +31,31 @@ pub(super) const WORDS: [&str; 5] = ["the crab", "goes", "sideways again and aga
 // A position of zero at first is where the content starts, which is before it if there are bars.
 const NEARLY_ZERO: f64 = 1e-9;
 
+type Names = Vec<(u32, ElementRef)>;
+
 thread_local! {
     static IN_TWO_COLUMNS: Rc<dyn Arrange> = masonry(2);
-    static PICTURE: Image = Image::new(4, 4, vec![200; 64]).expect("a valid size");
+    static NAMES: RefCell<Option<Names>> = const { RefCell::new(None) };
+}
+
+// From here on what is described at once in this thread is known by its number.
+pub(super) fn begin_names() {
+    NAMES.set(Some(Vec::new()));
+}
+
+pub(super) fn known_names() -> Names {
+    NAMES.with_borrow(|names| names.clone().unwrap_or_default())
+}
+
+fn name(id: u32, element: Element) -> Element {
+    NAMES.with_borrow_mut(|names| match names {
+        Some(names) => {
+            let shown = element_ref();
+            names.push((id, shown));
+            element.reference(shown)
+        }
+        None => element,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +64,7 @@ pub(super) enum Kind {
     Column,
     Scroll,
     Picture,
+    Canvas,
     Text,
     List,
     Field,
@@ -71,6 +99,9 @@ pub(super) struct Look {
     pub(super) is_tapped: bool,
     pub(super) is_loud: bool,
     pub(super) fit: usize,
+    pub(super) source: usize,
+    pub(super) lines: Lines,
+    pub(super) has_own_ink: bool,
     pub(super) bars: f32,
     pub(super) is_sideways: bool,
     pub(super) goes_both_ways: bool,
@@ -78,6 +109,19 @@ pub(super) struct Look {
     pub(super) is_glass: bool,
     pub(super) clips: bool,
     pub(super) spring: Option<Way>,
+    pub(super) is_disabled: bool,
+    pub(super) finds: HitTest,
+    pub(super) tells_size: bool,
+    pub(super) keeps_a_box: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Lines {
+    AsTheFont,
+    Low,
+    AtTheEnd,
+    InTheMiddle,
+    WithALink,
 }
 
 // What springs to where it goes: from its place before, or from that of another with its key.
@@ -102,6 +146,7 @@ pub(super) struct Plan {
     pub(super) look: Look,
     pub(super) stance: Option<Stance>,
     pub(super) is_open: bool,
+    pub(super) way: usize,
     pub(super) mask: Option<Box<Self>>,
     pub(super) children: Vec<Self>,
 }
@@ -117,8 +162,12 @@ impl fmt::Debug for Look {
         write!(to, " round {} {:?}", self.radius, self.last_corner)?;
         write!(to, " tint {:?}", self.tint)?;
         write!(to, " bars {} scrolled {:?}", self.bars, self.scrolled)?;
+        write!(to, " source {} words {}", self.source, self.words)?;
         if let Some(way) = self.spring {
             write!(to, " springs {way:?}")?;
+        }
+        if self.lines != Lines::AsTheFont {
+            write!(to, " lines {:?}", self.lines)?;
         }
         let marks = [
             (self.is_reversed, " reversed"),
@@ -131,10 +180,16 @@ impl fmt::Debug for Look {
             (self.is_tapped, " tapped"),
             (self.is_loud, " loud"),
             (self.fit > 0, " with room around it"),
+            (!self.has_own_ink, " in the usual ink"),
             (self.is_sideways, " sideways"),
             (self.goes_both_ways, " both ways"),
             (self.is_glass, " glass"),
             (self.clips, " clips"),
+            (self.is_disabled, " disabled"),
+            (self.finds == HitTest::Listeners, " found if it hears"),
+            (self.finds == HitTest::Nothing, " not found"),
+            (self.tells_size, " tells its size"),
+            (self.keeps_a_box, " with a box that shows nothing"),
         ];
         let mut marks = marks.iter().filter(|(is_on, _)| *is_on);
         marks.try_for_each(|(_, mark)| to.write_str(mark))
@@ -155,7 +210,7 @@ impl fmt::Debug for Plan {
             write!(to, " {stance:?}")?;
         }
         if self.kind == Kind::Gate {
-            write!(to, " open {}", self.is_open)?;
+            write!(to, " open {} way {}", self.is_open, self.way)?;
         }
         let mut write_inside = |name: &str, inside: &Self| {
             let inside = format!("{inside:?}").replace('\n', "\n  ");
@@ -174,6 +229,7 @@ impl Kind {
             Self::Row | Self::Column | Self::Scroll | Self::Picture => {
                 &[Self::Row, Self::Column, Self::Scroll, Self::Picture]
             }
+            Self::Canvas => &[Self::Canvas, Self::Row, Self::Picture],
             Self::Hosted => &[Self::Hosted, Self::Row, Self::Scroll],
             Self::Text => &[Self::Text],
             Self::List => &[Self::List],
@@ -186,7 +242,7 @@ impl Kind {
     pub(super) fn takes_children(self) -> bool {
         matches!(
             self,
-            Self::Row | Self::Column | Self::Scroll | Self::Picture
+            Self::Row | Self::Column | Self::Scroll | Self::Picture | Self::Canvas
         )
     }
 
@@ -253,7 +309,7 @@ impl Look {
         if self.is_reversed {
             element = element.reverse();
         }
-        if self.is_hidden && element.show.is_none() {
+        if self.is_hidden {
             element = element.hidden(true);
         }
         element.grow(self.grow).align(self.align)
@@ -303,7 +359,7 @@ impl Plan {
                 self.look.arrange(self.look.scroll(scroll))
             }
             Kind::Picture => {
-                let picture = image(ImageSource::Pixels(PICTURE.with(Image::clone)));
+                let picture = image(source(self.look.source));
                 let fit = [Fit::Cover, Fit::Contain, Fit::Center][self.look.fit];
                 let picture = picture.fit(fit).size(60.0, 50.0);
                 let shadow = Shadow {
@@ -321,12 +377,40 @@ impl Plan {
                     None => picture,
                 }
             }
-            Kind::Text => text(WORDS[self.look.words]).color(COLORS[self.look.ink]),
+            Kind::Canvas => drawing(self.look.words, self.look.ink).size(60.0, 30.0),
+            Kind::Text => {
+                let content = WORDS[self.look.words];
+                let words = text(content);
+                let words = match self.look.lines {
+                    Lines::AsTheFont => words,
+                    Lines::WithALink => {
+                        let link = span(" and on").underline().on_tap(|| {});
+                        rich([span(content).strike(), link])
+                    }
+                    Lines::Low => words.line_height(7.0),
+                    Lines::AtTheEnd => words.text_align(TextAlign::End),
+                    Lines::InTheMiddle => words
+                        .letter_spacing(2.0)
+                        .text_align(TextAlign::Center)
+                        .text_align_vertical(TextAlign::Center),
+                };
+                if self.look.has_own_ink {
+                    words.color(COLORS[self.look.ink])
+                } else {
+                    words
+                }
+            }
             Kind::List => {
-                let rows = list(9, 14.0, |row| {
-                    let words = move || format!("row {}", row.get());
+                let has_pictures = self.look.source > 2;
+                let rows = list(9, 14.0, move |at| {
+                    let words = move || format!("row {}", at.get());
                     let line = text(words).font_size(9.0).max_lines(1);
-                    line.background(COLORS[1])
+                    if has_pictures {
+                        let picture = image(move || source(at.get() % SOURCES));
+                        row().child(picture.size(14.0, 14.0)).child(line)
+                    } else {
+                        line.background(COLORS[1])
+                    }
                 });
                 self.look.scroll(rows.size(50.0, 40.0))
             }
@@ -362,6 +446,10 @@ impl Plan {
             is_glass,
             clips,
             spring,
+            is_disabled,
+            finds,
+            tells_size,
+            keeps_a_box,
             ..
         } = self.look;
         let mut element = self.look.lay_out(bare);
@@ -369,6 +457,8 @@ impl Plan {
             element = element.gradient(Gradient::new([COLORS[0], COLORS[2], COLORS[1]]));
         } else if let Some(color) = background {
             element = element.background(COLORS[color]);
+        } else if keeps_a_box {
+            element = element.background(Rgba::TRANSPARENT);
         }
         if width > 0.0 {
             element = element.border(width, COLORS[color]);
@@ -399,8 +489,20 @@ impl Plan {
         if clips {
             element = element.clip();
         }
-        if is_glass && !matches!(self.kind, Kind::Picture | Kind::Hosted) {
+        if is_glass && !matches!(self.kind, Kind::Picture | Kind::Canvas | Kind::Hosted) {
             element = element.material(Material::GLASS);
+        }
+        if is_disabled {
+            element = element.disabled(true);
+        }
+        if self.is_a_file() {
+            element = element.image_state(told_state(self.id));
+        }
+        if finds != HitTest::Boxes {
+            element = element.hit_test(finds);
+        }
+        if tells_size {
+            element = element.measure(told_size(self.id));
         }
         let mut element = element.radius(radius);
         if let Some(radius) = last_corner {
@@ -429,15 +531,17 @@ impl Plan {
         };
         if self.kind != Kind::Gate {
             let is_masked_first = self.id.is_multiple_of(2);
+            let alone = name(self.id, self.alone());
             return if is_masked_first {
-                fill(masked(self.alone()))
+                fill(masked(alone))
             } else {
-                masked(fill(self.alone()))
+                masked(fill(alone))
             };
         }
-        let is_open = self.is_open;
-        let content = move || fill(column().child(notch(|| COLORS[3])));
-        masked(self.dress(show(move || is_open, content)))
+        let (is_open, way) = (self.is_open, self.way);
+        let content = move || that_goes(fill(column().child(notch(|| COLORS[3]))), way);
+        let gate = self.dress(show(move || is_open, content));
+        masked(name(self.id, gate))
     }
 
     pub(super) fn may_be_copied(&self) -> bool {
@@ -451,13 +555,30 @@ impl Plan {
         let mut all = self.all().into_iter();
         all.all(|it| {
             let is_shared = matches!(it.look.spring, Some(Way::Shared(_)));
-            let is_plain = !it.look.is_tapped && !is_shared && it.mask.is_none();
-            kinds.contains(&it.kind) && is_plain
+            let hears = it.look.is_tapped || it.look.lines == Lines::WithALink;
+            let tells = it.look.tells_size || it.look.source > 1;
+            let is_plain = !(hears || tells || is_shared || it.look.is_disabled);
+            kinds.contains(&it.kind) && is_plain && it.mask.is_none()
         })
     }
 
     pub(super) fn springs(&self) -> bool {
         self.all().iter().any(|it| it.look.spring.is_some())
+    }
+
+    pub(super) fn is_a_file(&self) -> bool {
+        self.kind == Kind::Picture && self.look.source > 1
+    }
+
+    // The clip of that is the box around it, and what is out of sight of it may be in that box.
+    pub(super) fn turns_what_scrolls(&self) -> bool {
+        let is_turned = |it: &&Self| it.stance.is_some_and(|stance| stance.radians != 0.0);
+        let clips = |it: &&Self| {
+            let scrolls = matches!(it.kind, Kind::Scroll | Kind::List | Kind::Field);
+            scrolls || it.look.clips || it.mask.is_some()
+        };
+        let turned = self.all().into_iter().filter(is_turned);
+        turned.flat_map(Self::all).any(|it| clips(&it))
     }
 
     pub(super) fn all(&self) -> Vec<&Self> {
@@ -507,7 +628,8 @@ impl Plan {
 
     fn has_box(&self) -> bool {
         let has_look = self.look.background.is_some() || self.look.border.0 > 0.0;
-        has_look || self.look.is_raised || self.look.is_shaded || self.look.is_tapped
+        let is_hit = self.look.is_tapped || self.look.keeps_a_box;
+        has_look || is_hit || self.look.is_raised || self.look.is_shaded
     }
 
     // Where it paints, and where what floats in it does. `None` if the order of what is painted
@@ -538,12 +660,13 @@ impl Plan {
             floating.extend(over);
             let is_raised = has_covers && child.look.is_relative;
             has_covers |= child.look.may_cover();
-            let is_on_picture = self.kind == Kind::Picture && child.has_box();
+            let is_picture = matches!(self.kind, Kind::Picture | Kind::Canvas);
+            let is_on_picture = is_picture && child.has_box();
             if child.look.place.is_some() || is_raised || is_on_picture {
                 floating.push(rect);
                 continue;
             }
-            if self.kind == Kind::Picture {
+            if is_picture {
                 return None;
             }
             if beside
@@ -555,7 +678,7 @@ impl Plan {
             beside.push(rect);
             whole = whole.union(rect);
         }
-        let is_apart = self.stance.is_some() || self.mask.is_some();
+        let is_apart = self.stance.is_some() || self.mask.is_some() || self.way > 0;
         if is_apart || self.kind == Kind::Scroll || self.look.clips {
             whole = floating.drain(..).fold(whole, Rect::union);
         }
