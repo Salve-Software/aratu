@@ -991,7 +991,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.without_back()`: Leaves out the button to go back.
 - `.action(icon: ~Icon, label: impl IntoText, on_tap: impl FnMut())`: Adds an icon to tap at the end of the bar, as an `icon_button`.
 - `.trailing(element: impl Into<Element>)`: Adds an element at the end of the bar, such as an `icon_button` with a `badge` on it.
-- `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state.
+- `tab_view(selected: Signal<usize>) -> TabView`: Screens with a bar at the bottom to go from one to another. Each keeps its state. A second tap on a tab goes back to the first screen of its `stack`, or to the top of that.
 - `struct TabView`
 - `.tab(icon: Icon, label: impl Into<String>, screen: impl Fn() -> Element)`
 - `button(label: ~text) -> Button`

@@ -33,6 +33,7 @@ mod sections;
 mod selection;
 mod spring;
 mod stack;
+mod start;
 mod tabs;
 mod task;
 mod template;
@@ -138,6 +139,8 @@ pub use spring::Spring;
 pub use stack::back_look::{BackGesture, BackLook, ScreenLook};
 pub use stack::transition::StackTransition;
 pub use stack::{Stack, stack};
+#[doc(hidden)]
+pub use start::TabStart;
 pub use tabs::tabs;
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;

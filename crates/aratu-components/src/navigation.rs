@@ -5,9 +5,9 @@ mod title;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Phrase, Role, Signal, Weight, column,
-    go_back, has_way_back, icon, provide_safe_area, row, safe_area, show, system_bars, tabs, text,
-    text_scale,
+    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Phrase, Role, Signal, TabStart, Weight,
+    column, go_back, has_way_back, icon, provide_safe_area, row, safe_area, show, system_bars,
+    tabs, text, text_scale,
 };
 
 use crate::button::icon_button;
@@ -131,7 +131,8 @@ pub struct TabView {
     tabs: Vec<Tab>,
 }
 
-/// Screens with a bar at the bottom to go from one to another. Each keeps its state.
+/// Screens with a bar at the bottom to go from one to another. Each keeps its state. A second tap on
+/// a tab goes back to the first screen of its `stack`, or to the top of that.
 pub fn tab_view(selected: Signal<usize>) -> TabView {
     TabView {
         selected,
@@ -159,8 +160,19 @@ impl From<TabView> for Element {
     #[track_caller]
     fn from(view: TabView) -> Self {
         let selected = view.selected;
-        let entries = view.tabs.iter().enumerate();
-        let buttons = entries.map(|(index, tab)| tab_button(selected, index, tab));
+        let starts: Rc<[TabStart]> = view.tabs.iter().map(|_| TabStart::default()).collect();
+        let entries = view.tabs.iter().zip(starts.iter()).enumerate();
+        let buttons = entries.map(|(index, (tab, start))| {
+            let start = start.clone();
+            let open = move || {
+                if selected.get_untracked() == index {
+                    start.show();
+                } else {
+                    selected.set(index);
+                }
+            };
+            tab_button(selected, index, tab).on_tap(open)
+        });
         let bar = row()
             .height(tab_bar_height)
             .children(buttons.collect::<Vec<_>>());
@@ -178,6 +190,7 @@ impl From<TabView> for Element {
         let all = Rc::new(view.tabs);
         let screens = tabs(selected, count, move |index| {
             provide_safe_area(area_over_bar);
+            starts[index].provide();
             (all[index].screen)()
         });
         column()
@@ -220,7 +233,6 @@ fn tab_button(selected: Signal<usize>, index: usize, tab: &Tab) -> Element {
         .flex(1.0)
         .center()
         .gap(3.0)
-        .on_tap(move || selected.set(index))
         .accessibility_label(tab.label.clone())
         .accessibility_role(Role::Button)
         .accessibility_selected(move || selected.get() == index)
@@ -230,7 +242,7 @@ fn tab_button(selected: Signal<usize>, index: usize, tab: &Tab) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, signal};
+    use aratu_ui::{Headless, Stack, scroll, signal, stack};
 
     use super::*;
 
@@ -267,6 +279,43 @@ mod tests {
         assert_eq!(app.read(), ["The search", "Home", "Search"]);
         let [_, y, _, height] = app.find("Home").expect("a tab").frame;
         assert_eq!(y + height, 800.0, "the bar is at the bottom");
+    }
+
+    #[test]
+    fn a_second_tap_on_a_tab_leads_to_its_start() {
+        let (selected, scrolled) = (signal(0), signal(0.0));
+        let screens = Stack::with_screens(0, [1, 2]);
+        let mut app = Headless::new(400.0, 800.0, 1.0, move || {
+            let notes = move |at: usize| {
+                let content = row().height(5_000.0).shrink(0.0);
+                let content = content.child(text(format!("Note {at}")));
+                let page = scroll().fill().child(content);
+                if at == 0 {
+                    page.position(scrolled)
+                } else {
+                    page
+                }
+            };
+            tab_view(selected)
+                .tab(NO_ICON, "Notes", move || stack(screens, notes))
+                .tab(NO_ICON, "Search", || text("The search"))
+                .into()
+        });
+        scrolled.set(900.0);
+        app.settle();
+        app.tap("Notes");
+        app.settle();
+        assert_eq!((screens.depth(), scrolled.get()), (1, 900.0));
+
+        app.tap("Notes");
+        app.settle();
+        assert_eq!(scrolled.get(), 0.0, "it was the first screen already");
+
+        screens.push(1);
+        app.tap("Search");
+        app.tap("Notes");
+        app.settle();
+        assert_eq!(screens.depth(), 2, "the first tap brings it as it was");
     }
 
     #[test]

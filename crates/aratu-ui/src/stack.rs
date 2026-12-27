@@ -15,6 +15,7 @@ use crate::animation::{move_steadily_then, spring_then};
 use crate::back::on_back_previewed;
 use crate::headless::device::is_iphone;
 use crate::host::{access, text_input};
+use crate::start::add_to_tab;
 use crate::{
     Element, ElementRef, Pan, PanAxis, PanPhase, column, element_ref, saved, stop_animation,
 };
@@ -393,6 +394,7 @@ pub fn stack<T: Clone + 'static>(
         move || stack.go_back(),
         move |step| stack.preview(step),
     );
+    add_to_tab(move || stack.pop_to_root());
     let enters_in_front = stack.transition.get_untracked().enters_in_front;
     column()
         .fill()
