@@ -4,6 +4,7 @@
 
 mod access;
 mod activity;
+pub mod around;
 mod breaks;
 mod bridge;
 mod buffers;

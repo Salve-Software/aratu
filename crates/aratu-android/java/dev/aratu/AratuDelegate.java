@@ -43,6 +43,7 @@ public final class AratuDelegate {
     private final Activity activity;
     private final Handler asyncHandler = Handler.createAsync(Looper.getMainLooper());
     private final ActivityRequests requests;
+    private final Around around = new Around();
     private boolean runsOnMainThread;
     private Consumer<Boolean> onAppearanceChanged = isDark -> {};
     private Native app;
@@ -85,6 +86,19 @@ public final class AratuDelegate {
     /** Tells whether the app is dark, at first and each time that it changes. */
     public void setOnAppearanceChanged(Consumer<Boolean> onAppearanceChanged) {
         this.onAppearanceChanged = onAppearanceChanged;
+    }
+
+    /**
+     * Gives the app a value, which it reads with {@code given}: a String, a Number, a Boolean, or a
+     * List or a Map of these. Before {@link #onCreate} it has it as it opens, and it follows a new one.
+     */
+    public void setValue(Object value) {
+        around.give(value);
+    }
+
+    /** Hears on the main thread what the app tells with {@code answer}, of the same types. */
+    public void setOnAnswer(Consumer<Object> onAnswer) {
+        around.setOnAnswer(onAnswer);
     }
 
     /**
@@ -320,6 +334,19 @@ public final class AratuDelegate {
 
     void updateAccessibility(int[] data, String[] texts, boolean isNewScreen) {
         activity.runOnUiThread(() -> accessView.update(data, texts, isNewScreen));
+    }
+
+    String givenValue() {
+        return around.given();
+    }
+
+    void followValue(Consumer<Object> onGiven) {
+        around.follow(onGiven);
+    }
+
+    boolean answer(String json) {
+        Consumer<Object> onAnswer = around.onAnswer();
+        return onAnswer != null && asyncHandler.post(() -> onAnswer.accept(Around.read(json)));
     }
 
     void performHaptic(int constant) {
