@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unit {
@@ -150,15 +150,7 @@ impl Editing {
     }
 
     pub(crate) fn place(&mut self, at: usize, extend: bool) {
-        let at = self.text.floor_char_boundary(at);
-        let line = self.line_at(at);
-        let starts = self.text[line.start..].grapheme_indices(true);
-        let starts = starts.map(|(start, _)| line.start + start);
-        self.cursor = if at == line.end {
-            at
-        } else {
-            starts.take_while(|start| *start <= at).last().unwrap_or(at)
-        };
+        [self.cursor, _] = self.limits_around(at);
         if !extend {
             self.anchor = self.cursor;
         }
@@ -166,11 +158,28 @@ impl Editing {
 
     pub(crate) fn nearest_limit(&self, at: usize) -> usize {
         let at = at.min(self.text.len());
-        let line = self.line_at(self.text.floor_char_boundary(at));
-        let letters = self.text[line.clone()].grapheme_indices(true);
-        let starts = letters.map(|(start, _)| line.start + start);
-        let limits = starts.chain([line.end]);
-        limits.min_by_key(|limit| limit.abs_diff(at)).unwrap_or(at)
+        let [before, after] = self.limits_around(at);
+        if at - before <= after - at {
+            before
+        } else {
+            after
+        }
+    }
+
+    // Where the letter at a place starts, and where the next one does or the line ends.
+    fn limits_around(&self, at: usize) -> [usize; 2] {
+        let at = self.text.floor_char_boundary(at);
+        let line = self.line_at(at);
+        let letters = &self.text[line.clone()];
+        let mut cursor = GraphemeCursor::new(at - line.start, letters.len(), true);
+        let mut before = Some(at - line.start);
+        if cursor.is_boundary(letters, 0) != Ok(true) {
+            before = cursor.prev_boundary(letters, 0).ok().flatten();
+        }
+        let start = before.unwrap_or(0);
+        cursor.set_cursor(start);
+        let end = cursor.next_boundary(letters, 0).ok().flatten();
+        [start, end.unwrap_or(letters.len())].map(|limit| line.start + limit)
     }
 
     fn before(&self, at: usize, unit: Unit) -> usize {
@@ -233,6 +242,59 @@ mod tests {
         );
         assert_eq!([11, usize::MAX].map(nearest), [10, 10]);
         assert_eq!(Editing::default().nearest_limit(3), 0);
+    }
+
+    // Every place in texts whose letters depend on what is before them: flags, families, syllables.
+    #[test]
+    fn the_limits_around_a_place_are_those_of_the_letters_of_its_line() {
+        let letters = [
+            "a",
+            "e\u{301}",
+            "\u{1f1e7}\u{1f1f7}",
+            "\u{1f1e7}",
+            "\u{1f468}\u{200d}\u{1f469}",
+            "\u{1f44d}\u{1f3fd}",
+            "\u{1100}\u{1161}",
+            "\u{915}\u{94d}\u{937}",
+            "\r\n",
+            "\n",
+            "\r",
+            "\u{200d}",
+            "\u{301}",
+            " ",
+        ];
+        let mut seed = 7_u32;
+        for _ in 0..2_000 {
+            let some = (0..9).map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                letters[(seed >> 16) as usize % letters.len()]
+            });
+            let mut editing = Editing::new(some.collect());
+            let text = editing.text.clone();
+            let lines = text.split('\n').scan(0, |from, line| {
+                let start = std::mem::replace(from, *from + line.len() + 1);
+                Some((start, line))
+            });
+            let limits = lines.flat_map(|(start, line)| {
+                let starts = line.grapheme_indices(true).map(move |(at, _)| start + at);
+                starts.chain([start + line.len()])
+            });
+            let limits: Vec<usize> = limits.collect();
+            for at in 0..=text.len() + 1 {
+                let there = text.floor_char_boundary(at);
+                let line = editing.line_at(there);
+                let mut of_line = limits
+                    .iter()
+                    .filter(|limit| (line.start..=line.end).contains(limit));
+                let near = of_line
+                    .clone()
+                    .min_by_key(|limit| limit.abs_diff(at.min(text.len())));
+                assert_eq!(Some(&editing.nearest_limit(at)), near, "{at} in {text:?}");
+                editing.place(at, false);
+                let under = of_line.rfind(|limit| **limit <= at);
+                assert_eq!(Some(&editing.cursor), under, "{at} in {text:?}");
+            }
+        }
     }
 
     fn at(text: &str, cursor: usize) -> Editing {
