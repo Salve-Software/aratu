@@ -39,6 +39,7 @@ impl Host {
         let is_due = !self.rests(view);
         if is_due {
             self.look.begin_frame();
+            self.pictures.takes_decoded = true;
         }
         is_due
     }
@@ -121,7 +122,9 @@ impl Host {
             self.sharpen(scene, scale);
         }
         self.start_preloads(scale);
-        self.take_decoded(scene, scale);
+        if std::mem::take(&mut self.pictures.takes_decoded) {
+            self.take_decoded(scene, scale);
+        }
         self.follow_pictures(scene, scale);
         self.forget_old_sketches(scene);
         self.place_fields(scene, scale);
@@ -332,7 +335,7 @@ fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize
         host.look.end_frame();
         host.come_to_rest(now, next_fade);
         if !has_settled {
-            host.rest.give_up();
+            host.give_up();
         }
     });
     placed

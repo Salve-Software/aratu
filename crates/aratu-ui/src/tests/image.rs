@@ -561,6 +561,21 @@ fn an_app_that_has_settled_shows_its_images() {
 }
 
 #[test]
+fn an_image_shows_beside_what_changes_in_each_pass() {
+    let photo = ImageSource::Bytes(png(800, 600));
+    let page = move || {
+        let size = signal([0.0; 2]);
+        let height = move || size.get()[1] + 1.0;
+        let grows = row().height(height).shrink(0.0).measure(size);
+        let photo = image(photo).size(64.0, 48.0).shrink(0.0);
+        column().fill().child(photo).child(grows)
+    };
+    let mut app = Headless::new(200.0, 200.0, 1.0, page);
+    app.settle();
+    assert_eq!(pictures(app.scene()).len(), 1);
+}
+
+#[test]
 fn an_image_shows_in_a_size_it_has_until_its_own_is_decoded() {
     let is_open = signal(false);
     let small = png(640, 480);

@@ -132,6 +132,7 @@ pub(super) struct Pictures {
     pub(super) of_node: Places,
     pub(super) changed: Vec<usize>,
     pub(super) reframed: bool,
+    pub(super) takes_decoded: bool,
     pub(super) shown: Vec<Option<ShownImage>>,
     pub(super) free: Vec<usize>,
     decoded: DecodedImages,

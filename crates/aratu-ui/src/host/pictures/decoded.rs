@@ -434,6 +434,7 @@ impl Host {
         self.pictures.decoded.keep_at_most(scene, 0);
     }
 
+    // Once in a flush: images that come one by one would take a pass each, until it gives up.
     pub(crate) fn take_decoded(&mut self, scene: &mut Scene, scale: f32) -> bool {
         let Some(decoder) = &self.pictures.decoded.decoder else {
             return false;

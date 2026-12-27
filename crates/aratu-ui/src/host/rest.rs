@@ -17,14 +17,13 @@ pub(super) struct Rest {
     pub(super) is_between_calls: bool,
 }
 
-impl Rest {
-    // An app that answers each flush with another change would have frames without an end.
-    pub(super) fn give_up(&mut self) {
-        (self.has_work, self.is_calm) = (false, true);
-    }
-}
-
 impl Host {
+    // An app that answers each flush with another change would have frames without an end. What is on
+    // its way needs the next flush all the same.
+    pub(super) fn give_up(&mut self) {
+        (self.rest.has_work, self.rest.is_calm) = (false, !self.is_moving());
+    }
+
     #[cold]
     #[inline(never)]
     pub(super) fn end_rest(&mut self) {
