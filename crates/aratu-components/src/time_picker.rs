@@ -1,6 +1,6 @@
 //! A time of the day, chosen with wheels.
 
-use aratu_ui::{Element, Phrase, Signal, Time, column, effect, locale, row, signal};
+use aratu_ui::{Element, Phrase, Signal, Time, column, effect, locale, localized, row, signal};
 
 use crate::wheel::wheel;
 
@@ -31,13 +31,13 @@ fn time_wheels(selected: Signal<Time>, uses_24_hours: bool) -> Element {
     });
     let name_of_hour = move |hour: usize| {
         if uses_24_hours {
-            format!("{hour:02}")
+            two_digits(hour)
         } else {
-            (if hour == 0 { 12 } else { hour }).to_string()
+            localized(&(if hour == 0 { 12 } else { hour }).to_string())
         }
     };
     let hours = wheel(hour, per_turn, name_of_hour).label(Phrase::Hour.text());
-    let minutes = wheel(minute, 60, |minute| format!("{minute:02}")).label(Phrase::Minute.text());
+    let minutes = wheel(minute, 60, two_digits).label(Phrase::Minute.text());
     let halves = (!uses_24_hours).then(|| {
         let names = |half: usize| [Phrase::Am, Phrase::Pm][half].text().to_owned();
         column()
@@ -50,6 +50,10 @@ fn time_wheels(selected: Signal<Time>, uses_24_hours: bool) -> Element {
         .child(column().flex(1.0).child(hours))
         .child(column().flex(1.0).child(minutes))
         .children(halves)
+}
+
+fn two_digits(number: usize) -> String {
+    localized(&format!("{number:02}"))
 }
 
 #[cfg(test)]

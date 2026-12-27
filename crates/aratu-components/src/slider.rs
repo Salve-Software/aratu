@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Ignorable, IntoProp, Pan, PanAxis, PanPhase, Phrase, Rgba, Shadow, Signal,
-    TapPosition, haptic, row, signal,
+    TapPosition, haptic, percent, row, signal,
 };
 
 use crate::disabled::{Condition, Disabled};
@@ -186,7 +186,7 @@ impl From<Slider> for Element {
             .on_tap_at(disabled.guard(jump))
             .on_press(move |is_down| press.set(is_down))
             .on_accessibility_step(step)
-            .accessibility_value(move || format!("{:.0}%", fraction() * 100.0))
+            .accessibility_value(move || percent(fraction()))
             .child(track(theme::field).right(0.0))
             .child(track(theme::accent).width_fraction(fraction))
             .child(row().flex(move || fraction().max(0.0001)))

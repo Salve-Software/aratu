@@ -111,7 +111,7 @@ fn an_account_needs_every_field() {
 #[test]
 fn a_day_and_an_hour_are_chosen() {
     let mut app = open_at("Calendar");
-    app.tap("20 January 2026");
+    app.tap("January 20, 2026");
     app.settle();
     assert!(app.find("2026-01-20").is_some());
 

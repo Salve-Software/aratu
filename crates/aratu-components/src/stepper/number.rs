@@ -1,5 +1,7 @@
 //! What a stepper counts with.
 
+use aratu_ui::localized;
+
 /// Any integer or float, for a `stepper`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a number that a stepper counts with",
@@ -39,7 +41,7 @@ macro_rules! integers {
             }
 
             fn written(self, _: Self) -> String {
-                self.to_string()
+                localized(&self.to_string())
             }
         })*
     };
@@ -73,7 +75,7 @@ macro_rules! floats {
             fn written(self, step: Self) -> String {
                 let step = step.to_string();
                 let places = step.split('.').nth(1).map_or(0, str::len);
-                format!("{self:.places$}")
+                localized(&format!("{self:.places$}"))
             }
         })*
     };

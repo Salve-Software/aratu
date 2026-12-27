@@ -7,7 +7,7 @@ use std::rc::Rc;
 use aratu_ui::{
     Date, Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Phrase, Rgba,
     Role, Signal, Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo,
-    one_of, row, signal, spring, spring_from, stop_animation, text, untrack,
+    number, one_of, row, signal, spring, spring_from, stop_animation, text, untrack,
 };
 
 use crate::button::{icon_button, show_press};
@@ -150,7 +150,7 @@ impl From<Calendar> for Element {
         let pages = Pages::new(selected, range);
         pages.follow(selected);
         let is_choosing_month = signal(false);
-        let header = header(&pages, &locale, is_choosing_month);
+        let header = header(&pages, is_choosing_month);
         let shown = move || (is_choosing_month.get(), capped_size(12.0, MOST_GROWTH));
         let page = move |(is_choosing, letters)| {
             if is_choosing {
@@ -176,13 +176,9 @@ fn month_at(index: i32) -> Date {
     Date::new(year, month, 1).expect("each month has a first day")
 }
 
-fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -> Element {
-    let (target, origin, names) = (pages.target, pages.origin, Rc::clone(locale));
-    let name = move || {
-        let month = month_at(origin + target.get());
-        let name = &names.months[usize::from(month.month()) - 1];
-        format!("{name} {}", month.year())
-    };
+fn header(pages: &Pages, is_choosing_month: Signal<bool>) -> Element {
+    let (target, origin) = (pages.target, pages.origin);
+    let name = move || month_at(origin + target.get()).written("MMMM y");
     let press = signal(0.0);
     let turned = signal(0.0);
     effect(move || {
@@ -247,13 +243,19 @@ fn month_pages(
         let position = position.get();
         (position.floor() as i32, position.ceil() as i32)
     });
-    let (range, names) = (pages.range.clone(), Rc::clone(locale));
+    let (range, first_weekday) = (pages.range.clone(), locale.first_weekday);
     let today = memo(Date::today);
     let page = move |(page, today): (i32, Date)| {
-        month_page(month_at(origin + page), today, selected, &range, &names)
-            .absolute()
-            .inset(0.0)
-            .slide(move || [page as f32 - position.get(), 0.0])
+        month_page(
+            month_at(origin + page),
+            today,
+            selected,
+            &range,
+            first_weekday,
+        )
+        .absolute()
+        .inset(0.0)
+        .slide(move || [page as f32 - position.get(), 0.0])
     };
     let days = column()
         .clip()
@@ -278,11 +280,10 @@ fn month_page(
     today: Date,
     selected: Signal<Option<Date>>,
     range: &RangeInclusive<Date>,
-    locale: &Locale,
+    first_weekday: u8,
 ) -> Element {
-    let blanks = usize::from((first.weekday() + 7 - locale.first_weekday) % 7);
+    let blanks = usize::from((first.weekday() + 7 - first_weekday) % 7);
     let count = (first.add_months(1).days_since_epoch() - first.days_since_epoch()) as usize;
-    let month = &locale.months[usize::from(first.month()) - 1];
     let weeks = (0..WEEKS).map(|week| {
         let cells = (0..7).map(|weekday| {
             let at = week * 7 + weekday;
@@ -291,7 +292,7 @@ fn month_page(
             }
             let date = first.add_days((at - blanks) as i32);
             let cell = day_cell(date, date == today, range.contains(&date), selected);
-            cell.accessibility_label(format!("{} {month} {}", date.day(), date.year()))
+            cell.accessibility_label(date.written("EEEE d MMMM y"))
         });
         row().height(CELL_HEIGHT).children(cells)
     });
@@ -329,7 +330,10 @@ fn day_cell(
     } else {
         Weight::REGULAR
     };
-    let number = text(date.day()).font_size(16.0).weight(weight).color(color);
+    let number = text(number(date.day(), 0))
+        .font_size(16.0)
+        .weight(weight)
+        .color(color);
     let circle = row()
         .size(MARK_SIZE, MARK_SIZE)
         .radius(MARK_SIZE / 2.0)
@@ -375,7 +379,7 @@ fn month_and_year(pages: &Pages, locale: &Rc<Locale>) -> Element {
     let names = Rc::clone(locale);
     let months = wheel(month, 12, move |month| names.months[month].clone());
     let years = wheel(year, (last_year - first_year + 1) as usize, move |year| {
-        (first_year + year as i32).to_string()
+        month_at((first_year + year as i32) * 12).written("y")
     });
     let wheels = row()
         .gap(8.0)
@@ -406,14 +410,14 @@ mod tests {
         let day = signal(None);
         let mut app = app(move || calendar(day));
         assert!(app.find("January 2026").is_some());
-        let first = app.find("1 January 2026").expect("a day").frame;
+        let first = app.find("January 1, 2026").expect("a day").frame;
         let column = (first[0] / 50.0).round();
         assert_eq!(column, 3.0, "a Thursday, in weeks that start on Monday");
 
-        app.tap("20 January 2026");
+        app.tap("January 20, 2026");
         assert_eq!(day.get(), Some(date(2026, 1, 20)));
         app.settle();
-        let found = app.find("20 January 2026").expect("a day");
+        let found = app.find("January 20, 2026").expect("a day");
         assert!(found.state.selected);
     }
 
@@ -430,7 +434,7 @@ mod tests {
     #[test]
     fn the_mark_of_today_goes_on_to_the_next_day() {
         let marked = |app: &mut Headless| {
-            let days = ["15 January 2026", "16 January 2026"];
+            let days = ["January 15, 2026", "January 16, 2026"];
             days.map(|day| is_marked(app, day))
         };
         let mut app = app(|| calendar(signal(None)));
@@ -446,12 +450,15 @@ mod tests {
         app.tap("Next month");
         app.tap("Next month");
         app.settle();
-        assert!(app.find("31 March 2026").is_some());
-        assert!(app.find("31 January 2026").is_none(), "only one is mounted");
+        assert!(app.find("March 31, 2026").is_some());
+        assert!(
+            app.find("January 31, 2026").is_none(),
+            "only one is mounted"
+        );
 
         app.drag([50.0, 200.0], [300.0, 200.0], 0.05);
         app.settle();
-        assert!(app.find("28 February 2026").is_some());
+        assert!(app.find("February 28, 2026").is_some());
         app.drag([200.0, 200.0], [180.0, 200.0], 1.0);
         app.settle();
         assert!(app.find("February 2026").is_some(), "too short a drag");
@@ -462,7 +469,7 @@ mod tests {
     fn days_outside_of_the_range_cannot_be_chosen_nor_reached() {
         let day = signal(None);
         let mut app = app(move || calendar(day).range(date(2026, 1, 10)..=date(2026, 2, 3)));
-        app.tap("9 January 2026");
+        app.tap("January 9, 2026");
         assert_eq!(day.get(), None);
         app.tap("Previous month");
         app.settle();
@@ -471,9 +478,9 @@ mod tests {
             app.tap("Next month");
         }
         app.settle();
-        app.tap("4 February 2026");
+        app.tap("February 4, 2026");
         assert_eq!(day.get(), None);
-        app.tap("3 February 2026");
+        app.tap("February 3, 2026");
         assert_eq!(day.get(), Some(date(2026, 2, 3)));
     }
 
@@ -491,7 +498,7 @@ mod tests {
         app.settle();
         app.tap("July 1993");
         app.settle();
-        app.tap("5 July 1993");
+        app.tap("July 5, 1993");
         assert_eq!(day.get(), Some(date(1993, 7, 5)));
     }
 }

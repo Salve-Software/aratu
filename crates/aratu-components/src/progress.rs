@@ -3,7 +3,7 @@
 use std::f32::consts::TAU;
 use std::rc::Rc;
 
-use aratu_ui::{Align, Element, Icon, IntoProp, Phrase, icon, repeat, row, signal};
+use aratu_ui::{Align, Element, Icon, IntoProp, Phrase, icon, percent, repeat, row, signal};
 
 use crate::theme;
 
@@ -40,7 +40,7 @@ pub fn progress_bar<Kind>(fraction: impl IntoProp<f32, Kind>) -> Element {
         .radius(BAR_HEIGHT / 2.0)
         .background(theme::field)
         .accessibility_label(|| Phrase::Progress.text())
-        .accessibility_value(move || format!("{:.0}%", read() * 100.0))
+        .accessibility_value(move || percent(read()))
         .child(filled)
 }
 

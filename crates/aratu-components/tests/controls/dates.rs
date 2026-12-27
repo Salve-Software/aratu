@@ -24,7 +24,7 @@ fn a_calendar_goes_to_the_day_that_the_app_sets() {
     let mut app = shown(move || calendar(day));
     day.set(Some(date(2026, 6, 3)));
     app.settle();
-    let chosen = app.find("3 June 2026");
+    let chosen = app.find("June 3, 2026");
     assert!(
         chosen.is_some_and(|day| day.state.selected),
         "it shows {:?}",
