@@ -16,6 +16,7 @@ mod form;
 mod grab;
 mod lists;
 mod menu;
+mod name;
 mod navigation;
 mod page;
 mod progress;

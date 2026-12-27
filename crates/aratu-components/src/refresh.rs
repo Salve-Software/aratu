@@ -5,9 +5,9 @@ use std::f32::consts::TAU;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Icon, Ignorable, IntoProp, Rgba, Shadow, Signal, Spring, column, effect,
-    haptic, icon, memo, repeat, row, show, signal, spring, stop_animation, text_scale, unowned,
-    untrack,
+    Element, Haptic, Icon, Ignorable, IntoProp, Phrase, Rgba, Shadow, Signal, Spring, column,
+    effect, haptic, icon, memo, repeat, row, show, signal, spring, stop_animation, text_scale,
+    unowned, untrack,
 };
 
 use crate::theme;
@@ -151,7 +151,7 @@ fn indicator(shown: Signal<f32>, is_loading: Signal<bool>, look: Look) -> Elemen
         .scale(move || 1.0 / text_scale())
         .opacity(move || progress().powi(3))
         .rotation(move || turn.get() + progress() * TAU * 0.75)
-        .accessibility_label("Loading");
+        .accessibility_label(|| Phrase::Loading.text());
     let bubble = row()
         .size(SIZE, SIZE)
         .radius(SIZE / 2.0)

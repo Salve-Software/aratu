@@ -1,6 +1,6 @@
 //! A time of the day, chosen with wheels.
 
-use aratu_ui::{Element, Signal, column, effect, locale, row, signal, untrack};
+use aratu_ui::{Element, Phrase, Signal, column, effect, locale, row, signal, untrack};
 
 use crate::wheel::wheel;
 
@@ -66,13 +66,13 @@ fn time_wheels(selected: Signal<Time>, uses_24_hours: bool) -> Element {
             (if hour == 0 { 12 } else { hour }).to_string()
         }
     };
-    let hours = wheel(hour, per_turn, name_of_hour).label("Hour");
-    let minutes = wheel(minute, 60, |minute| format!("{minute:02}")).label("Minute");
+    let hours = wheel(hour, per_turn, name_of_hour).label(Phrase::Hour.text());
+    let minutes = wheel(minute, 60, |minute| format!("{minute:02}")).label(Phrase::Minute.text());
     let halves = (!uses_24_hours).then(|| {
-        let names = |half: usize| ["AM", "PM"][half].to_owned();
+        let names = |half: usize| [Phrase::Am, Phrase::Pm][half].text().to_owned();
         column()
             .flex(1.0)
-            .child(wheel(half, 2, names).label("AM or PM"))
+            .child(wheel(half, 2, names).label(Phrase::AmOrPm.text()))
     });
     row()
         .shrink(0.0)

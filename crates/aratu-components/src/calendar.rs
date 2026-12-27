@@ -5,9 +5,9 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Rgba, Role, Signal,
-    Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo, row, show,
-    signal, spring, spring_from, stop_animation, text, untrack,
+    Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Phrase, Rgba, Role,
+    Signal, Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo, row,
+    show, signal, spring, spring_from, stop_animation, text, untrack,
 };
 
 use crate::button::{icon_button, show_press};
@@ -203,9 +203,9 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
                 .max_lines(1),
         )
         .child(arrow);
-    let turn = |image: Icon, name: &str, by: i32| {
+    let turn = |image: Icon, name: Phrase, by: i32| {
         let [turned, seen, told] = [(); 3].map(|()| pages.clone());
-        icon_button(image, name, move || turned.turn(by))
+        icon_button(image, name.text(), move || turned.turn(by))
             .opacity(move || if seen.can_turn(by) { 1.0 } else { 0.3 })
             .accessibility_disabled(move || !told.can_turn(by))
     };
@@ -213,8 +213,8 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
         .center()
         .child(title)
         .child(row().flex(1.0))
-        .child(turn(PREVIOUS, "Previous month", -1))
-        .child(turn(NEXT, "Next month", 1))
+        .child(turn(PREVIOUS, Phrase::PreviousMonth, -1))
+        .child(turn(NEXT, Phrase::NextMonth, 1))
 }
 
 fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale>) -> Element {
@@ -358,14 +358,14 @@ fn month_and_year(pages: &Pages, locale: &Rc<Locale>) -> Element {
     });
     effect(move || show(month_at(followed.origin + followed.target.get())));
     let names = Rc::clone(locale);
-    let months = wheel(month, 12, move |month| names.months[month].clone()).label("Month");
+    let months = wheel(month, 12, move |month| names.months[month].clone());
     let years = wheel(year, (last_year - first_year + 1) as usize, move |year| {
         (first_year + year as i32).to_string()
     });
     let wheels = row()
         .gap(8.0)
-        .child(column().flex(1.0).child(months))
-        .child(column().flex(1.0).child(years.label("Year")));
+        .child(column().flex(1.0).child(months.label(Phrase::Month.text())))
+        .child(column().flex(1.0).child(years.label(Phrase::Year.text())));
     column()
         .height(CELL_HEIGHT * WEEKS as f32 + 20.0)
         .justify(Justify::Center)

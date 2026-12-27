@@ -4,12 +4,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Ignorable, IntoProp, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring,
-    effect, haptic, row, signal, spring,
+    Element, Haptic, Ignorable, IntoProp, Pan, PanAxis, PanPhase, Phrase, Rgba, Shadow, Signal,
+    Spring, effect, haptic, row, signal, spring,
 };
 
 use crate::disabled::{Condition, Disabled};
 use crate::grab::grab;
+use crate::name::name;
 use crate::theme;
 
 const WIDTH: f32 = 52.0;
@@ -127,9 +128,8 @@ impl From<Switch> for Element {
             .on_tap_at(toggle)
             .on_pan(PanAxis::Horizontal, drag)
             .accessibility_checked(is_on)
-            .accessibility_label(switch.label.unwrap_or_else(|| "Switch".into()))
             .child(disabled.knob(knob));
-        disabled.tell(track)
+        disabled.tell(name(track, switch.label, Phrase::Switch))
     }
 }
 

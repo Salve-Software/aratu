@@ -13,6 +13,7 @@ mod forms;
 mod ink;
 mod letters;
 mod menus;
+mod names;
 mod pages;
 mod phone;
 mod rows;

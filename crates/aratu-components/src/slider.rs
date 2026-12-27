@@ -5,11 +5,12 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Ignorable, IntoProp, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal,
+    Element, Haptic, Ignorable, IntoProp, Pan, PanAxis, PanPhase, Phrase, Rgba, Shadow, Signal,
     TapPosition, haptic, row, signal,
 };
 
 use crate::disabled::{Condition, Disabled};
+use crate::name::name;
 use crate::theme;
 
 const HEIGHT: f32 = 44.0;
@@ -23,7 +24,7 @@ pub struct Slider {
     value: Signal<f32>,
     range: RangeInclusive<f32>,
     step: Option<f32>,
-    label: String,
+    label: Option<String>,
     disabled: Option<Condition>,
     on_release: Option<Box<dyn FnMut(f32)>>,
 }
@@ -34,7 +35,7 @@ pub fn slider(value: Signal<f32>) -> Slider {
         value,
         range: 0.0..=1.0,
         step: None,
-        label: "Slider".into(),
+        label: None,
         disabled: None,
         on_release: None,
     }
@@ -54,7 +55,7 @@ impl Slider {
 
     /// Names the value for assistive technologies.
     pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
+        self.label = Some(label.into());
         self
     }
 
@@ -185,14 +186,13 @@ impl From<Slider> for Element {
             .on_tap_at(disabled.guard(jump))
             .on_press(move |is_down| press.set(is_down))
             .on_accessibility_step(step)
-            .accessibility_label(slider.label)
             .accessibility_value(move || format!("{:.0}%", fraction() * 100.0))
             .child(track(theme::field).right(0.0))
             .child(track(theme::accent).width_fraction(fraction))
             .child(row().flex(move || fraction().max(0.0001)))
             .child(disabled.knob(knob))
             .child(row().flex(move || (1.0 - fraction()).max(0.0001)));
-        disabled.tell(whole)
+        disabled.tell(name(whole, slider.label, Phrase::Slider))
     }
 }
 

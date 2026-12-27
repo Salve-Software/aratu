@@ -3,11 +3,12 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Justify, Pan, PanAxis, PanPhase, Signal, Spring, column, effect, haptic, memo,
-    row, signal, spring, spring_from, text, untrack,
+    Element, Haptic, Justify, Pan, PanAxis, PanPhase, Phrase, Signal, Spring, column, effect,
+    haptic, memo, row, signal, spring, spring_from, text, untrack,
 };
 
 use crate::grab::grab;
+use crate::name::name;
 use crate::theme;
 
 const ITEM_HEIGHT: f32 = 38.0;
@@ -24,7 +25,7 @@ pub struct Wheel {
     selected: Signal<usize>,
     count: usize,
     text_of: Rc<dyn Fn(usize) -> String>,
-    label: String,
+    label: Option<String>,
 }
 
 /// One value among `count`, in a wheel that turns with the finger. `selected` is its index.
@@ -37,14 +38,14 @@ pub fn wheel(
         selected,
         count,
         text_of: Rc::new(text_of),
-        label: "Wheel".into(),
+        label: None,
     }
 }
 
 impl Wheel {
     /// Names the value for assistive technologies.
     pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
+        self.label = Some(label.into());
         self
     }
 }
@@ -166,12 +167,11 @@ impl From<Wheel> for Element {
             selected.set(next.min(last as usize));
         };
         let text_of = wheel.text_of;
-        column()
+        let turned = column()
             .height(ITEM_HEIGHT * VISIBLE_ITEMS)
             .shrink(0.0)
             .on_pan(PanAxis::Vertical, turning.drag())
             .on_accessibility_step(step)
-            .accessibility_label(wheel.label)
             .accessibility_value(move || {
                 if count == 0 {
                     return String::new();
@@ -179,7 +179,8 @@ impl From<Wheel> for Element {
                 text_of(selected.get().min(count - 1))
             })
             .child(middle)
-            .child(items)
+            .child(items);
+        name(turned, wheel.label, Phrase::Wheel)
     }
 }
 
