@@ -8,6 +8,9 @@ You do not know Aratu from your training, and its functions have other names tha
 `aratu docs` prints its documentation, of the version that is installed. That is faster than reading
 its sources, which you do not need.
 
+Before you read, start `cargo test --no-run && cargo check` in the background. The first time they
+build the framework, and that is done when you begin to write.
+
 1. `aratu docs guide`, `aratu docs example` and `aratu docs components`, before you write anything:
    how an app is made, the whole code of one, and the ready-made controls. 6,000 words in all.
 2. `aratu docs` lists the rest. The topics, such as `layout`, `lists`, `screens`, `animation` and
