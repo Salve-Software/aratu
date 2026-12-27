@@ -60,8 +60,8 @@ not.
   view in `aratu-web`.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
-  inspector that tells the line of code of each element,
-  `aratu build` for devices and for the stores, and `aratu symbolicate` for the reports of crashes.
+  inspector that tells the line of code of each element, `aratu build` for devices and for the
+  stores, and `aratu symbolicate` for the reports of crashes.
 - **For apps written with AI.** A new project tells an agent how to work on it, `aratu docs` prints
   the guide, an example and every public function, and a test uses the app and takes its picture
   without a window. One more test uses the app by itself, on eight phones, and says what is wrong
