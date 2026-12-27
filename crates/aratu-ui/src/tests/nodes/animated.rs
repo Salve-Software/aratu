@@ -249,6 +249,47 @@ fn one_that_waits_does_not_take_the_place_of_another() {
     assert_eq!((places(&app, BLUE), place(&app, RED)), (vec![], high));
 }
 
+fn fading(content: Node) -> Element {
+    let note = column().size(50.0, 50.0).node(content);
+    note.transition(Transition::fade())
+}
+
+#[test]
+fn a_shared_element_that_was_taken_elsewhere_no_longer_goes_with_what_it_was_in() {
+    let (mut app, all) = screen();
+    let (small, large) = (square(10.0, 300.0, 40.0), square(100.0, 100.0, 200.0));
+    let (front, is_open) = (Node::new(shared(7, large, RED)), signal(true));
+    all.append(Node::new(shared(7, small, RED)));
+    all.append(Node::new(show(is_open, move || fading(front))));
+    app.settle();
+    let elsewhere = Node::new(column());
+    all.append(elsewhere);
+    elsewhere.append(front);
+    app.settle();
+    is_open.set(false);
+    for _ in 0..20 {
+        app.advance(FRAME);
+        assert_eq!(place(&app, RED), large);
+    }
+}
+
+#[test]
+fn a_shared_element_does_not_read_what_ended_with_what_it_was_in() {
+    let (mut app, all) = screen();
+    let [is_open, is_page] = [(); 2].map(|()| signal(true));
+    let (small, large) = (square(10.0, 300.0, 40.0), square(100.0, 100.0, 200.0));
+    let front = Node::new(shared(7, large, RED));
+    let note = Node::new(show(is_open, move || fading(front)));
+    all.append(Node::new(shared(7, small, RED)));
+    all.append(Node::new(show(is_page, move || fading(note))));
+    app.settle();
+    is_open.set(false);
+    app.settle();
+    is_page.set(false);
+    app.settle();
+    assert_eq!(place(&app, RED), small);
+}
+
 #[test]
 fn a_spring_that_a_track_plays_goes_on() {
     let mut scene = Scene::new();

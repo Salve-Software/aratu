@@ -76,6 +76,11 @@ impl SharedElements {
 }
 
 impl SharedElement {
+    // What it was in may be gone, with the signals of its transitions.
+    fn follow_nothing(&self) {
+        self.follows.set_untracked(Rc::from([]));
+    }
+
     fn progress(&self) -> Motion {
         let (away, follows) = (self.away, self.follows);
         Motion::Progress(Box::new(move || {
@@ -169,6 +174,7 @@ impl Host {
             let element = element.filter(|element| !element.is_aside);
             let Some(element) = element else { continue };
             element.is_aside = true;
+            element.follow_nothing();
             if let Some(key) = element.key {
                 self.withdraw(node, key);
             }
@@ -176,18 +182,22 @@ impl Host {
         }
     }
 
-    // They come as new ones do, each from the place of the one that shows.
+    // They come as new ones do, each from the place of the one that shows. Those that were elsewhere are
+    // there at once, and no longer come and go with what they were in.
     pub(super) fn bring_shared_elements(&mut self, root: usize) {
         for node in self.shared_elements_in(root) {
-            let element = self.shared.elements.get_mut(&node);
-            let element = element.filter(|element| element.is_aside);
-            let Some(element) = element else { continue };
-            element.is_aside = false;
-            if let Some(key) = element.key {
-                self.shared.changed.push(key);
+            let Some(element) = self.shared.elements.get_mut(&node) else {
+                continue;
+            };
+            let (was_aside, key) = (std::mem::take(&mut element.is_aside), element.key);
+            if !was_aside {
+                element.follow_nothing();
+                self.show_as_it_is(node);
+            } else if let Some(key) = key {
                 let sharing = self.shared.by_key.entry(key).or_default();
                 sharing.arriving.push((node, true));
             }
+            self.shared.changed.extend(key);
         }
     }
 
