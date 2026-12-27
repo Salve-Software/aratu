@@ -15,6 +15,8 @@ use crate::command::run;
 const FRAMEWORK: &str = "aratu";
 const PROFILE: &str = "debug";
 const FOLDERS: [&str; 3] = ["deps", "build", ".fingerprint"];
+const LOCKS: [&str; 2] = [".cargo-lock", ".cargo-build-lock"];
+const DIGITS_OF_HASH: usize = 16;
 const MOST_REMEMBERED: usize = 10;
 const NOT_FOR_TIME_MACHINE: &str = "com.apple.metadata:com_apple_backup_excludeItem";
 
@@ -107,8 +109,9 @@ impl Workspace {
 
     fn copy_profile(&self, profile: &Path, new: &Self) -> io::Result<bool> {
         let [from, to] = [self, new].map(|workspace| workspace.target.join(profile));
-        let lock = File::open(from.join(".cargo-lock"))?;
-        if lock.try_lock_shared().is_err() {
+        let locks = LOCKS.iter().map(|name| File::open(from.join(name)));
+        let locks: Vec<File> = locks.flatten().collect();
+        if locks.iter().any(|lock| lock.try_lock_shared().is_err()) {
             return Ok(false);
         }
         for folder in FOLDERS {
@@ -123,11 +126,14 @@ impl Workspace {
         Ok(true)
     }
 
-    // Two projects may have a crate of one name, and cargo tells them apart only by their dates.
+    // Two projects may have a crate of one name, and cargo tells them apart only by their dates. Each unit
+    // of a crate has a hash in its name, and since Rust 1.100 a folder in that of the crate.
     fn is_own(&self, file: &str) -> bool {
         let unit = file.split('.').next().unwrap_or(file);
-        let Some((name, _hash)) = unit.rsplit_once('-') else {
-            return false;
+        let is_hash = |end: &str| end.len() == DIGITS_OF_HASH;
+        let name = match unit.rsplit_once('-') {
+            Some((name, end)) if is_hash(end) => name,
+            _ => unit,
         };
         let name = name.replace('-', "_");
         let library = name.strip_prefix("lib").unwrap_or(&name);
@@ -353,10 +359,14 @@ mod tests {
         folder.package("framework/aratu", "");
         let last = folder.app("reef", "framework/aratu");
         build(&last);
-        let lock = File::open(last.join("target/debug/.cargo-lock")).expect("the lock of cargo");
-        lock.lock().expect("a lock");
         let new = folder.app("tide", "framework/aratu");
-        assert!(!copy_crates(&last, &new));
+        let locks = LOCKS.map(|name| last.join("target/debug").join(name));
+        for path in locks.iter().filter(|path| path.exists()) {
+            let lock = File::open(path).expect("a lock of cargo");
+            lock.lock().expect("a lock");
+            assert!(!copy_crates(&last, &new), "{path:?}");
+        }
+        assert!(copy_crates(&last, &new));
     }
 
     #[test]

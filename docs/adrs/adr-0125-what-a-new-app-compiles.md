@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.1
+**Version:** 1.2, for the folders of Rust 1.100
 
 ---
 
@@ -124,6 +124,9 @@ message, typing and drawing a whole screen take the same instructions, by 3%.
   brings newer ones.
 - On a file system that cannot share what is copied, a new project takes some hundred megabytes at
   once, which it would have built.
+- How cargo lays out what it built is promised by nobody, and it changed in Rust 1.100: a folder for
+  each unit, and another lock while something is built. Both ways are known. The CI runs all tests
+  with the newest Rust too, where the next change shows.
 - What is left is on one path: `read-fonts`, `harfrust`, `aratu-text` and `aratu-ui` wait for each
   other, 25 of the 27 s. Of `read-fonts` that is 8 s for types alone, before any code. If `aratu-ui`
   did not wait for the crates that shape text, ten cores would need 24 s. By the clock it waits for
