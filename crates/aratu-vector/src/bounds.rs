@@ -31,6 +31,13 @@ pub(crate) fn contains([low, high]: Bounds, inner: Bounds, slack: f32) -> bool {
     !is_past(0) && !is_past(1)
 }
 
+pub(crate) fn wider([low, high]: Bounds, by: Point) -> Bounds {
+    [
+        [0, 1].map(|side| low[side] - by[side]),
+        [0, 1].map(|side| high[side] + by[side]),
+    ]
+}
+
 pub(crate) fn whole_pixels([low, high]: Bounds) -> Bounds {
     [low.map(f32::floor), high.map(f32::ceil)]
 }

@@ -2,7 +2,7 @@
 
 use crate::bounds::{Bounds, EVERYWHERE, around, intersection, union};
 use crate::raster::TOLERANCE;
-use crate::{Affine, Bitmap, PathCommand, Point, Rasterizer, Shader, Stroke};
+use crate::{Affine, Bitmap, Filter, PathCommand, Point, Rasterizer, Shader, Stroke};
 
 /// What an SVG draws inside its view box, from back to front.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -20,11 +20,12 @@ pub enum Item {
     Bitmap(Bitmap),
 }
 
-/// Items that are painted over each other first, and then cut and faded as one picture.
+/// Items that are painted over each other first, and then changed, cut and faded as one picture.
 /// They show in `area`, in the units of the drawing, and through every stencil.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     pub items: Vec<Item>,
+    pub filter: Option<Box<Filter>>,
     pub area: Option<[Point; 2]>,
     pub stencils: Vec<Stencil>,
     pub opacity: f32,
@@ -176,8 +177,19 @@ pub(crate) fn outline_items(
 }
 
 impl Group {
+    /// Items that are painted as they are, until the other fields say more.
+    pub fn new(items: Vec<Item>) -> Self {
+        Self {
+            items,
+            filter: None,
+            area: None,
+            stencils: Vec::new(),
+            opacity: 1.0,
+        }
+    }
+
     pub(crate) fn is_layer(&self) -> bool {
-        self.opacity < 1.0 || !self.stencils.is_empty()
+        self.opacity < 1.0 || !self.stencils.is_empty() || self.filter.is_some()
     }
 
     pub(crate) fn area_in(&self, map: &Affine, around: Bounds) -> Option<Bounds> {
@@ -189,10 +201,13 @@ impl Group {
 
     pub(crate) fn bounds(&self, map: &Affine) -> Option<Bounds> {
         let area = self.area_in(map, EVERYWHERE)?;
-        let stencils = self.stencils.iter().map(|stencil| &stencil.items);
-        let mut parts = stencils.chain([&self.items]);
-        parts.try_fold(area, |area, items| {
-            intersection(area, bounds_of(items, map)?)
+        let painted = match &self.filter {
+            Some(filter) => filter.area_in(map),
+            None => bounds_of(&self.items, map),
+        };
+        let mut stencils = self.stencils.iter();
+        stencils.try_fold(intersection(area, painted?)?, |area, stencil| {
+            intersection(area, bounds_of(&stencil.items, map)?)
         })
     }
 }

@@ -179,8 +179,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        Bitmap, ColorStops, Gradient, Group, Item, Paint, PathCommand, Shader, Shape, Spread,
-        Stencil, StencilKind, Stroke, Texels,
+        Bitmap, ColorStops, Combine, Filter, Gradient, Group, Item, Paint, PathCommand, Shader,
+        Shape, Source, Spread, Stencil, StencilKind, Step, Stroke, Texels,
     };
 
     struct Dice(u32);
@@ -247,6 +247,25 @@ mod tests {
             }
         }
 
+        fn filter(&mut self) -> Filter {
+            let deviations = [0, 1].map(|_| self.below(40) as f32 / 10.0);
+            let shadow = [
+                Step::Blur(
+                    [Source::Shape, Source::Picture][self.below(2) as usize],
+                    deviations,
+                ),
+                Step::Move(Source::Step(0), self.point().map(|side| side / 9.0)),
+                Step::Grow(Source::Step(1), self.point().map(|side| side / 20.0)),
+                Step::Combine(Combine::OVER, [Source::Picture, Source::Step(2)]),
+            ];
+            Filter {
+                area: [[0.0; 2], self.point().map(|side| side + 20.0)],
+                steps: shadow.into(),
+                shown: Source::Step(3),
+                mixes_light: self.below(2) == 0,
+            }
+        }
+
         fn item(&mut self) -> Item {
             match self.below(6) {
                 0 => return Item::Bitmap(self.bitmap()),
@@ -257,11 +276,12 @@ mod tests {
                 items: vec![Item::Shape(self.shape())],
                 kind: StencilKind::Alpha,
             };
+            let shapes = vec![Item::Shape(self.shape()), Item::Shape(self.shape())];
             Item::Group(Group {
-                items: vec![Item::Shape(self.shape()), Item::Shape(self.shape())],
-                area: None,
+                filter: (self.below(3) == 0).then(|| Box::new(self.filter())),
                 stencils: [vec![], vec![stencil]][self.below(2) as usize].clone(),
                 opacity: 0.6,
+                ..Group::new(shapes)
             })
         }
 

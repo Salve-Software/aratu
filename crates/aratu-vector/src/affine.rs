@@ -56,6 +56,16 @@ impl Affine {
         ]))
     }
 
+    pub(crate) fn stretch(&self) -> Point {
+        let [a, b, c, d, ..] = self.0;
+        [a.hypot(b), c.hypot(d)]
+    }
+
+    pub(crate) fn apply_to_way(&self, [x, y]: Point) -> Point {
+        let [a, b, c, d, ..] = self.0;
+        [a * x + c * y, b * x + d * y]
+    }
+
     /// Returns the mean scale factor.
     pub fn growth(&self) -> f32 {
         let [a, b, c, d, ..] = self.0;

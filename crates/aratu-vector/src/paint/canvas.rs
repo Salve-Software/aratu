@@ -160,7 +160,7 @@ impl Canvas {
     }
 }
 
-fn share(value: u8, of: u8) -> u8 {
+pub(super) fn share(value: u8, of: u8) -> u8 {
     let sum = u16::from(value) * u16::from(of) + 128;
     ((sum + (sum >> 8)) >> 8) as u8
 }

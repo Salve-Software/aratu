@@ -83,6 +83,7 @@ impl<'a> SvgReader<'a> {
             area: None,
             stencils: Vec::new(),
             opacity: effects.opacity,
+            ..Group::new(out.split_off(first))
         };
         if let Some(window) = effects.window.filter(|_| !effects.overflows) {
             self.cut(&mut group, vec![Item::Shape(window)], StencilKind::Alpha);

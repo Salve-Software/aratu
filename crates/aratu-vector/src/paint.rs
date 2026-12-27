@@ -1,23 +1,30 @@
 //! Paints a drawing in its colors, or as an icon of a single one.
 
+mod blur;
 mod canvas;
 mod colors;
+mod filtered;
 mod painted;
 
 pub use painted::Painted;
 
 use canvas::{Brush, Canvas};
+use filtered::Pixels;
 
-use crate::bounds::{Bounds, EVERYWHERE, intersection, whole_pixels};
+use crate::bounds::{Bounds, EVERYWHERE, intersection, whole_pixels, wider};
 use crate::drawing::{bounds_of, fit_transform, outline_items};
 use crate::raster::Mask;
 use crate::{
-    Affine, Bitmap, Drawing, Gradient, Group, Item, Paint, Point, Rasterizer, Shape, Stencil,
-    StencilKind, Texels,
+    Affine, Bitmap, Drawing, Filter, Gradient, Group, Item, Paint, Point, Rasterizer, Shape,
+    Stencil, StencilKind, Texels,
 };
 
 // Groups in groups hold a canvas each. A drawing gets this many times its size for them.
 const LAYERS: usize = 4;
+// The shadow of an icon is larger than that.
+const LEAST_TEXELS_OF_A_FILTER: usize = 1 << 20;
+// The picture that a filter begins with, and the shadows that it makes of it.
+const CANVASES_OF_A_FILTER: usize = 2;
 
 struct Painter<'a> {
     gradients: &'a [Gradient],
@@ -154,7 +161,10 @@ impl<'a> Painter<'a> {
         };
         let before = std::mem::replace(&mut self.texels_left, left);
         let mut layer = Canvas::new(area);
-        self.paint(&group.items, area, &mut layer);
+        match &group.filter {
+            Some(filter) => self.paint_filtered(&group.items, filter, area, &mut layer),
+            None => self.paint(&group.items, area, &mut layer),
+        }
         for stencil in &group.stencils {
             match self.cover(stencil, whole_pixels(area)) {
                 Some(mask) => layer.keep(&mask),
@@ -163,6 +173,53 @@ impl<'a> Painter<'a> {
         }
         canvas.blend(&layer, group.opacity);
         self.texels_left = before;
+    }
+
+    fn paint_filtered(
+        &mut self,
+        items: &[Item],
+        filter: &Filter,
+        area: Bounds,
+        canvas: &mut Canvas,
+    ) {
+        let [across, down] = self.map.stretch();
+        let [right, below] = filter.reach();
+        let rounded = filter.steps.len() as f32;
+        let reach = [right * across, below * down].map(|side| side + rounded);
+        let near = wider(area, reach);
+        let whole = filter.area_in(&self.map);
+        let Some(near) = whole.and_then(|whole| intersection(whole, near)) else {
+            return;
+        };
+        let near = whole_pixels(near);
+        let [width, height] = Canvas::size(near);
+        let needed = CANVASES_OF_A_FILTER * width * height;
+        if needed > self.texels_left.max(LEAST_TEXELS_OF_A_FILTER) {
+            return self.paint(items, area, canvas);
+        }
+        let left = self.texels_left.saturating_sub(needed);
+        let before = std::mem::replace(&mut self.texels_left, left);
+        let mut picture = Canvas::new(near);
+        self.paint(items, near, &mut picture);
+        self.texels_left = before;
+
+        let shown = Canvas::size(area);
+        let (corner, from) = (canvas.corner, picture.corner);
+        let [left, top] = [0, 1].map(|side| (corner[side] - from[side]) as usize);
+        match &*filter.run(&self.map, picture.texels, width) {
+            Pixels::Nothing => {}
+            Pixels::Shade(color, covers) => {
+                let rows = covers.chunks_exact(width).skip(top).take(shown[1]);
+                let rows = rows.map(|row| &row[left..][..shown[0]]);
+                let mask = self.rasterizer.hold_rows(corner, shown[0], rows, 1.0);
+                canvas.fill(&mask, &Brush::Solid(*color));
+            }
+            Pixels::Colors(texels) => {
+                let rows = texels.chunks_exact(width * 4).skip(top).take(shown[1]);
+                let rows = rows.map(|row| &row[left * 4..][..shown[0] * 4]);
+                canvas.blend_rows(corner, shown[0], rows, 1.0);
+            }
+        }
     }
 
     fn cover(&mut self, stencil: &Stencil, area: Bounds) -> Option<Mask<'_>> {

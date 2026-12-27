@@ -264,12 +264,8 @@ impl Written {
         let pictures = drawn.pictures.iter();
         let pictures =
             pictures.map(|(place, texels)| bitmap(place, Texels::Colors(Arc::clone(texels))));
-        Some(Item::Group(Group {
-            items: letters.into_iter().chain(pictures).collect(),
-            area: None,
-            stencils: Vec::new(),
-            opacity: 1.0,
-        }))
+        let items = letters.into_iter().chain(pictures).collect();
+        Some(Item::Group(Group::new(items)))
     }
 }
 

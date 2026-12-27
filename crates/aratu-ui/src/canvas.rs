@@ -126,10 +126,9 @@ impl Canvas {
         draw(self);
         let items = std::mem::replace(&mut self.items, outer);
         self.items.push(Item::Group(Group {
-            items,
-            area: None,
             stencils,
             opacity,
+            ..Group::new(items)
         }));
     }
 

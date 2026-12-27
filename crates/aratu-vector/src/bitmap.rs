@@ -196,10 +196,9 @@ mod tests {
                 kind: StencilKind::Alpha,
             };
             let group = Group {
-                items,
-                area: None,
                 stencils: vec![stencil],
                 opacity: 0.5,
+                ..Group::new(items)
             };
             painted(vec![Item::Group(group)])
         };
@@ -220,10 +219,8 @@ mod tests {
         };
         let group = |opacity: f32, items: Vec<Item>| {
             Item::Group(Group {
-                items,
-                area: None,
-                stencils: Vec::new(),
                 opacity,
+                ..Group::new(items)
             })
         };
         let dot = photo([0.0; 2], [1, 1], |_, _| [255; 4]);
