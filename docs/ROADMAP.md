@@ -131,6 +131,9 @@ The goals beyond the phases:
   (ADR-0085)
 - [x] Filters in SVG: the shadows and the blurs that Figma exports, and the modes of mixing
   (ADR-0062)
+- [x] Images that move: GIF, WebP and animated PNG, which rest while nobody sees them (ADR-0136)
+- [ ] An image that moves goes on where it was as it gets another size, and stands still for who
+  asked the phone for that
 - [ ] Images past 4,096 pixels a side, in tiles
 
 ## Phase 4 — Lists and scrolling
@@ -237,6 +240,9 @@ The goals beyond the phases:
 - [x] The screen and the keyboard in the same frames, on both phones (ADR-0044)
 - [x] A keyboard that is dragged away with the content, and that the back gesture moves (ADR-0044)
 - [x] A keyboard that the app hides, and a field that keeps the focus (ADR-0044)
+- [x] A screen without the bars of the phone, on which nothing moves as they leave (ADR-0136); not
+  tried on a phone yet
+- [x] A password that is shown for a moment, and stays one for the keyboard (ADR-0136)
 - [x] A focus the app gives and follows (ADR-0026)
 - [x] What is selected in a field, written by the app too (ADR-0103)
 - [x] Multi-line text input, and scrolling that follows the caret (ADR-0026)
@@ -308,6 +314,10 @@ The goals beyond the phases:
 - [x] Permissions with one interface: ask, know, and open the settings (ADR-0069)
 - [x] Sockets that stay open, and answers read as they come (ADR-0065, ADR-0068)
 - [x] Requests with a query, a form or files, written without an escaped letter (`net::Request`)
+- [x] Whether there is a network, and requests that wait for one (ADR-0136)
+- [x] Photos and videos sent from the disk, with how much of them is gone (ADR-0136)
+- [ ] Requests that go on after the app has ended, and how much of a download is there
+- [x] A screen that stays on, and the question for a rating (ADR-0136); not tried on a phone yet
 - [x] Rows of a database that tell loading, none and failed apart (ADR-0071)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
 - [ ] The picture of an element, such as a card or a receipt, for an app that shares it
