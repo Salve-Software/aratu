@@ -48,11 +48,10 @@ pub(super) fn link(
     format: Format,
     directory: &Path,
 ) -> Result<Linked> {
-    let parts = directory.join(format!("{}-apk", project.package));
-    fs::create_dir_all(&parts)?;
+    let parts = parts_of(project, directory)?;
     let manifest = parts.join("AndroidManifest.xml");
     fs::write(&manifest, manifest::render(project, is_debuggable))?;
-    let classes = compile_java(&project.java, sdk, &parts)?;
+    let classes = convert(&compile_java(project, sdk, &parts)?, sdk, &parts)?;
 
     let archive = parts.join("linked.zip");
     let mut link = sdk.build_tool("aapt2")?;
@@ -69,27 +68,38 @@ pub(super) fn link(
     Ok(Linked { archive, classes })
 }
 
-fn compile_java(directories: &[PathBuf], sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
+pub(super) fn parts_of(project: &Project, directory: &Path) -> Result<PathBuf> {
+    let parts = directory.join(format!("{}-apk", project.package));
+    fs::create_dir_all(&parts)?;
+    Ok(parts)
+}
+
+pub(super) fn compile_java(project: &Project, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
     let mut sources = Vec::new();
-    for directory in directories {
+    for directory in &project.java {
         sources.extend(files_in(directory)?);
     }
+    let classes = parts.join("classes");
     remake(&parts.join("classes.txt"), &sources, || {
-        let classes = parts.join("classes");
         if classes.exists() {
             fs::remove_dir_all(&classes)?;
         }
-        let android_jar = sdk.android_jar()?;
         let mut compile = java_tool("javac");
         compile.args(["-nowarn", "-Xlint:-options", "-encoding", "UTF-8"]);
         compile.args(["-source", "11", "-target", "11", "-classpath"]);
-        compile.arg(&android_jar).arg("-d").arg(&classes);
-        run(compile.args(&sources))?;
+        compile.arg(sdk.android_jar()?).arg("-d").arg(&classes);
+        run(compile.args(&sources)).map(drop)
+    })?;
+    Ok(classes)
+}
 
+fn convert(classes: &Path, sdk: &Sdk, parts: &Path) -> Result<PathBuf> {
+    let classes = files_in(classes)?;
+    remake(&parts.join("dex.txt"), &classes, || {
         let mut convert = sdk.build_tool("d8")?;
         convert.args(["--release", "--min-api", &MIN_SDK.to_string(), "--lib"]);
-        convert.arg(&android_jar).arg("--output").arg(parts);
-        run(convert.args(files_in(&classes)?)).map(drop)
+        convert.arg(sdk.android_jar()?).arg("--output").arg(parts);
+        run(convert.args(&classes)).map(drop)
     })?;
     Ok(parts.join("classes.dex"))
 }
