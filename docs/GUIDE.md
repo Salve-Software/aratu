@@ -230,7 +230,7 @@ A future that is spawned while a screen is described ends with it. One that a ta
 goes on after the screen was left: the items are added, and what it sets on the screen is ignored.
 Work that takes long goes to another thread with `background`, which is awaited in the same way.
 
-On Android the app has to ask for the network in its `Cargo.toml`:
+On Android an app has no network without this in its `Cargo.toml`, where `aratu new` writes it:
 
 ```toml
 [package.metadata.aratu.android]

@@ -522,9 +522,9 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 `fetch(address).await?.ok()?.json()` is all that most requests need: without `ok`, an error status
 is an answer as any other. What was heard last is `persisted`, for the app to open with it, and to
 have it without a network: `aratu docs server` has such a list, and what it shows while it loads, if
-that failed and if there is nothing. Android needs
-`permissions = ["android.permission.INTERNET"]` under `[package.metadata.aratu.android]` in
-`Cargo.toml`. In a test, `respond_with` answers for the server.
+that failed and if there is nothing. In a test, `respond_with` answers for the server. An Android
+app has no network without `permissions = ["android.permission.INTERNET"]` under
+`[package.metadata.aratu.android]` in `Cargo.toml`, where `aratu new` writes it.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.

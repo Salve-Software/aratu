@@ -12,6 +12,10 @@ name = "{name}"
 identifier = "{identifier}"
 icon = "icon.svg"
 
+[package.metadata.aratu.android]
+# To ask servers. The user is not asked for it.
+permissions = ["android.permission.INTERNET"]
+
 # The framework is optimized in development too, so that the app runs smoothly.
 [profile.dev.package."*"]
 opt-level = 3
