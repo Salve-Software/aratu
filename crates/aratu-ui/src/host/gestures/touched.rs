@@ -2,6 +2,7 @@
 
 use aratu_scene::{Hit, HitArea, LayerId, Scene};
 
+use crate::clock;
 use crate::host::Host;
 
 /// What a finger finds in an element and in all that is inside of it.
@@ -87,6 +88,8 @@ impl Host {
         let is_lowest = pane.layers.first == Some(layer);
         let is_seen = pane.place.opacity > 0.0 && scene[layer].hit_testable();
         let is_there = || pane.place.clip.is_some_and(|clip| clip.contains(x, y));
-        (is_lowest && is_seen && is_there() && self.is_found(node)).then_some(node)
+        let is_masked = || scene.is_hidden_by_its_mask(layer, clock::now());
+        let takes_touches = is_lowest && is_seen && is_there() && !is_masked();
+        (takes_touches && self.is_found(node)).then_some(node)
     }
 }

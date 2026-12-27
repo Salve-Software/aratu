@@ -111,6 +111,20 @@ fn a_mask_is_not_read_and_takes_no_touches() {
 }
 
 #[test]
+fn a_finger_on_what_is_masked_does_not_scroll_the_mask() {
+    let position = signal(0.0);
+    let mut app = open(move || {
+        let tall = || row().height(900.0).shrink(0.0).background(SHAPE);
+        let card = column().height(100.0).shrink(0.0).background(RED);
+        let card = card.mask(scroll().fill().child(tall()));
+        scroll().fill().position(position).child(card).child(tall())
+    });
+    app.drag([50.0, 90.0], [50.0, 10.0], 0.3);
+    app.settle();
+    assert!(position.get() > 50.0, "{} of the page", position.get());
+}
+
+#[test]
 fn the_inspector_finds_what_is_seen_and_not_its_mask() {
     let app = open(|| {
         let masked = column().height(50.0).padding(4.0).child(square(9.0, RED));

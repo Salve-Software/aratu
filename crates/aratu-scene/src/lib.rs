@@ -226,7 +226,8 @@ impl Scene {
         !self.masks.is_empty()
     }
 
-    fn is_hidden_by_its_mask(&self, layer: LayerId, now: Instant) -> bool {
+    /// Returns whether a layer takes no touches for its mask: the shape of one, or what one hides.
+    pub fn is_hidden_by_its_mask(&self, layer: LayerId, now: Instant) -> bool {
         let mut masking = self.masks.get(layer);
         while let Some(MaskPart { base, is_shape }) = masking.within {
             if is_shape || self[base].placement_at(now).opacity <= 0.0 {
