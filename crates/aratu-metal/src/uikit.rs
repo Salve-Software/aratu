@@ -13,6 +13,7 @@ mod menu;
 mod pen;
 mod scenes;
 mod scroller;
+mod status_bar;
 mod view;
 
 use std::cell::RefCell;

@@ -367,11 +367,12 @@ impl Editor {
         }
         let native = &*self.field;
         let correction = isize::from(!kind.corrects);
-        // SAFETY: UIKit setters with these signatures; `setEditable:` is only called on a
+        // SAFETY: UIKit setters with these signatures; the first two are only called on a
         // `UITextView`.
         unsafe {
             if kind.uses_text_view() {
                 let _: () = msg_send![native, setEditable: !kind.read_only];
+                let _: () = msg_send![native, setScrollsToTop: false];
             }
             let _: () = msg_send![native, setKeyboardType: kind.keyboard];
             let _: () = msg_send![native, setAutocapitalizationType: kind.capitals];

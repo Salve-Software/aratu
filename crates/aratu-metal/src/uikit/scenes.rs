@@ -14,6 +14,7 @@ use objc2_foundation::{NSArray, NSString};
 use super::appearance::dress;
 use super::drags::recognize_drags;
 use super::keyboard::observe_keyboard;
+use super::status_bar::listen_to_status_bar;
 use super::view::AratuView;
 use super::{Responder, VIEW};
 use crate::host::{AppState, Host, ask_host, notify_host, set_host, with_host};
@@ -138,6 +139,7 @@ define_class!(
                 if let Some(view) = &view {
                     let _: () = msg_send![&**view, setMultipleTouchEnabled: true];
                     view.add_probe();
+                    listen_to_status_bar(view);
                     recognize_drags(view, mtm);
                 }
                 observe_keyboard();

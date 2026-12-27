@@ -204,6 +204,8 @@ pub trait Host {
         Vec::new()
     }
     /// The accessibility escape gesture or the mouse's back button. Returns whether it was handled.
+    /// The status bar of an iPhone was tapped, which scrolls to the top.
+    fn status_bar_tapped(&mut self) {}
     fn go_back(&mut self) -> bool {
         false
     }

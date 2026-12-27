@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use objc2::rc::{Allocated, Retained};
-use objc2::runtime::{AnyObject, AnyProtocol, NSObject, Sel};
+use objc2::runtime::{AnyClass, AnyObject, AnyProtocol, NSObject, Sel};
 use objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class, extern_class, msg_send,
     sel,
@@ -242,26 +242,37 @@ fn is_for_app(drag: &Drag, view: &AratuView) -> bool {
         && !moves_native_view(view, drag.start.at, travel)
 }
 
-fn moves_native_view(around: &AratuView, at: [f32; 2], travel: [f32; 2]) -> bool {
-    let [x, y] = at.map(f64::from);
+pub(super) fn native_views_at(
+    around: &AratuView,
+    at: CGPoint,
+) -> impl Iterator<Item = Retained<View>> {
     let event = Option::<&AnyObject>::None;
     // SAFETY: `UIView` has it. The `view` of a touch on a web page is nothing, so it is of no use.
     let touched: Option<Retained<View>> =
-        unsafe { msg_send![around, hitTest: CGPoint { x, y }, withEvent: event] };
+        unsafe { msg_send![around, hitTest: at, withEvent: event] };
     let superview = |view: &Retained<View>| -> Option<Retained<View>> {
         // SAFETY: `UIView` has `superview`.
         unsafe { msg_send![&**view, superview] }
     };
     let views = std::iter::successors(touched, superview);
-    let mut views = views.take_while(|view| **view != **around);
-    let is_a = |view: &View, class| -> bool {
-        // SAFETY: every object has `isKindOfClass:`.
-        unsafe { msg_send![view, isKindOfClass: class] }
-    };
-    let moves = views.find_map(|view| {
+    views.take_while(|view| **view != **around)
+}
+
+fn is_a(view: &View, class: &AnyClass) -> bool {
+    // SAFETY: every object has `isKindOfClass:`.
+    unsafe { msg_send![view, isKindOfClass: class] }
+}
+
+pub(super) fn is_scroll_view(view: &View) -> bool {
+    is_a(view, class!(UIScrollView))
+}
+
+fn moves_native_view(around: &AratuView, at: [f32; 2], travel: [f32; 2]) -> bool {
+    let [x, y] = at.map(f64::from);
+    let moves = native_views_at(around, CGPoint { x, y }).find_map(|view| {
         if is_a(&view, class!(UIControl)) {
             Some(false)
-        } else if is_a(&view, class!(UIScrollView)) {
+        } else if is_scroll_view(&view) {
             can_scroll(&view, travel).then_some(true)
         } else {
             has_own_pan(&view).then_some(true)

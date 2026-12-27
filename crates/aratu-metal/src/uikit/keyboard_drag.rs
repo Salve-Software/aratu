@@ -66,6 +66,7 @@ pub(super) fn add_dragger(view: &AratuView) {
             msg_send![KeyboardDragger::alloc(main), initWithFrame: bounds];
         let Some(dragger) = dragger else { return };
         let _: () = msg_send![&*dragger, setHidden: true];
+        let _: () = msg_send![&*dragger, setScrollsToTop: false];
         let _: () = msg_send![&*dragger, setAlwaysBounceVertical: true];
         let _: () = msg_send![&*dragger, setKeyboardDismissMode: INTERACTIVE];
         let _: () = msg_send![view, addSubview: &*dragger];

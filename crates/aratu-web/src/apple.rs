@@ -126,6 +126,11 @@ impl WebView {
             let view: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
             let view: Retained<AnyObject> =
                 msg_send![view, initWithFrame: CGRect::ZERO, configuration: &*configuration];
+            #[cfg(target_os = "ios")]
+            {
+                let pane: Retained<AnyObject> = msg_send![&*view, scrollView];
+                let () = msg_send![&*pane, setScrollsToTop: false];
+            }
             (view, observer)
         };
         // SAFETY: a `WKWebView` does not retain its delegates, and clears them when they go.

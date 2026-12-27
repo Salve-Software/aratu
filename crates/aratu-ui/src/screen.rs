@@ -182,6 +182,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
                     cx.request_frame();
                 }
             }
+            Input::StatusBar => scrolling::scroll_to_top(),
             Input::Back => {
                 back::go_back();
             }

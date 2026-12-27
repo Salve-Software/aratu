@@ -518,6 +518,10 @@ impl<A: App> Host for State<A> {
         self.perform_access_action(id, AccessAction::Perform(action));
     }
 
+    fn status_bar_tapped(&mut self) {
+        self.deliver(Input::StatusBar);
+    }
+
     fn go_back(&mut self) -> bool {
         let inside = self.can_go_back;
         if inside {

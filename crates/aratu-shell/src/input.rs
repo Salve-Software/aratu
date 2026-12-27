@@ -78,6 +78,8 @@ pub enum Input {
         pointer: Pointer,
     },
     Cancel,
+    /// A tap on the status bar of an iPhone.
+    StatusBar,
     Back,
     BackPreview(BackPreview),
     Scroll {
