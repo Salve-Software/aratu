@@ -229,6 +229,26 @@ mod tests {
     }
 
     #[test]
+    fn an_app_that_is_killed_is_called_no_more_and_leaves_nothing() {
+        let cleaned = signal(0);
+        let run = move || {
+            run(Config::default(), move || {
+                crate::on_cleanup(move || cleaned.update(|times| *times += 1));
+                text("Tide")
+            })
+        };
+        let mut app = Headless::launch(run);
+        let folder = Headless::directory();
+        std::fs::create_dir_all(&folder).expect("a folder");
+        app.kill();
+        app.kill();
+        drop(app);
+        assert_eq!(cleaned.get(), 0);
+        assert!(!folder.exists());
+        assert_eq!(Headless::launch(run).read(), ["Tide"]);
+    }
+
+    #[test]
     fn a_timer_ends_with_the_app_that_the_system_ended() {
         let count = signal(0);
         let run = move || {

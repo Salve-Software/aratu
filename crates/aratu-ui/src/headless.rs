@@ -104,6 +104,19 @@ impl Headless {
         forget_app();
     }
 
+    /// Ends the app as the system does, which calls nothing of it, and deletes its folder.
+    #[doc(hidden)]
+    pub fn kill(&mut self) {
+        let is_open = MOUNTED.with_borrow(|mounted| {
+            let mut epochs = mounted.iter().map(|(epoch, _)| *epoch);
+            epochs.any(|epoch| epoch == self.epoch)
+        });
+        if is_open {
+            self.end_process();
+        }
+        device::wipe();
+    }
+
     /// Returns whether this thread has an app without a window.
     pub fn is_running() -> bool {
         clock::is_overridden()
