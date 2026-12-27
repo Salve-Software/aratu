@@ -23,7 +23,7 @@ use crate::watchdog::caught;
 
 const MOST_TRIES: usize = 60;
 const MOST_AT_ONCE: usize = 2;
-const PICTURES: &str = "target/explorer";
+pub(crate) const PICTURES: &str = "target/explorer";
 const SCALE: f32 = 2.0;
 
 // How far it got, for the next thread to go on after a panic of the app.

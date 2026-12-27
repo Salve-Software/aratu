@@ -57,6 +57,8 @@ pub struct Report {
     pub steps: usize,
     pub launches: usize,
     pub time: Duration,
+    /// The file with the first screens as a small phone with text at 200% shows them.
+    pub sheet: Option<String>,
 }
 
 impl Found {
@@ -183,6 +185,7 @@ impl fmt::Display for Report {
             screens,
             steps,
             time,
+            sheet,
             ..
         } = self;
         let seconds = time.as_secs_f32();
@@ -191,7 +194,14 @@ impl fmt::Display for Report {
             "the explorer used the app for {seconds:.1} s, {steps} steps on {screens} screens, "
         )?;
         let count = match findings.len() {
-            0 => return writeln!(out, "and found nothing wrong"),
+            0 => {
+                writeln!(out, "and found nothing wrong")?;
+                let Some(sheet) = sheet else { return Ok(()) };
+                return writeln!(
+                    out,
+                    "look at {sheet}: what is only ugly on a small phone with large text shows there"
+                );
+            }
             1 => "one thing that is wrong. Repair it".into(),
             count => format!("{count} things that are wrong. Repair each"),
         };

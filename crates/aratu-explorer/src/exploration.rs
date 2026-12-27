@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use aratu_ui::{Rect, net, take_warnings};
+use aratu_ui::{Image, Rect, net, take_warnings};
 
 use crate::choices::choices_on;
 use crate::conditions::Conditions;
@@ -21,6 +21,7 @@ use crate::rules;
 use crate::screen::Screen;
 use crate::session::{Failure, Run, Session, Way};
 use crate::shape::{Shape, shape_of};
+use crate::sheet::Sheet;
 use crate::shorten::Shortened;
 use crate::step::Step;
 use crate::watchdog::{Crash, Watchdog, caught};
@@ -72,6 +73,7 @@ pub(crate) struct Exploration {
     pub(crate) tries_of_disk: usize,
     pub(crate) began: Instant,
     pub(crate) map: Map,
+    pub(crate) sheet: Sheet,
     random: Random,
     parts_on_phones: Shape,
     launches: usize,
@@ -107,6 +109,7 @@ impl Exploration {
             began: Instant::now(),
             random: Random::new(limit.seed),
             map: Map::default(),
+            sheet: Sheet::default(),
             parts_on_phones: Shape::new(),
             launches: 0,
             walk_left: 0,
@@ -121,6 +124,14 @@ impl Exploration {
             steps: self.steps,
             launches: self.launches,
             time: self.began.elapsed(),
+            sheet: None,
+        }
+    }
+
+    pub(crate) fn last_report(&self) -> Report {
+        Report {
+            sheet: self.sheet.write(&self.test_name),
+            ..self.report()
         }
     }
 
@@ -314,13 +325,23 @@ impl Exploration {
         if session.app.is_moving() {
             return Ok(());
         }
-        let picture = has_colors
-            .then(|| caught(|| session.app.picture()))
-            .transpose();
-        let picture = picture.map_err(|crash| (Failure::Crash(crash), session.way.clone()));
-        let picture = self.expect(picture)?.flatten();
+        let picture = has_colors.then(|| self.take_picture(session)).transpose()?;
         for finding in rules::judge(screen, picture.as_ref()) {
             self.note(Found::new(finding, phone, session.way.clone(), Proof::Look));
+        }
+        Ok(())
+    }
+
+    fn take_picture(&mut self, session: &mut Session) -> Reached<Image> {
+        let picture = caught(|| session.app.picture());
+        let picture = picture.map_err(|crash| (Failure::Crash(crash), session.way.clone()));
+        self.expect(picture)?.ok_or(Crashed)
+    }
+
+    pub(crate) fn add_to_sheet(&mut self, session: &mut Session) -> Reached<()> {
+        if self.sheet.has_room() && !session.app.is_moving() {
+            let picture = self.take_picture(session)?;
+            self.sheet.add(picture);
         }
         Ok(())
     }

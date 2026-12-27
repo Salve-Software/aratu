@@ -269,7 +269,9 @@ described: it ends with it.
 goes back, and looks at each screen on six phones: the usual one, in the dark, on its side, with text at
 200%, a small one, and a small one with such text. The test ends with what is wrong, the worst first: the
 line, what to do, and a test that shows it. Repair what it says and run it again. Pictures are in
-`target/explorer`.
+`target/explorer`. The one whose name ends with `-screens` is there also if nothing is wrong: the
+screens on a small phone with text at 200%, side by side. Look at it, for what is only ugly no rule
+tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by

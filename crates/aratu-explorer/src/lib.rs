@@ -20,6 +20,7 @@ mod scrolling;
 mod servers;
 mod session;
 mod shape;
+mod sheet;
 mod shorten;
 mod snippet;
 mod step;

@@ -40,7 +40,8 @@ build the framework, and that is done when you begin to write.
   and opens it again, to see that what was kept is still there.
 - **Look at it.** The test `pictures` writes what is on the screen in `target/pictures`, light and
   dark. Take a picture of each screen that you make, and open the file. A test that passes does not
-  tell that a screen is ugly, or that a text is cut.
+  tell that a screen is ugly. `target/explorer/explorer-screens.png`, of the test `explorer`, has the
+  screens side by side on a small phone with large letters, where most of them get ugly.
 - `aratu run` opens the app in a window, and `aratu run ios android` on both phones. It takes the
   new code each time that a file is saved. It needs a screen: without one, use the tests.
 

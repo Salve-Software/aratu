@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-27
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -43,6 +43,11 @@ The same fault on six phones is one finding. The worst is first, and the first e
 **It takes 1,500 steps, and 10 seconds at most.** With steps the report is the same each time, so what was
 repaired is gone and nothing else came. An app is explored with one pixel in a point and 20 frames in a
 second (`Headless::launch_coarsely`), and what is found is confirmed as on a phone, with 3 and 120.
+
+**What is only ugly it shows.** It leaves one picture with the first twelve screens on a small phone
+with text at 200%, side by side, also if nothing is wrong. No rule tells what is a matter of taste, and
+whoever looks at it sees it. Such a picture was taken of four of the trial apps, and each showed something
+to repair (`docs/benchmarks/2026-12-26-agents.md`).
 
 **So is what is said before it is known.** What an app says when its server has nothing is wrong while
 the answer is on its way, if there is something in it. The rows of a database are the same: the first

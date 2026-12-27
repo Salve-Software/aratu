@@ -123,7 +123,7 @@ impl Explorer {
             };
             match back {
                 None => break stuck(watch, &name),
-                Some((back, true)) => break back.report(),
+                Some((back, true)) => break back.last_report(),
                 Some((back, false)) => exploration = back,
             }
         };

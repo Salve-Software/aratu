@@ -28,6 +28,9 @@ impl Exploration {
             let screen = self.read(&mut session)?;
             let has_colors = matches!(phone, Phone::Usual | Phone::Dark);
             self.judge(&mut session, &screen, phone, has_colors)?;
+            if phone == Phone::SmallWithLargeText {
+                self.add_to_sheet(&mut session)?;
+            }
             self.look_at_end(&mut session, phone, &screen)?;
         }
         Ok(())

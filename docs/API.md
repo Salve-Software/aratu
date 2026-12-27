@@ -1320,7 +1320,9 @@ described: it ends with it.
 goes back, and looks at each screen on six phones: the usual one, in the dark, on its side, with text at
 200%, a small one, and a small one with such text. The test ends with what is wrong, the worst first: the
 line, what to do, and a test that shows it. Repair what it says and run it again. Pictures are in
-`target/explorer`.
+`target/explorer`. The one whose name ends with `-screens` is there also if nothing is wrong: the
+screens on a small phone with text at 200%, side by side. Look at it, for what is only ugly no rule
+tells.
 
 An app that asks a server needs an answer here, as in any test: `explore(|| { serve(); run() })`, where
 `serve` calls `net::respond_with`. What happens if the server is late, fails or has nothing is tried by
@@ -1339,7 +1341,7 @@ Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 - `enum Phone { Usual, Dark, Small, OnItsSide, LargeText, SmallWithLargeText }`: A phone, and what its user chose in the settings.
 - `.give_to(app: &mut Headless)`: Turns the phone of a test into this one.
 - `struct Found { finding: Finding, phones: BTreeSet<Phone>, test: String, picture: Option<String>, after_steps: usize, after: Duration }`: A finding, with the way to it.
-- `struct Report { findings: Vec<Found>, screens: usize, steps: usize, launches: usize, time: Duration }`: What an exploration saw and found.
+- `struct Report { findings: Vec<Found>, screens: usize, steps: usize, launches: usize, time: Duration, sheet: Option<String> }`: What an exploration saw and found.
 - `explore(run: impl Fn() -> Result<(), Error> + Send + Sync)`: Uses an app as somebody who has never seen it, for a few seconds, on small phones, with large text, in the dark and with a server that fails. Ends the test with what is wrong, each with its line.
 - `struct Explorer`: An exploration that takes another time than usual, or leaves something out.
 - `Explorer::new(run: impl Fn() -> Result<(), Error> + Send + Sync)`
