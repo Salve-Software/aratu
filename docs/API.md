@@ -596,11 +596,6 @@ typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")`
 bytes)`. `fetch` takes them all.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
-- `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.
-- `respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Response>)`: Answers each request as `respond_with` does, but `delay` after it was sent, for tests of what an app shows while it waits. One whose `timeout` is over by then fails with `Error::TimedOut`.
-- `respond_once(responder: impl FnOnce(&Request) -> Result<Response>)`: Answers only the next request with `responder`, for tests, such as one that fails before the others work. Each call adds one more, and after them `respond_with` or `respond_after` answers again.
-- `delay_answers(delay: Duration)`: Brings each answer of the server of a test `delay` later, whichever function gives it, for tests of what an app shows while it waits. It counts for what is asked from then on.
-- `reach_servers()`: Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for what they answer.
 - `struct Fetch`: The future of a `fetch` call.
 - `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.
 - `async .stream() -> Result<ResponseStream>`: Returns the response as soon as it begins, to read its body as it arrives.
@@ -630,6 +625,11 @@ bytes)`. `fetch` takes them all.
 - `.header(name: &str) -> Option<&str>`: Returns the value of a header; the name is case-insensitive.
 - `.text() -> Result<String, FromUtf8Error>`: Decodes the body as UTF-8.
 - `.json<T: DeserializeOwned>() -> Result<T>`: Reads the body as JSON.
+- `delay_answers(delay: Duration)`: Brings each answer of the server of a test `delay` later, whichever function gives it, for tests of what an app shows while it waits. It counts for what is asked from then on.
+- `reach_servers()`: Lets the headless apps of this thread reach real servers, for tests. `Headless::settle` waits for what they answer.
+- `respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Response>)`: Answers each request as `respond_with` does, but `delay` after it was sent, for tests of what an app shows while it waits. One whose `timeout` is over by then fails with `Error::TimedOut`.
+- `respond_once(responder: impl FnOnce(&Request) -> Result<Response>)`: Answers only the next request with `responder`, for tests, such as one that fails before the others work. Each call adds one more, and after them `respond_with` or `respond_after` answers again.
+- `respond_with(responder: impl Fn(&Request) -> Result<Response>)`: Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or `settle` bring the answer. Without it, every server is unreachable for a headless app.
 - `struct ResponseStream { status: u16, url: String, headers: Headers }`: A response whose body is read as it arrives. Dropping it cancels the request.
 - `.is_ok() -> bool`: Returns whether the status is in the 200 range.
 - `async .chunk() -> Result<Option<Vec<u8>>>`: Returns the bytes that arrived since the last call, waiting for some, or `None` at the end of the body. The request pauses while 1 MB of them is unread.

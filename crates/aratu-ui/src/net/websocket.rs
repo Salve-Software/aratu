@@ -6,8 +6,8 @@ use aratu_net::websocket::{Listen, Message, Socket};
 use aratu_net::{Error, Request, Result};
 use aratu_reactive::unowned;
 
-use super::is_offline;
 use super::mailbox::Mailbox;
+use super::server::is_offline;
 use crate::{WorkGuard, work_guard};
 
 #[derive(Default)]

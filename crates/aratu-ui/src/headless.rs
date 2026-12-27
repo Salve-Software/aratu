@@ -21,9 +21,10 @@ use aratu_shell::{Appearance, BackPreview, Config, Insets, chosen_appearance, se
 
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
+use crate::net::server;
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
-use crate::{Element, animation, back, background, clock, link, locale, net, task, timer, work};
+use crate::{Element, animation, back, background, clock, link, locale, task, timer, work};
 use phone::Phone;
 
 const FRAME_SECONDS: f64 = 1.0 / 120.0;
@@ -69,7 +70,7 @@ impl Headless {
         device::begin_new_phone();
         device::count_launch();
         device::set_phone(false);
-        net::forget_unanswered();
+        server::forget_unanswered();
         set_appearance(None);
         mounting::reset();
         animation::reset();
@@ -192,7 +193,7 @@ impl Headless {
     /// pending on other threads. It does not wait for timers.
     #[track_caller]
     pub fn settle(&mut self) {
-        self.come_to_rest(net::has_unanswered);
+        self.come_to_rest(server::has_unanswered);
     }
 
     #[track_caller]
@@ -235,7 +236,7 @@ impl Headless {
     fn step(&mut self, dt: f64) -> bool {
         self.clock += dt;
         clock::set_override(Some(self.epoch + Duration::from_secs_f64(self.clock)));
-        net::answer_due();
+        server::answer_due();
         gestures::fire_long_presses(self.clock);
         timer::run_due(clock::now());
         let coasting = scrolling::advance_inertia(dt as f32, None);
