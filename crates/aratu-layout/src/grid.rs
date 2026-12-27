@@ -3,7 +3,7 @@
 
 use std::ops::Deref;
 
-use crate::style::{Side, or_if_nan};
+use crate::style::{Axis, Side, or_if_nan};
 use crate::styles::{Common, Rare, Styles};
 
 const ERROR_OF_A_SUM: f32 = 1.0 / 256.0;
@@ -208,6 +208,24 @@ impl<'a> PixelStyle<'a> {
         let is_in_points = child.common.is_sized(axis as usize) && !is_fraction;
         let is_held = is_in_points || child.ratio() > 0.0 || self.common.scrolls.goes_along(axis);
         if is_held { 0.0 } else { 1.0 }
+    }
+
+    pub(crate) fn goes_by_height_of(self, column: PixelStyle<'_>) -> bool {
+        let own = self.common;
+        if own.hidden {
+            return false;
+        }
+        let shares_room = !own.absolute
+            && (own.grow != 0.0
+                || column.shrink_of(self) != 0.0
+                || own.margins.count_auto(Axis::Vertical as usize) != 0);
+        let is_held_by_the_bottom = |rare: &Rare| {
+            let bottom = rare.lengths[Side::Bottom as usize - Side::MinWidth as usize];
+            own.absolute && !bottom.is_nan()
+        };
+        let rare = self.rare();
+        let is_part = rare.is_some_and(Rare::has_parts_of_height) || own.has_height_fraction();
+        shares_room || is_part || rare.is_some_and(is_held_by_the_bottom)
     }
 
     pub(crate) fn may_follow_height_around(self) -> bool {

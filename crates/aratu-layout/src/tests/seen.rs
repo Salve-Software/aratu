@@ -4,8 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::arranged::line::Line;
 use super::plans::{FEATURES, Grower, NOT_IN_TAFFY, Plan, format_plan, nodes};
-use super::{LiveTree, seeds};
-use crate::{Style, Tree};
+use super::{LiveTree, are_near, format_differences, places, seeds};
+use crate::grid::Grid;
+use crate::{Axis, Length, Side, Style, Tree};
 
 #[derive(PartialEq)]
 struct Said {
@@ -41,6 +42,7 @@ struct Seen {
 struct Watcher {
     said: HashMap<usize, Said>,
     seen: HashMap<usize, Seen>,
+    kept: usize,
 }
 
 impl Watcher {
@@ -78,7 +80,15 @@ impl Watcher {
                 size,
                 content,
             };
+            let keeps_what_is_inside = before.is_some_and(|before| {
+                let is_as_wide = (before.corner, before.size[0]) == (corner, width);
+                is_as_wide && has_moved && !(is_rearranged || changed.contains(&node))
+            });
             self.seen.insert(node, seen);
+            if keeps_what_is_inside && tree.is_the_same_at_any_height(node) {
+                self.kept += 1;
+                continue;
+            }
             pending.extend(tree.children(node).map(|child| (child, corner, has_moved)));
         }
     }
@@ -87,6 +97,27 @@ impl Watcher {
         let changed = self.changed(plan, &std::mem::take(&mut live.touched));
         let is_told = (live.tree).compute(plan.node, window, scale, &mut live.words);
         self.look(&mut live.tree, plan.node, &changed, is_told);
+    }
+
+    fn expect_all_as_they_are(&self, live: &mut LiveTree, plan: &Plan, when: &str) {
+        let mut anew = Self::default();
+        anew.look(&mut live.tree, plan.node, &HashSet::new(), false);
+        let mut all = Vec::new();
+        nodes(plan, &mut all);
+        for node in all {
+            if !is_shown(&live.tree, node) {
+                let size = self.seen.get(&node).map(|seen| seen.size);
+                let is_gone = size.is_none_or(|size| size == [0.0; 2]);
+                assert!(is_gone, "{when}, {node} is hidden");
+                continue;
+            }
+            assert_eq!(
+                self.seen.get(&node),
+                anew.seen.get(&node),
+                "{when}, {node} in\n{}",
+                format_plan(plan, 0)
+            );
+        }
     }
 }
 
@@ -106,24 +137,8 @@ fn what_moves_in_a_box_that_did_not_change_is_told() {
         let mut window = [300.0, 400.0];
         for step in 0..12 {
             watcher.follow(&mut live, &plan, window, 2.0);
-            let mut anew = Watcher::default();
-            anew.look(&mut live.tree, plan.node, &HashSet::new(), false);
-            let mut all = Vec::new();
-            nodes(&plan, &mut all);
-            for node in all {
-                if !is_shown(&live.tree, node) {
-                    let size = watcher.seen.get(&node).map(|seen| seen.size);
-                    let is_gone = size.is_none_or(|size| size == [0.0; 2]);
-                    assert!(is_gone, "seed {seed}, step {step}, {node} is hidden");
-                    continue;
-                }
-                assert_eq!(
-                    watcher.seen.get(&node),
-                    anew.seen.get(&node),
-                    "seed {seed}, step {step}, {node} in\n{}",
-                    format_plan(&plan, 0)
-                );
-            }
+            let when = format!("seed {seed}, step {step}");
+            watcher.expect_all_as_they_are(&mut live, &plan, &when);
             for _ in 0..grower.random.below(4) {
                 grower.change(&mut plan, &mut live);
             }
@@ -132,4 +147,47 @@ fn what_moves_in_a_box_that_did_not_change_is_told() {
             }
         }
     }
+}
+
+fn as_large_as_the_window(axis: Axis) -> Style {
+    let mut style = Style::new(axis);
+    for side in [Side::Width, Side::Height] {
+        style.set(side, Length::Fraction(1.0));
+    }
+    style
+}
+
+#[test]
+fn what_stays_in_a_box_that_gets_taller_or_lower_is_where_it_was() {
+    let (mut kept, seeds) = (0, seeds(4_000));
+    let count = seeds.len();
+    for seed in seeds {
+        let mut features = [&FEATURES[..], &NOT_IN_TAFFY, &["rules", "grow"]].concat();
+        features.retain(|feature| !["justify", "flex"].contains(feature));
+        let mut grower = Grower::new(seed, features);
+        let (mut plan, mut live) = (grower.grow(3), LiveTree::default());
+        let axis = grower.random.pick(&[Axis::Horizontal, Axis::Vertical]);
+        plan.style = as_large_as_the_window(axis);
+        (plan.words, plan.rules) = (Vec::new(), None);
+        live.plant(&mut plan);
+        let mut watcher = Watcher::default();
+        for step in 0..8 {
+            let window = [300.0, grower.random.between(10, 500)];
+            watcher.follow(&mut live, &plan, window, 2.0);
+            let when = format!("seed {seed}, step {step}");
+            watcher.expect_all_as_they_are(&mut live, &plan, &when);
+            let changed = live.places(&plan, window, Grid::new(2.0));
+            let fresh = places(&plan, window, Grid::new(2.0));
+            assert!(
+                are_near(&changed, &fresh),
+                "{when}\n{}",
+                format_differences(&plan, &changed, &fresh)
+            );
+            if grower.random.one_in(4) {
+                grower.change(&mut plan, &mut live);
+            }
+        }
+        kept += watcher.kept;
+    }
+    assert!(kept > count / 4, "{kept} boxes kept what is in them");
 }

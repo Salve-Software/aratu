@@ -127,7 +127,7 @@ impl Flow<'_> {
         definite: bool,
     ) {
         let it = &self.nodes[node];
-        if it.first != NONE && !(it.laid_in == size && it.laid.holds_if(definite)) {
+        if it.first != NONE && !it.is_laid_in(size, definite) {
             self.resolve_for_place(node, size, definite);
         }
         self.as_any_other(node, |it| it.place_node(node, at, size, definite));

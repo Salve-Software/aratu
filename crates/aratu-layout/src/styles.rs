@@ -150,6 +150,12 @@ impl Common {
 impl Rare {
     const ANY_PADDING: u16 = 1 << (Style::LENGTHS - SIZES);
     const ANY_GAP: u16 = Self::ANY_PADDING << 1;
+    const PARTS_OF_HEIGHT: u16 = (1 << Side::MinHeight as u16
+        | 1 << Side::MaxHeight as u16
+        | 1 << Side::Top as u16
+        | 1 << Side::Bottom as u16
+        | 1 << Side::Basis as u16)
+        >> SIZES;
 
     fn of(style: &Style) -> Self {
         let [_, _, lengths @ ..] = style.lengths.values;
@@ -171,6 +177,11 @@ impl Rare {
 
     pub(crate) fn has_gap_fractions(&self) -> bool {
         self.fractions & Self::ANY_GAP != 0
+    }
+
+    // Of what is around it, if that is a column.
+    pub(crate) fn has_parts_of_height(&self) -> bool {
+        self.fractions & Self::PARTS_OF_HEIGHT != 0
     }
 }
 

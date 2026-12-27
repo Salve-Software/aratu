@@ -117,6 +117,8 @@ impl Node {
 
     pub(crate) const NO_SIZE: [f32; 2] = [f32::NAN; 2];
 
+    pub(crate) const ANY_HEIGHT: f32 = f32::NEG_INFINITY;
+
     pub(crate) fn has_rules(&self) -> bool {
         self.ways.has(Marks::RULES)
     }
@@ -130,9 +132,15 @@ impl Node {
         !self.laid_in[0].is_nan()
     }
 
+    pub(crate) fn is_laid_in(&self, [width, height]: [f32; 2], definite: bool) -> bool {
+        let [laid_width, laid_height] = self.laid_in;
+        let is_as_tall = laid_height == height || laid_height == Self::ANY_HEIGHT;
+        laid_width == width && is_as_tall && self.laid.holds_if(definite)
+    }
+
     pub(crate) fn is_placed_with(&self, size: [f32; 2], definite: bool) -> bool {
         let [.., width, height] = self.place;
-        let is_laid_out = self.laid_in == size && self.laid.holds_if(definite);
+        let is_laid_out = self.is_laid_in(size, definite);
         self.definite == definite && [width, height] == size && (self.first == NONE || is_laid_out)
     }
 
@@ -464,6 +472,12 @@ impl Tree {
     /// asked last. If so, the one around it changed, got another size or says the same.
     pub fn take_rearranged(&mut self, node: usize) -> bool {
         self.nodes[node].marks.take(Marks::REARRANGED)
+    }
+
+    /// Returns whether all that is in a node stays where it is while only the height of the node changes.
+    /// It is known from the first such change on, and `false` until then.
+    pub fn is_the_same_at_any_height(&self, node: usize) -> bool {
+        self.nodes[node].laid_in[1] == Node::ANY_HEIGHT
     }
 
     fn start_again(&mut self, grid: Grid) {

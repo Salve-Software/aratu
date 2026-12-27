@@ -145,7 +145,12 @@ impl Flow<'_> {
         let it = &mut self.nodes[node];
         it.place = [at[0], at[1], size[0], size[1]];
         (it.definite, it.fresh) = (definite, false);
-        if it.first == NONE || it.laid_in == size && it.laid.holds_if(definite) {
+        if it.first == NONE {
+            return;
+        }
+        let is_as_wide = it.laid_in[0] == size[0] && it.laid.holds_if(definite);
+        let is_as_tall = it.laid_in[1] == size[1];
+        if is_as_wide && (is_as_tall || self.holds_at_any_height(node)) {
             return;
         }
         let style = self.style(node);
