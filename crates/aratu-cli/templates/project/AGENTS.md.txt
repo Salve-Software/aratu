@@ -61,3 +61,4 @@ build the framework, and that is done when you begin to write.
 - **The bars or the keyboard cover something.** Make each screen a `page`, which keeps clear of them
   and scrolls. For one that is not, `safe_area` is what they cover, also while they move.
 - **Clones everywhere.** Signals, memos and stacks are `Copy`: `move ||` is all that a handler needs.
+  What is not, as the `id` that a screen is opened with, goes in one: `let id = signal(id);`.
