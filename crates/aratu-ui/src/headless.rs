@@ -19,7 +19,7 @@ use aratu_shell::{Appearance, BackPreview, Config, Insets, chosen_appearance, se
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
 use crate::root::Root;
-use crate::screen::forget_app;
+use crate::screen::{forget_app, forget_unowned};
 use crate::{Element, animation, back, background, clock, link, net, task, timer};
 use phone::Phone;
 
@@ -55,6 +55,7 @@ impl Headless {
     fn begin(size: (f32, f32, f32)) -> Self {
         if let Some((_, previous)) = MOUNTED.take() {
             previous.dispose();
+            forget_unowned();
         }
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
@@ -219,10 +220,14 @@ impl Headless {
 
 impl Drop for Headless {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
         let is_mounted = |(epoch, _): &mut (Instant, Root)| *epoch == self.epoch;
         let mounted = MOUNTED.with_borrow_mut(|mounted| mounted.take_if(is_mounted));
-        if let Some((_, root)) = mounted.filter(|_| !std::thread::panicking()) {
+        if let Some((_, root)) = mounted {
             root.unmount(&mut self.scene);
+            forget_unowned();
             clock::set_override(None);
             device::wipe();
         }
@@ -304,6 +309,24 @@ mod tests {
         assert_eq!(second.read(), ["2 taps"]);
         drop(second);
         assert!(!Headless::is_running());
+    }
+
+    #[test]
+    fn a_timer_that_a_tap_began_ends_with_its_app() {
+        let count = signal(0);
+        let open = move || {
+            let later = move || after(Duration::from_secs(1), move || count.update(|it| *it += 1));
+            let mut app = Headless::new(100.0, 100.0, 1.0, move || text("Send").on_tap(later));
+            app.tap("Send");
+            app
+        };
+        let another = || Headless::new(100.0, 100.0, 1.0, || text("Another app"));
+        drop(open());
+        another().advance(2.0);
+        assert_eq!(count.get(), 0, "the app was closed");
+        let _replaced = open();
+        another().advance(2.0);
+        assert_eq!(count.get(), 0, "another took its place");
     }
 
     #[test]
