@@ -22,6 +22,7 @@ mod session;
 mod sound;
 mod source;
 mod test_phone;
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod unsupported;
 mod video;
 
