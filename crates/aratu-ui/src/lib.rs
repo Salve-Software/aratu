@@ -110,7 +110,7 @@ pub use headless::device::{
 };
 #[doc(hidden)]
 pub use held::{Held, hold_while};
-pub use host::access::announce;
+pub use host::access::{announce, is_screen_reader_on};
 #[doc(hidden)]
 pub use host::environment::{Scheme, runs_from_right, scheme};
 pub use host::environment::{

@@ -58,7 +58,7 @@ use std::time::{Duration, Instant};
 
 use aratu_scene::{HitArea, Rgba, Scene};
 
-pub use announcement::announce;
+pub use announcement::{announce, is_screen_reader_on};
 pub use appearance::{Appearance, chosen_appearance, set_appearance};
 #[doc(hidden)]
 #[cfg(target_os = "android")]

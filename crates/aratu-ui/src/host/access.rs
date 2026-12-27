@@ -21,6 +21,7 @@ use super::{Host, keeping_rest, read, with};
 use crate::clock;
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
+use crate::headless::device::on_test_phone;
 use crate::rich::OBJECT;
 
 #[derive(Clone, Copy)]
@@ -663,6 +664,25 @@ pub fn announce(text: impl Into<String>) {
     } else {
         aratu_shell::announce(&text);
     }
+}
+
+#[derive(Default)]
+struct ScreenReader {
+    is_on: bool,
+}
+
+/// Returns whether a screen reader is on, such as VoiceOver or TalkBack. Who uses one needs longer to get to
+/// what goes away by itself. A `toast` with a button stays longer then.
+pub fn is_screen_reader_on() -> bool {
+    if clock::is_overridden() {
+        on_test_phone(|reader: &mut ScreenReader| reader.is_on)
+    } else {
+        aratu_shell::is_screen_reader_on()
+    }
+}
+
+pub(crate) fn set_screen_reader_in_test(is_on: bool) {
+    on_test_phone(|reader: &mut ScreenReader| reader.is_on = is_on);
 }
 
 pub(crate) fn disabled_changed() {

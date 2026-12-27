@@ -6,7 +6,7 @@ use aratu_scene::Rgba;
 use aratu_shell::{AppState, Appearance, Insets, Locale, Preferences};
 
 use super::Headless;
-use crate::host::{environment, look_ahead};
+use crate::host::{access, environment, look_ahead};
 use crate::language::{self, user};
 use crate::net::network;
 use crate::{Date, Time, locale, place, today};
@@ -89,6 +89,12 @@ impl Headless {
         self.flush();
     }
 
+    /// Turns a screen reader on or off, for `is_screen_reader_on`. `read` and `find` need none.
+    pub fn set_screen_reader(&mut self, is_on: bool) {
+        access::set_screen_reader_in_test(is_on);
+        self.flush();
+    }
+
     /// Changes the system to light or dark mode.
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.appearance = appearance;
@@ -157,7 +163,8 @@ impl Headless {
 #[cfg(test)]
 mod tests {
     use crate::{
-        Date, Headless, Locale, Time, column, display_scale, local_time, locale, row, signal, text,
+        Date, Headless, Locale, Time, column, display_scale, is_screen_reader_on, local_time,
+        locale, row, signal, text,
     };
 
     #[test]
@@ -166,6 +173,16 @@ mod tests {
         assert_eq!(app.picture().width(), 120);
         app.set_display_scale(1.0);
         assert_eq!((app.picture().width(), display_scale()), (40, 1.0));
+    }
+
+    #[test]
+    fn a_new_phone_has_no_screen_reader_on() {
+        let mut app = Headless::new(40.0, 30.0, 1.0, || row().fill());
+        assert!(!is_screen_reader_on());
+        app.set_screen_reader(true);
+        assert!(is_screen_reader_on());
+        let _another_phone = Headless::new(40.0, 30.0, 1.0, || row().fill());
+        assert!(!is_screen_reader_on());
     }
 
     #[test]

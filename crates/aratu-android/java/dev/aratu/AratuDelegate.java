@@ -332,6 +332,10 @@ public final class AratuDelegate {
                 () -> activity.getWindow().getDecorView().announceForAccessibility(text));
     }
 
+    boolean isExploredByTouch() {
+        return accessView.isExploredByTouch();
+    }
+
     void setBarsHidden(boolean areHidden) {
         activity.runOnUiThread(() -> insets.setBarsHidden(areHidden));
     }

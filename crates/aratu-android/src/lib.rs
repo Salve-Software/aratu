@@ -31,8 +31,8 @@ mod window;
 
 pub use access::{AccessItem, AccessRole};
 pub use activity::{
-    announce, callback, load_class, perform_haptic, run_on_main_thread, set_bars_hidden,
-    with_activity,
+    announce, callback, is_explored_by_touch, load_class, perform_haptic, run_on_main_thread,
+    set_bars_hidden, with_activity,
 };
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};

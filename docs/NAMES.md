@@ -220,6 +220,7 @@ own is for what there is not.
 | `prefers_bold_text` | legibilityWeight, isBoldTextEnabled | fontWeightAdjustment | MediaQuery.boldText, boldTextOf | isBoldTextEnabled | | Each text and icon is heavier already. |
 | `prefers_more_contrast` | colorSchemeContrast, isDarkerSystemColorsEnabled | UiModeManager.getContrast | MediaQuery.highContrast | isDarkerSystemColorsEnabled, isHighTextContrastEnabled | prefers-contrast, forced-colors | The colors of `theme` follow it already: it is for those that are your own. |
 | `prefers_reduced_transparency` | accessibilityReduceTransparency, isReduceTransparencyEnabled | | | isReduceTransparencyEnabled | prefers-reduced-transparency | A `material` is the `background` of its element then. |
+| `is_screen_reader_on` | UIAccessibility.isVoiceOverRunning, accessibilityVoiceOverEnabled | isTouchExplorationEnabled, getRecommendedTimeoutMillis | MediaQuery.accessibleNavigation | AccessibilityInfo.isScreenReaderEnabled | | For what leaves by itself. |
 | `Headless` | XCUIApplication, XCTest, ViewInspector, #Preview | composeTestRule, createComposeRule, Espresso, @Preview | WidgetTester, testWidgets, pumpWidget | @testing-library/react-native, Detox, Jest, render | Playwright, Cypress, Puppeteer | |
 | `tap` | XCUIElement.tap | performClick | tester.tap | fireEvent.press, userEvent.press | page.click | |
 | `settle` | waitForExistence, XCTestExpectation | waitForIdle, waitUntil | pumpAndSettle, pump | waitFor, act, findByText | waitForSelector | |

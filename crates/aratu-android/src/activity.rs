@@ -174,6 +174,15 @@ pub fn announce(text: &str) {
     });
 }
 
+/// Returns whether a finger explores the screen and hears what is under it, as with TalkBack.
+pub fn is_explored_by_touch() -> bool {
+    let is_explored = with_delegate(|env, delegate| {
+        let name = jni_str!("isExploredByTouch");
+        env.call_method(delegate, name, jni_sig!("()Z"), &[])?.z()
+    });
+    is_explored.unwrap_or(false)
+}
+
 /// Returns a `java.util.function.Consumer` that passes its first value to `f`, on the thread that
 /// calls it. Only for the main thread, where the classes of the app can be found.
 pub fn callback<'local>(

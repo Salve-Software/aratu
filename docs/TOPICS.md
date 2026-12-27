@@ -258,7 +258,8 @@ with them, so what is laid out by it does not jump.
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
 texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
-`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`.
+`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`, and
+has to wait if there is something to tap in it: ask `is_screen_reader_on()`, as a `toast` does.
 
 What the user set on the phone for all apps is followed by itself: larger and bold letters, less
 motion, more contrast in the colors of `theme`, and a `material` that nothing shines through, which is

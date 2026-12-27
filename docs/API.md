@@ -785,7 +785,8 @@ with them, so what is laid out by it does not jump.
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
 texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
-`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`.
+`aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`, and
+has to wait if there is something to tap in it: ask `is_screen_reader_on()`, as a `toast` does.
 
 What the user set on the phone for all apps is followed by itself: larger and bold letters, less
 motion, more contrast in the colors of `theme`, and a `material` that nothing shines through, which is
@@ -805,6 +806,7 @@ runs, and `Headless::set_preferences` before it opens.
 - `.accessibility_hidden()`: Hides the element and its children from assistive technologies.
 - `enum Role { Text, Header, Button, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
 - `announce(text: impl Into<String>)`: Has a screen reader say what a person who looks at the screen would notice, such as that a message was sent. A `toast` does it by itself. Nothing is said while no screen reader is on.
+- `is_screen_reader_on() -> bool`: Returns whether a screen reader is on, such as VoiceOver or TalkBack. Who uses one needs longer to get to what goes away by itself. A `toast` with a button stays longer then.
 
 ## tests: The app without a window, driven as by a person
 
@@ -845,6 +847,7 @@ pass.
 - `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
 - `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for the next launch. Without one every request, socket and image fails, and what is on its way is lost.
+- `.set_screen_reader(is_on: bool)`: Turns a screen reader on or off, for `is_screen_reader_on`. `read` and `find` need none.
 - `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
 - `.set_reduced_motion(is_reduced: bool)`: Changes whether the user asked for less motion, as in the settings of the phone.
