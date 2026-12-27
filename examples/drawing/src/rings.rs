@@ -38,9 +38,11 @@ const GOALS: [Goal; 3] = [
 pub(crate) fn card() -> Element {
     let part = signal(0.0);
     spring(part, 1.0, MOTION);
-    let again = text("Again").font_size(15.0).color(ACCENT);
+    let again = text("Again").font_size(15.0).color(ACCENT).padding(6.0);
     let again = again.on_tap(move || spring_from(part, 0.0, 1.0, MOTION));
-    let rings = canvas(move |canvas| draw(canvas, part.get())).size(132.0, 132.0);
+    let rings = canvas(move |canvas| draw(canvas, part.get()))
+        .size(132.0, 132.0)
+        .accessibility_hidden();
     let names = GOALS.iter().map(|goal| {
         let name = text(goal.name).font_size(15.0).color(muted_color());
         let reached = format!("{:.0}%", goal.reached * 100.0);

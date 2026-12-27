@@ -75,3 +75,8 @@ fn the_script_writes_one_line_and_begins_again() {
         last = picture;
     }
 }
+
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    aratu::explorer::explore(|| run(Arguments::from_script(None)));
+}

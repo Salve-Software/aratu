@@ -31,7 +31,7 @@ pub(crate) fn card(is_written: bool) -> Element {
             lines.update(|lines| write_wave(lines, step % POINTS_WRITTEN));
         });
     }
-    let clear = text("Clear").font_size(15.0).color(ACCENT);
+    let clear = text("Clear").font_size(15.0).color(ACCENT).padding(6.0);
     let clear = clear.on_tap(move || lines.set(Vec::new()));
     let pad = canvas(move |canvas| lines.with(|lines| draw(canvas, lines)))
         .height(150.0)
