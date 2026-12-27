@@ -169,8 +169,12 @@ public final class AratuDelegate {
         }
     }
 
-    void appEnded() {
+    void close() {
         activity.runOnUiThread(activity::finish);
+    }
+
+    boolean isOverAnother() {
+        return !activity.isTaskRoot();
     }
 
     private void addViews() {

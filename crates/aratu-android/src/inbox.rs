@@ -175,7 +175,7 @@ impl Inbox {
 
     pub(crate) fn app_ended(&self, env: &mut Env) -> jni::errors::Result<()> {
         self.forget_app(false);
-        env.call_method(&self.delegate, jni_str!("appEnded"), jni_sig!("()V"), &[])?;
+        env.call_method(&self.delegate, jni_str!("close"), jni_sig!("()V"), &[])?;
         Ok(())
     }
 

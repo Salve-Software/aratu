@@ -44,6 +44,25 @@ fn follow_with(on_change: Arc<dyn Fn() + Send + Sync>) {
     });
 }
 
+/// Returns whether another activity is under this one, and is in front once it closes.
+#[cfg(feature = "hosted")]
+pub fn can_leave() -> bool {
+    let is_over_another = with_delegate(|env, delegate| {
+        let name = jni_str!("isOverAnother");
+        env.call_method(delegate, name, jni_sig!("()Z"), &[])?.z()
+    });
+    is_over_another == Some(true)
+}
+
+/// Closes the activity.
+#[cfg(feature = "hosted")]
+pub fn leave() {
+    with_delegate(|env, delegate| {
+        env.call_method(delegate, jni_str!("close"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
 /// Tells the activity something. Returns whether it hears it.
 pub fn answer(json: &str) -> bool {
     let is_heard = with_delegate(|env, delegate| {

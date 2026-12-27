@@ -3,11 +3,13 @@
 
 #[cfg(target_os = "android")]
 pub use aratu_android::around::{answer, follow, given};
+#[cfg(all(target_os = "android", feature = "hosted"))]
+pub use aratu_android::around::{can_leave, leave};
 #[cfg(all(target_os = "ios", feature = "hosted"))]
 pub use aratu_metal::uikit::around::{answer, can_leave, follow, given, leave};
 #[cfg(not(any(target_os = "android", all(target_os = "ios", feature = "hosted"))))]
 pub use nobody::{answer, follow, given};
-#[cfg(all(feature = "hosted", not(target_os = "ios")))]
+#[cfg(all(feature = "hosted", not(any(target_os = "android", target_os = "ios"))))]
 pub use nowhere::{can_leave, leave};
 
 #[cfg(not(any(target_os = "android", all(target_os = "ios", feature = "hosted"))))]
@@ -26,7 +28,7 @@ mod nobody {
     }
 }
 
-#[cfg(all(feature = "hosted", not(target_os = "ios")))]
+#[cfg(all(feature = "hosted", not(any(target_os = "android", target_os = "ios"))))]
 mod nowhere {
     /// Returns whether the app around shows something else once this one is left.
     pub fn can_leave() -> bool {

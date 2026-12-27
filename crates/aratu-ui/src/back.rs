@@ -7,9 +7,9 @@ use aratu_reactive::{Ignorable, Memo, context, memo, on_cleanup, untrack};
 use aratu_shell::BackPreview;
 
 use crate::IntoProp;
-#[cfg(feature = "hosted")]
-use crate::apps::Kept;
 use crate::host::rest;
+#[cfg(feature = "hosted")]
+use crate::{apps::Kept, around};
 
 pub(crate) struct Visibility(pub(crate) Box<dyn Fn() -> bool>);
 
@@ -127,9 +127,14 @@ pub(crate) fn preview(step: BackPreview) {
 /// Goes back as the gesture and the button of the system do: by the last `on_back` that is open, or
 /// to the screen below in a `stack`. Returns `false` if there is nowhere to go.
 pub fn go_back() -> bool {
-    let way = active_handler();
-    if let Some(way) = &way {
+    if let Some(way) = active_handler() {
         (way.on_back)();
+        return true;
     }
-    way.is_some()
+    #[cfg(feature = "hosted")]
+    if around::can_leave() {
+        around::leave();
+        return true;
+    }
+    false
 }

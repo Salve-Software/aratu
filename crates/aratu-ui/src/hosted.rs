@@ -6,7 +6,7 @@ use std::ffi::c_void;
 use aratu_shell::{App, Config, Error, Waker};
 
 use crate::apps::OpenApp;
-use crate::back::{WayBack, on_back};
+use crate::back::WayBack;
 use crate::screen::ScreenApp;
 use crate::{around, provide, root};
 
@@ -26,15 +26,9 @@ pub fn open_app(
     let (config, build) = root::opened_by(run)?;
     let font = config.font;
     let build = move || {
-        leave_by_going_back();
+        provide(WayBack(Box::new(around::can_leave)));
         build()
     };
     let app = ScreenApp::new(Box::new(build), font, |_| false);
     Ok((config, app.one_of_several(place)))
-}
-
-// From the first screen the way back leads to the app around.
-fn leave_by_going_back() {
-    provide(WayBack(Box::new(around::can_leave)));
-    on_back(around::can_leave, around::leave);
 }
