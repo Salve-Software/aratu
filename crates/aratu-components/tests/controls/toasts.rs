@@ -42,24 +42,46 @@ fn an_action_runs_once_and_closes_the_toast() {
     );
 }
 
+// In whole seconds.
+fn time_of(app: &mut Headless, message: Message, toast: Toast) -> u32 {
+    message.set(Some(toast));
+    let mut tenths = 0;
+    while message.with_untracked(Option::is_some) {
+        app.advance(0.1);
+        tenths += 1;
+    }
+    (tenths + 5) / 10
+}
+
 #[test]
 fn a_toast_with_an_action_stays_for_six_seconds_and_another_as_long_as_it_is_told() {
     let (message, done) = (signal(None), Done::new());
     let mut app = app(USUAL, message);
-    let mut lasts = |toast: Toast| {
-        message.set(Some(toast));
-        let mut tenths = 0;
-        while message.with_untracked(Option::is_some) {
-            app.advance(0.1);
-            tenths += 1;
-        }
-        f64::from(tenths) / 10.0
-    };
-    assert_eq!(lasts(Toast::new("Saved")).round(), 3.0);
-    assert_eq!(lasts(deleted(done)).round(), 6.0);
+    let mut lasts = |toast| time_of(&mut app, message, toast);
+    assert_eq!(lasts(Toast::new("Saved")), 3);
+    assert_eq!(lasts(deleted(done)), 6);
     let long = deleted(done).duration(Duration::from_secs(10));
-    assert_eq!(lasts(long).round(), 10.0);
+    assert_eq!(lasts(long), 10);
     assert!(done.get().is_empty());
+}
+
+#[test]
+fn a_toast_waits_for_who_gets_to_its_button_by_a_screen_reader() {
+    let (message, done) = (signal(None), Done::new());
+    let mut app = app(USUAL, message);
+    app.set_screen_reader(true);
+    let mut lasts = |toast| time_of(&mut app, message, toast);
+    let told = |seconds| deleted(done).duration(Duration::from_secs(seconds));
+    assert_eq!(lasts(Toast::new("Saved")), 3, "it is only heard");
+    assert_eq!([lasts(deleted(done)), lasts(told(4))], [60, 60]);
+    assert_eq!(lasts(told(90)), 90);
+    message.set(Some(deleted(done)));
+    app.advance(40.0);
+    app.tap("Undo");
+    assert_eq!(
+        (done.get(), message.get().is_none()),
+        (vec!["undone"], true)
+    );
 }
 
 #[test]

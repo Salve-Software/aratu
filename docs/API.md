@@ -1332,7 +1332,7 @@ or a `button`, has its padding.
 - `struct Toast`: What a toast says, and what it offers to do about it.
 - `Toast::new(text: impl Into<String>)`
 - `.action(label: impl Into<String>, on_tap: impl FnOnce())`: Adds a button, such as one that takes back what was done. A tap on it closes the toast.
-- `.duration(duration: Duration)`: Sets how long it stays, which is three seconds if not set, and six with an action.
+- `.duration(duration: Duration)`: Sets how long it stays, which is three seconds if not set, and six with an action. With an action it stays a minute at least while a screen reader is on, whose user has to get to the button first.
 - `progress_bar(fraction: ~f32) -> Element`: A bar filled up to a fraction, from 0 to 1.
 - `spinner() -> Element`: An arc that turns while something of unknown length goes on.
 - `struct Theme { light: Colors, dark: Colors, radius: f32 }`
