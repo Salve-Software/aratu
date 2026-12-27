@@ -254,7 +254,12 @@ The goals beyond the phases:
   Android (ADR-0027)
 - [x] Accessibility: elements that are checked, off, picked or adjusted (ADR-0027)
 - [x] Any element off for a while with all that is in it, and news that a reader says at once
-- [x] What the framework says by itself in 21 languages, such as "Back" (ADR-0122)
+- [x] What the framework says by itself in 24 languages, such as "Back" (ADR-0122)
+- [x] What an app says in several languages, checked as it is compiled, and told to the systems
+  (ADR-0126)
+- [x] Days, times, numbers and money as the user writes them (ADR-0126)
+- [x] An app in Arabic, Hebrew, Persian or Urdu from right to left, with its gestures (ADR-0127)
+- [ ] The calendars of Iran and of Islam, for a user who chose them
 - [x] Accessibility: a reader goes to the start of a screen that comes in (ADR-0027)
 - [x] Accessibility: how many a list has, and where a row is in it, on Android (ADR-0027)
 - [x] The same on iOS, in a scroll view for each list, which a tool that tests the app can scroll
