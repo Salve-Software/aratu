@@ -83,6 +83,13 @@ under those cannot be read. What scrolls keeps the padding above and under its c
 - 20,000 random trees are laid out as the same ones with their margins written out, and 4,000 that change
   in twelve steps as new ones.
 
+## Prior Art
+
+- [`UITableView.Style.insetGrouped`](https://developer.apple.com/documentation/uikit/uitableview/style-swift.enum/insetgrouped)
+  and [`separatorInset`](https://developer.apple.com/documentation/uikit/uitableview/separatorinset) of
+  UIKit: rows from edge to edge in a round box, and lines that begin at the words.
+- [Margins](https://drafts.csswg.org/css-box-4/#margins) in CSS, which may be less than zero.
+
 ## References
 
 - [ADR-0054](adr-0054-a-layout-engine-in-columns.md), [ADR-0080](adr-0080-layout-in-whole-pixels.md)
