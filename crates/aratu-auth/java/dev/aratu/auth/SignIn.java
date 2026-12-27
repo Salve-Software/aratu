@@ -23,6 +23,7 @@ final class SignIn {
 
     private final AratuDelegate app;
     private final Consumer<String> onDone;
+    private final Consumer<String> onLink = this::finish;
     private boolean isDone;
 
     private SignIn(AratuDelegate app, Consumer<String> onDone) {
@@ -33,7 +34,7 @@ final class SignIn {
     static void start(Activity activity, String url, String scheme, Consumer<String> onDone) {
         AratuDelegate app = AratuDelegate.of(activity);
         SignIn signIn = new SignIn(app, onDone);
-        app.interceptLinks(scheme, signIn::finish);
+        app.interceptLinks(scheme, signIn.onLink);
         Bundle extras = new Bundle();
         extras.putBinder(CUSTOM_TAB, null);
         extras.putBoolean(AUTH_TAB, true);
@@ -54,7 +55,7 @@ final class SignIn {
     private void finish(String link) {
         if (!isDone) {
             isDone = true;
-            app.interceptLinks(null, null);
+            app.stopInterceptingLinks(onLink);
             onDone.accept(link);
         }
     }

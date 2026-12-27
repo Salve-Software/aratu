@@ -229,9 +229,14 @@ public final class AratuDelegate {
         requests.answerPermissions(code, names, answers);
     }
 
-    /** Gives the links with this scheme to the consumer instead of the app, until it is null. */
+    /** Gives the links with this scheme to the consumer instead of the app, until that is stopped. */
     public void interceptLinks(String scheme, Consumer<String> onLink) {
         links.intercept(scheme, onLink);
+    }
+
+    /** Opens the app with the links again, unless others intercept them by now. */
+    public void stopInterceptingLinks(Consumer<String> onLink) {
+        links.stopIntercepting(onLink);
     }
 
     /** Starts an activity. The result is null if it was cancelled. */

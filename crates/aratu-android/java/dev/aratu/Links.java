@@ -19,6 +19,12 @@ final class Links {
         interceptor = onLink;
     }
 
+    void stopIntercepting(Consumer<String> onLink) {
+        if (interceptor == onLink) {
+            interceptor = null;
+        }
+    }
+
     void open(String link) {
         if (link == null) {
             return;

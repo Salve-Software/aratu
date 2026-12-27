@@ -30,11 +30,17 @@ define_class!(
     }
 );
 
-type SessionAndAnchor = (Retained<AnyObject>, Retained<Anchor>);
+// A session does not keep its anchor.
+struct OpenPage {
+    session: Retained<AnyObject>,
+    _anchor: Retained<Anchor>,
+}
 
-thread_local! {
-    // A session ends when it is released, and does not keep its anchor.
-    static CURRENT: RefCell<Option<SessionAndAnchor>> = const { RefCell::new(None) };
+impl Drop for OpenPage {
+    fn drop(&mut self) {
+        // SAFETY: the class has this method, which does nothing once the session has ended.
+        let _: () = unsafe { msg_send![&*self.session, cancel] };
+    }
 }
 
 #[cfg(target_os = "ios")]
@@ -51,18 +57,13 @@ fn key_window() -> Option<Retained<AnyObject>> {
 
 pub(crate) async fn sign_in(url: &str, scheme: &str) -> Option<String> {
     let (sender, link) = reply();
-    start(url, scheme, sender);
-    let link = link.await.flatten();
-    CURRENT.set(None);
-    link
+    let _page = open(url, scheme, sender)?;
+    link.await.flatten()
 }
 
-fn start(url: &str, scheme: &str, sender: ReplySender<Option<String>>) {
-    let main_thread = MainThreadMarker::new();
-    let url = NSURL::URLWithString(&NSString::from_str(url));
-    let (Some(main_thread), Some(url)) = (main_thread, url) else {
-        return;
-    };
+fn open(url: &str, scheme: &str, sender: ReplySender<Option<String>>) -> Option<OpenPage> {
+    let main_thread = MainThreadMarker::new()?;
+    let url = NSURL::URLWithString(&NSString::from_str(url))?;
     let sender = RefCell::new(Some(sender));
     let on_done = RcBlock::new(move |link: *mut NSURL, _error: *mut NSError| {
         // SAFETY: it is a URL that lives during the call, or null.
@@ -83,8 +84,9 @@ fn start(url: &str, scheme: &str, sender: ReplySender<Option<String>>) {
         ];
         let _: () = msg_send![&*session, setPresentationContextProvider: &*anchor];
         let is_started: bool = msg_send![&*session, start];
-        if is_started {
-            CURRENT.set(Some((session, anchor)));
-        }
+        is_started.then_some(OpenPage {
+            session,
+            _anchor: anchor,
+        })
     }
 }
