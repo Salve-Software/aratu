@@ -16,4 +16,6 @@ pub(crate) fn sample() -> Element {
         )
         .child(separator())
         .child(list_row("Invite a friend").icon(icons::SHARE).on_tap(|| {}))
+        .child(separator())
+        .child(list_row("Delete account").danger().on_tap(|| {}))
 }

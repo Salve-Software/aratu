@@ -28,6 +28,22 @@ fn a_value_leaves_room_for_the_title() {
 }
 
 #[test]
+fn a_row_that_deletes_is_in_the_color_of_danger_until_it_is_off() {
+    let is_off = signal(false);
+    let mut app = open(USUAL, move || {
+        let delete = list_row("Delete account").danger().disabled(is_off);
+        column().padding_edges(safe_area).child(delete)
+    });
+    let title = frame(&app, "Delete account");
+    let danger = theme::danger().0;
+    let is_red = |app: &mut Headless| bounds(app, title, |pixel| pixel == danger).is_some();
+    assert!(is_red(&mut app));
+    is_off.set(true);
+    app.settle();
+    assert!(!is_red(&mut app));
+}
+
+#[test]
 fn what_is_below_a_row_begins_and_ends_with_its_texts() {
     let mut app = open(USUAL, || {
         let read = row().height(4.0).accessibility_label("40% read");

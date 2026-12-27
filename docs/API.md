@@ -950,6 +950,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
 - `.stepper<T: Number>(stepper: Stepper<T>)`: Puts a `stepper` at the end of the row, or under the title where a line has no room for both.
 - `.chevron()`: Shows that a tap opens another screen.
+- `.danger()`: Has the title in the color for what cannot be taken back, such as deleting an account.
 - `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true, and neither does what is in the row.
 - `.on_tap(handler: impl FnMut())`
 - `avatar<Kind>(name: ~text) -> Avatar`: A round picture of somebody, with the first letters of the name while there is no `image`. A screen reader passes over it, for the name is beside it.

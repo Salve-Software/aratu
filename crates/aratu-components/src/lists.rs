@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Align, Curve, Element, Haptic, Icon, Ignorable, Insets, IntoProp, IntoText, Signal, animate_by,
-    column, haptic, icon, row, signal,
+    Align, Curve, Element, Haptic, Icon, Ignorable, Insets, IntoProp, IntoText, Rgba, Signal,
+    animate_by, column, haptic, icon, row, signal,
 };
 
 use crate::badge::{Badge, MOTION, badge};
@@ -54,6 +54,7 @@ pub struct ListRow {
     badge: Option<Badge>,
     trailing: Option<Element>,
     has_chevron: bool,
+    is_danger: bool,
     is_on: Option<Signal<bool>>,
     stepper: Option<Element>,
     disabled: Option<Condition>,
@@ -72,6 +73,7 @@ pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
         badge: None,
         trailing: None,
         has_chevron: false,
+        is_danger: false,
         is_on: None,
         stepper: None,
         disabled: None,
@@ -141,6 +143,12 @@ impl ListRow {
         self
     }
 
+    /// Has the title in the color for what cannot be taken back, such as deleting an account.
+    pub fn danger(mut self) -> Self {
+        self.is_danger = true;
+        self
+    }
+
     /// Takes no taps while `disabled` is true, and neither does what is in the row.
     pub fn disabled<Kind>(mut self, disabled: impl IntoProp<bool, Kind>) -> Self {
         self.disabled = Some(disabled.into_reader());
@@ -159,7 +167,12 @@ impl From<ListRow> for Element {
     #[track_caller]
     fn from(list_row: ListRow) -> Self {
         let disabled = Disabled::when(list_row.disabled);
-        let title = disabled.mute(list_row.title, theme::text, theme::muted_text);
+        let (title, ink): (_, fn() -> Rgba) = if list_row.is_danger {
+            (list_row.title.color(theme::danger), theme::danger)
+        } else {
+            (list_row.title, theme::text)
+        };
+        let title = disabled.mute(title, ink, theme::muted_text);
         let mut texts = column().grow(1.0).gap(2.0).child(title);
         if let Some(subtitle) = list_row.subtitle {
             texts = texts.child(subtitle);
