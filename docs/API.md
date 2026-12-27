@@ -1180,9 +1180,9 @@ or a `button`, has its padding.
 - `.danger()`: Has the title in the color for what cannot be taken back, such as deleting an account.
 - `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true, and neither does what is in the row.
 - `.on_tap(handler: impl FnMut())`
-- `avatar<Kind>(name: ~text) -> Avatar`: A round picture of somebody, with the first letters of the name while there is no `image`. A screen reader passes over it, for the name is beside it.
+- `avatar<Kind>(name: ~text) -> Avatar`: A round picture of somebody, with the first letters of the name while no `image` is there. A screen reader passes over it, for the name is beside it.
 - `struct Avatar`
-- `.image<Kind>(image: ~Option<ImageSource>)`: Shows an image over the letters, if there is one and once it is there, as in `photo.map(ImageSource::url)`.
+- `.image<Kind>(image: ~Option<ImageSource>)`: Shows an image in place of the letters, if there is one and once it is there, as in `photo.map(ImageSource::url)`.
 - `.size(size: f32)`: Sets how wide and tall it is, which is 40 points if not set.
 - `.color(color: ~Rgba)`: Puts the letters on a color, such as one of this person's own.
 - `badge<Kind>(count: ~text) -> Badge`: A count on a spot of color, for what is new. It is not there for 0, and says "99+" for more than that. A word, such as "New", is shown as it is.

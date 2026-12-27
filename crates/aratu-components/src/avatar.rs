@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use aratu_ui::images::blank;
 use aratu_ui::{
-    Element, ImageSource, IntoProp, IntoText, Rgba, Weight, icon, image, memo, row, show, text,
+    Element, ImageSource, ImageState, IntoProp, IntoText, Rgba, Weight, icon, image, memo, row,
+    show, signal, text,
 };
 
 use crate::fixed::is_fixed;
@@ -28,8 +29,8 @@ pub struct Avatar {
     color: Option<Read<Rgba>>,
 }
 
-/// A round picture of somebody, with the first letters of the name while there is no `image`. A
-/// screen reader passes over it, for the name is beside it.
+/// A round picture of somebody, with the first letters of the name while no `image` is there. A screen
+/// reader passes over it, for the name is beside it.
 pub fn avatar<Kind: 'static>(name: impl IntoText<Kind>) -> Avatar {
     Avatar {
         name: name.into_text_reader(),
@@ -42,7 +43,7 @@ pub fn avatar<Kind: 'static>(name: impl IntoText<Kind>) -> Avatar {
 }
 
 impl Avatar {
-    /// Shows an image over the letters, if there is one and once it is there, as in
+    /// Shows an image in place of the letters, if there is one and once it is there, as in
     /// `photo.map(ImageSource::url)`.
     pub fn image<Kind: 'static>(mut self, image: impl IntoProp<Option<ImageSource>, Kind>) -> Self {
         self.has_fixed_image = is_fixed::<Kind>();
@@ -105,6 +106,10 @@ impl From<Avatar> for Element {
         let has_fixed_image = avatar.has_fixed_image;
         let image = avatar.image;
         let image = image.and_then(|source| picture(source, has_fixed_image, size));
+        let (inside, image) = match image {
+            Some((picture, is_seen)) => (inside.hidden(is_seen), Some(picture)),
+            None => (inside, None),
+        };
         row()
             .size(size, size)
             .shrink(0.0)
@@ -116,20 +121,38 @@ impl From<Avatar> for Element {
     }
 }
 
-fn picture(source: Read<Option<ImageSource>>, is_fixed: bool, size: f32) -> Option<Element> {
-    let round = move |picture: Element| picture.size(size, size).radius(size / 2.0);
-    let picture = if is_fixed {
-        round(image(source()?))
+type IsSeen = Box<dyn Fn() -> bool>;
+
+// Also tells whether it is seen, for the letters to leave then.
+fn picture(
+    source: Read<Option<ImageSource>>,
+    is_fixed: bool,
+    size: f32,
+) -> Option<(Element, IsSeen)> {
+    let state = signal(ImageState::Loading);
+    let is_shown = move || state.get() == ImageState::Shown;
+    let round = move |picture: Element| {
+        let picture = picture.size(size, size).radius(size / 2.0);
+        picture.image_state(state)
+    };
+    let (picture, is_seen): (_, IsSeen) = if is_fixed {
+        (round(image(source()?)), Box::new(is_shown))
     } else {
-        let there = Rc::clone(&source);
+        let has_one = {
+            let source = Rc::clone(&source);
+            memo(move || source().is_some())
+        };
         let nothing = || ImageSource::Pixels(blank([1, 1], Rgba::TRANSPARENT));
         let picture = move || {
             let source = Rc::clone(&source);
+            state.set(ImageState::Loading);
             round(image(move || source().unwrap_or_else(nothing)))
         };
-        show(move || there().is_some(), picture)
+        let is_seen = move || has_one.get() && is_shown();
+        (show(has_one, picture), Box::new(is_seen))
     };
-    Some(picture.absolute().inset(0.0).accessibility_hidden())
+    let picture = picture.absolute().inset(0.0).accessibility_hidden();
+    Some((picture, is_seen))
 }
 
 fn first_letters(name: &str) -> String {
