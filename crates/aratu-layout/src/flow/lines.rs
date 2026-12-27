@@ -56,6 +56,12 @@ impl Item {
         self.cross + self.cross_margins
     }
 
+    // What a row covers is below zero on each side, so a sum of zero is made of nothing.
+    pub(super) fn has_room_around(&self) -> bool {
+        let sums = [self.main_margins, self.cross_margins];
+        self.margins.are_said() || sums != [0.0; 2]
+    }
+
     pub(super) fn room_before_aside_and_after(
         &self,
         margins: [f32; 4],
@@ -302,7 +308,6 @@ impl Flow<'_> {
         [left + right, top + bottom]
     }
 
-    // The first one in a column is under what that is under.
     fn note_row_above(&mut self, child: usize, around: PixelStyle<'_>, before: Option<Margins>) {
         let is_under = match before {
             Some(before) => before.joins() == Joins::Edges,

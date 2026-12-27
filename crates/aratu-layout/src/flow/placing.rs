@@ -312,7 +312,7 @@ impl Flow<'_> {
                 Align::Baseline => or_if_nan(line.rise - item.rise, 0.0),
             };
             let mut around = [0.0, aside, 0.0];
-            if item.margins.are_given() {
+            if item.margins.are_given() && item.has_room_around() {
                 let items = from..line.end;
                 around = self.room_around(at, items, style, inside[0], [share, left, aside]);
             }
