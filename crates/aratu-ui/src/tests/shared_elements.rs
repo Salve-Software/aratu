@@ -598,3 +598,22 @@ fn an_element_that_took_another_key_goes_back_to_the_one_with_it() {
     settle(&mut scene);
     assert_eq!(places(&scene), [50.0, 100.0, 150.0]);
 }
+
+#[test]
+fn an_element_of_covered_screens_does_not_show_as_another_closes_over_them() {
+    let comes_back_in_front = StackTransition::slide().enters_in_front();
+    let nav = Stack::with_screens(0, [1, 2, 3]).transition(comes_back_in_front);
+    let mut scene = open(stack(nav, |screen| match screen {
+        0 => column().child(marked(60.0, 40.0)),
+        1 => column().child(row().height(50.0)).child(marked(30.0, 30.0)),
+        _ => column(),
+    }));
+    assert!(nav.pop());
+    for step in 0..60 {
+        pass(&mut scene, 1.0 / 60.0);
+        let shown = boxes(&scene, MARK).into_iter().map(|(_, place)| place);
+        let shown: Vec<_> = shown.collect();
+        assert!(shown.is_empty(), "at step {step}: {shown:?}");
+    }
+    assert!(!animation::needs_frames());
+}

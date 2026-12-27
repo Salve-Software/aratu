@@ -49,19 +49,21 @@ pub(super) fn page<T: 'static>(
             [1.0, covered]
         }
     };
+    let top = move || (stack.depth.get() - 1) as f32;
+    let is_covered = move || place.get().is_some_and(|place| place.at < top());
     let presence = move || {
-        let [arrived, covered] = parts();
-        if enters_in_front && way() == Way::Closing {
-            1.0 - covered
+        if !enters_in_front || way() != Way::Closing {
+            parts()[0]
+        } else if is_covered() {
+            1.0
         } else {
-            arrived
+            1.0 - parts()[1]
         }
     };
 
     provide_place(stack, place);
     let touched = move || {
-        let top = (stack.depth.get() - 1) as f32;
-        let is_open = place.get().is_some_and(|place| place.at <= top);
+        let is_open = place.get().is_some_and(|place| place.at <= top());
         if is_open {
             HitTest::Boxes
         } else {
