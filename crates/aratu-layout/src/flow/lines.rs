@@ -245,24 +245,8 @@ impl Flow<'_> {
             floor = 0.0;
         }
         if !basis.is_nan() {
-            let content = if down.is_nan() {
-                self.content_height(child, wide)
-            } else {
-                down
-            };
-            floor = or_if_nan(floor, content.min(most[1]));
-            if inside[1].is_nan() {
-                let grown = if asks.grow == 0.0 {
-                    content.min(base)
-                } else {
-                    content
-                };
-                base = if style.shrink_of(asks) == 0.0 {
-                    grown.max(base)
-                } else {
-                    grown
-                };
-            }
+            let (size, limits) = ([wide, down], [floor, most[1]]);
+            [base, floor] = self.base_and_floor(child, style, size, base, limits, inside[1]);
         }
         let base = base.max(pads[1]);
         let main = clamp_size(base, or_if_nan(floor, least[1]).max(least[1]), most[1]).max(pads[1]);
@@ -287,6 +271,43 @@ impl Flow<'_> {
             cross_least: limits[0][0].max(pads[0]),
             cross_most: limits[1][0],
             rise: 0.0,
+        }
+    }
+
+    // The height that a child with a basis starts from, and the least one that it gets. They go by its
+    // content only where one of them is not known.
+    #[inline(never)]
+    fn base_and_floor(
+        &mut self,
+        child: usize,
+        column: PixelStyle<'_>,
+        [wide, down]: [f32; 2],
+        basis: f32,
+        [floor, most]: [f32; 2],
+        room: f32,
+    ) -> [f32; 2] {
+        if !floor.is_nan() && !room.is_nan() {
+            return [basis, floor];
+        }
+        let content = if down.is_nan() {
+            self.content_height(child, wide)
+        } else {
+            down
+        };
+        let floor = or_if_nan(floor, content.min(most));
+        if !room.is_nan() {
+            return [basis, floor];
+        }
+        let asks = self.style(child);
+        let grown = if asks.grow == 0.0 {
+            content.min(basis)
+        } else {
+            content
+        };
+        if column.shrink_of(asks) == 0.0 {
+            [grown.max(basis), floor]
+        } else {
+            [grown, floor]
         }
     }
 

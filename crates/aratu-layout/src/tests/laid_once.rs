@@ -66,6 +66,39 @@ fn a_list_of_cards_makes_each_item_once() {
     assert!(ITEMS.get() <= cards + 10, "{}", ITEMS.get());
 }
 
+// As `.flex(1.0)` of the elements says it.
+fn taking_what_is_left() -> Style {
+    let mut style = sized(
+        Axis::Vertical,
+        &[(Side::Basis, 0.0), (Side::MinHeight, 0.0)],
+    );
+    (style.grow, style.shrink) = (1.0, 1.0.into());
+    style
+}
+
+#[test]
+fn a_page_that_takes_what_is_left_makes_each_item_once() {
+    let window = sized(
+        Axis::Vertical,
+        &[(Side::Width, 300.0), (Side::Height, 400.0)],
+    );
+    let bar = sized(Axis::Horizontal, &[(Side::Height, 40.0)]);
+    let mut page = taking_what_is_left();
+    page.scrolls = Scrolls::Vertically;
+    let row = sized(Axis::Horizontal, &[(Side::Height, 30.0)]);
+    let mut parts: Vec<(Option<usize>, Style, &[f32])> = vec![
+        (None, window, &[]),
+        (Some(0), bar, &[]),
+        (Some(0), page, &[]),
+    ];
+    parts.extend([(Some(2), row, &[][..]); 100]);
+    let mut live = tree_of(&parts);
+    ITEMS.set(0);
+    compute(&mut live);
+    assert_eq!(live.tree.rect(2), [0.0, 40.0, 300.0, 360.0]);
+    assert_eq!(ITEMS.get(), parts.len() - 1);
+}
+
 #[test]
 fn a_height_in_parts_that_comes_later_is_of_the_height_given_from_above() {
     let window = sized(
