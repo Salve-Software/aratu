@@ -7,12 +7,12 @@ mod edit;
 mod header;
 mod jpeg;
 mod own_size;
+mod png_file;
 mod resize;
 mod shade;
 mod svg;
 
 use std::cell::Cell;
-use std::io::Cursor;
 
 use aratu_scene::Image;
 
@@ -107,19 +107,18 @@ fn read(
     size: &dyn Fn(u32, u32) -> (u32, u32),
     system: Option<System>,
 ) -> Result<(Image, [u32; 2]), Error> {
-    let (width, height, mut rgba) = match system {
-        _ if bytes.starts_with(PNG) => decode_png(bytes)?,
-        Some(system) => {
-            let original = Cell::new([0; 2]);
-            let made = system(bytes, &|width, height| {
-                original.set([width, height]);
-                size(width, height)
-            });
-            return Ok((made.ok_or(Error::Unknown)?, original.get()));
-        }
-        None => jpeg::decode(bytes)?,
-    };
-    premultiply(&mut rgba);
+    if bytes.starts_with(PNG) {
+        return png_file::read(bytes, size);
+    }
+    if let Some(system) = system {
+        let original = Cell::new([0; 2]);
+        let made = system(bytes, &|width, height| {
+            original.set([width, height]);
+            size(width, height)
+        });
+        return Ok((made.ok_or(Error::Unknown)?, original.get()));
+    }
+    let (width, height, rgba) = jpeg::decode(bytes)?;
     let (to_width, to_height) = size(width, height);
     let pixels = if (to_width, to_height) == (width, height) {
         rgba
@@ -143,48 +142,6 @@ pub fn encode_png(image: &Image) -> Vec<u8> {
     written.expect("as many pixels as its size says");
     drop(writer);
     file
-}
-
-fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), Error> {
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info()?;
-    let size = reader.output_buffer_size().ok_or(Error::Empty)?;
-    let mut buffer = vec![0; size];
-    let frame = reader.next_frame(&mut buffer)?;
-    buffer.truncate(frame.buffer_size());
-    let rgba = match frame.color_type {
-        png::ColorType::Rgba => buffer,
-        png::ColorType::Rgb => expand(&buffer, 3, |texel| [texel[0], texel[1], texel[2], 255]),
-        png::ColorType::GrayscaleAlpha => {
-            expand(&buffer, 2, |texel| [texel[0], texel[0], texel[0], texel[1]])
-        }
-        png::ColorType::Grayscale => {
-            expand(&buffer, 1, |texel| [texel[0], texel[0], texel[0], 255])
-        }
-        png::ColorType::Indexed => return Err(Error::Empty),
-    };
-    Ok((frame.width, frame.height, rgba))
-}
-
-fn expand(texels: &[u8], channels: usize, to_rgba: impl Fn(&[u8]) -> [u8; 4]) -> Vec<u8> {
-    let mut rgba = Vec::with_capacity(texels.len() / channels * 4);
-    for texel in texels.chunks_exact(channels) {
-        rgba.extend_from_slice(&to_rgba(texel));
-    }
-    rgba
-}
-
-fn premultiply(rgba: &mut [u8]) {
-    for texel in rgba.chunks_exact_mut(4) {
-        let alpha = u16::from(texel[3]);
-        if alpha == 255 {
-            continue;
-        }
-        for channel in &mut texel[..3] {
-            *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
-        }
-    }
 }
 
 fn unpremultiply(rgba: &mut [u8]) {

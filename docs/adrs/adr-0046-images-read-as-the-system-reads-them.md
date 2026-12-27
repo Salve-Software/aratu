@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-21
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -26,6 +26,12 @@ needed, in RGBA and in sRGB, upright. Each is a function of the platform's crate
 hands out, as it does the color glyphs (ADR-0029), and the decoder threads call it with how large to
 make an image by how large it is. PNG stays ours, which is faster; systems with no decoder of their
 own keep `zune-jpeg`.
+
+**A PNG is read a row at a time** (version 1.1, `png_file.rs`). Each row is premultiplied as it comes
+and goes on to what makes the image smaller, so that a large file that shows small is never in
+memory as a whole. Only the rows of an interlaced file come in no order. What makes it smaller adds
+up the rows that go into one in whole numbers, eight texels at a time, and squeezes their mean
+across (`resize.rs`).
 
 **As large as it shows, and no larger.** An image that covers or fills its box is made to cover it;
 one shown whole is made to fit in it (`Size::Covering`, `Size::Within`). Never larger than it is,
@@ -58,6 +64,16 @@ on the Mac; the first one in a process takes 327 ms. On the emulator, outside an
 `AImageDecoder` turned the HEIC down after 3 s; it was not tried in an app. The tests read a JPEG,
 one taken on its side and one in Display P3 on both systems, and a HEIC on Apple systems; the P3 red
 comes out as sRGB's within 3 levels.
+
+Eight PNGs of an app with many photographs, 1,386 by 1,764 to 2,048 by 2,738, which are 118 MB of
+pixels, read by the program as it was and as it is in turns, the least of each, `--release`:
+
+| | Before version 1.1 | After | Image I/O |
+| --- | ---: | ---: | ---: |
+| At their own size, millions of cycles | 228 | 169 | 1,018 |
+| Made half as large, millions of cycles | 456 | 257 | 951 |
+| Made half as large, millions of instructions | 2,636 | 1,004 | 4,270 |
+| The largest, made half as large: peak memory, MB | 31.7 | 9.3 | |
 
 A photo shown whole on a phone held upright was made 3,499 by 2,624, 36.7 MB, and is now 1,216 by
 912, 4.4 MB, and as much again in the backend. The Android library of `examples/mail` is 126 KB
