@@ -27,6 +27,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-wgpu`          | wgpu, for Linux and Windows                                   | render               |
 | `aratu-android`       | the activity, in Java, and its JNI bridge; NDK services       | scene, fonts, net    |
 | `aratu-shell`         | one interface to windows, input and frames on every platform  | the backends         |
+| `aratu-macros`        | `words!`, which checks what an app says in each language      |                      |
 | `aratu-ui`            | elements, gestures, lists, animation, text input              | shell, text, layout… |
 | `aratu-components`    | buttons, fields, sheets, tabs… with one theme                 | ui                   |
 | `aratu-web`           | the web view of the system as an element                      | ui, android          |
