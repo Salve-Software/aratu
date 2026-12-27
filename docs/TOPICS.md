@@ -169,6 +169,9 @@ path)`. The path is what `pick_photos` gives, and a file is read as it is sent, 
 memory. Bytes go there too, and a path alone is a whole body: `Request::new(Method::Put,
 address).body(path)`. `fetch` takes them all.
 
+How far a file is, for who waits: `fetch(request).upload_progress(sent)`, where `sent` is a signal from
+0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`.
+
 ## device
 
 Read these where a signal may be read, and what reads them runs again when they change:

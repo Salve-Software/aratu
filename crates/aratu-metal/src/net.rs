@@ -65,6 +65,20 @@ define_class!(
             answer.call((Retained::as_ptr(&next).cast_mut().cast(),));
         }
 
+        #[unsafe(method(URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:))]
+        fn did_send(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionTask,
+            _bytes: i64,
+            sent: i64,
+            whole: i64,
+        ) {
+            if let Some(receiver) = &mut lock(self.ivars()).receiver {
+                receiver.sent(sent.cast_unsigned(), whole.cast_unsigned());
+            }
+        }
+
         #[unsafe(method(URLSession:task:didCompleteWithError:))]
         fn did_complete(
             &self,

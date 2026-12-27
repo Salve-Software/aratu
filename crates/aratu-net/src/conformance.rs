@@ -52,6 +52,8 @@ macro_rules! request_cases {
             a_file_is_sent_again_after_a_redirect
             a_file_that_is_not_there_is_an_error
             a_file_written_anew_halfway_is_sent_as_it_was_or_is_an_error
+            the_way_of_an_upload_is_told
+            a_request_without_a_body_tells_no_way
         }
     };
 }

@@ -1,11 +1,13 @@
 use std::fs;
 use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, channel};
 use std::thread;
 use std::time::Duration;
 
+use super::TIMEOUT;
 use super::requests::fetch;
 use super::server::{SLOW_UPLOAD, Server};
-use crate::{Request, Sender};
+use crate::{Receive, Request, Response, Result, Sender};
 
 const HALF_OF_A_SLOW_UPLOAD: Duration = Duration::from_millis(700);
 
@@ -74,4 +76,64 @@ pub fn a_file_written_anew_halfway_is_sent_as_it_was_or_is_an_error(send: Sender
         Err(error) => assert!(error.to_string().contains("cannot read"), "{error}"),
     }
     writer.join().expect("the file");
+}
+
+#[derive(Debug, PartialEq)]
+enum Told {
+    Sent(u64, u64),
+    Head,
+}
+
+struct Way(mpsc::Sender<Told>);
+
+impl Receive for Way {
+    fn sent(&mut self, sent: u64, whole: u64) {
+        let _ = self.0.send(Told::Sent(sent, whole));
+    }
+
+    fn head(&mut self, _response: Response) {
+        let _ = self.0.send(Told::Head);
+    }
+
+    fn data(&mut self, _bytes: &[u8]) {}
+
+    fn room(&self) -> usize {
+        usize::MAX
+    }
+
+    fn end(self: Box<Self>, _result: Result<()>) {}
+}
+
+fn told_until_the_head(send: Sender, request: Request) -> Vec<u64> {
+    let whole = request.body.len() as u64;
+    let (sender, told): (_, Receiver<Told>) = channel();
+    let _handle = send(request, Box::new(Way(sender)));
+    let mut parts = Vec::new();
+    loop {
+        match told.recv_timeout(TIMEOUT).expect("the way of it") {
+            Told::Head => return parts,
+            Told::Sent(sent, of) => {
+                assert_eq!(of, whole);
+                parts.push(sent);
+            }
+        }
+    }
+}
+
+pub fn the_way_of_an_upload_is_told(send: Sender) {
+    let server = Server::new();
+    let request = Request::post(server.url("/slowly"), vec![7; SLOW_UPLOAD]);
+    let parts = told_until_the_head(send, request);
+    assert!(parts.is_sorted(), "{parts:?}");
+    assert_eq!(parts.last(), Some(&(SLOW_UPLOAD as u64)));
+    let between = parts
+        .iter()
+        .filter(|sent| (1..SLOW_UPLOAD as u64).contains(sent));
+    assert!(between.count() > 3, "{parts:?}");
+}
+
+pub fn a_request_without_a_body_tells_no_way(send: Sender) {
+    let server = Server::new();
+    let parts = told_until_the_head(send, server.url("/hello").into());
+    assert_eq!(parts, [0; 0]);
 }

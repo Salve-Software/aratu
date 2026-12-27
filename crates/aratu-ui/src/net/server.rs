@@ -19,7 +19,16 @@ type OnceResponder = Box<dyn FnOnce(&Request) -> Result<Response>>;
 struct Asker {
     receiver: Box<dyn Receive>,
     due: Instant,
+    upload: Option<Upload>,
     has_given_up: Arc<AtomicBool>,
+}
+
+// The body takes all of the delay, so that a test sees any part of it.
+#[derive(Clone, Copy)]
+struct Upload {
+    length: u64,
+    began: Instant,
+    delay: Duration,
 }
 
 struct Sent {
@@ -112,9 +121,26 @@ pub(super) fn is_asked() -> bool {
     HAS_RESPONDER.get() || is_offline()
 }
 
+impl Upload {
+    fn sent_by(self, now: Instant) -> u64 {
+        let gone = now.saturating_duration_since(self.began);
+        if gone >= self.delay {
+            self.length
+        } else {
+            (self.length as f64 * gone.div_duration_f64(self.delay)) as u64
+        }
+    }
+}
+
 impl Asker {
     fn is_waiting(&self) -> bool {
         !self.has_given_up.load(Ordering::Relaxed)
+    }
+
+    fn send_on(&mut self, now: Instant) {
+        if let Some(upload) = self.upload {
+            self.receiver.sent(upload.sent_by(now), upload.length);
+        }
     }
 }
 
@@ -144,7 +170,11 @@ impl Answer {
     fn error(asker: Asker, error: Error) -> Self {
         let due = clock::now();
         Self {
-            asker: Asker { due, ..asker },
+            asker: Asker {
+                due,
+                upload: None,
+                ..asker
+            },
             result: Err(error),
         }
     }
@@ -172,11 +202,17 @@ impl TestServer {
     };
 
     fn take(&mut self, request: Request, asker: Asker) -> Sent {
-        let delay = self.delay + self.more_delay;
+        let (delay, now) = (self.delay + self.more_delay, clock::now());
+        let upload = Upload {
+            length: request.body.len() as u64,
+            began: now,
+            delay,
+        };
         self.asked.push(request.clone());
         Sent {
             asker: Asker {
-                due: clock::now() + delay.min(request.timeout),
+                due: now + delay.min(request.timeout),
+                upload: Some(upload).filter(|upload| upload.length > 0),
                 ..asker
             },
             once: self.next.pop_front(),
@@ -190,6 +226,7 @@ pub(super) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandl
     let asker = Asker {
         receiver,
         due: clock::now(),
+        upload: None,
         has_given_up: Arc::default(),
     };
     let has_given_up = Arc::clone(&asker.has_given_up);
@@ -261,6 +298,9 @@ pub(crate) fn answer_due() {
     answers.extend(sent.map(Sent::arrive));
     answers.retain(|answer| answer.asker.is_waiting());
     let now = clock::now();
+    for answer in &mut answers {
+        answer.asker.send_on(now);
+    }
     let is_due = |answer: &mut Answer| answer.asker.due <= now;
     let mut due: Vec<Answer> = answers.extract_if(.., is_due).collect();
     SERVER.with_borrow_mut(|server| server.answers.append(&mut answers));

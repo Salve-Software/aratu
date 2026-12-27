@@ -604,10 +604,14 @@ path)`. The path is what `pick_photos` gives, and a file is read as it is sent, 
 memory. Bytes go there too, and a path alone is a whole body: `Request::new(Method::Put,
 address).body(path)`. `fetch` takes them all.
 
+How far a file is, for who waits: `fetch(request).upload_progress(sent)`, where `sent` is a signal from
+0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`.
+
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `is_online() -> bool`: Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a screen says: send a request all the same, or have it wait with `Fetch::wait_for_network`.
 - `struct Fetch`: The future of a `fetch` call.
 - `.wait_for_network()`: Waits while there is no network, instead of failing with `Error::Unreachable`, and sends the request once it is back. One that is a `POST` or a `PATCH` does not reach a server twice.
+- `.upload_progress(sent: Signal<f32>)`: Tells `sent` how much of a photo or another file was sent, from 0 to 1, as a `progress_bar` takes it. It is 1 some time before the server has answered.
 - `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.
 - `async .stream() -> Result<ResponseStream>`: Returns the response as soon as it begins, to read its body as it arrives.
 - `enum Message { Text(String), Binary(Vec<u8>) }`: A message of a WebSocket.

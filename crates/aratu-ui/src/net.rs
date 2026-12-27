@@ -5,6 +5,7 @@ pub(crate) mod network;
 mod retry;
 pub(crate) mod server;
 mod stream;
+mod upload;
 mod websocket;
 
 use std::future::Future;
@@ -15,6 +16,7 @@ use std::task::{Context, Poll};
 pub use aratu_net::websocket::Message;
 use aratu_net::{Callback, Receive, RequestHandle, collect, save};
 pub use aratu_net::{Content, Error, Method, Request, Response, Result, encoded};
+use aratu_reactive::Signal;
 #[doc(hidden)]
 pub use server::{ask_responder, has_responder, take_asked};
 pub use server::{delay_answers, reach_servers, respond_after, respond_once, respond_with};
@@ -23,6 +25,7 @@ pub use websocket::{WebSocket, accept_sockets_with};
 
 use crate::{WorkGuard, reply, work_guard};
 use retry::{Retry, WaitForNetwork};
+use upload::Upload;
 
 struct Awaited {
     receiver: Box<dyn Receive>,
@@ -30,6 +33,10 @@ struct Awaited {
 }
 
 impl Receive for Awaited {
+    fn sent(&mut self, sent: u64, whole: u64) {
+        self.receiver.sent(sent, whole);
+    }
+
     fn head(&mut self, response: Response) {
         self.receiver.head(response);
     }
@@ -61,29 +68,32 @@ pub(crate) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandl
 struct Asked {
     request: Request,
     retry: Option<Box<dyn Retry>>,
+    upload: Upload,
 }
 
 impl Asked {
-    async fn answer<T>(mut self, ask: impl AsyncFn(Request) -> Result<T>) -> Result<T> {
+    async fn answer<T>(mut self, ask: impl AsyncFn(Request, &Upload) -> Result<T>) -> Result<T> {
+        let upload = &self.upload;
         while let Some(retry) = &mut self.retry {
             self.request.share_body();
-            let answer = ask(self.request.clone()).await;
+            let answer = upload.follow(ask(self.request.clone(), upload)).await;
             match &answer {
                 Err(error) if retry.goes_again(error).await => {}
                 _ => return answer,
             }
         }
-        ask(self.request).await
+        upload.follow(ask(self.request, upload)).await
     }
 }
 
 async fn whole(
     request: Request,
+    upload: &Upload,
     receiver: impl FnOnce(Callback) -> Box<dyn Receive>,
 ) -> Result<Response> {
     let (sender, response) = reply();
     let callback = Box::new(move |result| sender.send(result));
-    let _handle = send(request, receiver(callback));
+    let _handle = send(request, upload.around(receiver(callback)));
     let dropped = || Err(Error::Other("the callback was dropped".into()));
     response.await.unwrap_or_else(dropped)
 }
@@ -95,6 +105,7 @@ pub fn fetch(request: impl Into<Request>) -> Fetch {
         unsent: Some(Asked {
             request: request.into(),
             retry: None,
+            upload: Upload::default(),
         }),
         response: None,
     }
@@ -116,8 +127,17 @@ impl Fetch {
     /// Waits while there is no network, instead of failing with `Error::Unreachable`, and sends the
     /// request once it is back. One that is a `POST` or a `PATCH` does not reach a server twice.
     pub fn wait_for_network(mut self) -> Self {
-        if let Some(Asked { request, retry }) = &mut self.unsent {
+        if let Some(Asked { request, retry, .. }) = &mut self.unsent {
             *retry = Some(Box::new(WaitForNetwork::new(request.method)));
+        }
+        self
+    }
+
+    /// Tells `sent` how much of a photo or another file was sent, from 0 to 1, as a `progress_bar` takes
+    /// it. It is 1 some time before the server has answered.
+    pub fn upload_progress(mut self, sent: Signal<f32>) -> Self {
+        if let Some(asked) = &mut self.unsent {
+            asked.upload = Upload::told_to(sent);
         }
         self
     }
@@ -128,7 +148,9 @@ impl Fetch {
         let file = file.into();
         let to_file = |callback| save(file.clone(), callback);
         let asked = self.into_asked()?;
-        asked.answer(|request| whole(request, to_file)).await
+        asked
+            .answer(async |request, upload| whole(request, upload, to_file).await)
+            .await
     }
 
     /// Returns the response as soon as it begins, to read its body as it arrives.
@@ -142,7 +164,8 @@ impl Future for Fetch {
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(asked) = self.unsent.take() {
-            let answer = asked.answer(|request| whole(request, collect));
+            let answer =
+                asked.answer(async |request, upload| whole(request, upload, collect).await);
             self.response = Some(Box::pin(answer));
         }
         match &mut self.response {

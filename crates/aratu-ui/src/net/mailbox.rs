@@ -1,6 +1,6 @@
 use std::future::poll_fn;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::task::{Poll, Waker};
+use std::task::{Context, Poll, Waker};
 
 struct Content<T> {
     value: T,
@@ -38,20 +38,25 @@ impl<T> Mailbox<T> {
     }
 
     pub(super) async fn wait_for<R>(&self, mut find: impl FnMut(&mut T) -> Option<R>) -> R {
-        poll_fn(|cx| {
-            let mut content = self.lock();
-            if let Some(found) = find(&mut content.value) {
-                return Poll::Ready(found);
-            }
-            if !content
-                .wakers
-                .iter()
-                .any(|waker| waker.will_wake(cx.waker()))
-            {
-                content.wakers.push(cx.waker().clone());
-            }
-            Poll::Pending
-        })
-        .await
+        poll_fn(|cx| self.poll_for(cx, &mut find)).await
+    }
+
+    pub(super) fn poll_for<R>(
+        &self,
+        cx: &mut Context<'_>,
+        find: impl FnOnce(&mut T) -> Option<R>,
+    ) -> Poll<R> {
+        let mut content = self.lock();
+        if let Some(found) = find(&mut content.value) {
+            return Poll::Ready(found);
+        }
+        if !content
+            .wakers
+            .iter()
+            .any(|waker| waker.will_wake(cx.waker()))
+        {
+            content.wakers.push(cx.waker().clone());
+        }
+        Poll::Pending
     }
 }

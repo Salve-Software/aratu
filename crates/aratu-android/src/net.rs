@@ -190,10 +190,17 @@ fn head_arrived<'local>(
         headers: std::iter::from_fn(|| words.next().zip(words.next())).collect(),
         body: Vec::new(),
     };
-    EXCHANGES.with(id, |Exchange { receiver, .. }| receiver.head(response));
+    EXCHANGES.with(id, |exchange| {
+        let length = exchange.body.length();
+        if length > 0 {
+            exchange.receiver.sent(length, length);
+        }
+        exchange.receiver.head(response);
+    });
     Ok(())
 }
 
+// What comes before an offset was taken by the network when Java asks for more.
 fn read_body<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
@@ -208,7 +215,9 @@ fn read_body<'local>(
     // SAFETY: Java has this much room after `start`, and leaves it alone until we return.
     let into = unsafe { std::slice::from_raw_parts_mut(address.add(start), room) };
     let read = EXCHANGES.with(id, |exchange| {
-        let read = exchange.body.read_at(offset.cast_unsigned(), into);
+        let offset = offset.cast_unsigned();
+        exchange.receiver.sent(offset, exchange.body.length());
+        let read = exchange.body.read_at(offset, into);
         read.map_err(|error| exchange.failure = Some(error)).ok()
     });
     Ok(jint::try_from(read.flatten().unwrap_or(0)).unwrap_or(0))

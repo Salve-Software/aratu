@@ -9,6 +9,12 @@ const LARGEST_RESERVE: usize = 64 << 20;
 
 /// Receives a response as it arrives, on any thread. It is dropped when the request is cancelled.
 pub trait Receive: Send {
+    /// Hears how many bytes of the body were sent, of how many: all of them before `head`. A redirect
+    /// may send them again. Without a body nothing is told.
+    fn sent(&mut self, sent: u64, whole: u64) {
+        let _ = (sent, whole);
+    }
+
     /// Receives the response with an empty body.
     fn head(&mut self, response: Response);
 

@@ -46,7 +46,7 @@ says otherwise: its bytes would be those of the compressed body.
 paths of files, and each platform reads them as the network takes them: `NSURLSession` from a file
 that is mapped, Android in parts of up to 64 KB, which Java asks native code for.
 
-**One contract, checked against a server on the device.** `aratu_net::conformance` has 32 cases, as
+**One contract, checked against a server on the device.** `aratu_net::conformance` has 34 cases, as
 the backends have theirs (ADR-0008). They run on macOS and in the iOS simulator as tests, and on
 Android in an app, `crates/aratu-android/examples/in_app`, as nothing else there has the system's
 connections. They hold both to the same: redirects are followed, also from one scheme to another, a

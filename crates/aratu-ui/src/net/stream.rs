@@ -2,6 +2,7 @@ use aratu_net::{Headers, Receive, Request, RequestHandle, Response, Result};
 
 use super::mailbox::Mailbox;
 use super::send;
+use super::upload::Upload;
 
 const LARGEST_UNREAD: usize = 1 << 20;
 
@@ -58,8 +59,8 @@ impl std::fmt::Debug for ResponseStream {
 }
 
 impl ResponseStream {
-    pub(super) async fn open(request: Request) -> Result<Self> {
-        Self::open_with(|receiver| send(request, receiver)).await
+    pub(super) async fn open(request: Request, upload: &Upload) -> Result<Self> {
+        Self::open_with(|receiver| send(request, upload.around(receiver))).await
     }
 
     async fn open_with(send: impl FnOnce(Box<dyn Receive>) -> RequestHandle) -> Result<Self> {
