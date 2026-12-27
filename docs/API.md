@@ -891,6 +891,7 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
 - `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
 - `.chevron()`: Shows that a tap opens another screen.
+- `.disabled(disabled: ~bool)`: Takes no taps while `disabled` is true, and neither does what is in the row.
 - `.on_tap(handler: impl FnMut())`
 - `swipeable(content: impl Into<Element>) -> Swipeable`: Content that a drag to a side moves away from the actions there. A drag over most of its width does the first action of the side.
 - `swipe_action(name: ~text, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
@@ -922,6 +923,7 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.on_blur(handler: impl FnMut(&str))`: Called with the text when the field is left: by a touch on what has no tap, for another field, or as its screen closes.
 - `.focused(focused: Signal<bool>)`: Binds whether the field is written in to a signal, both ways. Setting it opens the keyboard.
 - `.selection(selection: Signal<Selection>)`: Binds what is selected to a signal, both ways.
+- `.disabled(disabled: ~bool)`: Shows its text and takes no other while `disabled` is true. The return key passes over it.
 - `.error(error: ~text)`: Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
 - `.check(form: Form, problem_in: impl Fn(&str) -> Option<text>)`: Shows what `problem_in` returns for the text, once the user left the field with a text in it or `form.check()` was called.
 - `form() -> Form`: Makes a `Form`, to give to the `check` of its fields.
@@ -930,18 +932,23 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `switch(is_on: Signal<bool>) -> Switch`: A switch for a setting that changes at once.
 - `struct Switch`
 - `.label(label: impl Into<String>)`: Names the setting for assistive technologies.
+- `.disabled(disabled: ~bool)`: Stays as it is while `disabled` is true.
 - `.on_change(handler: impl FnMut(bool))`: Called after the user changes the switch.
 - `checkbox(label: impl Into<String>, is_checked: Signal<bool>) -> Checkbox`: A checkbox, with a label that can be tapped too.
 - `struct Checkbox`
+- `.disabled(disabled: ~bool)`: Stays as it is while `disabled` is true.
 - `radio_group<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> RadioGroup`: One choice among several, one below the other. `selected` is the index of the label.
 - `struct RadioGroup`
+- `.disabled(disabled: ~bool)`: Keeps the choice as it is while `disabled` is true.
 - `segmented<L: Into<String>>(selected: Signal<usize>, labels: impl IntoIterator<Item = L>) -> Segmented`: One choice among a few, side by side. `selected` is the index of the label.
 - `struct Segmented`
+- `.disabled(disabled: ~bool)`: Keeps the choice as it is while `disabled` is true.
 - `slider(value: Signal<f32>) -> Slider`: A slider for a value from 0 to 1, or in another `range`.
 - `struct Slider`
 - `.range(range: RangeInclusive<f32>)`
 - `.step(step: f32)`: Rounds the value to multiples of `step` from the start of the range.
 - `.label(label: impl Into<String>)`: Names the value for assistive technologies.
+- `.disabled(disabled: ~bool)`: Stays where it is while `disabled` is true.
 - `.on_release(handler: impl FnMut(f32))`: Called with the value when the user lets it go.
 - `wheel(selected: Signal<usize>, count: usize, text_of: impl Fn(usize) -> String) -> Wheel`: One value among `count`, in a wheel that turns with the finger. `selected` is its index.
 - `struct Wheel`

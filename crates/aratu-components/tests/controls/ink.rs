@@ -1,5 +1,7 @@
 //! What is on the screen, found by its color.
 
+use std::collections::HashMap;
+
 use aratu_ui::Headless;
 
 const PIXELS: f32 = 3.0;
@@ -51,6 +53,33 @@ pub(crate) fn pixels(app: &mut Headless, part: [f32; 4]) -> Vec<Pixel> {
     pixels
         .map(|pixel| pixel.try_into().expect("four bytes"))
         .collect()
+}
+
+pub(crate) fn contrast(app: &mut Headless, part: [f32; 4]) -> f32 {
+    let pixels = pixels(app, part);
+    let mut counts: HashMap<Pixel, u32> = HashMap::new();
+    for pixel in &pixels {
+        *counts.entry(*pixel).or_default() += 1;
+    }
+    let most_common = counts.iter().max_by_key(|(_, count)| **count);
+    let ground = luminance(*most_common.expect("a part of the screen").0);
+    let apart = pixels.iter().map(|pixel| {
+        let ink = luminance(*pixel);
+        (ink.max(ground) + 0.05) / (ink.min(ground) + 0.05)
+    });
+    apart.fold(1.0, f32::max)
+}
+
+fn luminance([red, green, blue, _]: Pixel) -> f32 {
+    let linear = [red, green, blue].map(|channel| {
+        let part = f32::from(channel) / 255.0;
+        if part <= 0.040_45 {
+            part / 12.92
+        } else {
+            ((part + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 }
 
 pub(crate) fn pixel_at(app: &mut Headless, [x, y]: [f32; 2]) -> Pixel {

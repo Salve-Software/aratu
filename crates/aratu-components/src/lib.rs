@@ -5,6 +5,7 @@ mod calendar;
 mod choice;
 mod date;
 mod dialog;
+mod disabled;
 mod field;
 mod form;
 mod grab;

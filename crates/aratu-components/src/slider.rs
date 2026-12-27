@@ -5,10 +5,11 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Ignorable, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, TapPosition, haptic,
-    row, signal,
+    Element, Haptic, Ignorable, IntoProp, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal,
+    TapPosition, haptic, row, signal,
 };
 
+use crate::disabled::{Condition, Disabled};
 use crate::theme;
 
 const HEIGHT: f32 = 44.0;
@@ -23,6 +24,7 @@ pub struct Slider {
     range: RangeInclusive<f32>,
     step: Option<f32>,
     label: String,
+    disabled: Option<Condition>,
     on_release: Option<Box<dyn FnMut(f32)>>,
 }
 
@@ -33,6 +35,7 @@ pub fn slider(value: Signal<f32>) -> Slider {
         range: 0.0..=1.0,
         step: None,
         label: "Slider".into(),
+        disabled: None,
         on_release: None,
     }
 }
@@ -52,6 +55,12 @@ impl Slider {
     /// Names the value for assistive technologies.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
+        self
+    }
+
+    /// Stays where it is while `disabled` is true.
+    pub fn disabled<Kind>(mut self, disabled: impl IntoProp<bool, Kind>) -> Self {
+        self.disabled = Some(disabled.into_reader());
         self
     }
 
@@ -102,6 +111,7 @@ impl From<Slider> for Element {
             step: slider.step,
         };
         let fraction = move || scale.fraction_of(value.get());
+        let disabled = Disabled::when(slider.disabled);
         let on_release = Rc::new(RefCell::new(slider.on_release));
         let release = move || {
             if let Some(on_release) = &mut *on_release.borrow_mut() {
@@ -110,8 +120,13 @@ impl From<Slider> for Element {
         };
         let (release_step, release_tap) = (release.clone(), release.clone());
 
+        let stays = disabled.clone();
         let mut start = None;
         let drag = move |pan: Pan| {
+            if stays.is_now() {
+                start = None;
+                return;
+            }
             let from = *start.get_or_insert_with(|| scale.fraction_of(value.get_untracked()));
             let length = (pan.size[0] - KNOB_SIZE).max(1.0);
             let before = value.get_untracked();
@@ -141,20 +156,20 @@ impl From<Slider> for Element {
         };
 
         let track = |color: fn() -> Rgba| {
-            row()
+            let track = row()
                 .absolute()
                 .top((HEIGHT - TRACK_HEIGHT) / 2.0)
                 .left(0.0)
                 .height(TRACK_HEIGHT)
                 .radius(TRACK_HEIGHT / 2.0)
-                .background(color)
+                .background(color);
+            disabled.fade(track)
         };
         let press = signal(false);
         let knob = row()
             .relative()
             .size(KNOB_SIZE, KNOB_SIZE)
             .radius(KNOB_SIZE / 2.0)
-            .background(Rgba::WHITE)
             .border(0.5, theme::border)
             .shadow(move || Shadow {
                 color: Rgba::new(0, 0, 0, 70),
@@ -162,12 +177,12 @@ impl From<Slider> for Element {
                 offset: [0.0, 1.0],
                 spread: 0.0,
             });
-        row()
+        let whole = row()
             .height(HEIGHT)
             .shrink(0.0)
             .center()
             .on_pan(PanAxis::Horizontal, drag)
-            .on_tap_at(jump)
+            .on_tap_at(disabled.guard(jump))
             .on_press(move |is_down| press.set(is_down))
             .on_accessibility_step(step)
             .accessibility_label(slider.label)
@@ -175,8 +190,9 @@ impl From<Slider> for Element {
             .child(track(theme::field).right(0.0))
             .child(track(theme::accent).width_fraction(fraction))
             .child(row().flex(move || fraction().max(0.0001)))
-            .child(knob)
-            .child(row().flex(move || (1.0 - fraction()).max(0.0001)))
+            .child(disabled.knob(knob))
+            .child(row().flex(move || (1.0 - fraction()).max(0.0001)));
+        disabled.tell(whole)
     }
 }
 

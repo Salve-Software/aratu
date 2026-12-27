@@ -5,6 +5,7 @@ mod calendar;
 mod card;
 mod checkbox;
 mod dialog;
+mod disabled;
 mod floating;
 mod icon_button;
 mod list_row;
@@ -110,6 +111,12 @@ const CHOICES: &[Sample] = &[
         "One of many values in an order.",
         include_str!("samples/wheel.rs"),
         wheel::sample,
+    ),
+    sample(
+        "Disabled",
+        "What cannot be changed now looks so, and a screen reader says it.",
+        include_str!("samples/disabled.rs"),
+        disabled::sample,
     ),
 ];
 

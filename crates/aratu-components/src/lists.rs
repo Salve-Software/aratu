@@ -1,11 +1,12 @@
 //! Cards, separators and the rows of a list.
 
 use aratu_ui::{
-    Align, Curve, Element, Haptic, Icon, Ignorable, Insets, IntoText, Signal, animate_by, column,
-    haptic, icon, row, signal,
+    Align, Curve, Element, Haptic, Icon, Ignorable, Insets, IntoProp, IntoText, Signal, animate_by,
+    column, haptic, icon, row, signal,
 };
 
 use crate::button::show_press;
+use crate::disabled::{Condition, Disabled};
 use crate::switch::switch;
 use crate::text::{body, caption};
 use crate::theme;
@@ -44,6 +45,7 @@ pub struct ListRow {
     trailing: Option<Element>,
     has_chevron: bool,
     is_on: Option<Signal<bool>>,
+    disabled: Option<Condition>,
     on_tap: Option<Box<dyn FnMut()>>,
 }
 
@@ -57,6 +59,7 @@ pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
         trailing: None,
         has_chevron: false,
         is_on: None,
+        disabled: None,
         on_tap: None,
     }
 }
@@ -86,16 +89,22 @@ impl ListRow {
     /// Ends the row with a switch, which changes with a tap anywhere on the row.
     pub fn switch(mut self, is_on: Signal<bool>) -> Self {
         self.is_on = Some(is_on);
-        self.trailing(Element::from(switch(is_on)).accessibility_hidden())
-            .on_tap(move || {
-                haptic(Haptic::Light);
-                is_on.update(|is_on| *is_on = !*is_on);
-            })
+        self.trailing = None;
+        self.on_tap(move || {
+            haptic(Haptic::Light);
+            is_on.update(|is_on| *is_on = !*is_on);
+        })
     }
 
     /// Shows that a tap opens another screen.
     pub fn chevron(mut self) -> Self {
         self.has_chevron = true;
+        self
+    }
+
+    /// Takes no taps while `disabled` is true, and neither does what is in the row.
+    pub fn disabled<Kind>(mut self, disabled: impl IntoProp<bool, Kind>) -> Self {
+        self.disabled = Some(disabled.into_reader());
         self
     }
 
@@ -110,35 +119,45 @@ impl ListRow {
 impl From<ListRow> for Element {
     #[track_caller]
     fn from(list_row: ListRow) -> Self {
-        let mut texts = column().grow(1.0).gap(2.0).child(list_row.title);
+        let disabled = Disabled::when(list_row.disabled);
+        let title = disabled.mute(list_row.title, theme::muted_text);
+        let mut texts = column().grow(1.0).gap(2.0).child(title);
         if let Some(subtitle) = list_row.subtitle {
             texts = texts.child(subtitle);
         }
+        let trailing = list_row.trailing.map(|element| disabled.turn_off(element));
+        let trailing = trailing.or_else(|| {
+            let mut own = switch(list_row.is_on?);
+            if let Some(condition) = disabled.condition() {
+                own = own.disabled(condition);
+            }
+            Some(Element::from(own).accessibility_hidden())
+        });
         let mut element = row()
             .min_height(52.0)
             .shrink(0.0)
             .align(Align::Center)
             .gap(14.0)
             .padding_edges(Insets::horizontal(16.0) + Insets::vertical(10.0))
-            .children(list_row.leading)
+            .children(list_row.leading.map(|element| disabled.turn_off(element)))
             .child(texts)
-            .children(list_row.trailing);
+            .children(trailing);
         if list_row.has_chevron {
             let arrow = icon(CHEVRON).font_size(18.0).color(theme::muted_text);
-            element = element.child(arrow);
+            element = element.child(disabled.fade(arrow));
         }
-        if let Some(on_tap) = list_row.on_tap {
-            let press = signal(0.0);
+        if let Some(mut on_tap) = list_row.on_tap {
+            let (press, stays) = (signal(0.0), disabled.clone());
             element = element
                 .radius(card_radius())
                 .background(move || theme::text().with_opacity(press.get() * 0.07))
-                .on_press(move |is_down| show_press_of_row(press, is_down))
-                .on_tap(on_tap);
+                .on_press(move |is_down| show_press_of_row(press, is_down && !stays.is_now()))
+                .on_tap_at(disabled.guard(move |_| on_tap()));
         }
         if let Some(is_on) = list_row.is_on {
             element = element.accessibility_checked(is_on);
         }
-        element
+        disabled.tell(element)
     }
 }
 

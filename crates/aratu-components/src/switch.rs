@@ -4,10 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Ignorable, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring, effect,
-    haptic, row, signal, spring,
+    Element, Haptic, Ignorable, IntoProp, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal, Spring,
+    effect, haptic, row, signal, spring,
 };
 
+use crate::disabled::{Condition, Disabled};
 use crate::grab::grab;
 use crate::theme;
 
@@ -23,6 +24,7 @@ const MOTION: Spring = Spring::new(5.0, 1.0);
 pub struct Switch {
     is_on: Signal<bool>,
     label: Option<String>,
+    disabled: Option<Condition>,
     on_change: Option<Box<dyn FnMut(bool)>>,
 }
 
@@ -31,6 +33,7 @@ pub fn switch(is_on: Signal<bool>) -> Switch {
     Switch {
         is_on,
         label: None,
+        disabled: None,
         on_change: None,
     }
 }
@@ -39,6 +42,12 @@ impl Switch {
     /// Names the setting for assistive technologies.
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
+        self
+    }
+
+    /// Stays as it is while `disabled` is true.
+    pub fn disabled<Kind>(mut self, disabled: impl IntoProp<bool, Kind>) -> Self {
+        self.disabled = Some(disabled.into_reader());
         self
     }
 
@@ -59,6 +68,7 @@ impl From<Switch> for Element {
         effect(move || {
             spring(position, place_of(is_on.get()), MOTION);
         });
+        let disabled = Disabled::when(switch.disabled);
         let mut on_change = switch.on_change;
         let set = Rc::new(RefCell::new(move |now: bool| {
             if is_on.get_untracked() == now {
@@ -70,9 +80,13 @@ impl From<Switch> for Element {
                 on_change(now);
             }
         }));
-        let set_by_pan = Rc::clone(&set);
+        let (set_by_pan, stays) = (Rc::clone(&set), disabled.clone());
         let mut start = None;
         let drag = move |pan: Pan| {
+            if stays.is_now() {
+                start = None;
+                return spring(position, place_of(is_on.get_untracked()), MOTION);
+            }
             let from = grab(&mut start, position);
             let moved = (from + pan.by[0] / TRAVEL).clamp(0.0, 1.0);
             if pan.phase != PanPhase::Moved {
@@ -85,13 +99,13 @@ impl From<Switch> for Element {
             }
         };
 
+        let fades = disabled.clone();
         let knob = row()
             .absolute()
             .left(KNOB_INSET)
             .top(KNOB_INSET)
             .size(KNOB_SIZE, KNOB_SIZE)
             .radius(KNOB_SIZE / 2.0)
-            .background(Rgba::WHITE)
             .shadow(Shadow {
                 color: Rgba::new(0, 0, 0, 60),
                 blur: 4.0,
@@ -99,20 +113,23 @@ impl From<Switch> for Element {
                 spread: 0.0,
             })
             .offset(move || [position.get() * TRAVEL, 0.0]);
-        row()
+        let toggle = disabled.guard(move |_| set.borrow_mut()(!is_on.get_untracked()));
+        let track = row()
             .size(WIDTH, HEIGHT)
             .shrink(0.0)
             .radius(HEIGHT / 2.0)
             .background(move || {
                 let colors = theme::colors();
                 let off = colors.field.mix(colors.muted_text, 0.35);
-                off.mix(colors.accent, position.get())
+                let color = off.mix(colors.accent, position.get());
+                color.with_opacity(fades.opacity())
             })
-            .on_tap(move || set.borrow_mut()(!is_on.get_untracked()))
+            .on_tap_at(toggle)
             .on_pan(PanAxis::Horizontal, drag)
             .accessibility_checked(is_on)
             .accessibility_label(switch.label.unwrap_or_else(|| "Switch".into()))
-            .child(knob)
+            .child(disabled.knob(knob));
+        disabled.tell(track)
     }
 }
 

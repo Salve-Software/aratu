@@ -1,10 +1,11 @@
 //! A text field with a label and an error.
 
 use aratu_ui::{
-    Capitalize, Element, Ignorable, Insets, IntoText, Keyboard, ReturnKey, Selection, Signal,
-    Words, column, effect, memo, signal, text, text_area, text_input,
+    Capitalize, Element, Ignorable, Insets, IntoProp, IntoText, Keyboard, ReturnKey, Selection,
+    Signal, Words, column, effect, memo, signal, text, text_area, text_input,
 };
 
+use crate::disabled::{Condition, Disabled};
 use crate::form::{Checked, Form};
 use crate::theme;
 
@@ -25,6 +26,7 @@ pub struct TextField {
     error: Option<Box<dyn Fn() -> String>>,
     check: Option<Check>,
     is_focused: Signal<bool>,
+    disabled: Option<Condition>,
 }
 
 struct Check {
@@ -56,6 +58,7 @@ impl TextField {
             error: None,
             check: None,
             is_focused,
+            disabled: None,
         }
     }
 
@@ -133,6 +136,12 @@ impl TextField {
         self
     }
 
+    /// Shows its text and takes no other while `disabled` is true. The return key passes over it.
+    pub fn disabled<Kind>(mut self, disabled: impl IntoProp<bool, Kind>) -> Self {
+        self.disabled = Some(disabled.into_reader());
+        self
+    }
+
     /// Shows what is wrong with the value, while there is such a text: an empty one and `None` are not.
     pub fn error<Kind>(mut self, error: impl IntoText<Kind>) -> Self {
         self.error = Some(error.into_text_reader());
@@ -190,6 +199,8 @@ impl From<TextField> for Element {
                 .or_else(|| error.as_ref().map(|error| error()))
                 .unwrap_or_default()
         });
+        let disabled = Disabled::when(field.disabled);
+        disabled.end_focus(is_focused);
         let outline = move || {
             let colors = theme::colors();
             match (error.with(String::is_empty), is_focused.get()) {
@@ -208,7 +219,11 @@ impl From<TextField> for Element {
             .radius(theme::radius())
             .border(1.5, outline)
             .background(theme::surface);
+        let input = disabled.mute(input, theme::muted_text);
+        let input = disabled.fill(input, theme::surface, theme::field);
+        let input = disabled.tell(disabled.keep_fingers_out(input));
         let label = field.label.map(|label| small(label).color(theme::text));
+        let label = label.map(|label| disabled.mute(label, theme::muted_text));
         let message = small(error)
             .color(theme::danger)
             .hidden(move || error.with(String::is_empty));
