@@ -3,9 +3,6 @@
 use aratu::prelude::*;
 use serde::{Deserialize, Serialize};
 
-const CHECK: Icon = Icon::new(
-    r#"<svg viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5"><path d="m5 13 4 4L19 7"/></svg>"#,
-);
 const HARBORS: [&str; 4] = ["Ilhabela", "Paraty", "Santos", "Ubatuba"];
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -51,7 +48,7 @@ fn trip(
 fn choose(name: &str, chosen: Signal<Option<String>>) -> Element {
     let row = move |harbor: &'static str| {
         let is_chosen = move || chosen.with(|chosen| chosen.as_deref() == Some(harbor));
-        let check = icon(CHECK)
+        let check = icon(icons::CHECK)
             .color(theme::accent)
             .hidden(move || !is_chosen());
         let row = list_row(harbor).trailing(check).on_tap(move || {

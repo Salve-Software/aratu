@@ -1,8 +1,5 @@
 use aratu::prelude::*;
 
-const STAR: Icon = Icon::new(include_str!("../../icons/star.svg"));
-const ARCHIVE: Icon = Icon::new(include_str!("../../icons/archive.svg"));
-const DELETE: Icon = Icon::new(include_str!("../../icons/delete.svg"));
 const SPRING: Spring = Spring::new(3.0, 1.0);
 
 pub(crate) fn sample() -> Element {
@@ -21,11 +18,15 @@ fn boat(boats: Signal<Vec<&'static str>>, name: &'static str) -> Element {
     let note = move || note.get().unwrap_or("Back with the tide").to_owned();
     let content = list_row(name).subtitle(note);
     let row = swipeable(content)
-        .leading(swipe_action("Star", star).icon(STAR))
-        .trailing(swipe_action("Delete", leave).icon(DELETE).destructive())
+        .leading(swipe_action("Star", star).icon(icons::STAR))
+        .trailing(
+            swipe_action("Delete", leave)
+                .icon(icons::DELETE)
+                .destructive(),
+        )
         .trailing(
             swipe_action("Archive", leave)
-                .icon(ARCHIVE)
+                .icon(icons::ARCHIVE)
                 .color(theme::muted_text),
         );
     Element::from(row).folding(SPRING)

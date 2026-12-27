@@ -1,16 +1,15 @@
 //! What a field for a search has around its text: a magnifier, and a button that clears it.
 
 use aratu_ui::{
-    Element, HitTest, Icon, Insets, Phrase, Signal, Spring, Transition, column, icon, row, show,
-    signal, text_scale,
+    Element, HitTest, Insets, Phrase, Signal, Spring, Transition, column, icon, row, show, signal,
+    text_scale,
 };
 
 use crate::button::{PRESSED_SHADE, show_press};
 use crate::disabled::Disabled;
+use crate::icons;
 use crate::theme;
 
-const MAGNIFIER: Icon = Icon::new(include_str!("../../icons/search.svg"));
-const CLOSE: Icon = Icon::new(include_str!("../../icons/close.svg"));
 const SIDE: f32 = 12.0;
 const GAP: f32 = 8.0;
 const ICON_SIZE: f32 = 20.0;
@@ -33,7 +32,7 @@ pub(super) fn around(
     is_focused: Signal<bool>,
     disabled: &Disabled,
 ) -> Element {
-    let glass = icon(MAGNIFIER)
+    let glass = icon(icons::SEARCH)
         .font_size(ICON_SIZE)
         .color(theme::muted_text);
     let magnifier = row()
@@ -70,7 +69,7 @@ fn clear_button(value: Signal<String>, is_focused: Signal<bool>) -> Element {
         .center()
         .radius(ROUND)
         .background(move || theme::muted_text().mix(theme::text(), press.get() * PRESSED_SHADE))
-        .child(icon(CLOSE).font_size(12.0).color(theme::field));
+        .child(icon(icons::CLOSE).font_size(12.0).color(theme::field));
     let clear = move || {
         value.set(String::new());
         is_focused.set(true);

@@ -2,9 +2,6 @@
 
 use aratu::prelude::*;
 
-const STAR: Icon = Icon::new(
-    r#"<svg viewBox="0 0 24 24"><path d="m12 2 3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z"/></svg>"#,
-);
 const MOST: u32 = 5;
 
 pub(crate) fn sample() -> Element {
@@ -21,7 +18,7 @@ fn stars(rating: Signal<u32>) -> Element {
                 theme::border()
             }
         };
-        icon(STAR).font_size(40.0).color(color)
+        icon(icons::STAR.filled()).font_size(40.0).color(color)
     };
     row()
         .align_self(Align::Center)

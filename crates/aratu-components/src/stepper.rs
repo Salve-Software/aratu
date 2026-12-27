@@ -8,17 +8,16 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use aratu_ui::{
-    Element, Haptic, Icon, Ignorable, IntoProp, Pan, PanPhase, Phrase, Rgba, Signal, Weight, after,
+    Element, Haptic, Ignorable, IntoProp, Pan, PanPhase, Phrase, Rgba, Signal, Weight, after,
     column, effect, haptic, icon, row, signal, text, untrack,
 };
 
 use crate::button::show_press;
 use crate::disabled::{Condition, Disabled};
+use crate::icons;
 use crate::theme;
 use number::Number;
 
-const MINUS: Icon = Icon::new(include_str!("../icons/minus.svg"));
-const PLUS: Icon = Icon::new(include_str!("../icons/plus.svg"));
 const HEIGHT: f32 = 44.0;
 const LEAST_NUMBER: f32 = 36.0;
 const PRESSED_OPACITY: f32 = 0.1;
@@ -204,8 +203,8 @@ fn number_between<T: Number>(
 
 fn side_button<T: Number>(count: &Rc<Count<T>>, way: Way, label: Option<String>) -> Element {
     let (image, phrase) = match way {
-        Way::Down => (MINUS, Phrase::Decrease),
-        Way::Up => (PLUS, Phrase::Increase),
+        Way::Down => (icons::MINUS, Phrase::Decrease),
+        Way::Up => (icons::ADD, Phrase::Increase),
     };
     let name = move || match &label {
         Some(label) => format!("{}, {label}", phrase.text()),

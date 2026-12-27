@@ -11,6 +11,7 @@ use crate::badge::{Badge, MOTION, badge};
 use crate::beside::Beside;
 use crate::button::show_press;
 use crate::disabled::{Condition, Disabled};
+use crate::icons;
 use crate::stepper::{Stepper, number::Number};
 use crate::switch::switch;
 use crate::text::{body, caption};
@@ -18,7 +19,6 @@ use crate::theme;
 
 const PRESS_SECONDS: f32 = 0.12;
 const GAP: f32 = 14.0;
-const CHEVRON: Icon = Icon::new(include_str!("../icons/chevron.svg"));
 
 /// A box for things that belong together.
 #[track_caller]
@@ -184,7 +184,7 @@ impl From<ListRow> for Element {
             .children(badge)
             .children(trailing);
         if list_row.has_chevron {
-            let arrow = icon(CHEVRON).font_size(18.0).color(theme::muted_text);
+            let arrow = icon(icons::RIGHT).font_size(18.0).color(theme::muted_text);
             element = element.child(disabled.fade(arrow));
         }
         if let Some(mut on_tap) = list_row.on_tap {

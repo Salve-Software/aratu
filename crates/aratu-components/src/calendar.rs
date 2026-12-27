@@ -13,11 +13,10 @@ use aratu_ui::{
 use crate::button::{icon_button, show_press};
 use crate::date::{Date, days_in_month, month_at};
 use crate::grab::grab;
+use crate::icons;
 use crate::theme;
 use crate::wheel::wheel;
 
-const PREVIOUS: Icon = Icon::new(include_str!("../icons/back.svg"));
-const NEXT: Icon = Icon::new(include_str!("../icons/chevron.svg"));
 const CELL_HEIGHT: f32 = 42.0;
 const MARK_SIZE: f32 = 38.0;
 const WEEKS: usize = 6;
@@ -182,7 +181,7 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
             spring(turned, target, MOTION);
         }
     });
-    let arrow = icon(NEXT)
+    let arrow = icon(icons::RIGHT)
         .font_size(16.0)
         .color(theme::accent)
         .rotation(move || turned.get() * FRAC_PI_2);
@@ -213,8 +212,8 @@ fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -
         .center()
         .child(title)
         .child(row().flex(1.0))
-        .child(turn(PREVIOUS, Phrase::PreviousMonth, -1))
-        .child(turn(NEXT, Phrase::NextMonth, 1))
+        .child(turn(icons::LEFT, Phrase::PreviousMonth, -1))
+        .child(turn(icons::RIGHT, Phrase::NextMonth, 1))
 }
 
 fn month_pages(selected: Signal<Option<Date>>, pages: &Pages, locale: &Rc<Locale>) -> Element {

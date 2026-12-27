@@ -7,10 +7,10 @@ mod tests;
 
 use std::time::Duration;
 
-use aratu::components::{swipe_action, swipeable};
+use aratu::components::{icons, swipe_action, swipeable};
 use aratu::{
-    Align, Config, Element, Error, Icon, Insets, Memo, Rgba, Role, Signal, Spring, batch, column,
-    icon, light_dark, measured_list, memo, rich, row, safe_area, signal, span, text, text_input,
+    Align, Config, Element, Error, Insets, Memo, Rgba, Role, Signal, Spring, batch, column, icon,
+    light_dark, measured_list, memo, rich, row, safe_area, signal, span, text, text_input,
 };
 use support::{Arguments, script};
 
@@ -18,10 +18,6 @@ use model::{SAMPLES, Task, Tasks};
 
 const USAGE: &str = "\
   --count N        tasks to start with (default 9, or 1000 with --auto)";
-
-const OPEN: Icon = Icon::new(include_str!("../icons/open.svg"));
-const DONE: Icon = Icon::new(include_str!("../icons/done.svg"));
-const DELETE: Icon = Icon::new(include_str!("../icons/delete.svg"));
 
 const ACCENT: Rgba = Rgba::hex(0x0d9488);
 const DARK_BACKGROUND: Rgba = Rgba::hex(0x0f172a);
@@ -78,7 +74,7 @@ fn separator() -> Element {
 fn task_row(tasks: Tasks, index: Signal<usize>) -> Element {
     let task = memo(move || tasks.at(index.get()).unwrap_or_default());
     let id = move || task.with(|task| task.id);
-    let delete = swipe_action("Delete", move || tasks.remove(id())).icon(DELETE);
+    let delete = swipe_action("Delete", move || tasks.remove(id())).icon(icons::DELETE);
     let row = column().child(task_content(tasks, task)).child(separator());
     let row = swipeable(row).trailing(delete.destructive()).item(id);
     Element::from(row).folding(SPRING)
@@ -89,9 +85,15 @@ fn task_content(tasks: Tasks, task: Memo<Task>) -> Element {
     let id = move || task.with_untracked(|task| task.id);
     let muted = muted_color();
     let title = title_color();
-    let check = icon(move || if is_done() { DONE } else { OPEN })
-        .font_size(22.0)
-        .color(move || if is_done() { ACCENT } else { muted() });
+    let check = icon(move || {
+        if is_done() {
+            icons::CIRCLE_CHECK
+        } else {
+            icons::CIRCLE
+        }
+    })
+    .font_size(22.0)
+    .color(move || if is_done() { ACCENT } else { muted() });
     let label = rich(move || {
         let label = span(task.with(|task| task.text.clone()));
         vec![if is_done() { label.strike() } else { label }]

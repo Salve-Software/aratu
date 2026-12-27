@@ -1,16 +1,15 @@
 //! Choices: a checkbox, a group of radio buttons and a segmented control.
 
 use aratu_ui::{
-    Appearance, Element, Haptic, Icon, Insets, IntoProp, Rgba, Role, Shadow, Signal, Spring,
-    Weight, appearance, column, effect, haptic, icon, row, signal, spring, text, text_scale,
-    untrack,
+    Appearance, Element, Haptic, Insets, IntoProp, Rgba, Role, Shadow, Signal, Spring, Weight,
+    appearance, column, effect, haptic, icon, row, signal, spring, text, text_scale, untrack,
 };
 
 use crate::disabled::{Condition, Disabled};
+use crate::icons;
 use crate::text::body;
 use crate::theme;
 
-const CHECK: Icon = Icon::new(include_str!("../icons/check.svg"));
 const MARK_SIZE: f32 = 24.0;
 const ROW_HEIGHT: f32 = 44.0;
 const MOTION: Spring = Spring::new(5.0, 0.8);
@@ -97,7 +96,7 @@ impl From<Checkbox> for Element {
             })
             .background(move || theme::accent().with_opacity(shown.get() * filled.opacity()))
             .child(
-                icon(CHECK)
+                icon(icons::CHECK)
                     .font_size(18.0)
                     .color(theme::on_accent)
                     .scale(move || shown.get().max(0.01) / text_scale())

@@ -1,8 +1,5 @@
 use aratu::prelude::*;
 
-const MORE: Icon = Icon::new(include_str!("../../icons/more.svg"));
-const SHARE: Icon = Icon::new(include_str!("../../icons/share.svg"));
-const DELETE: Icon = Icon::new(include_str!("../../icons/delete.svg"));
 const ORDERS: [&str; 2] = ["By name", "By date"];
 
 pub(crate) fn sample() -> Element {
@@ -12,12 +9,12 @@ pub(crate) fn sample() -> Element {
         menu_item(ORDERS[at], choose).checked(move || order.get() == at)
     });
     let options = menu(is_open, anchor).items(orders).separator().items([
-        menu_item("Share", || {}).icon(SHARE),
-        menu_item("Delete", || {}).icon(DELETE).danger(),
+        menu_item("Share", || {}).icon(icons::SHARE),
+        menu_item("Delete", || {}).icon(icons::DELETE).danger(),
     ]);
     row()
         .center()
         .child(body(move || ORDERS[order.get()]).flex(1.0))
-        .child(icon_button(MORE, "More", move || is_open.set(true)).reference(anchor))
+        .child(icon_button(icons::MORE, "More", move || is_open.set(true)).reference(anchor))
         .child(options)
 }

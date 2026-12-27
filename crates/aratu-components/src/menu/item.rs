@@ -9,10 +9,10 @@ use aratu_ui::{
 
 use crate::button::show_press;
 use crate::disabled::{Condition, Disabled};
+use crate::icons;
 use crate::text::body;
 use crate::theme;
 
-const CHECK: Icon = Icon::new(include_str!("../../icons/check.svg"));
 pub(super) const ROW_HEIGHT: f32 = 46.0;
 
 type Read<T> = Rc<dyn Fn() -> T>;
@@ -134,6 +134,6 @@ impl MenuItem {
             Some(is_checked) if is_checked() => theme::accent(),
             _ => Rgba::TRANSPARENT,
         };
-        icon(CHECK).font_size(18.0).color(color)
+        icon(icons::CHECK).font_size(18.0).color(color)
     }
 }

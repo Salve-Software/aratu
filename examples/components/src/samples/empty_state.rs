@@ -1,7 +1,5 @@
 use aratu::prelude::*;
 
-const NOTE: Icon = Icon::new(include_str!("../../icons/form.svg"));
-
 pub(crate) fn sample() -> Element {
     let state = signal(0);
     let load = move || state.set(2);
@@ -9,7 +7,7 @@ pub(crate) fn sample() -> Element {
         move || state.get(),
         move |state| match state {
             0 => empty_state("No notes yet")
-                .icon(NOTE)
+                .icon(icons::NOTE)
                 .message("Write down what you see at low tide.")
                 .action("New note", || {})
                 .into(),

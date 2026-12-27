@@ -4,14 +4,14 @@ use std::rc::Rc;
 
 use aratu_ui::images::blank;
 use aratu_ui::{
-    Element, Icon, ImageSource, IntoProp, IntoText, Rgba, Weight, icon, image, memo, row, show,
-    text, text_scale,
+    Element, ImageSource, IntoProp, IntoText, Rgba, Weight, icon, image, memo, row, show, text,
+    text_scale,
 };
 
 use crate::fixed::is_fixed;
+use crate::icons;
 use crate::theme;
 
-const PERSON: Icon = Icon::new(include_str!("../icons/person.svg"));
 const SIZE: f32 = 40.0;
 const LETTERS: f32 = 0.4;
 const FIGURE: f32 = 0.6;
@@ -82,7 +82,7 @@ impl From<Avatar> for Element {
         };
         let person = ink.clone();
         let figure = move || {
-            let figure = icon(PERSON).font_size(size * FIGURE);
+            let figure = icon(icons::PERSON).font_size(size * FIGURE);
             figure.color(person.clone())
         };
         let words = move |letters: Element| {

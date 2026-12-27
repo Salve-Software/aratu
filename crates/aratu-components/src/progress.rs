@@ -7,7 +7,7 @@ use aratu_ui::{Element, Icon, IntoProp, Phrase, icon, repeat, row, signal};
 
 use crate::theme;
 
-const ARC: Icon = Icon::new(include_str!("../icons/spinner.svg"));
+pub(crate) const ARC: Icon = Icon::new(include_str!("../icons/spinner.svg"));
 const TURN_SECONDS: f32 = 0.8;
 const BAR_HEIGHT: f32 = 4.0;
 

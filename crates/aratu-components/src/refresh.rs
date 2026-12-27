@@ -5,14 +5,14 @@ use std::f32::consts::TAU;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Icon, Ignorable, IntoProp, Phrase, Rgba, Shadow, Signal, Spring, column,
-    effect, haptic, icon, memo, repeat, row, show, signal, spring, stop_animation, text_scale,
-    unowned, untrack,
+    Element, Haptic, Ignorable, IntoProp, Phrase, Rgba, Shadow, Signal, Spring, column, effect,
+    haptic, icon, memo, repeat, row, show, signal, spring, stop_animation, text_scale, unowned,
+    untrack,
 };
 
+use crate::progress::ARC;
 use crate::theme;
 
-const ARC: Icon = Icon::new(include_str!("../icons/spinner.svg"));
 const FAR_ENOUGH: f32 = 64.0;
 const SIZE: f32 = 40.0;
 const GAP: f32 = (FAR_ENOUGH - SIZE) / 2.0;

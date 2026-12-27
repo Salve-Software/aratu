@@ -4,9 +4,6 @@ use std::f32::consts::PI;
 
 use aratu::prelude::*;
 
-const DOWN: Icon = Icon::new(
-    r#"<svg viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>"#,
-);
 const MOTION: Spring = Spring::new(2.6, 0.9);
 
 const QUESTIONS: [[&str; 2]; 3] = [
@@ -31,7 +28,7 @@ pub(crate) fn sample() -> Element {
 fn question(open: Signal<Option<usize>>, at: usize, [asked, answer]: [&'static str; 2]) -> Element {
     let is_open = move || open.get() == Some(at);
     let turn = sprung(move || if is_open() { PI } else { 0.0 }, MOTION);
-    let arrow = icon(DOWN).color(theme::muted_text).rotation(turn);
+    let arrow = icon(icons::DOWN).color(theme::muted_text).rotation(turn);
     let answer = move || body(answer).transition(Transition::fade().spring(MOTION));
     card()
         .animate_layout(MOTION)

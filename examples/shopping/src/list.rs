@@ -5,9 +5,6 @@ use aratu::prelude::*;
 use crate::store::{self, Item};
 use crate::{Screen, item};
 
-const SETTINGS: Icon = Icon::new(include_str!("../icons/settings.svg"));
-const EDIT: Icon = Icon::new(include_str!("../icons/edit.svg"));
-
 pub(crate) fn screen(screens: Stack<Screen>) -> Element {
     let open_settings = move || screens.push(Screen::Settings);
     let items = list_of(
@@ -16,7 +13,7 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
         move |item| item_row(item, screens),
     );
     page("Shopping")
-        .action(SETTINGS, "Settings", open_settings)
+        .action(icons::SETTINGS, "Settings", open_settings)
         .filled_by(column().child(header()).child(items.flex(1.0)))
         .into()
 }
@@ -50,7 +47,7 @@ fn visible_items() -> Vec<Item> {
 
 fn item_row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
     let id = item.get_untracked().id;
-    let edit = icon_button(EDIT, "Edit", move || screens.push(Screen::Item(id)));
+    let edit = icon_button(icons::EDIT, "Edit", move || screens.push(Screen::Item(id)));
     let row = list_row(move || item::title_of(&item.get()))
         .trailing(edit)
         .on_tap(move || store::edit(id, |item| item.is_bought = !item.is_bought));

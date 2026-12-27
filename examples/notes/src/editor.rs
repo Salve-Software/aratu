@@ -2,12 +2,11 @@
 
 use std::rc::Rc;
 
-use aratu::components::{page, theme};
+use aratu::components::{icons, page, theme};
 use aratu::{
     Element, Signal, column, effect, go_back, on_cleanup, show, signal, text_area, text_input,
 };
 
-use crate::overview::DELETE;
 use crate::store::{Note, Notes};
 
 pub(crate) fn screen(id: i64) -> Element {
@@ -28,7 +27,7 @@ pub(crate) fn screen(id: i64) -> Element {
         fields_of(note.unwrap_or_default(), &store, is_deleted)
     };
     page("Note")
-        .action(DELETE, "Delete note", delete)
+        .action(icons::DELETE, "Delete note", delete)
         .child(show(is_open, fields))
         .into()
 }

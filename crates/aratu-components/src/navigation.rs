@@ -11,15 +11,11 @@ use aratu_ui::{
 };
 
 use crate::button::icon_button;
+use crate::icons;
 use crate::lists::separator;
 use crate::theme;
 use title::BarParts;
 
-const BACK: Icon = Icon::new(if cfg!(target_os = "android") {
-    include_str!("../icons/arrow-back.svg")
-} else {
-    include_str!("../icons/back.svg")
-});
 const BAR_HEIGHT: f32 = 52.0;
 const TAB_BAR_PADDING: f32 = 19.0;
 const TAB_CONTENT: f32 = 37.0;
@@ -34,8 +30,10 @@ impl Back {
     fn button(self) -> Element {
         let label = || Phrase::Back.text();
         match self {
-            Self::IfThereIsAWay => show(has_way_back(), move || icon_button(BACK, label, go_back)),
-            Self::By(handler) => icon_button(BACK, label, handler),
+            Self::IfThereIsAWay => show(has_way_back(), move || {
+                icon_button(icons::BACK, label, go_back)
+            }),
+            Self::By(handler) => icon_button(icons::BACK, label, handler),
             Self::Never => row(),
         }
     }

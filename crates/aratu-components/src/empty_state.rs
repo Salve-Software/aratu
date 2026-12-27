@@ -6,11 +6,11 @@ use aratu_ui::{
 };
 
 use crate::button::{Button, ButtonKind, button};
+use crate::icons;
 use crate::progress::spinner;
 use crate::text::{caption, heading};
 use crate::theme;
 
-const WARNING: Icon = Icon::new(include_str!("../icons/warning.svg"));
 const ICON_SIZE: f32 = 52.0;
 const SPINNER_SIZE: f32 = 36.0;
 const WIDEST: f32 = 340.0;
@@ -41,7 +41,7 @@ pub fn empty_state<Kind>(title: impl IntoText<Kind>) -> EmptyState {
 /// Like `empty_state`, for what could not be loaded, with the icon of a warning.
 #[track_caller]
 pub fn error_state<Kind>(title: impl IntoText<Kind>) -> EmptyState {
-    empty_state(title).icon(WARNING)
+    empty_state(title).icon(icons::WARNING)
 }
 
 /// Like `empty_state`, for what is on its way: a spinner, and a `message` if it needs one.

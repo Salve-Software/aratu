@@ -153,7 +153,7 @@ A row is built once for its key, and gets a signal of its item, which it reads w
 ```rust
 fn item_row(item: Signal<Item>, screens: Stack<Screen>) -> Element {
     let id = item.get_untracked().id;
-    let edit = icon_button(EDIT, "Edit", move || screens.push(Screen::Item(id)));
+    let edit = icon_button(icons::EDIT, "Edit", move || screens.push(Screen::Item(id)));
     let row = list_row(move || item::title_of(&item.get()))
         .trailing(edit)
         .on_tap(move || store::edit(id, |item| item.is_bought = !item.is_bought));
@@ -163,7 +163,7 @@ The list goes under the edge of the phone, and rests clear of it, because it fil
 
 ```rust
 page("Shopping")
-    .action(SETTINGS, "Settings", open_settings)
+    .action(icons::SETTINGS, "Settings", open_settings)
     .filled_by(column().child(header()).child(items.flex(1.0)))
     .into()
 ```

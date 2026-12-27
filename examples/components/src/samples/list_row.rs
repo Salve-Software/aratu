@@ -1,7 +1,5 @@
 use aratu::prelude::*;
 
-const SHARE: Icon = Icon::new(include_str!("../../icons/share.svg"));
-
 pub(crate) fn sample() -> Element {
     column()
         .child(
@@ -17,5 +15,5 @@ pub(crate) fn sample() -> Element {
                 .on_tap(|| {}),
         )
         .child(separator())
-        .child(list_row("Invite a friend").icon(SHARE).on_tap(|| {}))
+        .child(list_row("Invite a friend").icon(icons::SHARE).on_tap(|| {}))
 }

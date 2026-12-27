@@ -2,14 +2,14 @@
 
 use std::rc::Rc;
 
-use aratu::components::{caption, list_row, page, separator, swipe_action, swipeable, text_field};
-use aratu::{Element, Icon, Signal, Spring, Stack, column, list_of, saved, show, spawn};
+use aratu::components::{
+    caption, icons, list_row, page, separator, swipe_action, swipeable, text_field,
+};
+use aratu::{Element, Signal, Spring, Stack, column, list_of, saved, show, spawn};
 
 use crate::Screen;
 use crate::store::{Note, Notes};
 
-const ADD: Icon = Icon::new(include_str!("../icons/add.svg"));
-pub(crate) const DELETE: Icon = Icon::new(include_str!("../icons/delete.svg"));
 const SPRING: Spring = Spring::new(3.0, 1.0);
 
 pub(crate) fn screen(screens: Stack<Screen>) -> Element {
@@ -37,7 +37,7 @@ pub(crate) fn screen(screens: Stack<Screen>) -> Element {
         .child(show(is_empty, move || nothing(search)))
         .child(rows.flex(1.0));
     page("Notes")
-        .action(ADD, "New note", add)
+        .action(icons::ADD, "New note", add)
         .filled_by(content)
         .into()
 }
@@ -65,7 +65,7 @@ fn rows(notes: Signal<Vec<Note>>, store: Rc<Notes>, screens: Stack<Screen>) -> E
             .child(separator());
         let store = Rc::clone(&store);
         let delete = swipe_action("Delete", move || store.delete(id));
-        let row = swipeable(content).trailing(delete.icon(DELETE).destructive());
+        let row = swipeable(content).trailing(delete.icon(icons::DELETE).destructive());
         Element::from(row).folding(SPRING)
     };
     list_of(notes, |note| note.id, row)
