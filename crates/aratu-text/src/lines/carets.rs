@@ -112,24 +112,36 @@ impl Lines {
         first..after.max(first + 1)
     }
 
-    pub(crate) fn highlight_row(
+    // From side to side of a row that is covered up to the next one, for which no letter is shaped.
+    pub(crate) fn whole_row(
         &self,
         index: usize,
         range: &Range<usize>,
         across: RowAlignment,
+        edge: f32,
+    ) -> Option<[f32; 2]> {
+        let (row, next) = (&self.rows[index], self.rows.get(index + 1)?);
+        let is_whole = range.start <= row.start as usize && range.end >= next.start as usize;
+        let starts_at_its_left = self.level_runs.is_empty() && !self.justifies;
+        (is_whole && starts_at_its_left).then(|| {
+            let left = self.row_left(row.width, row.rtl, across);
+            [left, edge.max(left)]
+        })
+    }
+
+    pub(crate) fn highlight_row(
+        &self,
+        index: usize,
+        range: &Range<usize>,
+        (across, edge): (RowAlignment, f32),
         shaper: &mut Shaper,
         shaped: &mut ShapedRow,
     ) -> Vec<[f32; 2]> {
         let row = &self.rows[index];
         let next = self.rows.get(index + 1).map(|next| next.start as usize);
         let goes_on = next.is_some_and(|next| range.end >= next);
-        let edge = across.width.unwrap_or_else(|| self.width());
         let starts_before = range.start <= row.start as usize;
         let runs_one_way = self.level_runs.is_empty();
-        if runs_one_way && starts_before && goes_on && !self.justifies {
-            let left = self.row_left(row.width, row.rtl, across);
-            return vec![[left, edge.max(left)]];
-        }
         self.shape_row(row, across, shaper, shaped);
         let clusters = self.clusters(shaped);
         let left = shaped.left;

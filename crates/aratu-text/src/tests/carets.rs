@@ -2,6 +2,7 @@ use aratu_scene::Rect;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{STYLE, with_every_font};
+use crate::typesetter::SHAPERS;
 use crate::{Align, TextStyle, TextSystem};
 
 #[test]
@@ -134,6 +135,18 @@ fn a_highlight_goes_to_the_edge_on_rows_it_goes_past() {
         Rect::new(0.0, 60.0, to, 20.0),
     ];
     assert_eq!(rects, rows);
+}
+
+#[test]
+fn a_highlight_takes_a_shaper_only_for_the_rows_that_it_ends_in() {
+    let mut system = TextSystem::new();
+    let text = "word ".repeat(100);
+    let mut paragraph = system.paragraph(&text, STYLE);
+    system.set_width(&mut paragraph, Some(100.0));
+    let (mut rows, before) = (0, SHAPERS.get());
+    system.highlight(&paragraph, 2..text.len() - 2, |_| rows += 1);
+    assert!(rows > 10, "{rows}");
+    assert_eq!(SHAPERS.get() - before, 2);
 }
 
 #[test]

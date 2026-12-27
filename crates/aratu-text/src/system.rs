@@ -253,17 +253,23 @@ impl TextSystem {
         range: Range<usize>,
         mut each: impl FnMut(Rect),
     ) {
-        let height = paragraph.line_height();
+        let (lines, height) = (&paragraph.lines, paragraph.line_height());
         let across = paragraph.alignment();
-        for row in paragraph.lines.rows_over(&range) {
+        let edge = across.width.unwrap_or_else(|| lines.width());
+        for row in lines.rows_over(&range) {
+            let mut cover = |[from, to]: [f32; 2]| {
+                each(Rect::new(from, row as f32 * height, to - from, height));
+            };
+            if let Some(whole) = lines.whole_row(row, &range, across, edge) {
+                cover(whole);
+                continue;
+            }
             let parts = {
                 let mut typesetter = self.typesetter.borrow_mut();
                 let (mut shaper, shaped) = typesetter.shaper(&paragraph.content);
-                (paragraph.lines).highlight_row(row, &range, across, &mut shaper, shaped)
+                lines.highlight_row(row, &range, (across, edge), &mut shaper, shaped)
             };
-            for [from, to] in parts {
-                each(Rect::new(from, row as f32 * height, to - from, height));
-            }
+            parts.into_iter().for_each(cover);
         }
     }
 

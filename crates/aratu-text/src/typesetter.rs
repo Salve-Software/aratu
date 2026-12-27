@@ -12,6 +12,11 @@ use crate::row_box::Reach;
 use crate::style::{FontStyle, TextStyle};
 use crate::words::{Shaper, StyleRun, WordCache};
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SHAPERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) struct Typesetter {
     pub(crate) family: Option<&'static FontFamily>,
     pub(crate) fonts: Fonts,
@@ -129,6 +134,8 @@ impl Typesetter {
         &'a mut self,
         content: &'a Content,
     ) -> (Shaper<'a>, &'a mut ShapedRow) {
+        #[cfg(test)]
+        SHAPERS.set(SHAPERS.get() + 1);
         let style = &content.style;
         let shaper = Shaper {
             text: &content.text,
