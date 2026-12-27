@@ -8,10 +8,17 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[package.metadata.aratu.android]
+java = "java"
+
 [dependencies]
 aratu-system.workspace = true
 aratu-ui.workspace = true
 thiserror.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 block2 = "0.6"

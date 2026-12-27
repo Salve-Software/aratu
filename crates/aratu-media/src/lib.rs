@@ -1,9 +1,14 @@
 //! Sounds and films, played by the system. Linux and Windows play none yet.
 #![cfg_attr(
-    target_vendor = "apple",
-    expect(unsafe_code, reason = "the players of the systems are Objective-C")
+    any(target_vendor = "apple", target_os = "android"),
+    expect(
+        unsafe_code,
+        reason = "the players of the systems are Objective-C and Java"
+    )
 )]
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
 mod controls;
@@ -18,6 +23,8 @@ mod test_phone;
 mod unsupported;
 mod video;
 
+#[cfg(target_os = "android")]
+use android as platform;
 #[cfg(target_vendor = "apple")]
 use apple as platform;
 /// What the player of a system is told and tells, for a test of it that needs the main thread.
@@ -40,6 +47,6 @@ pub use source::MediaSource;
 pub use test_phone::{
     Playing, begin_call, end_call, load_with, now_playing, played, playing, press, pull_headphones,
 };
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use unsupported as platform;
 pub use video::{Video, video};
