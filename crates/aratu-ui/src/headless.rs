@@ -21,7 +21,7 @@ use aratu_shell::{Appearance, BackPreview, Config, Insets, chosen_appearance, se
 
 use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::{baking, environment, flush, gestures, mounting, rest, scrolling};
-use crate::net::server;
+use crate::net::{network, server};
 use crate::root::Root;
 use crate::screen::{forget_app, forget_unowned};
 use crate::{Element, animation, back, background, clock, link, locale, task, timer, work};
@@ -71,6 +71,7 @@ impl Headless {
         device::count_launch();
         device::set_phone(false);
         server::forget_unanswered();
+        network::set_in_test(true);
         set_appearance(None);
         mounting::reset();
         animation::reset();

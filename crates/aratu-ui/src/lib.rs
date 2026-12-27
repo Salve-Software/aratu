@@ -127,6 +127,7 @@ pub use listen::{Reply, ReplySender, Sender, listen, reply};
 pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::native;
 pub use net::fetch;
+pub use net::network::is_online;
 pub use node::Node;
 #[doc(hidden)]
 pub use phrases::Phrase;

@@ -11,6 +11,7 @@ use crate::host::{
     access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, native_views,
     pinches, rest, scrolling, text_input, wishes,
 };
+use crate::net::network;
 use crate::root::{Build, NewVersion, Root, take_new_version};
 use crate::{animation, back, clock, link, phrases, place, root, saved, task, timer, today};
 
@@ -317,6 +318,7 @@ pub(crate) fn forget_unowned() {
     phrases::forget_language();
     today::forget();
     place::forget();
+    network::forget();
 }
 
 fn begin_call() {

@@ -5,6 +5,7 @@ use aratu_shell::{AppState, Appearance, Insets, Locale};
 
 use super::Headless;
 use crate::host::{environment, look_ahead};
+use crate::net::network;
 use crate::{Date, Time, locale, place, today};
 
 impl Headless {
@@ -55,6 +56,13 @@ impl Headless {
     /// Takes the app out of sight, or brings it back.
     pub fn set_app_state(&mut self, state: AppState) {
         environment::set_app_state(&mut self.scene, state);
+        self.flush();
+    }
+
+    /// Takes the network away, or gives it back, also for the next launch. Without one every request,
+    /// socket and image fails, and what is on its way is lost.
+    pub fn set_online(&mut self, is_online: bool) {
+        network::set_in_test(is_online);
         self.flush();
     }
 

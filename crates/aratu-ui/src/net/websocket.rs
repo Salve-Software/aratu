@@ -7,7 +7,8 @@ use aratu_net::{Error, Request, Result};
 use aratu_reactive::unowned;
 
 use super::mailbox::Mailbox;
-use super::server::is_offline;
+use super::network;
+use super::server::{connection_lost, is_offline};
 use crate::{WorkGuard, work_guard};
 
 #[derive(Default)]
@@ -72,12 +73,21 @@ type Acceptor = Rc<dyn Fn(&Request, WebSocket) -> Result<()>>;
 
 thread_local! {
     static ACCEPTOR: RefCell<Option<Acceptor>> = const { RefCell::new(None) };
+    static ENDS_OF_TEST: RefCell<Vec<Mailbox<Inbox>>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Gives the server's end of every WebSocket of this thread to `accept`, for tests. What it spawns
 /// outlives the element that connects. Without it, every server is unreachable for a headless app.
 pub fn accept_sockets_with(accept: impl Fn(&Request, WebSocket) -> Result<()> + 'static) {
     ACCEPTOR.set(Some(Rc::new(accept)));
+}
+
+pub(super) fn lose_connections() {
+    for end in ENDS_OF_TEST.take() {
+        end.update(|inbox| {
+            inbox.end.get_or_insert(Err(connection_lost()));
+        });
+    }
 }
 
 impl WebSocket {
@@ -88,6 +98,7 @@ impl WebSocket {
 
     fn pair() -> [Self; 2] {
         let [ours, theirs] = [(), ()].map(|()| Mailbox::new(Inbox::default()));
+        ENDS_OF_TEST.with_borrow_mut(|ends| ends.extend([ours.clone(), theirs.clone()]));
         [
             Self::new(Box::new(LocalSocket(theirs.clone())), ours.clone()),
             Self::new(Box::new(LocalSocket(ours)), theirs),
@@ -98,7 +109,9 @@ impl WebSocket {
     /// the app needs the `INTERNET` permission.
     pub async fn connect(request: impl Into<Request>) -> Result<Self> {
         let request = request.into();
-        if let Some(accept) = ACCEPTOR.with_borrow(Clone::clone) {
+        if let Some(accept) = ACCEPTOR.with_borrow(Clone::clone)
+            && !network::is_lost()
+        {
             let [ours, theirs] = Self::pair();
             return unowned(|| accept(&request, theirs)).map(|()| ours);
         }

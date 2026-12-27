@@ -590,12 +590,17 @@ ends, and messages to send once more. In a test, `respond_with` answers for the 
 app has no network without `permissions = ["android.permission.INTERNET"]` under
 `[package.metadata.aratu.android]` in `Cargo.toml`, where `aratu new` writes it.
 
+`is_online()` is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`. Send
+a request all the same: the system is wrong at times, and one with no network fails at once with
+`Error::Unreachable`. In a test, `app.set_online(false)` takes the network away.
+
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
 `form([("code", code)])`, or a photo with its words: `.part("title", title).file("photo", "boat.jpg",
 bytes)`. `fetch` takes them all.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
+- `is_online() -> bool`: Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a screen says, and not to refuse a request.
 - `struct Fetch`: The future of a `fetch` call.
 - `async .save_to(file: impl Into<PathBuf>) -> Result<Response>`: Writes the body of a successful response to a file, which appears once it is complete. The response comes without it.
 - `async .stream() -> Result<ResponseStream>`: Returns the response as soon as it begins, to read its body as it arrives.
@@ -719,6 +724,7 @@ pass.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_display_scale(scale: f32)`: Changes how many pixels a point has, which is 3 on the phone of `launch`. With 1 a test that takes many pictures, or draws much on a `canvas`, is faster.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
+- `.set_online(is_online: bool)`: Takes the network away, or gives it back, also for the next launch. Without one every request, socket and image fails, and what is on its way is lost.
 - `.set_appearance(appearance: Appearance)`: Changes the system to light or dark mode.
 - `.set_text_scale(scale: f32)`: Changes the text scale the user chose in the system.
 - `.set_safe_area(bars: Insets)`: Changes how much of each side the bars of the system cover, which is nothing at first.

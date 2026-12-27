@@ -1,5 +1,6 @@
 //! HTTP requests and WebSockets through `NSURLSession`.
 
+pub mod monitor;
 mod redirect;
 pub mod websocket;
 

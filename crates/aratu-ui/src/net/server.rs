@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use aratu_net::{Error, Receive, Request, RequestHandle, Response, Result};
 
+use super::network;
 use crate::clock;
 
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
@@ -104,7 +105,7 @@ pub fn reach_servers() {
 }
 
 pub(super) fn is_offline() -> bool {
-    clock::is_overridden() && !REACHES_SERVERS.get()
+    clock::is_overridden() && (!REACHES_SERVERS.get() || network::is_lost())
 }
 
 pub(super) fn is_asked() -> bool {
@@ -140,6 +141,14 @@ impl Sent {
 }
 
 impl Answer {
+    fn error(asker: Asker, error: Error) -> Self {
+        let due = clock::now();
+        Self {
+            asker: Asker { due, ..asker },
+            result: Err(error),
+        }
+    }
+
     fn deliver(self) {
         let mut receiver = self.asker.receiver;
         let end = self.result.map(|mut response| {
@@ -162,16 +171,14 @@ impl TestServer {
         answers: Vec::new(),
     };
 
-    fn take(&mut self, request: Request, receiver: Box<dyn Receive>) -> Sent {
+    fn take(&mut self, request: Request, asker: Asker) -> Sent {
         let delay = self.delay + self.more_delay;
-        let asker = Asker {
-            receiver,
-            due: clock::now() + delay.min(request.timeout),
-            has_given_up: Arc::default(),
-        };
         self.asked.push(request.clone());
         Sent {
-            asker,
+            asker: Asker {
+                due: clock::now() + delay.min(request.timeout),
+                ..asker
+            },
             once: self.next.pop_front(),
             is_answered_late: delay >= request.timeout,
             request,
@@ -180,14 +187,38 @@ impl TestServer {
 }
 
 pub(super) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
-    let sent = SERVER.with_borrow_mut(|server| server.take(request, receiver));
-    if !clock::is_overridden() {
-        sent.arrive().deliver();
-        return RequestHandle::done();
+    let asker = Asker {
+        receiver,
+        due: clock::now(),
+        has_given_up: Arc::default(),
+    };
+    let has_given_up = Arc::clone(&asker.has_given_up);
+    if network::is_lost() {
+        let refused = Answer::error(asker, Error::Unreachable);
+        SERVER.with_borrow_mut(|server| server.answers.push(refused));
+    } else {
+        let sent = SERVER.with_borrow_mut(|server| server.take(request, asker));
+        if !clock::is_overridden() {
+            sent.arrive().deliver();
+            return RequestHandle::done();
+        }
+        SERVER.with_borrow_mut(|server| server.sent.push(sent));
     }
-    let has_given_up = Arc::clone(&sent.asker.has_given_up);
-    SERVER.with_borrow_mut(|server| server.sent.push(sent));
     RequestHandle::new(|| {}, move || has_given_up.store(true, Ordering::Relaxed))
+}
+
+pub(super) fn connection_lost() -> Error {
+    Error::Other("the connection was lost".into())
+}
+
+pub(super) fn lose_connections() {
+    let (sent, answers) = take_unanswered();
+    let on_their_way = sent.into_iter().map(|sent| sent.asker);
+    let askers = on_their_way.chain(answers.into_iter().map(|answer| answer.asker));
+    let lost: Vec<Answer> = askers
+        .map(|asker| Answer::error(asker, connection_lost()))
+        .collect();
+    SERVER.with_borrow_mut(|server| server.answers = lost);
 }
 
 pub(crate) fn has_unanswered() -> bool {

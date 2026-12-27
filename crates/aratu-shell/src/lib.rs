@@ -39,6 +39,7 @@ mod keyboard_animation;
 mod keyboard_drag;
 mod locale;
 mod native;
+mod network;
 mod session;
 mod stats;
 #[cfg(any(target_os = "android", test))]
@@ -65,6 +66,7 @@ pub use input::{
 };
 pub use locale::{LocalTime, Locale, local_time, locale, utc_offset_at};
 pub use native::{HAS_MATERIALS, NativeView, view_of_material};
+pub use network::watch_network;
 pub use stats::{FrameSample, Report};
 
 /// Defines the entry point of an Android app from its `run` function. It is empty on other systems.

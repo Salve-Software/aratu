@@ -41,6 +41,10 @@ impl<T> Sender<T> {
             waker.wake();
         }
     }
+
+    pub(crate) fn is_heard(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
 }
 
 /// Calls `handler` on the UI thread with every value sent from any thread, in order, until its scope

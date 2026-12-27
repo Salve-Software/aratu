@@ -156,6 +156,10 @@ ends, and messages to send once more. In a test, `respond_with` answers for the 
 app has no network without `permissions = ["android.permission.INTERNET"]` under
 `[package.metadata.aratu.android]` in `Cargo.toml`, where `aratu new` writes it.
 
+`is_online()` is for what the screen says, as in `show(|| !is_online(), || caption("Offline"))`. Send
+a request all the same: the system is wrong at times, and one with no network fails at once with
+`Error::Unreachable`. In a test, `app.set_online(false)` takes the network away.
+
 What a user typed has letters that an address cannot have: `Request::get(address).query([("q",
 typed)])`, or `encoded(name)` in the middle of one. `Request::post(address, "")` sends `json(&value)?`,
 `form([("code", code)])`, or a photo with its words: `.part("title", title).file("photo", "boat.jpg",

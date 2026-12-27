@@ -1,5 +1,6 @@
 //! HTTP requests, sent by `HttpClient` in Java, and WebSockets.
 
+pub mod monitor;
 mod registry;
 pub mod websocket;
 

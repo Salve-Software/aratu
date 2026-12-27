@@ -1,6 +1,7 @@
 //! HTTP requests and WebSockets.
 
 mod mailbox;
+pub(crate) mod network;
 pub(crate) mod server;
 mod stream;
 mod websocket;
