@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-22
-**Version:** 1.4
+**Version:** 1.5
 
 ---
 
@@ -82,6 +82,12 @@ line around its outlines, a 34th of an em wide. Its left edge, its baseline and 
 That is what Android 17 does, measured on its bitmaps; it is the web's rule for when. A font that Core
 Text named is left as it is.
 
+**A font that only Core Text can read is kept as it found it** (version 1.5). To open one from its
+file, Core Text makes each font that is in there, and PingFang has all of its cuts and weights in one:
+7 ms for each weight. The one that it answered with is put to the size of the outlines by its font of
+Core Graphics, with its own axes. Asked for another size in any other way, Core Text chooses the cut
+for that size instead.
+
 A word goes to the first font of its style with all of each letter. A letter followed by U+FE0F goes
 to the first one that has it in color. What no font has is remembered, and not looked for again.
 
@@ -139,6 +145,9 @@ held to the same 0.2% on macOS, and one in SF Mono, New York and SF Rounded on b
 | ภาษาไทย | −4.4 to +2.2% | 0.00% |
 | ქართული | −8.7 to 0% | up to 0.03% |
 | ❤️ | −32.0 to −10.0% | 0.00% |
+
+The first Chinese letter in a weight takes 2 to 3 ms of the frame that shows it, where it took 8 to 9
+before version 1.5 (macOS 26.6.2, M4).
 
 MacBook M4, `--release`, before (9c98d35) and after (1d86dc9), in µs but where it says:
 

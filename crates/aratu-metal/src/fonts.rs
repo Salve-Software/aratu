@@ -1,9 +1,8 @@
 //! Core Text: fallback fonts, color glyphs and the outlines only it can read.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+mod opened;
+
 use std::ffi::c_void;
-use std::path::PathBuf;
 use std::ptr::NonNull;
 
 use aratu_fonts::{Design, FaceId, FontSource, PathCommand, Platform};
@@ -20,6 +19,7 @@ use objc2_core_graphics::{
     CGInterpolationQuality, CGPath, CGPathElement, CGPathElementType, kCGColorSpaceSRGB,
 };
 
+use self::opened::{keep, with_font};
 use crate::breaks::{line_breaks, word_breaks};
 use crate::symbols::{draw_symbol, measure_symbol};
 
@@ -77,6 +77,7 @@ unsafe extern "C" {
         descriptor: &CFType,
         attribute: &CFString,
     ) -> Option<NonNull<CFType>>;
+    fn CTFontDescriptorCreateWithAttributes(attributes: &CFDictionary) -> NonNull<CFType>;
     fn CTFontDescriptorCreateCopyWithAttributes(
         descriptor: &CFType,
         attributes: &CFDictionary,
@@ -146,28 +147,7 @@ unsafe extern "C" {
     static ROUNDED: &'static CFString;
 }
 
-type FontKey = (PathBuf, FaceId, Vec<([u8; 4], u32)>, u32);
-
-thread_local! {
-    static FONTS: RefCell<HashMap<FontKey, Option<CFRetained<CFType>>>> = RefCell::default();
-}
-
-fn with_font<T>(
-    source: &FontSource,
-    size: f32,
-    done: impl FnOnce(&CFType) -> Option<T>,
-) -> Option<T> {
-    let axes = source.axes.iter().map(|(tag, at)| (*tag, at.to_bits()));
-    let (file, which) = (source.file.clone(), source.face.clone());
-    FONTS.with_borrow_mut(|fonts| {
-        let font = fonts
-            .entry((file, which, axes.collect(), size.to_bits()))
-            .or_insert_with(|| open_font(source, size));
-        done(font.as_ref()?)
-    })
-}
-
-fn open_font(source: &FontSource, size: f32) -> Option<CFRetained<CFType>> {
+fn descriptor_in_file(source: &FontSource) -> Option<CFRetained<CFType>> {
     let url = CFURL::from_file_path(&source.file)?;
     // SAFETY: the URL is valid for the call.
     let descriptors = unsafe { CTFontManagerCreateFontDescriptorsFromURL(&url) }?;
@@ -188,6 +168,11 @@ fn open_font(source: &FontSource, size: f32) -> Option<CFRetained<CFType>> {
     if index >= descriptors.count() {
         return None;
     }
+    // SAFETY: the attribute key is a Core Text constant, and takes numbers by the tag of an axis.
+    unsafe { with_attribute(at(index), kCTFontVariationAttribute, axes_of(source)) }
+}
+
+fn axes_of(source: &FontSource) -> CFRetained<CFDictionary<CFNumber, CFNumber>> {
     let axes = source.axes.iter();
     let numbers = axes.map(|(tag, at)| {
         let tag = i64::from(u32::from_be_bytes(*tag));
@@ -195,10 +180,19 @@ fn open_font(source: &FontSource, size: f32) -> Option<CFRetained<CFType>> {
     });
     let (tags, places): (Vec<_>, Vec<_>) = numbers.unzip();
     let [tags, places] = [&tags, &places].map(|of| of.iter().map(|one| &**one).collect::<Vec<_>>());
-    let variation = CFDictionary::from_slices(&tags, &places);
+    CFDictionary::from_slices(&tags, &places)
+}
+
+// Core Text would choose another cut for another size by itself.
+fn resized(font: &CFType, source: &FontSource, size: f32) -> Option<CFRetained<CFType>> {
+    let axes = axes_of(source);
     // SAFETY: the attribute key is a Core Text constant, and takes numbers by the tag of an axis.
-    let descriptor = unsafe { with_attribute(at(index), kCTFontVariationAttribute, variation) }?;
-    font_from_descriptor(&descriptor, size)
+    let axes = unsafe {
+        let attributes =
+            CFDictionary::from_slices(&[kCTFontVariationAttribute], &[axes.as_opaque()]);
+        CFRetained::from_raw(CTFontDescriptorCreateWithAttributes(attributes.as_opaque()))
+    };
+    from_graphics_font(font, size, Some(&axes))
 }
 
 unsafe fn with_attribute<K, V>(
@@ -288,8 +282,13 @@ fn emoji_metrics(size: f32) -> [f32; 2] {
 }
 
 fn paint_glyph(source: &FontSource, glyph: u16, size: f32) -> Option<(Image, [i32; 2])> {
-    let is_emoji = matches!(&source.face, FaceId::Name(name) if name.contains(EMOJI_FONT));
-    with_font(source, size, |font| draw_glyph(font, glyph, is_emoji))
+    with_font(source, size, |font| {
+        draw_glyph(font, glyph, is_emoji(source))
+    })
+}
+
+fn is_emoji(source: &FontSource) -> bool {
+    matches!(&source.face, FaceId::Name(name) if name.contains(EMOJI_FONT))
 }
 
 fn draw_glyph(font: &CFType, glyph: u16, is_emoji: bool) -> Option<(Image, [i32; 2])> {
@@ -384,6 +383,9 @@ fn find_fallback(text: &str, weight: u16, italic: bool, size: Option<f32>) -> Ve
         if let Some(source) = font_source(&fallback)
             && !found.contains(&source)
         {
+            if !is_emoji(&source) {
+                keep(&source, fallback);
+            }
             found.push(source);
         }
         at += run.max(1);
@@ -438,18 +440,23 @@ fn find_design(design: Design, weight: u16, italic: bool, size: Option<f32>) -> 
     // SAFETY: as above, the other way around; the descriptor outlives the call.
     let designed = unsafe { &*(&raw const *designed).cast::<CFType>() };
     let font = font_from_descriptor(designed, size)?;
-    font_source(&font).or_else(|| font_source(&*from_graphics_font(&font)?))
+    font_source(&font).or_else(|| font_source(&*from_graphics_font(&font, 0.0, None)?))
 }
 
-fn from_graphics_font(font: &CFType) -> Option<CFRetained<CFType>> {
+fn from_graphics_font(
+    font: &CFType,
+    size: f32,
+    attributes: Option<&CFType>,
+) -> Option<CFRetained<CFType>> {
     // SAFETY: the font is valid for the call, which is not asked for attributes.
     let graphics = unsafe { CTFontCopyGraphicsFont(font, std::ptr::null_mut()) }?;
     // SAFETY: a Core Text `Copy` function returns its result retained once.
     let graphics = unsafe { CFRetained::from_raw(graphics) };
-    // SAFETY: the font is valid for the call; the null pointers ask for the defaults.
-    let font = unsafe {
-        CTFontCreateWithGraphicsFont(&graphics, 0.0, std::ptr::null(), std::ptr::null())
-    }?;
+    let size = CGFloat::from(size);
+    let attributes = attributes.map_or(std::ptr::null(), std::ptr::from_ref);
+    // SAFETY: the font and the attributes are valid for the call; null pointers ask for the defaults.
+    let font =
+        unsafe { CTFontCreateWithGraphicsFont(&graphics, size, std::ptr::null(), attributes) }?;
     // SAFETY: a Core Text `Create` function returns its result retained once.
     Some(unsafe { CFRetained::from_raw(font) })
 }
