@@ -7,6 +7,7 @@ use aratu_scene::{Clip, Corners, RoundCorner};
 
 use crate::blend::mixed;
 use crate::canvas::{Area, Canvas};
+use crate::mapping::first_pixel_past;
 
 pub(crate) struct Kept {
     corners: Vec<(RoundCorner, Area)>,
@@ -78,13 +79,62 @@ impl Kept {
 }
 
 fn put_back_row(drawn: &mut [u32], before: &[u32], (round, first, y): (&RoundCorner, i32, i32)) {
-    for (x, (pixel, before)) in (first..).zip(drawn.iter_mut().zip(before)) {
+    let (is_after, middle) = (Corners::RIGHT.contains(round.corner), y as f32 + 0.5);
+    let end = first + drawn.len() as i32;
+    let within = |past: f32| {
+        let reach = round.reach_at(middle, past);
+        let pixels = match (reach, is_after) {
+            (None, true) => first..first,
+            (None, false) => end..end,
+            (Some(reach), true) => first..first_pixel_past(round.center[0] + reach),
+            (Some(reach), false) => first_pixel_past(round.center[0] - reach)..end,
+        };
+        let [start, end] = [pixels.start, pixels.end].map(|x| x.clamp(first, end) - first);
+        start as usize..end as usize
+    };
+    let (whole, some) = (within(-0.5), within(0.5));
+    for cut in [0..some.start, some.end..drawn.len()] {
+        drawn[cut.clone()].copy_from_slice(&before[cut]);
+    }
+    for at in (some.start..whole.start).chain(whole.end..some.end) {
+        let past = round.past([first as f32 + at as f32 + 0.5, middle]);
+        let kept = ((0.5 - past).clamp(0.0, 1.0) * 255.0).round() as u32;
+        drawn[at] = mixed(before[at], drawn[at], kept);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use aratu_scene::{Radii, Rect};
+
+    use super::*;
+
+    const BEFORE: u32 = 0xff10_2030;
+    const DRAWN: u32 = 0xffe0_d0c0;
+
+    fn pixel(round: &RoundCorner, [x, y]: [i32; 2]) -> u32 {
         let past = round.past([x as f32 + 0.5, y as f32 + 0.5]);
-        if past >= 0.5 {
-            *pixel = *before;
-        } else if past > -0.5 {
-            let kept = ((0.5 - past) * 255.0).round() as u32;
-            *pixel = mixed(*before, *pixel, kept);
+        let kept = ((0.5 - past).clamp(0.0, 1.0) * 255.0).round() as u32;
+        mixed(BEFORE, DRAWN, kept)
+    }
+
+    #[test]
+    fn each_pixel_that_a_corner_cuts_is_put_back() {
+        for radius in [0.6, 3.0, 7.3, 20.0, 41.7] {
+            for place in [0.0, 0.31, 0.5, -60.2] {
+                let rect = Rect::new(5.0 + place, 9.0 - place, 90.0, 85.0);
+                let clip = Clip::rounded(rect, Radii::all(radius));
+                for (round, area) in corners_in(clip, 1.0) {
+                    let before = vec![BEFORE; area.across.len()];
+                    for y in area.down.clone() {
+                        let mut drawn = vec![DRAWN; area.across.len()];
+                        put_back_row(&mut drawn, &before, (&round, area.across.start, y));
+                        let expected = area.across.clone().map(|x| pixel(&round, [x, y]));
+                        let expected: Vec<u32> = expected.collect();
+                        assert_eq!(drawn, expected, "{radius} {place} {:?} {y}", round.corner);
+                    }
+                }
+            }
         }
     }
 }

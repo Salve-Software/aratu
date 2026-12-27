@@ -123,8 +123,12 @@ impl Mapping {
     }
 }
 
+pub(crate) fn first_pixel_past(edge: f32) -> i32 {
+    (edge - 0.5).ceil().clamp(-1e9, 1e9) as i32
+}
+
 pub(crate) fn pixels_between(low: f32, high: f32) -> Range<i32> {
-    let [first, end] = [low, high].map(|edge| (edge - 0.5).ceil().clamp(-1e9, 1e9) as i32);
+    let [first, end] = [low, high].map(first_pixel_past);
     first..end.max(first)
 }
 

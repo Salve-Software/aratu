@@ -243,6 +243,19 @@ impl RoundCorner {
         across.hypot(down) - self.radius
     }
 
+    /// Returns how far across from the center the points at a height are at most `past` the arc, or
+    /// `None` if all of them are farther.
+    pub fn reach_at(&self, y: f32, past: f32) -> Option<f32> {
+        let is_after = Corners::BOTTOM.contains(self.corner);
+        let down = if is_after {
+            y - self.center[1]
+        } else {
+            self.center[1] - y
+        };
+        let (down, arc) = (down.max(0.0), self.radius + past);
+        (down <= arc).then(|| (arc * arc - down * down).sqrt())
+    }
+
     fn cuts(&self, point: [f32; 2]) -> bool {
         self.past(point) > 0.0
     }
@@ -257,6 +270,18 @@ mod tests {
     fn corners(clip: &Clip) -> Vec<(Corners, [f32; 2], f32)> {
         let all = clip.round_corners();
         all.map(|it| (it.corner, it.center, it.radius)).collect()
+    }
+
+    #[test]
+    fn a_row_reaches_as_far_as_its_points_are_past_the_arc() {
+        let clip = Clip::rounded(BOX, Radii::all(8.0).only(Corners::BOTTOM_LEFT));
+        let corner = clip.round_corners().next().expect("a corner");
+        for (y, past) in [(70.0, 0.5), (74.5, -0.5), (79.0, 0.5), (77.0, 0.0)] {
+            let across = corner.reach_at(y, past).expect("some of the row");
+            let point = [corner.center[0] - across, y];
+            assert!((corner.past(point) - past).abs() < 1e-4, "{y} {past}");
+        }
+        assert_eq!(corner.reach_at(79.9, -0.5), None);
     }
 
     #[test]
