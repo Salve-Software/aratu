@@ -1,5 +1,6 @@
 mod cards;
 mod chart;
+mod chat;
 mod form;
 mod ink;
 mod logbook;
@@ -100,7 +101,10 @@ fn expect_between(app: &Headless, name: &str, [left, right]: [f32; 2]) {
 fn nothing_is_wrong_with_any_sample_on_any_phone() {
     let told = SAMPLES.into_iter().map(|sample| {
         let explorer = Explorer::new(move || {
-            server::answer_with(200, server::HARBORS);
+            let _asked = server::answer_with(200, server::HARBORS);
+            if sample.name == "Chat" {
+                let _sockets = chat::answer();
+            }
             run_one(sample.name)
         });
         (sample.name, explorer.steps(STEPS_FOR_EACH).report())

@@ -200,7 +200,8 @@ mod tests {
     fn a_word_finds_whole_sentences_and_the_code_that_has_it() {
         let found = all_about("respond_with", &topics());
         assert!(found.contains("net: In a test, `respond_with` answers for the server.\n"));
-        assert!(found.ends_with("\nIn the code of `example`.\n"), "{found}");
+        let code = "\nIn the code of `chat_test`, `example`.\n";
+        assert!(found.ends_with(code), "{found}");
         assert_eq!(all_about("zzz", &topics()), "");
     }
 

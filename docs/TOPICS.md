@@ -70,6 +70,10 @@ row gets a signal of its item in both, and stays with it by its key: its `id`, n
 thousands, or what is in no `Vec`. With `keys` such a row may read `boats[index.get()]` with no
 check. `aratu docs rows` has rows to drag to another place and to swipe away.
 
+`aratu docs chat` has a conversation, whose end is in sight. `position.set(0.0)` is at the top at
+once, and `scroll_to(position, 0.0)` goes there. A tap on the status bar of an iPhone and a second
+one on a tab do so by themselves.
+
 ## fields
 
 Use `text_field` of `components`: it has a label, an error and the looks of the theme, and takes
@@ -147,7 +151,8 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 `fetch(address).await?.ok()?.json()` is all that most requests need: without `ok`, an error status
 is an answer as any other. What was heard last is `persisted`, for the app to open with it, and to
 have it without a network: `aratu docs server` has such a list, and what it shows while it loads, if
-that failed and if there is nothing. In a test, `respond_with` answers for the server. An Android
+that failed and if there is nothing. `aratu docs chat` has a socket that is opened again when it
+ends, and messages to send once more. In a test, `respond_with` answers for the server. An Android
 app has no network without `permissions = ["android.permission.INTERNET"]` under
 `[package.metadata.aratu.android]` in `Cargo.toml`, where `aratu new` writes it.
 

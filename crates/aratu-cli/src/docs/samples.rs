@@ -17,8 +17,8 @@ macro_rules! samples_in {
 
 pub(super) const SCREENS: &[Sample] = samples_in!(
     "samples/src/samples":
-    "rows" "form" "trip" "server" "search" "logbook" "cards" "questions" "shared" "chart" "ink"
-    "poster" "stars" "wall"
+    "rows" "form" "trip" "server" "chat" "search" "logbook" "cards" "questions" "shared" "chart"
+    "ink" "poster" "stars" "wall"
 );
 
 pub(super) const CONTROLS: &[Sample] = samples_in!(
@@ -30,14 +30,20 @@ pub(super) const CONTROLS: &[Sample] = samples_in!(
     "wheel"
 );
 
-const TESTS: Sample = Sample {
-    name: "rows_test",
-    code: include_str!("../../../../examples/samples/src/tests/rows.rs"),
-};
+const TESTS: [Sample; 2] = [
+    Sample {
+        name: "rows_test",
+        code: include_str!("../../../../examples/samples/src/tests/rows.rs"),
+    },
+    Sample {
+        name: "chat_test",
+        code: include_str!("../../../../examples/samples/src/tests/chat.rs"),
+    },
+];
 
 pub(super) fn all() -> impl Iterator<Item = Sample> {
     let screens = SCREENS.iter().chain(CONTROLS).copied();
-    screens.chain([TESTS])
+    screens.chain(TESTS)
 }
 
 impl Sample {
