@@ -114,6 +114,31 @@ fn a_box_painted_the_quick_way_has_the_color_of_each_pixel() {
 }
 
 #[test]
+fn only_the_edge_of_a_round_corner_is_worked_out_pixel_by_pixel() {
+    let mapping = placed(Transform::IDENTITY, [0.0, 0.0], 1.0);
+    let (rect, whole) = (
+        Rect::new(0.0, 0.0, 400.0, 300.0),
+        Area::new([0, 0], [400, 300]),
+    );
+    let line = Rgba::new(0, 0, 0, 255);
+    for (style, most) in [
+        (QuadStyle::fill(Rgba::WHITE), 5.0),
+        (QuadStyle::gradient(Rgba::WHITE, line, 0.5), 5.0),
+        (QuadStyle::fill(Rgba::WHITE).border(2.0, line), 10.0),
+    ] {
+        let look = Look::new(rect, &style.radius(100.0), mapping, None).expect("it paints");
+        let place = Upright::new(&look, &whole, mapping, Area::EMPTY);
+        let mut row = upright::RowColors::default();
+        let mut worked_out = |y: i32| {
+            look.work_out(&mut row, &place, y as f32 + 0.5 - 150.0);
+            row.edges()
+        };
+        let edges: usize = (0..100).map(&mut worked_out).sum();
+        assert!((edges as f32) < 100.0 * most, "{edges} pixels of {style:?}");
+    }
+}
+
+#[test]
 fn what_a_later_box_hides_is_left_as_it_was() {
     let mapping = placed(Transform::IDENTITY, [0.0, 0.0], 1.0);
     let (lower, upper) = (

@@ -42,9 +42,8 @@ impl Upright {
         [across.start..hidden.start, hidden.end..across.end]
     }
 
-    fn around_center(&self, half_width: f32) -> Range<i32> {
+    fn around_center(&self, half_width: f32, across: &Range<i32>) -> Range<i32> {
         let [center, _] = self.center;
-        let across = &self.shown.across;
         let pixels = cut(
             &pixels_between(center - half_width, center + half_width),
             across,
@@ -78,7 +77,8 @@ impl Upright {
 }
 
 #[derive(Default)]
-struct RowColors {
+pub(super) struct RowColors {
+    reached: Range<i32>,
     left: Vec<u32>,
     middle: Range<i32>,
     fill: u32,
@@ -92,7 +92,7 @@ impl RowColors {
             pack(color.map(|channel| channel * coverage))
         };
         let color_of = |x: i32| color_at(x as f32 + 0.5 - place.center[0]);
-        let Range { start, end } = place.shown.across;
+        let Range { start, end } = self.reached;
         self.left.clear();
         self.left.extend((start..self.middle.start).map(color_of));
         self.right.clear();
@@ -100,8 +100,14 @@ impl RowColors {
         self.fill = color_at(0.0);
     }
 
+    // Those that are worked out one by one.
+    #[cfg(test)]
+    pub(super) fn edges(&self) -> usize {
+        self.left.len() + self.right.len()
+    }
+
     fn paint(&self, canvas: &mut Canvas<'_>, y: i32, place: &Upright) {
-        let Range { start, end } = place.shown.across;
+        let Range { start, end } = self.reached;
         blend::fill_each(canvas.row(y, &(start..self.middle.start)), &self.left);
         for part in place.parts_not_hidden(y, &self.middle) {
             blend::fill(canvas.row(y, &part), self.fill);
@@ -172,8 +178,9 @@ impl Look<'_> {
         }
     }
 
-    fn work_out(&self, row: &mut RowColors, place: &Upright, below: f32) {
-        row.middle = place.around_center(self.half_width_alike(below));
+    pub(super) fn work_out(&self, row: &mut RowColors, place: &Upright, below: f32) {
+        row.reached = place.around_center(self.half_width_reached(below), &place.shown.across);
+        row.middle = place.around_center(self.half_width_alike(below), &row.reached);
         match self.paint {
             Paint::Shadow { deviation } => {
                 let shades = ShadeRow::new(&self.arcs, deviation, below);
@@ -207,6 +214,16 @@ impl Look<'_> {
         below.abs() <= tall - self.arcs.largest.max(border + 0.5)
     }
 
+    fn half_width_reached(&self, below: f32) -> f32 {
+        let [_, tall] = self.arcs.half_size;
+        let is_cut = self.arcs.is_even() && below.abs() > tall - self.arcs.largest;
+        match self.paint {
+            Paint::Shadow { .. } => f32::INFINITY,
+            _ if is_cut => self.arcs.half_width_between(below, -0.5),
+            _ => f32::INFINITY,
+        }
+    }
+
     fn half_width_alike(&self, below: f32) -> f32 {
         let ([wide, tall], below) = (self.arcs.half_size, below.abs());
         let radius = self.arcs.largest;
@@ -217,7 +234,7 @@ impl Look<'_> {
             _ => 0.0,
         };
         let alike = if below > tall - radius {
-            wide - radius
+            self.arcs.half_width_between(below, border + 0.5)
         } else {
             (wide - border - 0.5).max(wide - tall + below)
         };

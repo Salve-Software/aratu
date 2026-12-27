@@ -73,9 +73,25 @@ impl Arcs {
         around_corner + past[0].max(past[1]).min(0.0) - radius
     }
 
+    pub(crate) fn is_even(&self) -> bool {
+        self.kind == Kind::Even
+    }
+
+    // For a row that the corners cut: how far from the middle it is `inside` of them at least.
+    pub(crate) fn half_width_between(&self, row: f32, inside: f32) -> f32 {
+        let [wide, tall] = self.half_size;
+        let (arc, past) = (self.largest - inside, row.abs() - (tall - self.largest));
+        let along = if arc > past {
+            (arc * arc - past * past).sqrt()
+        } else {
+            0.0
+        };
+        wide - self.largest + along
+    }
+
     pub(crate) fn cut_from_left_and_right_at(&self, row: f32) -> [f32; 2] {
         let [_, tall] = self.half_size;
-        if self.kind == Kind::Even {
+        if self.is_even() {
             return [cut_by(self.largest, tall - row.abs()); 2];
         }
         let [top_left, top_right, bottom_left, bottom_right] = self.radii;
