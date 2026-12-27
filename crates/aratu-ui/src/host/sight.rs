@@ -9,6 +9,8 @@ use aratu_scene::{LayerId, Placement, Rect, Scene};
 
 use super::nodes::NodeRef;
 use super::{Host, read};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::clock;
 use crate::element_ref::ElementRef;
 
@@ -37,6 +39,11 @@ impl SightWatch {
     fn is_reached_by(&self, share: f32) -> bool {
         share > 0.0 && share >= self.least - ROUNDING
     }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&WATCHES, Vec::new());
 }
 
 pub(crate) fn watch(watch: SightWatch) {

@@ -1,5 +1,7 @@
 //! A screen without the bars of the phone.
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::{Headless, Held, IntoProp, hold_while};
 
 thread_local! {
@@ -15,6 +17,12 @@ pub fn hide_system_bars<Kind>(when: impl IntoProp<bool, Kind>) {
 
 pub(crate) fn are_hidden() -> bool {
     HIDDEN.with(Held::is_on)
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    let own = Held::new(set);
+    kept.with(move || HIDDEN.with(|hidden| hidden.swap(&own)));
 }
 
 fn set(is_hidden: bool) {

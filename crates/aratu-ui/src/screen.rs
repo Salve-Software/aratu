@@ -6,6 +6,8 @@ use aratu_shell::{
 };
 use aratu_text::FontFamily;
 
+#[cfg(feature = "hosted")]
+use crate::apps::OpenApp;
 use crate::host::keyboard::KeyboardRequest;
 use crate::host::{
     access, baking, environment, flush, gestures, keyboard, look_ahead, mounting, native_views,
@@ -27,6 +29,8 @@ pub(crate) struct ScreenApp<F> {
     menu: Option<[f32; 4]>,
     revision: u64,
     back: bool,
+    #[cfg(feature = "hosted")]
+    place: Option<OpenApp>,
 }
 
 impl<F> ScreenApp<F> {
@@ -42,6 +46,16 @@ impl<F> ScreenApp<F> {
             menu: None,
             revision: 0,
             back: false,
+            #[cfg(feature = "hosted")]
+            place: None,
+        }
+    }
+
+    #[cfg(feature = "hosted")]
+    pub(crate) fn one_of_several(self, place: OpenApp) -> Self {
+        Self {
+            place: Some(place),
+            ..self
         }
     }
 
@@ -265,7 +279,18 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         environment::set_preferences(now);
     }
 
+    #[cfg(feature = "hosted")]
+    fn set_current(&mut self, is_current: bool) {
+        match &mut self.place {
+            Some(place) if is_current => place.begin_turns(),
+            Some(place) => place.end_turns(),
+            None => {}
+        }
+    }
+
     fn end(&mut self, scene: &mut Scene) {
+        #[cfg(feature = "hosted")]
+        environment::tell_what_keeps_values();
         if let Some(root) = self.root.take() {
             root.unmount(scene);
         }

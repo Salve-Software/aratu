@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use aratu_reactive::{Signal, is_tracking, signal, unowned};
 
 use super::{english, with};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::timer::{self, Timer};
 use crate::{Date, Moment, clock};
 
@@ -111,6 +113,11 @@ fn follow_after(wait: Duration) {
 fn tell() {
     NEXT.set(None);
     PASSED.with(|passed| passed.update(|times| *times = times.wrapping_add(1)));
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&NEXT, None);
 }
 
 pub(crate) fn forget() {

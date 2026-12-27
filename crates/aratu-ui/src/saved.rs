@@ -7,6 +7,9 @@ use aratu_reactive::{Signal, signal};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
+
 const FORMAT_VERSION: u8 = 2;
 
 struct SavedValue {
@@ -82,6 +85,11 @@ pub(crate) fn save() -> Vec<u8> {
 pub(crate) fn restore(bytes: &[u8]) {
     let Some(restored) = read(bytes) else { return };
     SAVED.with_borrow_mut(|saved| saved.restored = restored);
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&SAVED, SavedValues::default());
 }
 
 pub(crate) fn reset() {

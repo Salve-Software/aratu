@@ -5,6 +5,9 @@ use std::rc::Rc;
 
 use aratu_reactive::{Ignorable, on_cleanup, untrack};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
+
 type Handler = Rc<RefCell<dyn FnMut(&str)>>;
 
 #[derive(Default)]
@@ -33,6 +36,11 @@ pub fn on_link<R: Ignorable>(mut handler: impl FnMut(&str) -> R + 'static) {
     for link in waiting {
         handle(&handler, &link);
     }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&LINKS, Links::default());
 }
 
 pub(crate) fn reset() {

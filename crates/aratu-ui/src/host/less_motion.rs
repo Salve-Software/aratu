@@ -10,6 +10,8 @@ use super::moving::Part;
 use super::nodes::ROOT;
 use super::{read, rest, with};
 use crate::animation::less::{PLACES, judge, judge_again};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 
 thread_local! {
     static IS_ASKED: Cell<bool> = const { Cell::new(false) };
@@ -38,6 +40,11 @@ impl Shown {
             | Part::Progress => Self::Moves,
         }
     }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&IS_ASKED, false);
 }
 
 pub(crate) fn is_asked() -> bool {

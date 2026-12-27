@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::{Ignorable, MayBeIgnored, on_cleanup};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::clock;
 use crate::host::rest;
 
@@ -89,6 +91,11 @@ pub(crate) fn run_at_end() {
             (timer.run)();
         }
     }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept, first_id: u64) {
+    kept.ref_cell(&WAITING, (first_id, Vec::new()));
 }
 
 pub(crate) fn reset() {

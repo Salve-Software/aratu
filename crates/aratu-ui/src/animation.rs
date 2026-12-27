@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use aratu_reactive::{Signal, batch, effect, signal, untrack};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::element::source::Source;
 use crate::host::layout_animation::SpringStart;
 use crate::host::{baking, less_motion};
@@ -519,6 +521,11 @@ fn advance_at(dt: f32, now: Option<Instant>) {
 
 pub(crate) fn advance_by(dt: f32) {
     advance_at(dt, None);
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&RUNNING, Vec::new());
 }
 
 pub(crate) fn reset() {

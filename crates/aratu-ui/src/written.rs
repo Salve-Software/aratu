@@ -12,6 +12,8 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::language::user::{self, WrittenBy};
 use numbers::NumberStyle;
 use pattern::Pattern;
@@ -39,6 +41,11 @@ const THAI: (&str, i32) = ("th", 543);
 
 fn with<R>(write: impl FnOnce(&mut Writer) -> R) -> R {
     WRITER.with_borrow_mut(|writer| write(writer.get_or_insert_with(Writer::of_user)))
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&WRITER, None);
 }
 
 pub(crate) fn forget() {

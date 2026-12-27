@@ -2,6 +2,8 @@
 
 use std::cell::Cell;
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::locale;
 
 /// What a component says where the app gives it no words of its own.
@@ -96,6 +98,11 @@ impl Phrase {
     fn of(self, words: &'static str) -> &'static str {
         words.split('|').nth(self as usize).unwrap_or_default()
     }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&OF_USER, None);
 }
 
 pub(crate) fn forget_language() {

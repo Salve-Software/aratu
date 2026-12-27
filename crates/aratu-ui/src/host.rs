@@ -109,6 +109,9 @@ use rest::Rest;
 use rows::Lists;
 use shared_elements::SharedElements;
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
+
 // In this order in memory: one instruction reads a byte of the first 4,096, and other parts need two.
 #[derive(Default)]
 #[repr(C)]
@@ -142,6 +145,13 @@ pub(crate) struct Host {
 
 thread_local! {
     static HOST: RefCell<Host> = RefCell::new(Host::default());
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept, first_generation: u32) {
+    let mut own = Host::default();
+    own.nodes.floor = first_generation;
+    kept.ref_cell(&HOST, own);
 }
 
 fn with<R>(f: impl FnOnce(&mut Host) -> R) -> R {

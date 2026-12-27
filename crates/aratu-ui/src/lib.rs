@@ -1,6 +1,8 @@
 //! Reactive user interfaces: elements, layout, gestures, animations and lists.
 
 mod animation;
+#[cfg(feature = "hosted")]
+mod apps;
 mod around;
 pub mod arrange;
 mod back;
@@ -17,6 +19,8 @@ mod headless;
 mod heights;
 mod held;
 mod host;
+#[cfg(feature = "hosted")]
+mod hosted;
 pub mod images;
 mod item_list;
 mod language;
@@ -113,6 +117,9 @@ pub use headless::device::{
 #[doc(hidden)]
 pub use held::{Held, hold_while};
 pub use host::access::{announce, is_screen_reader_on};
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub use host::environment::when_an_app_hides;
 #[doc(hidden)]
 pub use host::environment::{Scheme, runs_from_right, scheme};
 pub use host::environment::{
@@ -135,6 +142,9 @@ pub use host::keyboard::{hide_keyboard, show_keyboard};
 pub use host::pictures::ahead::preload_image;
 pub use host::pinches::Pinch;
 pub use host::scrolling::{fling, scroll_to, scroll_to_top};
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub use hosted::open_app;
 pub use item_list::{IntoItems, Items, list_of};
 #[doc(hidden)]
 pub use language::plurals;

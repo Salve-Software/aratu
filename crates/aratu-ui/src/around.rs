@@ -10,6 +10,8 @@ use aratu_shell::around;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::headless::device::on_test_phone;
 use crate::{Headless, listen};
 
@@ -17,6 +19,11 @@ thread_local! {
     static GIVEN: Signal<Option<Rc<str>>> = signal_per_app(|| None);
     // It is gone with the app that listens, and the next one on the thread listens anew.
     static LISTENER: RefCell<Weak<fn()>> = const { RefCell::new(Weak::new()) };
+}
+
+#[cfg(feature = "hosted")]
+thread_local! {
+    static CAN_LEAVE: Signal<bool> = signal_per_app(|| false);
 }
 
 #[derive(Default)]
@@ -53,6 +60,17 @@ pub fn answer(value: impl Serialize) {
     }
 }
 
+#[cfg(feature = "hosted")]
+pub(crate) fn can_leave() -> bool {
+    follow();
+    CAN_LEAVE.with(|can_leave| can_leave.get())
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn leave() {
+    around::leave();
+}
+
 fn follow() {
     if Headless::is_running() || LISTENER.with_borrow(Weak::strong_count) > 0 {
         return;
@@ -64,8 +82,15 @@ fn follow() {
     look_again();
 }
 
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&LISTENER, Weak::new());
+}
+
 fn look_again() {
     give(around::given());
+    #[cfg(feature = "hosted")]
+    CAN_LEAVE.with(|can_leave| can_leave.set(around::can_leave()));
 }
 
 fn give(json: Option<String>) {

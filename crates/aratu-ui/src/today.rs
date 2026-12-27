@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use aratu_reactive::{Signal, signal, unowned};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::locale::local_time;
 use crate::timer::Timer;
 use crate::{Date, clock, timer};
@@ -55,6 +57,12 @@ pub(crate) fn tell_if_another_began() {
             }
         });
     }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&IS_READ, false);
+    kept.cell(&MIDNIGHT, None);
 }
 
 pub(crate) fn forget() {

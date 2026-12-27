@@ -1,6 +1,8 @@
 //! System settings as signals.
 
 use std::cell::Cell;
+#[cfg(feature = "hosted")]
+use std::cell::RefCell;
 use std::thread::LocalKey;
 
 use aratu_reactive::{Signal, context, provide, reading, signal_per_app, untrack};
@@ -11,6 +13,8 @@ use aratu_text::FontFamily;
 use super::mirror::turned_insets;
 use super::reveal::Reveal;
 use super::{Host, baking, less_motion, read, rest, with};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::{clock, place, today};
 
 thread_local! {
@@ -26,6 +30,11 @@ thread_local! {
     static FONT_OF_WORK: Cell<Option<Option<&'static FontFamily>>> = const { Cell::new(None) };
     static WINDOW_COLORS: Cell<[Rgba; 2]> = const { Cell::new([Rgba::WHITE; 2]) };
     static TEXT_COLORS: Cell<[Option<Rgba>; 2]> = const { Cell::new([None; 2]) };
+}
+
+#[cfg(feature = "hosted")]
+thread_local! {
+    static KEEPERS: RefCell<Vec<fn()>> = const { RefCell::new(Vec::new()) };
 }
 
 /// What the colors of an app go by.
@@ -322,8 +331,31 @@ pub(crate) fn set_app_state(scene: &mut Scene, now: AppState) {
     }
     set_if_other(&LIFE, now);
     if now == AppState::Hidden {
+        #[cfg(feature = "hosted")]
+        tell_what_keeps_values();
         free_memory(scene);
     }
+}
+
+/// Calls `keep` each time that one of the apps of this thread goes out of sight or ends, for a crate
+/// that keeps values of all of them.
+#[cfg(feature = "hosted")]
+#[doc(hidden)]
+pub fn when_an_app_hides(keep: fn()) {
+    KEEPERS.with_borrow_mut(|keepers| keepers.push(keep));
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn tell_what_keeps_values() {
+    for keep in KEEPERS.with_borrow(Clone::clone) {
+        keep();
+    }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&WINDOW_COLORS, [Rgba::WHITE; 2]);
+    kept.cell(&TEXT_COLORS, [None; 2]);
 }
 
 pub(crate) fn reset_app_state() {

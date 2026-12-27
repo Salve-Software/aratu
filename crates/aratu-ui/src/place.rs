@@ -4,6 +4,8 @@ use std::cell::Cell;
 
 use aratu_reactive::{Signal, signal, unowned};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::locale::{unix_millis, utc_offset_at};
 
 const HALF_A_YEAR: i64 = 182 * 86_400;
@@ -37,6 +39,11 @@ pub(crate) fn tell_if_it_is_another() {
             }
         });
     }
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&IS_READ, false);
 }
 
 pub(crate) fn forget() {

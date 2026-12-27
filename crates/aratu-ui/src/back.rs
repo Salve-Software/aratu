@@ -7,6 +7,8 @@ use aratu_reactive::{Ignorable, Memo, context, memo, on_cleanup, untrack};
 use aratu_shell::BackPreview;
 
 use crate::IntoProp;
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::host::rest;
 
 pub(crate) struct Visibility(pub(crate) Box<dyn Fn() -> bool>);
@@ -77,6 +79,11 @@ fn take_handler(id: u64) -> Option<Rc<BackHandler>> {
         let at = ways.binary_search_by_key(&id, |way| way.id).ok()?;
         Some(ways.remove(at))
     })
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&HANDLERS, (0, Vec::new()));
 }
 
 pub(crate) fn reset() {

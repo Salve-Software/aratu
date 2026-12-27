@@ -7,6 +7,8 @@ use std::sync::LazyLock;
 use aratu_shell::Locale;
 
 use super::{forget, is_written_alike, tag_of_app};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::{clock, written};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -67,6 +69,11 @@ pub(crate) fn with_locale<R>(read: impl FnOnce(&Locale) -> R) -> R {
 
 pub(crate) fn written_by() -> WrittenBy {
     READ.with_borrow(|known| known.get_or_init(read_locale).1.clone())
+}
+
+#[cfg(feature = "hosted")]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&READ, OnceCell::new());
 }
 
 pub(super) fn forget_locale() {

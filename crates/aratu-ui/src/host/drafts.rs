@@ -18,6 +18,8 @@ use super::moving::Moving;
 use super::nodes::NodeRef;
 use super::panes::BoxTransform;
 use super::{HOST, Host, with};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::element::Element;
 use crate::element::access::AccessSpec;
 use crate::element::content::Content;
@@ -37,6 +39,11 @@ const SPARE_AFTER_MOUNT: usize = 16;
 
 thread_local! {
     static ABANDONED: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&ABANDONED, Vec::new());
 }
 
 #[derive(Default)]

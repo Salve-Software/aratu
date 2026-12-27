@@ -10,6 +10,8 @@ use std::time::Duration;
 use aratu_reactive::{Signal, reading, signal, unowned};
 
 use super::{server, websocket};
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::host::pictures::loading::load_lost_images;
 use crate::{Headless, Sender, listen, sleep};
 
@@ -103,6 +105,12 @@ pub(super) async fn becomes(is_there: bool, within: Duration) -> bool {
         is_over.as_mut().poll(cx).map(|()| false)
     });
     look.await
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&IS_FOLLOWED, false);
+    kept.ref_cell(&WAITING, Vec::new());
 }
 
 pub(crate) fn forget() {

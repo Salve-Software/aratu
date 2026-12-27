@@ -13,6 +13,8 @@ use aratu_reactive::{MayBeIgnored, Scope, batch, on_cleanup, owner, unowned};
 use aratu_shell::Waker;
 use rustc_hash::FxHashMap;
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::clock;
 use crate::timer::{self, Timer};
 
@@ -120,6 +122,15 @@ pub fn spawn(future: impl Future<Output = ()> + 'static) -> Task {
 pub(crate) fn set_waker(waker: Waker) {
     let ready = TASKS.with_borrow(|tasks| Arc::clone(&tasks.ready));
     *lock(&ready.waker) = Some(waker);
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept, first_id: u64) {
+    let mut own = Tasks {
+        last: first_id,
+        ..Tasks::default()
+    };
+    kept.with(move || TASKS.with_borrow_mut(|tasks| std::mem::swap(&mut **tasks, &mut own)));
 }
 
 pub(crate) fn reset() {

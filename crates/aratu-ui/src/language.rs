@@ -8,6 +8,8 @@ pub(crate) mod user;
 
 use std::cell::{Cell, RefCell};
 
+#[cfg(feature = "hosted")]
+use crate::apps::Kept;
 use crate::host::environment::set_right_to_left;
 use crate::phrases;
 use direction::is_right_to_left;
@@ -61,6 +63,13 @@ fn tell_direction() {
 
 pub(crate) fn of_app() -> Languages {
     OF_APP.get()
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&OF_APP, &[]);
+    kept.ref_cell(&CHOICES, Vec::new());
+    user::keep_per_app(kept);
 }
 
 pub(crate) fn forget() {
