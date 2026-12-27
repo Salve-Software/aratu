@@ -488,7 +488,7 @@ impl Plan {
             element = element.on_tap(|| {});
         }
         if is_loud && matches!(self.kind, Kind::Text | Kind::Field) {
-            element = element.font_size(21.0).max_lines(1);
+            element = element.font_size(21.0).max_lines(1).max_text_scale(1.2);
         }
         if clips {
             element = element.clip();

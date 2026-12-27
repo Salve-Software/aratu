@@ -14,7 +14,7 @@ use super::nodes::ROOT;
 use super::places::Places;
 use super::with;
 use crate::element::props::Prop;
-use crate::element::texts::{TextContent, TextSpec};
+use crate::element::texts::{MaxTextScale, TextContent, TextSpec};
 use crate::rich::Span;
 use crate::{display_scale, text_scale, work};
 
@@ -27,20 +27,23 @@ pub(super) struct WrittenStyle {
     size: f32,
     line_height: Option<f32>,
     letter_spacing: f32,
+    max_scale: MaxTextScale,
     has_color: bool,
 }
 
 impl WrittenStyle {
-    fn of(style: TextStyle, has_color: bool) -> Self {
+    fn of(style: TextStyle, max_scale: MaxTextScale, has_color: bool) -> Self {
         Self {
             size: style.size,
             line_height: style.line_height,
             letter_spacing: style.letter_spacing,
+            max_scale,
             has_color,
         }
     }
 
     pub(super) fn scaled(self, style: TextStyle, by: f32) -> TextStyle {
+        let by = self.max_scale.limit(by);
         TextStyle {
             size: self.size * by,
             line_height: self.line_height.map(|height| height * by),
@@ -210,7 +213,7 @@ impl Host {
     ) -> Option<Box<Prop<Vec<Span>>>> {
         let (mut content, mut icon, mut spans) = (String::new(), None, None);
         let style = spec.style();
-        let written = WrittenStyle::of(style, spec.has_color);
+        let written = WrittenStyle::of(style, spec.max_scale, spec.has_color);
         let drafts = &mut self.drafts;
         match spec.content {
             TextContent::Text(words) => {
@@ -494,9 +497,9 @@ impl Host {
 }
 
 // Reactive, as what the user and the display ask for may change.
-pub(crate) fn height_of_rows(written: TextStyle, count: u32) -> f32 {
+pub(crate) fn height_of_rows(written: TextStyle, max_scale: MaxTextScale, count: u32) -> f32 {
     let (by, pixels) = (text_scale(), display_scale());
-    let style = WrittenStyle::of(written, true).scaled(written, by);
+    let style = WrittenStyle::of(written, max_scale, true).scaled(written, by);
     let row = with(|host| host.text().line_height(style));
     round_height_up(row * count as f32, pixels)
 }

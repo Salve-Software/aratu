@@ -120,6 +120,7 @@ an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes 
 
 - `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
 - `.font_size(pixels: f32)`
+- `.max_text_scale(scale: f32)`: Limits how much a text or an icon grows for a user who asks the system for large text, in a place that does not grow with it: 1.3 is a third more at most, and 1 as it is written.
 - `.color(color: ~Rgba)`
 - `.line_height(pixels: f32)`: Sets the distance between baselines, in points. Without it lines are as tall as their font, as in the system's own texts.
 - `.weight(weight: Weight)`
@@ -920,6 +921,7 @@ sign.
 - `.bounds() -> Rect`: The box around the path, without the width of a stroke.
 - `struct TextStyle`: How a text on a canvas looks and lies to its point, by the names that a `text` element has for it. A size alone is a style too, and one that is used again may be a `const`.
 - `TextStyle::new(size: f32)`: A size in points, before the text size that the user chose in the system. The text starts at its point, on its baseline.
+- `.max_text_scale(scale: f32)`: Limits how much the text grows for a user who asks the system for large text, in a drawing that does not grow with it: 1.3 is a third more at most, and 1 as it is written.
 - `.font(family: &'static FontFamily)`: Sets the font family. The system's fonts are used for the characters it lacks.
 - `.weight(weight: Weight)`
 - `.bold()`

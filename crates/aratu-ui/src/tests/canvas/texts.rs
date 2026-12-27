@@ -385,6 +385,27 @@ fn letters_are_fine_in_an_element_that_is_shown_larger() {
 }
 
 #[test]
+fn letters_with_a_bound_grow_no_further() {
+    let measured = signal([0.0; 2]);
+    let mut app = show(1.0, move || {
+        let drawn = canvas(move |canvas| {
+            let style = TextStyle::new(20.0).line_height(20.0);
+            let free = canvas.measure_text("Harbor", style);
+            let bounded = canvas.measure_text("Harbor", style.max_text_scale(1.5));
+            measured.set([free[1], bounded[1]]);
+        });
+        drawn.fill()
+    });
+    let mut heights_at = |scale: f32| {
+        app.set_text_scale(scale);
+        app.settle();
+        measured.get()
+    };
+    assert_eq!(heights_at(1.2), [24.0, 24.0]);
+    assert_eq!(heights_at(2.0), [40.0, 30.0]);
+}
+
+#[test]
 fn an_image_has_texts_as_large_and_heavy_as_written_on_any_thread() {
     let draw = || {
         images::draw([120.0, 30.0], 2.0, |canvas| {

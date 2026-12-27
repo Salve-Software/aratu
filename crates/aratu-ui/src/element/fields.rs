@@ -101,8 +101,8 @@ impl FieldSpec {
 }
 
 fn room_for_rows(text: &TextSpec) -> impl Fn(u32) -> Length + 'static {
-    let style = text.style();
-    move |count| Length::Points(height_of_rows(style, count))
+    let (style, max_scale) = (text.style(), text.max_scale);
+    move |count| Length::Points(height_of_rows(style, max_scale, count))
 }
 
 /// A one-line text field that edits `value`. It takes the style properties of `text`.
