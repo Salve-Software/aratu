@@ -124,7 +124,9 @@ impl Host {
             None => self.nodes.tree.append(parent, node),
         }
         self.reorder_around(node);
-        self.join_around(node);
+        if self.nodes.tree.goes_by_children(parent) {
+            self.join_around(node);
+        }
         if let Some(before) = was_in.filter(|_| self.nodes.tree.may_cover(node)) {
             self.raise_later(before);
         }

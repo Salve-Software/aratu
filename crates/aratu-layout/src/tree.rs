@@ -57,6 +57,7 @@ impl Marks {
     pub(crate) const REARRANGED: Self = Self(1 << 1);
     pub(crate) const UNDER_A_ROW: Self = Self(1 << 2);
     pub(crate) const AS_CHILDREN: Self = Self(1 << 3);
+    pub(crate) const JOINS: Self = Self(1 << 4);
 
     pub(crate) fn are_any(self) -> bool {
         self.0 != 0
@@ -335,7 +336,10 @@ impl Tree {
         }
         self.styles.join(node, joins);
         if joins == Joins::Nothing {
+            self.nodes[node].marks.take(Marks::JOINS);
             self.leave_row_above(node);
+        } else {
+            self.nodes[node].marks.add(Marks::JOINS);
         }
         self.mark_dirty(node);
         self.mark_parent(node);
@@ -366,7 +370,7 @@ impl Tree {
     /// if it joins `as_children`. Returns that column if this changed.
     pub fn follow_child(&mut self, child: usize) -> Option<usize> {
         let around = slot(self.nodes[child].parent)?;
-        if !self.nodes[around].marks.has(Marks::AS_CHILDREN) {
+        if !self.goes_by_children(around) {
             return None;
         }
         let is_there = self.styles.common(child).in_flow();
@@ -374,10 +378,15 @@ impl Tree {
         (!is_as_before && self.follow_children(around)).then_some(around)
     }
 
+    /// Returns whether a node was told to join `as_children`.
+    #[inline]
+    pub fn goes_by_children(&self, node: usize) -> bool {
+        self.nodes[node].marks.has(Marks::AS_CHILDREN)
+    }
+
     /// Asks a column itself, after all that is in it may have changed. Returns whether it lies otherwise.
     pub fn follow_children(&mut self, node: usize) -> bool {
-        let goes_on = self.nodes[node].marks.has(Marks::AS_CHILDREN);
-        goes_on && self.lie_as(node, self.joins_of_children(node))
+        self.goes_by_children(node) && self.lie_as(node, self.joins_of_children(node))
     }
 
     fn joins_of_children(&self, node: usize) -> Joins {
@@ -394,7 +403,8 @@ impl Tree {
 
     /// Returns whether a node joins something, or will as soon as its children do.
     pub fn may_join(&self, node: usize) -> bool {
-        self.nodes[node].marks.has(Marks::AS_CHILDREN) || self.joins(node) != Joins::Nothing
+        let marks = self.nodes[node].marks;
+        marks.has(Marks::AS_CHILDREN) || marks.has(Marks::JOINS)
     }
 
     pub fn joins(&self, node: usize) -> Joins {
