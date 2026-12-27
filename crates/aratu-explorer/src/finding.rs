@@ -22,6 +22,7 @@ pub enum Rule {
     OutOfReach,
     UnreadableText,
     CutText,
+    Overflow,
     Overlap,
     UnderBars,
     NotRestored,

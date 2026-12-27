@@ -1,8 +1,8 @@
 //! What `look` says of what can be tapped, written in or scrolled, and of images.
 
 use aratu_components::{
-    ButtonKind, button, calendar, dialog, list_row, nav_bar, stepper, swipe_action, swipeable,
-    switch, tab_view, text_field, toast, wheel,
+    ButtonKind, badge, button, calendar, card, dialog, icon_button, list_row, nav_bar, stepper,
+    swipe_action, swipeable, switch, tab_view, text_field, toast, wheel,
 };
 use aratu_explorer::{Phone, Rule, look};
 use aratu_ui::{
@@ -30,6 +30,31 @@ fn a_button_that_a_finger_misses_is_too_small() {
     };
     assert_eq!(rules_of(close(24.0)), [Rule::SmallControl]);
     assert_eq!(rules_of(close(44.0)), []);
+}
+
+#[test]
+fn buttons_that_run_out_of_their_card_are_told() {
+    let steps = |wraps: bool| {
+        move || {
+            let step = |name: &'static str| button(name).on_tap(|| {});
+            let steps = row()
+                .gap(8.0)
+                .children(["−10", "−1", "+1", "+10"].map(step));
+            let steps = if wraps { steps.wrap() } else { steps };
+            page().child(card().width(250.0).child(steps))
+        }
+    };
+    assert_eq!(rules_of(steps(true)), []);
+    assert_eq!(rules_of(steps(false)), [Rule::Overflow]);
+}
+
+#[test]
+fn a_badge_over_the_corner_of_its_button_is_meant_so() {
+    let bell = || {
+        let bell = badge(3).on(icon_button(STAR, "Messages", || {}));
+        page().child(card().child(row().child(bell)))
+    };
+    assert_eq!(rules_of(bell), []);
 }
 
 #[test]

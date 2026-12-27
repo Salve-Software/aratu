@@ -4,6 +4,7 @@ mod bars;
 mod blank;
 mod contrast;
 mod cut;
+mod fit;
 mod margins;
 mod names;
 mod overlap;
@@ -18,6 +19,7 @@ use crate::screen::Screen;
 pub(crate) fn judge(screen: &Screen, picture: Option<&Image>) -> Vec<Finding> {
     let mut findings = Vec::new();
     cut::judge(screen, &mut findings);
+    fit::judge(screen, &mut findings);
     overlap::judge(screen, &mut findings);
     reach::judge(screen, &mut findings);
     bars::judge(screen, &mut findings);

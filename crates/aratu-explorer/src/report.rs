@@ -146,6 +146,7 @@ pub(crate) fn name_of_test(rule: Rule) -> &'static str {
         Rule::OutOfReach => "everything_can_be_reached",
         Rule::UnreadableText => "each_text_can_be_read",
         Rule::CutText => "no_text_is_cut",
+        Rule::Overflow => "everything_fits_in_its_box",
         Rule::Overlap => "nothing_is_over_something_else",
         Rule::UnderBars => "nothing_is_under_the_bars_of_the_phone",
         Rule::NotRestored => "the_app_comes_back_as_it_was",
