@@ -1,6 +1,6 @@
 //! What iOS and macOS have in common.
 
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 
 use aratu_metal::pasteboard;
@@ -12,17 +12,25 @@ use objc2_foundation::{
     NSString, NSURL,
 };
 
-const STORE_KIT: &CStr = c"/System/Library/Frameworks/StoreKit.framework/StoreKit";
 const RTLD_LAZY: c_int = 1;
 
 unsafe extern "C" {
     fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
 }
 
-// An app that never asks for a rating does not load the framework as it starts.
+/// Loads a framework of the system for the first call that needs it. One that is linked is loaded as
+/// each app starts, with all that it needs itself: hundreds of libraries for the photo picker.
+#[doc(hidden)]
+pub fn load_framework(name: &str) {
+    let path = format!("/System/Library/Frameworks/{name}.framework/{name}");
+    if let Ok(path) = CString::new(path) {
+        // SAFETY: the path is a C string, and the framework of the system stays loaded.
+        unsafe { dlopen(path.as_ptr(), RTLD_LAZY) };
+    }
+}
+
 pub(crate) fn review_controller() -> Option<&'static AnyClass> {
-    // SAFETY: the path is a C string, and the framework of the system stays loaded.
-    unsafe { dlopen(STORE_KIT.as_ptr(), RTLD_LAZY) };
+    load_framework("StoreKit");
     AnyClass::get(c"SKStoreReviewController")
 }
 
