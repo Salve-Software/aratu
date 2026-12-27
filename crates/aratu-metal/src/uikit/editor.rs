@@ -15,6 +15,8 @@ use super::view::{AratuView, EdgeInsets};
 use super::{
     FieldTraits, Responder, ScrollView, VIEW, View, app_of, controller_of, hidden_keyboard, menu,
 };
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 use crate::host::{FieldAccess, FieldText, notify_host};
 
 const RETURN: isize = 0x28;
@@ -145,6 +147,13 @@ thread_local! {
     static TEXT_FIELD: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
     static TEXT_VIEW: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
     static CURRENT: RefCell<Option<Rc<Editor>>> = const { RefCell::new(None) };
+}
+
+#[cfg(hosted)]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    for editor in [&TEXT_FIELD, &TEXT_VIEW, &CURRENT] {
+        kept.ref_cell(editor, None);
+    }
 }
 
 /// Edits a field with a hidden UIKit one placed over it. Must run on the main thread.

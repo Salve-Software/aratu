@@ -1,5 +1,7 @@
 //! The shell of iOS and macOS.
 
+#[cfg(all(target_os = "ios", feature = "hosted"))]
+pub(crate) mod hosted;
 #[cfg(target_os = "ios")]
 mod ios;
 mod keys;
@@ -110,7 +112,15 @@ impl<A: App> State<A> {
         }
     }
 
+    // The clock of a phone goes on under what another app shows over this one.
+    fn is_covered(&self) -> bool {
+        cfg!(all(target_os = "ios", feature = "hosted")) && self.hidden
+    }
+
     fn request_frame(&mut self) {
+        if self.is_covered() {
+            return;
+        }
         let Some(clock) = &self.clock else {
             return schedule_timer(&mut self.owed_at, Instant::now());
         };
@@ -123,6 +133,9 @@ impl<A: App> State<A> {
     }
 
     fn keep_clock_running(&mut self) {
+        if self.is_covered() {
+            return;
+        }
         let wait = match &self.clock {
             Some(clock) => {
                 clock.set_running(true);
@@ -594,6 +607,9 @@ impl<A: App> Host for State<A> {
                 if let Some(renderer) = &mut self.renderer {
                     renderer.free_memory();
                 }
+                if self.is_covered() {
+                    self.stop_clock();
+                }
             }
             (true, false) => self.request_frame(),
             _ => {}
@@ -620,5 +636,20 @@ impl<A: App> Host for State<A> {
     #[cfg(target_os = "macos")]
     fn closed(&mut self) {
         macos::set_outcome(Ok(self.session.report()));
+    }
+
+    #[cfg(all(target_os = "ios", feature = "hosted"))]
+    fn closed(&mut self) {
+        self.session.end();
+    }
+
+    #[cfg(all(target_os = "ios", feature = "hosted"))]
+    fn set_current(&mut self, is_current: bool) {
+        self.session.set_current(is_current);
+    }
+
+    #[cfg(all(target_os = "ios", feature = "hosted"))]
+    fn takes_drag(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool {
+        self.session.takes_drag(at, travel)
     }
 }

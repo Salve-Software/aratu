@@ -9,7 +9,11 @@ const SOURCE: &str = "src/shaders.metal";
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed={SOURCE}");
-    println!("cargo::rustc-check-cfg=cfg(aratu_metallib, stills)");
+    println!("cargo::rustc-check-cfg=cfg(aratu_metallib, hosted, stills)");
+    let is_ios = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|system| system == "ios");
+    if is_ios && env::var_os("CARGO_FEATURE_HOSTED").is_some() {
+        println!("cargo::rustc-cfg=hosted");
+    }
     let is_simulator = env::var("CARGO_CFG_TARGET_ABI").is_ok_and(|abi| abi == "sim");
     if is_simulator || env::var_os("CARGO_FEATURE_STILLS").is_some() {
         println!("cargo::rustc-cfg=stills");

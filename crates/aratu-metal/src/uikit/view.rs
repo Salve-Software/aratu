@@ -8,10 +8,18 @@ use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{MainThreadOnly, class, define_class, extern_protocol, msg_send};
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect};
 use objc2_foundation::NSArray;
+#[cfg(hosted)]
+use objc2_foundation::NSString;
 use raw_window_handle::{RawWindowHandle, UiKitWindowHandle};
 
+#[cfg(hosted)]
+use super::hosted::{self, Around};
+#[cfg(hosted)]
+use super::status_bar;
 use super::{Responder, VIEW, View, app_of, bars, editor, menu, pen};
 use crate::clock::instant;
+#[cfg(hosted)]
+use crate::host::AppState;
 use crate::host::{Geometry, Preferences, Touch, TouchPhase, ask_host, notify_host, with_host};
 
 #[repr(C)]
@@ -95,6 +103,8 @@ define_class!(
             let Some(_turn) = app_of(self).begin_turn() else {
                 return app_of(self).run_soon(request_layout);
             };
+            #[cfg(hosted)]
+            status_bar::share_taps(self);
             let safe = bars::insets_with_bars(bounds.size, safe);
             let bottom = safe.bottom.max(self.ivars().keyboard_height.get());
             let geometry = Geometry {
@@ -114,9 +124,13 @@ define_class!(
                 Some(shown) if shown == geometry => {}
                 Some(_) => with_host(|host| host.resized(geometry)),
                 None => {
+                    #[cfg(hosted)]
+                    self.start_app();
                     let view = NonNull::from(self).cast();
                     let handle = RawWindowHandle::UiKit(UiKitWindowHandle::new(view));
                     with_host(|host| host.attached(handle, geometry));
+                    #[cfg(hosted)]
+                    self.tell_first_state();
                 }
             }
         }
@@ -282,6 +296,54 @@ define_class!(
         }
     }
 
+    #[cfg(hosted)]
+    impl AratuView {
+        #[unsafe(method(aratu_setController:))]
+        fn controller_set(&self, controller: &AnyObject) {
+            self.set_controller(controller);
+        }
+
+        #[unsafe(method(aratu_setState:))]
+        fn state_set(&self, state: isize) {
+            self.set_state(match state {
+                0 => AppState::Active,
+                1 => AppState::Inactive,
+                _ => AppState::Hidden,
+            });
+        }
+
+        #[unsafe(method(aratu_give:))]
+        fn value_given(&self, json: Option<&NSString>) {
+            self.give(json);
+        }
+
+        #[unsafe(method(aratu_setCanLeave:))]
+        fn can_leave_set(&self, can_leave: bool) {
+            self.set_can_leave(can_leave);
+        }
+
+        #[unsafe(method(aratu_hidesBars))]
+        fn hides_bars(&self) -> bool {
+            let turn = app_of(self).begin_turn();
+            turn.is_some_and(|_turn| bars::are_hidden())
+        }
+
+        #[unsafe(method(aratu_takesDragFrom:to:))]
+        fn takes_drag(&self, at: CGPoint, to: CGPoint) -> bool {
+            let turn = app_of(self).begin_turn();
+            turn.is_some_and(|_turn| hosted::takes_drag(at, to))
+        }
+
+        #[unsafe(method(aratu_lowOnMemory))]
+        fn low_on_memory(&self) {
+            app_of(self).run_soon(|| notify_host(|host| host.memory_warning()));
+        }
+
+        #[unsafe(method(aratu_close))]
+        fn closed(&self) {
+            self.close();
+        }
+    }
 );
 
 #[derive(Default)]
@@ -295,6 +357,8 @@ pub(super) struct ViewState {
     pub(super) drags_keyboard: Cell<bool>,
     pub(super) update_link: RefCell<Option<Retained<AnyObject>>>,
     fingers: RefCell<Vec<usize>>,
+    #[cfg(hosted)]
+    pub(super) around: Around,
 }
 
 pub(super) fn request_layout() {

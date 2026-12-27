@@ -145,6 +145,9 @@ pub use host::scrolling::{fling, scroll_to, scroll_to_top};
 #[cfg(feature = "hosted")]
 #[doc(hidden)]
 pub use hosted::open_app;
+#[cfg(all(feature = "hosted", target_os = "ios"))]
+#[doc(hidden)]
+pub use hosted::open_view;
 pub use item_list::{IntoItems, Items, list_of};
 #[doc(hidden)]
 pub use language::plurals;

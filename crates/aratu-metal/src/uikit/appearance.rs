@@ -30,8 +30,11 @@ pub fn update_appearance() {
         let Some(view) = VIEW.with_borrow(Clone::clone) else {
             return;
         };
+        #[cfg(not(hosted))]
         // SAFETY: the view is a `UIView`, whose window may be nil.
         let dressed: Option<Retained<AnyObject>> = unsafe { msg_send![&*view, window] };
+        #[cfg(hosted)]
+        let dressed: Option<Retained<AnyObject>> = super::controller_of(&view);
         if let Some(dressed) = dressed {
             dress(&dressed);
         }

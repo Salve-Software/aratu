@@ -12,6 +12,8 @@ use super::view::{EdgeInsets, request_layout};
 use super::{Responder, VIEW, controller_of};
 use crate::host::after_host;
 use crate::host::turns::AppId;
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 
 const FADE: isize = 1;
 const FADE_SECONDS: f64 = 0.25;
@@ -62,6 +64,18 @@ define_class!(
         }
     }
 );
+
+#[cfg(hosted)]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    kept.cell(&BARS, Bars::Shown);
+    kept.cell(&CALLS, 0);
+    kept.cell(&LAST_SHOWN, None);
+}
+
+#[cfg(hosted)]
+pub(super) fn are_hidden() -> bool {
+    BARS.get() == Bars::Hidden
+}
 
 /// Hides the bars, or shows them again. What the host is told of the safe area stays as it is.
 pub fn set_bars_hidden(is_hidden: bool) {

@@ -158,7 +158,9 @@ pub(super) fn finish(outcome: Result<Report, Error>) {
             1
         }
     };
-    std::process::exit(code);
+    if !cfg!(feature = "hosted") {
+        std::process::exit(code);
+    }
 }
 
 pub(crate) fn run(config: Config, app: impl App + 'static) -> Result<Report, Error> {

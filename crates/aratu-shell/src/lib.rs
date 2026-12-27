@@ -66,6 +66,9 @@ pub use announcement::{announce, is_screen_reader_on};
 #[doc(hidden)]
 pub use appearance::replace_chosen_appearance;
 pub use appearance::{Appearance, chosen_appearance, set_appearance};
+#[cfg(all(target_os = "ios", feature = "hosted"))]
+#[doc(hidden)]
+pub use apple::hosted::open_view;
 #[doc(hidden)]
 #[cfg(target_os = "android")]
 pub use aratu_android::{locale as written, on_run};

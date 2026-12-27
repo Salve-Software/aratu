@@ -11,6 +11,8 @@ use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use super::view::AratuView;
 use super::{VIEW, editor};
 use crate::host::notify_host;
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 
 const ARROW_DOWN: isize = 2;
 
@@ -22,6 +24,12 @@ struct Shown {
 thread_local! {
     static SHOWN: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static AREA: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
+}
+
+#[cfg(hosted)]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&SHOWN, None);
+    kept.cell(&AREA, [0.0; 4]);
 }
 
 /// Shows the menu next to an area of the view. Must run on the main thread.

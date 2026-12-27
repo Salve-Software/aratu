@@ -17,6 +17,8 @@ use raw_window_handle::RawWindowHandle;
 use crate::gpu::Error;
 use crate::native_views::MountedView;
 use turns::AppId;
+#[cfg(hosted)]
+use turns::Kept;
 
 /// What the user set for all apps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -271,6 +273,12 @@ pub trait Host {
     }
     /// The window closed; nothing is called after this.
     fn closed(&mut self) {}
+    /// Called as the turns of the app begin, and as they end before those of another one.
+    #[cfg(hosted)]
+    fn set_current(&mut self, is_current: bool);
+    /// Returns whether a drag from a point moves something in the app, and so nothing around it.
+    #[cfg(hosted)]
+    fn takes_drag(&mut self, at: [f32; 2], travel: [f32; 2]) -> bool;
 }
 
 thread_local! {
@@ -280,6 +288,17 @@ thread_local! {
 
 pub(crate) fn set_host(host: Option<Box<dyn Host>>) {
     HOST.set(host);
+}
+
+#[cfg(hosted)]
+fn take_host() -> Option<Box<dyn Host>> {
+    HOST.take()
+}
+
+#[cfg(hosted)]
+fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&HOST, None);
+    kept.ref_cell(&DEFERRED, Vec::new());
 }
 
 /// Calls the `woken` of the host of an app on the main thread soon; can be called from any thread.

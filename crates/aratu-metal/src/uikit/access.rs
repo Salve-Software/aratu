@@ -19,6 +19,8 @@ use super::scroller::Scroller;
 use super::view::AratuView;
 use super::{VIEW, editor};
 use crate::host::turns::AppId;
+#[cfg(hosted)]
+use crate::host::turns::Kept;
 use crate::host::{
     AccessItem, AccessRole, FieldAccess, ScrollRange, ask_host, notify_host, with_host,
 };
@@ -97,7 +99,12 @@ pub fn is_screen_reader_on() -> bool {
 
 /// Announces that a new screen is shown; VoiceOver goes to its first element.
 pub fn announce_screen() {
+    #[cfg(not(hosted))]
     let shown_in = None;
+    #[cfg(hosted)]
+    let view = VIEW.with_borrow(Clone::clone);
+    #[cfg(hosted)]
+    let shown_in = view.as_deref().map(AsRef::as_ref);
     // SAFETY: a UIKit function called on the main thread; no argument means the first element.
     unsafe { UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, shown_in) }
 }
@@ -126,6 +133,11 @@ pub fn announce(text: &str) {
 
 thread_local! {
     static CACHE: RefCell<ElementCache> = RefCell::default();
+}
+
+#[cfg(hosted)]
+pub(super) fn keep_per_app(kept: &mut Kept) {
+    kept.ref_cell(&CACHE, ElementCache::default());
 }
 
 pub(super) fn scroll_from(index: usize, direction: isize) -> bool {
