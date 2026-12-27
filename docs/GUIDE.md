@@ -272,6 +272,20 @@ while it waits, and `settle` with the answer. `net::respond_after` is a slow ser
 `system::opened`, `system::shared` and `system::copied` tell what the app gave to others. Measure
 time with `now()`, not with `Instant::now()`: in a test it goes on with `app.advance(seconds)`.
 
+What you did not think of, `explorer` tries. It uses the app by itself for a few seconds, on small
+phones, with large letters, in the dark, and with a server that is slow or fails. The test ends with
+what is wrong, each with its line, what to do, and a test that shows it:
+
+```rust
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    explorer::explore(run);
+}
+```
+
+It is a feature of `aratu` for tests alone, under `[dev-dependencies]` in `Cargo.toml`, so nothing of it
+is in an app that ships. `aratu docs explorer` has the rest.
+
 `app.needs_frames()` tells whether something that moves needs the app in each frame. What only
 moves, fades or turns does not: the compositor plays it, also while the app is busy.
 
