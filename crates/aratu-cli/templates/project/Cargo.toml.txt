@@ -3,6 +3,15 @@ name = "{package}"
 version = "0.1.0"
 edition = "2024"
 
+# All tests are in the library. Cargo would look for more in `main.rs` and in the comments, which
+# doubles the time of `cargo test`.
+[lib]
+doctest = false
+
+[[bin]]
+name = "{package}"
+test = false
+
 [dependencies]
 aratu = { {framework}, features = ["components", "system"] }
 serde = { version = "1", features = ["derive"] }

@@ -95,6 +95,8 @@ fn framework_dependency() -> String {
 
 #[cfg(test)]
 mod tests {
+    use cargo_metadata::MetadataCommand;
+
     use super::*;
 
     #[test]
@@ -126,6 +128,22 @@ mod tests {
             !manifest.contains(of_all_others),
             "cargo takes {of_all_others} for macros and build scripts too"
         );
+    }
+
+    #[test]
+    fn the_tests_of_a_new_project_are_one_program() {
+        let folder = std::env::temp_dir().join(format!("aratu-tests-{}", std::process::id()));
+        let project = folder.join("low-tide");
+        create(&project, None).expect("a new project");
+        let mut cargo = MetadataCommand::new();
+        let read = cargo.current_dir(&project).no_deps().exec();
+        let targets = &read.expect("a manifest that cargo takes").packages[0].targets;
+        let tested = targets
+            .iter()
+            .filter(|target| target.test || target.doctest);
+        let tested: Vec<&str> = tested.map(|target| target.name.as_str()).collect();
+        assert_eq!(tested, ["low_tide"]);
+        fs::remove_dir_all(folder).expect("the folder of this test");
     }
 
     #[test]
