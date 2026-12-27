@@ -75,7 +75,9 @@ pub(super) fn draw_with_finger(scene: &mut Scene, random: &mut Random) -> &'stat
                 (at, f64::from(step) * 0.01)
             })
             .collect();
-        gestures::finger_traced(FINGER, points.into_iter());
+        let seen = random.below(2) == 0;
+        let seen = seen.then_some(f64::from(step) * 0.01 + 0.014);
+        gestures::finger_traced(FINGER, points.into_iter(), seen);
         flush(scene);
     }
     gestures::finger_up(scene, FINGER, at, 0.2);

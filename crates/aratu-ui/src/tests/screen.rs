@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use aratu_shell::driver::Driver;
-use aratu_shell::{App, Appearance, Input, Insets, Pointer, View, Waker};
+use aratu_shell::{App, Appearance, Input, Insets, Pointer, TracePoint, View, Waker};
 
 use crate::host::{access, testing};
 use crate::screen::ScreenApp;
@@ -301,4 +301,36 @@ fn what_is_still_leaving_when_an_app_ends_goes_with_it() {
     shade.set(0.5);
     second.driver.input(Input::Woken);
     second.draw();
+}
+
+#[test]
+fn what_is_drawn_ahead_of_a_finger_goes_on_until_it_rests() {
+    let ahead = signal(0.0);
+    let mut phone = start(move || {
+        let pad = column().fill();
+        pad.on_touch(move |touch| ahead.set(touch.ahead[0] - touch.at[0]))
+    });
+    let (finger, start) = (Pointer::Touch(0), Instant::now());
+    let [x, y] = [20.0, 100.0];
+    (phone.driver).input(Input::Down {
+        x,
+        y,
+        pointer: finger,
+    });
+    let millis = |millis: u64| start + Duration::from_millis(millis);
+    let frame_seen = |phone: &mut Phone<_>, moved: Option<u64>, seen: u64| {
+        phone.driver.set_seen_at(Some(millis(seen)));
+        if let Some(moved) = moved {
+            let at = [x + moved as f32, y];
+            let time = millis(moved);
+            phone.driver.trace(finger, &[TracePoint { at, time }]);
+        }
+        (phone.driver.frame(), ahead.get().round())
+    };
+    for moved in [8, 16, 24] {
+        frame_seen(&mut phone, Some(moved), moved + 12);
+    }
+    assert_eq!(frame_seen(&mut phone, Some(32), 44), (true, 10.0));
+    assert_eq!(frame_seen(&mut phone, None, 52), (true, 17.0));
+    assert_eq!(frame_seen(&mut phone, None, 60), (false, 0.0));
 }

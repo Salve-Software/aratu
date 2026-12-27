@@ -120,7 +120,7 @@ own is for what there is not.
 | `on_long_press` | onLongPressGesture, LongPressGesture | onLongClick | onLongPress | onLongPress, delayLongPress | contextmenu, oncontextmenu | |
 | `on_double_tap` | onTapGesture(count: 2) | onDoubleClick | onDoubleTap | | dblclick, ondblclick | |
 | `on_pan` | DragGesture, gesture | detectDragGestures, draggable, Modifier.draggable | onPanUpdate, onHorizontalDragUpdate, Draggable | PanResponder, Gesture.Pan, PanGestureHandler | dragstart, mousemove | |
-| `on_touch` | | pointerInput, awaitPointerEvent | Listener, onPointerDown | onTouchStart, onStartShouldSetResponder, onResponderMove | touchstart, touchmove, pointerdown, pointermove | |
+| `on_touch` | predictedTouches | pointerInput, awaitPointerEvent, MotionPredictor | Listener, onPointerDown | onTouchStart, onStartShouldSetResponder, onResponderMove | touchstart, touchmove, pointerdown, pointermove, getPredictedEvents | `touch.ahead` is where the finger will be as the frame shows. |
 | `zoomable` | MagnificationGesture, MagnifyGesture | transformable, detectTransformGestures | InteractiveViewer, ScaleGestureRecognizer | maximumZoomScale, Gesture.Pinch | pinch, touch-action | |
 | `hit_test` | allowsHitTesting, contentShape | | IgnorePointer, AbsorbPointer, HitTestBehavior | pointerEvents, hitSlop | pointer-events, pointer-events: none | |
 | `disabled` | disabled, isEnabled, isUserInteractionEnabled | enabled | onPressed: null | disabled, editable | disabled, fieldset, inert | Any element takes it, with all that is in it: `form.disabled(is_sending)`. |

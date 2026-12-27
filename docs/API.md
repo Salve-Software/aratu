@@ -230,8 +230,9 @@ Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `r
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
 `on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
-`aratu docs cards` has cards to throw to a side, and `aratu docs ink` a place to sign. Any element
-can be off for a while with all that is in it: `form.disabled(is_sending)`.
+A line is drawn up to `touch.ahead`, and keeps `touch.at`: `aratu docs ink` has a place to sign, and
+`aratu docs cards` cards to throw to a side. Any element can be off for a while with all that is in
+it: `form.disabled(is_sending)`.
 
 - `.hit_test(finds: ~HitTest)`: Sets what a finger finds in the element and in all that is inside: each box, which is the default, only those that hear of fingers, as in the views of Android, or none.
 - `.measure(size: Signal<[f32; 2]>)`: Tells a signal the size that the layout gives the element, in points.
@@ -258,7 +259,7 @@ can be off for a while with all that is in it: `form.disabled(is_sending)`.
 - `enum PanPhase { Moved, Released, Cancelled }`
 - `struct Pinch { phase: PanPhase, about: [f32; 2], by: [f32; 2], scale: f32, turn: f32, speed: [f32; 2], size: [f32; 2] }`: A pinch. `about` is relative to the center of the element, in points; `scale`, `turn` and `by` are measured from its start.
 - `enum InnerDrag { Before(f32), Left(f32), Released(f32) }`: A drag of a vertical scroll element, as an element around it is offered it.
-- `struct Touch { phase: TouchPhase, holder: TouchHolder, finger: u32, at: [f32; 2], in_window: [f32; 2], time: Duration, size: [f32; 2] }`: A finger on an element, in points from its top left corner. It has a number for as long as it is down, and `time` is since then.
+- `struct Touch { phase: TouchPhase, holder: TouchHolder, finger: u32, at: [f32; 2], ahead: [f32; 2], in_window: [f32; 2], time: Duration, size: [f32; 2] }`: A finger on an element, in points from its top left corner, by its number and with the `time` since it is down. `ahead` is where it will be as the frame shows: what is drawn goes there, and `at` stays.
 - `enum TouchHolder { Nobody, Own, Other }`: Who has a finger, seen from an element that hears of it: nobody yet, the element, or something else that scrolls, pans or took it.
 - `enum TouchPhase { Began, Moved, Ended, Cancelled }`
 - `enum HitTest { Boxes, Listeners, Nothing }`: What a finger finds in an element and in all that is inside of it.

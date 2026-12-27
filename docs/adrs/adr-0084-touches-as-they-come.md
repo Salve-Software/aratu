@@ -1,8 +1,8 @@
 # ADR-0084: Touches as they come, and frames as late as they can
 
 **Status:** Accepted
-**Date:** 2026-12-24
-**Version:** 1.1
+**Date:** 2026-12-24, amended 2026-12-27
+**Version:** 1.2
 
 ---
 
@@ -76,8 +76,8 @@ finger is followed closely.
 - **Ink drawn in the buffer that is on the screen.** It saves the wait for the compositor, 5 ms or
   so. It takes a layer of its own, which may tear, and ink that is drawn twice.
 - **Predicting where the finger goes**, as `MotionPredictor` and `predictedTouches` do. It hides one
-  or two refreshes more, with ink where the finger never was, taken back in the next frame. It could
-  be an option of `on_touch`.
+  or two refreshes more, with ink where the finger never was, taken back in the next frame. A touch
+  tells it since version 1.2, for the app to draw or not (ADR-0131).
 - **`UIUpdateLink` that hands touches over late.** Only those of a Pencil. And asking for continuous
   updates while a touch is handled ends the app inside of UIKit, on iOS 27.0.
 

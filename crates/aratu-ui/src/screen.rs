@@ -214,7 +214,8 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         begin_call();
         let points = points.iter();
         let points = points.map(|point| (point.at, self.seconds_at(point.time)));
-        gestures::finger_traced(pointer, points);
+        let seen = cx.seen_at().map(|seen| self.seconds_at(seen));
+        gestures::finger_traced(pointer, points, seen);
         self.flush(cx);
         self.end_call(cx);
     }
@@ -278,6 +279,8 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
         text_input::autoscroll(clock::now());
         timer::run_due(clock::now());
+        let seen = cx.seen_at().map(|seen| self.seconds_at(seen));
+        let is_ahead = gestures::leads_go_on(seen);
         let animating = (self.on_frame)(tick);
         let now = self.started.elapsed().as_secs_f64();
         scrolling::advance_inertia(tick.delta.as_secs_f32(), Some(now));
@@ -287,6 +290,9 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             aratu_shell::trace::in_span(c"bake", || baking::bake(cx.scene));
         }
         self.end_call(cx);
+        if is_ahead {
+            cx.request_frame();
+        }
         animating
     }
 }

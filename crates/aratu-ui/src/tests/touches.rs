@@ -101,7 +101,7 @@ fn points_that_come_together_are_all_told_and_what_follows_them_changes_once() {
         ([14.0, 12.0], 5.5),
         ([16.0, 15.0], 5.75),
     ];
-    gestures::finger_traced(ONE, path.into_iter());
+    gestures::finger_traced(ONE, path.into_iter(), None);
     assert_eq!(changes.get(), 3);
     let millis = Duration::from_millis;
     let wanted = [
@@ -113,6 +113,26 @@ fn points_that_come_together_are_all_told_and_what_follows_them_changes_once() {
     assert_eq!(points.get(), wanted);
     gestures::finger_up(&scene, ONE, [16.0, 15.0], 6.0);
     assert!(!gestures::is_taken(ONE));
+}
+
+#[test]
+fn the_last_point_for_a_frame_tells_where_the_finger_will_be() {
+    let seen = Seen::default();
+    let mut scene = open(column().fill().padding(20.0).child(pad(&seen).scale(0.5)));
+    gestures::finger_down(&mut scene, ONE, [80.0, 70.0], 1.0);
+    for frame in 1..4 {
+        let points = [1, 2].map(|part| {
+            let time = f64::from(2 * frame + part - 2) / 240.0;
+            ([80.0 + 600.0 * time as f32, 70.0], 1.0 + time)
+        });
+        let [_, (_, last)] = points;
+        gestures::finger_traced(ONE, points.into_iter(), Some(last + 0.010));
+    }
+    gestures::finger_up(&scene, ONE, [95.0, 70.0], 1.03);
+    let ahead: Vec<f32> = (seen.borrow().iter())
+        .map(|touch| (touch.ahead[0] - touch.at[0]).round())
+        .collect();
+    assert_eq!(ahead, [0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 10.0, 0.0]);
 }
 
 #[test]

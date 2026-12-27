@@ -26,14 +26,15 @@ pub enum TouchHolder {
     Other,
 }
 
-/// A finger on an element, in points from its top left corner. It has a number for as long as it is
-/// down, and `time` is since then.
+/// A finger on an element, in points from its top left corner, by its number and with the `time` since
+/// it is down. `ahead` is where it will be as the frame shows: what is drawn goes there, and `at` stays.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
     pub phase: TouchPhase,
     pub holder: TouchHolder,
     pub finger: u32,
     pub at: [f32; 2],
+    pub ahead: [f32; 2],
     pub in_window: [f32; 2],
     pub time: Duration,
     pub size: [f32; 2],
@@ -60,6 +61,37 @@ impl Host {
         taker.map(|node| self.node_ref(node))
     }
 
+    pub(super) fn lead_finger(
+        &mut self,
+        pointer: Pointer,
+        (to, now): ([f32; 2], f64),
+        seen: Option<f64>,
+    ) {
+        let mut fingers = self.pointers.fingers.iter_mut();
+        if let Some(finger) = fingers.find(|finger| finger.pointer == pointer) {
+            finger.lead.add(to, now);
+            if let Some(seen) = seen {
+                finger.lead.set_seen(seen);
+            }
+        }
+    }
+
+    pub(super) fn fingers_led_as_a_frame_begins(
+        &mut self,
+        seen: Option<f64>,
+    ) -> Vec<GestureEvents> {
+        let mut fingers = std::mem::take(&mut self.pointers.fingers);
+        let mut told = Vec::new();
+        for finger in &mut fingers {
+            if finger.lead.changes_as_a_frame_begins(seen) {
+                let moved_at = finger.lead.moved_at();
+                told.push(self.touched(TouchPhase::Moved, finger, moved_at));
+            }
+        }
+        self.pointers.fingers = fingers;
+        told
+    }
+
     pub(super) fn touched(&self, phase: TouchPhase, finger: &Finger, now: f64) -> GestureEvents {
         let Some(Holder::Touched(target)) = finger.holder else {
             return GestureEvents::default();
@@ -84,8 +116,13 @@ impl Host {
             .moved
             .get(node)
             .unwrap_or_else(|| self.containing_pane(node));
-        let [x, y] = self.to_content(space, at).unwrap_or(at);
         let frame = self.nodes.frames[node];
+        let inside = |at: [f32; 2]| {
+            let [x, y] = self.to_content(space, at).unwrap_or(at);
+            [x - frame.x, y - frame.y]
+        };
+        let is_led = (phase, holder) == (TouchPhase::Moved, TouchHolder::Own);
+        let ahead = finger.lead.told().filter(|_| is_led);
         Touch {
             phase,
             holder,
@@ -93,7 +130,8 @@ impl Host {
                 Pointer::Mouse => 0,
                 Pointer::Touch(number) => number,
             },
-            at: [x - frame.x, y - frame.y],
+            at: inside(at),
+            ahead: inside(ahead.unwrap_or(at)),
             in_window: at,
             time: Duration::try_from_secs_f64(now - finger.down_at).unwrap_or_default(),
             size: [frame.w, frame.h],

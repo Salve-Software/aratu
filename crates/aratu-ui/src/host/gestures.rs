@@ -3,6 +3,7 @@
 pub(crate) mod drags;
 pub(crate) mod handlers;
 pub(crate) mod inner_drags;
+mod lead;
 pub(crate) mod listeners;
 pub(crate) mod pans;
 pub(crate) mod targets;
@@ -23,6 +24,7 @@ use super::{Host, read, with};
 use drags::{Drag, DragOutcome, DragTarget};
 use handlers::{GestureEvents, call, dispatch, press_outside, set_pressed, tap_at, tappable_at};
 use inner_drags::SharedDrag;
+use lead::Lead;
 use listeners::{place_heard, tell_listeners};
 use pans::{Pan, PanPhase, PanTarget};
 use targets::{PressStreak, PressTargets, TapPosition};
@@ -45,6 +47,7 @@ pub(crate) struct Finger {
     listeners: Vec<NodeRef>,
     aim: PressTargets,
     pub(crate) drag: Option<Drag>,
+    lead: Lead,
 }
 
 impl Finger {
@@ -59,6 +62,7 @@ impl Finger {
             listeners: Vec::new(),
             aim: PressTargets::default(),
             drag: None,
+            lead: Lead::default(),
         }
     }
 
@@ -171,8 +175,32 @@ pub(crate) fn finger_move(pointer: Pointer, to: [f32; 2], now: f64) {
     dispatch(events.unwrap_or_default());
 }
 
-pub(crate) fn finger_traced(pointer: Pointer, points: impl Iterator<Item = ([f32; 2], f64)>) {
-    batch(|| points.for_each(|(to, now)| finger_move(pointer, to, now)));
+pub(crate) fn finger_traced(
+    pointer: Pointer,
+    points: impl Iterator<Item = ([f32; 2], f64)>,
+    seen: Option<f64>,
+) {
+    let mut points = points.peekable();
+    batch(|| {
+        while let Some((to, now)) = points.next() {
+            let seen = seen.filter(|_| points.peek().is_none());
+            with(|host| host.lead_finger(pointer, (to, now), seen));
+            finger_move(pointer, to, now);
+        }
+    });
+}
+
+pub(crate) fn leads_go_on(seen: Option<f64>) -> bool {
+    let does_any_lead = |host: &Host| {
+        let mut fingers = host.pointers.fingers.iter();
+        fingers.any(|finger| finger.lead.is_ahead_or_new())
+    };
+    if !read(does_any_lead) {
+        return false;
+    }
+    let told = with(|host| host.fingers_led_as_a_frame_begins(seen));
+    batch(|| told.into_iter().for_each(dispatch));
+    read(does_any_lead)
 }
 
 pub(crate) fn is_taken(pointer: Pointer) -> bool {
