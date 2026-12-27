@@ -131,12 +131,13 @@ fn sample_screen(screens: Stack<Screen>, sample: Sample, message: Message) -> El
         .align(Align::Center)
         .child(heading("Code").flex(1.0))
         .child(button("Copy").small().on_tap(copy));
+    let code = horizontal_scroll().child(code::code(source.trim_end()));
     let content = column()
         .gap(16.0)
         .child(body(sample.summary))
         .child(card().child(live))
         .child(above_code)
-        .child(card().child(horizontal_scroll().child(code::code(source.trim_end()))));
+        .child(card().child(code.left_to_right()));
     page(back_bar(screens, sample.name), content)
 }
 

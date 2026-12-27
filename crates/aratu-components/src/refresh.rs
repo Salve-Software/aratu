@@ -10,7 +10,7 @@ use aratu_ui::{
     untrack,
 };
 
-use crate::progress::ARC;
+use crate::progress::{ARC, clockwise};
 use crate::theme;
 
 const FAR_ENOUGH: f32 = 64.0;
@@ -156,7 +156,7 @@ fn indicator(shown: Signal<f32>, is_loading: Signal<bool>, look: Look) -> Elemen
         .size(SIZE, SIZE)
         .radius(SIZE / 2.0)
         .center()
-        .child(arc);
+        .child(clockwise(arc));
     let bubble = if CONTENT_FOLLOWS {
         bubble
     } else {

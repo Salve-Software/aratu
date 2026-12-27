@@ -3,7 +3,9 @@
 use std::f32::consts::TAU;
 use std::rc::Rc;
 
-use aratu_ui::{Align, Element, Icon, IntoProp, Phrase, icon, percent, repeat, row, signal};
+use aratu_ui::{
+    Align, Element, Icon, IntoProp, Phrase, icon, percent, repeat, row, runs_from_right, signal,
+};
 
 use crate::theme;
 
@@ -16,12 +18,22 @@ const BAR_HEIGHT: f32 = 4.0;
 pub fn spinner() -> Element {
     let angle = signal(0.0);
     repeat(angle, TAU, TURN_SECONDS);
-    icon(ARC)
+    let arc = icon(ARC)
         .align_self(Align::Center)
         .font_size(24.0)
         .color(theme::accent)
         .rotation(angle)
-        .accessibility_label(|| Phrase::Loading.text())
+        .accessibility_label(|| Phrase::Loading.text());
+    clockwise(arc)
+}
+
+// A twentieth of what a spinner takes, which an app that is not mirrored does without.
+pub(crate) fn clockwise(arc: Element) -> Element {
+    if runs_from_right() {
+        arc.left_to_right()
+    } else {
+        arc
+    }
 }
 
 /// A bar filled up to a fraction, from 0 to 1.
@@ -69,5 +81,16 @@ mod tests {
             assert_eq!(frame, [183.0, 0.0, 24.0, 24.0]);
             app.advance(f64::from(TURN_SECONDS) / 4.0);
         }
+    }
+
+    #[test]
+    fn a_spinner_turns_clockwise_in_each_language() {
+        let [one, other] = [false, true].map(|is_mirrored| {
+            Headless::set_right_to_left(is_mirrored);
+            let mut app = Headless::new(100.0, 100.0, 1.0, || column().fill().child(spinner()));
+            app.advance(f64::from(TURN_SECONDS) / 8.0);
+            app.picture()
+        });
+        assert!(one.pixels() == other.pixels());
     }
 }

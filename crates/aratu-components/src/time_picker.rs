@@ -1,6 +1,9 @@
-//! A time of the day, chosen with wheels.
+//! A time of the day, chosen with wheels. In Arabic too, the hours are at the left of the minutes.
 
-use aratu_ui::{Element, Phrase, Signal, Time, column, effect, locale, localized, row, signal};
+use aratu_ui::{
+    Element, Phrase, Signal, Time, column, effect, is_right_to_left, locale, localized, row,
+    signal, untrack,
+};
 
 use crate::wheel::wheel;
 
@@ -44,12 +47,13 @@ fn time_wheels(selected: Signal<Time>, uses_24_hours: bool) -> Element {
             .flex(1.0)
             .child(wheel(half, 2, names).label(Phrase::AmOrPm.text()))
     });
-    row()
-        .shrink(0.0)
-        .gap(8.0)
-        .child(column().flex(1.0).child(hours))
-        .child(column().flex(1.0).child(minutes))
-        .children(halves)
+    let time = [hours, minutes].map(|wheel| column().flex(1.0).child(wheel));
+    let wheels = row().shrink(0.0).gap(8.0);
+    if untrack(is_right_to_left) {
+        wheels.left_to_right().children(halves).children(time)
+    } else {
+        wheels.children(time).children(halves)
+    }
 }
 
 fn two_digits(number: usize) -> String {
@@ -89,6 +93,18 @@ mod tests {
         assert_eq!(value(&app, "Hour"), "11");
         assert_eq!(value(&app, "Minute"), "05");
         assert_eq!(selected.get(), time(23, 5));
+    }
+
+    #[test]
+    fn the_minutes_are_at_the_right_of_the_hours_in_each_language() {
+        for (is_mirrored, places) in [(false, [0, 1, 2]), (true, [1, 2, 0])] {
+            Headless::set_right_to_left(is_mirrored);
+            let app = app(signal(time(8, 30)), false);
+            let phrases = [Phrase::Hour, Phrase::Minute, Phrase::AmOrPm];
+            let lefts = phrases.map(|phrase| app.find(phrase.text()).expect("a wheel").frame[0]);
+            let place = |left: f32| lefts.iter().filter(|other| **other < left).count();
+            assert_eq!(lefts.map(place), places);
+        }
     }
 
     #[test]
