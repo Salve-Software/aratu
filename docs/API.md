@@ -1481,6 +1481,84 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.is_granted() -> bool`
 - `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
 
+## media: Sounds and films, in `aratu::media`, with the feature `media`
+
+`Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make
+the player while the screen is described: it ends with it. `toggle()`, `seek_by(15.0)`,
+`set_speed(1.5)` and `slider(player.progress())` are for its controls, `is_playing()` says which icon the
+button has, and `error()` why nothing is heard: `play()` tries again then. In a feed,
+`video(player).autoplay()` plays with no sound while it is on the screen.
+
+For one thing after the other, make a `Player::empty()` above the `stack`, and call `load(next)` and
+`play()` as its `state()` becomes `PlayerState::Ended`. With `background-audio = true` under
+`[package.metadata.aratu]` and `player.set_now_playing(NowPlaying::new("Low tide"))` it goes on out of
+sight, with its buttons on the lock screen. Google Play then asks what the app plays there, and for a
+video that shows it.
+
+What is short, as a bell or the click of a key, is a `Sound::new(include_bytes!("bell.wav"))`: it is
+loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `playing()` has what would
+be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
+app. Linux and Windows play nothing yet.
+
+- `enum MediaButton { Play, Pause, Toggle, Next, Previous, Forward, Back, SeekTo(Duration) }`: A button outside of the app, on the lock screen, on headphones or in a car.
+- `struct NowPlaying`: What the lock screen, headphones and a car show of what plays.
+- `NowPlaying::new(title: impl Into<String>)`
+- `.artist(artist: impl Into<String>)`
+- `.album(album: impl Into<String>)`
+- `.artwork(artwork: impl Into<MediaSource>)`: Shows an image beside it: an address, a file or the bytes of one, square and of some 600 pixels.
+- `enum Error { Unreachable, NotFound, Unsupported, Failed(String) }`: Why something does not play.
+- `enum PlayerState { Loading, Paused, Playing, Waiting, Ended, Failed(Error) }`: What a player does. `play` may be called in each of them.
+- `struct Player`: Plays an address, a file, or bytes that are in the app. It ends with the screen or the scope that made it, and what it returns is reactive.
+- `.set_now_playing(what: impl Into<NowPlaying>)`: Shows this of it on the lock screen, with buttons, and lets it go on out of sight. The app needs `background-audio = true` under `[package.metadata.aratu]` for that.
+- `.on_next(handler: impl FnMut())`: Called for the button to the next one, on the lock screen, on headphones or in a car. There is none without this.
+- `.on_previous(handler: impl FnMut())`: Called for the button to the one before.
+- `Player::new(source: impl Into<MediaSource>)`: Creates a player of something, which it loads: it is ready to play then, and knows how long that is. Make it while the screen is described, and not in a handler.
+- `Player::empty()`: Creates a player with nothing to play yet: for one that the whole app has, above its `stack`, and that gets one thing after the other with `load`.
+- `.load(source: impl Into<MediaSource>)`: Loads something else in the place of what there is, and waits for `play`.
+- `.play()`: Plays, once there is enough to begin with. What has ended begins again, and what failed is tried again.
+- `.pause()`
+- `.toggle()`: Pauses if it plays, and plays if not, as the one button for both does.
+- `.seek(to: Duration)`: Goes to a place, and goes on there if it plays.
+- `.seek_by(seconds: f32)`: Goes on by so many seconds, or back by a negative number.
+- `.set_speed(speed: f32)`: Plays at another speed, from 0.25 to 4: a voice stays as high as it is.
+- `.set_volume(volume: f32)`: Sets how loud it is beside what else is heard, from 0 to 1. The user has the volume of the phone.
+- `.set_looping(is_looping: bool)`: Begins again at the end, without a pause, until this is false.
+- `.is_playing() -> bool`: Returns whether it was told to play and nothing stopped it, also while it loads: for the button that pauses it then.
+- `.state() -> PlayerState`: Returns what it does, and why it does not play if it failed.
+- `.error() -> Option<Error>`: Returns why it does not play, if it failed.
+- `.position() -> Duration`: Returns how far it is. What reads it runs again as it goes on, some times a second.
+- `.duration() -> Option<Duration>`: Returns how long it is, once that is known. What is sent live has no end.
+- `.film_size() -> Option<[f32; 2]>`: Returns the width and the height of its picture in pixels, if it is a film and that is known.
+- `.speed() -> f32`
+- `.volume() -> f32`
+- `.is_looping() -> bool`
+- `.progress() -> Signal<f32>`: Returns the part that was played, from 0 to 1, for a `slider(player.progress())`: what it is set to is where the player goes.
+- `struct Sound`: A short sound, such as that of a key or a bell, which is loaded ahead and heard at once. It is silent if the phone is, and what other apps play goes on.
+- `Sound::new(source: impl Into<MediaSource>)`: Loads a sound of some seconds at most, from bytes that are in the app or from a file: make it with the screen that plays it. The same bytes are loaded once.
+- `.volume(volume: f32)`: Returns the sound as loud as this beside what else is heard, from 0 to 1.
+- `.play()`: Plays it, also while it is still heard from the last time.
+- `enum MediaSource { Url(Arc<str>), File(PathBuf), Static(&'static [u8]), Bytes(Arc<[u8]>) }`: What a player or a sound plays: an address, a file, or bytes that are in the app. A text with `://` in it is an address, and another one the path of a file.
+- `begin_call()`: Begins a call on the phone of a headless app, for tests: what is heard of the app stops for it.
+- `end_call()`: Ends the call of a headless app, for tests: what stopped for it goes on.
+- `load_with(answer: impl Fn(&MediaSource) -> Result<Duration, Error>)`: Answers for what the players of a headless app load, for tests: returns how long it is, or why it does not play. Without it everything is a minute long.
+- `now_playing() -> Option<NowPlaying>`: Returns what the lock screen shows of a headless app, for tests.
+- `played() -> Vec<MediaSource>`: Returns what a headless app has played so far, in the order in which each began, for tests.
+- `playing() -> Vec<Playing>`: Returns what a headless app plays at the moment, for tests. What waits for the network is not there.
+- `press(button: MediaButton)`: Presses a button on the lock screen or on the headphones of a headless app, for tests.
+- `pull_headphones()`: Pulls out the headphones of a headless app, for tests, or begins the music of another app. Either stops what is heard of this one.
+- `struct Playing { source: MediaSource, position: Duration, speed: f32, volume: f32 }`: Something that a headless app plays at the moment, and how.
+- `video(player: Player) -> Video`: Shows the film of a player, in a box of 16 by 9 as wide as there is room, unless its size is set. It stops as it leaves the screen, and takes no more than an image until it plays.
+- `struct Video`
+- `.poster(poster: impl Into<ImageSource>)`: Shows an image until the film begins.
+- `.fit(fit: Fit)`: Sets how the film and its poster go in the box: all of them is in it by default, and `Fit::Cover` fills it and cuts what is too much.
+- `.autoplay()`: Plays by itself with no sound, again and again, while half of it is on the screen: for a feed. A tap may set the volume. Who asked for less motion gets the poster, until something calls `play`.
+- `.size(width: f32, height: f32)`
+- `.width(width: ~f32)`
+- `.height(height: ~f32)`
+- `.flex(share: ~f32)`: Takes a share of the room that is left, as `flex` does of any element.
+- `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
+- `.radius(radius: f32)`
+
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in

@@ -68,6 +68,7 @@ FEATURES = [
     ("database", "SQLite, with queries that follow the data"),
     ("notifications", "Notifications that the app shows"),
     ("camera", "Photos and a live preview"),
+    ("media", "Sounds and films"),
     ("auth", "Signing in with the browser"),
     ("web", "Web pages as elements"),
     ("explorer", "What is wrong with an app, found by using it, for a test"),

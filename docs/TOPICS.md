@@ -378,6 +378,25 @@ and `cancel("tide")` when it is deleted. In a test none is shown, and `notified(
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
 of yours, and needs `request_permission` first. A test has neither.
 
+## media
+
+`Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make
+the player while the screen is described: it ends with it. `toggle()`, `seek_by(15.0)`,
+`set_speed(1.5)` and `slider(player.progress())` are for its controls, `is_playing()` says which icon the
+button has, and `error()` why nothing is heard: `play()` tries again then. In a feed,
+`video(player).autoplay()` plays with no sound while it is on the screen.
+
+For one thing after the other, make a `Player::empty()` above the `stack`, and call `load(next)` and
+`play()` as its `state()` becomes `PlayerState::Ended`. With `background-audio = true` under
+`[package.metadata.aratu]` and `player.set_now_playing(NowPlaying::new("Low tide"))` it goes on out of
+sight, with its buttons on the lock screen. Google Play then asks what the app plays there, and for a
+video that shows it.
+
+What is short, as a bell or the click of a key, is a `Sound::new(include_bytes!("bell.wav"))`: it is
+loaded ahead, and `bell.play()` is heard at once. In a test nothing is heard: `playing()` has what would
+be, `advance` lets it go on, and `begin_call()` or `press(MediaButton::Next)` is what happens outside of the
+app. Linux and Windows play nothing yet.
+
 ## auth
 
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in

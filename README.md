@@ -265,6 +265,7 @@ small scenes and in the list.
 | `aratu-system` | links, sharing, the clipboard, photos, values and secrets kept on the device |
 | `aratu-auth` | signing in with the browser of the system |
 | `aratu-camera` | the camera, live and for photos |
+| `aratu-media` | sounds and films, also on the lock screen |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-web` | the web view |

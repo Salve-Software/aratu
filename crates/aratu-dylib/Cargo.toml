@@ -16,6 +16,7 @@ auth = ["dep:aratu-auth"]
 camera = ["dep:aratu-camera"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
+media = ["dep:aratu-media"]
 notifications = ["dep:aratu-notifications"]
 system = ["dep:aratu-system"]
 web = ["dep:aratu-web"]
@@ -26,6 +27,7 @@ aratu-camera = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true
+aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-ui.workspace = true
