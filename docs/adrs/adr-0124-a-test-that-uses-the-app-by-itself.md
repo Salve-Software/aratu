@@ -1,0 +1,104 @@
+# ADR-0124: A test that uses the app by itself
+
+**Status:** Accepted
+**Date:** 2026-12-27
+**Version:** 1.0
+
+---
+
+## Context
+
+An app is done when the tests that somebody thought of pass, and those open it on one phone, with short
+words and a server that answers. What nobody thought of is found later, by a user: a button under the
+keyboard of a small phone, a text that is cut when letters are twice as large, a screen that is empty and
+says nothing, a panic when the last item is gone. A coding agent cannot even look at the app (ADR-0118).
+
+Aratu draws everything itself, and `Headless` runs an app without a window and does what a person can
+(ADR-0121). So a program can use the app on any phone, and it knows of each element where it is, what it
+paints, what it hears and which line of the code made it (ADR-0073).
+
+What a test says is believed. If it is wrong once, what was right gets changed.
+
+## Decision
+
+**A crate, `aratu-explorer`, and one line in a test**: `aratu::explorer::explore(run)`. It is the feature
+`explorer` of `aratu`, which a new project has under `[dev-dependencies]`, with the test that calls it.
+
+**It uses the app.** It does on each screen what was not done there yet, and prefers what led to something
+new before. After a screen that it had not seen, the same control may do something else, so a screen
+counts once for each one that it was reached from. Each new screen is looked at on six phones: the usual
+one, dark, small, on its side, with text at 200%, and small with such text. There it is scrolled to its
+end, and the app is ended and opened again as the system does. For each address that the app asks, the
+server is also late, fails, and has nothing.
+
+**It says only what is certain.** A rule that needs taste or a guess is not there. Colors are read in the
+picture. Nothing is judged while it moves. What is found is done once more in an app that is opened as any
+test opens it, with the fewest steps that still lead there, and is told only if it is there again. What is
+meant to be so is left out by `allow(rule, file)`.
+
+**It speaks as the compiler does.** One finding is what is wrong, the line with its marks, what to do,
+where it was seen, a picture with a frame around it, and a test to paste that fails until it is repaired.
+The same fault on six phones is one finding. The worst is first, and the first eight are told in full.
+
+**It takes 1,500 steps, and 10 seconds at most.** With steps the report is the same each time, so what was
+repaired is gone and nothing else came. An app is explored with one pixel in a point and 20 frames in a
+second (`Headless::launch_coarsely`), and what is found is confirmed as on a phone, with 3 and 120.
+
+**What Aratu tells in development is a finding**, as that two items have the same key. That a signal is
+read only once is told with proof: the words did not follow it, and are others once the app is opened
+again. `take_warnings` gives both to a tool in place of the terminal.
+
+**The inspector is in each build with debug assertions**, and no feature turns it on. So `cargo build` and
+`cargo test` share the crates of the framework, and from an app that ships the linker leaves it out.
+
+## Alternatives Considered
+
+- **Rules that read the code**, as a linter does. They would tell that an icon has no name, but not that
+  a text is cut, which depends on the phone, on the letters and on what a server answers.
+- **Pictures to compare with.** `assert_looks_like` tells that something changed. It does not tell that the
+  first picture was wrong, and a new app has none to begin with.
+- **Touches at random points.** They need no knowledge of the screen, and most of them do nothing.
+- **Seconds in place of steps.** It was so at first. On a Mac that was busy, 3 seconds were 1,793 steps of
+  `components` once and 455 half an hour later, with other findings.
+- **Warnings for what is doubtful.** The prototype told of a color of 2.9 to 1 and of 40 points in a grid.
+  Nobody can tell which warning matters, and then all of them are repaired, or none.
+- **Comparing each screen with itself after the app is opened again**, which would find a row that does not
+  follow a change. A choice that is not kept looks the same as that. It is done only where Aratu told
+  before that a signal was read once.
+- **A rule for a chart that draws nothing.** It was written, and found none of the two that were planted:
+  they hear a finger, as a pad to sign on does, which is empty at first.
+- **The inspector as a feature of `aratu-ui`**, as in the prototype. Three crates were built once more for
+  the first test of a project.
+
+## Consequences
+
+It was tried blind on 81 mistakes, planted by a list of 38 kinds that was written before the first rule, at
+places that a number chose, in nine examples and four trial apps. Each set was run once before
+its misses were looked at: 5 of 25, 10 of 30 and 8 of 26. The version after the last set finds 30 of the 81.
+Of the 51 others, 12 change nothing that is seen, 10 are a matter of taste, such as no gap between two
+texts, 19 can only be known by who wrote the app, such as a row that lost its tap, and 10 could be found and
+are not. In the four trial apps, as they are, it finds nothing.
+
+It found what the tests had not: in the examples, fields and buttons under the keyboard, rows over each
+other at 200%, screens and texts that were gone after a restart, and controls smaller than a finger. In the
+components, labels cut at 200%, a spinner that left its place in a column, and sheets that stayed after an
+app had ended. In `aratu-ui`, a caret that was out of sight once the user made the text larger.
+
+In a debug build on an M4, 1,500 steps take 0.9 to 3.9 seconds of the processor, in the examples and in the
+trial apps. The app that a project begins with has nothing more to try after 238 steps, in 0.2
+seconds. In the first build of a project the crate is 4% of the work, 26 of 649 seconds of the processor on
+a Mac that was busy. A build after a change is as fast as without it. Not optimized the crate takes a fifth
+of that, but each test 60% longer, and a test is waited for more often. An app that ships is the same to the
+byte as before.
+
+- What an app is meant to do is not known here. A button that does the wrong thing, a value that is old, and
+  a page that stays open are for the tests of the app.
+- An app that asks a server is explored without an answer until its test gives one. It is told so.
+- `aratu-explorer` reads what the inspector tells, so both change together.
+- A rule can still be wrong in an app that nobody tried. Then `allow` leaves it out, and the rule gets a
+  test with what is there on purpose, as those that were corrected here.
+
+## References
+
+- ADR-0047 (what an app keeps), ADR-0073 (the inspector), ADR-0118 (agents), ADR-0121 (what a test can do)
+- `crates/aratu-explorer/`, `crates/aratu-ui/src/host/inspector/`, `crates/aratu-reactive/src/warning.rs`
