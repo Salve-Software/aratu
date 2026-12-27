@@ -16,5 +16,8 @@ aratu = { workspace = true, features = ["components", "database"] }
 serde.workspace = true
 support = { path = "../support" }
 
+[dev-dependencies]
+aratu = { workspace = true, features = ["explorer"] }
+
 [lints]
 workspace = true

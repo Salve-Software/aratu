@@ -128,3 +128,8 @@ fn a_note_is_still_open_once_the_system_ended_the_app() {
     app.settle();
     assert_eq!(title_in_editor(&app).as_deref(), Some("Groceries"));
 }
+
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    aratu::explorer::explore(start);
+}

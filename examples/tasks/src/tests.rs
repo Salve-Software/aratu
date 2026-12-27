@@ -91,3 +91,8 @@ fn a_task_that_is_held_is_put_in_another_place() {
     let tasks = visible_tasks(&mut app);
     assert_eq!(tasks[7..], [SAMPLES[1], SAMPLES[8]], "above the ones done");
 }
+
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    aratu::explorer::explore(|| run(Arguments::from_script(None)));
+}
