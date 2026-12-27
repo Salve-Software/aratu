@@ -889,6 +889,7 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.icon(image: Icon)`
 - `.leading(element: impl Into<Element>)`: Puts an element before the title.
 - `.value(value: ~text)`: Says a second thing at the end of the row, such as what a setting is set to.
+- `.badge<Kind>(count: ~text)`: Says how many there are of something new at the end of the row, as `badge` does.
 - `.trailing(element: impl Into<Element>)`: Puts an element at the end of the row.
 - `.switch(is_on: Signal<bool>)`: Ends the row with a switch, which changes with a tap anywhere on the row.
 - `.stepper<T: Number>(stepper: Stepper<T>)`: Puts a `stepper` at the end of the row, or under the title where a line has no room for both.
@@ -900,6 +901,12 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.image<Kind>(image: ~Option<ImageSource>)`: Shows an image over the letters, if there is one and once it is there, as in `photo.map(ImageSource::url)`.
 - `.size(size: f32)`: Sets how wide and tall it is, which is 40 points if not set.
 - `.color(color: ~Rgba)`: Puts the letters on a color, such as one of this person's own.
+- `badge<Kind>(count: ~text) -> Badge`: A count on a spot of color, for what is new. It is not there for 0, and says "99+" for more than that. A word, such as "New", is shown as it is.
+- `badge_dot<Kind>(is_there: ~bool) -> Badge`: A dot while `is_there` is true, for what is new and has no count.
+- `struct Badge`
+- `.color(color: ~Rgba)`: Fills it with another color than the one for danger.
+- `.label(label: ~text)`: Says what it means for assistive technologies, as in "3 unread messages" or "Online". Without it they read the count, and "New" for a dot.
+- `.on(element: impl Into<Element>) -> Element`: Puts it on the upper corner of an element, such as an `icon_button`, an `icon` or an `avatar`. A screen reader says it with the name of that.
 - `swipeable(content: impl Into<Element>) -> Swipeable`: Content that a drag to a side moves away from the actions there. A drag over most of its width does the first action of the side.
 - `swipe_action(name: ~text, run: impl Fn()) -> SwipeAction`: Something that a swipe on a row offers. Screen readers offer it by its name.
 - `struct Swipeable`

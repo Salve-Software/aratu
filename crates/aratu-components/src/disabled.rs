@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use aratu_ui::{Element, HitTest, Rgba, Signal, animate, effect, row, signal, untrack};
 
+use crate::badge::Badge;
 use crate::theme;
 
 const FADED: f32 = 0.45;
@@ -106,6 +107,15 @@ impl Disabled {
         self.change(text, |text, State { shown, .. }| {
             text.color(move || usual().mix(off(), shown.get()))
         })
+    }
+
+    pub(crate) fn mute_badge(&self, badge: Badge) -> Badge {
+        match self.0.clone() {
+            Some(State { shown, .. }) => {
+                badge.color(move || theme::danger().mix(theme::muted_text(), shown.get()))
+            }
+            None => badge,
+        }
     }
 
     pub(crate) fn fill(&self, element: Element, usual: fn() -> Rgba, off: fn() -> Rgba) -> Element {

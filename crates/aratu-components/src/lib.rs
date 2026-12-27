@@ -1,6 +1,7 @@
 //! Buttons, fields, bars, sheets and other components, with the colors of a theme.
 
 mod avatar;
+mod badge;
 mod beside;
 mod button;
 mod calendar;
@@ -31,6 +32,7 @@ mod toast;
 mod wheel;
 
 pub use avatar::{Avatar, avatar};
+pub use badge::{Badge, badge, badge_dot};
 pub use button::{Button, ButtonKind, button, icon_button};
 pub use calendar::{Calendar, calendar};
 pub use choice::{Checkbox, RadioGroup, Segmented, checkbox, radio_group, segmented};

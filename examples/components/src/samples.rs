@@ -1,6 +1,7 @@
 //! The samples of the gallery. Each has a file, which is also the code that its screen shows.
 
 mod avatar;
+mod badge;
 mod button;
 mod calendar;
 mod card;
@@ -185,6 +186,12 @@ const LISTS: &[Sample] = &[
         "A line of a list, with an icon, a second text, a value, a switch or an arrow.",
         include_str!("samples/list_row.rs"),
         list_row::sample,
+    ),
+    sample(
+        "Badge",
+        "How many there are of something new, in a row or on an icon.",
+        include_str!("samples/badge.rs"),
+        badge::sample,
     ),
     sample(
         "Avatar",

@@ -145,6 +145,18 @@ fn a_boat_is_found_by_its_name() {
 }
 
 #[test]
+fn a_badge_leaves_once_everything_is_read() {
+    let mut app = open_at("Badge");
+    let unread = |app: &Headless| app.find("Notifications").expect("the bell").value;
+    app.tap("One more");
+    app.settle();
+    assert_eq!(unread(&app), "4");
+    app.tap("Notifications");
+    app.settle();
+    assert_eq!(unread(&app), "");
+}
+
+#[test]
 fn a_boat_that_is_held_is_deleted_from_its_menu() {
     let mut app = open_at("Context menu");
     app.hold("Barnacle");

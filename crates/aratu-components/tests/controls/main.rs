@@ -2,6 +2,7 @@
 //! it than there is room for.
 
 mod avatars;
+mod badges;
 mod bars;
 mod buttons;
 mod dates;

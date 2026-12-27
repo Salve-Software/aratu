@@ -7,6 +7,7 @@ use aratu_ui::{
     column, haptic, icon, row, signal,
 };
 
+use crate::badge::{Badge, MOTION, badge};
 use crate::beside::Beside;
 use crate::button::show_press;
 use crate::disabled::{Condition, Disabled};
@@ -48,6 +49,7 @@ pub struct ListRow {
     subtitle: Option<Element>,
     leading: Option<Element>,
     value: Option<Element>,
+    badge: Option<Badge>,
     trailing: Option<Element>,
     has_chevron: bool,
     is_on: Option<Signal<bool>>,
@@ -64,6 +66,7 @@ pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
         subtitle: None,
         leading: None,
         value: None,
+        badge: None,
         trailing: None,
         has_chevron: false,
         is_on: None,
@@ -92,6 +95,12 @@ impl ListRow {
     /// Says a second thing at the end of the row, such as what a setting is set to.
     pub fn value<Kind>(mut self, value: impl IntoText<Kind>) -> Self {
         self.value = Some(body(value).color(theme::muted_text));
+        self
+    }
+
+    /// Says how many there are of something new at the end of the row, as `badge` does.
+    pub fn badge<Kind: 'static>(mut self, count: impl IntoText<Kind>) -> Self {
+        self.badge = Some(badge(count));
         self
     }
 
@@ -155,7 +164,15 @@ impl From<ListRow> for Element {
             Some(Element::from(own).accessibility_hidden())
         });
         let stepper = list_row.stepper.map(|element| disabled.turn_off(element));
-        let beside = [list_row.value, stepper].into_iter().flatten();
+        let mut value = list_row.value;
+        let badge = list_row.badge.filter(|badge| !badge.is_nothing());
+        let badge = badge.map(|badge| {
+            if !badge.is_fixed {
+                value = value.take().map(|value| value.animate_layout(MOTION));
+            }
+            disabled.mute_badge(badge)
+        });
+        let beside = [value, stepper].into_iter().flatten();
         let mut element = row()
             .min_height(52.0)
             .shrink(0.0)
@@ -164,6 +181,7 @@ impl From<ListRow> for Element {
             .padding_edges(Insets::horizontal(16.0) + Insets::vertical(10.0))
             .children(list_row.leading.map(|element| disabled.turn_off(element)))
             .child(beside.fold(texts, with_beside))
+            .children(badge)
             .children(trailing);
         if list_row.has_chevron {
             let arrow = icon(CHEVRON).font_size(18.0).color(theme::muted_text);
