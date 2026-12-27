@@ -48,7 +48,7 @@ final class Around {
     }
 
     // An array around it, as `org.json` writes no value by itself.
-    private static String write(Object value) {
+    static String write(Object value) {
         Object wrapped = JSONObject.wrap(value);
         boolean isPlain = value instanceof String || value instanceof Number
                 || value instanceof Boolean || value instanceof Map
