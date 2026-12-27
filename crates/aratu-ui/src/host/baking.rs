@@ -114,7 +114,8 @@ impl Host {
         })
     }
 
-    // What is hidden all the way has no path. It is placed once it shows.
+    // What is hidden all the way has no path. It is placed once it shows. What flies out of a hidden
+    // screen is seen.
     fn moving_paths(&mut self, scene: &mut Scene, moved: &[usize]) -> Option<Vec<PanePath>> {
         let mut is_moving = vec![false; self.panes.all.len()];
         for pane in moved {
@@ -127,7 +128,8 @@ impl Host {
         for &pane in &self.panes.order {
             let (around, is_moved) = (self.panes[pane].parent, is_moving[pane]);
             let hides = self.panes[pane].shown_opacity() == 0.0 && !is_moved;
-            is_hidden[pane] = (hides || is_hidden[around]) && !self.panes.marks.is_needed(pane);
+            let is_seen = || self.panes.marks.is_needed(pane) || self.is_in_flight(pane);
+            is_hidden[pane] = (hides || is_hidden[around]) && !is_seen();
             is_moving[pane] = (is_moved || is_moving[around]) && !is_hidden[pane];
             if is_moving[pane] {
                 paths.push(PanePath {

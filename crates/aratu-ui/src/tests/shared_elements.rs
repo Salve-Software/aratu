@@ -6,8 +6,8 @@ use aratu_shell::{BackEdge, BackPreview};
 use crate::back::preview;
 use crate::host::{baking, flush, testing};
 use crate::{
-    Curve, Element, Rgba, Signal, Spring, Stack, StackTransition, Transition, animation, clock,
-    column, mount, row, scroll, show, signal, stack,
+    Curve, Element, Headless, Rgba, Signal, Spring, Stack, StackTransition, Transition, animation,
+    clock, column, mount, row, scroll, show, signal, stack,
 };
 
 const MARK: Rgba = Rgba::rgb(255, 0, 0);
@@ -597,6 +597,31 @@ fn an_element_that_took_another_key_goes_back_to_the_one_with_it() {
     assert!((151.0..250.0).contains(&last), "to the third: {last}");
     settle(&mut scene);
     assert_eq!(places(&scene), [50.0, 100.0, 150.0]);
+}
+
+#[test]
+fn an_element_that_flies_back_to_a_covered_screen_is_not_left_on_its_way() {
+    let nav = Stack::with_screens(0, [1, 2]);
+    let slowly = Spring::new(1.0, 1.0);
+    let mark = move |side: f32| {
+        let mark = row().size(side, side).background(MARK);
+        column().child(mark.shared_element(|| "mark", slowly))
+    };
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        stack(nav, move |screen| match screen {
+            0 => mark(40.0),
+            2 => mark(200.0),
+            _ => column(),
+        })
+    });
+    assert!(nav.pop());
+    app.play(0.1);
+    app.take_back();
+    nav.push(3);
+    app.play(3.0);
+    let shown = boxes(app.scene(), MARK).into_iter().map(|(_, place)| place);
+    let shown: Vec<_> = shown.collect();
+    assert!(shown.is_empty(), "{shown:?}");
 }
 
 #[test]

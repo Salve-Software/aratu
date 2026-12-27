@@ -7,6 +7,8 @@ mod phone;
 mod pictures;
 mod reading;
 mod settings;
+#[cfg(test)]
+mod sleeping;
 mod touch;
 mod typing;
 
