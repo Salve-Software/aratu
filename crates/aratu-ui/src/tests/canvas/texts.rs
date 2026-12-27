@@ -9,7 +9,7 @@ use crate::canvas::{Canvas, Path, TextStyle, canvas};
 use crate::host::{environment, flush};
 use crate::{
     Config, Element, FontFamily, Gradient, Headless, Node, Rect, Rgba, Role, TextAlign, Weight,
-    background, column, images, light_dark, mount, run, signal, spawn, text,
+    background, column, images, light_dark, mount, row, run, scroll, signal, spawn, text,
 };
 
 const SIZE: [f32; 2] = [200.0, 80.0];
@@ -513,6 +513,32 @@ fn a_canvas_is_drawn_once_for_what_its_texts_need() {
     });
     app.advance(0.1);
     assert_eq!(draws.get(), 1);
+}
+
+#[test]
+fn a_text_is_measured_for_the_display_it_is_on_though_that_changed_out_of_sight() {
+    let (first, gone) = (signal(0), signal(0.0));
+    let widths = Rc::new(RefCell::new(Vec::new()));
+    let measured = Rc::clone(&widths);
+    let mut app = show(2.0, move || {
+        let draw = move |canvas: &mut Canvas| {
+            let numbers = first.get()..first.get() + 20;
+            let widths = numbers.map(|number| canvas.measure_text(number, 11.3)[0]);
+            *measured.borrow_mut() = widths.collect();
+        };
+        let sign = canvas(draw).size(100.0, 40.0).shrink(0.0);
+        let above = row().height(5_000.0).shrink(0.0);
+        scroll().fill().position(gone).child(above).child(sign)
+    });
+    app.settle();
+    let before = widths.borrow().clone();
+    app.set_display_scale(1.0);
+    first.set(1);
+    first.set(0);
+    app.set_display_scale(2.0);
+    gone.set(5_000.0);
+    app.settle();
+    assert_eq!(*widths.borrow(), before);
 }
 
 #[test]

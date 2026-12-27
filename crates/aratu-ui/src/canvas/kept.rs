@@ -108,7 +108,7 @@ impl Kept {
         if let Some(asked) = self.asked {
             let scales = LayoutScales {
                 text_size: text_scale(),
-                pixels_per_point: untrack(display_scale),
+                pixels_per_point: display_scale(),
             };
             let scale = asked.get();
             if (scale, scales) != (self.scale, self.scales) {
