@@ -5,13 +5,12 @@ use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Phrase, Rgba, Role,
-    Signal, Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo, row,
-    show, signal, spring, spring_from, stop_animation, text, untrack,
+    Date, Element, Haptic, Icon, Insets, Justify, Locale, Pan, PanAxis, PanPhase, Phrase, Rgba,
+    Role, Signal, Spring, TextAlign, Weight, batch, column, effect, haptic, icon, locale, memo,
+    row, show, signal, spring, spring_from, stop_animation, text, untrack,
 };
 
 use crate::button::{icon_button, show_press};
-use crate::date::{Date, days_in_month, month_at};
 use crate::grab::grab;
 use crate::icons;
 use crate::theme;
@@ -63,7 +62,7 @@ impl Pages {
         let day = selected.get_untracked().unwrap_or_else(Date::today);
         let day = day.clamp(*range.start(), *range.end());
         Self {
-            origin: day.month_index(),
+            origin: month_index(day),
             position: signal(0.0),
             target: signal(0),
             range,
@@ -71,8 +70,8 @@ impl Pages {
     }
 
     fn limit(&self, page: i32) -> i32 {
-        let first = self.range.start().month_index() - self.origin;
-        let last = self.range.end().month_index() - self.origin;
+        let first = month_index(*self.range.start()) - self.origin;
+        let last = month_index(*self.range.end()) - self.origin;
         page.clamp(first, last)
     }
 
@@ -104,7 +103,7 @@ impl Pages {
             if std::mem::replace(&mut known, day) != day
                 && let Some(day) = day
             {
-                pages.show(day.month_index() - pages.origin);
+                pages.show(month_index(day) - pages.origin);
             }
         });
     }
@@ -164,6 +163,15 @@ impl From<Calendar> for Element {
             .child(show(move || !is_choosing_month.get(), days))
             .child(show(move || is_choosing_month.get(), choice))
     }
+}
+
+fn month_index(day: Date) -> i32 {
+    day.year() * 12 + i32::from(day.month()) - 1
+}
+
+fn month_at(index: i32) -> Date {
+    let (year, month) = (index.div_euclid(12), index.rem_euclid(12) as u8 + 1);
+    Date::new(year, month, 1).expect("each month has a first day")
 }
 
 fn header(pages: &Pages, locale: &Rc<Locale>, is_choosing_month: Signal<bool>) -> Element {
@@ -264,7 +272,7 @@ fn month_page(
     locale: &Locale,
 ) -> Element {
     let blanks = usize::from((first.weekday() + 7 - locale.first_weekday) % 7);
-    let count = usize::from(days_in_month(first.year(), first.month()));
+    let count = (first.add_months(1).days_since_epoch() - first.days_since_epoch()) as usize;
     let month = &locale.months[usize::from(first.month()) - 1];
     let today = Date::today();
     let weeks = (0..WEEKS).map(|week| {

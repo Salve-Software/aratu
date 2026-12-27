@@ -43,9 +43,10 @@ CORE = [
     ("values", "Signals, and what follows them", "signal Signal binding memo Memo effect saved batch untrack unowned provide context on_cleanup scope Scope"),
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
-    ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now local_time LocalTime"),
+    ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now"),
+    ("dates", "Days, times of a day, and the language they are written in", "Date Time local_time LocalTime locale Locale"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch net.rs"),
-    ("device", "Its settings, its edges and the life of the app", "app_state AppState appearance Appearance set_appearance safe_area system_bars window_safe_area provide_safe_area window_size display_scale text_scale locale Locale on_link"),
+    ("device", "Its settings, its edges and the life of the app", "app_state AppState appearance Appearance set_appearance safe_area system_bars window_safe_area provide_safe_area window_size display_scale text_scale on_link"),
     ("accessibility", "What a screen reader says, which is also how tests find things", "access.rs Role announce"),
     ("tests", "The app without a window, driven as by a person", "Headless FrameWork Access AccessState AccessScroll Key Modifiers"),
     ("canvas", "Drawing by hand, in `aratu::canvas`", "canvas.rs"),
@@ -58,9 +59,8 @@ COMPONENTS = [
     (
         "components",
         "Ready-made controls, with one theme",
-        "page Page nav_bar NavBar tab_view TabView button icon_button Button ButtonKind title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
+        "page Page nav_bar NavBar tab_view TabView button icon_button Button ButtonKind title heading body caption card separator list_row ListRow avatar Avatar badge badge_dot Badge swipeable swipe_action Swipeable SwipeAction refreshable Refreshable empty_state error_state loading_state EmptyState text_field multiline_text_field search_field TextField form Form switch Switch checkbox Checkbox radio_group RadioGroup segmented Segmented slider Slider stepper Stepper wheel Wheel calendar Calendar time_picker dialog Dialog sheet Sheet SheetLook menu Menu menu_item MenuItem context_menu toast Toast progress_bar spinner Theme Colors set_theme theme",
     ),
-    ("dates", "Days and times to choose", "calendar Calendar Date time_picker Time"),
 ]
 FEATURES = [
     ("system", "Values on the disk, secrets, links, sharing, photos and the clipboard"),

@@ -1,5 +1,5 @@
-use aratu_components::{Calendar, Date, calendar};
-use aratu_ui::{Headless, column, safe_area, signal};
+use aratu_components::{Calendar, calendar};
+use aratu_ui::{Date, Headless, column, safe_area, signal};
 
 use crate::ink::{frame, middle};
 use crate::phone::{USUAL, open};

@@ -515,8 +515,32 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 - `struct Timer`: A handle to a scheduled call. Dropping it does not cancel the call.
 - `.cancel() -> bool`: Cancels the call. Returns `false` when it had already run.
 - `now() -> Instant`: Returns the time of the app, to measure how long something takes. In a test it goes on with `Headless::advance`. Other threads have the time of the system.
+
+## dates: Days, times of a day, and the language they are written in
+
+`calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do,
+and speak the language of the user: `aratu docs calendar` and `aratu docs time_picker` have code.
+`locale().months` has the names of the months, for a date that is written out.
+
+- `struct Date`: A day of the Gregorian calendar. Later days are greater.
+- `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
+- `Date::today()`: Returns the day on the clock of the user.
+- `.year() -> i32`
+- `.month() -> u8`: Returns the month, from 1 to 12.
+- `.day() -> u8`: Returns the day of the month, from 1.
+- `.days_since_epoch() -> i32`: Returns the days since 1970-01-01.
+- `Date::from_days_since_epoch(days: i32)`
+- `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
+- `.add_days(days: i32)`
+- `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
+- `struct Time`: A time of the day, from 00:00 to 23:59.
+- `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.
+- `.hour() -> u8`
+- `.minute() -> u8`
 - `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. In a headless app it is always 2026-01-15, 10:00.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
+- `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English, until `Headless::set_locale` says another.
+- `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user.
 
 ## net: Servers and sockets: `fetch`, and the rest in `aratu::net`
 
@@ -586,8 +610,6 @@ is `persisted`, of `system`, is written then by itself.
 - `window_size() -> [f32; 2]`: Returns the width and the height of the window, in points. Reactive.
 - `display_scale() -> f32`: Returns how many pixels a point has in the display that the window is in. Reactive.
 - `text_scale() -> f32`: Returns the text scale the user chose in the system. Texts already follow it. Reactive.
-- `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English, until `Headless::set_locale` says another.
-- `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user.
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
 ## accessibility: What a screen reader says, which is also how tests find things
@@ -1044,6 +1066,10 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `wheel(selected: Signal<usize>, count: usize, text_of: impl Fn(usize) -> String) -> Wheel`: One value among `count`, in a wheel that turns with the finger. `selected` is its index.
 - `struct Wheel`
 - `.label(label: impl Into<String>)`: Names the value for assistive technologies.
+- `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
+- `struct Calendar`
+- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
+- `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
 - `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere in the tree, where it takes no space.
 - `struct Dialog`
 - `.message(message: impl Into<String>)`
@@ -1096,31 +1122,6 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `theme::accent() -> Rgba`
 - `theme::on_accent() -> Rgba`
 - `theme::danger() -> Rgba`
-
-## dates: Days and times to choose, in `aratu::components`, with the feature `components`
-
-`calendar` and `time_picker` change a signal of yours, as all controls do, and speak the language of
-the user. `aratu docs calendar` and `aratu docs time_picker` have code.
-
-- `calendar(selected: Signal<Option<Date>>) -> Calendar`: A month with its days, to choose one. A swipe or the arrows change the month, and a tap on its name chooses another one or another year.
-- `struct Calendar`
-- `.range(range: RangeInclusive<Date>)`: Allows only the days of a range.
-- `struct Date`: A day of the Gregorian calendar. Later days are greater.
-- `Date::new(year: i32, month: u8, day: u8) -> Option<Self>`: Returns `None` if there is no such day. Months and days start at 1.
-- `Date::today()`: Returns the day on the clock of the user.
-- `.year() -> i32`
-- `.month() -> u8`: Returns the month, from 1 to 12.
-- `.day() -> u8`: Returns the day of the month, from 1.
-- `.days_since_epoch() -> i32`: Returns the days since 1970-01-01.
-- `Date::from_days_since_epoch(days: i32)`
-- `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
-- `.add_days(days: i32)`
-- `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
-- `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
-- `struct Time`: A time of the day, from 00:00 to 23:59.
-- `Time::new(hour: u8, minute: u8) -> Option<Self>`: Returns `None` past 23:59.
-- `.hour() -> u8`
-- `.minute() -> u8`
 
 ## system: Values on the disk, secrets, links, sharing, photos and the clipboard, in `aratu::system`, with the feature `system`
 

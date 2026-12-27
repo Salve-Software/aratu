@@ -115,6 +115,12 @@ What it sets there is ignored then, but reading a signal that is gone ends the a
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
+## dates
+
+`calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do,
+and speak the language of the user: `aratu docs calendar` and `aratu docs time_picker` have code.
+`locale().months` has the names of the months, for a date that is written out.
+
 ## net
 
 `fetch(address).await?.ok()?.json()` is all that most requests need: without `ok`, an error status
@@ -190,11 +196,6 @@ to a parent. Those of all elements come after `Element::from(button("Save"))`. T
 theme are functions, to be given with no parentheses: `.color(theme::accent)`. The name of a control
 prints code that has it, and all of its functions: `aratu docs sheet`. A page that is loading, that
 failed or that has nothing yet is a `loading_state`, an `error_state` or an `empty_state`.
-
-## dates
-
-`calendar` and `time_picker` change a signal of yours, as all controls do, and speak the language of
-the user. `aratu docs calendar` and `aratu docs time_picker` have code.
 
 ## system
 

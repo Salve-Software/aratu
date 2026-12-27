@@ -1,36 +1,8 @@
 //! A time of the day, chosen with wheels.
 
-use aratu_ui::{Element, Phrase, Signal, column, effect, locale, row, signal, untrack};
+use aratu_ui::{Element, Phrase, Signal, Time, column, effect, locale, row, signal};
 
 use crate::wheel::wheel;
-
-/// A time of the day, from 00:00 to 23:59.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Time {
-    hour: u8,
-    minute: u8,
-}
-
-impl Time {
-    /// Returns `None` past 23:59.
-    pub fn new(hour: u8, minute: u8) -> Option<Self> {
-        (hour < 24 && minute < 60).then_some(Self { hour, minute })
-    }
-
-    pub fn hour(self) -> u8 {
-        self.hour
-    }
-
-    pub fn minute(self) -> u8 {
-        self.minute
-    }
-}
-
-impl std::fmt::Display for Time {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02}:{:02}", self.hour, self.minute)
-    }
-}
 
 /// Wheels with the hours and minutes, and AM and PM where the user has them.
 #[track_caller]
@@ -41,23 +13,21 @@ pub fn time_picker(selected: Signal<Time>) -> Element {
 fn time_wheels(selected: Signal<Time>, uses_24_hours: bool) -> Element {
     let per_turn = if uses_24_hours { 24 } else { 12 };
     let now = selected.get_untracked();
-    let hour = signal(usize::from(now.hour) % per_turn);
-    let half = signal(usize::from(now.hour) / per_turn);
-    let minute = signal(usize::from(now.minute));
+    let hour = signal(usize::from(now.hour()) % per_turn);
+    let half = signal(usize::from(now.hour()) / per_turn);
+    let minute = signal(usize::from(now.minute()));
     effect(move || {
-        let chosen = Time {
-            hour: (half.get() * per_turn + hour.get()) as u8,
-            minute: minute.get() as u8,
-        };
-        if untrack(|| selected.get()) != chosen {
+        let hour = half.get() * per_turn + hour.get();
+        let chosen = Time::new(hour as u8, minute.get() as u8);
+        if let Some(chosen) = chosen.filter(|chosen| *chosen != selected.get_untracked()) {
             selected.set(chosen);
         }
     });
     effect(move || {
         let time = selected.get();
-        hour.set(usize::from(time.hour) % per_turn);
-        half.set(usize::from(time.hour) / per_turn);
-        minute.set(usize::from(time.minute));
+        hour.set(usize::from(time.hour()) % per_turn);
+        half.set(usize::from(time.hour()) / per_turn);
+        minute.set(usize::from(time.minute()));
     });
     let name_of_hour = move |hour: usize| {
         if uses_24_hours {
@@ -96,14 +66,6 @@ mod tests {
         Headless::new(300.0, 300.0, 1.0, move || {
             column().fill().child(time_wheels(selected, uses_24_hours))
         })
-    }
-
-    #[test]
-    fn times_past_the_day_are_refused() {
-        assert_eq!(Time::new(24, 0), None);
-        assert_eq!(Time::new(3, 60), None);
-        assert_eq!(time(7, 5).to_string(), "07:05");
-        assert!(time(9, 59) < time(10, 0));
     }
 
     #[test]

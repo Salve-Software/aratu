@@ -1,8 +1,8 @@
-//! Days of the calendar.
+//! Days of the calendar, and times of a day.
 
 use std::fmt;
 
-use aratu_ui::local_time;
+use crate::locale::local_time;
 
 const DAYS_PER_ERA: i32 = 146_097;
 // From March 1 of the year 0 to January 1 of 1970.
@@ -91,7 +91,7 @@ impl Date {
         }
     }
 
-    pub(crate) fn month_index(self) -> i32 {
+    fn month_index(self) -> i32 {
         self.year * 12 + i32::from(self.month) - 1
     }
 }
@@ -102,7 +102,35 @@ impl fmt::Display for Date {
     }
 }
 
-pub(crate) fn month_at(index: i32) -> Date {
+/// A time of the day, from 00:00 to 23:59.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Time {
+    hour: u8,
+    minute: u8,
+}
+
+impl Time {
+    /// Returns `None` past 23:59.
+    pub fn new(hour: u8, minute: u8) -> Option<Self> {
+        (hour < 24 && minute < 60).then_some(Self { hour, minute })
+    }
+
+    pub fn hour(self) -> u8 {
+        self.hour
+    }
+
+    pub fn minute(self) -> u8 {
+        self.minute
+    }
+}
+
+impl fmt::Display for Time {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:02}:{:02}", self.hour, self.minute)
+    }
+}
+
+fn month_at(index: i32) -> Date {
     Date {
         year: index.div_euclid(12),
         month: index.rem_euclid(12) as u8 + 1,
@@ -110,7 +138,7 @@ pub(crate) fn month_at(index: i32) -> Date {
     }
 }
 
-pub(crate) fn days_in_month(year: i32, month: u8) -> u8 {
+fn days_in_month(year: i32, month: u8) -> u8 {
     let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     match month {
         4 | 6 | 9 | 11 => 30,
@@ -126,6 +154,10 @@ mod tests {
 
     fn date(year: i32, month: u8, day: u8) -> Date {
         Date::new(year, month, day).expect("a day of the calendar")
+    }
+
+    fn time(hour: u8, minute: u8) -> Time {
+        Time::new(hour, minute).expect("a time of the day")
     }
 
     #[test]
@@ -176,5 +208,13 @@ mod tests {
     fn dates_are_written_in_the_order_they_sort() {
         assert_eq!(date(2026, 3, 9).to_string(), "2026-03-09");
         assert!(date(2026, 3, 9) < date(2026, 11, 1));
+    }
+
+    #[test]
+    fn times_past_the_day_are_refused() {
+        assert_eq!(Time::new(24, 0), None);
+        assert_eq!(Time::new(3, 60), None);
+        assert_eq!(time(7, 5).to_string(), "07:05");
+        assert!(time(9, 59) < time(10, 0));
     }
 }
