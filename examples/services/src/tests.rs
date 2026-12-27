@@ -1,6 +1,6 @@
 use aratu::auth::sign_in_with;
-use aratu::system::{Permission, answer_requests_with};
-use aratu::{Error, Headless};
+use aratu::system::{Permission, answer_requests_with, opened};
+use aratu::{AppState, Error, Headless};
 use support::Arguments;
 
 use super::run;
@@ -81,6 +81,10 @@ fn the_viewfinder_opens_only_with_the_permission() {
     assert!(app.find("The camera is not allowed").is_some());
 
     answer_requests_with(Permission::Granted);
+    app.tap("Use the camera");
+    assert_eq!(opened(), ["app-settings:"]);
+    app.set_app_state(AppState::Hidden);
+    app.set_app_state(AppState::Active);
     app.tap("Open the viewfinder");
     app.settle();
     assert!(app.find("Flip").is_some());

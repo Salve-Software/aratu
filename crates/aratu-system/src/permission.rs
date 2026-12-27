@@ -7,7 +7,7 @@ use aratu_ui::{
     AppState, Headless, ReplySender, Signal, app_state, effect, reply, signal, unowned,
 };
 
-use crate::platform;
+use crate::{platform, test_phone};
 
 /// Whether the user lets the app use a service.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -28,19 +28,11 @@ impl Permission {
 
 /// Shows the page of the app in the settings, where the user can change its permissions.
 pub fn open_settings() {
-    if !Headless::is_running() {
+    if Headless::is_running() {
+        test_phone::open_settings();
+    } else {
         platform::open_settings();
     }
-}
-
-thread_local! {
-    static TEST_ANSWER: Cell<Permission> = const { Cell::new(Permission::Denied) };
-}
-
-/// Sets the answer to every permission request of this thread in a headless app, for tests. It
-/// starts as `Denied`.
-pub fn answer_requests_with(answer: Permission) {
-    TEST_ANSWER.set(answer);
 }
 
 /// The permission of one service, for the crate that has it to keep in a thread local.
@@ -64,11 +56,12 @@ impl ServicePermission {
         if let Some(signal) = self.signal.get() {
             return signal;
         }
+        if Headless::is_running() {
+            return test_phone::permission_of(self);
+        }
         let current = unowned(|| signal(Permission::Undecided));
         self.signal.set(Some(current));
-        if !Headless::is_running() {
-            follow_settings(current, self.read);
-        }
+        follow_settings(current, self.read);
         current
     }
 
@@ -94,7 +87,7 @@ pub async fn request_permission(service: &'static LocalKey<ServicePermission>) -
     let (signal, read, request) =
         service.with(|service| (service.signal(), service.read, service.request));
     let answer = if Headless::is_running() {
-        TEST_ANSWER.get()
+        test_phone::ask(signal.get_untracked())
     } else {
         let (sender, answered) = reply();
         request(sender);

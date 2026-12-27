@@ -1114,12 +1114,18 @@ nothing is shared or copied, and there are no photos to pick.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
-- `answer_requests_with(answer: Permission)`: Sets the answer to every permission request of this thread in a headless app, for tests. It starts as `Denied`.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
 - `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is kept on the disk. The same key gives the same signal everywhere. What is not read as `T` starts as `initial`: a field that is new in `T` needs a `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
+- `answer_requests_with(answer: Permission)`: Sets how the user answers when a headless app requests a permission, for tests: `Denied` at first. An answer stays, as on a phone, until the app comes back from `open_settings`.
+- `copied() -> Option<String>`: Returns the text on the clipboard of a headless app, for tests. A test puts one there with `copy`, as another app would.
+- `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.
+- `opened() -> Vec<String>`: Returns the addresses that a headless app opened in another app, in order, for tests. The page of `open_settings` is `app-settings:`.
+- `pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf>)`: Picks the photos for the user of a headless app, for tests: gets the limit and returns files, of which the app gets copies. Without it the user picks none.
+- `shared() -> Vec<Shared>`: Returns the texts and the files that a headless app shared, in order, for tests.
+- `enum Shared { Text(String), File(PathBuf) }`: A text or a file that a headless app shared.
 
 ## database: SQLite, with queries that follow the data, in `aratu::database`, with the feature `database`
 

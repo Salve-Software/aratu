@@ -24,10 +24,11 @@ mod persisted;
 #[cfg(target_os = "ios")]
 mod photo_picker;
 mod secret;
+mod test_phone;
 
 use std::path::{Path, PathBuf};
 
-use aratu_ui::{Headless, Reply, reply};
+use aratu_ui::{Headless, Reply, reply, set_test_clipboard, test_clipboard};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -42,11 +43,16 @@ pub use directories::{cache_directory, data_directory};
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
 pub use ios::{key_window, present};
-pub use permission::{Permission, answer_requests_with, open_settings};
+pub use permission::{Permission, open_settings};
 #[doc(hidden)]
 pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
 pub use secret::secret;
+#[doc(hidden)]
+pub use test_phone::copy_photo;
+pub use test_phone::{
+    Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with, shared,
+};
 
 /// Opens an address in the browser, or in the app that has its scheme.
 pub fn open_url(url: &str) {
@@ -60,7 +66,9 @@ pub async fn try_open_url(url: &str) -> bool {
 
 fn open(url: &str) -> Reply<bool> {
     let (sender, is_open) = reply();
-    if !Headless::is_running() {
+    if Headless::is_running() {
+        sender.send(test_phone::open(url));
+    } else {
         platform::open_url(url, sender);
     }
     is_open
@@ -69,26 +77,36 @@ fn open(url: &str) -> Reply<bool> {
 /// Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that
 /// `opens` in `[package.metadata.aratu]` has.
 pub fn can_open_url(url: &str) -> bool {
-    !Headless::is_running() && platform::can_open_url(url)
+    if Headless::is_running() {
+        test_phone::is_taken(url)
+    } else {
+        platform::can_open_url(url)
+    }
 }
 
 /// Lets the user send a text or a link to another app.
 pub fn share(text: &str) {
-    if !Headless::is_running() {
+    if Headless::is_running() {
+        test_phone::share(Shared::Text(text.to_owned()));
+    } else {
         platform::share_text(text);
     }
 }
 
 /// Lets the user send a file to another app. Android only shares those in the directories of the app.
 pub fn share_file(path: impl AsRef<Path>) {
-    if !Headless::is_running() {
+    if Headless::is_running() {
+        test_phone::share(Shared::File(path.as_ref().to_owned()));
+    } else {
         platform::share_file(path.as_ref());
     }
 }
 
 /// Puts a text on the clipboard.
 pub fn copy(text: &str) {
-    if !Headless::is_running() {
+    if Headless::is_running() {
+        set_test_clipboard(text);
+    } else {
         platform::copy(text);
     }
 }
@@ -96,7 +114,7 @@ pub fn copy(text: &str) {
 /// Returns the text on the clipboard, if there is one and the user allows it.
 pub async fn paste() -> Option<String> {
     if Headless::is_running() {
-        return None;
+        return test_clipboard();
     }
     let (sender, text) = reply();
     platform::paste(sender);
@@ -105,8 +123,11 @@ pub async fn paste() -> Option<String> {
 
 /// Lets the user choose up to `limit` photos. They are copied to the cache directory.
 pub async fn pick_photos(limit: usize) -> Vec<PathBuf> {
-    if limit == 0 || Headless::is_running() {
+    if limit == 0 {
         return Vec::new();
+    }
+    if Headless::is_running() {
+        return test_phone::pick(limit);
     }
     let (sender, photos) = reply();
     platform::pick_photos(limit, sender);
