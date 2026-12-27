@@ -3,10 +3,11 @@
 use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
-use aratu_reactive::{Memo, Signal, effect, memo, signal, untrack};
-use rustc_hash::FxBuildHasher;
+use aratu_reactive::{Memo, Mistake, Signal, effect, memo, signal, untrack};
+use rustc_hash::{FxBuildHasher, FxHashSet};
 
 use crate::element::props::{Fixed, FromSignal, Reactive};
+use crate::element::source::Source;
 use crate::{Element, measured_list};
 
 // Of a row with two lines of text. The rows are measured as they come near.
@@ -107,9 +108,27 @@ pub fn list_of<T: Clone + PartialEq + 'static, K: Hash, Kind>(
         row(item)
     };
     let key_at = move |index| items.with(|items| FxBuildHasher.hash_one(key(&items[index])));
+    let key_at = Rc::new(key_at);
+    if cfg!(debug_assertions) {
+        tell_of_twins(items, Rc::clone(&key_at), Source::of_caller());
+    }
     let list = measured_list(move || items.with(Vec::len), USUAL_HEIGHT, row_at);
     list.with_rows("keys", |rows| {
-        rows.keys = Some(Rc::new(key_at));
+        rows.keys = Some(key_at);
         rows.keep_items = true;
     })
+}
+
+fn tell_of_twins<T: 'static>(
+    items: Items<T>,
+    key_at: Rc<impl Fn(usize) -> u64 + 'static>,
+    source: Source,
+) {
+    effect(move || {
+        let mut seen = FxHashSet::default();
+        let mut indices = 0..items.with(Vec::len);
+        if !indices.all(|index| seen.insert(key_at(index))) {
+            source.tell(Mistake::SameKey);
+        }
+    });
 }

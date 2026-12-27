@@ -1,7 +1,8 @@
 //! The items of an `each` or a `list_of`, which its children follow, and one of several states.
 
 use crate::{
-    Element, Headless, Signal, column, effect, list_of, memo, on_cleanup, one_of, signal, text,
+    Element, Headless, Mistake, Signal, column, effect, list_of, memo, on_cleanup, one_of, signal,
+    take_warnings, text,
 };
 
 type Items = Signal<Vec<(u32, &'static str)>>;
@@ -198,4 +199,27 @@ fn a_list_takes_its_items_from_a_signal_a_memo_or_a_closure() {
         read
     });
     assert_eq!(read, ["Emma Ulysses", "Emma", "Emma", "Dune"]);
+}
+
+#[test]
+fn two_items_with_one_key_are_told_with_the_line_of_their_list() {
+    let names = signal(vec!["Santos"]);
+    for is_list in [true, false] {
+        names.set(vec!["Santos", "Ubatuba"]);
+        let mut app = Headless::new(400.0, 400.0, 1.0, move || {
+            if is_list {
+                list_of(names, |name| name.len(), text)
+            } else {
+                column().each(names, |name| name.len(), text)
+            }
+        });
+        assert!(take_warnings().is_empty());
+        names.update(|names| names.push("Paraty"));
+        app.settle();
+        let warnings = take_warnings();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(warnings[0].mistake, Mistake::SameKey);
+        let place = warnings[0].place.expect("the line");
+        assert!(place.file().ends_with("tests/items.rs"));
+    }
 }

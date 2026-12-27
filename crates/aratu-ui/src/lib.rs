@@ -52,12 +52,12 @@ use crate::screen::ScreenApp;
 
 pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
-#[doc(hidden)]
-pub use aratu_reactive::reading;
 pub use aratu_reactive::{
     Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, binding, context, effect, memo,
     on_cleanup, provide, scope, signal, unowned, untrack,
 };
+#[doc(hidden)]
+pub use aratu_reactive::{Mistake, Warning, reading, take_warnings};
 pub use aratu_scene::{ColorStop, Corners, Gradient, Image, Material, MaterialKind, Rect, Rgba};
 pub use aratu_shell::{
     Access, AccessScroll, AccessState, AppState, Appearance, BackEdge, BackPreview, Backend,

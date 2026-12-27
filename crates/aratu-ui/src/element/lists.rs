@@ -5,12 +5,11 @@ use std::hash::{BuildHasher, Hash};
 use std::rc::Rc;
 
 use aratu_layout::{Axis, Justify, Scrolls};
-use aratu_reactive::{Signal, provide, signal};
+use aratu_reactive::{Mistake, Signal, provide, signal};
 use aratu_scene::Rgba;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
 use super::props::{IntoProp, Prop, copied};
-use super::source::Source;
 use super::{Element, flex};
 use crate::back::WayBack;
 use crate::element_ref::ElementRef;
@@ -507,7 +506,7 @@ impl Element {
                 if seen.insert(key) {
                     list.push((key, build(key, item, !known.contains(&key))));
                 } else {
-                    tell_same_key(source);
+                    source.tell(Mistake::SameKey);
                 }
             }
             known = seen;
@@ -550,14 +549,5 @@ impl<T: 'static> ShownItems<T> {
         }
         shown.signals.insert(key, item);
         item
-    }
-}
-
-fn tell_same_key(source: Source) {
-    if cfg!(debug_assertions) {
-        eprintln!(
-            "an `each` in the element made at {source} has two items with the same key, and shows \
-             the first one only: a key is what an item has for itself, such as its `id`"
-        );
     }
 }

@@ -7,6 +7,7 @@ use std::thread::LocalKey;
 
 use super::nodes::{Kind, NodeId};
 use super::with;
+use crate::warning::{Mistake, Warning, warn};
 
 type Place = &'static Location<'static>;
 
@@ -94,14 +95,15 @@ pub(crate) fn tell_change(changed: NodeId) {
         reads.told[before..].to_vec()
     });
     for place in told {
-        eprintln!(
-            "{place}: a signal was read here once, as the screen was described, and has changed \
-             since. What was made of it is old: give the signal itself, `text(count)`, the function \
-             itself, `background(theme::surface)`, or a closure that reads it, \
-             `text(move || format!(\"{{}} left\", count.get()))`. What is meant to be read once is \
-             read with `get_untracked`"
-        );
+        warn(Warning {
+            mistake: Mistake::ReadOnce,
+            place: Some(place),
+        });
     }
+}
+
+pub(crate) fn forget_told() {
+    READS.with_borrow_mut(|reads| reads.told.clear());
 }
 
 impl Read {

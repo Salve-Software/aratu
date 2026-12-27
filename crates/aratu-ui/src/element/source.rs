@@ -3,6 +3,8 @@
 use std::fmt;
 use std::panic::Location;
 
+use aratu_reactive::{Mistake, Warning, warn};
+
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Source {
     #[cfg(debug_assertions)]
@@ -35,6 +37,13 @@ impl Source {
         return self.place;
         #[cfg(not(debug_assertions))]
         None
+    }
+
+    pub(crate) fn tell(self, mistake: Mistake) {
+        if cfg!(debug_assertions) {
+            let place = self.place();
+            warn(Warning { mistake, place });
+        }
     }
 
     pub(crate) fn is_tool(self) -> bool {
