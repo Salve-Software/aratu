@@ -42,21 +42,55 @@ impl Headless {
         access::take_announced()
     }
 
+    #[track_caller]
     pub(super) fn found(&self, label: &str) -> Access {
-        let found = self.find(label);
-        found.unwrap_or_else(|| panic!("no {label:?} among {:?}", self.read()))
+        match self.find(label) {
+            Some(found) => found,
+            None => panic!("no {label:?} among {:?}", self.read()),
+        }
     }
 
     /// Does what the element with this label offers by a name to assistive technologies.
+    #[track_caller]
     pub fn act(&mut self, label: &str, action: &str) {
-        let found = self.find(label).unwrap_or_else(|| {
-            panic!("no {label:?} among {:?}", self.read());
-        });
-        let index = found.actions.iter().position(|name| name == action);
+        let Access { id, actions, .. } = self.found(label);
+        let index = actions.iter().position(|name| name == action);
         let Some(index) = index else {
-            panic!("no {action:?} among {:?}", found.actions);
+            panic!(
+                "{label:?} has no action {action:?} among {actions:?}, which \
+                 `accessibility_action` gives an element"
+            );
         };
-        access::perform(found.id, AccessAction::Perform(index));
+        access::perform(id, AccessAction::Perform(index));
+        self.flush();
+    }
+
+    /// Increases the value of the element with this label by one step, as a screen reader does with a
+    /// slider: it calls `on_accessibility_step`.
+    #[track_caller]
+    pub fn increase(&mut self, label: &str) {
+        self.adjust(label, true);
+    }
+
+    /// Decreases the value of the element with this label by one step, as a screen reader does.
+    #[track_caller]
+    pub fn decrease(&mut self, label: &str) {
+        self.adjust(label, false);
+    }
+
+    #[track_caller]
+    fn adjust(&mut self, label: &str, is_up: bool) {
+        let Access { id, state, .. } = self.found(label);
+        assert!(
+            state.adjustable,
+            "{label:?} has no steps for a screen reader: `on_accessibility_step` gives them to an \
+             element, and a `slider` has them"
+        );
+        assert!(
+            !state.disabled,
+            "{label:?} is disabled, and has no steps now"
+        );
+        access::perform(id, AccessAction::Adjust(is_up));
         self.flush();
     }
 }
@@ -64,6 +98,50 @@ impl Headless {
 #[cfg(test)]
 mod tests {
     use crate::{Headless, Role, column, row, scroll, signal, text};
+
+    fn volume(is_off: bool) -> Headless {
+        let level = signal(5);
+        let step = move |is_up| level.update(|level| *level += if is_up { 1 } else { -1 });
+        Headless::new(400.0, 300.0, 1.0, move || {
+            let slider = row().size(200.0, 40.0).accessibility_label("Volume");
+            let slider = slider.accessibility_value(move || level.get().to_string());
+            let slider = slider.accessibility_disabled(move || is_off);
+            column()
+                .child(text("Sound"))
+                .child(slider.on_accessibility_step(step))
+        })
+    }
+
+    #[test]
+    fn a_value_goes_up_and_down_by_the_steps_of_a_screen_reader() {
+        let mut app = volume(false);
+        let value = |app: &Headless| app.find("Volume").map(|slider| slider.value);
+        app.increase("Volume");
+        app.increase("Volume");
+        assert_eq!(value(&app).as_deref(), Some("7"));
+        app.decrease("Volume");
+        assert_eq!(value(&app).as_deref(), Some("6"));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "\"Sound\" has no steps for a screen reader: `on_accessibility_step`"
+    )]
+    fn an_element_with_no_steps_is_told() {
+        volume(false).increase("Sound");
+    }
+
+    #[test]
+    #[should_panic(expected = "\"Volume\" is disabled")]
+    fn an_element_that_is_disabled_takes_no_step() {
+        volume(true).decrease("Volume");
+    }
+
+    #[test]
+    #[should_panic(expected = "\"Sound\" has no action \"Mute\" among []")]
+    fn an_action_that_is_not_offered_is_told() {
+        volume(false).act("Sound", "Mute");
+    }
 
     #[test]
     fn an_element_tells_which_other_one_scrolls_it() {

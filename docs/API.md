@@ -618,6 +618,8 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 - `.find(label: &str) -> Option<Access>`: Returns the first visible element whose label is `label`, or else contains it. An empty field is also found by its placeholder.
 - `.announced() -> Vec<String>`: Returns what `announce` or a toast had a screen reader say since this was last called.
 - `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
+- `.increase(label: &str)`: Increases the value of the element with this label by one step, as a screen reader does with a slider: it calls `on_accessibility_step`.
+- `.decrease(label: &str)`: Decreases the value of the element with this label by one step, as a screen reader does.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.
 - `.set_size(width: f32, height: f32)`: Changes the size of the window, as when a phone is turned.
 - `.set_app_state(state: AppState)`: Takes the app out of sight, or brings it back.
