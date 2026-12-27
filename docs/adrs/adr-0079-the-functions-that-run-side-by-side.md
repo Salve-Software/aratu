@@ -74,8 +74,12 @@ of the app itself, and then what seven other examples ran, with touches and typi
 - An incremental installation, which `adb install` makes by itself, maps only the pages that run.
   The figures of `docs/benchmarks/2026-12-21-android-inbox.md` before this day are of such ones.
 
+## Prior Art
+
+- [Order files in Chromium](https://chromium.googlesource.com/chromium/src/+/main/docs/orderfile.md):
+  the functions that run first, side by side, so that fewer pages are read from the disk.
+
 ## References
 
 - [ADR-0072](adr-0072-packing-for-the-stores-without-their-build-systems.md)
 - `crates/aratu-cli/src/order.rs`, `scripts/order/`
-- [Order files in Chromium](https://chromium.googlesource.com/chromium/src/+/main/docs/orderfile.md)

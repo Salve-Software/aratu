@@ -118,6 +118,18 @@ byte as before.
 - A rule can still be wrong in an app that nobody tried. Then `allow` leaves it out, and the rule gets a
   test with what is there on purpose, as those that were corrected here.
 
+## Prior Art
+
+- [UI/Application Exerciser Monkey](https://developer.android.com/studio/test/other-testing-tools/monkey)
+  of Android: random touches on any app.
+- K. Claessen and J. Hughes, [QuickCheck](https://doi.org/10.1145/351240.351266), 2000: a program
+  that makes the tests, from what always has to hold.
+- A. Zeller and R. Hildebrandt, [Simplifying and isolating failure-inducing
+  input](https://doi.org/10.1109/32.988498), 2002: the least that still fails.
+- [Technical details of AFL](https://lcamtuf.coredump.cx/afl/technical_details.txt): what led to
+  something new is where the search goes on.
+- [axe](https://github.com/dequelabs/axe-core): rules that promise no false alarm.
+
 ## References
 
 - ADR-0047 (what an app keeps), ADR-0073 (the inspector), ADR-0118 (agents), ADR-0121 (what a test can do)
