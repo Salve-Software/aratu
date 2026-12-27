@@ -5,8 +5,8 @@ mod place;
 
 use aratu_ui::{
     Element, ElementRef, Haptic, Icon, Ignorable, Insets, Rect, Rgba, Shadow, Signal, Spring,
-    TapPosition, column, effect, element_ref, haptic, memo, on_back, overlay, scroll, signal,
-    spring, text_scale, untrack, window_size,
+    TapPosition, column, effect, element_ref, haptic, memo, on_back, overlay,
+    prefers_reduced_motion, scroll, signal, spring, text_scale, untrack, window_size,
 };
 
 use crate::lists::{card_radius, separator};
@@ -202,12 +202,16 @@ impl Panel {
                 spread: 0.0,
             })
             .opacity(move || shown.get().clamp(0.0, 1.0))
-            .scale(move || 0.9 + 0.1 * shown.get())
             .child(
                 scroll()
                     .radius(radius)
                     .child(column().children(self.rows()).measure(content)),
             );
+        let panel = if untrack(prefers_reduced_motion) {
+            panel
+        } else {
+            panel.scale(move || 0.9 + 0.1 * shown.get())
+        };
         column()
             .absolute()
             .inset(0.0)

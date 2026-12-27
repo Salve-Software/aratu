@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use aratu_ui::{
     Align, Element, Ignorable, Insets, Justify, Pan, PanAxis, PanPhase, Rgba, Shadow, Signal,
-    Spring, TextAlign, Transition, Weight, after, announce, effect, overlay, row, signal, spring,
-    text, window_safe_area,
+    Spring, TextAlign, Transition, Weight, after, announce, effect, overlay, row, signal,
+    spring_from, text, window_safe_area,
 };
 
 use crate::beside::Beside;
@@ -194,7 +194,7 @@ fn drag(pan: Pan, dragged: Signal<f32>, close: impl Fn()) {
     match pan.phase {
         PanPhase::Moved => dragged.set(down),
         PanPhase::Released if down > FAR_ENOUGH || speed > FAST_ENOUGH => close(),
-        PanPhase::Released | PanPhase::Cancelled => spring(dragged, 0.0, MOTION),
+        PanPhase::Released | PanPhase::Cancelled => spring_from(dragged, 0.0, 0.0, MOTION),
     }
 }
 

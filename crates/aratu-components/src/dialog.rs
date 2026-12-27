@@ -7,8 +7,8 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, HitTest, Ignorable, Insets, Rgba, Shadow, Signal, Spring, TextAlign, column, effect,
-    hide_keyboard, memo, on_back, overlay, row, scroll, signal, spring, window_safe_area,
-    window_size,
+    hide_keyboard, memo, on_back, overlay, prefers_reduced_motion, row, scroll, signal, spring,
+    untrack, window_safe_area, window_size,
 };
 
 use crate::button::{ButtonKind, button};
@@ -131,11 +131,15 @@ fn open_dialog(dialog: &Dialog, shown: Signal<f32>) -> Element {
             offset: [0.0, 8.0],
             spread: 0.0,
         })
-        .scale(move || 0.94 + 0.06 * shown.get())
         .opacity(opacity)
         .child(scroll().child(texts))
         .child(row().height(6.0).shrink(0.0))
         .child(actions);
+    let card = if untrack(prefers_reduced_motion) {
+        card
+    } else {
+        card.scale(move || 0.94 + 0.06 * shown.get())
+    };
     let is_seen = memo(move || is_open.get() || shown.get() > NEARLY_CLOSED);
     column()
         .absolute()

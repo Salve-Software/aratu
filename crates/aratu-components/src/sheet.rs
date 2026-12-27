@@ -2,6 +2,7 @@
 
 pub(crate) mod look;
 mod place;
+mod places;
 mod rise;
 mod shape;
 mod stack;
@@ -12,7 +13,8 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Corners, Element, HitTest, Insets, IntoProp, Justify, Material, PanAxis, Rgba, Signal, column,
-    memo, on_back, overlay, provide_safe_area, row, show, window_safe_area,
+    memo, on_back, overlay, prefers_reduced_motion, provide_safe_area, row, show, untrack,
+    window_safe_area,
 };
 
 use crate::theme;
@@ -151,6 +153,9 @@ fn open_sheet(
         }
     };
     on_back(move || is_open.get(), dismiss);
+    if untrack(prefers_reduced_motion) {
+        rise.stand_still();
+    }
     rise.join_open_sheets();
     provide_safe_area(move || {
         if is_padded {
@@ -246,10 +251,6 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
         .max_height(move || limited.whole_height() + limited.sunken())
         .background(move || color())
         .measure(sized.panel)
-        .slide({
-            let hidden = sized.hidden;
-            move || [0.0, hidden.get()]
-        })
         .on_pan(PanAxis::Vertical, move |pan| dragged.pan(pan))
         .on_inner_drag(move |drag| dragged_inside.take_inner_drag(drag))
         .child(inside)
@@ -258,7 +259,15 @@ fn panel(rise: &Rc<Rise>, dress: &Dress, mut inside: Element) -> Element {
         Some(shadow) => panel.shadow(shadow),
         None => panel,
     };
-    let below = move || lowered.hidden.get() * lowered.shadow_over_top();
+    let (hidden, slid) = (sized.hidden, rise());
+    let panel = if slid.places.are_still() {
+        let faded = rise();
+        let panel = panel.opacity(move || faded.faded());
+        panel.slide(move || [0.0, slid.places.away()])
+    } else {
+        panel.slide(move || [0.0, hidden.get()])
+    };
+    let below = move || lowered.places.away() * lowered.shadow_over_top();
     let panel = if look.margin > 0.0 || look.recedes {
         let lowered = rise();
         panel

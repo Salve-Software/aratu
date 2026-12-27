@@ -35,7 +35,8 @@ impl Rise {
     // It gets smaller about its middle, and its top has to be where it is held.
     pub(super) fn lowered(&self) -> f32 {
         let height = self.height();
-        let reach = height * self.shape().scale(height) + self.margin() * (1.0 - self.hidden.get());
+        let margin = self.margin() * (1.0 - self.places.away());
+        let reach = height * self.shape().scale(height) + margin;
         let panel = height + self.sunken();
         panel * (1.0 + self.scale()) / 2.0 - reach - self.raised_in_stack()
     }

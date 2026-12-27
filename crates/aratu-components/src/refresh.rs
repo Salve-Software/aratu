@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Element, Haptic, Ignorable, IntoProp, Phrase, Rgba, Shadow, Signal, Spring, column, effect,
-    haptic, icon, memo, repeat, row, show, signal, spring, stop_animation, text_scale, unowned,
-    untrack,
+    haptic, icon, memo, repeat, row, show, signal, spring, spring_from, stop_animation, text_scale,
+    unowned, untrack,
 };
 
 use crate::progress::{ARC, clockwise};
@@ -80,11 +80,15 @@ impl From<Refreshable> for Element {
         } = refreshable;
         let rest = move || if is_loading.get() { FAR_ENOUGH } else { 0.0 };
         let (pull, shown, held) = (signal(0.0), signal(untrack(rest)), signal(untrack(rest)));
-        follow_pull(pull, shown, is_loading, on_refresh);
+        let is_let_go = follow_pull(pull, shown, is_loading, on_refresh);
         effect(move || {
-            let to = rest();
+            let (to, is_let_go) = (rest(), is_let_go.take());
             for place in [shown, held] {
-                spring(place, to, MOTION);
+                if is_let_go {
+                    spring_from(place, to, 0.0, MOTION);
+                } else {
+                    spring(place, to, MOTION);
+                }
             }
         });
         let content = content.flex(1.0).pull(pull);
@@ -106,13 +110,16 @@ impl From<Refreshable> for Element {
     }
 }
 
+// Returns whether a finger that pulled far enough is why it loads.
 fn follow_pull(
     pull: Signal<f32>,
     shown: Signal<f32>,
     is_loading: Signal<bool>,
     on_refresh: impl Fn() + 'static,
-) {
+) -> Rc<Cell<bool>> {
     let last = Cell::new(0.0);
+    let is_let_go = Rc::new(Cell::new(false));
+    let lets_go = Rc::clone(&is_let_go);
     effect(move || {
         let distance = pull.get();
         let before = last.replace(distance);
@@ -126,12 +133,14 @@ fn follow_pull(
             stop_animation(shown);
             shown.set(distance);
         } else if before >= FAR_ENOUGH {
+            lets_go.set(true);
             is_loading.set(true);
             unowned(&on_refresh);
         } else if before > 0.0 {
-            spring(shown, 0.0, MOTION);
+            spring_from(shown, 0.0, 0.0, MOTION);
         }
     });
+    is_let_go
 }
 
 fn indicator(shown: Signal<f32>, is_loading: Signal<bool>, look: Look) -> Element {

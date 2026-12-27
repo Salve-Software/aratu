@@ -11,6 +11,7 @@ mod disabled;
 mod empty_states;
 mod forms;
 mod ink;
+mod less_motion;
 mod letters;
 mod menus;
 mod names;

@@ -61,9 +61,13 @@ impl Rise {
         (1.0 - self.hidden.get()).clamp(0.0, 1.0)
     }
 
+    fn covering_part(&self) -> f32 {
+        (1.0 - self.places.not_covering()).clamp(0.0, 1.0)
+    }
+
     fn receding_part(&self) -> f32 {
         if self.look.recedes {
-            self.shown_part()
+            self.covering_part()
         } else {
             0.0
         }
@@ -87,7 +91,7 @@ impl Rise {
 
     fn is_behind(&self) -> f32 {
         if self.look.recedes {
-            self.wholeness() * self.most_over(|over| over.wholeness() * over.shown_part())
+            self.wholeness() * self.most_over(|over| over.wholeness() * over.covering_part())
         } else {
             0.0
         }
@@ -102,7 +106,7 @@ impl Rise {
         if is_behind == 0.0 {
             return 0.0;
         }
-        let is_under_two = self.most_over(|over| over.is_behind() * over.shown_part());
+        let is_under_two = self.most_over(|over| over.is_behind() * over.covering_part());
         is_behind * (self.starts_lower_by() - IN_SIGHT * is_under_two)
     }
 }

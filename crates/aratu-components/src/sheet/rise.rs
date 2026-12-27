@@ -9,6 +9,7 @@ use aratu_ui::{
 };
 
 use super::look::SheetLook;
+use super::places::Places;
 use super::shape::Shape;
 
 pub(super) const MAX_WIDTH: f32 = 560.0;
@@ -25,6 +26,7 @@ pub(super) struct Rise {
     pub(super) hidden: Signal<f32>,
     pub(super) panel: Signal<[f32; 2]>,
     pub(super) look: SheetLook,
+    pub(super) places: Places,
     stop: Signal<usize>,
     part: Signal<f32>,
     opens_at_first: bool,
@@ -44,16 +46,17 @@ impl Rise {
         stop: Option<Signal<usize>>,
         look: SheetLook,
     ) -> Self {
-        let is_there = is_open.get_untracked();
+        let hidden = signal(if is_open.get_untracked() { 0.0 } else { 1.0 });
         let opens_at_first = stop.is_none();
         let stop = stop.unwrap_or_else(|| signal(0));
         Self {
             is_open,
             is_dismissible,
             stops,
-            hidden: signal(if is_there { 0.0 } else { 1.0 }),
+            hidden,
             panel: signal([0.0; 2]),
             look,
+            places: Places::by(hidden),
             stop,
             part: signal(0.0),
             opens_at_first,
@@ -76,6 +79,7 @@ impl Rise {
             }
             if hidden != target {
                 hide_keyboard();
+                rise.fade_from_rest();
                 spring(rise.hidden, target, MOTION);
             }
         });
@@ -150,7 +154,7 @@ impl Rise {
 
     // What is hidden slides down by its own height, and closes the margin under it.
     fn shown(&self) -> f32 {
-        let (height, hidden) = (self.height(), self.hidden.get());
+        let (height, hidden) = (self.height(), self.places.away());
         let shape = self.shape();
         let margin = shape.margin * (1.0 - shape.wholeness(height));
         shape.reach(height) - hidden * (height + margin + self.shadow_over_top())
@@ -171,6 +175,7 @@ impl Rise {
         self.held.get().unwrap_or_else(|| {
             stop_animation(self.hidden);
             stop_animation(self.part);
+            self.be_moved();
             let shown = self.shown();
             self.held.set(Some(shown));
             shown

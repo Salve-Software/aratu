@@ -3,7 +3,9 @@
 use std::cell::Cell;
 use std::f32::consts::TAU;
 
-use aratu_ui::{Haptic, Pan, PanPhase, Signal, Spring, haptic, spring_from, stop_animation};
+use aratu_ui::{
+    Haptic, Pan, PanPhase, Signal, Spring, haptic, spring, spring_from, stop_animation,
+};
 
 use super::SwipeAction;
 
@@ -114,7 +116,8 @@ impl Swipe {
     pub(super) fn close(&self) {
         if self.grabbed.get().is_none() && self.offset.get_untracked() != 0.0 {
             self.is_leaving.set(false);
-            self.slide_to(0.0, 0.0);
+            stop_animation(self.offset);
+            spring(self.offset, 0.0, MOTION);
         }
     }
 
