@@ -235,6 +235,26 @@ impl Gradient {
         Self(Kind::Rich(Arc::new(Rich { stops, way })))
     }
 
+    /// The same colors, from the left where they went from the right.
+    #[must_use]
+    pub fn mirrored(&self) -> Self {
+        let turned = |[start, end]: [[f32; 2]; 2]| [start, end].map(|[x, y]| [1.0 - x, y]);
+        match &self.0 {
+            Kind::Simple { ends, radians } => Self(Kind::Simple {
+                ends: *ends,
+                radians: -radians,
+            }),
+            Kind::Rich(rich) => Self(Kind::Rich(Arc::new(Rich {
+                stops: rich.stops.clone(),
+                way: match rich.way {
+                    Way::Angle(radians) => Way::Angle(-radians),
+                    Way::Between(ends) => Way::Between(turned(ends)),
+                    Way::StretchedBetween(ends) => Way::StretchedBetween(turned(ends)),
+                },
+            }))),
+        }
+    }
+
     /// Iterates over the colors, each with its place from 0 to 1.
     pub fn stops(&self) -> impl Iterator<Item = (f32, Rgba)> + '_ {
         let (two, many) = match &self.0 {
@@ -295,6 +315,7 @@ mod tests {
     use std::f32::consts::FRAC_PI_4;
 
     use super::*;
+    use crate::Radii;
 
     const RED: Rgba = Rgba::rgb(255, 0, 0);
     const GREEN: Rgba = Rgba::rgb(0, 255, 0);
@@ -318,6 +339,34 @@ mod tests {
         for (place, expected) in places(&mixed).into_iter().zip(expected) {
             assert!((place - expected).abs() < 1e-6, "{place} for {expected}");
         }
+    }
+
+    #[test]
+    fn a_gradient_in_a_mirror_has_each_color_on_the_other_side() {
+        let simple = Gradient::new([RED, BLUE]);
+        let rich = Gradient::new([RED, GREEN, BLUE]);
+        let corner = ([0.1, 0.0], [0.7, 0.9]);
+        for gradient in [
+            simple.clone().angle(1.1),
+            rich.clone().angle(FRAC_PI_4),
+            rich.clone().between(corner.0, corner.1),
+            rich.stretched_between(corner.0, corner.1),
+        ] {
+            let (here, there) = (gradient.along([80.0, 30.0]), gradient.mirrored());
+            let there = there.along([80.0, 30.0]);
+            for [x, y] in [[0.0, 0.0], [0.3, 0.9], [1.0, 0.5]] {
+                let off = here.at([x, y]) - there.at([1.0 - x, y]);
+                assert!(off.abs() < 1e-4, "{gradient:?} at {x}, {y}: {off}");
+            }
+        }
+        let style = simple
+            .angle(1.1)
+            .style()
+            .with_radii(Radii::each([9.0, 0.0, 0.0, 0.0]));
+        let mirrored = style.mirrored();
+        assert_eq!(mirrored.radii(), Radii::each([0.0, 9.0, 0.0, 0.0]));
+        assert_ne!(mirrored.kind(), style.kind());
+        assert_eq!(mirrored.mirrored(), style);
     }
 
     #[test]

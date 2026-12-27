@@ -82,7 +82,7 @@ UNSHOWN_METHODS = {
     "Scope": "id from_id freeze",
     "Node": "id from_id",
     "Corners": "bits",
-    "Gradient": "stops along is_opaque strongest style",
+    "Gradient": "stops along is_opaque strongest style mirrored",
     "Image": "shared shared_pixels address byte_len",
 }
 # Said of each control in the sources, and once at the top of its topic.

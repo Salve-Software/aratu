@@ -79,6 +79,14 @@ impl Radii {
         codes
     }
 
+    /// The left corners as round as the right ones were, and the other way around.
+    #[must_use]
+    pub const fn mirrored(self) -> Self {
+        let left = SQUARE | SQUARE << (2 * BITS);
+        let right = left << BITS;
+        Self((self.0 & !CODES) | (self.0 & left) << BITS | (self.0 & right) >> BITS)
+    }
+
     /// Gives a radius to all corners but those that `only` left square.
     pub const fn radius(self, radius: f32) -> Self {
         let all = Self::all(radius);
@@ -267,6 +275,17 @@ mod tests {
         assert_eq!(Radii::all(-3.0), Radii::NONE);
         assert_eq!(Radii::all(1e9).largest(), 4_092.0);
         assert_eq!(Radii::all(f32::NAN), Radii::NONE);
+    }
+
+    #[test]
+    fn in_a_mirror_the_left_corners_are_the_right_ones() {
+        let bubble = Radii::each([18.0, 4.5, 0.0, 63.5]);
+        assert_eq!(bubble.mirrored().to_array(), [4.5, 18.0, 63.5, 0.0]);
+        assert_eq!(bubble.mirrored().mirrored(), bubble);
+        assert_eq!(Radii::all(300.0).mirrored(), Radii::all(300.0));
+        let left = Radii::all(8.0).only(Corners::LEFT);
+        assert_eq!(left.mirrored(), Radii::all(8.0).only(Corners::RIGHT));
+        assert_eq!(left.mirrored().radius(3.0).to_array(), [0.0, 3.0, 0.0, 3.0]);
     }
 
     #[test]

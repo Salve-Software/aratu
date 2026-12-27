@@ -146,6 +146,18 @@ impl QuadStyle {
         self.rounding.radii()
     }
 
+    /// The same as seen in a mirror: its corners and its gradient. A shadow falls to the same side.
+    #[must_use]
+    pub fn mirrored(self) -> Self {
+        let style = match self.kind() {
+            QuadKind::Gradient { radians } => {
+                Self::gradient(self.fill, self.border_color, -radians)
+            }
+            _ => self,
+        };
+        style.with_radii(self.radii().mirrored())
+    }
+
     /// Sets a border inside the edge; gradients and shadows have none.
     pub const fn border(self, width: f32, color: Rgba) -> Self {
         assert!(self.rounding.flags() == BOX, "only a box has a border");
