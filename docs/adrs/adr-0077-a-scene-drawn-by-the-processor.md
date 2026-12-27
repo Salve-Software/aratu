@@ -86,6 +86,7 @@ the fast cores of an M4 and on its slow ones (`taskpolicy -b`), which are nearer
   five. 9 to 11 of 10.5 million are off by more, at the edges of the cards that are turned.
 - A million random boxes were drawn by the quick way and pixel by pixel, and differ by 3 levels of
   255 at most. The test keeps 3,000 of them. So were 200,000 pictures, which differ by 2 at most.
+  With version 2.4, 300,000 other boxes and 200,000 other pictures differ by 3 at most.
 - **Pictures** were sampled pixel by pixel before version 2.3, in ns a pixel on a fast core of an
   M4:
 
