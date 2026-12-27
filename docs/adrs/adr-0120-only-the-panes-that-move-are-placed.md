@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-26
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -38,6 +38,11 @@ be over another, and the layout had placed it, where it was before.
 - **A page remembers how far it reached** when it was last sorted among the others, and is sorted
   again once it reaches elsewhere (`host/floats.rs`).
 - **A scroll element is asked for its position, its edges and its rows only if it has any** to tell.
+- **The last layer in a pane is found in a few steps** (`top_layer`, version 1.1), for what opens there.
+  All that is in a pane follows its own layers in the order. So it is looked for from the top, twice as
+  far down each time, and then by halves. If that goes past all of it, the own layer of the pane is
+  looked for. Before, each layer was asked from the top down, and a tab cost more for each tab that was
+  open over it. The random trees and screens gave the same layer both ways.
 
 `tests/placed.rs` counts the panes that are placed and how often layers are sorted. The random
 screens and trees compare the result with the same screen mounted anew.
@@ -47,6 +52,11 @@ screens and trees compare the result with the same screen mounted anew.
 - **A list of the panes inside each pane**, to go only to those. No walk at all would be left. It is
   24 bytes for each pane, to be kept as panes open, close and are carried. Worth it once an app has
   thousands: for 1,000 the two walks are 50,000 instructions.
+- **The last layer in a pane from its own one up.** That one is under all that is in the pane. A page of
+  1,000 poses took a third more to be mounted.
+- **The number of its pane as a mark on each effect that moves one**, so that a plan of the compositor
+  does not look for it through the panes. That takes 9,437 of the 861,839 instructions of a plan in the
+  shop with five tabs, once for each transition.
 - **Leaving hidden panes out of the count of 64 only.** The push would be played, but each step of
   its plan would still place all tabs: 3.1 million instructions, not 975,000, in a shop with five.
 - **Places relative to the pane around.** Nothing inside would ever have to be written again, but
@@ -68,6 +78,9 @@ app with a search, a cart and five tabs, all of them opened.
 | One element moves among 1,000 that may | 681,000 | 60,000 |
 
 With one screen and nothing more, a frame that scrolls takes 4,254 instructions, and took 4,346.
+
+Five tabs with a screen of an app each, opened from the last to the first, take 8,985,000 instructions,
+and 11,065,000 before version 1.1.
 
 - A new way to move a pane has to name it. If it does not, the pane stays where it was. The random
   tests found each place that had been missed, two of them after 1,000 and 10,000 trees.

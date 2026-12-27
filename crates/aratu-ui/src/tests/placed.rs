@@ -97,6 +97,27 @@ fn the_way_of_a_screen_is_played_with_every_tab_opened() {
 }
 
 #[test]
+fn a_tab_that_opens_does_not_go_through_the_layers_over_it() {
+    let [one, four] = [&[5][..], &[5, 4, 3, 2]].map(|over_it| {
+        let App {
+            mut app, selected, ..
+        } = with_tabs(1);
+        for tab in over_it {
+            selected.set(*tab);
+            app.settle();
+        }
+        count(testing::layers_asked_for_their_pane, || {
+            selected.set(1);
+            app.settle();
+        })
+    });
+    assert!(
+        four < one + one / 2,
+        "{one} and {four}, though 4 times as many"
+    );
+}
+
+#[test]
 fn a_hidden_tab_is_in_its_place_once_it_shows() {
     let App {
         mut app,

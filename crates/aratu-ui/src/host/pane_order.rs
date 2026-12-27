@@ -10,6 +10,11 @@ use rustc_hash::FxHashMap;
 use super::Host;
 use super::panes::Seal;
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Spot {
     on: Option<LayerId>,
@@ -61,18 +66,40 @@ impl Host {
     }
 
     pub(super) fn top_layer(&self, scene: &Scene, pane: usize) -> Option<LayerId> {
-        let inside = |layer: &&LayerId| {
-            let owner = self.panes.of_layer.get(**layer);
-            let is_content = !self.panes[pane].has_thumb(**layer);
-            is_content && owner.is_some_and(|owner| self.is_inside(owner, pane))
-        };
         let order = scene.order();
-        let Some(on) = self.panes[pane].waits_on else {
-            return order.iter().rev().find(inside).copied();
-        };
+        let is_painted = self.panes[pane].waits_on.is_none();
+        let from_above = is_painted.then(|| self.top_layer_from_above(order, pane));
+        let top = from_above.flatten();
+        top.or_else(|| self.top_layer_over_its_own(order, pane))
+    }
+
+    fn top_layer_from_above(&self, order: &[LayerId], pane: usize) -> Option<LayerId> {
+        let mut twice_as_far = std::iter::successors(Some(1), |down| Some(down * 2));
+        let is_inside = |down: &usize| self.is_content_of(pane, order[order.len() - down]);
+        let down = twice_as_far.find(|down| *down > order.len() || is_inside(down))?;
+        let at = order.len().checked_sub(down)?;
+        self.last_content_in(&order[at..order.len() - down / 2], pane)
+    }
+
+    fn top_layer_over_its_own(&self, order: &[LayerId], pane: usize) -> Option<LayerId> {
+        let own = self.panes[pane].layers.last();
+        let on = self.panes[pane].waits_on.unwrap_or(own);
         let under = order.iter().rposition(|layer| Some(*layer) == on);
         let over = under.map_or(0, |under| under + 1);
-        order[over..].iter().take_while(inside).last().copied()
+        self.last_content_in(&order[over..], pane).or(own)
+    }
+
+    fn last_content_in(&self, layers: &[LayerId], pane: usize) -> Option<LayerId> {
+        let end = layers.partition_point(|layer| self.is_content_of(pane, *layer));
+        layers[..end].last().copied()
+    }
+
+    fn is_content_of(&self, pane: usize, layer: LayerId) -> bool {
+        #[cfg(test)]
+        ASKED.set(ASKED.get() + 1);
+        let owner = self.panes.of_layer.get(layer);
+        let is_thumb = self.panes[pane].has_thumb(layer);
+        !is_thumb && owner.is_some_and(|owner| self.is_inside(owner, pane))
     }
 
     fn spot_after_those_in(&self, pane: usize, on: Option<LayerId>) -> Spot {

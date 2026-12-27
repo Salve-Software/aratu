@@ -10,6 +10,7 @@ use super::flush::flush;
 use super::gestures::drags::DragOutcome;
 use super::gestures::{Finger, LiftOutcome, finger_down, finger_move, finger_up};
 use super::handles::HandleStyle;
+use super::pane_order::ASKED;
 use super::pane_order::moving::ARRANGED;
 use super::scrolling::advance_inertia;
 use super::travel::ENDS_FOUND;
@@ -238,6 +239,10 @@ pub(crate) fn looked_at_for_fields() -> usize {
 
 pub(crate) fn ends_found() -> usize {
     ENDS_FOUND.get()
+}
+
+pub(crate) fn layers_asked_for_their_pane() -> usize {
+    ASKED.get()
 }
 
 pub(crate) fn followed_scrollers() -> usize {
