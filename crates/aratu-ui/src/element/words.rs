@@ -1,6 +1,7 @@
 //! What is a text by itself.
 
 use std::borrow::Cow;
+use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -26,11 +27,18 @@ pub trait Words: Sized {
     fn read<R>(self, read: impl FnOnce(&str) -> R) -> R {
         read(&self.into_words())
     }
+
+    #[doc(hidden)]
+    fn write_words(&self, text: &mut String);
 }
 
 impl Words for String {
     fn into_words(self) -> String {
         self
+    }
+
+    fn write_words(&self, text: &mut String) {
+        text.push_str(self);
     }
 }
 
@@ -51,9 +59,15 @@ impl<T: Words> Words for Option<T> {
             None => read(""),
         }
     }
+
+    fn write_words(&self, text: &mut String) {
+        if let Some(words) = self {
+            words.write_words(text);
+        }
+    }
 }
 
-macro_rules! words {
+macro_rules! texts {
     ($($kind:ty),*) => {
         $(impl Words for $kind {
             fn into_words(self) -> String {
@@ -62,6 +76,10 @@ macro_rules! words {
 
             fn read<R>(self, read: impl FnOnce(&str) -> R) -> R {
                 read(&self)
+            }
+
+            fn write_words(&self, text: &mut String) {
+                text.push_str(self);
             }
         })*
     };
@@ -73,11 +91,15 @@ macro_rules! numbers {
             fn into_words(self) -> String {
                 self.to_string()
             }
+
+            fn write_words(&self, text: &mut String) {
+                let _ = write!(text, "{self}");
+            }
         })*
     };
 }
 
-words!(
+texts!(
     &str,
     &&str,
     &String,

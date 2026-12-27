@@ -18,6 +18,7 @@ mod held;
 mod host;
 pub mod images;
 mod item_list;
+mod language;
 mod link;
 mod listen;
 mod locale;
@@ -57,6 +58,8 @@ use crate::screen::ScreenApp;
 
 pub use aratu_image::Fit;
 pub use aratu_layout::{Align, Justify, Length, Side};
+#[doc(hidden)]
+pub use aratu_macros::{read_languages, write_words};
 pub use aratu_reactive::{
     Ignorable, MayBeIgnored, Memo, Scope, Signal, batch, binding, context, effect, memo,
     on_cleanup, provide, scope, signal, unowned, untrack,
@@ -127,6 +130,11 @@ pub use host::pictures::ahead::preload_image;
 pub use host::pinches::Pinch;
 pub use host::scrolling::{fling, scroll_to, scroll_to_top};
 pub use item_list::{IntoItems, Items, list_of};
+#[doc(hidden)]
+pub use language::plurals;
+pub use language::translations::Count;
+#[doc(hidden)]
+pub use language::translations::{Translation, Translations, Value};
 pub use link::on_link;
 pub use listen::{Reply, ReplySender, Sender, listen, reply};
 pub use locale::{LocalTime, Locale, local_time, locale};
@@ -184,6 +192,7 @@ pub fn run_with(
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
     environment::set_colors(&config);
+    language::set_of_app(config.languages);
     if root::is_asked_for() {
         root::set_new_root(config, Box::new(root));
         return Ok(Report::default());

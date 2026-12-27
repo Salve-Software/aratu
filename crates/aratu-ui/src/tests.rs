@@ -89,6 +89,7 @@ mod upload;
 mod walk;
 mod websocket;
 mod whole;
+mod words;
 mod work;
 
 use aratu_scene::{Layer, QuadStyle, Rect, Scene};

@@ -44,6 +44,7 @@ CORE = [
     ("screens", "Going from screen to screen, and back", "stack Stack StackTransition on_back go_back has_way_back tabs back_look.rs BackLook BackGesture ScreenLook BackEdge BackPreview"),
     ("animation", "Movement, and how things enter and leave", "motion.rs transition.rs Transition spring sprung spring_from animate repeat stop_animation Animation End Pace Spring Curve"),
     ("async", "Futures, other threads and time", "spawn Task sleep Sleep background Background work_guard WorkGuard listen Sender reply Reply ReplySender after Timer now"),
+    ("languages", "The words of an app in several languages", "words languages"),
     ("dates", "Days, times of a day, and the language they are written in", "Date Time Moment local_time LocalTime locale Locale"),
     ("net", "Servers and sockets: `fetch`, and the rest in `aratu::net`", "fetch is_online net.rs"),
     ("device", "Its settings, its edges and the life of the app", "app_state AppState on_resume appearance Appearance set_appearance safe_area system_bars hide_system_bars window_safe_area provide_safe_area window_size display_scale text_scale on_link"),
@@ -74,7 +75,7 @@ FEATURES = [
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
 # What is public for the crates of the framework, or for other languages.
-UNSHOWN = {"DateError", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items"}
+UNSHOWN = {"DateError", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoText", "Words", "Count", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items"}
 UNSHOWN_METHODS = {
     "Signal": "id from_id readers",
     "Memo": "id from_id",

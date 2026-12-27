@@ -9,10 +9,10 @@ use crate::net::network;
 use crate::{Date, Time, locale, place, today};
 
 impl Headless {
-    /// Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(),
-    /// ..Locale::default() }`, for the apps that this thread opens from then on.
-    pub fn set_locale(locale: Locale) {
-        locale::set_in_test(locale);
+    /// Sets the language and the region of the user, as `Headless::set_locale("pt-BR")`, for the apps
+    /// that this thread opens from then on.
+    pub fn set_locale(locale: impl Into<Locale>) {
+        locale::set_in_test(locale.into());
     }
 
     /// Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what

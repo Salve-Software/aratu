@@ -1,11 +1,11 @@
 //! The language, the region and the clock of the user.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 pub use aratu_shell::{LocalTime, Locale};
 
-use crate::{Date, Time, clock};
+use crate::{Date, Time, clock, language};
 
 const DAY_SECONDS: i64 = 86_400;
 // 2026-01-15, 10:00.
@@ -20,21 +20,56 @@ struct Reading {
 
 thread_local! {
     static OF_TEST: RefCell<Option<Locale>> = const { RefCell::new(None) };
+    static READ: RefCell<OnceCell<Locale>> = const { RefCell::new(OnceCell::new()) };
     static CLOCK_OF_TEST: Cell<Option<Reading>> = const { Cell::new(None) };
     static OFFSET_OF_TEST: Cell<i32> = const { Cell::new(0) };
 }
 
 pub(crate) fn set_in_test(locale: Locale) {
     OF_TEST.set(Some(locale));
+    language::forget();
+    forget_read();
 }
 
-/// Returns how dates and times are written for the user. In a headless app it is the default, in
-/// English, until `Headless::set_locale` says another.
+/// Returns how dates and times are written for the user, in the language of the app if it told which it
+/// has. In a headless app it is English, until `Headless::set_locale` says another.
 pub fn locale() -> Locale {
+    with(Clone::clone)
+}
+
+pub(crate) fn with<R>(read: impl FnOnce(&Locale) -> R) -> R {
+    READ.with_borrow(|known| read(known.get_or_init(read_locale)))
+}
+
+pub(crate) fn forget_read() {
+    READ.take();
+}
+
+fn of_user() -> Locale {
     if clock::is_overridden() {
         OF_TEST.with_borrow(Clone::clone).unwrap_or_default()
     } else {
         aratu_shell::locale()
+    }
+}
+
+pub(crate) fn languages_of_user() -> Vec<String> {
+    if clock::is_overridden() {
+        vec![of_user().tag]
+    } else {
+        aratu_shell::languages_of_user()
+    }
+}
+
+fn read_locale() -> Locale {
+    let of_user = of_user();
+    match language::tag_of_app() {
+        Some(tag) if !language::is_written_alike(&tag, &of_user.tag) => Locale {
+            first_weekday: of_user.first_weekday,
+            uses_24_hours: of_user.uses_24_hours,
+            ..Locale::from(&*tag)
+        },
+        _ => of_user,
     }
 }
 

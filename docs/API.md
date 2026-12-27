@@ -526,6 +526,40 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 - `.cancel() -> bool`: Cancels the call. Returns `false` when it had already run.
 - `now() -> Instant`: Returns the time of the app, to measure how long something takes. In a test it goes on with `Headless::advance`. Other threads have the time of the system.
 
+## languages: The words of an app in several languages
+
+Say in `Cargo.toml` which languages the app has. The first one is for who reads none of them:
+
+```toml
+[package.metadata.aratu]
+name = { en = "Shopping", pt = "Compras" }
+languages = ["en", "pt"]
+```
+
+`src/words.rs` has what the app says, each word in all of them. A value stands in braces, and must be in
+each language. What is counted has the forms that each language needs, and `zero` where none is said in
+another way. The compiler tells what is missing, and for which numbers:
+
+```rust
+aratu::words! {
+    shopping { en: "Shopping", pt: "Compras" }
+    bought(done, all) { en: "{done} of {all} bought", pt: "{done} de {all} comprados" }
+    items(count) {
+        en: { zero: "Nothing to buy", one: "{count} item", other: "{count} items" },
+        pt: { zero: "Nada para comprar", one: "{count} item", other: "{count} itens" },
+    }
+}
+```
+
+`page(words::shopping())` and `text(move || words::items(count.get()))` show them in the language of the
+user. `Config` has `languages: aratu::languages!()`. A sentence is one word with values, never two that are
+put together, as another language has them in another order. `Headless::set_locale("pt-BR")`, before the
+app is opened, shows it in another language, and `words::items(2)` is what a test looks for in any.
+A user changes the language in the settings of the phone, where each app has its own.
+
+- `words!`: Makes a function of each word that the app says, which returns it in the language of its user. A word that is missing in one of the languages in `Cargo.toml` does not compile, nor one without its values.
+- `languages!`: The languages in the `Cargo.toml` of the app, for its `Config`: `languages: aratu::languages!()`.
+
 ## dates: Days, times of a day, and the language they are written in
 
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,
@@ -581,7 +615,7 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `.unix_millis() -> i64`
 - `local_time() -> LocalTime`: Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at 10:00, and `Headless::set_local_time` changes that.
 - `struct LocalTime { year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8 }`: The date and the time on the clock of the user.
-- `locale() -> Locale`: Returns how dates and times are written for the user. In a headless app it is the default, in English, until `Headless::set_locale` says another.
+- `locale() -> Locale`: Returns how dates and times are written for the user, in the language of the app if it told which it has. In a headless app it is English, until `Headless::set_locale` says another.
 - `struct Locale { tag: String, months: [String; 12], weekdays: [String; 7], first_weekday: u8, uses_24_hours: bool }`: How dates and times are written in the language and region of the user, or in those of a tag, as `Locale::from("pt-BR")`. On Linux and Windows they are in English.
 
 ## net: Servers and sockets: `fetch`, and the rest in `aratu::net`
@@ -736,7 +770,7 @@ pass.
 - `.act(label: &str, action: &str)`: Does what the element with this label offers by a name to assistive technologies.
 - `.increase(label: &str)`: Increases the value of the element with this label by one step, as a screen reader does with a slider: it calls `on_accessibility_step`.
 - `.decrease(label: &str)`: Decreases the value of the element with this label by one step, as a screen reader does.
-- `Headless::set_locale(locale: Locale)`: Sets the language and the region of the user, as `Locale { tag: "pt-BR".into(), ..Locale::default() }`, for the apps that this thread opens from then on.
+- `Headless::set_locale(locale: impl Into<Locale>)`: Sets the language and the region of the user, as `Headless::set_locale("pt-BR")`, for the apps that this thread opens from then on.
 - `.set_local_time(day: Date, time: Time)`: Changes the clock of the user, which goes on from there with `advance`: to tomorrow, to see what the app shows then.
 - `.set_utc_offset(hours: f32)`: Takes the phone to a place whose clocks are so many hours ahead of UTC, as -3.0 for São Paulo. It is 0 at first.
 - `.set_background(color: Rgba)`: Changes the color behind the app, which is white, as `Config::background` does.

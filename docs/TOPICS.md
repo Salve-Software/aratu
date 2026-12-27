@@ -122,6 +122,37 @@ What it sets there is ignored then, but reading a signal that is gone ends the a
 the first `await`. What takes longer than a frame, such as a large search or a file, goes in
 `background`: `aratu docs search` has one, which each letter that is typed begins again.
 
+## languages
+
+Say in `Cargo.toml` which languages the app has. The first one is for who reads none of them:
+
+```toml
+[package.metadata.aratu]
+name = { en = "Shopping", pt = "Compras" }
+languages = ["en", "pt"]
+```
+
+`src/words.rs` has what the app says, each word in all of them. A value stands in braces, and must be in
+each language. What is counted has the forms that each language needs, and `zero` where none is said in
+another way. The compiler tells what is missing, and for which numbers:
+
+```rust
+aratu::words! {
+    shopping { en: "Shopping", pt: "Compras" }
+    bought(done, all) { en: "{done} of {all} bought", pt: "{done} de {all} comprados" }
+    items(count) {
+        en: { zero: "Nothing to buy", one: "{count} item", other: "{count} items" },
+        pt: { zero: "Nada para comprar", one: "{count} item", other: "{count} itens" },
+    }
+}
+```
+
+`page(words::shopping())` and `text(move || words::items(count.get()))` show them in the language of the
+user. `Config` has `languages: aratu::languages!()`. A sentence is one word with values, never two that are
+put together, as another language has them in another order. `Headless::set_locale("pt-BR")`, before the
+app is opened, shows it in another language, and `words::items(2)` is what a test looks for in any.
+A user changes the language in the settings of the phone, where each app has its own.
+
 ## dates
 
 `Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,

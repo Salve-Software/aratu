@@ -67,6 +67,39 @@ macro_rules! main {
     };
 }
 
+/// Makes a function of each word that the app says, which returns it in the language of its user. A word
+/// that is missing in one of the languages in `Cargo.toml` does not compile, nor one without its values.
+///
+/// ```
+/// # use aratu::text;
+/// # mod words {
+/// // src/words.rs, with `languages = ["en", "pt"]` under `[package.metadata.aratu]` in Cargo.toml.
+/// aratu::words! {
+///     shopping { en: "Shopping", pt: "Compras" }
+///     bought(done, all) { en: "{done} of {all}", pt: "{done} de {all}" }
+///     items(count) {
+///         en: { one: "{count} item", other: "{count} items" },
+///         pt: { one: "{count} item", other: "{count} itens" },
+///     }
+/// }
+/// # }
+/// let page = [text(words::shopping()), text(words::bought(3, 10)), text(words::items(7))];
+/// ```
+#[macro_export]
+macro_rules! words {
+    ($($words:tt)*) => {
+        $crate::write_words! { ($crate) () $($words)* }
+    };
+}
+
+/// The languages in the `Cargo.toml` of the app, for its `Config`: `languages: aratu::languages!()`.
+#[macro_export]
+macro_rules! languages {
+    () => {
+        $crate::read_languages!()
+    };
+}
+
 #[doc(hidden)]
 #[cfg(not(feature = "dynamic"))]
 #[macro_export]

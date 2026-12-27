@@ -484,6 +484,7 @@ dependencies = [
  "aratu-damage",
  "aratu-image",
  "aratu-layout",
+ "aratu-macros",
  "aratu-net",
  "aratu-raster",
  "aratu-reactive",
