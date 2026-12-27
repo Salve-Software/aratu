@@ -1,8 +1,9 @@
 use aratu_shell::Preferences;
 
 use crate::{
-    Appearance, Element, Headless, Signal, appearance, column, effect, prefers_bold_text,
+    Appearance, Element, Headless, Rgba, Signal, appearance, column, effect, prefers_bold_text,
     prefers_more_contrast, prefers_reduced_motion, prefers_reduced_transparency, signal, text,
+    text_input,
 };
 
 const ALL: Preferences = Preferences {
@@ -101,4 +102,33 @@ fn more_contrast_is_apart_from_light_and_dark() {
         (appearance(), prefers_more_contrast()),
         (Appearance::Dark, false)
     );
+}
+
+#[test]
+fn a_placeholder_is_seen_with_more_contrast() {
+    let open = || {
+        let field = text_input(signal(String::new())).placeholder("Name");
+        let own = text_input(signal(String::new())).placeholder("Email");
+        let own = own.placeholder_color(Rgba::rgb(9, 9, 9));
+        Headless::new(200.0, 100.0, 1.0, move || column().child(field).child(own))
+    };
+    let inks = |app: &Headless| {
+        let layers = app.scene().layers().iter();
+        let glyphs = layers.flat_map(|layer| layer.glyphs.styles().to_vec());
+        let mut inks: Vec<Rgba> = glyphs.map(|glyph| glyph.color).collect();
+        inks.sort_by_key(|ink| ink.0);
+        inks.dedup();
+        inks
+    };
+    let own = Rgba::rgb(9, 9, 9);
+    let mut app = open();
+    assert_eq!(inks(&app), [Rgba::new(0, 0, 0, 102), own]);
+    app.set_more_contrast(true);
+    let seen = [Rgba::new(0, 0, 0, 191), own];
+    assert_eq!(inks(&app), seen);
+    drop(app);
+    Headless::set_preferences(ALL);
+    let app = open();
+    Headless::set_preferences(Preferences::NONE);
+    assert_eq!(inks(&app), seen, "from the first frame");
 }

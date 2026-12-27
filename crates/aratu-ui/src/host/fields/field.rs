@@ -30,9 +30,10 @@ impl FieldColors {
         self.tint.unwrap_or(self.ink)
     }
 
-    pub(crate) fn placeholder(self) -> Rgba {
+    pub(crate) fn placeholder(self, has_more_contrast: bool) -> Rgba {
         let Rgba([red, green, blue, alpha]) = self.ink;
-        let faint = Rgba::new(red, green, blue, (u16::from(alpha) * 2 / 5) as u8);
+        let [part, of] = if has_more_contrast { [3, 4] } else { [2, 5] };
+        let faint = Rgba::new(red, green, blue, (u16::from(alpha) * part / of) as u8);
         self.placeholder.unwrap_or(faint)
     }
 

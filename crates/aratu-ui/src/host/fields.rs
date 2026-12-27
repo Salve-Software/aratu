@@ -18,6 +18,7 @@ use rustc_hash::FxHashMap;
 use super::Host;
 use super::bindings::{Binding, ColorOf, first_color};
 use super::edits::describing::Words;
+use super::environment::has_more_contrast;
 use super::handles::Handles;
 use super::keyboard::KeyboardRequest;
 use super::labels::Label;
@@ -261,6 +262,14 @@ impl Host {
         }
     }
 
+    pub(super) fn show_placeholders_again(&mut self) {
+        let fields = self.fields.by_node.iter();
+        let with_one = fields.filter(|(_, field)| field.shows_placeholder());
+        for node in with_one.map(|(node, _)| *node).collect::<Vec<_>>() {
+            self.show_field(node);
+        }
+    }
+
     fn recolor_field(&mut self, node: usize, ink: Rgba) {
         let field = self.fields.by_node.get_mut(&node);
         if let Some(field) = field.filter(|field| field.colors.ink != ink) {
@@ -322,7 +331,7 @@ impl Host {
         let words = field.words;
         let shown = (!field.shows_spans).then(|| field.shown_text());
         let ink = if field.shows_placeholder() {
-            field.colors.placeholder()
+            field.colors.placeholder(has_more_contrast())
         } else {
             field.colors.ink
         };

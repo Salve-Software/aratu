@@ -211,6 +211,10 @@ fn current_scheme() -> Scheme {
     SCHEME.with(|scheme| scheme.get_untracked())
 }
 
+pub(super) fn has_more_contrast() -> bool {
+    current_scheme().has_more_contrast
+}
+
 pub(super) fn current_letters() -> UserLetters {
     USER_LETTERS.with(|letters| letters.get_untracked())
 }
@@ -295,7 +299,9 @@ pub(crate) fn set_preferences(now: Preferences) {
         has_more_contrast: now.more_contrast,
         ..current_scheme()
     };
-    set_if_other(&SCHEME, scheme);
+    if set_if_other(&SCHEME, scheme) {
+        with(Host::show_placeholders_again);
+    }
     set_letters(UserLetters {
         added_weight: now.added_weight,
         ..current_letters()
