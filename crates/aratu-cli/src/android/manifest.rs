@@ -141,6 +141,23 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_that_is_unfolded_or_gets_a_keyboard_does_not_start_the_app_again() {
+        let handled = TEMPLATE.split("android:configChanges=\"").nth(1);
+        let handled = handled.and_then(|rest| rest.split('"').next());
+        let handled: Vec<&str> = handled.expect("the changes").split('|').collect();
+        let when_unfolded = [
+            "orientation",
+            "screenLayout",
+            "screenSize",
+            "smallestScreenSize",
+        ];
+        let with_a_keyboard = ["keyboard", "keyboardHidden", "navigation", "touchscreen"];
+        for change in when_unfolded.iter().chain(&with_a_keyboard) {
+            assert!(handled.contains(change), "{change}");
+        }
+    }
+
+    #[test]
     fn each_permission_has_an_element() {
         let permissions = BTreeSet::from(["a.B".into(), "a.C".into()]);
         let elements = permission_elements(&permissions);

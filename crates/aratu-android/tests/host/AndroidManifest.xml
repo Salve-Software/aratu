@@ -16,7 +16,7 @@
             android:exported="true"
             android:hardwareAccelerated="false"
             android:theme="@android:style/Theme.DeviceDefault.DayNight"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|density|uiMode|fontScale">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|density|colorMode|uiMode|fontScale">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
