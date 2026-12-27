@@ -1,7 +1,9 @@
+use std::mem::offset_of;
+
 use aratu_scene::{Layer, Scene};
 
 use super::labels::Label;
-use super::read;
+use super::{Host, read};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MemoryUse {
@@ -50,4 +52,10 @@ pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
             layer_bytes: scene.layers().iter().map(Layer::bytes).sum(),
         }
     })
+}
+
+#[test]
+fn one_instruction_reads_any_byte_that_a_frame_needs() {
+    let begins_after = offset_of!(Host, pictures);
+    assert!(begins_after <= 4_096, "{begins_after} bytes come before");
 }

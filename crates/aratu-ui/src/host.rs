@@ -108,33 +108,35 @@ use rest::Rest;
 use rows::Lists;
 use shared_elements::SharedElements;
 
+// In this order in memory: one instruction reads a byte of the first 4,096, and other parts need two.
 #[derive(Default)]
+#[repr(C)]
 pub(crate) struct Host {
-    nodes: Nodes,
-    drafts: Drafts,
-    edits: Edits,
-    boxes: Boxes,
-    labels: Labels,
-    pictures: Pictures,
-    native_views: NativeViews,
-    panes: Panes,
-    overlays: AppOverlays,
-    floats: Floats,
-    masks: Masks,
+    rest: Rest,
+    view: (f32, f32, f32),
+    pending: PendingWork,
     mirror: Mirror,
-    motions: Motions,
-    lists: Lists,
     look: LookAhead,
+    motions: Motions,
+    panes: Panes,
+    nodes: Nodes,
+    lists: Lists,
     exits: Exits,
-    shared: SharedElements,
     fields: Fields,
-    handlers: GestureHandlers,
+    boxes: Boxes,
+    masks: Masks,
+    floats: Floats,
+    overlays: AppOverlays,
+    shared: SharedElements,
+    native_views: NativeViews,
     pointers: Pointers,
     accessibility: AccessibilityState,
-    pending: PendingWork,
-    view: (f32, f32, f32),
-    rest: Rest,
     waker: Option<Waker>,
+    drafts: Drafts,
+    pictures: Pictures,
+    handlers: GestureHandlers,
+    edits: Edits,
+    labels: Labels,
 }
 
 thread_local! {
