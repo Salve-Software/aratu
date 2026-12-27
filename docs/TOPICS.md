@@ -117,9 +117,15 @@ the first `await`. What takes longer than a frame, such as a large search or a f
 
 ## dates
 
-`calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do,
-and speak the language of the user: `aratu docs calendar` and `aratu docs time_picker` have code.
-`locale().months` has the names of the months, for a date that is written out.
+`Date::today()` in a closure or a `memo` follows the clock: what it is read for runs again at midnight,
+and when the app is opened again on another day. Keep a `Date` and a `Time` as they are, in `persisted`
+or in a column: they are texts there, `2026-03-09` and `07:30`, and sort. So what was done on which
+day is a set of days, and nothing has to be cleared at night. `locale().months` and `.weekdays` have
+the names for a date that is written out, and `day.weekday()` is 0 on a Monday.
+
+`calendar(day)` and `time_picker(time)`, of `components`, change a signal of yours, as all controls do:
+`aratu docs calendar` and `aratu docs time_picker` have code. A test opens on Thursday, 2026-01-15, at
+10:00, and `app.set_local_time(Date::today().add_days(1), Time::default())` goes to the next day.
 
 ## net
 
@@ -213,8 +219,11 @@ A query is a signal, which follows what is written through the same database:
 ## notifications
 
 Ask when the user sees why: `if request_permission().await.is_granted()`. Then
-`Notification::new("High tide").body("At 21:40").id("tide").show_after(Duration::from_hours(1))`,
-which `cancel("tide")` takes back. In a test none is shown.
+`Notification::new("High tide").body("At 21:40").id("tide")` is shown with `show()`,
+`show_after(Duration::from_hours(1))`, `show_at(day, time)` or, until it is cancelled,
+`show_every([0, 2, 4], time)`: each Monday, Wednesday and Friday. The system does it, also when the app
+is closed. The same `id` takes the place of the one before, so call it again when something changes,
+and `cancel("tide")` when it is deleted. In a test none is shown, and `notified()` has them.
 
 ## camera
 

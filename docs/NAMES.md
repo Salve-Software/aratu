@@ -177,12 +177,13 @@ own is for what there is not.
 | `copy` | UIPasteboard | LocalClipboardManager, ClipboardManager | Clipboard, Clipboard.setData | Clipboard, expo-clipboard | navigator.clipboard | |
 | `pick_photos` | PhotosPicker, UIImagePickerController, PHPickerViewController | PickVisualMedia, rememberLauncherForActivityResult | image_picker, ImagePicker | expo-image-picker, launchImageLibrary | type=file | |
 | `Camera` | AVCaptureSession, AVFoundation | CameraX, PreviewView | camera, CameraPreview | expo-camera, vision-camera | getUserMedia | |
-| `Notification` | UNUserNotificationCenter, UserNotifications | NotificationManager, NotificationCompat | flutter_local_notifications | expo-notifications, notifee | Notification API | |
+| `Notification` | UNUserNotificationCenter, UserNotifications, UNCalendarNotificationTrigger | NotificationManager, NotificationCompat, AlarmManager, WorkManager | flutter_local_notifications, zonedSchedule | expo-notifications, notifee, scheduleNotificationAsync | Notification API | `show_every` is a reminder that comes back on days of the week. |
 | `Page` | WKWebView, SFSafariViewController | WebView | webview_flutter, WebViewWidget | WebView, react-native-webview | iframe | |
 | `sign_in` | ASWebAuthenticationSession, SignInWithAppleButton | CredentialManager, Custom Tabs | flutter_web_auth | expo-auth-session, OAuth | | |
 | `native` | UIViewRepresentable, UIViewControllerRepresentable | AndroidView | PlatformView, UiKitView | requireNativeComponent, Native Modules | | |
 | `locale` | DateFormatter, Locale.current, .formatted() | DateTimeFormatter, Locale.getDefault | DateFormat, intl | Intl, toLocaleDateString, date-fns | | |
 | `local_time` | Date(), Calendar.current | LocalDateTime.now | DateTime.now | new Date(), Date.now | | |
+| `Date` | Date, DateComponents, startOfDay | LocalDate, LocalTime | DateTime, TimeOfDay | dayjs, date-fns, moment, startOfDay | chrono, NaiveDate | A day with no time, and `Time` is one with no day. What reads `Date::today()` follows at midnight. |
 | | #if os(iOS) | Build.VERSION | Platform.isIOS, kIsWeb | Platform, Platform.OS, Platform.select | | Rust tells it: `cfg!(target_os = "ios")`. |
 | `accessibility_label` | accessibilityLabel, accessibilityIdentifier | contentDescription, semantics, testTag | Semantics, semanticLabel | accessibilityLabel, testID | aria-label, alt, data-testid | Tests find elements by it: there are no other marks for them. |
 | `accessibility_hidden` | accessibilityHidden | clearAndSetSemantics, invisibleToUser | ExcludeSemantics | accessibilityElementsHidden, importantForAccessibility | aria-hidden | |
