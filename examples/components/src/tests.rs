@@ -2,9 +2,13 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use aratu::{Appearance, Headless, appearance};
+use aratu::components::Theme;
+use aratu::explorer::{Explorer, Rule};
+use aratu::{Appearance, Headless, Stack, appearance, signal};
 
-use super::{app, samples};
+use super::{Arguments, Screen, app, run, sample_screen, samples};
+
+const STEPS_FOR_EACH: usize = 200;
 
 fn open_at(name: &str) -> Headless {
     let mut app = Headless::new(390.0, 3_000.0, 2.0, app);
@@ -191,4 +195,27 @@ fn a_boat_is_put_in_another_place_by_its_handle() {
     app.drag(handle, [handle[0], first], 0.3);
     app.settle();
     assert_eq!(place(&app, "Curlew")[1], first);
+}
+
+#[test]
+fn nothing_is_wrong_on_any_phone() {
+    aratu::explorer::explore(|| run(Arguments::from_script(None)));
+}
+
+#[test]
+fn nothing_is_wrong_with_any_component_on_any_phone() {
+    let samples = samples::GROUPS.iter().flat_map(|(_, samples)| *samples);
+    let told = samples.map(|sample| {
+        let open = move || {
+            let screens = Stack::new(Screen::Sample(sample.name.into()));
+            sample_screen(screens, *sample, signal(None))
+        };
+        let explorer = Explorer::new(move || aratu::run(Theme::default().config(), open))
+            .allow(Rule::LoadsForever, "samples/empty_state.rs")
+            .allow(Rule::LoadsForever, "samples/spinner.rs");
+        (sample.name, explorer.steps(STEPS_FOR_EACH).report())
+    });
+    let wrong = told.filter(|(_, report)| !report.findings.is_empty());
+    let wrong: Vec<String> = wrong.map(|it| format!("{}: {}", it.0, it.1)).collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
