@@ -169,12 +169,16 @@ final class CameraSession {
         HANDLER.post(() -> {
             answer(null);
             this.onTaken = onTaken;
+            if (device == null || capture == null) {
+                answer(null);
+                return;
+            }
             try {
                 CaptureRequest.Builder request = request(CameraDevice.TEMPLATE_STILL_CAPTURE,
                         photos.getSurface());
                 request.set(CaptureRequest.JPEG_ORIENTATION, turn % 360);
                 capture.capture(request.build(), null, HANDLER);
-            } catch (CameraAccessException | IllegalStateException | NullPointerException error) {
+            } catch (CameraAccessException | IllegalStateException error) {
                 Log.w(TAG, "cannot take the photo", error);
                 answer(null);
             }
@@ -208,6 +212,9 @@ final class CameraSession {
 
     private void savePhoto(ImageReader reader) {
         try (Image image = reader.acquireLatestImage()) {
+            if (image == null) {
+                return;
+            }
             ByteBuffer jpeg = image.getPlanes()[0].getBuffer();
             File directory = new File(context.getCacheDir(), "photos");
             directory.mkdirs();
