@@ -323,7 +323,8 @@ for behind the app and its texts.
 ## around
 
 An app that exists can show this one as a screen. It gives a value as it opens it, which
-`given::<T>()` reads, and hears what `answer(value)` tells. In a test `Headless::give(value)` is the app
+`given::<T>()` reads, and hears what `answer(value)` tells. `aratu docs existing-app` says how it is
+built for each phone, and what the code around it is. In a test `Headless::give(value)` is the app
 around, and `Headless::answers::<T>()` what it heard.
 
 ## components

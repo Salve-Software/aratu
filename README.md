@@ -19,7 +19,7 @@ physical phone, and the API still changes.
 | | iOS 16 | Android 11 | macOS 13 | Linux, Windows |
 | --- | --- | --- | --- | --- |
 | Renderer | Core Animation, Metal | surfaces, Vulkan | Core Animation, Metal | wgpu |
-| Window and input | UIKit | any activity | AppKit | winit |
+| Window and input | UIKit, any view controller | any activity | AppKit | winit |
 | Screen reader | VoiceOver | TalkBack | VoiceOver | no |
 | Native views, web pages | yes | yes | yes | no |
 | HTTP and WebSockets | yes | yes | yes | no |
@@ -60,6 +60,8 @@ are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.
+- **In an app that exists.** A screen among those of an app in Swift, Objective-C, Java or Kotlin, with
+  the value that it is given and what it answers. Several of them can be open at once on iOS.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
   inspector that tells the line of code of each element, `aratu build` for devices and for the

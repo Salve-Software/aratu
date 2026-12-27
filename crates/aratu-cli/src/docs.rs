@@ -11,6 +11,7 @@ use anyhow::{Result, bail};
 use samples::{CONTROLS, SCREENS};
 
 const GUIDE: &str = include_str!("../../../docs/GUIDE.md");
+const EXISTING_APP: &str = include_str!("../../../docs/EXISTING_APP.md");
 const API: &str = include_str!("../../../docs/API.md");
 const CHANGING_VALUES: &str = "`~f32` takes a value, a signal, or a closure that reads signals and \
 runs again when they change:\n`.width(move || size.get())`. What returns nothing here returns what \
@@ -113,8 +114,14 @@ fn topics() -> Vec<Topic> {
         },
         Topic {
             word: "publishing",
-            about: "Building for the stores, and an activity of your own on Android",
+            about: "Building for the stores",
             text: joined(publishing),
+            is_code: false,
+        },
+        Topic {
+            word: "existing-app",
+            about: "A screen in an app in Swift, Java or Kotlin, and an activity of your own",
+            text: EXISTING_APP.to_owned(),
             is_code: false,
         },
     ];
@@ -181,8 +188,8 @@ mod tests {
         assert!(topics.len() > 25);
         for (at, topic) in topics.iter().enumerate() {
             assert!(topic.text.len() > 100, "{}", topic.word);
-            let is_word = topic.word.chars().all(|letter| letter.is_ascii_lowercase());
-            assert!(is_word, "{:?}", topic.word);
+            let is_of_word = |letter: char| letter.is_ascii_lowercase() || letter == '-';
+            assert!(topic.word.chars().all(is_of_word), "{:?}", topic.word);
             assert!(topics[..at].iter().all(|before| before.word != topic.word));
         }
     }

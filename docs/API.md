@@ -1122,7 +1122,8 @@ for behind the app and its texts.
 ## around: An app in Swift, Java or Kotlin that shows this one as a screen of its own
 
 An app that exists can show this one as a screen. It gives a value as it opens it, which
-`given::<T>()` reads, and hears what `answer(value)` tells. In a test `Headless::give(value)` is the app
+`given::<T>()` reads, and hears what `answer(value)` tells. `aratu docs existing-app` says how it is
+built for each phone, and what the code around it is. In a test `Headless::give(value)` is the app
 around, and `Headless::answers::<T>()` what it heard.
 
 - `given<T: DeserializeOwned>() -> Option<T>`: Returns what the app around gives this one as it shows it, such as the `id` of what to open, or `None` if there is no app around or it gives nothing. Reactive, as it may give something else later.

@@ -283,7 +283,8 @@ The goals beyond the phases:
 - [ ] The same on Linux and Windows
 - [x] Aratu inside of any activity: an app chooses its superclass, and one that exists has a screen
   made in Aratu, on a thread of its own or on the main one (ADR-0117)
-- [ ] The same inside of any view controller, on iOS
+- [x] The same on iOS, in a framework with a view controller for apps in Swift and Objective-C: several
+  screens at once, what they are given and what they answer (ADR-0138); not tried on a phone yet
 - [ ] Several screens of Aratu at once on the main thread of Android, where there is room for one
 
 ## Phase 9 — Template OTA
