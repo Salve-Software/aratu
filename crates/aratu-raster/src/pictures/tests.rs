@@ -4,6 +4,7 @@ use aratu_scene::{Corners, Placement, Radii, Transform};
 
 use super::*;
 use crate::canvas::{Bitmap, Surface};
+use crate::counted::pixels_worked_out;
 
 const WIDTH: u32 = 90;
 const HEIGHT: u32 = 70;
@@ -93,6 +94,20 @@ fn a_picture_painted_by_rows_has_the_color_of_each_pixel() {
             );
         }
     }
+}
+
+#[test]
+fn only_the_edge_of_a_round_picture_is_worked_out() {
+    let size = [60, 60];
+    let rgba = vec![255; 60 * 60 * 4];
+    let mapping = Mapping::new(&Placement::default(), 1.0, [0, 0]);
+    let style = ImageStyle::new(0, [0, 0, 60, 60]).with_radii(Radii::all(30.0));
+    let rect = Rect::new(10.0, 5.0, 60.0, 60.0);
+    let picture = Picture::new(rect, &style, mapping, (&rgba, size)).expect("a picture");
+    let clip = Area::new([0, 0], [WIDTH, HEIGHT]);
+    let draw = || drop(paint(|canvas| picture.paint(canvas, &clip, mapping)));
+    let count = pixels_worked_out(draw);
+    assert!(count < 60 * 7, "{count} pixels");
 }
 
 #[test]

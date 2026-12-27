@@ -94,28 +94,53 @@ impl<'a> Picture<'a> {
             |axis: usize, part: &f32| Sample::new(self.texel_at(axis, *part), self.size[axis]);
         let columns: Vec<_> = parts.across.iter().map(|part| sample(0, part)).collect();
         let mut rows = Rows::new(texels, self.size[0] as usize, &columns);
+        let level = |coverage: f32| (coverage * self.opacity.min(1.0) * 255.0 + 0.5) as u32;
         for (y, down) in parts.area.down.clone().zip(&parts.down) {
             let colors = rows.at(sample(1, down));
             let pixels = canvas.row(y, &parts.area.across);
-            self.blend_row(pixels, colors, |at| {
-                self.coverage([parts.across[at], *down])
-            });
+            let Covered { some, all } = self.covered(&parts.across, *down);
+            for at in (some.start..all.start).chain(all.end..some.end) {
+                let coverage = self.coverage([parts.across[at], *down]);
+                pixels[at] = texel_over(pixels[at], scaled(colors[at], level(coverage)));
+            }
+            fill_texels(&mut pixels[all.clone()], &colors[all], level(1.0));
         }
     }
 
-    // Only the ends of a row are not covered whole.
-    fn blend_row(&self, pixels: &mut [u32], colors: &[u32], coverage: impl Fn(usize) -> f32) {
-        let level = |coverage: f32| (coverage * self.opacity.min(1.0) * 255.0 + 0.5) as u32;
-        let is_whole = |at: &usize| self.arcs.largest <= 0.0 || coverage(*at) >= 1.0;
-        let first = (0..pixels.len()).find(is_whole).unwrap_or(pixels.len());
-        let end = (first..pixels.len())
-            .rfind(is_whole)
-            .map_or(first, |last| last + 1);
-        for at in (0..first).chain(end..pixels.len()) {
-            pixels[at] = texel_over(pixels[at], scaled(colors[at], level(coverage(at))));
+    fn covered(&self, across: &[f32], down: f32) -> Covered {
+        let ([wide, tall], whole) = (self.arcs.half_size, 0..across.len());
+        if self.arcs.largest <= 0.0 {
+            return Covered {
+                some: whole.clone(),
+                all: whole,
+            };
         }
-        fill_texels(&mut pixels[first..end], &colors[first..end], level(1.0));
+        let row = (down * 2.0 - 1.0) * tall;
+        let inside = |by: f32| {
+            let half_width = self.arcs.half_width_inside(row, by);
+            let from_middle = |part: &f32| (part * 2.0 - 1.0) * wide;
+            let first = across.partition_point(|part| from_middle(part) < -half_width);
+            let end = across.partition_point(|part| from_middle(part) <= half_width);
+            first..end.max(first)
+        };
+        let some = if self.arcs.is_even() {
+            inside(-0.5)
+        } else {
+            whole
+        };
+        let all = if row.abs() < tall - 0.5 {
+            inside(0.5)
+        } else {
+            some.end..some.end
+        };
+        Covered { some, all }
     }
+}
+
+// The pixels of a row that round corners leave something of, and among them those left as they are.
+struct Covered {
+    some: Range<usize>,
+    all: Range<usize>,
 }
 
 // The pixels of an upright picture in a clip, and how far along the picture their centers are.

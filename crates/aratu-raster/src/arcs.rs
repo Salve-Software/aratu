@@ -53,6 +53,8 @@ impl Arcs {
     }
 
     pub(crate) fn distance_past(&self, [x, y]: [f32; 2]) -> f32 {
+        #[cfg(test)]
+        crate::counted::add_one();
         let nearest = [-x.abs(), -y.abs()];
         match self.kind {
             Kind::Even => self.past_top_left(nearest, self.largest),
@@ -77,15 +79,15 @@ impl Arcs {
         self.kind == Kind::Even
     }
 
-    // For a row that the corners cut: how far from the middle it is `inside` of them at least.
-    pub(crate) fn half_width_between(&self, row: f32, inside: f32) -> f32 {
+    // How far from the middle a row is `inside` of the sides and of the corners at least, if it is
+    // so far from the top and the bottom.
+    pub(crate) fn half_width_inside(&self, row: f32, inside: f32) -> f32 {
         let [wide, tall] = self.half_size;
         let (arc, past) = (self.largest - inside, row.abs() - (tall - self.largest));
-        let along = if arc > past {
-            (arc * arc - past * past).sqrt()
-        } else {
-            0.0
-        };
+        if past <= 0.0 {
+            return wide - inside;
+        }
+        let along = (arc.max(0.0).powi(2) - past * past).max(0.0).sqrt();
         wide - self.largest + along
     }
 

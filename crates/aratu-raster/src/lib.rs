@@ -7,6 +7,8 @@ mod boxes;
 mod canvas;
 mod changed;
 mod corners;
+#[cfg(test)]
+mod counted;
 mod mapping;
 mod masked;
 mod part;

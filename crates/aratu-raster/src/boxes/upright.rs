@@ -77,7 +77,7 @@ impl Upright {
 }
 
 #[derive(Default)]
-pub(super) struct RowColors {
+struct RowColors {
     reached: Range<i32>,
     left: Vec<u32>,
     middle: Range<i32>,
@@ -98,12 +98,6 @@ impl RowColors {
         self.right.clear();
         self.right.extend((self.middle.end..end).map(color_of));
         self.fill = color_at(0.0);
-    }
-
-    // Those that are worked out one by one.
-    #[cfg(test)]
-    pub(super) fn edges(&self) -> usize {
-        self.left.len() + self.right.len()
     }
 
     fn paint(&self, canvas: &mut Canvas<'_>, y: i32, place: &Upright) {
@@ -178,7 +172,7 @@ impl Look<'_> {
         }
     }
 
-    pub(super) fn work_out(&self, row: &mut RowColors, place: &Upright, below: f32) {
+    fn work_out(&self, row: &mut RowColors, place: &Upright, below: f32) {
         row.reached = place.around_center(self.half_width_reached(below), &place.shown.across);
         row.middle = place.around_center(self.half_width_alike(below), &row.reached);
         match self.paint {
@@ -215,13 +209,10 @@ impl Look<'_> {
     }
 
     fn half_width_reached(&self, below: f32) -> f32 {
-        let [_, tall] = self.arcs.half_size;
-        let is_cut = self.arcs.is_even() && below.abs() > tall - self.arcs.largest;
-        match self.paint {
-            Paint::Shadow { .. } => f32::INFINITY,
-            _ if is_cut => self.arcs.half_width_between(below, -0.5),
-            _ => f32::INFINITY,
+        if matches!(self.paint, Paint::Shadow { .. }) || !self.arcs.is_even() {
+            return f32::INFINITY;
         }
+        self.arcs.half_width_inside(below, -0.5)
     }
 
     fn half_width_alike(&self, below: f32) -> f32 {
@@ -234,7 +225,7 @@ impl Look<'_> {
             _ => 0.0,
         };
         let alike = if below > tall - radius {
-            self.arcs.half_width_between(below, border + 0.5)
+            self.arcs.half_width_inside(below, border + 0.5)
         } else {
             (wide - border - 0.5).max(wide - tall + below)
         };

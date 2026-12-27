@@ -4,6 +4,7 @@ use aratu_scene::{Corners, Placement, Radii, Transform};
 
 use super::*;
 use crate::canvas::{Bitmap, Surface};
+use crate::counted::pixels_worked_out;
 
 const WIDTH: u32 = 90;
 const HEIGHT: u32 = 70;
@@ -114,27 +115,22 @@ fn a_box_painted_the_quick_way_has_the_color_of_each_pixel() {
 }
 
 #[test]
-fn only_the_edge_of_a_round_corner_is_worked_out_pixel_by_pixel() {
+fn only_the_edge_of_a_round_corner_is_worked_out() {
     let mapping = placed(Transform::IDENTITY, [0.0, 0.0], 1.0);
-    let (rect, whole) = (
-        Rect::new(0.0, 0.0, 400.0, 300.0),
-        Area::new([0, 0], [400, 300]),
-    );
+    let (rect, whole) = (Rect::new(0.0, 0.0, 90.0, 70.0), Area::new([0, 0], [90, 70]));
     let line = Rgba::new(0, 0, 0, 255);
-    for (style, most) in [
-        (QuadStyle::fill(Rgba::WHITE), 5.0),
-        (QuadStyle::gradient(Rgba::WHITE, line, 0.5), 5.0),
-        (QuadStyle::fill(Rgba::WHITE).border(2.0, line), 10.0),
+    for (style, most_a_row) in [
+        (QuadStyle::fill(Rgba::WHITE), 7),
+        (QuadStyle::gradient(Rgba::WHITE, line, 0.5), 7),
+        (QuadStyle::fill(Rgba::WHITE).border(2.0, line), 14),
     ] {
-        let look = Look::new(rect, &style.radius(100.0), mapping, None).expect("it paints");
-        let place = Upright::new(&look, &whole, mapping, Area::EMPTY);
-        let mut row = upright::RowColors::default();
-        let mut worked_out = |y: i32| {
-            look.work_out(&mut row, &place, y as f32 + 0.5 - 150.0);
-            row.edges()
-        };
-        let edges: usize = (0..100).map(&mut worked_out).sum();
-        assert!((edges as f32) < 100.0 * most, "{edges} pixels of {style:?}");
+        let look = Look::new(rect, &style.radius(30.0), mapping, None).expect("it paints");
+        let mut bitmap = Bitmap::new(WIDTH, HEIGHT);
+        let canvas = &mut Canvas::new(&mut bitmap);
+        let masks = &mut ShadowMasks::default();
+        let count = pixels_worked_out(|| look.paint(canvas, &whole, mapping, Area::EMPTY, masks));
+        let rows_cut = 60;
+        assert!(count < rows_cut * most_a_row, "{count} pixels of {style:?}");
     }
 }
 
