@@ -35,8 +35,8 @@ struct Look {
     top: Rc<dyn Fn() -> f32>,
 }
 
-/// A scroll element or a list that is loaded again when it is pulled down far enough and let go.
-/// That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
+/// A scroll element or a list to pull down, which sets `is_loading` and calls `on_refresh`. An arc
+/// turns until `is_loading` is cleared, also if the app sets it.
 pub fn refreshable<R: Ignorable>(
     content: Element,
     is_loading: Signal<bool>,

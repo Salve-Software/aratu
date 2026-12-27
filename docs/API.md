@@ -611,11 +611,12 @@ What is dragged or drawn needs a label, a value, and steps or named actions for 
 
 ## tests: The app without a window, driven as by a person
 
-`find` takes what a screen reader says: a whole label, or else a part of one, and the first that
-there is. `settle` plays what moves and waits for servers and other threads, but not for `sleep` and
-`after`: that is `advance`. A drag goes from point to point, which the `frame` of what was found
-tells: left, top, width and height. A picture in the middle of a movement is taken before `lift`, or
-after `advance`. `aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
+Write `let mut app`, as all that uses the app or takes its picture changes it. `find` takes what a
+screen reader says: a whole label, or else a part of one, and the first that there is. `settle`
+plays what moves and waits for servers and other threads, but not for `sleep` and `after`: that is
+`advance`. A drag goes from point to point, which the `frame` of what was found tells: left, top,
+width and height. A picture in the middle of a movement is taken before `lift`, or after `advance`.
+`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
 
 - `struct Headless`: An app without a window, for tests: one per thread, with a clock that its methods move. What answers for servers, other apps and the user is in `net`, `system`, `camera`, `notifications` and `auth`.
 - `Headless::directory() -> PathBuf`: Returns the folder that stands for the disk of the phone, empty at first. The directories of `system` and the databases are in it, and it is deleted with the app.
@@ -678,7 +679,8 @@ after `advance`. `aratu docs rows_test` has the tests of a list whose rows are d
 Points are counted from the top left corner. The function runs again when a signal that it reads
 changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
 itself. Letters grow as the user asks the system for, so `measure_text` tells the room for the words
-of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
+of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to
+sign.
 
 - `enum Paint { Color(Rgba), Gradient(Gradient) }`: What a path or a text is painted with. A gradient goes over the box around it.
 - `struct Canvas`: What the function of a `canvas` draws on, in points from the top left corner. What goes past the edges is cut, and what comes later is above.
@@ -968,7 +970,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `.icon(icon: Icon)`: Shows an icon above the name.
 - `.color(color: ~Rgba)`: Fills the action with a color instead of the accent of the theme.
 - `.destructive()`: For an action that takes the row away. A long swipe slides the row out with it.
-- `refreshable(content: Element, is_loading: Signal<bool>, on_refresh: impl Fn()) -> Refreshable`: A scroll element or a list that is loaded again when it is pulled down far enough and let go. That sets `is_loading` and calls `on_refresh`, which clears it when the content is there.
+- `refreshable(content: Element, is_loading: Signal<bool>, on_refresh: impl Fn()) -> Refreshable`: A scroll element or a list to pull down, which sets `is_loading` and calls `on_refresh`. An arc turns until `is_loading` is cleared, also if the app sets it.
 - `struct Refreshable`
 - `.color(color: ~Rgba)`: Gives what turns another color than the accent of the theme.
 - `.top(top: ~f32)`: Shows it this far below the top, for content that goes under a header.
@@ -1131,7 +1133,7 @@ nothing is shared or copied, and there are no photos to pick.
 - `open_settings()`: Shows the page of the app in the settings, where the user can change its permissions.
 - `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
 - `.is_granted() -> bool`
-- `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal whose value is kept on the disk. The same key gives the same signal everywhere. What is not read as `T` starts as `initial`: a field that is new in `T` needs a `#[serde(default)]`.
+- `persisted<T>(key: &str, initial: T) -> Signal<T>`: A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 - `secret(key: &str) -> Signal<Option<String>>`: A signal whose value is kept in the keychain or key store of the system, for tokens and passwords. The same key gives the same signal everywhere. Setting `None` deletes the value.
 - `answer_requests_with(answer: Permission)`: Sets how the user answers when a headless app requests a permission, for tests: `Denied` at first. An answer stays, as on a phone, until the app comes back from `open_settings`.
 - `copied() -> Option<String>`: Returns the text on the clipboard of a headless app, for tests. A test puts one there with `copy`, as another app would.

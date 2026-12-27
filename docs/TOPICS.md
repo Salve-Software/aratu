@@ -139,18 +139,20 @@ What is dragged or drawn needs a label, a value, and steps or named actions for 
 
 ## tests
 
-`find` takes what a screen reader says: a whole label, or else a part of one, and the first that
-there is. `settle` plays what moves and waits for servers and other threads, but not for `sleep` and
-`after`: that is `advance`. A drag goes from point to point, which the `frame` of what was found
-tells: left, top, width and height. A picture in the middle of a movement is taken before `lift`, or
-after `advance`. `aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
+Write `let mut app`, as all that uses the app or takes its picture changes it. `find` takes what a
+screen reader says: a whole label, or else a part of one, and the first that there is. `settle`
+plays what moves and waits for servers and other threads, but not for `sleep` and `after`: that is
+`advance`. A drag goes from point to point, which the `frame` of what was found tells: left, top,
+width and height. A picture in the middle of a movement is taken before `lift`, or after `advance`.
+`aratu docs rows_test` has the tests of a list whose rows are dragged and swiped.
 
 ## canvas
 
 Points are counted from the top left corner. The function runs again when a signal that it reads
 changes, and only what differs is painted. `clip` shows a part of a drawing, as of a line that draws
 itself. Letters grow as the user asks the system for, so `measure_text` tells the room for the words
-of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to sign.
+of an axis. `aratu docs chart` has a chart that a finger reads, and `aratu docs ink` a place to
+sign.
 
 ## images
 

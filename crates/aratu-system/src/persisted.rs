@@ -48,8 +48,8 @@ thread_local! {
     static STORE: RefCell<Option<Store>> = const { RefCell::new(None) };
 }
 
-/// A signal whose value is kept on the disk. The same key gives the same signal everywhere. What is
-/// not read as `T` starts as `initial`: a field that is new in `T` needs a `#[serde(default)]`.
+/// A signal kept on the disk, 0.2 s after a change and as the app is left. One key is one signal. If
+/// what is there is no `T`, it is `initial`: a field that is new in `T` needs `#[serde(default)]`.
 pub fn persisted<T>(key: &str, initial: T) -> Signal<T>
 where
     T: Serialize + DeserializeOwned + 'static,
