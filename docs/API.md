@@ -563,7 +563,7 @@ What is dragged or drawn needs a label, a value, and steps or named actions for 
 - `.accessibility_label(label: ~text)`: Sets the name read by assistive technologies, instead of what is inside the element.
 - `.accessibility_role(role: Role)`: Sets the role reported to assistive technologies.
 - `.accessibility_checked(checked: ~bool)`: Reports the element as a switch that is on while `checked` is true.
-- `.accessibility_disabled(off: ~bool)`: Reports the element as disabled while `off` is true. It cannot be activated then.
+- `.accessibility_disabled(off: ~bool)`: Reports the element and all that is inside as disabled while `off` is true. None of it can be activated then, and the keyboard passes over its fields.
 - `.accessibility_selected(picked: ~bool)`: Reports the element as selected while `picked` is true, as a tab.
 - `.accessibility_value(value: ~text)`: Sets the value read by assistive technologies, such as that of a slider.
 - `.on_accessibility_step(step: impl FnMut(bool))`: Called when an assistive technology increases (`true`) or decreases the value of the element.

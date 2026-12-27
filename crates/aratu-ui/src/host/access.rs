@@ -370,7 +370,7 @@ impl Host {
         };
         AccessState {
             checked: read(|spec| spec.checked.as_deref()),
-            disabled: read(|spec| spec.disabled.as_deref()).unwrap_or(false),
+            disabled: self.is_told_as_disabled(node),
             selected: read(|spec| spec.selected.as_deref()).unwrap_or(false),
             adjustable: self.handlers.steps.contains_key(&node),
         }
@@ -402,9 +402,14 @@ impl Host {
     }
 
     pub(super) fn is_disabled(&self, node: usize) -> bool {
-        let spec = self.accessibility.specs.get(&node);
-        spec.and_then(|spec| spec.disabled.as_ref())
-            .is_some_and(untrack)
+        untrack(|| self.is_told_as_disabled(node))
+    }
+
+    fn is_told_as_disabled(&self, node: usize) -> bool {
+        let mut specs = self
+            .ancestors(Some(node))
+            .filter_map(|node| self.accessibility.specs.get(&node));
+        specs.any(|spec| spec.disabled.as_ref().is_some_and(|disabled| disabled()))
     }
 
     fn role_of(&self, node: usize) -> Option<Role> {
@@ -487,7 +492,7 @@ impl Host {
 
     pub(super) fn activate(&mut self, target: NodeRef) -> bool {
         let node = target.node;
-        if !self.is_there(target) {
+        if !self.is_there(target) || self.is_disabled(node) {
             return false;
         }
         if let Some(field) = self.fields.by_node.get(&node) {
@@ -497,7 +502,7 @@ impl Host {
             return false;
         }
         let is_adjusted = self.handlers.steps.contains_key(&node);
-        self.handlers.taps.contains_key(&node) && !is_adjusted && !self.is_disabled(node)
+        self.handlers.taps.contains_key(&node) && !is_adjusted
     }
 }
 

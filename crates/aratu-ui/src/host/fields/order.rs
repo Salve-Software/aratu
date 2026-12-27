@@ -25,7 +25,8 @@ impl Host {
             return;
         }
         if let Some(field) = self.fields.by_node.get(&node) {
-            found.extend(Some(node).filter(|_| Field::is_editable(field)));
+            let is_open = Field::is_editable(field) && !self.is_disabled(node);
+            found.extend(is_open.then_some(node));
             return;
         }
         let pane = self.panes.of_node.get(node);

@@ -212,7 +212,8 @@ impl Host {
     }
 
     pub(crate) fn replace_text(&mut self, target: NodeRef, text: &str) -> EditOutcome {
-        let (node, holds) = (target.node, self.is_alive(target));
+        let node = target.node;
+        let holds = self.is_alive(target) && !self.is_disabled(node);
         let field = self.fields.by_node.get_mut(&node);
         let Some(field) = field.filter(|field| holds && field.is_editable()) else {
             return EditOutcome::default();

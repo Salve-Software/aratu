@@ -526,6 +526,45 @@ fn an_element_that_is_disabled_offers_no_actions() {
 }
 
 #[test]
+fn what_is_in_a_disabled_element_is_disabled_too() {
+    let (is_sending, taps) = (signal(true), signal(0));
+    let app = Headless::new(300.0, 400.0, 1.0, move || {
+        let clear = row().size(40.0, 40.0).accessibility_label("Clear");
+        let clear = clear.on_tap(move || taps.update(|taps| *taps += 1));
+        let form = column().child(clear.accessibility_action("Undo", || ()));
+        column().child(form.accessibility_disabled(is_sending))
+    });
+    let clear = app.find("Clear").expect("the button");
+    assert!(clear.state.disabled && clear.actions.is_empty());
+    access::perform(clear.id, AccessAction::Activate);
+    assert_eq!(taps.get(), 0);
+
+    is_sending.set(false);
+    let clear = app.find("Clear").expect("the button");
+    assert!(!clear.state.disabled && clear.actions == ["Undo"]);
+    access::perform(clear.id, AccessAction::Activate);
+    assert_eq!(taps.get(), 1);
+}
+
+#[test]
+fn a_reader_does_not_write_in_a_disabled_field() {
+    let (name, is_off) = (signal("Ana".to_owned()), signal(true));
+    let app = Headless::new(300.0, 400.0, 1.0, move || {
+        let field = text_input(name).accessibility_label("Name").width(200.0);
+        column().child(field.accessibility_disabled(is_off))
+    });
+    let id = app.find("Name").expect("the field").id;
+    access::perform(id, AccessAction::Activate);
+    access::perform(id, AccessAction::SetText("Bia".into()));
+    assert_eq!((app.is_keyboard_shown(), &*name.get()), (false, "Ana"));
+
+    is_off.set(false);
+    access::perform(id, AccessAction::Activate);
+    access::perform(id, AccessAction::SetText("Bia".into()));
+    assert_eq!((app.is_keyboard_shown(), &*name.get()), (true, "Bia"));
+}
+
+#[test]
 fn what_sticks_out_of_an_element_without_a_size_is_read_and_can_be_tapped() {
     let taps = signal(0);
     let button = move || {

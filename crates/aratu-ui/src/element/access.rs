@@ -54,7 +54,8 @@ impl Element {
         self
     }
 
-    /// Reports the element as disabled while `off` is true. It cannot be activated then.
+    /// Reports the element and all that is inside as disabled while `off` is true. None of it can be
+    /// activated then, and the keyboard passes over its fields.
     pub fn accessibility_disabled<Kind>(mut self, off: impl IntoProp<bool, Kind>) -> Self {
         self.access.get_or_insert_default().disabled = Some(off.into_reader());
         self

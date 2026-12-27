@@ -140,6 +140,23 @@ fn a_field_out_of_reach_is_passed_over() {
 }
 
 #[test]
+fn a_disabled_field_is_passed_over() {
+    let is_off = signal(true);
+    let mut app = open(move || {
+        let city = field("city").accessibility_disabled(is_off);
+        let group = column().accessibility_disabled(is_off);
+        let form = column().fill().child(field("name")).child(city);
+        form.child(group.child(field("code"))).child(field("phone"))
+    });
+    app.tap_at(100.0, 20.0);
+    assert_eq!(press(&mut app, ENTER), Some("phone".into()));
+    assert_eq!(press(&mut app, Key::Tab), Some("name".into()));
+    is_off.set(false);
+    assert_eq!(press(&mut app, ENTER), Some("city".into()));
+    assert_eq!(press(&mut app, ENTER), Some("code".into()));
+}
+
+#[test]
 fn the_fields_of_a_list_come_in_the_order_of_its_rows() {
     let position = signal(0.0);
     let mut app = open(move || {
