@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::{
-    Element, Headless, PanAxis, Role, Signal, column, row, scroll, signal, text, text_input,
+    Element, Headless, PanAxis, Rgba, Role, Signal, column, row, scroll, signal, text, text_input,
 };
 
 type Log = Rc<RefCell<Vec<&'static str>>>;
@@ -50,6 +50,19 @@ fn what_is_disabled_hears_no_fingers_until_it_is_on_again() {
     for what in ["tap", "double tap", "press", "hold", "drag"] {
         assert!(log.borrow().contains(&what), "{what}: {:?}", log.borrow());
     }
+}
+
+#[test]
+fn what_is_off_for_less_than_a_frame_is_not_left_faded() {
+    let is_off = signal(false);
+    let mut app = open(move || {
+        let card = row().size(100.0, 100.0).background(Rgba::BLACK);
+        column().child(card.disabled(is_off))
+    });
+    is_off.set(true);
+    is_off.set(false);
+    app.settle();
+    assert_eq!(app.picture().pixels()[..3], [0, 0, 0]);
 }
 
 #[test]

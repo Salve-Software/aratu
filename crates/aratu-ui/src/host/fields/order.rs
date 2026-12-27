@@ -64,6 +64,10 @@ impl Host {
         fields.get(at + 1).copied()
     }
 
+    pub(crate) fn look_for_another_next_field(&mut self) {
+        self.fields.is_order_known = false;
+    }
+
     pub(super) fn look_for_next_field(&mut self) {
         if std::mem::replace(&mut self.fields.is_order_known, true) {
             return;

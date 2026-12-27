@@ -652,12 +652,13 @@ pub fn announce(text: impl Into<String>) {
     }
 }
 
-pub(crate) fn leave_disabled_field() {
+pub(crate) fn disabled_changed() {
     with(|host| {
         let focused = host.fields.focused;
         if focused.is_some_and(|field| host.is_disabled(field)) {
             host.leave_field();
         }
+        host.look_for_another_next_field();
     });
 }
 

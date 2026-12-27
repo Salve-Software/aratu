@@ -197,6 +197,21 @@ fn the_return_key_follows_the_fields_that_come_and_go() {
 }
 
 #[test]
+fn the_return_key_passes_over_a_field_that_is_turned_off() {
+    let is_off = signal(false);
+    let mut app = open(move || {
+        let author = field("author").disabled(is_off);
+        column().fill().child(field("title")).child(author)
+    });
+    app.tap_at(100.0, 20.0);
+    for (turned_off, key) in [(true, ReturnKey::Done), (false, ReturnKey::Next)] {
+        is_off.set(turned_off);
+        app.settle();
+        assert_eq!(return_key(), key);
+    }
+}
+
+#[test]
 fn a_field_tells_its_text_when_it_is_left() {
     let told = Rc::new(RefCell::new(Vec::new()));
     let (is_shown, title, author) = (signal(true), signal("Dune".to_owned()), signal(false));

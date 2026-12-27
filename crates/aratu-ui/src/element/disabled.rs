@@ -1,5 +1,6 @@
 //! What is off for a while, as a form that is being sent.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use aratu_reactive::{effect, signal, untrack};
@@ -8,7 +9,7 @@ use super::Element;
 use super::access::AccessSpec;
 use super::props::{IntoProp, Prop};
 use crate::animate;
-use crate::host::access::leave_disabled_field;
+use crate::host::access::disabled_changed;
 
 const FADED: f32 = 0.45;
 const FADE_SECONDS: f32 = 0.2;
@@ -38,15 +39,13 @@ impl Element {
 }
 
 fn fading(is_disabled: Rc<dyn Fn() -> bool>) -> Box<dyn Fn() -> f32> {
-    let shown = signal(opacity(untrack(&*is_disabled)));
+    let was_disabled = Cell::new(untrack(&*is_disabled));
+    let shown = signal(opacity(was_disabled.get()));
     effect(move || {
         let is_disabled = is_disabled();
-        let target = opacity(is_disabled);
-        if shown.get_untracked() != target {
-            animate(shown, target, FADE_SECONDS);
-        }
-        if is_disabled {
-            leave_disabled_field();
+        if was_disabled.replace(is_disabled) != is_disabled {
+            animate(shown, opacity(is_disabled), FADE_SECONDS);
+            disabled_changed();
         }
     });
     Box::new(move || shown.get())
