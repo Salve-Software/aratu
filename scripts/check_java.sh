@@ -6,7 +6,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-platform="$(ls -d "$sdk"/platforms/android-* | sort -V | tail -n 1)"
+platform="$(ls -d "$sdk"/platforms/android-* | grep -v beta | sort -V | tail -n 1)"
 out="target/java-check"
 
 mkdir -p "$out"

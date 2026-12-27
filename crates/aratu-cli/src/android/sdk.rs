@@ -1,5 +1,6 @@
 //! Finds the tools of Android on this computer.
 
+use std::borrow::Cow;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -114,13 +115,24 @@ fn newest(directory: &Path, is_complete: impl Fn(&Path) -> bool) -> Option<PathB
         .map(|entry| entry.path());
     versions
         .filter(|path| is_complete(path))
-        .max_by_key(|path| version_of(path))
+        .max_by_key(|path| (!is_preview(path), version_of(path)))
+}
+
+fn is_preview(directory: &Path) -> bool {
+    let name = name_of(directory);
+    ["beta", "rc", "preview"]
+        .iter()
+        .any(|word| name.contains(word))
 }
 
 fn version_of(directory: &Path) -> Vec<u64> {
-    let name = directory.file_name().unwrap_or_default().to_string_lossy();
+    let name = name_of(directory);
     let numbers = name.split(|letter: char| !letter.is_ascii_digit());
     numbers.filter_map(|number| number.parse().ok()).collect()
+}
+
+fn name_of(directory: &Path) -> Cow<'_, str> {
+    directory.file_name().unwrap_or_default().to_string_lossy()
 }
 
 #[cfg(test)]
@@ -133,5 +145,23 @@ mod tests {
         assert!(version("sdk/platforms/android-37.0") > version("sdk/platforms/android-9"));
         assert!(version("ndk/27.1.12297006") > version("ndk/27.0.12077973"));
         assert!(version("ndk/27.0.12077973") > version("ndk/9.3"));
+    }
+
+    #[test]
+    fn a_preview_is_only_taken_if_there_is_nothing_else() {
+        let folder = env::temp_dir().join(format!("aratu-sdk-{}", std::process::id()));
+        let install = |name: &str| fs::create_dir_all(folder.join(name)).expect("a folder");
+        let newest = || {
+            let path = newest(&folder, |_| true).expect("a version");
+            name_of(&path).into_owned()
+        };
+        install("android-38.0-beta1");
+        assert_eq!(newest(), "android-38.0-beta1");
+        install("android-37.0");
+        assert_eq!(newest(), "android-37.0");
+        install("android-37.2-ext25");
+        install("android-37.2-beta3");
+        assert_eq!(newest(), "android-37.2-ext25");
+        fs::remove_dir_all(&folder).expect("the folder of this test");
     }
 }

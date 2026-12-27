@@ -15,8 +15,8 @@ for part in "$@"; do
     esac
 done
 sdk="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-tools="$(ls -d "$sdk"/build-tools/* | sort | tail -1)"
-android="$(ls -d "$sdk"/platforms/android-* | sort | tail -1)/android.jar"
+tools="$(ls -d "$sdk"/build-tools/* | grep -v rc | sort -V | tail -n 1)"
+android="$(ls -d "$sdk"/platforms/android-* | grep -v beta | sort -V | tail -n 1)/android.jar"
 work="${out%.apk}-parts"
 
 rm -rf "$work"
