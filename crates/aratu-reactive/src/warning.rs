@@ -10,6 +10,7 @@ use crate::runtime::once;
 pub enum Mistake {
     ReadOnce,
     SameKey,
+    DeadButton,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +34,7 @@ impl Mistake {
                 "two items of the `each` or the `list_of` that is made here have the same key, and \
                  are taken for one"
             }
+            Self::DeadButton => "the button that is made here does nothing when it is tapped",
         }
     }
 
@@ -45,6 +47,9 @@ impl Mistake {
                  read with `get_untracked`"
             }
             Self::SameKey => "a key is what an item has for itself, such as its `id`",
+            Self::DeadButton => {
+                "give it an `on_tap`, or `disabled(true)` while there is nothing to do"
+            }
         }
     }
 }

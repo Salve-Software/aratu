@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Rgba, Signal, TextAlign, Weight, animate,
-    icon, row, show, signal, text,
+    Element, Icon, Ignorable, Insets, IntoProp, IntoText, Mistake, Rgba, Signal, TextAlign, Weight,
+    animate, icon, row, show, signal, text, untrack,
 };
 
 use crate::progress::spinner;
@@ -206,6 +206,8 @@ impl From<Button> for Element {
                     on_tap();
                 }
             });
+        } else if cfg!(debug_assertions) && !untrack(|| state.is_off()) {
+            element.tell(Mistake::DeadButton);
         }
         if let Some(image) = button.icon {
             let image = icon(image).font_size(size + 4.0);
@@ -265,7 +267,7 @@ pub fn icon_button<IconKind, LabelKind, R: Ignorable>(
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, column};
+    use aratu_ui::{Headless, column, take_warnings};
 
     use super::*;
 
@@ -300,6 +302,23 @@ mod tests {
         is_busy.set(true);
         app.tap("Save");
         assert_eq!(taps.get(), 1);
+    }
+
+    fn told_of(make: fn() -> Button) -> Vec<Mistake> {
+        take_warnings();
+        Headless::new(400.0, 800.0, 1.0, move || column().child(make()));
+        let told = take_warnings().into_iter();
+        told.map(|warning| warning.mistake).collect()
+    }
+
+    #[test]
+    fn a_button_that_does_nothing_is_told_in_development() {
+        assert_eq!(told_of(|| button("Save")), [Mistake::DeadButton]);
+        let send = || round_button(Icon::new(""), "Send");
+        assert_eq!(told_of(send), [Mistake::DeadButton]);
+        assert!(told_of(|| button("Save").on_tap(|| {})).is_empty());
+        assert!(told_of(|| button("Save").disabled(true)).is_empty());
+        assert!(told_of(|| button("Save").busy(|| true)).is_empty());
     }
 
     #[test]

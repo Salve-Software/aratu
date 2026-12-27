@@ -64,6 +64,12 @@ impl fmt::Display for Source {
 }
 
 impl super::Element {
+    /// Tells a mistake in the line that makes the element.
+    #[doc(hidden)]
+    pub fn tell(&self, mistake: Mistake) {
+        self.source.tell(mistake);
+    }
+
     /// Leaves the element out of what the inspector finds.
     #[doc(hidden)]
     pub fn as_tool(mut self) -> Self {
