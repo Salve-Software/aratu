@@ -117,7 +117,8 @@ fn sent_message(author: String, message: String) -> Element {
 }
 
 fn sent_messages(messages: Signal<Vec<(String, String)>>) -> Element {
-    scroll().grow(1.0).shrink(1.0).gap(6.0).each_value(
+    let list = scroll().grow(1.0).shrink(1.0).gap(6.0).stick_to_end();
+    list.each_value(
         move || messages.get().into_iter().enumerate().collect(),
         |(_, (author, message))| sent_message(author, message),
     )
@@ -183,6 +184,20 @@ mod tests {
         app.settle();
         assert!(app.find("1 sent").is_some());
         assert!(app.find("Low tide at six").is_some());
+    }
+
+    #[test]
+    fn the_last_message_that_was_sent_is_in_sight() {
+        let mut app = Headless::launch(|| run(Arguments::from_script(None)));
+        app.tap("Your name");
+        app.type_text("Ana");
+        app.press_key(Key::Enter, Modifiers::default());
+        for tide in 1..=12 {
+            app.type_text(&format!("Tide number {tide}"));
+            app.press_key(Key::Enter, Modifiers::default());
+        }
+        app.settle();
+        assert!(app.find("Tide number 12").is_some(), "{:?}", app.read());
     }
 
     #[test]
