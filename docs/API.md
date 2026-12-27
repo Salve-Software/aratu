@@ -1299,7 +1299,7 @@ or a `button`, has its padding.
 - `.disabled()`: Shows the day as one that is not to be had, such as one that is booked. It cannot be chosen.
 - `.label(label: impl Into<String>)`: Sets what a screen reader says after the date: "2 of 3 done". Without it that is the part of the ring and the text.
 - `time_picker(selected: Signal<Time>) -> Element`: Wheels with the hours and minutes, and AM and PM where the user has them.
-- `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it. It can be anywhere in the tree, where it takes no space.
+- `dialog(is_open: Signal<bool>, title: impl Into<String>) -> Dialog`: A dialog over the app while `is_open` is true. Any of its actions closes it, and a keyboard that it covered comes back. It can be anywhere in the tree, where it takes no space.
 - `struct Dialog`
 - `.message(message: impl Into<String>)`
 - `.action(label: impl Into<String>, kind: ButtonKind, on_tap: impl FnMut())`: Adds a button. The last one is the one that is expected to be tapped.

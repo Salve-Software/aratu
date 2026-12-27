@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 use aratu_ui::{
     Corners, Element, HitTest, Insets, IntoProp, Justify, Material, PanAxis, Rgba, Signal, column,
-    memo, on_back, overlay, prefers_reduced_motion, provide_safe_area, row, show, untrack,
-    window_safe_area,
+    memo, on_back, overlay, prefers_reduced_motion, provide_safe_area, row, show, system_bars,
+    untrack, window_safe_area,
 };
 
 use crate::theme;
@@ -25,6 +25,10 @@ pub(crate) const SCRIM: Rgba = Rgba::rgb(0, 0, 0);
 pub(crate) const SCRIM_OPACITY: f32 = 0.45;
 
 type Read<T> = Rc<dyn Fn() -> T>;
+
+pub(crate) fn keyboard_height() -> f32 {
+    (window_safe_area().bottom - system_bars().bottom).max(0.0)
+}
 
 /// A sheet that is being described. It becomes an element when it is given to a parent.
 #[must_use]

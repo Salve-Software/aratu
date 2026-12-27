@@ -1,5 +1,5 @@
 use aratu_components::{ButtonKind, button, dialog, multiline_text_field, nav_bar};
-use aratu_ui::{Element, Headless, Signal, column, row, signal};
+use aratu_ui::{Element, Headless, Signal, column, hide_keyboard, row, show, signal};
 
 use crate::Done;
 use crate::ink::{bounds, frame, is_white, middle};
@@ -95,6 +95,65 @@ fn the_buttons_of_a_dialog_are_over_the_keyboard() {
         let (end, limit) = (y + height, phone.size[1] - covered);
         assert!(end + 16.0 <= limit, "{}: at {end} of {limit}", phone.name);
     }
+}
+
+fn asked_while_writing(is_open: Signal<bool>) -> Headless {
+    let mut app = open(USUAL, move || note(is_open));
+    app.tap("Note");
+    app.type_text("Buy bread");
+    app.settle();
+    assert!(app.is_keyboard_shown());
+    app
+}
+
+#[test]
+fn a_dialog_gives_the_keyboard_back_to_who_goes_on_writing() {
+    let is_open = signal(false);
+    let mut app = asked_while_writing(is_open);
+    app.tap("Back");
+    app.settle();
+    assert!(!app.is_keyboard_shown());
+    app.tap("Keep");
+    app.advance(0.05);
+    assert!(app.is_keyboard_shown(), "it comes as the dialog leaves");
+    app.type_text(" and milk");
+    app.settle();
+    let field = app.find("Note").expect("the field");
+    assert_eq!(field.value, "Buy bread and milk");
+}
+
+#[test]
+fn a_keyboard_that_was_put_away_stays_away_after_a_dialog() {
+    let is_open = signal(false);
+    let mut app = asked_while_writing(is_open);
+    hide_keyboard();
+    app.settle();
+    app.tap("Back");
+    app.settle();
+    app.tap("Keep");
+    app.settle();
+    assert!(!app.is_keyboard_shown());
+}
+
+#[test]
+fn no_keyboard_comes_for_a_field_that_leaves_with_the_answer() {
+    let (is_open, is_there) = (signal(false), signal(true));
+    let mut app = open(USUAL, move || {
+        let question = dialog(is_open, "Discard the note?");
+        let discard = move || is_there.set(false);
+        let question = question.action("Discard", ButtonKind::Danger, discard);
+        let field = || multiline_text_field(signal(String::new())).label("Note");
+        let field = show(is_there, move || column().child(field()));
+        let bar = nav_bar("New note").on_back(move || is_open.set(true));
+        column().child(bar).child(field).child(question)
+    });
+    app.tap("Note");
+    app.settle();
+    app.tap("Back");
+    app.settle();
+    app.tap("Discard");
+    app.settle();
+    assert_eq!((app.is_keyboard_shown(), app.read().len()), (false, 2));
 }
 
 #[test]
