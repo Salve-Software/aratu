@@ -53,6 +53,8 @@ not.
   more in `aratu-components`, with one theme.
 - **Async.** Futures that run on the UI thread and are cancelled with the component that started
   them, background work, timers, HTTP through the system, streamed answers and WebSockets.
+- **Sound and film.** An episode that goes on out of sight, with its buttons on the lock screen, short
+  sounds, and films in a feed. A call, headphones and a lost network are dealt with.
 - **Services.** Notifications, the camera, sharing, haptics, the clipboard, photos, sign-in with the
   browser, secrets, and SQLite with queries that follow the data.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
