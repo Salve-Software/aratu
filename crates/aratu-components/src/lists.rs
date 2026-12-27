@@ -19,6 +19,7 @@ use crate::theme;
 
 const PRESS_SECONDS: f32 = 0.12;
 const GAP: f32 = 14.0;
+const SPACE_BELOW: f32 = 6.0;
 
 /// A box for things that belong together.
 #[track_caller]
@@ -47,6 +48,7 @@ pub fn separator() -> Element {
 pub struct ListRow {
     title: Element,
     subtitle: Option<Element>,
+    below: Option<Element>,
     leading: Option<Element>,
     value: Option<Element>,
     badge: Option<Badge>,
@@ -64,6 +66,7 @@ pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
     ListRow {
         title: body(title),
         subtitle: None,
+        below: None,
         leading: None,
         value: None,
         badge: None,
@@ -79,6 +82,12 @@ pub fn list_row<Kind>(title: impl IntoText<Kind>) -> ListRow {
 impl ListRow {
     pub fn subtitle<Kind>(mut self, subtitle: impl IntoText<Kind>) -> Self {
         self.subtitle = Some(caption(subtitle));
+        self
+    }
+
+    /// Puts an element under the texts, such as a `progress_bar`.
+    pub fn below(mut self, element: impl Into<Element>) -> Self {
+        self.below = Some(element.into());
         self
     }
 
@@ -154,6 +163,9 @@ impl From<ListRow> for Element {
         let mut texts = column().grow(1.0).gap(2.0).child(title);
         if let Some(subtitle) = list_row.subtitle {
             texts = texts.child(subtitle);
+        }
+        if let Some(below) = list_row.below {
+            texts = texts.child(column().padding_top(SPACE_BELOW).child(below));
         }
         let trailing = list_row.trailing.map(|element| disabled.turn_off(element));
         let trailing = trailing.or_else(|| {

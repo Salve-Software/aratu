@@ -931,6 +931,7 @@ failed or that has nothing yet is a `loading_state`, an `error_state` or an `emp
 - `list_row(title: ~text) -> ListRow`: A row with a title, for a list, a menu or a page of settings.
 - `struct ListRow`
 - `.subtitle(subtitle: ~text)`
+- `.below(element: impl Into<Element>)`: Puts an element under the texts, such as a `progress_bar`.
 - `.icon(image: Icon)`
 - `.leading(element: impl Into<Element>)`: Puts an element before the title.
 - `.value(value: ~text)`: Says a second thing at the end of the row, such as what a setting is set to.

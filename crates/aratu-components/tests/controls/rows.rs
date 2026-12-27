@@ -28,6 +28,24 @@ fn a_value_leaves_room_for_the_title() {
 }
 
 #[test]
+fn what_is_below_a_row_begins_and_ends_with_its_texts() {
+    let mut app = open(USUAL, || {
+        let read = row().height(4.0).accessibility_label("40% read");
+        let book = list_row("Dune").subtitle("Frank Herbert").below(read);
+        let book = book.leading(body("1")).trailing(body("Lent"));
+        column().padding_edges(safe_area).child(book)
+    });
+    app.settle();
+    let [title, author, read, lent] =
+        ["Dune", "Frank Herbert", "40% read", "Lent"].map(|label| frame(&app, label));
+    assert_eq!(read[0], title[0]);
+    let under_author = read[1] - (author[1] + author[3]);
+    assert!((under_author - 8.0).abs() < 0.01, "{under_author} points");
+    let before_lent = lent[0] - (read[0] + read[2]);
+    assert!((before_lent - 14.0).abs() < 0.01, "{before_lent} points");
+}
+
+#[test]
 fn a_value_is_at_the_end_of_the_row_or_under_its_title() {
     let long = "English (United States)";
     for (phone, scale, is_beside) in [
