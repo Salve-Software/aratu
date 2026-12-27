@@ -352,6 +352,24 @@ fn a_field_that_is_described_again_follows_the_signal_it_has_now() {
 }
 
 #[test]
+fn an_arrow_key_goes_where_it_points_in_either_direction() {
+    for (text, first, left, right) in [("abc", 1, 0, 2), ("שלום", 2, 4, 0)] {
+        let mut form = form_at(text, over(first, first), true);
+        let at = |form: &Form| form.selection.get().caret;
+        let press = |form: &mut Form, key| form.app.press_key(key, Modifiers::default());
+        press(&mut form, Key::Left);
+        assert_eq!(at(&form), left, "{text}");
+        press(&mut form, Key::Right);
+        press(&mut form, Key::Right);
+        assert_eq!(at(&form), right, "{text}");
+        press(&mut form, Key::End);
+        assert_eq!(at(&form), text.len(), "{text}");
+        press(&mut form, Key::Home);
+        assert_eq!(at(&form), 0, "{text}");
+    }
+}
+
+#[test]
 fn a_signal_that_goes_with_its_field_is_left_alone() {
     let is_shown = signal(true);
     let mut app = Headless::new(400.0, 200.0, 1.0, move || {

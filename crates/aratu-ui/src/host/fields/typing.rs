@@ -31,8 +31,8 @@ impl EditOutcome {
 
 #[derive(Clone, Copy)]
 enum CaretMove {
-    RowStart,
-    RowEnd,
+    LeftEnd,
+    RightEnd,
     Up,
     Down,
 }
@@ -41,6 +41,7 @@ type CaretTarget = (Position, Option<f32>);
 
 struct CaretRow {
     row: Range<usize>,
+    is_from_right: bool,
     wraps: bool,
     beyond: Option<CaretTarget>,
 }
@@ -54,6 +55,11 @@ enum FieldRequest {
 impl Field {
     fn press(&mut self, key: Key, modifiers: Modifiers, around: CaretRow) -> Option<FieldRequest> {
         let (command, extend) = (modifiers.command, modifiers.shift);
+        let key = match key {
+            Key::Left if around.is_from_right => Key::Right,
+            Key::Right if around.is_from_right => Key::Left,
+            other => other,
+        };
         let ends = key == Key::End || (key == Key::Right && command);
         (self.goal, self.upstream) = (None, ends && around.wraps);
         let whole = Unit::Line(0..self.editing.text.len());
@@ -119,8 +125,8 @@ fn caret_target(
     let [x, top, height] = text.caret(paragraph, from);
     let middle = top + height / 2.0;
     let y = match way {
-        CaretMove::RowStart => return (text.position_at(paragraph, f32::MIN, middle), None),
-        CaretMove::RowEnd => return (text.position_at(paragraph, f32::MAX, middle), None),
+        CaretMove::LeftEnd => return (text.position_at(paragraph, f32::MIN, middle), None),
+        CaretMove::RightEnd => return (text.position_at(paragraph, f32::MAX, middle), None),
         CaretMove::Up => middle - height,
         CaretMove::Down => middle + height,
     };
@@ -144,12 +150,20 @@ impl Host {
     }
 
     fn caret_row(&self, node: usize, beyond: Option<CaretMove>) -> CaretRow {
-        let [start, end] =
-            [CaretMove::RowStart, CaretMove::RowEnd].map(|way| self.caret_target(node, way));
+        let is_from_right = self.field_and_label(node).is_some_and(|(field, label)| {
+            let paragraph = &label.paragraph;
+            paragraph.runs_from_right_at(field.shown_cursor())
+        });
+        let mut ends = [CaretMove::LeftEnd, CaretMove::RightEnd];
+        if is_from_right {
+            ends.reverse();
+        }
+        let [start, end] = ends.map(|way| self.caret_target(node, way));
         let row = start.zip(end);
         let row = row.map_or(0..0, |((start, _), (end, _))| start.byte..end.byte);
         CaretRow {
             row,
+            is_from_right,
             wraps: end.is_some_and(|(end, _)| end.upstream),
             beyond: beyond.and_then(|way| self.caret_target(node, way)),
         }
