@@ -67,6 +67,10 @@ impl AccessContext {
         (visible.w > 0.0 && visible.h > 0.0).then_some(visible)
     }
 
+    fn whole(&self, frame: Rect) -> Option<Rect> {
+        (frame.w > 0.0 && frame.h > 0.0).then(|| self.bounds(frame))
+    }
+
     fn part_to_read(&self, frame: Rect) -> Option<Rect> {
         let is_near = |bounds: &Rect| {
             let near = self.near.map(|near| intersection(near, *bounds));
@@ -141,31 +145,42 @@ impl AccessibilityState {
 }
 
 impl Host {
-    pub(super) fn access_elements(&self) -> Vec<Access> {
+    pub(super) fn access_elements<const ANYWHERE: bool>(&self) -> Vec<Access> {
         let mut read = Vec::new();
         if !self.panes.all.is_empty() && self.nodes.count > 0 {
             let screen = AccessContext::SCREEN;
             if let Some(modal) = self.modal_node() {
                 let context = self.context_in(self.pane_of(modal), screen);
-                self.collect_access(modal, context, &mut read);
+                self.collect_access::<ANYWHERE>(modal, context, &mut read);
                 return read;
             }
-            self.collect_access(0, screen, &mut read);
+            self.collect_access::<ANYWHERE>(0, screen, &mut read);
             if let Some(root) = self.overlays.root() {
-                self.collect_access(root.node, self.context_in(root.pane, screen), &mut read);
+                let context = self.context_in(root.pane, screen);
+                self.collect_access::<ANYWHERE>(root.node, context, &mut read);
             }
         }
         read
     }
 
-    fn collect_access(&self, node: usize, mut context: AccessContext, elements: &mut Vec<Access>) {
+    fn collect_access<const ANYWHERE: bool>(
+        &self,
+        node: usize,
+        mut context: AccessContext,
+        elements: &mut Vec<Access>,
+    ) {
         if !self.is_read(node) {
             return;
         }
         if let Some(pane) = self.panes.moved.get(node) {
             context = self.context_in(pane, context);
         }
-        let visible = context.part_to_read(self.nodes.frames[node]);
+        let frame = self.nodes.frames[node];
+        let visible = if ANYWHERE {
+            context.whole(frame)
+        } else {
+            context.part_to_read(frame)
+        };
         if let Some(visible) = visible
             && let Some(role) = self.role_of(node)
             && (!context.is_in_control || is_control(role))
@@ -188,11 +203,11 @@ impl Host {
             }
             context = self.context_in(index, context);
             if let Some(rows) = &pane.rows {
-                return self.collect_rows(rows, context, elements);
+                return self.collect_rows::<ANYWHERE>(rows, context, elements);
             }
         }
         for child in self.nodes.tree.children(node) {
-            self.collect_access(child, context, elements);
+            self.collect_access::<ANYWHERE>(child, context, elements);
         }
     }
 
@@ -222,7 +237,12 @@ impl Host {
         context.scroller
     }
 
-    fn collect_rows(&self, rows: &Rows, context: AccessContext, elements: &mut Vec<Access>) {
+    fn collect_rows<const ANYWHERE: bool>(
+        &self,
+        rows: &Rows,
+        context: AccessContext,
+        elements: &mut Vec<Access>,
+    ) {
         let first_row = context.row.wrapping_mul(1_000_003);
         for (index, node) in rows.in_order() {
             let context = AccessContext {
@@ -230,7 +250,7 @@ impl Host {
                 index: u32::try_from(index).ok(),
                 ..context
             };
-            self.collect_access(node, context, elements);
+            self.collect_access::<ANYWHERE>(node, context, elements);
         }
     }
 
@@ -534,12 +554,17 @@ pub(crate) fn elements() -> Vec<Access> {
             if std::mem::replace(&mut is_told, true) {
                 with(|host| host.accessibility.changed = true);
             } else {
-                first.set(Some(read(Host::access_elements)));
+                first.set(Some(read(Host::access_elements::<false>)));
             }
         })
     });
     keeping_rest(|host| host.accessibility.reads = Some(reads));
     told.take().expect("an effect runs at once")
+}
+
+// Also those that are out of sight, each with all of its frame.
+pub(crate) fn elements_anywhere() -> Vec<Access> {
+    read(Host::access_elements::<true>)
 }
 
 pub(crate) fn stop_following_reads() {

@@ -9,11 +9,13 @@ const HOLD_SECONDS: f64 = 0.6;
 const TOUCH: Pointer = Pointer::Touch(0);
 
 impl Headless {
+    #[track_caller]
     fn center_of(&self, label: &str) -> [f32; 2] {
         self.place_to_touch(label, self.found(label).frame)
     }
 
     /// Taps the element with this label.
+    #[track_caller]
     pub fn tap(&mut self, label: &str) {
         let Access { id, frame, .. } = self.found(label);
         let [x, y] = self.place_to_touch(label, frame);
@@ -32,6 +34,7 @@ impl Headless {
     }
 
     /// Long presses the element with this label.
+    #[track_caller]
     pub fn hold(&mut self, label: &str) {
         let place = self.center_of(label);
         self.press(place);

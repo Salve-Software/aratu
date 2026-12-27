@@ -42,7 +42,7 @@ pub struct Touch {
 pub(crate) type TouchHandler = Box<dyn FnMut(Touch)>;
 
 impl Host {
-    pub(super) fn who_takes_touch(&self, hit: Option<usize>) -> Option<NodeRef> {
+    pub(crate) fn who_takes_touch(&self, hit: Option<usize>) -> Option<NodeRef> {
         let handlers = &self.handlers;
         let takes_less = |node: usize| {
             handlers.takes_gestures(node)

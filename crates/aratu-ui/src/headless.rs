@@ -2,6 +2,7 @@
 
 pub(crate) mod device;
 mod launch;
+mod out_of_sight;
 mod phone;
 mod pictures;
 mod reading;

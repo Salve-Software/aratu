@@ -107,6 +107,7 @@ impl Headless {
         }
     }
 
+    #[track_caller]
     pub(super) fn place_to_touch(&self, label: &str, frame: [f32; 4]) -> [f32; 2] {
         let [x, y, width, height] = frame;
         let seen = height.min(self.size.1 - self.keyboard_height() - y);

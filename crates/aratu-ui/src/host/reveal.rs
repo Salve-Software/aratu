@@ -31,7 +31,7 @@ impl Way {
         }
     }
 
-    fn reveal(&mut self, part: Rect, view: Rect, covered: f32) -> bool {
+    pub(super) fn place_that_shows(&self, part: Rect, view: Rect, covered: f32) -> f64 {
         let [from, length] = start_and_length(self.axis, part);
         let [start, end] = self.open_part(view, covered);
         let end = match self.axis {
@@ -44,7 +44,11 @@ impl Way {
         let least = from + f64::from(length + margin - end);
         let most = from - f64::from(start + margin);
         let scrolled = self.scrolled.max(least).min(most.max(least));
-        let scrolled = self.travel.clamp(scrolled);
+        self.travel.clamp(scrolled)
+    }
+
+    fn reveal(&mut self, part: Rect, view: Rect, covered: f32) -> bool {
+        let scrolled = self.place_that_shows(part, view, covered);
         if scrolled == self.scrolled {
             return false;
         }
@@ -110,7 +114,7 @@ impl Host {
         frames.take_while(|(_, frame)| frame.h <= room).last()
     }
 
-    fn keyboard_top_in(&self, pane: usize) -> f32 {
+    pub(super) fn keyboard_top_in(&self, pane: usize) -> f32 {
         self.view.1 - self.fields.keyboard_height - self.panes[pane].place.offset[1]
     }
 

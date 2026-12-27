@@ -46,7 +46,7 @@ impl Headless {
     pub(super) fn found(&self, label: &str) -> Access {
         match self.find(label) {
             Some(found) => found,
-            None => panic!("no {label:?} among {:?}", self.read()),
+            None => panic!("{}", self.why_not_found(label)),
         }
     }
 
