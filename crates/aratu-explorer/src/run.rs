@@ -14,9 +14,14 @@ use crate::phone::Phone;
 use crate::report::{Found, Proof, Report, name_of_test, write_test};
 use crate::session::Run;
 use crate::snippet;
+use crate::steps::Steps;
 use crate::watchdog::Watchdog;
 
-const USUAL_STEPS: usize = 1_500;
+const USUAL_STEPS: Steps = Steps::WhileNew {
+    least: 1_500,
+    last: 750,
+    most: 6_000,
+};
 const MOST_SECONDS: u64 = 10;
 const STACK: usize = 8 << 20;
 const LOOK_EVERY: Duration = Duration::from_millis(500);
@@ -52,16 +57,16 @@ impl Explorer {
         }
     }
 
-    /// Goes on for so long, in place of the usual 1,500 steps.
+    /// Goes on for so long, in place of the usual 1,500 steps and those that still find something new.
     pub fn seconds(mut self, seconds: u64) -> Self {
         self.limit.time = Duration::from_secs(seconds);
-        self.limit.steps = usize::MAX;
+        self.limit.steps = Steps::Exactly(usize::MAX);
         self
     }
 
     /// Takes so many steps, if they are done in 10 seconds, or in those that were given before.
     pub fn steps(mut self, steps: usize) -> Self {
-        self.limit.steps = steps;
+        self.limit.steps = Steps::Exactly(steps);
         self
     }
 

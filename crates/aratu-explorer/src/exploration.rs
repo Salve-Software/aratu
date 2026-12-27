@@ -24,6 +24,7 @@ use crate::shape::{Shape, shape_of};
 use crate::sheet::Sheet;
 use crate::shorten::Shortened;
 use crate::step::Step;
+use crate::steps::Steps;
 use crate::watchdog::{Crash, Watchdog, caught};
 
 const LONGEST_WAY: usize = 24;
@@ -35,7 +36,7 @@ const PART_FOR_EXPLORING: f32 = 0.75;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limit {
-    pub(crate) steps: usize,
+    pub(crate) steps: Steps,
     pub(crate) time: Duration,
     pub(crate) seed: u64,
 }
@@ -79,6 +80,7 @@ pub(crate) struct Exploration {
     launches: usize,
     walk_left: usize,
     ends_at: Option<usize>,
+    new_at: usize,
 }
 
 impl Exploration {
@@ -114,6 +116,7 @@ impl Exploration {
             launches: 0,
             walk_left: 0,
             ends_at: None,
+            new_at: 0,
         }
     }
 
@@ -137,7 +140,8 @@ impl Exploration {
 
     fn is_spent(&self) -> bool {
         let time = self.limit.time.mul_f32(PART_FOR_EXPLORING);
-        self.steps >= self.limit.steps || self.began.elapsed() >= time
+        let are_enough = self.limit.steps.are_enough(self.steps, self.new_at);
+        are_enough || self.began.elapsed() >= time
     }
 
     pub(crate) fn go_on(&mut self) -> bool {
@@ -296,6 +300,9 @@ impl Exploration {
             .map
             .arrive(there, choices, &session.way, &mut self.random);
         let is_new = arrival.novelty != Novelty::Nothing;
+        if arrival.novelty == Novelty::Part {
+            self.new_at = self.steps;
+        }
         self.judge(session, &screen, Phone::Usual, is_new)?;
         if is_new && !session.is_late() && still_loads(&screen).is_some() {
             self.tasks.push_back(Task::Loading(session.way.clone()));

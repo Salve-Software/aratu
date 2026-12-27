@@ -1352,7 +1352,7 @@ Explorer::new(run).allow(Rule::SmallControl, "src/calendar.rs").explore();
 - `explore(run: impl Fn() -> Result<(), Error> + Send + Sync)`: Uses an app as somebody who has never seen it, for a few seconds, on small phones, with large text, in the dark and with a server that fails. Ends the test with what is wrong, each with its line.
 - `struct Explorer`: An exploration that takes another time than usual, or leaves something out.
 - `Explorer::new(run: impl Fn() -> Result<(), Error> + Send + Sync)`
-- `.seconds(seconds: u64)`: Goes on for so long, in place of the usual 1,500 steps.
+- `.seconds(seconds: u64)`: Goes on for so long, in place of the usual 1,500 steps and those that still find something new.
 - `.steps(steps: usize)`: Takes so many steps, if they are done in 10 seconds, or in those that were given before.
 - `.seed(seed: u64)`: Chooses other things to try than the usual ones. The same seed and steps give the same report.
 - `.allow(rule: Rule, file: impl Into<String>)`: Leaves out what a rule says of a file, as in `.allow(Rule::SmallControl, "src/item.rs")`, for what is meant to be so.

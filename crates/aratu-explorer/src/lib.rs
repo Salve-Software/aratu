@@ -24,6 +24,7 @@ mod sheet;
 mod shorten;
 mod snippet;
 mod step;
+mod steps;
 mod visits;
 mod watchdog;
 
