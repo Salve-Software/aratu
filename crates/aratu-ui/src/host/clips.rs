@@ -79,6 +79,7 @@ impl Host {
         own.is_some_and(|pane| self.panes[pane].node.is_some())
     }
 
+    #[inline(never)]
     pub(super) fn corners_or_border_changed(&mut self, node: usize) {
         let inside = self.panes.of_node.get(node);
         if let Some(inside) = inside.filter(|_| self.clips(node)) {

@@ -14,6 +14,9 @@ use crate::host::wishes::wishes;
 use crate::host::{environment, flush, rest};
 use crate::{Element, Fit, Headless, ImageSource, column, image, row, scroll, show, signal};
 
+const RED: Rgba = Rgba::rgb(255, 0, 0);
+const BLUE: Rgba = Rgba::rgb(0, 0, 255);
+
 fn solid(width: u32, height: u32) -> Image {
     Image::new(width, height, vec![255; (width * height * 4) as usize]).expect("a valid size")
 }
@@ -105,17 +108,24 @@ fn contain_shows_all_of_the_image_centered_in_the_box() {
     assert_eq!(shown[0].1.source, [0, 0, 40, 20]);
 }
 
-fn clip_around(picture: Element) -> Option<Rect> {
+fn mounted_with_a_mark(picture: Element) -> Scene {
     let mut scene = Scene::new();
-    let red = Rgba::rgb(255, 0, 0);
-    let mark = row().size(100.0, 100.0).background(red);
+    let mark = row().size(100.0, 100.0).background(RED);
     let picture = picture.size(40.0, 40.0).clip();
     let root = scroll().fill().child(picture.child(mark));
     crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+    scene
+}
+
+fn clip_of_mark(scene: &Scene) -> Option<Rect> {
     let mut layers = scene.order().iter().map(|layer| &scene[*layer]);
-    let holds_mark = |layer: &&Layer| layer.quads.styles().iter().any(|quad| quad.fill == red);
+    let holds_mark = |layer: &&Layer| layer.quads.styles().iter().any(|quad| quad.fill == RED);
     let clip = layers.find(holds_mark)?.clip()?;
     Some(clip.rect)
+}
+
+fn clip_around(picture: Element) -> Option<Rect> {
+    clip_of_mark(&mounted_with_a_mark(picture))
 }
 
 #[test]
@@ -125,8 +135,40 @@ fn what_is_in_a_whole_picture_is_clipped_along_it_from_the_first_frame() {
     assert_eq!(clip_inside(image(solid(40, 20))), whole);
     let tapped = image(solid(40, 20)).on_tap(|| {});
     assert_eq!(clip_inside(tapped), whole, "its box shows nothing");
-    let boxed = image(solid(40, 20)).background(Rgba::rgb(0, 0, 255));
+    let boxed = image(solid(40, 20)).background(BLUE);
     assert_eq!(clip_inside(boxed), Some(Rect::new(0.0, 0.0, 40.0, 40.0)));
+}
+
+#[test]
+fn what_is_in_a_whole_picture_is_clipped_along_its_box_while_that_shows() {
+    let is_seen = signal(false);
+    let color = move |seen: Rgba| {
+        move || {
+            if is_seen.get() {
+                seen
+            } else {
+                Rgba::TRANSPARENT
+            }
+        }
+    };
+    let whole = || image(solid(40, 20)).fit(Fit::Contain);
+    for picture in [
+        whole().background(color(BLUE)),
+        whole().border(1.0, color(BLUE)),
+    ] {
+        is_seen.set(false);
+        let mut scene = mounted_with_a_mark(picture);
+        let along_the_picture = clip_of_mark(&scene).map(|clip| clip.h);
+        for (seen, height) in [(true, 38.0..=40.0), (false, 18.0..=20.0)] {
+            is_seen.set(seen);
+            flush::flush(&mut scene, 200.0, 100.0, 1.0);
+            let clip = clip_of_mark(&scene).expect("a clip");
+            assert!(
+                height.contains(&clip.h),
+                "{clip:?} after {along_the_picture:?}"
+            );
+        }
+    }
 }
 
 #[test]

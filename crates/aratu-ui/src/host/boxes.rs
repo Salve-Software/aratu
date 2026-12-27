@@ -547,6 +547,15 @@ impl Host {
         seen
     }
 
+    // What is in a picture is clipped along the picture until its box shows.
+    #[inline]
+    fn restyled(&mut self, node: usize) {
+        self.boxes.changed_styles.push(node);
+        if self.pictures.of_node.has(node) {
+            self.corners_or_border_changed(node);
+        }
+    }
+
     pub(super) fn set_gradient(&mut self, node: usize, gradient: Gradient) {
         let style = &mut self.boxes.styles[node];
         let next = gradient.style().with_radii(style.radii());
@@ -558,7 +567,7 @@ impl Host {
             trim.ramp = Some(gradient);
         }
         if is_other {
-            self.boxes.changed_styles.push(node);
+            self.restyled(node);
         }
     }
 
@@ -587,7 +596,7 @@ impl Host {
     pub(super) fn set_fill(&mut self, node: usize, color: Rgba) {
         if self.boxes.styles[node].fill != color {
             self.boxes.styles[node].fill = color;
-            self.boxes.changed_styles.push(node);
+            self.restyled(node);
         }
     }
 
@@ -599,7 +608,7 @@ impl Host {
         let style = before.border(before.border_width(), color);
         if style != before {
             self.boxes.styles[node] = style;
-            self.boxes.changed_styles.push(node);
+            self.restyled(node);
         }
     }
 }
