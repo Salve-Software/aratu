@@ -133,6 +133,7 @@ impl Host {
             let is_hidden = region.is_hidden;
             self.hide(wrapper, is_hidden);
         }
+        self.pending.layout = true;
         self.touch(child);
         Some(bindings)
     }

@@ -515,3 +515,20 @@ fn what_scrolls_now_and_only_clipped_before_is_under_what_is_in_it() {
     let found = testing::nodes_under(app.scene(), [50.0, 20.0]);
     assert_eq!(found.first(), Some(&moved));
 }
+
+#[test]
+fn what_is_described_hidden_while_it_is_empty_stays_so_once_it_is_not() {
+    let (is_there, item) = (signal(true), Node::new(text("an item")));
+    let note = move || show(is_there, move || column().child(text("a note")).node(item));
+    let shown = Node::new(note());
+    let (mut app, all) = screen();
+    all.append(shown);
+    app.settle();
+    assert_eq!(app.read(), ["a note", "an item"]);
+    is_there.set(false);
+    shown.describe(note().hidden(true));
+    app.settle();
+    is_there.set(true);
+    app.settle();
+    assert!(app.read().is_empty(), "{:?}", app.read());
+}
