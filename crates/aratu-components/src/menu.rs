@@ -1,22 +1,21 @@
 //! A menu next to the element that opened it.
 
+mod place;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use aratu_ui::{
-    Element, ElementRef, Icon, Ignorable, Insets, Rect, Rgba, Shadow, Signal, Spring, column,
-    effect, icon, memo, on_back, overlay, row, scroll, signal, spring, text_scale, untrack,
-    window_safe_area, window_size,
+    Element, ElementRef, Icon, Ignorable, Insets, Rgba, Shadow, Signal, Spring, column, effect,
+    icon, memo, on_back, overlay, row, scroll, signal, spring, text_scale, untrack, window_size,
 };
 
 use crate::button::show_press;
 use crate::text::body;
 use crate::theme;
+use place::{WIDTH, placed, width};
 
-const WIDTH: f32 = 230.0;
 const ROW_HEIGHT: f32 = 46.0;
-const MARGIN: f32 = 12.0;
-const GAP: f32 = 6.0;
 const MOTION: Spring = Spring::new(5.0, 0.9);
 
 struct Item {
@@ -161,38 +160,6 @@ fn open_menu(menu: &Menu, shown: Signal<f32>) -> Element {
         )
 }
 
-struct Place {
-    x: f32,
-    y: f32,
-    room: f32,
-}
-
-fn width() -> f32 {
-    let [window, _] = window_size();
-    (WIDTH * text_scale()).min(window - 2.0 * MARGIN)
-}
-
-fn placed(anchor: Rect, height: f32) -> Place {
-    let ([window, bottom], area) = (window_size(), window_safe_area());
-    let most = (window - width() - MARGIN).max(MARGIN);
-    let x = (anchor.x + anchor.w - width()).clamp(MARGIN, most);
-    let below = anchor.y + anchor.h + GAP;
-    let room_below = bottom - area.bottom - MARGIN - below;
-    let room_above = anchor.y - GAP - area.top - MARGIN;
-    if height <= room_below || room_below >= room_above {
-        return Place {
-            x,
-            y: below,
-            room: room_below,
-        };
-    }
-    Place {
-        x,
-        y: anchor.y - GAP - height.min(room_above),
-        room: room_above,
-    }
-}
-
 fn menu_row(is_open: Signal<bool>, item: &Item) -> Element {
     let press = signal(0.0);
     let on_tap = Rc::clone(&item.on_tap);
@@ -253,7 +220,7 @@ mod tests {
         assert_eq!(app.read(), ["Edit", "Delete"]);
         let [x, y, width, _] = app.find("Edit").expect("an item").frame;
         assert!((150.0..160.0).contains(&y), "{y}");
-        assert!(x + width <= 400.0 - MARGIN + 1.0);
+        assert!(x + width <= 400.0 - 12.0 + 1.0);
         app.tap("Edit");
         app.settle();
         assert_eq!((edited.get(), app.read()), (1, vec!["More".to_owned()]));
