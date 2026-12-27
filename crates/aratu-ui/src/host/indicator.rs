@@ -166,10 +166,25 @@ impl Host {
         next.min()
     }
 
+    // Places nothing else, so that what was not placed again is still where it was.
     #[cfg(test)]
-    pub(super) fn show_indicators(&mut self) {
-        self.indicators().for_each(|thumb| thumb.scrolled.set(None));
-        self.place_every_pane();
+    pub(super) fn show_indicators(&self, scene: &mut Scene) {
+        let scale = self.view.2;
+        for pane in &self.panes.followed {
+            let pane = &self.panes[*pane];
+            let frame = pane.node.map(|node| self.stretched_box(node, scale));
+            let ([x, y], frame) = (
+                self.panes[pane.parent].place.offset,
+                frame.unwrap_or_default(),
+            );
+            for way in pane.ways() {
+                if let Some(thumb) = &way.indicator {
+                    thumb.scrolled.set(None);
+                }
+                let view = frame.at(frame.x + x, frame.y + y);
+                place_thumb(scene, (pane, way), view, scale);
+            }
+        }
     }
 }
 

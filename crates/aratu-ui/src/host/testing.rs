@@ -105,8 +105,8 @@ pub(crate) fn rewind_fields() {
     with(Host::rewind_fields);
 }
 
-pub(crate) fn show_thumbs() {
-    with(Host::show_indicators);
+pub(crate) fn show_thumbs(scene: &mut Scene) {
+    with(|host| host.show_indicators(scene));
 }
 
 pub(crate) fn sharpen_now(scene: &mut Scene) {

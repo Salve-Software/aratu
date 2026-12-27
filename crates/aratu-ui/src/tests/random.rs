@@ -84,9 +84,9 @@ fn anew(pages: &Receiver<Page>, shows: &Sender<Seen>) {
                 at.set(to);
             }
         }
-        testing::show_thumbs();
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
+        testing::show_thumbs(&mut scene);
         let painted = pad::painted(&scene, scale);
         if shows.send((shown(&scene), live.told(), painted)).is_err() {
             break;
@@ -475,10 +475,10 @@ fn compare(seed: u32, rounds: u32, pages: &Sender<Page>, shows: &Receiver<Seen>)
             }
         }
         rest(&mut scene);
-        testing::show_thumbs();
         testing::rewind_fields();
         flush(&mut scene);
         testing::sharpen_now(&mut scene);
+        testing::show_thumbs(&mut scene);
         now.scrolled = scrolled.map(Signal::get);
         now.picked = live.picked.get();
 
