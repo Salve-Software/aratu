@@ -128,7 +128,7 @@ pub use node::Node;
 pub use phrases::Phrase;
 pub use rich::{Span, rich, span};
 #[doc(hidden)]
-pub use root::{code_version, reload};
+pub use root::{code_version, is_opening, reload};
 pub use saved::saved;
 pub use sections::{Section, SectionRow, section_list};
 pub use selection::Selection;

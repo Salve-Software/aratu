@@ -12,7 +12,7 @@ use crate::host::{
     pinches, rest, scrolling, text_input, wishes,
 };
 use crate::root::{Build, NewVersion, Root, take_new_version};
-use crate::{animation, back, clock, link, phrases, saved, task, timer, today};
+use crate::{animation, back, clock, link, phrases, root, saved, task, timer, today};
 
 pub(crate) struct ScreenApp<F> {
     build: Option<Build>,
@@ -137,11 +137,13 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         task::set_waker(cx.waker());
         environment::set_font(self.font);
         set_environment(&cx.view);
-        if let Some(build) = self.build.take() {
-            let mount = || Root::mount(cx.scene, build);
-            self.root = Some(aratu_shell::trace::in_span(c"mount", mount));
-        }
-        self.lay_out(cx);
+        root::open(|| {
+            if let Some(build) = self.build.take() {
+                let mount = || Root::mount(cx.scene, build);
+                self.root = Some(aratu_shell::trace::in_span(c"mount", mount));
+            }
+            self.lay_out(cx);
+        });
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {

@@ -21,6 +21,7 @@ pub(crate) struct NewVersion {
 }
 
 thread_local! {
+    static IS_OPENING: Cell<bool> = const { Cell::new(false) };
     static IS_ASKED: Cell<bool> = const { Cell::new(false) };
     static CODE_VERSION: Cell<u32> = const { Cell::new(0) };
     static LAST_CODE_VERSION: Cell<u32> = const { Cell::new(0) };
@@ -58,6 +59,19 @@ pub(crate) fn opened_by(run: impl FnOnce() -> Result<(), Error>) -> Result<(Conf
     let (result, root) = ask_for_root(run);
     result.unwrap_or_else(|panic| resume_unwind(panic))?;
     Ok(root.expect("an app whose `run` calls `aratu::run`"))
+}
+
+/// Returns whether the app has not shown anything yet, so that its user still sees the launch screen of
+/// the system.
+pub fn is_opening() -> bool {
+    IS_OPENING.get()
+}
+
+pub(crate) fn open<R>(app: impl FnOnce() -> R) -> R {
+    IS_OPENING.set(true);
+    let opened = app();
+    IS_OPENING.set(false);
+    opened
 }
 
 /// Returns a number that changes when the code of the app is replaced. A type of the app can have

@@ -12,8 +12,8 @@ use aratu_shell::{App, Appearance, Input, Insets, Pointer, TracePoint, View, Wak
 use crate::host::{access, testing};
 use crate::screen::ScreenApp;
 use crate::{
-    Curve, Element, Node, Rgba, Transition, after, animate, column, element_ref, on_back,
-    on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
+    Curve, Element, Node, Rgba, Transition, after, animate, column, element_ref, is_opening, list,
+    on_back, on_cleanup, on_link, row, saved, scroll, show, signal, spawn, text, unowned,
 };
 
 const VIEW: View = View {
@@ -98,6 +98,25 @@ fn an_app_asks_for_a_frame_when_it_changes_and_then_rests() {
     assert_eq!(read(), ["1 taps"]);
     assert!(!phone.driver.input(Input::Woken));
     assert_eq!(phone.times_woken(), 0);
+}
+
+#[test]
+fn an_app_is_opening_until_its_first_frame_which_has_rows_too() {
+    let (count, told) = (signal(1), Rc::new(RefCell::new(Vec::new())));
+    let tell = Rc::clone(&told);
+    let mut phone = start(move || {
+        tell.borrow_mut().push(is_opening());
+        let row = move |_| {
+            tell.borrow_mut().push(is_opening());
+            row()
+        };
+        list(count, 50.0, row).fill()
+    });
+    assert_eq!(*told.borrow(), [true, true]);
+    count.set(2);
+    phone.driver.input(Input::Woken);
+    phone.draw();
+    assert_eq!(*told.borrow(), [true, true, false]);
 }
 
 #[test]
