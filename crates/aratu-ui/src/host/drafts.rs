@@ -592,16 +592,31 @@ impl Host {
         element: &mut Element,
         field: Option<Box<FieldSpec>>,
     ) -> bool {
-        let is_hit = field.is_some() || element.needs_hit_area();
-        let floats = element.floats && !element.is_over_app;
+        if field.is_none() && element.is_plain() {
+            self.read::<true>(node, element, None)
+        } else {
+            self.read::<false>(node, element, field)
+        }
+    }
+
+    // Most elements are plain, so what they have none of is not asked of them.
+    fn read<const IS_PLAIN: bool>(
+        &mut self,
+        node: usize,
+        element: &mut Element,
+        field: Option<Box<FieldSpec>>,
+    ) -> bool {
+        let is_field = !IS_PLAIN && field.is_some();
+        let floats = !IS_PLAIN && element.floats && !element.is_over_app;
         let floating = floats.then(|| element.content());
-        let only_fades = floating.is_none() && element.only_fades();
+        let only_fades = !IS_PLAIN && !floats && element.only_fades();
+        let has_properties = || element.decoration.is_some() || element.has_rare_properties();
         self.nodes.sources[node] = element.source;
         work::note_element(element.source);
-        self.nodes.noted[node] =
-            field.is_some() || element.decoration.is_some() || element.has_rare_properties();
-        let is_plain = field.is_none() && element.is_plain();
-        let look = BoxLook::take_from(element, is_hit);
+        self.nodes.noted[node] = !IS_PLAIN && (is_field || has_properties());
+        let is_handled = !IS_PLAIN && (is_field || element.is_handled());
+        let is_hit = is_handled || element.has_spans();
+        let look = BoxLook::take_from::<IS_PLAIN>(element, is_hit);
         self.boxes.styles[node] = look.style;
         let drafts = &mut self.drafts;
         let gradient = look.gradient.map(|read| Binding::Gradient(node, read));
@@ -628,7 +643,7 @@ impl Host {
         }
         let text = element.text.take();
         let spans = text.and_then(|text| self.shape_label(node, text));
-        if !is_plain || spans.is_some() {
+        if !IS_PLAIN || spans.is_some() {
             let rare = RareParts {
                 is_over_app: element.is_over_app,
                 floating,

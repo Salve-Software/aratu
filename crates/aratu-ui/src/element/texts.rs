@@ -63,6 +63,10 @@ pub(crate) struct TypefaceSpec {
 }
 
 impl TextSpec {
+    pub(crate) fn has_spans(&self) -> bool {
+        matches!(self.content, TextContent::Spans(_))
+    }
+
     // With the sizes as written, before the scale that the user chose.
     pub(crate) fn style(&self) -> TextStyle {
         let face = self.typeface.as_deref();
