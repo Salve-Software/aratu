@@ -1,0 +1,36 @@
+name: Weekly
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  newest:
+    name: Newest Rust
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo +stable test --workspace --no-fail-fast
+
+  damaged:
+    name: Damaged files
+    needs: newest
+    if: ${{ !cancelled() }}
+    runs-on: macos-latest
+    env:
+      ARATU_DAMAGED_COPIES: 200000
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo +stable test --release --workspace damaged

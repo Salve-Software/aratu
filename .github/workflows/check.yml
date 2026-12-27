@@ -18,9 +18,11 @@ env:
   CARGO_TERM_COLOR: always
   RUSTUP_TOOLCHAIN: 1.95.0
 
+# GitHub ends a job that gets no machine for 15 minutes, and has few with macOS. So one is asked for at a
+# time.
 jobs:
-  lint:
-    name: Format, structure and lints
+  check:
+    name: Lints and tests
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
@@ -28,48 +30,23 @@ jobs:
       - run: rustup target add aarch64-apple-ios-sim aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
       - run: sh scripts/check.sh --lint
-
-  test:
-    name: Tests
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
+        if: ${{ !cancelled() }}
       - run: cargo test -p aratu-metal --features stills --lib --test quads
-
-  newest:
-    name: Newest Rust
-    runs-on: macos-latest
-    env:
-      RUSTUP_TOOLCHAIN: stable
-    steps:
-      - uses: actions/checkout@v5
-      - run: rustup toolchain install stable --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-
-  damaged:
-    name: Damaged files
-    runs-on: macos-latest
-    env:
-      ARATU_DAMAGED_COPIES: 200000
-    steps:
-      - uses: actions/checkout@v5
-      - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test --release --workspace damaged
+        if: ${{ !cancelled() }}
 
   apps:
-    name: App for ${{ matrix.for }}
+    name: Apps
+    needs: check
+    if: ${{ !cancelled() }}
     runs-on: macos-latest
-    strategy:
-      matrix:
-        for: [android, android --store, desktop, ios, ios --store]
     steps:
       - uses: actions/checkout@v5
       - run: rustup toolchain install $RUSTUP_TOOLCHAIN --profile minimal
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
-      - run: cargo aratu build ${{ matrix.for }} --package services --profile ship
+      - run: cargo aratu build desktop --package services --profile ship
+      - run: cargo aratu build ios --package services --profile ship
+      - run: cargo aratu build ios --store --package services --profile ship
+      - run: cargo aratu build android --package services --profile ship
+      - run: cargo aratu build android --store --package services --profile ship
