@@ -1,6 +1,6 @@
 [package]
 name = "services"
-description = "What an app asks of the system: notifications, the camera, sharing and the disk."
+description = "What an app asks of the system: notifications, the camera, sound, sharing and the disk."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,6 +14,7 @@ identifier = "dev.aratu.services"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 links = ["aratu-services"]
 opens = ["aratu-boat", "geo", "maps"]
+background-audio = true
 
 [package.metadata.aratu.android]
 permissions = ["android.permission.INTERNET"]
@@ -23,6 +24,7 @@ aratu = { workspace = true, features = [
     "auth",
     "camera",
     "components",
+    "media",
     "notifications",
     "system",
 ] }

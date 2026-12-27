@@ -5,6 +5,7 @@ use std::time::Duration;
 use aratu::auth::sign_in_with;
 use aratu::camera::take_photos_with;
 use aratu::images::{Format, blank, encode};
+use aratu::media::{NowPlaying, now_playing, played, playing};
 use aratu::notifications::notified;
 use aratu::system::{
     Permission, Shared, answer_requests_with, copied, is_kept_awake, open_urls_with, opened,
@@ -273,4 +274,37 @@ fn a_rating_is_asked_for_once() {
     let mut app = open();
     app.tap("Ask for a rating");
     assert_eq!(reviews_requested(), 1);
+}
+
+fn count_heard() -> usize {
+    let heard = playing().into_iter().filter(|it| it.volume > 0.0);
+    heard.count()
+}
+
+#[test]
+fn the_sea_goes_on_out_of_sight() {
+    let mut app = open();
+    app.tap("Play the sea");
+    app.settle();
+    app.advance(3.0);
+    assert!(app.find("3 seconds of it").is_some());
+    app.set_app_state(AppState::Hidden);
+    app.advance(60.0);
+    assert_eq!(count_heard(), 1, "it begins again at its end");
+    let shown = NowPlaying::new("The sea").artist("Aratu Services");
+    assert_eq!(now_playing(), Some(shown));
+    app.set_app_state(AppState::Active);
+    app.tap("Play the sea");
+    app.settle();
+    assert_eq!(count_heard(), 0);
+}
+
+#[test]
+fn a_bell_rings_at_each_tap() {
+    let mut app = open();
+    app.settle();
+    let before = played().len();
+    app.tap("Ring a bell");
+    app.tap("Ring a bell");
+    assert_eq!(played().len(), before + 2);
 }

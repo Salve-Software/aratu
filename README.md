@@ -133,7 +133,7 @@ cargo run --release -p shopping    # the app of the guide
 cargo run --release -p starter     # what `aratu new` makes
 cargo run --release -p components  # a gallery of the components, each beside its code
 cargo run --release -p notes       # notes in a database
-cargo run --release -p services    # notifications, camera, sign in, sharing and secrets
+cargo run --release -p services    # notifications, camera, sound, sign in, sharing and secrets
 ```
 
 On the iOS simulator or on Android, which needs the SDK and the NDK, with reloading when a file is
