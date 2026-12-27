@@ -11,6 +11,7 @@ pub fn run() -> Result<(), Error> {
     let config = Config {
         title: "Starter".into(),
         size: (420.0, 800.0),
+        languages: aratu::languages!(),
         ..Theme::default().config()
     };
     aratu::run(config, app)

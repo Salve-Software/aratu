@@ -24,8 +24,9 @@ build the framework, and that is done when you begin to write.
 - `src/lib.rs`: `run` opens the app, and `app` describes what is in it. Give each screen a file,
   which begins with `use aratu::prelude::*;`.
 - `src/tests.rs`: the app used without a window.
-- `Cargo.toml`: the name, the identifier and the icon of the app, and the features of `aratu`.
-  `components` and `system` are on. `database`, `notifications`, `camera`, `auth` and `web` are not.
+- `Cargo.toml`: the name, the languages, the identifier and the icon of the app, and the features of
+  `aratu`. `components` and `system` are on. `database`, `notifications`, `camera`, `auth` and `web`
+  are not.
 
 ## How to know that it works
 
@@ -60,5 +61,9 @@ build the framework, and that is done when you begin to write.
   item, not its place in the list.
 - **The bars or the keyboard cover something.** Make each screen a `page`, which keeps clear of them
   and scrolls. For one that is not, `safe_area` is what they cover, also while they move.
+- **A day or a price is put together by hand.** Each language writes them in another way:
+  `day.written("EEEE d MMMM")`, `sent.written_briefly()` and `money(9.9, "EUR")`, of
+  `aratu docs dates`, do it as the user does. `aratu docs languages` has the words of an app in
+  several languages, which are not `format!` either.
 - **Clones everywhere.** Signals, memos and stacks are `Copy`: `move ||` is all that a handler needs.
   What is not, as the `id` that a screen is opened with, goes in one: `let id = signal(id);`.

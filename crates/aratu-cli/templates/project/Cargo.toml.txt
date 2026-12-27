@@ -21,6 +21,8 @@ aratu = { {framework}, features = ["explorer"] }
 
 [package.metadata.aratu]
 name = "{name}"
+# What the app says, and how it writes days and prices. `aratu docs languages` tells how to add one.
+languages = ["en"]
 identifier = "{identifier}"
 icon = "icon.svg"
 
