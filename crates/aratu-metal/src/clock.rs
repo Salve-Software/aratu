@@ -36,9 +36,13 @@ fn screen_interval(window: RawWindowHandle) -> Option<Duration> {
 
 // `UITouch` and `NSEvent` count from the same start as Core Animation.
 pub(crate) fn instant(media_time: f64) -> Instant {
-    let age = Duration::try_from_secs_f64(CACurrentMediaTime() - media_time);
-    let now = Instant::now();
-    now.checked_sub(age.unwrap_or_default()).unwrap_or(now)
+    let (now, left) = (Instant::now(), media_time - CACurrentMediaTime());
+    let span = Duration::try_from_secs_f64(left.abs()).unwrap_or_default();
+    if left > 0.0 {
+        now + span
+    } else {
+        now.checked_sub(span).unwrap_or(now)
+    }
 }
 
 struct TickerState {

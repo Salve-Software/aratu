@@ -33,7 +33,7 @@ pub use hidden_keyboard::{hide_keyboard, show_keyboard};
 pub use keyboard::is_keyboard_moving;
 pub use loupe::{hide_loupe, show_loupe};
 pub use menu::{hide_menu, show_menu};
-pub use pen::set_shows_sooner;
+pub use pen::{next_presentation, set_shows_sooner};
 pub use scenes::run;
 
 /// How UIKit edits a field: its `UIKeyboardType`, its `UITextAutocapitalizationType`, its

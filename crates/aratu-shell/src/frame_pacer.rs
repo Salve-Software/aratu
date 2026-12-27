@@ -46,6 +46,7 @@ pub(crate) struct LateFrame {
 pub(crate) struct Deadlines {
     pub(crate) next: Instant,
     pub(crate) period: Duration,
+    pub(crate) shown_after: Duration,
 }
 
 impl Deadlines {
@@ -68,22 +69,25 @@ impl Deadlines {
 pub(crate) struct FrameTimes {
     pub(crate) tick: Instant,
     pub(crate) fingers: Instant,
+    pub(crate) seen: Option<Instant>,
 }
 
 impl FrameTimes {
-    pub(crate) fn of_refresh(refresh: Instant) -> Self {
+    fn of_refresh(refresh: Instant, seen: Option<Instant>) -> Self {
         let fingers = refresh.checked_sub(FINGERS_BEFORE_REFRESH);
         Self {
             tick: refresh,
             fingers: fingers.unwrap_or(refresh),
+            seen,
         }
     }
 
-    fn before(deadline: Instant, period: Duration) -> Self {
+    fn before(deadline: Instant, period: Duration, seen: Option<Instant>) -> Self {
         let before = |by| deadline.checked_sub(by).unwrap_or(deadline);
         Self {
             tick: before(period),
             fingers: before(FINGERS_BEFORE_DEADLINE),
+            seen,
         }
     }
 }
@@ -138,6 +142,14 @@ impl FramePacer {
         Some(deadlines.first_after(now + self.costs.expected(Following::Nothing)))
     }
 
+    fn seen(&self, deadline: Option<Instant>) -> Option<Instant> {
+        Some(deadline? + self.deadlines?.shown_after)
+    }
+
+    pub(crate) fn begin_with(&self, refresh: Instant, now: Instant) -> FrameTimes {
+        FrameTimes::of_refresh(refresh, self.seen(self.deadline_of_frame(now)))
+    }
+
     pub(crate) fn begin_late(&mut self, frame: LateFrame, now: Instant) -> FrameTimes {
         let LateFrame {
             deadline, period, ..
@@ -146,7 +158,7 @@ impl FramePacer {
         let deadline = if now < deadline { deadline } else { next() };
         self.collected = Some(deadline);
         self.planned = Some(frame.begins);
-        FrameTimes::before(deadline, period)
+        FrameTimes::before(deadline, period, self.seen(Some(deadline)))
     }
 
     pub(crate) fn frame_began(&mut self, now: Instant) -> Instant {
@@ -206,6 +218,7 @@ mod tests {
     use super::*;
 
     const PERIOD: Duration = Duration::from_micros(8_333);
+    const SHOWN_AFTER: Duration = Duration::from_micros(9_100);
 
     fn micros(micros: u64) -> Duration {
         Duration::from_micros(micros)
@@ -231,6 +244,7 @@ mod tests {
             let deadlines = Deadlines {
                 next: self.start,
                 period: PERIOD,
+                shown_after: SHOWN_AFTER,
             };
             self.pacer.set_deadlines(Some(deadlines), now);
         }
@@ -269,6 +283,7 @@ mod tests {
         let deadlines = Deadlines {
             next: deadline(3),
             period: PERIOD,
+            shown_after: SHOWN_AFTER,
         };
         for count in 0..6 {
             for later in [0, 1, 4_000_000, 8_332_999] {
@@ -281,9 +296,10 @@ mod tests {
     #[test]
     fn a_frame_shows_the_fingers_as_they_were_a_moment_before_its_refresh() {
         let refresh = Instant::now() + Duration::from_secs(1);
-        let times = FrameTimes::of_refresh(refresh);
+        let times = FramePacer::default().begin_with(refresh, refresh);
         assert_eq!(times.tick, refresh);
         assert_eq!(refresh - times.fingers, FINGERS_BEFORE_REFRESH);
+        assert_eq!(times.seen, None, "nobody tells");
     }
 
     #[test]
@@ -387,6 +403,19 @@ mod tests {
         display.pacer.begin_late(late, late.begins);
         let next = display.late_frame(late.begins - display.start);
         assert_eq!(next.deadline, late.deadline + PERIOD);
+    }
+
+    #[test]
+    fn a_frame_is_seen_as_long_after_its_deadline_as_the_system_says() {
+        let mut display = Display::new();
+        display.draws(micros(0), micros(500));
+        let late = display.late_frame(micros(600));
+        let times = display.pacer.begin_late(late, late.begins);
+        assert_eq!(times.seen, Some(late.deadline + SHOWN_AFTER));
+        let now = display.start + PERIOD + micros(100);
+        let times = display.pacer.begin_with(now, now);
+        let deadline = display.start + PERIOD * 2;
+        assert_eq!(times.seen, Some(deadline + SHOWN_AFTER));
     }
 
     // Returns how long before its deadline each frame begins.

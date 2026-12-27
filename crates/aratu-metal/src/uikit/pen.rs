@@ -1,4 +1,5 @@
-//! What a finger that draws needs: each of its points, and frames that show one refresh sooner.
+//! What a finger that draws needs: each of its points, frames that show one refresh sooner, and when
+//! they do.
 
 use std::time::Instant;
 
@@ -34,6 +35,18 @@ pub(super) fn points_of(
         || vec![place(touch)],
         |touches| touches.iter().map(|touch| place(&touch)).collect(),
     )
+}
+
+/// Returns when what is drawn in this update of the view will be seen, from iOS 18 on.
+pub fn next_presentation() -> Option<Instant> {
+    let view = VIEW.with_borrow(Clone::clone)?;
+    let class = AnyClass::get(c"UIUpdateInfo")?;
+    // SAFETY: the class has the method since it came, and this is the main thread.
+    let info: Option<Retained<AnyObject>> =
+        unsafe { msg_send![class, currentUpdateInfoForView: &*view] };
+    // SAFETY: `UIUpdateInfo` has this property, in seconds as Core Animation counts them.
+    let seen: f64 = unsafe { msg_send![&*info?, estimatedPresentationTime] };
+    (seen > 0.0).then(|| instant(seen))
 }
 
 /// Sets whether each frame shows one refresh sooner, from iOS 18 on. It has to draw little.

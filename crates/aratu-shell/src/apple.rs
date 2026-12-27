@@ -215,6 +215,11 @@ impl<A: App> State<A> {
         let Some(renderer) = self.renderer.as_mut() else {
             return;
         };
+        #[cfg(target_os = "ios")]
+        if self.drawing.are_any() {
+            self.session
+                .set_seen_at(aratu_metal::uikit::next_presentation());
+        }
         let stage = self.scene_view.as_ref();
         let step = (self.session).frame(renderer.as_mut(), self.view, &mut |(number, view)| {
             if let Some(stage) = stage {

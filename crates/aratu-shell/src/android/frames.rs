@@ -13,6 +13,7 @@ pub(super) fn deadlines_of(refresh: &Refresh) -> Option<Deadlines> {
     Some(Deadlines {
         next: deadlines.next,
         period: deadlines.period,
+        shown_after: deadlines.shown_after,
     })
 }
 
@@ -97,6 +98,7 @@ impl<A: App> Runner<A> {
             return;
         };
         self.begin = Some(Begin::Now);
+        self.session.set_seen_at(times.seen);
         self.give_moves(times.fingers);
         self.begin = None;
         if std::mem::take(&mut self.is_frame_wanted) {
@@ -114,7 +116,7 @@ impl<A: App> Runner<A> {
             self.clock.request();
         }
         match self.begin? {
-            Begin::Now => Some(FrameTimes::of_refresh(now)),
+            Begin::Now => Some(self.pacer.begin_with(now, now)),
             Begin::Late(frame) => (frame.begins <= now).then(|| self.pacer.begin_late(frame, now)),
             Begin::WithRefresh => {
                 let refresh = refresh?;
@@ -123,7 +125,7 @@ impl<A: App> Runner<A> {
                     self.begin = Some(begin);
                     return None;
                 }
-                Some(FrameTimes::of_refresh(refresh.time))
+                Some(self.pacer.begin_with(refresh.time, now))
             }
         }
     }

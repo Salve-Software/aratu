@@ -63,6 +63,7 @@ mod tests {
         let deadlines = Deadlines {
             next: deadline(2),
             period: PERIOD,
+            shown_after: PERIOD,
         };
         let numbered = (0..3).map(|at| Timeline {
             number: i64::from(10 * refresh + at),

@@ -33,6 +33,7 @@ pub(crate) struct Session<A> {
     samples: Vec<FrameSample>,
     last_access: Option<Vec<Access>>,
     last_access_at: Option<Instant>,
+    seen_at: Option<Instant>,
 }
 
 impl<A: App> Session<A> {
@@ -50,7 +51,12 @@ impl<A: App> Session<A> {
             samples: Vec::new(),
             last_access: None,
             last_access_at: None,
+            seen_at: None,
         }
+    }
+
+    pub(crate) fn set_seen_at(&mut self, seen: Option<Instant>) {
+        self.seen_at = seen;
     }
 
     pub(crate) fn config(&self) -> &Config {
@@ -77,6 +83,7 @@ impl<A: App> Session<A> {
             requests: &mut self.requests,
             waker: &self.waker,
             input_time,
+            seen_at: self.seen_at,
         };
         call(&mut self.app, &mut cx)
     }
@@ -116,10 +123,6 @@ impl<A: App> Session<A> {
         self.requests.frame || self.scene.is_dirty()
     }
 
-    #[cfg_attr(
-        not(any(target_os = "android", target_os = "ios", test)),
-        expect(dead_code, reason = "a mouse gives all of its points as moves")
-    )]
     pub(crate) fn trace(&mut self, view: View, pointer: Pointer, points: &[TracePoint]) -> bool {
         let _part = trace::span(c"input");
         let last = points.last().map(|point| point.time);

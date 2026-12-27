@@ -20,6 +20,10 @@ impl DrawingFingers {
     pub(super) fn has(&self, pointer: Pointer) -> bool {
         self.pointers.contains(&pointer)
     }
+
+    pub(super) fn are_any(&self) -> bool {
+        !self.pointers.is_empty()
+    }
 }
 
 impl<A: App> State<A> {
@@ -47,6 +51,7 @@ impl<A: App> State<A> {
         self.drawing.path.clear();
         self.drawing.path.extend(points);
         let view = self.view;
+        self.session.set_seen_at(uikit::next_presentation());
         if (self.session).trace(view, pointer, &self.drawing.path) {
             self.request_frame();
         }

@@ -405,12 +405,18 @@ pub struct Cx<'a> {
     requests: &'a mut Requests,
     waker: &'a Waker,
     input_time: Option<Instant>,
+    seen_at: Option<Instant>,
 }
 
 impl Cx<'_> {
     /// Returns when the input being handled happened, which may be a while ago in a busy app.
     pub fn input_time(&self) -> Instant {
         self.input_time.unwrap_or_else(Instant::now)
+    }
+
+    /// Returns when what is drawn now will be on the screen, or `None` where nobody tells.
+    pub fn seen_at(&self) -> Option<Instant> {
+        self.seen_at
     }
 
     pub fn request_frame(&mut self) {

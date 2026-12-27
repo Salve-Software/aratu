@@ -22,12 +22,13 @@ pub struct Refresh {
     pub deadlines: Option<Deadlines>,
 }
 
-/// When the compositor collects frames: the next time, and every how long. It has numbered the first
-/// ones.
+/// When the compositor collects frames: the next time, and every how long. They show `shown_after`
+/// that. It has numbered the first ones.
 #[derive(Clone, Copy, Debug)]
 pub struct Deadlines {
     pub next: Instant,
     pub period: Duration,
+    pub shown_after: Duration,
     pub timelines: [Option<Timeline>; TIMELINES],
 }
 
@@ -36,6 +37,7 @@ pub struct Deadlines {
 pub struct Timeline {
     pub number: i64,
     pub deadline: Instant,
+    pub shown: Instant,
 }
 
 type OnFrameData = unsafe extern "C" fn(*const FrameData, *mut c_void);
@@ -51,6 +53,7 @@ struct DeadlineFunctions {
     time: Time,
     count: Count,
     deadline: OfTimeline,
+    shown: OfTimeline,
     number: OfTimeline,
 }
 
@@ -61,6 +64,9 @@ fn deadline_functions() -> Option<DeadlineFunctions> {
         let count = find_function(c"AChoreographerFrameCallbackData_getFrameTimelinesLength")?;
         let deadline =
             find_function(c"AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos")?;
+        let shown = find_function(
+            c"AChoreographerFrameCallbackData_getFrameTimelineExpectedPresentationTimeNanos",
+        )?;
         let number = find_function(c"AChoreographerFrameCallbackData_getFrameTimelineVsyncId")?;
         // SAFETY: the NDK declares these functions with these signatures.
         unsafe {
@@ -69,6 +75,7 @@ fn deadline_functions() -> Option<DeadlineFunctions> {
                 time: std::mem::transmute::<*mut c_void, Time>(time.as_ptr()),
                 count: std::mem::transmute::<*mut c_void, Count>(count.as_ptr()),
                 deadline: std::mem::transmute::<*mut c_void, OfTimeline>(deadline.as_ptr()),
+                shown: std::mem::transmute::<*mut c_void, OfTimeline>(shown.as_ptr()),
                 number: std::mem::transmute::<*mut c_void, OfTimeline>(number.as_ptr()),
             })
         }
@@ -158,6 +165,7 @@ unsafe extern "C" fn on_frame_data(data: *const FrameData, vsync: *mut c_void) {
             (index < count).then(|| Timeline {
                 number: (functions.number)(data, index),
                 deadline: instant((functions.deadline)(data, index)),
+                shown: instant((functions.shown)(data, index)),
             })
         };
         ((functions.time)(data), std::array::from_fn(timeline))
@@ -174,6 +182,7 @@ impl Deadlines {
         (!period.is_zero()).then_some(Self {
             next: first.deadline,
             period,
+            shown_after: first.shown.saturating_duration_since(first.deadline),
             timelines,
         })
     }
