@@ -7,3 +7,5 @@ __pycache__/
 !bench/assets/**/*.png
 !examples/*/images/*.png
 !crates/*/tests/fixtures/*.png
+/examples/*/react-native/ios/*.xcframework
+/examples/*/react-native/android/libs
