@@ -1,4 +1,4 @@
-//! Frees node and label slots when most of them are unused.
+//! Frees the slots of nodes, labels and panes when most of them are unused.
 
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,7 @@ impl Host {
         }
         let since = *self.nodes.sparse_since.get_or_insert_with(|| {
             sort_free_slots(self.labels.all.len(), &mut self.labels.free);
+            self.panes.sort_free_slots();
             now
         });
         if now >= since + SPARSE_DELAY {
@@ -67,6 +68,8 @@ impl Host {
         self.labels.free.retain(|label| *label < labels);
         self.labels.free.shrink_to_fit();
         self.forget_slots_past(end, labels);
+        let panes = self.panes.give_back_slots();
+        self.forget_panes_past(panes);
         self.pending.layout = true;
     }
 
@@ -85,9 +88,17 @@ impl Host {
             pane.culled_items.retain(|held| kept((*held).into()));
         }
     }
+
+    // One may have closed after it was noted that something is due in it.
+    fn forget_panes_past(&mut self, panes: usize) {
+        self.motions.truncate(panes);
+        self.floats.forget_changes_past(panes);
+        self.lists.rekeyed.retain(|pane| *pane < panes);
+        self.lists.anchored.retain(|pane| *pane < panes);
+    }
 }
 
-fn vacant_slots(len: usize, free: &[usize]) -> Vec<bool> {
+pub(super) fn vacant_slots(len: usize, free: &[usize]) -> Vec<bool> {
     let mut vacant = vec![false; len];
     for slot in free {
         vacant[*slot] = true;
@@ -95,20 +106,20 @@ fn vacant_slots(len: usize, free: &[usize]) -> Vec<bool> {
     vacant
 }
 
-fn sort_free_slots(len: usize, free: &mut Vec<usize>) {
+pub(super) fn sort_free_slots(len: usize, free: &mut Vec<usize>) {
     let vacant = vacant_slots(len, free);
     free.clear();
     free.extend((0..len).rev().filter(|slot| vacant[*slot]));
 }
 
-fn used_len(vacant: &[bool]) -> usize {
+pub(super) fn used_len(vacant: &[bool]) -> usize {
     vacant
         .iter()
         .rposition(|free| !free)
         .map_or(0, |last| last + 1)
 }
 
-fn truncate<T>(column: &mut Vec<T>, end: usize) {
+pub(super) fn truncate<T>(column: &mut Vec<T>, end: usize) {
     column.truncate(end);
     column.shrink_to_fit();
 }

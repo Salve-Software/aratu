@@ -15,7 +15,7 @@ use super::glide::Glide;
 use super::moving::{Mover, Movers, Moving, Part, end_part};
 use super::panes::marks::Marks;
 use super::scrolling::needs_inertia_frames;
-use super::{Host, keeping_rest, read, with};
+use super::{Host, compact, keeping_rest, read, with};
 use crate::animation::{self, BakedCourse, Trajectory};
 use crate::clock;
 use crate::spring::Responses;
@@ -56,6 +56,11 @@ impl Motions {
         if let Some(movers) = self.by_pane.get_mut(pane) {
             movers.clear();
         }
+    }
+
+    pub(super) fn truncate(&mut self, panes: usize) {
+        compact::truncate(&mut self.by_pane, panes);
+        self.baked.retain(|(pane, _)| *pane < panes);
     }
 
     pub(super) fn end(&mut self, pane: usize, part: Part, idle: &mut Vec<Effect>) {

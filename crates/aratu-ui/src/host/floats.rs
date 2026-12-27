@@ -91,6 +91,10 @@ impl Floats {
             self.changed.push(overlay);
         }
     }
+
+    pub(super) fn forget_changes_past(&mut self, panes: usize) {
+        self.changed.retain(|overlay| *overlay < panes);
+    }
 }
 
 impl Floats {

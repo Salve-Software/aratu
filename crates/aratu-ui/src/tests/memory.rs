@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 use std::time::Instant;
 
-use aratu_scene::Scene;
+use aratu_scene::{Layer, Scene};
 
 use crate::element::source::Source;
 use crate::host::testing;
 use crate::host::{access, flush, memory};
-use crate::{Element, Rgba, Stack, animation, column, mount, row, scroll, stack, text};
+use crate::{Element, Rgba, Stack, animation, column, mount, row, scroll, signal, stack, text};
 
 const GRAY: Rgba = Rgba::rgb(230, 230, 230);
 
@@ -67,6 +67,39 @@ fn a_large_screen_that_left_gives_its_slots_back() {
         "{back:?} and {home:?}"
     );
     assert_eq!(back.layer_bytes, home.layer_bytes);
+}
+
+#[test]
+fn a_screen_with_many_panes_that_left_gives_their_slots_back() {
+    let (nav, slide) = (Stack::new(0_u32), signal(0.0));
+    let mut scene = Scene::new();
+    let faded = move |_| {
+        let shine = row().size(20.0, 4.0).background(GRAY);
+        shine.offset(move || [slide.get(), 0.0])
+    };
+    let page = move |rows| column().fill().children((0..rows).map(faded));
+    mount(&mut scene, stack(nav, page), 400.0, 800.0, 2.0);
+    settle(&mut scene);
+    let home = memory::memory_use(&scene);
+    for _ in 0..2 {
+        nav.push(1_500);
+        settle(&mut scene);
+        let large = memory::memory_use(&scene);
+        slide.set(30.0);
+        flush(&mut scene);
+        let is_moved = |layer: &Layer| layer.placement().offset[0] == 30.0;
+        let moved = scene
+            .layers()
+            .iter()
+            .filter(|layer| is_moved(layer))
+            .count();
+        slide.set(0.0);
+        nav.pop();
+        settle(&mut scene);
+        let back = memory::memory_use(&scene);
+        assert!(large.panes > 1_500 && moved == 1_500, "{large:?}, {moved}");
+        assert_eq!(back.panes, home.panes);
+    }
 }
 
 #[test]

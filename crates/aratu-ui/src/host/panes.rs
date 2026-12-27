@@ -24,7 +24,7 @@ use super::places::Places;
 use super::pull::Pull;
 use super::rows::Rows;
 use super::way::Way;
-use super::{Host, culling};
+use super::{Host, compact, culling};
 use crate::Insets;
 use crate::element::lists::{KeyboardDismiss, ReadInsets};
 use crate::element::props::Prop;
@@ -277,6 +277,20 @@ impl Panes {
             listed.retain(|pane| !self.all[*pane].is_closed);
         }
         self.free.append(&mut self.closed);
+    }
+
+    // The next panes take the slots that come first.
+    pub(super) fn sort_free_slots(&mut self) {
+        compact::sort_free_slots(self.all.len(), &mut self.free);
+    }
+
+    pub(super) fn give_back_slots(&mut self) -> usize {
+        let end = compact::used_len(&compact::vacant_slots(self.all.len(), &self.free));
+        compact::truncate(&mut self.all, end);
+        self.marks.truncate(end);
+        self.free.retain(|pane| *pane < end);
+        self.free.shrink_to_fit();
+        end
     }
 
     // One that has rows or a thumb, or that tells the app how far it went, is looked at in each flush.

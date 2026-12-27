@@ -3,7 +3,7 @@
 //! and images of a pane is looked at again if it was asked for, or if the one around is redrawn.
 
 use super::Panes;
-use crate::host::Host;
+use crate::host::{Host, compact};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Marks(u8);
@@ -38,6 +38,11 @@ impl PaneMarks {
             self.now.push(Marks::NONE);
         }
         self.ask_for_all_in(pane);
+    }
+
+    pub(super) fn truncate(&mut self, end: usize) {
+        compact::truncate(&mut self.asked, end);
+        compact::truncate(&mut self.now, end);
     }
 
     pub(crate) fn ask(&mut self, pane: usize) {

@@ -7,6 +7,7 @@ use super::read;
 pub(crate) struct MemoryUse {
     pub(crate) nodes: usize,
     pub(crate) labels: usize,
+    pub(crate) panes: usize,
     pub(crate) columns: usize,
     pub(crate) label_bytes: usize,
     pub(crate) layer_bytes: usize,
@@ -43,6 +44,7 @@ pub(crate) fn memory_use(scene: &Scene) -> MemoryUse {
         MemoryUse {
             nodes: host.nodes.count,
             labels: host.labels.all.len(),
+            panes: host.panes.all.len(),
             columns,
             label_bytes: bytes(&host.labels.all) + labels.map(Label::byte_size).sum::<usize>(),
             layer_bytes: scene.layers().iter().map(Layer::bytes).sum(),

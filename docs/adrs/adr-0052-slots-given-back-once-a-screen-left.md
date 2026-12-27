@@ -1,8 +1,8 @@
 # ADR-0052: Slots given back once a screen left
 
 **Status:** Accepted
-**Date:** 2026-12-21
-**Version:** 1.1
+**Date:** 2026-12-21, amended 2026-12-26
+**Version:** 1.2
 
 ---
 
@@ -34,6 +34,9 @@ cut and shrunk. taffy's tree cannot shrink, so a new one is made with the nodes 
 each with its style, its measure and its children in order, and laid out in the same flush. Since
 ADR-0054 the tree is two columns more, cut like the others, and nothing is laid out again.
 
+**Panes give theirs back in the same way** (version 1.2), with what moves them. A pane is 760 bytes, and
+each pose, each `show` and each scroll element has one.
+
 **What left is named by nothing that comes after it.** New slots take a generation past every one
 cut, so an assistive technology's id for a node that left never reaches the node in its slot. The
 lists of nodes waiting to be restyled, recolored, drawn again or lit, and what each pane holds,
@@ -47,6 +50,10 @@ drop the slots cut: everything past the last in use is gone.
   where sorting them once, when most are free, gives the same order.
 - **Moving the nodes in use down** into the slots freed. Every effect, pane, list and handler names
   nodes by slot; the slots past the last in use are what a screen that left frees.
+- **A smaller pane**, with the 216 bytes that only a scroll element needs in a box of their own. That is
+  7% of what a pose takes, 65 KB in a shop with five tabs. But a step of a finger took 1 to 2% more
+  instructions in ten apps, and a plan of the compositor 0.9%: a scroll element is asked for that part
+  again and again.
 - **The layout in Aratu's own columns**, through taffy's low-level traits, with no tree of its own:
   no second copy of parents and children, and slots cut with the rest. Much more work, with
   out-of-flow boxes and caches to keep as taffy does.
@@ -63,7 +70,14 @@ ms with texts of their own.
 
 With the room given back after every four frees, at once, the whole suite of `aratu-ui` passed,
 and 1,200 random screens of 40 rounds each looked as if mounted anew. Before the lists of waiting
-nodes dropped the slots cut, one of them restyled a node past the end.
+nodes dropped the slots cut, one of them restyled a node past the end. With panes, the same check found
+a list of overlays to be sorted again that named one that had closed.
+
+Two seconds after the sixth page of 1,000 elements with a pose had gone, 248 KB were still held, and
+1,049 KB before panes gave theirs back. Of pages with 1,000 hidden `show`s 61 and 838 KB, of 1,000
+shelves nothing and 758 KB. What is left is used again by the next page: the graph of the signals (88
+bytes for each signal, memo, effect and scope), the layers of the scene (128 bytes each) and the table
+of the fields.
 
 A screen that leaves while another, mounted after it, stays keeps its slots until that one leaves
 too. The layout tree's cache is lost when it is rebuilt: the nodes in use are laid out again once.
