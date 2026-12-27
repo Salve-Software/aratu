@@ -36,6 +36,7 @@ pub(crate) struct Content {
     pub(crate) font_style: u16,
     pub(crate) tracking: f32,
     pub(crate) style_runs: RareVec<StyleRun>,
+    pub(crate) is_mirrored: bool,
 }
 
 /// A text already laid out, which can be measured and emitted without laying it out again.
@@ -81,6 +82,7 @@ impl Paragraph {
                 font_style: 0,
                 tracking: 0.0,
                 style_runs: RareVec::default(),
+                is_mirrored: false,
             },
             width: None,
             lines: Lines::default(),
@@ -112,6 +114,11 @@ impl Paragraph {
         self.content.icon
     }
 
+    /// Says whether what is laid out from now on stands in what runs from right to left.
+    pub fn set_mirrored(&mut self, is_mirrored: bool) {
+        self.content.is_mirrored = is_mirrored;
+    }
+
     /// Returns the rows that changed since the last call. A new width alone does not count.
     pub fn take_change(&mut self) -> Change {
         std::mem::take(&mut self.change)
@@ -120,7 +127,8 @@ impl Paragraph {
     /// Returns the width the rows are aligned in, or `None` when they all start at the left.
     pub fn alignment_width(&self) -> Option<f32> {
         let style = &self.content.style;
-        let from_left = style.align == Align::Start && !self.lines.has_rtl();
+        let from_right = self.content.is_mirrored || self.lines.has_rtl();
+        let from_left = style.align == Align::Start && !from_right;
         self.width.filter(|_| style.justifies || !from_left)
     }
 
@@ -128,6 +136,7 @@ impl Paragraph {
         RowAlignment {
             align: self.content.style.align,
             width: self.width,
+            is_mirrored: self.content.is_mirrored,
         }
     }
 
@@ -165,6 +174,11 @@ impl Paragraph {
     /// Returns the number of rows.
     pub fn rows(&self) -> usize {
         self.lines.rows()
+    }
+
+    /// Returns whether the line that a caret is in runs from right to left.
+    pub fn runs_from_right_at(&self, at: Position) -> bool {
+        self.lines.runs_from_right_at(at)
     }
 
     /// Returns the byte that a row begins with.

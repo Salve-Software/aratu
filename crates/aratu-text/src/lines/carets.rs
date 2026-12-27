@@ -168,6 +168,10 @@ impl Lines {
         join_adjacent(taken, past)
     }
 
+    pub(crate) fn runs_from_right_at(&self, at: Position) -> bool {
+        self.has_rtl() && self.rows[self.row_at(at)].rtl
+    }
+
     pub(crate) fn row_at(&self, at: Position) -> usize {
         let after = (self.rows).partition_point(|row| row.start as usize <= at.byte);
         let row = after.saturating_sub(1);

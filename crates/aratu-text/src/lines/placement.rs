@@ -46,6 +46,7 @@ impl PlacedGlyph {
 pub(crate) struct RowAlignment {
     pub align: Align,
     pub width: Option<f32>,
+    pub is_mirrored: bool,
 }
 
 impl Lines {
@@ -111,7 +112,7 @@ impl Lines {
     }
 
     pub(super) fn row_left(&self, taken: f32, rtl: bool, across: RowAlignment) -> f32 {
-        let is_centered = match (across.align, rtl) {
+        let is_centered = match (across.align, rtl || across.is_mirrored) {
             (Align::Start, false) | (Align::End, true) => return 0.0,
             (Align::Center, _) => true,
             (Align::Start, true) | (Align::End, false) => false,

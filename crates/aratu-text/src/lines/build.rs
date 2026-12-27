@@ -16,7 +16,12 @@ const SPACES_PER_TAB: f32 = 8.0;
 const FIRST_RTL_BYTE: u8 = 0xd6;
 
 impl Lines {
-    pub(crate) fn build(&mut self, shaper: &mut Shaper, style: &TextStyle, scale: f32) {
+    pub(crate) fn build(
+        &mut self,
+        shaper: &mut Shaper,
+        style: &TextStyle,
+        (scale, is_mirrored): (f32, bool),
+    ) {
         self.words.clear();
         self.lines.clear();
         self.level_runs.clear();
@@ -27,6 +32,7 @@ impl Lines {
         self.snaps_letters = style.snaps_letters;
         self.line_breaks = style.line_breaks;
         self.justifies = style.justifies;
+        self.is_mirrored = is_mirrored;
         (self.max_lines, self.has_ellipsis) = (style.max_lines, style.has_ellipsis);
         let ends_with = style.max_lines.filter(|_| style.has_ellipsis);
         self.ellipsis_width = ends_with.map_or(0.0, |_| shaper.measure_ellipsis());
@@ -86,7 +92,8 @@ impl Lines {
         let line = &shaper.text[bytes.clone()];
         shaper.reach_of_fallbacks = Reach::default();
         let one_way = one_way || is_left_to_right(line);
-        let bidi = (!one_way).then(|| BidiInfo::new(line, None));
+        let from_right = || self.is_mirrored && is_mostly_from_right(line);
+        let bidi = (!one_way).then(|| BidiInfo::new(line, from_right().then(Level::rtl)));
         let levels = bidi.as_ref().map(|bidi| bidi.levels.as_slice());
         let first = self.words.len();
         let mut widest_word = 0.0_f32;
@@ -280,4 +287,19 @@ fn is_left_to_right(text: &str) -> bool {
         part.len_utf8() > 1 && turns.contains(&bidi_class(part))
     };
     !text.chars().any(turns)
+}
+
+// The first letter tells the direction of a line. In what runs from right to left it may be that of a
+// name, such as "iPhone", in a sentence that goes on in other letters.
+fn is_mostly_from_right(line: &str) -> bool {
+    let mut letters = [0_u32; 2];
+    for letter in line.chars() {
+        match bidi_class(letter) {
+            BidiClass::L => letters[0] += 1,
+            BidiClass::R | BidiClass::AL => letters[1] += 1,
+            _ => {}
+        }
+    }
+    let [from_left, from_right] = letters;
+    3 * from_right >= 2 * from_left && from_right > 0
 }

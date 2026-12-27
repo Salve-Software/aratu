@@ -134,6 +134,15 @@ impl TextSystem {
         self.lay_out(paragraph);
     }
 
+    /// Says whether a paragraph stands in what runs from right to left. It starts at the right then, and
+    /// an icon that is `directional` points the other way.
+    pub fn mirror(&mut self, paragraph: &mut Paragraph, is_mirrored: bool) {
+        if paragraph.content.is_mirrored != is_mirrored {
+            paragraph.set_mirrored(is_mirrored);
+            self.lay_out(paragraph);
+        }
+    }
+
     /// Changes the color of a paragraph. Returns whether its glyphs have to be emitted again, as they
     /// are not those of before in another color.
     pub fn recolor(&self, paragraph: &mut Paragraph, color: Rgba) -> bool {
@@ -176,7 +185,8 @@ impl TextSystem {
         let mut misses_glyphs = |typesetter: &mut Typesetter| {
             let scale = typesetter.scale;
             let (mut shaper, _) = typesetter.shaper(content);
-            lines.build(&mut shaper, &content.style, scale);
+            let direction = content.is_mirrored;
+            lines.build(&mut shaper, &content.style, (scale, direction));
             shaper.misses_glyphs
         };
         if misses_glyphs(typesetter) {

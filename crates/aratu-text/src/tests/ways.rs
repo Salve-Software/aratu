@@ -94,6 +94,61 @@ fn a_line_starts_where_its_first_letter_runs_from() {
 }
 
 #[test]
+fn each_line_starts_at_the_right_in_what_runs_from_there() {
+    let mut system = with_every_font();
+    for text in ["שלום עולם", "abc", "+55 11"] {
+        let width = system.measure(text, STYLE, None).0;
+        for (align, before) in [(Align::Start, 1.0), (Align::Center, 0.5), (Align::End, 0.0)] {
+            let mut paragraph = system.paragraph(text, TextStyle { align, ..STYLE });
+            system.mirror(&mut paragraph, true);
+            system.set_width(&mut paragraph, Some(200.0));
+            assert_eq!(paragraph.alignment_width(), Some(200.0));
+            let left = letters(&system, &paragraph);
+            let left = left.iter().map(|(_, [from, _])| *from);
+            let left = left.fold(f32::INFINITY, f32::min);
+            let wanted = (200.0 - width) * before;
+            assert!((left - wanted).abs() < 0.05, "{text} {align:?}: {left}");
+        }
+    }
+}
+
+#[test]
+fn a_sentence_that_begins_with_a_name_in_other_letters_keeps_its_own_way() {
+    let mut system = with_every_font();
+    for (text, shown, mirrored) in [
+        ("Tide עולה כאן", "Tide ןאכ הלוע", "ןאכ הלוע Tide"),
+        ("5 שקל", "לקש 5", "לקש 5"),
+        ("Hi from דן now", "Hi from ןד now", "Hi from ןד now"),
+        (
+            "+55 (11) 9999-0000",
+            "+55 (11) 9999-0000",
+            "+55 (11) 9999-0000",
+        ),
+        ("Hello!", "Hello!", "Hello!"),
+    ] {
+        let mut paragraph = system.paragraph(text, STYLE);
+        assert_eq!(seen(&system, &paragraph), shown);
+        system.mirror(&mut paragraph, true);
+        assert_eq!(seen(&system, &paragraph), mirrored);
+        system.mirror(&mut paragraph, false);
+        assert_eq!(seen(&system, &paragraph), shown);
+    }
+}
+
+#[test]
+fn what_sets_a_name_apart_is_not_seen() {
+    let mut system = with_every_font();
+    for (text, apart) in [("Ana", "\u{2068}Ana\u{2069}"), ("דן", "\u{2068}דן\u{2069}")] {
+        let mut scene = Scene::new();
+        let plain = glyphs(&mut system, &mut scene, text);
+        let set_apart = glyphs(&mut system, &mut scene, apart);
+        assert_eq!(set_apart, plain, "{text}");
+        let widths = [text, apart].map(|text| system.measure(text, STYLE, None));
+        assert_eq!(widths[0], widths[1], "{text}");
+    }
+}
+
+#[test]
 fn brackets_stay_with_what_they_hold_whichever_way_it_runs() {
     let mut system = with_every_font();
     for text in ["(שלום)", "abcשלום", "שלום,"] {
@@ -125,6 +180,7 @@ fn every_caret_of_a_text_that_runs_both_ways_is_found_again() {
             ..STYLE
         };
         let mut paragraph = system.paragraph(&text, style);
+        system.mirror(&mut paragraph, next(2) == 1);
         system.set_width(&mut paragraph, Some(60.0 + next(140) as f32));
 
         let bounds = text.grapheme_indices(true).map(|(at, _)| at);

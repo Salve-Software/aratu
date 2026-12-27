@@ -141,6 +141,7 @@ pub(crate) struct Lines {
     snaps_letters: bool,
     line_breaks: LineBreaks,
     justifies: bool,
+    is_mirrored: bool,
     measured: [Option<Measurement>; 2],
 }
 

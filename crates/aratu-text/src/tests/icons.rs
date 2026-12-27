@@ -92,6 +92,27 @@ fn a_filled_icon_has_what_its_lines_close() {
 }
 
 #[test]
+fn an_icon_that_points_somewhere_is_turned_around_in_what_is_mirrored() {
+    let mut system = TextSystem::new();
+    let mut scene = Scene::new();
+    let mut left_is_covered = |shown: Icon, is_mirrored: bool| {
+        let mut paragraph = icon(&mut system, shown, 20.0);
+        system.mirror(&mut paragraph, is_mirrored);
+        let (rect, style) = emitted(&mut system, &paragraph, &mut scene)[0];
+        let [x, y, ..] = style.atlas.map(u32::from);
+        let row = scene.atlas.texels().row([x, y], (2.0 * rect.w) as u32);
+        [
+            rect.x == 0.0 && row[0] == 255,
+            rect.x + rect.w == 20.0 && row[row.len() - 1] == 255,
+        ]
+    };
+    assert_eq!(left_is_covered(HALF, true), [true, false], "a clock stays");
+    assert_eq!(left_is_covered(HALF.directional(), false), [true, false]);
+    assert_eq!(left_is_covered(HALF.directional(), true), [false, true]);
+    assert_ne!(HALF, HALF.directional());
+}
+
+#[test]
 fn an_icon_that_is_no_svg_shows_nothing() {
     let mut system = TextSystem::new();
     let none = icon(&mut system, Icon::new("a word"), 20.0);

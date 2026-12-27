@@ -47,6 +47,7 @@ impl Lines {
             snaps_letters: self.snaps_letters,
             line_breaks: self.line_breaks,
             justifies: self.justifies,
+            is_mirrored: self.is_mirrored,
             ..Self::default()
         };
         fresh.add_lines(bytes.start..grown.apply(bytes.end), shaper);

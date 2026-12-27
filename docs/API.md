@@ -148,6 +148,7 @@ an SVG file in one color, such as those of Lucide or Feather: `Icon::new` takes 
 - `Icon::new(svg: &'static str)`: An icon from the text of an SVG file.
 - `Icon::system(name: &'static str)`: An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only Apple's systems have them: on others nothing is drawn.
 - `.filled()`: The same icon with what its lines close filled, as a star that was given. One of the system is its variant that ends in `.fill`.
+- `.directional()`: The same icon for what points along a line, as an arrow to the next page does: it points the other way in an app that runs from right to left.
 
 ## colors: Backgrounds, borders, shadows and images
 

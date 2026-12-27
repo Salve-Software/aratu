@@ -41,7 +41,7 @@ impl Typesetter {
     }
 
     pub(crate) fn choose_fonts(&mut self, content: &mut Content) {
-        let style = content.style;
+        let (style, is_mirrored) = (content.style, content.is_mirrored);
         content.font_style = self.font_style(style);
         let own = self.fonts.tracking(self.first_font(content), style.size);
         content.tracking = own + style.letter_spacing_ems();
@@ -50,14 +50,14 @@ impl Typesetter {
             content.style_runs.make().push(StyleRun {
                 end: content.text.len(),
                 style: content.font_style,
-                icon: Some(self.fonts.icon_glyph(icon, style.weight)),
+                icon: Some(self.fonts.icon_glyph(icon, style.weight, is_mirrored)),
             });
         }
         for (end, span) in content.spans.iter() {
             let own = span.apply_to(style);
             let icon = span
                 .icon
-                .map(|icon| self.fonts.icon_glyph(icon, own.weight));
+                .map(|icon| self.fonts.icon_glyph(icon, own.weight, is_mirrored));
             let next = StyleRun {
                 end: *end,
                 style: self.font_style(own),

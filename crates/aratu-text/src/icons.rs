@@ -12,6 +12,7 @@ use crate::Weight;
 pub struct Icon {
     source: Source,
     is_filled: bool,
+    is_directional: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +37,7 @@ impl Icon {
         Self {
             source,
             is_filled: false,
+            is_directional: false,
         }
     }
 
@@ -47,12 +49,24 @@ impl Icon {
         self
     }
 
-    fn key(self, weight: Weight) -> IconKey {
+    /// The same icon for what points along a line, as an arrow to the next page does: it points the
+    /// other way in an app that runs from right to left.
+    #[must_use]
+    pub const fn directional(mut self) -> Self {
+        self.is_directional = true;
+        self
+    }
+
+    fn key(self, weight: Weight, is_mirrored: bool) -> IconKey {
         let source = match self.source {
             Source::Svg(svg) => SourceKey::Svg(svg.as_ptr().addr(), svg.len()),
             Source::System(name) => SourceKey::System(name, weight),
         };
-        IconKey(source, self.is_filled)
+        IconKey {
+            source,
+            is_filled: self.is_filled,
+            is_mirrored: self.is_directional && is_mirrored,
+        }
     }
 
     fn look(self, weight: Weight) -> Look {
@@ -75,12 +89,16 @@ impl Icon {
 
 impl PartialEq for Icon {
     fn eq(&self, other: &Self) -> bool {
-        self.key(Weight::REGULAR) == other.key(Weight::REGULAR)
+        self.key(Weight::REGULAR, true) == other.key(Weight::REGULAR, true)
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-struct IconKey(SourceKey, bool);
+struct IconKey {
+    source: SourceKey,
+    is_filled: bool,
+    is_mirrored: bool,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum SourceKey {
@@ -96,15 +114,19 @@ enum Look {
 #[derive(Default)]
 pub(crate) struct Icons {
     known: FxHashMap<IconKey, u16>,
-    looks: Vec<Look>,
+    looks: Vec<(Look, bool)>,
 }
 
 impl Icons {
-    pub(crate) fn index_of(&mut self, icon: Icon, weight: Weight) -> u16 {
-        *self.known.entry(icon.key(weight)).or_insert_with(|| {
-            self.looks.push(icon.look(weight));
-            u16::try_from(self.looks.len() - 1).expect("fewer than 65,536 icons")
-        })
+    pub(crate) fn index_of(&mut self, icon: Icon, weight: Weight, is_mirrored: bool) -> u16 {
+        let key = icon.key(weight, is_mirrored);
+        if let Some(index) = self.known.get(&key) {
+            return *index;
+        }
+        let index = u16::try_from(self.looks.len()).expect("fewer than 65,536 icons");
+        self.looks.push((icon.look(weight), key.is_mirrored));
+        self.known.insert(key, index);
+        index
     }
 
     pub(crate) fn cover<'a>(
@@ -114,14 +136,29 @@ impl Icons {
         rasterizer: &'a mut Rasterizer,
         (draw, coverage): (Option<DrawSymbol>, &'a mut Vec<u8>),
     ) -> Option<Mask<'a>> {
-        match &self.looks[usize::from(number)] {
+        let (look, is_mirrored) = &self.looks[usize::from(number)];
+        match look {
             Look::Drawing(drawing) => {
-                drawing.cover([0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)
+                let mask = drawing.cover([0.0, -size], [size; 2], Atlas::LARGEST, rasterizer)?;
+                if !is_mirrored {
+                    return Some(mask);
+                }
+                coverage.clear();
+                coverage.extend_from_slice(mask.texels);
+                turn_around(coverage, mask.width);
+                Some(Mask {
+                    left: size.ceil() as i32 - mask.left - mask.width as i32,
+                    texels: coverage,
+                    ..mask
+                })
             }
             Look::System(name, weight) => {
                 let side = size.ceil();
                 let room = [side as u32; 2];
                 *coverage = draw?(name, weight.0, size, &mut |icon| (room, inside(size, icon)))?;
+                if *is_mirrored {
+                    turn_around(coverage, room[0]);
+                }
                 Some(Mask {
                     left: 0,
                     top: -(side as i32),
@@ -132,6 +169,11 @@ impl Icons {
             }
         }
     }
+}
+
+fn turn_around(texels: &mut [u8], width: u32) {
+    let rows = texels.chunks_exact_mut(width.max(1) as usize);
+    rows.for_each(<[u8]>::reverse);
 }
 
 // The corners of an icon as large as it fits in a square, in the middle of it.
