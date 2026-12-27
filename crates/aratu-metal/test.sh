@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs the tests of this crate on the booted iOS simulator, and those that drive an example from
 # inside its process: `mail`, `notes`, `services`, `components` and `gallery` as a screen reader
-# does, and `views`, `chat`, `form` and `drawing` with fingers.
+# does, and `views`, `chat`, `form` and `drawing` with fingers. The last one is an app in Swift that
+# shows the notes among screens of its own.
 #   sh crates/aratu-metal/test.sh
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -16,12 +17,15 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn $phone" \
 
 cd "$root"
 run_inside() {
+    run_inside_app "$1" "$(cargo aratu build ios --package "$1")" "$2"
+}
+run_inside_app() {
     example="$1"
+    app="$2"
     library="$out/$example.dylib"
-    app="$(cargo aratu build ios --package "$example")"
     xcrun -sdk iphonesimulator clang -dynamiclib -fobjc-arc -O1 -Wall -Wextra \
         -target arm64-apple-ios17.0-simulator -framework UIKit -framework CoreGraphics \
-        -framework WebKit "$2" -o "$library"
+        -framework WebKit "$3" -o "$library"
     # An app comes back to the screen where it was left.
     xcrun simctl uninstall "$phone" "dev.aratu.$example"
     xcrun simctl install "$phone" "$app"
@@ -41,3 +45,6 @@ run_inside chat "$here/tests/keyboard_drag.m"
 run_inside chat "$here/tests/keyboard_hidden.m"
 run_inside form "$here/tests/fields.m"
 run_inside drawing "$here/tests/pen.m"
+
+# An app in Swift that shows screens of Aratu among its own.
+run_inside_app trip "$(sh examples/notes/ios/build.sh)" "$here/tests/host/screens.m"

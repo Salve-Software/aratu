@@ -41,7 +41,7 @@ static NSArray *elementsIn(NSObject *container) {
     return found;
 }
 
-static UIAccessibilityElement *elementLabeled(NSString *label) {
+__unused static UIAccessibilityElement *elementLabeled(NSString *label) {
     for (id element in elementsIn(aratuView())) {
         if ([element isKindOfClass:UIAccessibilityElement.class]
             && [[element accessibilityLabel] isEqualToString:label]) {
