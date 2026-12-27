@@ -21,6 +21,7 @@ mod segmented;
 mod sheet;
 mod slider;
 mod spinner;
+mod stepper;
 mod stops;
 mod swipe;
 mod switch;
@@ -107,6 +108,12 @@ const CHOICES: &[Sample] = &[
         "An amount, by drag or by tap, in steps if they are few.",
         include_str!("samples/slider.rs"),
         slider::sample,
+    ),
+    sample(
+        "Stepper",
+        "A number that is changed by a few. A button that is held goes on.",
+        include_str!("samples/stepper.rs"),
+        stepper::sample,
     ),
     sample(
         "Wheel",

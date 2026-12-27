@@ -959,6 +959,14 @@ prints code that has it, and all of its functions: `aratu docs sheet`.
 - `.label(label: impl Into<String>)`: Names the value for assistive technologies.
 - `.disabled(disabled: ~bool)`: Stays where it is while `disabled` is true.
 - `.on_release(handler: impl FnMut(f32))`: Called with the value when the user lets it go.
+- `stepper<T: Number>(value: Signal<T>) -> Stepper<T>`: A number between two buttons, which take one from it and add one. It goes from 0 up, or in another `range`. A button that is held goes on.
+- `struct Stepper`
+- `.range(range: RangeInclusive<T>)`
+- `.step(step: T)`: Sets how much a tap adds or takes.
+- `.text(text_of: impl Fn(T) -> String)`: Shows the number in other words, as in `|weight| format!("{weight} kg")`.
+- `.label(label: impl Into<String>)`: Names the number for assistive technologies.
+- `.disabled(disabled: ~bool)`: Keeps the number as it is while `disabled` is true.
+- `.on_change(handler: impl FnMut(T))`: Called after the user changes the number.
 - `wheel(selected: Signal<usize>, count: usize, text_of: impl Fn(usize) -> String) -> Wheel`: One value among `count`, in a wheel that turns with the finger. `selected` is its index.
 - `struct Wheel`
 - `.label(label: impl Into<String>)`: Names the value for assistive technologies.

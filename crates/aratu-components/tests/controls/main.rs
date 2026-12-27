@@ -18,6 +18,7 @@ mod searches;
 mod segments;
 mod sheets;
 mod sliders;
+mod steppers;
 mod swipes;
 mod toasts;
 mod wheels;

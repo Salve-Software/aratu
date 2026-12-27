@@ -19,6 +19,7 @@ mod progress;
 mod refresh;
 mod sheet;
 mod slider;
+mod stepper;
 mod swipe;
 mod switch;
 mod text;
@@ -44,6 +45,9 @@ pub use refresh::{Refreshable, refreshable};
 pub use sheet::look::SheetLook;
 pub use sheet::{Sheet, sheet};
 pub use slider::{Slider, slider};
+#[doc(hidden)]
+pub use stepper::number::Number;
+pub use stepper::{Stepper, stepper};
 pub use swipe::{SwipeAction, Swipeable, swipe_action, swipeable};
 pub use switch::{Switch, switch};
 pub use text::{body, caption, heading, title};
