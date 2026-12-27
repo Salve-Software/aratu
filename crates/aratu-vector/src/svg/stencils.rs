@@ -32,7 +32,7 @@ impl<'a> SvgReader<'a> {
             return;
         };
         let is_of_box = mask.tag.get("maskContentUnits") == Some(OF_BOX);
-        let region = mask_region(&mask.tag, style, group);
+        let region = region(&mask.tag, "maskUnits", style, group);
         let (Some(map), Some(region)) = (units(is_of_box, &style.map, group), region) else {
             return group.items.clear();
         };
@@ -50,7 +50,7 @@ impl<'a> SvgReader<'a> {
         self.cut(group, items, kind);
     }
 
-    fn definition(&self, name: &str, tag: &str, deep: u32) -> Option<Named<'a>> {
+    pub(super) fn definition(&self, name: &str, tag: &str, deep: u32) -> Option<Named<'a>> {
         let named = self.defined.named(name)?;
         (named.tag.name == tag && deep < MAX_DEPTH).then_some(named)
     }
@@ -95,11 +95,16 @@ impl<'a> SvgReader<'a> {
     }
 }
 
-fn mask_region(mask: &Tag, style: &PaintStyle, group: &Group) -> Option<Shape> {
-    let is_of_box = mask.get("maskUnits") != Some("userSpaceOnUse");
+pub(super) fn region(
+    tag: &Tag,
+    units_name: &str,
+    style: &PaintStyle,
+    group: &Group,
+) -> Option<Shape> {
+    let is_of_box = tag.get(units_name) != Some("userSpaceOnUse");
     let [width, height] = if is_of_box { [1.0; 2] } else { style.viewport };
     let side = |name, whole: f32, unless: f32| {
-        let given = mask.get(name).and_then(|value| parse_length(value, whole));
+        let given = tag.get(name).and_then(|value| parse_length(value, whole));
         given.unwrap_or(unless * whole)
     };
     let corner = [side("x", width, -0.1), side("y", height, -0.1)];
@@ -108,7 +113,7 @@ fn mask_region(mask: &Tag, style: &PaintStyle, group: &Group) -> Option<Shape> {
     Some(solid_box(corner, size, map))
 }
 
-fn units(are_of_box: bool, map: &Affine, group: &Group) -> Option<Affine> {
+pub(super) fn units(are_of_box: bool, map: &Affine, group: &Group) -> Option<Affine> {
     if !are_of_box {
         return Some(*map);
     }

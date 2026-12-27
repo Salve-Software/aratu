@@ -2,6 +2,7 @@
 
 mod colors;
 mod defined;
+mod filters;
 mod rules;
 mod shapes;
 mod stencils;
@@ -79,9 +80,6 @@ impl<'a> SvgReader<'a> {
             return;
         }
         let mut group = Group {
-            items: out.split_off(first),
-            area: None,
-            stencils: Vec::new(),
             opacity: effects.opacity,
             ..Group::new(out.split_off(first))
         };
@@ -90,6 +88,9 @@ impl<'a> SvgReader<'a> {
         }
         let mut outside = style.clone();
         outside.map = effects.map;
+        if let Some(filter) = effects.filter {
+            self.filter(&mut group, filter, &outside, deep);
+        }
         if let Some(name) = effects.clip {
             self.clip(&mut group, name, &outside, deep);
         }
@@ -192,6 +193,7 @@ fn is_definition(tag: &str) -> bool {
             | "pattern"
             | "symbol"
             | "marker"
+            | "filter"
             | "style"
             | "linearGradient"
             | "radialGradient"

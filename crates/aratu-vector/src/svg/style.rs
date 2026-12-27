@@ -12,6 +12,7 @@ pub(super) struct Effects<'a> {
     pub opacity: f32,
     pub clip: Option<&'a str>,
     pub mask: Option<&'a str>,
+    pub filter: Option<&'a str>,
     pub is_alpha_mask: bool,
     pub overflows: bool,
     pub window: Option<Shape>,
@@ -20,7 +21,8 @@ pub(super) struct Effects<'a> {
 
 impl Effects<'_> {
     pub(super) fn is_none(&self) -> bool {
-        self.opacity >= 1.0 && self.clip.is_none() && self.mask.is_none() && self.window.is_none()
+        let is_cut = self.clip.is_some() || self.mask.is_some() || self.window.is_some();
+        self.opacity >= 1.0 && !is_cut && self.filter.is_none()
     }
 }
 
@@ -84,6 +86,7 @@ impl PaintStyle {
             opacity: 1.0,
             clip: None,
             mask: None,
+            filter: None,
             is_alpha_mask: false,
             overflows: false,
             window: None,
@@ -95,6 +98,7 @@ impl PaintStyle {
                 "opacity" => effects.opacity = parse_fraction(value).unwrap_or(1.0),
                 "clip-path" => effects.clip = parse_reference(value),
                 "mask" => effects.mask = parse_reference(value),
+                "filter" => effects.filter = Some(value).filter(|value| *value != "none"),
                 "mask-type" => effects.is_alpha_mask = value == "alpha",
                 "overflow" => effects.overflows = value == "visible",
                 _ => style.set(name, value, defined),

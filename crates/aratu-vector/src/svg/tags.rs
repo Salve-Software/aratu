@@ -28,6 +28,7 @@ impl<'a> Tag<'a> {
         })
     }
 
+    #[inline(never)]
     pub(super) fn get(&self, name: &str) -> Option<&'a str> {
         let mut attributes = self.attributes();
         attributes.find_map(|(known, value)| (known == name).then_some(value))

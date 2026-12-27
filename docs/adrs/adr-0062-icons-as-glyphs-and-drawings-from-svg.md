@@ -1,8 +1,8 @@
 # ADR-0062: Icons as glyphs, and drawings from SVG
 
 **Status:** Accepted
-**Date:** 2026-12-22, amended 2026-12-25
-**Version:** 1.4
+**Date:** 2026-12-22, amended 2026-12-27
+**Version:** 1.5
 
 ---
 
@@ -40,11 +40,22 @@ alone:
 - **Stencils**: any other clip, by what it covers, and any other mask, by how light it is or by its
   alpha.
 - **An opacity**, when there is more than one shape. One shape takes it as its own.
+- **A filter** (version 1.5): steps that make other pixels of what the group painted, before the
+  stencils cut it.
 
 A group with stencils or an opacity is painted on a canvas as large as what it shows, which is then
 cut and laid over the rest. An icon that has one takes its coverage from the alpha of that canvas.
 Groups in groups may take four times the memory of the picture; past that they are painted without
 their effect.
+
+**The steps of a filter** (version 1.5) are those of SVG: blurs, offsets, what grows or shrinks,
+matrices and tables of colors, one picture laid over another by what they cover, and eleven modes of
+mixing them. `drop-shadow()` and `blur()` of CSS become the same steps. Most of a shadow is one
+color and how much it covers of each pixel, so its steps work on one byte for each and not on four.
+A blur is three averages in a row, which take as long however wide it is, and go down the rows, a
+whole row at a time. SVG mixes colors as light unless it is told otherwise. That is done only where
+a step works on the colors of the picture, which the shadows of Figma and of CSS do not. What is not
+read, such as noise, leaves the picture as it was.
 
 **An icon is a glyph.** `Icon::new(include_str!("back.svg"))` is a constant. The text engine keeps a
 font of the icons it was asked for, each as wide and as tall as the text is large. `icon(BACK)` is a
@@ -95,6 +106,8 @@ tags and a million steps of a path or dashes are drawn at most, whatever names i
 - **The outline of a stroke as one contour on each side.** The inner side crosses itself at sharp
   corners and tight curves, where it goes around the other way and cuts holes. It is what a stretch
   without either has.
+- **Blurs by weights for each pixel.** The one of Figma's that covers a card 300 points wide would
+  add some 200 pixels up for each.
 - **Every clip as a stencil.** Of the 53 clips and masks in the drawings below, 35 hide nothing, 4
   are boxes and only 14 need a stencil.
 - **A canvas of coverage alone for icons with groups.** It takes a quarter of the memory for what is
@@ -120,7 +133,7 @@ they differ, as a part of the ink:
 | From macOS, in 1.0    | 0.02%  | 0.23%     | 3.73%     | 50           |
 | From macOS, in 1.1    | 0.02%  | 0.15%     | 0.69%     | 29           |
 
-What still differs has text, an animation, a filter or a blend mode, which are not read here; or
+What still differs has text, an animation, a filter or a blend mode, which were not read then; or
 macOS draws it unlike Chrome, as masks of alpha. 63 small drawings, one for each thing that is read,
 differ from Chrome by less than 1%, but for dashes on curves, whose length Chrome measures with less
 care, and dots with square ends, which it does not turn with the line.
@@ -149,8 +162,15 @@ is swept once for each of them only where it is: 15 µs and not 63, in the drawi
 The library of `examples/mail` for Android went from 3,151,776 to 3,206,816 bytes with groups,
 dashes and the colors and rules of CSS, and from 1,684,537 to 1,715,679 compressed.
 
-Filters, blend modes, patterns, markers, pictures and text in an SVG are left out, and so are
-animations. A shadow made with a filter does not show.
+44 drawings with filters, one for each step and each mode, differ from Chrome 159 by 0.2% of their
+ink at the median and by 0.42% in nine of ten. The most, 2.3%, is a filter in a group that is
+turned, which Chrome makes straight and turns then. A shadow of Figma's in a picture of 1,200 by
+1,200 pixels takes 13 ms on an M4 that did other work, and a blur of all the colors 35, on the
+worker thread that paints the picture.
+
+Patterns, markers, pictures and text in an SVG are left out, and so are animations, and of the
+filters noise, lamps, tiles and what is moved by the colors of another picture. The code of the
+filters is 38 KB, in each app.
 
 An icon as large as a screen is a mask in the atlas as large as that, and so is an image in one
 color, up to 2,048 pixels a side. A larger one is stretched from there. What is stretched has soft

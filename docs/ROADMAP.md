@@ -129,7 +129,8 @@ The goals beyond the phases:
 - [x] Masks, clips, dashes and groups that fade in SVG (ADR-0062)
 - [x] Elements that the app draws, as charts and signatures, painted only where they change
   (ADR-0085)
-- [ ] Filters in SVG: the shadows that Figma exports
+- [x] Filters in SVG: the shadows and the blurs that Figma exports, and the modes of mixing
+  (ADR-0062)
 - [ ] Images past 4,096 pixels a side, in tiles
 
 ## Phase 4 — Lists and scrolling
