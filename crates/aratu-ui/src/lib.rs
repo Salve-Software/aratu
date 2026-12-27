@@ -189,6 +189,9 @@ pub use work::FrameWork;
 #[doc(hidden)]
 pub use written::numbers::{Amount, localized};
 pub use written::numbers::{money, number, percent};
+#[cfg(all(feature = "hosted", target_os = "android"))]
+#[doc(hidden)]
+pub use {aratu_shell::on_run, hosted::open_in_activity};
 
 thread_local! {
     static LAST_MOUNTED: Cell<Option<Scope>> = const { Cell::new(None) };

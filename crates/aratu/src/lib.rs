@@ -64,8 +64,7 @@ fn prepare() {
 #[macro_export]
 macro_rules! main {
     ($run:expr) => {
-        $crate::android_main!($run);
-        $crate::hosted_entry!($run);
+        $crate::app_entry!($run);
         $crate::reload_entry!($run);
     };
 }
@@ -113,15 +112,20 @@ macro_rules! reload_entry {
 #[doc(hidden)]
 #[cfg(not(feature = "hosted"))]
 #[macro_export]
-macro_rules! hosted_entry {
-    ($run:expr) => {};
+macro_rules! app_entry {
+    ($run:expr) => {
+        $crate::android_main!($run);
+    };
 }
 
 #[doc(hidden)]
 #[cfg(feature = "hosted")]
 #[macro_export]
-macro_rules! hosted_entry {
+macro_rules! app_entry {
     ($run:expr) => {
+        #[cfg(target_os = "android")]
+        $crate::on_run!(|| $crate::open_in_activity($run));
+
         #[cfg(target_os = "ios")]
         #[allow(
             unsafe_code,

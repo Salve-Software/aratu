@@ -16,6 +16,14 @@ pub fn open_view(run: fn() -> Result<(), Error>) -> *mut c_void {
     aratu_shell::open_view(move |waker| open_app(run, waker))
 }
 
+/// Opens the app of `run` in the activity of this thread.
+#[cfg(target_os = "android")]
+pub fn open_in_activity(run: fn() -> Result<(), Error>) {
+    if let Err(error) = aratu_shell::open_in_activity(|waker| open_app(run, waker)) {
+        eprintln!("aratu: {error}");
+    }
+}
+
 /// Opens the app of `run` as one of several on this thread, where none is current. It is, from then on.
 pub fn open_app(
     run: impl FnOnce() -> Result<(), Error>,

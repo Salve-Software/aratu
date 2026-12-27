@@ -25,6 +25,7 @@ use crate::{Destination, order, sqlite, symbols};
 use package::Contents;
 use sdk::{Sdk, tool};
 
+const FEATURE_OF_A_LIBRARY: &str = "aratu/hosted";
 const MIN_SDK: u32 = 30;
 const TARGET_SDK: u32 = 36;
 // It is ten times as large as the code, and all of it would be installed.
@@ -76,6 +77,9 @@ pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result
     let sdk = Sdk::find()?;
     let mut toolchain = toolchain(ARM)?;
     order::link_in_order(&mut toolchain, ARM, linker(&sdk, ARM)?)?;
+    if to == Destination::AnotherApp {
+        toolchain.features.push(FEATURE_OF_A_LIBRARY);
+    }
     let library = toolchain.build_for_release(project, Output::Library, profile)?;
     package::check_entry(&library)?;
     let directory = library.parent().unwrap_or(Path::new("."));
