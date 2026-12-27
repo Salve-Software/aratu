@@ -71,6 +71,13 @@ Each crate has code for four platforms, and Linux and Windows get only links, di
 Reading the state of notifications blocks the first caller on iOS, for up to 0.1 s if the system
 does not answer.
 
+## Prior Art
+
+- [Manage manifest files](https://developer.android.com/build/manage-manifests): the manifests of
+  libraries merged into that of the app, by priority.
+- [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), OAuth 2.0 for Native Apps: signing in belongs
+  in the browser of the system, and not in a view of the app.
+
 ## References
 
 - [ADR-0061](adr-0061-futures-on-the-uis-thread.md),

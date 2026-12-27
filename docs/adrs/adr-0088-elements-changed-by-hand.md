@@ -131,6 +131,13 @@ ms.
   when it was measured out of sight, a text cut long before the end of its row, and content that
   opened under another item of a list in a new order.
 
+## Prior Art
+
+- [`Node`](https://dom.spec.whatwg.org/#interface-node) of the DOM: `appendChild`, `insertBefore`
+  and `removeChild`.
+- [`react-reconciler`](https://github.com/facebook/react/tree/main/packages/react-reconciler): what
+  React asks of who shows its tree.
+
 ## References
 
 - [ADR-0006](adr-0006-fine-grained-signals-instead-of-tree-diffing.md),

@@ -82,6 +82,14 @@ The tool uses the fourth. An app that needs full-text search has to build it by 
 - A function that takes a `Signal<Vec<T>>` does not take a `Live<T>`. The signal is `*notes`.
 - An app whose disk is slow opens up to 100 ms later than it could, and is whole when it does.
 
+## Prior Art
+
+- [Compile-Time Authorization Callbacks](https://www.sqlite.org/c3ref/set_authorizer.html) of
+  SQLite: made to refuse what a statement may not do. Here they tell what it reads.
+- [Observable queries](https://developer.android.com/training/data-storage/room/async-queries) in
+  Room, and `ValueObservation` in [GRDB](https://github.com/groue/GRDB.swift): queries that give new
+  values as their tables change.
+
 ## References
 
 - [ADR-0061](adr-0061-futures-on-the-uis-thread.md),

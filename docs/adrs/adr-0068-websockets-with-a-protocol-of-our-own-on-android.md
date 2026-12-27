@@ -55,10 +55,14 @@ a time.
 
 A socket does not live in the background: both systems suspend the app.
 
+## Prior Art
+
+- [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455), the WebSocket protocol. Its examples are tests
+  here.
+
 ## References
 
 - [ADR-0065](adr-0065-http-by-the-system.md), [ADR-0061](adr-0061-futures-on-the-uis-thread.md)
 - `crates/aratu-net/src/websocket/`, `crates/aratu-net/src/conformance/sockets.rs`,
   `crates/aratu-metal/src/net/websocket.rs`, `crates/aratu-android/src/net/websocket.rs`,
   `crates/aratu-android/java/dev/aratu/SocketClient.java`, `crates/aratu-ui/src/net/websocket.rs`
-- RFC 6455

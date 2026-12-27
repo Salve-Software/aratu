@@ -87,6 +87,13 @@ The random screens have a list of rows of three heights with keys, whose items a
 turned around and cut short while others are on their way. 700 of them with 40 rounds each were the
 same at rest as screens mounted anew.
 
+## Prior Art
+
+- [`key`](https://react.dev/learn/rendering-lists#keeping-list-items-in-order-with-key) in React: an
+  item is known by a name of its own, and not by its place.
+- [The renderer of Vue](https://github.com/vuejs/core/blob/main/packages/runtime-core/src/renderer.ts):
+  of the children that stay, the longest run in the same order is not moved.
+
 ## References
 
 - [ADR-0012](adr-0012-scrolling-as-a-layer-offset.md),

@@ -90,6 +90,14 @@ Tasks do not outlive the process, which phones put to sleep soon after the app l
 32 threads that all compute are more than any phone has cores. The app that asks for that waits
 longer for each.
 
+## Prior Art
+
+- [`task`](<https://developer.apple.com/documentation/swiftui/view/task(name:priority:file:line:_:)>)
+  in SwiftUI, and [`LaunchedEffect`](https://developer.android.com/develop/ui/compose/side-effects)
+  in Compose: work that is cancelled as what asked for it leaves the screen.
+- [Notes on structured concurrency](https://vorpus.org/blog/notes-on-structured-concurrency-or-go-statement-considered-harmful/),
+  by Nathaniel J. Smith: why a task should not outlive the block that began it.
+
 ## References
 
 - [ADR-0006](adr-0006-fine-grained-signals-instead-of-tree-diffing.md),

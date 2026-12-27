@@ -80,6 +80,12 @@ cancels the reminder: that is what a form with no day chosen means.
   machine that builds (`scripts/check_java.sh`), with the clocks of São Paulo and Berlin, and the
   requests of iOS are not tested.
 
+## Prior Art
+
+- [`Temporal.PlainDate`](https://tc39.es/proposal-temporal/docs/plaindate.html) in JavaScript, and
+  [`LocalDate`](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/time/LocalDate.html)
+  in Java: a day with no time zone.
+
 ## References
 
 - [ADR-0069](adr-0069-services-of-the-system-in-crates-of-their-own.md),

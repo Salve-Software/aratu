@@ -95,6 +95,12 @@ otherwise. Medians, except for the first request:
 - `NetworkException` has no code for a certificate. `EngineTask` finds it in the message, by
   `ERR_CERT_` and `ERR_SSL_`.
 
+## Prior Art
+
+- [Cronet](https://developer.android.com/develop/connectivity/cronet), the network of Chromium as a
+  library, and [`HttpEngine`](https://developer.android.com/reference/android/net/http/HttpEngine),
+  which Android has in the system.
+
 ## References
 
 - [ADR-0065](adr-0065-http-by-the-system.md)

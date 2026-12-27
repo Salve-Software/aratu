@@ -134,6 +134,12 @@ What it costs:
 - It was tried on the emulator of Android 17 alone, in `HostActivity` of the tests. The runtime of
   React on Aratu, in a repository of its own, runs in an `AppCompatActivity` since the same day.
 
+## Prior Art
+
+- [`FlutterActivityAndFragmentDelegate`](https://github.com/flutter/flutter/blob/master/engine/src/flutter/shell/platform/android/io/flutter/embedding/android/FlutterActivityAndFragmentDelegate.java)
+  of Flutter: one object with all that an activity and a fragment do alike. There it is private, and
+  here any activity may have it.
+
 ## References
 
 - [ADR-0030](adr-0030-an-activity-of-our-own-on-android.md),
