@@ -1,15 +1,16 @@
 //! A tree changed at random by hand looks as the same tree described at once.
 
+mod least;
 mod plan;
 mod steps;
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Instant;
 
 use aratu_scene::{Rect, Scene};
 
+use self::least::{Story, least};
 use self::plan::{Kind, Look, Plan, Stance};
 use self::steps::{Live, Random, Step};
 use super::super::marks::{Look as Mark, marks, topmost, torn_mask};
@@ -208,36 +209,6 @@ fn follow(root: &Plan, story: &[Step], reference: &Reference) -> Result<usize, S
     }
 }
 
-fn fails(root: &Plan, story: &[Step]) -> Option<String> {
-    let (root, story) = (root.clone(), story.to_vec());
-    let attempt = std::thread::spawn(move || follow(&root, &story, &Reference::new()));
-    match attempt.join() {
-        Ok(told) => told.err(),
-        Err(_) => Some("it panicked".into()),
-    }
-}
-
-fn shortest(root: &Plan, mut story: Vec<Step>) -> Vec<Step> {
-    let mut length = story.len() / 2;
-    let start = Instant::now();
-    while length > 0 && start.elapsed().as_secs() < 20 {
-        let (mut at, mut has_shrunk) = (0, false);
-        while at < story.len() {
-            let end = (at + length).min(story.len());
-            let without = [&story[..at], &story[end..]].concat();
-            if fails(root, &without).is_some() {
-                (story, has_shrunk) = (without, true);
-            } else {
-                at = end;
-            }
-        }
-        if !has_shrunk || length > 1 {
-            length /= 2;
-        }
-    }
-    story
-}
-
 const SEEDS_THAT_FAILED_ONCE: [u32; 2] = [701_939, 733_809];
 
 #[test]
@@ -248,16 +219,16 @@ fn a_tree_changed_by_hand_looks_as_one_described_at_once() {
     for seed in seeds.chain(SEEDS_THAT_FAILED_ONCE) {
         let mut random = Random::new(seed);
         let root = root_of(&mut random);
-        let story = random.story(root.clone(), 30);
-        let told = AssertUnwindSafe(|| follow(&root, &story, &reference));
+        let steps = random.story(root.clone(), 30);
+        let told = AssertUnwindSafe(|| follow(&root, &steps, &reference));
         if let Ok(Ok(alike)) = catch_unwind(told) {
             ordered += alike;
             continue;
         }
-        let story = shortest(&root, story);
-        let why = fails(&root, &story).unwrap_or_default();
-        let story: Vec<_> = story.iter().map(|step| format!("{step:?}")).collect();
-        panic!("seed {seed}: {why}\n\n{}", story.join("\n"));
+        let story = least(Story { root, steps });
+        let why = story.why_it_fails().unwrap_or_default();
+        let steps: Vec<_> = story.steps.iter().map(|step| format!("{step:?}")).collect();
+        panic!("seed {seed}: {why}\n\n{}", steps.join("\n"));
     }
     println!(
         "{ordered} of {} compared in what covers what too",

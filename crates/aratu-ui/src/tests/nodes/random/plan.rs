@@ -45,7 +45,7 @@ pub(super) enum Kind {
     Gate,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Look {
     pub(super) size: [Option<f32>; 2],
     pub(super) grow: f32,
@@ -95,7 +95,7 @@ pub(super) struct Stance {
     pub(super) radians: f32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Plan {
     pub(super) id: u32,
     pub(super) kind: Kind,
