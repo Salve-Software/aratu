@@ -77,6 +77,28 @@ impl Drawing {
         collect_texts(&self.items, &mut texts);
         texts
     }
+
+    /// Fills what its lines close, each in the paint of the line.
+    #[must_use]
+    pub fn filled(mut self) -> Self {
+        fill_outlines(&mut self.items);
+        self
+    }
+}
+
+fn fill_outlines(items: &mut Vec<Item>) {
+    for mut item in std::mem::take(items) {
+        match &mut item {
+            Item::Shape(outline) if outline.stroke.is_some() => {
+                let mut inside = outline.clone();
+                inside.stroke = None;
+                items.push(Item::Shape(inside));
+            }
+            Item::Group(group) => fill_outlines(&mut group.items),
+            Item::Shape(_) | Item::Bitmap(_) => {}
+        }
+        items.push(item);
+    }
 }
 
 fn collect_texts<'a>(items: &'a [Item], texts: &mut Vec<&'a str>) {

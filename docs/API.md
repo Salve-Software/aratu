@@ -146,6 +146,7 @@ text, by `include_str!` or written there.
 - `struct Icon`: An icon, drawn at the size and in the color of the text around it.
 - `Icon::new(svg: &'static str)`: An icon from the text of an SVG file.
 - `Icon::system(name: &'static str)`: An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only Apple's systems have them: on others nothing is drawn.
+- `.filled()`: The same icon with what its lines close filled, as a star that was given. One of the system is its variant that ends in `.fill`.
 
 ## colors: Backgrounds, borders, shadows and images
 

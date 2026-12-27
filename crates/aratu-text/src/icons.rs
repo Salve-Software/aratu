@@ -9,7 +9,10 @@ use crate::Weight;
 
 /// An icon, drawn at the size and in the color of the text around it.
 #[derive(Clone, Copy, Debug)]
-pub struct Icon(Source);
+pub struct Icon {
+    source: Source,
+    is_filled: bool,
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Source {
@@ -20,19 +23,52 @@ enum Source {
 impl Icon {
     /// An icon from the text of an SVG file.
     pub const fn new(svg: &'static str) -> Self {
-        Self(Source::Svg(svg))
+        Self::of(Source::Svg(svg))
     }
 
     /// An icon of the system, by its name in SF Symbols, with lines as heavy as the text. Only
     /// Apple's systems have them: on others nothing is drawn.
     pub const fn system(name: &'static str) -> Self {
-        Self(Source::System(name))
+        Self::of(Source::System(name))
+    }
+
+    const fn of(source: Source) -> Self {
+        Self {
+            source,
+            is_filled: false,
+        }
+    }
+
+    /// The same icon with what its lines close filled, as a star that was given. One of the system
+    /// is its variant that ends in `.fill`.
+    #[must_use]
+    pub const fn filled(mut self) -> Self {
+        self.is_filled = true;
+        self
     }
 
     fn key(self, weight: Weight) -> IconKey {
-        match self.0 {
-            Source::Svg(svg) => IconKey::Svg(svg.as_ptr().addr(), svg.len()),
-            Source::System(name) => IconKey::System(name, weight),
+        let source = match self.source {
+            Source::Svg(svg) => SourceKey::Svg(svg.as_ptr().addr(), svg.len()),
+            Source::System(name) => SourceKey::System(name, weight),
+        };
+        IconKey(source, self.is_filled)
+    }
+
+    fn look(self, weight: Weight) -> Look {
+        match self.source {
+            Source::Svg(svg) => {
+                let drawing = Drawing::parse(svg).unwrap_or_default();
+                Look::Drawing(if self.is_filled {
+                    drawing.filled()
+                } else {
+                    drawing
+                })
+            }
+            Source::System(name) => {
+                let end = if self.is_filled { ".fill" } else { "" };
+                Look::System(format!("{name}{end}"), weight)
+            }
         }
     }
 }
@@ -44,14 +80,17 @@ impl PartialEq for Icon {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum IconKey {
+struct IconKey(SourceKey, bool);
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum SourceKey {
     Svg(usize, usize),
     System(&'static str, Weight),
 }
 
 enum Look {
     Drawing(Drawing),
-    System(&'static str, Weight),
+    System(String, Weight),
 }
 
 #[derive(Default)]
@@ -63,10 +102,7 @@ pub(crate) struct Icons {
 impl Icons {
     pub(crate) fn index_of(&mut self, icon: Icon, weight: Weight) -> u16 {
         *self.known.entry(icon.key(weight)).or_insert_with(|| {
-            self.looks.push(match icon.0 {
-                Source::Svg(svg) => Look::Drawing(Drawing::parse(svg).unwrap_or_default()),
-                Source::System(name) => Look::System(name, weight),
-            });
+            self.looks.push(icon.look(weight));
             u16::try_from(self.looks.len() - 1).expect("fewer than 65,536 icons")
         })
     }

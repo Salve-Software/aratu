@@ -69,6 +69,29 @@ fn a_paragraph_keeps_its_icon_in_another_style_until_it_has_a_text() {
 }
 
 #[test]
+fn a_filled_icon_has_what_its_lines_close() {
+    const BOXES: Icon = Icon::new(
+        "<svg viewBox='0 0 20 20' fill='none' stroke='#000' stroke-width='2'>
+         <path d='M1 1H9V9H1Z'/><g opacity='0.9'><path d='M11 1H19V9H11Z'/></g>
+         <path d='M1 19H19V13'/></svg>",
+    );
+    const MIDDLES: [[u32; 2]; 3] = [[10, 10], [30, 10], [10, 30]];
+    let mut system = TextSystem::new();
+    let mut scene = Scene::new();
+    let mut covered = |shown: Icon| {
+        let paragraph = icon(&mut system, shown, 20.0);
+        let [x, y, ..] = emitted(&mut system, &paragraph, &mut scene)[0].1.atlas;
+        let corner = [x, y].map(u32::from);
+        let texels = scene.atlas.texels();
+        MIDDLES.map(|[right, down]| texels.row([corner[0] + right, corner[1] + down], 1)[0] > 0)
+    };
+    assert_eq!(covered(BOXES), [false; 3]);
+    assert_eq!(covered(BOXES.filled()), [true, true, false]);
+    assert_eq!(covered(BOXES), [false; 3], "it stays as it was");
+    assert_ne!(BOXES, BOXES.filled());
+}
+
+#[test]
 fn an_icon_that_is_no_svg_shows_nothing() {
     let mut system = TextSystem::new();
     let none = icon(&mut system, Icon::new("a word"), 20.0);
@@ -111,4 +134,22 @@ fn an_icon_of_the_system_is_as_heavy_as_its_text() {
     assert_ne!(bold[0].1.atlas, regular[0].1.atlas);
     assert_eq!(drawn("house", Weight::BOLD), bold, "the same name");
     assert_eq!(drawn("no such icon", Weight::BOLD), []);
+}
+
+#[test]
+fn a_filled_icon_of_the_system_has_its_name() {
+    let draw: aratu_fonts::DrawSymbol = |name, weight, size, place| {
+        let name = name.strip_suffix(".fill")?;
+        draw_house(name, weight, size, place)
+    };
+    let mut system = TextSystem::new().with_platform(Platform {
+        draw_symbol: Some(draw),
+        ..Platform::default()
+    });
+    let mut scene = Scene::new();
+    let house = Icon::system("house");
+    for (shown, count) in [(house, 0), (house.filled(), 1)] {
+        let paragraph = icon(&mut system, shown, 16.0);
+        assert_eq!(emitted(&mut system, &paragraph, &mut scene).len(), count);
+    }
 }
