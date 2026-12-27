@@ -1,7 +1,26 @@
-//! Properties by the names that they have in CSS and in other kits, where the compiler proposes
-//! another one or nothing. They end the build too, and tell the name that it has here.
+//! What has another name in CSS and in other kits, where the compiler proposes a wrong one or
+//! nothing. It ends the build too, and tells the name that it has here.
+
+use aratu_scene::Rgba;
+use aratu_shell::Appearance;
 
 use super::Element;
+use crate::appearance;
+
+#[doc(hidden)]
+#[deprecated(note = "a color is `Rgba::hex(0x2563eb)`, or one of the theme: `theme::accent`")]
+pub type Color = Rgba;
+
+#[doc(hidden)]
+#[deprecated(note = "it is `Appearance::Dark`, and `light_dark(light, dark)` is a color for each")]
+pub type ColorScheme = Appearance;
+
+#[doc(hidden)]
+#[deprecated(note = "it is `appearance()`, and `light_dark(light, dark)` is a color for each")]
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn color_scheme() -> Appearance {
+    appearance()
+}
 
 macro_rules! signposts {
     ($([$($name:ident)*] $sign:ident $message:literal, $note:literal;)*) => {
@@ -34,6 +53,15 @@ signposts! {
     [spacing] IsGap
         "the room between children is set by `.gap(8.0)`",
         "it is a property of their parent";
+    [z_index] IsOver
+        "a child is over the ones before it, and there are no numbers",
+        "`.relative()` paints one over the `.absolute()` ones before it too";
+    [font_weight] IsWeight
+        "the weight of letters is set by `.weight(Weight::BOLD)`",
+        "any other is `Weight(650)`";
+    [text_color foreground_color] IsColor
+        "letters and icons are painted by `.color(theme::accent)`",
+        "`.background(..)` is what is behind them";
     [border_radius] IsRadius
         "corners are rounded by `.radius(12.0)`",
         "`.corner_radius(Corners::TOP, 12.0)` is for corners that differ from the others";

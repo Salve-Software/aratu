@@ -17,7 +17,8 @@ const USUAL_HEIGHT: f32 = 64.0;
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a `Vec<{T}>`, nor a signal, a memo or a closure that gives one",
     label = "this takes a `Vec` or what gives one",
-    note = "a signal of a list is given as it is: `list_of(books, |book| book.id, book_row)`"
+    note = "a signal of a list is given as it is: `list_of(books, |book| book.id, book_row)`",
+    note = "the type of the items is `#[derive(Clone, PartialEq)]`"
 )]
 pub trait IntoItems<T, Kind> {
     #[doc(hidden)]

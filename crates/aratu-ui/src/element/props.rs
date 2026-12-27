@@ -60,9 +60,10 @@ pub struct FromSignal;
     message = "this takes `{T}`, or a signal, a memo or a closure that gives one, and not `{Self}`",
     label = "`{T}`, or what gives one",
     note = "a length has a point, `8.0`; a part of the parent is `.width_fraction(0.5)`; a color is \
-            `Rgba::hex(0x2563eb)` or `theme::accent`; sides are `Insets::top(8.0)`",
+            `Rgba::hex(0x2563eb)` or `theme::accent`; sides are `Insets::top(8.0)`; a shadow is \
+            `Shadow::new(12.0)`",
     note = "an image is `ImageSource::url(\"https://…\")` or `include_bytes!(\"cover.png\")`; an icon is \
-            `Icon::new(include_str!(\"star.svg\"))`",
+            `icons::STAR`, or `Icon::new(include_str!(\"star.svg\"))`",
     note = "what changes is a signal, or a closure that reads one: `move || width.get() / 2.0`"
 )]
 pub trait IntoProp<T, Kind>: Sized {
