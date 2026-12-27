@@ -55,6 +55,32 @@ pub(crate) fn shown(place: &Place) -> Option<String> {
     ))
 }
 
+// What is in the parentheses of the call that begins there, such as `run` in `explore(run)`.
+pub(crate) fn argument_at(place: &Place) -> Option<String> {
+    let code = read(&place.file)?;
+    let lines = code.split_inclusive('\n');
+    let before: usize = lines.take(place.line as usize - 1).map(str::len).sum();
+    let call = &code[before + place.column as usize - 1..];
+    let inside = &call[call.find('(')? + 1..];
+    let mut depth = 1;
+    let mut is_quoted = false;
+    let mut last = ' ';
+    for (at, letter) in inside.char_indices() {
+        match letter {
+            '"' if last != '\\' => is_quoted = !is_quoted,
+            '(' | '{' | '[' if !is_quoted => depth += 1,
+            ')' | '}' | ']' if !is_quoted => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            let argument = inside[..at].trim().trim_end_matches(',');
+            return Some(argument.to_owned()).filter(|argument| !argument.is_empty());
+        }
+        last = letter;
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,5 +100,16 @@ mod tests {
         assert!(lines[1].starts_with("1 | //! Lines of the code"), "{shown}");
         assert_eq!(lines[2], "  |           ^^");
         assert_eq!(super::shown(&here(100_000, 1)), None);
+    }
+
+    #[test]
+    fn the_argument_of_a_call_is_read() {
+        #[track_caller]
+        fn read_here<T>(_: T) -> Option<String> {
+            argument_at(&Place::from(std::panic::Location::caller()))
+        }
+        assert_eq!(read_here(1 + (2 * 3)).as_deref(), Some("1 + (2 * 3)"));
+        let read = read_here(|| [")", "("].len());
+        assert_eq!(read.as_deref(), Some("|| [\")\", \"(\"].len()"));
     }
 }

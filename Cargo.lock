@@ -273,6 +273,7 @@ version = "0.0.1"
 dependencies = [
  "aratu-components",
  "aratu-ui",
+ "serde_json",
 ]
 
 [[package]]

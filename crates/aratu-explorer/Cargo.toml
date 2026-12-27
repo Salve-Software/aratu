@@ -1,6 +1,6 @@
 [package]
 name = "aratu-explorer"
-description = "Says what is wrong with a screen, for the tests of an app."
+description = "Uses an app by itself, on phones of several sizes, and says what is wrong with it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 aratu-ui.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 aratu-components.workspace = true

@@ -6,8 +6,9 @@ use std::ops::Range;
 use std::panic::Location;
 
 use aratu_ui::{
-    Access, Gesture, Headless, Insets, Inspected, PanAxis, Rect, Role, inspect_screen, system_bars,
-    text_scale, touched_at, untrack, window_safe_area, window_size,
+    Access, Gesture, Headless, Insets, Inspected, PanAxis, Rect, Role, inspect_screen,
+    is_over_another_screen, system_bars, text_scale, touched_at, untrack, window_safe_area,
+    window_size,
 };
 
 use crate::finding::{Finding, Place, Rule};
@@ -29,6 +30,7 @@ pub(crate) struct Screen {
     pub(crate) bars: Insets,
     pub(crate) keyboard: Option<f32>,
     pub(crate) is_enlarged: bool,
+    pub(crate) is_over_another: bool,
     pub(crate) elements: Vec<Inspected>,
     pub(crate) read: Vec<Access>,
     pub(crate) covers: BTreeMap<usize, usize>,
@@ -112,6 +114,7 @@ impl Screen {
             bars,
             keyboard: (covered.bottom > bars.bottom).then_some(height - covered.bottom),
             is_enlarged: untrack(text_scale) > 1.0,
+            is_over_another: is_over_another_screen(),
             elements,
             covers: BTreeMap::new(),
             read_by_id: ids.collect(),

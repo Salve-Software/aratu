@@ -1,10 +1,14 @@
 //! What the explorer says of small apps, each with one thing that is wrong, or none.
 
 mod controls;
+mod exploring;
+mod servers;
 mod texts;
 
 use aratu_explorer::{Rule, look};
-use aratu_ui::{Config, Element, Headless, Icon, Insets, Role, column, row, run, safe_area, text};
+use aratu_ui::{
+    Config, Element, Error, Headless, Icon, Insets, Role, column, row, run, safe_area, text,
+};
 
 const STAR: Icon =
     Icon::new(r#"<svg viewBox="0 0 24 24"><path fill="black" d="M4 4h16v16H4z"/></svg>"#);
@@ -37,4 +41,8 @@ fn plain_button(name: &'static str) -> Element {
 
 fn title(name: &'static str) -> Element {
     text(name).font_size(28.0).accessibility_role(Role::Header)
+}
+
+fn open(app: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
+    run(Config::default(), app)
 }
