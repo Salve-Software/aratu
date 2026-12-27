@@ -7,8 +7,8 @@ use aratu_scene::{Image, Layer, QuadKind};
 
 use super::super::{BLUE, GREEN, RED, quad_at};
 use super::{card, screen};
-use crate::host::native_views;
 use crate::host::wishes::take_requests;
+use crate::host::{native_views, testing};
 use crate::{
     Element, Headless, ImageSource, Insets, Material, NativeView, Node, Shadow, Signal, column,
     image, list, memo, native, on_cleanup, row, scroll, show, signal, text, text_input,
@@ -485,4 +485,33 @@ fn what_is_shown_at_times_stays_hidden_when_it_is_asked_where_it_is() {
     note.frame();
     app.settle();
     assert!(app.read().is_empty());
+}
+
+#[test]
+fn a_finger_finds_a_scroll_that_only_clipped_before_and_has_nothing_yet() {
+    let (mut app, all) = screen();
+    let page = Node::new(column().height(100.0).clip());
+    all.append(page);
+    app.settle();
+    page.describe(scroll().height(100.0));
+    app.settle();
+    let found = testing::nodes_under(app.scene(), [50.0, 50.0]);
+    assert_eq!(found.first(), Some(&page));
+}
+
+#[test]
+fn what_scrolls_now_and_only_clipped_before_is_under_what_is_in_it() {
+    let (mut app, all) = screen();
+    let page = Node::new(column().height(100.0).clip());
+    let moved = Node::new(row().height(40.0).background(RED).offset([0.0, 5.0]));
+    let words = Node::new(text("over it"));
+    page.append(moved);
+    page.append(words);
+    all.append(page);
+    app.settle();
+    words.remove();
+    page.describe(scroll().height(100.0));
+    app.settle();
+    let found = testing::nodes_under(app.scene(), [50.0, 20.0]);
+    assert_eq!(found.first(), Some(&moved));
 }

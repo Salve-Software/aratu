@@ -413,6 +413,10 @@ impl Host {
         let Some(mut spec) = spec else {
             return;
         };
+        if self.panes[pane].only_clips && !spec.only_clips {
+            self.lowest_layer(scene, pane);
+            self.look.wait_for_scroll_view();
+        }
         let has_turned = self.panes[pane].way.axis != spec.axis;
         if has_turned || self.panes[pane].across.is_some() != spec.goes_both_ways {
             self.renew_indicators(scene, pane, [None; 2]);

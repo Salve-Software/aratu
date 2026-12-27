@@ -94,6 +94,13 @@ pub(crate) fn mounted_rows() -> Vec<usize> {
     })
 }
 
+pub(crate) fn nodes_under(scene: &Scene, [x, y]: [f32; 2]) -> Vec<Node> {
+    read(|host| {
+        let around = host.ancestors(host.node_at(scene, x, y));
+        around.map(|node| Node(host.node_ref(node))).collect()
+    })
+}
+
 pub(crate) fn rewind_fields() {
     with(Host::rewind_fields);
 }
