@@ -10,6 +10,7 @@ pub(crate) mod moments;
 pub(crate) mod private;
 pub(crate) mod recorder;
 pub(crate) mod server;
+mod session_file;
 
 use std::cell::RefCell;
 use std::fs;
@@ -24,6 +25,7 @@ use gate::{Pass, Take, Ticket, What};
 use moments::Told;
 use recorder::Recorder;
 pub use recorder::{note_panic, record_session_with, show_tool};
+pub use session_file::{end_session, record_session};
 
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;

@@ -934,6 +934,8 @@ pass.
 - `.story() -> Vec<SessionEvent>`: Returns all that `tell` tells.
 - `struct Difference { at: Duration, why: String }`: Where an app that is played again does something else than it did.
 - `struct SessionEvent { at: Duration, what: String, came: Vec<String>, went: Vec<String> }`: Something that happened in a session, and what it changed on the screen.
+- `record_session(file: impl Into<PathBuf>) -> io::Result<()>`: Writes what is done in the app to a file, for `aratu replay` and `Replay::open`. Call it before `run`, and only for a user who agrees: `aratu docs tests` says what is in the file, and what is not.
+- `end_session()`: Ends the file of `record_session` here, as before a screen with what nobody else may see. The app goes on.
 - `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
 
 ## canvas: Drawing by hand, in `aratu::canvas`

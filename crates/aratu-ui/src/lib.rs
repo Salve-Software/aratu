@@ -200,7 +200,7 @@ pub use stack::{Stack, stack};
 #[doc(hidden)]
 pub use start::TabStart;
 pub use tabs::tabs;
-pub use tape::from_outside;
+pub use tape::{end_session, from_outside, record_session};
 #[doc(hidden)]
 pub use tape::{
     fact, fact_of_now, is_played, is_taped, note_files, note_folder, note_panic,

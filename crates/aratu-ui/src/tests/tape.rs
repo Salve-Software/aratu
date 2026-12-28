@@ -6,6 +6,7 @@ mod endings;
 mod private;
 #[cfg(target_vendor = "apple")]
 mod servers;
+mod session_file;
 mod story;
 
 use std::time::Duration;
