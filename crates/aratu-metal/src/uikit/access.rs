@@ -48,14 +48,18 @@ fn toggle_trait() -> u64 {
 
 fn traits_of(item: &AccessItem) -> u64 {
     const BUTTON: u64 = 1;
+    const LINK: u64 = 1 << 1;
     const IMAGE: u64 = 1 << 2;
     const PICKED: u64 = 1 << 3;
     const TEXT: u64 = 1 << 6;
     const OFF: u64 = 1 << 8;
     const STEPS: u64 = 1 << 12;
+    const TAB_BAR: u64 = 1 << 15;
     const HEADER: u64 = 1 << 16;
     let kind = match item.role {
-        AccessRole::Button => BUTTON,
+        AccessRole::Button | AccessRole::Tab => BUTTON,
+        AccessRole::Link => LINK,
+        AccessRole::TabBar => TAB_BAR,
         AccessRole::Text => TEXT,
         AccessRole::Header => HEADER,
         AccessRole::Image => IMAGE,
@@ -71,6 +75,7 @@ fn traits_of(item: &AccessItem) -> u64 {
 struct ElementCache {
     elements: HashMap<(u64, u64), Retained<AccessElement>>,
     scrollers: HashMap<u64, Retained<Scroller>>,
+    tab_bars: HashMap<u64, Retained<AccessibilityElement>>,
     order: Option<Retained<NSArray<AnyObject>>>,
 }
 
@@ -304,7 +309,32 @@ struct Builder<'a> {
     before: ElementCache,
     known: ElementCache,
     inside: HashMap<Option<usize>, Vec<Retained<AnyObject>>>,
-    containers: HashMap<usize, Retained<Scroller>>,
+    containers: HashMap<usize, Container>,
+}
+
+enum Container {
+    Scroller(Retained<Scroller>),
+    TabBar(Retained<AccessibilityElement>),
+}
+
+impl Container {
+    fn object(&self) -> &AnyObject {
+        match self {
+            Self::Scroller(scroller) => scroller,
+            Self::TabBar(bar) => bar,
+        }
+    }
+
+    fn hold(&self, elements: &[Retained<AnyObject>]) {
+        match self {
+            Self::Scroller(scroller) => scroller.hold(elements),
+            Self::TabBar(bar) => {
+                let elements = NSArray::from_retained_slice(elements);
+                // SAFETY: each object of UIKit has this setter, which takes an array.
+                unsafe { msg_send![&**bar, setAccessibilityElements: &*elements] }
+            }
+        }
+    }
 }
 
 impl Builder<'_> {
@@ -315,6 +345,7 @@ impl Builder<'_> {
                 mounted.map(|mounted| mounted.view().retain().into())
             }
             AccessRole::Scroll(range) => self.scroller(index, item, range),
+            AccessRole::TabBar => self.tab_bar(index, item),
             _ => self.element(item),
         };
         self.inside.entry(item.inside).or_default().extend(object);
@@ -330,17 +361,40 @@ impl Builder<'_> {
         let scroller = known.or_else(|| Scroller::new(self.view))?;
         scroller.update(item.id, item.frame, range);
         self.known.scrollers.insert(item.id, scroller.clone());
-        self.containers.insert(index, scroller.clone());
+        let container = Container::Scroller(scroller.clone());
+        self.containers.insert(index, container);
         Some(scroller.into())
+    }
+
+    fn tab_bar(&mut self, index: usize, item: &AccessItem) -> Option<Retained<AnyObject>> {
+        let known = self.before.tab_bars.remove(&item.id);
+        // SAFETY: `UIAccessibilityElement` has these methods, with these types.
+        let bar = unsafe {
+            let bar = known.or_else(|| {
+                let new = AccessibilityElement::alloc(MainThreadMarker::from(self.view));
+                msg_send![new, initWithAccessibilityContainer: self.view]
+            })?;
+            let _: () = msg_send![&*bar, setIsAccessibilityElement: false];
+            let _: () = msg_send![&*bar, setAccessibilityTraits: traits_of(item)];
+            let _: () = msg_send![&*bar, setAccessibilityContainer: self.around(item)];
+            bar
+        };
+        self.known.tab_bars.insert(item.id, bar.clone());
+        let container = Container::TabBar(bar.clone());
+        self.containers.insert(index, container);
+        Some(bar.into())
+    }
+
+    fn around(&self, item: &AccessItem) -> &AnyObject {
+        let around = item.inside.and_then(|around| self.containers.get(&around));
+        around.map_or::<&AnyObject, _>(self.view, Container::object)
     }
 
     fn element(&mut self, item: &AccessItem) -> Option<Retained<AnyObject>> {
         let what = (item.id, item.row);
         let known = self.before.elements.remove(&what);
         let element = known.or_else(|| AccessElement::new(self.view, item.id))?;
-        let around = item.inside.and_then(|around| self.containers.get(&around));
-        let container = around.map_or::<&AnyObject, _>(self.view, |around| around);
-        element.update(item, container);
+        element.update(item, self.around(item));
         self.known.elements.insert(what, element.clone());
         Some(element.into())
     }
@@ -349,9 +403,9 @@ impl Builder<'_> {
         for scroller in self.before.scrollers.values() {
             scroller.leave();
         }
-        for (index, scroller) in &self.containers {
+        for (index, container) in &self.containers {
             let elements = self.inside.remove(&Some(*index));
-            scroller.hold(&elements.unwrap_or_default());
+            container.hold(&elements.unwrap_or_default());
         }
         let order = self.inside.remove(&None).unwrap_or_default();
         let order = NSArray::from_retained_slice(&order);

@@ -14,9 +14,12 @@ pub enum AccessRole {
     Image = 3,
     TextField = 4,
     Scroll = 5,
+    Link = 6,
+    Tab = 7,
+    TabBar = 8,
 }
 
-/// An accessibility element, measured in pixels. `parent` is the index of its scroll element.
+/// An accessibility element, measured in pixels. `parent` is the index of what holds it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccessItem {
     pub id: i32,
@@ -30,6 +33,7 @@ pub struct AccessItem {
     pub row_index: Option<i32>,
     pub label: String,
     pub value: String,
+    pub role_name: &'static str,
     pub actions: Vec<String>,
 }
 
@@ -45,13 +49,14 @@ impl AccessItem {
     pub const ADJUSTABLE: i32 = 1 << 8;
     pub const MIRRORED: i32 = 1 << 9;
 
-    pub(crate) const TEXTS: usize = 3;
+    pub(crate) const TEXTS: usize = 4;
 
     // The names of the actions go together, one a line.
     pub(crate) fn texts(&self) -> [String; Self::TEXTS] {
         let names = self.actions.iter().map(|name| name.replace('\n', " "));
         let names = names.collect::<Vec<_>>().join("\n");
-        [self.label.clone(), self.value.clone(), names]
+        let role_name = self.role_name.to_owned();
+        [self.label.clone(), self.value.clone(), names, role_name]
     }
 
     pub(crate) fn numbers(&self) -> [jint; 14] {

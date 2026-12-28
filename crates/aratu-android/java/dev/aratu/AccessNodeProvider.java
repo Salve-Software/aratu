@@ -13,6 +13,8 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
     private static final int GRANULARITIES = AccessibilityNodeInfo.MOVEMENT_GRANULARITY_CHARACTER
             | AccessibilityNodeInfo.MOVEMENT_GRANULARITY_WORD
             | AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH;
+    // Where AccessibilityNodeInfoCompat, of AndroidX, has it for TalkBack.
+    private static final String ROLE_NAME = "AccessibilityNodeInfo.roleDescription";
 
     private final AccessView view;
     private final Editor editor;
@@ -83,6 +85,8 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
                 : AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS);
         if (item.role == AccessItem.SCROLL) {
             describeScroll(node, item);
+        } else if (item.role == AccessItem.TAB_BAR) {
+            describeTabBar(node, item);
         } else {
             describeElement(node, item);
         }
@@ -117,6 +121,12 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
         addChildren(node, view.indexOf(item));
     }
 
+    private void describeTabBar(AccessibilityNodeInfo node, AccessItem item) {
+        node.setCollectionInfo(CollectionInfo.obtain(
+                1, item.rowCount, false, CollectionInfo.SELECTION_MODE_SINGLE));
+        addChildren(node, view.indexOf(item));
+    }
+
     private static AccessibilityAction across(boolean toTheRight) {
         return toTheRight
                 ? AccessibilityAction.ACTION_SCROLL_RIGHT
@@ -124,10 +134,13 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
     }
 
     private void describeElement(AccessibilityNodeInfo node, AccessItem item) {
-        boolean isButton = item.role == AccessItem.BUTTON && !item.isAdjustable();
-        boolean isClickable = item.isEnabled() && (isButton || item.role == AccessItem.TEXT_FIELD);
+        boolean takesTaps = item.takesTaps() && !item.isAdjustable();
+        boolean isClickable = item.isEnabled() && (takesTaps || item.role == AccessItem.TEXT_FIELD);
         node.setScreenReaderFocusable(true);
         node.setHeading(item.role == AccessItem.HEADER);
+        if (!item.roleName.isEmpty()) {
+            node.getExtras().putCharSequence(ROLE_NAME, item.roleName);
+        }
         node.setFocusable(isClickable);
         node.setClickable(isClickable);
         node.setSelected(item.isSelected());
@@ -146,7 +159,9 @@ final class AccessNodeProvider extends AccessibilityNodeProvider {
                     AccessView.FIRST_NAMED_ACTION + index, item.actions[index]));
         }
         if (item.rowIndex != AccessItem.NONE) {
-            node.setCollectionItemInfo(CollectionItemInfo.obtain(item.rowIndex, 1, 0, 1, false));
+            node.setCollectionItemInfo(item.role == AccessItem.TAB
+                    ? CollectionItemInfo.obtain(0, 1, item.rowIndex, 1, false, item.isSelected())
+                    : CollectionItemInfo.obtain(item.rowIndex, 1, 0, 1, false));
         }
         describeText(node, item);
     }

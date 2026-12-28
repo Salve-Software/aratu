@@ -372,7 +372,7 @@ fn a_reader_finds_the_links_of_a_text_that_can_be_selected() {
         .collect();
     let words = "By going on you agree to the terms of the tide.";
     let link = "the terms of the tide";
-    assert_eq!(read, [(words, Role::Text), (link, Role::Button)]);
+    assert_eq!(read, [(words, Role::Text), (link, Role::Link)]);
     access::perform(elements[1].id, AccessAction::Activate);
     assert_eq!(opened.get(), 1);
 }

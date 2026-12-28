@@ -274,18 +274,18 @@ impl Host {
     ) -> Option<Vec<Access>> {
         let text = self.node_ref(words);
         let (boxes, label) = (self.boxes_in(text)?, self.label_of(words)?);
-        let element = |number: usize, frame: Rect, label: &str, state: AccessState| {
+        let element = |number: usize, frame: Rect, label: &str, role: Role, state: AccessState| {
             let visible = intersection(context.bounds(frame), visible);
             (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
                 id: id_of_part(text, number),
                 label: label.to_owned(),
                 state,
-                ..self.element(node, Role::Button, visible, context)
+                ..self.element(node, role, visible, context)
             })
         };
         let links = self.links_of(words).filter_map(|(link, frame, label)| {
             let number = link.number % NUMBERS_OF_A_KIND;
-            element(number, frame, label, AccessState::default())
+            element(number, frame, label, Role::Link, AccessState::default())
         });
         let mut told: Vec<Access> = links.collect();
         let letters_of = |letters: Range<usize>| label.paragraph.text().get(letters);
@@ -304,7 +304,7 @@ impl Host {
             let frame = self.frame_of_box(words, line);
             let letters = letters_of(letters).filter(|letters| !letters.is_empty());
             if let (Some(frame), Some(letters)) = (frame, letters) {
-                told.extend(element(number, frame, letters, state));
+                told.extend(element(number, frame, letters, Role::Button, state));
             }
         }
         told.sort_by(|one, next| one.frame[1].total_cmp(&next.frame[1]));

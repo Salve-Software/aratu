@@ -14,11 +14,12 @@ use objc2_app_kit::{
     NSAccessibilityAnnouncementRequestedNotification, NSAccessibilityButtonRole,
     NSAccessibilityCheckBoxRole, NSAccessibilityCustomAction, NSAccessibilityElement,
     NSAccessibilityGroupRole, NSAccessibilityImageRole, NSAccessibilityLayoutChangedNotification,
-    NSAccessibilityPostNotification, NSAccessibilityPostNotificationWithUserInfo,
-    NSAccessibilityPriorityKey, NSAccessibilityPriorityLevel, NSAccessibilityRole,
+    NSAccessibilityLinkRole, NSAccessibilityPostNotification,
+    NSAccessibilityPostNotificationWithUserInfo, NSAccessibilityPriorityKey,
+    NSAccessibilityPriorityLevel, NSAccessibilityRadioButtonRole, NSAccessibilityRole,
     NSAccessibilitySecureTextFieldSubrole, NSAccessibilitySliderRole,
-    NSAccessibilityStaticTextRole, NSAccessibilityTextAreaRole, NSAccessibilityTextFieldRole,
-    NSApplication, NSView,
+    NSAccessibilityStaticTextRole, NSAccessibilitySubrole, NSAccessibilityTabButtonSubrole,
+    NSAccessibilityTextAreaRole, NSAccessibilityTextFieldRole, NSApplication, NSView,
 };
 use objc2_foundation::{
     NSArray, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, ns_string,
@@ -92,6 +93,8 @@ fn role(kind: AccessRole) -> &'static NSAccessibilityRole {
     unsafe {
         match kind {
             AccessRole::Button => NSAccessibilityButtonRole,
+            AccessRole::Link => NSAccessibilityLinkRole,
+            AccessRole::Tab => NSAccessibilityRadioButtonRole,
             AccessRole::Text => NSAccessibilityStaticTextRole,
             AccessRole::Header => ns_string!("AXHeading"),
             AccessRole::Image => NSAccessibilityImageRole,
@@ -99,7 +102,22 @@ fn role(kind: AccessRole) -> &'static NSAccessibilityRole {
             AccessRole::Field(_) => NSAccessibilityTextFieldRole,
             AccessRole::Toggle => NSAccessibilityCheckBoxRole,
             AccessRole::Slider => NSAccessibilitySliderRole,
-            AccessRole::Scroll(_) | AccessRole::NativeView(_) => NSAccessibilityGroupRole,
+            AccessRole::TabBar | AccessRole::Scroll(_) | AccessRole::NativeView(_) => {
+                NSAccessibilityGroupRole
+            }
+        }
+    }
+}
+
+fn subrole(kind: AccessRole) -> Option<&'static NSAccessibilitySubrole> {
+    // SAFETY: AppKit's constants, there for as long as the process runs.
+    unsafe {
+        match kind {
+            AccessRole::Tab => Some(NSAccessibilityTabButtonSubrole),
+            AccessRole::Field(field) if field.is_secure => {
+                Some(NSAccessibilitySecureTextFieldSubrole)
+            }
+            _ => None,
         }
     }
 }
@@ -181,10 +199,8 @@ impl Element {
             AccessRole::Field(field) => field,
             _ => FieldAccess::default(),
         };
-        // SAFETY: AppKit's constant, there for as long as the process runs.
-        let secure = unsafe { NSAccessibilitySecureTextFieldSubrole };
         self.setAccessibilityRole(Some(role(item.role)));
-        self.setAccessibilitySubrole(field.is_secure.then_some(secure));
+        self.setAccessibilitySubrole(subrole(item.role));
         self.setAccessibilityFocused(field.is_edited);
         self.setAccessibilityLabel(Some(&NSString::from_str(&item.label)));
         // SAFETY: a value is a string, or a number for what is on or off.
@@ -219,7 +235,7 @@ pub(super) fn elements(view: &AratuView) -> Retained<NSArray<AnyObject>> {
     let Some(mut items) = ask_host(|host| host.access_items()) else {
         return NSArray::new();
     };
-    items.retain(|item| !matches!(item.role, AccessRole::Scroll(_)));
+    items.retain(|item| !matches!(item.role, AccessRole::Scroll(_) | AccessRole::TabBar));
     let mut before = CACHE.take().elements;
     let mut known = ElementCache {
         was_requested: true,

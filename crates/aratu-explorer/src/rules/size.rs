@@ -2,8 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use aratu_ui::Role;
-
 use crate::finding::{Finding, Rule};
 use crate::screen::{Screen, quoted};
 
@@ -27,7 +25,7 @@ fn is_in_grid(screen: &Screen, at: usize) -> bool {
 
 pub(crate) fn judge(screen: &Screen, findings: &mut Vec<Finding>) {
     for (at, access, _) in screen.controls() {
-        if access.role != Role::Button || !screen.hears_tap(at) {
+        if !access.role.takes_taps() || !screen.hears_tap(at) {
             continue;
         }
         let element = &screen.elements[at];

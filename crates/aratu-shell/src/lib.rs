@@ -52,6 +52,8 @@ pub mod stage;
 mod stats;
 #[cfg(any(target_os = "android", test))]
 mod surroundings;
+#[cfg(any(target_vendor = "apple", target_os = "android", test))]
+mod tab_bars;
 pub mod trace;
 #[cfg(any(target_os = "android", test))]
 mod view_placement;
@@ -245,20 +247,30 @@ pub enum Role {
     Text,
     Header,
     Button,
+    Link,
+    Tab,
     Image,
     TextField,
     Scroll,
     NativeView(u32),
 }
 
+impl Role {
+    /// Returns whether it is there to be tapped, as a button, a link and a tab are.
+    pub fn takes_taps(self) -> bool {
+        matches!(self, Self::Button | Self::Link | Self::Tab)
+    }
+}
+
 /// An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what
-/// scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
+/// scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Access {
     pub id: u64,
     pub row: u64,
     pub frame: [f32; 4],
     pub role: Role,
+    pub role_name: &'static str,
     pub label: String,
     pub value: String,
     pub hint: String,

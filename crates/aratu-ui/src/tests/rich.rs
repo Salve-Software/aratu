@@ -110,7 +110,8 @@ fn a_reader_finds_a_link_in_its_text_and_activates_it() {
         ["See the chart and the list", "the chart", "the list"]
     );
     let elements = app.elements();
-    assert_eq!(elements[1].role, Role::Button);
+    let links = elements[1..].iter().map(|link| (link.role, link.role_name));
+    assert!(links.eq([(Role::Link, "Link"); 2]));
     let ids: Vec<u64> = elements.iter().map(|element| element.id).collect();
     assert!(ids[0] != ids[1] && ids[1] != ids[2]);
     let [[x, .., width, _], [next, ..]] = [elements[1].frame, elements[2].frame];

@@ -115,6 +115,7 @@ fn access(id: u64, inside: Option<usize>, scroll: Option<AccessScroll>) -> Acces
         row: 0,
         frame: [0.0, 0.0, 8.0, 8.0],
         role: scroll.map_or(Role::Text, |_| Role::Scroll),
+        role_name: "",
         label: String::new(),
         value: String::new(),
         hint: String::new(),

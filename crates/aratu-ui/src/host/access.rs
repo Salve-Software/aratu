@@ -23,6 +23,7 @@ use crate::clock;
 use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
 use crate::headless::device::on_test_phone;
+use crate::phrases::Phrase;
 use crate::rich::OBJECT;
 use crate::system::{System, system};
 use crate::tape::fact;
@@ -42,7 +43,15 @@ pub(super) struct AccessContext {
 const PAGE_FRACTION: f32 = 0.85;
 
 fn is_control(role: Role) -> bool {
-    matches!(role, Role::Button | Role::TextField | Role::NativeView(_))
+    role.takes_taps() || matches!(role, Role::TextField | Role::NativeView(_))
+}
+
+fn name_of(role: Role) -> &'static str {
+    match role {
+        Role::Link => Phrase::Link.text(),
+        Role::Tab => Phrase::Tab.text(),
+        _ => "",
+    }
 }
 
 impl AccessContext {
@@ -197,7 +206,7 @@ impl Host {
         {
             elements.extend(self.labeled_element(node, role, visible, context));
             elements.extend(self.link_elements(node, visible, context));
-            if role != Role::Button || self.handlers.steps.contains_key(&node) {
+            if !role.takes_taps() || self.handlers.steps.contains_key(&node) {
                 return;
             }
             context.is_in_control = true;
@@ -276,6 +285,7 @@ impl Host {
             row: context.row,
             frame: [visible.x, visible.y, visible.w, visible.h],
             role,
+            role_name: name_of(role),
             label: String::new(),
             value: String::new(),
             hint: String::new(),
@@ -346,7 +356,7 @@ impl Host {
             (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
                 id: id_of_part(link.text, link.number),
                 label: text.replace(OBJECT, ""),
-                ..self.element(node, Role::Button, visible, context)
+                ..self.element(node, Role::Link, visible, context)
             })
         });
         elements.collect()

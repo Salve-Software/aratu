@@ -26,6 +26,7 @@ use raw_window_handle::RawWindowHandle;
 use crate::editor_mirror::EditorMirror;
 use crate::session::{FrameOutcome, Session};
 use crate::stats::Report;
+use crate::tab_bars::{Told, sides_around, with_tab_bars};
 use crate::{
     Access, AccessAction, App, AppState, Appearance, Backend, Config, EditState, Error, Input,
     Insets, Key, Modifiers, Pointer, Preferences, Role, View, Waker, scroller_around,
@@ -330,6 +331,44 @@ fn scroll_direction(direction: isize) -> (Option<bool>, bool) {
     }
 }
 
+fn to_item(access: &Access, inside: Option<usize>) -> AccessItem {
+    let value = if access.value.is_empty() {
+        &access.hint
+    } else {
+        &access.value
+    };
+    AccessItem {
+        id: access.id,
+        row: access.row,
+        inside,
+        frame: access.frame,
+        role: to_role(access),
+        label: access.label.clone(),
+        value: value.clone(),
+        enabled: !access.state.disabled,
+        selected: access.state.selected,
+        checked: access.state.checked,
+        actions: access.actions.clone(),
+    }
+}
+
+fn to_bar(tabs: &[Access], inside: Option<usize>) -> AccessItem {
+    let [left, top, right, bottom] = sides_around(tabs);
+    AccessItem {
+        id: tabs.first().map_or(0, |tab| tab.id),
+        row: 0,
+        inside,
+        frame: [left, top, right - left, bottom - top],
+        role: AccessRole::TabBar,
+        label: String::new(),
+        value: String::new(),
+        enabled: true,
+        selected: false,
+        checked: None,
+        actions: Vec::new(),
+    }
+}
+
 fn to_role(access: &Access) -> AccessRole {
     if let Some(scroll) = access.scroll {
         return AccessRole::Scroll(ScrollRange {
@@ -351,6 +390,8 @@ fn to_role(access: &Access) -> AccessRole {
         _ if access.state.adjustable => AccessRole::Slider,
         _ if access.state.checked.is_some() => AccessRole::Toggle,
         Role::Button => AccessRole::Button,
+        Role::Link => AccessRole::Link,
+        Role::Tab => AccessRole::Tab,
         Role::Header => AccessRole::Header,
         Role::Image => AccessRole::Image,
         Role::Text | Role::TextField | Role::Scroll => AccessRole::Text,
@@ -523,25 +564,13 @@ impl<A: App> Host for State<A> {
     }
 
     fn access_items(&mut self) -> Vec<AccessItem> {
-        let read = self.session.access().into_iter();
-        read.map(|access| AccessItem {
-            id: access.id,
-            row: access.row,
-            inside: access.scroller,
-            frame: access.frame,
-            role: to_role(&access),
-            label: access.label,
-            value: if access.value.is_empty() {
-                access.hint
-            } else {
-                access.value
-            },
-            enabled: !access.state.disabled,
-            selected: access.state.selected,
-            checked: access.state.checked,
-            actions: access.actions,
-        })
-        .collect()
+        let read = self.session.access();
+        let told = with_tab_bars(&read).into_iter();
+        let items = told.map(|(told, inside)| match told {
+            Told::Element(access) => to_item(access, inside),
+            Told::TabBar(tabs) => to_bar(tabs, inside),
+        });
+        items.collect()
     }
 
     fn access_adjusted(&mut self, id: u64, up: bool) {

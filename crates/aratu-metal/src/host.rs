@@ -92,6 +92,9 @@ pub struct FieldText {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AccessRole {
     Button,
+    Link,
+    Tab,
+    TabBar,
     Text,
     Header,
     Image,
