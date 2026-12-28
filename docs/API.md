@@ -1734,6 +1734,11 @@ Markdown, and `RichText::from_markdown` reads what `to_markdown` wrote as it was
 - `.is_marked(range: Range<usize>, mark: &Mark) -> bool`: Returns whether all letters of a part have a style, and there is one.
 - `.kind_at(at: usize) -> LineKind`: Returns what the line of a place is.
 - `.set_kind(range: Range<usize>, kind: LineKind)`: Makes the lines of a part headings, items or what else a line may be.
+- `rich_text(text: ~RichText) -> RichView`: Shows a text with its headings, its lists and its links, as `rich_area` does while it is written.
+- `struct RichView`
+- `.on_link(handler: impl FnMut(&str))`: Called with the address of a link that is tapped, as for `open_url`.
+- `.on_mention(handler: impl FnMut(&str))`: Called with what a name that is tapped stands for.
+- `.on_check(handler: impl FnMut(RichText))`: Called when a box is tapped, with the text as it is then: `on_check(move |changed| list.set(changed))`.
 
 ## media: Sounds and films, in `aratu::media`, with the feature `media`
 

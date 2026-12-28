@@ -28,6 +28,10 @@ impl LineKind {
     pub fn is_item(self) -> bool {
         matches!(self, Self::Bullet | Self::Number | Self::Check(_))
     }
+
+    pub(crate) fn is_like(self, other: Self) -> bool {
+        self == other || matches!((self, other), (Self::Check(_), Self::Check(_)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

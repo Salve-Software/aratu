@@ -4,6 +4,7 @@ use std::fmt;
 use std::ops::Range;
 use std::rc::Rc;
 
+use aratu_ui::KeptBox;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::line::{Line, LineKind};
@@ -117,6 +118,51 @@ impl RichText {
     // Whether it is the same text, and not only one with the same letters.
     pub(crate) fn is_shared_with(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.lines, &other.lines)
+    }
+
+    pub(crate) fn runs(&self) -> impl Iterator<Item = (Range<usize>, &Style)> {
+        let mut start = 0;
+        self.lines.iter().flat_map(move |line| {
+            let own = start;
+            start += line.text.len() + 1;
+            let runs = line.runs();
+            runs.map(move |(run, style)| (own + run.start..own + run.end, style))
+        })
+    }
+
+    pub(crate) fn objects(&self) -> Vec<Range<usize>> {
+        let objects = self.runs().filter(|(_, style)| style.stands_for.is_some());
+        objects.map(|(run, _)| run).collect()
+    }
+
+    pub(crate) fn has_boxes(&self) -> bool {
+        let mut lines = self.lines.iter();
+        lines.any(|line| matches!(line.kind, LineKind::Check(_)))
+    }
+
+    pub(crate) fn boxes(&self) -> Vec<KeptBox> {
+        let mut start = 0;
+        let lines = self.lines.iter().enumerate().filter_map(|(line, own)| {
+            let letters = start..start + own.text.len();
+            start = letters.end + 1;
+            let LineKind::Check(is_checked) = own.kind else {
+                return None;
+            };
+            Some(KeptBox {
+                line,
+                letters,
+                is_checked,
+            })
+        });
+        lines.collect()
+    }
+
+    pub(crate) fn check(&mut self, line: usize) {
+        if let Some(LineKind::Check(is_done)) = self.lines.get(line).map(|line| line.kind) {
+            self.change_lines(line..line + 1, |line| {
+                line.become_a(LineKind::Check(!is_done));
+            });
+        }
     }
 
     pub(crate) fn place_of(&self, at: usize) -> Place {
