@@ -8,6 +8,7 @@ use crate::Element;
 use crate::element::props::{Fixed, IntoProp, Prop, PropBox};
 use crate::element::texts::{TextContent, text_element};
 use crate::host::gestures::handlers::TapHandler;
+use crate::host::text_grounds::{GROUNDS, Grounds};
 
 pub(crate) const OBJECT: &str = "\u{fffc}";
 
@@ -16,6 +17,7 @@ pub struct Span {
     pub(crate) words: String,
     pub(crate) look: aratu_text::Span,
     pub(crate) tap: Option<TapHandler>,
+    pub(crate) grounds: Option<&'static Grounds>,
 }
 
 /// A `Span` with this text.
@@ -24,6 +26,7 @@ pub fn span(words: impl Into<String>) -> Span {
         words: words.into(),
         look: aratu_text::Span::default(),
         tap: None,
+        grounds: None,
     }
 }
 
@@ -74,6 +77,13 @@ impl Span {
 
     pub fn underline(mut self) -> Self {
         self.look.underline = true;
+        self
+    }
+
+    /// Paints a color behind the letters, as of a word that is looked for.
+    pub fn background(mut self, color: Rgba) -> Self {
+        self.look.ground = Some(color);
+        self.grounds = Some(GROUNDS);
         self
     }
 

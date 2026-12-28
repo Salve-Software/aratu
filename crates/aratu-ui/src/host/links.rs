@@ -6,6 +6,7 @@ use aratu_scene::Rect;
 
 use super::bindings::Binding;
 use super::gestures::handlers::TapHandler;
+use super::labels::Label;
 use super::nodes::NodeRef;
 use super::{Host, with};
 use crate::element::props::Prop;
@@ -66,6 +67,7 @@ impl Host {
             let start = content.len();
             content.push_str(&span.words);
             looks.push((content.len(), span.look));
+            self.labels.grounds = span.grounds.or(self.labels.grounds);
             if let Some(tap) = span.tap {
                 links.push(Link {
                     range: start..content.len(),
@@ -82,16 +84,23 @@ impl Host {
         } else {
             self.handlers.links.insert(node, links)
         };
+        if let Some(grounds) = self.labels.grounds {
+            (grounds.note)(self, node);
+        }
         self.pending.layout = true;
         self.nodes.tree.mark_dirty(node);
         self.touch(node);
         self.follow_spans(node);
     }
 
+    pub(super) fn label_of(&self, node: usize) -> Option<&Label> {
+        self.labels.all[self.labels.of_node.get(node)?].as_ref()
+    }
+
     fn link_boxes(&self, link: LinkRef) -> Option<Vec<Rect>> {
         let node = link.text.node;
         let range = &self.handlers.links.get(&node)?.get(link.number)?.range;
-        let label = self.labels.all[self.labels.of_node.get(node)?].as_ref()?;
+        let label = self.label_of(node)?;
         let text = self.labels.system.as_ref()?;
         let [left, top] = label.origin;
         let mut boxes = Vec::new();
@@ -116,7 +125,7 @@ impl Host {
                 let bottom = (one.y + one.h).max(other.y + other.h);
                 Rect::new(x, y, right - x, bottom - y)
             })?;
-            let label = self.labels.all[self.labels.of_node.get(node)?].as_ref()?;
+            let label = self.label_of(node)?;
             let range = self.handlers.links.get(&node)?[number].range.clone();
             Some((link, around, &label.paragraph.text()[range]))
         })

@@ -1,5 +1,6 @@
 //! The mounted texts.
 
+use std::any::Any;
 use std::ops::Range;
 
 use aratu_layout::{AvailableWidth, Measure, round_height_up};
@@ -12,6 +13,7 @@ use super::culling::{CulledItem, Instance};
 use super::environment::{UserLetters, current_display_scale, current_letters, font_of_app};
 use super::nodes::ROOT;
 use super::places::Places;
+use super::text_grounds::Grounds;
 use super::with;
 use crate::element::props::Prop;
 use crate::element::texts::{MaxTextScale, TextContent, TextSpec};
@@ -148,6 +150,8 @@ pub(super) struct Labels {
     pub(super) font: Option<&'static FontFamily>,
     pub(super) emitted: Vec<EmittedGlyph>,
     pub(super) recolored: Vec<usize>,
+    pub(super) grounds: Option<&'static Grounds>,
+    pub(super) ground_quads: Option<Box<dyn Any>>,
 }
 
 impl Labels {
@@ -334,6 +338,9 @@ impl Host {
         let from = std::mem::replace(&mut place.layer, layer);
         label.remove_glyphs(&mut scene[from]);
         label.shown_for = None;
+        if let Some(grounds) = self.labels.grounds {
+            (grounds.remove)(self, scene, index, from);
+        }
         self.pending.unculled.push(CulledItem::Text(index));
         Some(from)
     }
@@ -347,6 +354,9 @@ impl Host {
         };
         if let Some(label) = &mut self.labels.all[index] {
             label.remove_glyphs(&mut scene[layer]);
+        }
+        if let Some(grounds) = self.labels.grounds {
+            (grounds.remove)(self, scene, index, layer);
         }
         self.free_label(node);
         self.leave_layer(scene, layer);

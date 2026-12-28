@@ -185,7 +185,11 @@ impl Host {
         let mut caret = caret.map(|(_, caret)| caret);
         let focused = self.fields.focused;
         let focused = focused.and_then(|node| self.fields.by_node.get(&node));
-        let under = focused.and_then(|field| self.quad_under(field.words, field.layer));
+        let under = focused.and_then(|field| {
+            let grounds = self.labels.grounds;
+            let ground = grounds.and_then(|grounds| (grounds.under)(self, field.words));
+            ground.or_else(|| self.quad_under(field.words, field.layer))
+        });
         if let Some(field) = focused {
             let corner = self.panes.corner_of(field.layer);
             for rect in selection.iter_mut().chain(&mut mark).chain(&mut caret) {

@@ -204,6 +204,45 @@ fn a_span_keeps_its_color_where_it_comes_after_that_of_the_text() {
     assert_eq!(colors(&app), [RED, RED, Rgba::BLACK, Rgba::BLACK]);
 }
 
+fn grounds(scene: &Scene) -> Vec<Rect> {
+    let layers = scene.layers().iter();
+    let quads = layers.flat_map(|layer| layer.quads.rects().iter().zip(layer.quads.styles()));
+    let shown = quads.filter(|(rect, style)| rect.w > 0.0 && style.fill == RED);
+    shown.map(|(rect, _)| *rect).collect()
+}
+
+#[test]
+fn a_color_behind_a_word_is_where_its_letters_are() {
+    let (word, is_found) = (signal("the".to_owned()), signal(true));
+    let mut app = app(400.0, move || {
+        rich(move || {
+            let word = span(word.get());
+            let word = if is_found.get() {
+                word.background(RED)
+            } else {
+                word
+            };
+            vec![span("Read "), word, span(" terms")]
+        })
+    });
+    let past_the_letters = |app: &Headless, count: usize| {
+        let letters = letters(app.scene());
+        let (first, last) = (letters[4].0, letters[3 + count].0);
+        let [ground] = grounds(app.scene())[..] else {
+            panic!("one ground");
+        };
+        let sides = [first.x - ground.x, ground.x + ground.w - last.x - last.w];
+        sides.map(|side| (0.5..5.0).contains(&side))
+    };
+    assert_eq!(past_the_letters(&app, 3), [true; 2]);
+    word.set("all of the".to_owned());
+    app.advance(0.01);
+    assert_eq!(past_the_letters(&app, 8), [true; 2]);
+    is_found.set(false);
+    app.advance(0.01);
+    assert_eq!(grounds(app.scene()), []);
+}
+
 #[test]
 fn a_rich_text_that_becomes_a_plain_one_before_it_is_drawn_has_no_links() {
     let around = Node::new(column());
