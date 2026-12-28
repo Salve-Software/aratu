@@ -15,11 +15,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::headless::device::{self, Folder};
-use crate::host::environment;
+use crate::host::{environment, labels};
 use crate::language::{self, Languages, user};
 use crate::listen::{Reply, ask_outside};
 use crate::system::{self, DoesAs};
 use crate::tape;
+use crate::tape::at_work::{self, AtWork};
 use crate::tape::gate::Ticket;
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -44,20 +45,26 @@ struct OfApp {
     locale: Option<Locale>,
     does_as: DoesAs,
     folder: Option<Folder>,
+    tape: Option<AtWork>,
 }
 
 impl OfApp {
-    fn here() -> Self {
+    fn here(door: Option<&Ticket>) -> Self {
         Self {
             font: environment::font_of_app(),
             languages: language::of_app(),
             locale: user::locale_of_test(),
             does_as: system::of_app(),
             folder: device::folder_of_app(),
+            tape: at_work::for_work(door),
         }
     }
 
     fn tell_this_thread(self) {
+        if at_work::set(self.tape) {
+            language::forget();
+            labels::forget_text_system();
+        }
         device::set_folder_for_work(self.folder);
         system::set_for_work(self.does_as);
         environment::set_font_of_work(self.font);
@@ -125,7 +132,7 @@ impl Pool {
     }
 
     fn begin(&'static self, work: impl FnOnce() + Send + 'static) {
-        let (guard, app) = (work_guard(), OfApp::here());
+        let (guard, app) = (work_guard(), OfApp::here(None));
         self.submit(Box::new(move || {
             app.tell_this_thread();
             work();
@@ -141,7 +148,7 @@ impl Pool {
         let wanted = Arc::downgrade(&place);
         let guard = work_guard();
         let (ticket, pass) = tape::door_for_own(|| type_name_of_val(&work)).unzip();
-        let app = OfApp::here();
+        let app = OfApp::here(ticket.as_ref());
         self.submit(Box::new(move || {
             if wanted.strong_count() == 0 {
                 return;

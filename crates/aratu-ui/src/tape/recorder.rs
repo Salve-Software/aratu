@@ -1,6 +1,6 @@
 //! Makes a tape: each call of the shell with what arrived before it, and what the app found out in it.
 
-use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use aratu_scene::Scene;
@@ -9,7 +9,7 @@ use aratu_shell::{Cx, Preferences, View};
 
 use super::arrivals::Arrival;
 use super::calls::{At, Call};
-use super::facts::note_folder;
+use super::findings::Findings;
 use super::moments::{Arrivals, Teller, first_line};
 use super::{Tape, begin, gate, is_recording, recording, with};
 use crate::clock;
@@ -32,10 +32,9 @@ pub(crate) struct Taping {
 pub(super) struct Recorder {
     pub(super) teller: Teller,
     pub(super) taping: Taping,
-    pub(super) folders: Vec<(String, PathBuf)>,
+    pub(super) findings: Arc<Findings>,
     pub(super) began: Instant,
     pub(super) unix_at_begin: i64,
-    room_for_files: usize,
     preferences: Option<Preferences>,
     shows_tool: bool,
     length: usize,
@@ -63,9 +62,8 @@ pub(crate) fn record(taping: Taping) {
     clock::hold(Some(Instant::now()));
     let mut recorder = Recorder {
         teller: Teller::default(),
-        room_for_files: taping.most_of_files,
         taping,
-        folders: Vec::new(),
+        findings: Arc::default(),
         began: clock::now(),
         unix_at_begin: 0,
         preferences: None,
@@ -81,7 +79,7 @@ impl Recorder {
     fn begin(&mut self) {
         self.began = clock::now();
         self.unix_at_begin = millis_of_system();
-        self.taping.most_of_files = self.room_for_files;
+        self.findings.begin(self.taping.most_of_files);
         self.length = 0;
         (self.taping.sink)(&first_line(self.unix_at_begin));
         self.teller.clock(self.unix_at_begin);
@@ -101,7 +99,14 @@ impl Recorder {
         }
     }
 
+    fn tell_findings(&mut self) {
+        for finding in self.findings.take() {
+            self.teller.finding(finding);
+        }
+    }
+
     fn give(&mut self) {
+        self.tell_findings();
         let told = std::mem::take(&mut self.teller.out.bytes);
         if told.is_empty() || self.is_over {
             return;
@@ -127,6 +132,7 @@ fn let_all_in() -> Arrivals {
 fn note(call: &Call, times: Option<(View, Times)>, arrivals: Arrivals) {
     let now = clock::now();
     recording(|recorder| {
+        recorder.tell_findings();
         let (view, Times { input, seen }) = match times {
             Some((view, times)) => (Some(view), times),
             None => (None, Times::default()),
@@ -181,12 +187,10 @@ pub(crate) fn begin_again(cx: &Cx, save: impl FnOnce() -> Vec<u8>) {
         let before = std::mem::take(&mut recorder.teller);
         recorder.begin();
         recorder.teller.go_on_with(before);
-        (std::mem::take(&mut recorder.folders), recorder.preferences)
+        (Arc::clone(&recorder.findings), recorder.preferences)
     });
-    let (folders, preferences) = known.unwrap_or_default();
-    for (kind, folder) in folders {
-        note_folder(&kind, &folder);
-    }
+    let (findings, preferences) = known.unwrap_or_default();
+    findings.look_again();
     if let Some(preferences) = preferences {
         note(&Call::Prefer(preferences), None, Arrivals::default());
     }

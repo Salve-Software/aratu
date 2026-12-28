@@ -11,10 +11,11 @@ use serde_json::{Value, json};
 use super::arrivals::Arrival;
 use super::bytes::{Reader, Writer};
 use super::calls::{At, Call};
+use super::findings::{Answer, Finding};
 use crate::Rect;
 use crate::host::inspector::touches::Touched;
 
-const FORMAT: u64 = 1;
+const FORMAT: u64 = 2;
 const FORMAT_NAME: &str = "aratu_session";
 
 #[derive(Clone, Debug)]
@@ -35,6 +36,7 @@ pub(crate) struct TapedCall {
 pub(crate) struct Told {
     pub(crate) unix_millis: Option<i64>,
     pub(crate) facts: Vec<(String, Vec<u8>)>,
+    pub(crate) answers: Vec<Answer>,
     pub(crate) files: Vec<(String, Vec<u8>)>,
     pub(crate) doors: Vec<(u64, String)>,
     pub(crate) left_out: Vec<String>,
@@ -44,7 +46,7 @@ pub(crate) struct Told {
 const CALL: u8 = 1;
 const CLOCK: u8 = 2;
 const FACT: u8 = 3;
-const FILE: u8 = 4;
+const NEW_FILE: u8 = 4;
 const DOOR: u8 = 5;
 const LEFT_OUT: u8 = 6;
 const PANIC: u8 = 7;
@@ -52,6 +54,8 @@ const DIGEST: u8 = 8;
 const NO_DIGEST: u8 = 9;
 const TOOL_TOUCHED: u8 = 10;
 const TOUCHED: u8 = 11;
+const OLD_FILE: u8 = 12;
+const ANSWER: u8 = 13;
 
 pub(super) fn first_line(began: i64) -> Vec<u8> {
     let letters = interface_files().map(|files| files.map(|file| file.display().to_string()));
@@ -118,10 +122,24 @@ impl Teller {
         }
     }
 
-    pub(super) fn file(&mut self, name: &str, content: &[u8]) {
-        self.out.byte(FILE);
-        self.out.text(name);
-        self.out.part(content);
+    pub(super) fn finding(&mut self, finding: Finding) {
+        let (kind, name, content) = match finding {
+            Finding::OldFile(name, content) => (OLD_FILE, name, content),
+            Finding::NewFile(name, content) => (NEW_FILE, name, content),
+            Finding::Answer(answer) => {
+                self.out.byte(ANSWER);
+                self.out.number(answer.work);
+                self.out.text(&answer.question);
+                return self.out.part(&answer.json);
+            }
+            Finding::LeftOut(what) => {
+                self.out.byte(LEFT_OUT);
+                return self.out.text(&what);
+            }
+        };
+        self.out.byte(kind);
+        self.out.text(&name);
+        self.out.part(&content);
     }
 
     pub(super) fn door(&mut self, number: u64, name: &str) {
@@ -134,11 +152,6 @@ impl Teller {
             let count = self.names.len() as u64;
             self.names.insert(name.to_owned(), count + 1);
         }
-    }
-
-    pub(super) fn left_out(&mut self, what: &str) {
-        self.out.byte(LEFT_OUT);
-        self.out.text(what);
     }
 
     pub(super) fn panic(&mut self, told: &str) {
@@ -266,13 +279,26 @@ impl Listener<'_> {
                 last?.touched = Some(reader.touched()?);
                 return Some(());
             }
+            OLD_FILE => {
+                let file = (reader.text()?, reader.part()?.to_vec());
+                self.taped.before.files.push(file);
+                return Some(());
+            }
+            ANSWER => {
+                self.taped.before.answers.push(Answer {
+                    work: reader.number()?,
+                    question: reader.text()?,
+                    json: reader.part()?.to_vec(),
+                });
+                return Some(());
+            }
             _ => {}
         }
         let told = last.map_or(&mut self.taped.before, |last| &mut last.told);
         match kind {
             CLOCK => told.unix_millis = Some(reader.signed()?),
             FACT => (told.facts).push((reader.text()?, reader.part()?.to_vec())),
-            FILE => (told.files).push((reader.text()?, reader.part()?.to_vec())),
+            NEW_FILE => (told.files).push((reader.text()?, reader.part()?.to_vec())),
             DOOR => {
                 let (number, known) = (reader.number()?, reader.size()?);
                 if known == 0 {
@@ -296,7 +322,7 @@ pub(crate) fn read(tape: &[u8]) -> Result<Taped, String> {
     let Some(format) = line[FORMAT_NAME].as_u64() else {
         return Err("this is no session of an app made with Aratu".into());
     };
-    if format != FORMAT {
+    if !(1..=FORMAT).contains(&format) {
         return Err(format!(
             "this session is of format {format}, and this version of Aratu reads format {FORMAT}"
         ));

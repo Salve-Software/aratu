@@ -2,9 +2,11 @@
 //! outside, and what the system answered. An app that gets the same again does the same again.
 
 pub(crate) mod arrivals;
+pub(crate) mod at_work;
 mod bytes;
 pub(crate) mod calls;
 mod facts;
+pub(crate) mod findings;
 pub(crate) mod gate;
 pub(crate) mod moments;
 pub(crate) mod private;
@@ -15,12 +17,14 @@ mod session_file;
 use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rustc_hash::FxHashMap;
 
 use arrivals::Arrival;
 pub use facts::{fact, fact_of_now, from_outside, note_files, note_folder};
+use findings::Answer;
 use gate::{Pass, Take, Ticket, What};
 use moments::Told;
 use recorder::Recorder;
@@ -35,6 +39,7 @@ use crate::of_tests::OfTests;
 
 struct Player {
     facts: FxHashMap<String, Vec<u8>>,
+    answers: Arc<FxHashMap<String, Vec<Answer>>>,
     clock: (i64, Instant),
 }
 
@@ -96,16 +101,16 @@ pub(crate) fn is_recording() -> bool {
     recording(|_| ()).is_some()
 }
 
-/// Returns whether a tape is made or played on this thread.
+/// Returns whether a tape is made or played of what this thread does, also as it works for an app.
 #[doc(hidden)]
 pub fn is_taped() -> bool {
-    is_on()
+    is_on() || at_work::is_asking()
 }
 
-/// Returns whether an app is played again from its tape on this thread.
+/// Returns whether an app is played again from its tape on this thread, or on the one that it works for.
 #[doc(hidden)]
 pub fn is_played() -> bool {
-    is_playing()
+    is_playing() || at_work::is_played()
 }
 
 fn begin(tape: Tape) {
@@ -120,6 +125,7 @@ fn begin(tape: Tape) {
 pub(crate) fn play() {
     begin(Tape::Playing(Player {
         facts: FxHashMap::default(),
+        answers: Arc::default(),
         clock: (0, clock::now()),
     }));
 }
@@ -184,6 +190,9 @@ pub(crate) fn learn(told: &Told, folder: &Path) {
     gate::learn_doors(&told.doors);
     playing(|player| {
         player.facts.extend(told.facts.iter().cloned());
+        if !told.answers.is_empty() {
+            player.answers = at_work::sorted(&told.answers);
+        }
         if let Some(millis) = told.unix_millis {
             player.clock = (millis, clock::now());
         }

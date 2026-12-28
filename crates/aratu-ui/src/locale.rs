@@ -6,7 +6,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 pub use aratu_shell::{LocalTime, Locale};
 
 use crate::language::user;
-use crate::tape::{self, fact};
+use crate::tape::{self, fact, fact_of_now};
 use crate::{Date, Time, clock};
 
 const DAY_SECONDS: i64 = 86_400;
@@ -107,8 +107,10 @@ pub(crate) fn unix_millis() -> i64 {
     if let Some(taped) = tape::unix_millis() {
         return taped;
     }
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    since.unwrap_or_default().as_millis() as i64
+    fact_of_now("time", || {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        since.unwrap_or_default().as_millis() as i64
+    })
 }
 
 /// Returns the date and the time on the clock of the user. A headless app opens on 2026-01-15 at
@@ -116,7 +118,7 @@ pub(crate) fn unix_millis() -> i64 {
 pub fn local_time() -> LocalTime {
     if clock::is_of_test() {
         local_time_at(millis_shown_in_test().div_euclid(1_000))
-    } else if tape::is_on() {
+    } else if tape::is_taped() {
         let now = unix_millis().div_euclid(1_000);
         local_time_at(now + i64::from(utc_offset_at(now)))
     } else {
