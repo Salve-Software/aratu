@@ -15,7 +15,7 @@ use super::replay::Replay;
 use crate::host::inspector::touches;
 use crate::tape::arrivals::{Arrival, Served};
 use crate::tape::calls::{At, Call};
-use crate::tape::moments::Moment;
+use crate::tape::moments::TapedCall;
 
 const MOST_READ: usize = 10;
 const LONGEST: usize = 60;
@@ -206,7 +206,7 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
         }
     }
 
-    fn hear_before(&mut self, replay: &mut Replay, moment: &Moment) {
+    fn hear_before(&mut self, replay: &mut Replay, moment: &TapedCall) {
         let at = moment.at;
         for (door, name) in &moment.told.doors {
             let asked = Asked {
@@ -326,7 +326,7 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
         }
     }
 
-    fn hear_input(&mut self, replay: &mut Replay, moment: &Moment, input: &Input) {
+    fn hear_input(&mut self, replay: &mut Replay, moment: &TapedCall, input: &Input) {
         let at = moment.at;
         let is_going_on = matches!(
             (&self.goes, input),
@@ -474,7 +474,7 @@ impl<F: FnMut(&SessionEvent, &mut Replay)> Teller<F> {
         self.rename(format!("spreads two fingers, {all:.2} times as large"));
     }
 
-    fn hear_after(&mut self, replay: &mut Replay, moment: &Moment) {
+    fn hear_after(&mut self, replay: &mut Replay, moment: &TapedCall) {
         for lost in replay.take_lost() {
             self.begin(replay, moment.at, lost.why);
         }

@@ -18,7 +18,7 @@ const FORMAT: u64 = 1;
 const FORMAT_NAME: &str = "aratu_session";
 
 #[derive(Clone, Debug)]
-pub(crate) struct Moment {
+pub(crate) struct TapedCall {
     pub(crate) at: At,
     pub(crate) view: Option<View>,
     pub(crate) input: Option<At>,
@@ -190,7 +190,7 @@ pub(crate) struct Taped {
     pub(crate) system: String,
     pub(crate) letters: Option<[PathBuf; 2]>,
     pub(crate) before: Told,
-    pub(crate) moments: Vec<Moment>,
+    pub(crate) moments: Vec<TapedCall>,
 }
 
 impl Reader<'_> {
@@ -227,7 +227,7 @@ impl Listener<'_> {
         let arrivals = (0..count).map(|_| reader.arrival());
         let arrivals = arrivals.collect::<Option<Vec<_>>>()?;
         let digest = self.taped.moments.last().and_then(|last| last.digest);
-        self.taped.moments.push(Moment {
+        self.taped.moments.push(TapedCall {
             at,
             view,
             input,

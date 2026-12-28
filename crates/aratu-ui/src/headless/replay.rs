@@ -18,7 +18,7 @@ use crate::screen::ScreenApp;
 use crate::tape;
 use crate::tape::arrivals::Arrival;
 use crate::tape::calls::{At, Call};
-use crate::tape::moments::{Moment, Taped, read};
+use crate::tape::moments::{Taped, TapedCall, read};
 use crate::tape::recorder::digest_of;
 use crate::{background, clock, root, system};
 
@@ -224,7 +224,7 @@ impl Replay {
         if time < self.time {
             self.begin_again();
         }
-        let is_before = |moment: &Moment| Duration::from_nanos(moment.at) <= time;
+        let is_before = |moment: &TapedCall| Duration::from_nanos(moment.at) <= time;
         while self.taped.moments.get(self.next).is_some_and(is_before) {
             self.step();
         }
@@ -373,7 +373,7 @@ impl Replay {
     }
 
     // A finger on a tool for who made the app touches nothing of the app.
-    fn call_for(&mut self, moment: &Moment) -> Call {
+    fn call_for(&mut self, moment: &TapedCall) -> Call {
         const NOTHING: Call = Call::Input(Input::Resize);
         let moved = |by: [f32; 2], x: f32, y: f32| (x + by[0], y + by[1]);
         match &moment.call {
