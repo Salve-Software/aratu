@@ -1,7 +1,8 @@
-//! Random texts: kept as Markdown, and changed beside a simpler text of single letters.
+//! Random texts: kept as Markdown and HTML, and changed beside a simpler text of single letters.
 
 mod changes;
 mod hostile;
+mod html;
 mod markdown;
 
 use crate::line::{Line, LineKind};

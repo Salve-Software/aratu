@@ -101,6 +101,34 @@ see **https://a.b/c_d_(e)**, (http://f.g). and xhttps://h.i";
 }
 
 #[test]
+fn signs_belong_together_as_the_specification_says() {
+    for (written, wanted) in [
+        ("*a**b**c*", "<i>a</i><b><i>b</i></b><i>c</i>"),
+        ("*a**b*", "<i>a**b</i>"),
+        ("*a**b***", "<i>a</i><b><i>b</i></b>"),
+        ("a***b***c", "a<b><i>b</i></b>c"),
+        ("***a** b*", "<b><i>a</i></b><i> b</i>"),
+        ("****a*", "***<i>a</i>"),
+        ("*a****", "<i>a</i>***"),
+        ("**a **b c**", "**a <b>b c</b>"),
+        ("*a _b* c_", "<i>a _b</i> c_"),
+        ("_a_b_c_", "<i>a_b_c</i>"),
+        ("aa_(b)_cc", "aa_(b)_cc"),
+        ("*(*a*)*", "<i>(a)</i>"),
+        ("* a*", "* a*"),
+        ("*a `*`", "*a <code>*</code>"),
+        ("*a [b*](c)", "*a <a href=\"c\">b*</a>"),
+        ("[a [b](c) d](e)", "[a <a href=\"c\">b</a> d](e)"),
+        ("[a](b(c)\\)) [d](e", "<a href=\"b(c))\">a</a> [d](e"),
+        ("*a <x y=\"*\">", "*a &lt;x y=&quot;*&quot;&gt;"),
+    ] {
+        let read = RichText::from_markdown(&format!(".{written}."));
+        let html = read.to_html();
+        assert_eq!(html, format!(".{wanted}."), "{written}");
+    }
+}
+
+#[test]
 fn what_it_has_no_style_for_stays_as_others_wrote_it() {
     for written in [
         "| a_b | 2*3 |\n|-----|-----|\n| c | `d` |",

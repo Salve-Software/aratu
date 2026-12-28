@@ -1721,6 +1721,8 @@ Markdown, and `RichText::from_markdown` reads what `to_markdown` wrote as it was
 - `enum Mark { Bold, Italic, Underline, Strike, Code, Highlight, Link(Rc<str>) }`: A style of letters.
 - `Mark::link(address: &str)`: A link to this address.
 - `struct RichText`: A text with words in bold, headings, lists and links. A place in it is a byte of `plain()`, where each line but the last ends with `\n`. A clone shares the lines.
+- `RichText::from_html(page: &str)`: Reads HTML, as of a mail or of what somebody copies: its paragraphs, headings, lists, quotes, links and what is bold, italic or struck. What else a page has, as its colors, is left out.
+- `.to_html() -> String`: Writes it as HTML, for a mail or a site. `from_html` reads it as it was. A link that would run a script is only its words.
 - `.to_markdown() -> String`: Writes it as Markdown, with `<u>` for a line under letters, which Markdown has no sign for. `from_markdown` reads it as it was.
 - `RichText::from_markdown(text: &str)`: Reads Markdown: headings, lists, boxes, quotes, code, links and what is bold, italic, struck or marked. A line is a line, and what else there is, as a table, stays as it is written.
 - `RichText::new()`

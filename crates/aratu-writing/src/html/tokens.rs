@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Token<'a> {
+    Letters(Cow<'a, str>),
     Open(Tag<'a>),
     Close(String),
 }
@@ -156,9 +157,72 @@ pub(crate) fn tag_at(text: &str) -> Option<(Token<'_>, usize)> {
     Some((token, taken))
 }
 
+pub(crate) fn tokens(page: &str) -> impl Iterator<Item = Token<'_>> {
+    let mut rest = page;
+    std::iter::from_fn(move || {
+        loop {
+            if rest.is_empty() {
+                return None;
+            }
+            if let Some((token, taken)) = tag_at(rest) {
+                rest = &rest[taken..];
+                if let Token::Open(Tag { name, .. }) = &token
+                    && matches!(name.as_str(), "style" | "script" | "head" | "title")
+                {
+                    rest = after_end_of(name, rest);
+                    continue;
+                }
+                return Some(token);
+            }
+            if let Some(comment) = rest.strip_prefix("<!--") {
+                rest = comment.split_once("-->").map_or("", |(_, after)| after);
+                continue;
+            }
+            if rest.starts_with("<!") || rest.starts_with("<?") {
+                rest = rest.split_once('>').map_or("", |(_, after)| after);
+                continue;
+            }
+            let tag = rest
+                .char_indices()
+                .skip(1)
+                .find(|(_, letter)| *letter == '<');
+            let (letters, after) = rest.split_at(tag.map_or(rest.len(), |(at, _)| at));
+            rest = after;
+            return Some(Token::Letters(without_entities(letters)));
+        }
+    })
+}
+
+fn after_end_of<'a>(name: &str, page: &'a str) -> &'a str {
+    let mut rest = page;
+    while let Some(at) = rest.find("</") {
+        rest = &rest[at..];
+        match tag_at(rest) {
+            Some((Token::Close(end), taken)) if end == name => return &rest[taken..],
+            _ => rest = &rest[2..],
+        }
+    }
+    ""
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn letters(text: &str) -> Token<'_> {
+        Token::Letters(text.into())
+    }
+
+    #[test]
+    fn a_page_is_tags_and_letters() {
+        let page = "<!DOCTYPE html><html><head><title>No</title></head><!-- no --><P Class=x>1 &lt; 2&nbsp;&#8364;</p><style>p { }</style>a < b";
+        let mut read = tokens(page);
+        assert!(matches!(read.next(), Some(Token::Open(tag)) if tag.name == "html"));
+        assert!(matches!(read.next(), Some(Token::Open(tag)) if tag.name == "p"));
+        assert_eq!(read.next(), Some(letters("1 < 2\u{a0}\u{20ac}")));
+        assert_eq!(read.next(), Some(Token::Close("p".into())));
+        assert_eq!(read.collect::<Vec<_>>(), [letters("a "), letters("< b")]);
+    }
 
     #[test]
     fn attributes_are_found_however_they_are_written() {
@@ -192,5 +256,20 @@ mod tests {
             assert_eq!(entity_at(named), Some((letter, named.len())), "{named}");
         }
         assert_eq!(LATIN.split(' ').count(), 0x60);
+    }
+
+    #[test]
+    fn what_is_no_tag_is_letters() {
+        for text in ["1 < 2", "<3", "a <", "<", "&", "&nothing;", "&#xffffffff;"] {
+            assert_eq!(
+                tokens(text)
+                    .map(|token| match token {
+                        Token::Letters(letters) => letters.into_owned(),
+                        _ => panic!("{text}"),
+                    })
+                    .collect::<String>(),
+                text
+            );
+        }
     }
 }

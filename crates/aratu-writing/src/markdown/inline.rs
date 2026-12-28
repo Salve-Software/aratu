@@ -171,6 +171,7 @@ impl Reader {
         let (name, mark) = match &token {
             Token::Open(tag) => (&tag.name, Mark::of_tag(tag)),
             Token::Close(name) => (name, Mark::of_name(name)),
+            Token::Letters(_) => return None,
         };
         let is_name = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
         match (&token, mark) {

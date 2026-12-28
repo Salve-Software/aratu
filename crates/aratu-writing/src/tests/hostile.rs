@@ -55,3 +55,32 @@ fn no_markdown_takes_long_to_read() {
         check(&written, RichText::from_markdown, RichText::to_markdown);
     }
 }
+
+#[test]
+fn no_page_takes_long_to_read() {
+    for page in [
+        around("<b>", "</b>"),
+        times("<b>a"),
+        times("<b>") + &times("</i>"),
+        times("<b>a</b>b"),
+        times("<ul><li>a"),
+        around("<div>", "</div>"),
+        times("<p style=\"a:b\">"),
+        "<h1>".to_owned() + &times("<b style=\"a:b\">a"),
+        times("<a "),
+        times("<a b=\""),
+        times("<a b='\""),
+        times("&"),
+        times("&amp"),
+        times("<!--"),
+        times("</"),
+        "<style>".to_owned() + &times("</"),
+        "<style>".to_owned() + &times("</a "),
+        times("<script>"),
+        times("a <"),
+        times("a "),
+        times("<td>a"),
+    ] {
+        check(&page, RichText::from_html, RichText::to_html);
+    }
+}
