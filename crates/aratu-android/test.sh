@@ -54,7 +54,7 @@ drive() {
     done
 }
 drive mail AccessibilityTest
-drive notes ActionsTest
+drive notes ActionsTest StylesTest
 drive browser PageTest
 drive components AppearanceTest
 drive chat KeyboardTest

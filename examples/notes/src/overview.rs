@@ -6,6 +6,7 @@ use aratu::components::{
     caption, icons, list_row, page, separator, swipe_action, swipeable, text_field,
 };
 use aratu::database::Live;
+use aratu::writing::RichText;
 use aratu::{Element, Signal, Spring, Stack, answer, column, context, list_of, saved, show, spawn};
 
 use crate::store::{Note, Notes};
@@ -89,5 +90,6 @@ fn title_of(note: &Note) -> String {
 }
 
 fn first_line(body: &str) -> String {
-    body.lines().next().unwrap_or("Empty").to_owned()
+    let first = body.lines().next().unwrap_or("Empty");
+    RichText::from_markdown(first).plain()
 }

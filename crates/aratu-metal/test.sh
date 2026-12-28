@@ -38,6 +38,7 @@ run_inside_app() {
 }
 run_inside mail "$here/tests/accessibility/accessibility.m"
 run_inside notes "$here/tests/accessibility/named_actions.m"
+run_inside notes "$here/tests/styles.m"
 run_inside services "$here/tests/accessibility/during_a_call.m"
 run_inside services "$here/tests/files.m"
 run_inside services "$here/tests/links.m"
