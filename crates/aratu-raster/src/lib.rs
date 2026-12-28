@@ -19,7 +19,7 @@ mod raster;
 mod shadows;
 mod textures;
 
-pub use canvas::{Area, Bitmap, Surface};
+pub use canvas::{Area, Bitmap, Paper, Surface};
 pub use corners::areas_cut_by;
 pub use part::{Content, Part};
 pub use raster::Raster;

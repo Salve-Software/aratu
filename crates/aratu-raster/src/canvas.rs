@@ -2,6 +2,8 @@
 
 use std::ops::Range;
 
+use aratu_scene::Image;
+
 use crate::blend::{scaled, texel_over};
 
 /// Rows of RGBA pixels with premultiplied alpha, red in the lowest byte.
@@ -50,6 +52,46 @@ impl Surface for Bitmap {
 
     fn pixels(&mut self) -> &mut [u32] {
         &mut self.pixels
+    }
+}
+
+/// A surface that becomes an image, which takes its memory.
+#[derive(Clone, Debug)]
+pub struct Paper {
+    width: u32,
+    height: u32,
+    bytes: Vec<u8>,
+}
+
+impl Paper {
+    /// Creates a transparent one. No side is shorter than a pixel.
+    pub fn new(width: u32, height: u32) -> Self {
+        let [width, height] = [width, height].map(|side| side.max(1));
+        Self {
+            width,
+            height,
+            bytes: vec![0; width as usize * height as usize * 4],
+        }
+    }
+
+    pub fn into_image(self) -> Image {
+        let image = Image::new(self.width, self.height, self.bytes);
+        image.expect("four bytes for each pixel")
+    }
+}
+
+impl Surface for Paper {
+    fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn stride(&self) -> usize {
+        self.width as usize
+    }
+
+    // An allocator gives what is as large as a pixel at an address for one.
+    fn pixels(&mut self) -> &mut [u32] {
+        bytemuck::cast_slice_mut(&mut self.bytes)
     }
 }
 
