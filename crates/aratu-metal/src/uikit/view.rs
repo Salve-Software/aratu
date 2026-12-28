@@ -328,6 +328,12 @@ define_class!(
             turn.is_some_and(|_turn| bars::are_hidden())
         }
 
+        #[unsafe(method(aratu_statusBarStyle))]
+        fn status_bar_style(&self) -> isize {
+            let turn = app_of(self).begin_turn();
+            turn.map_or(0, |_turn| bars::style())
+        }
+
         #[unsafe(method(aratu_takesDragFrom:to:))]
         fn takes_drag(&self, at: CGPoint, to: CGPoint) -> bool {
             let turn = app_of(self).begin_turn();

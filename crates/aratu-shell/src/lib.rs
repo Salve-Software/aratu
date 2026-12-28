@@ -82,7 +82,7 @@ pub use aratu_fonts::FontFamily;
 #[doc(hidden)]
 #[cfg(target_vendor = "apple")]
 pub use aratu_metal::locale as written;
-pub use bars::set_bars_hidden;
+pub use bars::{BarIcons, set_bar_icons, set_bars_hidden};
 pub use haptic::{Haptic, haptic};
 pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,

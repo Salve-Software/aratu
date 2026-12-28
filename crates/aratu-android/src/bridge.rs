@@ -299,10 +299,10 @@ impl Bridge {
         self.send(jni_str!("setCanGoBack"), jni_sig!("(Z)V"), &can_go_back);
     }
 
-    /// Sets the theme of the native views and dialogs made from now on, and the icons of the bars.
-    pub fn set_appearance(&self, is_dark: bool, has_dark_bar_icons: bool) {
-        let appearance = [is_dark, has_dark_bar_icons].map(JValue::Bool);
-        self.send(jni_str!("setAppearance"), jni_sig!("(ZZ)V"), &appearance);
+    /// Sets the theme of the native views and dialogs made from now on, and of the bars.
+    pub fn set_appearance(&self, is_dark: bool) {
+        let is_dark = [JValue::Bool(is_dark)];
+        self.send(jni_str!("setAppearance"), jni_sig!("(Z)V"), &is_dark);
     }
 
     /// Returns the most frames a second that the display can show, or 0 if it is unknown.

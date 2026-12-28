@@ -140,6 +140,10 @@ static id ValueOf(NSString *json) {
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle {
+    UIStatusBarStyle seen = [_app aratu_statusBarStyle];
+    if (seen != UIStatusBarStyleDefault) {
+        return seen;
+    }
     switch (self.overrideUserInterfaceStyle) {
         case UIUserInterfaceStyleLight:
             return UIStatusBarStyleDarkContent;

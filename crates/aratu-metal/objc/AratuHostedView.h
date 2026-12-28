@@ -12,6 +12,7 @@ typedef NS_ENUM(NSInteger, AratuState) { AratuStateActive, AratuStateInactive, A
 - (void)aratu_give:(nullable NSString *)json;
 - (void)aratu_setCanLeave:(BOOL)canLeave;
 - (BOOL)aratu_hidesBars;
+- (UIStatusBarStyle)aratu_statusBarStyle;
 - (BOOL)aratu_takesDragFrom:(CGPoint)start to:(CGPoint)now;
 - (void)aratu_lowOnMemory;
 - (void)aratu_close;

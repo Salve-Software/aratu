@@ -37,6 +37,8 @@ import java.util.function.Consumer;
  */
 public final class AratuDelegate {
     private static final String ENVIRONMENT_EXTRA = "aratu.environment";
+    private static final int LIGHT_ICONS = 1;
+    private static final int DARK_ICONS = 2;
     private static final Map<Activity, AratuDelegate> DELEGATES = new HashMap<>();
 
     private final Activity activity;
@@ -56,6 +58,9 @@ public final class AratuDelegate {
     private AccessView accessView;
     private Loupe loupe;
     private BackGesture backGesture;
+    private boolean isDark;
+    private int topIcons;
+    private int bottomIcons;
 
     public AratuDelegate(Activity activity) {
         this.activity = activity;
@@ -407,17 +412,42 @@ public final class AratuDelegate {
     }
 
     // A web view reads whether the theme is dark when it gets the configuration.
-    void setAppearance(boolean isDark, boolean hasDarkBarIcons) {
+    void setAppearance(boolean isDark) {
         asyncHandler.post(() -> {
             onAppearanceChanged.accept(isDark);
             nativeViews.dispatchConfiguration();
-            WindowInsetsController bars = activity.getWindow().getInsetsController();
-            int darkIcons = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if (bars != null) {
-                bars.setSystemBarsAppearance(hasDarkBarIcons ? darkIcons : 0, darkIcons);
-            }
+            this.isDark = isDark;
+            updateBarIcons();
         });
+    }
+
+    void setBarIcons(int top, int bottom) {
+        activity.runOnUiThread(() -> {
+            topIcons = top;
+            bottomIcons = bottom;
+            updateBarIcons();
+        });
+    }
+
+    private void updateBarIcons() {
+        WindowInsetsController bars = activity.getWindow().getInsetsController();
+        if (bars != null) {
+            int status = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+            int buttons = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            bars.setSystemBarsAppearance((areDark(topIcons) ? status : 0)
+                    | (areDark(bottomIcons) ? buttons : 0), status | buttons);
+        }
+    }
+
+    private boolean areDark(int icons) {
+        switch (icons) {
+            case LIGHT_ICONS:
+                return false;
+            case DARK_ICONS:
+                return true;
+            default:
+                return !isDark;
+        }
     }
 
     void setCanGoBack(boolean canGoBack) {

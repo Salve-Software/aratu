@@ -21,7 +21,6 @@ use aratu_android::{
     Bridge, Choreographer, Event, Guest, NextTurn, WindowEvent, start_only_threads_that_work,
 };
 use aratu_render::WindowRenderer;
-use aratu_scene::Rgba;
 
 use crate::editor_mirror::EditorMirror;
 use crate::finger_trails::FingerTrails;
@@ -89,11 +88,6 @@ impl Wakes {
         });
         Self { waker, is_woken }
     }
-}
-
-fn is_light(Rgba([red, green, blue, _]): Rgba) -> bool {
-    let brightness = 299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue);
-    brightness > 127_500
 }
 
 struct Runner<A> {
@@ -211,10 +205,8 @@ impl<A: App> Runner<A> {
     }
 
     fn update_appearance(&self) {
-        let appearance = self.appearance();
-        let background = self.session.config().background_in(appearance);
-        let is_dark = appearance == Appearance::Dark;
-        self.bridge.set_appearance(is_dark, is_light(background));
+        self.bridge
+            .set_appearance(self.appearance() == Appearance::Dark);
     }
 
     fn follow_choice_of_appearance(&mut self) {

@@ -189,6 +189,18 @@ pub fn set_bars_hidden(is_hidden: bool) {
     });
 }
 
+/// Has the icons of the status bar and of the buttons at the bottom be light or dark, or as the appearance of
+/// the app has them.
+pub fn set_bar_icons(are_light: [Option<bool>; 2]) {
+    let number =
+        |are_light: Option<bool>| are_light.map_or(0, |are_light| if are_light { 1 } else { 2 });
+    with_delegate(|env, delegate| {
+        let icons = are_light.map(|icons| JValue::Int(number(icons)));
+        env.call_method(delegate, jni_str!("setBarIcons"), jni_sig!("(II)V"), &icons)?;
+        Ok(())
+    });
+}
+
 /// Has TalkBack say a text.
 pub fn announce(text: &str) {
     with_delegate(|env, delegate| {
