@@ -10,7 +10,7 @@ use objc2_core_foundation::{CGFloat, CGPoint};
 use objc2_foundation::NSString;
 
 use super::Observer;
-use crate::PageEvent;
+use crate::event::PageEvent;
 
 const OFFSET: &str = "scrollView.contentOffset";
 const TELL_NOW_TOO: usize = 4;

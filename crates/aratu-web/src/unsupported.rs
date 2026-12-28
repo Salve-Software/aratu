@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use aratu_ui::{NativeView, Sender};
 
-use crate::{Command, Controller, Execute, PageEvent};
+use crate::controller::{Command, Controller, Execute};
+use crate::event::PageEvent;
 
 pub(crate) enum WebView {}
 

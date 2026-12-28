@@ -1,0 +1,65 @@
+//! JavaScript that an app runs in a page, and what it returns.
+
+use serde::{Deserialize, Serialize};
+
+/// Why a script returned no result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum Error {
+    #[error("the page is not on the screen")]
+    NotShown,
+    #[error("the script failed: {0}")]
+    Script(String),
+}
+
+// Android does not report the errors of a script, so the script returns its own: this prefix and
+// the code points of the message, which need no escaping.
+const ERROR_PREFIX: &str = "{\"aratu: the script failed\":[";
+
+pub(crate) fn wrap_script(script: &str) -> String {
+    let code_points = "Array.from(String(error), letter => letter.codePointAt(0))";
+    format!("try {{\n{script}\n}} catch (error) {{ ({ERROR_PREFIX}...{code_points}]}}) }}")
+}
+
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android", test)),
+    expect(dead_code, reason = "this platform has no web view")
+)]
+pub(crate) fn parse_result(json: String) -> Result<String, Error> {
+    let error = json.strip_prefix(ERROR_PREFIX);
+    let Some(code_points) = error.and_then(|rest| rest.strip_suffix("]}")) else {
+        return Ok(json);
+    };
+    let message = code_points
+        .split(',')
+        .filter_map(|code_point| char::from_u32(code_point.parse().ok()?))
+        .collect();
+    Err(Error::Script(message))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_result_of_a_script_is_not_changed() {
+        for json in [
+            "null",
+            "[1,2]",
+            "{\"a\":[1]}",
+            "\"{\\\"aratu: the script failed\"",
+        ] {
+            assert_eq!(parse_result(json.into()), Ok(json.into()));
+        }
+    }
+
+    #[test]
+    fn an_error_message_can_have_any_character() {
+        let message = "Error: \"so\"\n\\ caranguejo é 🦀";
+        let code_points: Vec<_> = message
+            .chars()
+            .map(|character| u32::from(character).to_string())
+            .collect();
+        let json = format!("{ERROR_PREFIX}{}]}}", code_points.join(","));
+        assert_eq!(parse_result(json), Err(Error::Script(message.into())));
+    }
+}

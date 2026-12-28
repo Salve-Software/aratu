@@ -8,7 +8,8 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_clas
 use objc2_foundation::{NSError, NSString, NSURL};
 
 use super::dialog::{Dialog, Kind, ask};
-use crate::{LoadError, PageEvent};
+use crate::LoadError;
+use crate::event::PageEvent;
 
 const WEB_SCHEMES: [&str; 7] = [
     "http",

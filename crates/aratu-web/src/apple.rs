@@ -20,9 +20,10 @@ use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, class, define_class,
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSData, NSError, NSString, NSURL};
 
-use crate::{
-    Command, Controller, Error, Execute, LoadError, PageEvent, PageState, Source, parse_result,
-};
+use crate::controller::{Command, Controller, Execute, Source};
+use crate::event::{PageEvent, PageState};
+use crate::script::parse_result;
+use crate::{Error, LoadError};
 use delegate::Delegate;
 
 #[link(name = "WebKit", kind = "framework")]

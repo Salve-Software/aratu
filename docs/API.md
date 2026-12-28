@@ -2008,7 +2008,6 @@ for the first few frames.
 `Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is
 described: it ends with it.
 
-- `enum Error { NotShown, Script(String) }`: Why a script returned no result.
 - `struct LoadError { url: String, message: String, code: i32 }`: Why a page did not load, as the system says it. Each system has numbers of its own.
 - `struct Page`: A web page, which lives as long as the scope that made it. Its getters are reactive. A link to a file that it cannot show, or to another app, opens there.
 - `Page::new()`: Creates an empty page.
@@ -2029,6 +2028,7 @@ described: it ends with it.
 - `.can_go_forward() -> bool`
 - `.scroll_offset() -> [f32; 2]`: Returns how far the page is scrolled, across and down. It is followed from the first call on.
 - `.load_error() -> Option<LoadError>`: Returns why the page did not load, until it starts to load again or another one does.
+- `enum Error { NotShown, Script(String) }`: Why a script returned no result.
 
 ## explorer: What is wrong with an app, found by using it, for a test, in `aratu::explorer`, with the feature `explorer`
 

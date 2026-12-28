@@ -12,9 +12,10 @@ use jni::strings::JNIStr;
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::{
-    Command, Controller, Error, Execute, LoadError, PageEvent, PageState, Source, parse_result,
-};
+use crate::controller::{Command, Controller, Execute, Source};
+use crate::event::{PageEvent, PageState};
+use crate::script::parse_result;
+use crate::{Error, LoadError};
 
 type ScriptReply = ReplySender<Result<String, Error>>;
 

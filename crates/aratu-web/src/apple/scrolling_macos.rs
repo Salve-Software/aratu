@@ -7,7 +7,7 @@ use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
 use super::Observer;
-use crate::PageEvent;
+use crate::event::PageEvent;
 
 const NAME: &str = "aratuScroll";
 const AT_ITS_START: isize = 0;
