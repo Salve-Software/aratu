@@ -22,6 +22,7 @@ struct Asker {
     receiver: Box<dyn Receive>,
     due: Instant,
     upload: Option<Upload>,
+    download: Option<Download>,
     has_given_up: Arc<AtomicBool>,
 }
 
@@ -31,6 +32,19 @@ struct Upload {
     length: u64,
     began: Instant,
     delay: Duration,
+}
+
+// How the body of an answer comes: as a whole once the delay is over, or bit by bit through it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pace {
+    AtOnce,
+    BitByBit,
+}
+
+struct Download {
+    began: Instant,
+    delay: Duration,
+    brought: Option<usize>,
 }
 
 struct Sent {
@@ -133,12 +147,19 @@ pub(super) fn is_asked() -> bool {
 
 impl Upload {
     fn sent_by(self, now: Instant) -> u64 {
-        let gone = now.saturating_duration_since(self.began);
-        if gone >= self.delay {
-            self.length
-        } else {
-            (self.length as f64 * gone.div_duration_f64(self.delay)) as u64
-        }
+        part_of(
+            self.length,
+            now.saturating_duration_since(self.began),
+            self.delay,
+        )
+    }
+}
+
+fn part_of(length: u64, gone: Duration, delay: Duration) -> u64 {
+    if gone >= delay {
+        length
+    } else {
+        (length as f64 * gone.div_duration_f64(delay)) as u64
     }
 }
 
@@ -189,12 +210,36 @@ impl Answer {
         }
     }
 
+    fn bring(&mut self, now: Instant) {
+        let Asker {
+            receiver, download, ..
+        } = &mut self.asker;
+        let (Some(download), Ok(response)) = (download, &mut self.result) else {
+            return;
+        };
+        let gone = now.saturating_duration_since(download.began);
+        let there = part_of(response.body.len() as u64, gone, download.delay) as usize;
+        let body = mem::take(&mut response.body);
+        let brought = download.brought.unwrap_or_else(|| {
+            receiver.head(response.clone());
+            0
+        });
+        if there > brought {
+            receiver.data(&body[brought..there]);
+        }
+        download.brought = Some(there);
+        response.body = body;
+    }
+
     fn deliver(self) {
         let mut receiver = self.asker.receiver;
+        let brought = self.asker.download.and_then(|download| download.brought);
         let end = self.result.map(|mut response| {
             let body = mem::take(&mut response.body);
-            receiver.head(response);
-            receiver.data(&body);
+            if brought.is_none() {
+                receiver.head(response);
+            }
+            receiver.data(&body[brought.unwrap_or_default()..]);
         });
         receiver.end(end);
     }
@@ -211,18 +256,25 @@ impl TestServer {
         answers: Vec::new(),
     };
 
-    fn take(&mut self, request: Request, asker: Asker) -> Sent {
+    fn take(&mut self, request: Request, asker: Asker, pace: Pace) -> Sent {
         let (delay, now) = (self.delay + self.more_delay, clock::now());
         let upload = Upload {
             length: request.body.len() as u64,
             began: now,
             delay,
         };
+        let download = Download {
+            began: now,
+            delay,
+            brought: None,
+        };
+        let is_brought_bit_by_bit = pace == Pace::BitByBit && upload.length == 0;
         self.asked.push(request.clone());
         Sent {
             asker: Asker {
                 due: now + delay.min(request.timeout),
                 upload: Some(upload).filter(|upload| upload.length > 0),
+                download: is_brought_bit_by_bit.then_some(download),
                 ..asker
             },
             once: self.next.pop_front(),
@@ -241,7 +293,7 @@ pub(crate) fn ask_elsewhere(server: Option<Sender<Asking>>) {
     SERVER_ELSEWHERE.set(server);
 }
 
-pub(super) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+pub(super) fn send(request: Request, receiver: Box<dyn Receive>, pace: Pace) -> RequestHandle {
     if let Some(server) = SERVER_ELSEWHERE.with_borrow(Clone::clone) {
         server.send((request, receiver));
         return RequestHandle::done();
@@ -250,6 +302,7 @@ pub(super) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandl
         receiver,
         due: clock::now(),
         upload: None,
+        download: None,
         has_given_up: Arc::default(),
     };
     let has_given_up = Arc::clone(&asker.has_given_up);
@@ -268,7 +321,7 @@ pub(super) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandl
             SERVER.with_borrow_mut(|server| server.answers.push(refused));
         }
         Ok(request) => {
-            let sent = SERVER.with_borrow_mut(|server| server.take(request, asker));
+            let sent = SERVER.with_borrow_mut(|server| server.take(request, asker, pace));
             if !clock::is_overridden() {
                 sent.arrive().deliver();
                 return RequestHandle::done();
@@ -323,6 +376,7 @@ pub(crate) fn answer_due() {
     let now = clock::now();
     for answer in &mut answers {
         answer.asker.send_on(now);
+        answer.bring(now);
     }
     let is_due = |answer: &mut Answer| answer.asker.due <= now;
     let mut due: Vec<Answer> = answers.extract_if(.., is_due).collect();
