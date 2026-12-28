@@ -13,6 +13,7 @@ pub mod around;
 #[cfg(any(target_os = "android", test))]
 mod back_swipe;
 mod bars;
+pub mod clipboard;
 #[cfg(any(
     not(any(target_vendor = "apple", target_os = "android")),
     all(target_os = "macos", feature = "wgpu")
@@ -593,23 +594,6 @@ pub enum Error {
     #[cfg(target_os = "android")]
     #[error("the thread that draws stopped")]
     Painter,
-}
-
-/// The system clipboard, for plain text.
-pub mod clipboard {
-    pub fn read() -> Option<String> {
-        #[cfg(target_vendor = "apple")]
-        return aratu_metal::pasteboard::read();
-        #[cfg(not(target_vendor = "apple"))]
-        None
-    }
-
-    pub fn write(text: &str) {
-        #[cfg(target_vendor = "apple")]
-        aratu_metal::pasteboard::write(text);
-        #[cfg(not(target_vendor = "apple"))]
-        let _ = text;
-    }
 }
 
 /// Returns the text functions of the platform.

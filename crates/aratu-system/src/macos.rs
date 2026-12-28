@@ -110,7 +110,7 @@ pub(crate) fn request_review() {
 }
 
 pub(crate) fn copy(text: &str) {
-    pasteboard::write(text);
+    pasteboard::write(text, None);
 }
 
 pub(crate) fn copy_image(path: &Path) {

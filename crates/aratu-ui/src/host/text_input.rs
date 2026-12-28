@@ -36,7 +36,7 @@ fn read_clipboard() -> Option<String> {
 
 fn write_clipboard(text: &str) {
     if clock::is_overridden() {
-        set_test_clipboard(text);
+        set_test_clipboard(text, None);
     } else {
         aratu_shell::clipboard::write(text);
     }

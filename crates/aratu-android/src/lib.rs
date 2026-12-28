@@ -9,6 +9,7 @@ mod breaks;
 mod bridge;
 mod buffers;
 mod choreographer;
+pub mod clipboard;
 mod context;
 mod events;
 pub mod fonts;

@@ -14,7 +14,7 @@ use crate::background;
 const LONGEST_WRITE: Duration = Duration::from_secs(5);
 
 enum Copied {
-    Text(String),
+    Text { plain: String, html: Option<String> },
     Image(PathBuf),
 }
 
@@ -67,14 +67,25 @@ pub fn set_slow_disk(is_slow: bool) {
 /// Returns the text on the clipboard of the phone of a headless app.
 pub fn test_clipboard() -> Option<String> {
     CLIPBOARD.with_borrow(|copied| match copied {
-        Some(Copied::Text(text)) => Some(text.clone()),
+        Some(Copied::Text { plain, .. }) => Some(plain.clone()),
         _ => None,
     })
 }
 
-/// Puts a text on the clipboard of the phone of a headless app.
-pub fn set_test_clipboard(text: &str) {
-    CLIPBOARD.set(Some(Copied::Text(text.to_owned())));
+/// Returns the text on the clipboard of the phone of a headless app as HTML, if it has styles.
+pub fn test_clipboard_html() -> Option<String> {
+    CLIPBOARD.with_borrow(|copied| match copied {
+        Some(Copied::Text { html, .. }) => html.clone(),
+        _ => None,
+    })
+}
+
+/// Puts a text on the clipboard of the phone of a headless app, and the same as HTML if it has styles.
+pub fn set_test_clipboard(text: &str, html: Option<&str>) {
+    CLIPBOARD.set(Some(Copied::Text {
+        plain: text.to_owned(),
+        html: html.map(str::to_owned),
+    }));
 }
 
 /// Returns the file of the image on the clipboard of the phone of a headless app.

@@ -131,7 +131,7 @@ pub fn request_review() {
 /// Puts a text on the clipboard.
 pub fn copy(text: &str) {
     if Headless::is_running() {
-        set_test_clipboard(text);
+        set_test_clipboard(text, None);
     } else {
         platform::copy(text);
     }

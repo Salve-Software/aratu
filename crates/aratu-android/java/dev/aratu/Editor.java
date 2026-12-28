@@ -1,8 +1,5 @@
 package dev.aratu;
 
-import android.content.ClipData;
-import android.content.ClipDescription;
-import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Rect;
@@ -194,8 +191,7 @@ final class Editor extends View {
         } else if (actionId == android.R.id.cut) {
             return hasSelection && !isPassword() && editable;
         } else if (actionId == android.R.id.paste) {
-            ClipDescription clip = clipboard().getPrimaryClipDescription();
-            return active && editable && clip != null && clip.hasMimeType("text/*");
+            return active && editable && Clipboard.hasText(getContext());
         }
         return actionId == android.R.id.selectAll
                 && active
@@ -211,11 +207,10 @@ final class Editor extends View {
         if (actionId == android.R.id.selectAll) {
             Selection.selectAll(content);
         } else if (actionId == android.R.id.paste) {
-            ClipData clip = clipboard().getPrimaryClip();
-            if (clip == null || clip.getItemCount() == 0) {
+            String pasted = Clipboard.read(getContext());
+            if (pasted == null) {
                 return false;
             }
-            String pasted = clip.getItemAt(0).coerceToText(getContext()).toString();
             content.replace(start, end, pasted);
             Selection.setSelection(content, start + pasted.length());
         } else if (actionId == android.R.id.cut) {
@@ -236,8 +231,7 @@ final class Editor extends View {
     }
 
     private void copy(int start, int end) {
-        String selected = content.subSequence(start, end).toString();
-        clipboard().setPrimaryClip(ClipData.newPlainText(null, selected));
+        Clipboard.write(getContext(), content.subSequence(start, end).toString(), null);
     }
 
     private void share(int start, int end) {
@@ -286,10 +280,6 @@ final class Editor extends View {
 
     private InputMethodManager inputMethods() {
         return getContext().getSystemService(InputMethodManager.class);
-    }
-
-    private ClipboardManager clipboard() {
-        return getContext().getSystemService(ClipboardManager.class);
     }
 
     // Before Android 13 only this method gets the back key ahead of the input method.
