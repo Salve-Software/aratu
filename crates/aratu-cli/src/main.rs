@@ -22,6 +22,7 @@ mod project;
 mod rough_location;
 mod run;
 mod session;
+mod sessions;
 mod sqlite;
 mod symbols;
 mod watch;

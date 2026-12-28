@@ -158,6 +158,7 @@ impl Reloader {
             }
             AppEvent::Message(FromApp::Failed(reason)) => error(reason),
             AppEvent::Message(FromApp::Selected(element)) => status("Selected", element),
+            AppEvent::Message(FromApp::Session(_)) => {}
             AppEvent::Closed => {
                 session.disconnect();
                 if session.is_closed() {

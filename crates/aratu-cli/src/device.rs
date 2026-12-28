@@ -1,7 +1,9 @@
 //! The devices where an app can run.
 
 use std::fmt;
+use std::fs;
 use std::net::SocketAddr;
+use std::path::Path;
 use std::process::Child;
 
 use anyhow::{Result, bail};
@@ -77,6 +79,13 @@ impl Device {
                 project.identifiers.check(Platform::Android)?;
                 android::development_toolchain(device.target()?, project)
             }
+        }
+    }
+
+    pub(crate) fn copy_file(&self, from: &Path, to: &Path) -> Result<()> {
+        match self {
+            Self::Desktop | Self::Simulator(_) => Ok(fs::copy(from, to).map(drop)?),
+            Self::Android(device) => device.copy_file(from, to),
         }
     }
 

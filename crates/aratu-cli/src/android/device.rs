@@ -109,6 +109,11 @@ impl AndroidDevice {
         )
     }
 
+    pub(crate) fn copy_file(&self, from: &Path, to: &Path) -> Result<()> {
+        let mut pull = self.adb(&Sdk::find()?);
+        run(pull.arg("pull").args([from, to])).map(drop)
+    }
+
     pub(crate) fn target(&self) -> Result<&'static str> {
         match &*self.property(&Sdk::find()?, "ro.product.cpu.abi")? {
             "arm64-v8a" => Ok(ARM),
