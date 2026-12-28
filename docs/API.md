@@ -1678,6 +1678,14 @@ chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0
 - `.selected(item: Signal<Option<usize>>)`: Tells a signal which of the items a finger reads, for the page to show it. The chart marks it, also if the app sets it, and shows no bubble.
 - `.label(label: ~text)`: Names the chart for assistive technologies. Without it the names of what it shows are its name.
 - `.height(points: f32)`: Sets the height in points. Without this it is 220, and more for a user who has large letters.
+- `bar_list<T, N: Into<String>, V: Measured>(items: ~Vec<T>, part: impl Fn(&T) -> (N, V)) -> Parts<T>`: A bar that lies for each of the names, with its amount. It is for names that are long, or more than have room under `bars`.
+- `donut_chart<T, N: Into<String>, V: Measured>(items: ~Vec<T>, part: impl Fn(&T) -> (N, V)) -> Parts<T>`: A ring of parts, with their names, amounts and percentages under it, or beside it where there is room. Those with one name are one part, and more than eight are seven and the rest.
+- `share_bar<T, N: Into<String>, V: Measured>(items: ~Vec<T>, part: impl Fn(&T) -> (N, V)) -> Parts<T>`: One bar of parts, with their names, amounts and percentages under it: what a phone's storage is full of.
+- `struct Parts`
+- `.color(color: impl Fn(&T) -> Rgba)`: Gives each part a color of its own, instead of the next of the eight.
+- `.written_as(write: impl Fn(f64) -> String)`: Writes the amounts in another way than as numbers: `.written_as(|value| money(value, "BRL"))`.
+- `.selected(item: Signal<Option<usize>>)`: Tells a signal which of the items a finger tapped, for the page to show it. A second tap ends it.
+- `.middle(element: impl Into<Element>)`: Puts an element in the middle of a `donut_chart`, instead of the sum or the part that is tapped.
 
 ## media: Sounds and films, in `aratu::media`, with the feature `media`
 

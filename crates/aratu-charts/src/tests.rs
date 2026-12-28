@@ -1,10 +1,10 @@
 //! Charts as a whole, with the fingers on them.
 
 use aratu_ui::{
-    Date, Element, Headless, Signal, column, inspect_screen, money, row, scroll, signal,
+    Date, Element, Headless, Signal, column, inspect_screen, list, money, row, scroll, signal,
 };
 
-use crate::{Chart, chart};
+use crate::{Chart, Parts, bar_list, chart, donut_chart, share_bar};
 
 type Day = (Date, f32);
 
@@ -39,12 +39,6 @@ fn scrolled(app: &Headless) -> f32 {
 
 fn said(app: &Headless) -> String {
     app.find("Steps").expect("the chart").value
-}
-
-fn long(days: i32) -> Vec<Day> {
-    (0..days)
-        .map(|at| (day(at), 10.0 + (at % 10) as f32))
-        .collect()
 }
 
 #[test]
@@ -134,6 +128,12 @@ fn a_chart_of_nothing_says_so() {
     assert!(said(&app).starts_with("Highest: R$9,430.00"));
 }
 
+fn long(days: i32) -> Vec<Day> {
+    (0..days)
+        .map(|at| (day(at), 10.0 + (at % 10) as f32))
+        .collect()
+}
+
 #[test]
 fn a_part_of_long_data_is_dragged_and_zoomed() {
     let read = signal(None);
@@ -201,6 +201,42 @@ fn nothing_moves_for_who_asked_for_less_of_it() {
 }
 
 #[test]
+fn a_part_that_is_tapped_is_told_and_marked() {
+    let (read, list) = (signal(None), signal(None));
+    let mut app = app(move || {
+        let spent = vec![("Food", 20.0), ("Rent", 60.0), ("Food", 20.0)];
+        let ring = donut_chart(spent.clone(), |it| *it).selected(read);
+        let bars = bar_list(spent, |it| *it).selected(list);
+        column()
+            .child(ring)
+            .child(column().accessibility_label("List").child(bars))
+    });
+    app.tap_at(180.0 + 80.0, 120.0);
+    assert_eq!(read.get(), Some(0));
+    app.tap_at(180.0 - 80.0, 120.0);
+    assert_eq!(read.get(), Some(1));
+    app.tap_at(180.0 - 80.0, 120.0);
+    assert_eq!(read.get(), None, "a second tap ends it");
+    let [x, y, _, _] = app.find("List").expect("the bars").frame;
+    app.tap_at(x + 20.0, y + 10.0);
+    assert_eq!(list.get(), Some(0));
+}
+
+#[test]
+fn parts_of_nothing_say_so() {
+    type Named = (&'static str, f32);
+    let shapes: [fn(Vec<Named>) -> Parts<Named>; 3] = [
+        |parts| donut_chart(parts, |part| *part),
+        |parts| share_bar(parts, |part| *part),
+        |parts| bar_list(parts, |part| *part),
+    ];
+    for shape in shapes {
+        let said = app(move || shape(Vec::new()).into()).read();
+        assert_eq!(said, ["No data", "Under"]);
+    }
+}
+
+#[test]
 fn from_right_to_left_the_first_day_is_at_the_right() {
     Headless::set_right_to_left(true);
     let read = signal(None);
@@ -219,4 +255,33 @@ fn a_new_day_comes_into_sight_at_the_end() {
     app.settle();
     app.tap_at(330.0, 120.0);
     assert_eq!(read.get(), Some(30));
+}
+
+#[test]
+fn in_a_list_only_the_charts_that_come_with_it_come_in() {
+    let position = signal(0.0);
+    let of_row = |index: Signal<usize>| {
+        let days = move || {
+            let more = index.get() as f32;
+            week()
+                .into_iter()
+                .map(|(day, steps)| (day, steps * more))
+                .collect::<Vec<_>>()
+        };
+        let parts = move || vec![("Rent", 1.0 + index.get() as f32), ("Food", 1.0)];
+        let bars = chart(days, |day: &Day| day.0).bars("Steps", |day| day.1);
+        row()
+            .child(bars)
+            .child(donut_chart(parts, |part: &(&str, f32)| *part))
+    };
+    let rows = move || list(100, 260.0, of_row).position(position).fill();
+    let mut app = Headless::new(800.0, 600.0, 2.0, rows);
+    app.advance(0.1);
+    assert!(app.is_moving(), "those that are there first come in");
+    app.settle();
+    for place in [300.0, 5_000.0, 5_300.0] {
+        position.set(place);
+        app.advance(0.02);
+        assert!(!app.is_moving(), "at {place}");
+    }
 }
