@@ -260,7 +260,9 @@ impl LayerTree {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use aratu_scene::{GlyphStyle, Image, ImageStyle, Placement, QuadStyle, Rect, Track};
+    use aratu_scene::{
+        GlyphStyle, Image, ImageStyle, Placement, QuadStyle, Rect, Track, Transform,
+    };
     use objc2_foundation::NSArray;
 
     use super::layer_nodes::LayerNodes;
@@ -301,6 +303,29 @@ mod tests {
         tree.sync(&mut scene, 1.0);
         let shown = tree.layers[0].shown.as_ref().expect("a box to show");
         assert_eq!(shown.holder.position(), [0.0, 30.0]);
+    }
+
+    #[test]
+    fn a_box_that_is_turned_has_smooth_edges() {
+        let mut scene = Scene::new();
+        let layer = scene.push_layer();
+        let style = QuadStyle::fill(Rgba::BLACK);
+        let rect = Rect::new(0.0, 0.0, 40.0, 20.0);
+        scene[layer].quads.insert(rect, style);
+        let mut tree = LayerTree::new();
+        tree.sync(&mut scene, 1.0);
+        let is_smooth = |tree: &LayerTree, slot: usize| {
+            let shown = tree.layers[0].shown.as_ref().expect("boxes");
+            let first = shown.first_box().filter(|_| slot == 0);
+            let node = first.or_else(|| shown.nodes()?.box_at(slot));
+            node.expect("a box").layer.allowsEdgeAntialiasing()
+        };
+        scene[layer].set_transform(Transform::around([20.0, 10.0], 1.0, 0.2));
+        tree.sync(&mut scene, 1.0);
+        assert!(is_smooth(&tree, 0));
+        scene[layer].quads.insert(rect, style);
+        tree.sync(&mut scene, 1.0);
+        assert!(is_smooth(&tree, 0) && is_smooth(&tree, 1));
     }
 
     fn groups_made(tree: &LayerTree) -> usize {

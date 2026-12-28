@@ -148,6 +148,7 @@ impl Node<QuadStyle> {
         gradient.setAnchorPoint(ORIGIN);
         set_rect(&gradient, self.rect);
         gradient.setHidden(self.is_hidden);
+        gradient.setAllowsEdgeAntialiasing(self.layer.allowsEdgeAntialiasing());
         let old = std::mem::replace(&mut self.layer, gradient);
         if let Some(group) = old.superlayer() {
             // SAFETY: the old node is in this layer, and the new one in none.
