@@ -4,7 +4,9 @@ use aratu_components::{
     avatar, card, context_menu, heading, list_row, menu_item, separator, swipe_action, swipeable,
     theme,
 };
-use aratu_ui::{Appearance, Element, Headless, Icon, Signal, column, list, one_of, show, signal};
+use aratu_ui::{
+    Appearance, Element, Headless, Icon, Signal, column, list, one_of, row, show, signal,
+};
 
 use crate::ink::{bounds, frame};
 use crate::phone::{SMALL, USUAL, enlarge, open};
@@ -177,6 +179,39 @@ fn a_row_to_swipe_or_to_hold_goes_to_the_edges_with_its_line() {
     let lines = [TOP + 52.0, TOP + 52.0 + 57.0].map(|y| line_at(&mut app, y));
     let starts = lines.map(|line| line.expect("a line")[0]);
     assert_eq!(starts, [one[0], two[0]]);
+}
+
+#[test]
+fn a_row_stays_as_something_else_comes_into_its_column() {
+    let (is_loading, has_failed) = (signal(false), signal(false));
+    let mut app = open(SMALL, move || {
+        let bar = || row().height(4.0).accessibility_label("40%");
+        let film = column()
+            .child(show(move || has_failed.get(), || heading("No network")))
+            .child(row_of("One"))
+            .child(show(move || is_loading.get(), bar));
+        let page = column().padding(LEFT).gap(12.0);
+        page.child(film).child(row_of("Two"))
+    });
+    let rows = |app: &Headless| ["One", "Two"].map(|name| frame(app, name));
+    let at = |y: f32| [0.0, y, 320.0, 52.0];
+    assert_eq!(rows(&app), [at(0.0), at(52.0)]);
+    is_loading.set(true);
+    app.settle();
+    assert_eq!(rows(&app), [at(0.0), at(52.0 + 4.0 + 12.0)]);
+    let inside = 320.0 - 2.0 * LEFT;
+    assert_eq!(
+        frame(&app, "40%"),
+        [LEFT, 52.0, inside, 4.0],
+        "off the edges"
+    );
+    is_loading.set(false);
+    has_failed.set(true);
+    app.settle();
+    let [left, top, _, height] = frame(&app, "No network");
+    assert_eq!([left, top], [LEFT; 2], "it is the first one now");
+    let below = top + height;
+    assert_eq!(rows(&app), [at(below), at(below + 52.0)]);
 }
 
 #[test]
