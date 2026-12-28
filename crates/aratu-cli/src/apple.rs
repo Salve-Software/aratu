@@ -1,6 +1,7 @@
 //! iOS and macOS: the toolchain of cargo and the app bundles.
 
 mod bundle;
+mod catalog;
 mod entitlements;
 mod framework;
 mod icon;
@@ -41,21 +42,56 @@ impl System {
         self != Self::Mac
     }
 
+    fn sdk(self) -> &'static str {
+        match self {
+            Self::Mac => "macosx",
+            Self::Simulator => "iphonesimulator",
+            Self::Phone => "iphoneos",
+        }
+    }
+
+    fn platform(self) -> &'static str {
+        match self {
+            Self::Mac => "MacOSX",
+            Self::Simulator => "iPhoneSimulator",
+            Self::Phone => "iPhoneOS",
+        }
+    }
+
+    fn architecture(self) -> &'static str {
+        if self == Self::Phone || cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x86_64"
+        }
+    }
+
+    fn target_of_clang(self, oldest: &str) -> String {
+        let variant = match self {
+            Self::Simulator => "-simulator",
+            Self::Phone | Self::Mac => "",
+        };
+        format!("{}-apple-ios{oldest}{variant}", self.architecture())
+    }
+
     fn toolchain(self, project: &Project) -> Result<Toolchain> {
+        if self == Self::Mac {
+            return Ok(Toolchain::default());
+        }
+        let mut link_arguments = Vec::new();
+        if self == Self::Simulator {
+            link_arguments.extend(entitlements::link_arguments(project)?);
+        }
         let deployment = ("IPHONEOS_DEPLOYMENT_TARGET".into(), OLDEST_IOS.into());
-        Ok(match self {
-            Self::Mac => Toolchain::default(),
-            Self::Simulator => Toolchain {
-                target: Some(SIMULATOR),
-                environment: vec![deployment],
-                link_arguments: entitlements::link_arguments(project)?,
-                ..Toolchain::default()
-            },
-            Self::Phone => Toolchain {
-                target: Some(PHONE),
-                environment: vec![deployment],
-                ..Toolchain::default()
-            },
+        Ok(Toolchain {
+            target: Some(if self == Self::Phone {
+                PHONE
+            } else {
+                SIMULATOR
+            }),
+            environment: vec![deployment],
+            link_arguments,
+            ..Toolchain::default()
         })
     }
 }

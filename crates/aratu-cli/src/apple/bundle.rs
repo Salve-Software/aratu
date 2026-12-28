@@ -46,7 +46,7 @@ pub(crate) fn create(
     let told = privacy::manifest(&project.privacy)?;
     Value::Dictionary(told).to_file_xml(resources.join(privacy::FILE))?;
     languages::write(project, &resources)?;
-    if matches!(system, System::Simulator) {
+    if system == System::Simulator {
         signing::sign_by_name(&bundle)?;
     }
     Ok(bundle)
@@ -85,6 +85,31 @@ fn information(project: &Project, executable: &str, system: System) -> Result<Di
         }
     }
     Ok(info)
+}
+
+pub(super) fn information_of_a_framework(
+    project: &Project,
+    system: System,
+    name: &str,
+    identifier: &str,
+) -> Dictionary {
+    let mut info = Dictionary::new();
+    for (key, value) in [
+        ("CFBundleDevelopmentRegion", "en"),
+        ("CFBundleExecutable", name),
+        ("CFBundleIdentifier", identifier),
+        ("CFBundleInfoDictionaryVersion", "6.0"),
+        ("CFBundleName", name),
+        ("CFBundlePackageType", "FMWK"),
+        ("CFBundleShortVersionString", &project.version.to_string()),
+        ("CFBundleVersion", &project.build_number().to_string()),
+        ("MinimumOSVersion", OLDEST_IOS),
+    ] {
+        info.insert(key.into(), value.into());
+    }
+    let platforms = Value::Array(vec![system.platform().into()]);
+    info.insert("CFBundleSupportedPlatforms".into(), platforms);
+    info
 }
 
 fn ways_of_a_phone(orientation: Orientation) -> Option<Value> {

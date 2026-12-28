@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use plist::{Dictionary, Value};
 
-use super::{OLDEST_IOS, System, privacy};
+use super::{OLDEST_IOS, System, bundle, privacy};
 use crate::cargo::{Output, Toolchain};
 use crate::command::run;
 use crate::output::status;
@@ -40,14 +40,6 @@ pub(crate) fn build(project: &Project, profile: &str) -> Result<PathBuf> {
     run(create.arg("-output").arg(&made))?;
     status("Info.plist", needs(project));
     Ok(made)
-}
-
-fn sdk_of(system: System) -> (&'static str, &'static str) {
-    if system == System::Phone {
-        ("iphoneos", "iPhoneOS")
-    } else {
-        ("iphonesimulator", "iPhoneSimulator")
-    }
 }
 
 fn check_name(name: &str) -> Result<()> {
@@ -94,24 +86,14 @@ fn symbols_of(library: &Path) -> PathBuf {
 }
 
 fn compile_controller(project: &Project, system: System) -> Result<Vec<PathBuf>> {
-    let (sdk, _) = sdk_of(system);
-    let target = if system == System::Phone {
-        format!("arm64-apple-ios{OLDEST_IOS}")
-    } else {
-        let processor = if cfg!(target_arch = "aarch64") {
-            "arm64"
-        } else {
-            "x86_64"
-        };
-        format!("{processor}-apple-ios{OLDEST_IOS}-simulator")
-    };
-    let work = project.library_directory().join(sdk);
+    let target = system.target_of_clang(OLDEST_IOS);
+    let work = project.library_directory().join(system.sdk());
     fs::create_dir_all(&work)?;
     let mut objects = Vec::new();
     for source in sources(project, "m")? {
         let object = work.join(source.with_extension("o").file_name().unwrap_or_default());
         let mut clang = Command::new("xcrun");
-        clang.args(["-sdk", sdk, "clang", "-target", &target]);
+        clang.args(["-sdk", system.sdk(), "clang", "-target", &target]);
         clang.args(["-fobjc-arc", "-fmodules", "-Os", "-c"]);
         run(clang.arg(&source).arg("-o").arg(&object))?;
         objects.push(object);
@@ -158,10 +140,15 @@ fn write(project: &Project, system: System, library: &Path, framework: &Path) ->
     let umbrella = format!("#import <{name}/{header}>\n");
     fs::write(headers.join(format!("{name}.h")), umbrella)?;
     fs::write(modules.join("module.modulemap"), module_map(name))?;
-    let info = Value::Dictionary(information(project, system));
-    info.to_file_xml(framework.join("Info.plist"))?;
+    let info = information(project, system);
+    Value::Dictionary(info).to_file_xml(framework.join("Info.plist"))?;
     let told = Value::Dictionary(privacy::manifest(&project.privacy)?);
     Ok(told.to_file_xml(framework.join(privacy::FILE))?)
+}
+
+fn information(project: &Project, system: System) -> Dictionary {
+    let identifier = &project.identifiers.apple;
+    bundle::information_of_a_framework(project, system, &project.framework, identifier)
 }
 
 fn module_map(name: &str) -> String {
@@ -169,28 +156,6 @@ fn module_map(name: &str) -> String {
         "framework module {name} {{\n    umbrella header \"{name}.h\"\n    export *\n    \
          module * {{ export * }}\n}}\n"
     )
-}
-
-fn information(project: &Project, system: System) -> Dictionary {
-    let (_, platform) = sdk_of(system);
-    let name = &project.framework;
-    let mut info = Dictionary::new();
-    for (key, value) in [
-        ("CFBundleDevelopmentRegion", "en"),
-        ("CFBundleExecutable", name),
-        ("CFBundleIdentifier", &project.identifiers.apple),
-        ("CFBundleInfoDictionaryVersion", "6.0"),
-        ("CFBundleName", name),
-        ("CFBundlePackageType", "FMWK"),
-        ("CFBundleShortVersionString", &project.version.to_string()),
-        ("CFBundleVersion", &project.build_number().to_string()),
-        ("MinimumOSVersion", OLDEST_IOS),
-    ] {
-        info.insert(key.into(), value.into());
-    }
-    let platforms = Value::Array(vec![platform.into()]);
-    info.insert("CFBundleSupportedPlatforms".into(), platforms);
-    info
 }
 
 fn needs(project: &Project) -> String {

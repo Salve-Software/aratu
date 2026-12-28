@@ -11,7 +11,7 @@ use crate::cache::{files_in, remake};
 use crate::command::run;
 use crate::icon::Icon;
 
-use super::{OLDEST_IOS, System};
+use super::{OLDEST_IOS, System, catalog};
 
 const ICON_SET: &str = r#"{
   "images": [
@@ -50,23 +50,13 @@ pub(super) fn add_to_bundle(
 }
 
 fn compile_catalog(icon: &Icon, system: System, work: &Path, compiled: &Path) -> Result<()> {
-    let platform = if system == System::Phone {
-        "iphoneos"
-    } else {
-        "iphonesimulator"
-    };
     let catalog = work.join("Assets.xcassets");
     let set = catalog.join("AppIcon.appiconset");
     fs::create_dir_all(&set)?;
     fs::write(set.join("Contents.json"), ICON_SET)?;
     fs::write(set.join("icon.png"), icon.for_ios(1024)?)?;
-    let mut compile = Command::new("xcrun");
-    compile.arg("actool").arg(&catalog);
-    compile.args(["--app-icon", "AppIcon", "--platform", platform]);
-    compile.args(["--target-device", "iphone", "--target-device", "ipad"]);
-    compile.args(["--minimum-deployment-target", OLDEST_IOS, "--compile"]);
-    compile.arg(compiled).arg("--output-partial-info-plist");
-    run(compile.arg(work.join("info.plist"))).map(drop)
+    let of_the_app = ["--app-icon", "AppIcon"];
+    catalog::compile(&[catalog], system, OLDEST_IOS, &of_the_app, work, compiled).map(drop)
 }
 
 fn compile_icns(icon: &Icon, work: &Path, compiled: &Path) -> Result<()> {
