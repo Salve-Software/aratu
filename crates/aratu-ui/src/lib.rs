@@ -179,7 +179,7 @@ pub use language::translations::{Translation, Translations, Value};
 pub use link::on_link;
 pub use listen::{Reply, ReplySender, Sender, listen, reply};
 #[doc(hidden)]
-pub use listen::{Written, ask_outside, ask_outside_as, listen_outside};
+pub use listen::{Written, ask_outside, ask_outside_as, listen_outside, listen_outside_as};
 pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::native;
 pub use net::fetch;
@@ -207,7 +207,7 @@ pub use tape::{end_session, from_outside, record_session};
 #[doc(hidden)]
 pub use tape::{
     fact, fact_of_now, is_played, is_taped, note_files, note_folder, note_panic,
-    record_session_with, show_tool,
+    record_session_with, show_tool, without_secrets,
 };
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;

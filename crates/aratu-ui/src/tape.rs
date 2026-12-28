@@ -27,6 +27,7 @@ pub use facts::{fact, fact_of_now, from_outside, note_files, note_folder};
 use findings::Answer;
 use gate::{Pass, Take, Ticket, What};
 use moments::Told;
+pub use private::without_secrets;
 use recorder::Recorder;
 pub use recorder::{note_panic, record_session_with, show_tool};
 pub use session_file::{end_session, record_session};

@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use aratu_net::Response;
+
 const HIDDEN: u8 = b'x';
 const SECRET_NAMES: [&str; 8] = [
     "token",
@@ -53,6 +55,19 @@ pub(super) fn file(bytes: &[u8]) -> Cow<'_, [u8]> {
     match bytes.trim_ascii_start().first() {
         Some(b'{' | b'[') => answer(bytes),
         _ => Cow::Borrowed(bytes),
+    }
+}
+
+/// Returns what a session may have of the answer of a server.
+#[doc(hidden)]
+pub fn without_secrets(response: &Response) -> Response {
+    let headers = response.headers.iter();
+    let headers = headers.map(|(name, value)| (name.clone(), header(name, value).into_owned()));
+    Response {
+        status: response.status,
+        url: address(&response.url),
+        headers: headers.collect(),
+        body: answer(&response.body).into_owned(),
     }
 }
 

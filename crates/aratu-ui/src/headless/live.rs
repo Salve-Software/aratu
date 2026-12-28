@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use aratu_shell::driver::Driver;
 use aratu_shell::{Appearance, Error, Input, Insets, Tick, View, Waker};
 
+use super::device;
 use crate::screen::ScreenApp;
 use crate::tape;
 use crate::tape::recorder::{Taping, record};
@@ -100,6 +101,7 @@ pub fn tape_live(
     run: impl FnOnce() -> Result<(), Error>,
 ) -> Lived {
     clock::set_override(None);
+    device::count_launch();
     let taped = Rc::new(RefCell::new(Vec::new()));
     let kept = Rc::clone(&taped);
     let sink = move |told: &[u8]| {

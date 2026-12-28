@@ -141,12 +141,21 @@ pub fn listen_outside<T, R: Ignorable>(
 where
     T: Serialize + DeserializeOwned + 'static,
 {
+    listen_outside_as(name, Written::AS_JSON, handler)
+}
+
+/// Does as `listen_outside`, for what is written in another way than as JSON.
+#[doc(hidden)]
+pub fn listen_outside_as<T: 'static, R: Ignorable>(
+    name: &str,
+    Written { write, read }: Written<T>,
+    handler: impl FnMut(T) -> R + 'static,
+) -> Option<Sender<T>> {
     if !tape::is_on() {
         return Some(listen(handler));
     }
     let queue = Arc::new(Mutex::new(Queue::default()));
     let taken = Arc::downgrade(&queue);
-    let Written { write, read } = Written::AS_JSON;
     let (ticket, pass) = tape::door_to_outside(name, move |told| {
         let queue = taken.upgrade().zip(read(told));
         queue
