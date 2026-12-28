@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
+use std::path::PathBuf;
 
 use aratu_fonts::{FontFamily, Platform};
 use aratu_scene::{Image, RareVec, Rect, Rgba};
@@ -53,6 +54,20 @@ impl TextSystem {
     pub fn with_platform(mut self, platform: Platform) -> Self {
         self.typesetter.get_mut().fonts.platform = platform;
         self.glyphs.tones = platform.letter_gamma.map(Tones::new);
+        self
+    }
+
+    /// Takes another upright and another italic font for the interface font, before a text is laid out: those
+    /// of a phone, for what was done on it.
+    pub fn with_interface(mut self, files: [PathBuf; 2]) -> Self {
+        self.typesetter.get_mut().fonts.set_interface(files);
+        self
+    }
+
+    /// Shows the icons that have another drawing on Android with that, on a computer that plays what was done
+    /// there.
+    pub fn with_icons_of_android(mut self) -> Self {
+        self.typesetter.get_mut().fonts.icons_are_those_of_android = true;
         self
     }
 

@@ -23,7 +23,9 @@ mod tones;
 mod typesetter;
 mod words;
 
-pub use aratu_fonts::FontFamily;
+pub use aratu_fonts::{
+    Design, FaceId, FontFamily, FontSource, Platform, interface as interface_files,
+};
 
 pub use drawn::{DrawnText, PixelArea};
 pub use emit::{EmittedGlyph, Ink};

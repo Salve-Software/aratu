@@ -3,21 +3,23 @@
 
 use aratu_ui::Icon;
 
-macro_rules! drawn {
+macro_rules! svg {
     ($path:literal) => {
-        Icon::new(concat!(
+        concat!(
             r##"<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" "##,
             r#"stroke-linecap="round" stroke-linejoin="round"><path d=""#,
             $path,
             r#""/></svg>"#
-        ))
+        )
+    };
+}
+
+macro_rules! drawn {
+    ($path:literal) => {
+        Icon::new(svg!($path))
     };
     ($path:literal, $on_android:literal) => {
-        if cfg!(target_os = "android") {
-            drawn!($on_android)
-        } else {
-            drawn!($path)
-        }
+        drawn!($path).on_android(svg!($on_android))
     };
 }
 
