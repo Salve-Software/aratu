@@ -2,6 +2,7 @@
 
 pub(crate) mod ahead;
 pub(crate) mod decoded;
+mod downloads;
 mod fitting;
 pub(crate) mod loading;
 mod moving;
@@ -348,7 +349,7 @@ impl Host {
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");
             let (now, last) = (shown.key.take(), shown.last.take());
-            let mut stays = None;
+            let (mut stays, mut leaves) = (None, None);
             for key in [now, last].into_iter().flatten() {
                 let is_same = wanted
                     .as_ref()
@@ -356,6 +357,8 @@ impl Host {
                 let decoded = &mut self.pictures.decoded;
                 if stays.is_none() && is_same && decoded.is_ready(&key) {
                     stays = Some(key);
+                } else if is_same && decoded.is_asked_for(&key) {
+                    leaves = Some(key);
                 } else {
                     decoded.release(scene, &key, node);
                 }
@@ -367,6 +370,9 @@ impl Host {
                     let other = decoded.other_size_of(key, scene);
                     stays = other.filter(|other| decoded.join(scene, other, node));
                 }
+            }
+            if let Some(key) = leaves {
+                self.pictures.decoded.release(scene, &key, node);
             }
             if let Some(shown) = self.pictures.shown[index].as_mut() {
                 (shown.key, shown.last) = (wanted, stays);

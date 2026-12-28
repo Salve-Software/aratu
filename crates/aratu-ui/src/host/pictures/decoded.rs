@@ -14,7 +14,8 @@ use aratu_text::Weight;
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::ShownImage;
-use super::loading::{Asked, Loaded};
+use super::downloads::Asked;
+use super::loading::Loaded;
 use super::moving::Moving;
 use super::shapes::Shape;
 use super::shelves::{MOST_KEPT, Place, Shelves};
@@ -227,6 +228,12 @@ impl DecodedImages {
             own.is_some_and(|(width, height)| size.of(width, height) == (width, height))
         };
         whole.filter(has_all).cloned().unwrap_or(wanted)
+    }
+
+    pub(super) fn is_asked_for(&self, key: &ImageKey) -> bool {
+        self.entries
+            .get(key)
+            .is_some_and(|entry| entry.asked.is_some())
     }
 
     pub(super) fn are_awaited(&self) -> bool {
