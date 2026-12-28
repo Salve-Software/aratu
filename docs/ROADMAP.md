@@ -334,7 +334,8 @@ The goals beyond the phases:
 - [x] A screen that stays on, and the question for a rating (ADR-0136); not tried on a phone yet
 - [x] Rows of a database that tell loading, none and failed apart (ADR-0071)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
-- [ ] The picture of an element, such as a card or a receipt, for an app that shares it
+- [x] The picture of an element, such as a card or a receipt, for an app that shares it, puts it on the
+  clipboard or adds it to the photos (ADR-0128)
 - [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
