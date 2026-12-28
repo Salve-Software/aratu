@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use aratu_ui::{Headless, Ignorable, background, fetch, spawn};
+use aratu_ui::{Headless, Ignorable, background, fact, fetch, spawn};
 
 use super::{Inner, Player};
 use crate::controls::{self, NowPlaying, Shown};
@@ -29,8 +29,13 @@ fn call(handler: &RefCell<Option<Handler>>) {
     handler.borrow_mut().get_or_insert(called);
 }
 
+fn may_go_on_out_of_sight() -> bool {
+    let ask = platform::controls::may_go_on_out_of_sight;
+    fact(|| "a player goes on out of sight".into(), ask)
+}
+
 fn tell_who_stops_out_of_sight() {
-    if cfg!(debug_assertions) && !platform::controls::may_go_on_out_of_sight() {
+    if cfg!(debug_assertions) && !may_go_on_out_of_sight() {
         eprintln!(
             "aratu: this app stops playing once nobody sees it, as the phone was not told of it: add \
              `background-audio = true` under `[package.metadata.aratu]` in `Cargo.toml`"
@@ -62,7 +67,7 @@ impl Player {
         *inner.outside.what.borrow_mut() = Some(Rc::clone(&what));
         inner.outside.artwork.take();
         self.show_outside(&inner);
-        if !Headless::is_running() {
+        if !Headless::is_asked() {
             tell_who_stops_out_of_sight();
             inner.scope.run(|| spawn(self.show_artwork_of(what)));
         }
@@ -111,8 +116,7 @@ impl Player {
 
     pub(super) fn goes_on_out_of_sight(self) -> bool {
         let is_shown = |inner: Rc<Inner>| inner.outside.what.borrow().is_some();
-        self.inner().is_some_and(is_shown)
-            && (Headless::is_running() || platform::controls::may_go_on_out_of_sight())
+        self.inner().is_some_and(is_shown) && (Headless::is_asked() || may_go_on_out_of_sight())
     }
 
     pub(super) fn show_outside(self, inner: &Inner) {

@@ -13,7 +13,7 @@ use std::time::Duration;
 use aratu_system::cache_directory;
 use aratu_ui::{
     AppState, Headless, Scope, Sender, Signal, Timer, after, app_state, background, batch, binding,
-    effect, is_online, listen, on_cleanup, owner, scope, signal, spawn, unowned, untrack,
+    effect, is_online, listen_outside, on_cleanup, owner, scope, signal, spawn, unowned, untrack,
 };
 
 use crate::engine::Engine;
@@ -50,7 +50,7 @@ pub struct Player {
 
 struct Inner {
     playback: RefCell<Playback>,
-    words: Sender<Word>,
+    words: Option<Sender<Word>>,
     scope: Scope,
     ticks: Ticks,
     tries: Tries,
@@ -102,15 +102,17 @@ impl Player {
         );
         let hears: Rc<Cell<Option<Self>>> = Rc::default();
         let of_player = Rc::clone(&hears);
-        let words = listen(move |word| {
+        let words = listen_outside("player", move |word| {
             if let Some(player) = of_player.get() {
                 player.hear(word);
             }
         });
-        let engine = {
-            let words = words.clone();
-            Engine::new(Arc::new(move |told| words.send(Word::Told(told))))
-        };
+        let teller = words.clone();
+        let engine = Engine::new(Arc::new(move |told| {
+            if let Some(words) = &teller {
+                words.send(Word::Told(told));
+            }
+        }));
         let playback = Playback::new(engine);
         let Shown {
             state,
@@ -160,7 +162,7 @@ impl Player {
             }
         });
         self.follow_network();
-        if Headless::is_running() {
+        if Headless::is_asked() {
             let number = self.with_playback(|playback| playback.engine.test_number());
             effect(move || test_phone::hear_of_network(number.unwrap_or_default(), is_online()));
         }
@@ -388,7 +390,7 @@ impl Player {
     }
 
     pub(crate) fn words(self) -> Option<Sender<Word>> {
-        Some(self.inner()?.words.clone())
+        self.inner()?.words.clone()
     }
 
     fn hear(self, word: Word) {
@@ -419,7 +421,7 @@ impl Player {
 
     fn open_soon(self) {
         let Some(inner) = self.inner() else { return };
-        if Headless::is_running() {
+        if Headless::is_asked() {
             return self.open();
         }
         let later = unowned(|| after(PAUSE_BEFORE_LOADING, move || self.open()));
@@ -441,7 +443,7 @@ impl Player {
         let Some(source) = playback.source().cloned() else {
             return;
         };
-        if Headless::is_running() {
+        if Headless::is_asked() {
             return playback.engine.open_in_test(&source);
         }
         match source {

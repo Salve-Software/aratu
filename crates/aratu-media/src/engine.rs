@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use aratu_ui::{Headless, NativeView};
+use aratu_ui::{Headless, NativeView, fact_of_now, is_played};
 
 use crate::event::{Error, Event, Tell, Told};
 use crate::source::Place;
@@ -40,7 +40,7 @@ pub(crate) struct Engine {
 
 impl Engine {
     pub(crate) fn new(tell: Tell) -> Self {
-        let in_test = if Headless::is_running() {
+        let in_test = if Headless::is_asked() {
             test_phone::add_player(tell.clone())
         } else {
             0
@@ -64,7 +64,7 @@ impl Engine {
 
     pub(crate) fn unload(&mut self) {
         self.load += 1;
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_phone::unload(self.in_test);
         } else if let Some(phone) = &self.on_phone {
             phone.unload();
@@ -74,7 +74,7 @@ impl Engine {
     pub(crate) fn close(&mut self) {
         self.unload();
         self.on_phone = None;
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_phone::remove_player(self.in_test);
         }
     }
@@ -90,7 +90,9 @@ impl Engine {
 
     pub(crate) fn open(&mut self, place: &Place) {
         let load = self.load;
-        self.phone().open(load, place);
+        if !is_played() {
+            self.phone().open(load, place);
+        }
     }
 
     pub(crate) fn film_view(&mut self) -> NativeView {
@@ -120,7 +122,7 @@ impl Engine {
     }
 
     pub(crate) fn play(&self, speed: f32) {
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_phone::play(self.in_test, speed);
         } else if let Some(phone) = &self.on_phone {
             phone.play(speed);
@@ -128,7 +130,7 @@ impl Engine {
     }
 
     pub(crate) fn pause(&self) {
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_phone::pause(self.in_test);
         } else if let Some(phone) = &self.on_phone {
             phone.pause();
@@ -136,7 +138,7 @@ impl Engine {
     }
 
     pub(crate) fn seek(&self, to: Duration) {
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_phone::seek(self.in_test, to);
         } else if let Some(phone) = &self.on_phone {
             phone.seek(to);
@@ -144,7 +146,7 @@ impl Engine {
     }
 
     pub(crate) fn set_volume(&self, volume: f32) {
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_phone::set_volume(self.in_test, volume);
         } else if let Some(phone) = &self.on_phone {
             phone.set_volume(volume);
@@ -152,7 +154,7 @@ impl Engine {
     }
 
     pub(crate) fn set_looping(&self, is_looping: bool) {
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_phone::set_looping(self.in_test, is_looping);
         } else if let Some(phone) = &self.on_phone {
             phone.set_looping(is_looping);
@@ -160,10 +162,10 @@ impl Engine {
     }
 
     pub(crate) fn position(&self) -> Option<Duration> {
-        if Headless::is_running() {
-            test_phone::position(self.in_test)
-        } else {
-            self.on_phone.as_ref()?.position()
+        if Headless::is_asked() {
+            return test_phone::position(self.in_test);
         }
+        let look = || self.on_phone.as_ref()?.position();
+        fact_of_now("the place of a player", look)
     }
 }

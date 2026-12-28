@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use aratu_ui::{
-    Headless, Sender, Signal, Timer, after_or_at_end, launch_number, listen, signal_per_app,
-    unowned,
+    Headless, Sender, Signal, Timer, after_or_at_end, is_played, launch_number, listen_outside,
+    signal_per_app, unowned,
 };
+use serde::{Deserialize, Serialize};
 
 use crate::event::Word;
 use crate::playback::Playback;
@@ -19,7 +20,7 @@ const PAUSE_BEFORE_LEAVING: Duration = Duration::from_millis(500);
 
 // A call interrupts, and so does a voice that tells the way. Another app that plays stops this one for
 // good, as headphones that are pulled out do. The system forgets all apps if its media server dies.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum News {
     Granted,
     Interrupted,
@@ -39,6 +40,14 @@ enum Right {
     Interrupted,
 }
 
+#[derive(Clone, Default)]
+enum Listener {
+    #[default]
+    None,
+    OfTheTape,
+    OfTheSystem(Sender<News>),
+}
+
 #[derive(Default)]
 struct Session {
     launch: u32,
@@ -50,7 +59,7 @@ struct Session {
 
 thread_local! {
     static SESSION: RefCell<Session> = RefCell::default();
-    static LISTENER: Signal<Option<Sender<News>>> = signal_per_app(|| None);
+    static LISTENER: Signal<Listener> = signal_per_app(Listener::default);
 }
 
 fn with_session<R>(f: impl FnOnce(&mut Session) -> R) -> R {
@@ -79,11 +88,22 @@ fn teller() -> TellNews {
 
 fn listen_in_this_app() {
     let own = LISTENER.with(|listener| listener.get_untracked());
-    if own.is_some_and(|own| own.is_heard()) {
+    let is_there = match own {
+        Listener::None => false,
+        Listener::OfTheTape => is_played(),
+        Listener::OfTheSystem(own) => own.is_heard(),
+    };
+    if is_there {
         return;
     }
-    let listener = unowned(|| listen(hear));
-    LISTENER.with(|own| own.update(|own| *own = Some(listener.clone())));
+    let listener = unowned(|| listen_outside("the right to be heard", hear));
+    let own = listener
+        .clone()
+        .map_or(Listener::OfTheTape, Listener::OfTheSystem);
+    LISTENER.with(|listener| listener.update(|listener| *listener = own));
+    let Some(listener) = listener else {
+        return;
+    };
     let listeners = with_session(|session| Arc::clone(&session.listeners));
     let mut listeners = listeners.lock().unwrap_or_else(PoisonError::into_inner);
     listeners.push(listener);
@@ -112,11 +132,11 @@ pub(crate) fn join(player: Player) -> bool {
 
 fn ask() {
     let tell = teller();
-    if Headless::is_running() {
+    if Headless::is_asked() {
         if test_phone::ask_to_be_heard(tell) {
             with_session(|session| session.right = Right::Granted);
         }
-    } else {
+    } else if !is_played() {
         platform::session::ask(tell);
     }
 }

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use aratu_ui::{Headless, launch_number, now};
+use serde::{Deserialize, Serialize};
 
 use crate::event::Word;
 use crate::{MediaSource, Player, platform, test_phone};
@@ -61,7 +62,7 @@ impl From<String> for NowPlaying {
 }
 
 /// A button outside of the app, on the lock screen, on headphones or in a car.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum MediaButton {
     Play,
     Pause,
