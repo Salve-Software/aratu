@@ -56,7 +56,6 @@ impl Receive for Awaited {
     }
 }
 
-// Only tests write what this asks first, so the linker leaves their server out of an app.
 pub(crate) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
     if !server::is_asked() {
         let guard = work_guard();

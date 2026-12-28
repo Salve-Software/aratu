@@ -30,6 +30,7 @@ mod locale;
 mod native;
 pub mod net;
 mod node;
+mod of_tests;
 mod phrases;
 mod place;
 mod reorder;

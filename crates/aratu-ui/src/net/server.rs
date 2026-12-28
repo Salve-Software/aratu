@@ -12,6 +12,7 @@ use aratu_net::{Error, Receive, Request, RequestHandle, Response, Result};
 
 use super::{network, retry};
 use crate::clock;
+use crate::of_tests::OfTests;
 
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
 type OnceResponder = Box<dyn FnOnce(&Request) -> Result<Response>>;
@@ -53,6 +54,8 @@ struct TestServer {
     answers: Vec<Answer>,
 }
 
+static ARE_RESPONDERS_SET: OfTests = OfTests::new();
+
 thread_local! {
     static HAS_RESPONDER: Cell<bool> = const { Cell::new(false) };
     static SERVER: RefCell<TestServer> = const { RefCell::new(TestServer::UNREACHABLE) };
@@ -68,7 +71,7 @@ pub fn respond_with(responder: impl Fn(&Request) -> Result<Response> + 'static) 
 /// Answers each request as `respond_with` does, but `delay` after it was sent, for tests of what an app
 /// shows while it waits. One whose `timeout` is over by then fails with `Error::TimedOut`.
 pub fn respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Response> + 'static) {
-    HAS_RESPONDER.set(true);
+    note_responder();
     SERVER.with_borrow_mut(|server| {
         server.responder = Some(Rc::new(responder));
         server.delay = delay;
@@ -78,8 +81,13 @@ pub fn respond_after(delay: Duration, responder: impl Fn(&Request) -> Result<Res
 /// Answers only the next request with `responder`, for tests, such as one that fails before the others
 /// work. Each call adds one more, and after them `respond_with` or `respond_after` answers again.
 pub fn respond_once(responder: impl FnOnce(&Request) -> Result<Response> + 'static) {
-    HAS_RESPONDER.set(true);
+    note_responder();
     SERVER.with_borrow_mut(|server| server.next.push_back(Box::new(responder)));
+}
+
+fn note_responder() {
+    ARE_RESPONDERS_SET.turn_on();
+    HAS_RESPONDER.set(true);
 }
 
 /// Brings each answer of the server of a test `delay` later, whichever function gives it, for tests of what
@@ -118,7 +126,7 @@ pub(super) fn is_offline() -> bool {
 }
 
 pub(super) fn is_asked() -> bool {
-    HAS_RESPONDER.get() || is_offline()
+    ARE_RESPONDERS_SET.is_on() && HAS_RESPONDER.get() || is_offline()
 }
 
 impl Upload {

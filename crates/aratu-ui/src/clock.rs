@@ -3,6 +3,10 @@
 use std::cell::Cell;
 use std::time::Instant;
 
+use crate::of_tests::OfTests;
+
+static IS_CONTROLLED: OfTests = OfTests::new();
+
 thread_local! {
     static OVERRIDE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
@@ -10,13 +14,18 @@ thread_local! {
 /// Returns the time of the app, to measure how long something takes. In a test it goes on with
 /// `Headless::advance`. Other threads have the time of the system.
 pub fn now() -> Instant {
-    OVERRIDE.get().unwrap_or_else(Instant::now)
+    overridden().unwrap_or_else(Instant::now)
+}
+
+fn overridden() -> Option<Instant> {
+    IS_CONTROLLED.is_on().then(|| OVERRIDE.get()).flatten()
 }
 
 pub(crate) fn is_overridden() -> bool {
-    OVERRIDE.get().is_some()
+    overridden().is_some()
 }
 
 pub(crate) fn set_override(time: Option<Instant>) {
+    IS_CONTROLLED.turn_on();
     OVERRIDE.set(time);
 }
