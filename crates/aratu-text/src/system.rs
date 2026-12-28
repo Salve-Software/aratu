@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 
 use aratu_fonts::{FontFamily, Platform};
-use aratu_scene::{Image, Rect, Rgba};
+use aratu_scene::{Image, RareVec, Rect, Rgba};
 
 use crate::drawn::Apart;
 use crate::glyph_cache::GlyphCache;
@@ -12,6 +12,8 @@ use crate::lines::Rows;
 use crate::paragraph::{Change, Paragraph, Position};
 use crate::spans::Span;
 use crate::style::TextStyle;
+use crate::styled_lines::StyledLine;
+use crate::styled_lines::stack::StyledLines;
 use crate::tones::Tones;
 use crate::typesetter::Typesetter;
 
@@ -120,6 +122,7 @@ impl TextSystem {
     ) {
         paragraph.content.text = Cow::Owned(text.into());
         paragraph.content.icon = None;
+        paragraph.styled = None;
         paragraph.content.spans = spans.into();
         self.restyle(paragraph, style);
     }
@@ -129,6 +132,7 @@ impl TextSystem {
         paragraph.content.text = Cow::Borrowed(OBJECT);
         paragraph.content.icon = Some(icon);
         paragraph.content.spans.clear();
+        paragraph.styled = None;
         self.restyle(paragraph, style);
     }
 
@@ -136,7 +140,45 @@ impl TextSystem {
     pub fn restyle(&mut self, paragraph: &mut Paragraph, style: TextStyle) {
         paragraph.content.style = style;
         paragraph.width = None;
-        self.lay_out(paragraph);
+        match &mut paragraph.styled {
+            Some(lines) => {
+                lines.restyle(self, style);
+                paragraph.change = Change::All;
+            }
+            None => self.lay_out(paragraph),
+        }
+    }
+
+    /// Replaces some lines of a paragraph by others, each with a look of its own. A paragraph that had
+    /// no such lines has none at first.
+    pub fn set_lines(
+        &mut self,
+        paragraph: &mut Paragraph,
+        lines: Range<usize>,
+        by: Vec<StyledLine>,
+    ) {
+        let content = &mut paragraph.content;
+        let own = paragraph.styled.get_or_insert_with(|| {
+            (content.icon, content.spans) = (None, RareVec::default());
+            let lines = StyledLines::new(content.style, paragraph.width, content.is_mirrored);
+            Box::new(Box::new(lines))
+        });
+        if own.count() == 0 {
+            content.text = Cow::Borrowed("");
+        }
+        let (bytes, goes_on) = (own.bytes_of(&lines), lines.end < own.count());
+        let mut new = String::new();
+        for (at, line) in by.iter().enumerate() {
+            if !goes_on && lines.start + at > 0 {
+                new.push('\n');
+            }
+            new.push_str(&line.text);
+            if goes_on {
+                new.push('\n');
+            }
+        }
+        content.text.to_mut().replace_range(bytes, &new);
+        paragraph.change.merge(own.replace(self, lines, by));
     }
 
     /// Says whether a paragraph stands in what runs from right to left. It starts at the right then, and
@@ -144,7 +186,13 @@ impl TextSystem {
     pub fn mirror(&mut self, paragraph: &mut Paragraph, is_mirrored: bool) {
         if paragraph.content.is_mirrored != is_mirrored {
             paragraph.set_mirrored(is_mirrored);
-            self.lay_out(paragraph);
+            match &mut paragraph.styled {
+                Some(lines) => {
+                    lines.mirror(self, is_mirrored);
+                    paragraph.change = Change::All;
+                }
+                None => self.lay_out(paragraph),
+            }
         }
     }
 
@@ -152,6 +200,9 @@ impl TextSystem {
     /// are not those of before in another color.
     pub fn recolor(&self, paragraph: &mut Paragraph, color: Rgba) -> bool {
         let before = std::mem::replace(&mut paragraph.content.style.color, color);
+        if let Some(lines) = &mut paragraph.styled {
+            lines.recolor(color);
+        }
         let has_letters = paragraph.icon().is_none();
         let has_other_tone = || self.glyphs.tone_of(before) != self.glyphs.tone_of(color);
         paragraph.has_spans() || has_letters && has_other_tone()
@@ -162,6 +213,7 @@ impl TextSystem {
     pub fn set_text(&mut self, paragraph: &mut Paragraph, text: impl Into<String>) {
         let content = &mut paragraph.content;
         let was_plain = content.icon.is_none() && content.spans.is_empty();
+        let was_plain = paragraph.styled.take().is_none() && was_plain;
         content.icon = None;
         content.spans.clear();
         let old = std::mem::replace(&mut content.text, Cow::Owned(text.into()));
@@ -223,7 +275,13 @@ impl TextSystem {
     pub fn set_width(&mut self, paragraph: &mut Paragraph, width: Option<f32>) {
         if paragraph.width != width {
             paragraph.width = width;
-            self.wrap(paragraph);
+            match &mut paragraph.styled {
+                Some(lines) => {
+                    lines.set_width(self, width);
+                    paragraph.change = Change::All;
+                }
+                None => self.wrap(paragraph),
+            }
         }
     }
 
@@ -232,6 +290,9 @@ impl TextSystem {
         if paragraph.change == Change::All {
             self.set_width(paragraph, width);
             return paragraph.extent();
+        }
+        if let Some(lines) = &mut paragraph.styled {
+            return lines.size_at(self, width);
         }
         let line_height = paragraph.line_height();
         let (width, rows) = paragraph.lines.known_size_at(width).unwrap_or_else(|| {
@@ -243,6 +304,9 @@ impl TextSystem {
 
     /// Returns the x, the top and the height of the caret.
     pub fn caret(&self, paragraph: &Paragraph, at: Position) -> [f32; 3] {
+        if let Some(lines) = &paragraph.styled {
+            return lines.caret(self, at);
+        }
         let mut typesetter = self.typesetter.borrow_mut();
         let (mut shaper, shaped) = typesetter.shaper(&paragraph.content);
         let row = paragraph.lines.row_at(at);
@@ -254,6 +318,9 @@ impl TextSystem {
 
     /// Returns the caret position nearest to a point.
     pub fn position_at(&self, paragraph: &Paragraph, x: f32, y: f32) -> Position {
+        if let Some(lines) = &paragraph.styled {
+            return lines.position_at(self, [x, y]);
+        }
         let mut typesetter = self.typesetter.borrow_mut();
         let (mut shaper, shaped) = typesetter.shaper(&paragraph.content);
         let row = (y / paragraph.line_height()).max(0.0) as usize;
@@ -268,6 +335,9 @@ impl TextSystem {
         range: Range<usize>,
         mut each: impl FnMut(Rect),
     ) {
+        if let Some(lines) = &paragraph.styled {
+            return lines.highlight(self, range).into_iter().for_each(each);
+        }
         let (lines, height) = (&paragraph.lines, paragraph.line_height());
         let across = paragraph.alignment();
         let edge = across.width.unwrap_or_else(|| lines.width());

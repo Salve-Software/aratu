@@ -199,6 +199,10 @@ impl Lines {
         self.widest_word
     }
 
+    pub(crate) fn unwrapped_width(&self) -> f32 {
+        self.unwrapped_width
+    }
+
     pub(crate) fn width(&self) -> f32 {
         self.width_in(self.limit, wrap::widest(&self.rows))
     }
@@ -260,6 +264,10 @@ impl Lines {
         let words = self.words.capacity() * size_of::<Word>();
         let level_runs = self.level_runs.capacity() * size_of::<LevelRun>();
         words + of_lines + level_runs + of_rows
+    }
+
+    pub(crate) fn runs_one_way(&self) -> bool {
+        self.level_runs.is_empty()
     }
 
     pub(crate) fn has_rtl(&self) -> bool {

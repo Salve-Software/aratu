@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use aratu_scene::{RareVec, Rgba};
+use aratu_scene::{RareVec, Rect, Rgba};
 
 use crate::icons::Icon;
 use crate::lines::Lines;
@@ -9,6 +9,7 @@ use crate::lines::placement::RowAlignment;
 use crate::row_box::RowBox;
 use crate::spans::Span;
 use crate::style::{Align, TextStyle};
+use crate::styled_lines::Stacked;
 use crate::words::StyleRun;
 
 /// A caret position. At a row break, `upstream` means the end of the row before.
@@ -47,6 +48,7 @@ pub struct Paragraph {
     pub(crate) lines: Lines,
     pub(crate) row_box: RowBox,
     pub(crate) change: Change,
+    pub(crate) styled: Option<Box<Box<dyn Stacked>>>,
 }
 
 /// The rows of a paragraph that changed.
@@ -88,6 +90,7 @@ impl Paragraph {
             lines: Lines::default(),
             row_box: RowBox::default(),
             change: Change::All,
+            styled: None,
         }
     }
 
@@ -96,6 +99,7 @@ impl Paragraph {
         self.content.clone_from(&other.content);
         self.lines.copy_from(&other.lines);
         (self.width, self.row_box, self.change) = (other.width, other.row_box, Change::All);
+        self.styled.clone_from(&other.styled);
     }
 
     /// Returns the text, which is empty when there is an icon in its place.
@@ -107,7 +111,7 @@ impl Paragraph {
     }
 
     pub fn has_spans(&self) -> bool {
-        !self.content.spans.is_empty()
+        !self.content.spans.is_empty() || self.styled.is_some()
     }
 
     pub fn icon(&self) -> Option<Icon> {
@@ -126,6 +130,9 @@ impl Paragraph {
 
     /// Returns the width the rows are aligned in, or `None` when they all start at the left.
     pub fn alignment_width(&self) -> Option<f32> {
+        if let Some(lines) = &self.styled {
+            return self.width.filter(|_| lines.is_aligned());
+        }
         let style = &self.content.style;
         let from_right = self.content.is_mirrored || self.lines.has_rtl();
         let from_left = style.align == Align::Start && !from_right;
@@ -149,20 +156,23 @@ impl Paragraph {
         self.content.style
     }
 
-    /// Returns the height of a row in points.
+    /// Returns the height of a row in points, which is that of the first one if they differ.
     pub fn line_height(&self) -> f32 {
-        self.row_box.height
+        let first = self.styled.as_ref().map(|lines| lines.first().row_box);
+        first.unwrap_or(self.row_box).height
     }
 
     /// Returns how far letters go over the first row and under the last one, in points: nowhere, but
     /// where a `line_height` is less than the font is tall.
     pub fn overhang(&self) -> [f32; 2] {
-        self.row_box.overhang.map(f32::from)
+        let most = self.styled.as_ref().map(|lines| lines.overhang());
+        most.unwrap_or_else(|| self.row_box.overhang.map(f32::from))
     }
 
     /// Returns the distance from the top to the first baseline, in points.
     pub fn baseline(&self) -> f32 {
-        self.row_box.baseline
+        let first = self.styled.as_ref().map(|lines| lines.first().row_box);
+        first.unwrap_or(self.row_box).baseline
     }
 
     /// Returns the distance from the top of a box of this height to the first row in it.
@@ -173,21 +183,72 @@ impl Paragraph {
 
     /// Returns the number of rows.
     pub fn rows(&self) -> usize {
-        self.lines.rows()
+        let styled = self.styled.as_ref();
+        styled.map_or_else(|| self.lines.rows(), |lines| lines.rows())
+    }
+
+    /// Returns the rows that are between two heights, as far as each of them reaches there.
+    pub fn rows_between(&self, top: f32, bottom: f32) -> Range<usize> {
+        if let Some(lines) = &self.styled {
+            return lines.rows_between(top, bottom);
+        }
+        let row = |y: f32| (y / self.line_height()).max(0.0);
+        let rows = self.rows();
+        (row(top).floor() as usize).min(rows)..(row(bottom).ceil() as usize).min(rows)
+    }
+
+    /// Returns this height, or where the next row begins if it is in the room between two lines.
+    pub fn next_row_from(&self, y: f32) -> f32 {
+        let styled = self.styled.as_ref();
+        styled.map_or(y, |lines| lines.next_row_from(y))
+    }
+
+    /// Returns whether something is painted behind its letters.
+    pub fn has_grounds(&self) -> bool {
+        let has_one = |(_, span): &(usize, Span)| span.ground.is_some();
+        let styled = self
+            .styled
+            .as_ref()
+            .is_some_and(|lines| lines.has_grounds());
+        styled || self.content.spans.iter().any(has_one)
+    }
+
+    /// Returns how many lines with a look of their own it has.
+    pub fn styled_lines(&self) -> usize {
+        self.styled.as_ref().map_or(0, |lines| lines.count())
+    }
+
+    /// Returns the line whose mark is at a point, if that takes taps.
+    pub fn mark_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.styled.as_ref()?.mark_at([x, y])
+    }
+
+    /// Returns where the mark of a line is, with some room around it, if it takes taps.
+    pub fn mark_frame(&self, line: usize) -> Option<Rect> {
+        self.styled.as_ref()?.mark_frame(line)
     }
 
     /// Returns whether the line that a caret is in runs from right to left.
     pub fn runs_from_right_at(&self, at: Position) -> bool {
-        self.lines.runs_from_right_at(at)
+        match &self.styled {
+            Some(lines) => lines.runs_from_right_at(at),
+            None => self.lines.runs_from_right_at(at),
+        }
     }
 
     /// Returns the byte that a row begins with.
     pub fn start_of_row(&self, row: usize) -> usize {
-        self.lines.start_of_row(row)
+        match &self.styled {
+            Some(lines) => lines.start_of_row(row),
+            None => self.lines.start_of_row(row),
+        }
     }
 
     /// Returns how many bytes of the text are shown, if `max_lines` cuts it.
     pub fn cut_at(&self) -> Option<usize> {
+        if self.styled.is_some() {
+            return None;
+        }
         let end = self.lines.end_of_rows();
         let rest = self.text().get(end..).unwrap_or_default();
         let is_cut = rest.contains(|letter: char| !letter.is_whitespace());
@@ -200,12 +261,21 @@ impl Paragraph {
 
     /// Returns the width of the widest word, the least that breaks no word.
     pub fn min_width(&self) -> f32 {
-        self.lines.widest_word()
+        let styled = self.styled.as_ref();
+        styled.map_or_else(|| self.lines.widest_word(), |lines| lines.min_width())
     }
 
     pub fn extent(&self) -> (f32, f32) {
-        let height = self.lines.rows() as f32 * self.line_height();
-        (self.lines.width(), height)
+        let styled = self.styled.as_ref();
+        let width = styled.map_or_else(|| self.lines.width(), |lines| lines.extent().0);
+        (width, self.height())
+    }
+
+    pub fn height(&self) -> f32 {
+        match &self.styled {
+            Some(lines) => lines.extent().1,
+            None => self.lines.rows() as f32 * self.row_box.height,
+        }
     }
 
     /// Returns the bytes that its text and its layout take in the heap.
@@ -214,6 +284,7 @@ impl Paragraph {
             Cow::Owned(text) => text.capacity(),
             Cow::Borrowed(_) => 0,
         };
-        text + self.lines.heap_size()
+        let styled = self.styled.as_ref().map_or(0, |lines| lines.heap_size());
+        text + self.lines.heap_size() + styled
     }
 }
