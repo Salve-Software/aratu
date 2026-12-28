@@ -46,6 +46,13 @@ impl Identity {
     }
 }
 
+// The linker signs an executable by a name of its own. The simulator wakes an app that is away by the
+// name that it was signed with.
+pub(super) fn sign_by_name(app: &Path) -> Result<()> {
+    let mut sign = Command::new("codesign");
+    run(sign.args(["--force", "--sign", "-"]).arg(app)).map(drop)
+}
+
 fn read(profile: &Path) -> Result<Dictionary> {
     let mut decode = Command::new("security");
     let profile = run(decode.args(["cms", "-D", "-i"]).arg(profile))?;

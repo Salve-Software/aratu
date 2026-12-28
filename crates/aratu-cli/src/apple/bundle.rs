@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
-use super::{OLDEST_IOS, System, icon, languages, privacy};
+use super::{OLDEST_IOS, System, icon, languages, privacy, signing};
 use crate::project::{Orientation, Project};
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
@@ -46,6 +46,9 @@ pub(crate) fn create(
     let told = privacy::manifest(&project.privacy)?;
     Value::Dictionary(told).to_file_xml(resources.join(privacy::FILE))?;
     languages::write(project, &resources)?;
+    if matches!(system, System::Simulator) {
+        signing::sign_by_name(&bundle)?;
+    }
     Ok(bundle)
 }
 
