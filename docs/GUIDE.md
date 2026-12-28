@@ -422,7 +422,8 @@ own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 | have the picture of the next page before it opens   | `preload_image`                                      |                |
 | cut, scale or turn a photo, and write it to a file  | `images`, `background`                               |                |
 | handle drags and pinches                            | `on_pan`, `on_held_pan`, `on_pinch`                  | `photo`        |
-| draw a chart, a ring or a shape of your own         | `canvas`, `text`, `measure_text`, `image`            | `drawing`      |
+| show data as lines, bars, a donut or a sparkline    | feature `charts`: `chart`, `donut_chart`, `sparkline` | `samples`      |
+| draw a ring, a shape or a chart of your own         | `canvas`, `text`, `measure_text`, `image`            | `drawing`      |
 | follow each finger yourself, to draw or to play     | `on_touch`                                           | `drawing`      |
 | let touches go through a veil or a badge            | `hit_test(HitTest::Nothing)`                         |                |
 | turn a button, or a whole form, off for a while     | `disabled`                                           |                |

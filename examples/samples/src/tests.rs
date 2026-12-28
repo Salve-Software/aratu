@@ -15,9 +15,12 @@ mod rows;
 mod search;
 mod server;
 mod shared;
+mod sleep;
+mod spending;
 mod stars;
 mod trip;
 mod wall;
+mod weather;
 
 use aratu::biometrics::authenticate_with;
 use aratu::explorer::Explorer;

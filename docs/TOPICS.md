@@ -61,7 +61,7 @@ What is tapped and is no button or row shows it with `.fade_on_press()`, as
 Ready-made: `swipeable`, `refreshable`, `sheet` and `slider` in `components`, `reorderable` in
 `lists`, and `zoomable` here, which is all that a photo needs. `on_pan` hears a drag along its axis
 and leaves the others to what scrolls: `x.update(|x| *x += pan.step[0])` goes along with the finger.
-`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to read a chart.
+`on_touch` takes the finger as it goes down, so that nothing scrolls: to draw, or to turn a knob.
 A line is drawn up to `touch.ahead`, and keeps `touch.at`: `aratu docs ink` has a place to sign, and
 `aratu docs cards` cards to throw to a side. Any element can be off for a while with all that is in
 it: `form.disabled(is_sending)`.
@@ -475,7 +475,26 @@ the app as they are, in a signal, a `Vec` or a closure:
 
 ```rust
 chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0)
+chart(spent, |it| it.on.start_of_month()).bars("Spent", |it| it.amount).written_as(|value| money(value, "EUR"))
+chart(hours, |hour| hour.at).line("Air", |hour| hour.air).line("Water", |hour| hour.water).smooth()
 ```
+
+Where an item is, is a `Date`, a `Moment`, a number or a `String`. Bars of one day or one name add up, and a
+value of `None` is a gap. Several `bars` are beside each other, or on each other with `.stacked()`. The colors
+come by themselves, eight that everybody can tell apart; `.color(theme::danger)` right after a series paints it.
+
+A finger that is held, taps or goes sideways reads the nearest item, in a bubble. With `.selected(item)`, a
+`signal(None)`, the page shows it instead, as in its title: `nights[at]` for `Some(at)`. `.visible(30)` shows so
+many at a time, of any number of them, and a finger drags and zooms.
+
+`donut_chart(items, |item| (item.kind, item.amount))` and `share_bar` are parts of a whole, with a row for each.
+`bar_list` has a lying bar for each name, for those that are long or many. `sparkline(values)` is a line for a
+row of a list: `list_row("Oslo").trailing(Element::from(sparkline(temperatures)).width(90.0))`.
+
+Leave out a card or a title of your own if it only repeats the name. A chart moves as its data changes, and says
+what it shows to a screen reader. In a test `app.find("Steps")` has that as its `value`, and `app.increase("Steps")`
+goes to the next item. `aratu docs spending`, `sleep` and `weather` are whole screens. What none of these is, such
+as a gauge, is drawn on a `canvas`.
 
 ## media
 

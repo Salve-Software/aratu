@@ -16,6 +16,7 @@ background-audio = true
 [dependencies]
 aratu = { workspace = true, features = [
     "biometrics",
+    "charts",
     "components",
     "database",
     "maps",

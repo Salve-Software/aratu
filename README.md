@@ -60,6 +60,9 @@ missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not
   queries that follow the data.
 - **Maps.** Of the images of whoever makes one, drawn by Aratu: pins that are elements, thousands of them
   as clusters, ways and zones, and a camera that flies from place to place.
+- **Charts.** Lines, areas, bars, parts of a whole and small lines, from the items of the app: with round
+  steps, days and money as the user writes them, and colors that everybody can tell apart. A finger reads
+  them, and long data is dragged and zoomed.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.

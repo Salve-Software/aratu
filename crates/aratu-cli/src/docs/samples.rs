@@ -19,6 +19,7 @@ pub(super) const SCREENS: &[Sample] = samples_in!(
     "samples/src/samples":
     "rows" "form" "trip" "server" "chat" "search" "logbook" "cards" "questions" "shared" "chart"
     "ink" "poster" "stars" "wall" "episode" "clips" "diary" "receipt" "places"
+    "spending" "sleep" "weather"
 );
 
 pub(super) const CONTROLS: &[Sample] = samples_in!(

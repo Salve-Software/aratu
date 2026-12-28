@@ -348,6 +348,9 @@ The goals beyond the phases:
 - [x] Maps of images, drawn by Aratu: pins that are elements, clusters, ways and zones, where the user is,
   and the way there in the app for maps of the phone (`aratu-maps`, ADR-0140)
 - [ ] Maps of vectors, in the colors of the app, with names that stay upright
+- [x] Charts of lines, areas, bars and parts of a whole, which a finger reads, drags and zooms
+  (`aratu-charts`, ADR-0141)
+- [ ] Charts of bubbles, candles and heat, and the sound that VoiceOver makes of one
 - [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [ ] Purchases inside the app

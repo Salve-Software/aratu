@@ -17,9 +17,12 @@ mod rows;
 mod search;
 mod server;
 mod shared;
+mod sleep;
+mod spending;
 mod stars;
 pub(crate) mod trip;
 mod wall;
+mod weather;
 
 use aratu::prelude::*;
 
@@ -33,7 +36,7 @@ const fn sample(name: &'static str, build: fn() -> Element) -> Sample {
     Sample { name, build }
 }
 
-pub(crate) const SAMPLES: [Sample; 20] = [
+pub(crate) const SAMPLES: [Sample; 23] = [
     sample("Poster", poster::sample),
     sample("Rows", rows::sample),
     sample("Form", form::sample),
@@ -54,4 +57,7 @@ pub(crate) const SAMPLES: [Sample; 20] = [
     sample("Diary", diary::sample),
     sample("Receipt", receipt::sample),
     sample("Places", places::sample),
+    sample("Spending", spending::sample),
+    sample("Sleep", sleep::sample),
+    sample("Weather", weather::sample),
 ];
