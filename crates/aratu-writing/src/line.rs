@@ -29,6 +29,21 @@ impl LineKind {
         matches!(self, Self::Bullet | Self::Number | Self::Check(_))
     }
 
+    pub(crate) fn of_what_follows(self) -> Self {
+        match self {
+            Self::Heading(_) => Self::Plain,
+            Self::Check(_) => Self::Check(false),
+            other => other,
+        }
+    }
+
+    pub(crate) fn of_what_goes_on(self) -> Self {
+        match self {
+            Self::Check(_) => Self::Check(false),
+            other => other,
+        }
+    }
+
     pub(crate) fn is_like(self, other: Self) -> bool {
         self == other || matches!((self, other), (Self::Check(_), Self::Check(_)))
     }
@@ -97,6 +112,12 @@ impl Line {
             (start..run.end, &run.style)
         });
         whole.into_iter().chain(runs)
+    }
+
+    pub(crate) fn style_before(&self, at: usize) -> Option<&Style> {
+        let mut runs = self.runs();
+        let found = runs.find(|(run, _)| at <= run.end);
+        found.map(|(_, style)| style)
     }
 
     pub(crate) fn object_around(&self, at: usize) -> Option<Range<usize>> {

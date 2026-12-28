@@ -1716,6 +1716,28 @@ as a gauge, is drawn on a `canvas`.
 A `RichText` has words in bold, headings, lists, boxes to check, links and names. `saved` and `persisted` keep it as
 Markdown, and `RichText::from_markdown` reads what `to_markdown` wrote as it was.
 
+- `rich_area(editor: Editor) -> Element`: A field of several lines for a text with styles. It takes the style properties of `text`, and those of a `text_area`, such as `placeholder`, `focused` and `max_lines`.
+- `struct Editor`: A text that is being written, with what is selected in it. The same one is for the `rich_area` that shows it and for its `format_bar`, or the buttons of the app that change it.
+- `Editor::new(text: impl Into<RichText>)`: Begins with a text, or with Markdown in a `RichText::from_markdown`.
+- `Editor::of(text: Signal<RichText>)`: Edits the text of a signal, such as a `persisted` one.
+- `.text() -> RichText`: Returns the text. Reactive.
+- `.set_text(text: impl Into<RichText>)`: Puts another text there, with the caret at its end and nothing to undo.
+- `.selection() -> Range<usize>`: Returns what is selected, in bytes of `text().plain()`. Reactive.
+- `.has(mark: &Mark) -> bool`: Returns whether what is selected has a style, or what is typed next. Reactive.
+- `.toggle(mark: &Mark)`: Gives a style to what is selected, or takes it if all of it has it. With nothing selected, what is typed next has it.
+- `.link() -> Option<String>`: Returns the address of the link that what is selected begins in, or that the caret is in. Reactive.
+- `.line() -> LineKind`: Returns what the first line of what is selected is. Reactive.
+- `.toggle_line(kind: LineKind)`: Makes the lines of what is selected headings, items or quotes, or plain ones if they are that.
+- `.set_line(kind: LineKind)`: Makes the lines of what is selected this.
+- `.indent()`: Puts the items that are selected a level deeper, in the one before them.
+- `.outdent()`: Takes the items that are selected a level out.
+- `.insert(text: impl Into<RichText>)`: Puts a text in the place of what is selected, and the caret after it.
+- `.typed_after(sign: char) -> Option<String>`: Returns what was typed after a sign, up to the caret, as `an` after `@an`. Reactive.
+- `.mention(sign: char, name: &str, id: &str)`: Puts what stands for something in the place of the sign and of what was typed after it, as the name of a person for `@an`. It is one letter to the caret, and goes with one press.
+- `.can_undo() -> bool`: Returns whether there is something to undo. Reactive.
+- `.can_redo() -> bool`: Returns whether there is something that was undone. Reactive.
+- `.undo()`
+- `.redo()`
 - `enum LineKind { Plain, Heading(u8), Bullet, Number, Check(bool), Quote, Code }`: What a line is.
 - `.is_item() -> bool`: Whether the line is an item of a list.
 - `enum Mark { Bold, Italic, Underline, Strike, Code, Highlight, Link(Rc<str>) }`: A style of letters.

@@ -102,6 +102,13 @@ impl Style {
         }
     }
 
+    pub(crate) fn of_what_follows(&self) -> Self {
+        Self {
+            flags: self.flags,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn goes_on_with(&self, next: &Self) -> bool {
         self.flags == next.flags && self.links_on_with(next)
     }

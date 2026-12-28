@@ -165,6 +165,13 @@ impl RichText {
         }
     }
 
+    pub(crate) fn object_at(&self, at: usize) -> Option<Rc<str>> {
+        let place = self.place_of(at);
+        let mut runs = self.lines[place.line].runs();
+        let (_, style) = runs.find(|(run, _)| run.contains(&place.byte))?;
+        style.stands_for.clone()
+    }
+
     pub(crate) fn place_of(&self, at: usize) -> Place {
         let mut byte = at;
         for (line, own) in self.lines.iter().enumerate() {
@@ -302,6 +309,13 @@ impl RichText {
             let runs = line.runs().filter(move |(run, _)| within(run));
             runs.map(|(_, style)| style)
         })
+    }
+
+    pub(crate) fn style_around(&self, at: usize) -> Option<Style> {
+        let place = self.place_of(at);
+        let mut runs = self.lines()[place.line].runs();
+        let around = runs.find(|(run, _)| run.start < place.byte && place.byte < run.end);
+        around.map(|(_, style)| style.clone())
     }
 
     /// Returns whether all letters of a part have a style, and there is one.
