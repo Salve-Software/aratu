@@ -36,7 +36,8 @@ mod test_phone;
 use std::path::{Path, PathBuf};
 
 use aratu_ui::{
-    Headless, Reply, reply, set_test_clipboard, set_test_clipboard_image, test_clipboard,
+    Headless, Reply, ask_outside, fact, set_test_clipboard, set_test_clipboard_image,
+    test_clipboard,
 };
 
 #[cfg(target_os = "android")]
@@ -53,6 +54,8 @@ use macos as platform;
 pub use apple::load_framework;
 pub use awake::{is_kept_awake, keep_awake};
 pub use directories::{cache_directory, data_directory};
+#[doc(hidden)]
+pub use files::{ask_for_file, ask_for_files};
 pub use files::{pick_file, pick_files, save_file};
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
@@ -81,23 +84,22 @@ pub async fn try_open_url(url: &str) -> bool {
 }
 
 fn open(url: &str) -> Reply<bool> {
-    let (sender, is_open) = reply();
-    if Headless::is_running() {
-        sender.send(test_phone::open(url));
-    } else {
-        platform::open_url(url, sender);
-    }
-    is_open
+    ask_outside("open a link", |sender| {
+        if Headless::is_running() {
+            sender.send(test_phone::open(url));
+        } else {
+            platform::open_url(url, sender);
+        }
+    })
 }
 
 /// Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that
 /// `opens` in `[package.metadata.aratu]` has.
 pub fn can_open_url(url: &str) -> bool {
-    if Headless::is_running() {
-        test_phone::is_taken(url)
-    } else {
-        platform::can_open_url(url)
+    if Headless::is_asked() {
+        return test_phone::is_taken(url);
     }
+    fact(|| format!("can open {url}"), || platform::can_open_url(url))
 }
 
 /// Lets the user send a text or a link to another app.
@@ -150,23 +152,22 @@ pub fn copy_image(path: impl AsRef<Path>) {
 
 /// Returns the text on the clipboard, if there is one and the user allows it.
 pub async fn paste() -> Option<String> {
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_clipboard();
     }
-    let (sender, text) = reply();
-    platform::paste(sender);
-    text.await.flatten()
+    ask_outside("paste", platform::paste).await.flatten()
 }
 
 /// Adds a photo or a video to those of the user, from its file. Returns whether it is there: an iPhone
 /// asks the user before the first one.
 pub async fn save_to_photos(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_files::add_to_photos(path).await;
     }
-    let (sender, is_added) = reply();
-    platform::save_to_photos(path, sender);
+    let is_added = ask_outside("add to the photos", |sender| {
+        platform::save_to_photos(path, sender);
+    });
     is_added.await.unwrap_or(false)
 }
 
@@ -175,10 +176,8 @@ pub async fn pick_photos(limit: usize) -> Vec<PathBuf> {
     if limit == 0 {
         return Vec::new();
     }
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_phone::pick(limit);
     }
-    let (sender, photos) = reply();
-    platform::pick_photos(limit, sender);
-    photos.await.unwrap_or_default()
+    ask_for_files("pick photos", |sender| platform::pick_photos(limit, sender)).await
 }

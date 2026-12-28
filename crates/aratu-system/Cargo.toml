@@ -44,7 +44,7 @@ hosted = ["aratu-ui/hosted"]
 
 [dependencies]
 aratu-ui.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

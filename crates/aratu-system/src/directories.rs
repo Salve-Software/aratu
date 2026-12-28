@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use aratu_ui::Headless;
+use aratu_ui::{Headless, note_folder};
 
 use crate::platform;
 
@@ -22,7 +22,9 @@ fn directory(kind: &str, known: &OnceLock<PathBuf>, find: fn() -> PathBuf) -> Pa
     if Headless::is_running() {
         return created(Headless::directory().join(kind));
     }
-    known.get_or_init(|| created(find())).clone()
+    let directory = known.get_or_init(|| created(find()));
+    note_folder(kind, directory);
+    directory.clone()
 }
 
 fn created(directory: PathBuf) -> PathBuf {

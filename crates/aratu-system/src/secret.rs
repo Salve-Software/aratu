@@ -6,7 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use aratu_ui::{Headless, Signal, background, effect, launch_number, signal, spawn, unowned};
+use aratu_ui::{
+    Headless, Signal, background, effect, fact, is_played, launch_number, signal, spawn, unowned,
+};
 
 use crate::data_directory;
 #[cfg(target_vendor = "apple")]
@@ -38,10 +40,10 @@ pub fn secret(key: &str) -> Signal<Option<String>> {
     if let Some(known) = SECRETS.with_borrow(|secrets| secrets.get(&place).copied()) {
         return known;
     }
-    let stored = if Headless::is_running() {
+    let stored = if Headless::is_asked() {
         secrets_of_test().remove(key)
     } else {
-        store::read_secret(key)
+        read(key)
     };
     let key = key.to_owned();
     unowned(|| {
@@ -61,6 +63,16 @@ pub fn secret(key: &str) -> Signal<Option<String>> {
         });
         value
     })
+}
+
+// The tape of an app only has whether there was one, and what is played gets another in its place.
+fn read(key: &str) -> Option<String> {
+    let stored = (!is_played()).then(|| store::read_secret(key)).flatten();
+    let is_there = fact(
+        || format!("there is a secret for {key}"),
+        || stored.is_some(),
+    );
+    stored.or_else(|| is_there.then(|| "private".into()))
 }
 
 fn file_of_test() -> PathBuf {
