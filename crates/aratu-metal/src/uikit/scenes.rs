@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int};
 
+use block2::DynBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, NSObject, NSObjectProtocol};
 use objc2::{
@@ -21,6 +22,7 @@ use super::status_bar::listen_to_status_bar;
 use super::view::AratuView;
 use super::{Responder, VIEW};
 use crate::host::{AppState, Host, ask_host, notify_host, set_host, with_host};
+use crate::net::background;
 
 const STATE_KEY: &str = "dev.aratu.state";
 
@@ -213,6 +215,16 @@ define_class!(
         #[unsafe(method(applicationDidReceiveMemoryWarning:))]
         fn short_of_memory(&self, _app: &AnyObject) {
             notify_host(|host| host.memory_warning());
+        }
+
+        #[unsafe(method(application:handleEventsForBackgroundURLSession:completionHandler:))]
+        fn has_news_of_a_session(
+            &self,
+            _app: &AnyObject,
+            name: &NSString,
+            done: &DynBlock<dyn Fn()>,
+        ) {
+            background::came(name, done);
         }
 
         #[unsafe(method_id(application:configurationForConnectingSceneSession:options:))]
