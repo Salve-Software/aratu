@@ -17,7 +17,7 @@ use super::text_grounds::Grounds;
 use super::with;
 use crate::element::texts::{MaxTextScale, TextContent, TextSpec};
 use crate::rich::Parts;
-use crate::{display_scale, text_scale, work};
+use crate::{display_scale, system, text_scale, work};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
 const WIDEST_WORD_KEPT_WHOLE: f32 = 200.0;
@@ -513,6 +513,10 @@ pub(crate) fn with_text_system<R>(f: impl FnOnce(&mut TextSystem) -> R) -> R {
     with(|host| f(host.text()))
 }
 
+pub(crate) fn forget_text_system() {
+    with(|host| host.labels.system = None);
+}
+
 pub(crate) fn text_system_apart(scale: f32) -> TextSystem {
     let mut text = text_system(font_of_app());
     text.set_scale(scale);
@@ -526,7 +530,7 @@ fn text_system_of_screen(font: Option<&'static FontFamily>) -> TextSystem {
 }
 
 fn text_system(font: Option<&'static FontFamily>) -> TextSystem {
-    let mut text = TextSystem::new().with_platform(aratu_shell::text_platform());
+    let mut text = system::text_system();
     text.set_family(font);
     text.set_scale(current_display_scale());
     text.with_picture_decoder(|png, [width, height]| {

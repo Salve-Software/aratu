@@ -25,7 +25,6 @@ pub(crate) mod environment;
 mod exits;
 pub(crate) mod fields;
 mod flights;
-#[cfg(any(target_os = "android", test))]
 mod fling;
 mod floats;
 pub(crate) mod flush;

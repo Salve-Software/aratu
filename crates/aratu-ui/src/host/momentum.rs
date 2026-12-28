@@ -1,5 +1,5 @@
-#[cfg(target_os = "android")]
 use super::fling::Fling;
+use crate::system::{System, system};
 
 const SPRING_RATE: f32 = 25.0;
 const ARRIVAL_DISTANCE: f32 = 0.25;
@@ -37,14 +37,15 @@ impl Arrival {
     }
 }
 
+#[derive(Clone)]
+enum Way {
+    AsOnAndroid(Fling),
+    AsOnApple { speed: f32, slowest: f32 },
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Momentum {
-    #[cfg(target_os = "android")]
-    fling: Option<Fling>,
-    #[cfg(not(target_os = "android"))]
-    speed: f32,
-    #[cfg(not(target_os = "android"))]
-    slowest: f32,
+    way: Option<Way>,
     toward: Option<Arrival>,
 }
 
@@ -93,44 +94,25 @@ impl Momentum {
 
     // The velocity may be a part of a movement both ways, of this speed, and ends when that does.
     pub(super) fn start(&mut self, velocity: f32, speed: f32) -> bool {
-        #[cfg(target_os = "android")]
-        {
-            self.fling = Fling::new(velocity, speed);
-            self.fling.is_some()
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            const SLOWEST: f32 = 10.0;
-            self.speed = velocity;
-            self.slowest = SLOWEST * (velocity / speed).abs();
-            self.speed != 0.0
-        }
+        const SLOWEST: f32 = 10.0;
+        self.way = if system() == System::Android {
+            Fling::new(velocity, speed).map(Way::AsOnAndroid)
+        } else {
+            (velocity != 0.0).then(|| Way::AsOnApple {
+                speed: velocity,
+                slowest: SLOWEST * (velocity / speed).abs(),
+            })
+        };
+        self.way.is_some()
     }
 
     pub(super) fn is_moving(&self) -> bool {
-        if self.toward.is_some() {
-            return true;
-        }
-        #[cfg(target_os = "android")]
-        {
-            self.fling.is_some()
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            self.speed != 0.0
-        }
+        self.toward.is_some() || self.way.is_some()
     }
 
     pub(super) fn stop(&mut self) -> bool {
         let toward = self.toward.take().is_some();
-        #[cfg(target_os = "android")]
-        {
-            self.fling.take().is_some() || toward
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            std::mem::take(&mut self.speed) != 0.0 || toward
-        }
+        self.way.take().is_some() || toward
     }
 
     pub(super) fn advance(&mut self, dt: f32) -> Option<MomentumStep> {
@@ -158,34 +140,31 @@ impl Momentum {
                 moving: !there,
             });
         }
-        #[cfg(target_os = "android")]
-        {
-            let (distance, velocity, moving) = self.fling.as_mut()?.advance(dt);
-            if !moving {
-                self.fling = None;
+        let step = match self.way.as_mut()? {
+            Way::AsOnAndroid(fling) => {
+                let (distance, velocity, moving) = fling.advance(dt);
+                MomentumStep {
+                    distance,
+                    velocity,
+                    moving,
+                }
             }
-            Some(MomentumStep {
-                distance,
-                velocity,
-                moving,
-            })
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            const DECAY: f32 = 2.002;
-            let speed = self.speed;
-            if speed == 0.0 {
-                return None;
+            Way::AsOnApple { speed, slowest } => {
+                const DECAY: f32 = 2.002;
+                let kept = (-DECAY * dt).exp();
+                let velocity = *speed * kept;
+                let distance = *speed * (1.0 - kept) / DECAY;
+                *speed = velocity;
+                MomentumStep {
+                    distance,
+                    velocity,
+                    moving: velocity.abs() >= *slowest,
+                }
             }
-            let kept = (-DECAY * dt).exp();
-            let velocity = speed * kept;
-            let moving = velocity.abs() >= self.slowest;
-            self.speed = if moving { velocity } else { 0.0 };
-            Some(MomentumStep {
-                distance: speed * (1.0 - kept) / DECAY,
-                velocity,
-                moving,
-            })
+        };
+        if !step.moving {
+            self.way = None;
         }
+        Some(step)
     }
 }

@@ -28,6 +28,8 @@ const OF_THE_THREAD: &[&str] = &[
     "root.rs LAST_CODE_VERSION",
     "root.rs NEW_ROOT",
     "root.rs NEW_VERSION",
+    "system.rs ANOTHER",
+    "system.rs LETTERS",
     "today.rs LAST_TOLD",
     "user.rs IS_AT_WORK_FOR_TEST",
     "user.rs OF_TEST",

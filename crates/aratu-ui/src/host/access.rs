@@ -24,6 +24,8 @@ use crate::element::access::AccessSpec;
 use crate::element::props::Prop;
 use crate::headless::device::on_test_phone;
 use crate::rich::OBJECT;
+use crate::system::{System, system};
+use crate::tape::fact;
 
 #[derive(Clone, Copy)]
 pub(super) struct AccessContext {
@@ -123,9 +125,10 @@ thread_local! {
 // VoiceOver goes on to what is below the edge of a list by itself, and TalkBack asks for a page.
 fn reads_ahead() -> bool {
     #[cfg(test)]
-    return READS_AHEAD.get();
-    #[cfg(not(test))]
-    cfg!(target_os = "ios")
+    if READS_AHEAD.get() {
+        return true;
+    }
+    system() == System::Iphone
 }
 
 #[derive(Default)]
@@ -691,10 +694,10 @@ struct ScreenReader {
 /// Returns whether a screen reader is on, such as VoiceOver or TalkBack. Who uses one needs longer to get to
 /// what goes away by itself. A `toast` with a button stays longer then.
 pub fn is_screen_reader_on() -> bool {
-    if clock::is_overridden() {
+    if clock::is_of_test() {
         on_test_phone(|reader: &mut ScreenReader| reader.is_on)
     } else {
-        aratu_shell::is_screen_reader_on()
+        fact(|| "screen reader".into(), aratu_shell::is_screen_reader_on)
     }
 }
 

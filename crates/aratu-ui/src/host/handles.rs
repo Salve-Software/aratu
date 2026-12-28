@@ -10,6 +10,7 @@ use super::Host;
 use super::fields::field::Field;
 use super::flush::{intersection, snap};
 use crate::clock;
+use crate::system::{System, system};
 
 const HANDLE_REACH: f32 = 26.0;
 const CARET_HANDLE_REACH: f32 = 16.0;
@@ -142,7 +143,7 @@ pub(super) struct Handles {
 impl Default for Handles {
     fn default() -> Self {
         Self {
-            style: if cfg!(target_os = "ios") {
+            style: if system() == System::Iphone {
                 HandleStyle::Pins
             } else {
                 HandleStyle::Drops

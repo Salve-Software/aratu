@@ -10,6 +10,7 @@ use std::{env, fs, process};
 
 use super::Headless;
 use crate::background;
+use crate::system::{System, system};
 
 const LONGEST_WRITE: Duration = Duration::from_secs(5);
 
@@ -29,7 +30,11 @@ thread_local! {
 
 // The phone that a test opens an app on is one.
 pub(crate) fn is_iphone() -> bool {
-    cfg!(target_os = "ios") || !cfg!(target_os = "android") && IS_PHONE.get()
+    match system() {
+        System::Iphone => true,
+        System::Android => false,
+        System::Desktop => IS_PHONE.get(),
+    }
 }
 
 pub(super) fn set_phone(is_phone: bool) {

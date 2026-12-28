@@ -11,6 +11,7 @@ use super::typing::Write;
 use crate::editing::Editing;
 use crate::element::fields::{FieldSpec, Submit, Target};
 use crate::host::quad_owners::QuadOwners;
+use crate::system::{System, system};
 
 const MASK_CHARACTER: &str = "\u{2022}";
 
@@ -97,7 +98,7 @@ impl Field {
     ) -> Self {
         let is_plain = spec.keyboard == Keyboard::Text && !spec.secure;
         let is_handled = spec.on_submit.is_some() || spec.multiline;
-        let is_undone_by_the_system = cfg!(target_os = "ios");
+        let is_undone_by_the_system = system() == System::Iphone;
         let writes = matches!(spec.target, Some(Target::Plain(_)));
         let has_steps = writes && !spec.secure && !is_undone_by_the_system;
         Self {
