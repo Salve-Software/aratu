@@ -1,16 +1,17 @@
 //! What the system tells, on any of its threads, until the app takes it.
 
+use std::cell::RefCell;
 use std::future::poll_fn;
 use std::pin::pin;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use aratu_ui::sleep;
+use aratu_ui::{Scope, Sender, listen_outside, scope, sleep, unowned};
 
 use crate::{Error, Position};
 
-type Told = Result<Position, Error>;
+pub(crate) type Told = Result<Position, Error>;
 
 #[derive(Default)]
 struct Last {
@@ -18,26 +19,36 @@ struct Last {
     waker: Option<Waker>,
 }
 
-#[derive(Default)]
-pub(crate) struct News(Mutex<Last>);
+pub(crate) struct News {
+    last: Rc<RefCell<Last>>,
+    listening: Scope,
+}
+
+impl Drop for News {
+    fn drop(&mut self) {
+        self.listening.dispose();
+    }
+}
 
 impl News {
-    fn lock(&self) -> MutexGuard<'_, Last> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub(crate) fn tell(&self, told: Told) {
-        let mut last = self.lock();
-        last.told = Some(told);
-        let waker = last.waker.take();
-        drop(last);
-        if let Some(waker) = waker {
-            waker.wake();
-        }
+    pub(crate) fn new() -> (Self, Option<Sender<Told>>) {
+        let last = Rc::<RefCell<Last>>::default();
+        let heard = Rc::clone(&last);
+        let hear = move |told| {
+            let mut last = heard.borrow_mut();
+            last.told = Some(told);
+            let waker = last.waker.take();
+            drop(last);
+            if let Some(waker) = waker {
+                waker.wake();
+            }
+        };
+        let (listening, teller) = unowned(|| scope(|| listen_outside("positions", hear)));
+        (Self { last, listening }, teller)
     }
 
     fn poll(&self, cx: &Context<'_>) -> Poll<Told> {
-        let mut last = self.lock();
+        let mut last = self.last.borrow_mut();
         if let Some(told) = last.told.take() {
             return Poll::Ready(told);
         }

@@ -1,19 +1,19 @@
 //! `dev.aratu.location.PositionUpdates`, which tells what it finds on threads of the system.
 
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use aratu_android::{
     NativeClass, PermissionState, permission_state, request_permissions, with_activity,
 };
 use aratu_system::Permission;
-use aratu_ui::{Moment, ReplySender};
+use aratu_ui::{Moment, ReplySender, Sender};
 use jni::objects::{JClass, JObject, JValue};
 use jni::refs::Global;
 use jni::sys::{jdouble, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use crate::news::News;
+use crate::news::Told;
 use crate::{Accuracy, Error, Place, Position};
 
 const ROUGH: [&str; 1] = ["android.permission.ACCESS_COARSE_LOCATION"];
@@ -41,17 +41,17 @@ const NATIVES: [NativeMethod; 2] = [
 static POSITION_UPDATES: NativeClass =
     NativeClass::new(jni_str!("dev.aratu.location.PositionUpdates"), || &NATIVES);
 
-static FOLLOWERS: Mutex<Vec<(jlong, Arc<News>)>> = Mutex::new(Vec::new());
+static FOLLOWERS: Mutex<Vec<(jlong, Sender<Told>)>> = Mutex::new(Vec::new());
 static LAST_NUMBER: AtomicI64 = AtomicI64::new(0);
 
-fn followers() -> MutexGuard<'static, Vec<(jlong, Arc<News>)>> {
+fn followers() -> MutexGuard<'static, Vec<(jlong, Sender<Told>)>> {
     FOLLOWERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn tell(number: jlong, told: Result<Position, Error>) {
+fn tell(number: jlong, told: Told) {
     let follower = followers().iter().find(|it| it.0 == number).cloned();
-    if let Some((_, news)) = follower {
-        news.tell(told);
+    if let Some((_, teller)) = follower {
+        teller.send(told);
     }
 }
 
@@ -62,9 +62,9 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
-    pub(crate) fn start(accuracy: Accuracy, news: &Arc<News>) -> Self {
+    pub(crate) fn start(accuracy: Accuracy, teller: Sender<Told>) -> Self {
         let number = LAST_NUMBER.fetch_add(1, Ordering::Relaxed);
-        followers().push((number, Arc::clone(news)));
+        followers().push((number, teller));
         let java = POSITION_UPDATES.with(|env, class, activity| {
             let signature =
                 jni_sig!("(Landroid/content/Context;JZ)Ldev/aratu/location/PositionUpdates;");

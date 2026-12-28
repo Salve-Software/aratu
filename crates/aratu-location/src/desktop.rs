@@ -1,11 +1,9 @@
 //! Linux and Windows, which do not know where they are.
 
-use std::sync::Arc;
-
 use aratu_system::Permission;
-use aratu_ui::ReplySender;
+use aratu_ui::{ReplySender, Sender};
 
-use crate::news::News;
+use crate::news::Told;
 use crate::{Accuracy, Error};
 
 pub(crate) struct Updates {
@@ -13,8 +11,8 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
-    pub(crate) fn start(_accuracy: Accuracy, news: &Arc<News>) -> Self {
-        news.tell(Err(Error::NotFound));
+    pub(crate) fn start(_accuracy: Accuracy, teller: Sender<Told>) -> Self {
+        teller.send(Err(Error::NotFound));
         Self {
             can_be_exact: false,
         }

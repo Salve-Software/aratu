@@ -20,8 +20,10 @@ pub use aratu_geo::Place;
 pub use aratu_system::Permission;
 use aratu_system::ServicePermission;
 use aratu_ui::{
-    AppState, Headless, Memo, Signal, app_state, background, effect, memo, signal, spawn, untrack,
+    AppState, Headless, Memo, Signal, app_state, background_outside, effect, memo, signal, spawn,
+    untrack,
 };
+use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -33,7 +35,7 @@ pub use position::{Accuracy, Position};
 pub use test_phone::set_position;
 
 /// Why it is not known where the phone is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum Error {
     /// The phone has not found it, or not yet.
     #[error("the place is not known")]
@@ -68,7 +70,7 @@ pub async fn find(accuracy: Accuracy) -> Result<Position, Error> {
     if !untrack(permission).is_granted() {
         return Err(why_not().await);
     }
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_phone::position();
     }
     search::find(accuracy).await
@@ -84,7 +86,7 @@ pub fn follow(accuracy: Accuracy) -> Memo<Result<Position, Error>> {
         if !is_allowed.get() {
             spawn(async move { here.set(Err(why_not().await)) });
         } else if is_in_sight.get() {
-            if Headless::is_running() {
+            if Headless::is_asked() {
                 here.set(test_phone::follow().get());
             } else {
                 spawn(search::follow(accuracy, here));
@@ -95,10 +97,15 @@ pub fn follow(accuracy: Accuracy) -> Memo<Result<Position, Error>> {
 }
 
 async fn why_not() -> Error {
-    if !Headless::is_running() && !background(platform::is_turned_on).await {
-        return Error::TurnedOff;
+    if Headless::is_asked() {
+        return Error::NotAllowed;
     }
-    Error::NotAllowed
+    let is_on = background_outside("location is on", platform::is_turned_on);
+    if is_on.await.unwrap_or(true) {
+        Error::NotAllowed
+    } else {
+        Error::TurnedOff
+    }
 }
 
 type Here = Signal<Result<Position, Error>>;

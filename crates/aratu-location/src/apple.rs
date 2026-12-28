@@ -1,17 +1,16 @@
 //! `CLLocationManager`, which tells its delegate on the main thread.
 
 use std::cell::{Cell, RefCell};
-use std::sync::Arc;
 
 use aratu_system::{Permission, load_framework};
-use aratu_ui::{Moment, ReplySender};
+use aratu_ui::{Moment, ReplySender, Sender};
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, NSObjectProtocol};
 use objc2::{AnyThread, DefinedClass, class, define_class, msg_send};
 use objc2_foundation::{NSArray, NSError};
 
-use crate::news::News;
+use crate::news::Told;
 use crate::{Accuracy, Error, Place, Position};
 
 const UNDECIDED: i32 = 0;
@@ -41,7 +40,7 @@ define_class!(
     // SAFETY: `NSObject` has no requirements for subclasses, and `Follower` has no `Drop`.
     #[unsafe(super(NSObject))]
     #[name = "AratuLocationFollower"]
-    #[ivars = Arc<News>]
+    #[ivars = Sender<Told>]
     struct Follower;
 
     // SAFETY: the protocol has no requirements.
@@ -51,7 +50,7 @@ define_class!(
         #[unsafe(method(locationManager:didUpdateLocations:))]
         fn moved(&self, _manager: &AnyObject, locations: &NSArray<AnyObject>) {
             if let Some(position) = locations.lastObject().and_then(|it| position_of(&it)) {
-                self.ivars().tell(Ok(position));
+                self.ivars().send(Ok(position));
             }
         }
 
@@ -59,8 +58,8 @@ define_class!(
         fn failed(&self, _manager: &AnyObject, error: &NSError) {
             match error.code() {
                 NOT_KNOWN_YET => {}
-                DENIED => self.ivars().tell(Err(Error::NotAllowed)),
-                _ => self.ivars().tell(Err(Error::NotFound)),
+                DENIED => self.ivars().send(Err(Error::NotAllowed)),
+                _ => self.ivars().send(Err(Error::NotFound)),
             }
         }
     }
@@ -137,9 +136,9 @@ pub(crate) struct Updates {
 }
 
 impl Updates {
-    pub(crate) fn start(accuracy: Accuracy, news: &Arc<News>) -> Self {
+    pub(crate) fn start(accuracy: Accuracy, teller: Sender<Told>) -> Self {
         let manager = manager();
-        let follower = Follower::alloc().set_ivars(Arc::clone(news));
+        let follower = Follower::alloc().set_ivars(teller);
         let (meters, step) = match accuracy {
             Accuracy::Rough => (ROUGH_METERS, ROUGH_STEP_METERS),
             Accuracy::Exact => (BEST, BEST),
