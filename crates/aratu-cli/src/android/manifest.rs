@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::languages::{LIST_REFERENCE, NAME_REFERENCE};
-use super::{MIN_SDK, TARGET_SDK};
+use super::{MIN_SDK, TARGET_SDK, launch};
 use crate::project::{Orientation, Project};
 use crate::web_links::WebLink;
 
@@ -31,6 +31,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
     TEMPLATE
         .replace("{elements}", &project.application_elements)
         .replace("{icon}", icon_attribute(project))
+        .replace("{theme}", launch::THEME)
         .replace("{orientation}", orientation_attribute(project))
         .replace("{identifier}", &project.identifiers.android)
         .replace("{build}", &project.build_number().to_string())

@@ -6,8 +6,8 @@ use std::slice;
 
 use anyhow::Result;
 
-use super::languages;
 use super::sdk::Sdk;
+use super::{languages, launch};
 use crate::cache::{files_in, remake};
 use crate::command::run;
 use crate::icon::Icon;
@@ -27,6 +27,9 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
         remake(&record, inputs, || draw_icon(source, &directory))?;
         compiled.push(compile_directory(&directory, "icon", sdk, parts)?);
     }
+    let directory = parts.join("launch");
+    launch::write(project, &directory)?;
+    compiled.push(compile_directory(&directory, "launch", sdk, parts)?);
     compiled.extend(compile_those_of_crates(project, sdk, parts)?);
     let directory = parts.join("languages");
     if languages::write(project, &directory)? {
