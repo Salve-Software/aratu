@@ -38,6 +38,12 @@ public final class KeysTest extends AppTest {
         press(KeyEvent.KEYCODE_E, KeyEvent.META_ALT_ON | KeyEvent.META_ALT_LEFT_ON);
         type("ab");
         expect("an accent goes on the next letter alone", "rab\u00e1b");
+        press(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON);
+        press(KeyEvent.KEYCODE_X, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON);
+        waitFor("nothing", () -> fields().get(0).isShowingHintText() ? fields().get(0) : null);
+        type("Is ");
+        press(KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON);
+        expect("what a key cuts another one pastes", "Is rab\u00e1b");
         press(KeyEvent.KEYCODE_ENTER);
         waitFor("the next field", () -> fields().get(1).isFocused() ? fields().get(1) : null);
         check("the key that submits a field goes to the next one", true);

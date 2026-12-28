@@ -230,6 +230,26 @@ final class Editor extends View {
         return true;
     }
 
+    @Override
+    public boolean onKeyDown(int code, KeyEvent event) {
+        boolean isPlain = event.hasModifiers(KeyEvent.META_CTRL_ON);
+        int action = isPlain ? actionOf(code) : 0;
+        return action != 0 && perform(action) || super.onKeyDown(code, event);
+    }
+
+    private static int actionOf(int code) {
+        switch (code) {
+            case KeyEvent.KEYCODE_C:
+                return android.R.id.copy;
+            case KeyEvent.KEYCODE_X:
+                return android.R.id.cut;
+            case KeyEvent.KEYCODE_V:
+                return android.R.id.paste;
+            default:
+                return 0;
+        }
+    }
+
     private void copy(int start, int end) {
         Clipboard.write(getContext(), content.subSequence(start, end).toString(), null);
     }
