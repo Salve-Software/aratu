@@ -189,6 +189,22 @@ fn a_text_written_in_the_place_of_one_with_a_link_has_none() {
 }
 
 #[test]
+fn a_span_keeps_its_color_where_it_comes_after_that_of_the_text() {
+    let ink = signal(BLUE);
+    let mut app = app(400.0, move || {
+        rich(|| vec![span("ab").color(RED), span("cd")]).color(move || ink.get())
+    });
+    let colors = |app: &Headless| {
+        let letters = letters(app.scene()).into_iter();
+        letters.map(|(_, color)| color).collect::<Vec<_>>()
+    };
+    assert_eq!(colors(&app), [RED, RED, BLUE, BLUE]);
+    ink.set(Rgba::BLACK);
+    app.advance(0.01);
+    assert_eq!(colors(&app), [RED, RED, Rgba::BLACK, Rgba::BLACK]);
+}
+
+#[test]
 fn a_rich_text_that_becomes_a_plain_one_before_it_is_drawn_has_no_links() {
     let around = Node::new(column());
     let mut app = app(400.0, move || column().node(around));

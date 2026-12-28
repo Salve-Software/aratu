@@ -94,7 +94,8 @@ impl Host {
             in_span(c"light", || self.update_culling(scene, scale));
         }
         for index in self.labels.recolored.drain(..) {
-            let Some(label) = &self.labels.all[index] else {
+            let label = self.labels.all[index].as_ref();
+            let Some(label) = label.filter(|label| !label.paragraph.has_spans()) else {
                 continue;
             };
             let Some(place) = self.labels.spots[index].place else {
