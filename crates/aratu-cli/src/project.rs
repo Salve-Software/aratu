@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::command::run;
 use crate::languages::{Languages, Said};
-use crate::{Platform, background_audio};
+use crate::{Platform, background_audio, rough_location};
 
 const FRAMEWORK: &str = "aratu";
 pub(crate) const NAME: &str = "name";
@@ -30,6 +30,7 @@ struct Settings {
     links: BTreeSet<String>,
     opens: BTreeSet<String>,
     background_audio: bool,
+    location: LocationAccuracy,
     android: AndroidSettings,
     ios: IosSettings,
 }
@@ -61,6 +62,14 @@ pub(crate) enum Orientation {
     Any,
     Portrait,
     Landscape,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum LocationAccuracy {
+    #[default]
+    Exact,
+    Rough,
 }
 
 // Each store takes some that the other refuses.
@@ -158,6 +167,9 @@ impl Project {
         }
         if settings.background_audio {
             background_audio::allow(&mut project)?;
+        }
+        if settings.location == LocationAccuracy::Rough {
+            rough_location::ask_for_no_more(&mut project)?;
         }
         project.languages.add_all(&mut project.ios_info)?;
         Ok(project)

@@ -1513,7 +1513,8 @@ and is there at once. `Exact`, for a map or a run, costs battery. `NotAllowed` h
 `open_settings()`, of `system`, and `TurnedOff` says to turn it on for the whole phone. It looks for
 nothing while the app is out of sight.
 
-In a test nobody allows it and it is not
+An app that needs no more than the part of the town says `location = "rough"` under
+`[package.metadata.aratu]`, and does not ask for the street. In a test nobody allows it and it is not
 found: `answer_requests_with(Permission::Granted)`, of `system`, and
 `set_position(Ok(Position::at(Place::new(-27.6, -48.5))))`, which also moves it later on.
 

@@ -19,6 +19,7 @@ mod order;
 mod other_commands;
 mod output;
 mod project;
+mod rough_location;
 mod run;
 mod session;
 mod sqlite;
