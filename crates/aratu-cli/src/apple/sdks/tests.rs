@@ -101,25 +101,33 @@ fn an_app_has_the_frameworks_of_others_for_its_system_and_no_more() {
     publish(&folder, "Counters/Counter.xcframework", COUNTER, false);
     let rest = "int counted(void) { return 2; }";
     publish(&folder, "Counters/More/Rest.xcframework", rest, false);
+    let own = "int counted(void); int told(void) { return counted(); }";
+    folder.write("Own/Own.m", own);
+    folder.write("Own/words.txt", "Hello");
 
     let mut project = project("shopping-list");
     project.target_directory = folder.0.join("target");
-    let entries = ["Counters", "Greeter.xcframework"];
+    let entries = ["Own", "Greeter.xcframework", "Counters"];
     project.embedded.frameworks = entries.map(|entry| folder.0.join(entry)).to_vec();
-    let sdks = Sdks::prepare(&project, System::Simulator).expect("two frameworks");
+    let sdks = Sdks::prepare(&project, System::Simulator).expect("three frameworks");
     let app = folder.0.join("App.app");
     sdks.add_to(&app).expect("room on the disk");
 
     let place = |file: &str| app.join("Frameworks").join(file).display().to_string();
     let one = System::Simulator.architecture();
-    for (name, function) in [("Greeter", "_greet"), ("Counters", "_counted")] {
+    for (name, function) in [
+        ("Greeter", "_greet"),
+        ("Counters", "_counted"),
+        ("Own", "_told"),
+    ] {
         let framework = place(&format!("{name}.framework"));
         let binary = format!("{framework}/{name}");
         assert_eq!(tool("lipo", &["-archs", &binary]).trim(), one);
         assert!(tool("nm", &["-gU", &binary]).contains(function), "{name}");
         tool("codesign", &["--verify", "--strict", &framework]);
         assert!(!Path::new(&framework).join("Headers").exists());
-        assert!(Path::new(&framework).join(privacy::FILE).exists());
+        let is_of_others = Path::new(&framework).join(privacy::FILE).exists();
+        assert_eq!(is_of_others, name != "Own");
     }
     let needed = |name: &str| {
         tool(
@@ -133,6 +141,9 @@ fn an_app_has_the_frameworks_of_others_for_its_system_and_no_more() {
         "nobody said so"
     );
     assert!(!of_parts.contains("MapKit.framework"), "{of_parts}");
+    let of_own = needed("Own");
+    assert!(of_own.contains("@rpath/Counters.framework") && !of_own.contains("Greeter"));
+    assert!(Path::new(&place("Own.framework/words.txt")).exists());
     assert!(
         sdks.link_arguments()
             .concat()
@@ -145,6 +156,7 @@ fn an_app_has_the_frameworks_of_others_for_its_system_and_no_more() {
         refused.contains("has nothing for the arm64 of iphoneos"),
         "{refused}"
     );
+    project.embedded.frameworks.swap_remove(0);
     let again = project.embedded.frameworks.clone();
     project.embedded.frameworks.extend(again);
     let refused = Sdks::prepare(&project, System::Simulator).err();

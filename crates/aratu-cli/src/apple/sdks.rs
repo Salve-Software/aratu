@@ -2,6 +2,7 @@
 //! so they cost nothing as it opens, and are loaded when it asks for one.
 
 mod merged;
+mod own;
 #[cfg(test)]
 pub(crate) mod tests;
 mod xcframework;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use plist::Dictionary;
 
+use super::code::is_source;
 use super::{System, bundle, signing};
 use crate::cache::{files_in, remake_folder};
 use crate::project::Project;
@@ -27,6 +29,7 @@ pub(super) struct Sdks<'a> {
     system: System,
     folder: PathBuf,
     names: BTreeSet<String>,
+    published: BTreeSet<PathBuf>,
 }
 
 impl<'a> Sdks<'a> {
@@ -37,17 +40,21 @@ impl<'a> Sdks<'a> {
             system,
             folder: work.join(&project.package).join(system.sdk()).join(FOLDER),
             names: BTreeSet::new(),
+            published: BTreeSet::new(),
         };
         let entries = project.embedded.frameworks.iter();
         let entries = entries.map(|entry| Ok((entry.as_path(), slices_in(entry, system)?)));
         let entries: Vec<Entry> = entries.collect::<Result<_>>()?;
         sdks.copy_dynamic(&entries)?;
         sdks.merge_static(&entries)?;
+        sdks.build_own(&entries)?;
         Ok(sdks)
     }
 
     fn copy_dynamic(&mut self, entries: &[Entry]) -> Result<()> {
         for slice in entries.iter().flat_map(|(_, slices)| slices) {
+            let folder = slice.library.parent().map(Path::to_owned);
+            self.published.extend(folder);
             if slice.is_dynamic {
                 self.make(&slice.name, &slice.files()?, |sdks, made| {
                     slice.copy_to(made, sdks.system)
@@ -67,6 +74,16 @@ impl<'a> Sdks<'a> {
             let inputs = inputs.collect::<Result<Vec<_>>>()?.concat();
             self.make(&name, &inputs, |sdks, made| {
                 merged::make(sdks, &name, &parts, made)
+            })?;
+        }
+        Ok(())
+    }
+
+    fn build_own(&mut self, entries: &[Entry]) -> Result<()> {
+        for (entry, _) in entries.iter().filter(|(_, slices)| slices.is_empty()) {
+            let (name, files) = (name_of(entry), files_in(entry)?);
+            self.make(&name, &files, |sdks, made| {
+                own::make(sdks, &name, entry, &files, made)
             })?;
         }
         Ok(())
@@ -118,6 +135,13 @@ impl<'a> Sdks<'a> {
         choices
     }
 
+    fn search_paths(&self) -> Vec<String> {
+        let folders = self.published.iter();
+        folders
+            .map(|folder| format!("-F{}", folder.display()))
+            .collect()
+    }
+
     fn information(&self, name: &str) -> Dictionary {
         let is_allowed = |letter: char| letter.is_ascii_alphanumeric();
         let own = name.replace(|letter| !is_allowed(letter), "-");
@@ -145,13 +169,16 @@ fn slices_in(entry: &Path, system: System) -> Result<Vec<Slice>> {
         format!("{entry} is in `frameworks` of [package.metadata.aratu.ios]")
     };
     let slices = xcframework::slices_in(entry, system).with_context(text)?;
-    if slices.is_empty() {
-        bail!("{}, and has no `.xcframework`", text());
+    if slices.is_empty() && !files_in(entry)?.iter().any(|file| is_source(file)) {
+        bail!(
+            "{}, and has no `.xcframework`, no `.swift` and no `.m`",
+            text()
+        );
     }
     Ok(slices)
 }
 
-fn copy(files: &[PathBuf], from: &Path, to: &Path) -> Result<()> {
+pub(super) fn copy(files: &[PathBuf], from: &Path, to: &Path) -> Result<()> {
     for file in files {
         let place = to.join(file.strip_prefix(from)?);
         fs::create_dir_all(place.parent().unwrap_or(to))?;

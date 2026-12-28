@@ -2,6 +2,7 @@
 
 mod bundle;
 mod catalog;
+mod code;
 mod entitlements;
 mod framework;
 mod icon;
