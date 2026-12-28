@@ -73,6 +73,16 @@ pub(crate) struct PressStreak {
 }
 
 impl Host {
+    pub(super) fn count_of_press(&self, at: [f32; 2], now: f64) -> u32 {
+        let last = self.pointers.last_presses.get();
+        let is_soon = last.count > 0 && now - last.at <= REPEAT_TAP_SECONDS;
+        if is_soon && !is_past_slop(last.place, at) {
+            last.count + 1
+        } else {
+            1
+        }
+    }
+
     pub(crate) fn press_field_at(
         &mut self,
         scene: &Scene,
@@ -81,15 +91,12 @@ impl Host {
         now: f64,
     ) -> bool {
         let last = self.pointers.last_presses.get();
-        let again = last.count > 0
-            && now - last.at <= REPEAT_TAP_SECONDS
-            && !is_past_slop(last.place, [x, y]);
-        let count = if again { last.count + 1 } else { 1 };
+        let count = self.count_of_press([x, y], now);
         self.pointers.last_presses.set(PressStreak {
             at: now,
             place: [x, y],
             count,
-            tapped: last.tapped.filter(|_| again),
+            tapped: last.tapped.filter(|_| count > 1),
         });
         if self.press_field(scene, [x, y], count, touch) {
             return true;

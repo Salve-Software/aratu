@@ -44,6 +44,7 @@ pub(crate) struct Finger {
     pub(super) at: [f32; 2],
     pub(super) hit: Option<usize>,
     down_at: f64,
+    taps: u32,
     selects: bool,
     holder: Option<Holder>,
     listeners: Vec<NodeRef>,
@@ -59,6 +60,7 @@ impl Finger {
             at,
             hit: None,
             down_at: now,
+            taps: 1,
             selects: false,
             holder: None,
             listeners: Vec::new(),
@@ -345,6 +347,7 @@ impl Host {
     fn add_finger(&mut self, scene: &Scene, mut finger: Finger) -> bool {
         let is_another = |other: &Finger| other.pointer != finger.pointer;
         self.pointers.fingers.retain(is_another);
+        finger.taps = self.count_of_press(finger.at, finger.down_at);
         finger.selects = finger.pointer != Pointer::Mouse && self.grab_handle(finger.at);
         if !finger.selects {
             finger.hit = self.node_at(scene, finger.at[0], finger.at[1]);
@@ -463,7 +466,7 @@ impl Host {
         };
         let twice = aim
             .double_tap
-            .filter(|target| count == 2 && self.is_there(*target));
+            .filter(|target| count.is_multiple_of(2) && self.is_there(*target));
         TapOutcome {
             lifted: LiftOutcome {
                 is_scrolling: ended.is_scrolling,

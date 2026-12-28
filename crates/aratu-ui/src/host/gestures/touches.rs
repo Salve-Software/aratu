@@ -27,8 +27,8 @@ pub enum TouchHolder {
     Other,
 }
 
-/// A finger on an element, in points from its top left corner, by its number and with the `time` since
-/// it is down. `ahead` is where it will be as the frame shows: what is drawn goes there, and `at` stays.
+/// A finger on an element, in points from its top left corner, `time` after it went down. What is drawn
+/// goes `ahead`, where it will be as the frame shows, and `taps` is 2 if it may tap a second time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Touch {
     pub phase: TouchPhase,
@@ -38,6 +38,7 @@ pub struct Touch {
     pub ahead: [f32; 2],
     pub in_window: [f32; 2],
     pub time: Duration,
+    pub taps: u32,
     pub size: [f32; 2],
 }
 
@@ -136,6 +137,7 @@ impl Host {
             ahead: inside(ahead.unwrap_or(at)),
             in_window: [in_window.x, in_window.y],
             time: Duration::try_from_secs_f64(now - finger.down_at).unwrap_or_default(),
+            taps: finger.taps,
             size: [frame.w, frame.h],
         }
     }

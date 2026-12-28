@@ -247,7 +247,7 @@ it: `form.disabled(is_sending)`.
 - `.on_touch_within(handler: impl FnMut(Touch) -> bool)`: Called for each finger in the element, as it goes down and moves, before it scrolls or taps. `true` takes the finger for the element, except one that stopped a list: it is the list's.
 - `.on_tap(handler: impl FnMut())`
 - `.on_tap_at(handler: impl FnMut(TapPosition))`: Like `on_tap`, and tells where the tap was. One of a screen reader is at the center.
-- `.on_double_tap(handler: impl FnMut(TapPosition))`: Called on the second of two quick taps. `on_tap` is called for both.
+- `.on_double_tap(handler: impl FnMut(TapPosition))`: Called on the second of two quick taps, and on the fourth. `on_tap` is called for each.
 - `.on_press(handler: impl FnMut(bool))`: Called with `true` when a pointer goes down on the element, and with `false` when it lifts or leaves.
 - `.on_press_outside(handler: impl FnMut())`: Called when a finger or the mouse goes down outside of the element, or a wheel starts to scroll there, before what is there hears of it. For what goes away then, as a menu.
 - `.on_long_press(handler: impl FnMut())`: Called when a pointer has been held still on the element for half a second. No tap follows.
@@ -266,7 +266,7 @@ it: `form.disabled(is_sending)`.
 - `enum PanPhase { Moved, Released, Cancelled }`
 - `struct Pinch { phase: PanPhase, about: [f32; 2], by: [f32; 2], scale: f32, turn: f32, speed: [f32; 2], size: [f32; 2] }`: A pinch. `about` is relative to the center of the element, in points; `scale`, `turn` and `by` are measured from its start.
 - `enum InnerDrag { Before(f32), Left(f32), Released(f32) }`: A drag of a vertical scroll element, as an element around it is offered it.
-- `struct Touch { phase: TouchPhase, holder: TouchHolder, finger: u32, at: [f32; 2], ahead: [f32; 2], in_window: [f32; 2], time: Duration, size: [f32; 2] }`: A finger on an element, in points from its top left corner, by its number and with the `time` since it is down. `ahead` is where it will be as the frame shows: what is drawn goes there, and `at` stays.
+- `struct Touch { phase: TouchPhase, holder: TouchHolder, finger: u32, at: [f32; 2], ahead: [f32; 2], in_window: [f32; 2], time: Duration, taps: u32, size: [f32; 2] }`: A finger on an element, in points from its top left corner, `time` after it went down. What is drawn goes `ahead`, where it will be as the frame shows, and `taps` is 2 if it may tap a second time.
 - `enum TouchHolder { Nobody, Own, Other }`: Who has a finger, seen from an element that hears of it: nobody yet, the element, or something else that scrolls, pans or took it.
 - `enum TouchPhase { Began, Moved, Ended, Cancelled }`
 - `enum HitTest { Boxes, Listeners, Nothing }`: What a finger finds in an element and in all that is inside of it.
