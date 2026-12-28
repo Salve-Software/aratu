@@ -9,8 +9,7 @@ use serde::de::DeserializeOwned;
 
 use super::findings::{Answer, Findings};
 use super::gate::Ticket;
-use super::{Tape, with};
-use crate::of_tests::OfTests;
+use super::{Tape, is_ever_on, with};
 
 type Answers = FxHashMap<String, Vec<Answer>>;
 
@@ -36,14 +35,12 @@ pub(crate) struct AtWork {
     asked: FxHashMap<&'static str, u64>,
 }
 
-static IS_EVER_TAPED: OfTests = OfTests::new();
-
 thread_local! {
     static AT_WORK: RefCell<Option<AtWork>> = const { RefCell::new(None) };
 }
 
 fn with_work<R>(f: impl FnOnce(&mut AtWork) -> Option<R>) -> Option<R> {
-    if !IS_EVER_TAPED.is_on() {
+    if !is_ever_on() {
         return None;
     }
     AT_WORK.with_borrow_mut(|work| work.as_mut().and_then(f))
@@ -54,7 +51,6 @@ pub(crate) fn for_work(ticket: Option<&Ticket>) -> Option<AtWork> {
         Tape::Recording(recorder) => TapeOfApp::Recorded(Arc::clone(&recorder.findings)),
         Tape::Playing(player) => TapeOfApp::Played(Arc::clone(&player.answers)),
     })?;
-    IS_EVER_TAPED.turn_on();
     Some(AtWork {
         work: ticket.map(Ticket::door),
         tape,
@@ -64,7 +60,7 @@ pub(crate) fn for_work(ticket: Option<&Ticket>) -> Option<AtWork> {
 
 // Returns whether the thread worked for another app before.
 pub(crate) fn set(work: Option<AtWork>) -> bool {
-    if !IS_EVER_TAPED.is_on() {
+    if !is_ever_on() {
         return false;
     }
     let is_same = AT_WORK.with_borrow(|before| match (before, &work) {

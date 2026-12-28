@@ -11,14 +11,12 @@ use std::{env, fs, process};
 
 use super::Headless;
 use crate::background;
-use crate::of_tests::OfTests;
+use crate::clock;
 use crate::system::{System, system};
 
 const LONGEST_WRITE: Duration = Duration::from_secs(5);
 
 pub(crate) type Folder = Arc<OnceLock<PathBuf>>;
-
-static IS_EVER_AT_WORK: OfTests = OfTests::new();
 
 enum Copied {
     Text { plain: String, html: Option<String> },
@@ -72,18 +70,15 @@ pub fn folder_of_test() -> Option<PathBuf> {
 }
 
 fn has_disk_of_test() -> bool {
-    Headless::is_running() || IS_EVER_AT_WORK.is_on() && IS_AT_WORK.get()
+    Headless::is_running() || clock::is_ever_of_test() && IS_AT_WORK.get()
 }
 
 pub(crate) fn folder_of_app() -> Option<Folder> {
-    has_disk_of_test().then(|| {
-        IS_EVER_AT_WORK.turn_on();
-        FOLDER.with_borrow(Arc::clone)
-    })
+    has_disk_of_test().then(|| FOLDER.with_borrow(Arc::clone))
 }
 
 pub(crate) fn set_folder_for_work(folder: Option<Folder>) {
-    if IS_EVER_AT_WORK.is_on() {
+    if clock::is_ever_of_test() {
         IS_AT_WORK.set(folder.is_some());
         FOLDER.set(folder.unwrap_or_default());
     }

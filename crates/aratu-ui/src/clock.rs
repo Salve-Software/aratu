@@ -37,7 +37,12 @@ pub(crate) fn keep_per_app(kept: &mut Kept) {
 }
 
 fn overridden() -> Option<Instant> {
-    IS_CONTROLLED.is_on().then(|| OVERRIDE.get()).flatten()
+    is_ever_of_test().then(|| OVERRIDE.get()).flatten()
+}
+
+// As with a tape, the compiler sees that an app never is.
+pub(crate) fn is_ever_of_test() -> bool {
+    IS_CONTROLLED.is_on()
 }
 
 pub(crate) fn is_overridden() -> bool {
