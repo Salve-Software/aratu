@@ -238,7 +238,7 @@ fn tab_button(selected: Signal<usize>, index: usize, tab: &Tab) -> Element {
         .center()
         .gap(3.0)
         .accessibility_label(tab.label.clone())
-        .accessibility_role(Role::Button)
+        .accessibility_role(Role::Tab)
         .accessibility_selected(move || selected.get() == index)
         .child(image.color(color))
         .child(name)
@@ -278,6 +278,7 @@ mod tests {
                 .into()
         });
         assert_eq!(app.read(), ["The home", "Home", "Search"]);
+        assert_eq!(app.find("Home").map(|tab| tab.role), Some(Role::Tab));
         app.tap("Search");
         app.settle();
         assert_eq!(app.read(), ["The search", "Home", "Search"]);
