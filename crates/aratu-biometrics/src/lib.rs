@@ -16,8 +16,10 @@ mod test_phone;
 use std::cell::Cell;
 
 use aratu_ui::{
-    AppState, Headless, Signal, app_state, background, effect, reply, signal, spawn, unowned,
+    AppState, Headless, Signal, app_state, ask_outside, background_outside, effect, signal, spawn,
+    unowned,
 };
+use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -28,7 +30,7 @@ use desktop as platform;
 pub use test_phone::{authenticate_with, set_method};
 
 /// What the phone asks for, to know that its owner holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Method {
     /// The system has not told it yet. It takes a few frames, once.
     Unknown,
@@ -43,7 +45,7 @@ pub enum Method {
 }
 
 /// Why it is not known that the owner is there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum Error {
     /// The user left, or another app came to the front.
     #[error("the user left without an answer")]
@@ -63,7 +65,7 @@ thread_local! {
 /// Returns what `authenticate` asks for, for the words of a button or of a switch. Reactive: it follows
 /// the settings.
 pub fn method() -> Method {
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_phone::method();
     }
     METHOD.get().unwrap_or_else(follow_settings).get()
@@ -73,8 +75,8 @@ fn follow_settings() -> Signal<Method> {
     let method = unowned(|| signal(Method::Unknown));
     METHOD.set(Some(method));
     let read = move || async move {
-        let now = background(platform::method).await;
-        if now != method.get_untracked() {
+        let now = background_outside("unlock method", platform::method).await;
+        if let Some(now) = now.filter(|now| *now != method.get_untracked()) {
             method.set(now);
         }
     };
@@ -105,10 +107,12 @@ async fn ask(reason: &str, does_code_count: bool) -> Result<(), Error> {
         !reason.trim().is_empty(),
         "the system shows its user why the app asks, so `reason` cannot be empty"
     );
-    if Headless::is_running() {
+    if Headless::is_asked() {
         return test_phone::ask(reason, does_code_count);
     }
-    let (sender, answer) = reply();
-    let _question = platform::ask(reason, does_code_count, sender);
+    let question = Cell::new(None);
+    let answer = ask_outside("unlock", |sender| {
+        question.set(Some(platform::ask(reason, does_code_count, sender)));
+    });
     answer.await.unwrap_or(Err(Error::Canceled))
 }
