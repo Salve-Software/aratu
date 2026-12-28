@@ -4,7 +4,7 @@
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Once;
 
-use aratu_system::load_framework;
+use aratu_system::load_system_framework;
 use objc2_foundation::NSString;
 
 const ANY_LIBRARY: *mut c_void = std::ptr::without_provenance_mut(-2_isize as usize);
@@ -15,12 +15,12 @@ unsafe extern "C" {
 
 pub(crate) fn load_players() {
     static LOADED: Once = Once::new();
-    LOADED.call_once(|| load_framework("AVFoundation"));
+    LOADED.call_once(|| load_system_framework("AVFoundation"));
 }
 
 pub(super) fn load_controls() {
     static LOADED: Once = Once::new();
-    LOADED.call_once(|| load_framework("MediaPlayer"));
+    LOADED.call_once(|| load_system_framework("MediaPlayer"));
 }
 
 // A name that is not there would be a mistake here, as all of them are older than the oldest system.

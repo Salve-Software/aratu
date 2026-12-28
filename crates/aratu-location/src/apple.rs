@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use aratu_system::{Permission, load_framework};
+use aratu_system::{Permission, load_system_framework};
 use aratu_ui::{Moment, ReplySender, Sender};
 use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
@@ -117,13 +117,13 @@ fn position_of(location: &AnyObject) -> Option<Position> {
 }
 
 fn manager() -> Retained<AnyObject> {
-    load_framework("CoreLocation");
+    load_system_framework("CoreLocation");
     // SAFETY: the class comes with its framework, and needs nothing to start with.
     unsafe { msg_send![class!(CLLocationManager), new] }
 }
 
 fn status() -> i32 {
-    load_framework("CoreLocation");
+    load_system_framework("CoreLocation");
     // SAFETY: the class has this method, which is faster than a manager by its own.
     unsafe { msg_send![class!(CLLocationManager), authorizationStatus] }
 }
@@ -200,7 +200,7 @@ pub(crate) fn request_permission(sender: ReplySender<()>) {
 }
 
 pub(crate) fn is_turned_on() -> bool {
-    load_framework("CoreLocation");
+    load_system_framework("CoreLocation");
     // SAFETY: the class has this method, which may take long, so this is not the main thread.
     unsafe { msg_send![class!(CLLocationManager), locationServicesEnabled] }
 }

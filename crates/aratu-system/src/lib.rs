@@ -51,7 +51,7 @@ use macos as platform;
 
 #[cfg(target_vendor = "apple")]
 #[doc(hidden)]
-pub use apple::load_framework;
+pub use apple::load_system_framework;
 pub use awake::{is_kept_awake, keep_awake};
 pub use directories::{cache_directory, data_directory};
 #[doc(hidden)]

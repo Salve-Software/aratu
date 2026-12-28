@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::ptr;
 
-use aratu_system::load_framework;
+use aratu_system::load_system_framework;
 use aratu_ui::ReplySender;
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -38,7 +38,7 @@ impl Drop for Question {
 }
 
 fn context() -> Retained<AnyObject> {
-    load_framework("LocalAuthentication");
+    load_system_framework("LocalAuthentication");
     // SAFETY: the class comes with its framework, and needs nothing to start with.
     unsafe { msg_send![class!(LAContext), new] }
 }

@@ -22,7 +22,7 @@ unsafe extern "C" {
 /// Loads a framework of the system for the first call that needs it. One that is linked is loaded as
 /// each app starts, with all that it needs itself: hundreds of libraries for the photo picker.
 #[doc(hidden)]
-pub fn load_framework(name: &str) {
+pub fn load_system_framework(name: &str) {
     let path = format!("/System/Library/Frameworks/{name}.framework/{name}");
     if let Ok(path) = CString::new(path) {
         // SAFETY: the path is a C string, and the framework of the system stays loaded.
@@ -31,7 +31,7 @@ pub fn load_framework(name: &str) {
 }
 
 pub(crate) fn review_controller() -> Option<&'static AnyClass> {
-    load_framework("StoreKit");
+    load_system_framework("StoreKit");
     AnyClass::get(c"SKStoreReviewController")
 }
 
@@ -59,14 +59,14 @@ pub(crate) fn paths_of(urls: &NSArray<NSURL>) -> Vec<PathBuf> {
 }
 
 pub(crate) fn content_types(kinds: &[&str]) -> Retained<NSArray<AnyObject>> {
-    load_framework("UniformTypeIdentifiers");
+    load_system_framework("UniformTypeIdentifiers");
     let kinds = if kinds.is_empty() { &["*/*"] } else { kinds };
     let types: Vec<_> = kinds.iter().filter_map(|kind| content_type(kind)).collect();
     NSArray::from_retained_slice(&types)
 }
 
 pub(crate) fn type_of(file: &Path) -> Option<Retained<AnyObject>> {
-    load_framework("UniformTypeIdentifiers");
+    load_system_framework("UniformTypeIdentifiers");
     content_type(&file.extension()?.to_string_lossy())
 }
 

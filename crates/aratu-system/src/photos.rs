@@ -37,7 +37,7 @@ pub(crate) fn add(file: &Path, sender: ReplySender<bool>) {
 }
 
 fn ask(file: PathBuf, sender: ReplySender<bool>) {
-    apple::load_framework("Photos");
+    apple::load_system_framework("Photos");
     let Some(library) = AnyClass::get(c"PHPhotoLibrary") else {
         return sender.send(false);
     };
