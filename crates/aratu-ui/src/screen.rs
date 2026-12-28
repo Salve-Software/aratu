@@ -20,7 +20,8 @@ use crate::tape::calls::Call;
 use crate::tape::{gate, recorder};
 use crate::written::relative;
 use crate::{
-    animation, back, clock, first_frame, language, link, place, root, saved, task, timer, today,
+    animation, back, bars, clock, first_frame, language, link, place, root, saved, task, timer,
+    today,
 };
 
 pub(crate) struct ScreenApp<F> {
@@ -127,9 +128,11 @@ impl<F> ScreenApp<F> {
         for at in calls.into_iter().flatten() {
             cx.request_frame_at(at);
         }
-        if wishes.needs_frame || animation::needs_frames() || first_frame::is_awaited() {
+        let moves = wishes.needs_frame || animation::needs_frames();
+        if moves || first_frame::is_awaited() {
             cx.request_frame();
         }
+        bars::look(cx.scene, &cx.view, moves, still_at);
     }
 }
 
@@ -384,6 +387,7 @@ pub(crate) fn forget_unowned() {
     place::forget();
     network::forget();
     first_frame::reset();
+    bars::forget();
 }
 
 fn begin_call() {

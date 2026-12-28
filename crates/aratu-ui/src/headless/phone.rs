@@ -1,12 +1,12 @@
 //! What a phone has around an app: bars, and the keyboard that comes for a field.
 
 use aratu_scene::{Rect, Rgba};
-use aratu_shell::{Appearance, Insets, View};
+use aratu_shell::{Appearance, BarIcons, Insets, View};
 
 use super::Headless;
 use crate::host::{environment, keyboard};
 use crate::system::{System, system};
-use crate::{appearance, bars};
+use crate::{appearance, bars, clock};
 
 const ISLAND: [f32; 3] = [11.0, 126.0, 37.0];
 const HOME_INDICATOR: [f32; 3] = [13.0, 144.0, 5.0];
@@ -104,6 +104,23 @@ impl Headless {
     /// Returns whether the app hides the bars of the phone. A picture has no home indicator then.
     pub fn are_system_bars_hidden(&self) -> bool {
         bars::are_hidden()
+    }
+
+    /// Returns how the phone draws the clock and the signs in its status bar, by what the app shows under them.
+    pub fn status_bar_icons(&self) -> BarIcons {
+        let (width, height, scale) = self.size;
+        let view = View {
+            width,
+            height,
+            scale,
+            safe_area: self.phone.bars,
+            bottom_bar: self.phone.bars.bottom,
+            appearance: appearance(),
+            text_scale: 1.0,
+            drawn_ahead: [0.0; 2],
+        };
+        let [top, _] = bars::icons_over(&self.scene, &view, clock::now(), Default::default());
+        top
     }
 
     pub(super) fn keyboard_height(&self) -> f32 {
