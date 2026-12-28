@@ -13,7 +13,7 @@ use super::{server, websocket};
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;
 use crate::host::pictures::loading::load_lost_images;
-use crate::{Headless, Sender, listen, sleep};
+use crate::{Sender, clock, listen_outside, sleep};
 
 struct Network {
     is_there: bool,
@@ -45,10 +45,12 @@ fn lock() -> MutexGuard<'static, Network> {
 
 pub(crate) fn follow() {
     static WATCH: Once = Once::new();
-    if Headless::is_running() || IS_FOLLOWED.replace(true) {
+    if clock::is_of_test() || IS_FOLLOWED.replace(true) {
         return;
     }
-    let listener = unowned(|| listen(set_online));
+    let Some(listener) = unowned(|| listen_outside("network", set_online)) else {
+        return;
+    };
     let mut network = lock();
     if !network.is_there {
         listener.send(false);
@@ -68,7 +70,7 @@ fn tell(is_there: bool) {
 }
 
 pub(super) fn is_lost() -> bool {
-    Headless::is_running() && !IS_ONLINE.with(|is_online| is_online.get_untracked())
+    clock::is_of_test() && !IS_ONLINE.with(|is_online| is_online.get_untracked())
 }
 
 pub(crate) fn set_in_test(is_there: bool) {

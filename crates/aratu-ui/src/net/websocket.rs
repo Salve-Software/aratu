@@ -9,7 +9,7 @@ use aratu_reactive::unowned;
 use super::mailbox::Mailbox;
 use super::network;
 use super::server::{connection_lost, is_offline};
-use crate::{WorkGuard, work_guard};
+use crate::{WorkGuard, tape, work_guard};
 
 #[derive(Default)]
 struct Inbox {
@@ -115,16 +115,15 @@ impl WebSocket {
             let [ours, theirs] = Self::pair();
             return unowned(|| accept(&request, theirs)).map(|()| ours);
         }
-        if is_offline() {
+        if is_offline() && !tape::is_playing() {
             return Err(Error::Unreachable);
         }
         let inbox = Mailbox::new(Inbox::default());
-        let connect = aratu_shell::websocket();
         let listener = Listener {
             inbox: inbox.clone(),
             is_connecting: Some(work_guard()),
         };
-        let socket = connect(request, Box::new(listener));
+        let socket = tape::server::connect(request, Box::new(listener), aratu_shell::websocket());
         let socket = Self::new(socket, inbox);
         let opened = socket.0.inbox.wait_for(|inbox| {
             let is_closed = || Err(Error::Other("the server closed it".into()));

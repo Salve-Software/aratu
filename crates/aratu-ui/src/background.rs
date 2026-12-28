@@ -1,5 +1,6 @@
 //! Work on other threads, awaited on the UI thread.
 
+use std::any::type_name_of_val;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -9,8 +10,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
 use crate::host::environment;
 use crate::language::{self, user};
+use crate::listen::{Reply, ask_outside};
+use crate::tape;
+use crate::tape::gate::Ticket;
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -85,6 +92,14 @@ impl Pool {
         }
     }
 
+    fn begin(&'static self, work: impl FnOnce() + Send + 'static) {
+        let guard = work_guard();
+        self.submit(Box::new(move || {
+            work();
+            drop(guard);
+        }));
+    }
+
     fn run<T: Send + 'static>(
         &'static self,
         work: impl FnOnce() -> T + Send + 'static,
@@ -92,6 +107,7 @@ impl Pool {
         let place = Arc::new(Mutex::new(Slot::Pending(None)));
         let wanted = Arc::downgrade(&place);
         let guard = work_guard();
+        let (ticket, pass) = tape::door_for_own(|| type_name_of_val(&work)).unzip();
         self.submit(Box::new(move || {
             if wanted.strong_count() == 0 {
                 return;
@@ -104,10 +120,14 @@ impl Pool {
             if let Slot::Pending(Some(waker)) = before {
                 waker.wake();
             }
+            if let Some(pass) = pass {
+                pass.arrive();
+            }
             drop(guard);
         }));
         Background {
             slot: Some(place),
+            ticket,
             not_send: PhantomData,
         }
     }
@@ -130,10 +150,21 @@ pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
     })
 }
 
+/// Runs work on the thread pool that asks the system something, whose answer an app that is played again has
+/// from its tape, by this name.
+#[doc(hidden)]
+pub fn background_outside<T>(name: &str, work: impl FnOnce() -> T + Send + 'static) -> Reply<T>
+where
+    T: Serialize + DeserializeOwned + Send + 'static,
+{
+    ask_outside(name, |sender| POOL.begin(move || sender.send(work())))
+}
+
 /// The future of a `background` call. Dropping it cancels the work if it has not started.
 #[must_use = "what the work returns goes to who awaits it"]
 pub struct Background<T> {
     slot: Option<Arc<Mutex<Slot<T>>>>,
+    ticket: Option<Ticket>,
     not_send: PhantomData<*const ()>,
 }
 
@@ -141,6 +172,13 @@ impl<T> Future for Background<T> {
     type Output = T;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        if self
+            .ticket
+            .as_ref()
+            .is_some_and(|ticket| !ticket.lets_in(cx, 1))
+        {
+            return Poll::Pending;
+        }
         let place = self.slot.as_ref().expect("a result not given yet");
         let mut held = lock(place);
         if let Slot::Pending(waiting) = &mut *held {

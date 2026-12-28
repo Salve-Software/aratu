@@ -9,6 +9,7 @@ pub(crate) mod gate;
 pub(crate) mod moments;
 pub(crate) mod private;
 pub(crate) mod recorder;
+pub(crate) mod server;
 
 use std::cell::RefCell;
 use std::fs;
@@ -126,6 +127,7 @@ pub(crate) fn stop() {
         return;
     }
     clock::hold(None);
+    server::forget_all();
     gate::tear_down();
     drop(RUNNING.take());
 }
@@ -134,6 +136,7 @@ pub(crate) fn stop() {
 pub(crate) fn keep_per_app(kept: &mut Kept) {
     kept.ref_cell(&RUNNING, None);
     gate::keep_per_app(kept);
+    server::keep_per_app(kept);
 }
 
 fn open_and_note(name: &str, take: Option<Take>) -> (Ticket, Pass) {

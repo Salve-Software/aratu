@@ -13,7 +13,8 @@ use serde::de::DeserializeOwned;
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;
 use crate::headless::device::on_test_phone;
-use crate::{Headless, listen};
+use crate::tape::fact_of_now;
+use crate::{Headless, listen_outside};
 
 thread_local! {
     static GIVEN: Signal<Option<Rc<str>>> = signal_per_app(|| None);
@@ -72,13 +73,15 @@ pub(crate) fn leave() {
 }
 
 fn follow() {
-    if Headless::is_running() || LISTENER.with_borrow(Weak::strong_count) > 0 {
+    if Headless::is_asked() || LISTENER.with_borrow(Weak::strong_count) > 0 {
         return;
     }
     let listener: Rc<fn()> = Rc::new(look_again);
     LISTENER.set(Rc::downgrade(&listener));
-    let told = unowned(|| listen(move |()| listener()));
-    around::follow(move || told.send(()));
+    let teller = unowned(|| listen_outside("the app around", move |()| listener()));
+    if let Some(teller) = teller {
+        around::follow(move || teller.send(()));
+    }
     look_again();
 }
 
@@ -88,9 +91,12 @@ pub(crate) fn keep_per_app(kept: &mut Kept) {
 }
 
 fn look_again() {
-    give(around::given());
+    give(fact_of_now("given by the app around", around::given));
     #[cfg(feature = "hosted")]
-    CAN_LEAVE.with(|can_leave| can_leave.set(around::can_leave()));
+    {
+        let now = fact_of_now("the app around is under this one", around::can_leave);
+        CAN_LEAVE.with(|can_leave| can_leave.set(now));
+    }
 }
 
 fn give(json: Option<String>) {

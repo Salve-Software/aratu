@@ -23,7 +23,7 @@ pub use server::{delay_answers, reach_servers, respond_after, respond_once, resp
 pub use stream::ResponseStream;
 pub use websocket::{WebSocket, accept_sockets_with};
 
-use crate::{WorkGuard, reply, work_guard};
+use crate::{WorkGuard, reply, tape, work_guard};
 use retry::{Retry, WaitForNetwork};
 use upload::Upload;
 
@@ -57,6 +57,10 @@ impl Receive for Awaited {
 }
 
 pub(crate) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    tape::server::ask(request, receiver, send_to_server)
+}
+
+fn send_to_server(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
     if !server::is_asked() {
         let guard = work_guard();
         return aratu_shell::http()(request, Box::new(Awaited { receiver, guard }));

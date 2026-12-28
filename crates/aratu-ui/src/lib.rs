@@ -92,6 +92,8 @@ pub use around::{answer, given};
 #[doc(hidden)]
 pub use back::is_over_another_screen;
 pub use back::{go_back, has_way_back, on_back};
+#[doc(hidden)]
+pub use background::background_outside;
 pub use background::{Background, WorkGuard, background, work_guard};
 pub use bars::hide_system_bars;
 pub use canvas::canvas;
@@ -168,6 +170,8 @@ pub use language::translations::Count;
 pub use language::translations::{Translation, Translations, Value};
 pub use link::on_link;
 pub use listen::{Reply, ReplySender, Sender, listen, reply};
+#[doc(hidden)]
+pub use listen::{Written, ask_outside, ask_outside_as, listen_outside};
 pub use locale::{LocalTime, Locale, local_time, locale};
 pub use native::native;
 pub use net::fetch;
