@@ -367,6 +367,7 @@ name = "aratu-maps"
 version = "0.0.1"
 dependencies = [
  "aratu-geo",
+ "aratu-system",
  "aratu-ui",
  "rustc-hash 2.1.5",
 ]
