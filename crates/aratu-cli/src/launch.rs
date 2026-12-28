@@ -11,6 +11,7 @@ use aratu_image::{Size, decode, size_of};
 use serde::Deserialize;
 
 use crate::icon::to_png;
+use crate::output::warn;
 
 const OF_THE_SYSTEM: [Color; 2] = [Color(0xff_ffff), Color(0x00_0000)];
 const OF_THE_COMPONENTS: [Color; 2] = [Color(0xf5_f7f6), Color(0x0d_1211)];
@@ -118,6 +119,37 @@ impl Launch {
     pub(crate) fn files(&self) -> impl Iterator<Item = PathBuf> {
         self.images.iter().flatten().cloned()
     }
+
+    pub(crate) fn check(&self, of_the_app: [Color; 2]) {
+        if let Some(problem) = self.problem_with(of_the_app) {
+            warn("Launch", problem);
+        }
+    }
+
+    fn problem_with(&self, of_the_app: [Color; 2]) -> Option<String> {
+        if of_the_app == self.backgrounds {
+            return None;
+        }
+        let name = |[light, dark]: [Color; 2]| {
+            if light == dark {
+                light.to_string()
+            } else {
+                format!("{light}, or {dark} on a dark phone")
+            }
+        };
+        let [light, dark] = of_the_app;
+        let settings = if light == dark {
+            format!("background = \"{light}\"\n")
+        } else {
+            format!("background = \"{light}\"\ndark-background = \"{dark}\"\n")
+        };
+        Some(format!(
+            "the app is {}. It opens on {}, with a flash. Without one, its Cargo.toml has:\n\n\
+             [package.metadata.aratu.launch]\n{settings}",
+            name(of_the_app),
+            name(self.backgrounds)
+        ))
+    }
 }
 
 impl Picture {
@@ -196,6 +228,22 @@ mod tests {
                 .expect("no color");
             assert!(refused.to_string().contains("write it as"), "{refused}");
         }
+    }
+
+    #[test]
+    fn an_app_that_opens_in_another_color_is_told_what_to_write() {
+        let of_the_system = Launch::default();
+        assert_eq!(of_the_system.problem_with(OF_THE_SYSTEM), None);
+        let one = of_the_system.problem_with([Color(0x0f_766e); 2]);
+        let one = one.expect("a flash");
+        assert!(one.starts_with("the app is #0f766e. It opens on #ffffff, or #000000 on a dark"));
+        assert!(
+            one.ends_with(".launch]\nbackground = \"#0f766e\"\n"),
+            "{one}"
+        );
+        let two = of_the_system.problem_with(OF_THE_COMPONENTS);
+        let two = two.expect("a flash");
+        assert!(two.ends_with("\ndark-background = \"#0d1211\"\n"), "{two}");
     }
 
     #[test]

@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use aratu_dev::FromApp;
 
-use crate::device;
+use crate::device::{self, Device};
+use crate::launch::Color;
 use crate::output::{error, status, warn};
 use crate::project::Project;
 use crate::session::{AppEvent, Session};
@@ -159,6 +160,17 @@ impl Reloader {
             AppEvent::Message(FromApp::Failed(reason)) => error(reason),
             AppEvent::Message(FromApp::Selected(element)) => status("Selected", element),
             AppEvent::Message(FromApp::Session(_)) => {}
+            AppEvent::Message(FromApp::Backgrounds(colors)) => {
+                let has_its_own = self.project.ios_info.contains_key("UILaunchScreen");
+                let is_checked = match session.device {
+                    Device::Desktop => false,
+                    Device::Simulator(_) => !has_its_own,
+                    Device::Android(_) => true,
+                };
+                if is_checked {
+                    self.project.launch.check(colors.map(Color::from));
+                }
+            }
             AppEvent::Closed => {
                 session.disconnect();
                 if session.is_closed() {

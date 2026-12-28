@@ -36,6 +36,8 @@ pub enum FromApp {
     Selected(String),
     /// The next part of the file of the session. One that begins with `{` begins another file.
     Session(Vec<u8>),
+    /// The color behind the app on a phone in light colors, and on a dark one.
+    Backgrounds([[u8; 3]; 2]),
 }
 
 impl ToApp {
@@ -65,6 +67,7 @@ impl FromApp {
             Self::Failed(reason) => write_frame(stream, 1, reason.as_bytes()),
             Self::Selected(element) => write_frame(stream, 2, element.as_bytes()),
             Self::Session(told) => write_frame(stream, 3, told),
+            Self::Backgrounds(colors) => write_frame(stream, 4, colors.as_flattened()),
         }
     }
 
@@ -75,6 +78,10 @@ impl FromApp {
             (1, reason) => Ok(Self::Failed(text_of(&reason))),
             (2, element) => Ok(Self::Selected(text_of(&element))),
             (3, told) => Ok(Self::Session(told)),
+            (4, colors) => match *colors.as_chunks().0 {
+                [light, dark] => Ok(Self::Backgrounds([light, dark])),
+                _ => Err(unknown(4)),
+            },
             (kind, _) => Err(unknown(kind)),
         }
     }
@@ -129,6 +136,7 @@ mod tests {
             FromApp::Failed("não abriu".into()),
             FromApp::Selected("src/lib.rs:8".into()),
             FromApp::Session(b"{}\n\x01".to_vec()),
+            FromApp::Backgrounds([[1, 2, 3], [4, 5, 6]]),
         ];
         let mut stream = Vec::new();
         for message in &to_app {

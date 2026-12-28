@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::thread;
 
 use aratu_dev::{ADDRESS_VARIABLE, FromApp, ToApp};
+use aratu_ui::{Appearance, Config, Rgba};
 use libloading::Library;
 
 use crate::tool::{self, tell, wait_until_all_is_sent};
@@ -33,7 +34,7 @@ impl Drop for Connection {
     }
 }
 
-pub(crate) fn connect() -> Option<Connection> {
+pub(crate) fn connect(config: &Config) -> Option<Connection> {
     static IS_CONNECTED: AtomicBool = AtomicBool::new(false);
     let address = env::var(ADDRESS_VARIABLE).ok()?;
     if IS_CONNECTED.swap(true, Ordering::Relaxed) {
@@ -43,6 +44,7 @@ pub(crate) fn connect() -> Option<Connection> {
         Ok(connection) => {
             aratu_ui::record_session_with(|told| tell(FromApp::Session(told.to_vec())));
             tell_of_panics();
+            tell(FromApp::Backgrounds(backgrounds_of(config)));
             Some(connection)
         }
         Err(error) => {
@@ -50,6 +52,13 @@ pub(crate) fn connect() -> Option<Connection> {
             None
         }
     }
+}
+
+fn backgrounds_of(config: &Config) -> [[u8; 3]; 2] {
+    [Appearance::Light, Appearance::Dark].map(|appearance| {
+        let Rgba([red, green, blue, _]) = config.background_in(appearance);
+        [red, green, blue]
+    })
 }
 
 fn tell_of_panics() {
