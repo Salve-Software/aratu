@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-26
-**Version:** 1.1
+**Version:** 1.2
 
 ---
 
@@ -39,6 +39,11 @@ reads stays in the network.
 **A second request for a URL goes without the cache** while the first is on its way. The cache of
 the engine lets one request wait until another for the same URL has its headers, so 40 at once to a
 server that takes 50 ms would take two seconds.
+
+**A server without a certificate** can be reached in development, whatever its address is, as it is most often the
+computer beside the phone. An app that is shipped reaches those on the phone itself and those named `.local`, as
+`NSAllowsLocalNetworking` lets one on an iPhone (version 1.2). Until then the same app in development reached its
+server on an iPhone, and not on Android.
 
 **The permission `ACCESS_NETWORK_STATE`** is in the manifest of every app that has `INTERNET`.
 Nobody is asked for it. The engine ends an app that does not have it, so without it the older client
@@ -89,8 +94,8 @@ otherwise. Medians, except for the first request:
   13 starts, and 11.7 MB with both. Its code is 9 KB larger.
 - **A server that only speaks HTTP/1.1 gets 6 connections**, as from a browser, and not 16: 40
   requests to one that takes 50 ms to answer take 370 ms and not 170.
-- Both clients refuse plain HTTP unless the app allows it, trust the certificates of the network
-  security configuration of the app, use the proxy of the system and keep no cookies. The first
+- Both clients follow the network security configuration of the app: which servers need no certificate, and
+  whose certificates are trusted. They use the proxy of the system and keep no cookies. The first
   three were checked by hand, with three manifests and `settings put global http_proxy`.
 - `NetworkException` has no code for a certificate. `EngineTask` finds it in the message, by
   `ERR_CERT_` and `ERR_SSL_`.

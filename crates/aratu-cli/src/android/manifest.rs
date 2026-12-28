@@ -15,6 +15,9 @@ const INTERNET: &str = "android.permission.INTERNET";
 // The HTTP engine of the system needs both.
 const NETWORK_STATE: &str = "android.permission.ACCESS_NETWORK_STATE";
 const FILLED_BY_GRADLE: &str = "${applicationId}";
+// Without a certificate: from the computer beside it, whose address is another one in each network.
+const ANY_SERVER: &str = "android:usesCleartextTraffic=\"true\"";
+const LOCAL_SERVERS: &str = "android:networkSecurityConfig=\"@xml/aratu_network\"";
 const HARDWARE_ASKED_FOR_BY_PERMISSIONS: [(&str, &[&str]); 5] = [
     ("CAMERA", &["camera", "camera.autofocus"]),
     ("RECORD_AUDIO", &["microphone"]),
@@ -45,6 +48,14 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{languages}", &language_attributes(project))
         .replace("{name}", &label(project))
         .replace("{debuggable}", &is_debuggable.to_string())
+        .replace(
+            "{network}",
+            if is_debuggable {
+                ANY_SERVER
+            } else {
+                LOCAL_SERVERS
+            },
+        )
         .replace("{library}", &project.library())
 }
 
@@ -204,6 +215,14 @@ mod tests {
         assert_eq!(manifest.matches("android:autoVerify=\"true\"").count(), 2);
         assert!(manifest.contains("android:scheme=\"https\" android:host=\"*.example.com\" />"));
         assert!(manifest.contains("host=\"example.org\" android:pathPrefix=\"/boats\" />"));
+    }
+
+    #[test]
+    fn only_an_app_in_development_talks_to_all_servers_without_a_certificate() {
+        let project = project("boats");
+        let (in_development, shipped) = (render(&project, true), render(&project, false));
+        assert!(in_development.contains(ANY_SERVER) && !in_development.contains(LOCAL_SERVERS));
+        assert!(shipped.contains(LOCAL_SERVERS) && !shipped.contains(ANY_SERVER));
     }
 
     #[test]

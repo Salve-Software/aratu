@@ -1,4 +1,4 @@
-//! The resources of an APK: the icon, the languages, and the directories of the crates.
+//! The resources of an APK: the icon, the launch screen, the languages, and the directories of the crates.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,12 +8,13 @@ use anyhow::Result;
 
 use super::sdk::Sdk;
 use super::{languages, launch};
-use crate::cache::{files_in, remake};
+use crate::cache::{files_in, remake, remake_folder};
 use crate::command::run;
 use crate::icon::Icon;
 use crate::project::Project;
 
 const ADAPTIVE_ICON: &str = include_str!("../../templates/adaptive-icon.xml");
+const LOCAL_SERVERS: &str = include_str!("../../templates/local-servers.xml");
 // 108 points at the highest density.
 const ICON_SIDE: u32 = 432;
 
@@ -30,6 +31,9 @@ pub(super) fn compile(project: &Project, sdk: &Sdk, parts: &Path) -> Result<Vec<
     let directory = parts.join("launch");
     launch::write(project, &directory)?;
     compiled.push(compile_directory(&directory, "launch", sdk, parts)?);
+    let directory = parts.join("network");
+    remake_folder(&directory, "", &[], || write_local_servers(&directory))?;
+    compiled.push(compile_directory(&directory, "servers", sdk, parts)?);
     compiled.extend(compile_those_of_crates(project, sdk, parts)?);
     let directory = parts.join("languages");
     if languages::write(project, &directory)? {
@@ -47,6 +51,15 @@ pub(super) fn compile_those_of_crates(
         compile_directory(directory, &format!("resources-{number}"), sdk, parts)
     };
     project.resources.iter().enumerate().map(compile).collect()
+}
+
+fn write_local_servers(directory: &Path) -> Result<()> {
+    let directory = directory.join("xml");
+    fs::create_dir_all(&directory)?;
+    Ok(fs::write(
+        directory.join("aratu_network.xml"),
+        LOCAL_SERVERS,
+    )?)
 }
 
 fn draw_icon(source: &Path, directory: &Path) -> Result<()> {

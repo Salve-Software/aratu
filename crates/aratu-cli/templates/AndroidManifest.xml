@@ -9,6 +9,7 @@
         android:name="dev.aratu.AratuApplication"
         android:label="{name}"{icon}{languages}
         android:debuggable="{debuggable}"
+        {network}
         android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="true">
         <meta-data android:name="dev.aratu.library" android:value="{library}" />
