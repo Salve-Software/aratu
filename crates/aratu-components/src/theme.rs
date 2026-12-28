@@ -3,6 +3,9 @@
 
 mod contrast;
 
+use std::sync::Once;
+
+use aratu_ui::images::{Carried, carry_to_pictures};
 use aratu_ui::{
     Appearance, Config, Element, Rgba, Scheme, Signal, prefers_more_contrast, reading, scheme,
     signal, unowned, untrack,
@@ -81,7 +84,17 @@ thread_local! {
 
 /// Changes the theme of every component. The mounted ones take its colors, and not its `radius`.
 pub fn set_theme(theme: Theme) {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| carry_to_pictures(carry));
     THEME.with(|current| current.set(theme));
+}
+
+fn carry() -> Carried {
+    let theme = untrack(theme);
+    Box::new(move || {
+        THEME.with(|current| current.set(theme));
+        Box::new(())
+    })
 }
 
 /// Returns the current theme. Reactive.
@@ -288,7 +301,8 @@ pub(crate) fn radius() -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::{Headless, row};
+    use aratu_ui::images::picture;
+    use aratu_ui::{Headless, column, row, spawn};
 
     use super::*;
 
@@ -314,5 +328,22 @@ mod tests {
         set_theme(theme);
         running.settle();
         assert_eq!(app(&running), Some(blue));
+    }
+
+    #[test]
+    fn a_picture_has_the_theme_of_the_app() {
+        let blue = Rgba::rgb(0, 0, 255);
+        let mut theme = Theme::default();
+        theme.light.accent = blue;
+        set_theme(theme);
+        let made = signal(None);
+        let mut app = Headless::new(100.0, 100.0, 1.0, move || {
+            let mark = picture(4.0, || row().height(4.0).background(accent));
+            spawn(async move { made.set(Some(mark.await)) });
+            column()
+        });
+        app.settle();
+        let made = made.get().expect("a picture");
+        assert_eq!(made.pixels()[..4], blue.0);
     }
 }
