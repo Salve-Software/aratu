@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
-use super::sdks::Sdks;
+use super::sdks::{Sdks, copy};
 use super::{OLDEST_IOS, System, extension, icon, languages, privacy, signing};
+use crate::cache::files_in;
 use crate::project::{Orientation, Project};
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
@@ -51,11 +52,30 @@ pub(crate) fn create(
         let sdks = Sdks::prepare(project, system)?;
         sdks.add_to(&bundle)?;
         extension::add_all(project, system, &sdks, &bundle)?;
+        add_files(&project.embedded.files, &bundle)?;
     }
     if system == System::Simulator {
         signing::sign_by_name(&bundle)?;
     }
     Ok(bundle)
+}
+
+fn add_files(files: &[PathBuf], bundle: &Path) -> Result<()> {
+    for file in files {
+        let text = || {
+            format!(
+                "{} is in `files` of [package.metadata.aratu.ios]",
+                file.display()
+            )
+        };
+        let place = bundle.join(file.file_name().with_context(text)?);
+        if file.is_dir() {
+            copy(&files_in(file)?, file, &place)?;
+        } else {
+            fs::copy(file, place).with_context(text)?;
+        }
+    }
+    Ok(())
 }
 
 fn information(project: &Project, executable: &str, system: System) -> Result<Dictionary> {
