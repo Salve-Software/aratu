@@ -3,6 +3,10 @@ package dev.aratu.tests;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+
 /** A test that taps rows of the `services` example, wherever they are on its long page. */
 abstract class ServicesTest extends AppTest {
     private static final long SCROLL_MILLIS = 700;
@@ -29,6 +33,16 @@ abstract class ServicesTest extends AppTest {
     protected void open(String title) {
         AccessibilityNodeInfo row = reveal(title);
         check("a tap: " + title, row.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+    }
+
+    protected AccessibilityNodeInfo overTheApp(Predicate<AccessibilityNodeInfo> predicate) {
+        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (root == null || app.contentEquals(root.getPackageName())) {
+            return null;
+        }
+        List<AccessibilityNodeInfo> found = new ArrayList<>();
+        collect(root, predicate, found);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     private AccessibilityNodeInfo rowOf(String title) {

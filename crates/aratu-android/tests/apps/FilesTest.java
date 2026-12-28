@@ -4,10 +4,6 @@ import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Predicate;
-
 /** Keeps a file of the `services` example in the screen that the system has for it, and picks it there. */
 public final class FilesTest extends ServicesTest {
     private static final String SAVE = "android:id/button1";
@@ -37,7 +33,7 @@ public final class FilesTest extends ServicesTest {
         check("and the file is whole", true);
 
         open("Pick files");
-        waitFor("the files again", () -> inSight(node -> textOf(node).equals(name)));
+        waitFor("the files again", () -> overTheApp(node -> textOf(node).equals(name)));
         press(KeyEvent.KEYCODE_BACK);
         waitFor("the app", this::rowToPick);
         check("who picks nothing is back in the app", true);
@@ -50,20 +46,20 @@ public final class FilesTest extends ServicesTest {
     private void openToKeep(String name) {
         open("Keep a shopping list");
         AccessibilityNodeInfo field = waitFor("the field for a name", () ->
-                inSight(AccessibilityNodeInfo::isEditable));
+                overTheApp(AccessibilityNodeInfo::isEditable));
         checkEquals("the name of the file is proposed", "Shopping list.txt", textOf(field));
         write(field, name);
     }
 
     private void save() {
         waitFor("a button to save", () ->
-                inSight(node -> SAVE.equals(node.getViewIdResourceName())))
+                overTheApp(node -> SAVE.equals(node.getViewIdResourceName())))
                 .performAction(AccessibilityNodeInfo.ACTION_CLICK);
     }
 
     private void pick(String name) {
         open("Pick files");
-        choose(waitFor("the file", () -> inSight(node -> textOf(node).equals(name))));
+        choose(waitFor("the file", () -> overTheApp(node -> textOf(node).equals(name))));
         waitFor("what the app got", () -> findText(name + " of 21 bytes"));
     }
 
@@ -74,15 +70,5 @@ public final class FilesTest extends ServicesTest {
             row = row.getParent();
         }
         check("a row takes the click", row != null);
-    }
-
-    private AccessibilityNodeInfo inSight(Predicate<AccessibilityNodeInfo> predicate) {
-        AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-        if (root == null || app.contentEquals(root.getPackageName())) {
-            return null;
-        }
-        List<AccessibilityNodeInfo> found = new ArrayList<>();
-        collect(root, predicate, found);
-        return found.isEmpty() ? null : found.get(0);
     }
 }
