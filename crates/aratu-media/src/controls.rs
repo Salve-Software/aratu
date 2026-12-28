@@ -96,6 +96,10 @@ pub struct Shown {
 }
 
 impl Shown {
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android", test)),
+        expect(dead_code, reason = "Linux and Windows show no buttons yet")
+    )]
     pub(crate) fn has(&self, button: MediaButton) -> bool {
         let is_alone = !self.has_next && !self.has_previous;
         match button {

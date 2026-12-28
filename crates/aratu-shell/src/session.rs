@@ -214,6 +214,10 @@ impl<A: App> Session<A> {
         std::mem::take(&mut self.requests.screen)
     }
 
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android", test)),
+        expect(dead_code, reason = "winit's shell tells readers nothing yet")
+    )]
     pub(crate) fn next_access_change(&self) -> Option<Instant> {
         let changed = self.requests.access_changed;
         changed.then(|| {

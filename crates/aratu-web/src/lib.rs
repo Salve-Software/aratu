@@ -1,7 +1,10 @@
 //! Web pages as elements, shown by the web view of the system.
-#![expect(
-    unsafe_code,
-    reason = "the web views of the system are Objective-C and Java"
+#![cfg_attr(
+    any(target_vendor = "apple", target_os = "android"),
+    expect(
+        unsafe_code,
+        reason = "the web views of the system are Objective-C and Java"
+    )
 )]
 
 #[cfg(target_os = "android")]
@@ -52,6 +55,10 @@ enum Source {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android", test)),
+    expect(dead_code, reason = "no page is shown there")
+)]
 enum Command {
     Load(Source),
     Back,
@@ -73,6 +80,10 @@ struct PageState {
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android", test)),
+    expect(dead_code, reason = "no page is shown there")
+)]
 enum PageEvent {
     Changed(PageState),
     Failed(LoadError),

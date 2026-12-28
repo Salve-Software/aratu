@@ -1,5 +1,7 @@
 //! Linux and Windows.
 
-pub(crate) async fn sign_in(_url: &str, _scheme: &str) -> Option<String> {
-    None
+use std::future::{Ready, ready};
+
+pub(crate) fn sign_in(_url: &str, _scheme: &str) -> Ready<Option<String>> {
+    ready(None)
 }

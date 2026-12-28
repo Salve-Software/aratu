@@ -6,6 +6,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::android::{self, sdk::Sdk, sdk::java_tool};
+#[cfg(target_os = "macos")]
 use crate::apple;
 use crate::command::run;
 use crate::output::{status, warn};
