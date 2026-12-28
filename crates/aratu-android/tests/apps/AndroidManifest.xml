@@ -72,6 +72,9 @@
         android:name=".OwnerTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".PicturesTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".PlaceTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation

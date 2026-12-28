@@ -5,13 +5,14 @@ use std::time::Duration;
 use aratu::auth::sign_in_with;
 use aratu::biometrics::{Method, authenticate_with, set_method};
 use aratu::camera::take_photos_with;
-use aratu::images::{Format, blank, encode};
+use aratu::images::{Format, Size, blank, decode, encode};
 use aratu::location::{Place, Position, set_position};
 use aratu::media::{NowPlaying, now_playing, played, playing};
 use aratu::notifications::notified;
 use aratu::system::{
-    Permission, Shared, answer_requests_with, copied, is_kept_awake, open_urls_with, opened,
-    pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files, shared,
+    Permission, Shared, answer_requests_with, copied, copied_image, is_kept_awake, open_urls_with,
+    opened, pick_files_with, pick_photos_with, reviews_requested, save_files_with, saved_files,
+    saved_photos, shared,
 };
 use aratu::{AppState, Date, Error, Headless, Rgba, Time};
 use support::Arguments;
@@ -140,6 +141,34 @@ fn a_list_is_kept_if_the_user_wants_it() {
     app.tap("Keep a shopping list");
     app.settle();
     assert!(app.find("Not kept").is_some());
+}
+
+#[test]
+fn a_ticket_goes_to_an_app_the_clipboard_and_the_photos() {
+    let give = |answer| {
+        answer_requests_with(answer);
+        let mut app = open();
+        for row in ["Share a ticket", "Copy a ticket", "Save a ticket"] {
+            app.tap(row);
+            app.settle();
+        }
+        app
+    };
+    let app = give(Permission::Denied);
+    assert!(app.find("Not saved").is_some() && saved_photos().is_empty());
+
+    let app = give(Permission::Granted);
+    assert!(app.find("Among your photos").is_some());
+    let [Shared::File(sent)] = &shared()[..] else {
+        panic!("a picture, not {:?}", shared());
+    };
+    let copied = copied_image().expect("a picture");
+    for file in [sent, &copied, &saved_photos()[0]] {
+        let ticket = fs::read(file).expect("a file");
+        let ticket = decode(&ticket, Size::Whole).expect("a picture");
+        assert_eq!(ticket.width(), 320 * 3, "as sharp as the phone");
+        assert!(ticket.height() > 160 * 3, "all of it: {ticket:?}");
+    }
 }
 
 #[test]
