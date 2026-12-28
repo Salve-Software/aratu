@@ -44,6 +44,10 @@ public final class KeysTest extends AppTest {
         type("Is ");
         press(KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON);
         expect("what a key cuts another one pastes", "Is rab\u00e1b");
+        press(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON);
+        expect("a third takes it back", "Is ");
+        press(KeyEvent.KEYCODE_Z, KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON | KeyEvent.META_SHIFT_ON);
+        expect("and with shift it comes again", "Is rab\u00e1b");
         press(KeyEvent.KEYCODE_ENTER);
         waitFor("the next field", () -> fields().get(1).isFocused() ? fields().get(1) : null);
         check("the key that submits a field goes to the next one", true);

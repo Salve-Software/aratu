@@ -94,14 +94,22 @@ impl Field {
             },
             Key::Enter if self.multiline && !command => self.editing.insert("\n"),
             Key::Enter => return Some(FieldRequest::Submit),
-            Key::Character(letter) if command => return self.command(letter),
+            Key::Character(letter) if command => return self.command(letter, extend),
             Key::Tab | Key::Escape | Key::Character(_) => return None,
         }
         Some(FieldRequest::Nothing)
     }
 
-    fn command(&mut self, letter: char) -> Option<FieldRequest> {
+    fn command(&mut self, letter: char, has_shift: bool) -> Option<FieldRequest> {
         match letter {
+            'z' if !has_shift => {
+                self.editing.undo();
+                Some(FieldRequest::Nothing)
+            }
+            'z' | 'y' => {
+                self.editing.redo();
+                Some(FieldRequest::Nothing)
+            }
             'a' => {
                 self.editing.select(0..self.editing.text.len());
                 Some(FieldRequest::Nothing)
@@ -120,7 +128,7 @@ impl Field {
 
 fn edits_text(key: Key, modifiers: Modifiers) -> bool {
     matches!(key, Key::Backspace | Key::Delete | Key::Enter)
-        || (modifiers.command && key == Key::Character('x'))
+        || modifiers.command && matches!(key, Key::Character('x' | 'y' | 'z'))
 }
 
 fn caret_target(

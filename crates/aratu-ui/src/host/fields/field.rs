@@ -97,10 +97,16 @@ impl Field {
     ) -> Self {
         let is_plain = spec.keyboard == Keyboard::Text && !spec.secure;
         let is_handled = spec.on_submit.is_some() || spec.multiline;
+        let is_undone_by_the_system = cfg!(target_os = "ios");
+        let writes = matches!(spec.target, Some(Target::Plain(_)));
+        let has_steps = writes && !spec.secure && !is_undone_by_the_system;
         Self {
             value: spec.target,
             focused: spec.focused,
-            editing: Editing::default(),
+            editing: Editing {
+                steps: has_steps.then(Box::default),
+                ..Editing::default()
+            },
             upstream: false,
             goal: None,
             composing: String::new(),
@@ -140,7 +146,10 @@ impl Field {
         if self.value.is_none() && self.editing.text != before.editing.text {
             return;
         }
+        let has_steps = self.editing.steps.is_some();
         self.editing = before.editing;
+        let steps = self.editing.steps.take();
+        self.editing.steps = has_steps.then(|| steps.unwrap_or_default());
         (self.upstream, self.goal) = (before.upstream, before.goal);
         (self.composing, self.marked) = (before.composing, before.marked);
     }

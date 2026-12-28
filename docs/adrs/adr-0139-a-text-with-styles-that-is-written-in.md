@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -120,7 +120,6 @@ iPhone.
   of a megabyte, that is for when the typing rests.
 - There are no pictures and no tables in such a text, no alignment, and no colors or sizes that a user chooses. Headings
   of the levels 4 to 6 look as those of the third. A list begins with 1, and is at most six deep.
-- Plain fields still have no undo for the keys of a keyboard on macOS and Android.
 - Two people cannot write in one text at once.
 
 ## Prior Art

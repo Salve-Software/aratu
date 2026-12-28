@@ -1,10 +1,13 @@
 //! The text of a field with its cursor and selection, in bytes.
 
+mod steps;
+
 use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use crate::kept_text::FieldEdit;
+use steps::{Step, Steps};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unit {
@@ -19,6 +22,7 @@ pub(crate) struct Editing {
     pub(crate) cursor: usize,
     pub(crate) anchor: usize,
     pub(crate) objects: Vec<Range<usize>>,
+    pub(crate) steps: Option<Box<Steps>>,
 }
 
 // Unicode's rules would end a word after each letter of these: Thai, Lao, Burmese, Khmer, Chinese
@@ -56,6 +60,7 @@ impl Editing {
             cursor: end,
             anchor: end,
             objects: Vec::new(),
+            steps: None,
         }
     }
 
@@ -69,8 +74,9 @@ impl Editing {
 
     pub(crate) fn replace_text(&mut self, text: String) {
         let objects = std::mem::take(&mut self.objects);
+        let steps = self.steps.take().map(|_| Box::default());
         *self = Self::new(text);
-        self.objects = objects;
+        (self.objects, self.steps) = (objects, steps);
     }
 
     pub(crate) fn restore(&mut self, text: String, (anchor, cursor): (usize, usize)) {
@@ -88,7 +94,27 @@ impl Editing {
         };
         let anchor = out_of_an_object(anchor, self.anchor);
         let cursor = out_of_an_object(cursor, self.cursor);
-        (self.text, self.cursor, self.anchor) = (text, cursor, anchor);
+        let (before, places) = (std::mem::replace(&mut self.text, text), self.places());
+        (self.cursor, self.anchor) = (cursor, anchor);
+        if self.steps.is_some() && self.text != before {
+            let FieldEdit { range, typed, .. } = self.change_from(&before, places[1]);
+            self.note(Step {
+                at: range.start,
+                was: before[range].to_owned(),
+                is: typed,
+                places,
+            });
+        }
+    }
+
+    fn places(&self) -> [usize; 2] {
+        [self.anchor, self.cursor]
+    }
+
+    fn note(&mut self, step: Step) {
+        if let Some(steps) = &mut self.steps {
+            steps.note(step);
+        }
     }
 
     // The part that is another one than before: that at the caret, where several would do.
@@ -115,30 +141,67 @@ impl Editing {
     }
 
     pub(crate) fn insert(&mut self, typed: &str) {
+        self.replace_selected(typed, self.places());
+    }
+
+    fn replace_selected(&mut self, typed: &str, places: [usize; 2]) {
         let selection = self.selection();
+        let is_change = !selection.is_empty() || !typed.is_empty();
+        if self.steps.is_some() && is_change {
+            self.note(Step {
+                at: selection.start,
+                was: self.text[selection.clone()].to_owned(),
+                is: typed.to_owned(),
+                places,
+            });
+        }
         self.text.replace_range(selection.clone(), typed);
         self.cursor = selection.start + typed.len();
         self.anchor = self.cursor;
     }
 
+    pub(crate) fn undo(&mut self) {
+        let step = self.steps.as_mut().and_then(|steps| steps.go_back());
+        if let Some(Step {
+            at,
+            was,
+            is,
+            places,
+        }) = step
+        {
+            self.text.replace_range(*at..at + is.len(), was);
+            [self.anchor, self.cursor] = *places;
+        }
+    }
+
+    pub(crate) fn redo(&mut self) {
+        let step = self.steps.as_mut().and_then(|steps| steps.go_on());
+        if let Some(Step { at, was, is, .. }) = step {
+            self.text.replace_range(*at..at + was.len(), is);
+            (self.anchor, self.cursor) = (at + is.len(), at + is.len());
+        }
+    }
+
     pub(crate) fn backspace(&mut self, unit: Unit) {
+        let places = self.places();
         if self.cursor == self.anchor {
             self.cursor = match self.before(self.cursor, unit) {
                 stuck if stuck == self.cursor => self.before(stuck, Unit::Grapheme),
                 before => before,
             };
         }
-        self.insert("");
+        self.replace_selected("", places);
     }
 
     pub(crate) fn delete(&mut self, unit: Unit) {
+        let places = self.places();
         if self.cursor == self.anchor {
             self.cursor = match self.after(self.cursor, unit) {
                 stuck if stuck == self.cursor => self.after(stuck, Unit::Grapheme),
                 after => after,
             };
         }
-        self.insert("");
+        self.replace_selected("", places);
     }
 
     pub(crate) fn left(&mut self, unit: Unit, extend: bool) {
@@ -394,7 +457,7 @@ mod tests {
             text: text.into(),
             cursor,
             anchor: cursor,
-            objects: Vec::new(),
+            ..Editing::default()
         }
     }
 
