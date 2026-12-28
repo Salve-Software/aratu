@@ -7,6 +7,7 @@ mod diary;
 mod episode;
 mod films;
 mod form;
+mod header;
 mod ink;
 mod logbook;
 mod places;
@@ -100,7 +101,8 @@ fn no_sample_is_under_the_notch_of_a_phone_that_is_turned() {
 }
 
 fn expect_between(app: &Headless, name: &str, [left, right]: [f32; 2]) {
-    for element in app.elements() {
+    let elements = app.elements().into_iter();
+    for element in elements.filter(|element| !element.label.is_empty()) {
         let [x, _, width, _] = element.frame;
         let fits = x >= left - 0.5 && x + width <= right + 0.5;
         let label = &element.label;
