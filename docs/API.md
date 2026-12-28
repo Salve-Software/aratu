@@ -921,6 +921,7 @@ pass.
 - `.can_scroll(on: bool) -> bool`: Returns whether it can scroll forward, or backward. Going back at the start is a pull.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
 - `struct Modifiers { shift: bool, alt: bool, command: bool }`: The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.
+- `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
 
 ## canvas: Drawing by hand, in `aratu::canvas`
 

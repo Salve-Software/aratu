@@ -46,6 +46,7 @@ mod spring;
 mod stack;
 mod start;
 mod tabs;
+mod tape;
 mod task;
 mod template;
 #[cfg(test)]
@@ -190,6 +191,12 @@ pub use stack::{Stack, stack};
 #[doc(hidden)]
 pub use start::TabStart;
 pub use tabs::tabs;
+pub use tape::from_outside;
+#[doc(hidden)]
+pub use tape::{
+    fact, fact_of_now, is_played, is_taped, note_files, note_folder, note_panic,
+    record_session_with, show_tool,
+};
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
 #[doc(hidden)]

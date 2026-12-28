@@ -19,6 +19,7 @@ use super::loading::Loaded;
 use super::moving::Moving;
 use super::shapes::Shape;
 use super::shelves::{MOST_KEPT, Place, Shelves};
+use super::taped::Taped;
 use crate::element::media::{ImageSource, ImageState};
 use crate::host::sketches::scale_in;
 use crate::host::{Host, read};
@@ -77,6 +78,7 @@ pub(super) struct DecodedImages {
     whole: FxHashMap<u64, ImageKey>,
     given_back: Vec<ImageKey>,
     pub(super) decoder: Option<Decoder>,
+    pub(super) taped: Taped,
 }
 
 fn in_steps(length: f32, density: f32) -> u32 {
@@ -518,10 +520,10 @@ impl Host {
 
     // Once in a flush: images that come one by one would take a pass each, until it gives up.
     pub(crate) fn take_decoded(&mut self, scene: &mut Scene, scale: f32) -> bool {
-        let Some(decoder) = &self.pictures.decoded.decoder else {
+        if self.pictures.decoded.decoder.is_none() {
             return false;
-        };
-        let finished: Vec<_> = decoder.finished().collect();
+        }
+        let finished = self.pictures.decoded.take_finished();
         if finished.is_empty() {
             return false;
         }

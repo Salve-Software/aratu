@@ -10,6 +10,7 @@ mod shades;
 mod shapes;
 mod shelves;
 pub(crate) mod states;
+pub(crate) mod taped;
 
 use std::rc::Rc;
 

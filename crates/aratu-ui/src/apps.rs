@@ -11,8 +11,8 @@ use crate::host::{drafts, environment, less_motion, sight};
 use crate::net::network;
 use crate::written::relative;
 use crate::{
-    animation, around, back, bars, host, language, link, phrases, place, saved, task, timer, today,
-    written,
+    animation, around, back, bars, clock, host, language, link, phrases, place, saved, tape, task,
+    timer, today, written,
 };
 
 // So that what one app names is never something else in another.
@@ -74,6 +74,8 @@ impl OpenApp {
         today::keep_per_app(&mut kept);
         place::keep_per_app(&mut kept);
         network::keep_per_app(&mut kept);
+        clock::keep_per_app(&mut kept);
+        tape::keep_per_app(&mut kept);
         let appearance = Cell::new(None);
         kept.with(move || {
             let of_another = replace_chosen_appearance(appearance.get());
@@ -116,10 +118,16 @@ impl Drop for OpenApp {
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use aratu_scene::Rgba;
     use aratu_shell::{Appearance, Config, chosen_appearance, set_appearance};
 
     use super::*;
+    use crate::record_session_with;
+    use crate::tape::calls::Call;
+    use crate::tape::moments::read;
+    use crate::tape::recorder::note_call;
 
     #[test]
     fn each_app_has_the_colors_of_its_config_and_the_appearance_that_it_chose() {
@@ -145,6 +153,36 @@ mod tests {
             app.begin_turns();
             assert_eq!((environment::window_color(), chosen_appearance()), of_app);
             app.end_turns();
+        }
+    }
+
+    #[test]
+    fn each_app_has_a_tape_of_its_own() {
+        let mut apps = ["one", "two"].map(|name| {
+            let mut app = OpenApp::new(Waker::new(|| {}));
+            app.begin_turns();
+            let written = Rc::new(RefCell::new(Vec::new()));
+            let sink = Rc::clone(&written);
+            record_session_with(move |told| sink.borrow_mut().extend(told));
+            app.end_turns();
+            (app, name, written)
+        });
+        assert!(!tape::is_on(), "between their turns there is none");
+        for _ in 0..2 {
+            for (app, name, _) in &mut apps {
+                app.begin_turns();
+                drop(note_call(|| Call::Link((*name).into())));
+                app.end_turns();
+            }
+        }
+        for (_, name, written) in &apps {
+            let taped = read(&written.borrow()).expect("a tape");
+            let calls = taped.moments.into_iter().map(|moment| moment.call);
+            let links = calls.filter_map(|call| match call {
+                Call::Link(link) => Some(link),
+                _ => None,
+            });
+            assert_eq!(links.collect::<Vec<_>>(), [*name, *name]);
         }
     }
 }

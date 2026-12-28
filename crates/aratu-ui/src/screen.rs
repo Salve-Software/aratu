@@ -15,6 +15,9 @@ use crate::host::{
 };
 use crate::net::network;
 use crate::root::{Build, NewVersion, Root, take_new_version};
+use crate::tape;
+use crate::tape::calls::Call;
+use crate::tape::{gate, recorder};
 use crate::written::relative;
 use crate::{animation, back, clock, language, link, place, root, saved, task, timer, today};
 
@@ -83,6 +86,7 @@ impl<F> ScreenApp<F> {
 
     fn replace_root(&mut self, cx: &mut Cx, version: NewVersion) {
         let Some(root) = &mut self.root else { return };
+        recorder::begin_again(cx, saved::save);
         environment::set_font(version.config.font);
         (version.on_done)(root.replace(cx.scene, version.build));
         cx.set_config(version.config);
@@ -149,6 +153,8 @@ fn pass_requests(cx: &mut Cx) {
 
 impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     fn start(&mut self, cx: &mut Cx) {
+        gate::set_waker(cx.waker());
+        recorder::begin_call(cx, |_| Call::Start);
         rest::set_waker(cx.waker());
         task::set_waker(cx.waker());
         environment::set_font(self.font);
@@ -160,9 +166,11 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
             }
             self.lay_out(cx);
         });
+        recorder::end_call(cx.scene);
     }
 
     fn input(&mut self, cx: &mut Cx, input: Input) {
+        recorder::begin_call(cx, |_| Call::Input(text_input::without_secrets(&input)));
         begin_call();
         let now = self.seconds_at(cx.input_time());
         let moves = matches!(
@@ -175,6 +183,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
         match input {
             Input::Down { x, y, pointer } => {
+                recorder::note_touch(cx.scene, [x, y]);
                 if gestures::finger_down(cx.scene, pointer, [x, y], now) {
                     cx.show_keyboard();
                 }
@@ -227,9 +236,14 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
         self.flush(cx);
         self.end_call(cx);
+        recorder::end_call(cx.scene);
     }
 
     fn traced(&mut self, cx: &mut Cx, pointer: Pointer, points: &[TracePoint]) {
+        recorder::begin_call(cx, |at| {
+            let points = points.iter().map(|point| (point.at, at(point.time)));
+            Call::Traced(pointer, points.collect())
+        });
         begin_call();
         let points = points.iter();
         let points = points.map(|point| (point.at, self.seconds_at(point.time)));
@@ -237,9 +251,11 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         gestures::finger_traced(pointer, points, seen);
         self.flush(cx);
         self.end_call(cx);
+        recorder::end_call(cx.scene);
     }
 
     fn access(&mut self) -> Vec<Access> {
+        let _call = recorder::note_call(|| Call::Read);
         access::elements()
     }
 
@@ -268,14 +284,17 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
     }
 
     fn restore_state(&mut self, saved: &[u8]) {
+        let _call = recorder::note_call(|| Call::Restore(saved.to_vec()));
         saved::restore(saved);
     }
 
     fn open_link(&mut self, link: &str) {
+        let _call = recorder::note_call(|| Call::Link(link.to_owned()));
         link::open(link);
     }
 
     fn set_preferences(&mut self, now: Preferences) {
+        let _call = recorder::note_call(|| Call::Prefer(now));
         environment::set_preferences(now);
     }
 
@@ -301,17 +320,21 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         }
         timer::run_at_end();
         forget_app();
+        tape::stop();
     }
 
     fn access_action(&mut self, cx: &mut Cx, id: u64, action: AccessAction) {
+        recorder::begin_call(cx, |_| Call::Act(id, action.clone()));
         begin_call();
         baking::unbake();
         access::perform(id, action);
         self.flush(cx);
         self.end_call(cx);
+        recorder::end_call(cx.scene);
     }
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
+        recorder::begin_call(cx, |_| Call::Frame(tick.delta));
         begin_call();
         let now = self.seconds_at(clock::now());
         let fired = gestures::fire_long_presses(now);
@@ -333,6 +356,7 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         if is_ahead {
             cx.request_frame();
         }
+        recorder::end_call(cx.scene);
         animating
     }
 }

@@ -3,7 +3,7 @@
 use std::time::Instant;
 
 use aratu_reactive::batch;
-use aratu_shell::{EditState, Key, Modifiers, TextInput, clipboard};
+use aratu_shell::{EditState, Input, Key, Modifiers, TextInput, clipboard};
 
 use super::fields::selection::tell_selections;
 use super::fields::typing::{EditOutcome, Write};
@@ -11,6 +11,10 @@ use super::kept::hooks;
 use super::{Host, read, with};
 use crate::clock;
 use crate::headless::device::{set_test_clipboard, test_clipboard};
+use crate::tape::{self, fact};
+
+// Of one byte, so that a place in the text is the number of the letters before it.
+const HIDDEN_LETTER: &str = "x";
 
 pub(crate) fn leave_field() {
     with(Host::leave_field);
@@ -31,10 +35,41 @@ pub(crate) fn key(key: Key, modifiers: Modifiers) {
 }
 
 fn read_clipboard() -> Option<String> {
-    if clock::is_overridden() {
+    if clock::is_of_test() {
         test_clipboard()
+    } else if tape::is_on() && is_secret_written() {
+        let read = clipboard::read().filter(|_| !tape::is_playing());
+        let count = || read.as_ref().map(|text| text.chars().count());
+        let count = fact(|| "letters on the clipboard".into(), count);
+        read.or_else(|| Some(HIDDEN_LETTER.repeat(count?)))
     } else {
-        clipboard::read()
+        fact(|| "clipboard".into(), clipboard::read)
+    }
+}
+
+fn is_secret_written() -> bool {
+    read(|host| {
+        let field = host.fields.focused.map(|node| &host.fields[node]);
+        field.is_some_and(|field| field.secure)
+    })
+}
+
+pub(crate) fn without_secrets(input: &Input) -> Input {
+    let hidden = |text: &str| HIDDEN_LETTER.repeat(text.chars().count());
+    match input {
+        Input::Text(text) if is_secret_written() => Input::Text(hidden(text)),
+        Input::Compose(text) if is_secret_written() => Input::Compose(hidden(text)),
+        Input::Edit(state) if is_secret_written() => {
+            let letters = |byte: usize| state.text[..byte].chars().count();
+            let composing = state.composing.as_ref();
+            Input::Edit(EditState {
+                text: hidden(&state.text),
+                anchor: letters(state.anchor),
+                cursor: letters(state.cursor),
+                composing: composing.map(|part| letters(part.start)..letters(part.end)),
+            })
+        }
+        other => other.clone(),
     }
 }
 

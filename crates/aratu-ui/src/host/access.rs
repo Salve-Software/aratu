@@ -500,7 +500,7 @@ impl Host {
         }
     }
 
-    fn given_name(&self, node: usize) -> Option<String> {
+    pub(super) fn given_name(&self, node: usize) -> Option<String> {
         let label = self.accessibility.specs.get(&node)?.label.as_ref()?;
         Some(match label {
             Prop::Fixed(label) => label.clone(),
@@ -521,7 +521,7 @@ impl Host {
         !is_hidden && is_seen && !self.masks.holds(node)
     }
 
-    fn inner_text(&self, node: usize) -> String {
+    pub(super) fn inner_text(&self, node: usize) -> String {
         let mut texts = Vec::new();
         let mut pending = vec![node];
         while let Some(at) = pending.pop() {

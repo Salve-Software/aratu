@@ -1,6 +1,7 @@
 //! What is on the screen, for the inspector of an app in development and for tools that judge a screen.
 
 pub(crate) mod looks;
+pub(crate) mod touches;
 
 use std::panic::Location;
 

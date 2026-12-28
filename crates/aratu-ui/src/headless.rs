@@ -139,6 +139,12 @@ impl Headless {
         clock::is_overridden()
     }
 
+    /// Returns whether a test answers for the phone, and not the tape of an app that is played again.
+    #[doc(hidden)]
+    pub fn is_asked() -> bool {
+        clock::is_of_test()
+    }
+
     /// Opens the app of this thread with a link, as the system does. Before `new`, the app starts
     /// with it.
     pub fn open_link(link: &str) {
