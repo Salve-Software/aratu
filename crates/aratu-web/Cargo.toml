@@ -13,6 +13,7 @@ java = "java"
 
 [dependencies]
 aratu-ui.workspace = true
+serde = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
