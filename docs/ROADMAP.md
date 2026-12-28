@@ -338,6 +338,7 @@ The goals beyond the phases:
 - [x] Downloads and uploads that go on while the app is away and after it has ended, and how much of each is
   there (`aratu-transfers`, ADR-0144); not tried on a phone yet
 - [x] A screen that stays on, and the question for a rating (ADR-0136); not tried on a phone yet
+- [x] A clock and signs of the phone that can be read over a photo or a header in a strong color (ADR-0145)
 - [x] Rows of a database that tell loading, none and failed apart (ADR-0071)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
 - [x] The picture of an element, such as a card or a receipt, for an app that shares it, puts it on the
