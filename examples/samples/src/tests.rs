@@ -9,6 +9,7 @@ mod ink;
 mod logbook;
 mod poster;
 mod questions;
+mod receipt;
 mod rows;
 mod search;
 mod server;

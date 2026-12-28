@@ -328,7 +328,7 @@ share_file(&file);
 
 It is as high as its element, waits for the images in it, and has the theme, the colors and the letters
 of the app unless it is told others. The function runs on another thread, so it takes values, as those of
-`order.get_untracked()`, and no signals.
+`order.get_untracked()`, and no signals. `aratu docs receipt` is a whole screen that shares one.
 
 ## nodes
 

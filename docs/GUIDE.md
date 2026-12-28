@@ -452,6 +452,8 @@ own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 | ask for the face, the finger or the code of the user | feature `biometrics`: `authenticate`                 | `services`     |
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
 | let the user pick files, or keep one                | `system::pick_files`, `system::save_file`            | `services`     |
+| share a receipt or a card as a picture              | `images::picture`, `system::share_file`              | `samples`      |
+| add a picture to the photos, or copy it             | `system::save_to_photos`, `system::copy_image`       | `services`     |
 | play an episode, a bell or a film                    | feature `media`: `Player`, `Sound`, `video`          | `samples`      |
 | have addresses open the app, also those of a site   | `links` in `Cargo.toml`, `on_link`                   | `services`     |
 | know if another app opens an address                | `system::can_open_url`, `opens` in `Cargo.toml`      | `services`     |
