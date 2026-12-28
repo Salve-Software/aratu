@@ -1711,6 +1711,30 @@ as a gauge, is drawn on a `canvas`.
 - `.color(color: ~Rgba)`: Draws it in another color than the accent of the theme, as in red where it falls.
 - `.label(label: ~text)`: Names it for assistive technologies, which then say its highest, its lowest and its last value.
 
+## writing: Texts with styles, and the field in which they are written, in `aratu::writing`, with the feature `writing`
+
+A `RichText` has words in bold, headings, lists, boxes to check, links and names. `saved` and `persisted` keep it as
+Markdown, and `RichText::from_markdown` reads what `to_markdown` wrote as it was.
+
+- `enum LineKind { Plain, Heading(u8), Bullet, Number, Check(bool), Quote, Code }`: What a line is.
+- `.is_item() -> bool`: Whether the line is an item of a list.
+- `enum Mark { Bold, Italic, Underline, Strike, Code, Highlight, Link(Rc<str>) }`: A style of letters.
+- `Mark::link(address: &str)`: A link to this address.
+- `struct RichText`: A text with words in bold, headings, lists and links. A place in it is a byte of `plain()`, where each line but the last ends with `\n`. A clone shares the lines.
+- `.to_markdown() -> String`: Writes it as Markdown, with `<u>` for a line under letters, which Markdown has no sign for. `from_markdown` reads it as it was.
+- `RichText::from_markdown(text: &str)`: Reads Markdown: headings, lists, boxes, quotes, code, links and what is bold, italic, struck or marked. A line is a line, and what else there is, as a table, stays as it is written.
+- `RichText::new()`
+- `.plain() -> String`: Returns the letters without their styles.
+- `.len() -> usize`: Returns how many bytes `plain()` has.
+- `.is_empty() -> bool`: Returns whether it has no letter, no heading and no item.
+- `.slice(range: Range<usize>)`: Returns a part of it. A few words of a heading are only words, and the whole line is a heading.
+- `.replace(range: Range<usize>, by: impl Into<Self>)`: Puts a text in the place of a part of this one. If it has several lines, the last of them goes on with what comes after the part.
+- `.mark(range: Range<usize>, mark: &Mark)`: Gives a style to a part of the letters.
+- `.unmark(range: Range<usize>, mark: &Mark)`: Takes a style from a part of the letters.
+- `.is_marked(range: Range<usize>, mark: &Mark) -> bool`: Returns whether all letters of a part have a style, and there is one.
+- `.kind_at(at: usize) -> LineKind`: Returns what the line of a place is.
+- `.set_kind(range: Range<usize>, kind: LineKind)`: Makes the lines of a part headings, items or what else a line may be.
+
 ## media: Sounds and films, in `aratu::media`, with the feature `media`
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make

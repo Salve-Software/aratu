@@ -37,6 +37,7 @@ hosted = [
 notifications = ["dep:aratu-notifications", "aratu-dylib?/notifications"]
 system = ["dep:aratu-system", "aratu-dylib?/system"]
 web = ["dep:aratu-web", "aratu-dylib?/web"]
+writing = ["components", "dep:aratu-writing", "aratu-dylib?/writing"]
 
 [dependencies]
 aratu-auth = { workspace = true, optional = true }
@@ -54,6 +55,7 @@ aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
+aratu-writing = { workspace = true, optional = true }
 
 [lints]
 workspace = true

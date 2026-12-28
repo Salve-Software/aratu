@@ -160,6 +160,7 @@ dependencies = [
  "aratu-system",
  "aratu-ui",
  "aratu-web",
+ "aratu-writing",
 ]
 
 [[package]]
@@ -297,6 +298,7 @@ dependencies = [
  "aratu-system",
  "aratu-ui",
  "aratu-web",
+ "aratu-writing",
  "libloading",
 ]
 
@@ -623,6 +625,17 @@ dependencies = [
  "pollster",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "aratu-writing"
+version = "0.0.1"
+dependencies = [
+ "aratu-components",
+ "aratu-text",
+ "aratu-ui",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -29,6 +29,8 @@ pub use aratu_system as system;
 pub use aratu_ui::*;
 #[cfg(feature = "web")]
 pub use aratu_web as web;
+#[cfg(feature = "writing")]
+pub use aratu_writing as writing;
 
 #[cfg(feature = "dynamic")]
 use aratu_dylib as runner;

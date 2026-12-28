@@ -49,6 +49,7 @@ aratu-vector = { path = "crates/aratu-vector" }
 aratu-vulkan = { path = "crates/aratu-vulkan" }
 aratu-web = { path = "crates/aratu-web" }
 aratu-wgpu = { path = "crates/aratu-wgpu" }
+aratu-writing = { path = "crates/aratu-writing" }
 
 bytemuck = { version = "1.25", features = ["derive"] }
 crc32fast = "1.5"

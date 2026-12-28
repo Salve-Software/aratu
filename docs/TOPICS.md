@@ -496,6 +496,11 @@ what it shows to a screen reader. In a test `app.find("Steps")` has that as its 
 goes to the next item. `aratu docs spending`, `sleep` and `weather` are whole screens. What none of these is, such
 as a gauge, is drawn on a `canvas`.
 
+## writing
+
+A `RichText` has words in bold, headings, lists, boxes to check, links and names. `saved` and `persisted` keep it as
+Markdown, and `RichText::from_markdown` reads what `to_markdown` wrote as it was.
+
 ## media
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make

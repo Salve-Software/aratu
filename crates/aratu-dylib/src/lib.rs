@@ -32,6 +32,8 @@ use aratu_system as _;
 use aratu_ui::{Config, Element, Error, Report, Tick};
 #[cfg(feature = "web")]
 use aratu_web as _;
+#[cfg(feature = "writing")]
+use aratu_writing as _;
 
 /// Like `aratu_ui::run`, and connects to `aratu run`.
 pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {

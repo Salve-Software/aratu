@@ -73,6 +73,7 @@ FEATURES = [
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),
     ("charts", "Charts of lines, areas, bars and parts"),
+    ("writing", "Texts with styles, and the field in which they are written"),
     ("media", "Sounds and films"),
     ("auth", "Signing in with the browser"),
     ("biometrics", "The face, the finger or the code of who holds the phone"),

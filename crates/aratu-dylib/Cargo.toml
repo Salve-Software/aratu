@@ -24,6 +24,7 @@ media = ["dep:aratu-media"]
 notifications = ["dep:aratu-notifications"]
 system = ["dep:aratu-system"]
 web = ["dep:aratu-web"]
+writing = ["dep:aratu-writing"]
 
 [dependencies]
 aratu-auth = { workspace = true, optional = true }
@@ -40,6 +41,7 @@ aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
+aratu-writing = { workspace = true, optional = true }
 libloading = "0.8"
 
 [lints]

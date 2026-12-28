@@ -281,6 +281,7 @@ small scenes and in the list.
 | `aratu-maps` | a map of tiles, with pins, ways and zones |
 | `aratu-media` | sounds and films, also on the lock screen |
 | `aratu-charts` | charts of lines, areas, bars and parts |
+| `aratu-writing` | texts with styles, and the field in which they are written |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-web` | the web view |
