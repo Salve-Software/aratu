@@ -34,22 +34,8 @@ impl Path {
     /// A smooth line through points, which goes no higher and no lower than them on its way. Through
     /// one point it is a dot, if its ends are round.
     pub fn curve(points: impl IntoIterator<Item = Point>) -> Self {
-        let mut points: Vec<Point> = points
-            .into_iter()
-            .filter(|point| is_finite(*point))
-            .collect();
-        points.dedup();
-        let mut path = Self::line(points.first().copied());
-        if let [only] = points[..] {
-            path.line_to(only);
-        }
-        let slopes = slopes_through(&points);
-        for (ends, slopes) in points.windows(2).zip(slopes.windows(2)) {
-            let third = distance(ends[0], ends[1]) / 3.0;
-            let first = [0, 1].map(|side| ends[0][side] + slopes[0][side] * third);
-            let second = [0, 1].map(|side| ends[1][side] - slopes[1][side] * third);
-            path.cubic_to(first, second, ends[1]);
-        }
+        let mut path = Self::new();
+        path.curve_to(points);
         path
     }
 
@@ -123,6 +109,29 @@ impl Path {
 
     pub fn cubic_to(&mut self, first: Point, second: Point, to: Point) -> &mut Self {
         self.push(PathCommand::Cubic([first, second, to]))
+    }
+
+    /// Draws a line to the first of these points, and goes on through the others as `Path::curve` does.
+    pub fn curve_to(&mut self, points: impl IntoIterator<Item = Point>) -> &mut Self {
+        let mut points: Vec<Point> = points
+            .into_iter()
+            .filter(|point| is_finite(*point))
+            .collect();
+        points.dedup();
+        if let Some(first) = points.first() {
+            self.line_to(*first);
+        }
+        if let [only] = points[..] {
+            self.line_to(only);
+        }
+        let slopes = slopes_through(&points);
+        for (ends, slopes) in points.windows(2).zip(slopes.windows(2)) {
+            let third = distance(ends[0], ends[1]) / 3.0;
+            let first = [0, 1].map(|side| ends[0][side] + slopes[0][side] * third);
+            let second = [0, 1].map(|side| ends[1][side] - slopes[1][side] * third);
+            self.cubic_to(first, second, ends[1]);
+        }
+        self
     }
 
     /// Draws a line to the start of an arc, and then the arc, with the angles of `Path::arc`.

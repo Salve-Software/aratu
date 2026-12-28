@@ -961,6 +961,7 @@ sign.
 - `.line_to(to: Point) -> &mut Self`: Draws a line to a point. The first one of a path only starts it.
 - `.quad_to(control: Point, to: Point) -> &mut Self`
 - `.cubic_to(first: Point, second: Point, to: Point) -> &mut Self`
+- `.curve_to(points: impl IntoIterator<Item = Point>) -> &mut Self`: Draws a line to the first of these points, and goes on through the others as `Path::curve` does.
 - `.arc_to(center: Point, radius: f32, from: f32, sweep: f32) -> &mut Self`: Draws a line to the start of an arc, and then the arc, with the angles of `Path::arc`.
 - `.close() -> &mut Self`: Goes back to where the line started.
 - `.bounds() -> Rect`: The box around the path, without the width of a stroke.
