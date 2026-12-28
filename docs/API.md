@@ -1590,6 +1590,25 @@ app. Linux and Windows play nothing yet.
 - `sign_in_with(responder: impl Fn(&str) -> Option<String>)`: Signs in the user of a headless app, for tests: gets the page, and returns the link it ends with. Without it nobody signs in.
 - `async sign_in(url: &str, scheme: &str) -> Option<String>`: Opens a page to sign in. Returns the link with `scheme` that it leads to, or `None` if the user leaves. For Android's older browsers, list `scheme` in the links of the app.
 
+## biometrics: The face, the finger or the code of who holds the phone, in `aratu::biometrics`, with the feature `biometrics`
+
+`authenticate("See your cards").await` asks for the face, the finger or the code of the phone, and is
+`Ok(())` when its owner holds it. After `Canceled` stay closed, with a button that asks again, and after
+`NotSetUp` say that the phone needs a code. It guards what the app shows: a token is still for `secret`,
+of `system`. `method()` is what the phone asks for, for the words of a switch, and is `Method::Unknown`
+for the first few frames.
+
+In a test nobody answers at first:
+`authenticate_with(|_| Ok(()))` is the owner, and `set_method(Method::Nothing)` a phone without a code.
+
+- `enum Method { Unknown, Nothing, Code, Face, Finger, FaceOrFinger }`: What the phone asks for, to know that its owner holds it.
+- `enum Error { Canceled, Failed, NotSetUp }`: Why it is not known that the owner is there.
+- `method() -> Method`: Returns what `authenticate` asks for, for the words of a button or of a switch. Reactive: it follows the settings.
+- `async authenticate(reason: &str) -> Result<(), Error>`: Asks for the face, the finger or the code of the phone, to know that its owner holds it. The user reads `reason`, as in "See your cards".
+- `async authenticate_without_code(reason: &str) -> Result<(), Error>`: Like `authenticate`, but the code of the phone does not count. It is for an app that asks for a password of its own after an error.
+- `authenticate_with(answer: impl Fn(&str) -> Result<(), Error>)`: Answers for the user of a headless app, for tests: gets the reason. Without it the user leaves.
+- `set_method(method: Method)`: Sets what the phone of a headless app asks for, for tests: `Face` at first. The app sees it when it comes back to the front.
+
 ## web: Web pages as elements, in `aratu::web`, with the feature `web`
 
 `Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is

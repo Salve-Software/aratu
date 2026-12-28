@@ -414,6 +414,17 @@ app. Linux and Windows play nothing yet.
 `sign_in(address, "my-app").await` opens the page and returns the link that it ends with, as in
 `my-app://signed-in?code=…`. Keep what that gives in `secret`, of `system`.
 
+## biometrics
+
+`authenticate("See your cards").await` asks for the face, the finger or the code of the phone, and is
+`Ok(())` when its owner holds it. After `Canceled` stay closed, with a button that asks again, and after
+`NotSetUp` say that the phone needs a code. It guards what the app shows: a token is still for `secret`,
+of `system`. `method()` is what the phone asks for, for the words of a switch, and is `Method::Unknown`
+for the first few frames.
+
+In a test nobody answers at first:
+`authenticate_with(|_| Ok(()))` is the owner, and `set_method(Method::Nothing)` a phone without a code.
+
 ## web
 
 `Page::from_url("https://example.com").element().flex(1.0)`. Make the page while the screen is

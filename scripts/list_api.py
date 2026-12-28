@@ -71,6 +71,7 @@ FEATURES = [
     ("camera", "Photos and a live preview"),
     ("media", "Sounds and films"),
     ("auth", "Signing in with the browser"),
+    ("biometrics", "The face, the finger or the code of who holds the phone"),
     ("web", "Web pages as elements"),
     ("explorer", "What is wrong with an app, found by using it, for a test"),
 ]

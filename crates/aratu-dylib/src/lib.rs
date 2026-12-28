@@ -9,6 +9,8 @@ mod problem;
 
 #[cfg(feature = "auth")]
 use aratu_auth as _;
+#[cfg(feature = "biometrics")]
+use aratu_biometrics as _;
 #[cfg(feature = "camera")]
 use aratu_camera as _;
 #[cfg(feature = "components")]

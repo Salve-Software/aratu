@@ -13,6 +13,7 @@ crate-type = ["dylib"]
 
 [features]
 auth = ["dep:aratu-auth"]
+biometrics = ["dep:aratu-biometrics"]
 camera = ["dep:aratu-camera"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
@@ -23,6 +24,7 @@ web = ["dep:aratu-web"]
 
 [dependencies]
 aratu-auth = { workspace = true, optional = true }
+aratu-biometrics = { workspace = true, optional = true }
 aratu-camera = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }

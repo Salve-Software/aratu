@@ -16,6 +16,7 @@ languages = ["en", "pt"]
 # Links the framework as a dynamic library. `aratu run` enables it, to reload the app.
 dynamic = ["dep:aratu-dylib"]
 auth = ["dep:aratu-auth", "aratu-dylib?/auth"]
+biometrics = ["dep:aratu-biometrics", "aratu-dylib?/biometrics"]
 camera = ["dep:aratu-camera", "aratu-dylib?/camera"]
 components = ["dep:aratu-components", "aratu-dylib?/components"]
 database = ["dep:aratu-database", "aratu-dylib?/database"]
@@ -35,6 +36,7 @@ web = ["dep:aratu-web", "aratu-dylib?/web"]
 
 [dependencies]
 aratu-auth = { workspace = true, optional = true }
+aratu-biometrics = { workspace = true, optional = true }
 aratu-camera = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }

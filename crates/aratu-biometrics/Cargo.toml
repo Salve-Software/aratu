@@ -1,0 +1,56 @@
+[package]
+name = "aratu-biometrics"
+description = "Whether the owner of the phone holds it: by the face, the finger or the code."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.aratu.android]
+java = "java"
+permissions = ["android.permission.USE_BIOMETRIC"]
+
+[package.metadata.aratu.ios.info.NSFaceIDUsageDescription]
+en = "To know that it is you"
+ar = "للتأكد من أنك أنت"
+de = "Um zu erkennen, dass Sie es sind"
+es = "Para saber que eres tú"
+fa = "برای اطمینان از اینکه خودتان هستید"
+fr = "Pour savoir que c’est bien vous"
+he = "כדי לוודא שזה אתם"
+hi = "यह पक्का करने के लिए कि यह आप ही हैं"
+id = "Untuk memastikan bahwa ini Anda"
+it = "Per sapere che sei tu"
+ja = "ご本人であることを確認するため"
+ko = "본인인지 확인하기 위해"
+nl = "Om te weten dat jij het bent"
+pl = "Aby mieć pewność, że to Ty"
+pt = "Para saber que é você"
+pt-PT = "Para saber que é o próprio"
+ru = "Чтобы убедиться, что это вы"
+th = "เพื่อให้แน่ใจว่าเป็นคุณ"
+tr = "Siz olduğunuzdan emin olmak için"
+uk = "Щоб переконатися, що це ви"
+ur = "یہ جاننے کے لیے کہ یہ آپ ہی ہیں"
+vi = "Để biết chắc đó là bạn"
+zh = "用于确认是您本人"
+zh-Hant = "用於確認是您本人"
+
+[dependencies]
+aratu-ui.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+aratu-android.workspace = true
+jni.workspace = true
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+aratu-system.workspace = true
+block2 = "0.6"
+objc2.workspace = true
+objc2-foundation.workspace = true
+
+[lints]
+workspace = true
