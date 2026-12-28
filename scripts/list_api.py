@@ -69,6 +69,7 @@ FEATURES = [
     ("database", "SQLite, with queries that follow the data"),
     ("notifications", "Notifications that the app shows"),
     ("camera", "Photos and a live preview"),
+    ("location", "Where the phone is, and how far one place is from another"),
     ("media", "Sounds and films"),
     ("auth", "Signing in with the browser"),
     ("biometrics", "The face, the finger or the code of who holds the phone"),

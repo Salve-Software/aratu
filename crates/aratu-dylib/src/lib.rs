@@ -17,6 +17,8 @@ use aratu_camera as _;
 use aratu_components as _;
 #[cfg(feature = "database")]
 use aratu_database as _;
+#[cfg(feature = "location")]
+use aratu_location as _;
 #[cfg(feature = "media")]
 use aratu_media as _;
 #[cfg(feature = "notifications")]

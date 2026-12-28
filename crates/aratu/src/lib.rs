@@ -14,6 +14,8 @@ pub use aratu_components as components;
 pub use aratu_database as database;
 #[cfg(feature = "explorer")]
 pub use aratu_explorer as explorer;
+#[cfg(feature = "location")]
+pub use aratu_location as location;
 #[cfg(feature = "media")]
 pub use aratu_media as media;
 #[cfg(feature = "notifications")]

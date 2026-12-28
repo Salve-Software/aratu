@@ -22,6 +22,7 @@ components = ["dep:aratu-components", "aratu-dylib?/components"]
 database = ["dep:aratu-database", "aratu-dylib?/database"]
 # For tests alone, under `[dev-dependencies]`.
 explorer = ["dep:aratu-explorer"]
+location = ["dep:aratu-location", "aratu-dylib?/location"]
 media = ["dep:aratu-media", "aratu-dylib?/media"]
 # Makes the app a view that apps in Swift show. `aratu build ios --library` enables it.
 hosted = [
@@ -42,6 +43,7 @@ aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dylib = { workspace = true, optional = true }
 aratu-explorer = { workspace = true, optional = true }
+aratu-location = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }

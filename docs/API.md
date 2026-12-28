@@ -1504,6 +1504,34 @@ of yours, and needs `request_permission` first. A test has neither.
 - `.is_granted() -> bool`
 - `take_photos_with(take: impl Fn() -> Option<PathBuf>)`: Takes the photos of a headless app, for tests: returns a file, of which the app gets a copy, or `None` for a user who leaves the camera. Without it there is no photo.
 
+## location: Where the phone is, and how far one place is from another, in `aratu::location`, with the feature `location`
+
+After `request_permission().await.is_granted()`, `find(Accuracy::Rough).await` is where the phone is now,
+and `follow(Accuracy::Exact)`, in the function of a screen, a signal that goes with it until that screen
+closes. `here.place.distance_to(shop.place)` is in meters. `Rough` is for the weather and the shops around,
+and is there at once. `Exact`, for a map or a run, costs battery. `NotAllowed` has a button that calls
+`open_settings()`, of `system`, and `TurnedOff` says to turn it on for the whole phone. It looks for
+nothing while the app is out of sight.
+
+In a test nobody allows it and it is not
+found: `answer_requests_with(Permission::Granted)`, of `system`, and
+`set_position(Ok(Position::at(Place::new(-27.6, -48.5))))`, which also moves it later on.
+
+- `enum Error { NotFound, NotAllowed, TurnedOff }`: Why it is not known where the phone is.
+- `permission() -> Permission`: Returns whether the user lets the app know where the phone is. Reactive: it follows the settings.
+- `async request_permission() -> Permission`: Asks the user to let the app know where the phone is, if that is undecided. They may choose to only tell the part of the town.
+- `async find(accuracy: Accuracy) -> Result<Position, Error>`: Finds out where the phone is. It needs the permission. The longer it takes, the less exact it may be, and after half a minute it is `NotFound`.
+- `follow(accuracy: Accuracy) -> Memo<Result<Position, Error>>`: Follows where the phone is until the scope that called it ends, and pauses while the app is out of sight. It begins once there is the permission, and is `NotFound` at first.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
+- `struct Place { latitude: f64, longitude: f64 }`: A place on the earth, in degrees: less than zero is south or west.
+- `Place::new(latitude: f64, longitude: f64)`
+- `.distance_to(other: Self) -> f64`: Returns how many meters it is to another place, in a straight line over the ground.
+- `enum Accuracy { Rough, Exact }`: How exact a place has to be. What is more exact takes longer to find, and more of the battery.
+- `struct Position { place: Place, accuracy: f64, altitude: Option<f64>, speed: Option<f64>, course: Option<f64>, time: Moment }`: Where the phone was at a moment.
+- `Position::at(place: Place)`: A position of now that is 5 meters off, for tests.
+- `set_position(position: Result<Position, Error>)`: Moves the phone of a headless app, for tests, as in `set_position(Ok(Position::at(harbor)))`. At first it is `NotFound`.
+
 ## media: Sounds and films, in `aratu::media`, with the feature `media`
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make

@@ -55,8 +55,9 @@ are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is
   them, background work, timers, HTTP through the system, streamed answers and WebSockets.
 - **Sound and film.** An episode that goes on out of sight, with its buttons on the lock screen, short
   sounds, and films in a feed. A call, headphones and a lost network are dealt with.
-- **Services.** Notifications, the camera, sharing, haptics, the clipboard, photos, files, sign-in with
-  the browser, the face or the finger of the user, secrets, and SQLite with queries that follow the data.
+- **Services.** Notifications, the camera, the place of the phone, sharing, haptics, the clipboard,
+  photos, files, sign-in with the browser, the face or the finger of the user, secrets, and SQLite with
+  queries that follow the data.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.
@@ -270,6 +271,7 @@ small scenes and in the list.
 | `aratu-auth` | signing in with the browser of the system |
 | `aratu-biometrics` | the face, the finger or the code of who holds the phone |
 | `aratu-camera` | the camera, live and for photos |
+| `aratu-location` | where the phone is, and how far one place is from another |
 | `aratu-media` | sounds and films, also on the lock screen |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-notifications` | notifications of the app itself |

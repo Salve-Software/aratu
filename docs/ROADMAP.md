@@ -340,7 +340,9 @@ The goals beyond the phases:
 - [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
 - [x] Whether the owner of the phone holds it: by the face, the finger or the code
   (`aratu-biometrics`)
-- [ ] Where the phone is
+- [x] Where the phone is, once or as it moves while the app is in sight, and how far it is to a place
+  (`aratu-location`)
+- [ ] Where the phone goes while the app is out of sight, as for a run
 - [ ] Links of the web that open the app, by App Links and Universal Links
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends

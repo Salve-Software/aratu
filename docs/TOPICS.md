@@ -390,6 +390,19 @@ and `cancel("tide")` when it is deleted. In a test none is shown, and `notified(
 `open_camera().await` is the camera of the system, for one photo. `Camera` is a live one in a screen
 of yours, and needs `request_permission` first. A test has neither.
 
+## location
+
+After `request_permission().await.is_granted()`, `find(Accuracy::Rough).await` is where the phone is now,
+and `follow(Accuracy::Exact)`, in the function of a screen, a signal that goes with it until that screen
+closes. `here.place.distance_to(shop.place)` is in meters. `Rough` is for the weather and the shops around,
+and is there at once. `Exact`, for a map or a run, costs battery. `NotAllowed` has a button that calls
+`open_settings()`, of `system`, and `TurnedOff` says to turn it on for the whole phone. It looks for
+nothing while the app is out of sight.
+
+In a test nobody allows it and it is not
+found: `answer_requests_with(Permission::Granted)`, of `system`, and
+`set_position(Ok(Position::at(Place::new(-27.6, -48.5))))`, which also moves it later on.
+
 ## media
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make
