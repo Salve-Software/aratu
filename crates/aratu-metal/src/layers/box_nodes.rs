@@ -2,6 +2,7 @@
 
 use aratu_render::SyncStats;
 use aratu_scene::{ImageStyle, Images, QuadStyle, Rect, Store};
+use objc2_quartz_core::{CAEdgeAntialiasingMask, CALayer};
 
 use super::images::ImageSurfaces;
 use super::nodes::{Node, Nodes, ORIGIN, is_empty, set_rect, stretched};
@@ -155,6 +156,13 @@ impl Node<QuadStyle> {
     }
 }
 
+// A smooth edge of each of two pictures side by side is a line between them. UIKit has none by itself.
+fn end_sharply(picture: &CALayer) {
+    if cfg!(target_os = "macos") {
+        picture.setEdgeAntialiasingMask(CAEdgeAntialiasingMask::empty());
+    }
+}
+
 impl Nodes<ImageStyle> {
     pub(super) fn place(
         &mut self,
@@ -195,6 +203,9 @@ impl Nodes<ImageStyle> {
             };
             if node.content == Some(*style) {
                 continue;
+            }
+            if node.content.is_none() {
+                end_sharply(&node.layer);
             }
             surfaces.show(&node.layer, style.image(), images);
             surfaces.cut(&node.layer, style, node.rect, stretch);
