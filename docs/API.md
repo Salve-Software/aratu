@@ -1595,7 +1595,9 @@ and the `.credit` that they ask for. Such are MapTiler, Stadia Maps and Thunderf
 OpenStreetMap itself is not for an app with many users.
 
 - `struct Map`
-- `.on_tap(tap: impl FnMut(Place))`: Called with the place that is tapped. Of two quick taps, which zoom, only the first is told.
+- `.pin(place: ~Place, pin: Element)`: Puts an element at a place, or at one that a signal changes. It has the place in its middle, and `.slide([0.0, -0.5])` has it stand there. It is as large at any zoom, and over what came before.
+- `.pins<T: Clone + PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, place: impl Fn(&T) -> Place, pin: impl Fn(Signal<T>) -> Element)`: Puts an element at the place of each item, those in the south over those in the north. Only the ones near what is seen are made, so there may be thousands. The key is as in `each`.
+- `.on_tap(tap: impl FnMut(Place))`: Called with the place that is tapped. A pin with an `on_tap` keeps its taps, and of two quick ones, which zoom, only the first is told.
 - `.on_long_press(press: impl FnMut(Place))`: Called with a place on which a finger was held, as to put a pin there.
 - `map(tiles: Tiles, camera: MapCamera) -> Map`: A map, which a finger drags and throws, two zoom and turn, and two quick taps bring nearer. It fills the element that it is in.
 - `struct Bounds { south_west: Place, north_east: Place }`: A box on the earth, by two of its corners. Its west is east of its east if it goes over the date line.

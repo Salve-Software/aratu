@@ -1,5 +1,6 @@
 mod camera;
 mod hands;
+mod pins;
 mod tiles;
 
 use std::cell::RefCell;

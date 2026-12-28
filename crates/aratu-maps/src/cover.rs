@@ -105,6 +105,12 @@ impl Sight {
         (across.abs() < wide && down.abs() < high).then(|| across.hypot(down))
     }
 
+    pub(crate) fn shows(self, point: Point) -> bool {
+        let on_screen = self.look.on_screen(point.nearest_to(self.look.middle));
+        let mut sides = on_screen.iter().zip(self.room);
+        sides.all(|(at, side)| at.abs() <= f64::from(side) / 2.0)
+    }
+
     pub(crate) fn has(self, spot: Spot) -> bool {
         self.distance_if_seen(spot).is_some()
     }
