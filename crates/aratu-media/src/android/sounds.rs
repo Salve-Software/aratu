@@ -1,10 +1,9 @@
 //! `SoundPool`, which reads files alone.
 
-use aratu_android::NativeClass;
-use std::io;
+use std::{io, thread};
 
+use aratu_android::NativeClass;
 use aratu_system::cache_directory;
-use aratu_ui::{background, spawn, unowned};
 use jni::objects::JValue;
 use jni::{jni_sig, jni_str};
 
@@ -13,6 +12,7 @@ use crate::source::write_once;
 
 static SOUNDS: NativeClass = NativeClass::new(jni_str!("dev.aratu.media.Sounds"), || &[]);
 
+// Nothing of the app waits for it, so a session does not tell of it.
 pub(crate) fn load(number: u32, source: MediaSource) {
     let folder = cache_directory().join("media");
     let name = format!("{source:?}");
@@ -22,8 +22,8 @@ pub(crate) fn load(number: u32, source: MediaSource) {
         MediaSource::Bytes(bytes) => write_once(&bytes, &folder),
         MediaSource::Url(_) => Err(io::Error::other("it is at an address")),
     };
-    let load = async move {
-        let path = match background(file).await {
+    let load = move || {
+        let path = match file() {
             Ok(path) => path,
             Err(error) => return eprintln!("aratu: cannot write the sound {name}: {error}"),
         };
@@ -35,7 +35,10 @@ pub(crate) fn load(number: u32, source: MediaSource) {
                 .map(drop)
         });
     };
-    unowned(|| spawn(load));
+    let named = thread::Builder::new().name("aratu-sound".into());
+    if let Err(error) = named.spawn(load) {
+        eprintln!("aratu: cannot load a sound: {error}");
+    }
 }
 
 pub(crate) fn play(number: u32, volume: f32) {
