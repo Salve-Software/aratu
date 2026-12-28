@@ -170,10 +170,34 @@ strip = true
 [profile.ship.package.aratu-android]
 opt-level = "s"
 
+[profile.ship.package.aratu-auth]
+opt-level = "s"
+
+[profile.ship.package.aratu-biometrics]
+opt-level = "s"
+
+[profile.ship.package.aratu-camera]
+opt-level = "s"
+
+[profile.ship.package.aratu-location]
+opt-level = "s"
+
+[profile.ship.package.aratu-media]
+opt-level = "s"
+
+[profile.ship.package.aratu-notifications]
+opt-level = "s"
+
 [profile.ship.package.aratu-shell]
 opt-level = "s"
 
 [profile.ship.package.aratu-svg]
+opt-level = "s"
+
+[profile.ship.package.aratu-system]
+opt-level = "s"
+
+[profile.ship.package.aratu-web]
 opt-level = "s"
 
 [profile.ship.package.jni]
