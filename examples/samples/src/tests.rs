@@ -5,6 +5,7 @@ mod clips;
 mod comments;
 mod diary;
 mod episode;
+mod films;
 mod form;
 mod ink;
 mod logbook;
@@ -113,8 +114,10 @@ fn nothing_is_wrong_with_any_sample_on_any_phone() {
         let explorer = Explorer::new(move || {
             authenticate_with(|_| Ok(()));
             let _asked = server::answer_with(200, server::HARBORS);
-            if sample.name == "Chat" {
-                let _sockets = chat::answer();
+            match sample.name {
+                "Chat" => drop(chat::answer()),
+                "Films" => films::answer_slowly(),
+                _ => {}
             }
             run_one(sample.name)
         });
