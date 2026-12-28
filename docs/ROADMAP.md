@@ -135,8 +135,8 @@ The goals beyond the phases:
 - [ ] An image that moves goes on where it was as it gets another size, and stands still for who
   asked the phone for that
 - [ ] Images past 4,096 pixels a side, in tiles
-- [ ] A row that keeps its place as something else comes into its column, such as a bar that tells how far a
-  file is: it goes to the edges only as long as the column has nothing but rows (ADR-0137)
+- [x] A row that keeps its place as something else comes into its column, such as a bar that tells how far a
+  file is (ADR-0137)
 
 ## Phase 4 — Lists and scrolling
 

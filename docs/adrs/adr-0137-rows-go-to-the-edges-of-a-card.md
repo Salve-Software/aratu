@@ -1,8 +1,8 @@
 # ADR-0137: Rows go to the edges of a card
 
 **Status:** Accepted
-**Date:** 2026-12-27
-**Version:** 1.0
+**Date:** 2026-12-27, amended 2026-12-28
+**Version:** 1.1
 
 ---
 
@@ -38,9 +38,14 @@ card. **The layout shows it only while another row is right above**, as it knows
 is none over the first row, whichever that is now, none under a title, and none beside a `separator()`:
 cards that were put together by hand look as they did.
 
-**A column that draws nothing and shows only rows lies as they do.** So rows in the `column()` of a helper,
-in a `show` or in a `one_of` come out as those that the card was given itself. It is asked again when
-something in it comes, goes or is hidden.
+**A column that draws nothing lies as what it shows.** So rows in the `column()` of a helper, in a `show` or
+in a `one_of` come out as those that the card was given itself. It is asked again when something in it
+comes, goes or is hidden.
+
+Such a column covers the padding above it if its first child does, the one under it if its last one does, and
+the sides if any does (version 1.1). What else is in it is lent the padding at the sides, so it stays where it
+would be in the column around. Before that a single text kept the whole column in the padding, and a row
+jumped by 16 points as a bar with the progress of a download came under it.
 
 **A padding that follows a signal is not covered.** It is the notch or the status bar of a phone, and what is
 under those cannot be read. What scrolls keeps the padding above and under its content in any case.
@@ -81,7 +86,20 @@ under those cannot be read. What scrolls keeps the padding above and under its c
 - A row whose padding follows a signal keeps it, also where it is less than that of the card.
 - Nodes that are changed by hand cover the padding, but their own does not grow and no line is drawn.
 - 20,000 random trees are laid out as the same ones with their margins written out, and 4,000 that change
-  in twelve steps as new ones.
+  in twelve steps as new ones. 20,000 random cards lie as the same ones without the columns in them, and
+  4,000 that change by what an app does to them as new ones (version 1.1).
+- What version 1.1 costs, in instructions of the layout for one of 300 cards, each with three rows of two texts
+  (`Tree::compute`, Apple M4, release build):
+
+  | | before | now |
+  |---|---|---|
+  | rows that go nowhere | 11,227 | 11,235 |
+  | rows that go to the edges | 14,250 | 14,288 |
+  | the same in a column of their own | 15,198 | 15,239 |
+  | with a text in that column too | 15,438, all in the padding | 17,108 |
+
+  The first try had 11,346 in the first line. A closure in a closure kept the compiler from seeing that the
+  layout does not change the list of nodes, and it was read again after each call.
 
 ## Prior Art
 
@@ -93,6 +111,6 @@ under those cannot be read. What scrolls keeps the padding above and under its c
 ## References
 
 - [ADR-0054](adr-0054-a-layout-engine-in-columns.md), [ADR-0080](adr-0080-layout-in-whole-pixels.md)
-- `crates/aratu-layout/src/styles.rs`, `crates/aratu-layout/tests/joins.rs`,
+- `crates/aratu-layout/src/styles.rs`, `crates/aratu-layout/tests/joins.rs`, `crates/aratu-layout/src/tests/groups.rs`,
   `crates/aratu-ui/src/element/edges.rs`, `crates/aratu-components/tests/controls/cards.rs`
 - `List` with `listStyle(.insetGrouped)` in the documentation of Apple, and `ListItem` in Material 3
