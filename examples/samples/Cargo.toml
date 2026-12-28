@@ -18,6 +18,7 @@ aratu = { workspace = true, features = [
     "biometrics",
     "components",
     "database",
+    "maps",
     "media",
     "system",
 ] }

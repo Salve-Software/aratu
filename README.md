@@ -26,8 +26,8 @@ physical phone, and the API still changes.
 | Camera, notifications, sign-in | yes | yes | yes | no |
 | Sound and film | yes | yes | yes | no |
 
-The versions are the oldest that are supported. Purchases, notifications that a server sends and maps
-are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
+The versions are the oldest that are supported. Purchases and notifications that a server sends are
+missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not.
 
 ## Features
 
@@ -58,6 +58,8 @@ are missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is
 - **Services.** Notifications, the camera, the place of the phone, sharing, haptics, the clipboard,
   photos, files, sign-in with the browser, the face or the finger of the user, secrets, and SQLite with
   queries that follow the data.
+- **Maps.** Of the images of whoever makes one, drawn by Aratu: pins that are elements, thousands of them
+  as clusters, ways and zones, and a camera that flies from place to place.
 - **Accessibility.** VoiceOver on iOS and macOS, and TalkBack on Android.
 - **Native views.** `UIView`, `NSView` and `android.view.View` inside the element tree, and a web
   view in `aratu-web`.
@@ -273,7 +275,7 @@ small scenes and in the list.
 | `aratu-camera` | the camera, live and for photos |
 | `aratu-geo` | a place on the earth, and how far one is from another |
 | `aratu-location` | where the phone is, once or as it moves |
-| `aratu-maps` | a map of tiles |
+| `aratu-maps` | a map of tiles, with pins, ways and zones |
 | `aratu-media` | sounds and films, also on the lock screen |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-notifications` | notifications of the app itself |

@@ -433,7 +433,7 @@ own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 | put a panel of your own in place of the keyboard    | `hide_keyboard`, `show_keyboard`                     | `chat`         |
 | open a list at a row, and keep it in place          | `anchored`, `keys`                                   |                |
 | show a shelf of cards, from left to right           | `horizontal`, `paged`                                |                |
-| show a table or a map that scrolls both ways        | `both_ways`, `position_across`                       |                |
+| show a table or a plan that scrolls both ways       | `both_ways`, `position_across`                       |                |
 | scroll through rows of several kinds                | `kinds`                                              |                |
 | scroll something only from the app, or not now      | `scroll_locked`, `position`                          |                |
 | go to the end of a list, or to its top              | `scroll_to`, `scroll_to_top`                         |                |
@@ -451,6 +451,7 @@ own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | ask for the face, the finger or the code of the user | feature `biometrics`: `authenticate`                 | `services`     |
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
+| show places on a map, a way or a zone               | feature `maps`: `map`, `pins`, `line`, `area`        | `samples`      |
 | let the user pick files, or keep one                | `system::pick_files`, `system::save_file`            | `services`     |
 | share a receipt or a card as a picture              | `images::picture`, `system::share_file`              | `samples`      |
 | add a picture to the photos, or copy it             | `system::save_to_photos`, `system::copy_image`       | `services`     |

@@ -9,6 +9,7 @@ mod episode;
 mod form;
 mod ink;
 mod logbook;
+mod places;
 mod poster;
 mod questions;
 mod receipt;
@@ -32,7 +33,7 @@ const fn sample(name: &'static str, build: fn() -> Element) -> Sample {
     Sample { name, build }
 }
 
-pub(crate) const SAMPLES: [Sample; 19] = [
+pub(crate) const SAMPLES: [Sample; 20] = [
     sample("Poster", poster::sample),
     sample("Rows", rows::sample),
     sample("Form", form::sample),
@@ -52,4 +53,5 @@ pub(crate) const SAMPLES: [Sample; 19] = [
     sample("Clips", clips::sample),
     sample("Diary", diary::sample),
     sample("Receipt", receipt::sample),
+    sample("Places", places::sample),
 ];

@@ -7,6 +7,7 @@ mod episode;
 mod form;
 mod ink;
 mod logbook;
+mod places;
 mod poster;
 mod questions;
 mod receipt;

@@ -345,6 +345,9 @@ The goals beyond the phases:
 - [x] Where the phone is, once or as it moves while the app is in sight, and how far it is to a place
   (`aratu-location`, ADR-0129)
 - [ ] Where the phone goes while the app is out of sight, as for a run
+- [x] Maps of images, drawn by Aratu: pins that are elements, clusters, ways and zones, where the user is,
+  and the way there in the app for maps of the phone (`aratu-maps`, ADR-0140)
+- [ ] Maps of vectors, in the colors of the app, with names that stay upright
 - [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [ ] Purchases inside the app

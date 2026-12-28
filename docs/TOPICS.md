@@ -452,6 +452,21 @@ phones, and it needs the images of somebody who makes a map: `Tiles::url`, with 
 and the `.credit` that they ask for. Such are MapTiler, Stadia Maps and Thunderforest. The server of
 OpenStreetMap itself is not for an app with many users.
 
+```rust
+let tiles = Tiles::url("https://tiles.example/{z}/{x}/{y}@2x.png?key=…").credit("© OpenStreetMap contributors");
+let camera = MapCamera::new(harbor, 13.0);
+map(tiles, camera).pins(shops, |shop| shop.id, |shop| shop.place, shop_pin).on_tap(move |_| chosen.set(None))
+```
+
+`camera` is a signal: `camera.go_to(shop.place, 16.0)` flies there, `camera.show(places, Insets::all(40.0))`
+has all of them in sight, and `camera.bounds()` is what is seen, to ask a server for what is there. A pin is
+any element, of 44 points where it is tapped, and has its place in its middle. Thousands of them need
+`.in_clusters(|count| …)`. `.line` is a way, `.area` a zone, and `.here` the user, as `location` knows it.
+
+`open_way_to(shop.place)` leads there, in the app for maps of the phone. A small map in a page that
+scrolls goes in a `column().hit_test(HitTest::Nothing)`, so that fingers scroll the page. In a test tiles are
+colors: `Tiles::new(|_| images::blank([1, 1], Rgba::WHITE).into())`. `aratu docs places` is a whole screen.
+
 ## media
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make
