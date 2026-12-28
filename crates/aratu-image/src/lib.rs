@@ -84,26 +84,28 @@ pub type System = fn(&[u8], &dyn Fn(u32, u32) -> (u32, u32)) -> Option<Image>;
 
 /// Decodes PNG and SVG, and delegates every other format to `system`.
 pub fn decode(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
-    decode_up_to(LARGEST, bytes, size, system)
+    decode_up_to(LARGEST, bytes, size, system).map(|(image, _)| image)
 }
 
 /// Decodes an image that no GPU has to take, which may have a side of any length.
 pub fn decode_whole(bytes: &[u8], size: Size, system: Option<System>) -> Result<Image, Error> {
-    decode_up_to(u32::MAX, bytes, size, system)
+    decode_up_to(u32::MAX, bytes, size, system).map(|(image, _)| image)
 }
 
+// Returns also whether it has all pixels of its file.
 fn decode_up_to(
     largest: u32,
     bytes: &[u8],
     size: Size,
     system: Option<System>,
-) -> Result<Image, Error> {
+) -> Result<(Image, bool), Error> {
     if svg::is_svg(bytes) {
-        return svg::decode(bytes, size);
+        return Ok((svg::decode(bytes, size)?, false));
     }
     let size = |width, height| size.of_up_to(largest, width, height);
-    let (image, _) = read(bytes, &size, system)?;
-    Ok(image)
+    let (image, own) = read(bytes, &size, system)?;
+    let is_whole = [image.width(), image.height()] == own;
+    Ok((image, is_whole))
 }
 
 fn read(

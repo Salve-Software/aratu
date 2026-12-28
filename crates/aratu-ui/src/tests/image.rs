@@ -11,6 +11,7 @@ use aratu_image::encode_png;
 use aratu_scene::{Image, ImageStyle, Layer, Rect, Rgba, Scene};
 use aratu_shell::Waker;
 
+use crate::host::pictures::decoded::is_any_decoding;
 use crate::host::wishes::wishes;
 use crate::host::{environment, flush, rest};
 use crate::{Element, Fit, Headless, ImageSource, column, image, row, scroll, show, signal};
@@ -409,6 +410,28 @@ fn a_wide_image_in_a_tall_box_grows_finer_as_far_as_its_own_width_allows() {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(width, 1_024, "64 points, twice, eight times");
+}
+
+#[test]
+fn an_image_with_all_its_pixels_serves_every_larger_size() {
+    let mut scene = Scene::new();
+    let (bytes, side) = (png(24, 24), signal(20.0_f32));
+    let grows = image(Arc::clone(&bytes));
+    let grows = grows.width(move || side.get()).height(move || side.get());
+    let later = move || image(Arc::clone(&bytes)).size(90.0, 90.0);
+    let later = show(move || side.get() > 60.0, later);
+    let root = column().fill().child(grows).child(later);
+    crate::mount(&mut scene, root, 200.0, 200.0, 1.0);
+    settle(&mut scene, 200.0, 200.0, 1.0);
+    for larger in [40.0, 100.0] {
+        side.set(larger);
+        flush::flush(&mut scene, 200.0, 200.0, 1.0);
+        assert!(!is_any_decoding(), "{larger} points");
+    }
+    assert_eq!((pictures(&scene).len(), scene.images.len()), (2, 1));
+    side.set(10.0);
+    flush::flush(&mut scene, 200.0, 200.0, 1.0);
+    assert!(is_any_decoding(), "a smaller one takes less memory");
 }
 
 #[test]

@@ -340,7 +340,10 @@ impl Host {
         }
         shown.density = density;
         let is_wanted = (near || shown.is_kept_loaded) && frame.w > 0.0 && frame.h > 0.0;
-        let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
+        let mut wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
+        if shown.key != wanted {
+            wanted = wanted.map(|key| self.pictures.decoded.with_all_pixels_or(scene, key));
+        }
         let is_asked_again = shown.told.as_mut().is_some_and(ToldState::take_question);
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
             let shown = self.pictures.shown[index].as_mut().expect("a shown image");

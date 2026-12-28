@@ -1,6 +1,7 @@
 //! The images that elements show, decoded once for each size that they are shown at, and kept for a
 //! while after the last of those elements left.
 
+use std::hash::BuildHasher;
 use std::mem::discriminant;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -10,7 +11,7 @@ use aratu_image::{Coverage, Decoder, Fit, Form, Made, Middle, Shade, Shading, Si
 use aratu_scene::{Image, ImageId, Radii, Rect, Scene};
 use aratu_shell::Waker;
 use aratu_text::Weight;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::ShownImage;
 use super::loading::{Asked, Loaded};
@@ -72,6 +73,7 @@ pub(super) struct DecodedImages {
     pub(super) next_request: u64,
     pub(super) moving: Vec<Moving>,
     shelves: Shelves,
+    whole: FxHashMap<u64, ImageKey>,
     pub(super) decoder: Option<Decoder>,
 }
 
@@ -104,6 +106,12 @@ fn origin_of(source: &ImageSource, size: [f32; 2], density: f32) -> Origin {
         ImageSource::Drawing(sketch) => {
             Origin::Canvas(sketch.id, scale_in(size, density).to_bits())
         }
+    }
+}
+
+impl Origin {
+    fn number(&self) -> u64 {
+        FxBuildHasher.hash_one(self)
     }
 }
 
@@ -206,6 +214,21 @@ impl DecodedImages {
         largest.map(|(_, other)| other.clone())
     }
 
+    pub(super) fn with_all_pixels_or(&self, scene: &Scene, wanted: ImageKey) -> ImageKey {
+        let (Form::Colors(size), None) = (&wanted.form, &wanted.shading) else {
+            return wanted;
+        };
+        let whole = self.whole.get(&wanted.origin.number());
+        let has_all = |key: &&ImageKey| {
+            let is_same = key.has_origin_of(&wanted);
+            let entry = self.entries.get(*key).filter(|_| is_same);
+            let image = entry.and_then(|entry| entry.image(scene));
+            let own = image.map(|image| (image.width(), image.height()));
+            own.is_some_and(|(width, height)| size.of(width, height) == (width, height))
+        };
+        whole.filter(has_all).cloned().unwrap_or(wanted)
+    }
+
     pub(super) fn are_awaited(&self) -> bool {
         !self.requests.is_empty()
     }
@@ -261,7 +284,14 @@ impl DecodedImages {
         }
     }
 
-    pub(super) fn load_ahead(&mut self, key: ImageKey, source: ImageSource, waker: Option<&Waker>) {
+    pub(super) fn load_ahead(
+        &mut self,
+        scene: &Scene,
+        key: ImageKey,
+        source: ImageSource,
+        waker: Option<&Waker>,
+    ) {
+        let key = self.with_all_pixels_or(scene, key);
         if !self.entries.contains_key(&key) {
             let loaded = self.ask(&key, source, waker);
             self.entries.insert(key, CachedImage::new(loaded, 0));
@@ -285,6 +315,10 @@ impl DecodedImages {
 
     fn forget(&mut self, scene: &mut Scene, key: &ImageKey) {
         self.moving.retain(|moving| !moving.is_of(key));
+        let number = key.origin.number();
+        if self.whole.get(&number) == Some(key) {
+            self.whole.remove(&number);
+        }
         let entry = self.entries.remove(key);
         if let Some(LoadState::Ready(Texels::Image(id))) = entry.map(|entry| entry.state) {
             scene.images.remove(id);
@@ -487,6 +521,9 @@ impl Host {
             };
             if let Some(moves) = decoded.moves {
                 Moving::begin(&mut images.moving, key.clone(), moves);
+            }
+            if decoded.is_whole && key.shading.is_none() {
+                images.whole.insert(key.origin.number(), key.clone());
             }
             if entry.users == 0 {
                 images.put_away(scene, key);

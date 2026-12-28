@@ -11,7 +11,8 @@ use aratu_scene::Image;
 
 use crate::movement::File;
 use crate::{
-    Coverage, Error, Frame, Middle, Movement, Shade, Shading, Shot, Size, System, cover, decode,
+    Coverage, Error, Frame, LARGEST, Middle, Movement, Shade, Shading, Shot, Size, System, cover,
+    decode_up_to,
 };
 
 /// Where an image comes from: encoded, in memory or in a file, or as pixels.
@@ -62,14 +63,17 @@ impl Made {
         }
     }
 
-    fn of_file(file: &[u8], form: &Form, system: Option<System>) -> Result<Self, Error> {
+    fn of_file(file: &[u8], form: &Form, system: Option<System>) -> Result<(Self, bool), Error> {
         match form {
-            Form::Colors(size) => decode(file, *size, system).map(Self::Colors),
+            Form::Colors(size) => {
+                let (image, is_whole) = decode_up_to(LARGEST, file, *size, system)?;
+                Ok((Self::Colors(image), is_whole))
+            }
             Form::Middle(middle) => {
                 let (image, points) = middle.decode(file, system)?;
-                Ok(Self::Middle(image, points))
+                Ok((Self::Middle(image, points), false))
             }
-            Form::Coverage(frame) => cover(file, frame, system).map(Self::Coverage),
+            Form::Coverage(frame) => Ok((Self::Coverage(cover(file, frame, system)?), false)),
         }
     }
 
@@ -94,6 +98,8 @@ impl Made {
 pub struct Decoded {
     pub id: u64,
     pub made: Result<Made, Error>,
+    /// Whether it has all pixels of its file, so that a larger one would have no more.
+    pub is_whole: bool,
     /// The shadows that were asked for along with it.
     pub shades: Vec<Shade>,
     /// For an image that moves, how long this frame shows, and the frames after it.
@@ -245,6 +251,7 @@ fn go_on(id: u64, mut movement: Movement) -> Decoded {
     Decoded {
         id,
         made,
+        is_whole: false,
         shades: Vec::new(),
         moves,
     }
@@ -256,7 +263,7 @@ fn make(request: Request, system: Option<System>) -> Decoded {
         let movement = Movement::open(&file, form, system);
         let first = movement.and_then(|mut movement| Some((movement.next()?, movement)));
         match first {
-            Some((Shot { made, lasts }, movement)) => (Ok(made), Some((lasts, movement))),
+            Some((Shot { made, lasts }, movement)) => (Ok((made, false)), Some((lasts, movement))),
             None => (Made::of_file((*file).as_ref(), form, system), None),
         }
     };
@@ -267,13 +274,16 @@ fn make(request: Request, system: Option<System>) -> Decoded {
             Ok(bytes) => read(Arc::new(bytes)),
             Err(error) => (Err(error.into()), None),
         },
-        Source::Pixels(image) => (Ok(Made::of_pixels(image, form)), None),
+        Source::Pixels(image) => (Ok((Made::of_pixels(image, form), false)), None),
     };
+    let is_whole = made.as_ref().is_ok_and(|(_, is_whole)| *is_whole);
+    let made = made.map(|(made, _)| made);
     let shading = made.as_ref().ok().zip(request.shading);
     let shades = shading.map(|(made, shading)| made.shades(&shading));
     Decoded {
         id: request.id,
         made,
+        is_whole,
         shades: shades.unwrap_or_default(),
         moves,
     }

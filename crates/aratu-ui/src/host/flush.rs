@@ -128,7 +128,7 @@ impl Host {
         if self.is_due_to_sharpen(clock::now()) {
             self.sharpen(scene, scale);
         }
-        self.start_preloads(scale);
+        self.start_preloads(scene, scale);
         if std::mem::take(&mut self.pictures.takes_decoded) {
             self.take_decoded(scene, scale);
             if self.pictures.has_any_that_moves() {
