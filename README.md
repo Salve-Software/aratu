@@ -71,6 +71,8 @@ missing. [`docs/ROADMAP.md`](docs/ROADMAP.md) lists what is done and what is not
   view in `aratu-web`.
 - **In an app that exists.** A screen among those of an app in Swift, Objective-C, Java or Kotlin, with
   the value that it is given and what it answers. Several of them can be open at once on iOS.
+- **SDKs, widgets and extensions on iOS.** Named in `Cargo.toml`, and put in the app and signed by the tool. An
+  SDK is loaded after the first screen, so the app opens as fast as without it.
 - **App lifecycle.** Dark mode, text scale, links, state restoration and low-memory warnings.
 - **Tool.** `aratu new`, `aratu run` with several devices, reloading in half a second and an
   inspector that tells the line of code of each element, `aratu build` for devices and for the

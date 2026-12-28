@@ -355,6 +355,10 @@ The goals beyond the phases:
 - [ ] Charts of bubbles, candles and heat, and the sound that VoiceOver makes of one
 - [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
   needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
+- [x] SDKs of others on iOS, loaded after the first screen, and extensions and widgets in Swift, all signed by
+  the tool (ADR-0142); not tried on a phone yet
+- [ ] SDKs of others on Android: an `.aar`, and what it needs from a repository
+- [ ] A widget of the home screen that has the data of the app, on both phones
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends
 
