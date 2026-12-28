@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 pub use aratu_system::Permission;
-use aratu_system::ServicePermission;
-use aratu_ui::{Element, Headless, Signal, effect, native, reply, signal};
+use aratu_system::{ServicePermission, ask_for_file};
+use aratu_ui::{Element, Headless, Signal, effect, fact_of_now, native, signal};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -64,13 +64,14 @@ pub async fn request_permission() -> Permission {
 /// Opens the camera of the system, and returns the photo that the user takes, in the cache
 /// directory. Desktops have none.
 pub async fn open_camera() -> Option<PathBuf> {
-    let (sender, photo) = reply();
-    if Headless::is_running() {
-        test_camera::open_camera(sender);
-    } else {
-        platform::open_camera(sender);
-    }
-    photo.await.flatten()
+    let open = |sender| {
+        if Headless::is_running() {
+            test_camera::open_camera(sender);
+        } else {
+            platform::open_camera(sender);
+        }
+    };
+    ask_for_file("camera", open).await
 }
 
 type Preview = Rc<RefCell<Option<platform::Preview>>>;
@@ -104,7 +105,7 @@ impl Camera {
                 shown.set_torch(is_torch_on);
             }
         });
-        if Headless::is_running() {
+        if Headless::is_asked() {
             test_camera::show(self.facing);
         }
         let options = (
@@ -116,15 +117,20 @@ impl Camera {
 
     /// Takes a photo of what the preview shows, and writes it in the cache directory.
     pub async fn take_photo(self) -> Result<PathBuf, Error> {
-        if Headless::is_running() {
+        if Headless::is_asked() {
             return test_camera::take_photo(self.facing);
         }
-        let (sender, photo) = reply();
-        match &*self.preview.get_untracked().borrow() {
-            Some(preview) => preview.take_photo(sender),
-            None => return Err(Error::Closed),
+        let preview = self.preview.get_untracked();
+        let is_open = fact_of_now("camera is open", || preview.borrow().is_some());
+        if !is_open {
+            return Err(Error::Closed);
         }
-        photo.await.flatten().ok_or(Error::Failed)
+        let photo = ask_for_file("photo", |sender| {
+            if let Some(preview) = &*preview.borrow() {
+                preview.take_photo(sender);
+            }
+        });
+        photo.await.ok_or(Error::Failed)
     }
 
     pub fn facing(self) -> Facing {
