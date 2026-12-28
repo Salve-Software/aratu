@@ -4,11 +4,11 @@ use std::path::PathBuf;
 
 use aratu_android::{
     PermissionState, ViewHandle, callback, permission_state, request_permissions,
-    run_on_main_thread,
+    run_on_main_thread, text_of,
 };
 use aratu_system::Permission;
 use aratu_ui::{NativeView, ReplySender, on_cleanup};
-use jni::objects::{JObject, JString, JValue};
+use jni::objects::{JObject, JValue};
 use jni::strings::JNIStr;
 use jni::{Env, errors, jni_sig, jni_str};
 
@@ -98,13 +98,7 @@ fn send_path<'a>(
     sender: ReplySender<Option<PathBuf>>,
 ) -> errors::Result<JObject<'a>> {
     callback(env, |env, path| {
-        let path = if path.is_null() {
-            None
-        } else {
-            let path = env.new_local_ref(path)?;
-            Some(env.cast_local::<JString>(path)?.try_to_string(env)?.into())
-        };
-        sender.send(path);
+        sender.send(text_of(env, path)?.map(PathBuf::from));
         Ok(())
     })
 }

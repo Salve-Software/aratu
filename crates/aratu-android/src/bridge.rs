@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use jni::objects::{JIntArray, JObject, JString, JValue};
+use jni::objects::{JIntArray, JObject, JValue};
 use jni::signature::MethodSignature;
 use jni::strings::JNIStr;
 use jni::sys::{jfloat, jint};
@@ -15,7 +15,7 @@ use crate::events::{EditorState, Event};
 use crate::inbox::{Configuration, Inbox};
 use crate::input::Touch;
 use crate::native_views::{NativeView, NativeViewPlacement, NativeViewSurroundings};
-use crate::texts::text_array;
+use crate::texts::{text_array, text_of};
 use crate::turns::{self, Guest};
 use crate::window::Window;
 
@@ -342,10 +342,7 @@ impl Bridge {
                 jni_sig!("()Ljava/lang/String;"),
                 &[],
             )?;
-            let text = env.cast_local::<JString>(value.l()?)?;
-            if !text.is_null() {
-                link = Some(text.try_to_string(env)?);
-            }
+            link = text_of(env, &value.l()?)?;
             Ok(())
         });
         link

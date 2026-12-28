@@ -2,21 +2,18 @@
 
 use std::sync::Arc;
 
-use jni::objects::{JString, JValue};
+use jni::objects::JValue;
 use jni::{jni_sig, jni_str};
 
 use crate::activity::{callback, run_on_main_thread, with_delegate};
+use crate::texts::text_of;
 
 /// Returns what the activity gives the app.
 pub fn given() -> Option<String> {
     with_delegate(|env, delegate| {
         let (name, signature) = (jni_str!("givenValue"), jni_sig!("()Ljava/lang/String;"));
         let json = env.call_method(delegate, name, signature, &[])?.l()?;
-        if json.is_null() {
-            return Ok(None);
-        }
-        let json = env.cast_local::<JString>(json)?;
-        json.try_to_string(env).map(Some)
+        text_of(env, &json)
     })
     .flatten()
 }

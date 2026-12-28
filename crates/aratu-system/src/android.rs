@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use aratu_android::{callback, load_class, run_on_main_thread, text_array, with_activity};
+use aratu_android::{callback, load_class, run_on_main_thread, text_array, text_of, with_activity};
 use aratu_ui::ReplySender;
 use jni::objects::{JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
@@ -97,7 +97,7 @@ pub(crate) fn read_secret(key: &str) -> Option<String> {
         let signature = jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;");
         let arguments = [JValue::Object(activity), JValue::Object(&key)];
         let value = env.call_static_method(store, jni_str!("read"), signature, &arguments)?;
-        to_string(env, value.l()?)
+        text_of(env, &value.l()?)
     })
     .flatten()
 }
@@ -128,7 +128,7 @@ pub(crate) fn paste(sender: ReplySender<Option<String>>) {
         let signature = jni_sig!("(Landroid/app/Activity;)Ljava/lang/String;");
         let arguments = [JValue::Object(activity)];
         let text = env.call_static_method(services, jni_str!("paste"), signature, &arguments)?;
-        sender.send(to_string(env, text.l()?)?);
+        sender.send(text_of(env, &text.l()?)?);
         Ok(())
     });
 }
@@ -198,15 +198,6 @@ pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
     });
 }
 
-fn to_string(env: &mut Env, text: JObject) -> errors::Result<Option<String>> {
-    if text.is_null() {
-        return Ok(None);
-    }
-    env.cast_local::<JString>(text)?
-        .try_to_string(env)
-        .map(Some)
-}
-
 fn to_paths(env: &mut Env, paths: &JObject) -> errors::Result<Vec<PathBuf>> {
     let paths = env.new_local_ref(paths)?;
     let paths = env.cast_local::<JObjectArray<JString>>(paths)?;
@@ -242,7 +233,7 @@ fn directory(getter: &'static JNIStr) -> PathBuf {
         let path = env
             .call_method(&file, jni_str!("getPath"), signature, &[])?
             .l()?;
-        to_string(env, path)
+        text_of(env, &path)
     });
     path.flatten()
         .map_or_else(std::env::temp_dir, PathBuf::from)
