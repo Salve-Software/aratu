@@ -12,6 +12,7 @@ mod sdks;
 pub(crate) mod signing;
 pub(crate) mod simulator;
 mod store;
+mod variables;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -84,7 +85,9 @@ impl System {
         }
         let mut link_arguments = Sdks::prepare(project, self)?.link_arguments();
         if self == Self::Simulator {
-            link_arguments.extend(entitlements::link_arguments(project)?);
+            let directory = project.target_directory.join("entitlements");
+            let asked = entitlements::of_app(project, "")?;
+            link_arguments.extend(entitlements::link_arguments(&directory, asked)?);
         }
         let deployment = ("IPHONEOS_DEPLOYMENT_TARGET".into(), OLDEST_IOS.into());
         Ok(Toolchain {
