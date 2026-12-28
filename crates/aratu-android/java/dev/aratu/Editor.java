@@ -35,6 +35,7 @@ final class Editor extends View {
     private int inputType = InputType.TYPE_CLASS_TEXT;
     private int action = EditorInfo.IME_ACTION_DONE;
     private boolean editable = true;
+    private boolean hasStyles;
     private String reportedText = "";
     private int reportedAnchor;
     private int reportedCursor;
@@ -74,6 +75,10 @@ final class Editor extends View {
                 return accessNodes.findFocus(focus);
             }
         };
+    }
+
+    void setHasStyles(boolean hasStyles) {
+        this.hasStyles = hasStyles;
     }
 
     boolean isMultiline() {
@@ -192,6 +197,8 @@ final class Editor extends View {
             return hasSelection && !isPassword() && editable;
         } else if (actionId == android.R.id.paste) {
             return active && editable && Clipboard.hasText(getContext());
+        } else if (actionId == android.R.id.undo || actionId == android.R.id.redo) {
+            return active && editable && hasStyles;
         }
         return actionId == android.R.id.selectAll
                 && active
@@ -204,7 +211,15 @@ final class Editor extends View {
         }
         int start = selectionStart();
         int end = selectionEnd();
-        if (actionId == android.R.id.selectAll) {
+        char letter = hasStyles ? letterOf(actionId) : 0;
+        if (letter != 0) {
+            app.keyPressed(KeyEvent.KEYCODE_UNKNOWN, letter, actionId == android.R.id.redo,
+                    false, true);
+            if (actionId != android.R.id.copy) {
+                return true;
+            }
+            Selection.setSelection(content, end);
+        } else if (actionId == android.R.id.selectAll) {
             Selection.selectAll(content);
         } else if (actionId == android.R.id.paste) {
             String pasted = Clipboard.read(getContext());
@@ -232,7 +247,7 @@ final class Editor extends View {
 
     @Override
     public boolean onKeyDown(int code, KeyEvent event) {
-        boolean isPlain = event.hasModifiers(KeyEvent.META_CTRL_ON);
+        boolean isPlain = !hasStyles && event.hasModifiers(KeyEvent.META_CTRL_ON);
         int action = isPlain ? actionOf(code) : 0;
         return action != 0 && perform(action) || super.onKeyDown(code, event);
     }
@@ -248,6 +263,25 @@ final class Editor extends View {
             default:
                 return 0;
         }
+    }
+
+    private static char letterOf(int actionId) {
+        if (actionId == android.R.id.copy) {
+            return 'c';
+        } else if (actionId == android.R.id.cut) {
+            return 'x';
+        } else if (actionId == android.R.id.paste) {
+            return 'v';
+        }
+        return actionId == android.R.id.undo || actionId == android.R.id.redo ? 'z' : 0;
+    }
+
+    boolean eraseAtStart() {
+        boolean isAtStart = hasStyles && selectionStart() == 0 && selectionEnd() == 0;
+        if (isAtStart) {
+            app.keyPressed(KeyEvent.KEYCODE_DEL, 0, false, false, false);
+        }
+        return isAtStart;
     }
 
     private void copy(int start, int end) {

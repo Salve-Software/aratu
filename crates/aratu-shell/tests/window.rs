@@ -95,6 +95,7 @@ mod mac {
             secure: false,
             multiline: false,
             read_only: false,
+            styled: None,
             menu: None,
             loupe: None,
         }

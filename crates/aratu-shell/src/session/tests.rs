@@ -407,6 +407,7 @@ fn the_earliest_frame_asked_for_and_the_last_text_input_are_taken_once() {
                 secure: false,
                 multiline: false,
                 read_only: false,
+                styled: None,
                 menu: None,
                 loupe: None,
             }));

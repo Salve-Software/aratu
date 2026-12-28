@@ -115,12 +115,13 @@ impl Bridge {
     }
 
     /// Gives the input method a field to edit, with an `android.text.InputType` and the
-    /// `IME_ACTION_` of `EditorInfo` that its return key does.
+    /// `IME_ACTION_` of `EditorInfo` that its return key does. The app copies and pastes styles itself.
     pub fn start_editing(
         &self,
         state: &EditorState,
         [input_type, action]: [i32; 2],
-        editable: bool,
+        is_editable: bool,
+        has_styles: bool,
     ) {
         let [anchor, cursor] = state.selection;
         self.call(|env, delegate| {
@@ -128,14 +129,15 @@ impl Bridge {
             env.call_method(
                 delegate,
                 jni_str!("startEditing"),
-                jni_sig!("(Ljava/lang/String;IIIIZ)V"),
+                jni_sig!("(Ljava/lang/String;IIIIZZ)V"),
                 &[
                     JValue::Object(&text),
                     JValue::Int(anchor),
                     JValue::Int(cursor),
                     JValue::Int(input_type),
                     JValue::Int(action),
-                    JValue::Bool(editable),
+                    JValue::Bool(is_editable),
+                    JValue::Bool(has_styles),
                 ],
             )?;
             Ok(())

@@ -84,7 +84,7 @@ pub use bars::set_bars_hidden;
 pub use haptic::{Haptic, haptic};
 pub use input::{
     BackEdge, BackPreview, Capitalize, EditState, Input, Key, Keyboard, Modifiers, Pointer,
-    ReturnKey, TextInput, TracePoint,
+    ReturnKey, StyledInput, TextInput, TracePoint,
 };
 pub use insets::Insets;
 pub use locale::{LocalTime, Locale, languages_of_user, local_time, locale, utc_offset_at};

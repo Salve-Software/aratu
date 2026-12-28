@@ -319,6 +319,7 @@ impl Host {
             secure: field.secure,
             multiline: field.multiline,
             read_only: !field.is_editable(),
+            styled: None,
             menu: self.menu_area(),
             loupe: self.loupe_area(),
         })

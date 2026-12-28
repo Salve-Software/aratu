@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use aratu_metal::host::turns::AppId;
 use aratu_metal::host::{FieldText, TouchPhase, after_host};
-use aratu_metal::uikit::{self, FieldTraits};
+use aratu_metal::uikit::{self, FieldTraits, StyledField};
 
 use super::{State, waker_of};
 use crate::editor_mirror::{EditorMirror, EditorOverlay};
@@ -109,7 +109,11 @@ fn update_editor(edit: Option<Option<TextInput>>, aids: Vec<EditorOverlay>) {
                 multiline: input.multiline,
                 read_only: input.read_only,
             };
-            uikit::edit(&field, kind, input.frame, input.size);
+            let styled = input.styled.map(|styled| StyledField {
+                can_undo: styled.can_undo,
+                can_redo: styled.can_redo,
+            });
+            uikit::edit(&field, (kind, styled), input.frame, input.size);
         }
         Some(None) => uikit::stop_editing(),
         None => {}

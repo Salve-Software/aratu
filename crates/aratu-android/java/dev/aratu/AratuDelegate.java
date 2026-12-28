@@ -301,9 +301,11 @@ public final class AratuDelegate {
     }
 
     void startEditing(String text, int anchor, int cursor, int inputType, int action,
-            boolean editable) {
-        activity.runOnUiThread(
-                () -> editor.start(text, anchor, cursor, inputType, action, editable));
+            boolean editable, boolean hasStyles) {
+        activity.runOnUiThread(() -> {
+            editor.setHasStyles(hasStyles);
+            editor.start(text, anchor, cursor, inputType, action, editable);
+        });
     }
 
     void stopEditing() {

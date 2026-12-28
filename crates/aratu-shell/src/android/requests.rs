@@ -96,7 +96,7 @@ impl<A: App> Runner<A> {
                 if let Some(input) = self.mirror.changed_input(&input) {
                     let state = editor_state(input);
                     let kind = [input_type(input), action(input.return_key)];
-                    bridge.start_editing(&state, kind, !input.read_only);
+                    bridge.start_editing(&state, kind, !input.read_only, input.styled.is_some());
                 }
             }
             Some(None) => {
@@ -152,6 +152,7 @@ mod tests {
             secure: false,
             multiline: false,
             read_only: false,
+            styled: None,
             menu: None,
             loupe: None,
         }

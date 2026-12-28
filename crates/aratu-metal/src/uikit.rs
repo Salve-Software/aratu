@@ -66,6 +66,13 @@ pub struct FieldTraits {
     pub read_only: bool,
 }
 
+/// A field whose text has styles, which does what UIKit cannot, with what it can take back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StyledField {
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
 impl FieldTraits {
     pub(crate) fn uses_text_view(self) -> bool {
         self.multiline || self.read_only
