@@ -21,7 +21,7 @@ use std::task::{Context, Poll};
 use std::thread;
 
 use aratu_system::data_directory;
-use aratu_ui::{MayBeIgnored, Reply, reply, work_guard};
+use aratu_ui::{MayBeIgnored, Reply, is_taped, reply, work_guard};
 use serde::de::DeserializeOwned;
 
 pub use error::Error;
@@ -114,10 +114,14 @@ impl Database {
 
     pub(crate) fn send(&self, job: impl FnOnce(&mut Worker) + Send + 'static) {
         let guard = work_guard();
-        let _ = self.jobs.send(Box::new(move |worker| {
+        let run = move |worker: &mut Worker| {
             job(worker);
             worker.keep(guard);
-        }));
+        };
+        let _ = self.jobs.send(Job {
+            run: Box::new(run),
+            is_alone: is_taped(),
+        });
     }
 }
 

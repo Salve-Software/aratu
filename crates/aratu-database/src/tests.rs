@@ -1,4 +1,7 @@
 use std::cell::RefCell;
+#[cfg(target_vendor = "apple")]
+mod taped;
+
 use std::fs;
 use std::rc::Rc;
 use std::time::{Duration, Instant};

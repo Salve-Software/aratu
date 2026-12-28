@@ -3,13 +3,14 @@
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use aratu_ui::{Headless, has_slow_disk, is_opening};
+use aratu_ui::{Headless, fact_of_now, has_slow_disk, is_opening, is_played};
 
 // About a frame.
 const LONGEST_WAIT: Duration = Duration::from_millis(12);
 // Until the first frame the user sees the launch screen of the system.
 const LONGEST_WAIT_AT_LAUNCH: Duration = Duration::from_millis(100);
 const LONGEST_WAIT_IN_TESTS: Duration = Duration::from_secs(1);
+const LONGEST_WAIT_AS_IT_IS_PLAYED: Duration = Duration::from_secs(20);
 
 enum State<T> {
     Awaited,
@@ -59,9 +60,24 @@ impl<T> FirstAnswer<T> {
         Ok(())
     }
 
-    pub(crate) fn wait(&self) -> Option<T> {
+    pub(crate) fn wait(&self, if_it_was_late: impl FnOnce(T)) -> Option<T> {
+        let mut awaited = is_played().then(|| self.take_within(LONGEST_WAIT_AS_IT_IS_PLAYED));
+        let was_in_time = fact_of_now("first rows", || {
+            awaited
+                .get_or_insert_with(|| self.take_within(longest_wait()))
+                .is_some()
+        });
+        let answer = awaited.flatten();
+        if was_in_time {
+            return answer;
+        }
+        answer.map(if_it_was_late);
+        None
+    }
+
+    fn take_within(&self, longest: Duration) -> Option<T> {
         let is_awaited = |state: &mut State<T>| matches!(state, State::Awaited);
-        let waited = (self.arrived).wait_timeout_while(self.state(), longest_wait(), is_awaited);
+        let waited = (self.arrived).wait_timeout_while(self.state(), longest, is_awaited);
         let (mut state, _) = waited.unwrap_or_else(PoisonError::into_inner);
         match std::mem::replace(&mut *state, State::Late) {
             State::Arrived(answer) => Some(answer),
