@@ -44,11 +44,15 @@ const FUNCTIONS: [(&str, &[&str]); 3] = [
 pub(super) fn manifest(own: &[PathBuf]) -> Result<Dictionary> {
     let mut all: Dictionary = plist::from_bytes(OF_THE_FRAMEWORK)?;
     for file in own {
-        let more: Dictionary =
-            plist::from_file(file).with_context(|| file.display().to_string())?;
-        add(&mut all, more);
+        add_file(&mut all, file)?;
     }
     Ok(all)
+}
+
+pub(super) fn add_file(all: &mut Dictionary, file: &Path) -> Result<()> {
+    let more: Dictionary = plist::from_file(file).with_context(|| file.display().to_string())?;
+    add(all, more);
+    Ok(())
 }
 
 fn add(all: &mut Dictionary, more: Dictionary) {

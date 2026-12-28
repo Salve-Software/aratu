@@ -21,6 +21,31 @@ pub(crate) fn remake(
     Ok(())
 }
 
+// A folder is made anew also by another version of the tool, or when what it was told is another.
+pub(crate) fn remake_folder(
+    made: &Path,
+    told: &str,
+    inputs: &[PathBuf],
+    make: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let record = made.with_extension("txt");
+    let tool = state_of(&[std::env::current_exe()?])?;
+    let state = format!("{told}\n{tool}{}", state_of(inputs)?);
+    if made.exists() && fs::read_to_string(&record).is_ok_and(|before| before == state) {
+        return Ok(());
+    }
+    if record.exists() {
+        fs::remove_file(&record)?;
+    }
+    if made.exists() {
+        fs::remove_dir_all(made)?;
+    }
+    fs::create_dir_all(made)?;
+    make()?;
+    fs::write(record, state)?;
+    Ok(())
+}
+
 fn state_of(files: &[PathBuf]) -> Result<String> {
     let mut state = String::new();
     for file in files {

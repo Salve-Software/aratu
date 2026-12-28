@@ -54,6 +54,7 @@ struct IosSettings {
     info: Map<String, Value>,
     objc: Option<PathBuf>,
     privacy: Option<PathBuf>,
+    frameworks: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -101,6 +102,26 @@ impl Identifiers {
     }
 }
 
+// What an app for iPhones has in it that others made, or that is not in Rust.
+#[derive(Default)]
+pub(crate) struct Embedded {
+    pub(crate) frameworks: Vec<PathBuf>,
+}
+
+impl Embedded {
+    pub(crate) fn is_empty(&self) -> bool {
+        let all = [&self.frameworks];
+        all.iter().all(|paths| paths.is_empty())
+    }
+
+    fn add(&mut self, package: &Path, settings: &IosSettings) {
+        let lists = [(&mut self.frameworks, &settings.frameworks)];
+        for (all, of_package) in lists {
+            all.extend(of_package.iter().map(|path| package.join(path)));
+        }
+    }
+}
+
 pub(crate) struct Project {
     pub(crate) id: PackageId,
     pub(crate) package: String,
@@ -125,6 +146,7 @@ pub(crate) struct Project {
     pub(crate) objc: Vec<PathBuf>,
     pub(crate) ios_info: Map<String, Value>,
     pub(crate) privacy: Vec<PathBuf>,
+    pub(crate) embedded: Embedded,
 }
 
 impl Project {
@@ -162,6 +184,7 @@ impl Project {
             objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
+            embedded: Embedded::default(),
         };
         let used = used_by(&app.name)?;
         for package in with_dependencies(&metadata, app).into_iter().rev() {
@@ -182,6 +205,7 @@ impl Project {
     fn add(&mut self, package: &Package) -> Result<()> {
         let directory = directory_of(package);
         let settings = settings_of(package)?;
+        self.embedded.add(directory, &settings.ios);
         self.dependencies.insert(package.name.to_string());
         self.folders_of_packages
             .extend(directory.parent().map(Into::into));
@@ -220,6 +244,11 @@ impl Project {
     pub(crate) fn build_number(&self) -> u64 {
         let version = &self.version;
         version.major * 1_000_000 + version.minor * 1_000 + version.patch
+    }
+
+    // What the files of a bundle say of the app.
+    pub(crate) fn stamp(&self) -> String {
+        format!("{} {}", self.identifiers.apple, self.version)
     }
 
     // Not the usual directory, so that these builds do not wait for those of an editor.
@@ -454,6 +483,7 @@ pub(crate) mod tests {
             objc: Vec::new(),
             ios_info: Map::new(),
             privacy: Vec::new(),
+            embedded: Embedded::default(),
         }
     }
 

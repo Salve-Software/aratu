@@ -10,7 +10,7 @@ use plist::{Dictionary, Value};
 use super::{OLDEST_IOS, System, bundle, privacy};
 use crate::cargo::{Output, Toolchain};
 use crate::command::run;
-use crate::output::status;
+use crate::output::{status, warn};
 use crate::project::Project;
 
 const CONTROLLER: &str = "AratuViewController";
@@ -23,6 +23,12 @@ struct Slice {
 
 pub(crate) fn build(project: &Project, profile: &str) -> Result<PathBuf> {
     check_name(&project.framework)?;
+    if !project.embedded.is_empty() {
+        warn(
+            "Not in it",
+            "the frameworks of [package.metadata.aratu.ios] are for the app that shows it",
+        );
+    }
     let mut create = Command::new("xcodebuild");
     create.arg("-create-xcframework");
     for system in [System::Phone, System::Simulator] {

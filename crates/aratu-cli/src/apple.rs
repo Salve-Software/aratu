@@ -7,6 +7,7 @@ mod framework;
 mod icon;
 mod languages;
 mod privacy;
+mod sdks;
 pub(crate) mod signing;
 pub(crate) mod simulator;
 mod store;
@@ -15,6 +16,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+
+use sdks::Sdks;
 
 use crate::cargo::{Output, Toolchain};
 use crate::project::Project;
@@ -78,7 +81,7 @@ impl System {
         if self == Self::Mac {
             return Ok(Toolchain::default());
         }
-        let mut link_arguments = Vec::new();
+        let mut link_arguments = Sdks::prepare(project, self)?.link_arguments();
         if self == Self::Simulator {
             link_arguments.extend(entitlements::link_arguments(project)?);
         }
