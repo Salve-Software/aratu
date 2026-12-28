@@ -277,6 +277,7 @@ small scenes and in the list.
 | `aratu-location` | where the phone is, once or as it moves |
 | `aratu-maps` | a map of tiles, with pins, ways and zones |
 | `aratu-media` | sounds and films, also on the lock screen |
+| `aratu-charts` | charts of lines, areas, bars and parts |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-web` | the web view |

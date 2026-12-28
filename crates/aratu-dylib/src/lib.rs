@@ -13,6 +13,8 @@ use aratu_auth as _;
 use aratu_biometrics as _;
 #[cfg(feature = "camera")]
 use aratu_camera as _;
+#[cfg(feature = "charts")]
+use aratu_charts as _;
 #[cfg(feature = "components")]
 use aratu_components as _;
 #[cfg(feature = "database")]

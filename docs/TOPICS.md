@@ -467,6 +467,16 @@ any element, of 44 points where it is tapped, and has its place in its middle. T
 scrolls goes in a `column().hit_test(HitTest::Nothing)`, so that fingers scroll the page. In a test tiles are
 colors: `Tiles::new(|_| images::blank([1, 1], Rgba::WHITE).into())`. `aratu docs places` is a whole screen.
 
+## charts
+
+`chart(items, |item| item.date)` with `.line`, `.area` or `.bars` is a whole chart: its scale has round steps,
+days, hours, money and names are written as the user does, and no label is on another. Give it the items of
+the app as they are, in a signal, a `Vec` or a closure:
+
+```rust
+chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0)
+```
+
 ## media
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make

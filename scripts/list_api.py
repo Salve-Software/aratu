@@ -72,6 +72,7 @@ FEATURES = [
     ("camera", "Photos and a live preview"),
     ("location", "Where the phone is, and how far one place is from another"),
     ("maps", "A map of tiles, with pins, ways and zones"),
+    ("charts", "Charts of lines, areas, bars and parts"),
     ("media", "Sounds and films"),
     ("auth", "Signing in with the browser"),
     ("biometrics", "The face, the finger or the code of who holds the phone"),
@@ -81,7 +82,7 @@ FEATURES = [
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
 BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector", "geo"]
 # What is public for the crates of the framework, or for other languages.
-UNSHOWN = {"DateError", "Amount", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoState", "IntoText", "Words", "Count", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items"}
+UNSHOWN = {"DateError", "Amount", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoState", "IntoText", "Words", "Count", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items", "Along", "Measured", "Spot"}
 UNSHOWN_METHODS = {
     "Signal": "id from_id readers direct_readers",
     "Memo": "id from_id",

@@ -44,7 +44,8 @@ impl<T> Clone for Items<T> {
 impl<T> Copy for Items<T> {}
 
 impl<T: 'static> Items<T> {
-    fn with<R>(self, f: impl FnOnce(&Vec<T>) -> R) -> R {
+    #[doc(hidden)]
+    pub fn with<R>(self, f: impl FnOnce(&Vec<T>) -> R) -> R {
         match self {
             Self::Signal(items) => items.with(f),
             Self::Memo(items) => items.with(f),

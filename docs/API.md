@@ -1654,6 +1654,29 @@ colors: `Tiles::new(|_| images::blank([1, 1], Rgba::WHITE).into())`. `aratu docs
 - `.zooms(zooms: RangeInclusive<u8>)`: Sets for which zooms there are tiles, 0 to 19 by default. A map goes two farther with the last ones.
 - `.credit(words: impl Into<String>)`: Writes who made the map in its corner, which most of them ask for.
 
+## charts: Charts of lines, areas, bars and parts, in `aratu::charts`, with the feature `charts`
+
+`chart(items, |item| item.date)` with `.line`, `.area` or `.bars` is a whole chart: its scale has round steps,
+days, hours, money and names are written as the user does, and no label is on another. Give it the items of
+the app as they are, in a signal, a `Vec` or a closure:
+
+```rust
+chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0)
+```
+
+- `chart<T, A: Along>(items: ~Vec<T>, along: impl Fn(&T) -> A) -> Chart<T>`: A chart of items, by where each is from one side to the other: its day, its moment, a number or its name. What it shows of them is `line`, `area` or `bars`.
+- `struct Chart`
+- `.line<V: Measured>(name: impl Into<String>, value: impl Fn(&T) -> V)`: A line through a value of each item, with its name. It ends where a value is missing, and begins again after it.
+- `.area<V: Measured>(name: impl Into<String>, value: impl Fn(&T) -> V)`: A line that is filled down to zero.
+- `.bars<V: Measured>(name: impl Into<String>, value: impl Fn(&T) -> V)`: A bar for each item. Those of one day or one name are one bar, which is as high as all of them, so that `|item| item.date.start_of_month()` in `chart` has a bar for each month.
+- `.color(color: ~Rgba)`: Paints the last line, area or bars in another color than the next of the eight.
+- `.stacked()`: Puts the bars, and the areas, on each other instead of side by side.
+- `.smooth()`: Draws a smooth line from value to value, which goes no higher and no lower than they are.
+- `.level(name: impl Into<String>, value: ~f32)`: A line across the chart at a value that has a name, such as a goal or a mean.
+- `.written_as(write: impl Fn(f64) -> String)`: Writes the values in another way than as numbers: `.written_as(|value| money(value, "BRL"))`.
+- `.label(label: ~text)`: Names the chart for assistive technologies. Without it the names of what it shows are its name.
+- `.height(points: f32)`: Sets the height in points. Without this it is 220, and more for a user who has large letters.
+
 ## media: Sounds and films, in `aratu::media`, with the feature `media`
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make

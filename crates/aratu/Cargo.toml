@@ -18,6 +18,8 @@ dynamic = ["dep:aratu-dylib"]
 auth = ["dep:aratu-auth", "aratu-dylib?/auth"]
 biometrics = ["dep:aratu-biometrics", "aratu-dylib?/biometrics"]
 camera = ["dep:aratu-camera", "aratu-dylib?/camera"]
+# With the theme, whose colors they have.
+charts = ["components", "dep:aratu-charts", "aratu-dylib?/charts"]
 components = ["dep:aratu-components", "aratu-dylib?/components"]
 database = ["dep:aratu-database", "aratu-dylib?/database"]
 # For tests alone, under `[dev-dependencies]`.
@@ -40,6 +42,7 @@ web = ["dep:aratu-web", "aratu-dylib?/web"]
 aratu-auth = { workspace = true, optional = true }
 aratu-biometrics = { workspace = true, optional = true }
 aratu-camera = { workspace = true, optional = true }
+aratu-charts = { workspace = true, optional = true }
 aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dylib = { workspace = true, optional = true }

@@ -17,6 +17,7 @@ aratu-android = { path = "crates/aratu-android" }
 aratu-auth = { path = "crates/aratu-auth" }
 aratu-biometrics = { path = "crates/aratu-biometrics" }
 aratu-camera = { path = "crates/aratu-camera" }
+aratu-charts = { path = "crates/aratu-charts" }
 aratu-components = { path = "crates/aratu-components" }
 aratu-damage = { path = "crates/aratu-damage" }
 aratu-database = { path = "crates/aratu-database" }
