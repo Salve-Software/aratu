@@ -43,6 +43,9 @@
         android:name=".BarIconsTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation
+        android:name=".RolesTest"
+        android:targetPackage="dev.aratu.tests" />
+    <instrumentation
         android:name=".KeyboardTest"
         android:targetPackage="dev.aratu.tests" />
     <instrumentation

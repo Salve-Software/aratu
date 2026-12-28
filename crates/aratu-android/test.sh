@@ -57,7 +57,7 @@ drive() {
 drive mail AccessibilityTest
 drive notes ActionsTest StylesTest
 drive browser PageTest
-drive components AppearanceTest
+drive components AppearanceTest RolesTest
 drive samples BarIconsTest
 drive chat KeyboardTest
 drive services LinksTest DeviceTest MediaTest FilesTest OwnerTest PicturesTest PlaceTest TransfersTest

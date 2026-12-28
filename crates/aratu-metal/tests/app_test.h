@@ -28,11 +28,16 @@ static UIView *aratuView(void) {
     return nil;
 }
 
-// In reading order, with the elements of a list in the place of the list.
+static BOOL holdsOthers(NSObject *element) {
+    return [NSStringFromClass(element.class) isEqualToString:@"AratuScroller"]
+        || (element.accessibilityTraits & UIAccessibilityTraitTabBar);
+}
+
+// In reading order, with the elements of a list or a bar of tabs in its place.
 static NSArray *elementsIn(NSObject *container) {
     NSMutableArray *found = [NSMutableArray array];
     for (id element in container.accessibilityElements) {
-        if ([NSStringFromClass([element class]) isEqualToString:@"AratuScroller"]) {
+        if (holdsOthers(element)) {
             [found addObjectsFromArray:elementsIn(element)];
         } else {
             [found addObject:element];
