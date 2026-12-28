@@ -5,14 +5,20 @@ use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use std::{env, fs, process};
 
 use super::Headless;
 use crate::background;
+use crate::of_tests::OfTests;
 use crate::system::{System, system};
 
 const LONGEST_WRITE: Duration = Duration::from_secs(5);
+
+pub(crate) type Folder = Arc<OnceLock<PathBuf>>;
+
+static IS_EVER_AT_WORK: OfTests = OfTests::new();
 
 enum Copied {
     Text { plain: String, html: Option<String> },
@@ -20,7 +26,8 @@ enum Copied {
 }
 
 thread_local! {
-    static FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static FOLDER: RefCell<Folder> = RefCell::default();
+    static IS_AT_WORK: Cell<bool> = const { Cell::new(false) };
     static LAUNCHES: Cell<u32> = const { Cell::new(0) };
     static IS_PHONE: Cell<bool> = const { Cell::new(false) };
     static CLIPBOARD: RefCell<Option<Copied>> = const { RefCell::new(None) };
@@ -57,6 +64,29 @@ pub fn on_test_phone<T: Default + 'static, R>(f: impl FnOnce(&mut T) -> R) -> R 
         });
         f(kept[at].downcast_mut().expect("found by its type"))
     })
+}
+
+/// Returns the folder that stands for the disk, if this thread has an app without a window or works for one.
+pub fn folder_of_test() -> Option<PathBuf> {
+    has_disk_of_test().then(Headless::directory)
+}
+
+fn has_disk_of_test() -> bool {
+    Headless::is_running() || IS_EVER_AT_WORK.is_on() && IS_AT_WORK.get()
+}
+
+pub(crate) fn folder_of_app() -> Option<Folder> {
+    has_disk_of_test().then(|| {
+        IS_EVER_AT_WORK.turn_on();
+        FOLDER.with_borrow(Arc::clone)
+    })
+}
+
+pub(crate) fn set_folder_for_work(folder: Option<Folder>) {
+    if IS_EVER_AT_WORK.is_on() {
+        IS_AT_WORK.set(folder.is_some());
+        FOLDER.set(folder.unwrap_or_default());
+    }
 }
 
 /// Returns whether what a headless app reads from the disk comes later than the first frame.
@@ -117,9 +147,9 @@ pub(super) fn count_launch() {
 
 // A database may be on its way to write one more file.
 pub(super) fn wipe() {
-    if let Some(folder) = FOLDER.take() {
+    if let Some(folder) = FOLDER.take().get() {
         background::wait_until_done(LONGEST_WRITE);
-        let is_gone = |_: &i32| fs::remove_dir_all(&folder).is_ok() || !folder.exists();
+        let is_gone = |_: &i32| fs::remove_dir_all(folder).is_ok() || !folder.exists();
         let _is_left_to_the_system = !(0..5).any(|attempt| is_gone(&attempt));
     }
 }
@@ -133,7 +163,7 @@ impl Headless {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);
             env::temp_dir().join(format!("aratu-{}-{number}", process::id()))
         };
-        FOLDER.with_borrow_mut(|folder| folder.get_or_insert_with(make).clone())
+        FOLDER.with_borrow(|folder| folder.get_or_init(make).clone())
     }
 }
 

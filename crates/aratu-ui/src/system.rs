@@ -8,7 +8,7 @@ use aratu_text::{FaceId, FontSource, Platform, TextSystem};
 
 use crate::host::labels;
 use crate::of_tests::OfTests;
-use crate::tape::{fact, is_taped};
+use crate::tape::{fact, is_ever_on};
 
 const LETTER_GAMMA_OF_ANDROID: f32 = 1.4;
 
@@ -50,6 +50,25 @@ pub(crate) fn do_as_on(name: Option<&str>, letters: Option<[PathBuf; 2]>) {
     });
     LETTERS.set(letters);
     labels::forget_text_system();
+}
+
+pub(crate) type DoesAs = (Option<System>, Option<[PathBuf; 2]>);
+
+pub(crate) fn of_app() -> DoesAs {
+    if !IS_EVER_ANOTHER.is_on() {
+        return (None, None);
+    }
+    (ANOTHER.get(), LETTERS.with_borrow(Clone::clone))
+}
+
+pub(crate) fn set_for_work((system, letters): DoesAs) {
+    if !IS_EVER_ANOTHER.is_on() {
+        return;
+    }
+    let is_another = ANOTHER.replace(system) != system;
+    if LETTERS.replace(letters.clone()) != letters || is_another {
+        labels::forget_text_system();
+    }
 }
 
 type ToldFont = (PathBuf, Result<u32, String>, Vec<([u8; 4], f32)>);
@@ -105,7 +124,7 @@ fn taped_emoji_metrics(size: f32) -> [f32; 2] {
 pub(crate) fn text_system() -> TextSystem {
     let text = TextSystem::new();
     let mut platform = aratu_shell::text_platform();
-    if is_taped() {
+    if is_ever_on() {
         platform.find_fallback = platform.find_fallback.and(Some(taped_fallback));
         platform.emoji_metrics = platform.emoji_metrics.and(Some(taped_emoji_metrics));
     }

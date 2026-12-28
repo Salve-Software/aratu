@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use aratu_ui::{Headless, note_folder};
+use aratu_ui::{folder_of_test, note_folder};
 
 use crate::platform;
 
@@ -19,8 +19,8 @@ pub fn cache_directory() -> PathBuf {
 }
 
 fn directory(kind: &str, known: &OnceLock<PathBuf>, find: fn() -> PathBuf) -> PathBuf {
-    if Headless::is_running() {
-        return created(Headless::directory().join(kind));
+    if let Some(folder) = folder_of_test() {
+        return created(folder.join(kind));
     }
     let directory = known.get_or_init(|| created(find()));
     note_folder(kind, directory);
@@ -36,7 +36,7 @@ fn created(directory: PathBuf) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::text;
+    use aratu_ui::{Headless, background, signal, spawn, text};
 
     use super::*;
 
@@ -60,5 +60,22 @@ mod tests {
         assert!(data.starts_with(std::env::temp_dir()));
         drop(app);
         assert!(!data.exists() && !cache.exists());
+    }
+
+    #[test]
+    fn neither_does_its_work_on_other_threads() {
+        let mut app = Headless::new(400.0, 100.0, 1.0, || {
+            let told = signal(String::new());
+            let write = || {
+                let file = data_directory().join("tide.txt");
+                fs::write(&file, "low at six").map(|()| file.display().to_string())
+            };
+            spawn(async move { told.set(background(write).await.expect("a folder")) });
+            text(move || told.get())
+        });
+        app.settle();
+        let file = data_directory().join("tide.txt");
+        assert_eq!(app.read(), [file.display().to_string()]);
+        assert!(file.starts_with(Headless::directory()) && file.is_file());
     }
 }

@@ -10,12 +10,15 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
+use aratu_shell::{FontFamily, Locale};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::headless::device::{self, Folder};
 use crate::host::environment;
-use crate::language::{self, user};
+use crate::language::{self, Languages, user};
 use crate::listen::{Reply, ask_outside};
+use crate::system::{self, DoesAs};
 use crate::tape;
 use crate::tape::gate::Ticket;
 
@@ -32,6 +35,35 @@ struct Pool {
     job_added: Condvar,
     max_threads: usize,
     idle_timeout: Duration,
+}
+
+// What work has to know of the app that began it, which is in the thread locals of that one.
+struct OfApp {
+    font: Option<&'static FontFamily>,
+    languages: Languages,
+    locale: Option<Locale>,
+    does_as: DoesAs,
+    folder: Option<Folder>,
+}
+
+impl OfApp {
+    fn here() -> Self {
+        Self {
+            font: environment::font_of_app(),
+            languages: language::of_app(),
+            locale: user::locale_of_test(),
+            does_as: system::of_app(),
+            folder: device::folder_of_app(),
+        }
+    }
+
+    fn tell_this_thread(self) {
+        device::set_folder_for_work(self.folder);
+        system::set_for_work(self.does_as);
+        environment::set_font_of_work(self.font);
+        user::set_for_work(self.locale);
+        language::set_for_work(self.languages);
+    }
 }
 
 // More threads than cores, since most of this work waits for something.
@@ -93,8 +125,9 @@ impl Pool {
     }
 
     fn begin(&'static self, work: impl FnOnce() + Send + 'static) {
-        let guard = work_guard();
+        let (guard, app) = (work_guard(), OfApp::here());
         self.submit(Box::new(move || {
+            app.tell_this_thread();
             work();
             drop(guard);
         }));
@@ -108,10 +141,12 @@ impl Pool {
         let wanted = Arc::downgrade(&place);
         let guard = work_guard();
         let (ticket, pass) = tape::door_for_own(|| type_name_of_val(&work)).unzip();
+        let app = OfApp::here();
         self.submit(Box::new(move || {
             if wanted.strong_count() == 0 {
                 return;
             }
+            app.tell_this_thread();
             let made = catch_unwind(AssertUnwindSafe(work));
             let Some(place) = wanted.upgrade() else {
                 return;
@@ -140,14 +175,7 @@ enum Slot<T> {
 
 /// Runs `work` on a thread pool. The returned future resolves to its result.
 pub fn background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Background<T> {
-    let font = environment::font_of_app();
-    let (languages, locale) = (language::of_app(), user::locale_of_test());
-    POOL.run(move || {
-        environment::set_font_of_work(font);
-        user::set_for_work(locale);
-        language::set_for_work(languages);
-        work()
-    })
+    POOL.run(work)
 }
 
 /// Runs work on the thread pool that asks the system something, whose answer an app that is played again has

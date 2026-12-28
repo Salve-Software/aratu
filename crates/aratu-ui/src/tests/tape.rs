@@ -8,6 +8,7 @@ mod private;
 mod servers;
 mod session_file;
 mod story;
+mod work;
 
 use std::time::Duration;
 
