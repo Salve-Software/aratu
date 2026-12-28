@@ -4,6 +4,7 @@ mod drawings;
 mod hands;
 mod pins;
 mod tiles;
+mod whole;
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -72,6 +72,10 @@ impl Pins {
         Self { camera, board }
     }
 
+    pub(crate) fn zoom(self) -> f64 {
+        self.board.get().zoom
+    }
+
     pub(crate) fn layer(self) -> Element {
         let (look, board) = (self.camera.look, self.board);
         around_the_middle().offset(move || {

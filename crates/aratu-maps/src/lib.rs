@@ -6,9 +6,11 @@ mod clusters;
 mod cover;
 mod ground;
 mod hands;
+mod here;
 mod look;
 mod mercator;
 mod motion;
+mod outside;
 mod pins;
 mod shapes;
 mod tiles;
@@ -21,6 +23,7 @@ pub use aratu_geo::{Bounds, Place};
 use aratu_ui::canvas::Stroke;
 use aratu_ui::{Element, HitTest, IntoItems, IntoProp, Rgba, Signal, column, row, text};
 pub use camera::MapCamera;
+pub use outside::{open_in_maps, open_way_to};
 use pins::{ClusterView, MakePins, Pins};
 use shapes::{Ink, Shape};
 pub use tiles::{Tile, Tiles};
@@ -151,6 +154,13 @@ impl Map {
     /// Called with a place on which a finger was held, as to put a pin there.
     pub fn on_long_press(mut self, press: impl FnMut(Place) + 'static) -> Self {
         self.on_long_press = Some(Box::new(press));
+        self
+    }
+
+    /// Shows where the user is, once that is known: the place, and how many meters it may be off, as
+    /// `follow` of `location` tells both.
+    pub fn here(mut self, here: impl Fn() -> Option<(Place, f64)> + 'static) -> Self {
+        self.over.push(Over::Element(here::here(self.pins, here)));
         self
     }
 }

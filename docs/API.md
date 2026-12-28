@@ -1603,6 +1603,7 @@ OpenStreetMap itself is not for an app with many users.
 - `.area(places: ~Vec<Place>, color: ~Rgba)`: Fills what is inside of a line from place to place and back to the first, as a zone. A `line` around the same places is its border.
 - `.on_tap(tap: impl FnMut(Place))`: Called with the place that is tapped. A pin with an `on_tap` keeps its taps, and of two quick ones, which zoom, only the first is told.
 - `.on_long_press(press: impl FnMut(Place))`: Called with a place on which a finger was held, as to put a pin there.
+- `.here(here: impl Fn() -> Option<(Place, f64)>)`: Shows where the user is, once that is known: the place, and how many meters it may be off, as `follow` of `location` tells both.
 - `map(tiles: Tiles, camera: MapCamera) -> Map`: A map, which a finger drags and throws, two zoom and turn, and two quick taps bring nearer. It fills the element that it is in.
 - `struct Bounds { south_west: Place, north_east: Place }`: A box on the earth, by two of its corners. Its west is east of its east if it goes over the date line.
 - `Bounds::new(south_west: Place, north_east: Place)`
@@ -1624,6 +1625,8 @@ OpenStreetMap itself is not for an app with many users.
 - `.show(places: impl IntoIterator<Item = Place>, room: Insets)`: Goes to where all of some places are seen, with room at the sides, as for what lies over the map. It is there at once while the map is not on the screen yet.
 - `.place_at(point: [f32; 2]) -> Place`: Returns the place that is at a point of the map, from its top left corner.
 - `.point_of(place: Place) -> [f32; 2]`: Returns where a place is on the map, from its top left corner. Reactive.
+- `open_in_maps(place: Place, name: &str)`: Shows a place in the app for maps of the phone, with a name.
+- `open_way_to(place: Place)`: Shows the way to a place, from where the user is, in the app for maps of the phone.
 - `struct Tile { z: u8, x: u32, y: u32 }`: One of the images of a map: at the zoom `z` there are 2 to the `z` of them from west to east, by `x`, and as many from north to south, by `y`.
 - `struct Tiles`: The images that a map is made of, from a server, the disk or the app itself.
 - `Tiles::new(image: impl Fn(Tile) -> ImageSource)`: Tiles whose image is what a function returns, which may read signals, such as whether it is dark.

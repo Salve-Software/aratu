@@ -59,6 +59,11 @@ pub(crate) fn zoom_of_width(points: f64) -> f64 {
     (points / TILE).log2()
 }
 
+pub(crate) fn width_of_meter(place: Place) -> f64 {
+    const AROUND: f64 = 40_075_016.686;
+    1.0 / (AROUND * place.latitude.to_radians().cos().max(1e-6))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +95,14 @@ mod tests {
         let near = samoa.nearest_to(fiji);
         assert!((near.x - fiji.x).abs() < 0.03, "{near:?} for {fiji:?}");
         assert!((near.place().longitude - -172.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_meter_is_as_long_as_the_map_shows_it() {
+        let place = Place::new(-27.5954, -48.5480);
+        let next = Place::new(-27.5954, -48.5480 + 0.001);
+        let [across, _] = Point::from(next).away_from(Point::from(place));
+        let meters = across / width_of_meter(place);
+        assert!((meters - place.distance_to(next)).abs() < 0.3, "{meters}");
     }
 }
