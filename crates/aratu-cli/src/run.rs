@@ -168,7 +168,10 @@ impl Reloader {
                     let device = &session.device;
                     warn(
                         "Closed",
-                        format!("{device}. It opens again at the next save"),
+                        format!(
+                            "{device}. It opens again at the next save, and `aratu replay` tells \
+                             what was done in it"
+                        ),
                     );
                 }
             }

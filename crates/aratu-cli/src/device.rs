@@ -104,7 +104,10 @@ impl Device {
         tool: SocketAddr,
     ) -> Result<Child> {
         match self {
-            Self::Desktop => desktop::launch(toolchain, built, tool),
+            Self::Desktop => {
+                let address = (aratu_dev::ADDRESS_VARIABLE, tool.to_string().into());
+                desktop::launch(toolchain, built, &[address])
+            }
             Self::Simulator(simulator) => simulator.launch(project, built, tool),
             Self::Android(device) => device.launch(project, toolchain, built, tool),
         }

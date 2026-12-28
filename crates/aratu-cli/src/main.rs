@@ -68,6 +68,24 @@ enum Command {
         #[arg(long, help = "Start the app and exit, without reloading")]
         once: bool,
     },
+    #[command(about = "Plays again what was done in the app, and tells it with the lines of code")]
+    Replay {
+        #[arg(help = "A file, or the number of one that `aratu run` wrote [default: the last]")]
+        session: Option<String>,
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+        #[arg(
+            long,
+            value_name = "SECONDS",
+            help = "Only show the app at this moment"
+        )]
+        at: Option<f64>,
+        #[arg(
+            long,
+            help = "Write a picture of the app after each thing that happened"
+        )]
+        pictures: bool,
+    },
     #[command(about = "Builds the app for release, and prints the path of the result")]
     Build {
         platform: Platform,
@@ -151,6 +169,15 @@ fn execute(command: Command) -> Result<()> {
             package,
             once,
         } => run::run(Project::load(package.as_deref())?, &devices, once),
+        Command::Replay {
+            session,
+            package,
+            at,
+            pictures,
+        } => {
+            let project = Project::load(package.as_deref())?;
+            sessions::replay(&project, session.as_deref(), at, pictures)
+        }
         Command::Build {
             platform,
             package,

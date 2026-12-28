@@ -1,4 +1,5 @@
-//! What was done in the apps that `aratu run` opened: a file for each session, in `target`.
+//! What was done in the apps that `aratu run` opened: a file for each session, in `target`, which
+//! `aratu replay` plays with the app as it is now.
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -6,11 +7,13 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
+use crate::cargo::{Output, Progress};
 use crate::device::Device;
-use crate::output;
 use crate::project::Project;
+use crate::{desktop, output};
 
 const EXTENSION: &str = "aratu";
 const MOST_KEPT: usize = 20;
@@ -153,6 +156,56 @@ impl Kept {
         }
         Some(line)
     }
+}
+
+fn find(project: &Project, session: Option<&str>) -> Result<PathBuf> {
+    let folder = folder_of(project);
+    let all = from_first_to_last(&folder);
+    let folder = folder.display();
+    let Some(asked) = session else {
+        let last = all.into_iter().next_back();
+        return last.map(|(_, file)| file).with_context(|| {
+            format!(
+                "there is no session in {folder}: `aratu run` writes one each time that the app opens"
+            )
+        });
+    };
+    if Path::new(asked).is_file() {
+        return Ok(asked.into());
+    }
+    let number = asked.parse().ok();
+    let known = all.into_iter().find(|(known, _)| Some(*known) == number);
+    known
+        .map(|(_, file)| file)
+        .with_context(|| format!("{asked} is no file, and no number of one in {folder}"))
+}
+
+pub(crate) fn replay(
+    project: &Project,
+    session: Option<&str>,
+    at: Option<f64>,
+    has_pictures: bool,
+) -> Result<()> {
+    let session = find(project, session)?.canonicalize()?;
+    let toolchain = Device::Desktop.toolchain(project)?;
+    let built = toolchain.build_for_development(project, Output::Executable, Progress::Shown)?;
+    output::status("Playing", session.display());
+    let pictures = session.with_extension("");
+    let mut environment = vec![(aratu_dev::REPLAY_VARIABLE, session.into_os_string())];
+    environment.extend(at.map(|at| (aratu_dev::MOMENT_VARIABLE, at.to_string().into())));
+    let has_pictures = has_pictures || at.is_some();
+    if has_pictures {
+        fs::create_dir_all(&pictures)?;
+        environment.push((aratu_dev::PICTURES_VARIABLE, pictures.clone().into()));
+    }
+    let status = desktop::launch(&toolchain, &built, &environment)?.wait()?;
+    if has_pictures {
+        output::status("Pictures", pictures.display());
+    }
+    if !status.success() {
+        bail!("the app ended with {status}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

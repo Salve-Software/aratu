@@ -45,6 +45,11 @@ build the framework, and that is done when you begin to write.
   screens side by side on a small phone with large letters, where most of them get ugly.
 - `aratu run` opens the app in a window, and `aratu run ios android` on both phones. It takes the
   new code each time that a file is saved. It needs a screen: without one, use the tests.
+- **What went wrong on a phone is in a file.** `aratu run` keeps all that is done in the app, also if it
+  ends in a panic. `aratu replay` plays the last session with the code as it is now, without a window:
+  what was touched, with its line, what servers answered, and what the screen said after each. With
+  `--pictures` it draws the app each time. Begin there when somebody says that something is wrong. Then
+  copy the file to `tests`, and `Replay::open("tests/7-pixel-9.aratu", run).play()` is the test.
 
 ## What goes wrong most often
 
