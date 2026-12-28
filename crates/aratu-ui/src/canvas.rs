@@ -10,12 +10,13 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use aratu_image::Fit;
-use aratu_reactive::{owner, signal};
+use aratu_reactive::{owner, signal, untrack};
 use aratu_scene::{Gradient, Image, Rect, Rgba};
 use aratu_vector::{
     Affine, Color, ColorStops, Drawing, Group, Item, Shader, Shape, Spread, Stencil, StencilKind,
 };
 
+use crate::display_scale;
 use crate::element::Element;
 use crate::element::media::{ImageSource, image};
 use crate::element::words::Words;
@@ -27,6 +28,7 @@ pub use text_style::TextStyle;
 
 // The gray that Android weighs the letters of a gradient for.
 const GRAY_OF_A_GRADIENT: Rgba = Rgba::rgb(0x7f, 0x80, 0x7f);
+const PIXEL_TOLERANCE: f32 = 0.01;
 
 /// What a path or a text is painted with. A gradient goes over the box around it.
 #[derive(Clone, Debug, PartialEq)]
@@ -108,28 +110,46 @@ impl Canvas {
 
     /// Shows only inside of a path what `draw` draws.
     pub fn clip(&mut self, path: &Path, draw: impl FnOnce(&mut Self)) {
-        let inside = Item::Shape(shape(path, None, aratu_vector::Paint::Ink, 1.0));
-        let stencil = Stencil {
-            items: vec![inside],
-            kind: StencilKind::Alpha,
-        };
-        self.group(vec![stencil], 1.0, draw);
+        let inside = shape(path, None, aratu_vector::Paint::Ink, 1.0);
+        let group = Group::new(self.drawn_apart(draw));
+        let whole_pixels = inside.as_box().filter(|area| self.is_on_pixels(area));
+        self.items.push(Item::Group(match whole_pixels {
+            Some(area) => Group {
+                area: Some(area),
+                ..group
+            },
+            None => Group {
+                stencils: vec![Stencil {
+                    items: vec![Item::Shape(inside)],
+                    kind: StencilKind::Alpha,
+                }],
+                ..group
+            },
+        }));
     }
 
     /// Fades what `draw` draws as one picture, so that nothing shows through its parts.
     pub fn fade(&mut self, opacity: f32, draw: impl FnOnce(&mut Self)) {
-        self.group(Vec::new(), opacity.clamp(0.0, 1.0), draw);
+        let group = Group::new(self.drawn_apart(draw));
+        self.items.push(Item::Group(Group {
+            opacity: opacity.clamp(0.0, 1.0),
+            ..group
+        }));
     }
 
-    fn group(&mut self, stencils: Vec<Stencil>, opacity: f32, draw: impl FnOnce(&mut Self)) {
+    fn is_on_pixels(&self, area: &[[f32; 2]; 2]) -> bool {
+        let scale = match self.target {
+            Target::Element { .. } => untrack(display_scale),
+            Target::Image { scale } => scale,
+        };
+        let mut sides = area.as_flattened().iter().map(|side| side * scale);
+        sides.all(|side| (side - side.round()).abs() < PIXEL_TOLERANCE)
+    }
+
+    fn drawn_apart(&mut self, draw: impl FnOnce(&mut Self)) -> Vec<Item> {
         let outer = std::mem::take(&mut self.items);
         draw(self);
-        let items = std::mem::replace(&mut self.items, outer);
-        self.items.push(Item::Group(Group {
-            stencils,
-            opacity,
-            ..Group::new(items)
-        }));
+        std::mem::replace(&mut self.items, outer)
     }
 
     fn add(&mut self, path: &Path, stroke: Option<Stroke>, paint: Paint) {

@@ -415,6 +415,29 @@ fn a_clip_cuts_and_a_fade_is_of_the_whole() {
 }
 
 #[test]
+fn a_clip_to_a_box_cuts_as_one_to_any_other_path() {
+    let picture = |inside: Path| {
+        let mut app = draw(move |canvas| {
+            canvas.clip(&inside, |canvas| {
+                canvas.fill(&Path::circle([12.0, 10.0], 9.0), BLUE);
+                let line = Path::line([[0.0, 0.0], [30.0, 40.0], [60.0, 2.0]]);
+                canvas.stroke(&line, Stroke::new(4.0).rounded(), RED);
+            });
+        });
+        app.picture().pixels().into_owned()
+    };
+    for [left, top, right, bottom] in [[10.0, 5.0, 44.0, 30.0], [10.3, 5.6, 44.7, 30.1]] {
+        let corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+        let between = [f32::midpoint(left, right), top];
+        let with_five = [corners[0], between, corners[1], corners[2], corners[3]];
+        let (of_box, other) = (picture(Path::line(corners)), picture(Path::line(with_five)));
+        let pairs = of_box.iter().zip(&other);
+        let most = pairs.map(|(one, other)| one.abs_diff(*other)).max();
+        assert!(most <= Some(1), "off by {most:?}");
+    }
+}
+
+#[test]
 fn rounded_corners_cut_the_element_and_not_what_is_drawn_in_it() {
     let mut app = show(|| {
         let drawn = canvas(|canvas| {
