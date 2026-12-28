@@ -12,11 +12,11 @@ mod apple;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 mod desktop;
 mod news;
-mod place;
 mod position;
 mod search;
 mod test_phone;
 
+pub use aratu_geo::Place;
 pub use aratu_system::Permission;
 use aratu_system::ServicePermission;
 use aratu_ui::{
@@ -29,7 +29,6 @@ use android as platform;
 use apple as platform;
 #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
 use desktop as platform;
-pub use place::Place;
 pub use position::{Accuracy, Position};
 pub use test_phone::set_position;
 

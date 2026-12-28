@@ -37,7 +37,8 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
 | `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |
-| `aratu-location`      | where the phone is, once or as it moves                       | ui, system, android  |
+| `aratu-geo`           | a place on the earth, how far it is, a box around several     | nothing              |
+| `aratu-location`      | where the phone is, once or as it moves                       | geo, ui, system, android |
 | `aratu-media`         | sounds and films, played by the system, and the lock screen   | ui, system, android  |
 | `aratu-explorer`      | uses an app by itself in a test, and says what is wrong       | ui                   |
 | `aratu`               | what an app depends on; a feature for each crate from here up | all of these         |

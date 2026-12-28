@@ -78,7 +78,7 @@ FEATURES = [
     ("explorer", "What is wrong with an app, found by using it, for a test"),
 ]
 MODULES = {"net.rs", "canvas.rs", "images.rs", "arrange.rs"}
-BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector"]
+BEHIND = ["reactive", "scene", "layout", "shell", "text", "fonts", "net", "image", "vector", "geo"]
 # What is public for the crates of the framework, or for other languages.
 UNSHOWN = {"DateError", "Amount", "code_version", "reload", "inspect", "Inspected", "android_main", "NativeView", "IntoProp", "IntoState", "IntoText", "Words", "Count", "Fixed", "FromSignal", "Reactive", "StyleRef", "LiveParams", "Ignorable", "MayBeIgnored", "IntoItems", "IntoPace", "Items"}
 UNSHOWN_METHODS = {

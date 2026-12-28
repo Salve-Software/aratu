@@ -25,6 +25,7 @@ aratu-dylib = { path = "crates/aratu-dylib" }
 aratu-explorer = { path = "crates/aratu-explorer" }
 aratu-fonts = { path = "crates/aratu-fonts" }
 aratu-scene = { path = "crates/aratu-scene" }
+aratu-geo = { path = "crates/aratu-geo" }
 aratu-image = { path = "crates/aratu-image" }
 aratu-layout = { path = "crates/aratu-layout" }
 aratu-location = { path = "crates/aratu-location" }

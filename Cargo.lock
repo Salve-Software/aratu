@@ -308,6 +308,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aratu-geo"
+version = "0.0.1"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "aratu-image"
 version = "0.0.1"
 dependencies = [
@@ -333,6 +340,7 @@ name = "aratu-location"
 version = "0.0.1"
 dependencies = [
  "aratu-android",
+ "aratu-geo",
  "aratu-system",
  "aratu-ui",
  "jni",

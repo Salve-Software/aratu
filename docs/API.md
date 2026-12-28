@@ -1577,11 +1577,11 @@ found: `answer_requests_with(Permission::Granted)`, of `system`, and
 - `async request_permission() -> Permission`: Asks the user to let the app know where the phone is, if that is undecided. They may choose to only tell the part of the town.
 - `async find(accuracy: Accuracy) -> Result<Position, Error>`: Finds out where the phone is. It needs the permission. The longer it takes, the less exact it may be, and after half a minute it is `NotFound`.
 - `follow(accuracy: Accuracy) -> Memo<Result<Position, Error>>`: Follows where the phone is until the scope that called it ends, and pauses while the app is out of sight. It begins once there is the permission, and is `NotFound` at first.
-- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
-- `.is_granted() -> bool`
 - `struct Place { latitude: f64, longitude: f64 }`: A place on the earth, in degrees: less than zero is south or west.
 - `Place::new(latitude: f64, longitude: f64)`
 - `.distance_to(other: Self) -> f64`: Returns how many meters it is to another place, in a straight line over the ground.
+- `enum Permission { Undecided, Granted, Denied }`: Whether the user lets the app use a service.
+- `.is_granted() -> bool`
 - `enum Accuracy { Rough, Exact }`: How exact a place has to be. What is more exact takes longer to find, and more of the battery.
 - `struct Position { place: Place, accuracy: f64, altitude: Option<f64>, speed: Option<f64>, course: Option<f64>, time: Moment }`: Where the phone was at a moment.
 - `Position::at(place: Place)`: A position of now that is 5 meters off, for tests.

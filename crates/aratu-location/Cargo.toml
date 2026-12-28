@@ -42,6 +42,7 @@ zh = "用于显示您周围的内容"
 zh-Hant = "用於顯示您周圍的內容"
 
 [dependencies]
+aratu-geo.workspace = true
 aratu-system.workspace = true
 aratu-ui.workspace = true
 serde = { workspace = true, features = ["derive"] }
