@@ -9,6 +9,7 @@ use aratu_shell::Locale;
 use super::{forget, is_written_alike, tag_of_app};
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;
+use crate::tape::{self, fact};
 use crate::{clock, written};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -43,7 +44,7 @@ fn is_built_for_tests(program: &Path) -> bool {
 
 fn is_of_test() -> bool {
     let is_test_program = || cfg!(debug_assertions) && *IS_TEST_PROGRAM;
-    clock::is_overridden() || IS_AT_WORK_FOR_TEST.get() || is_test_program()
+    !tape::is_on() && (clock::is_overridden() || IS_AT_WORK_FOR_TEST.get() || is_test_program())
 }
 
 pub(crate) fn set_in_test(locale: Locale) {
@@ -85,7 +86,34 @@ fn locale_of_user() -> Locale {
     if is_of_test() {
         OF_TEST.with_borrow(Clone::clone).unwrap_or_default()
     } else {
-        aratu_shell::locale()
+        locale_of_system()
+    }
+}
+
+fn locale_of_system() -> Locale {
+    if !tape::is_on() {
+        return aratu_shell::locale();
+    }
+    let known = fact(
+        || "locale".into(),
+        || {
+            let locale = aratu_shell::locale();
+            let names = (locale.months, locale.weekdays);
+            (
+                locale.tag,
+                names,
+                locale.first_weekday,
+                locale.uses_24_hours,
+            )
+        },
+    );
+    let (tag, (months, weekdays), first_weekday, uses_24_hours) = known;
+    Locale {
+        tag,
+        months,
+        weekdays,
+        first_weekday,
+        uses_24_hours,
     }
 }
 
@@ -93,7 +121,7 @@ pub(super) fn languages_of_user() -> Vec<String> {
     if is_of_test() {
         vec![locale_of_user().tag]
     } else {
-        aratu_shell::languages_of_user()
+        fact(|| "languages".into(), aratu_shell::languages_of_user)
     }
 }
 

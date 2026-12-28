@@ -9,6 +9,7 @@ use aratu_reactive::{Signal, is_tracking, signal, unowned};
 use super::{english, with};
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;
+use crate::tape::fact;
 use crate::timer::{self, Timer};
 use crate::{Date, Moment, clock};
 
@@ -87,8 +88,12 @@ pub(super) fn written(count: i32, unit: Unit) -> String {
         if let Some(known) = writer.distances.get(&(unit, count)) {
             return Rc::clone(known);
         }
-        let system =
-            |tag: Option<&str>| aratu_shell::written::relative_time(count, unit.name(), tag);
+        let system = |tag: Option<&str>| {
+            fact(
+                || format!("in {count} {}, {tag:?}", unit.name()),
+                || aratu_shell::written::relative_time(count, unit.name(), tag),
+            )
+        };
         let distance = writer.ask(system, || english::distance(count, unit));
         let distance: Rc<str> = distance.into();
         writer.distances.insert((unit, count), Rc::clone(&distance));

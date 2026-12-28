@@ -15,6 +15,7 @@ use rustc_hash::FxHashMap;
 #[cfg(feature = "hosted")]
 use crate::apps::Kept;
 use crate::language::user::{self, WrittenBy};
+use crate::tape::fact;
 use numbers::NumberStyle;
 use pattern::Pattern;
 use relative::Unit;
@@ -86,7 +87,10 @@ impl Writer {
             return Rc::clone(names);
         }
         let system = |tag: Option<&str>| {
-            let names = aratu_shell::written::date_names(part, tag)?;
+            let names = fact(
+                || format!("names of {part}, {tag:?}"),
+                || aratu_shell::written::date_names(part, tag),
+            )?;
             (names.len() == english::names(part).len()).then_some(names)
         };
         let names: Names = self.ask(system, || english::names(part)).into();

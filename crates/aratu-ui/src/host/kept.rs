@@ -23,6 +23,7 @@ use crate::clock;
 use crate::element::fields::Target;
 use crate::headless::device::{set_test_clipboard, test_clipboard, test_clipboard_html};
 use crate::kept_text::{Boxes, Composition, FieldEdit, Keeper, KeptBox, KeptLink};
+use crate::tape::fact;
 
 type BoxesOfTexts = FxHashMap<usize, (NodeRef, Rc<dyn Boxes>)>;
 
@@ -111,11 +112,11 @@ fn press(key: Key, modifiers: Modifiers) -> bool {
 }
 
 fn paste(keeper: &dyn Keeper, is_plain: bool) {
-    let is_test = clock::is_overridden();
+    let is_test = clock::is_of_test();
     let html = match (is_plain, is_test) {
         (true, _) => None,
         (false, true) => test_clipboard_html(),
-        (false, false) => clipboard::read_html(),
+        (false, false) => fact(|| "clipboard as HTML".into(), clipboard::read_html),
     };
     if let Some(html) = html {
         if with(Host::begin_paste) {
@@ -126,7 +127,7 @@ fn paste(keeper: &dyn Keeper, is_plain: bool) {
     let text = if is_test {
         test_clipboard()
     } else {
-        clipboard::read_text()
+        fact(|| "clipboard".into(), clipboard::read_text)
     };
     if let Some(text) = text {
         type_text(&text);
