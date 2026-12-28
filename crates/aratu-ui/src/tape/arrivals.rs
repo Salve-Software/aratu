@@ -80,7 +80,7 @@ impl Writer {
             Served::Open => self.byte(3),
             Served::Message(Message::Text(text)) => {
                 self.byte(4);
-                self.text(text);
+                self.text(&private::message(text));
             }
             Served::Message(Message::Binary(bytes)) => {
                 self.byte(5);

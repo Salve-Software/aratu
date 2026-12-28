@@ -76,7 +76,9 @@ narrower: that is told as the first difference, and the session is played as wit
 ### What nobody may read is not on it
 
 For what is written in a `secure` field there are as many other letters. Of a `secret` there is only whether it has a
-value. What JSON, a header or an address has by a name such as `token` or `password` says nothing there.
+value. What JSON, a header or an address has by a name such as `token` or `password` says nothing there, also if the
+JSON is a file of the app or the address is a part of an answer. What the systems keep of servers beside the files
+of the app, in its cache directory, is left out as a whole: it has each address and each header as it was.
 
 ### An app that ships records if it asks for it, and pays nothing if it does not
 

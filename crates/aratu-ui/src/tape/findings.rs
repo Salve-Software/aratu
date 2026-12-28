@@ -1,11 +1,14 @@
 //! What an app that is taped finds: the files in its folders, and what the system answers its work. The
 //! threads that work for it look there too.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rustc_hash::FxHashMap;
+
+use super::private;
 
 pub(super) enum Finding {
     OldFile(String, Vec<u8>),
@@ -14,7 +17,6 @@ pub(super) enum Finding {
     Answer(Answer),
 }
 
-// What the system answered to some work, by the number of its door.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Answer {
     pub(crate) work: u64,
@@ -43,9 +45,24 @@ fn size_of(file: &Path) -> usize {
     fs::metadata(file).map_or(0, |about| about.len() as usize)
 }
 
+// The answers of servers, with the whole addresses and headers that were asked for. They are in the cache
+// directory, beside the files of the app.
+fn is_kept_by_the_system(name: &OsStr) -> bool {
+    const NAMES: [&str; 5] = [
+        "fsCachedData",
+        "http",
+        "http-engine",
+        "org.chromium.android_webview",
+        "WebView",
+    ];
+    let name = name.to_string_lossy();
+    let is_of_apple = ["com.apple.", "Cache.db"].map(|start| name.starts_with(start));
+    is_of_apple.contains(&true) || NAMES.contains(&&*name)
+}
+
 fn files_in(directory: &Path, found: &mut Vec<PathBuf>) {
     let entries = fs::read_dir(directory).into_iter().flatten().flatten();
-    for entry in entries {
+    for entry in entries.filter(|entry| !is_kept_by_the_system(&entry.file_name())) {
         let path = entry.path();
         match entry.file_type() {
             Ok(kind) if kind.is_dir() => files_in(&path, found),
@@ -109,7 +126,7 @@ impl Findings {
             let mut found = lock(&self.found);
             found.room -= content.as_ref().map_or(0, Vec::len).min(found.room);
             found.untold.push(match content {
-                Some(content) => found_as(name, content),
+                Some(content) => found_as(name, private::file(&content).into_owned()),
                 None => Finding::LeftOut(format!("{name}, {size} bytes")),
             });
         }
@@ -122,5 +139,33 @@ impl Findings {
             found.answers.insert(question, json);
             found.untold.push(Finding::Answer(answer));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_system_keeps_of_servers_is_left_out() {
+        let folder = std::env::temp_dir().join(format!("aratu-findings-{}", std::process::id()));
+        let own = ["photos/boat.jpg", "https/notes.txt"];
+        let of_the_system = [
+            "Cache.db-wal",
+            "dev.aratu.boats/fsCachedData/7",
+            "com.apple.metal/shaders",
+            "http/journal",
+            "http-engine/7",
+        ];
+        for file in own.iter().chain(&of_the_system) {
+            let file = folder.join(file);
+            fs::create_dir_all(file.parent().expect("a folder")).expect("room on the disk");
+            fs::write(file, "7").expect("room on the disk");
+        }
+        let mut found = Vec::new();
+        files_in(&folder, &mut found);
+        found.sort();
+        assert_eq!(found, [folder.join(own[1]), folder.join(own[0])]);
+        fs::remove_dir_all(folder).expect("the folder of this test");
     }
 }
