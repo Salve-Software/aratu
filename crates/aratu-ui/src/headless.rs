@@ -12,6 +12,7 @@ pub(crate) mod replay;
 mod settings;
 #[cfg(test)]
 mod sleeping;
+pub(crate) mod story;
 mod touch;
 mod typing;
 

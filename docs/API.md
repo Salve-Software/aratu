@@ -930,7 +930,10 @@ pass.
 - `.difference() -> Option<&Difference>`: Returns where the app first did something else than in the session, as another version does, or the same on a phone with other letters.
 - `.picture() -> Image`: Returns what the app shows.
 - `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what the app shows to a PNG file, and makes its folder.
+- `.tell(on_event: impl FnMut(&SessionEvent, &mut Self))`: Plays the rest of the session, and tells what somebody did, what servers answered and what could be read after it. `on_event` gets each event and the app as it was before the next one.
+- `.story() -> Vec<SessionEvent>`: Returns all that `tell` tells.
 - `struct Difference { at: Duration, why: String }`: Where an app that is played again does something else than it did.
+- `struct SessionEvent { at: Duration, what: String, came: Vec<String>, went: Vec<String> }`: Something that happened in a session, and what it changed on the screen.
 - `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
 
 ## canvas: Drawing by hand, in `aratu::canvas`

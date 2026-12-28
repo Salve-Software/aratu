@@ -259,6 +259,18 @@ impl Replay {
         moments.map(|moment| moment.arrivals.len()).sum()
     }
 
+    pub(super) fn taped(&self) -> &Rc<Taped> {
+        &self.taped
+    }
+
+    pub(super) fn next(&self) -> usize {
+        self.next
+    }
+
+    pub(super) fn take_lost(&mut self) -> Vec<Difference> {
+        std::mem::take(&mut self.lost)
+    }
+
     fn is_another(&self) -> bool {
         self.difference.is_some()
     }

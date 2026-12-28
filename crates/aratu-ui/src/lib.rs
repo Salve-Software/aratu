@@ -126,6 +126,7 @@ pub use headless::device::{
 #[doc(hidden)]
 pub use headless::live::{Lived, tape_live};
 pub use headless::replay::{Difference, Replay};
+pub use headless::story::SessionEvent;
 #[doc(hidden)]
 pub use held::{Held, hold_while};
 pub use host::access::{announce, is_screen_reader_on};

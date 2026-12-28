@@ -1,4 +1,6 @@
-//! Apps whose code is replaced as they are used.
+//! Apps whose code is replaced as they are used, and apps that panic.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use super::*;
 use crate::{Config, reload, saved};
@@ -40,4 +42,43 @@ fn a_new_version_of_the_code_begins_another_session() {
     replay.play();
     assert_eq!(replay.read(), ["Again 3", "New code"]);
     assert_eq!(replay.difference(), None);
+}
+
+#[test]
+fn a_session_that_ends_with_a_panic_does_so_again() {
+    let app = || {
+        run(Config::default(), || {
+            let taps = signal(0);
+            let tap = move || {
+                taps.update(|taps| *taps += 1);
+                assert!(taps.get_untracked() < 2, "the second tap is too much");
+            };
+            text(move || format!("{} taps", taps.get()))
+                .height(40.0)
+                .on_tap(tap)
+        })
+    };
+    let done = [40, 120, 200]
+        .into_iter()
+        .flat_map(|at| tap(at, 10.0, 20.0));
+    let lived = tape_live(
+        [300.0, 400.0],
+        done.collect(),
+        Duration::from_millis(300),
+        app,
+    );
+    assert!(lived.panicked);
+    let told = std::cell::RefCell::new(Vec::new());
+    let mut replay = Replay::of(&lived.tape, app).expect("a tape");
+    let played = catch_unwind(AssertUnwindSafe(|| {
+        replay.tell(|event, _| told.borrow_mut().push(event.what.clone()));
+    }));
+    assert!(played.is_err());
+    let told = told.take();
+    assert!(told[1].starts_with("taps the text \"0 taps\""), "{told:?}");
+    assert_eq!(
+        told.last().map(String::as_str),
+        Some("panics, as it did in the session")
+    );
+    std::mem::forget(replay);
 }
