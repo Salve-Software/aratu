@@ -1,7 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use crate::task::{run_ready, set_waker};
@@ -21,10 +21,15 @@ impl Drop for DropFlag {
 #[test]
 fn what_is_worked_out_on_another_thread_shows_once_it_is_there() {
     let answer = signal(None);
+    let (go_on, may_go_on) = mpsc::channel();
     let mut app = Headless::new(200.0, 100.0, 1.0, move || {
         spawn(async move {
             let here = std::thread::current().id();
-            let (made, there) = background(|| (6 * 7, std::thread::current().id())).await;
+            let work = move || {
+                may_go_on.recv().expect("the test looks first");
+                (6 * 7, std::thread::current().id())
+            };
+            let (made, there) = background(work).await;
             assert!(here != there && here == std::thread::current().id());
             answer.set(Some(made));
         });
@@ -34,6 +39,7 @@ fn what_is_worked_out_on_another_thread_shows_once_it_is_there() {
         }))
     });
     assert_eq!(app.read(), ["..."]);
+    go_on.send(()).expect("the work waits");
     app.settle();
     assert_eq!(app.read(), ["42"]);
 }
