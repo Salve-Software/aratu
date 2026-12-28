@@ -36,12 +36,12 @@ pub(super) fn header<'a>(name: &str, value: &'a str) -> Cow<'a, str> {
     }
 }
 
-pub(crate) fn address(url: &str) -> String {
+fn with_private_values(url: &str, is_private: impl Fn(&str) -> bool) -> String {
     let (place, values) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
     let mut told = place.to_owned();
     for pair in values.split_inclusive(['&', '#']) {
         match pair.split_once('=') {
-            Some((name, value)) if is_secret(name) => {
+            Some((name, value)) if is_private(name) => {
                 let end = value.trim_end_matches(['&', '#']).len();
                 told.extend([name, "=private", &value[end..]]);
             }
@@ -49,6 +49,22 @@ pub(crate) fn address(url: &str) -> String {
         }
     }
     told
+}
+
+pub(crate) fn address(url: &str) -> String {
+    with_private_values(url, is_secret)
+}
+
+/// Returns an address with the names of its values and without the values, for one that lets somebody in.
+#[doc(hidden)]
+pub fn address_without_values(url: &str) -> String {
+    with_private_values(url, |_| true)
+}
+
+/// Returns a text without what lets somebody in, by the names that it has in JSON or in an address.
+#[doc(hidden)]
+pub fn text_without_secrets(text: &str) -> String {
+    message(text).into_owned()
 }
 
 pub(super) fn file(bytes: &[u8]) -> Cow<'_, [u8]> {
@@ -210,6 +226,21 @@ mod tests {
             address("app://in#access_token=1&state=2"),
             "app://in#access_token=private&state=2"
         );
+    }
+
+    #[test]
+    fn an_address_that_lets_somebody_in_has_only_its_names() {
+        for (address, told) in [
+            (
+                "app://done?code=4/0Ab&state=x#id=7",
+                "app://done?code=private&state=private#id=private",
+            ),
+            ("app://done#token=abc", "app://done#token=private"),
+            ("app://left?denied", "app://left?denied"),
+            ("https://a.b/c", "https://a.b/c"),
+        ] {
+            assert_eq!(address_without_values(address), told);
+        }
     }
 
     #[test]

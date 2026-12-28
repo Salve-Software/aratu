@@ -203,12 +203,12 @@ pub use stack::{Stack, stack};
 #[doc(hidden)]
 pub use start::TabStart;
 pub use tabs::tabs;
-pub use tape::{end_session, from_outside, record_session};
 #[doc(hidden)]
 pub use tape::{
-    fact, fact_of_now, is_played, is_taped, note_files, note_folder, note_panic,
-    record_session_with, show_tool, without_secrets,
+    address_without_values, fact, fact_of_now, is_played, is_taped, note_files, note_folder,
+    note_panic, record_session_with, show_tool, text_without_secrets, without_secrets,
 };
+pub use tape::{end_session, from_outside, record_session};
 pub use task::{Sleep, Task, sleep, spawn};
 pub use template::Template;
 #[doc(hidden)]
