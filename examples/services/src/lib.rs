@@ -1,5 +1,5 @@
 //! What an app asks of the system: notifications, the camera, an account, who holds the phone and
-//! where it is, sound, sharing, pictures, files, vibration and the disk.
+//! where it is, sound, sharing, pictures, files, transfers, vibration and the disk.
 
 mod account;
 mod camera;
@@ -14,6 +14,7 @@ mod sound;
 mod system;
 #[cfg(test)]
 mod tests;
+mod transfers;
 
 use aratu::components::{Theme, card, heading, page, toast};
 use aratu::{Config, Element, Error, Signal, Stack, column, on_link, signal, stack};
@@ -60,6 +61,7 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
         .children(system::sections(message))
         .child(pictures::pictures(message))
         .child(files::files(message))
+        .child(transfers::away(message))
         .child(device::device())
         .child(sound::sound())
         .child(sound::film())

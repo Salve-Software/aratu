@@ -8,6 +8,7 @@ use aratu::camera::take_photos_with;
 use aratu::images::{Format, Size, blank, decode, encode};
 use aratu::location::{Place, Position, set_position};
 use aratu::media::{NowPlaying, now_playing, played, playing};
+use aratu::net::{Response, respond_after};
 use aratu::notifications::notified;
 use aratu::system::{
     Permission, Shared, answer_requests_with, copied, copied_image, is_kept_awake, open_urls_with,
@@ -357,8 +358,9 @@ fn the_screen_stays_on_and_loses_its_bars_as_the_switches_say() {
     app.tap("Keep the screen on");
     app.tap("Hide the bars");
     assert!(is_kept_awake() && app.are_system_bars_hidden());
-    let room = app.find("Clear of the bars: 59 above, 34 below");
-    assert!(room.is_some(), "as much as with the bars");
+    let room = "Clear of the bars: 59 above, 34 below";
+    app.scroll_to(room);
+    assert!(app.find(room).is_some(), "as much as with the bars");
     app.tap("Keep the screen on");
     app.tap("Hide the bars");
     assert!(!is_kept_awake() && !app.are_system_bars_hidden());
@@ -410,4 +412,27 @@ fn a_bell_rings_at_each_tap() {
     app.tap("Ring a bell");
     app.tap("Ring a bell");
     assert_eq!(played().len(), before + 2);
+}
+
+#[test]
+fn a_film_comes_while_the_app_is_away() {
+    respond_after(Duration::from_secs(10), |_| {
+        Ok(Response {
+            status: 200,
+            headers: vec![("ETag".into(), "\"7\"".into())],
+            body: vec![7; 2_000_000],
+            ..Response::default()
+        })
+    });
+    let mut app = open();
+    app.tap("Bring a film from there");
+    app.advance(5.0);
+    let is_going = |app: &Headless| app.read().iter().any(|text| text.ends_with("tap to stop"));
+    assert!(is_going(&app), "{:?}", app.read());
+    app.relaunch(start);
+    app.settle();
+    assert!(app.find("2000 kB, tap to forget").is_some());
+    app.tap("local/films/trailer.mp4");
+    app.settle();
+    assert!(app.find("local/films/trailer.mp4").is_none());
 }

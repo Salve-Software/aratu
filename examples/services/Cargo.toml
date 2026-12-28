@@ -29,6 +29,7 @@ aratu = { workspace = true, features = [
     "media",
     "notifications",
     "system",
+    "transfers",
 ] }
 support = { path = "../support" }
 
