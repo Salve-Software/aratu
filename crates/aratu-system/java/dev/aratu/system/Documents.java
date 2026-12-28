@@ -108,7 +108,7 @@ final class Documents {
         }
     }
 
-    private static void inBackground(Runnable work) {
+    static void inBackground(Runnable work) {
         new Thread(work, "aratu-files").start();
     }
 }

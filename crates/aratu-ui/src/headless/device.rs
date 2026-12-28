@@ -13,11 +13,16 @@ use crate::background;
 
 const LONGEST_WRITE: Duration = Duration::from_secs(5);
 
+enum Copied {
+    Text(String),
+    Image(PathBuf),
+}
+
 thread_local! {
     static FOLDER: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
     static LAUNCHES: Cell<u32> = const { Cell::new(0) };
     static IS_PHONE: Cell<bool> = const { Cell::new(false) };
-    static CLIPBOARD: RefCell<Option<String>> = const { RefCell::new(None) };
+    static CLIPBOARD: RefCell<Option<Copied>> = const { RefCell::new(None) };
     static KEPT: RefCell<Vec<Box<dyn Any>>> = const { RefCell::new(Vec::new()) };
     static HAS_SLOW_DISK: Cell<bool> = const { Cell::new(false) };
 }
@@ -61,12 +66,28 @@ pub fn set_slow_disk(is_slow: bool) {
 
 /// Returns the text on the clipboard of the phone of a headless app.
 pub fn test_clipboard() -> Option<String> {
-    CLIPBOARD.with_borrow(Clone::clone)
+    CLIPBOARD.with_borrow(|copied| match copied {
+        Some(Copied::Text(text)) => Some(text.clone()),
+        _ => None,
+    })
 }
 
 /// Puts a text on the clipboard of the phone of a headless app.
 pub fn set_test_clipboard(text: &str) {
-    CLIPBOARD.set(Some(text.to_owned()));
+    CLIPBOARD.set(Some(Copied::Text(text.to_owned())));
+}
+
+/// Returns the file of the image on the clipboard of the phone of a headless app.
+pub fn test_clipboard_image() -> Option<PathBuf> {
+    CLIPBOARD.with_borrow(|copied| match copied {
+        Some(Copied::Image(file)) => Some(file.clone()),
+        _ => None,
+    })
+}
+
+/// Puts the image of a file on the clipboard of the phone of a headless app.
+pub fn set_test_clipboard_image(file: PathBuf) {
+    CLIPBOARD.set(Some(Copied::Image(file)));
 }
 
 pub(super) fn begin_new_phone() {

@@ -396,6 +396,10 @@ They are copies in the cache directory: read them, and move what is to stay to `
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
+`save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
+one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
+it is until `answer_requests_with(Permission::Granted)`.
+
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
 

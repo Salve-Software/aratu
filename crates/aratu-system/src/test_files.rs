@@ -8,6 +8,7 @@ use std::rc::Rc;
 use aratu_ui::{Headless, on_test_phone};
 
 use crate::files::place_for;
+use crate::{Permission, ServicePermission, request_permission};
 
 type Picker = Rc<dyn Fn(&[&str]) -> Vec<PathBuf>>;
 type Keeper = Rc<dyn Fn(&str) -> bool>;
@@ -15,10 +16,15 @@ type Keeper = Rc<dyn Fn(&str) -> bool>;
 thread_local! {
     static PICKER: RefCell<Option<Picker>> = const { RefCell::new(None) };
     static KEEPER: RefCell<Option<Keeper>> = const { RefCell::new(None) };
+    static ADDING: ServicePermission =
+        const { ServicePermission::new(|| Permission::Denied, |sender| sender.send(())) };
 }
 
 #[derive(Default)]
 struct Saved(Vec<PathBuf>);
+
+#[derive(Default)]
+struct Photos(Vec<PathBuf>);
 
 /// Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and
 /// returns files, of which the app gets copies. Without it the user picks none.
@@ -35,6 +41,12 @@ pub fn save_files_with(is_saved: impl Fn(&str) -> bool + 'static) {
 /// Returns the files that the user of a headless app kept, in order, for tests.
 pub fn saved_files() -> Vec<PathBuf> {
     on_test_phone(|Saved(files)| files.clone())
+}
+
+/// Returns the photos and the videos that a headless app added to those of the user, in order, for tests.
+/// `answer_requests_with` says whether the user lets it.
+pub fn saved_photos() -> Vec<PathBuf> {
+    on_test_phone(|Photos(files)| files.clone())
 }
 
 pub(crate) fn pick(kinds: &[&str], are_several: bool) -> Vec<PathBuf> {
@@ -66,25 +78,39 @@ fn copy(file: &Path) -> PathBuf {
     copied.unwrap_or_else(|error| panic!("no file at {}: {error}", file.display()))
 }
 
+#[track_caller]
+pub(crate) fn expect(path: &Path, to: &str) {
+    let is_there = path.exists();
+    assert!(is_there, "there is no file to {to} at {}", path.display());
+}
+
 pub(crate) fn save(path: &Path) -> bool {
+    expect(path, "save");
     let name = path.file_name().unwrap_or_default();
-    let content = fs::read(path);
-    let content = content
-        .unwrap_or_else(|error| panic!("there is no file to save at {}: {error}", path.display()));
     let keeper = KEEPER.with_borrow(Clone::clone);
     let is_kept = keeper.is_none_or(|is_kept| is_kept(&name.to_string_lossy()));
     if is_kept {
-        on_test_phone(|Saved(files)| {
-            let folder = Headless::directory()
-                .join("saved")
-                .join(files.len().to_string());
-            let copy = folder.join(name);
-            let kept = fs::create_dir_all(&folder).and_then(|()| fs::write(&copy, content));
-            kept.expect("the disk of the phone");
-            files.push(copy);
-        });
+        on_test_phone(|Saved(files)| keep(path, "saved", files));
     }
     is_kept
+}
+
+pub(crate) async fn add_to_photos(path: &Path) -> bool {
+    expect(path, "add to the photos");
+    let is_allowed = request_permission(&ADDING).await.is_granted();
+    if is_allowed {
+        on_test_phone(|Photos(files)| keep(path, "photos", files));
+    }
+    is_allowed
+}
+
+fn keep(path: &Path, folder: &str, files: &mut Vec<PathBuf>) {
+    let number = files.len().to_string();
+    let folder = Headless::directory().join(folder).join(number);
+    let copy = folder.join(path.file_name().unwrap_or_default());
+    let kept = fs::create_dir_all(&folder).and_then(|()| fs::copy(path, &copy));
+    kept.expect("the disk of the phone");
+    files.push(copy);
 }
 
 #[cfg(test)]
@@ -92,7 +118,9 @@ mod tests {
     use aratu_ui::{Config, Element, column, signal, spawn};
 
     use super::*;
-    use crate::{cache_directory, pick_file, pick_files, save_file};
+    use crate::{
+        answer_requests_with, cache_directory, pick_file, pick_files, save_file, save_to_photos,
+    };
 
     fn open(root: impl FnOnce() -> Element + 'static) -> Headless {
         Headless::launch(|| aratu_ui::run(Config::default(), root))
@@ -195,5 +223,31 @@ mod tests {
             column()
         });
         app.settle();
+    }
+
+    #[test]
+    fn a_picture_is_among_the_photos_if_the_user_lets_the_app() {
+        let picture = file_of_test("Receipt.png", "a receipt");
+        let add_twice = |answer: Option<Permission>| {
+            let (added, picture) = (signal(Vec::new()), picture.clone());
+            if let Some(answer) = answer {
+                answer_requests_with(answer);
+            }
+            let mut app = open(move || {
+                spawn(async move {
+                    for _ in 0..2 {
+                        let is_added = save_to_photos(&picture).await;
+                        added.update(|added| added.push(is_added));
+                    }
+                });
+                column()
+            });
+            app.settle();
+            (added.get(), names(&saved_photos()))
+        };
+        assert_eq!(add_twice(None), (vec![false, false], Vec::new()));
+        let both = vec!["Receipt.png".to_owned(); 2];
+        assert_eq!(add_twice(Some(Permission::Granted)), (vec![true; 2], both));
+        fs::remove_file(picture).expect("the file of this test, which the phone has a copy of");
     }
 }

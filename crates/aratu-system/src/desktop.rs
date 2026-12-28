@@ -61,6 +61,12 @@ pub(crate) fn request_review() {}
 
 pub(crate) fn copy(_text: &str) {}
 
+pub(crate) fn copy_image(_path: &Path) {}
+
+pub(crate) fn save_to_photos(_path: &Path, sender: ReplySender<bool>) {
+    sender.send(false);
+}
+
 pub(crate) fn paste(sender: ReplySender<Option<String>>) {
     sender.send(None);
 }

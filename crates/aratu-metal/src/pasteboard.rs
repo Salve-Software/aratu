@@ -1,9 +1,9 @@
-//! The general pasteboard, for plain text.
+//! The general pasteboard.
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
-use objc2_foundation::NSString;
+use objc2_foundation::{NSData, NSString};
 
 const PLAIN_TEXT: &str = "public.utf8-plain-text";
 
@@ -54,5 +54,32 @@ pub fn write(text: &str) {
     {
         // SAFETY: `setString:` takes the string that replaces the pasteboard's contents.
         let _: () = unsafe { msg_send![&*pasteboard, setString: &*text] };
+    }
+}
+
+/// Returns a number that is another one after each change of the pasteboard.
+#[cfg(target_os = "ios")]
+pub fn changes() -> isize {
+    // SAFETY: the getter returns a number, and the pasteboard is for every thread.
+    general().map_or(0, |pasteboard| unsafe {
+        msg_send![&*pasteboard, changeCount]
+    })
+}
+
+/// Puts the content of a file on the pasteboard, with the identifier of its type.
+pub fn write_data(content: &NSData, kind: &NSString) {
+    let Some(pasteboard) = general() else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    // SAFETY: the first takes nothing, and the second the content and the identifier of its type.
+    unsafe {
+        let _: isize = msg_send![&*pasteboard, clearContents];
+        let _: bool = msg_send![&*pasteboard, setData: content, forType: kind];
+    }
+    #[cfg(target_os = "ios")]
+    // SAFETY: it takes the content that replaces what was there, and the identifier of its type.
+    unsafe {
+        let _: () = msg_send![&*pasteboard, setData: content, forPasteboardType: kind];
     }
 }

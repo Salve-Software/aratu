@@ -9,7 +9,7 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{
-    NSArray, NSBundle, NSSearchPathDirectory, NSSearchPathDomainMask,
+    NSArray, NSBundle, NSData, NSSearchPathDirectory, NSSearchPathDomainMask,
     NSSearchPathForDirectoriesInDomains, NSString, NSURL,
 };
 
@@ -63,6 +63,28 @@ pub(crate) fn content_types(kinds: &[&str]) -> Retained<NSArray<AnyObject>> {
     let kinds = if kinds.is_empty() { &["*/*"] } else { kinds };
     let types: Vec<_> = kinds.iter().filter_map(|kind| content_type(kind)).collect();
     NSArray::from_retained_slice(&types)
+}
+
+pub(crate) fn type_of(file: &Path) -> Option<Retained<AnyObject>> {
+    load_framework("UniformTypeIdentifiers");
+    content_type(&file.extension()?.to_string_lossy())
+}
+
+pub(crate) fn is_of(kind: &AnyObject, group: &str) -> bool {
+    // SAFETY: a type takes another one, and returns whether it is one of those.
+    content_type(group).is_some_and(|group| unsafe { msg_send![kind, conformsToType: &*group] })
+}
+
+pub(crate) fn copy_image(path: &Path, may_replace: impl FnOnce() -> bool) {
+    let content = NSData::dataWithContentsOfFile(&NSString::from_str(&path.to_string_lossy()));
+    let (Some(kind), Some(content)) = (type_of(path), content) else {
+        return eprintln!("there is no image to copy at {}", path.display());
+    };
+    // SAFETY: every type has a text that names it.
+    let name: Retained<NSString> = unsafe { msg_send![&*kind, identifier] };
+    if may_replace() {
+        pasteboard::write_data(&content, &name);
+    }
 }
 
 fn content_type(kind: &str) -> Option<Retained<AnyObject>> {

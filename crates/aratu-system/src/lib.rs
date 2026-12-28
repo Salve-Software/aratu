@@ -1,6 +1,6 @@
 //! What an app asks of the system: links, sharing, the clipboard, photos, files, its directories, values
-//! kept on the disk and secrets. Nothing here needs a permission; the crates that do share
-//! `Permission`. Linux and Windows have only links and directories.
+//! kept on the disk and secrets. The user is asked for nothing here but whether the app may add to their
+//! photos; other crates share `Permission`. Linux and Windows have only links and directories.
 #![cfg_attr(
     target_vendor = "apple",
     expect(unsafe_code, reason = "UIKit and AppKit are Objective-C")
@@ -27,13 +27,17 @@ mod permission;
 mod persisted;
 #[cfg(target_os = "ios")]
 mod photo_picker;
+#[cfg(target_vendor = "apple")]
+mod photos;
 mod secret;
 mod test_files;
 mod test_phone;
 
 use std::path::{Path, PathBuf};
 
-use aratu_ui::{Headless, Reply, reply, set_test_clipboard, test_clipboard};
+use aratu_ui::{
+    Headless, Reply, reply, set_test_clipboard, set_test_clipboard_image, test_clipboard,
+};
 
 #[cfg(target_os = "android")]
 use android as platform;
@@ -58,11 +62,11 @@ pub use permission::{Permission, open_settings};
 pub use permission::{ServicePermission, request_permission};
 pub use persisted::persisted;
 pub use secret::secret;
-pub use test_files::{pick_files_with, save_files_with, saved_files};
+pub use test_files::{pick_files_with, save_files_with, saved_files, saved_photos};
 #[doc(hidden)]
 pub use test_phone::copy_photo;
 pub use test_phone::{
-    Shared, answer_requests_with, copied, open_urls_with, opened, pick_photos_with,
+    Shared, answer_requests_with, copied, copied_image, open_urls_with, opened, pick_photos_with,
     reviews_requested, shared,
 };
 
@@ -133,6 +137,17 @@ pub fn copy(text: &str) {
     }
 }
 
+/// Puts an image on the clipboard, from a file of the app.
+pub fn copy_image(path: impl AsRef<Path>) {
+    let path = path.as_ref();
+    if Headless::is_running() {
+        test_files::expect(path, "copy");
+        set_test_clipboard_image(path.to_owned());
+    } else {
+        platform::copy_image(path);
+    }
+}
+
 /// Returns the text on the clipboard, if there is one and the user allows it.
 pub async fn paste() -> Option<String> {
     if Headless::is_running() {
@@ -141,6 +156,18 @@ pub async fn paste() -> Option<String> {
     let (sender, text) = reply();
     platform::paste(sender);
     text.await.flatten()
+}
+
+/// Adds a photo or a video to those of the user, from its file. Returns whether it is there: an iPhone
+/// asks the user before the first one.
+pub async fn save_to_photos(path: impl AsRef<Path>) -> bool {
+    let path = path.as_ref();
+    if Headless::is_running() {
+        return test_files::add_to_photos(path).await;
+    }
+    let (sender, is_added) = reply();
+    platform::save_to_photos(path, sender);
+    is_added.await.unwrap_or(false)
 }
 
 /// Lets the user choose up to `limit` photos. They are copied to the cache directory.

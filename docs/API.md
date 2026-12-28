@@ -1431,6 +1431,10 @@ They are copies in the cache directory: read them, and move what is to stay to `
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
+`save_to_photos(path).await` adds a picture or a video to the photos of the user, and `copy_image(path)` puts
+one on the clipboard. An iPhone asks the user before the first photo, so it may be `false`, and in a test
+it is until `answer_requests_with(Permission::Granted)`.
+
 `keep_awake(true)`, in the function of a screen such as a recipe or a map, has the display stay on
 while that screen is there, and `keep_awake(is_playing)` while a signal is true. It ends by itself.
 
@@ -1445,7 +1449,9 @@ Android opens the page of the app in its store, which is only right after a tap 
 - `share_file(path: impl AsRef<Path>)`: Lets the user send a file to another app. Android only shares those in the directories of the app.
 - `request_review()`: Asks the user to rate the app, at a moment when they are glad of it. Apple's systems show a dialog a few times a year at most, and do not tell. Android opens the page of the app in its store.
 - `copy(text: &str)`: Puts a text on the clipboard.
+- `copy_image(path: impl AsRef<Path>)`: Puts an image on the clipboard, from a file of the app.
 - `async paste() -> Option<String>`: Returns the text on the clipboard, if there is one and the user allows it.
+- `async save_to_photos(path: impl AsRef<Path>) -> bool`: Adds a photo or a video to those of the user, from its file. Returns whether it is there: an iPhone asks the user before the first one.
 - `async pick_photos(limit: usize) -> Vec<PathBuf>`: Lets the user choose up to `limit` photos. They are copied to the cache directory.
 - `is_kept_awake() -> bool`: Returns whether a headless app keeps the screen on, for tests.
 - `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
@@ -1462,8 +1468,10 @@ Android opens the page of the app in its store, which is only right after a tap 
 - `pick_files_with(pick: impl Fn(&[&str]) -> Vec<PathBuf>)`: Picks the files for the user of a headless app, for tests: gets the kinds that the app asks for, and returns files, of which the app gets copies. Without it the user picks none.
 - `save_files_with(is_saved: impl Fn(&str) -> bool)`: Decides by its name whether the user of a headless app keeps a file of `save_file`, for tests. Without it they keep all.
 - `saved_files() -> Vec<PathBuf>`: Returns the files that the user of a headless app kept, in order, for tests.
+- `saved_photos() -> Vec<PathBuf>`: Returns the photos and the videos that a headless app added to those of the user, in order, for tests. `answer_requests_with` says whether the user lets it.
 - `answer_requests_with(answer: Permission)`: Sets how the user answers when a headless app requests a permission, for tests: `Denied` at first. An answer stays, as on a phone, until the app comes back from `open_settings`.
 - `copied() -> Option<String>`: Returns the text on the clipboard of a headless app, for tests. A test puts one there with `copy`, as another app would.
+- `copied_image() -> Option<PathBuf>`: Returns the file whose image is on the clipboard of a headless app, for tests.
 - `open_urls_with(is_taken: impl Fn(&str) -> bool)`: Decides which addresses another app opens for a headless app, for tests. Without it only those of the web are opened.
 - `opened() -> Vec<String>`: Returns the addresses that a headless app opened in another app, in order, for tests. The page of `open_settings` is `app-settings:`.
 - `pick_photos_with(pick: impl Fn(usize) -> Vec<PathBuf>)`: Picks the photos for the user of a headless app, for tests: gets the limit and returns files, of which the app gets copies. Without it the user picks none.

@@ -76,10 +76,18 @@ final class SystemServices {
         clipboardOf(activity).setPrimaryClip(ClipData.newPlainText(null, text));
     }
 
+    static void copyFile(Activity activity, String path) {
+        Uri uri = SharedFiles.uriOf(activity, new File(path));
+        ClipData clip = ClipData.newUri(activity.getContentResolver(), null, uri);
+        clipboardOf(activity).setPrimaryClip(clip);
+    }
+
+    // An image has the address of its file for a text.
     static String paste(Activity activity) {
         ClipData clip = clipboardOf(activity).getPrimaryClip();
-        boolean isEmpty = clip == null || clip.getItemCount() == 0;
-        return isEmpty ? null : clip.getItemAt(0).coerceToText(activity).toString();
+        boolean hasText = clip != null && clip.getItemCount() > 0
+                && clip.getDescription().hasMimeType("text/*");
+        return hasText ? clip.getItemAt(0).coerceToText(activity).toString() : null;
     }
 
     private static ClipboardManager clipboardOf(Activity activity) {

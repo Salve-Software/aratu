@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
+use std::thread;
 
 use aratu_metal::pasteboard;
 use aratu_ui::ReplySender;
@@ -13,7 +14,7 @@ use objc2::{Message, class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
-use crate::{apple, document_picker, photo_picker};
+use crate::{apple, document_picker, photo_picker, photos};
 
 fn application() -> Retained<AnyObject> {
     // SAFETY: the shared application exists while the app runs.
@@ -159,6 +160,12 @@ fn share(items: &NSArray<AnyObject>) {
             applicationActivities: activities
         ]
     };
+    if !photos::may_be_asked() {
+        let photos = NSString::from_str("com.apple.UIKit.activity.SaveToCameraRoll");
+        let without = NSArray::from_retained_slice(&[photos]);
+        // SAFETY: the setter takes the names of activities.
+        let _: () = unsafe { msg_send![&*sheet, setExcludedActivityTypes: &*without] };
+    }
     set_popover_source(&sheet);
     present(&sheet);
 }
@@ -199,6 +206,16 @@ pub(crate) fn request_review() {
 
 pub(crate) fn copy(text: &str) {
     pasteboard::write(text);
+}
+
+pub(crate) fn copy_image(path: &Path) {
+    let (path, before) = (path.to_owned(), pasteboard::changes());
+    let nothing_was_copied_since = move || pasteboard::changes() == before;
+    thread::spawn(move || apple::copy_image(&path, nothing_was_copied_since));
+}
+
+pub(crate) fn save_to_photos(path: &Path, sender: ReplySender<bool>) {
+    photos::add(path, sender);
 }
 
 pub(crate) fn paste(sender: ReplySender<Option<String>>) {

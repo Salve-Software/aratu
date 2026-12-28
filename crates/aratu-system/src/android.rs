@@ -14,6 +14,7 @@ const SERVICES: &JNIStr = jni_str!("dev/aratu/system/SystemServices");
 const SECRET_STORE: &JNIStr = jni_str!("dev.aratu.system.SecretStore");
 const PHOTO_PICKER: &JNIStr = jni_str!("dev/aratu/system/PhotoPicker");
 const DOCUMENTS: &JNIStr = jni_str!("dev/aratu/system/Documents");
+const PHOTOS: &JNIStr = jni_str!("dev/aratu/system/Photos");
 
 pub(crate) fn open_url(url: &str, sender: ReplySender<bool>) {
     let url = url.to_owned();
@@ -76,6 +77,10 @@ pub(crate) fn request_review() {
 
 pub(crate) fn copy(text: &str) {
     call(jni_str!("copy"), text);
+}
+
+pub(crate) fn copy_image(path: &Path) {
+    call(jni_str!("copyFile"), &path.to_string_lossy());
 }
 
 fn call(method: &'static JNIStr, argument: &str) {
@@ -178,6 +183,14 @@ pub(crate) fn pick_files(kinds: &[&str], are_several: bool, sender: ReplySender<
 }
 
 pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
+    save(DOCUMENTS, path, sender);
+}
+
+pub(crate) fn save_to_photos(path: &Path, sender: ReplySender<bool>) {
+    save(PHOTOS, path, sender);
+}
+
+fn save(by: &'static JNIStr, path: &Path, sender: ReplySender<bool>) {
     let path = path.to_string_lossy().into_owned();
     run_on_main_thread(move |env, activity| {
         let on_saved = callback(env, |_, place| {
@@ -185,7 +198,7 @@ pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
             Ok(())
         })?;
         let path = env.new_string(path)?;
-        let documents = env.find_class(DOCUMENTS)?;
+        let class = env.find_class(by)?;
         let signature =
             jni_sig!("(Landroid/app/Activity;Ljava/lang/String;Ljava/util/function/Consumer;)V");
         let arguments = [
@@ -193,7 +206,7 @@ pub(crate) fn save_file(path: &Path, sender: ReplySender<bool>) {
             JValue::Object(&path),
             JValue::Object(&on_saved),
         ];
-        env.call_static_method(documents, jni_str!("save"), signature, &arguments)?;
+        env.call_static_method(class, jni_str!("save"), signature, &arguments)?;
         Ok(())
     });
 }

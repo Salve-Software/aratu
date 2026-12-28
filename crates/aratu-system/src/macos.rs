@@ -12,7 +12,7 @@ use objc2::{class, msg_send};
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSBundle, NSSearchPathDirectory, NSString, NSURL};
 
-use crate::{apple, files};
+use crate::{apple, files, photos};
 
 const RESPONSE_OK: isize = 1;
 const RECT_EDGE_MAX_Y: usize = 3;
@@ -111,6 +111,14 @@ pub(crate) fn request_review() {
 
 pub(crate) fn copy(text: &str) {
     pasteboard::write(text);
+}
+
+pub(crate) fn copy_image(path: &Path) {
+    apple::copy_image(path, || true);
+}
+
+pub(crate) fn save_to_photos(path: &Path, sender: ReplySender<bool>) {
+    photos::add(path, sender);
 }
 
 pub(crate) fn paste(sender: ReplySender<Option<String>>) {

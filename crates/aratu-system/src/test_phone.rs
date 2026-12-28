@@ -6,9 +6,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use aratu_ui::{
-    AppState, Signal, app_state, effect, on_test_phone, signal, test_clipboard, unowned,
+    AppState, Signal, app_state, effect, on_test_phone, signal, test_clipboard,
+    test_clipboard_image, unowned,
 };
 
+use crate::test_files::expect;
 use crate::{Permission, ServicePermission, cache_directory};
 
 const SETTINGS: &str = "app-settings:";
@@ -62,6 +64,11 @@ pub fn copied() -> Option<String> {
     test_clipboard()
 }
 
+/// Returns the file whose image is on the clipboard of a headless app, for tests.
+pub fn copied_image() -> Option<PathBuf> {
+    test_clipboard_image()
+}
+
 /// Decides which addresses another app opens for a headless app, for tests. Without it only those of
 /// the web are opened.
 pub fn open_urls_with(is_taken: impl Fn(&str) -> bool + 'static) {
@@ -96,11 +103,7 @@ pub(crate) fn open(url: &str) -> bool {
 
 pub(crate) fn share(what: Shared) {
     if let Shared::File(path) = &what {
-        assert!(
-            path.exists(),
-            "there is no file to share at {}",
-            path.display()
-        );
+        expect(path, "share");
     }
     on_test_phone(|asked: &mut Asked| asked.shared.push(what));
 }
@@ -190,8 +193,8 @@ mod tests {
 
     use super::*;
     use crate::{
-        can_open_url, copy, open_url, paste, pick_photos, request_permission, share, share_file,
-        try_open_url,
+        can_open_url, copy, copy_image, open_url, paste, pick_photos, request_permission, share,
+        share_file, try_open_url,
     };
 
     fn open(root: impl FnOnce() -> Element + 'static) -> Headless {
@@ -276,6 +279,19 @@ mod tests {
         app.tap("Paste");
         app.settle();
         assert_eq!(pasted.get().as_deref(), Some("from another app"));
+    }
+
+    #[test]
+    fn the_clipboard_has_a_text_or_an_image() {
+        let _app = open(column);
+        let file = cache_directory().join("card.png");
+        fs::write(&file, "a card").expect("a file");
+        copy("low at six");
+        copy_image(&file);
+        assert_eq!((copied(), copied_image()), (None, Some(file)));
+        copy("high at noon");
+        assert_eq!(copied().as_deref(), Some("high at noon"));
+        assert_eq!(copied_image(), None);
     }
 
     #[test]
