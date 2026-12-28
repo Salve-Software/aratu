@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 use plist::{Dictionary, Value};
 
 use super::entitlements::{self, DOMAINS, IDENTIFIER, KEYCHAIN};
+use super::extension;
 use crate::command::run;
 use crate::project::Project;
 
@@ -52,6 +53,13 @@ impl Identity {
             sign.arg("--preserve-metadata=identifier,flags");
             run(sign.arg(framework))?;
         }
+        for made in extension::all_in(app)? {
+            let identifier = extension::identifier_in(&made)?;
+            let files = extension::entitlements_of(project, &made)?;
+            let profile = profile_for(&self.profiles, &identifier)?;
+            let asked = entitlements::of(files, &profile.prefix(), &identifier)?;
+            self.sign_with(profile, asked, &made, directory)?;
+        }
         let profile = profile_for(&self.profiles, &project.identifiers.apple)?;
         let asked = entitlements::of_app(project, &profile.prefix())?;
         self.sign_with(profile, asked, app, directory)
@@ -81,7 +89,7 @@ impl Identity {
     }
 }
 
-fn inside(app: &Path, folder: &str) -> Result<Vec<PathBuf>> {
+pub(super) fn inside(app: &Path, folder: &str) -> Result<Vec<PathBuf>> {
     let folder = app.join(folder);
     if !folder.exists() {
         return Ok(Vec::new());
@@ -197,7 +205,8 @@ fn profile_for<'a>(profiles: &'a [Profile], identifier: &str) -> Result<&'a Prof
     let known = profiles.iter();
     let known = known.map(|profile| format!("{} is for {}", profile.name, profile.allowed));
     bail!(
-        "no profile for {identifier}: {}",
+        "no profile for {identifier}: {}. {PROFILE_VARIABLE} takes several, with `:` between them, as an \
+         app and each of its extensions have their own",
         known.collect::<Vec<_>>().join(", ")
     )
 }

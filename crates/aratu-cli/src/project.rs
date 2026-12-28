@@ -55,6 +55,7 @@ struct IosSettings {
     objc: Option<PathBuf>,
     privacy: Option<PathBuf>,
     frameworks: Vec<PathBuf>,
+    extensions: Vec<PathBuf>,
     entitlements: Option<PathBuf>,
 }
 
@@ -107,17 +108,21 @@ impl Identifiers {
 #[derive(Default)]
 pub(crate) struct Embedded {
     pub(crate) frameworks: Vec<PathBuf>,
+    pub(crate) extensions: Vec<PathBuf>,
     pub(crate) entitlements: Vec<PathBuf>,
 }
 
 impl Embedded {
     pub(crate) fn is_empty(&self) -> bool {
-        let all = [&self.frameworks, &self.entitlements];
+        let all = [&self.frameworks, &self.extensions, &self.entitlements];
         all.iter().all(|paths| paths.is_empty())
     }
 
     fn add(&mut self, package: &Path, settings: &IosSettings) {
-        let lists = [(&mut self.frameworks, &settings.frameworks)];
+        let lists = [
+            (&mut self.frameworks, &settings.frameworks),
+            (&mut self.extensions, &settings.extensions),
+        ];
         for (all, of_package) in lists {
             all.extend(of_package.iter().map(|path| package.join(path)));
         }

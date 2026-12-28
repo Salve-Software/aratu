@@ -10,8 +10,15 @@ use super::sdks::copy;
 use super::{System, catalog};
 use crate::command::run;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Extension,
+    Framework,
+}
+
 pub(super) struct Code<'a> {
     pub(super) system: System,
+    pub(super) kind: Kind,
     pub(super) name: &'a str,
     pub(super) oldest: &'a str,
 }
@@ -31,12 +38,14 @@ impl Code<'_> {
         work: &Path,
     ) -> Result<Vec<PathBuf>> {
         let of_kind = |kind| files.iter().filter(move |file| is_of_kind(file, kind));
+        let is_extension = self.kind == Kind::Extension;
         let mut objects = Vec::new();
         for source in of_kind("m") {
             let name = source.file_stem().unwrap_or_default().to_string_lossy();
             let object = work.join(format!("{}-{name}.m.o", self.name));
             let mut clang = self.tool("clang");
             clang.args(["-fobjc-arc", "-fmodules", "-Os", "-c"]);
+            clang.args(is_extension.then_some("-fapplication-extension"));
             clang.args(search_paths).arg(source);
             run(clang.arg("-o").arg(&object))?;
             objects.push(object);
@@ -47,6 +56,7 @@ impl Code<'_> {
             let mut swift = self.tool("swiftc");
             swift.args(["-parse-as-library", "-O", "-wmo", "-c"]);
             swift.args(["-module-name", &module_of(self.name)]);
+            swift.args(is_extension.then_some("-application-extension"));
             swift.args(search_paths).args(sources);
             run(swift.arg("-o").arg(&object))?;
             objects.push(object);
@@ -64,7 +74,10 @@ impl Code<'_> {
         binary: &Path,
     ) -> Result<()> {
         let mut link = self.tool("swiftc");
-        link.arg("-emit-library");
+        link.arg(match self.kind {
+            Kind::Extension => "-application-extension",
+            Kind::Framework => "-emit-library",
+        });
         link.args(objects);
         for argument in ["-dead_strip", "-x"]
             .map(String::from)

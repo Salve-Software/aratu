@@ -4,6 +4,7 @@ mod bundle;
 mod catalog;
 mod code;
 mod entitlements;
+mod extension;
 mod framework;
 mod icon;
 mod languages;

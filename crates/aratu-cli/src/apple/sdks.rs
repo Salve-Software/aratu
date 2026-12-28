@@ -135,7 +135,7 @@ impl<'a> Sdks<'a> {
         choices
     }
 
-    fn search_paths(&self) -> Vec<String> {
+    pub(super) fn search_paths(&self) -> Vec<String> {
         let folders = self.published.iter();
         folders
             .map(|folder| format!("-F{}", folder.display()))
@@ -147,6 +147,11 @@ impl<'a> Sdks<'a> {
         let own = name.replace(|letter| !is_allowed(letter), "-");
         let identifier = format!("{}.{own}", self.project.identifiers.apple);
         bundle::information_of_a_framework(self.project, self.system, name, &identifier)
+    }
+
+    pub(super) fn records(&self) -> impl Iterator<Item = PathBuf> {
+        let record = |name| self.folder.join(format!("{name}.txt"));
+        self.names.iter().map(record)
     }
 
     pub(super) fn add_to(&self, app: &Path) -> Result<()> {

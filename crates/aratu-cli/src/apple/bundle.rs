@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use plist::{Dictionary, Value};
 
 use super::sdks::Sdks;
-use super::{OLDEST_IOS, System, icon, languages, privacy, signing};
+use super::{OLDEST_IOS, System, extension, icon, languages, privacy, signing};
 use crate::project::{Orientation, Project};
 
 const IOS_INFO: &[u8] = include_bytes!("../../templates/Info-iOS.plist");
@@ -48,7 +48,9 @@ pub(crate) fn create(
     Value::Dictionary(told).to_file_xml(resources.join(privacy::FILE))?;
     languages::write(project, &resources)?;
     if system.is_ios() {
-        Sdks::prepare(project, system)?.add_to(&bundle)?;
+        let sdks = Sdks::prepare(project, system)?;
+        sdks.add_to(&bundle)?;
+        extension::add_all(project, system, &sdks, &bundle)?;
     }
     if system == System::Simulator {
         signing::sign_by_name(&bundle)?;

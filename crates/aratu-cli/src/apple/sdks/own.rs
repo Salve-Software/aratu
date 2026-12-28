@@ -8,7 +8,7 @@ use plist::Value;
 
 use super::Sdks;
 use crate::apple::OLDEST_IOS;
-use crate::apple::code::Code;
+use crate::apple::code::{Code, Kind};
 
 pub(super) fn make(
     sdks: &Sdks,
@@ -19,6 +19,7 @@ pub(super) fn make(
 ) -> Result<()> {
     let code = Code {
         system: sdks.system,
+        kind: Kind::Framework,
         name,
         oldest: OLDEST_IOS,
     };
