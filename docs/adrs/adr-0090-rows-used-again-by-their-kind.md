@@ -1,8 +1,8 @@
 # ADR-0090: Rows used again by their kind
 
 **Status:** Accepted
-**Date:** 2026-12-24
-**Version:** 1.0
+**Date:** 2026-12-28
+**Version:** 1.1
 
 ---
 
@@ -33,6 +33,13 @@ that a row shows changes its kind in place, the row goes if no other item near s
 **Rows that go end before the ones that come are built.** With nodes that outlive their row
 (ADR-0088), what a row had is there already when the next one asks for it.
 
+**A row that is given another item does not go to it from the last one.** What followed the item with
+`spring` or `sprung` is there at once, and so is what a `show` or an `each` of the row adds or takes
+away. This holds until the end of the frame, so also for what follows a size that is measured then.
+Without it a switch slid as its row came into sight, because the item before it was off. A signal that
+was made outside of the row still moves, as the line under the title of the section in sight, and an
+`animate` plays, for what an app wants to see each time.
+
 ## Alternatives Considered
 
 - **A closure to build each kind**, given with the list. The closure that builds a row gets its
@@ -41,6 +48,8 @@ that a row shows changes its kind in place, the row goes if no other item near s
   is what the pools of UIKit keep too.
 - **Guessing the kind from what a row builds.** It is known once it is built, which is what this is
   to spare.
+- **Leaving it to the app to put a row back**, as UIKit and FlashList do. It is forgotten easily, and
+  seen only while somebody scrolls fast.
 
 ## Consequences
 
@@ -63,9 +72,13 @@ in two `show`, one for each kind. Medians of 5 runs of 650 frames in turns, no w
   of UIKit, and
   [`getItemViewType`](https://developer.android.com/reference/androidx/recyclerview/widget/RecyclerView.Adapter)
   of Android: cells used again by their kind.
+- [`prepareForReuse`](<https://developer.apple.com/documentation/uikit/uitableviewcell/prepareforreuse()>)
+  of UIKit and [`useRecyclingState`](https://shopify.github.io/flash-list/docs/recycling) of FlashList:
+  what an app calls there for a row to forget the last item.
 
 ## References
 
 - [ADR-0019](adr-0019-reactive-list-counts.md), [ADR-0064](adr-0064-rows-told-apart-by-keys.md),
   [ADR-0088](adr-0088-elements-changed-by-hand.md)
-- `crates/aratu-ui/src/host/row_kinds.rs`, `crates/aratu-ui/src/host/rows.rs`
+- `crates/aratu-ui/src/host/row_kinds.rs`, `crates/aratu-ui/src/host/rows.rs`,
+  `crates/aratu-ui/src/host/another_item.rs`

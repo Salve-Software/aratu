@@ -274,6 +274,10 @@ pub(crate) fn is_alive(id: NodeId) -> bool {
     with(|runtime| runtime.node(id).is_some())
 }
 
+pub(crate) fn is_inside(id: NodeId, owner: NodeId) -> bool {
+    with(|runtime| runtime.is_inside(id, owner))
+}
+
 pub(crate) fn read(id: NodeId, tracked: bool) -> Option<Value> {
     match with(|runtime| runtime.read_settled(id, tracked)) {
         None => read_when_settled(id),

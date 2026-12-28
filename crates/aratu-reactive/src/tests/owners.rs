@@ -30,6 +30,19 @@ fn what_is_created_later_in_an_owner_goes_with_it() {
 }
 
 #[test]
+fn a_scope_holds_what_was_made_in_it_and_in_what_it_made() {
+    let outside = signal(0);
+    let (outer, (own, inner, inside)) = scope(|| {
+        let (inner, inside) = scope(|| signal(1));
+        (signal(2), inner, inside)
+    });
+    assert!(outer.holds(own) && outer.holds(inside) && inner.holds(inside));
+    assert!(!outer.holds(outside) && !inner.holds(own));
+    inner.dispose();
+    assert!(!outer.holds(inside) && !inner.holds(inside), "it is gone");
+}
+
+#[test]
 fn a_change_to_a_signal_that_is_gone_does_nothing() {
     let (scope, made) = scope(|| signal(1));
     scope.dispose();

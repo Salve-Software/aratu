@@ -119,6 +119,8 @@ pub use headless::device::{
 #[doc(hidden)]
 pub use held::{Held, hold_while};
 pub use host::access::{announce, is_screen_reader_on};
+#[doc(hidden)]
+pub use host::another_item::{comes_by_scrolling, is_of_another_item};
 #[cfg(feature = "hosted")]
 #[doc(hidden)]
 pub use host::environment::when_an_app_hides;

@@ -282,7 +282,6 @@ impl Host {
             }
         }
         self.nodes.pending = pending;
-        self.lists.renewed.clear();
         placed
     }
 
@@ -366,6 +365,7 @@ fn flush_if_due(scene: &mut Scene, width: f32, height: f32, scale: f32) -> usize
         let now = clock::now();
         let next_fade = host.fade_indicators(scene, now);
         host.look.end_frame();
+        host.lists.renewed.clear();
         if !host.lists.searching.is_empty() {
             host.end_search();
         }

@@ -98,7 +98,7 @@ impl Host {
         } else {
             [0.0, 0.0]
         };
-        if [moved, grown] == [[0.0; 2]; 2] || self.shows_another_row(node) {
+        if [moved, grown] == [[0.0; 2]; 2] || self.is_of_another_item(node) {
             return;
         }
         let moved = if self.starts_at_right(node) == self.is_mirrored(node) {
@@ -121,11 +121,6 @@ impl Host {
                 .moved
                 .extend(ways.map(|(aside, by)| (aside, -by, spring)));
         }
-    }
-
-    fn shows_another_row(&self, node: usize) -> bool {
-        let mut around = self.ancestors(Some(node));
-        !self.lists.renewed.is_empty() && around.any(|node| self.lists.renewed.contains(&node))
     }
 
     pub(super) fn is_in_sight(&self, node: usize, frame: Rect) -> bool {

@@ -5,6 +5,7 @@ use aratu_reactive::{Scope, Signal};
 use aratu_scene::Scene;
 
 use super::Host;
+use super::another_item::Renewed;
 use super::bindings::Binding;
 use super::dynamic::DeferredWork;
 use super::rows::{Rows, give_length, make_absolute};
@@ -112,8 +113,13 @@ impl Host {
             }
             match free.pop() {
                 Some(slot) => {
-                    rows.pinned[slot].shows = *head;
-                    wanted.push(DeferredWork::Index(rows.pinned[slot].index, *head));
+                    let pin = &mut rows.pinned[slot];
+                    pin.shows = *head;
+                    self.lists.renewed.push(Renewed {
+                        node: pin.node,
+                        scope: pin.scope,
+                    });
+                    wanted.push(DeferredWork::Index(pin.index, *head));
                 }
                 None => wanted.push(DeferredWork::Row {
                     pane,
@@ -121,6 +127,7 @@ impl Host {
                     build: rows.build.clone(),
                     owner,
                     pinned: true,
+                    comes_with_the_list: false,
                 }),
             }
         }

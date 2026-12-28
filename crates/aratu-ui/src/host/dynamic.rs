@@ -6,6 +6,7 @@ use aratu_reactive::{Scope, Signal, describing, scope, signal, unowned};
 use aratu_scene::Scene;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::another_item::coming_by_scrolling;
 use super::bindings::{Binding, bind};
 use super::pinned::pinned_copy;
 use super::{Host, with};
@@ -21,6 +22,7 @@ pub(super) enum DeferredWork {
         build: Rc<dyn Fn(Signal<usize>) -> Element>,
         owner: Option<Scope>,
         pinned: bool,
+        comes_with_the_list: bool,
     },
     Enter {
         pane: usize,
@@ -254,13 +256,16 @@ impl Host {
 
     fn update_list(&mut self, scene: &mut Scene, pane: usize, work: &mut Vec<DeferredWork>) {
         let owner = self.panes[pane].owner;
+        let container = self.panes[pane].keyed.as_ref();
+        let container = container.map(|keyed| keyed.container);
+        let is_of_another_item = container.is_some_and(|node| self.is_of_another_item(node));
         let Some(keyed) = &mut self.panes[pane].keyed else {
             return;
         };
         let Some(list) = &keyed.new_order else {
             return;
         };
-        let animates = std::mem::replace(&mut keyed.settled, true);
+        let animates = std::mem::replace(&mut keyed.settled, true) && !is_of_another_item;
         let ids: FxHashSet<u64> = list.iter().copied().collect();
         let removed_ids: Vec<u64> = keyed
             .mounted
@@ -317,7 +322,7 @@ impl Host {
                     pane: index,
                     build: Rc::clone(&region.build),
                     owner: self.panes[index].owner,
-                    animates: region.settled,
+                    animates: region.settled && !self.is_of_another_item(region.wrapper),
                 }),
                 (false, Some(_)) => leaving.push(index),
                 _ => {}
@@ -371,6 +376,7 @@ pub(super) fn run_deferred(
                 build,
                 owner,
                 pinned,
+                comes_with_the_list,
             } => {
                 let build_row = || {
                     scope(|| {
@@ -378,9 +384,14 @@ pub(super) fn run_deferred(
                         (shown, describing(|| build(shown)))
                     })
                 };
-                let (scope, (shown, row)) = match owner {
+                let build_row = || match owner {
                     Some(owner) => owner.run(build_row),
                     None => unowned(build_row),
+                };
+                let (scope, (shown, row)) = if comes_with_the_list {
+                    build_row()
+                } else {
+                    coming_by_scrolling(build_row)
                 };
                 let row = if pinned { pinned_copy(row) } else { row };
                 let row = row.into_draft();
