@@ -89,6 +89,10 @@ pub(crate) struct Line {
 }
 
 impl Line {
+    pub(crate) fn numbers(&self) -> &[f32] {
+        bytemuck::cast_slice(std::slice::from_ref(self))
+    }
+
     pub(crate) fn along(self, [width, height]: [f32; 2]) -> Along {
         let [across, down] = self.change;
         let scaled = [across * width, down * height];

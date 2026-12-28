@@ -4,6 +4,7 @@ mod atlas;
 mod clip;
 mod color;
 mod corners;
+mod digest;
 mod dirty;
 mod free_slots;
 mod glyph;
