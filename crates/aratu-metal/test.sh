@@ -17,7 +17,7 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn $phone" \
 
 cd "$root"
 run_inside() {
-    run_inside_app "$1" "$(cargo aratu build ios --package "$1")" "$2"
+    run_inside_app "$1" "$(cargo aratu build ios --package "$1")" "$2" "${3:-}"
 }
 run_inside_app() {
     example="$1"
@@ -29,6 +29,9 @@ run_inside_app() {
     # An app comes back to the screen where it was left.
     xcrun simctl uninstall "$phone" "dev.aratu.$example"
     xcrun simctl install "$phone" "$app"
+    if [ -n "${4:-}" ]; then
+        xcrun simctl privacy "$phone" grant "$4" "dev.aratu.$example"
+    fi
     SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$library" xcrun simctl launch --console \
         --terminate-running-process "$phone" "dev.aratu.$example" | tee "$out/$example.txt"
     grep -q '^ok$' "$out/$example.txt"
@@ -38,6 +41,9 @@ run_inside notes "$here/tests/accessibility/named_actions.m"
 run_inside services "$here/tests/accessibility/during_a_call.m"
 run_inside services "$here/tests/files.m"
 run_inside services "$here/tests/owner.m"
+xcrun simctl location "$phone" start --speed=30 -- -27.5954,-48.5480 -27.6954,-48.5480
+run_inside services "$here/tests/place.m" location
+xcrun simctl location "$phone" clear
 run_inside components "$here/tests/appearance.m"
 run_inside gallery "$here/tests/materials.m"
 run_inside views "$here/tests/native_drags.m"

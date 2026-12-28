@@ -3,8 +3,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use aratu::auth::sign_in_with;
+use aratu::biometrics::{Method, authenticate_with, set_method};
 use aratu::camera::take_photos_with;
 use aratu::images::{Format, blank, encode};
+use aratu::location::{Place, Position, set_position};
 use aratu::media::{NowPlaying, now_playing, played, playing};
 use aratu::notifications::notified;
 use aratu::system::{
@@ -22,14 +24,13 @@ fn start() -> Result<(), Error> {
 
 fn open() -> Headless {
     let mut app = Headless::launch(start);
-    app.set_size(390.0, 2600.0);
+    app.set_size(390.0, 3000.0);
     app
 }
 
 fn is_on(app: &Headless) -> bool {
-    let mut states = app.elements().into_iter().map(|element| element.state);
-    let checked = states.find_map(|state| state.checked);
-    checked.expect("the switch")
+    let choice = app.find("A choice").expect("its row");
+    choice.state.checked.expect("the switch")
 }
 
 #[test]
@@ -208,12 +209,13 @@ fn count(app: &Headless, text: &str) -> usize {
 #[test]
 fn a_permission_is_asked_for_once_and_then_only_the_settings_change_it() {
     let mut app = open();
-    assert_eq!(count(&app, "Ask"), 2, "for notifications and the camera");
+    let asked_for = "for notifications, the camera and the place";
+    assert_eq!(count(&app, "Ask"), 3, "{asked_for}");
 
     answer_requests_with(Permission::Granted);
     app.tap("Show notifications");
     app.settle();
-    assert_eq!([count(&app, "Ask"), count(&app, "Allowed")], [1, 1]);
+    assert_eq!([count(&app, "Ask"), count(&app, "Allowed")], [2, 1]);
 
     answer_requests_with(Permission::Denied);
     app.tap("Use the camera");
@@ -270,6 +272,53 @@ fn the_user_of_the_link_is_signed_in_until_they_sign_out() {
     app.tap("Sign out, Ana");
     app.settle();
     assert!(app.find("Sign out").is_none());
+}
+
+#[test]
+fn the_safe_is_open_for_its_owner_while_they_look() {
+    let mut app = open();
+    app.tap("Number of the safe");
+    app.settle();
+    assert!(app.find("2580").is_none(), "nobody answered");
+    authenticate_with(|_| Ok(()));
+    app.tap("Number of the safe");
+    app.settle();
+    assert_eq!(count(&app, "2580"), 1);
+    app.set_app_state(AppState::Hidden);
+    assert_eq!(count(&app, "2580"), 0);
+
+    set_method(Method::Nothing);
+    app.set_app_state(AppState::Active);
+    let row = "Number of the safe, This phone lets anybody in, Show";
+    assert!(app.find(row).is_some());
+    app.tap("Number of the safe");
+    app.settle();
+    let told = "the phone has nothing to know its owner by";
+    assert!(app.find(told).is_some());
+}
+
+#[test]
+fn the_phone_is_found_and_then_followed() {
+    let harbor = Place::new(-27.5954, -48.5480);
+    let mut app = open();
+    app.tap("Where am I?");
+    app.settle();
+    assert!(app.find("the app may not know the place").is_some());
+    answer_requests_with(Permission::Granted);
+    set_position(Ok(Position::at(harbor)));
+    app.tap("Use the place");
+    app.settle();
+    app.tap("Where am I?");
+    app.settle();
+    let told = "At -27.5954, -48.5480, to 5 meters";
+    assert!(app.find(told).is_some(), "{:?}", app.read());
+
+    app.tap("Follow the phone");
+    app.settle();
+    assert_eq!(count(&app, "0 meters away"), 1);
+    set_position(Ok(Position::at(Place::new(-27.5964, -48.5480))));
+    app.settle();
+    assert_eq!(count(&app, "111 meters away"), 1);
 }
 
 #[test]

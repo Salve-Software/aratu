@@ -25,6 +25,7 @@ aratu = { workspace = true, features = [
     "biometrics",
     "camera",
     "components",
+    "location",
     "media",
     "notifications",
     "system",

@@ -1,5 +1,5 @@
-//! What an app asks of the system: notifications, the camera, an account, who holds the phone, sound,
-//! sharing, files, vibration and the disk.
+//! What an app asks of the system: notifications, the camera, an account, who holds the phone and
+//! where it is, sound, sharing, files, vibration and the disk.
 
 mod account;
 mod camera;
@@ -8,6 +8,7 @@ mod files;
 mod notifications;
 mod owner;
 mod permission;
+mod place;
 mod sound;
 mod system;
 #[cfg(test)]
@@ -54,6 +55,7 @@ fn overview(message: Message, screens: Stack<Screen>) -> Element {
         .child(camera::section_with(message, screens))
         .child(account::section_with(message))
         .child(owner::safe(message))
+        .child(place::place(message))
         .children(system::sections(message))
         .child(files::files(message))
         .child(device::device())
