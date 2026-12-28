@@ -1598,7 +1598,7 @@ app. Linux and Windows play nothing yet.
 of `system`. `method()` is what the phone asks for, for the words of a switch, and is `Method::Unknown`
 for the first few frames.
 
-In a test nobody answers at first:
+`aratu docs diary` is a whole app that only its owner opens. In a test nobody answers at first:
 `authenticate_with(|_| Ok(()))` is the owner, and `set_method(Method::Nothing)` a phone without a code.
 
 - `enum Method { Unknown, Nothing, Code, Face, Finger, FaceOrFinger }`: What the phone asks for, to know that its owner holds it.

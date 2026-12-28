@@ -14,7 +14,13 @@ identifier = "dev.aratu.samples"
 background-audio = true
 
 [dependencies]
-aratu = { workspace = true, features = ["components", "database", "media", "system"] }
+aratu = { workspace = true, features = [
+    "biometrics",
+    "components",
+    "database",
+    "media",
+    "system",
+] }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]

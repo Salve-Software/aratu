@@ -2,6 +2,7 @@ mod cards;
 mod chart;
 mod chat;
 mod clips;
+mod diary;
 mod episode;
 mod form;
 mod ink;
@@ -16,6 +17,7 @@ mod stars;
 mod trip;
 mod wall;
 
+use aratu::biometrics::authenticate_with;
 use aratu::explorer::Explorer;
 use aratu::prelude::*;
 
@@ -103,6 +105,7 @@ fn expect_between(app: &Headless, name: &str, [left, right]: [f32; 2]) {
 fn nothing_is_wrong_with_any_sample_on_any_phone() {
     let told = SAMPLES.into_iter().map(|sample| {
         let explorer = Explorer::new(move || {
+            authenticate_with(|_| Ok(()));
             let _asked = server::answer_with(200, server::HARBORS);
             if sample.name == "Chat" {
                 let _sockets = chat::answer();
