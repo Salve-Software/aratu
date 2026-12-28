@@ -287,7 +287,9 @@ that `aratu run android` uses they open the app all the same. In a test,
 ## accessibility
 
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
-texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
+texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it. A
+`span` with `on_tap` is a link. What opens a page of its own among a few others, as in a bar at the
+bottom, is `.accessibility_role(Role::Tab)`, with `accessibility_selected`.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
 `aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`, and
 has to wait if there is something to tap in it: ask `is_screen_reader_on()`, as a `toast` does.

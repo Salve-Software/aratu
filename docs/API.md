@@ -821,7 +821,9 @@ that `aratu run android` uses they open the app all the same. In a test,
 ## accessibility: What a screen reader says, which is also how tests find things
 
 The components say all of this by themselves. An element with `on_tap` is a button, called as the
-texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it.
+texts in it: one that has only an icon needs an `accessibility_label`, also for a test to find it. A
+`span` with `on_tap` is a link. What opens a page of its own among a few others, as in a bar at the
+bottom, is `.accessibility_role(Role::Tab)`, with `accessibility_selected`.
 What is dragged or drawn needs a label, a value, and steps or named actions for who does not see it:
 `aratu docs stars` has all of them. What only shows for a moment is told with `announce("Sent")`, and
 has to wait if there is something to tap in it: ask `is_screen_reader_on()`, as a `toast` does.
@@ -842,7 +844,8 @@ runs, and `Headless::set_preferences` before it opens.
 - `.accessibility_action(name: ~text, action: impl FnMut())`: Adds an action that assistive technologies offer by its name, such as one that takes a swipe. What is inside of the element offers it, unless it has actions of its own.
 - `.accessibility_modal()`: Hides everything but this element from assistive technologies, for the content of an `overlay` that has to be closed first.
 - `.accessibility_hidden()`: Hides the element and its children from assistive technologies.
-- `enum Role { Text, Header, Button, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
+- `enum Role { Text, Header, Button, Link, Tab, Image, TextField, Scroll, NativeView(u32) }`: The role of an accessibility element. A native view exposes its own elements.
+- `.takes_taps() -> bool`: Returns whether it is there to be tapped, as a button, a link and a tab are.
 - `announce(text: impl Into<String>)`: Has a screen reader say what a person who looks at the screen would notice, such as that a message was sent. A `toast` does it by itself. Nothing is said while no screen reader is on.
 - `is_screen_reader_on() -> bool`: Returns whether a screen reader is on, such as VoiceOver or TalkBack. Who uses one needs longer to get to what goes away by itself. A `toast` with a button stays longer then.
 
@@ -941,7 +944,7 @@ nobody else may see. Say this to who is asked, in the words of the app.
 - `.heaviest_frame() -> FrameWork`: Returns what the frame with the most to do since the last call had to make, for a test that a screen gets no dearer. A build with `--release` counts nothing.
 - `enum BarIcons { AsTheSystem, Light, Dark }`: The icons that a phone draws over an app: the clock and the signs at the top, and the buttons at the bottom.
 - `struct FrameWork { elements: u32, texts: u32, closures: u32 }`: What a frame had to make for the screen: the same in each run and on each computer, which its time is not.
-- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `hint` is what an empty field shows, and `actions` have names.
+- `struct Access { id: u64, row: u64, frame: [f32; 4], role: Role, role_name: &'static str, label: String, value: String, hint: String, field: Option<AccessField>, scroll: Option<AccessScroll>, scroller: Option<usize>, state: AccessState, actions: Vec<String>, index: Option<u32> }`: An accessibility element. `row` identifies the item it shows, and `scroller` is the place of what scrolls it, in the same list. `role_name` is for a phone that has no word for the role.
 - `struct AccessState { checked: Option<bool>, disabled: bool, selected: bool, adjustable: bool }`: The state of an accessibility element.
 - `struct AccessScroll { horizontal: bool, is_mirrored: bool, scrolled: f64, extent: f64, can_be_pulled: bool, rows: Option<u32> }`: The scroll position and range of an accessibility element, in points. One that is mirrored begins at the right.
 - `.goes_forward(across: Option<bool>, on: bool) -> bool`: Returns whether a step goes forward, which is to the left across one that is mirrored.

@@ -1,8 +1,8 @@
 # ADR-0027: An accessibility tree from the elements
 
 **Status:** Accepted
-**Date:** 2026-12-20, amended 2026-12-26
-**Version:** 1.12
+**Date:** 2026-12-20, amended 2026-12-28
+**Version:** 1.13
 
 ---
 
@@ -115,6 +115,19 @@ reader. On macOS a field has the role of a text area if it takes several lines, 
 secure one if it hides what it holds, and says whether it has the focus. On Android a service may
 give a field the focus and take it away.
 
+**Links and tabs** (version 1.13). A part of a text that hears a tap is a link, and `tab_view` has tabs.
+`Role::Link` and `Role::Tab` say the same of any element. Tabs that follow each other are put into a
+bar by the shell, for a reader to say which of how many each is: an app cannot forget to say that
+they belong together. The list that the app gives, and that its tests see, has no bars. On iOS a link
+has its own trait, and the bar is an element that holds the others and has the trait of a tab bar. On
+macOS a link has its role, and a tab is a radio button with the subrole of a tab. Android has no class
+for either: a node takes the name of its role, in the language of the user, from the table of phrases
+(ADR-0122), and the bar is a collection of one row.
+
+An action comes back with the id of the element, also a scroll. The place in the list, by which it
+was before, is another one as soon as something came or went that a reader was not told of yet: a
+page that had just come in did not scroll on iOS.
+
 ## Alternatives Considered
 
 - **AccessKit.** The common Rust layer, with adapters per platform. The versions at hand target
@@ -170,6 +183,12 @@ of its row, on Android 17 and iOS 27.0.
   toolkit gives to an adapter for each platform. It is the first of the alternatives above.
 - [`SemanticsNode`](https://api.flutter.dev/flutter/semantics/SemanticsNode-class.html) of Flutter:
   a tree for readers, apart from what is painted.
+- [The trait of a tab bar](https://developer.apple.com/documentation/uikit/uiaccessibilitytraits/tabbar) in UIKit,
+  for what holds an ordered list of tabs and is no element itself.
+- [`NavigationBarItemView`](https://github.com/material-components/material-components-android/blob/master/lib/java/com/google/android/material/navigation/NavigationBarItemView.java)
+  of Material for Android tells a tab by the name of its role and its place in a collection. The name is
+  kept where [`AccessibilityNodeInfoCompat`](https://developer.android.com/reference/androidx/core/view/accessibility/AccessibilityNodeInfoCompat)
+  has it.
 
 ## References
 
