@@ -135,6 +135,43 @@ fn a_chart_of_nothing_says_so() {
 }
 
 #[test]
+fn a_part_of_long_data_is_dragged_and_zoomed() {
+    let read = signal(None);
+    let mut app = app(move || {
+        let chart = bars(signal(long(365))).visible(10).selected(read);
+        chart.into()
+    });
+    app.tap_at(330.0, 120.0);
+    assert_eq!(read.get(), Some(364), "the last one is at the end");
+    app.drag([100.0, 120.0], [320.0, 122.0], 0.1);
+    app.settle();
+    app.tap_at(330.0, 120.0);
+    let dragged = read.get().expect("a bar");
+    assert!(dragged < 360, "{dragged}");
+    app.pinch([200.0, 120.0], [160.0, 40.0], 0.0, 0.3);
+    app.tap_at(80.0, 120.0);
+    let first = read.get().expect("a bar");
+    app.tap_at(330.0, 120.0);
+    let seen = read.get().expect("a bar") - first;
+    assert!((30..=45).contains(&seen), "{seen} instead of 40");
+}
+
+#[test]
+fn a_step_of_a_screen_reader_goes_to_what_is_not_in_sight() {
+    let read = signal(None);
+    let mut app = app(move || {
+        let chart = bars(signal(long(365))).visible(10).selected(read);
+        chart.into()
+    });
+    app.increase("Steps");
+    app.settle();
+    assert_eq!(read.get(), Some(0));
+    app.tap_at(330.0, 400.0);
+    app.tap_at(60.0, 120.0);
+    assert_eq!(read.get(), Some(0), "it is at the start now");
+}
+
+#[test]
 fn values_go_to_their_new_places_and_rest_there() {
     let days = signal(week());
     let mut app = app(move || bars(days).into());
@@ -172,4 +209,14 @@ fn from_right_to_left_the_first_day_is_at_the_right() {
     assert_eq!(read.get(), Some(6));
     app.tap_at(270.0, 120.0);
     assert_eq!(read.get(), Some(0));
+}
+
+#[test]
+fn a_new_day_comes_into_sight_at_the_end() {
+    let (days, read) = (signal(long(30)), signal(None));
+    let mut app = app(move || bars(days).visible(10).selected(read).into());
+    days.push((day(30), 12.0));
+    app.settle();
+    app.tap_at(330.0, 120.0);
+    assert_eq!(read.get(), Some(30));
 }

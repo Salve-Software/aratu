@@ -21,6 +21,7 @@ pub struct Chart<T> {
     along: Reader<T, Spot>,
     values: Vec<Reader<T, f64>>,
     look: Look,
+    visible: Option<usize>,
     selected: Option<Signal<Option<usize>>>,
     label: Option<Box<dyn Fn() -> String>>,
     height: Option<f32>,
@@ -37,6 +38,7 @@ pub fn chart<T: 'static, A: Along, Kind>(
         along: Box::new(move |item| along(item).spot()),
         values: Vec::new(),
         look: Look::default(),
+        visible: None,
         selected: None,
         label: None,
         height: None,
@@ -123,6 +125,13 @@ impl<T: 'static> Chart<T> {
         self
     }
 
+    /// Shows so many items at a time, the last ones first. A finger drags the others in and two of them zoom,
+    /// and it reads where it is held or taps.
+    pub fn visible(mut self, items: usize) -> Self {
+        self.visible = Some(items);
+        self
+    }
+
     /// Tells a signal which of the items a finger reads, for the page to show it. The chart marks it, also
     /// if the app sets it, and shows no bubble.
     pub fn selected(mut self, item: Signal<Option<usize>>) -> Self {
@@ -155,6 +164,7 @@ impl<T: 'static> From<Chart<T>> for Element {
             along,
             values,
             look,
+            visible,
             selected,
             label,
             height,
@@ -171,6 +181,7 @@ impl<T: 'static> From<Chart<T>> for Element {
         let described = Described {
             data,
             look,
+            visible,
             selected,
             label,
         };

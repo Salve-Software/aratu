@@ -13,6 +13,7 @@ use aratu_ui::{
 use crate::reading::Reading;
 
 const HELD_AFTER: Duration = Duration::from_millis(150);
+const HELD_WHERE_IT_MAY_DRAG_AFTER: Duration = Duration::from_millis(250);
 const MOVES_FROM: f32 = 6.0;
 const EDGE_THAT_LEADS_BACK: f32 = 24.0;
 const FELT_FROM: f32 = 8.0;
@@ -34,7 +35,12 @@ impl Hand {
     fn put_down(self: &Rc<Self>, at: [f32; 2]) {
         self.is_no_tap.set(false);
         let hand = Rc::clone(self);
-        let hold = after(HELD_AFTER, move || hand.begin_to_read(at));
+        let wait = if self.reading.goes_on() {
+            HELD_WHERE_IT_MAY_DRAG_AFTER
+        } else {
+            HELD_AFTER
+        };
+        let hold = after(wait, move || hand.begin_to_read(at));
         self.state.set(State::Waits { from: at, hold });
     }
 
@@ -78,7 +84,7 @@ impl Hand {
                 let start = touch.in_window[0] - across;
                 let from_edge = start.min(untrack(window_size)[0] - start);
                 let leads_back = from_edge < EDGE_THAT_LEADS_BACK;
-                if across.abs() <= down.abs() || leads_back {
+                if across.abs() <= down.abs() || leads_back || self.reading.goes_on() {
                     self.let_go();
                     return false;
                 }

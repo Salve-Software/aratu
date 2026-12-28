@@ -74,6 +74,10 @@ impl Reading {
         }
     }
 
+    pub(crate) fn goes_on(&self) -> bool {
+        self.stage.sight.is_some()
+    }
+
     pub(crate) fn with_plan<R>(&self, f: impl FnOnce(&Plan) -> R) -> R {
         self.stage.plan.with(|Shared(plan)| f(plan))
     }
@@ -113,6 +117,10 @@ impl Reading {
         let Some(next) = next.filter(|next| *next < count) else {
             return;
         };
+        if let Some(sight) = self.stage.sight {
+            let go = |plan: &Plan| sight.go_to_what_is_not_seen(plan, plan.data.at[next]);
+            untrack(|| self.with_plan(go));
+        }
         self.read(Some(next));
     }
 

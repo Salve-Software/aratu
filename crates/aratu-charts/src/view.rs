@@ -16,7 +16,7 @@ use crate::look::{Kind, Look};
 use crate::plan::{Plan, Shared};
 use crate::reading::Reading;
 use crate::said;
-use crate::sight::Stage;
+use crate::sight::{Sight, Stage};
 use crate::way::Way;
 
 const LINES_COME_IN: (f32, Curve) = (0.7, Curve::EASE_IN_OUT);
@@ -26,6 +26,7 @@ const VALUES_GO_IN: (f32, Curve) = (0.35, Curve::EASE_IN_OUT);
 pub(crate) struct Described {
     pub(crate) data: Memo<Rc<Data>>,
     pub(crate) look: Look,
+    pub(crate) visible: Option<usize>,
     pub(crate) selected: Option<Signal<Option<usize>>>,
     pub(crate) label: Option<Box<dyn Fn() -> String>>,
 }
@@ -38,7 +39,7 @@ fn measure(text: &str, widest: Option<f32>) -> [f32; 2] {
 fn plan_of(
     data: Memo<Rc<Data>>,
     look: &Rc<Look>,
-    size: Signal<[f32; 2]>,
+    (size, sight): (Signal<[f32; 2]>, Option<Sight>),
     way: &Way,
 ) -> Memo<Shared> {
     let (look, way) = (Rc::clone(look), way.clone());
@@ -54,7 +55,7 @@ fn plan_of(
             data: &data,
             look: &look,
             levels: &levels,
-            length_in_sight: None,
+            length_in_sight: sight.map(|sight| sight.length_in(&data)),
             measure_in_lines_of: &measure,
         });
         let plan = Plan::new(data, levels, layout);
@@ -88,26 +89,34 @@ pub(crate) fn view(described: Described) -> Element {
     let Described {
         data,
         look,
+        visible,
         selected,
         label,
     } = described;
     let (look, size, way) = (Rc::new(look), signal([0.0; 2]), Way::new());
-    let plan = plan_of(data, &look, size, &way);
+    let sight = visible.map(Sight::new);
+    let plan = plan_of(data, &look, (size, sight), &way);
     move_with(plan, way.clone(), look.has(Kind::Bars));
 
     let drawn = Rc::clone(&look);
     let marks = canvas(move |canvas| {
         let Shared(plan) = plan.get();
         let part = way.part_of(plan.number_of_start());
-        Drawing::new(&plan, &drawn, part, None).draw(canvas);
+        let reach = sight.map(|sight| sight.reach(&plan));
+        Drawing::new(&plan, &drawn, part, reach).draw(canvas);
     });
     let item = selected.unwrap_or_else(|| signal(None));
-    let reading = Reading::new(Stage { plan }, &look, item);
+    let reading = Reading::new(Stage { plan, sight }, &look, item);
     let chart = column()
         .left_to_right()
         .children(reading.place_behind_the_bars())
         .child(marks.absolute().inset(0.0).measure(size))
+        .children(sight.map(|sight| sight.scroller(plan)))
         .child(reading.marks_and_bubble(selected.is_none()));
+    let chart = match sight {
+        Some(sight) => sight.zoomed_by_hand(chart, plan),
+        None => chart,
+    };
 
     let names = look.series.iter().map(|series| series.name.as_str());
     let names = names.collect::<Vec<_>>().join(", ");

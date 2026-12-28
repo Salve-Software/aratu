@@ -1674,6 +1674,7 @@ chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0
 - `.smooth()`: Draws a smooth line from value to value, which goes no higher and no lower than they are.
 - `.level(name: impl Into<String>, value: ~f32)`: A line across the chart at a value that has a name, such as a goal or a mean.
 - `.written_as(write: impl Fn(f64) -> String)`: Writes the values in another way than as numbers: `.written_as(|value| money(value, "BRL"))`.
+- `.visible(items: usize)`: Shows so many items at a time, the last ones first. A finger drags the others in and two of them zoom, and it reads where it is held or taps.
 - `.selected(item: Signal<Option<usize>>)`: Tells a signal which of the items a finger reads, for the page to show it. The chart marks it, also if the app sets it, and shows no bubble.
 - `.label(label: ~text)`: Names the chart for assistive technologies. Without it the names of what it shows are its name.
 - `.height(points: f32)`: Sets the height in points. Without this it is 220, and more for a user who has large letters.
