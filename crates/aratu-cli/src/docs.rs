@@ -12,6 +12,7 @@ use samples::{CONTROLS, SCREENS};
 
 const GUIDE: &str = include_str!("../../../docs/GUIDE.md");
 const EXISTING_APP: &str = include_str!("../../../docs/EXISTING_APP.md");
+const SDKS: &str = include_str!("../../../docs/SDKS.md");
 const API: &str = include_str!("../../../docs/API.md");
 const CHANGING_VALUES: &str = "`~f32` takes a value, a signal, or a closure that reads signals and \
 runs again when they change:\n`.width(move || size.get())`. What returns nothing here returns what \
@@ -122,6 +123,12 @@ fn topics() -> Vec<Topic> {
             word: "existing-app",
             about: "A screen in an app in Swift, Java or Kotlin, and an activity of your own",
             text: EXISTING_APP.to_owned(),
+            is_code: false,
+        },
+        Topic {
+            word: "sdks",
+            about: "On iOS: SDKs of others, Swift of your own, widgets, extensions and entitlements",
+            text: SDKS.to_owned(),
             is_code: false,
         },
     ];

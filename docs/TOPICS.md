@@ -422,6 +422,9 @@ while that screen is there, and `keep_awake(is_playing)` while a signal is true.
 and not for a button, as the system shows its dialog a few times a year and nothing the other times.
 Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
 
+`load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
+app for iPhones: `aratu docs sdks`.
+
 ## database
 
 A query is a signal, which follows what is written through the same database:

@@ -1481,6 +1481,9 @@ while that screen is there, and `keep_awake(is_playing)` while a signal is true.
 and not for a button, as the system shows its dialog a few times a year and nothing the other times.
 Android opens the page of the app in its store, which is only right after a tap on "Rate this app".
 
+`load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
+app for iPhones: `aratu docs sdks`.
+
 - `open_url(url: &str)`: Opens an address in the browser, or in the app that has its scheme.
 - `async try_open_url(url: &str) -> bool`: Opens an address as `open_url` does, and returns whether an app took it.
 - `can_open_url(url: &str) -> bool`: Returns whether an app opens an address. Phones only tell it of the web, and of the schemes that `opens` in `[package.metadata.aratu]` has.
