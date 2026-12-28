@@ -1,5 +1,6 @@
 //! Random texts: kept as Markdown and HTML, and changed beside a simpler text of single letters.
 
+mod bar;
 mod changes;
 mod field;
 mod hostile;

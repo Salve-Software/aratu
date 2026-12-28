@@ -1717,6 +1717,7 @@ A `RichText` has words in bold, headings, lists, boxes to check, links and names
 Markdown, and `RichText::from_markdown` reads what `to_markdown` wrote as it was.
 
 - `rich_area(editor: Editor) -> Element`: A field of several lines for a text with styles. It takes the style properties of `text`, and those of a `text_area`, such as `placeholder`, `focused` and `max_lines`.
+- `format_bar(editor: Editor) -> Element`: A bar of buttons for what is written in a `rich_area`: headings, bold and other letters, lists, and steps back. As the `footer` of a `page` it stands over the keyboard. Its children come after them.
 - `struct Editor`: A text that is being written, with what is selected in it. The same one is for the `rich_area` that shows it and for its `format_bar`, or the buttons of the app that change it.
 - `Editor::new(text: impl Into<RichText>)`: Begins with a text, or with Markdown in a `RichText::from_markdown`.
 - `Editor::of(text: Signal<RichText>)`: Edits the text of a signal, such as a `persisted` one.
