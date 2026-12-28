@@ -14,6 +14,7 @@ mod masked;
 mod part;
 mod pen;
 mod pictures;
+mod points;
 mod ramps;
 mod raster;
 mod shadows;

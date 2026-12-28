@@ -187,6 +187,14 @@ impl Area {
         ]
     }
 
+    pub(crate) fn wider_by_a_pixel(self) -> Self {
+        let wider = |range: Range<i32>| range.start - 1..range.end + 1;
+        Self {
+            across: wider(self.across),
+            down: wider(self.down),
+        }
+    }
+
     pub fn moved(&self, [x, y]: [i32; 2]) -> Self {
         Self {
             across: self.across.start + x..self.across.end + x,
