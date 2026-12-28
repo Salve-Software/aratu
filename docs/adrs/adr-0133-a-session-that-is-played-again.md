@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-28
-**Version:** 1.0
+**Version:** 1.1
 
 ---
 
@@ -29,7 +29,17 @@ There are three kinds of it, in the order in which they came:
 - **Facts**: what the system answers at once, by the question: the language, the clipboard, how a day is written.
 
 The clock stands still within a call, so what reads it twice sees the same. The folder of the app is taped before the
-app first reads or writes there: its files, its database and what it kept are there again.
+app first reads or writes there, on whichever of its threads: its files, its database and what it kept are there again.
+
+### Work belongs to the app that began it
+
+Work in `background` runs on threads that all apps of a process share. It takes along what the app has in its thread
+locals: the folder that stands for the disk, the system that it does as, the language and the tape. What it finds is
+told in a later call than the one that it began in, so it lies at the start of the tape: files with those of the app,
+answers with the number of the door of the work.
+
+Version 1.0 had nothing of this. Work of an app that was tested or played again read and wrote in the folders of the
+user, and what it asked the system was another answer each time, which nobody was told.
 
 ### Each door has a name
 
@@ -113,6 +123,7 @@ and the same one for an iPhone none. With all services they are 4,560 and 48 byt
   `HashMap`, a file outside of its folder. `from_outside(|| …)` puts it on the tape, and who forgets it is told
   only where the screen first differs.
 - What is done before `run` is not on the tape, but for its facts.
+- A thread that an app starts by `std::thread` knows of no test and of no tape, and has the folders of the user.
 - Pages of the web, the preview of the camera and maps of the system are not Aratu's, and are empty as it is played.
 - Files beyond the first 16 MB of a folder, the largest last, are left out in development, and beyond 8 MB in an app
   that ships. The story of the session tells of them.
@@ -133,6 +144,7 @@ and the same one for an iPhone none. With all services they are 4,560 and 48 byt
 ## References
 
 - `crates/aratu-ui/src/tape.rs`, `crates/aratu-ui/src/headless/replay.rs`, `crates/aratu-cli/src/sessions.rs`
+- `crates/aratu-ui/src/background.rs`: what work takes along
 - ADR-0073: An inspector that knows the line of each element
 - ADR-0118: An agent writes an app without reading the sources
 - ADR-0121: A test does what a person can

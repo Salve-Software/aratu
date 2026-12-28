@@ -310,6 +310,9 @@ out by itself is not in the file and is another one each time: a random number, 
 `SystemTime::now()`, or a file that is not in its folder. `from_outside(|| rand::random::<u32>())` puts it
 there. `Moment::now()` and `now()` follow the clock of the session by themselves.
 
+Work in `background` belongs to its app: in a test and in a session it writes in the folder of that, and never in
+one of the user. A thread of `std::thread` knows nothing of a test.
+
 An app that is shipped keeps one with `record_session(file)`, called before `run` and only for somebody who
 agrees, and sends the file itself. In it are what was touched and written, what servers and the phone
 answered, the files of the app and its database, the language and the clock: 32 MB at most. Not in it are
