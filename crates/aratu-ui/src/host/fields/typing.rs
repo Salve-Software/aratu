@@ -177,7 +177,8 @@ impl Host {
         let Some(node) = self.fields.focused else {
             return EditOutcome::default();
         };
-        if edits_text(key, modifiers) && !self.fields[node].is_editable() {
+        let is_edit = edits_text(key, modifiers);
+        if is_edit && !self.fields[node].is_editable() {
             return EditOutcome::default();
         }
         self.hide_handles();
@@ -196,12 +197,16 @@ impl Host {
         };
         let around = self.caret_row(node, beyond);
         let field = &mut self.fields[node];
-        let before = field.editing.text.clone();
+        let before = if is_edit {
+            field.editing.text.clone()
+        } else {
+            String::new()
+        };
         let Some(asked) = field.press(key, modifiers, around) else {
             return EditOutcome::default();
         };
-        let mut edited =
-            EditOutcome::writing(field.edit_target().filter(|(_, text)| *text != before));
+        let is_new = is_edit && field.editing.text != before;
+        let mut edited = EditOutcome::writing(is_new.then(|| field.edit_target()).flatten());
         match asked {
             FieldRequest::Nothing => {}
             FieldRequest::Copy(copied) => edited.copy = Some(copied),
