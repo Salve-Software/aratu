@@ -372,6 +372,17 @@ are a type that implements `Arrange`: `size` returns how large the element is in
 `aratu::run(config, app)`. `Theme::default().config()`, of `components`, has the colors of the theme
 for behind the app and its texts.
 
+Until the app has drawn something, a phone shows a color, and an image in the middle if there is one. They
+are in `Cargo.toml`. A color that is not the one behind the app makes a flash, so `aratu run` compares them
+and tells what to write. An SVG has its own size, and a PNG a third of its pixels:
+
+```toml
+[package.metadata.aratu.launch]
+background = "#fdf6e3"
+dark-background = "#1b1a17"
+image = "assets/logo.svg"
+```
+
 ## around
 
 An app that exists, in Swift, Kotlin or React Native, can show this one as a screen. It gives a value as

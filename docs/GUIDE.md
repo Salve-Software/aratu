@@ -401,6 +401,9 @@ aratu build ios --store
 An app that only makes sense upright says so in its `Cargo.toml`, with `orientation = "portrait"` under
 `[package.metadata.aratu]`, or `"landscape"`. On a tablet it turns all the same, as both systems want it.
 
+The screen that a phone shows until the app has drawn one has the color of the theme. For an app with
+another one, or with a logo there, it goes under `[package.metadata.aratu.launch]`: `aratu docs start`.
+
 Apple asks what an app collects, and why it calls some functions of the system. For those of Aratu it
 has the answers. Data that your app sends to you, and functions that your other crates call, go in a
 `PrivacyInfo.xcprivacy` of your own, which is added to them. `aratu build ios --store` tells you if a

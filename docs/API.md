@@ -1187,6 +1187,17 @@ are a type that implements `Arrange`: `size` returns how large the element is in
 `aratu::run(config, app)`. `Theme::default().config()`, of `components`, has the colors of the theme
 for behind the app and its texts.
 
+Until the app has drawn something, a phone shows a color, and an image in the middle if there is one. They
+are in `Cargo.toml`. A color that is not the one behind the app makes a flash, so `aratu run` compares them
+and tells what to write. An SVG has its own size, and a PNG a third of its pixels:
+
+```toml
+[package.metadata.aratu.launch]
+background = "#fdf6e3"
+dark-background = "#1b1a17"
+image = "assets/logo.svg"
+```
+
 - `main!`: Defines the entry points of an app from its `run` function, in the root of its library.
 - `run(config: Config, root: impl FnOnce() -> Element) -> Result<(), Error>`: Mounts the element returned by `root` in a window and runs until it closes.
 - `run_with(config: Config, root: impl FnOnce() -> Element, on_frame: impl FnMut(Tick) -> bool) -> Result<Report, Error>`: Like `run`, calling `on_frame` before each frame. When it returns `true`, another frame follows.
