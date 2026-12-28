@@ -15,6 +15,11 @@ pub trait SharedPixels: Any + Send + Sync {
     /// Copies them as `Image::new` takes them.
     fn copy(&self) -> Vec<u8>;
 
+    /// Reads one of them, as `copy` has them.
+    fn texel(&self, _at: [u32; 2]) -> Option<[u8; 4]> {
+        None
+    }
+
     /// Returns the same pixels with other rows in some regions, one region after the other, unless it
     /// takes a copy of all of them.
     fn with_rows(
@@ -109,6 +114,16 @@ impl Image {
         match &self.pixels {
             Pixels::Own(pixels) => Cow::Borrowed(pixels.as_slice()),
             Pixels::Shared(pixels) => Cow::Owned(pixels.copy()),
+        }
+    }
+
+    pub(crate) fn texel(&self, [x, y]: [u32; 2]) -> Option<[u8; 4]> {
+        match &self.pixels {
+            Pixels::Own(pixels) => {
+                let at = (y as usize * self.width as usize + x as usize) * 4;
+                pixels.get(at..at + 4)?.try_into().ok()
+            }
+            Pixels::Shared(pixels) => pixels.texel([x, y]),
         }
     }
 

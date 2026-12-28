@@ -21,6 +21,7 @@ mod radii;
 mod ramps;
 mod rare_vec;
 mod rect;
+mod seen_color;
 mod shelves;
 mod store;
 mod texels;

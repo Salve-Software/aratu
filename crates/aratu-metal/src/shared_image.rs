@@ -34,6 +34,19 @@ impl SharedPixels for SurfacePixels {
         read_rgba(&self.surface)
     }
 
+    fn texel(&self, [x, y]: [u32; 2]) -> Option<[u8; 4]> {
+        let (width, height) = (1, 1);
+        let texel = TexelRegion {
+            x,
+            y,
+            width,
+            height,
+        };
+        let shown = Locked::to_read(&self.surface)?;
+        let [blue, green, red, alpha] = shown.rows(texel).next()?.try_into().ok()?;
+        Some([red, green, blue, alpha])
+    }
+
     fn with_rows(
         self: Arc<Self>,
         regions: &[TexelRegion],
