@@ -6,7 +6,7 @@ mod framework;
 mod icon;
 mod languages;
 mod privacy;
-mod signing;
+pub(crate) mod signing;
 pub(crate) mod simulator;
 mod store;
 

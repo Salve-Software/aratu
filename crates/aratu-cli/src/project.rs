@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 
 use crate::command::run;
 use crate::languages::{Languages, Said};
+use crate::web_links::{self, WebLink};
 use crate::{Platform, background_audio, rough_location};
 
 const FRAMEWORK: &str = "aratu";
@@ -110,6 +111,7 @@ pub(crate) struct Project {
     pub(crate) icon: Option<PathBuf>,
     pub(crate) orientation: Orientation,
     pub(crate) links: BTreeSet<String>,
+    pub(crate) web_links: BTreeSet<WebLink>,
     pub(crate) opens: BTreeSet<String>,
     pub(crate) target_directory: PathBuf,
     pub(crate) dependencies: BTreeSet<String>,
@@ -133,6 +135,7 @@ impl Project {
             None => current_app(&metadata)?,
         };
         let settings = settings_of(app)?;
+        let (links, web_links) = web_links::split(settings.links.clone())?;
         let mut languages = Languages::new(settings.languages.clone())?;
         let name = (settings.name.clone()).unwrap_or_else(|| title_of(&app.name).into());
         let mut project = Self {
@@ -144,7 +147,8 @@ impl Project {
             version: app.version.clone(),
             icon: settings.icon.map(|icon| directory_of(app).join(icon)),
             orientation: settings.orientation,
-            links: settings.links,
+            links,
+            web_links,
             opens: BTreeSet::new(),
             target_directory: metadata.target_directory.clone().into(),
             dependencies: BTreeSet::new(),
@@ -436,6 +440,7 @@ pub(crate) mod tests {
             icon: None,
             orientation: Orientation::Any,
             links: BTreeSet::new(),
+            web_links: BTreeSet::new(),
             opens: BTreeSet::new(),
             target_directory: "target".into(),
             dependencies: BTreeSet::new(),

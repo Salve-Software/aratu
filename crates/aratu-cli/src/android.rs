@@ -24,6 +24,7 @@ use crate::{Destination, order, sqlite, symbols};
 
 use package::Contents;
 use sdk::{Sdk, tool};
+use signing::Key;
 
 const FEATURE_OF_A_LIBRARY: &str = "aratu/hosted";
 const MIN_SDK: u32 = 30;
@@ -93,6 +94,13 @@ pub(crate) fn build(project: &Project, to: Destination, profile: &str) -> Result
         Destination::Devices => apk::pack(project, &sdk, &contents, directory),
         Destination::Store => bundle::pack(project, &sdk, &contents, &[names], directory),
         Destination::AnotherApp => aar::pack(project, &sdk, &contents, directory),
+    }
+}
+
+pub(crate) fn fingerprint() -> Result<(String, bool)> {
+    match Key::upload()? {
+        Some(key) => Ok((key.fingerprint()?, true)),
+        None => Ok((Key::debug()?.fingerprint()?, false)),
     }
 }
 

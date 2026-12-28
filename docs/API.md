@@ -779,6 +779,31 @@ with them, so what is laid out by it does not jump.
 - `prefers_reduced_transparency() -> bool`: Returns whether the user asked for nothing to shine through. A `material` is a color already. Reactive.
 - `struct Preferences { reduced_motion: bool, added_weight: i16, more_contrast: bool, reduced_transparency: bool }`: What the user asked of all apps, in the settings of the system. `added_weight` is how much heavier letters are than an app wrote them, in the units of a font's weight.
 - `Preferences::{NONE, BOLD_TEXT}`
+
+## links: Addresses that open the app
+
+An address opens the app: one of its own, as `my-app://boats/3`, or one of the web. `Cargo.toml` has them:
+
+```toml
+[package.metadata.aratu]
+links = ["my-app", "https://example.com/boats"]
+```
+
+`on_link`, called above the `stack`, gets each, also the one that started the app:
+
+```rust
+on_link(move |link| {
+    if let Some(Ok(boat)) = link.split("boats/").nth(1).map(str::parse) {
+        screens.push(Screen::Boat(boat));
+    }
+});
+```
+
+A site has to agree to it, by two files. `aratu links` writes them and tells where they go, and
+`aratu links --check` whether they are there: without them the phones open the browser. On the phone
+that `aratu run android` uses they open the app all the same. In a test,
+`Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
+
 - `on_link(handler: impl FnMut(&str))`: Called with each link the app is opened with, including the one that started it. The last handler mounted has priority.
 
 ## accessibility: What a screen reader says, which is also how tests find things

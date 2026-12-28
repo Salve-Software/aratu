@@ -129,6 +129,9 @@ impl AndroidDevice {
         let identifier = &project.identifiers.android;
         status("Installing", format!("{identifier} on {self}"));
         self.install(&sdk, identifier, &apk)?;
+        if !project.web_links.is_empty() {
+            self.take_web_links(&sdk, identifier);
+        }
         let port = format!("tcp:{}", tool.port());
         run(self.adb(&sdk).args(["reverse", &port, &port]))?;
         self.open(&sdk, identifier, tool)
@@ -140,6 +143,13 @@ impl AndroidDevice {
             .adb(sdk)
             .args(["shell", "am", "force-stop", identifier]))?;
         run(self.adb(sdk).args(["install", "-r"]).arg(apk)).map(drop)
+    }
+
+    // For development, whether the site agrees already or not. Android 11 asks the user by itself.
+    fn take_web_links(&self, sdk: &Sdk, identifier: &str) {
+        let mut approve = self.adb(sdk);
+        approve.args(["shell", "pm", "set-app-links", "--package", identifier]);
+        let _ = run(approve.args(["1", "all"]));
     }
 
     fn open(&self, sdk: &Sdk, identifier: &str, tool: SocketAddr) -> Result<Child> {

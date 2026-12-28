@@ -8,10 +8,12 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use plist::{Dictionary, Value};
 
+use super::entitlements::{DOMAINS, domains};
 use crate::command::run;
 use crate::project::Project;
 
 const IDENTIFIER: &str = "application-identifier";
+const PROFILE_VARIABLE: &str = "ARATU_PROVISIONING_PROFILE";
 
 pub(super) struct Identity {
     certificate: String,
@@ -23,8 +25,8 @@ impl Identity {
         let Ok(certificate) = env::var("ARATU_SIGNING_IDENTITY") else {
             return Ok(None);
         };
-        let profile = env::var_os("ARATU_PROVISIONING_PROFILE");
-        let profile = profile.context("ARATU_PROVISIONING_PROFILE is not set")?;
+        let profile = env::var_os(PROFILE_VARIABLE);
+        let profile = profile.with_context(|| format!("{PROFILE_VARIABLE} is not set"))?;
         Ok(Some(Self {
             certificate,
             profile: profile.into(),
@@ -32,9 +34,7 @@ impl Identity {
     }
 
     pub(super) fn sign(&self, project: &Project, app: &Path, directory: &Path) -> Result<()> {
-        let mut decode = Command::new("security");
-        let profile = run(decode.args(["cms", "-D", "-i"]).arg(&self.profile))?;
-        let entitlements = entitlements(plist::from_bytes(profile.as_bytes())?, project)?;
+        let entitlements = entitlements(read(&self.profile)?, project)?;
         fs::copy(&self.profile, app.join("embedded.mobileprovision"))?;
 
         let file = directory.join(format!("{}-entitlements.plist", project.package));
@@ -44,6 +44,27 @@ impl Identity {
         sign.arg(&file).arg("--generate-entitlement-der").arg(app);
         run(&mut sign).map(drop)
     }
+}
+
+fn read(profile: &Path) -> Result<Dictionary> {
+    let mut decode = Command::new("security");
+    let profile = run(decode.args(["cms", "-D", "-i"]).arg(profile))?;
+    Ok(plist::from_bytes(profile.as_bytes())?)
+}
+
+// The team of the account, which is known from the profile alone.
+pub(crate) fn team() -> Result<Option<String>> {
+    let Some(profile) = env::var_os(PROFILE_VARIABLE) else {
+        return Ok(None);
+    };
+    let profile = read(Path::new(&profile))?;
+    let entitlements = profile
+        .get("Entitlements")
+        .and_then(Value::as_dictionary)
+        .and_then(|entitlements| entitlements.get(IDENTIFIER))
+        .and_then(Value::as_string);
+    let team = entitlements.and_then(|identifier| identifier.split('.').next());
+    Ok(team.map(Into::into))
 }
 
 fn entitlements(mut profile: Dictionary, project: &Project) -> Result<Dictionary> {
@@ -69,6 +90,16 @@ fn entitlements(mut profile: Dictionary, project: &Project) -> Result<Dictionary
     let groups = vec![Value::String(whole.clone())];
     entitlements.insert(IDENTIFIER.into(), whole.into());
     entitlements.insert("keychain-access-groups".into(), groups.into());
+    let may_have_domains = entitlements.remove(DOMAINS).is_some();
+    if !project.web_links.is_empty() {
+        if !may_have_domains {
+            bail!(
+                "{name} does not let addresses of the web open the app: turn on Associated Domains for its \
+                 identifier, at developer.apple.com, and make the profile again"
+            );
+        }
+        entitlements.insert(DOMAINS.into(), domains(project));
+    }
     Ok(entitlements)
 }
 
@@ -76,6 +107,7 @@ fn entitlements(mut profile: Dictionary, project: &Project) -> Result<Dictionary
 mod tests {
     use super::*;
     use crate::project::tests::project;
+    use crate::web_links::WebLink;
 
     fn profile(allowed: &str) -> Dictionary {
         let mut entitlements = Dictionary::new();
@@ -100,6 +132,25 @@ mod tests {
             assert_eq!(identifier, Some("TEAM.com.example.shoppinglist"));
             assert!(entitlements.contains_key("get-task-allow"));
         }
+    }
+
+    #[test]
+    fn a_site_opens_the_app_if_its_profile_lets_it() {
+        let mut project = project("shopping-list");
+        let mut profile = profile("TEAM.*");
+        project.web_links = [WebLink::parse("https://example.com").expect("a site")].into();
+        let refused = entitlements(profile.clone(), &project).expect_err("no such right");
+        assert!(refused.to_string().contains("turn on Associated Domains"));
+
+        let rights = profile.get_mut("Entitlements").expect("rights");
+        let rights = rights.as_dictionary_mut().expect("a dictionary");
+        rights.insert(DOMAINS.into(), "*".into());
+        let allowed = entitlements(profile.clone(), &project).expect("allowed");
+        let hosts = allowed[DOMAINS].as_array().expect("a list");
+        assert_eq!(hosts, &[Value::from("applinks:example.com")]);
+        project.web_links.clear();
+        let without = entitlements(profile, &project).expect("allowed");
+        assert!(!without.contains_key(DOMAINS), "a star is no site");
     }
 
     #[test]

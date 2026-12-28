@@ -253,6 +253,30 @@ A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
 with them, so what is laid out by it does not jump.
 
+## links
+
+An address opens the app: one of its own, as `my-app://boats/3`, or one of the web. `Cargo.toml` has them:
+
+```toml
+[package.metadata.aratu]
+links = ["my-app", "https://example.com/boats"]
+```
+
+`on_link`, called above the `stack`, gets each, also the one that started the app:
+
+```rust
+on_link(move |link| {
+    if let Some(Ok(boat)) = link.split("boats/").nth(1).map(str::parse) {
+        screens.push(Screen::Boat(boat));
+    }
+});
+```
+
+A site has to agree to it, by two files. `aratu links` writes them and tells where they go, and
+`aratu links --check` whether they are there: without them the phones open the browser. On the phone
+that `aratu run android` uses they open the app all the same. In a test,
+`Headless::open_link("https://example.com/boats/3")` is somebody who taps one.
+
 ## accessibility
 
 The components say all of this by themselves. An element with `on_tap` is a button, called as the

@@ -338,12 +338,14 @@ The goals beyond the phases:
 - [x] A date and time picker (`calendar` and `time_picker` in `aratu-components`)
 - [x] Signing in: with the browser of the system (`aratu-auth`), and secrets in the keychain
 - [x] Files that the user picks, from the phone or a cloud, and those of the app that they keep
+  (ADR-0129)
 - [x] Whether the owner of the phone holds it: by the face, the finger or the code
-  (`aratu-biometrics`)
+  (`aratu-biometrics`, ADR-0129)
 - [x] Where the phone is, once or as it moves while the app is in sight, and how far it is to a place
-  (`aratu-location`)
+  (`aratu-location`, ADR-0129)
 - [ ] Where the phone goes while the app is out of sight, as for a run
-- [ ] Links of the web that open the app, by App Links and Universal Links
+- [x] Links of the web that open the app, by App Links and Universal Links; the files that the site
+  needs are written and checked by `aratu links` (ADR-0129). Not tried with an account of Apple yet
 - [ ] Purchases inside the app
 - [ ] Notifications that a server sends
 

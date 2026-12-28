@@ -5,10 +5,12 @@ use std::collections::BTreeSet;
 use super::languages::{LIST_REFERENCE, NAME_REFERENCE};
 use super::{MIN_SDK, TARGET_SDK};
 use crate::project::{Orientation, Project};
+use crate::web_links::WebLink;
 
 const TEMPLATE: &str = include_str!("../../templates/AndroidManifest.xml");
 const LIBRARY: &str = include_str!("../../templates/LibraryManifest.xml");
 const LINK_FILTER: &str = include_str!("../../templates/link-filter.xml");
+const WEB_LINK_FILTER: &str = include_str!("../../templates/web-link-filter.xml");
 const INTERNET: &str = "android.permission.INTERNET";
 // The HTTP engine of the system needs both.
 const NETWORK_STATE: &str = "android.permission.ACCESS_NETWORK_STATE";
@@ -38,6 +40,7 @@ pub(super) fn render(project: &Project, is_debuggable: bool) -> String {
         .replace("{permissions}", &permission_elements(permissions))
         .replace("{queries}", &queries(&project.opens))
         .replace("{links}", &link_filters(&project.links))
+        .replace("{web_links}", &web_link_filters(&project.web_links))
         .replace("{languages}", &language_attributes(project))
         .replace("{name}", &label(project))
         .replace("{debuggable}", &is_debuggable.to_string())
@@ -137,6 +140,19 @@ fn link_filters(schemes: &BTreeSet<String>) -> String {
     schemes.iter().map(filter).collect()
 }
 
+fn web_link_filters(links: &BTreeSet<WebLink>) -> String {
+    let filter = |link: &WebLink| {
+        let path = match link.path.as_str() {
+            "" => String::new(),
+            path => format!(" android:pathPrefix=\"{}\"", escaped(path)),
+        };
+        WEB_LINK_FILTER
+            .replace("{host}", &link.host)
+            .replace("{path}", &path)
+    };
+    links.iter().map(filter).collect()
+}
+
 // aapt2 also reads references and escapes in an attribute, which start with `@`, `?` and `\`.
 pub(super) fn escaped(text: &str) -> String {
     let mut result = String::new();
@@ -174,6 +190,19 @@ mod tests {
         let filters = link_filters(&BTreeSet::from(["notes".into(), "notes-beta".into()]));
         assert_eq!(filters.matches("android.intent.action.VIEW").count(), 2);
         assert!(filters.contains("<data android:scheme=\"notes-beta\" />"));
+    }
+
+    #[test]
+    fn a_site_opens_the_app_once_it_agrees() {
+        let mut project = project("boats");
+        assert!(!render(&project, false).contains("autoVerify"));
+        project.web_links = ["*.example.com", "example.org/boats"]
+            .map(|link| WebLink::parse(&format!("https://{link}")).expect("a link"))
+            .into();
+        let manifest = render(&project, false);
+        assert_eq!(manifest.matches("android:autoVerify=\"true\"").count(), 2);
+        assert!(manifest.contains("android:scheme=\"https\" android:host=\"*.example.com\" />"));
+        assert!(manifest.contains("host=\"example.org\" android:pathPrefix=\"/boats\" />"));
     }
 
     #[test]

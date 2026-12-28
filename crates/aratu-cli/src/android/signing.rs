@@ -84,6 +84,13 @@ impl Key {
         }
     }
 
+    pub(super) fn fingerprint(&self) -> Result<String> {
+        let mut list = self.java_tool("keytool");
+        let told = run(list.args(["-list", "-v", "-alias", &self.alias()?]))?;
+        let fingerprint = fingerprint_in(&told).context("the key has no SHA-256")?;
+        Ok(fingerprint.to_owned())
+    }
+
     fn java_tool(&self, name: &str) -> Command {
         let mut command = java_tool(name);
         command.arg("-J-Duser.language=en").arg("-keystore");
@@ -101,6 +108,11 @@ impl Key {
     }
 }
 
+fn fingerprint_in(told: &str) -> Option<&str> {
+    let mut lines = told.lines().map(str::trim);
+    lines.find_map(|line| line.strip_prefix("SHA256: "))
+}
+
 fn aliases_in(listed: &str) -> impl Iterator<Item = &str> {
     let keys = listed
         .lines()
@@ -111,6 +123,13 @@ fn aliases_in(listed: &str) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_is_known_by_its_fingerprint() {
+        let told = "Alias name: upload\nCertificate fingerprints:\n\t SHA1: 5F:A1\n\t \
+            SHA256: 77:0B:C4\nSignature algorithm name: SHA256withRSA\n";
+        assert_eq!(fingerprint_in(told), Some("77:0B:C4"));
+    }
 
     #[test]
     fn a_certificate_is_not_a_key_to_sign_with() {

@@ -453,6 +453,7 @@ own, and an app of Aratu an activity of its own: `aratu docs existing-app`.
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
 | let the user pick files, or keep one                | `system::pick_files`, `system::save_file`            | `services`     |
 | play an episode, a bell or a film                    | feature `media`: `Player`, `Sound`, `video`          | `samples`      |
+| have addresses open the app, also those of a site   | `links` in `Cargo.toml`, `on_link`                   | `services`     |
 | know if another app opens an address                | `system::can_open_url`, `opens` in `Cargo.toml`      | `services`     |
 | open an address, and know if an app took it         | `system::open_url`, `system::try_open_url`           | `services`     |
 | read an answer as it arrives, or keep a socket open | `fetch(…).stream()`, `net::WebSocket`                |                |

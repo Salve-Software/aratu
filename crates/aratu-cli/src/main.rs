@@ -25,6 +25,7 @@ mod session;
 mod sqlite;
 mod symbols;
 mod watch;
+mod web_links;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -81,6 +82,13 @@ enum Command {
             help = "Build what another app shows this one with: an `.aar` or an `.xcframework`"
         )]
         library: bool,
+    },
+    #[command(about = "Writes what a site needs so that its addresses open the app")]
+    Links {
+        #[arg(short, long, help = "The package of the app, in a workspace")]
+        package: Option<String>,
+        #[arg(long, help = "Look whether the site has it")]
+        check: bool,
     },
     #[command(about = "Puts the names of functions in the report of a crash")]
     Symbolicate {
@@ -157,6 +165,14 @@ fn execute(command: Command) -> Result<()> {
             let path = build::build(&project, platform, to, &profile)?;
             println!("{}", path.display());
             Ok(())
+        }
+        Command::Links { package, check } => {
+            let project = Project::load(package.as_deref())?;
+            if check {
+                web_links::check(&project)
+            } else {
+                web_links::write(&project)
+            }
         }
         Command::Symbolicate { report, symbols } => symbols::symbolicate(&report, &symbols),
         Command::Docs { words } => docs::print(&words),
