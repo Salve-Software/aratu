@@ -19,6 +19,8 @@ use aratu_components as _;
 use aratu_database as _;
 #[cfg(feature = "location")]
 use aratu_location as _;
+#[cfg(feature = "maps")]
+use aratu_maps as _;
 #[cfg(feature = "media")]
 use aratu_media as _;
 #[cfg(feature = "notifications")]

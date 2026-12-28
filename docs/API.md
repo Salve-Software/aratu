@@ -1587,6 +1587,45 @@ found: `answer_requests_with(Permission::Granted)`, of `system`, and
 - `Position::at(place: Place)`: A position of now that is 5 meters off, for tests.
 - `set_position(position: Result<Position, Error>)`: Moves the phone of a headless app, for tests, as in `set_position(Ok(Position::at(harbor)))`. At first it is `NotFound`.
 
+## maps: A map of tiles, with pins, ways and zones, in `aratu::maps`, with the feature `maps`
+
+`map(tiles, camera)` is a map that a finger drags, and two zoom and turn. Aratu draws it, the same on both
+phones, and it needs the images of somebody who makes a map: `Tiles::url`, with their address, their key
+and the `.credit` that they ask for. Such are MapTiler, Stadia Maps and Thunderforest. The server of
+OpenStreetMap itself is not for an app with many users.
+
+- `struct Map`
+- `.on_tap(tap: impl FnMut(Place))`: Called with the place that is tapped. Of two quick taps, which zoom, only the first is told.
+- `.on_long_press(press: impl FnMut(Place))`: Called with a place on which a finger was held, as to put a pin there.
+- `map(tiles: Tiles, camera: MapCamera) -> Map`: A map, which a finger drags and throws, two zoom and turn, and two quick taps bring nearer. It fills the element that it is in.
+- `struct Bounds { south_west: Place, north_east: Place }`: A box on the earth, by two of its corners. Its west is east of its east if it goes over the date line.
+- `Bounds::new(south_west: Place, north_east: Place)`
+- `Bounds::around(places: impl IntoIterator<Item = Place>) -> Option<Self>`: Returns the smallest box with all of some places in it, or `None` if there are none.
+- `.contains(place: Place) -> bool`: Returns whether a place is in it or on its edge.
+- `.center() -> Place`: Returns the place in the middle of it.
+- `struct Place { latitude: f64, longitude: f64 }`: A place on the earth, in degrees: less than zero is south or west.
+- `Place::new(latitude: f64, longitude: f64)`
+- `.distance_to(other: Self) -> f64`: Returns how many meters it is to another place, in a straight line over the ground.
+- `struct MapCamera`: Where a map looks: the place in its middle, how near that is, and which way is up. It is the same for all who have a copy.
+- `MapCamera::new(place: Place, zoom: f64)`: Looks at a place from a zoom: from 4 a country is seen, from 11 a city, and from 16 a street. Make it while the screen is described, as a signal.
+- `.place() -> Place`: Returns the place in the middle of the map. Reactive, as are the zoom, the bearing and the bounds.
+- `.zoom() -> f64`: Returns how near it is: each one more is twice as near.
+- `.bearing() -> f64`: Returns which way is up, in degrees clockwise from the north.
+- `.bounds() -> Bounds`: Returns the box around all that is seen.
+- `.set(place: Place, zoom: f64)`: Looks at another place at once.
+- `.go_to(place: Place, zoom: f64)`: Goes to another place. If that is far away, the way there shows both.
+- `.turn_to(bearing: f64)`: Turns the map until a direction is up, in degrees clockwise from the north: 0 for a compass that is tapped.
+- `.show(places: impl IntoIterator<Item = Place>, room: Insets)`: Goes to where all of some places are seen, with room at the sides, as for what lies over the map. It is there at once while the map is not on the screen yet.
+- `.place_at(point: [f32; 2]) -> Place`: Returns the place that is at a point of the map, from its top left corner.
+- `.point_of(place: Place) -> [f32; 2]`: Returns where a place is on the map, from its top left corner. Reactive.
+- `struct Tile { z: u8, x: u32, y: u32 }`: One of the images of a map: at the zoom `z` there are 2 to the `z` of them from west to east, by `x`, and as many from north to south, by `y`.
+- `struct Tiles`: The images that a map is made of, from a server, the disk or the app itself.
+- `Tiles::new(image: impl Fn(Tile) -> ImageSource)`: Tiles whose image is what a function returns, which may read signals, such as whether it is dark.
+- `Tiles::url(address: &str)`: Tiles of a server, by an address with `{z}`, `{x}` and `{y}` in it. Whoever makes the map says what has to be in it more, such as a key, and what `credit` they ask for.
+- `.side(points: f32)`: Sets how many points wide a tile is shown: 256 by default, also for one that has 512 pixels, which is sharp on a phone then.
+- `.zooms(zooms: RangeInclusive<u8>)`: Sets for which zooms there are tiles, 0 to 19 by default. A map goes two farther with the last ones.
+- `.credit(words: impl Into<String>)`: Writes who made the map in its corner, which most of them ask for.
+
 ## media: Sounds and films, in `aratu::media`, with the feature `media`
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make

@@ -153,6 +153,7 @@ dependencies = [
  "aratu-dylib",
  "aratu-explorer",
  "aratu-location",
+ "aratu-maps",
  "aratu-media",
  "aratu-notifications",
  "aratu-system",
@@ -280,6 +281,7 @@ dependencies = [
  "aratu-database",
  "aratu-dev",
  "aratu-location",
+ "aratu-maps",
  "aratu-media",
  "aratu-notifications",
  "aratu-system",
@@ -358,6 +360,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "aratu-maps"
+version = "0.0.1"
+dependencies = [
+ "aratu-geo",
+ "aratu-ui",
+ "rustc-hash 2.1.5",
 ]
 
 [[package]]

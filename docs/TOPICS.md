@@ -445,6 +445,13 @@ An app that needs no more than the part of the town says `location = "rough"` un
 found: `answer_requests_with(Permission::Granted)`, of `system`, and
 `set_position(Ok(Position::at(Place::new(-27.6, -48.5))))`, which also moves it later on.
 
+## maps
+
+`map(tiles, camera)` is a map that a finger drags, and two zoom and turn. Aratu draws it, the same on both
+phones, and it needs the images of somebody who makes a map: `Tiles::url`, with their address, their key
+and the `.credit` that they ask for. Such are MapTiler, Stadia Maps and Thunderforest. The server of
+OpenStreetMap itself is not for an app with many users.
+
 ## media
 
 `Player::new("https://…")` plays an address, a file or bytes, and `video(player)` shows its film. Make

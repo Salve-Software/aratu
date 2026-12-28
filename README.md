@@ -273,6 +273,7 @@ small scenes and in the list.
 | `aratu-camera` | the camera, live and for photos |
 | `aratu-geo` | a place on the earth, and how far one is from another |
 | `aratu-location` | where the phone is, once or as it moves |
+| `aratu-maps` | a map of tiles |
 | `aratu-media` | sounds and films, also on the lock screen |
 | `aratu-database` | SQLite, with live queries |
 | `aratu-notifications` | notifications of the app itself |

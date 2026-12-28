@@ -18,6 +18,7 @@ camera = ["dep:aratu-camera"]
 components = ["dep:aratu-components"]
 database = ["dep:aratu-database"]
 location = ["dep:aratu-location"]
+maps = ["dep:aratu-maps"]
 media = ["dep:aratu-media"]
 notifications = ["dep:aratu-notifications"]
 system = ["dep:aratu-system"]
@@ -31,6 +32,7 @@ aratu-components = { workspace = true, optional = true }
 aratu-database = { workspace = true, optional = true }
 aratu-dev.workspace = true
 aratu-location = { workspace = true, optional = true }
+aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }

@@ -71,6 +71,7 @@ FEATURES = [
     ("notifications", "Notifications that the app shows"),
     ("camera", "Photos and a live preview"),
     ("location", "Where the phone is, and how far one place is from another"),
+    ("maps", "A map of tiles, with pins, ways and zones"),
     ("media", "Sounds and films"),
     ("auth", "Signing in with the browser"),
     ("biometrics", "The face, the finger or the code of who holds the phone"),

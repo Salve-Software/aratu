@@ -30,6 +30,7 @@ aratu-image = { path = "crates/aratu-image" }
 aratu-layout = { path = "crates/aratu-layout" }
 aratu-location = { path = "crates/aratu-location" }
 aratu-macros = { path = "crates/aratu-macros" }
+aratu-maps = { path = "crates/aratu-maps" }
 aratu-media = { path = "crates/aratu-media" }
 aratu-metal = { path = "crates/aratu-metal" }
 aratu-net = { path = "crates/aratu-net" }

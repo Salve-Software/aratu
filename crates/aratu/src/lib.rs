@@ -16,6 +16,8 @@ pub use aratu_database as database;
 pub use aratu_explorer as explorer;
 #[cfg(feature = "location")]
 pub use aratu_location as location;
+#[cfg(feature = "maps")]
+pub use aratu_maps as maps;
 #[cfg(feature = "media")]
 pub use aratu_media as media;
 #[cfg(feature = "notifications")]
