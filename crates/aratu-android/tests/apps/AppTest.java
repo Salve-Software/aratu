@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -32,6 +34,9 @@ abstract class AppTest extends Instrumentation {
     protected static final long TIMEOUT_MILLIS = 8_000;
     protected static final long FRAME_MILLIS = 16;
     protected static final long SETTLING_MILLIS = 400;
+    protected static final int DARK = 60;
+    protected static final int LIGHT = 190;
+    private static final int BAR_ROWS = 100;
     private static final int STEPS = 12;
     private static final int RESTING_STEPS = 12;
     private static final long TAP_MILLIS = 50;
@@ -268,6 +273,24 @@ abstract class AppTest extends Instrumentation {
         } catch (TimeoutException neverIdle) {
             return false;
         }
+    }
+
+    protected Bitmap takePicture() {
+        return ui.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false);
+    }
+
+    protected static boolean hasBarIcons(Bitmap screen, boolean areLight) {
+        for (int at = 0; at < screen.getWidth() * BAR_ROWS; at += 3) {
+            int shown = brightness(screen.getPixel(at % screen.getWidth(), at / screen.getWidth()));
+            if (areLight ? shown > LIGHT : shown < DARK) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    protected static int brightness(int color) {
+        return (Color.red(color) + Color.green(color) + Color.blue(color)) / 3;
     }
 
     private String describeScreen() {
