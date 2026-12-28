@@ -98,6 +98,11 @@ impl Host {
             count,
             tapped: last.tapped.filter(|_| count > 1),
         });
+        let hit = self.kept.hooks.and_then(|_| self.node_at(scene, x, y));
+        let tapped = hit.and_then(|hit| self.link_at(hit, [x, y]));
+        if tapped.is_some_and(LinkRef::is_box) {
+            return false;
+        }
         if self.press_field(scene, [x, y], count, touch) {
             return true;
         }

@@ -109,8 +109,8 @@ impl Host {
             self.add_handlers(node, *handlers, &mut bindings);
         }
         self.renew_access(node, rare.access.take());
-        if let Some(spans) = rare.spans.take() {
-            self.show_spans(node, *spans, &mut bindings);
+        if let Some(parts) = rare.parts.take() {
+            self.show_parts(node, *parts, &mut bindings);
         }
         let motion = rare
             .motion

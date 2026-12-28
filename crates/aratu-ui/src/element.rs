@@ -77,7 +77,7 @@ impl Element {
     }
 
     pub(crate) fn needs_hit_area(&self) -> bool {
-        self.is_handled() || self.has_spans()
+        self.is_handled() || self.has_parts()
     }
 
     pub(crate) fn is_handled(&self) -> bool {
@@ -85,8 +85,8 @@ impl Element {
         handlers.is_some_and(|handlers| handlers.need_hit_area())
     }
 
-    pub(crate) fn has_spans(&self) -> bool {
-        self.text.as_ref().is_some_and(TextSpec::has_spans)
+    pub(crate) fn has_parts(&self) -> bool {
+        self.text.as_ref().is_some_and(TextSpec::has_parts)
     }
 
     pub(crate) fn into_box(self) -> Self {

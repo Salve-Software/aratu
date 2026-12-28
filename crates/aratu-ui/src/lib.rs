@@ -23,6 +23,7 @@ mod host;
 mod hosted;
 pub mod images;
 mod item_list;
+mod kept_text;
 mod language;
 mod link;
 mod listen;
@@ -84,6 +85,8 @@ pub use aratu_text::{Align as TextAlign, FontFamily, Icon, Weight};
 pub use animation::control::{Animation, End, animate};
 pub use animation::pace::{IntoPace, Pace};
 pub use animation::{repeat, spring, spring_from, sprung, stop_animation};
+#[doc(hidden)]
+pub use aratu_shell::StyledInput;
 pub use around::{answer, given};
 #[doc(hidden)]
 pub use back::is_over_another_screen;
@@ -153,6 +156,10 @@ pub use hosted::open_app;
 #[doc(hidden)]
 pub use hosted::open_view;
 pub use item_list::{IntoItems, Items, list_of};
+#[doc(hidden)]
+pub use kept_text::{
+    Boxes, Composition, FieldEdit, Keeper, KeptBox, KeptLink, kept_area, kept_text,
+};
 #[doc(hidden)]
 pub use language::plurals;
 pub use language::translations::Count;

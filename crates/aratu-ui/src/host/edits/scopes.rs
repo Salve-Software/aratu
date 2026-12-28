@@ -86,14 +86,14 @@ impl Host {
             let holder = host.holder_of(node);
             holder.is_some_and(|holder| host.is_attached(holder))
         };
-        let with_spans = self.drafts.with_spans();
-        let with_spans =
-            with_spans.filter(|node| is_in_place(self, *node) && !self.is_in_a_field(*node));
-        let with_spans: Vec<usize> = with_spans.collect();
+        let with_parts = self.drafts.with_parts();
+        let with_parts =
+            with_parts.filter(|node| is_in_place(self, *node) && !self.is_in_a_field(*node));
+        let with_parts: Vec<usize> = with_parts.collect();
         let mut sizes = Vec::new();
-        for node in with_spans {
-            if let Some(spans) = self.drafts.take_spans(node) {
-                self.show_spans(node, *spans, &mut sizes);
+        for node in with_parts {
+            if let Some(parts) = self.drafts.take_parts(node) {
+                self.show_parts(node, *parts, &mut sizes);
             }
         }
         let mut waiting = self.drafts.swap_bindings(Vec::new());

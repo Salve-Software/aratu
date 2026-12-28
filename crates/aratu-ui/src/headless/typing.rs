@@ -1,8 +1,9 @@
 //! What is written in the fields of an app, and its keyboard.
 
 use std::fmt::Display;
+use std::ops::Range;
 
-use aratu_shell::{Key, Modifiers, Role};
+use aratu_shell::{EditState, Key, Modifiers, Role};
 
 use super::Headless;
 use crate::host::{keyboard, text_input};
@@ -54,6 +55,25 @@ impl Headless {
         state.cursor = written.end;
         state.composing = Some(written);
         text_input::restore(state);
+        self.flush();
+    }
+
+    /// Puts a text in the place of a part of that of the focused field, as the keyboard of a phone does that
+    /// corrects a word.
+    #[doc(hidden)]
+    #[track_caller]
+    pub fn correct(&mut self, part: Range<usize>, by: &str) {
+        self.expect_focus(format_args!("{by:?}"));
+        let state = text_input::text_input().expect("a field").state;
+        let mut text = state.text;
+        let caret = part.start + by.len();
+        text.replace_range(part, by);
+        text_input::restore(EditState {
+            text,
+            anchor: caret,
+            cursor: caret,
+            composing: None,
+        });
         self.flush();
     }
 

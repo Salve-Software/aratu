@@ -4,6 +4,8 @@ use std::ops::Range;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
+use crate::kept_text::FieldEdit;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unit {
     Grapheme,
@@ -16,6 +18,7 @@ pub(crate) struct Editing {
     pub(crate) text: String,
     pub(crate) cursor: usize,
     pub(crate) anchor: usize,
+    pub(crate) objects: Vec<Range<usize>>,
 }
 
 // Unicode's rules would end a word after each letter of these: Thai, Lao, Burmese, Khmer, Chinese
@@ -27,6 +30,24 @@ fn needs_dictionary(letter: char) -> bool {
         | '\u{20000}'..='\u{3ffff}')
 }
 
+// Parts of so many bytes are compared at once.
+const AT_ONCE: usize = 64;
+
+fn alike_at_the_start(one: &[u8], other: &[u8]) -> usize {
+    let parts = one.chunks_exact(AT_ONCE).zip(other.chunks_exact(AT_ONCE));
+    let whole = AT_ONCE * parts.take_while(|(one, other)| one == other).count();
+    let rest = one[whole..].iter().zip(&other[whole..]);
+    whole + rest.take_while(|(one, other)| one == other).count()
+}
+
+fn alike_at_the_end(one: &[u8], other: &[u8]) -> usize {
+    let parts = one.rchunks_exact(AT_ONCE).zip(other.rchunks_exact(AT_ONCE));
+    let whole = AT_ONCE * parts.take_while(|(one, other)| one == other).count();
+    let (one, other) = (&one[..one.len() - whole], &other[..other.len() - whole]);
+    let rest = one.iter().rev().zip(other.iter().rev());
+    whole + rest.take_while(|(one, other)| one == other).count()
+}
+
 impl Editing {
     pub(crate) fn new(text: String) -> Self {
         let end = text.len();
@@ -34,6 +55,7 @@ impl Editing {
             text,
             cursor: end,
             anchor: end,
+            objects: Vec::new(),
         }
     }
 
@@ -46,21 +68,50 @@ impl Editing {
     }
 
     pub(crate) fn replace_text(&mut self, text: String) {
+        let objects = std::mem::take(&mut self.objects);
         *self = Self::new(text);
+        self.objects = objects;
     }
 
-    pub(crate) fn restore(&mut self, text: String, anchor: usize, cursor: usize) {
+    pub(crate) fn restore(&mut self, text: String, (anchor, cursor): (usize, usize)) {
         let [anchor, cursor] = [anchor, cursor].map(|at| {
             (0..=at.min(text.len()))
                 .rev()
                 .find(|at| text.is_char_boundary(*at))
                 .unwrap_or(0)
         });
-        *self = Self {
-            text,
-            cursor,
-            anchor,
+        let is_same = !self.objects.is_empty() && self.text == text;
+        let out_of_an_object = |at: usize, from: usize| match self.object_around(at) {
+            Some(object) if is_same && at < from => object.start,
+            Some(object) if is_same => object.end,
+            _ => at,
         };
+        let anchor = out_of_an_object(anchor, self.anchor);
+        let cursor = out_of_an_object(cursor, self.cursor);
+        (self.text, self.cursor, self.anchor) = (text, cursor, anchor);
+    }
+
+    // The part that is another one than before: that at the caret, where several would do.
+    pub(crate) fn change_from(&self, before: &str, from: usize) -> FieldEdit {
+        let (old, new) = (before.as_bytes(), self.text.as_bytes());
+        let after = alike_at_the_end(old, &new[self.cursor..]);
+        let ends = [old.len() - after, new.len() - after];
+        let end = (0..=after)
+            .find(|less| before.is_char_boundary(ends[0] + less))
+            .unwrap_or(0);
+        let ends = ends.map(|at| at + end);
+        let start = alike_at_the_start(&old[..ends[0]], &new[..ends[1]]);
+        let start = before.floor_char_boundary(start);
+        FieldEdit {
+            range: start..ends[0],
+            typed: self.text[start..ends[1]].to_owned(),
+            from,
+        }
+    }
+
+    fn object_around(&self, at: usize) -> Option<&Range<usize>> {
+        let mut objects = self.objects.iter();
+        objects.find(|object| object.start < at && at < object.end)
     }
 
     pub(crate) fn insert(&mut self, typed: &str) {
@@ -116,6 +167,9 @@ impl Editing {
 
     pub(crate) fn word_at(&self, at: usize) -> Range<usize> {
         let at = self.text.floor_char_boundary(at);
+        if let Some(object) = self.objects.iter().find(|object| object.contains(&at)) {
+            return object.clone();
+        }
         let line = self.line_at(at);
         let words = self.text[line.clone()].split_word_bound_indices();
         let words = words.map(|(start, word)| line.start + start..line.start + start + word.len());
@@ -159,7 +213,7 @@ impl Editing {
     pub(crate) fn nearest_limit(&self, at: usize) -> usize {
         let at = at.min(self.text.len());
         let [before, after] = self.limits_around(at);
-        if at - before <= after - at {
+        if at - before <= after.saturating_sub(at) {
             before
         } else {
             after
@@ -169,20 +223,41 @@ impl Editing {
     // Where the letter at a place starts, and where the next one does or the line ends.
     fn limits_around(&self, at: usize) -> [usize; 2] {
         let at = self.text.floor_char_boundary(at);
+        if let Some(object) = self.object_around(at) {
+            return [object.start, object.end];
+        }
         let line = self.line_at(at);
         let letters = &self.text[line.clone()];
         let mut cursor = GraphemeCursor::new(at - line.start, letters.len(), true);
         let mut before = Some(at - line.start);
-        if cursor.is_boundary(letters, 0) != Ok(true) {
+        let mut objects = self.objects.iter();
+        let is_beside_one = objects.any(|object| [object.start, object.end].contains(&at));
+        if !is_beside_one && cursor.is_boundary(letters, 0) != Ok(true) {
             before = cursor.prev_boundary(letters, 0).ok().flatten();
         }
         let start = before.unwrap_or(0);
         cursor.set_cursor(start);
         let end = cursor.next_boundary(letters, 0).ok().flatten();
-        [start, end.unwrap_or(letters.len())].map(|limit| line.start + limit)
+        let [start, end] = [start, end.unwrap_or(letters.len())].map(|limit| line.start + limit);
+        let after_an_object = self.object_around(start).map(|object| object.end);
+        let before_an_object = self.object_around(end).map(|object| object.start);
+        [
+            after_an_object.unwrap_or(start),
+            before_an_object.unwrap_or(end),
+        ]
     }
 
     fn before(&self, at: usize, unit: Unit) -> usize {
+        let to = self.letter_before(at, unit);
+        self.object_around(to).map_or(to, |object| object.start)
+    }
+
+    fn after(&self, at: usize, unit: Unit) -> usize {
+        let to = self.letter_after(at, unit);
+        self.object_around(to).map_or(to, |object| object.end)
+    }
+
+    fn letter_before(&self, at: usize, unit: Unit) -> usize {
         let head = &self.text[..at];
         match unit {
             Unit::Grapheme => head
@@ -201,7 +276,7 @@ impl Editing {
         }
     }
 
-    fn after(&self, at: usize, unit: Unit) -> usize {
+    fn letter_after(&self, at: usize, unit: Unit) -> usize {
         let tail = &self.text[at..];
         match unit {
             Unit::Grapheme => at + tail.graphemes(true).next().map_or(0, str::len),
@@ -222,9 +297,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_name_is_one_letter_to_the_caret_whoever_moves_it() {
+        let names = |text: &str| {
+            let mut editing = Editing::new(text.to_owned());
+            editing.objects.push(4..8);
+            editing
+        };
+        let mut editing = names("Ask @Ana.");
+        for (from, to, wanted) in [(8, 7, 4), (4, 5, 8), (9, 6, 4), (0, 3, 3)] {
+            editing.select(from..from);
+            editing.restore("Ask @Ana.".to_owned(), (to, to));
+            assert_eq!(editing.selection(), wanted..wanted, "from {from} to {to}");
+        }
+        let joined = names("Ask @Ana\u{1f3fd}");
+        assert_eq!([7, 8, 9].map(|at| joined.nearest_limit(at)), [8, 8, 8]);
+    }
+
+    #[test]
     fn a_restored_state_falls_back_to_character_boundaries() {
         let mut editing = Editing::new("before".to_owned());
-        editing.restore("a\u{1f980}b".to_owned(), 3, 99);
+        editing.restore("a\u{1f980}b".to_owned(), (3, 99));
         assert_eq!((editing.anchor, editing.cursor), (1, 6));
         assert_eq!(editing.text, "a\u{1f980}b");
     }
@@ -302,6 +394,7 @@ mod tests {
             text: text.into(),
             cursor,
             anchor: cursor,
+            objects: Vec::new(),
         }
     }
 

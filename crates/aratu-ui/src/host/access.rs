@@ -11,6 +11,7 @@ use super::fields::field::Field;
 use super::flush::intersection;
 use super::focus_ring::FocusRing;
 use super::gestures::handlers::{NamedAction, call, tap};
+use super::kept::{Hooks, hooks};
 use super::links::{LinkRef, id_of_part, part_from_id, tap_link};
 use super::nodes::NodeRef;
 use super::panes::Pane;
@@ -260,7 +261,13 @@ impl Host {
         }
     }
 
-    fn element(&self, node: usize, role: Role, visible: Rect, context: AccessContext) -> Access {
+    pub(super) fn element(
+        &self,
+        node: usize,
+        role: Role,
+        visible: Rect,
+        context: AccessContext,
+    ) -> Access {
         Access {
             id: self.node_ref(node).id(),
             row: context.row,
@@ -324,6 +331,13 @@ impl Host {
     fn link_elements(&self, node: usize, visible: Rect, context: AccessContext) -> Vec<Access> {
         let field = self.fields.by_node.get(&node);
         let words = field.map_or(node, |field| field.words);
+        let kept = self.kept.hooks.and_then(|hooks| {
+            let nodes = [node, words];
+            (hooks.elements)(self, nodes, visible, context)
+        });
+        if let Some(elements) = kept {
+            return elements;
+        }
         let elements = self.links_of(words).filter_map(|(link, frame, text)| {
             let visible = intersection(context.bounds(frame), visible);
             (visible.w > 0.0 && visible.h > 0.0).then(|| Access {
@@ -596,10 +610,13 @@ pub(crate) fn perform(id: u64, action: AccessAction) {
     match action {
         AccessAction::Activate => {
             if let Some(number) = part {
-                tap_link(LinkRef {
-                    text: target,
-                    number,
-                });
+                let is_told = |hooks: &Hooks| (hooks.tap_told)(target, number);
+                if !hooks().is_some_and(is_told) {
+                    tap_link(LinkRef {
+                        text: target,
+                        number,
+                    });
+                }
             } else if with(|host| host.activate(target)) {
                 tap(target);
             }

@@ -158,8 +158,8 @@ impl Host {
             None => {}
         }
         self.add_label(scene, pane, node);
-        if let Some(spans) = rare.spans {
-            self.show_spans(node, *spans, bindings);
+        if let Some(parts) = rare.parts {
+            self.show_parts(node, *parts, bindings);
         }
         let dynamic = (rare.scroll, rare.show, rare.each);
         self.show_inside(scene, (pane, node), dynamic, bindings);

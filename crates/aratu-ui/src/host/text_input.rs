@@ -3,10 +3,11 @@
 use std::time::Instant;
 
 use aratu_reactive::batch;
-use aratu_shell::{EditState, Key, Modifiers, TextInput};
+use aratu_shell::{EditState, Key, Modifiers, TextInput, clipboard};
 
 use super::fields::selection::tell_selections;
-use super::fields::typing::EditOutcome;
+use super::fields::typing::{EditOutcome, Write};
+use super::kept::hooks;
 use super::{Host, read, with};
 use crate::clock;
 use crate::headless::device::{set_test_clipboard, test_clipboard};
@@ -16,6 +17,9 @@ pub(crate) fn leave_field() {
 }
 
 pub(crate) fn key(key: Key, modifiers: Modifiers) {
+    if hooks().is_some_and(|hooks| (hooks.press)(key, modifiers)) {
+        return;
+    }
     if key == Key::Character('v') && modifiers.command {
         if let Some(pasted) = read_clipboard() {
             type_text(&pasted);
@@ -30,7 +34,7 @@ fn read_clipboard() -> Option<String> {
     if clock::is_overridden() {
         test_clipboard()
     } else {
-        aratu_shell::clipboard::read()
+        clipboard::read()
     }
 }
 
@@ -38,7 +42,7 @@ fn write_clipboard(text: &str) {
     if clock::is_overridden() {
         set_test_clipboard(text, None);
     } else {
-        aratu_shell::clipboard::write(text);
+        clipboard::write(text);
     }
 }
 
@@ -61,11 +65,16 @@ pub(super) fn apply_outcome(edited: EditOutcome) {
     if let Some(copied) = edited.copy.filter(|copied| !copied.is_empty()) {
         write_clipboard(&copied);
     }
-    if let Some((value, text)) = edited.write {
-        batch(|| {
+    match edited.write {
+        Some(Write::Plain(value, text)) => batch(|| {
             value.set(text);
             tell_selections();
-        });
+        }),
+        Some(Write::Kept(tell)) => tell(),
+        None => {}
+    }
+    if let Some(hooks) = hooks() {
+        (hooks.tell_composing)();
     }
     if let Some(node) = edited.submit
         && let Some((mut handler, text)) = with(|host| host.take_submit(node))

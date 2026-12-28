@@ -1,6 +1,7 @@
 //! Text fields and selectable text.
 
 use std::num::NonZeroU32;
+use std::rc::Rc;
 
 use aratu_layout::{Align, Axis, Length, Side};
 use aratu_reactive::{Ignorable, Signal, untrack};
@@ -13,14 +14,23 @@ use super::texts::{TextContent, TextSpec, text};
 use super::{Element, flex};
 use crate::host::fields::caret::CARET_WIDTH;
 use crate::host::fields::field::mask;
+use crate::host::kept::Written;
 use crate::host::labels::height_of_rows;
+use crate::kept_text::Keeper;
 use crate::selection::Selection;
 
 pub(crate) type Submit = Box<dyn FnMut(&str)>;
 
+// Where what is typed goes: to a signal, or to who keeps the text.
+#[derive(Clone)]
+pub(crate) enum Target {
+    Plain(Signal<String>),
+    Kept(Rc<dyn Keeper>, Written),
+}
+
 pub(crate) struct FieldSpec {
     pub(crate) value: Prop<String>,
-    pub(crate) target: Option<Signal<String>>,
+    pub(crate) target: Option<Target>,
     pub(crate) focused: Option<Signal<bool>>,
     pub(crate) selection: Option<Signal<Selection>>,
     pub(crate) placeholder: String,
@@ -34,7 +44,7 @@ pub(crate) struct FieldSpec {
     pub(crate) secure: bool,
     pub(crate) revealed: Option<Prop<bool>>,
     pub(crate) multiline: bool,
-    pub(crate) shows_spans: bool,
+    pub(crate) shows_parts: bool,
     pub(crate) min_lines: u32,
     pub(crate) color: Option<Rgba>,
     pub(crate) reactive_color: Option<Box<dyn Fn() -> Rgba>>,
@@ -43,7 +53,7 @@ pub(crate) struct FieldSpec {
 }
 
 impl FieldSpec {
-    fn new(shows: Prop<String>, writes: Option<Signal<String>>) -> Self {
+    pub(crate) fn new(shows: Prop<String>, writes: Option<Target>) -> Self {
         Self {
             value: shows,
             target: writes,
@@ -60,7 +70,7 @@ impl FieldSpec {
             secure: false,
             revealed: None,
             multiline: false,
-            shows_spans: false,
+            shows_parts: false,
             min_lines: 1,
             color: None,
             reactive_color: None,
@@ -110,7 +120,8 @@ fn room_for_rows(text: &TextSpec) -> impl Fn(u32) -> Length + 'static {
 pub fn text_input(value: Signal<String>) -> Element {
     let mut element = text(String::new());
     let shows = Prop::Reactive(Box::new(move || value.get()));
-    element.field = Some(Box::new(FieldSpec::new(shows, Some(value))));
+    let target = Target::Plain(value);
+    element.field = Some(Box::new(FieldSpec::new(shows, Some(target))));
     element
 }
 
@@ -131,7 +142,7 @@ impl Element {
         field.take_color(&mut text);
         let most = text.max_lines.take().map(NonZeroU32::get);
         let mut has_hint = false;
-        if !field.shows_spans {
+        if !field.shows_parts {
             let (shown, is_hint) = field.first_text();
             text.content = TextContent::Text(Prop::Fixed(shown));
             has_hint = is_hint && !field.multiline;
@@ -259,14 +270,14 @@ impl Element {
         let is_plain = self.field.is_none();
         let text = self.text.as_mut().filter(|_| is_plain);
         let nothing = Prop::Fixed(String::new());
-        let (shows, shows_spans) = match text.map(|text| &mut text.content) {
+        let (shows, shows_parts) = match text.map(|text| &mut text.content) {
             Some(TextContent::Text(words)) => (std::mem::replace(words, nothing), false),
-            Some(TextContent::Spans(_)) => (nothing, true),
+            Some(TextContent::Parts(_)) => (nothing, true),
             Some(TextContent::Icon(_)) | None => return self,
         };
         self.field = Some(Box::new(FieldSpec {
             multiline: true,
-            shows_spans,
+            shows_parts,
             ..FieldSpec::new(shows, None)
         }));
         self

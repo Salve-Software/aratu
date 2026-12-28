@@ -15,9 +15,8 @@ use super::nodes::ROOT;
 use super::places::Places;
 use super::text_grounds::Grounds;
 use super::with;
-use crate::element::props::Prop;
 use crate::element::texts::{MaxTextScale, TextContent, TextSpec};
-use crate::rich::Span;
+use crate::rich::Parts;
 use crate::{display_scale, text_scale, work};
 
 pub(super) const VACANT_LABEL_BYTES: usize = 4096;
@@ -210,12 +209,8 @@ impl Host {
         self.labels.of_node.set(node, index);
     }
 
-    pub(super) fn shape_label(
-        &mut self,
-        node: usize,
-        spec: TextSpec,
-    ) -> Option<Box<Prop<Vec<Span>>>> {
-        let (mut content, mut icon, mut spans) = (String::new(), None, None);
+    pub(super) fn shape_label(&mut self, node: usize, spec: TextSpec) -> Option<Box<Parts>> {
+        let (mut content, mut icon, mut parts) = (String::new(), None, None);
         let style = spec.style();
         let written = WrittenStyle::of(style, spec.max_scale, spec.has_color);
         let drafts = &mut self.drafts;
@@ -230,7 +225,7 @@ impl Host {
                 icon = Some(shown);
                 drafts.bind(node, read.map(|read| Binding::Icon(node, read)));
             }
-            TextContent::Spans(shown) => spans = Some(shown),
+            TextContent::Parts(shown) => parts = Some(shown),
         }
         let (color, read) = spec.color.split(Rgba::TRANSPARENT);
         let color = if spec.has_color {
@@ -263,7 +258,7 @@ impl Host {
         label.written = written;
         label.shown_for = None;
         self.labels.of_node.set(node, index);
-        spans
+        parts
     }
 
     // Shows in a label what was just shaped for its element in another.

@@ -7,8 +7,9 @@ use aratu_text::Position;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::caret::TextMarks;
+use super::typing::Write;
 use crate::editing::Editing;
-use crate::element::fields::{FieldSpec, Submit};
+use crate::element::fields::{FieldSpec, Submit, Target};
 use crate::host::quad_owners::QuadOwners;
 
 const MASK_CHARACTER: &str = "\u{2022}";
@@ -52,12 +53,13 @@ fn usual_capitals(is_plain: bool) -> Capitalize {
 }
 
 pub(crate) struct Field {
-    pub(crate) value: Option<Signal<String>>,
+    pub(crate) value: Option<Target>,
     pub(crate) focused: Option<Signal<bool>>,
     pub(crate) editing: Editing,
     pub(crate) upstream: bool,
     pub(crate) goal: Option<f32>,
     pub(crate) composing: String,
+    pub(crate) tells_composing: bool,
     pub(crate) marked: Option<Range<usize>>,
     placeholder: String,
     pub(crate) on_submit: Option<Submit>,
@@ -69,7 +71,7 @@ pub(crate) struct Field {
     pub(crate) secure: bool,
     pub(crate) revealed: bool,
     pub(crate) multiline: bool,
-    pub(crate) shows_spans: bool,
+    pub(crate) shows_parts: bool,
     pub(crate) colors: FieldColors,
     pub(crate) has_own_color: bool,
     pub(crate) inside: Option<usize>,
@@ -78,6 +80,11 @@ pub(crate) struct Field {
     pub(crate) selection: TextMarks,
     pub(crate) caret: TextMarks,
     pub(crate) mark: TextMarks,
+}
+
+pub(crate) struct Before {
+    pub(crate) text: String,
+    pub(crate) caret: usize,
 }
 
 impl Field {
@@ -97,6 +104,7 @@ impl Field {
             upstream: false,
             goal: None,
             composing: String::new(),
+            tells_composing: false,
             marked: None,
             placeholder: spec.placeholder,
             return_key: spec.return_key.or(is_handled.then_some(ReturnKey::Return)),
@@ -108,7 +116,7 @@ impl Field {
             secure: spec.secure,
             revealed: false,
             multiline: spec.multiline,
-            shows_spans: spec.shows_spans,
+            shows_parts: spec.shows_parts,
             colors,
             has_own_color: spec.color.is_some(),
             inside,
@@ -148,8 +156,28 @@ impl Field {
         self.value.is_some()
     }
 
-    pub(crate) fn edit_target(&self) -> Option<(Signal<String>, String)> {
-        Some((self.value?, self.editing.text.clone()))
+    pub(crate) fn before(&self) -> Before {
+        let is_kept = matches!(self.value, Some(Target::Kept(..)));
+        self.before_if(is_kept)
+    }
+
+    pub(crate) fn before_if(&self, is_told: bool) -> Before {
+        let text = if is_told {
+            self.editing.text.as_str()
+        } else {
+            ""
+        };
+        Before {
+            text: text.to_owned(),
+            caret: self.editing.cursor,
+        }
+    }
+
+    pub(crate) fn written_since(&self, before: &Before) -> Option<Write> {
+        Some(match self.value.as_ref()? {
+            Target::Plain(value) => Write::Plain(*value, self.editing.text.clone()),
+            Target::Kept(_, written) => Write::Kept(written(self, before)?),
+        })
     }
 
     pub(crate) fn placeholder(&self) -> &str {

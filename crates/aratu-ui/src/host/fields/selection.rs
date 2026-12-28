@@ -3,7 +3,7 @@
 use aratu_reactive::Signal;
 
 use super::field::Field;
-use super::typing::EditOutcome;
+use super::typing::{EditOutcome, Write};
 use crate::host::{Host, with};
 use crate::selection::Selection;
 
@@ -52,13 +52,16 @@ impl Field {
         self.select(anchor, caret);
     }
 
-    fn commit_composition(&mut self) -> bool {
+    fn commit_composition(&mut self) -> Option<Write> {
         let written = std::mem::take(&mut self.composing);
-        if !written.is_empty() {
-            self.editing.insert(&written);
+        if written.is_empty() {
+            self.end_composition();
+            return None;
         }
+        let before = self.before();
+        self.editing.insert(&written);
         self.end_composition();
-        !written.is_empty()
+        self.written_since(&before)
     }
 }
 
@@ -89,14 +92,13 @@ impl Host {
         }
         tie.synced = Some(wanted);
         let before = field.editing.text.len();
-        let has_written = field.commit_composition();
+        let write = field.commit_composition();
         let more = field.editing.text.len() - before;
         let after = |at: usize| at.saturating_add(more);
         field.select_nearest(places.map(|at| if at < now.caret { at } else { after(at) }));
         if field.chosen() == now {
             return EditOutcome::default();
         }
-        let write = has_written.then(|| field.edit_target()).flatten();
         if !self.fields.handles.is_held() {
             self.hide_handles();
         }

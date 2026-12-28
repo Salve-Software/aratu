@@ -8,12 +8,12 @@ use aratu_text::{Align as TextAlign, FontFamily, Icon, LineBreaks, TextStyle, We
 
 use super::props::{IntoProp, IntoText, Prop, PropBox};
 use super::{Element, flex};
-use crate::rich::Span;
+use crate::rich::Parts;
 
 pub(crate) enum TextContent {
     Text(Prop<String>),
     Icon(Box<Prop<Icon>>),
-    Spans(Box<Prop<Vec<Span>>>),
+    Parts(Box<Parts>),
 }
 
 // In thousandths: a text that is described and one that is mounted have two bytes left for it.
@@ -63,8 +63,8 @@ pub(crate) struct TypefaceSpec {
 }
 
 impl TextSpec {
-    pub(crate) fn has_spans(&self) -> bool {
-        matches!(self.content, TextContent::Spans(_))
+    pub(crate) fn has_parts(&self) -> bool {
+        matches!(self.content, TextContent::Parts(_))
     }
 
     // With the sizes as written, before the scale that the user chose.

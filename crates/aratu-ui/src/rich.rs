@@ -12,6 +12,14 @@ use crate::host::text_grounds::{GROUNDS, Grounds};
 
 pub(crate) const OBJECT: &str = "\u{fffc}";
 
+pub(crate) type ShowText = Box<dyn FnMut(usize)>;
+
+// A text of several styles: its spans, or what shows it in the label of a node.
+pub(crate) enum Parts {
+    Spans(Prop<Vec<Span>>),
+    Composed(ShowText),
+}
+
 /// A part of a `rich` text. Without properties of its own, it has the style of the text.
 pub struct Span {
     pub(crate) words: String,
@@ -113,5 +121,6 @@ impl<const N: usize> IntoProp<Vec<Span>, Fixed> for [Span; N] {
 /// A text made of spans.
 #[track_caller]
 pub fn rich<Kind>(spans: impl IntoProp<Vec<Span>, Kind>) -> Element {
-    text_element(TextContent::Spans(Box::new(spans.into_prop().0)), 16.0)
+    let parts = Parts::Spans(spans.into_prop().0);
+    text_element(TextContent::Parts(Box::new(parts)), 16.0)
 }

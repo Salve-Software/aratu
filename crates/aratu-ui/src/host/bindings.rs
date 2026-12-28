@@ -20,7 +20,7 @@ use crate::element::media::{ImageSource, ImageState};
 use crate::element::motion::{LayoutShift, ScaleProp};
 use crate::element::props::Prop;
 use crate::heights::Heights;
-use crate::rich::Span;
+use crate::rich::{ShowText, Span};
 use crate::selection::Selection;
 use crate::transition;
 
@@ -35,6 +35,7 @@ pub(super) enum Binding {
     Text(usize, Box<dyn Fn() -> String>),
     Icon(usize, Box<dyn Fn() -> Icon>),
     Spans(usize, Box<dyn Fn() -> Vec<Span>>),
+    Composed(usize, ShowText),
     Image(usize, Box<dyn Fn() -> ImageSource>),
     ImageState(usize, Signal<ImageState>),
     Field(usize, Box<dyn Fn() -> String>),
@@ -139,6 +140,7 @@ impl Binding {
             | Self::Text(node, _)
             | Self::Icon(node, _)
             | Self::Spans(node, _)
+            | Self::Composed(node, _)
             | Self::Image(node, _)
             | Self::ImageState(node, _)
             | Self::Field(node, _)
@@ -158,7 +160,12 @@ impl Binding {
     pub(super) fn decides_size(&self) -> bool {
         matches!(
             self,
-            Self::Layout(..) | Self::Hidden(..) | Self::Text(..) | Self::Icon(..) | Self::Spans(..)
+            Self::Layout(..)
+                | Self::Hidden(..)
+                | Self::Text(..)
+                | Self::Icon(..)
+                | Self::Spans(..)
+                | Self::Composed(..)
         )
     }
 
@@ -295,6 +302,7 @@ fn bind_one(binding: Binding) -> Effect {
             let spans = spans();
             with(|host| host.set_spans(node, spans));
         }),
+        Binding::Composed(node, mut show) => effect(move || show(node)),
         Binding::Image(node, source) => effect(move || {
             let source = source();
             with(|host| host.set_image(node, source));

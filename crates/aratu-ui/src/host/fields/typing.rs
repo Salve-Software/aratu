@@ -8,20 +8,26 @@ use aratu_text::{Paragraph, Position, TextSystem};
 
 use super::field::Field;
 use crate::editing::Unit;
-use crate::element::fields::Submit;
+use crate::element::fields::{Submit, Target};
 use crate::host::Host;
 use crate::host::nodes::NodeRef;
 use crate::rich::OBJECT;
 
 #[derive(Default)]
 pub(crate) struct EditOutcome {
-    pub(crate) write: Option<(Signal<String>, String)>,
+    pub(crate) write: Option<Write>,
     pub(crate) submit: Option<usize>,
     pub(crate) copy: Option<String>,
 }
 
+// The text that a signal gets, or what tells who keeps the text.
+pub(crate) enum Write {
+    Plain(Signal<String>, String),
+    Kept(Box<dyn FnOnce()>),
+}
+
 impl EditOutcome {
-    pub(super) fn writing(write: Option<(Signal<String>, String)>) -> Self {
+    pub(super) fn writing(write: Option<Write>) -> Self {
         Self {
             write,
             ..Self::default()
@@ -38,6 +44,8 @@ enum CaretMove {
 }
 
 type CaretTarget = (Position, Option<f32>);
+
+const INTO_A_ROW: f32 = 0.5;
 
 struct CaretRow {
     row: Range<usize>,
@@ -127,8 +135,8 @@ fn caret_target(
     let y = match way {
         CaretMove::LeftEnd => return (text.position_at(paragraph, f32::MIN, middle), None),
         CaretMove::RightEnd => return (text.position_at(paragraph, f32::MAX, middle), None),
-        CaretMove::Up => middle - height,
-        CaretMove::Down => middle + height,
+        CaretMove::Up => top - INTO_A_ROW,
+        CaretMove::Down => paragraph.next_row_from(top + height) + INTO_A_ROW,
     };
     let goal = goal.unwrap_or(x);
     let (_, bottom) = paragraph.extent();
@@ -197,16 +205,15 @@ impl Host {
         };
         let around = self.caret_row(node, beyond);
         let field = &mut self.fields[node];
-        let before = if is_edit {
-            field.editing.text.clone()
-        } else {
-            String::new()
-        };
+        let before = field.before_if(is_edit);
         let Some(asked) = field.press(key, modifiers, around) else {
             return EditOutcome::default();
         };
-        let is_new = is_edit && field.editing.text != before;
-        let mut edited = EditOutcome::writing(is_new.then(|| field.edit_target()).flatten());
+        let is_new = is_edit && field.editing.text != before.text;
+        let is_kept = matches!(field.value, Some(Target::Kept(..)));
+        let is_told = is_new || is_kept && key == Key::Backspace;
+        let write = is_told.then(|| field.written_since(&before)).flatten();
+        let mut edited = EditOutcome::writing(write);
         match asked {
             FieldRequest::Nothing => {}
             FieldRequest::Copy(copied) => edited.copy = Some(copied),
@@ -224,8 +231,9 @@ impl Host {
         let field = &mut self.fields[node];
         field.end_composition();
         let text = field.sanitize(text);
+        let before = field.before();
         field.editing.insert(&text);
-        let write = field.edit_target();
+        let write = field.written_since(&before);
         self.show_edit(node);
         EditOutcome::writing(write)
     }
@@ -239,9 +247,10 @@ impl Host {
         };
         field.end_composition();
         let text = field.sanitize(text);
+        let before = field.before();
         field.editing.select(0..field.editing.text.len());
         field.editing.insert(&text);
-        let write = field.edit_target();
+        let write = field.written_since(&before);
         if self.fields.focused == Some(node) {
             self.hide_handles();
             self.show_edit(node);
@@ -259,8 +268,9 @@ impl Host {
         let field = &mut self.fields[node];
         let mut write = None;
         if !text.is_empty() && !field.editing.selection().is_empty() {
+            let before = field.before();
             field.editing.insert("");
-            write = field.edit_target();
+            write = field.written_since(&before);
         }
         text.clone_into(&mut field.composing);
         self.show_edit(node);
@@ -282,14 +292,15 @@ impl Host {
             return EditOutcome::default();
         }
         field.end_composition();
-        let before = field.editing.selection();
-        field.editing.restore(text, state.anchor, state.cursor);
-        let moved = field.editing.selection() != before;
+        let (before, selection) = (field.before(), field.editing.selection());
+        let places = (state.anchor, state.cursor);
+        field.editing.restore(text, places);
+        let moved = field.editing.selection() != selection;
         let text = &field.editing.text;
         let composed =
             |range: &Range<usize>| text.get(range.clone()).is_some_and(|it| !it.is_empty());
         field.marked = state.composing.filter(composed);
-        let write = field.edit_target().filter(|_| is_other);
+        let write = is_other.then(|| field.written_since(&before)).flatten();
         match (is_other, moved) {
             (true, _) => self.hide_handles(),
             (false, true) => self.selection_changed(),
@@ -297,6 +308,13 @@ impl Host {
         }
         self.show_edit(node);
         EditOutcome::writing(write)
+    }
+
+    pub(crate) fn put_caret(&mut self, at: usize) {
+        if let Some(node) = self.fields.focused {
+            self.fields[node].select_nearest([at; 2]);
+            self.show_edit(node);
+        }
     }
 
     pub(crate) fn text_input(&self) -> Option<TextInput> {
@@ -319,7 +337,10 @@ impl Host {
             secure: field.secure,
             multiline: field.multiline,
             read_only: !field.is_editable(),
-            styled: None,
+            styled: match &field.value {
+                Some(Target::Kept(keeper, _)) => Some(keeper.steps()),
+                _ => None,
+            },
             menu: self.menu_area(),
             loupe: self.loupe_area(),
         })

@@ -495,13 +495,13 @@ pub(crate) fn tint(node: NodeRef, color: Option<Rgba>) {
 }
 
 pub(crate) fn write(node: NodeRef, content: String) {
-    let spans = with(|host| {
+    let parts = with(|host| {
         let node = host.live(node)?;
-        let waiting = host.drafts.take_spans(node);
+        let waiting = host.drafts.take_parts(node);
         host.set_text(node, content);
         waiting
     });
-    drop(spans);
+    drop(parts);
 }
 
 #[inline]

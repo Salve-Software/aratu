@@ -7,7 +7,7 @@ pub(crate) mod order;
 pub(crate) mod selection;
 pub(crate) mod typing;
 
-use std::ops::{Index, IndexMut};
+use std::ops::{Index, IndexMut, Range};
 use std::time::Instant;
 
 use aratu_layout::Side;
@@ -202,11 +202,17 @@ impl Host {
         }
     }
 
-    pub(super) fn follow_spans(&mut self, words: usize) {
-        let field = self.ancestors(Some(words)).find(|node| {
+    // The field whose text shows its own parts in this node.
+    pub(super) fn field_with(&self, words: usize) -> Option<usize> {
+        let mut around = self.ancestors(Some(words));
+        around.find(|node| {
             let field = self.fields.by_node.get(node);
-            field.is_some_and(|field| field.shows_spans && field.words == words)
-        });
+            field.is_some_and(|field| field.shows_parts && field.words == words)
+        })
+    }
+
+    pub(super) fn follow_spans(&mut self, words: usize) {
+        let field = self.field_with(words);
         let label = self
             .labels
             .of_node
@@ -309,13 +315,25 @@ impl Host {
     }
 
     pub(super) fn set_field_value(&mut self, node: usize, text: String) {
+        self.set_field_parts(node, text, Vec::new());
+    }
+
+    pub(super) fn set_field_parts(
+        &mut self,
+        node: usize,
+        text: String,
+        objects: Vec<Range<usize>>,
+    ) {
         let Some(field) = self.fields.by_node.get_mut(&node) else {
             return;
         };
-        if field.editing.text != text {
+        if field.editing.text == text {
+            field.editing.objects = objects;
+        } else {
             let tie = self.fields.ties.get(&node);
             let kept = tie.map(|tie| tie.places_to_keep(field));
             field.editing.replace_text(text);
+            field.editing.objects = objects;
             field.end_composition();
             if let Some(kept) = kept {
                 field.select_nearest(kept);
@@ -329,7 +347,7 @@ impl Host {
             return;
         };
         let words = field.words;
-        let shown = (!field.shows_spans).then(|| field.shown_text());
+        let shown = (!field.shows_parts).then(|| field.shown_text());
         let ink = if field.shows_placeholder() {
             field.colors.placeholder(has_more_contrast())
         } else {

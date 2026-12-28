@@ -30,7 +30,7 @@ use crate::element::lists::{EachSpec, ScrollSpec, ShowSpec};
 use crate::element::media::Media;
 use crate::element::motion::{MotionSpec, ScaleProp};
 use crate::element::props::Prop;
-use crate::rich::Span;
+use crate::rich::Parts;
 use crate::work;
 use state::{DraftState, Marks};
 
@@ -160,7 +160,7 @@ pub(super) struct RareParts {
     pub(super) show: Option<Box<ShowSpec>>,
     pub(super) each: Option<EachSpec>,
     pub(super) field: Option<Box<FieldSpec>>,
-    pub(super) spans: Option<Box<Prop<Vec<Span>>>>,
+    pub(super) parts: Option<Box<Parts>>,
 }
 
 impl RareParts {
@@ -180,7 +180,7 @@ impl RareParts {
     }
 
     pub(super) fn copied(&self) -> Result<Self, &'static str> {
-        if self.field.is_some() || self.spans.is_some() {
+        if self.field.is_some() || self.parts.is_some() {
             return Err("what is written in or has spans");
         }
         if self.show.is_some() || self.each.is_some() || self.is_over_app {
@@ -432,14 +432,14 @@ impl Drafts {
         show.map(|show| show.is_hidden = is_hidden).is_some()
     }
 
-    pub(super) fn with_spans(&self) -> impl Iterator<Item = usize> + '_ {
+    pub(super) fn with_parts(&self) -> impl Iterator<Item = usize> + '_ {
         let rare = self.rare.iter();
-        let with_spans = rare.filter(|(_, rare)| rare.spans.is_some());
-        with_spans.map(|(node, _)| node)
+        let with_parts = rare.filter(|(_, rare)| rare.parts.is_some());
+        with_parts.map(|(node, _)| node)
     }
 
-    pub(super) fn take_spans(&mut self, node: usize) -> Option<Box<Prop<Vec<Span>>>> {
-        self.rare.get_mut(node)?.spans.take()
+    pub(super) fn take_parts(&mut self, node: usize) -> Option<Box<Parts>> {
+        self.rare.get_mut(node)?.parts.take()
     }
 
     pub(super) fn clips(&self, node: usize) -> bool {
@@ -622,7 +622,7 @@ impl Host {
         work::note_element(element.source);
         self.nodes.noted[node] = !IS_PLAIN && (is_field || has_properties());
         let is_handled = !IS_PLAIN && (is_field || element.is_handled());
-        let is_hit = is_handled || element.has_spans();
+        let is_hit = is_handled || element.has_parts();
         let look = BoxLook::take_from::<IS_PLAIN>(element, is_hit);
         self.boxes.styles[node] = look.style;
         let drafts = &mut self.drafts;
@@ -649,8 +649,8 @@ impl Host {
             drafts.bind(node, hidden.map(|read| Binding::Hidden(node, read)));
         }
         let text = element.text.take();
-        let spans = text.and_then(|text| self.shape_label(node, text));
-        if !IS_PLAIN || spans.is_some() {
+        let parts = text.and_then(|text| self.shape_label(node, text));
+        if !IS_PLAIN || parts.is_some() {
             let rare = RareParts {
                 is_over_app: element.is_over_app,
                 floating,
@@ -665,7 +665,7 @@ impl Host {
                 show: element.show.take(),
                 each: element.each.take(),
                 field,
-                spans,
+                parts,
             };
             self.give_rare(node, rare);
         }

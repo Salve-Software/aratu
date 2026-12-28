@@ -35,6 +35,7 @@ pub(crate) mod glide;
 pub(crate) mod handles;
 pub(crate) mod indicator;
 pub(crate) mod inspector;
+pub(crate) mod kept;
 pub(crate) mod keyboard;
 mod keyed_rows;
 pub(crate) mod labels;
@@ -98,6 +99,7 @@ use floats::Floats;
 use flush::PendingWork;
 use gestures::Pointers;
 use gestures::handlers::GestureHandlers;
+use kept::KeptTexts;
 use labels::Labels;
 use look_ahead::LookAhead;
 use masks::Masks;
@@ -143,6 +145,7 @@ pub(crate) struct Host {
     handlers: GestureHandlers,
     edits: Edits,
     labels: Labels,
+    kept: KeptTexts,
 }
 
 thread_local! {

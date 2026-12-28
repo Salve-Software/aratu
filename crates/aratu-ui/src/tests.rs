@@ -34,6 +34,7 @@ mod ink;
 mod inner_drags;
 mod inspector;
 mod items;
+mod kept_text;
 mod key;
 mod keyboard;
 mod layout;
