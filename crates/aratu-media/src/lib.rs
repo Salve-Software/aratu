@@ -1,10 +1,7 @@
 //! Sounds and films, played by the system. Linux and Windows play none yet.
 #![cfg_attr(
-    any(target_vendor = "apple", target_os = "android"),
-    expect(
-        unsafe_code,
-        reason = "the players of the systems are Objective-C and Java"
-    )
+    target_vendor = "apple",
+    expect(unsafe_code, reason = "AVFoundation is Objective-C")
 )]
 
 #[cfg(target_os = "android")]

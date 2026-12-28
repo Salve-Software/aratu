@@ -1,6 +1,5 @@
 //! The classes of `dev.aratu.media`, which have a thread of their own.
 
-mod class;
 pub(crate) mod controls;
 mod failure;
 pub(crate) mod session;
@@ -10,14 +9,12 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use aratu_android::with_activity;
+use aratu_android::{NativeClass, with_activity};
 use aratu_ui::NativeView;
 use jni::objects::{JClass, JObject, JValue};
 use jni::refs::Global;
 use jni::sys::{jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
-
-use class::MediaClass;
 
 use crate::engine::SystemEngine;
 use crate::event::{Event, Loaded, Tell, Told};
@@ -27,8 +24,8 @@ const NATIVES: [NativeMethod; 1] = [native_method! {
     static fn told(player: jlong, load: jint, event: jint, first: jlong, second: jlong),
 }];
 
-static SYSTEM_PLAYER: MediaClass =
-    MediaClass::new(jni_str!("dev.aratu.media.SystemPlayer"), || &NATIVES);
+static SYSTEM_PLAYER: NativeClass =
+    NativeClass::new(jni_str!("dev.aratu.media.SystemPlayer"), || &NATIVES);
 
 static PLAYERS: Mutex<Vec<(jlong, Tell)>> = Mutex::new(Vec::new());
 static LAST_NUMBER: AtomicI64 = AtomicI64::new(0);

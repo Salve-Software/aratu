@@ -55,14 +55,15 @@ pub fn load_class<'local>(
     LoaderContext::FromObject(activity).load_class(env, name, true)
 }
 
-pub(crate) struct NativeClass {
+/// A class of the app that calls functions of Rust. It is looked up once, by its name with dots.
+pub struct NativeClass {
     name: &'static JNIStr,
     natives: fn() -> &'static [NativeMethod<'static>],
     loaded: OnceLock<Global<JClass<'static>>>,
 }
 
 impl NativeClass {
-    pub(crate) const fn new(
+    pub const fn new(
         name: &'static JNIStr,
         natives: fn() -> &'static [NativeMethod<'static>],
     ) -> Self {
@@ -73,7 +74,8 @@ impl NativeClass {
         }
     }
 
-    pub(crate) fn with<T>(
+    /// Calls `f` with the class and the activity. Returns `None` if there is no activity or `f` fails.
+    pub fn with<T>(
         &self,
         f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>,
     ) -> Option<T> {

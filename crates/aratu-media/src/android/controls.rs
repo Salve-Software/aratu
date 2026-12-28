@@ -4,12 +4,11 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use aratu_android::text_array;
+use aratu_android::{NativeClass, text_array};
 use jni::objects::{JByteArray, JClass, JObject, JValue};
 use jni::sys::{jint, jlong};
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use super::class::MediaClass;
 use crate::controls::{Doing, MediaButton, Shown, TellPress};
 use crate::labels::labels;
 
@@ -27,7 +26,7 @@ const NATIVES: [NativeMethod; 1] = [native_method! {
     static fn pressed(button: jint, millis: jlong),
 }];
 
-static CONTROLS: MediaClass = MediaClass::new(jni_str!("dev.aratu.media.Controls"), || &NATIVES);
+static CONTROLS: NativeClass = NativeClass::new(jni_str!("dev.aratu.media.Controls"), || &NATIVES);
 static PRESSED: Mutex<Option<TellPress>> = Mutex::new(None);
 
 thread_local! {

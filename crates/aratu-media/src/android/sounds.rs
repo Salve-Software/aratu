@@ -1,5 +1,6 @@
 //! `SoundPool`, which reads files alone.
 
+use aratu_android::NativeClass;
 use std::io;
 
 use aratu_system::cache_directory;
@@ -7,11 +8,10 @@ use aratu_ui::{background, spawn, unowned};
 use jni::objects::JValue;
 use jni::{jni_sig, jni_str};
 
-use super::class::MediaClass;
 use crate::MediaSource;
 use crate::source::write_once;
 
-static SOUNDS: MediaClass = MediaClass::new(jni_str!("dev.aratu.media.Sounds"), || &[]);
+static SOUNDS: NativeClass = NativeClass::new(jni_str!("dev.aratu.media.Sounds"), || &[]);
 
 pub(crate) fn load(number: u32, source: MediaSource) {
     let folder = cache_directory().join("media");

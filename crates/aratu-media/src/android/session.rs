@@ -1,12 +1,12 @@
 //! The focus of sound, as Android calls it, and the headphones that are pulled out.
 
+use aratu_android::NativeClass;
 use std::sync::{Mutex, PoisonError};
 
 use jni::objects::{JClass, JValue};
 use jni::sys::jint;
 use jni::{Env, NativeMethod, errors, jni_sig, jni_str, native_method};
 
-use super::class::MediaClass;
 use crate::session::{News, TellNews};
 
 // In the order of their numbers in `Session`.
@@ -18,7 +18,7 @@ const NEWS: [News; 4] = [
 ];
 const NATIVES: [NativeMethod; 1] = [native_method! { static fn told(news: jint) }];
 
-static SESSION: MediaClass = MediaClass::new(jni_str!("dev.aratu.media.Session"), || &NATIVES);
+static SESSION: NativeClass = NativeClass::new(jni_str!("dev.aratu.media.Session"), || &NATIVES);
 static TELL: Mutex<Option<TellNews>> = Mutex::new(None);
 
 pub(crate) fn ask(tell: TellNews) {
