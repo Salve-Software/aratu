@@ -10,10 +10,13 @@ use aratu_ui::{
 
 use crate::data::Data;
 use crate::draw::{Drawing, LETTERS};
+use crate::hand::read_by_hand;
 use crate::layout::{Asked, Layout};
 use crate::look::{Kind, Look};
 use crate::plan::{Plan, Shared};
+use crate::reading::Reading;
 use crate::said;
+use crate::sight::Stage;
 use crate::way::Way;
 
 const LINES_COME_IN: (f32, Curve) = (0.7, Curve::EASE_IN_OUT);
@@ -23,6 +26,7 @@ const VALUES_GO_IN: (f32, Curve) = (0.35, Curve::EASE_IN_OUT);
 pub(crate) struct Described {
     pub(crate) data: Memo<Rc<Data>>,
     pub(crate) look: Look,
+    pub(crate) selected: Option<Signal<Option<usize>>>,
     pub(crate) label: Option<Box<dyn Fn() -> String>>,
 }
 
@@ -81,7 +85,12 @@ fn move_with(plan: Memo<Shared>, way: Way, has_bars: bool) {
 }
 
 pub(crate) fn view(described: Described) -> Element {
-    let Described { data, look, label } = described;
+    let Described {
+        data,
+        look,
+        selected,
+        label,
+    } = described;
     let (look, size, way) = (Rc::new(look), signal([0.0; 2]), Way::new());
     let plan = plan_of(data, &look, size, &way);
     move_with(plan, way.clone(), look.has(Kind::Bars));
@@ -92,14 +101,26 @@ pub(crate) fn view(described: Described) -> Element {
         let part = way.part_of(plan.number_of_start());
         Drawing::new(&plan, &drawn, part, None).draw(canvas);
     });
+    let item = selected.unwrap_or_else(|| signal(None));
+    let reading = Reading::new(Stage { plan }, &look, item);
     let chart = column()
         .left_to_right()
-        .child(marks.absolute().inset(0.0).measure(size));
+        .children(reading.place_behind_the_bars())
+        .child(marks.absolute().inset(0.0).measure(size))
+        .child(reading.marks_and_bubble(selected.is_none()));
 
     let names = look.series.iter().map(|series| series.name.as_str());
     let names = names.collect::<Vec<_>>().join(", ");
-    let value = move || data.with(|data| said::all(&look, data));
-    chart
+    let (row, stepped) = (reading.row, reading.clone());
+    let value = move || {
+        let row = row.get();
+        data.with(|data| match row {
+            Some(row) => said::one(&look, data, row),
+            None => said::all(&look, data),
+        })
+    };
+    read_by_hand(chart, &reading)
         .accessibility_label(label.unwrap_or_else(|| Box::new(move || names.clone())))
         .accessibility_value(value)
+        .on_accessibility_step(move |is_up| stepped.step(is_up))
 }

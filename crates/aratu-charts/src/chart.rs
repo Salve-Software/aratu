@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use aratu_ui::{Element, IntoItems, IntoProp, IntoText, Items, Rgba, memo, text_scale};
+use aratu_ui::{Element, IntoItems, IntoProp, IntoText, Items, Rgba, Signal, memo, text_scale};
 
 use crate::data::Data;
 use crate::look::{Kind, Level, Look, Series};
@@ -21,6 +21,7 @@ pub struct Chart<T> {
     along: Reader<T, Spot>,
     values: Vec<Reader<T, f64>>,
     look: Look,
+    selected: Option<Signal<Option<usize>>>,
     label: Option<Box<dyn Fn() -> String>>,
     height: Option<f32>,
 }
@@ -36,6 +37,7 @@ pub fn chart<T: 'static, A: Along, Kind>(
         along: Box::new(move |item| along(item).spot()),
         values: Vec::new(),
         look: Look::default(),
+        selected: None,
         label: None,
         height: None,
     }
@@ -121,6 +123,13 @@ impl<T: 'static> Chart<T> {
         self
     }
 
+    /// Tells a signal which of the items a finger reads, for the page to show it. The chart marks it, also
+    /// if the app sets it, and shows no bubble.
+    pub fn selected(mut self, item: Signal<Option<usize>>) -> Self {
+        self.selected = Some(item);
+        self
+    }
+
     /// Names the chart for assistive technologies. Without it the names of what it shows are its name.
     pub fn label<Kind>(mut self, label: impl IntoText<Kind>) -> Self {
         self.label = Some(label.into_text_reader());
@@ -146,6 +155,7 @@ impl<T: 'static> From<Chart<T>> for Element {
             along,
             values,
             look,
+            selected,
             label,
             height,
         } = chart;
@@ -158,7 +168,12 @@ impl<T: 'static> From<Chart<T>> for Element {
                 Rc::new(Data::new(spots, series.collect(), &kinds, is_stacked))
             })
         });
-        let described = Described { data, look, label };
+        let described = Described {
+            data,
+            look,
+            selected,
+            label,
+        };
         let of_letters =
             || HEIGHT + MORE_FOR_LETTERS_OF_TWICE_THE_SIZE * (text_scale() - 1.0).max(0.0);
         let height = move || height.unwrap_or_else(of_letters);

@@ -32,6 +32,27 @@ pub(crate) fn place(data: &Data, row: usize) -> String {
     }
 }
 
+pub(crate) fn value(look: &Look, data: &Data, series: usize, row: usize) -> Option<String> {
+    let own = data.series[series].own(row);
+    (!own.is_nan()).then(|| look.written(own))
+}
+
+pub(crate) fn one(look: &Look, data: &Data, row: usize) -> String {
+    let values = look.series.iter().enumerate().filter_map(|(at, series)| {
+        let value = value(look, data, at, row)?;
+        Some(if look.series.len() > 1 {
+            format!("{} {value}", series.name)
+        } else {
+            value
+        })
+    });
+    format!(
+        "{}: {}",
+        place(data, row),
+        values.collect::<Vec<_>>().join(", ")
+    )
+}
+
 fn ends_of(look: &Look, data: &Data, series: usize) -> Option<[(Word, String, usize); 3]> {
     let values = &data.series[series];
     let known = || (0..data.len()).filter(|row| !values.own(*row).is_nan());

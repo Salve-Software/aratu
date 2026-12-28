@@ -1,6 +1,8 @@
 //! Charts as a whole, with the fingers on them.
 
-use aratu_ui::{Date, Element, Headless, Signal, column, money, row, scroll, signal};
+use aratu_ui::{
+    Date, Element, Headless, Signal, column, inspect_screen, money, row, scroll, signal,
+};
 
 use crate::{Chart, chart};
 
@@ -31,6 +33,10 @@ fn app(chart: impl FnOnce() -> Element + 'static) -> Headless {
     app
 }
 
+fn scrolled(app: &Headless) -> f32 {
+    20.0 + 220.0 + 20.0 - app.find("Under").expect("the rest of the page").frame[1]
+}
+
 fn said(app: &Headless) -> String {
     app.find("Steps").expect("the chart").value
 }
@@ -39,6 +45,79 @@ fn long(days: i32) -> Vec<Day> {
     (0..days)
         .map(|at| (day(at), 10.0 + (at % 10) as f32))
         .collect()
+}
+
+#[test]
+fn a_finger_that_goes_sideways_reads_and_one_that_goes_down_scrolls() {
+    let read = signal(None);
+    let mut app = app(move || bars(signal(week())).selected(read).into());
+    app.press([100.0, 120.0]);
+    app.move_finger([112.0, 121.0], 0.02);
+    assert_eq!(read.get(), Some(1));
+    app.move_finger([330.0, 160.0], 0.1);
+    assert_eq!(read.get(), Some(6));
+    app.lift();
+    app.settle();
+    assert_eq!((read.get(), scrolled(&app)), (Some(6), 0.0));
+    app.drag([100.0, 200.0], [102.0, 120.0], 0.2);
+    assert!(scrolled(&app) > 50.0, "{}", scrolled(&app));
+    assert_eq!(read.get(), Some(6), "it stays");
+}
+
+#[test]
+fn a_finger_that_is_held_reads_and_keeps_the_page_where_it_is() {
+    let read = signal(None);
+    let mut app = app(move || bars(signal(week())).selected(read).into());
+    app.press([200.0, 120.0]);
+    app.advance(0.1);
+    assert_eq!(read.get(), None, "it may still scroll");
+    app.advance(0.1);
+    assert_eq!(read.get(), Some(3));
+    app.move_finger([200.0, 60.0], 0.1);
+    app.lift();
+    app.settle();
+    assert_eq!((read.get(), scrolled(&app)), (Some(3), 0.0));
+}
+
+#[test]
+fn a_tap_reads_and_another_on_the_same_or_a_press_outside_ends_it() {
+    let read = signal(None);
+    let mut app = app(move || bars(signal(week())).selected(read).into());
+    app.tap_at(200.0, 120.0);
+    assert_eq!(read.get(), Some(3));
+    app.tap_at(330.0, 120.0);
+    assert_eq!(read.get(), Some(6));
+    app.tap_at(330.0, 60.0);
+    assert_eq!(read.get(), None);
+    app.tap_at(330.0, 60.0);
+    app.tap_at(200.0, 400.0);
+    assert_eq!(read.get(), None);
+}
+
+#[test]
+fn what_is_read_is_in_a_bubble_unless_the_app_shows_it() {
+    let texts = |app: &Headless| {
+        let all = inspect_screen(app.scene()).into_iter();
+        all.filter(|element| element.text == "9,430").count()
+    };
+    let mut own = app(|| bars(signal(week())).into());
+    own.tap_at(200.0, 120.0);
+    assert_eq!(texts(&own), 1);
+    let read = signal(None);
+    let mut told = app(move || bars(signal(week())).selected(read).into());
+    told.tap_at(200.0, 120.0);
+    assert_eq!((read.get(), texts(&told)), (Some(3), 0));
+}
+
+#[test]
+fn a_screen_reader_hears_the_whole_and_then_each_place() {
+    let mut app = app(|| bars(signal(week())).into());
+    let all = "Highest: 9,430, Thu, Mar 5. Lowest: 3,100, Sat, Mar 7. Last: 6,100, Sun, Mar 8";
+    assert_eq!(said(&app), all);
+    for expected in ["Mon, Mar 2: 4,200", "Tue, Mar 3: 7,300"] {
+        app.increase("Steps");
+        assert_eq!(said(&app), expected);
+    }
 }
 
 #[test]
@@ -82,4 +161,15 @@ fn nothing_moves_for_who_asked_for_less_of_it() {
     days.update(|days| days[3].1 = 1_000.0);
     app.advance(0.0);
     assert!(!app.is_moving());
+}
+
+#[test]
+fn from_right_to_left_the_first_day_is_at_the_right() {
+    Headless::set_right_to_left(true);
+    let read = signal(None);
+    let mut app = app(move || bars(signal(week())).selected(read).into());
+    app.tap_at(35.0, 120.0);
+    assert_eq!(read.get(), Some(6));
+    app.tap_at(270.0, 120.0);
+    assert_eq!(read.get(), Some(0));
 }
