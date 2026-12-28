@@ -6,6 +6,8 @@
 mod client;
 mod inspector;
 mod problem;
+mod replay;
+mod tool;
 
 #[cfg(feature = "auth")]
 use aratu_auth as _;
@@ -37,16 +39,24 @@ use aratu_writing as _;
 
 /// Like `aratu_ui::run`, and connects to `aratu run`.
 pub fn run(config: Config, root: impl FnOnce() -> Element + 'static) -> Result<(), Error> {
+    if let Some(session) = replay::asked() {
+        replay::tell(&session, config, with_tools(root));
+        return Ok(());
+    }
     let _connection = client::connect();
     aratu_ui::run(config, with_tools(root))
 }
 
-/// Like `aratu_ui::run_with`, and connects to `aratu run`.
+/// Like `aratu_ui::run_with`, and connects to `aratu run`. `on_frame` is not called as a session is played.
 pub fn run_with(
     config: Config,
     root: impl FnOnce() -> Element + 'static,
     on_frame: impl FnMut(Tick) -> bool + 'static,
 ) -> Result<Report, Error> {
+    if let Some(session) = replay::asked() {
+        replay::tell(&session, config, with_tools(root));
+        return Ok(Report::default());
+    }
     let _connection = client::connect();
     aratu_ui::run_with(config, with_tools(root), on_frame)
 }

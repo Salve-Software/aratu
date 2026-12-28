@@ -3,10 +3,10 @@
 use aratu_dev::FromApp;
 use aratu_ui::{
     Align, Element, FontFamily, Insets, Inspected, Justify, Rgba, Signal, column, inspect, memo,
-    overlay, row, show, signal, text, unowned, window_safe_area, window_size,
+    overlay, row, show, show_tool, signal, text, unowned, window_safe_area, window_size,
 };
 
-use crate::client;
+use crate::tool::tell;
 
 const CONTENT: Rgba = Rgba::hex(0x2563eb);
 const PADDING: Rgba = Rgba::hex(0x22c55e);
@@ -41,6 +41,7 @@ pub(crate) fn toggle() {
     let Inspector { is_on, path, .. } = inspector();
     path.set(Vec::new());
     is_on.set(!is_on.get_untracked());
+    show_tool(is_on.get_untracked());
 }
 
 impl Inspector {
@@ -55,10 +56,8 @@ impl Inspector {
         self.depth.set(depth);
         if let Some(element) = self.selected() {
             let place = place_of(&element);
-            client::tell(&FromApp::Selected(format!(
-                "{place}  {}",
-                title_of(&element)
-            )));
+            let title = title_of(&element);
+            tell(FromApp::Selected(format!("{place}  {title}")));
         }
     }
 
@@ -243,7 +242,9 @@ fn action(name: &'static str, on_tap: impl FnMut() + 'static) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use aratu_ui::Headless;
+    use std::time::Duration;
+
+    use aratu_ui::{Config, Headless, Input, Pointer, Replay, after, is_played, signal, tape_live};
 
     use super::*;
 
@@ -277,5 +278,41 @@ mod tests {
         app.tap("Close");
         app.settle();
         assert!(app.find("Close").is_none());
+    }
+
+    #[test]
+    fn a_session_has_nothing_of_what_a_finger_does_in_the_inspector() {
+        let app = || {
+            aratu_ui::run(Config::default(), || {
+                let taps = signal(0);
+                let inspect = || {
+                    if !is_played() {
+                        toggle();
+                    }
+                };
+                after(Duration::from_millis(60), inspect);
+                column()
+                    .fill()
+                    .on_tap(move || taps.update(|taps| *taps += 1))
+                    .child(text(move || format!("{} taps", taps.get())))
+                    .child(layer())
+            })
+        };
+        let (x, y, pointer) = (100.0, 200.0, Pointer::Touch(1));
+        let tap = |millis| {
+            let at = Duration::from_millis(millis);
+            [
+                (at, Input::Down { x, y, pointer }),
+                (at, Input::Up { x, y, pointer }),
+            ]
+        };
+        let done = [20, 160].into_iter().flat_map(tap).collect();
+        let lived = tape_live([300.0, 400.0], done, Duration::from_millis(300), app);
+        assert!(lived.read.iter().any(|read| read.starts_with("Close")));
+        toggle();
+        let mut replay = Replay::of(&lived.tape, app).expect("a session");
+        replay.play();
+        assert_eq!(replay.read(), ["1 taps"]);
+        assert_eq!(replay.difference(), None);
     }
 }
