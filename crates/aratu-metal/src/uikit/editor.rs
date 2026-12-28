@@ -8,7 +8,8 @@ use std::rc::Rc;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, Sel};
 use objc2::{
-    ClassType, MainThreadMarker, MainThreadOnly, class, define_class, extern_class, msg_send, sel,
+    ClassType, MainThreadMarker, MainThreadOnly, class, define_class, extern_class, ffi, msg_send,
+    sel,
 };
 use objc2_core_foundation::{CGFloat, CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSString};
@@ -48,6 +49,18 @@ extern_class!(
     #[name = "UITextView"]
     struct TextView;
 );
+
+// A `UITextView` hands them on to an object that its class does not tell of, so `msg_send!` would refuse
+// them in a build with debug assertions.
+fn set_trait(field: &AnyObject, setter: Sel, value: isize) {
+    type Setter = unsafe extern "C-unwind" fn(&AnyObject, Sel, isize);
+    // SAFETY: both kinds of field have these setters of `UITextInputTraits`. Each takes an integer, or a
+    // `BOOL`, which goes in the same register.
+    unsafe {
+        let send = std::mem::transmute::<*const (), Setter>(ffi::objc_msgSend as *const ());
+        send(field, setter, value);
+    }
+}
 
 macro_rules! hidden_field {
     ($name:ident, $objc:tt, [$($super:ident),+], {$($own:tt)*}) => {
@@ -466,21 +479,24 @@ impl Editor {
             return;
         }
         let native = &*self.field;
-        let correction = isize::from(!kind.corrects);
-        // SAFETY: UIKit setters with these signatures; the first two are only called on a
-        // `UITextView`.
-        unsafe {
-            if kind.uses_text_view() {
+        if kind.uses_text_view() {
+            // SAFETY: a `UITextView` has these setters, and a scroll view the second one.
+            unsafe {
                 let _: () = msg_send![native, setEditable: !kind.read_only];
                 let _: () = msg_send![native, setScrollsToTop: false];
             }
-            let _: () = msg_send![native, setKeyboardType: kind.keyboard];
-            let _: () = msg_send![native, setAutocapitalizationType: kind.capitals];
-            let _: () = msg_send![native, setReturnKeyType: kind.return_key];
-            let _: () = msg_send![native, setAutocorrectionType: correction];
-            let _: () = msg_send![native, setSecureTextEntry: kind.secure];
-            let _: () = msg_send![native, reloadInputViews];
         }
+        let traits = [
+            (sel!(setKeyboardType:), kind.keyboard),
+            (sel!(setAutocapitalizationType:), kind.capitals),
+            (sel!(setReturnKeyType:), kind.return_key),
+            (sel!(setAutocorrectionType:), isize::from(!kind.corrects)),
+            (sel!(setSecureTextEntry:), isize::from(kind.secure)),
+        ];
+        for (setter, value) in traits {
+            set_trait(native, setter, value);
+        }
+        self.reload_keyboard();
     }
 
     fn stop(&self) {
