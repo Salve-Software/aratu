@@ -59,7 +59,7 @@ impl ServicePermission {
         if Headless::is_running() {
             return test_phone::permission_of(self);
         }
-        let current = unowned(|| signal(Permission::Undecided));
+        let current = unowned(|| signal((self.read)()));
         self.signal.set(Some(current));
         follow_settings(current, self.read);
         current
@@ -72,9 +72,12 @@ impl ServicePermission {
 }
 
 fn follow_settings(current: Signal<Permission>, read: fn() -> Permission) {
+    let mut was_away = false;
     unowned(|| {
         effect(move || {
-            if app_state() == AppState::Active {
+            if app_state() != AppState::Active {
+                was_away = true;
+            } else if std::mem::take(&mut was_away) {
                 current.set(read());
             }
         });
