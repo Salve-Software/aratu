@@ -3,6 +3,7 @@
 
 mod merged;
 mod own;
+mod signature;
 #[cfg(test)]
 pub(crate) mod tests;
 mod xcframework;
@@ -181,6 +182,14 @@ fn slices_in(entry: &Path, system: System) -> Result<Vec<Slice>> {
         );
     }
     Ok(slices)
+}
+
+pub(super) fn write_signatures(project: &Project, folder: &Path) -> Result<()> {
+    let entries = project.embedded.frameworks.iter();
+    let slices = entries.map(|entry| slices_in(entry, System::Phone));
+    let slices: Result<Vec<_>> = slices.collect();
+    let slices: Vec<Slice> = slices?.into_iter().flatten().collect();
+    signature::write_all(&slices, folder)
 }
 
 pub(super) fn copy(files: &[PathBuf], from: &Path, to: &Path) -> Result<()> {

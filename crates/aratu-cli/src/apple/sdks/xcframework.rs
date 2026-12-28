@@ -48,6 +48,7 @@ impl Library {
 }
 
 pub(super) struct Slice {
+    pub(super) published: PathBuf,
     pub(super) name: String,
     pub(super) library: PathBuf,
     pub(super) binary: PathBuf,
@@ -110,6 +111,7 @@ impl Slice {
             );
         }
         Ok(Self {
+            published: xcframework.to_owned(),
             name: name
                 .strip_prefix("lib")
                 .filter(|_| !is_framework)
