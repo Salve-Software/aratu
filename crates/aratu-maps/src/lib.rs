@@ -1,5 +1,5 @@
-//! A map of tiles that a finger moves, with pins on it. Aratu draws it itself, so it is the same on every
-//! system, and needs the tiles of somebody who makes them.
+//! A map of tiles that a finger moves, with pins, lines and areas on it. Aratu draws it itself, so it is
+//! the same on every system, and needs the tiles of somebody who makes them.
 
 mod camera;
 mod clusters;
@@ -10,6 +10,7 @@ mod look;
 mod mercator;
 mod motion;
 mod pins;
+mod shapes;
 mod tiles;
 mod words;
 
@@ -17,9 +18,11 @@ use std::hash::Hash;
 use std::rc::Rc;
 
 pub use aratu_geo::{Bounds, Place};
+use aratu_ui::canvas::Stroke;
 use aratu_ui::{Element, HitTest, IntoItems, IntoProp, Rgba, Signal, column, row, text};
 pub use camera::MapCamera;
 use pins::{ClusterView, MakePins, Pins};
+use shapes::{Ink, Shape};
 pub use tiles::{Tile, Tiles};
 
 const ZOOMS_WITHOUT_TILES: f64 = 2.0;
@@ -31,6 +34,7 @@ pub struct Map {
     tiles: Tiles,
     camera: MapCamera,
     pins: Pins,
+    shapes: Vec<Box<dyn Fn() -> Shape>>,
     over: Vec<Over>,
     on_tap: Option<Box<dyn FnMut(Place)>>,
     on_long_press: Option<Box<dyn FnMut(Place)>>,
@@ -57,6 +61,7 @@ pub fn map(tiles: Tiles, camera: MapCamera) -> Map {
         tiles,
         camera,
         pins: Pins::new(camera),
+        shapes: Vec::new(),
         over: Vec::new(),
         on_tap: None,
         on_long_press: None,
@@ -101,6 +106,41 @@ impl Map {
         self
     }
 
+    /// Draws a line from place to place, as a way or a border. It is as wide at any zoom, and under the pins.
+    pub fn line<PlacesKind, ColorKind>(
+        self,
+        places: impl IntoItems<Place, PlacesKind>,
+        stroke: Stroke,
+        color: impl IntoProp<Rgba, ColorKind>,
+    ) -> Self {
+        let color = color.into_reader();
+        self.shape(places, move || Ink::Line(stroke.clone(), color()))
+    }
+
+    /// Fills what is inside of a line from place to place and back to the first, as a zone. A `line` around
+    /// the same places is its border.
+    pub fn area<PlacesKind, ColorKind>(
+        self,
+        places: impl IntoItems<Place, PlacesKind>,
+        color: impl IntoProp<Rgba, ColorKind>,
+    ) -> Self {
+        let color = color.into_reader();
+        self.shape(places, move || Ink::Area(color()))
+    }
+
+    fn shape<Kind>(
+        mut self,
+        places: impl IntoItems<Place, Kind>,
+        ink: impl Fn() -> Ink + 'static,
+    ) -> Self {
+        let places = places.into_item_reader();
+        self.shapes.push(Box::new(move || Shape {
+            points: places().into_iter().map(Into::into).collect(),
+            ink: ink(),
+        }));
+        self
+    }
+
     /// Called with the place that is tapped. A pin with an `on_tap` keeps its taps, and of two quick ones,
     /// which zoom, only the first is told.
     pub fn on_tap(mut self, tap: impl FnMut(Place) + 'static) -> Self {
@@ -120,12 +160,19 @@ impl From<Map> for Element {
         let Map {
             tiles,
             camera,
+            shapes,
             over,
             on_tap,
             on_long_press,
             ..
         } = map;
-        let over = over.into_iter().map(Over::element);
+        let shapes = (!shapes.is_empty()).then(|| {
+            let shapes = move || shapes.iter().map(|shape| shape()).collect();
+            shapes::layer(camera, shapes)
+        });
+        let over = shapes
+            .into_iter()
+            .chain(over.into_iter().map(Over::element));
         let farthest = f64::from(*tiles.zooms.end()) + ZOOMS_WITHOUT_TILES;
         camera.limit([0.0, farthest]);
         let credit = tiles.credit.clone().map(credit);

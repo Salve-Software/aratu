@@ -946,6 +946,7 @@ sign.
 - `Stroke::new(width: f32)`
 - `.rounded()`: Rounds the ends and the corners.
 - `.dashed(lengths: impl Into<Vec<f32>>)`: Draws and skips these lengths in turns.
+- `.reach() -> f32`: Returns how far from its line it may be drawn, with its corners and its ends.
 - `struct Path`: A line, or the outline of a shape, in points from the top left corner of a canvas. A point that is not a number is left out.
 - `Path::new()`
 - `Path::line(points: impl IntoIterator<Item = Point>)`: A line through points.
@@ -1598,6 +1599,8 @@ OpenStreetMap itself is not for an app with many users.
 - `.pin(place: ~Place, pin: Element)`: Puts an element at a place, or at one that a signal changes. It has the place in its middle, and `.slide([0.0, -0.5])` has it stand there. It is as large at any zoom, and over what came before.
 - `.pins<T: Clone + PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, place: impl Fn(&T) -> Place, pin: impl Fn(Signal<T>) -> Element)`: Puts an element at the place of each item, those in the south over those in the north. Only the ones near what is seen are made, so there may be thousands. The key is as in `each`.
 - `.in_clusters(cluster: impl Fn(usize) -> Element)`: Has one element stand for the last `pins` where they would lie on each other: it is made of how many there are, and a tap on it goes to where they are apart.
+- `.line(places: ~Vec<Place>, stroke: Stroke, color: ~Rgba)`: Draws a line from place to place, as a way or a border. It is as wide at any zoom, and under the pins.
+- `.area(places: ~Vec<Place>, color: ~Rgba)`: Fills what is inside of a line from place to place and back to the first, as a zone. A `line` around the same places is its border.
 - `.on_tap(tap: impl FnMut(Place))`: Called with the place that is tapped. A pin with an `on_tap` keeps its taps, and of two quick ones, which zoom, only the first is told.
 - `.on_long_press(press: impl FnMut(Place))`: Called with a place on which a finger was held, as to put a pin there.
 - `map(tiles: Tiles, camera: MapCamera) -> Map`: A map, which a finger drags and throws, two zoom and turn, and two quick taps bring nearer. It fills the element that it is in.

@@ -77,7 +77,8 @@ impl Stroke {
         }
     }
 
-    pub(crate) fn reach(&self) -> f32 {
+    /// Returns how far from its line it may be drawn, with its corners and its ends.
+    pub fn reach(&self) -> f32 {
         let corner = match self.join {
             Join::Miter => self.miter.max(1.0),
             Join::Round | Join::Bevel => 1.0,

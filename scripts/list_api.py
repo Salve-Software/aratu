@@ -172,7 +172,8 @@ def simplified(signature):
     text = re.sub(r"\s+", " ", signature).rstrip("{; ").split(" where ")[0]
     text = re.sub(r"^pub (const |async |unsafe )*fn ", lambda found: "async " if "async" in found[0] else "", text)
     text = re.sub(r"impl IntoProp< ?(.*?), \w*Kind>", r"~\1", text)
-    text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoState<T, Kind>", "~T").replace("impl IntoItems<T, Kind>", "~Vec<T>")
+    text = text.replace("impl IntoText<Kind>", "~text").replace("impl IntoState<T, Kind>", "~T")
+    text = re.sub(r"impl IntoItems<(\w+), \w*Kind>", r"~Vec<\1>", text)
     text = text.replace("impl IntoPace", "f32 | Duration | (f32, Curve) | Spring")
     text = text.replace("impl IntoNumberRange<V::Number, Kind>", "~RangeInclusive<V::Number>")
     text = text.replace("<P: Pair>", "").replace("impl IntoIterator<Item = P>", "[(name, value)]")

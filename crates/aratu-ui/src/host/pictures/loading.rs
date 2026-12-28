@@ -1,7 +1,7 @@
 //! Asks for images: the decoder for those in files and in memory, and servers for the others.
 
 use aratu_image::{Decoder, Form, Request, Source};
-use aratu_scene::{ImageId, Rect, Scene};
+use aratu_scene::{Image, ImageId, Rect, Scene};
 use aratu_shell::Waker;
 
 use super::Pictures;
@@ -10,7 +10,7 @@ use super::downloads::Asked;
 use super::shapes::{cover_now, is_quick};
 use crate::canvas::Sketch;
 use crate::element::media::{ImageSource, ImageState};
-use crate::host::{Host, with};
+use crate::host::{Host, read, with};
 
 pub(super) struct Loaded {
     pub(super) state: LoadState,
@@ -39,13 +39,23 @@ impl Loaded {
     }
 }
 
+// Only a screen reads an image where the system shares it.
+fn placer_with(waker: Option<&Waker>) -> fn(Image) -> Image {
+    if waker.is_some() {
+        aratu_shell::share_image
+    } else {
+        std::convert::identity
+    }
+}
+
+pub(crate) fn placer() -> fn(Image) -> Image {
+    read(|host| placer_with(host.waker.as_ref()))
+}
+
 impl DecodedImages {
     fn decoder(&mut self, waker: Option<&Waker>) -> &Decoder {
         self.decoder.get_or_insert_with(|| {
-            let (waker, place) = match waker {
-                Some(waker) => (Some(waker.clone()), aratu_shell::share_image as fn(_) -> _),
-                None => (None, std::convert::identity as fn(_) -> _),
-            };
+            let (waker, place) = (waker.cloned(), placer_with(waker));
             let threads = std::thread::available_parallelism()
                 .map_or(2, |cores| (cores.get() / 2).clamp(1, 4));
             Decoder::new(threads, aratu_shell::image_decoder(), place, move || {

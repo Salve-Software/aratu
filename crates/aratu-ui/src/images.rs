@@ -92,6 +92,13 @@ pub fn draw(size: [f32; 2], scale: f32, draw: impl FnOnce(&mut Canvas)) -> Image
     Image::new(width, height, texels).unwrap_or_else(|| blank(pixels, Rgba::TRANSPARENT))
 }
 
+/// Returns what puts an image where the screen reads it from, which takes as long as a copy: for one that
+/// is drawn in `background`, there.
+#[doc(hidden)]
+pub fn placer() -> fn(Image) -> Image {
+    crate::host::pictures::loading::placer()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
