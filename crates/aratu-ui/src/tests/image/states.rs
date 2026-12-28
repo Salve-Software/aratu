@@ -183,6 +183,19 @@ fn an_image_out_of_sight_is_not_asked_for() {
 }
 
 #[test]
+fn an_image_that_is_kept_loaded_is_there_before_it_is_seen() {
+    let server = Server::new();
+    let state = signal(ImageState::Loading);
+    let mut app = Headless::new(300.0, 400.0, 1.0, move || {
+        let below = photo(state).keep_loaded();
+        let content = column().child(row().height(5_000.0)).child(below);
+        scroll().fill().child(content)
+    });
+    app.settle();
+    assert_eq!((state.get(), server.requests()), (ImageState::Shown, 1));
+}
+
+#[test]
 fn a_file_that_is_no_image_has_failed() {
     let state = signal(ImageState::Loading);
     let mut app = Headless::new(300.0, 400.0, 1.0, move || {

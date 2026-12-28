@@ -192,6 +192,7 @@ image(ImageSource::url(photo))
 - `.material(material: ~Material)`: Shows a material of the system behind what is in the element, as round as it is, in the place of its `background`. That shows where there is none: on Android, and with less transparency.
 - `.fit(fit: Fit)`
 - `.pixels_per_point(pixels: f32)`: Sets how many pixels of an image go in a point with `Fit::Center`: 3 for one that was made for screens with as many. It is 1 by default. Drawings and icons have their size in points.
+- `.keep_loaded()`: Loads the image also while it is out of sight, and keeps it then, as for what comes in sight fast.
 - `.image_state(state: Signal<ImageState>)`: Tells a signal whether the image is there, for what to show in its place: a child of the image is over it. Setting `Loading` after it failed asks for it again.
 - `.drop_shadow(shadow: ~Shadow)`: Adds a shadow with the shape of what shows of an image, and not of its box as `shadow` does. The first one goes over the others. What it spreads does not count.
 - `.tint(color: ~Rgba)`: Paints all that shows of an image in one color. In a field, it is the color of the caret, the selection and its handles, which is that of the text by default.

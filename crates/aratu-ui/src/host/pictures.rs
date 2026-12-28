@@ -41,6 +41,7 @@ pub(super) struct ShownImage {
     source: ImageSource,
     fit: Fit,
     pixels_per_point: f32,
+    is_kept_loaded: bool,
     tint: Option<Rgba>,
     layer: LayerId,
     pane: usize,
@@ -177,6 +178,7 @@ impl Host {
             source,
             fit: spec.fit,
             pixels_per_point: spec.pixels_per_point,
+            is_kept_loaded: spec.is_kept_loaded,
             tint: first_color(node, ColorOf::Tint, spec.tint, bindings),
             layer,
             pane,
@@ -221,6 +223,7 @@ impl Host {
         if let Some(shown) = shown {
             (shown.fit, shown.tint, shown.told) = (spec.fit, tint, told);
             shown.pixels_per_point = spec.pixels_per_point;
+            shown.is_kept_loaded = spec.is_kept_loaded;
             self.pictures.changed.push(node);
         }
     }
@@ -336,7 +339,7 @@ impl Host {
             density = density.min(LONGEST_SHAPE / frame.w.max(frame.h).max(1.0));
         }
         shown.density = density;
-        let is_wanted = near && frame.w > 0.0 && frame.h > 0.0;
+        let is_wanted = (near || shown.is_kept_loaded) && frame.w > 0.0 && frame.h > 0.0;
         let wanted = is_wanted.then(|| ImageKey::new(shown, frame, radii, &blurs));
         let is_asked_again = shown.told.as_mut().is_some_and(ToldState::take_question);
         if shown.key != wanted && !self.repaint(scene, node, wanted.as_ref()) {
