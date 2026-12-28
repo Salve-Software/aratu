@@ -61,6 +61,14 @@ pub(super) struct Kept {
     images: Images,
 }
 
+pub(super) fn size_of(text: &str, style: &TextStyle) -> [f32; 2] {
+    let scales = LayoutScales {
+        letters: user_letters(),
+        pixels_per_point: display_scale(),
+    };
+    Written::laid_out(text, style, scales, &mut Letters::OfScreen).size
+}
+
 pub(super) struct Placed<'a> {
     written: &'a Written,
     corner: [i32; 2],

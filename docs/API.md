@@ -938,6 +938,7 @@ sign.
 - `.clip(path: &Path, draw: impl FnOnce(&mut Self))`: Shows only inside of a path what `draw` draws.
 - `.fade(opacity: f32, draw: impl FnOnce(&mut Self))`: Fades what `draw` draws as one picture, so that nothing shows through its parts.
 - `struct Sketch`: What was drawn on a canvas.
+- `measure_text(text: impl Words, style: impl Into<TextStyle>) -> [f32; 2]`: Returns the width and the height that a text takes on a canvas, where it is laid out before it is drawn, as in a `memo` that several read. Reactive: it follows the text size of the user.
 - `enum Cap { Butt, Round, Square }`
 - `enum Join { Miter, Round, Bevel }`
 - `struct Stroke { width: f32, cap: Cap, join: Join, miter: f32, dashes: Vec<f32>, dash_offset: f32 }`: The style of a stroke. Joins sharper than `miter` are beveled. `dashes` has lengths drawn and skipped in turns; none for a solid line.

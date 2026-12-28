@@ -307,6 +307,13 @@ impl Sketch {
     }
 }
 
+/// Returns the width and the height that a text takes on a canvas, where it is laid out before it is drawn,
+/// as in a `memo` that several read. Reactive: it follows the text size of the user.
+pub fn measure_text(text: impl Words, style: impl Into<TextStyle>) -> [f32; 2] {
+    let style = style.into();
+    text.read(|text| kept::size_of(text, &style))
+}
+
 /// An element that the app draws, and draws again when its size or a signal that `draw` read
 /// changes. A screen reader says the texts on it, or its `accessibility_label` if it has one.
 #[track_caller]
