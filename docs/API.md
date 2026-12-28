@@ -1597,6 +1597,7 @@ OpenStreetMap itself is not for an app with many users.
 - `struct Map`
 - `.pin(place: ~Place, pin: Element)`: Puts an element at a place, or at one that a signal changes. It has the place in its middle, and `.slide([0.0, -0.5])` has it stand there. It is as large at any zoom, and over what came before.
 - `.pins<T: Clone + PartialEq, K: Hash>(items: ~Vec<T>, key: impl Fn(&T) -> K, place: impl Fn(&T) -> Place, pin: impl Fn(Signal<T>) -> Element)`: Puts an element at the place of each item, those in the south over those in the north. Only the ones near what is seen are made, so there may be thousands. The key is as in `each`.
+- `.in_clusters(cluster: impl Fn(usize) -> Element)`: Has one element stand for the last `pins` where they would lie on each other: it is made of how many there are, and a tap on it goes to where they are apart.
 - `.on_tap(tap: impl FnMut(Place))`: Called with the place that is tapped. A pin with an `on_tap` keeps its taps, and of two quick ones, which zoom, only the first is told.
 - `.on_long_press(press: impl FnMut(Place))`: Called with a place on which a finger was held, as to put a pin there.
 - `map(tiles: Tiles, camera: MapCamera) -> Map`: A map, which a finger drags and throws, two zoom and turn, and two quick taps bring nearer. It fills the element that it is in.

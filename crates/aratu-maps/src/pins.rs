@@ -1,13 +1,16 @@
 //! Elements at places of a map. They keep their size, and only those near what is seen are made.
 
 use std::hash::Hash;
+use std::rc::Rc;
 
-use aratu_geo::Place;
+use aratu_geo::{Bounds, Place};
 use aratu_ui::{
-    Element, IntoItems, Memo, Signal, column, effect, is_right_to_left, memo, signal, untrack,
+    Element, Insets, IntoItems, Memo, Signal, background, column, effect, is_right_to_left, memo,
+    signal, spawn, untrack,
 };
 
 use crate::camera::MapCamera;
+use crate::clusters::{Cluster, Clusters, step_of};
 use crate::cover::Sight;
 use crate::ground::around_the_middle;
 use crate::look::Look;
@@ -15,6 +18,11 @@ use crate::mercator::{Point, width_at};
 
 const MADE_AHEAD: f64 = 64.0;
 const FARTHEST_FROM_ORIGIN: f64 = 8_192.0;
+const ROOM_AROUND: f32 = 64.0;
+const NEAREST: f64 = 22.0;
+
+pub(crate) type ClusterView = Rc<dyn Fn(usize) -> Element>;
+pub(crate) type MakePins = Box<dyn FnOnce(Option<ClusterView>) -> Element>;
 
 // How the map is turned, and a point near its middle that pins have their places from. A map that is
 // dragged moves that point, and none of them.
@@ -111,31 +119,90 @@ impl Pins {
         key: impl Fn(&T) -> K + 'static,
         place: impl Fn(&T) -> Place + 'static,
         pin: impl Fn(Signal<T>) -> Element + 'static,
-    ) -> Element {
+    ) -> MakePins {
         let items = memo(items.into_item_reader());
-        let points = memo(move || {
-            let point = |item: &T| Point::from(place(item));
-            items.with(|items| items.iter().map(point).collect::<Vec<_>>())
-        });
-        let sight = self.sight();
-        let near = move || {
-            let sight = sight.get();
-            let mut near: Vec<(usize, Point)> = points.with(|points| {
-                let points = points.iter().copied().enumerate();
-                points.filter(|(_, point)| sight.shows(*point)).collect()
+        Box::new(move |cluster| {
+            let points = memo(move || {
+                let point = |item: &T| Point::from(place(item));
+                items.with(|items| items.iter().map(point).collect::<Vec<_>>())
             });
-            near.sort_by(|(_, one), (_, other)| one.y.total_cmp(&other.y));
-            items.with(|items| {
-                let shown = |(at, point): (usize, Point)| Some((items.get(at)?.clone(), point));
-                near.into_iter().filter_map(shown).collect::<Vec<_>>()
-            })
-        };
-        let one = move |shown: Signal<(T, Point)>| {
-            let item = signal(shown.with_untracked(|(item, _)| item.clone()));
-            effect(move || shown.with(|(new, _)| item.set(new.clone())));
-            self.at(move || shown.with(|(_, point)| *point), pin(item))
-        };
-        self.layer()
-            .each(near, move |(item, _): &(T, Point)| key(item), one)
+            let is_clustered = cluster.is_some();
+            let clusters = if is_clustered {
+                in_background(points)
+            } else {
+                alone(points)
+            };
+            let (sight, camera) = (self.sight(), self.camera);
+            let step = memo(move || {
+                if is_clustered {
+                    step_of(camera.zoom())
+                } else {
+                    NEAREST
+                }
+            });
+            let near = move || {
+                let (sight, step) = (sight.get(), step.get());
+                let mut near: Vec<Cluster> = clusters.with(|clusters| {
+                    let near = clusters.at(step).iter();
+                    near.filter(|cluster| sight.shows(cluster.point))
+                        .copied()
+                        .collect()
+                });
+                near.sort_by(|one, other| one.point.y.total_cmp(&other.point.y));
+                items.with(|items| {
+                    let shown =
+                        |cluster: Cluster| Some((items.get(cluster.first)?.clone(), cluster));
+                    near.into_iter().filter_map(shown).collect::<Vec<_>>()
+                })
+            };
+            let one = move |shown: Signal<(T, Cluster)>| {
+                let at = move || shown.with(|(_, cluster)| cluster.point);
+                let cluster = cluster
+                    .as_ref()
+                    .filter(|_| shown.with_untracked(|(_, it)| it.count > 1));
+                let view = if let Some(view) = cluster {
+                    self.opened_by_a_tap(shown.with_untracked(|(_, it)| *it), view)
+                } else {
+                    let item = signal(shown.with_untracked(|(item, _)| item.clone()));
+                    effect(move || shown.with(|(new, _)| item.set(new.clone())));
+                    pin(item)
+                };
+                self.at(at, view)
+            };
+            let key = move |(item, cluster): &(T, Cluster)| (key(item), cluster.count);
+            self.layer().each(near, key, one)
+        })
     }
+
+    fn opened_by_a_tap(self, cluster: Cluster, view: &ClusterView) -> Element {
+        let camera = self.camera;
+        let open = move || {
+            let south_west = Point {
+                x: cluster.low.x,
+                y: cluster.high.y,
+            };
+            let north_east = Point {
+                x: cluster.high.x,
+                y: cluster.low.y,
+            };
+            let bounds = Bounds::new(south_west.place(), north_east.place());
+            camera.take_apart(bounds, Insets::all(ROOM_AROUND));
+        };
+        column().center().child(view(cluster.count)).on_tap(open)
+    }
+}
+
+fn alone(points: Memo<Vec<Point>>) -> Memo<Clusters> {
+    memo(move || points.with(|points| Clusters::of_none(points)))
+}
+
+fn in_background(points: Memo<Vec<Point>>) -> Memo<Clusters> {
+    let made = signal(Clusters::default());
+    effect(move || {
+        let points = points.get();
+        spawn(async move {
+            made.set(background(move || Clusters::new(&points)).await);
+        });
+    });
+    memo(move || made.get())
 }

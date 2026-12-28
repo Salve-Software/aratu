@@ -1,4 +1,5 @@
 mod camera;
+mod clusters;
 mod hands;
 mod pins;
 mod tiles;

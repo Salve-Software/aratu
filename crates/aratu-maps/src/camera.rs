@@ -53,7 +53,7 @@ impl MapCamera {
             match camera.wanted.get_untracked() {
                 Some((bounds, insets)) if camera.has_room() => {
                     camera.wanted.set(None);
-                    camera.turn(camera.look_at_all(bounds, insets));
+                    camera.turn(camera.look_at_all(bounds, insets, NEAREST_TO_SHOW));
                 }
                 _ => camera.turn(camera.look.get_untracked()),
             }
@@ -193,13 +193,18 @@ impl MapCamera {
             return;
         };
         if self.has_room() {
-            self.go(self.look_at_all(bounds, room));
+            self.go(self.look_at_all(bounds, room, NEAREST_TO_SHOW));
         } else {
             self.wanted.set(Some((bounds, room)));
         }
     }
 
-    fn look_at_all(self, bounds: Bounds, insets: Insets) -> Look {
+    pub(crate) fn take_apart(self, bounds: Bounds, room: Insets) {
+        let [_, nearest] = self.zooms.get_untracked();
+        self.go(self.look_at_all(bounds, room, nearest));
+    }
+
+    fn look_at_all(self, bounds: Bounds, insets: Insets, nearest: f64) -> Look {
         let now = self.look.get_untracked();
         let corners = [bounds.south_west, bounds.north_east].map(Point::from);
         let north_east = Point {
@@ -235,7 +240,7 @@ impl MapCamera {
         let across = (width - f64::from(insets.left + insets.right)).max(1.0);
         let down = (height - f64::from(insets.top + insets.bottom)).max(1.0);
         let times = (across / wide.max(1e-12)).min(down / high.max(1e-12));
-        let zoom = zoom_of_width(width_at(0.0) * times).min(NEAREST_TO_SHOW);
+        let zoom = zoom_of_width(width_at(0.0) * times).min(nearest);
         let aside = [
             f64::from(insets.left - insets.right) / 2.0,
             f64::from(insets.top - insets.bottom) / 2.0,
