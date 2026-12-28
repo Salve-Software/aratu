@@ -490,6 +490,7 @@ named in `Cargo.toml`, and the tool puts them in the app: `aratu docs sdks`.
 | keep rows in a database                             | feature `database`                                   | `notes`        |
 | notify, take photos, share, sign in                 | features `notifications`, `camera`, `system`, `auth` | `services`     |
 | ask for the face, the finger or the code of the user | feature `biometrics`: `authenticate`                 | `services`     |
+| bring a film or send photos while the app is away   | feature `transfers`: `download`, `upload`            | `samples`      |
 | know where the phone is, once or as it moves        | feature `location`: `find`, `follow`                 | `services`     |
 | show places on a map, a way or a zone               | feature `maps`: `map`, `pins`, `line`, `area`        | `samples`      |
 | let the user pick files, or keep one                | `system::pick_files`, `system::save_file`            | `services`     |

@@ -290,6 +290,7 @@ small scenes and in the list.
 | `aratu-charts` | charts of lines, areas, bars and parts |
 | `aratu-writing` | texts with styles, and the field in which they are written |
 | `aratu-database` | SQLite, with live queries |
+| `aratu-transfers` | files that come and go while the app is away, and after it has ended |
 | `aratu-notifications` | notifications of the app itself |
 | `aratu-web` | the web view |
 | `aratu-explorer` | uses an app by itself in a test, and says what is wrong with it |

@@ -75,6 +75,7 @@ FEATURES = [
     ("charts", "Charts of lines, areas, bars and parts"),
     ("writing", "Texts with styles, and the field in which they are written"),
     ("media", "Sounds and films"),
+    ("transfers", "Files that come and go while the app is out of sight, and after it has ended"),
     ("auth", "Signing in with the browser"),
     ("biometrics", "The face, the finger or the code of who holds the phone"),
     ("web", "Web pages as elements"),

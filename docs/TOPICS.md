@@ -239,7 +239,11 @@ memory. Bytes go there too, and a path alone is a whole body: `Request::new(Meth
 address).body(path)`. `fetch` takes them all.
 
 How far a file is, for who waits: `fetch(request).upload_progress(sent)`, where `sent` is a signal from
-0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`.
+0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`. All of
+this ends with the app. A film to keep, or photos that have to arrive, are for `transfers`.
+
+A server needs a certificate, as phones ask for one. In development an app reaches a server without one, and
+one that is shipped still does on the phone itself and in the home, as `http://printer.local`.
 
 ## device
 
@@ -422,6 +426,7 @@ nothing is shared or copied, and there are no photos to pick.
 
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
+What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
@@ -438,6 +443,34 @@ Android opens the page of the app in its store, which is only right after a tap 
 
 `load_framework("OneSignalFramework").await` loads an SDK that `frameworks` in `Cargo.toml` puts in the
 app for iPhones: `aratu docs sdks`.
+
+## transfers
+
+A film to see on the way, or the photos of a day without a signal: they come and go while another app is
+open too, and after the system has ended this one. `fetch` is for all that a screen waits for.
+
+```rust
+let film = download(address, local_directory().join("films/harbor.mp4"));
+film.title("Harbor").start();
+upload("Photos of Ana", Request::post(address, "").file("photo", "boat.jpg", path)).start();
+```
+
+The same file is the same transfer wherever it is asked for, so a row and a page need no signal between them:
+`film.state()`, `film.progress()` and `film.bytes()` are read as signals are. An upload has the name that you
+give it. `transfers()` are all that were started and not removed, for a screen that lists them.
+
+`stop()` keeps what is there, and `start()` goes on from it, also after an error. `remove()` ends it and
+deletes the file. It is tried again by itself: a server that is busy, a connection that breaks and a phone
+without a network are nothing to tell the user, and `State::Failed` is what a second tap may mend. The server
+has to give an `ETag` for a file to go on from the middle. `finished().await` waits for the end, and the app
+may be opened again before that, so what has to follow is asked of `state()` as it opens.
+
+A `title` says that the user began it: Android shows it in a notification, with a button that stops it, and lets
+it take as long as it needs. Without one it may pause after some minutes. `unmetered()` waits for Wi-Fi.
+Who closes an app in the list of open ones on an iPhone ends its transfers until it is opened again.
+
+In a test the server is that of `respond_with` or `respond_after`, `advance` lets it come, and
+`app.relaunch(run)` opens the app again in the middle. `aratu docs films` is a whole screen.
 
 ## database
 

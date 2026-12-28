@@ -700,7 +700,11 @@ memory. Bytes go there too, and a path alone is a whole body: `Request::new(Meth
 address).body(path)`. `fetch` takes them all.
 
 How far a file is, for who waits: `fetch(request).upload_progress(sent)`, where `sent` is a signal from
-0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`.
+0 to 1, as `progress_bar(sent)` takes it. In a test it goes on through the time of `respond_after`. All of
+this ends with the app. A film to keep, or photos that have to arrive, are for `transfers`.
+
+A server needs a certificate, as phones ask for one. In development an app reaches a server without one, and
+one that is shipped still does on the phone itself and in the home, as `http://printer.local`.
 
 - `fetch(request: impl Into<Request>) -> Fetch`: Sends an HTTP request when awaited; dropping the future cancels it. On Android the app needs the `INTERNET` permission.
 - `is_online() -> bool`: Returns whether there is a network. Reactive. The system is wrong at times, so this is for what a screen says: send a request all the same, or have it wait with `Fetch::wait_for_network`.
@@ -1481,6 +1485,7 @@ nothing is shared or copied, and there are no photos to pick.
 
 `pick_file(&["pdf"]).await` is a file of the user, from the phone or a cloud, and `pick_files` several.
 They are copies in the cache directory: read them, and move what is to stay to `data_directory()`.
+What is large and can be fetched again goes to `local_directory()`, which no backup has.
 `save_file(path).await` lets the user keep a file of the app where they like, as `share_file` gives it
 to another app. None of them needs a permission.
 
@@ -1513,6 +1518,7 @@ app for iPhones: `aratu docs sdks`.
 - `keep_awake(when: ~bool)`: Keeps the screen on while `when` is true: `keep_awake(true)` for a recipe or a map, and `keep_awake(is_playing)` for a player. It ends with the screen or the element that calls it.
 - `cache_directory() -> PathBuf`: Returns the directory for files that the system may delete when it needs space.
 - `data_directory() -> PathBuf`: Returns the directory for the files of the app, which backups include.
+- `local_directory() -> PathBuf`: Returns the directory for files of this device alone: no backup has them, and the system does not delete them. For what can be fetched again, such as a film to watch without a network.
 - `async pick_file(kinds: &[&str]) -> Option<PathBuf>`: Lets the user pick a file, as `pick_files` does.
 - `async pick_files(kinds: &[&str]) -> Vec<PathBuf>`: Lets the user pick files, from the phone or a cloud, of any kind or of some: `"pdf"`, `"image/*"`. They are copied to the cache directory, each under its own name.
 - `async save_file(path: impl AsRef<Path>) -> bool`: Lets the user keep a copy of a file of the app where they choose, by its name or another one. Returns whether they did.
@@ -1912,6 +1918,52 @@ app. Linux and Windows play nothing yet.
 - `.flex(share: ~f32)`: Takes a share of the room that is left, as `flex` does of any element.
 - `.aspect_ratio(ratio: f32)`: Sets the ratio of width to height, used when only one of them is set.
 - `.radius(radius: f32)`
+
+## transfers: Files that come and go while the app is out of sight, and after it has ended, in `aratu::transfers`, with the feature `transfers`
+
+A film to see on the way, or the photos of a day without a signal: they come and go while another app is
+open too, and after the system has ended this one. `fetch` is for all that a screen waits for.
+
+```rust
+let film = download(address, local_directory().join("films/harbor.mp4"));
+film.title("Harbor").start();
+upload("Photos of Ana", Request::post(address, "").file("photo", "boat.jpg", path)).start();
+```
+
+The same file is the same transfer wherever it is asked for, so a row and a page need no signal between them:
+`film.state()`, `film.progress()` and `film.bytes()` are read as signals are. An upload has the name that you
+give it. `transfers()` are all that were started and not removed, for a screen that lists them.
+
+`stop()` keeps what is there, and `start()` goes on from it, also after an error. `remove()` ends it and
+deletes the file. It is tried again by itself: a server that is busy, a connection that breaks and a phone
+without a network are nothing to tell the user, and `State::Failed` is what a second tap may mend. The server
+has to give an `ETag` for a file to go on from the middle. `finished().await` waits for the end, and the app
+may be opened again before that, so what has to follow is asked of `state()` as it opens.
+
+A `title` says that the user began it: Android shows it in a notification, with a button that stops it, and lets
+it take as long as it needs. Without one it may pause after some minutes. `unmetered()` waits for Wi-Fi.
+Who closes an app in the list of open ones on an iPhone ends its transfers until it is opened again.
+
+In a test the server is that of `respond_with` or `respond_after`, `advance` lets it come, and
+`app.relaunch(run)` opens the app again in the middle. `aratu docs films` is a whole screen.
+
+- `enum State { Idle, Waiting, Going, Stopped, Done, Failed(Error) }`: How far a transfer is.
+- `struct Bytes { done: u64, whole: Option<u64> }`: How many bytes are there or were sent, and of how many, if the server said so.
+- `struct Transfer`: A file that is fetched, or a request with files that is sent. It goes on while the app is out of sight, and after the system has ended it. Copies are the same transfer.
+- `.name() -> String`: Returns the name of an upload, or the place of a download, as `data/harbor.mp4`.
+- `.title(title: impl Into<String>)`: Tells what it is to the user, who started it. With a title, Android 14 and later goes on with it as long as it takes, and shows it in a notification. Without one it may pause there after some minutes.
+- `.unmetered()`: Waits for a network that does not cost by the byte, such as Wi-Fi.
+- `.start()`: Begins, or goes on after `stop` or an error. One that is under way or done stays as it is.
+- `.stop()`: Stops, and keeps what is there for `start` to go on from.
+- `.remove()`: Ends it and forgets it, with the file of a download, whether that is whole or not.
+- `.state() -> State`: Returns how far it is. Reactive.
+- `.progress() -> f32`: Returns how much of it is done, from 0 to 1, as a `progress_bar` takes it. Reactive. It is 0 as long as the server has not said how long the file is.
+- `.bytes() -> Bytes`: Returns how many bytes are done, and of how many. Reactive.
+- `.answer() -> Option<Response>`: Returns what the server answered, also if that was an error status. That of a download comes without the file. Reactive.
+- `async .finished() -> Result<Response>`: Waits until it is done or has failed. The app may be opened again before that: `transfers` has it then.
+- `download(request: impl Into<Request>, file: impl Into<PathBuf>) -> Transfer`: Returns the transfer that brings a file to a place of the app, whose folder is made. Nothing is asked for before `start`. If the file is there already, it is `State::Done`.
+- `upload(name: impl Into<String>, request: impl Into<Request>) -> Transfer`: Returns the transfer that sends a request with its files, by a name that the app gives it. Nothing is sent before `start`. A file that is the whole body has to stay where it is until then.
+- `transfers() -> Vec<Transfer>`: Returns the transfers that were started and not removed since, also before the app was opened, in the order in which they began. Reactive.
 
 ## auth: Signing in with the browser, in `aratu::auth`, with the feature `auth`
 

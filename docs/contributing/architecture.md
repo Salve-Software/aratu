@@ -36,6 +36,7 @@ app → aratu-ui → aratu-shell → backends → aratu-render → aratu-scene
 | `aratu-biometrics`    | the face, the finger or the code of who holds the phone       | ui, system, android  |
 | `aratu-notifications` | notifications of the app itself, now and later                | ui, android          |
 | `aratu-database`      | SQLite on its own thread; queries that follow the changes     | ui                   |
+| `aratu-transfers`     | files that come and go while the app is away                  | ui, system, metal, android |
 | `aratu-camera`        | the live camera as an element, and photos                     | ui, android          |
 | `aratu-geo`           | a place on the earth, how far it is, a box around several     | nothing              |
 | `aratu-location`      | where the phone is, once or as it moves                       | geo, ui, system, android |
