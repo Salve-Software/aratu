@@ -23,6 +23,7 @@ maps = ["dep:aratu-maps"]
 media = ["dep:aratu-media"]
 notifications = ["dep:aratu-notifications"]
 system = ["dep:aratu-system"]
+transfers = ["dep:aratu-transfers"]
 web = ["dep:aratu-web"]
 writing = ["dep:aratu-writing"]
 
@@ -39,6 +40,7 @@ aratu-maps = { workspace = true, optional = true }
 aratu-media = { workspace = true, optional = true }
 aratu-notifications = { workspace = true, optional = true }
 aratu-system = { workspace = true, optional = true }
+aratu-transfers = { workspace = true, optional = true }
 aratu-ui.workspace = true
 aratu-web = { workspace = true, optional = true }
 aratu-writing = { workspace = true, optional = true }

@@ -26,6 +26,8 @@ pub use aratu_media as media;
 pub use aratu_notifications as notifications;
 #[cfg(feature = "system")]
 pub use aratu_system as system;
+#[cfg(feature = "transfers")]
+pub use aratu_transfers as transfers;
 pub use aratu_ui::*;
 #[cfg(feature = "web")]
 pub use aratu_web as web;
@@ -58,6 +60,8 @@ pub fn run_with(
 fn prepare() {
     #[cfg(feature = "notifications")]
     notifications::prepare();
+    #[cfg(feature = "transfers")]
+    transfers::prepare();
 }
 
 /// Defines the entry points of an app from its `run` function, in the root of its library.

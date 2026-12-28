@@ -20,7 +20,7 @@ const SAME: [(&[&str], &str); 6] = [
         &["add", "install", "plugin"],
         "what the framework has more is a feature of it in `Cargo.toml`: `components`, `system`, \
          `database`, `notifications`, `camera`, `location`, `maps`, `charts`, `writing`, `biometrics`, \
-         `media`, `auth` and `web`",
+         `media`, `transfers`, `auth` and `web`",
     ),
     (
         &[

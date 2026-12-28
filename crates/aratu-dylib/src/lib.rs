@@ -31,6 +31,8 @@ use aratu_media as _;
 use aratu_notifications as _;
 #[cfg(feature = "system")]
 use aratu_system as _;
+#[cfg(feature = "transfers")]
+use aratu_transfers as _;
 use aratu_ui::{Config, Element, Error, Report, Tick};
 #[cfg(feature = "web")]
 use aratu_web as _;

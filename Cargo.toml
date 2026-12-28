@@ -44,6 +44,7 @@ aratu-surfaces = { path = "crates/aratu-surfaces" }
 aratu-svg = { path = "crates/aratu-svg" }
 aratu-system = { path = "crates/aratu-system" }
 aratu-text = { path = "crates/aratu-text" }
+aratu-transfers = { path = "crates/aratu-transfers" }
 aratu-ui = { path = "crates/aratu-ui" }
 aratu-vector = { path = "crates/aratu-vector" }
 aratu-vulkan = { path = "crates/aratu-vulkan" }
@@ -69,7 +70,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "std", "NSArray", "NSAttributedString", "NSBundle", "NSCalendar", "NSData", "NSDate",
     "NSDateFormatter", "NSDictionary", "NSError", "NSFormatter", "NSHTTPCookieStorage",
     "NSLocale", "NSNotification", "NSNumberFormatter", "NSObjCRuntime", "NSPathUtilities", "NSRange",
-    "NSRelativeDateTimeFormatter", "NSRunLoop",
+    "NSOperation", "NSRelativeDateTimeFormatter", "NSRunLoop",
     "NSSet", "NSString", "NSURL", "NSURLCache", "NSURLRequest", "NSURLResponse", "NSURLSession",
     "NSValue", "block2", "objc2-core-foundation",
 ] }
@@ -199,6 +200,9 @@ opt-level = "s"
 opt-level = "s"
 
 [profile.ship.package.aratu-system]
+opt-level = "s"
+
+[profile.ship.package.aratu-transfers]
 opt-level = "s"
 
 [profile.ship.package.aratu-web]

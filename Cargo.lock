@@ -158,6 +158,7 @@ dependencies = [
  "aratu-media",
  "aratu-notifications",
  "aratu-system",
+ "aratu-transfers",
  "aratu-ui",
  "aratu-web",
  "aratu-writing",
@@ -297,6 +298,7 @@ dependencies = [
  "aratu-media",
  "aratu-notifications",
  "aratu-system",
+ "aratu-transfers",
  "aratu-ui",
  "aratu-web",
  "aratu-writing",
@@ -560,6 +562,23 @@ dependencies = [
  "unicode-bidi",
  "unicode-linebreak",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "aratu-transfers"
+version = "0.0.1"
+dependencies = [
+ "aratu-android",
+ "aratu-metal",
+ "aratu-system",
+ "aratu-ui",
+ "block2 0.6.2",
+ "dispatch2",
+ "jni",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
