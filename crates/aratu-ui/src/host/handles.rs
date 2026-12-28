@@ -251,7 +251,8 @@ impl Host {
         if !handles.is_shown || self.is_playing() {
             return [None, None];
         }
-        let recently = handles.is_held() || handles.touched.elapsed() < CARET_HANDLE_DURATION;
+        let since = clock::now().saturating_duration_since(handles.touched);
+        let recently = handles.is_held() || since < CARET_HANDLE_DURATION;
         let caret_too = handles.style == HandleStyle::Drops && recently;
         self.selection_ends()
             .map(|end| end.filter(|end| end.kind != EndKind::Caret || caret_too))

@@ -132,10 +132,7 @@ impl Host {
         now: Instant,
     ) -> Option<(&'a [Placement], Rect)> {
         let layer = self.first_layer_around(pane)?;
-        let track = scene[layer].track()?;
-        if track.is_over(now) {
-            return None;
-        }
+        scene[layer].track_by(|| now)?;
         let ([left, top], frame) = (self.panes.corner_of(layer), self.nodes.frames[node]);
         let rect = frame.at(frame.x - left, frame.y - top);
         Some((scene[layer].placements_from(now), rect))

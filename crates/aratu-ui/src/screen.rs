@@ -313,7 +313,8 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
 
     fn frame(&mut self, cx: &mut Cx, tick: Tick) -> bool {
         begin_call();
-        let fired = gestures::fire_long_presses(self.started.elapsed().as_secs_f64());
+        let now = self.seconds_at(clock::now());
+        let fired = gestures::fire_long_presses(now);
         if fired && cfg!(target_os = "android") {
             aratu_shell::haptic(Haptic::Heavy);
         }
@@ -322,7 +323,6 @@ impl<F: FnMut(Tick) -> bool> App for ScreenApp<F> {
         let seen = cx.seen_at().map(|seen| self.seconds_at(seen));
         let is_ahead = gestures::leads_go_on(seen);
         let animating = (self.on_frame)(tick);
-        let now = self.started.elapsed().as_secs_f64();
         scrolling::advance_inertia(tick.delta.as_secs_f32(), Some(now));
         animation::advance_frame(tick.delta.as_secs_f32());
         self.flush(cx);

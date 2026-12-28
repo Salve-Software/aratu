@@ -334,12 +334,17 @@ impl Scene {
     }
 
     pub fn hit_test(&self, x: f32, y: f32) -> Option<Hit> {
-        self.hit_test_where(x, y, |_| true)
+        self.hit_test_where([x, y], Instant::now(), |_| true)
     }
 
-    /// Returns the topmost quad at a point among those that `is_found` accepts.
-    pub fn hit_test_where(&self, x: f32, y: f32, is_found: impl Fn(Hit) -> bool) -> Option<Hit> {
-        let (now, has_masks) = (Instant::now(), self.has_masks());
+    /// Returns the topmost quad at a point and a time among those that `is_found` accepts.
+    pub fn hit_test_where(
+        &self,
+        [x, y]: [f32; 2],
+        now: Instant,
+        is_found: impl Fn(Hit) -> bool,
+    ) -> Option<Hit> {
+        let has_masks = self.has_masks();
         self.order.iter().rev().find_map(|id| {
             let layer = &self.layers[id.index()];
             let place = layer.placement_at(now);

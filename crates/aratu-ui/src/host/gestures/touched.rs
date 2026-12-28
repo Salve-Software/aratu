@@ -32,18 +32,20 @@ impl Host {
     }
 
     pub(crate) fn hit_at(&self, scene: &Scene, x: f32, y: f32) -> Option<Hit> {
+        let now = clock::now();
         if self.finds_every_box() {
-            return scene.hit_test(x, y);
+            return scene.hit_test_where([x, y], now, |_| true);
         }
-        scene.hit_test_where(x, y, |hit| self.is_hit_found(hit))
+        scene.hit_test_where([x, y], now, |hit| self.is_hit_found(hit))
     }
 
     pub(crate) fn hit_area(&self, scene: &Scene, of: Hit) -> Option<HitArea> {
+        let now = clock::now();
         if self.finds_every_box() {
-            return scene.hit_area(of);
+            return scene.hit_area_where(of, now, |_| true);
         }
         let is_found = self.is_hit_found(of);
-        is_found.then(|| scene.hit_area_where(of, |over| self.is_hit_found(over)))?
+        is_found.then(|| scene.hit_area_where(of, now, |over| self.is_hit_found(over)))?
     }
 
     pub(crate) fn pane_around(&self, hit: Option<usize>) -> Option<usize> {

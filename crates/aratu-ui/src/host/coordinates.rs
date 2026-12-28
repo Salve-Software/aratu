@@ -9,6 +9,7 @@ use super::panes::Pane;
 use super::panes::marks::Marks;
 use super::way::BOTH_AXES;
 use super::{Host, keeping_rest};
+use crate::clock;
 use crate::element::lists::KeyboardDismiss;
 
 #[cfg(test)]
@@ -117,10 +118,11 @@ impl Host {
         let outward = |pane: &usize| (*pane != 0).then(|| self.panes[*pane].parent);
         let mut around = std::iter::successors(Some(pane.parent), outward);
         let outer = around.find_map(|pane| self.panes[pane].layers.first);
-        let mut has_strayed = outer.is_some_and(|layer| scene[layer].track().is_some());
+        let mut has_strayed =
+            outer.is_some_and(|layer| scene[layer].track_by(clock::now).is_some());
         for (layer, place) in pane.layer_placements(corner) {
             let there = &mut scene[layer];
-            if there.track().is_some() {
+            if there.track_by(clock::now).is_some() {
                 has_strayed = there.placement() != place;
                 if !has_strayed {
                     continue;
