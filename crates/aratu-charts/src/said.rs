@@ -53,6 +53,12 @@ pub(crate) fn one(look: &Look, data: &Data, row: usize) -> String {
     )
 }
 
+pub(crate) fn ends_without_places(look: &Look, data: &Data) -> String {
+    let ends = ends_of(look, data, 0).into_iter().flatten();
+    let ends = ends.map(|(word, value, _)| format!("{}: {value}", word.text()));
+    ends.collect::<Vec<_>>().join(". ")
+}
+
 fn ends_of(look: &Look, data: &Data, series: usize) -> Option<[(Word, String, usize); 3]> {
     let values = &data.series[series];
     let known = || (0..data.len()).filter(|row| !values.own(*row).is_nan());

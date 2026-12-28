@@ -23,6 +23,7 @@ mod scales;
 mod shown;
 mod side;
 mod sight;
+mod sparkline;
 mod steps;
 mod thin;
 mod under;
@@ -33,6 +34,7 @@ mod words;
 
 pub use chart::{Chart, chart};
 pub use parts::{Parts, bar_list, donut_chart, share_bar};
+pub use sparkline::{Sparkline, sparkline};
 pub use value::{Along, Measured};
 
 #[cfg(test)]

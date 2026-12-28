@@ -1686,6 +1686,10 @@ chart(days, |day| day.date).bars("Steps", |day| day.steps).level("Goal", 8_000.0
 - `.written_as(write: impl Fn(f64) -> String)`: Writes the amounts in another way than as numbers: `.written_as(|value| money(value, "BRL"))`.
 - `.selected(item: Signal<Option<usize>>)`: Tells a signal which of the items a finger tapped, for the page to show it. A second tap ends it.
 - `.middle(element: impl Into<Element>)`: Puts an element in the middle of a `donut_chart`, instead of the sum or the part that is tapped.
+- `sparkline<V: Measured + Clone>(values: ~Vec<V>) -> Sparkline`: A small line of values with a dot at the last, for a row of a list or beside a number. It goes from their lowest to their highest, and is hidden from assistive technologies without a `label`.
+- `struct Sparkline`
+- `.color(color: ~Rgba)`: Draws it in another color than the accent of the theme, as in red where it falls.
+- `.label(label: ~text)`: Names it for assistive technologies, which then say its highest, its lowest and its last value.
 
 ## media: Sounds and films, in `aratu::media`, with the feature `media`
 
