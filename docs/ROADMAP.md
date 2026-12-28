@@ -135,6 +135,8 @@ The goals beyond the phases:
 - [ ] An image that moves goes on where it was as it gets another size, and stands still for who
   asked the phone for that
 - [ ] Images past 4,096 pixels a side, in tiles
+- [ ] A row that keeps its place as something else comes into its column, such as a bar that tells how far a
+  file is: it goes to the edges only as long as the column has nothing but rows (ADR-0137)
 
 ## Phase 4 — Lists and scrolling
 
@@ -333,7 +335,8 @@ The goals beyond the phases:
 - [x] Requests with a query, a form or files, written without an escaped letter (`net::Request`)
 - [x] Whether there is a network, and requests that wait for one (ADR-0136)
 - [x] Photos and videos sent from the disk, with how much of them is gone (ADR-0136)
-- [ ] Requests that go on after the app has ended, and how much of a download is there
+- [x] Downloads and uploads that go on while the app is away and after it has ended, and how much of each is
+  there (`aratu-transfers`, ADR-0144); not tried on a phone yet
 - [x] A screen that stays on, and the question for a rating (ADR-0136); not tried on a phone yet
 - [x] Rows of a database that tell loading, none and failed apart (ADR-0071)
 - [x] Images for the app itself: their size, parts of them, other sizes, and files (ADR-0112)
