@@ -54,7 +54,7 @@ use macos as platform;
 #[doc(hidden)]
 pub use apple::load_system_framework;
 pub use awake::{is_kept_awake, keep_awake};
-pub use directories::{cache_directory, data_directory};
+pub use directories::{cache_directory, data_directory, local_directory};
 #[doc(hidden)]
 pub use files::{ask_for_file, ask_for_files};
 pub use files::{pick_file, pick_files, save_file};

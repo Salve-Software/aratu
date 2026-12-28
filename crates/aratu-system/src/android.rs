@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use aratu_android::{callback, load_class, run_on_main_thread, text_array, text_of, with_activity};
+use aratu_android::{
+    callback, load_class, run_on_main_thread, text_array, text_of, with_activity, with_context,
+};
 use aratu_ui::ReplySender;
 use jni::objects::{JObject, JObjectArray, JString, JValue};
 use jni::strings::JNIStr;
@@ -227,6 +229,10 @@ pub(crate) fn cache_directory() -> PathBuf {
     own_directory(jni_str!("getCacheDir"))
 }
 
+pub(crate) fn local_directory() -> PathBuf {
+    own_directory(jni_str!("getNoBackupFilesDir"))
+}
+
 // Those of the app are full of its own files, if another app is around this one.
 fn own_directory(getter: &'static JNIStr) -> PathBuf {
     let directory = directory(getter);
@@ -238,9 +244,9 @@ fn own_directory(getter: &'static JNIStr) -> PathBuf {
 }
 
 fn directory(getter: &'static JNIStr) -> PathBuf {
-    let path = with_activity(|env, activity| {
+    let path = with_context(|env, context| {
         let file = env
-            .call_method(activity, getter, jni_sig!("()Ljava/io/File;"), &[])?
+            .call_method(context, getter, jni_sig!("()Ljava/io/File;"), &[])?
             .l()?;
         let signature = jni_sig!("()Ljava/lang/String;");
         let path = env

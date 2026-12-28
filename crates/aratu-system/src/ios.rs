@@ -14,6 +14,7 @@ use objc2::{Message, class, msg_send};
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{NSArray, NSDictionary, NSSearchPathDirectory, NSString, NSURL};
 
+use crate::directories::created;
 use crate::{apple, document_picker, photo_picker, photos};
 
 fn application() -> Retained<AnyObject> {
@@ -240,6 +241,14 @@ pub(crate) fn data_directory() -> PathBuf {
 
 pub(crate) fn cache_directory() -> PathBuf {
     own_directory(NSSearchPathDirectory::CachesDirectory)
+}
+
+pub(crate) fn local_directory() -> PathBuf {
+    let library = apple::directory(NSSearchPathDirectory::LibraryDirectory);
+    let name = apple::identifier().map_or_else(|| "Local".into(), |name| name.to_string());
+    let directory = created(library.join(name));
+    apple::leave_out_of_backups(&directory);
+    directory
 }
 
 // Those of the app are full of its own files, if another app is around this one.

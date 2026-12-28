@@ -9,8 +9,8 @@ use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{
-    NSArray, NSBundle, NSData, NSSearchPathDirectory, NSSearchPathDomainMask,
-    NSSearchPathForDirectoriesInDomains, NSString, NSURL,
+    NSArray, NSBundle, NSData, NSNumber, NSSearchPathDirectory, NSSearchPathDomainMask,
+    NSSearchPathForDirectoriesInDomains, NSString, NSURL, NSURLIsExcludedFromBackupKey,
 };
 
 const RTLD_LAZY: c_int = 1;
@@ -141,6 +141,30 @@ pub(crate) fn directory(kind: NSSearchPathDirectory) -> PathBuf {
     let paths = NSSearchPathForDirectoriesInDomains(kind, domain, true);
     let first = paths.firstObject();
     first.map_or_else(std::env::temp_dir, |path| path.to_string().into())
+}
+
+// So is all that comes into it later.
+pub(crate) fn leave_out_of_backups(directory: &Path) {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&directory.to_string_lossy()));
+    let is_left_out = NSNumber::numberWithBool(true);
+    // SAFETY: the value of this key is a number.
+    let told = unsafe {
+        url.setResourceValue_forKey_error(Some(&is_left_out), NSURLIsExcludedFromBackupKey)
+    };
+    if let Err(error) = told {
+        eprintln!("backups have {}: {error}", directory.display());
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn is_out_of_backups(directory: &Path) -> bool {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&directory.to_string_lossy()));
+    let mut told = None;
+    // SAFETY: the value of this key is a number.
+    let read =
+        unsafe { url.getResourceValue_forKey_error(&mut told, NSURLIsExcludedFromBackupKey) };
+    let told = told.and_then(|told| told.downcast::<NSNumber>().ok());
+    read.is_ok() && told.is_some_and(|told| told.boolValue())
 }
 
 // What an app keeps is under it. One that another app shows has that of its framework.

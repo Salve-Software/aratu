@@ -107,6 +107,14 @@ pub(crate) fn cache_directory() -> PathBuf {
     }
 }
 
+pub(crate) fn local_directory() -> PathBuf {
+    if cfg!(windows) {
+        directory("LOCALAPPDATA", "AppData/Local").with_extension("local")
+    } else {
+        directory("XDG_STATE_HOME", ".local/state")
+    }
+}
+
 fn directory(variable: &str, in_home: &str) -> PathBuf {
     let chosen = env::var_os(variable).map(PathBuf::from);
     let directory = chosen.unwrap_or_else(|| env::home_dir().unwrap_or_default().join(in_home));

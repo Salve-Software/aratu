@@ -12,6 +12,7 @@ use objc2::{class, msg_send};
 use objc2_core_foundation::CGRect;
 use objc2_foundation::{NSArray, NSBundle, NSSearchPathDirectory, NSString, NSURL};
 
+use crate::directories::created;
 use crate::{apple, files, photos};
 
 const RESPONSE_OK: isize = 1;
@@ -180,6 +181,13 @@ pub(crate) fn data_directory() -> PathBuf {
 
 pub(crate) fn cache_directory() -> PathBuf {
     apple::directory(NSSearchPathDirectory::CachesDirectory).join(app_name())
+}
+
+pub(crate) fn local_directory() -> PathBuf {
+    let support = apple::directory(NSSearchPathDirectory::ApplicationSupportDirectory);
+    let directory = created(support.join(app_name() + ".local"));
+    apple::leave_out_of_backups(&directory);
+    directory
 }
 
 fn app_name() -> String {

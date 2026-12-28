@@ -18,6 +18,13 @@ pub fn cache_directory() -> PathBuf {
     directory("cache", &DIRECTORY, platform::cache_directory)
 }
 
+/// Returns the directory for files of this device alone: no backup has them, and the system does not delete
+/// them. For what can be fetched again, such as a film to watch without a network.
+pub fn local_directory() -> PathBuf {
+    static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
+    directory("local", &DIRECTORY, platform::local_directory)
+}
+
 fn directory(kind: &str, known: &OnceLock<PathBuf>, find: fn() -> PathBuf) -> PathBuf {
     if let Some(folder) = folder_of_test() {
         return created(folder.join(kind));
@@ -27,7 +34,7 @@ fn directory(kind: &str, known: &OnceLock<PathBuf>, find: fn() -> PathBuf) -> Pa
     directory.clone()
 }
 
-fn created(directory: PathBuf) -> PathBuf {
+pub(crate) fn created(directory: PathBuf) -> PathBuf {
     if let Err(error) = fs::create_dir_all(&directory) {
         eprintln!("cannot create {}: {error}", directory.display());
     }
@@ -41,14 +48,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_app_has_two_directories() {
-        let (data, cache) = (data_directory(), cache_directory());
-        assert_ne!(data, cache);
-        for directory in [data, cache] {
+    fn none_of_the_directories_of_an_app_is_in_another() {
+        let all = [data_directory(), cache_directory(), local_directory()];
+        for (at, directory) in all.iter().enumerate() {
+            let is_other = |(other, _): &(usize, &PathBuf)| *other != at;
+            let mut others = all.iter().enumerate().filter(is_other);
+            assert!(others.all(|(_, other)| !other.starts_with(directory)));
             let name = directory.file_name().and_then(|name| name.to_str());
             assert!(name.is_some_and(|name| name.starts_with("aratu_system")));
             fs::remove_dir(directory).expect("an empty directory of this test");
         }
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_backup_leaves_the_directory_of_this_device_out() {
+        let name = format!("aratu-local-{}", std::process::id());
+        let directory = created(std::env::temp_dir().join(name));
+        assert!(!crate::apple::is_out_of_backups(&directory));
+        crate::apple::leave_out_of_backups(&directory);
+        assert!(crate::apple::is_out_of_backups(&directory));
+        fs::remove_dir(directory).expect("an empty directory of this test");
     }
 
     #[test]
