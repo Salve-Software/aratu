@@ -20,7 +20,7 @@ use crate::events::{
 };
 use crate::inbox::{Configuration, Inbox};
 use crate::window::Window;
-use crate::{context, output, turns};
+use crate::{context, turns};
 use input::{key_pressed, touch_returned, touched, wheel_turned};
 
 const MEDIUM_DPI: f32 = 160.0;
@@ -128,8 +128,7 @@ fn open<'local>(
     saved_state: JByteArray<'local>,
     is_on_main_thread: jboolean,
 ) -> Result<jlong> {
-    output::send_to_log();
-    context::tell_other_crates(env, &activity)?;
+    context::prepare_process(env, &activity)?;
     if NUMBER.get().is_none() {
         // SAFETY: `native_method!` checks each signature, and the class declares these methods.
         unsafe { env.register_native_methods(&class, &NATIVES)? };

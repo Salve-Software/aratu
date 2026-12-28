@@ -83,12 +83,12 @@ fn send_with(mut request: Request, receiver: Box<dyn Receive>, client: Client) -
         body,
         failure: None,
     });
-    let sent = HTTP_CLIENT.with(|env, class, activity| {
-        call_send(env, (class, activity), id, (&request, length), client)
+    let sent = HTTP_CLIENT.with_context(|env, class, context| {
+        call_send(env, (class, context), id, (&request, length), client)
     });
     if sent.is_none() {
         if let Some(Exchange { receiver, .. }) = EXCHANGES.take(id) {
-            receiver.end(Err(Error::Other("the activity is not there".into())));
+            receiver.end(Err(Error::Other("the app is not there".into())));
         }
         return RequestHandle::done();
     }
@@ -103,7 +103,7 @@ fn send_with(mut request: Request, receiver: Box<dyn Receive>, client: Client) -
 }
 
 fn call(method: &'static JNIStr, id: jlong) {
-    HTTP_CLIENT.with(|env, class, _| {
+    HTTP_CLIENT.with_context(|env, class, _| {
         let id = [JValue::Long(id)];
         env.call_static_method(class, method, jni_sig!("(J)V"), &id)?;
         Ok(())
@@ -112,7 +112,7 @@ fn call(method: &'static JNIStr, id: jlong) {
 
 fn call_send(
     env: &mut Env,
-    (class, activity): (&JClass, &JObject),
+    (class, context): (&JClass, &JObject),
     id: jlong,
     (request, length): (&Request, u64),
     client: Client,
@@ -129,7 +129,7 @@ fn call_send(
              [Ljava/lang/String;JIZ)V"
         ),
         &[
-            JValue::Object(activity),
+            JValue::Object(context),
             JValue::Long(id),
             JValue::Object(&method),
             JValue::Object(&url),

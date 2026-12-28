@@ -18,12 +18,12 @@ static TELL: OnceLock<fn(bool)> = OnceLock::new();
 /// Nothing is told to an app that does not have the permission `ACCESS_NETWORK_STATE`.
 pub fn watch(tell: fn(bool)) {
     TELL.get_or_init(|| tell);
-    MONITOR.with(|env, class, activity| {
+    MONITOR.with_context(|env, class, context| {
         env.call_static_method(
             class,
             jni_str!("start"),
             jni_sig!("(Landroid/content/Context;)V"),
-            &[JValue::Object(activity)],
+            &[JValue::Object(context)],
         )?;
         Ok(())
     });

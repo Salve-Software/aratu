@@ -11,6 +11,7 @@ use jni::sys::jlong;
 use jni::vm::AttachConfig;
 use jni::{Env, EnvUnowned, JavaVM, NativeMethod, jni_sig, jni_str};
 
+use crate::context;
 use crate::inbox::{Inbox, acting_for};
 use crate::turns::raw_env;
 
@@ -80,25 +81,40 @@ impl NativeClass {
         f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>,
     ) -> Option<T> {
         with_activity(|env, activity| {
-            let class = if let Some(class) = self.loaded.get() {
-                class
-            } else {
-                let class = self.load(env, activity)?;
-                self.loaded.get_or_init(|| class)
-            };
-            f(env, class.as_ref(), activity)
+            let class = self.class(env, &LoaderContext::FromObject(activity))?;
+            f(env, class, activity)
         })
     }
 
-    fn load(
+    /// Calls `f` with the class and the context of the app, also where there is no activity. Returns `None` if `f`
+    /// fails.
+    pub fn with_context<T>(
+        &self,
+        f: impl FnOnce(&mut Env, &JClass, &JObject) -> jni::errors::Result<T>,
+    ) -> Option<T> {
+        let process = context::of_process()?;
+        context::with_context(|env, context| {
+            let class = self.class(env, &LoaderContext::Loader(&process.loader))?;
+            f(env, class, context)
+        })
+    }
+
+    fn class(
         &self,
         env: &mut Env,
-        activity: &JObject,
-    ) -> jni::errors::Result<Global<JClass<'static>>> {
-        let class = load_class(env, activity, self.name)?;
-        // SAFETY: `native_method!` checks each signature, and the class declares these methods.
-        unsafe { env.register_native_methods(&class, (self.natives)())? };
-        env.new_global_ref(class)
+        loader: &LoaderContext,
+    ) -> jni::errors::Result<&JClass<'static>> {
+        if let Some(class) = self.loaded.get() {
+            return Ok(class.as_ref());
+        }
+        let class = loader.load_class(env, self.name, true)?;
+        let natives = (self.natives)();
+        if !natives.is_empty() {
+            // SAFETY: `native_method!` checks each signature, and the class declares these methods.
+            unsafe { env.register_native_methods(&class, natives)? };
+        }
+        let class = env.new_global_ref(class)?;
+        Ok(self.loaded.get_or_init(|| class).as_ref())
     }
 }
 

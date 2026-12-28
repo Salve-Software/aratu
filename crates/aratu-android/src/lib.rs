@@ -40,7 +40,7 @@ pub use activity::{
 pub use bridge::Bridge;
 pub use buffers::{LockedPixels, SharedBuffer};
 pub use choreographer::{Choreographer, Deadlines, Refresh, Timeline, instant};
-pub use context::sdk_version;
+pub use context::{prepare_process, sdk_version, with_context};
 pub use events::{
     AccessAction, ActivityEvent, BackEvent, EditorState, Event, KeyboardMotion, WindowEvent,
 };
