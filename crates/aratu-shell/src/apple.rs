@@ -573,10 +573,10 @@ impl<A: App> Host for State<A> {
         self.perform_access_action(id, AccessAction::Reveal);
     }
 
-    fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
+    fn access_scrolled(&mut self, id: u64, direction: isize) -> bool {
         let (across, on) = scroll_direction(direction);
         let read = self.session.access();
-        let scroll = scroller_around(&read, at, across, on);
+        let scroll = scroller_around(&read, id, across, on);
         let Some((id, scroll)) = scroll.and_then(|found| Some((found.id, found.scroll?))) else {
             return false;
         };

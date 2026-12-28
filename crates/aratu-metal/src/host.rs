@@ -237,9 +237,9 @@ pub trait Host {
     fn access_focused(&mut self, id: u64) {
         let _ = id;
     }
-    /// An assistive technology asked to scroll from the element at this index.
-    fn access_scrolled(&mut self, at: usize, direction: isize) -> bool {
-        let _ = (at, direction);
+    /// An assistive technology asked to scroll from the element with this id.
+    fn access_scrolled(&mut self, id: u64, direction: isize) -> bool {
+        let _ = (id, direction);
         false
     }
     /// An assistive technology scrolled the scroll element with this id to a place, in points.

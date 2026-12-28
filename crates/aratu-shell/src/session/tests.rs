@@ -293,15 +293,15 @@ fn a_page_is_turned_by_the_innermost_scroll_that_goes_that_way() {
         access(3, Some(1), None),
         access(4, None, None),
     ];
-    let turned = |at, across, on| scroller_around(&read, at, across, on).map(|one| one.id);
+    let turned = |id, across, on| scroller_around(&read, id, across, on).map(|one| one.id);
 
-    assert_eq!(turned(2, None, true), Some(2));
-    assert_eq!(turned(2, None, false), Some(1), "the shelf is at its start");
-    assert_eq!(turned(2, Some(false), true), Some(1));
-    assert_eq!(turned(2, Some(true), false), None);
-    assert_eq!(turned(1, None, true), Some(2), "the shelf itself");
-    assert_eq!(turned(3, None, true), None);
-    assert_eq!(turned(9, None, true), None);
+    assert_eq!(turned(3, None, true), Some(2));
+    assert_eq!(turned(3, None, false), Some(1), "the shelf is at its start");
+    assert_eq!(turned(3, Some(false), true), Some(1));
+    assert_eq!(turned(3, Some(true), false), None);
+    assert_eq!(turned(2, None, true), Some(2), "the shelf itself");
+    assert_eq!(turned(4, None, true), None);
+    assert_eq!(turned(9, None, true), None, "one that has gone");
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn a_shelf_that_is_mirrored_goes_on_to_the_left() {
         ..scroll(true, 0.0)
     };
     let read = [access(1, None, Some(shelf))];
-    let goes = |across, on| scroller_around(&read, 0, across, on).is_some();
+    let goes = |across, on| scroller_around(&read, 1, across, on).is_some();
     assert!(goes(Some(true), false) && !goes(Some(true), true));
     assert!(goes(None, true) && !goes(None, false), "the next page");
     assert!(shelf.goes_forward(Some(true), false));
@@ -329,7 +329,7 @@ fn content_that_can_be_pulled_goes_back_from_its_start() {
         access(2, Some(0), Some(pulled)),
         access(3, Some(1), None),
     ];
-    let turned = scroller_around(&read, 2, Some(false), false);
+    let turned = scroller_around(&read, 3, Some(false), false);
     assert_eq!(turned.map(|one| one.id), Some(2));
 }
 

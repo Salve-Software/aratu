@@ -140,9 +140,9 @@ pub(super) fn keep_per_app(kept: &mut Kept) {
     kept.ref_cell(&CACHE, ElementCache::default());
 }
 
-pub(super) fn scroll_from(index: usize, direction: isize) -> bool {
+pub(super) fn scroll_from(id: u64, direction: isize) -> bool {
     let mut done = false;
-    with_host(|host| done = host.access_scrolled(index, direction));
+    with_host(|host| done = host.access_scrolled(id, direction));
     if done {
         // SAFETY: a UIKit function called on the main thread; the argument is optional.
         unsafe { UIAccessibilityPostNotification(UIAccessibilityPageScrolledNotification, None) }
@@ -154,7 +154,6 @@ pub(super) fn scroll_from(index: usize, direction: isize) -> bool {
 struct ElementState {
     app: AppId,
     id: u64,
-    index: Cell<usize>,
     frame: Cell<CGRect>,
     field: Cell<Option<FieldAccess>>,
 }
@@ -209,7 +208,7 @@ define_class!(
         #[unsafe(method(accessibilityScroll:))]
         fn scroll(&self, direction: isize) -> bool {
             let turn = self.ivars().app.begin_turn();
-            turn.is_some_and(|_turn| scroll_from(self.ivars().index.get(), direction))
+            turn.is_some_and(|_turn| scroll_from(self.ivars().id, direction))
         }
 
         #[unsafe(method(accessibilityIncrement))]
@@ -252,8 +251,7 @@ impl AccessElement {
         unsafe { msg_send![super(this), initWithAccessibilityContainer: view] }
     }
 
-    fn update(&self, item: &AccessItem, index: usize, container: &AnyObject) {
-        self.ivars().index.set(index);
+    fn update(&self, item: &AccessItem, container: &AnyObject) {
         self.ivars().field.set(match item.role {
             AccessRole::Field(field) => Some(field),
             _ => None,
@@ -317,7 +315,7 @@ impl Builder<'_> {
                 mounted.map(|mounted| mounted.view().retain().into())
             }
             AccessRole::Scroll(range) => self.scroller(index, item, range),
-            _ => self.element(index, item),
+            _ => self.element(item),
         };
         self.inside.entry(item.inside).or_default().extend(object);
     }
@@ -330,19 +328,19 @@ impl Builder<'_> {
     ) -> Option<Retained<AnyObject>> {
         let known = self.before.scrollers.remove(&item.id);
         let scroller = known.or_else(|| Scroller::new(self.view))?;
-        scroller.update(item.id, index, item.frame, range);
+        scroller.update(item.id, item.frame, range);
         self.known.scrollers.insert(item.id, scroller.clone());
         self.containers.insert(index, scroller.clone());
         Some(scroller.into())
     }
 
-    fn element(&mut self, index: usize, item: &AccessItem) -> Option<Retained<AnyObject>> {
+    fn element(&mut self, item: &AccessItem) -> Option<Retained<AnyObject>> {
         let what = (item.id, item.row);
         let known = self.before.elements.remove(&what);
         let element = known.or_else(|| AccessElement::new(self.view, item.id))?;
         let around = item.inside.and_then(|around| self.containers.get(&around));
         let container = around.map_or::<&AnyObject, _>(self.view, |around| around);
-        element.update(item, index, container);
+        element.update(item, container);
         self.known.elements.insert(what, element.clone());
         Some(element.into())
     }

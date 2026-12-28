@@ -318,12 +318,13 @@ impl AccessScroll {
 /// Returns the innermost scroll element that can scroll in a direction, from an element outward.
 pub fn scroller_around(
     read: &[Access],
-    at: usize,
+    id: u64,
     across: Option<bool>,
     on: bool,
 ) -> Option<&Access> {
+    let first = read.iter().find(|one| one.id == id);
     let outward = |around: &&Access| around.scroller.map(|at| &read[at]);
-    std::iter::successors(read.get(at), outward).find(|around| {
+    std::iter::successors(first, outward).find(|around| {
         let goes = |scroll: AccessScroll| {
             across.is_none_or(|across| across == scroll.horizontal)
                 && scroll.can_scroll(scroll.goes_forward(across, on))

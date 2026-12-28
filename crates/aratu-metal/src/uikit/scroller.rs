@@ -20,7 +20,6 @@ const NEVER: isize = 2;
 #[derive(Default)]
 pub(super) struct ScrollerState {
     id: Cell<u64>,
-    index: Cell<usize>,
     is_horizontal: Cell<bool>,
     end_at_left: Cell<Option<f64>>,
     is_set_up: Cell<bool>,
@@ -71,7 +70,7 @@ define_class!(
         #[unsafe(method(accessibilityScroll:))]
         fn scroll(&self, direction: isize) -> bool {
             let turn = app_of(self).begin_turn();
-            turn.is_some_and(|_turn| scroll_from(self.ivars().index.get(), direction))
+            turn.is_some_and(|_turn| scroll_from(self.ivars().id.get(), direction))
         }
 
         #[unsafe(method_id(accessibilityElements))]
@@ -103,10 +102,9 @@ impl Scroller {
         }
     }
 
-    pub(super) fn update(&self, id: u64, index: usize, frame: [f32; 4], range: ScrollRange) {
+    pub(super) fn update(&self, id: u64, frame: [f32; 4], range: ScrollRange) {
         let state = self.ivars();
         state.id.set(id);
-        state.index.set(index);
         state.is_horizontal.set(range.horizontal);
         let end_at_left = Some(range.extent).filter(|_| range.horizontal && range.is_mirrored);
         state.end_at_left.set(end_at_left);
