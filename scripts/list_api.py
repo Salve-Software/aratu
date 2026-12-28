@@ -88,7 +88,7 @@ UNSHOWN_METHODS = {
     "Node": "id from_id",
     "Corners": "bits",
     "Gradient": "stops along is_opaque strongest style mirrored",
-    "Image": "shared shared_pixels address byte_len",
+    "Image": "shared shared_pixels address byte_len is_held_elsewhere",
 }
 # Said of each control in the sources, and once at the top of its topic.
 OF_ALL_CONTROLS = re.compile(r"^[^.]* being described\. (It becomes|They become) an element when (it is|they are) given to a parent\.")

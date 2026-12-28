@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-12-20
-**Version:** 1.5
+**Version:** 1.6
 
 ---
 
@@ -84,6 +84,18 @@ of memory, and counts nothing of it for the app. An image past the 16 MB becomes
 taken back (`Image::take_back`), which tells whether its pixels are still there; if not, it is
 decoded as a new one. Only what the decoder made is lent, for the app may hold the pixels that it
 gave. An app that goes out of sight lends all that it keeps.
+
+### One request for an address, and one decode for a whole image (version 1.6)
+
+An image that showed at a second size was decoded once more, and asked for once more if it came from a
+server. The element of a map grows and shrinks all the time, and a photo that a finger enlarges does too.
+
+The decoder tells whether an image has all the pixels of its file. One that has them serves every size that
+would take more. Whoever wants an address that is asked for already waits for the same answer, whatever size
+they want, and each size is decoded from that one. So an avatar in a list and in a header is one request.
+
+Pixels that the app gave leave with the last element that shows them, if the app has them no more. They were
+kept among the 16 MB, where nothing could ask for them.
 
 ## Alternatives Considered
 

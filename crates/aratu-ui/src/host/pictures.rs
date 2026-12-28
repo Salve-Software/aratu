@@ -151,6 +151,10 @@ impl Pictures {
         self.decoded.are_awaited() || self.decoded.is_a_frame_late()
     }
 
+    pub(super) fn forget_given_back(&mut self, scene: &mut Scene) {
+        self.decoded.forget_given_back(scene);
+    }
+
     pub(super) fn was_shown(&self, node: usize) -> bool {
         let shown = self
             .of_node

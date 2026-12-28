@@ -75,6 +75,7 @@ pub(super) struct DecodedImages {
     pub(super) moving: Vec<Moving>,
     shelves: Shelves,
     whole: FxHashMap<u64, ImageKey>,
+    given_back: Vec<ImageKey>,
     pub(super) decoder: Option<Decoder>,
 }
 
@@ -284,6 +285,9 @@ impl DecodedImages {
         let entry = self.entries.get_mut(&key).expect("an image");
         if let LoadState::Ready(texels) = &entry.state {
             let bytes = texels.bytes(scene) + to_move;
+            if !entry.is_made_here {
+                self.given_back.push(key.clone());
+            }
             entry.place = Some(self.shelves.keep(key, bytes));
             self.keep_at_most(scene, MOST_KEPT);
         } else {
@@ -316,6 +320,24 @@ impl DecodedImages {
             }
         }
         while let Some(key) = self.shelves.take_oldest_lent() {
+            self.forget(scene, &key);
+        }
+    }
+
+    // Nobody can show again what the app gave once it has it no more.
+    pub(super) fn forget_given_back(&mut self, scene: &mut Scene) {
+        for key in std::mem::take(&mut self.given_back) {
+            let entry = self.entries.get_mut(&key).filter(|entry| entry.users == 0);
+            let is_held = |entry: &CachedImage| {
+                let image = entry.image(scene);
+                image.is_some_and(Image::is_held_elsewhere)
+            };
+            let Some(entry) = entry.filter(|entry| !is_held(entry)) else {
+                continue;
+            };
+            if let Some(place) = entry.place.take() {
+                self.shelves.take(place);
+            }
             self.forget(scene, &key);
         }
     }

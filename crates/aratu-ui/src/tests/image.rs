@@ -3,6 +3,7 @@ mod own_size;
 mod shadows;
 mod states;
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -545,6 +546,31 @@ fn images_no_element_shows_are_let_go_when_the_app_is_out_of_sight() {
     shown.set(3);
     flush::flush(&mut scene, 200.0, 200.0, 1.0);
     assert_eq!(pictures(&scene).len(), 3, "made again when shown");
+}
+
+#[test]
+fn pixels_go_with_their_element_once_the_app_has_them_no_more() {
+    let mut scene = Scene::new();
+    let (kept, is_there) = (solid(4, 4), signal(true));
+    let (first, second) = (kept.clone(), solid(6, 6));
+    let given = RefCell::new(vec![second, first]);
+    let shown = move || {
+        let mut given = given.borrow_mut();
+        let [one, other] = [given.pop(), given.pop()].map(|image| image.expect("an image"));
+        let one = image(one).size(20.0, 20.0);
+        row().child(one).child(image(other).size(20.0, 20.0))
+    };
+    let root = column().child(show(move || is_there.get(), shown));
+    crate::mount(&mut scene, root, 200.0, 100.0, 1.0);
+    settle(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(scene.images.len(), 2);
+    is_there.set(false);
+    flush::flush(&mut scene, 200.0, 100.0, 1.0);
+    assert_eq!(
+        scene.images.bytes(),
+        kept.byte_len(),
+        "it may show that again"
+    );
 }
 
 #[test]

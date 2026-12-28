@@ -180,6 +180,14 @@ impl Image {
         true
     }
 
+    /// Returns whether another image has the same pixels, not only alike ones.
+    pub fn is_held_elsewhere(&self) -> bool {
+        match &self.pixels {
+            Pixels::Own(pixels) => Arc::strong_count(pixels) > 1,
+            Pixels::Shared(pixels) => Arc::strong_count(pixels) > 1,
+        }
+    }
+
     /// Returns where the pixels are, which images that have the same ones tell alike.
     pub fn address(&self) -> usize {
         match &self.pixels {
