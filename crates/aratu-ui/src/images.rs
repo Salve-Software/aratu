@@ -13,6 +13,8 @@
 //! # }
 //! ```
 
+mod picture;
+
 use std::borrow::Cow;
 
 use aratu_scene::Rgba;
@@ -21,6 +23,9 @@ use crate::Image;
 use crate::canvas::{Canvas, Sketch};
 
 pub use aratu_image::{Error, Size, crop, draw_over, mirror, resize, size_of, turn};
+#[doc(hidden)]
+pub use picture::{Carried, carry_to_pictures};
+pub use picture::{Picture, picture};
 
 const BEST: u8 = 100;
 

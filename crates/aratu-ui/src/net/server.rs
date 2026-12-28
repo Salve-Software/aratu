@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 use aratu_net::{Error, Receive, Request, RequestHandle, Response, Result};
 
 use super::{network, retry};
-use crate::clock;
 use crate::of_tests::OfTests;
+use crate::{Sender, clock, listen, unowned};
 
+type Asking = (Request, Box<dyn Receive>);
 type Responder = Rc<dyn Fn(&Request) -> Result<Response>>;
 type OnceResponder = Box<dyn FnOnce(&Request) -> Result<Response>>;
 
@@ -60,6 +61,7 @@ thread_local! {
     static HAS_RESPONDER: Cell<bool> = const { Cell::new(false) };
     static SERVER: RefCell<TestServer> = const { RefCell::new(TestServer::UNREACHABLE) };
     static REACHES_SERVERS: Cell<bool> = const { Cell::new(false) };
+    static SERVER_ELSEWHERE: RefCell<Option<Sender<Asking>>> = const { RefCell::new(None) };
 }
 
 /// Answers the requests of this thread with `responder`, for tests, once time passes: `advance` or
@@ -230,7 +232,20 @@ impl TestServer {
     }
 }
 
+pub(crate) fn for_other_threads() -> Sender<Asking> {
+    let mut asked = Vec::new();
+    unowned(|| listen(move |(request, receiver)| asked.push(super::send(request, receiver))))
+}
+
+pub(crate) fn ask_elsewhere(server: Option<Sender<Asking>>) {
+    SERVER_ELSEWHERE.set(server);
+}
+
 pub(super) fn send(request: Request, receiver: Box<dyn Receive>) -> RequestHandle {
+    if let Some(server) = SERVER_ELSEWHERE.with_borrow(Clone::clone) {
+        server.send((request, receiver));
+        return RequestHandle::done();
+    }
     let asker = Asker {
         receiver,
         due: clock::now(),

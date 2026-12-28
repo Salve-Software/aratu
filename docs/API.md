@@ -977,12 +977,25 @@ sign.
 - `.max_lines(lines: u32)`: Limits the number of lines. A text that goes on ends with an ellipsis.
 - `.without_ellipsis()`: Ends a text that has more than `max_lines` after the last word that fits, with no ellipsis.
 
-## images: Images in memory and their files, in `aratu::images`
+## images: Images in memory and their files, and pictures of elements, in `aratu::images`
 
 `image`, of `elements`, shows a file or an address by itself. This is for the pixels: to cut, to
 turn or to send a photo. It takes longer than a frame, so it goes in `background`:
 `images::encode(&images::decode(&file, Size::Within(1_600, 1_600))?, Format::Jpeg(80))`. A photo of
 the user comes from `pick_photos`, of `system`, or from `camera`.
+
+A receipt, a ticket or a score goes to other apps as a picture. `picture` makes one of an element that
+is on no screen, with the function that describes it on yours:
+
+```rust
+let file = cache_directory().join("Receipt.png");
+picture(360.0, move || receipt(order)).save_to(&file).await?;
+share_file(&file);
+```
+
+It is as high as its element, waits for the images in it, and has the theme, the colors and the letters
+of the app unless it is told others. The function runs on another thread, so it takes values, as those of
+`order.get_untracked()`, and no signals.
 
 - `struct Image`: RGBA pixels with premultiplied alpha, in rows without padding.
 - `Image::new(width: u32, height: u32, pixels: impl Into<Vec<u8>>) -> Option<Self>`: Returns `None` when a side is zero or the length does not match the size.
@@ -1007,6 +1020,13 @@ the user comes from `pick_photos`, of `system`, or from `camera`.
 - `enum Error { Unknown, Png(png::DecodingError), Jpeg(String), Empty, Io(std::io::Error), Unwritable }`
 - `enum Size { Whole, Covering(u32, u32), Within(u32, u32) }`: The size to decode to, in pixels: the original, one that covers a box, or one that fits in it.
 - `.of(width: u32, height: u32) -> (u32, u32)`: Returns the decoded size of a `width` by `height` image; it keeps the aspect ratio and never upscales.
+- `picture(width: f32, element: impl FnOnce() -> Element + Send) -> Picture`: Makes a picture of an element that is not on the screen, this many points wide and as high as it gets. It is described on another thread, so give it values and no signals, and looks as it would in the app.
+- `struct Picture`: A picture that is being described. It is made once it is awaited.
+- `.pixels_per_point(pixels: f32)`: Sets how sharp the picture is: 3 as a phone, 1 for a small file.
+- `.appearance(appearance: Appearance)`: Has light or dark colors, whichever the app has now.
+- `.text_scale(scale: f32)`: Sets how large the letters are beside what is written. It is what the user chose otherwise.
+- `.background(color: Rgba)`: Sets the color behind the element, which is that of the app otherwise. It may be `Rgba::TRANSPARENT`.
+- `async .save_to(file: impl Into<PathBuf>) -> io::Result<()>`: Writes the picture to a file, for another app or the photos of the user, and makes its folder. Its name ends in `.png`, or in `.jpg` for a picture that has a photo in it.
 
 ## nodes: Elements that are changed by hand
 

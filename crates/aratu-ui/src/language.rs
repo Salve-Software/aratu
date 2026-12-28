@@ -55,7 +55,7 @@ pub(crate) fn set_direction_in_test(is_right_to_left: bool) {
     tell_direction();
 }
 
-fn tell_direction() {
+pub(crate) fn tell_direction() {
     let languages = OF_APP.get();
     let own = || !languages.is_empty() && with_choice(languages, |choice| choice.is_rtl);
     set_right_to_left(DIRECTION_IN_TEST.get().unwrap_or_else(own));

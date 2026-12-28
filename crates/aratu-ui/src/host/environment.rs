@@ -145,7 +145,7 @@ pub(crate) fn user_letters() -> UserLetters {
     USER_LETTERS.with(|letters| letters.get())
 }
 
-fn preferences() -> Preferences {
+pub(crate) fn preferences() -> Preferences {
     PREFERENCES.with(|preferences| preferences.get())
 }
 
@@ -186,6 +186,20 @@ pub(crate) fn set_colors(config: &Config) {
     let appearances = [Appearance::Light, Appearance::Dark];
     WINDOW_COLORS.set(appearances.map(|now| config.background_in(now)));
     TEXT_COLORS.set(appearances.map(|now| config.text_color_in(now)));
+    renew_text_color();
+}
+
+// Behind the window, and in the texts without a color of their own, in the light and in the dark.
+#[derive(Clone, Copy)]
+pub(crate) struct WindowColors([Rgba; 2], [Option<Rgba>; 2]);
+
+pub(crate) fn window_colors() -> WindowColors {
+    WindowColors(WINDOW_COLORS.get(), TEXT_COLORS.get())
+}
+
+pub(crate) fn put_on_window_colors(WindowColors(window, text): WindowColors) {
+    WINDOW_COLORS.set(window);
+    TEXT_COLORS.set(text);
     renew_text_color();
 }
 

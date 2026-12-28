@@ -1,6 +1,7 @@
 //! An app with no window, touched, typed into and read as a person would, for tests.
 
 pub(crate) mod device;
+mod elsewhere;
 mod launch;
 mod out_of_sight;
 mod phone;
@@ -72,6 +73,7 @@ impl Headless {
         let epoch = Instant::now();
         clock::set_override(Some(epoch));
         locale::start_clock_of_test();
+        elsewhere::go_along();
         device::wipe();
         device::begin_new_phone();
         device::count_launch();

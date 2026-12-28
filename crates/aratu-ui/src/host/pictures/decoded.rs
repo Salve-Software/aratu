@@ -512,6 +512,10 @@ impl Host {
     }
 }
 
+pub(crate) fn is_any_awaited() -> bool {
+    read(|host| host.pictures.are_awaited())
+}
+
 pub(crate) fn is_any_decoding() -> bool {
     read(|host| host.pictures.decoded.is_any_decoding())
 }

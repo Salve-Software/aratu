@@ -45,6 +45,24 @@ pub(crate) fn set_local_time_of_test(day: Date, time: Time) {
     set_clock_of_test(i64::from(day.days_since_epoch()) * DAY_SECONDS + minutes * 60);
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ClockOfTest {
+    seconds: i64,
+    offset: i32,
+}
+
+pub(crate) fn clock_of_test() -> ClockOfTest {
+    ClockOfTest {
+        seconds: millis_shown_in_test().div_euclid(1_000),
+        offset: OFFSET_OF_TEST.get(),
+    }
+}
+
+pub(crate) fn set_clock_of_test_as(ClockOfTest { seconds, offset }: ClockOfTest) {
+    OFFSET_OF_TEST.set(offset);
+    set_clock_of_test(seconds);
+}
+
 fn set_clock_of_test(seconds: i64) {
     let at = clock::now();
     CLOCK_OF_TEST.set(Some(Reading { seconds, at }));

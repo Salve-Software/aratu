@@ -317,6 +317,19 @@ turn or to send a photo. It takes longer than a frame, so it goes in `background
 `images::encode(&images::decode(&file, Size::Within(1_600, 1_600))?, Format::Jpeg(80))`. A photo of
 the user comes from `pick_photos`, of `system`, or from `camera`.
 
+A receipt, a ticket or a score goes to other apps as a picture. `picture` makes one of an element that
+is on no screen, with the function that describes it on yours:
+
+```rust
+let file = cache_directory().join("Receipt.png");
+picture(360.0, move || receipt(order)).save_to(&file).await?;
+share_file(&file);
+```
+
+It is as high as its element, waits for the images in it, and has the theme, the colors and the letters
+of the app unless it is told others. The function runs on another thread, so it takes values, as those of
+`order.get_untracked()`, and no signals.
+
 ## nodes
 
 An app seldom needs this. `element_ref` tells where an element is, as a `menu` has to know, and with
