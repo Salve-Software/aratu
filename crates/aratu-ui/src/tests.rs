@@ -81,6 +81,7 @@ mod sight;
 mod stack;
 mod sticky;
 mod taller;
+mod tape;
 mod taps;
 mod task;
 mod templates;

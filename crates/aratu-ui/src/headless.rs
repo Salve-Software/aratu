@@ -3,10 +3,12 @@
 pub(crate) mod device;
 mod elsewhere;
 mod launch;
+pub(crate) mod live;
 mod out_of_sight;
 mod phone;
 mod pictures;
 mod reading;
+pub(crate) mod replay;
 mod settings;
 #[cfg(test)]
 mod sleeping;
@@ -277,6 +279,12 @@ impl Headless {
         self.cover_app();
     }
 
+    fn forget_the_phone() {
+        Self::give_nothing();
+        clock::set_override(None);
+        device::wipe();
+    }
+
     fn shown_appearance(&self) -> Appearance {
         match &self.config {
             Some(config) => config.appearance_in(self.appearance),
@@ -301,9 +309,7 @@ impl Drop for Headless {
             root.unmount(&mut self.scene);
             timer::run_at_end();
             forget_unowned();
-            Self::give_nothing();
-            clock::set_override(None);
-            device::wipe();
+            Self::forget_the_phone();
         }
     }
 }

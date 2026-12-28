@@ -21,6 +21,10 @@ impl Headless {
     /// the keyboard of a phone there are plain keys.
     pub fn picture(&mut self) -> Image {
         self.flush();
+        self.picture_as_it_is()
+    }
+
+    pub(super) fn picture_as_it_is(&mut self) -> Image {
         let (width, height, scale) = self.size;
         let [width, height] = [width, height].map(|side| (side * scale).round() as u32);
         let viewport = Viewport {
@@ -57,7 +61,7 @@ impl Headless {
     }
 }
 
-fn write_picture(path: &Path, shown: &Image) -> io::Result<()> {
+pub(super) fn write_picture(path: &Path, shown: &Image) -> io::Result<()> {
     path.parent().map_or(Ok(()), fs::create_dir_all)?;
     fs::write(path, encode_png(shown))
 }

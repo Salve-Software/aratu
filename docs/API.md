@@ -921,6 +921,16 @@ pass.
 - `.can_scroll(on: bool) -> bool`: Returns whether it can scroll forward, or backward. Going back at the start is a pull.
 - `enum Key { Backspace, Delete, Left, Right, Up, Down, Home, End, Enter, Escape, Tab, Character(char) }`: A key press other than typed text. `Character` is for shortcuts.
 - `struct Modifiers { shift: bool, alt: bool, command: bool }`: The modifier keys held. `command` is Command on Apple systems and Ctrl elsewhere.
+- `struct Replay`: What somebody did in an app, played again without a window, with the clock and the answers of then. It can be asked what a `Headless` app can. In another version, a touch finds its element by what it says.
+- `Replay::open(file: impl AsRef<Path>, run: impl Fn() -> Result<(), Error>)`: Opens the file of a session with the app that it is of: `Replay::open("lost.aratu", notes::run)`.
+- `.length() -> Duration`: Returns how long the session is.
+- `.time() -> Duration`: Returns how far it is played.
+- `.play()`: Plays to the end. It fails if a finger does not find what it touched.
+- `.go_to(time: Duration)`: Plays to a time of the session. To one before it is played from the start, which takes some milliseconds, as nothing that an app did can be undone.
+- `.difference() -> Option<&Difference>`: Returns where the app first did something else than in the session, as another version does, or the same on a phone with other letters.
+- `.picture() -> Image`: Returns what the app shows.
+- `.save_picture(path: impl AsRef<Path>) -> io::Result<()>`: Writes what the app shows to a PNG file, and makes its folder.
+- `struct Difference { at: Duration, why: String }`: Where an app that is played again does something else than it did.
 - `from_outside<T: Serialize + DeserializeOwned>(ask: impl FnOnce() -> T) -> T`: Returns what the app finds out by itself, such as a random number, the time of `SystemTime::now()` or a file outside of its folder. A session that is played again has the same then.
 
 ## canvas: Drawing by hand, in `aratu::canvas`

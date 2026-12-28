@@ -88,7 +88,7 @@ pub use animation::control::{Animation, End, animate};
 pub use animation::pace::{IntoPace, Pace};
 pub use animation::{repeat, spring, spring_from, sprung, stop_animation};
 #[doc(hidden)]
-pub use aratu_shell::StyledInput;
+pub use aratu_shell::{Input, Pointer, StyledInput};
 pub use around::{answer, given};
 #[doc(hidden)]
 pub use back::is_over_another_screen;
@@ -123,6 +123,9 @@ pub use headless::device::{
     has_slow_disk, launch_number, on_test_phone, set_slow_disk, set_test_clipboard,
     set_test_clipboard_image, test_clipboard, test_clipboard_html, test_clipboard_image,
 };
+#[doc(hidden)]
+pub use headless::live::{Lived, tape_live};
+pub use headless::replay::{Difference, Replay};
 #[doc(hidden)]
 pub use held::{Held, hold_while};
 pub use host::access::{announce, is_screen_reader_on};
