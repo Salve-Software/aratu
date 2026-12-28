@@ -120,6 +120,10 @@ impl Body {
         Ok(Self { parts, open: None })
     }
 
+    pub fn parts(&self) -> &[BodyPart] {
+        &self.parts
+    }
+
     pub fn into_parts(self) -> Vec<BodyPart> {
         self.parts
     }

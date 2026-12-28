@@ -1,6 +1,7 @@
 use std::string::FromUtf8Error;
 
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
@@ -14,7 +15,7 @@ pub(crate) fn find_header<'a>(headers: &'a Headers, name: &str) -> Option<&'a st
 }
 
 /// An HTTP response, after redirects, with the body decompressed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Response {
     pub status: u16,
     /// The address that it came from: the last one, if there were redirects.
