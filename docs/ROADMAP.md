@@ -299,6 +299,7 @@ The goals beyond the phases:
 
 - [x] CLI: create a project, build, run on several devices, reload on save (ADR-0067)
 - [x] An icon for each system, from one SVG or PNG
+- [x] A screen in the color of the app, with its logo, until it has drawn one, on both phones (ADR-0143)
 - [ ] App state kept when the framework or the manifest changes, as in a reload
 - [ ] An app with a database in development on Linux: the library of the framework hides SQLite there, as it did
   on Android. Not tried yet
