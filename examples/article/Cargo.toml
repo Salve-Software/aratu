@@ -13,6 +13,9 @@ name = "Aratu Article"
 identifier = "dev.aratu.article"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#ffffff"
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }

@@ -13,6 +13,9 @@ name = "Aratu Rects"
 identifier = "dev.aratu.rects"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#0f172a"
+
 [dependencies]
 aratu.workspace = true
 aratu-image.workspace = true

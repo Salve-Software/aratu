@@ -13,6 +13,10 @@ name = "Aratu Tasks"
 identifier = "dev.aratu.tasks"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#ffffff"
+dark-background = "#0f172a"
+
 [dependencies]
 aratu = { workspace = true, features = ["components"] }
 support = { path = "../support" }

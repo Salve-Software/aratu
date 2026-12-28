@@ -13,6 +13,10 @@ name = "Aratu Drawing"
 identifier = "dev.aratu.drawing"
 icon = "../../crates/aratu-cli/templates/project/icon.svg"
 
+[package.metadata.aratu.launch]
+background = "#f1f5f4"
+dark-background = "#0d1211"
+
 [dependencies]
 aratu.workspace = true
 support = { path = "../support" }
