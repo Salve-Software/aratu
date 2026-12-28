@@ -257,6 +257,9 @@ A photo or a drawing over the whole screen calls `hide_system_bars(true)` in its
 it a signal that a tap changes. The bars are back when that screen closes. `safe_area` stays as it is
 with them, so what is laid out by it does not jump.
 
+The clock and the signs of the phone are light or dark by what is under them, by themselves. So a photo
+or a header with a color goes up to the edge, as in `aratu docs header`.
+
 ## links
 
 An address opens the app: one of its own, as `my-app://boats/3`, or one of the web. `Cargo.toml` has them:
