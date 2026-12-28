@@ -644,6 +644,8 @@ A test is where the clocks show UTC, until `app.set_utc_offset(-3.0)` takes it t
 - `.weekday() -> u8`: Returns the day of the week, from 0 for Monday.
 - `.add_days(days: i32)`
 - `.add_months(months: i32)`: Returns the same day of another month, or the last one of a month that is shorter.
+- `.start_of_month()`: Returns the first day of its month, as for a sum of each month.
+- `.start_of_week()`: Returns the first day of its week, which is the one with which the calendar of the user begins.
 - `.written(parts: &str) -> String`: Writes some parts of the day as the language of the user does: `EEEE d MMMM` is "Thursday, January 15" or "quinta-feira, 15 de janeiro". `MMM` is a short month, `M` a number, and `y` the year.
 - `.written_from_today(parts: &str) -> String`: Returns "Today", "Yesterday" or "Tomorrow" in the language of the user, and else what `written` does. Reactive: what reads it follows at midnight.
 - `struct Time`: A time of the day, from 00:00 to 23:59. It is kept, written and read as `07:30`.

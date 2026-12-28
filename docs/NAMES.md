@@ -235,6 +235,7 @@ own is for what there is not.
 | `money` | NumberFormatter, currencyCode, .currency(code:) | getCurrencyInstance, NumberFormat | simpleCurrency, NumberFormat.currency | | Intl.NumberFormat, toLocaleString, toFixed | `number` and `percent` are for those without a currency. |
 | `locale` | Locale.current | Locale.getDefault, LocalConfiguration.locales | Localizations.localeOf | getLocales | | The language of the app and the region of its user, with the names of months and days. |
 | `local_time` | Date(), Calendar.current | LocalDateTime.now | DateTime.now | new Date(), Date.now | | |
+| `start_of_month` | dateInterval(of: .month) | withDayOfMonth, firstDayOfMonth | firstDayOfMonth | startOfMonth, date-fns | startOf('month') | A method of a `Date`, as `start_of_week` is. |
 | `Date` | Date, DateComponents, startOfDay | LocalDate, LocalTime | DateTime, TimeOfDay | dayjs, date-fns, moment, startOfDay | chrono, NaiveDate | A day with no time, and `Time` is one with no day. What reads `Date::today()` follows at midnight. |
 | `Moment` | Date, ISO8601DateFormatter, TimeZone | Instant, OffsetDateTime, ZonedDateTime | DateTime.parse, toLocal | new Date, toISOString, moment, Date.parse | DateTime, Utc, Timestamp, SystemTime | What a server tells. `date` and `time` are what the clock of the user shows then. |
 | | #if os(iOS) | Build.VERSION | Platform.isIOS, kIsWeb | Platform, Platform.OS, Platform.select | | Rust tells it: `cfg!(target_os = "ios")`. |
