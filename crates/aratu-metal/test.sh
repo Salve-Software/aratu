@@ -32,6 +32,9 @@ run_inside_app() {
     if [ -n "${4:-}" ]; then
         xcrun simctl privacy "$phone" grant "$4" "dev.aratu.$example"
     fi
+    open_with_test
+}
+open_with_test() {
     SIMCTL_CHILD_DYLD_INSERT_LIBRARIES="$library" xcrun simctl launch --console \
         --terminate-running-process "$phone" "dev.aratu.$example" | tee "$out/$example.txt"
     grep -q '^ok$' "$out/$example.txt"
@@ -47,6 +50,24 @@ run_inside services "$here/tests/pictures.m" photos-add
 xcrun simctl location "$phone" start --speed=30 -- -27.5954,-48.5480 -27.6954,-48.5480
 run_inside services "$here/tests/place.m" location
 xcrun simctl location "$phone" clear
+
+# The film comes from this computer. The app ends before it is there, and the system wakes it to put the
+# film in its place.
+python3 crates/aratu-transfers/tests/slow_server.py 8123 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+run_inside services "$here/tests/transfers.m"
+folder="$(xcrun simctl get_app_container "$phone" dev.aratu.services data)/Library/dev.aratu.services"
+for _ in $(seq 60); do
+    if [ -f "$folder/films/trailer.mp4" ]; then
+        break
+    fi
+    sleep 0.5
+done
+[ -f "$folder/films/trailer.mp4" ]
+open_with_test
+kill "$server"
+
 run_inside components "$here/tests/appearance.m"
 run_inside gallery "$here/tests/materials.m"
 run_inside views "$here/tests/native_drags.m"
