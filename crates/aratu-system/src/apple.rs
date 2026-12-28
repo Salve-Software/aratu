@@ -14,9 +14,13 @@ use objc2_foundation::{
 };
 
 const RTLD_LAZY: c_int = 1;
+#[cfg(target_os = "ios")]
+const RTLD_NOW: c_int = 2;
 
 unsafe extern "C" {
     fn dlopen(path: *const c_char, mode: c_int) -> *mut c_void;
+    #[cfg(target_os = "ios")]
+    fn dlerror() -> *const c_char;
 }
 
 /// Loads a framework of the system for the first call that needs it. One that is linked is loaded as
@@ -28,6 +32,24 @@ pub fn load_system_framework(name: &str) {
         // SAFETY: the path is a C string, and the framework of the system stays loaded.
         unsafe { dlopen(path.as_ptr(), RTLD_LAZY) };
     }
+}
+
+#[cfg(target_os = "ios")]
+pub(crate) fn load_framework(name: &str) -> Result<(), String> {
+    let app = std::env::current_exe().map_err(|error| error.to_string())?;
+    let place = format!("Frameworks/{name}.framework/{name}");
+    let path = app
+        .with_file_name(place)
+        .into_os_string()
+        .into_encoded_bytes();
+    let path = CString::new(path).map_err(|error| error.to_string())?;
+    // SAFETY: the path is a C string, and a framework that is loaded stays so.
+    if !unsafe { dlopen(path.as_ptr(), RTLD_NOW) }.is_null() {
+        return Ok(());
+    }
+    // SAFETY: after a call that failed there is a C string, which lives until the next one of this thread.
+    let reason = unsafe { std::ffi::CStr::from_ptr(dlerror()) };
+    Err(reason.to_string_lossy().into_owned())
 }
 
 pub(crate) fn review_controller() -> Option<&'static AnyClass> {

@@ -17,6 +17,7 @@ mod directories;
 #[cfg(target_os = "ios")]
 mod document_picker;
 mod files;
+mod framework;
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_vendor = "apple")]
@@ -57,6 +58,7 @@ pub use directories::{cache_directory, data_directory};
 #[doc(hidden)]
 pub use files::{ask_for_file, ask_for_files};
 pub use files::{pick_file, pick_files, save_file};
+pub use framework::load_framework;
 #[cfg(target_os = "ios")]
 #[doc(hidden)]
 pub use ios::{key_window, present};
